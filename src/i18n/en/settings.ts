@@ -9,7 +9,7 @@ export const settings: Dictionary['settings'] = {
   close: 'Close',
   language: 'Language / Langue',
   onboarding: {
-    steps: ['Welcome', 'You', 'Your folders', 'Your habits'],
+    steps: ['Welcome', 'You', 'Your folders', 'Your habits', 'Discover'],
     stepsLabel: 'Steps',
     welcome: {
       title: 'Welcome to your Open Space',
@@ -17,7 +17,7 @@ export const settings: Dictionary['settings'] = {
       setup: ['Your skills, your plugins, your ', ' and your Claude Code settings apply just like in your terminal: Open Space only runs the ', ' on your computer.'],
       claudeFound: (version = '') => `Claude Code ${version} is here.`,
       claudeMissing: ['Claude Code can’t be found. Install it (', '), run ', ' once in a terminal to sign in, then restart Open Space.'],
-      fewSteps: 'Four quick steps, and you can change everything later.',
+      fewSteps: 'Three quick settings, then a short tour of what you can do. You can change everything later.',
     },
     you: {
       title: 'You',

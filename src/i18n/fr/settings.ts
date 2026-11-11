@@ -10,7 +10,7 @@ export const settings = {
   close: 'Fermer',
   language: 'Langue / Language',
   onboarding: {
-    steps: ['Bienvenue', 'Toi', 'Tes dossiers', 'Tes habitudes'],
+    steps: ['Bienvenue', 'Toi', 'Tes dossiers', 'Tes habitudes', 'Découvrir'],
     stepsLabel: 'Étapes',
     welcome: {
       title: 'Bienvenue dans ton Open Space',
@@ -20,7 +20,7 @@ export const settings = {
       claudeFound: (version = '') => `Claude Code ${version} est bien là.`,
       // around the install command and <code>claude</code>
       claudeMissing: ['Claude Code est introuvable. Installe-le (', '), lance ', ' une fois dans un terminal pour te connecter, puis relance Open Space.'],
-      fewSteps: 'Quatre petites étapes, et tout reste modifiable ensuite.',
+      fewSteps: 'Trois réglages rapides, puis un petit tour de ce que tu peux faire. Tout reste modifiable ensuite.',
     },
     you: {
       title: 'Toi',
