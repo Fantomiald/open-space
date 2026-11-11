@@ -40,7 +40,7 @@ describe('the webhooks\' public address', () => {
     assert.equal(hooksAddressOf(' https://hooks.example.com/ '), 'https://hooks.example.com');
     assert.equal(hooksAddressOf('https://x.ngrok-free.app/open-space'), 'https://x.ngrok-free.app/open-space');
     assert.equal(hooksAddressOf(''), '');
-    for (const bad of ['hooks.example.com', 'ftp://x.com', 'https://x.com/?a=1', 'https://x.com/#a', 'https://me:pw@x.com', 'javascript:alert(1)']) assert.equal(hooksAddressOf(bad), null, bad);
+    for (const bad of ['hooks.example.com', 'ftp://x.example', 'https://x.example/?a=1', 'https://x.example/#a', 'https://me:pw@x.example', 'javascript:alert(1)']) assert.equal(hooksAddressOf(bad), null, bad);
   });
 });
 
