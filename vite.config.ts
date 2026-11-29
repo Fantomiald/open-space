@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
 
@@ -16,5 +17,10 @@ export default defineConfig({
     strictPort: true,
     proxy: { '/ws': { target: `ws://${bridge}`, ws: true }, '/pair': { target: `http://${bridge}` }, '/sounds': { target: `http://${bridge}` }, '/attachments': { target: `http://${bridge}` }, '/upload': { target: `http://${bridge}` }, '/browser': { target: `http://${bridge}` } },
   },
-  build: { outDir: 'dist', chunkSizeWarningLimit: 1500 },
+  // two pages: the app, and /link, the page a phone opens from the QR code of Settings > Devices (src/link/main.ts)
+  build: {
+    outDir: 'dist',
+    chunkSizeWarningLimit: 1500,
+    rollupOptions: { input: { main: fileURLToPath(new URL('./index.html', import.meta.url)), link: fileURLToPath(new URL('./link.html', import.meta.url)) } },
+  },
 });
