@@ -16,7 +16,7 @@ import type { WebSocket } from 'ws';
 import { defaultFolder } from '../shared/folders.ts';
 import { isPermissionMode, type AccountsBrowser, type AppUpdate, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type ServerMessage, type SessionOptions } from '../shared/protocol.ts';
 import type { MusicApp } from '../shared/music.ts';
-import { tailscaleState, type TailscaleSeen } from '../shared/access.ts';
+import { ACCESS_CHECK_MS, ACCESS_RETRY_MS, accessNews, serveAgain, tailscaleState, type AccessState, type AccessWatch, type TailscaleSeen } from '../shared/access.ts';
 import { createAsideRunner } from './aside.ts';
 import { createTagger } from './auto-tag.ts';
 import { createCatalogProbe, createProcessFactory, findClaude, readAccount, readVersion, runAuth, runUpdate } from './claude-process.ts';
@@ -31,7 +31,7 @@ import { allowPhone, forgetPhone, loopbackPolicy, readOrCreateSecret, type Princ
 import { Devices } from './devices.ts';
 import { deviceMay, deviceScope, forDevice } from './device-scope.ts';
 import { MAX_DEVICES, type DeviceVia } from '../shared/devices.ts';
-import { findTailscale, readTailscaleName, serveBridge, serveMods, stopServing } from './tailscale.ts';
+import { bridgeServed, findTailscale, readTailscaleName, serveBridge, serveMods, stopServing } from './tailscale.ts';
 import { listProjectDirectories, resolveAllowedDirectory, resolveInside, suggestRoots } from './paths.ts';
 import { changeFiles, fileAt, listFolder, readSessionFile, revealFile, writeSessionFile } from './files.ts';
 import { pathFinder } from './file-mentions.ts';
@@ -355,6 +355,10 @@ let hooksPort: number | null = null;
 let phoneName: string | null = null;
 /** what applyPhoneAccess last saw of Tailscale: its CLI, this computer's name on the tailnet, what `tailscale serve` answered */
 const tailscale: TailscaleSeen = { checked: false, installed: false, name: null, serve: null };
+/** when the phone's address was last served again after another program took it (serveAgain) */
+let serveAgainTimes: number[] = [];
+/** what the desktop was last told of the phone's access by a notification (accessNews): from the start, nothing */
+let accessWatch: AccessWatch = { known: null, since: Date.now() };
 let phoneChange = Promise.resolve();
 const triggersMessage = (): ServerMessage => {
   const state: TriggersState = {
@@ -401,6 +405,14 @@ function pairingChanged() {
   const pairing = devices.pairing();
   if (pairing) pairingTimer = setTimeout(pairingChanged, Math.max(0, pairing.expiresAt - Date.now()) + 500).unref();
 }
+/** The phone's access went down or came back (accessNews): said once each, in the server's output and as a notification. */
+function accessChanged(state: AccessState) {
+  const next = accessNews(accessWatch, state, Date.now());
+  accessWatch = next.watch;
+  if (next.news === 'back') deviceNews(st.devices.accessBack);
+  else if (next.news === 'lost' && state.state === 'waiting') deviceNews(st.devices.accessLost[state.reason]);
+}
+
 /** A pairing, a device's first connection or an unlinking: in the server's output, and as a notification of the desktop. */
 function deviceNews(text: string) {
   console.log(`  ·  ${text}`);
@@ -1004,6 +1016,8 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'accessRetry':
       // tried again now rather than at the next round: its serve too, whatever it answered last
       tailscale.serve = null;
+      tailscale.taken = false;
+      serveAgainTimes = [];
       await applyPhoneAccess();
       break;
     case 'deviceDecide': {
@@ -1055,13 +1069,41 @@ function applyPhoneAccess(): Promise<void> {
     tailscale.installed = !!cli;
     tailscale.name = wanted;
     if (phoneName && wanted !== phoneName) {
+      const previous = phoneName;
       forgetPhone(policy, phoneName);
       phoneName = null;
+      tailscale.taken = false;
+      serveAgainTimes = [];
       const stopper = findTailscale();
-      if (stopper) await stopServing(stopper).catch((error: unknown) => log('cannot stop tailscale serve', error));
+      // only what is still ours: another program may hold 443 now
+      if (stopper) {
+        await stopServing(stopper, previous, config.port, config.modsPort)
+          .then((left) => { if (left.length) log(`tailscale serve: https ports ${left.join(', ')} are not Open Space's, left as they are`); })
+          .catch((error: unknown) => log('cannot stop tailscale serve', error));
+      }
     }
     if (!wanted) tailscale.serve = null;
     tailscale.checked = enabled;
+    // served already: still by us? a `tailscale serve reset`, or another program on 443, takes the address away without a word
+    if (cli && wanted && wanted === phoneName) {
+      const served = await bridgeServed(cli, wanted, config.port);
+      if (served) {
+        // ours again (the other program let go, or the user took it back)
+        tailscale.taken = false;
+        serveAgainTimes = [];
+      } else if (served === false && !tailscale.taken) {
+        const again = serveAgain(serveAgainTimes, Date.now());
+        serveAgainTimes = again.times;
+        if (again.serve) {
+          log(`tailscale serve no longer hands https://${wanted} to Open Space: served again`);
+          forgetPhone(policy, wanted);
+          phoneName = null;
+        } else {
+          log(`tailscale serve: https://${wanted} keeps being taken by another program: not served again until it lets go or Retry`);
+          tailscale.taken = true;
+        }
+      }
+    }
     if (cli && wanted && wanted !== phoneName) {
       try {
         await serveBridge(cli, config.port);
@@ -1075,10 +1117,19 @@ function applyPhoneAccess(): Promise<void> {
       }
     }
     if (JSON.stringify(tailscale) !== before) broadcast(devicesMessage(), 'master');
+    accessChanged(accessStates().tailscale);
   });
   return phoneChange;
 }
-setInterval(() => { if (settings.preferences.phoneAccess || phoneName) applyPhoneAccess().catch((error: unknown) => log('phone access', error)); }, 30_000).unref();
+/** Looks at Tailscale again and again: every few seconds while the access is on but does not work, so it comes back by itself. */
+function watchPhoneAccess() {
+  const waiting = settings.preferences.phoneAccess && accessStates().tailscale.state !== 'ready';
+  setTimeout(() => {
+    const round = settings.preferences.phoneAccess || phoneName ? applyPhoneAccess() : Promise.resolve();
+    round.catch((error: unknown) => log('phone access', error)).finally(watchPhoneAccess);
+  }, waiting ? ACCESS_RETRY_MS : ACCESS_CHECK_MS).unref();
+}
+watchPhoneAccess();
 
 server.listen(config.port, HOST, () => {
   applyPhoneAccess().catch((error: unknown) => log('phone access', error));
