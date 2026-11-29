@@ -20,6 +20,7 @@ import { isPutOff, usePendingLater } from '../state/pending-later.ts';
 import { AutomatonIcon, BranchIcon, ChevronDownIcon, ChevronUpIcon, CompactIcon, PauseIcon, PlusIcon } from './Icons.tsx';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { BranchMark } from './BranchCard.tsx';
+import { PullRequestMark } from './PullRequestBadge.tsx';
 import { Marquee } from './Marquee.tsx';
 import { TagChips } from './TagChips.tsx';
 
@@ -54,6 +55,7 @@ function RowName({ session, label, marked = false }: { session: SessionInfo; lab
       <span className="cp-status__name">{label}</span>
       <TagChips tags={session.tags} className="cp-status__tag" short />
       {session.worktree && <BranchMark branch={session.worktree.branch} />}
+      <PullRequestMark pullRequests={session.pullRequests} />
       {marked && session.trigger && <span className="cp-status__automaton" title={t.session.status.automata}><AutomatonIcon /></span>}
     </>
   );

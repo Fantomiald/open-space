@@ -1,13 +1,15 @@
 // The connections, in the settings (Automates et connexions): the user's chat bots (Telegram now), how to make one, then
 // for each the one thing left to do (link the phone, or replace a token Telegram refuses), its settings, and its deletion,
-// confirmed in place; the other chat apps shown as coming; and the access other programs get to Open Space (its MCP).
+// confirmed in place; the other chat apps shown as coming; the forges (gh, gt) Open Space may read pull requests through;
+// and the access other programs get to Open Space (its MCP).
 import { useState } from 'react';
+import { FORGES, type Forge, type ForgeStatus } from '../../shared/protocol.ts';
 import { MESSENGER_MODEL, parseMessengerInput, SOON_MESSENGERS, type Messenger } from '../../shared/messengers.ts';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
 import { Copyable } from './Copyable.tsx';
 import { claudeMcpCommand, externalMcpConfig } from '../state/triggers.ts';
-import { AgentIcon, BrandIcon, CrewIcon, ExternalLinkIcon, KeyIcon, LinkIcon, MessageIcon, PlusIcon, PowerIcon, RemoveIcon, SparklesIcon, TagIcon, TuneIcon } from './Icons.tsx';
+import { AgentIcon, BrandIcon, CrewIcon, ExternalLinkIcon, KeyIcon, LinkIcon, MessageIcon, PlusIcon, PowerIcon, PullRequestIcon, RefreshIcon, RemoveIcon, SparklesIcon, TagIcon, TuneIcon } from './Icons.tsx';
 import { Row } from './PrefsRow.tsx';
 import { Switch } from './Switch.tsx';
 
@@ -65,6 +67,48 @@ export function AccessGroup() {
       </div>
     </section>
   );
+}
+
+/** The forges Open Space may call the CLI of to read and watch pull requests: whether each is installed and signed in, and its switch. */
+export function ForgesGroup() {
+  const forges = useSessions((s) => s.forges);
+  const enabled = useSessions((s) => s.preferences.forges);
+  const setPreferences = useSessions((s) => s.setPreferences);
+  const send = useSessions((s) => s.send);
+  const words = t.automata.forges;
+  return (
+    <section className="cp-prefs__group" aria-label={words.title}>
+      <div className="cp-connections__title">
+        <h4 className="cp-prefs__group-title">{words.title}</h4>
+        <button type="button" className="cp-button" data-size="small" title={words.refreshHint} onClick={() => send({ t: 'forges' })}><RefreshIcon />{words.refresh}</button>
+      </div>
+      <p className="cp-trigger__note">{words.intro}</p>
+      <div className="cp-prefs__card">
+        {FORGES.map((forge) => {
+          const on = enabled?.[forge] === true;
+          return (
+            <Row key={forge} id={`forge-${forge}`} icon={<PullRequestIcon />} title={words.names[forge]} extra={<ForgeLines forge={forge} on={on} status={forges?.find((each) => each.forge === forge)} />}>
+              <Switch checked={on} label={words.toggle(words.names[forge])} onChange={(next) => setPreferences({ forges: { ...enabled, [forge]: next } })} />
+            </Row>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+/** A forge's lines under its name: its CLI and version, then (once on) who it is signed in as, or what is left to do. */
+function ForgeLines({ forge, on, status }: { forge: Forge; on: boolean; status: ForgeStatus | undefined }) {
+  const words = t.automata.forges;
+  const lines: string[] = [];
+  if (!status) lines.push(words.checking);
+  else if (!status.version) lines.push(words.notInstalled, words.install[forge]);
+  else {
+    lines.push(words.installed(status.cli, status.version));
+    if (on && status.error) lines.push(words.error(status.error));
+    else if (on) lines.push(...(status.accounts.length ? status.accounts.map((account) => words.account(account.user, account.host)) : [words.notSignedIn[forge]]));
+  }
+  return <>{lines.map((line) => <span key={line} className="cp-prefs__row-hint">{line}</span>)}</>;
 }
 
 /** How to make a bot with @BotFather (open the first time, folded after), and where to paste its token. */
