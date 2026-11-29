@@ -11,6 +11,7 @@ import type { PathScope } from '../state/path-mentions.ts';
 import { commandsIn, useSessions } from '../state/sessions.ts';
 import { FileIcon, FolderIcon } from './Icons.tsx';
 import { SessionFace } from './SessionFace.tsx';
+import { usePanelAbove } from './usePanelAbove.ts';
 import { usePathMentions } from './usePathMentions.ts';
 
 const MAX_SUGGESTIONS = 8;
@@ -100,6 +101,7 @@ export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function Comm
   /** a draft that holds a command offers nothing until the user is back in the field */
   const [focused, setFocused] = useState(false);
   const list = useRef<HTMLUListElement>(null);
+  const field = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   useImperativeHandle(ref, () => area.current!, []);
   /** where the caret is in the value, as the user moves it */
@@ -131,6 +133,8 @@ export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function Comm
   const overlay = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { if (overlay.current && area.current) overlay.current.scrollTop = area.current.scrollTop; });
   const listId = `${id}-commands`;
+  // in the top layer, as wide as the field: out of the clipping of the launcher and the detail, never cut off
+  usePanelAbove(!!current, field, list, true);
 
   useEffect(() => {
     list.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' });
@@ -182,7 +186,7 @@ export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function Comm
     <>
       <label className="cp-sr-only" htmlFor={id}>{label}</label>
       {current && (
-        <ul id={listId} ref={list} role="listbox" className="cp-composer__commands" aria-label={t.common.commandField.commands}>
+        <ul id={listId} ref={list} role="listbox" className="cp-composer__commands cp-popup" popover="manual" aria-label={t.common.commandField.commands}>
           {suggestions.map((suggestion, index) => (
             <li
               key={suggestion.key} id={`${listId}-${index}`} role="option" aria-selected={suggestion === current} data-active={suggestion === current} data-face={!!suggestion.face} data-path={!!suggestion.icon}
@@ -198,7 +202,7 @@ export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function Comm
           ))}
         </ul>
       )}
-      <div className="cp-command-field" data-shell={shellMode} data-marked={marks.length > 0}>
+      <div ref={field} className="cp-command-field" data-shell={shellMode} data-marked={marks.length > 0}>
         {shellMode && <span className="cp-command-field__prompt" aria-hidden="true">!</span>}
         <textarea
           id={id} ref={area} value={shown} rows={rows} data-composer data-command={value.startsWith('/')}
