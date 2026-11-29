@@ -16,6 +16,12 @@ export interface ActiveHour { day: string; hour: number; minutes: number }
 /** One Claude Code conversation: its folder, when it was active, and how many minutes; sub-agents count with it. */
 export interface ConversationSpan { id: string; project: string; start: number; end: number; minutes: number; days: string[] }
 
+/**
+ * The prompt cache rebuilds of one project's main conversations (sub-agents left out) with one model on one day
+ * (shared/cache.ts): how many answers wrote again what was cached, and what that cost above reading it, in dollars.
+ */
+export interface RebuildDay { day: string; project: string; model: string; count: number; usd: number }
+
 /** What the usage view shows, for the last `DAYS` days. `scanning`: the first reading of the transcripts is still going. */
 export interface CostReport {
   generatedAt: number;
@@ -24,6 +30,8 @@ export interface CostReport {
   projects: ProjectDay[];
   hours: ActiveHour[];
   conversations: ConversationSpan[];
+  /** the cache rebuilds; always sent by the server, optional only for reports written by hand in the page's tests */
+  rebuilds?: RebuildDay[];
 }
 
 export const USAGE_DAYS = 90;

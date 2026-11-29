@@ -25,12 +25,13 @@ import type { Tagger } from './auto-tag.ts';
 import type { CatalogProbe, LaunchOptions, ProcessFactory } from './claude-process.ts';
 import { desktopArchived, desktopSourceBranch } from './claude-desktop.ts';
 import type { Config } from './config.ts';
-import { importConversation, lastContextUse, lastExchanges, lastName, listConversations, searchConversations, worktreeTranscript } from './conversations.ts';
+import { importConversation, lastExchanges, lastUse, lastName, listConversations, searchConversations, worktreeTranscript } from './conversations.ts';
 import { st } from './i18n/index.ts';
 import { asArray, asJson, asNumber, asString, isJson } from './json.ts';
 import { MAX_NAME } from './messages.ts';
 import { storedTags } from '../shared/tags.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
+import { parseCache } from '../shared/cache.ts';
 import { readGitPending } from './pending-git.ts';
 import { pickSessionName } from './names.ts';
 import { sessionChanges } from './changes.ts';
@@ -226,17 +227,19 @@ export class SessionManager {
   }
 
   /**
-   * How full the context of the sessions saved without it is (they have not answered since it was recorded), from
-   * their conversation on disk. The window's size is not there: it is taken from a session with the same model.
+   * How full the context of the sessions saved without it is (they have not answered since it was recorded), and their
+   * prompt cache when they were saved without one (before the cache timer), from their conversation on disk. The
+   * window's size is not there: it is taken from a session with the same model.
    */
   private async fillContexts() {
     const windows = new Map(this.list().flatMap((info) => (info.context?.max && info.activeModel ? [[info.activeModel, info.context.max] as const] : [])));
     for (const session of this.sessions.values()) {
       const info = session.snapshot();
-      if (info.context || !info.resumable) continue;
-      const last = await lastContextUse(info.cwd, session.conversationId, this.deps.home);
-      const max = last && windows.get(last.model || info.activeModel);
-      if (last && max) session.recallContext({ used: last.used, max });
+      if ((info.context && info.cache) || !info.resumable) continue;
+      const last = await lastUse(info.cwd, session.conversationId, this.deps.home);
+      const max = last.context && windows.get(last.context.model || info.activeModel);
+      if (last.context && max) session.recallContext({ used: last.context.used, max });
+      if (last.cache) session.recallCache(last.cache);
     }
   }
 
@@ -730,6 +733,9 @@ export class SessionManager {
     if (options.resumeId) {
       const found = (await listConversations(cwd, new Set(), this.deps.home)).find((conversation) => conversation.id === options.resumeId);
       session.showHistory(found?.title ?? st.sessions.untitledConversation, restored ? [] : await lastExchanges(cwd, options.resumeId, 8, this.deps.home));
+      // its prompt cache as the conversation left it: the first message tells whether it expired meanwhile
+      const { cache } = await lastUse(cwd, options.resumeId, this.deps.home);
+      if (cache) session.recallCache(cache);
     }
     // on a branch of its own: the worktree is made while the first message waits in the queue; a conversation that
     // was switched off with its branch kept gets that branch's worktree back
@@ -1357,6 +1363,7 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     quietFrom: typeof raw.quietFrom === 'number' && Number.isInteger(raw.quietFrom) && raw.quietFrom >= 0 ? raw.quietFrom : undefined,
     conversationId: /^[\w-]{1,100}$/.test(asString(raw.conversationId)) ? asString(raw.conversationId) : undefined,
     context: isJson(raw.context) && asNumber(raw.context.max) > 0 ? { used: asNumber(raw.context.used), max: asNumber(raw.context.max) } : undefined,
+    cache: parseCache(raw.cache),
     tags: storedTags(raw).length ? storedTags(raw) : undefined,
     pending: parsePending(raw.pending),
     dismissedPending: parseDismissed(raw.dismissedPending),

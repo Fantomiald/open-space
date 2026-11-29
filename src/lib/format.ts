@@ -22,6 +22,12 @@ export function formatDuration(ms: number): string {
   return hours < 24 ? duration.hours(hours, String(minutes % 60).padStart(2, '0')) : duration.days(Math.floor(hours / 24));
 }
 
+/** A countdown, minutes and seconds: "4:32", "59:07". */
+export function formatCountdown(ms: number): string {
+  const seconds = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
 /** How long a session has been in its state: "now" under a minute, so the lists don't tick every second. */
 export const formatAge = (ms: number) => (ms < 60_000 ? t.common.justNow : formatDuration(ms));
 /** "3 min ago", or "now" under a minute. */

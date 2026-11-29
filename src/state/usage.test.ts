@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { NO_TOKENS, type CostReport } from '../../shared/usage.ts';
-import { byModel, byProject, daysAfter, daysUntil, mondayOf, OTHERS, perDay, rewindOf, seriesOf, slotOf, spentOn } from './usage.ts';
+import { byModel, byProject, daysAfter, daysUntil, mondayOf, OTHERS, perDay, rebuildsOn, rewindOf, seriesOf, slotOf, spentOn } from './usage.ts';
 
 const million = (input: number) => ({ ...NO_TOKENS, input: input * 1_000_000 });
 const report: CostReport = {
@@ -23,6 +23,16 @@ const report: CostReport = {
     { id: 'z', project: '/code/a', start: 0, end: 0, minutes: 5, days: ['2026-10-12'] },
   ],
 };
+
+test('cache rebuilds add up over the days asked for, across projects and models, none in a report without them', () => {
+  const rebuilds = [
+    { day: '2026-10-20', project: '/code/a', model: 'claude-opus-5-5', count: 2, usd: 0.5 },
+    { day: '2026-10-20', project: '/code/b', model: 'claude-fable-5-1', count: 1, usd: 0.25 },
+    { day: '2026-10-12', project: '/code/a', model: 'claude-opus-5-5', count: 4, usd: 2 },
+  ];
+  assert.deepEqual(rebuildsOn({ ...report, rebuilds }, ['2026-10-19', '2026-10-20']), { count: 3, usd: 0.75 });
+  assert.deepEqual(rebuildsOn(report, ['2026-10-20']), { count: 0, usd: 0 });
+});
 
 test('days run across month ends, oldest first', () => {
   assert.deepEqual(daysUntil('2026-11-02', 3), ['2026-10-31', '2026-11-01', '2026-11-02']);

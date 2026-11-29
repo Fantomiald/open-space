@@ -45,6 +45,8 @@ describe('settings', () => {
     assert.deepEqual(parsePreferences({ glassOpacity: 5 }), {}, 'too see-through to read is left out');
     assert.deepEqual(parsePreferences({ isolate: 'always' }), { isolate: 'always' });
     assert.deepEqual(parsePreferences({ isolate: 'sometimes' }), {}, 'an unknown way to isolate is left out');
+    assert.deepEqual(parsePreferences({ cacheTimer: true, cacheTtl: '5m', cacheLead: 2, cacheCostLimit: 0.25, cacheCostStyle: 'times' }), { cacheTimer: true, cacheTtl: '5m', cacheLead: 2, cacheCostLimit: 0.25, cacheCostStyle: 'times' });
+    assert.deepEqual(parsePreferences({ cacheTimer: 'on', cacheTtl: '30m', cacheLead: 3, cacheCostLimit: 0.3, cacheCostStyle: 'eur' }), {}, 'a cache choice not offered is left out');
     assert.deepEqual(parsePreferences({ claude: { enableWorkflows: false, crossSessionInbound: 'hold', outputStyle: 'Concis', workflowSizeGuideline: 'huge', ultracode: true, env: { A: '1' } } }).claude, {
       enableWorkflows: false, crossSessionInbound: 'hold', outputStyle: 'Concis',
     }, 'only the keys Open Space offers, with known values');
@@ -57,6 +59,7 @@ describe('settings', () => {
     await settings.load();
     assert.equal(settings.preferences.isolate, 'busy');
     assert.equal(DEFAULT_PREFERENCES.isolate, 'busy');
+    assert.deepEqual([settings.preferences.cacheTimer, settings.preferences.cacheTtl, settings.preferences.cacheLead, settings.preferences.cacheCostLimit, settings.preferences.cacheCostStyle], [false, 'auto', 0, 0.5, 'usd'], 'the cache timer, off');
   });
 
   it('needs the first start until it is done, and keeps the notifications of an older file', async () => {
