@@ -55,6 +55,7 @@ export const common: Dictionary['common'] = {
     settingsTitle: (keys: string) => `Settings (${keys})`,
     settingsUpdate: 'Settings: a new version of Claude Code is installed',
     settingsAppUpdate: 'Settings: a new version of Open Space is ready',
+    phoneDown: (why: string) => `Phone access down: ${why}`,
   },
   notices: {
     connecting: 'Connecting to the server…',

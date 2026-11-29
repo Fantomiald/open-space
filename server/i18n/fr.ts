@@ -345,6 +345,16 @@ export const fr = {
     revoked: (name: string) => `${name} n’est plus relié.`,
     revokedAll: (count: number) => (count === 1 ? 'L’appareil relié ne l’est plus.' : `Les ${count} appareils reliés ne le sont plus.`),
     forbidden: 'Pas autorisé depuis un téléphone.',
+    /** the phone's access went down by itself (server/index.ts accessChanged), per reason (shared/access.ts AccessWait) */
+    accessLost: {
+      starting: 'Accès téléphone coupé : Tailscale ne répond pas encore.',
+      noTailscale: 'Accès téléphone coupé : Tailscale n’est plus installé sur cet ordinateur.',
+      signedOut: 'Accès téléphone coupé : Tailscale est arrêté ou déconnecté sur cet ordinateur.',
+      httpsOff: 'Accès téléphone coupé : Tailscale refuse l’adresse https (certificats HTTPS coupés).',
+      taken: 'Accès téléphone coupé : un autre programme utilise l’adresse Tailscale de cet ordinateur (tailscale serve, port 443).',
+      failed: 'Accès téléphone coupé : Tailscale ne sert plus l’adresse du téléphone.',
+    },
+    accessBack: 'Accès téléphone rétabli.',
     noAccess: 'Cet accès n’est pas prêt : règle-le d’abord dans Réglages > Appareils, étape 1. Le code mène à son adresse.',
     full: (max: number) => `Déjà ${max} appareils reliés : révoque-en un d’abord.`,
   },

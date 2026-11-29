@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { t } from '../i18n/index.ts';
 import { attentionQueue } from '../state/queue.ts';
+import { onPhoneAddress } from '../net/connection.ts';
 import { useSessions } from '../state/sessions.ts';
 
 export function ConnectionBanner() {
@@ -9,8 +10,10 @@ export function ConnectionBanner() {
   if (connection === 'live') {
     return claude && !claude.found ? <p className="cp-banner" data-tone="error" role="status">{t.common.notices.claudeMissing}</p> : null;
   }
-  // opened through Tailscale (the phone): the authorisation link is in the computer's settings, not in a terminal
-  const notice = connection === 'unpaired' && location.protocol === 'https:' ? 'unpairedPhone' : connection;
+  // opened through Tailscale (the phone): the authorisation link is in the computer's settings, not in a terminal, and
+  // a server out of reach may as well be a computer asleep or a Tailscale signed out as an Open Space stopped
+  const phone = onPhoneAddress();
+  const notice = phone && connection === 'unpaired' ? 'unpairedPhone' : phone && connection === 'stopped' ? 'unreachablePhone' : connection;
   return <p className="cp-banner" data-tone={connection === 'connecting' ? 'neutral' : 'error'} role="status">{t.common.notices[notice]}</p>;
 }
 
