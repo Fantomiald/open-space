@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type ChildProcess, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -46,7 +46,8 @@ test('starts claude in its folder with the extra environment, numbers its lines 
   await hub.next(isResult(sid));
 
   const init = JSON.parse(hub.messages(sid, 'system')[0].line);
-  assert.equal(path.resolve(init.cwd), path.resolve(work));
+  // claude reports its real folder (on macOS the temporary one is under /private)
+  assert.equal(realpathSync(init.cwd), realpathSync(work));
   assert.equal(init.marker, 'given');
   const journaled = hub.messages(sid).filter((frame) => frame.seq > 0);
   assert.deepEqual(seqs(journaled), [1, 2, 3]);

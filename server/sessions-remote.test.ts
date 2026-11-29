@@ -20,7 +20,8 @@ import { SessionManager, type SessionLink } from './sessions.ts';
 const claude = { command: process.execPath, args: [path.join(import.meta.dirname, '..', 'agent', 'fixtures', 'fake-claude.mjs')] };
 const BUNDLE = { version: 'v-hub', files: [] };
 
-const dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'office-remote-sessions-')));
+// short: the daemon's socket is under it, and a unix socket's path has at most 104 bytes on macOS (its tmpdir is long)
+const dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'os-remote-')));
 const work = path.join(dir, 'work');
 const elsewhere = path.join(dir, 'elsewhere');
 mkdirSync(work);
@@ -140,7 +141,8 @@ describe('a session on a remote machine', () => {
     assert.equal(daemonAlive(), 1);
 
     const second = await openSpace(first.dataDir);
-    await settled(() => second.alive(info.id));
+    // followed again at once, but its question is open again only once the daemon asked it again (after the replay)
+    await settled(() => second.alive(info.id) && (second.manager.list().find((listed) => listed.id === info.id)?.permissions.length ?? 0) > 0);
     const asks = second.events(info.id).flatMap((ev) => (ev.k === 'ask' ? [ev.requestId] : []));
     assert.equal(asks.length, 1);
     second.manager.answer(info.id, asks[0], 'allow');
