@@ -90,7 +90,7 @@ export const settings = {
     noMatch: (query: string) => `Aucun réglage pour « ${query} ».`,
     menu: 'Rubriques',
     sections: {
-      general: 'Général', sessions: 'Sessions', claude: 'Claude Code', folders: 'Dossiers et notes', office: 'Apparence', connections: 'Automates et connexions', keys: 'Clés',
+      general: 'Général', sessions: 'Sessions', claude: 'Claude Code', folders: 'Dossiers et notes', office: 'Apparence', connections: 'Automates et connexions', machines: 'Machines', keys: 'Clés',
       usage: 'Usage et coûts', shortcuts: 'Raccourcis', about: 'À propos',
     },
     intros: {
@@ -100,6 +100,7 @@ export const settings = {
       folders: 'Les sessions ne peuvent travailler que dans ces dossiers et leurs sous-dossiers. Plus le dossier des notes du tableau.',
       office: 'Les fenêtres, la salle en pixel art et ses habitants.',
       connections: 'Ce qui lance des sessions tout seul, tes bots de messagerie et les programmes qui pilotent Open Space.',
+      machines: 'Les autres ordinateurs (un Raspberry Pi, un serveur) où tes sessions tournent même quand celui-ci est éteint.',
       keys: 'Collées une fois, données aux agents par leur nom. Personne ne voit leur valeur, toi compris.',
       usage: 'Ce que Claude Code a consommé sur cet ordinateur.',
       shortcuts: 'Tout se fait aussi au clavier.',

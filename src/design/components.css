@@ -3451,3 +3451,28 @@ a.cp-button { text-decoration: none; }
 .cp-app[data-device='phone'] .cp-detail__title h2 { min-width: 0; font-size: var(--text-lg); }
 .cp-app[data-device='phone'] .cp-detail__title > .cp-badge { flex: none; }
 .cp-app[data-device='phone'] .cp-detail__title .cp-detail__controls { margin-inline-start: auto; }
+
+/* ── Remote machines (Réglages › Machines, and where a session runs) ── */
+.cp-machines { display: grid; gap: var(--space-4); }
+.cp-machines__card { display: grid; gap: var(--space-3); padding: var(--space-4); overflow: visible; }
+.cp-machines__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.cp-machines__icon { flex: none; display: inline-flex; color: var(--color-text-muted); }
+.cp-machines__who { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.cp-machines__address-line { min-width: 0; overflow-wrap: anywhere; font-size: var(--text-xs); color: var(--color-text-muted); }
+.cp-machines__address-line code { font: var(--text-xs) / 1.4 var(--font-mono); }
+.cp-machines__address { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3); }
+.cp-machines__network { display: grid; justify-items: start; gap: var(--space-2); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.cp-machines__roots { display: grid; gap: var(--space-2); }
+.cp-machines__roots label { display: grid; gap: var(--space-1); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.cp-machines__roots textarea { font: var(--text-sm) / 1.5 var(--font-mono); resize: vertical; }
+.cp-machines__pairing { display: grid; gap: var(--space-3); padding: var(--space-3); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface-sunken); }
+.cp-machines__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.cp-machines__confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
+@media (max-width: 40rem) { .cp-machines__address { grid-template-columns: minmax(0, 1fr); } }
+/* what a session shows of the machine it runs on: its name beside the folder, and a state when it does not answer */
+.cp-machine-mark { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; max-width: 9rem; min-width: 0; height: var(--badge-height); padding: 0 var(--space-2); overflow: hidden; border-radius: 999px; border: var(--border-width) solid var(--color-border); color: var(--color-text-muted); font-size: var(--text-xs); white-space: nowrap; text-overflow: ellipsis; }
+.cp-machine-mark .cp-icon { width: 0.75rem; height: 0.75rem; flex: none; }
+.cp-machine-mark[data-online='false'] { border-color: var(--tone-error); color: var(--tone-error); }
+.cp-launcher__machine { display: inline-flex; align-items: center; gap: var(--space-1); }
+.cp-launcher__machine select { max-width: 11rem; }
+.cp-launcher__note { margin: 0; font-size: var(--text-xs); color: var(--color-text-muted); }

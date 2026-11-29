@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -7,17 +7,20 @@ import type { ModInfo } from '../shared/mods.ts';
 import type { Preferences, SessionInfo } from '../shared/protocol.ts';
 import { parseTriggerInput, type Trigger } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
-import { ExternalKey, handleMcp, MCP_SETTINGS, openSpaceMcpConfig, sessionMcpKey, TOOLS, toolsFor, type Caller, type OpenSpaceApi } from './mcp.ts';
+import { ExternalKey, handleMcp, machineOfCaller, MCP_SETTINGS, openSpaceMcpConfig, sessionMcpKey, storedAttachment, TOOLS, toolsFor, type Caller, type OpenSpaceApi } from './mcp.ts';
 import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
 
 const base = mkdtempSync(path.join(os.tmpdir(), 'mcp-'));
 after(() => rmSync(base, { recursive: true, force: true }));
 
+/** a session of a remote machine: its paths are the machine's */
+const REMOTE_SESSION = { id: 's7', name: 'Pia', cwd: '/home/pi/code', machine: 'abcdefghij12', state: 'work', stateSince: 0, permissions: [] };
+
 function fakeApi() {
   const triggers: Trigger[] = [];
   let preferences: Preferences = { ...DEFAULT_PREFERENCES };
   const crew: { name: string; jobs: string[] }[] = [];
-  const sessions: { cwd: string; prompt: string; remote: boolean }[] = [];
+  const sessions: { cwd: string; prompt: string; remote: boolean; machine?: string }[] = [];
   const done: string[] = [];
   const mods: ModInfo[] = [];
   const live = [{
@@ -53,7 +56,8 @@ function fakeApi() {
     changeSettings: async (changes) => { preferences = { ...preferences, ...parsePreferences(changes) }; },
     saveDashboards: async (dashboards) => { preferences = { ...preferences, dashboards }; },
     callerFolder: (caller) => ('session' in caller && caller.session === 's1' ? '/work/app' : null),
-    sessions: () => live,
+    callerMachine: (caller) => ('session' in caller && caller.session === REMOTE_SESSION.id ? REMOTE_SESSION.machine : null),
+    sessions: () => [...live, REMOTE_SESSION as unknown as SessionInfo],
     lastWords: () => 'Plan ready.',
     send: (id, text) => { done.push(`send ${id} ${text}`); },
     answer: (id, requestId, decision) => { done.push(`answer ${id} ${requestId} ${decision}`); },
@@ -65,7 +69,7 @@ function fakeApi() {
     setPending: (id, items) => { done.push(`pending ${id} ${JSON.stringify(items)}`); return []; },
     finish: (id, quiet) => { done.push(`finish ${id}${quiet ? ' quiet' : ''}`); },
     switchBrowser: (id, browser) => { done.push(`browser ${id} ${browser}`); return browser === 'shared' ? 'same' : 'switching'; },
-    sendFile: async (bot, file) => { done.push(`file ${bot} ${file}`); },
+    sendFile: async (bot, file, _caption, remoteSession) => { done.push(`file ${bot} ${file}${remoteSession ? ` from ${remoteSession}` : ''}`); },
     bots: () => [{ id: 'bot00001', name: 'iMD', username: 'imd_juyin_bot' }],
     mods: () => mods,
     modGuide: () => '# the rules',
@@ -277,6 +281,49 @@ describe('the open-space MCP server', () => {
     assert.equal((await tool(api, 'create_agent', { name: ' ' })).isError, true);
     assert.match((await tool(api, 'list_roles')).text, /home-automation/);
     assert.equal((await tool(api, 'run_trigger', { id: 'abcdef1234' })).isError, false);
+  });
+
+  it('gives a session of a remote machine nothing that reads or runs something on this computer', async () => {
+    const { api, triggers, sessions, done } = fakeApi();
+    const caller: Caller = { session: REMOTE_SESSION.id };
+    const listed = ((await call(api, 'tools/list', {}, caller)).result!.tools as { name: string }[]).map((each) => each.name);
+    const here = ['create_trigger', 'update_trigger', 'delete_trigger', 'run_trigger', 'list_roles', 'list_triggers', 'list_mods', 'create_mod', 'update_mod', 'delete_mod', 'switch_browser'];
+    assert.deepEqual(here.filter((name) => listed.includes(name)), []);
+    for (const name of here) {
+      const answered = await tool(api, name, { id: 'abcdef1234', name: 'Push', prompt: 'Go', kind: 'cron', cron: '0 8 * * *', cwd: '/work/app', request: 'a clock', browser: 'chrome' }, caller);
+      assert.deepEqual(answered, { text: st.machines.unsupported, isError: true }, name);
+    }
+    assert.deepEqual([triggers, sessions, done], [[], [], []]);
+  });
+
+  it('sends a remote session\'s file and starts its sessions on its own machine', async () => {
+    const { api, sessions, done } = fakeApi();
+    const caller: Caller = { session: REMOTE_SESSION.id };
+    assert.equal((await tool(api, 'send_file', { path: '/home/pi/code/shot.png' }, caller)).isError, false);
+    assert.deepEqual(done, [`file bot00001 /home/pi/code/shot.png from ${REMOTE_SESSION.id}`]);
+    assert.equal((await tool(api, 'create_session', { prompt: 'Hello' }, caller)).isError, false);
+    assert.equal((await tool(api, 'create_session', { prompt: 'Hello', cwd: '/home/pi/other' }, caller)).isError, false);
+    assert.deepEqual(sessions.map(({ cwd, machine }) => ({ cwd, machine })), [{ cwd: REMOTE_SESSION.cwd, machine: REMOTE_SESSION.machine }, { cwd: '/home/pi/other', machine: REMOTE_SESSION.machine }]);
+  });
+
+  it('refuses a session that is no longer known instead of taking it for local', async () => {
+    const { api } = fakeApi();
+    const known = [{ id: 's1' }, REMOTE_SESSION];
+    assert.equal(machineOfCaller(known, { session: 's1' }), null);
+    assert.equal(machineOfCaller(known, { session: REMOTE_SESSION.id }), REMOTE_SESSION.machine);
+    assert.throws(() => machineOfCaller(known, { session: 'gone' }));
+    const gone = { ...api, callerMachine: (caller: Caller) => machineOfCaller(known, caller) };
+    for (const name of ['list_triggers', 'send_file']) assert.equal((await tool(gone, name, { path: '/etc/passwd' }, { session: 'gone' })).isError, true, name);
+  });
+
+  it('hands a messenger the stored copy inside the attachments folder, not a name relative to the process', () => {
+    const folder = mkdtempSync(path.join(os.tmpdir(), 'att-'));
+    try {
+      writeFileSync(path.join(folder, 'abc.png'), 'x');
+      assert.equal(storedAttachment(folder, 'abc.png'), realpathSync(path.join(folder, 'abc.png')));
+      assert.equal(storedAttachment(folder, '../abc.png'), realpathSync(path.join(folder, 'abc.png')));
+      assert.equal(storedAttachment(folder, 'missing.png'), null);
+    } finally { rmSync(folder, { recursive: true, force: true }); }
   });
 
   it('makes, changes and deletes mods', async () => {

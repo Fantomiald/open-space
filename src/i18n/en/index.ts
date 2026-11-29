@@ -4,6 +4,7 @@ import { board } from './board.ts';
 import { branches } from './branches.ts';
 import { common } from './common.ts';
 import { composer } from './composer.ts';
+import { machines } from './machines.ts';
 import { mods } from './mods.ts';
 import { room } from './room.ts';
 import { search } from './search.ts';
@@ -12,4 +13,4 @@ import { session } from './session.ts';
 import { settings } from './settings.ts';
 import { showcase } from './showcase.ts';
 
-export const en: Dictionary = { common, session, composer, settings, room, board, mods, automata, search, usage, branches, showcase };
+export const en: Dictionary = { common, session, composer, settings, room, board, mods, automata, search, usage, branches, showcase, machines };

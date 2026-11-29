@@ -41,10 +41,10 @@ class FakeProcess implements ProcessHandle {
   }
 
   send(text: string, images: readonly unknown[] = []) { this.sent.push(text); this.sentImages.push(images.length); return true; }
-  answerPermission(requestId: string, answer: PermissionAnswer) { this.answers.push({ requestId, answer }); }
-  answerElicitation(requestId: string, answer: ElicitationAnswer) { this.elicitations.push({ requestId, answer }); }
-  refuseControl() { /* not needed by these tests */ }
-  interrupt() { this.interrupts++; }
+  answerPermission(requestId: string, answer: PermissionAnswer) { this.answers.push({ requestId, answer }); return true; }
+  answerElicitation(requestId: string, answer: ElicitationAnswer) { this.elicitations.push({ requestId, answer }); return true; }
+  refuseControl() { return true; }
+  interrupt() { this.interrupts++; return true; }
   /** answers the control requests like Claude Code would (Remote Control, the MCP servers) */
   control(request: Record<string, unknown>) {
     this.controls.push(request);

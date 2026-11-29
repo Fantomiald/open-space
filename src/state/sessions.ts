@@ -6,6 +6,8 @@ import { appendRunEvents, type RunLog } from './automata.ts';
 import type { ModInfo, ModSettings } from '../../shared/mods.ts';
 import { heardModEnv, heardModStore } from './mods.ts';
 import { heardPaths } from './path-mentions.ts';
+import { remoteHas } from '../../shared/machines.ts';
+import { hearHostKey, hearMachines, hearSetup, hearSubfolders } from './machines.ts';
 import type { KeysState, SecretEntry, VaultScope } from '../../shared/secrets.ts';
 import type { MessengerInput } from '../../shared/messengers.ts';
 import { create } from 'zustand';
@@ -64,7 +66,7 @@ const writeWindows = (state: CommandPostState) =>
 export const maxColumnsIn = (view: View) => maxColumns(window.innerWidth, tilingOf(view));
 
 /** The parts of the settings dialog, in the order of its menu. */
-export const SETTINGS_SECTIONS = ['general', 'office', 'sessions', 'claude', 'folders', 'connections', 'keys', 'usage', 'shortcuts', 'about'] as const;
+export const SETTINGS_SECTIONS = ['general', 'office', 'sessions', 'claude', 'folders', 'connections', 'machines', 'keys', 'usage', 'shortcuts', 'about'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 /** The latest search sent over every session's thread: only its answer is kept. */
@@ -75,7 +77,7 @@ export interface Toast { id: number; kind: 'info' | 'error'; text: string }
 /** What the palette or the "new session" dialog starts with. */
 /** What the launcher starts with: a command in its field, someone of the crew to take it (a click on a visitor). */
 /** `resumeIn`: the launcher opens on that folder's conversations (/resume); `folder`: the folder it starts in (a project's +) */
-export interface NewSessionDraft { command?: string; person?: string; resumeIn?: string; folder?: string }
+export interface NewSessionDraft { command?: string; person?: string; resumeIn?: string; folder?: string; /** the remote machine `folder` is on */ machine?: string }
 
 /** What the session panel shows under its header: the conversation, what the session changed, its browser, or one of the views of Claude Code. */
 export type PanelView = 'thread' | 'changes' | 'browser' | 'files' | InspectView;
@@ -729,6 +731,10 @@ export const useSessions = create<CommandPostState>((set, get) => ({
       case 'modCreated': get().openMod(message.id); break;
       case 'modEnv': heardModEnv(message.id, message.env); break;
       case 'modStore': heardModStore(message.id, message.name, message.value); break;
+      case 'machines': hearMachines(message.machines, message.links); break;
+      case 'machineSetup': hearSetup(message.id, message.command); break;
+      case 'machineHostKey': hearHostKey(message.id, message.fingerprint, message.error); break;
+      case 'machineDirs': hearSubfolders(message.id, message.machine, message.path, message.dirs, message.error); break;
       case 'toast': s.toast(message.kind, message.text); break;
     }
   },
@@ -1117,8 +1123,13 @@ export const useSessions = create<CommandPostState>((set, get) => ({
     set({ branchSnoozes });
   },
 
-  openTerminal: (sessionId) => get().send(sessionId ? { t: 'openTerminal', sessionId } : { t: 'openTerminal' }),
-  duplicateSession: (sessionId) => { set({ awaitingNew: true }); get().send({ t: 'duplicate', sessionId }); },
+  // a session of a remote machine has no folder here to open a terminal in, nor a conversation here to duplicate
+  openTerminal: (sessionId) => { if (remoteHas(sessionId ? get().sessions[sessionId]?.machine : undefined, 'terminal')) get().send(sessionId ? { t: 'openTerminal', sessionId } : { t: 'openTerminal' }); },
+  duplicateSession: (sessionId) => {
+    if (!remoteHas(get().sessions[sessionId]?.machine, 'duplicate')) return;
+    set({ awaitingNew: true });
+    get().send({ t: 'duplicate', sessionId });
+  },
   createSession: (options) => {
     if (!get().send({ t: 'create', options })) return false;
     set({ awaitingNew: true });

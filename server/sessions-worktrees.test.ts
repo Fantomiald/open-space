@@ -23,10 +23,10 @@ class FakeProcess implements ProcessHandle {
   handlers: ProcessHandlers;
   constructor(launch: LaunchOptions, handlers: ProcessHandlers) { this.launch = launch; this.handlers = handlers; }
   send(text: string) { this.sent.push(text); return true; }
-  answerPermission() {}
-  answerElicitation() {}
-  refuseControl() {}
-  interrupt() {}
+  answerPermission() { return true; }
+  answerElicitation() { return true; }
+  refuseControl() { return true; }
+  interrupt() { return true; }
   control() { return Promise.resolve({}); }
   stop() { this.exit(); return Promise.resolve(); }
   exit() { if (!this.alive) return; this.alive = false; this.handlers.onExit({ code: 0, signal: null, stderr: '' }); }

@@ -7,9 +7,9 @@ import path from 'node:path';
 import { tail } from '../shared/activity.ts';
 import type { ClaudeSettings } from '../shared/claude-settings.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
-import type { AccountsBrowser, AttentionKind, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionPrompt, Quota, RemoteControl, ServerMessage, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorktreeInfo } from '../shared/protocol.ts';
+import type { AccountsBrowser, AttentionKind, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, LoggedEvent, McpAction, OfficeEvent, PermissionDecision, PermissionPrompt, Quota, RemoteControl, ServerMessage, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorktreeInfo } from '../shared/protocol.ts';
 import { VIDEO_EXTENSIONS } from './attachments.ts';
-import { chromeNote, placeNote, renameNote, secretsNote, sharedBrowserNote, type ProcessFactory, type ProcessHandle } from './claude-process.ts';
+import { chromeNote, placeNote, renameNote, secretsNote, sharedBrowserNote, type ExitInfo, type LaunchOptions, type ProcessHandle, type ProcessHandlers } from './claude-process.ts';
 import type { KeysCard } from '../shared/secrets.ts';
 import { agentLaunch } from './conversations.ts';
 import { st } from './i18n/index.ts';
@@ -22,8 +22,11 @@ import type { SessionLog } from './session-log.ts';
 import { initialContext, reduce, type MachineContext, type MachineInput } from './session-state.ts';
 import { checkoutHome } from './worktrees.ts';
 
+/** A session's process: here, or on a remote machine, whose daemon numbers its lines (`lastSeq`, see server/remote-process.ts). */
+export type SessionProcess = ProcessHandle & { readonly lastSeq?: number };
+
 export interface SessionDeps {
-  spawnProcess: ProcessFactory;
+  spawnProcess: (launch: LaunchOptions, handlers: ProcessHandlers) => SessionProcess;
   log: SessionLog;
   broadcast: (message: ServerMessage) => void;
   /** save sessions.json soon */
@@ -49,10 +52,14 @@ export interface SessionDeps {
   saveImage: (image: ImageUpload) => string;
   /** where a file the user uploaded is (see uploads.ts), or null */
   uploadPath?: (id: string) => string | null;
-  /** keeps a copy of a file Claude sent; its stored name, or null (see attachments.ts) */
-  copyFile?: (path: string) => string | null;
+  /** keeps a copy of a file Claude sent; its stored name, or null (see attachments.ts); read through its machine for a remote session */
+  copyFile?: (path: string) => string | null | Promise<string | null>;
   /** keeps a copy of the files a published page loads, by the path it names them with; the stored bundle's name, or null (see attachments.ts) */
-  bundlePage?: (page: string, files: Readonly<Record<string, string>>) => string | null;
+  bundlePage?: (page: string, files: Readonly<Record<string, string>>) => string | null | Promise<string | null>;
+  /** whether its remote machine is connected now; absent: it runs on this computer, always reachable */
+  reachable?: () => boolean;
+  /** its process was stopped for good (closed by the user, its caps, finish_run): its remote machine may forget it */
+  onClosed?: () => void;
   /** how many claude processes are alive across all sessions */
   liveCount: () => number;
   /** the project a folder belongs to when it is not its own (a mod's folder: the mods folder), else null */
@@ -127,10 +134,15 @@ export class Session {
   private info: StoredInfo;
   private context: MachineContext;
   private deps: SessionDeps;
-  private process: ProcessHandle | null = null;
+  private process: SessionProcess | null = null;
   private normalizer: Normalizer | null = null;
   /** the only record of the requests waiting for the user; emptied at the end of each turn and when the process goes */
   private requests = new Map<string, PendingRequest>();
+  /**
+   * the requests the thread shows as asked and not answered when the process of a remote machine is followed again
+   * (adopt): its daemon asks them again (`again`), and they are waiting already, not asked twice
+   */
+  private askedBefore = new Set<string>();
   /** the real path the current process runs in, used to shorten paths in permission texts */
   private folder = '';
   /** first names of sub-agents already used in this session, kept across resumes */
@@ -192,7 +204,7 @@ export class Session {
     this.info = info;
     this.deps = deps;
     this.context = initialContext(info.state);
-    this.checkout = checkoutHome(info.cwd) ?? deps.projectHome?.(info.cwd) ?? null;
+    this.checkout = info.machine ? null : checkoutHome(info.cwd) ?? deps.projectHome?.(info.cwd) ?? null;
   }
 
   get id() { return this.info.id; }
@@ -258,6 +270,14 @@ export class Session {
     return !!this.process?.alive && (this.context.state === 'starting' || this.context.state === 'work' || this.context.state === 'perm');
   }
 
+  /** False while the remote machine it runs on is not connected: nothing can be written to its process. */
+  private get reachable() { return this.deps.reachable?.() ?? true; }
+
+  /** Throws when its remote machine is not connected, saying so (`text`). */
+  private checkReachable(text: string) {
+    if (!this.reachable) throw new Error(text);
+  }
+
   /**
    * A message from the user. During a turn it waits in the queue (the user sees it, can take it back, or interrupt the
    * turn to send it at once with sendNow); it leaves when the turn ends. Otherwise it leaves now, after anything still queued.
@@ -271,6 +291,8 @@ export class Session {
     if (files.length) this.queuedFiles.set(id, files);
     this.info.queued = [...(this.info.queued ?? []), { id, text: clean, ...(images.length ? { images: images.length } : {}), ...(files.length ? { files: files.length } : {}) }];
     if (this.busy || this.preparing || this.paused) { this.publish(); return; }
+    // its machine is offline: the message waits in the queue, and leaves once the machine is back (reconnected)
+    if (!this.reachable) { this.publish(); throw new Error(st.machines.queuedOffline); }
     this.sendQueued();
   }
 
@@ -429,6 +451,7 @@ export class Session {
     // its folder is being made or moved: the queue leaves once it is done
     if (this.preparing) return;
     if (this.paused) { this.resumeAfterLimit(); return; }
+    this.checkReachable(st.machines.queuedOffline);
     if (!this.busy) { this.sendQueued(); return; }
     this.interrupt();
     // an interrupt with no turn to stop (the session looked busy, Claude Code was waiting) never ends one: the queue
@@ -440,7 +463,7 @@ export class Session {
   /** Sends the oldest queued messages as one: the plain ones together, a slash command alone (it must come first). */
   private sendQueued() {
     const queued = this.info.queued ?? [];
-    if (!queued.length || this.paused) return;
+    if (!queued.length || this.paused || !this.reachable) return;
     const isCommand = (message: { text: string }) => message.text.startsWith('/');
     const firstCommand = queued.findIndex(isCommand);
     const count = firstCommand === 0 ? 1 : firstCommand === -1 ? queued.length : firstCommand;
@@ -532,6 +555,61 @@ export class Session {
     if (this.deps.liveCount() >= this.deps.maxLive) throw new Error(st.sessions.tooMany(this.deps.maxLive));
     const cwd = this.deps.allowedDirectory(this.info.cwd);
     if (!cwd) throw new Error(st.sessions.folderGone);
+    this.connect(cwd, (handlers) => this.deps.spawnProcess(
+      { cwd, sessionId: this.conversationId, resume: this.info.resumable, model: this.info.model, ...(this.info.effort ? { effort: this.info.effort } : {}), ...(this.info.ultracode ? { ultracode: true } : {}), ...(this.info.fastMode ? { fastMode: true } : {}), permissionMode: this.info.permissionMode, name: this.info.name, ...this.deps.identity?.(), ...(this.info.untrusted ? { untrusted: true } : {}), ...(this.deps.claudeSettings ? { settings: this.deps.claudeSettings() } : {}), ...(this.deps.promptSuggestions?.() && !this.info.trigger ? { promptSuggestions: true } : {}), ...(this.info.forkOf ? { forkOf: this.info.forkOf } : {}), ...(this.info.worktree ? { worktree: this.info.worktree } : {}), ...(this.info.role ? { agent: this.info.role } : {}), ...(this.info.trigger ? { run: true } : {}), ...(this.info.allowedTools?.length ? { allowedTools: this.info.allowedTools } : {}), ...(this.info.restrict ? { restrict: this.info.restrict } : {}), ...(this.deps.hidden?.length ? { hidden: this.deps.hidden } : {}) },
+      handlers,
+    ));
+  }
+
+  /**
+   * Follows again the process its remote machine kept running while Open Space was away (attachRemote, after the
+   * machine's welcome): what it wrote meanwhile comes through the normalizer like anything else, and the requests still
+   * waiting are asked again by its daemon (`again`), as the ones the thread already shows.
+   */
+  adopt(attach: (handlers: ProcessHandlers) => SessionProcess) {
+    if (this.process?.alive) return;
+    const { events } = this.deps.log.since(0);
+    this.askedBefore = openAsks(events);
+    this.connect(this.info.cwd, attach, openCalls(events));
+    if (this.busy) this.publish();
+    else this.apply({ type: 'attach' });
+    if (this.context.state === 'wait') this.armIdleTimer();
+  }
+
+  /** Its remote machine is connected again: what waited in the queue meanwhile leaves, unless a turn runs. */
+  reconnected() {
+    if (this.busy || this.preparing || !this.info.queued?.length) return;
+    try {
+      this.sendQueued();
+    } catch (error) {
+      // refused (too many sessions alive, its folder out of the machine's roots): the queue stays, and the thread says why
+      this.record({ k: 'note', text: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  /** Its remote machine has no process for it any more (it restarted while Open Space was away). */
+  lost() {
+    if (this.process?.alive || !RUNNING_STATES.has(this.context.state)) return;
+    this.askedBefore = openAsks(this.deps.log.since(0).events);
+    this.cancelRequests();
+    this.endLost();
+  }
+
+  /** The process went with its machine's restart: the session waits, with an error in the thread; its conversation goes on with --resume. */
+  private endLost() {
+    this.record({ k: 'error', message: st.machines.lost });
+    this.apply({ type: 'exit', reason: 'idle' }, st.machines.lost);
+  }
+
+  /**
+   * Puts a process behind the session: its stream goes through a new normalizer, its end to onExit. `make` starts it, or
+   * follows it (adopt), with the tool calls the thread shows as still running (`calls`), whose results are still to come.
+   */
+  private connect(cwd: string, make: (handlers: ProcessHandlers) => SessionProcess, calls: Iterable<OpenCall> = []) {
+    // a remote machine's paths are POSIX, whatever this computer is
+    const paths = this.info.machine ? path.posix : path;
+    // set before `make`: the requests a remote process kept come at once, and are described in their folder
+    this.folder = cwd;
     const normalizer = new Normalizer({
       emit: (ev) => this.onEvent(ev),
       onInit: (init) => this.onInit(init),
@@ -552,44 +630,65 @@ export class Session {
       onSchedule: (change) => this.onSchedule(change),
       onLimitHit: (hit) => this.onLimitHit(hit),
       onContext: ({ used, max }) => { this.info.context = { used: used ?? this.info.context?.used ?? 0, max: max ?? this.info.context?.max ?? 0 }; },
-      onFiles: (who, caption, files, display) => this.onEvent({
+      onFiles: (who, caption, files, display) => this.keepFiles(files.map((file) => file.path), (copies) => this.onEvent({
         k: 'files', who, ...(caption.trim() ? { caption: caption.slice(0, 2000) } : {}),
-        files: files.map((file) => {
-          const stored = this.deps.copyFile?.(file.path) ?? null;
+        files: files.map((file, index) => {
+          const stored = copies[index];
           const extension = stored?.split('.').pop();
           // a page is previewed unless Claude sent it as a mere attachment ('attach'); an SVG is a picture
           return {
-            title: path.basename(file.path), stored, image: file.image || extension === 'svg', size: file.size,
+            title: paths.basename(file.path), stored, image: file.image || extension === 'svg', size: file.size,
             ...(extension === 'html' && display !== 'attach' ? { page: true as const } : {}),
             ...(extension && VIDEO_EXTENSIONS.has(extension) && display !== 'attach' ? { video: true as const } : {}),
           };
         }),
+      })),
+      onArtifact: (who, artifact) => this.keepFiles([artifact.path], ([stored]) => {
+        const shown = (bundle: string | null) => this.onEvent({ k: 'artifact', who, title: artifact.title || paths.basename(artifact.path), url: artifact.url, stored, ...(bundle ? { bundle } : {}) });
+        const bundle = stored && Object.keys(artifact.files).length ? this.deps.bundlePage?.(stored, artifact.files) ?? null : null;
+        if (bundle instanceof Promise) void bundle.then(shown);
+        else shown(bundle);
       }),
-      onArtifact: (who, artifact) => {
-        const stored = this.deps.copyFile?.(artifact.path) ?? null;
-        const bundle = stored && Object.keys(artifact.files).length ? this.deps.bundlePage?.(stored, artifact.files) : null;
-        this.onEvent({ k: 'artifact', who, title: artifact.title || path.basename(artifact.path), url: artifact.url, stored, ...(bundle ? { bundle } : {}) });
-      },
       names: this.subagentNames,
       peerName: this.deps.peerName,
-      agentLaunch: (agentId) => agentLaunch(cwd, this.conversationId, agentId),
+      // a sub-agent's launch is read in Claude Code's transcripts on this computer: a remote machine's are not here
+      ...(this.info.machine ? {} : { agentLaunch: (agentId: string) => agentLaunch(cwd, this.conversationId, agentId) }),
       cwd,
+      paths,
     });
-    const handle: ProcessHandle = this.deps.spawnProcess(
-      { cwd, sessionId: this.conversationId, resume: this.info.resumable, model: this.info.model, ...(this.info.effort ? { effort: this.info.effort } : {}), ...(this.info.ultracode ? { ultracode: true } : {}), ...(this.info.fastMode ? { fastMode: true } : {}), permissionMode: this.info.permissionMode, name: this.info.name, ...this.deps.identity?.(), ...(this.info.untrusted ? { untrusted: true } : {}), ...(this.deps.claudeSettings ? { settings: this.deps.claudeSettings() } : {}), ...(this.deps.promptSuggestions?.() && !this.info.trigger ? { promptSuggestions: true } : {}), ...(this.info.forkOf ? { forkOf: this.info.forkOf } : {}), ...(this.info.worktree ? { worktree: this.info.worktree } : {}), ...(this.info.role ? { agent: this.info.role } : {}), ...(this.info.trigger ? { run: true } : {}), ...(this.info.allowedTools?.length ? { allowedTools: this.info.allowedTools } : {}), ...(this.info.restrict ? { restrict: this.info.restrict } : {}), ...(this.deps.hidden?.length ? { hidden: this.deps.hidden } : {}) },
-      {
-        onMessage: (message) => {
-          if (this.process !== handle) return; // a previous process still talking
-          const refused = normalizer.handle(message);
-          if (refused) handle.refuseControl(refused);
-        },
-        onExit: (exit) => this.onExit(handle, exit.code, exit.signal, exit.stderr),
+    normalizer.knowCalls(calls);
+    // undefined while `make` runs: what a remote process kept for the session may come at once, and is its own
+    let handle: SessionProcess | undefined;
+    // what is refused before `make` returned goes out once it has
+    const refusedEarly: string[] = [];
+    handle = make({
+      onMessage: (message) => {
+        if (handle !== undefined && this.process !== handle) return; // a previous process still talking
+        const refused = normalizer.handle(message);
+        if (refused && handle) handle.refuseControl(refused);
+        else if (refused) refusedEarly.push(refused);
+        // where its machine resumes it from after a restart, saved soon (the lines up to it are acked: never sent again)
+        if (handle?.lastSeq !== undefined && handle.lastSeq !== this.info.remoteSeq) {
+          this.info.remoteSeq = handle.lastSeq;
+          this.deps.persist();
+        }
       },
-    );
+      onExit: (exit) => { if (handle) this.onExit(handle, exit); },
+    });
+    for (const refused of refusedEarly) handle.refuseControl(refused);
     this.normalizer = normalizer;
-    this.folder = cwd;
     this.stopRequest = null;
     this.process = handle;
+  }
+
+  /**
+   * Copies of the files Claude sent (copyFile), then `then` with their stored names (null: not kept): at once for this
+   * computer's, once read through its machine for a remote session's.
+   */
+  private keepFiles(paths: readonly string[], then: (stored: (string | null)[]) => void) {
+    const copies = paths.map((file) => this.deps.copyFile?.(file) ?? null);
+    if (copies.some((copy) => copy instanceof Promise)) void Promise.all(copies).then(then);
+    else then(copies as (string | null)[]);
   }
 
   /** A context use found on disk, kept unless the session reported one meanwhile. */
@@ -856,12 +955,20 @@ export class Session {
   }
 
   private onRequest(request: ToolRequest) {
+    // asked again by a remote machine's daemon (`again`, after the link came back): it is waiting already
+    if (this.requests.has(request.requestId)) return;
     const ask = describeRequest(request, this.folder);
     const prompt: PermissionPrompt = { requestId: ask.requestId, who: ask.who, tool: ask.tool, detail: ask.detail, canAlways: ask.canAlways, ...(ask.always ? { always: ask.always } : {}), ...(ask.questions ? { questions: ask.questions } : {}) };
     this.requests.set(request.requestId, { input: request.input, suggestions: request.suggestions, prompt });
-    this.record(ask);
+    this.raise(ask, ask.questions ? 'question' : 'permission');
+  }
+
+  /** A request now waiting: in the thread and told to the user, unless the thread shows it already (askedBefore). */
+  private raise(ask: Extract<OfficeEvent, { k: 'ask' }>, kind: AttentionKind) {
+    const known = this.askedBefore.delete(ask.requestId);
+    if (!known) this.record(ask);
     this.apply({ type: 'permission_requested' });
-    this.deps.onAttention?.(ask.questions ? 'question' : 'permission', this.snapshot());
+    if (!known) this.deps.onAttention?.(kind, this.snapshot());
   }
 
   /**
@@ -878,10 +985,9 @@ export class Session {
       multiSelect: false,
     }));
     const prompt: PermissionPrompt = { requestId: request.requestId, who: 'chef', tool: request.server, detail, canAlways: false, ...(questions.length ? { questions, declinable: true } : {}) };
+    if (this.requests.has(request.requestId)) return;
     this.requests.set(request.requestId, { input: {}, suggestions: [], prompt, fields: request.fields });
-    this.record({ k: 'ask', ...prompt });
-    this.apply({ type: 'permission_requested' });
-    this.deps.onAttention?.(questions.length ? 'question' : 'permission', this.snapshot());
+    this.raise({ k: 'ask', ...prompt }, questions.length ? 'question' : 'permission');
   }
 
   /** Removes one request (answered or withdrawn) and records how it ended. */
@@ -898,6 +1004,9 @@ export class Session {
       request.given?.(null);
     }
     this.requests.clear();
+    // shown before a restart, never asked again by the machine: gone too
+    for (const requestId of this.askedBefore) this.record({ k: 'ask_done', requestId, allow: false, cancelled: true });
+    this.askedBefore.clear();
   }
 
   /**
@@ -962,7 +1071,7 @@ export class Session {
    */
   autoCompact(command: string): boolean {
     const idle = this.context.state === 'wait' || (this.info.resting === true && (this.context.state === 'closed' || this.context.state === 'done'));
-    if (!idle || this.busy || this.preparing || this.stopRequest || this.autoCompaction || !this.info.resumable || this.info.queued?.length || this.info.subagents.length || this.info.background) return false;
+    if (!idle || this.busy || this.preparing || this.stopRequest || this.autoCompaction || !this.info.resumable || this.info.queued?.length || this.info.subagents.length || this.info.background || !this.reachable) return false;
     const hadProcess = !!this.process?.alive;
     if (!hadProcess) this.startProcess();
     this.autoCompaction = { resting: this.info.resting === true, hadProcess, compacted: false };
@@ -1073,16 +1182,24 @@ export class Session {
   }
 
   private pending(requestId: string): PendingRequest {
+    // nothing is written while its machine is offline: the request stays open, to answer once it is back (and before
+    // the machine's welcome after a restart, when the session has no process yet, it is not gone either)
+    this.checkReachable(st.machines.answerOffline);
     const request = this.requests.get(requestId);
     if (!this.process?.alive || !request) throw new Error(st.sessions.requestGone);
     return request;
+  }
+
+  /** A reply the process could not take (its machine went offline meanwhile): told, and the request stays open. */
+  private written(done: boolean, why: string = st.machines.answerOffline) {
+    if (!done) throw new Error(why);
   }
 
   answer(requestId: string, decision: PermissionDecision) {
     const request = this.pending(requestId);
     if (request.fields) {
       if (decision !== 'deny' && request.prompt.questions) throw new Error(st.sessions.questionNotYesNo);
-      this.process!.answerElicitation(requestId, decision === 'deny' ? { action: 'decline' } : { action: 'accept', content: {} });
+      this.written(this.process!.answerElicitation(requestId, decision === 'deny' ? { action: 'decline' } : { action: 'accept', content: {} }));
       this.settle(requestId, { k: 'ask_done', requestId, allow: decision !== 'deny' });
       return;
     }
@@ -1093,11 +1210,11 @@ export class Session {
       this.settle(requestId, { k: 'ask_done', requestId, allow: false });
       return;
     }
-    if (decision === 'deny') this.process!.answerPermission(requestId, { allow: false });
+    if (decision === 'deny') this.written(this.process!.answerPermission(requestId, { allow: false }));
     else {
       // "always" sends back the rules Claude Code suggested, scoped to this session only (nothing is written to settings files)
       const updates = decision === 'always' ? request.suggestions.map((suggestion) => ({ ...suggestion, destination: 'session' })) : [];
-      this.process!.answerPermission(requestId, { allow: true, input: request.input, updates });
+      this.written(this.process!.answerPermission(requestId, { allow: true, input: request.input, updates }));
     }
     this.settle(requestId, { k: 'ask_done', requestId, allow: decision !== 'deny' });
   }
@@ -1110,18 +1227,19 @@ export class Session {
     if (Object.keys(kept).length === 0) throw new Error(st.sessions.chooseAnswer);
     if (request.fields) {
       const content = elicitationContent(request.fields, request.prompt.questions, kept);
-      this.process!.answerElicitation(requestId, { action: 'accept', content });
+      this.written(this.process!.answerElicitation(requestId, { action: 'accept', content }));
       this.settle(requestId, { k: 'ask_done', requestId, allow: true });
       return;
     }
-    this.process!.answerPermission(requestId, { allow: true, input: { ...request.input, answers: kept }, updates: [] });
+    this.written(this.process!.answerPermission(requestId, { allow: true, input: { ...request.input, answers: kept }, updates: [] }));
     this.settle(requestId, { k: 'ask_done', requestId, allow: true });
   }
 
   interrupt() {
     if (!this.process?.alive || (this.context.state !== 'work' && this.context.state !== 'perm')) return;
+    this.checkReachable(st.machines.actionOffline);
+    this.written(this.process.interrupt(), st.machines.actionOffline);
     this.interrupted = true;
-    this.process.interrupt();
   }
 
   /**
@@ -1285,6 +1403,8 @@ export class Session {
     this.clearIdleTimer();
     await this.stopShells();
     if (!this.process?.alive) return;
+    // on a remote machine it goes on under the daemon: Open Space only lets go of it (remoteSeq is saved with it)
+    if (this.info.machine) return;
     const waiting = this.context.state === 'wait';
     this.stopRequest = waiting ? { reason: 'idle', note: st.sessions.stopped.released } : { reason: 'closed', note: st.sessions.stopped.serverStopped };
     await this.process.stop(waiting ? 500 : 0);
@@ -1308,8 +1428,10 @@ export class Session {
     this.idleTimer = null;
   }
 
-  private onExit(handle: ProcessHandle, code: number | null, signal: NodeJS.Signals | null, stderr: string) {
+  private onExit(handle: SessionProcess, exit: ExitInfo) {
     if (this.process !== handle) return;
+    const { code, signal, stderr } = exit;
+    if (handle.lastSeq !== undefined) this.info.remoteSeq = handle.lastSeq;
     this.clearIdleTimer();
     if (this.emptyResult) clearTimeout(this.emptyResult);
     this.emptyResult = null;
@@ -1334,11 +1456,17 @@ export class Session {
     this.stopRequest = null;
     if (requested) {
       this.apply({ type: 'exit', reason: requested.reason }, requested.note);
-      if (requested.reason === 'closed') this.deps.onTurnEnd?.(this.snapshot(), 'exited');
+      if (requested.reason === 'closed') {
+        this.deps.onClosed?.();
+        this.deps.onTurnEnd?.(this.snapshot(), 'exited');
+      }
       requested.after?.();
       return;
     }
-    if (code === 0 && signal === null) this.apply({ type: 'exit', reason: 'clean' }, st.sessions.stopped.ended);
+    // its machine's daemon let it go at rest while Open Space was away: as its own idle release
+    if (exit.released) { this.apply({ type: 'exit', reason: 'idle' }, st.sessions.stopped.idle); return; }
+    if (exit.lost) this.endLost();
+    else if (code === 0 && signal === null) this.apply({ type: 'exit', reason: 'clean' }, st.sessions.stopped.ended);
     else {
       const message = stderr.split('\n').map((line) => line.trim()).filter(Boolean).slice(-3).join(' ')
         || (signal ? st.sessions.killed(signal) : st.sessions.exited(code));
@@ -1348,6 +1476,30 @@ export class Session {
     }
     this.deps.onTurnEnd?.(this.snapshot(), 'exited');
   }
+}
+
+const RUNNING_STATES: ReadonlySet<SessionState> = new Set(['starting', 'work', 'perm']);
+
+/** The requests a thread shows as asked and not answered (nor withdrawn). */
+function openAsks(events: readonly LoggedEvent[]): Set<string> {
+  const open = new Set<string>();
+  for (const { ev } of events) {
+    if (ev.k === 'ask') open.add(ev.requestId);
+    else if (ev.k === 'ask_done') open.delete(ev.requestId);
+  }
+  return open;
+}
+
+type OpenCall = { who: string; id: string; tool: string };
+
+/** The tool calls a thread shows as started and not ended. */
+function openCalls(events: readonly LoggedEvent[]): OpenCall[] {
+  const open = new Map<string, OpenCall>();
+  for (const { ev } of events) {
+    if (ev.k === 'act') open.set(ev.id, { who: ev.who, id: ev.id, tool: ev.tool });
+    else if (ev.k === 'act_done') open.delete(ev.id);
+  }
+  return [...open.values()];
 }
 
 export function newSessionInfo(fields: Pick<SessionInfo, 'id' | 'name' | 'cwd' | 'model' | 'permissionMode'>, now: number): StoredInfo {

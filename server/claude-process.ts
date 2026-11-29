@@ -3,6 +3,7 @@
 //   - it writes everything it does, and asks for permissions with control_request messages.
 // The process leads its own process group, so stopping it also stops the commands its Bash tool started.
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -347,7 +348,15 @@ export function parseCatalog(response: Json): Catalog {
   return { commands, models };
 }
 
-export interface ExitInfo { code: number | null; signal: NodeJS.Signals | null; stderr: string }
+export interface ExitInfo {
+  code: number | null;
+  signal: NodeJS.Signals | null;
+  stderr: string;
+  /** a remote machine's daemon stopped it at rest while Open Space was away (as an idle release); never set for a local process */
+  released?: boolean;
+  /** a remote machine's daemon found it gone when it started again (the machine restarted); never set for a local process */
+  lost?: boolean;
+}
 
 export interface ProcessHandlers {
   onMessage: (message: Json) => void;
@@ -364,10 +373,11 @@ export interface ProcessHandle {
   readonly alive: boolean;
   /** a user message: its text (may be empty when pictures go alone) and its pictures */
   send: (text: string, images?: readonly ImageUpload[]) => boolean;
-  answerPermission: (requestId: string, answer: PermissionAnswer) => void;
-  answerElicitation: (requestId: string, answer: ElicitationAnswer) => void;
-  refuseControl: (requestId: string) => void;
-  interrupt: () => void;
+  /** These four return false when nothing could be written: the process is gone, or its remote machine is not connected. */
+  answerPermission: (requestId: string, answer: PermissionAnswer) => boolean;
+  answerElicitation: (requestId: string, answer: ElicitationAnswer) => boolean;
+  refuseControl: (requestId: string) => boolean;
+  interrupt: () => boolean;
   /** A control request of ours (Remote Control, the MCP servers, the context…): resolves with Claude Code's answer. */
   control: (request: Json) => Promise<Json>;
   /** Ends stdin, then SIGTERM to the process group after `graceMs`, SIGKILL 3 s later. Resolves once the process is gone. */
@@ -377,6 +387,77 @@ export interface ProcessHandle {
 export type ProcessFactory = (launch: LaunchOptions, handlers: ProcessHandlers) => ProcessHandle;
 
 const KILL_AFTER_TERM_MS = 3000;
+
+/**
+ * The variables every session's `claude` gets on top of its environment, here or on a remote machine:
+ * - CLAUDE_CODE_ATTACHMENTS_BY_PATH gives Claude its SendUserFile tool and has it hand the files' paths over instead of
+ *   uploading them (checked with 2.1.302): Open Space shows them in the thread (see Normalizer and Session.onFiles);
+ * - auto-compact turned off in Claude Code's own /config is kept in ~/.claude.json, which wins over --settings: the
+ *   variable turns it off whatever that file says.
+ */
+export function launchVariables(launch: Pick<LaunchOptions, 'promptSuggestions' | 'settings'>): Record<string, string> {
+  return { CLAUDE_CODE_ATTACHMENTS_BY_PATH: '1', ...(launch.promptSuggestions ? { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: '1' } : {}), ...(launch.settings?.autoCompactEnabled === false ? { DISABLE_AUTO_COMPACT: '1' } : {}) };
+}
+
+/** The stream-json lines a session's stdin takes, the same for a local process and a remote one (server/remote-process.ts). */
+export const stdinPayloads = {
+  user(text: string, images: readonly ImageUpload[] = []): Json {
+    const content = [
+      ...(text ? [{ type: 'text', text }] : []),
+      ...images.map(({ mediaType, data }) => ({ type: 'image', source: { type: 'base64', media_type: mediaType, data } })),
+    ];
+    return { type: 'user', message: { role: 'user', content } };
+  },
+  permission(requestId: string, answer: PermissionAnswer): Json {
+    const response = answer.allow
+      ? { behavior: 'allow', updatedInput: answer.input, ...(answer.updates.length ? { updatedPermissions: answer.updates } : {}) }
+      : { behavior: 'deny', message: 'The user denied this action. Do something else, or ask them.' };
+    return { type: 'control_response', response: { subtype: 'success', request_id: requestId, response } };
+  },
+  elicitation: (requestId: string, answer: ElicitationAnswer): Json => ({ type: 'control_response', response: { subtype: 'success', request_id: requestId, response: answer } }),
+  /** A control request we do not handle: answered at once so Claude Code does not wait for nothing. */
+  refusal: (requestId: string): Json => ({ type: 'control_response', response: { subtype: 'error', request_id: requestId, error: 'Not supported by Open Space' } }),
+  interrupt: (): Json => ({ type: 'control_request', request_id: `interrupt-${Date.now()}`, request: { subtype: 'interrupt' } }),
+};
+
+/** Our own control requests (Remote Control, the MCP servers, the context…) waiting for their control_response, by request id. */
+export class ControlReplies {
+  private requests = 0;
+  /** random per instance: an answer journaled for an earlier process or hub (a remote machine's replay) never settles a new request */
+  private prefix = randomBytes(6).toString('hex');
+  private replies = new Map<string, { resolve: (response: Json) => void; reject: (error: Error) => void }>();
+
+  /** Writes `request` with `write`; rejects at once when it could not be written. */
+  ask(request: Json, write: (payload: Json) => boolean): Promise<Json> {
+    const requestId = `${asString(request.subtype)}-${this.prefix}-${++this.requests}`;
+    return new Promise((resolve, reject) => {
+      this.replies.set(requestId, { resolve, reject });
+      if (!write({ type: 'control_request', request_id: requestId, request })) {
+        this.replies.delete(requestId);
+        reject(new Error(st.process.stopped));
+      }
+    });
+  }
+
+  /** Settles the request a stream message answers; false when it is not the answer to one of ours. */
+  settle(message: Json): boolean {
+    if (message.type !== 'control_response') return false;
+    const response = asJson(message.response);
+    const requestId = asString(response.request_id);
+    const reply = this.replies.get(requestId);
+    if (!reply) return false;
+    this.replies.delete(requestId);
+    if (response.subtype === 'success') reply.resolve(asJson(response.response));
+    else reply.reject(new Error(asString(response.error) || st.process.refused));
+    return true;
+  }
+
+  /** The process is gone: nothing will answer. */
+  rejectAll() {
+    for (const { reject } of this.replies.values()) reject(new Error(st.process.stopped));
+    this.replies.clear();
+  }
+}
 
 export function createProcessFactory(binary: ClaudeBinary, environment: NodeJS.ProcessEnv): ProcessFactory {
   return (launch, handlers) => new ClaudeProcess(binary, environment, launch, handlers);
@@ -388,27 +469,18 @@ class ClaudeProcess implements ProcessHandle {
   private exited = false;
   private exitWaiters: (() => void)[] = [];
   private handlers: ProcessHandlers;
-  /** our own control requests waiting for their control_response, by request id (`requests` numbers them) */
-  private requests = 0;
-  private replies = new Map<string, { resolve: (response: Json) => void; reject: (error: Error) => void }>();
+  private replies = new ControlReplies();
 
   constructor(binary: ClaudeBinary, environment: NodeJS.ProcessEnv, launch: LaunchOptions, handlers: ProcessHandlers) {
     this.handlers = handlers;
-    // CLAUDE_CODE_ATTACHMENTS_BY_PATH gives Claude its SendUserFile tool and has it hand the files' paths over instead of
-    // uploading them (checked with 2.1.302): Open Space shows them in the thread (see Normalizer and Session.onFiles)
-    // auto-compact turned off in Claude Code's own /config is kept in ~/.claude.json, which wins over --settings: the
-    // variable turns it off whatever that file says
-    const env = { ...environment, ...launch.env, CLAUDE_CODE_ATTACHMENTS_BY_PATH: '1', ...(launch.promptSuggestions ? { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: '1' } : {}), ...(launch.settings?.autoCompactEnabled === false ? { DISABLE_AUTO_COMPACT: '1' } : {}) };
+    const env = { ...environment, ...launch.env, ...launchVariables(launch) };
     const child = spawn(...claudeCommand(binary.path, buildClaudeArgs(launch)), { cwd: launch.cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true });
     this.child = child;
     readline.createInterface({ input: child.stdout }).on('line', (line) => {
       if (!line.trim()) return;
       let message: unknown;
       try { message = JSON.parse(line); } catch { return; }
-      if (!isJson(message)) return;
-      const reply = message.type === 'control_response' ? this.replies.get(asString(asJson(message.response).request_id)) : undefined;
-      if (reply) this.settleReply(asJson(message.response), reply);
-      else handlers.onMessage(message);
+      if (isJson(message) && !this.replies.settle(message)) handlers.onMessage(message);
     });
     child.stderr.on('data', (chunk: Buffer) => { this.stderr = (this.stderr + chunk.toString()).slice(-4000); });
     // "close" fires once the output has been fully read (unlike "exit")
@@ -425,8 +497,7 @@ class ClaudeProcess implements ProcessHandle {
     this.exited = true;
     // whatever the Bash tool left running in the group goes with its parent
     this.signalGroup('SIGTERM');
-    for (const { reject } of this.replies.values()) reject(new Error(st.process.stopped));
-    this.replies.clear();
+    this.replies.rejectAll();
     this.handlers.onExit({ code, signal, stderr: this.stderr });
     for (const resolve of this.exitWaiters.splice(0)) resolve();
   }
@@ -437,50 +508,12 @@ class ClaudeProcess implements ProcessHandle {
     return true;
   }
 
-  send(text: string, images: readonly ImageUpload[] = []) {
-    const content = [
-      ...(text ? [{ type: 'text', text }] : []),
-      ...images.map(({ mediaType, data }) => ({ type: 'image', source: { type: 'base64', media_type: mediaType, data } })),
-    ];
-    return this.write({ type: 'user', message: { role: 'user', content } });
-  }
-
-  answerPermission(requestId: string, answer: PermissionAnswer) {
-    const response = answer.allow
-      ? { behavior: 'allow', updatedInput: answer.input, ...(answer.updates.length ? { updatedPermissions: answer.updates } : {}) }
-      : { behavior: 'deny', message: 'The user denied this action. Do something else, or ask them.' };
-    this.write({ type: 'control_response', response: { subtype: 'success', request_id: requestId, response } });
-  }
-
-  answerElicitation(requestId: string, answer: ElicitationAnswer) {
-    this.write({ type: 'control_response', response: { subtype: 'success', request_id: requestId, response: answer } });
-  }
-
-  /** A control request we do not handle: answered at once so Claude Code does not wait for nothing. */
-  refuseControl(requestId: string) {
-    this.write({ type: 'control_response', response: { subtype: 'error', request_id: requestId, error: 'Not supported by Open Space' } });
-  }
-
-  interrupt() {
-    this.write({ type: 'control_request', request_id: `interrupt-${Date.now()}`, request: { subtype: 'interrupt' } });
-  }
-
-  control(request: Json): Promise<Json> {
-    const requestId = `${asString(request.subtype)}-${++this.requests}`;
-    return new Promise((resolve, reject) => {
-      this.replies.set(requestId, { resolve, reject });
-      if (!this.write({ type: 'control_request', request_id: requestId, request })) {
-        this.replies.delete(requestId);
-        reject(new Error(st.process.stopped));
-      }
-    });
-  }
-
-  private settleReply(response: Json, reply: { resolve: (response: Json) => void; reject: (error: Error) => void }) {
-    this.replies.delete(asString(response.request_id));
-    if (response.subtype === 'success') reply.resolve(asJson(response.response));
-    else reply.reject(new Error(asString(response.error) || st.process.refused));
-  }
+  send(text: string, images: readonly ImageUpload[] = []) { return this.write(stdinPayloads.user(text, images)); }
+  answerPermission(requestId: string, answer: PermissionAnswer) { return this.write(stdinPayloads.permission(requestId, answer)); }
+  answerElicitation(requestId: string, answer: ElicitationAnswer) { return this.write(stdinPayloads.elicitation(requestId, answer)); }
+  refuseControl(requestId: string) { return this.write(stdinPayloads.refusal(requestId)); }
+  interrupt() { return this.write(stdinPayloads.interrupt()); }
+  control(request: Json): Promise<Json> { return this.replies.ask(request, (payload) => this.write(payload)); }
 
   private signalGroup(signal: NodeJS.Signals) {
     const pid = this.child.pid;

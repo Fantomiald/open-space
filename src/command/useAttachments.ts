@@ -32,9 +32,11 @@ async function uploadFile(file: File): Promise<string> {
 
 /**
  * The files waiting to go with the next message: added by pasting into the field, dropping on `dropTarget`'s element,
- * or picking them. `preparing`: pictures still being shrunk or files still being uploaded (the message waits for them).
+ * or picking them. `imagesOnly`: only pictures are taken (a session on a remote machine has no folder here to give files to). `preparing`: pictures still being shrunk or files still being uploaded (the message waits for them).
  */
-export function useAttachments() {
+export function useAttachments(imagesOnly = false) {
+  const picturesOnly = useRef(imagesOnly);
+  picturesOnly.current = imagesOnly;
   const [items, setItems] = useState<Attachment[]>([]);
   const [preparing, setPreparing] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -49,18 +51,19 @@ export function useAttachments() {
     const settle = (work: Promise<Attachment>, name: string) => {
       setPreparing((value) => value + 1);
       work
-        .then((item) => setItems((list) => [...list, item].sort((a, b) => a.id - b.id)))
+        .then((item) => { if (item.kind === 'file' && picturesOnly.current) return; setItems((list) => [...list, item].sort((a, b) => a.id - b.id)); })
         .catch(() => toast('error', words.unreadable(name)))
         .finally(() => setPreparing((value) => value - 1));
     };
     const pictures = files.filter(isPicture);
-    const others = files.filter((file) => !isPicture(file));
+    const others = imagesOnly ? [] : files.filter((file) => !isPicture(file));
+    if (imagesOnly && pictures.length < files.length) toast('error', t.machines.imagesOnly);
     const pictureRoom = Math.max(0, MAX_IMAGES - counts.current.images);
     if (pictures.length > pictureRoom) toast('error', words.tooMany(MAX_IMAGES));
     for (const file of pictures.slice(0, pictureRoom)) {
       const id = ++nextId;
       // a picture the browser can't decode (a camera RAW like .dng) still goes, as a file
-      const asFile = () => fileOf(file, id);
+      const asFile = () => (imagesOnly ? Promise.reject(new Error('not a picture')) : fileOf(file, id));
       settle(prepareImage(file).then((upload): Attachment => ({ id, kind: 'image', name: file.name || words.screenshotName, preview: URL.createObjectURL(file), upload }), asFile), file.name);
     }
     const fileRoom = Math.max(0, MAX_FILES - counts.current.files);
@@ -70,7 +73,7 @@ export function useAttachments() {
       const id = ++nextId;
       settle(fileOf(file, id), file.name);
     }
-  }, [toast]);
+  }, [toast, imagesOnly]);
 
   const remove = useCallback((id: number) => setItems((list) => list.filter((item) => {
     if (item.id === id) release(item);
@@ -82,6 +85,15 @@ export function useAttachments() {
   const shown = useRef(items);
   shown.current = items;
   useEffect(() => () => { for (const item of shown.current) release(item); }, []);
+
+  /** Takes the files off and keeps the pictures (the session moved to a machine that takes pictures only), saying so when there were any. */
+  const dropFiles = useCallback(() => {
+    const dropped = shown.current.filter((item) => item.kind === 'file');
+    if (!dropped.length) return;
+    for (const item of dropped) release(item);
+    setItems((list) => list.filter((item) => item.kind === 'image'));
+    toast('info', t.machines.filesDropped);
+  }, [toast]);
 
   /** Pasting a screenshot or a copied file attaches it; pasting text stays ordinary. */
   const onPaste = useCallback((event: ClipboardEvent) => {
@@ -109,7 +121,7 @@ export function useAttachments() {
     items,
     uploads: items.flatMap((item) => (item.kind === 'image' ? [item.upload] : [])),
     files: items.flatMap((item) => (item.kind === 'file' ? [item.uploadId] : [])),
-    preparing: preparing > 0, dragging, add, remove, clear, onPaste, dropTarget,
+    preparing: preparing > 0, dragging, add, remove, clear, dropFiles, onPaste, dropTarget,
   };
 }
 

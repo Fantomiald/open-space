@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ModInfo } from '../../shared/mods.ts';
 import { foldQuery } from '../../shared/search.ts';
+import { remoteHas } from '../../shared/machines.ts';
 import { locale, t } from '../i18n/index.ts';
 import { defaultFolder, folderName, formatClock } from '../lib/format.ts';
 import { shownFolder } from '../state/worktrees.ts';
 import { nativeView, ownCommand, typedName, withOwnCommands } from '../state/commands.ts';
+import { commandAvailable } from '../state/machines.ts';
 import { attentionKind } from '../state/queue.ts';
 import { FILTERS, filterCounts, isCommandQuery, searchResults, type Action, type Filter, type Group, type Result } from '../state/search.ts';
 import { commandsIn, useSessions } from '../state/sessions.ts';
@@ -63,7 +65,7 @@ function PaletteContent() {
   const [target, setTarget] = useState<'selected' | 'new'>(selected ? 'selected' : 'new');
   const folderCommands = useSessions((s) => commandsIn(s, target === 'selected' ? selected?.cwd : undefined));
   const forSession = target === 'selected' && selected ? selected : undefined;
-  const commands = useMemo(() => withOwnCommands(folderCommands, !!forSession), [folderCommands, forSession]);
+  const commands = useMemo(() => withOwnCommands(folderCommands, !!forSession).filter((command) => commandAvailable(forSession?.machine, command.name)), [folderCommands, forSession]);
   const [active, setActive] = useState(0);
   const list = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -84,13 +86,14 @@ function PaletteContent() {
   const hits = threadQuery && searchResultsState?.query === threadQuery ? searchResultsState.hits : [];
   const searching = threadQuery !== '' && searchResultsState?.query !== threadQuery;
 
-  const actions = useMemo<Action[]>(() => ACTION_IDS.map((id): Action => {
+  const terminalHere = remoteHas(selected?.machine, 'terminal');
+  const actions = useMemo<Action[]>(() => ACTION_IDS.filter((id) => id !== 'terminal' || terminalHere).map((id): Action => {
     const label = id === 'sound' ? (sound ? words.actions.soundOff : words.actions.soundOn)
       : id === 'notifications' ? (notifications ? words.actions.notificationsOff : words.actions.notificationsOn) : words.actions[id];
     const more = id === 'sound' ? words.actionWords.soundOn : id === 'notifications' ? words.actionWords.notificationsOn : words.actionWords[id];
     return { id, label, words: more };
     // each mod opens or comes to the front by its name
-  }).concat(mods.map((mod) => ({ id: `${MOD_ACTION}${mod.id}`, label: mod.name, words: `mod ${mod.description}` }))), [sound, notifications, words, mods]);
+  }).concat(mods.map((mod) => ({ id: `${MOD_ACTION}${mod.id}`, label: mod.name, words: `mod ${mod.description}` }))), [sound, notifications, words, mods, terminalHere]);
   const settings = useMemo(settingEntries, []);
 
   const everything = useMemo(

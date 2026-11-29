@@ -86,7 +86,7 @@ export const settings: Dictionary['settings'] = {
     noMatch: (query: string) => `No setting for “${query}”.`,
     menu: 'Sections',
     sections: {
-      general: 'General', sessions: 'Sessions', claude: 'Claude Code', folders: 'Folders and notes', office: 'Appearance', connections: 'Automatons and connections', keys: 'Keys',
+      general: 'General', sessions: 'Sessions', claude: 'Claude Code', folders: 'Folders and notes', office: 'Appearance', connections: 'Automatons and connections', machines: 'Machines', keys: 'Keys',
       usage: 'Usage and costs', shortcuts: 'Shortcuts', about: 'About',
     },
     intros: {
@@ -96,6 +96,7 @@ export const settings: Dictionary['settings'] = {
       folders: 'Sessions can only work in these folders and their subfolders. Plus the folder of the whiteboard’s notes.',
       office: 'The windows, the pixel art room and its people.',
       connections: 'What starts sessions on its own, your chat bots and the programs that drive Open Space.',
+      machines: 'Your other computers (a Raspberry Pi, a server) where sessions keep running while this one is off.',
       keys: 'Pasted once, handed to the agents by name. Nobody sees their value, you included.',
       usage: 'What Claude Code used on this computer.',
       shortcuts: 'Everything works from the keyboard too.',

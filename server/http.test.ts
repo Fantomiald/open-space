@@ -8,7 +8,7 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import WebSocket from 'ws';
 import { createWebServer } from './http.ts';
-import { loopbackPolicy } from './security.ts';
+import { allowRelayHost, loopbackPolicy, type AccessPolicy } from './security.ts';
 
 const SECRET = 'test-secret';
 const COOKIE = `poste_session=${SECRET}`;
@@ -26,6 +26,8 @@ const hooked: string[] = [];
 let externalKey: string | null = null;
 
 /** A raw POST, with the Host and headers given (a tunnel passes its own public name as Host). */
+let policy: AccessPolicy;
+
 function rawPost(target: string, body: string, headers: Record<string, string> = {}, host = `127.0.0.1:${port}`, to = port): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
     const socket = net.connect(to, '127.0.0.1');
@@ -101,8 +103,9 @@ before(async () => {
   port = await freePort();
   hooksPort = await freePort();
   modsPort = await freePort();
+  policy = loopbackPolicy([port], SECRET);
   const created = createWebServer({
-    policy: loopbackPolicy([port], SECRET), distDir, soundsDir: path.join(base, 'sounds'), attachmentsDir: path.join(base, 'attachments'), uploadsDir: path.join(base, 'uploads'), dev: false, devPort: 5174,
+    policy, distDir, soundsDir: path.join(base, 'sounds'), attachmentsDir: path.join(base, 'attachments'), uploadsDir: path.join(base, 'uploads'), dev: false, devPort: 5174,
     onConnection: () => { connections++; }, log: () => {},
     sessionFile: (sessionId, relative) => (sessionId === 's1' ? resolveInside(distDir, relative) : null),
     hooks: async (id, token, body) => {
@@ -495,5 +498,15 @@ describe('the triggers\' webhooks and the open-space MCP server', () => {
     assert.deepEqual(JSON.parse((await rawPost('/mcp/messenger/bot00001/bot-key', '{}')).body).caller, { messenger: 'bot00001' });
     assert.equal((await rawPost('/mcp/messenger/bot00001/wrong', '{}')).status, 404);
     assert.equal((await rawPost('/mcp/messenger/bot00002/bot-key', '{}')).status, 404, 'an unknown bot');
+  });
+
+  it('lets a remote machine relay its session to the MCP server under its Host, still only with the session key', async () => {
+    // what a session on a remote machine sends to 127.0.0.1:<relayPort> there, piped here by server/machine-link.ts
+    const relayed = '127.0.0.1:41234';
+    assert.equal((await rawPost('/mcp/s1/key-of-s1', '{}', {}, relayed)).status, 403, 'not while no machine relays');
+    allowRelayHost(policy, 41234);
+    assert.equal((await rawPost('/mcp/s1/key-of-s1', '{}', {}, relayed)).status, 200);
+    assert.equal((await rawPost('/mcp/s1/key-of-s2', '{}', {}, relayed)).status, 404);
+    assert.equal((await rawPost('/mcp/s1', '{}', {}, relayed)).status, 404);
   });
 });
