@@ -388,10 +388,13 @@ const devices = new Devices({
 });
 // the sweep of idle devices, for those that nobody asks about
 setInterval(() => devices.list(), 3600_000).unref();
-/** This computer's VAPID keys (server/push.ts), made at start: without them (folder not writable) no phone gets notifications. */
+/** This computer's VAPID keys (server/push.ts), made the first time a device needs the public key (its hello, its subscription): without them (folder not writable) no phone gets notifications. */
 let vapid: VapidKeys | null = null;
-try { vapid = readOrCreateVapidKeys(path.join(config.dataDir, 'push-vapid.json')); } catch (error) { log('cannot make the notification keys', error); }
-const vapidKeys = () => { if (!vapid) throw new Error('no notification keys'); return vapid; };
+const vapidKeys = () => { vapid ??= readOrCreateVapidKeys(path.join(config.dataDir, 'push-vapid.json')); return vapid; };
+/** The same for a connection handler: null, logged, when the keys cannot be made. */
+function vapidOrNull(): VapidKeys | null {
+  try { return vapidKeys(); } catch (error) { log('cannot make the notification keys', error); return null; }
+}
 /** The notifications to the subscribed phones (server/push.ts): outgoing calls to the push services of the allowlist only. */
 const pushSender = new PushSender({
   keys: vapidKeys,
@@ -730,12 +733,13 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
   // the desktop's Settings > Devices shows when each was last seen
   if (device) broadcast(devicesMessage(), 'master');
 
+  const keys = device ? vapidOrNull() : null;
   send({
     t: 'hello', claude: claudeInfo(), roots: config.roots,
     sessions: sessions.list(), commands: sessions.getCommands(), folderCommands: sessions.getFolderCommands(), models: sessions.getModels(), quota: sessions.getQuota(), build: BUILD, crew: crew.list(),
     preferences: settings.preferences, onboarded: settings.onboarded, rootsLocked: config.rootsLocked, claudeDefaults, appUpdate,
     browsers: browsers.states(), browserAvailable: browsers.available, mods: mods.list(),
-    ...(device ? { device: { id: device.id, name: device.name, scope: deviceScope(devicePermissions()), ...(vapid ? { push: { key: vapid.publicKey, on: devices.pushOn(device.id) } } : {}) } } : {}),
+    ...(device ? { device: { id: device.id, name: device.name, scope: deviceScope(devicePermissions()), ...(keys ? { push: { key: keys.publicKey, on: devices.pushOn(device.id) } } : {}) } } : {}),
   });
   if (caller.kind === 'master') send(devicesMessage());
   checkClaudeVersion().catch((error: unknown) => log('cannot read the Claude Code version', error));
@@ -775,6 +779,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
     }
     if (message.t === 'pushSubscribe' || message.t === 'pushUnsubscribe') {
       if (caller.kind !== 'device') { send({ t: 'toast', kind: 'error', text: st.push.onlyDevice }); return; }
+      if (message.t === 'pushSubscribe') vapidOrNull();
       devices.setPush(caller.deviceId, message.t === 'pushSubscribe' ? parsePushSubscription(message.subscription) : null);
       pushChanged(caller.deviceId);
       return;

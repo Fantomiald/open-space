@@ -20,10 +20,8 @@ import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
 import { CONVERSATION_ID } from './conversations.ts';
 import { asJson, asNumber, isJson } from './json.ts';
 import { DEVICE_VIAS, deviceName, type DeviceVia } from '../shared/devices.ts';
+import { ID as DEVICE_ID, SECRET as DEVICE_SECRET } from './devices.ts';
 import { browserSubscription, parsePushSubscription } from './push.ts';
-
-/** A device's id (server/devices.ts): 9 random bytes in base64url. */
-const DEVICE_ID = /^[\w-]{12}$/;
 
 export const MAX_NAME = 40;
 const MAX_SEARCH = 100;
@@ -499,7 +497,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     }
     case 'deviceOffer': return DEVICE_VIAS.includes(raw.via as DeviceVia) ? { t: 'deviceOffer', via: raw.via as DeviceVia } : null;
     case 'deviceOfferCancel': case 'deviceRevokeAll': case 'accessRetry': return { t: raw.t };
-    case 'deviceDecide': return typeof raw.requestId === 'string' && /^[\w-]{43}$/.test(raw.requestId) && typeof raw.allow === 'boolean' ? { t: 'deviceDecide', requestId: raw.requestId, allow: raw.allow } : null;
+    case 'deviceDecide': return typeof raw.requestId === 'string' && DEVICE_SECRET.test(raw.requestId) && typeof raw.allow === 'boolean' ? { t: 'deviceDecide', requestId: raw.requestId, allow: raw.allow } : null;
     case 'deviceRename': {
       const name = deviceName(raw.name);
       return typeof raw.id === 'string' && DEVICE_ID.test(raw.id) && name ? { t: 'deviceRename', id: raw.id, name } : null;
