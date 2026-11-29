@@ -53,6 +53,8 @@ export const common = {
     settingsTitle: (keys: string) => `Réglages (${keys})`,
     settingsUpdate: 'Réglages : une nouvelle version de Claude Code est installée',
     settingsAppUpdate: 'Réglages : une nouvelle version d’Open Space est prête',
+    /** the phone's access is on but does not work (Header PhoneAccessAlert): why, from Settings > Devices' reasons */
+    phoneDown: (why: string) => `Accès téléphone coupé : ${why}`,
   },
   notices: {
     connecting: 'Connexion au serveur…',

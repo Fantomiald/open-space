@@ -2278,8 +2278,9 @@ button.cp-tag:hover { border-color: var(--color-accent); }
 .cp-prefs__banner { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: var(--border-width) solid var(--color-accent-soft); border-radius: var(--radius-lg); background: var(--color-surface); }
 .cp-prefs__banner strong { font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .cp-prefs__banner-icon { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: var(--radius-sm); background: var(--color-accent-soft); color: var(--color-accent); }
-.cp-header__settings { position: relative; }
-.cp-header__settings[data-alert='true']::after { content: ''; position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--tone-error); box-shadow: 0 0 0 2px var(--color-bg); }
+.cp-header__settings, .cp-header__phone { position: relative; }
+.cp-header__settings[data-alert='true']::after, .cp-header__phone[data-alert='true']::after { content: ''; position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--tone-error); box-shadow: 0 0 0 2px var(--color-bg); }
+.cp-header__phone[data-alert='true']::after { background: var(--tone-permission); }
 @media (max-width: 40rem) {
   .cp-prefs__banner { grid-template-columns: auto minmax(0, 1fr); }
   .cp-prefs__banner > .cp-button { grid-column: 1 / -1; }
