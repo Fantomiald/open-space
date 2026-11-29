@@ -1,6 +1,8 @@
 // The bridge between Open Space (the browser) and Claude Code. It serves the compiled UI and opens a
 // WebSocket on /ws. It listens on 127.0.0.1 only, checks Host and Origin, and requires the session cookie
-// that the /pair link printed at startup gives to a browser (once: the secret behind it is kept in OFFICE_DIR).
+// that the /pair link printed at startup gives to a browser (once: the secret behind it is kept in OFFICE_DIR), or,
+// under the phone's Tailscale name, a linked device's cookie and proof (server/devices.ts), whose messages are limited
+// to what server/device-scope.ts allows.
 //
 //   node server/index.ts            Open Space on http://127.0.0.1:4848
 //   node server/index.ts --open     ... and opens it in the browser, unless a tab reconnects within a few seconds
@@ -14,7 +16,7 @@ import type { WebSocket } from 'ws';
 import { defaultFolder } from '../shared/folders.ts';
 import { isPermissionMode, type AccountsBrowser, type AppUpdate, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type ServerMessage, type SessionOptions } from '../shared/protocol.ts';
 import type { MusicApp } from '../shared/music.ts';
-import type { PhoneProblem } from '../shared/triggers.ts';
+import { tailscaleState, type TailscaleSeen } from '../shared/access.ts';
 import { createAsideRunner } from './aside.ts';
 import { createTagger } from './auto-tag.ts';
 import { createCatalogProbe, createProcessFactory, findClaude, readAccount, readVersion, runAuth, runUpdate } from './claude-process.ts';
@@ -25,7 +27,10 @@ import { readClaudeDefaults } from './claude-settings.ts';
 import { buildClaudeEnvironment } from './environment.ts';
 import { createWebServer } from './http.ts';
 import { parseClientMessage } from './messages.ts';
-import { allowPhone, forgetPhone, loopbackPolicy, readOrCreateSecret } from './security.ts';
+import { allowPhone, forgetPhone, loopbackPolicy, readOrCreateSecret, type Principal } from './security.ts';
+import { Devices } from './devices.ts';
+import { deviceMay, deviceScope, forDevice } from './device-scope.ts';
+import { MAX_DEVICES, type DeviceVia } from '../shared/devices.ts';
 import { findTailscale, readTailscaleName, serveBridge, serveMods, stopServing } from './tailscale.ts';
 import { listProjectDirectories, resolveAllowedDirectory, resolveInside, suggestRoots } from './paths.ts';
 import { changeFiles, fileAt, listFolder, readSessionFile, revealFile, writeSessionFile } from './files.ts';
@@ -38,7 +43,7 @@ import { attachmentsFolder } from './attachments.ts';
 import { saveUpload, uploadsFolder } from './uploads.ts';
 import { Messengers } from './messengers.ts';
 import { createMessengerAgent } from './messenger-agent.ts';
-import { notify } from './notifier.ts';
+import { notify, notifyText } from './notifier.ts';
 import { setServerLanguage, st } from './i18n/index.ts';
 import { Settings } from './settings.ts';
 import { findTerminals, openTerminal, openWebPage } from './desktop.ts';
@@ -88,7 +93,8 @@ const claude = await findClaude();
 // the compiled UI's version: an open tab reloads itself when it changes
 const BUILD = (() => { try { return String(Math.round(statSync(path.join(DIST, 'index.html')).mtimeMs)); } catch { return 'dev'; } })();
 
-const clients = new Set<WebSocket>();
+/** every open WebSocket, and who it is: a browser of this computer, or a linked device (whose messages go through forDevice) */
+const clients = new Map<WebSocket, Principal>();
 /** per tab: whether it is in front; no macOS notification while one is (the page rings instead) */
 const presence = new Map<WebSocket, boolean>();
 const settings = new Settings(path.join(config.dataDir, 'settings.json'));
@@ -111,13 +117,24 @@ appPort?.on('message', ({ data }) => {
   broadcast({ t: 'appUpdate', update: appUpdate });
 });
 
-function broadcast(message: ServerMessage) {
+/** What the desktop lets the linked devices do now (Settings > Devices): read at each message, so a change applies at once. */
+const devicePermissions = () => settings.preferences.devicePermissions;
+
+function broadcast(message: ServerMessage, to: 'all' | 'master' = 'all') {
   const payload = JSON.stringify(message);
-  for (const client of clients) {
+  // what a device gets of it, worked out once (device-scope.ts)
+  let devicePayload: string | null | undefined;
+  for (const [client, caller] of clients) {
     if (client.readyState !== client.OPEN) continue;
     // a client that does not read (frozen tab) must not make the bridge accumulate memory
     if (client.bufferedAmount > MAX_BUFFERED_BYTES) { client.terminate(); continue; }
-    client.send(payload);
+    if (caller.kind === 'master') { client.send(payload); continue; }
+    if (to === 'master') continue;
+    if (devicePayload === undefined) {
+      const shown = forDevice(message, devicePermissions());
+      devicePayload = shown && (shown === message ? payload : JSON.stringify(shown));
+    }
+    if (devicePayload) client.send(devicePayload);
   }
 }
 
@@ -336,26 +353,88 @@ const externalKey = new ExternalKey(path.join(config.dataDir, 'mcp-key'));
 let hooksPort: number | null = null;
 /** this computer's Tailscale name the bridge is served under, for the phone (applyPhoneAccess); null while that access is off */
 let phoneName: string | null = null;
-const phone: { problem: PhoneProblem | null } = { problem: null };
+/** what applyPhoneAccess last saw of Tailscale: its CLI, this computer's name on the tailnet, what `tailscale serve` answered */
+const tailscale: TailscaleSeen = { checked: false, installed: false, name: null, serve: null };
 let phoneChange = Promise.resolve();
 const triggersMessage = (): ServerMessage => {
   const state: TriggersState = {
     triggers: triggers.list(), runs: triggers.recentRuns(), messengers: messengers.list(), keys: triggerKeys.all(), hookBase: `http://${HOST}:${config.port}/hooks`, hooksPort,
     externalMcp: externalKey.current ? `http://${HOST}:${config.port}/mcp/external/${externalKey.current}` : null,
-    phone: { address: phoneName && `https://${phoneName}`, link: phoneName && `https://${phoneName}/pair?secret=${secret}`, problem: phone.problem },
   };
   return { t: 'triggers', state };
 };
+
+/** The devices linked to this computer (server/devices.ts), and the pairing under way, which Settings > Devices shows. */
+const devices = new Devices({
+  file: path.join(config.dataDir, 'devices.json'),
+  // unlinked after DEVICE_IDLE_MS without a connection: closed as on a revocation, and the desktop's list follows
+  onForget: (gone) => {
+    disconnectDevices(gone.map((device) => device.id));
+    for (const device of gone) console.log(`  ·  ${st.devices.revoked(device.name)}`);
+    queueMicrotask(() => broadcast(devicesMessage(), 'master'));
+  },
+});
+// the sweep of idle devices, for those that nobody asks about
+setInterval(() => devices.list(), 3600_000).unref();
+/** Each access as it is (shared/access.ts), and the address its pairing's QR code leads to: none while it is not ready. */
+const accessStates = () => ({ tailscale: tailscaleState({ enabled: settings.preferences.phoneAccess, ...tailscale }) });
+const accessAddress = (via: DeviceVia): string | null => {
+  const access = accessStates()[via];
+  return access.state === 'ready' ? access.address : null;
+};
+const devicesMessage = (): ServerMessage => {
+  const pairing = devices.pairing();
+  const address = pairing && accessAddress(pairing.via);
+  return {
+    t: 'devices',
+    state: {
+      devices: devices.list(), max: MAX_DEVICES, access: accessStates(),
+      pairing: pairing && address ? { via: pairing.via, url: `${address}/link#${pairing.offerId}.${pairing.code}`, expiresAt: pairing.expiresAt, request: pairing.request } : null,
+    },
+  };
+};
+let pairingTimer: ReturnType<typeof setTimeout> | undefined;
+/** Tells the desktop's pages where the pairing is, and again once it expires. */
+function pairingChanged() {
+  broadcast(devicesMessage());
+  clearTimeout(pairingTimer);
+  const pairing = devices.pairing();
+  if (pairing) pairingTimer = setTimeout(pairingChanged, Math.max(0, pairing.expiresAt - Date.now()) + 500).unref();
+}
+/** A pairing, a device's first connection or an unlinking: in the server's output, and as a notification of the desktop. */
+function deviceNews(text: string) {
+  console.log(`  ·  ${text}`);
+  if (settings.notifications) notifyText(st.devices.title, text, log);
+}
+/** Cuts the WebSockets of devices just unlinked: at once, without waiting for them to say goodbye. */
+function disconnectDevices(ids: readonly string[]) {
+  for (const [client, caller] of clients) {
+    if (caller.kind !== 'device' || !ids.includes(caller.deviceId)) continue;
+    clients.delete(client);
+    client.terminate();
+  }
+}
+
+/** Tells each linked device what it may do now, after the desktop changed it (deviceScope, device-scope.ts). */
+function sendDeviceScopes() {
+  const payload = JSON.stringify({ t: 'deviceScope', scope: deviceScope(devicePermissions()) } satisfies ServerMessage);
+  for (const [client, caller] of clients) if (caller.kind === 'device' && client.readyState === client.OPEN) client.send(payload);
+}
 
 /** Changes settings the page or the MCP server sent (already checked), and tells every page. */
 async function applyPreferences(changes: Partial<typeof settings.preferences>) {
   const { roots, ...rest } = changes;
   const before = settings.preferences.claude;
+  const permissionsBefore = JSON.stringify(devicePermissions());
   const accountsBefore = settings.preferences.accountsBrowser;
+  // Tailscale is slow to answer: until it did, an access just turned on shows as starting, never as before
+  if (changes.phoneAccess !== undefined && changes.phoneAccess !== settings.preferences.phoneAccess) tailscale.checked = false;
   await settings.update({ ...rest, ...(roots && !config.rootsLocked ? { roots } : {}) });
   setServerLanguage(settings.preferences.language ?? 'fr');
   applyRoots();
   broadcast(preferencesMessage());
+  broadcast(devicesMessage(), 'master');
+  if (JSON.stringify(devicePermissions()) !== permissionsBefore) sendDeviceScopes();
   await sessions.applySettings(changedSettings(before, settings.preferences.claude));
   if (settings.preferences.accountsBrowser !== accountsBefore) sessions.accountsBrowserChanged();
   await applyPhoneAccess();
@@ -515,6 +594,29 @@ function browserOf(sessionId: string, shared: boolean) {
 }
 
 const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: DIST, soundsDir: soundsFolder(config.dataDir), attachmentsDir: attachmentsFolder(config.dataDir), uploadsDir: uploadsFolder(config.dataDir), dev: DEV, devPort: DEV_PORT, log, onConnection,
+  devices: {
+    authenticate: (cookie, via) => devices.authenticate(cookie, via)?.id ?? null,
+    challenge: (deviceId) => devices.challenge(deviceId),
+    proofValid: (deviceId, proof) => devices.proofValid(deviceId, proof),
+    offerOpen: (via) => devices.offerOpen(via),
+    link: async (input, via) => {
+      const outcome = await devices.link(input, via);
+      if (outcome.kind === 'requested') deviceNews(st.devices.asks(outcome.name));
+      if (outcome.kind === 'cancelled') {
+        deviceNews(st.devices.twice);
+        broadcast({ t: 'toast', kind: 'error', text: st.devices.twice }, 'master');
+      }
+      if (outcome.kind === 'requested' || outcome.kind === 'cancelled') pairingChanged();
+      return outcome;
+    },
+    claim: (requestId, code, via) => {
+      const outcome = devices.claim(requestId, code, via);
+      if (outcome.kind === 'linked') deviceNews(st.devices.linked(outcome.device.name));
+      if (outcome.kind === 'linked' || outcome.kind === 'expired') pairingChanged();
+      return outcome;
+    },
+  },
+  devicePermissions,
   sessionFile: (sessionId, relative) => { try { return fileAt(filesRoot(sessionId), relative); } catch { return null; } },
   browser: { watch: (sessionId, lane, res) => browsers.watch(browserId(sessionId, lane), res), version: (sessionId, lane) => browsers.version(sessionId, lane), key: (sessionId) => browserKey(secret, sessionId), known: (sessionId) => sessions.list().some((session) => session.id === sessionId),
     socket: (sessionId, lane) => browsers.socket(sessionId, lane), connect: (client, upstream, sessionId, lane) => browsers.connect(client, upstream, browserId(sessionId, lane)),
@@ -547,9 +649,12 @@ const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: D
   },
 });
 
-function onConnection(socket: WebSocket) {
-  clients.add(socket);
-  const send = (message: ServerMessage) => { if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message)); };
+function onConnection(socket: WebSocket, caller: Principal, address: string) {
+  clients.set(socket, caller);
+  const send = (message: ServerMessage) => {
+    const shown = caller.kind === 'device' ? forDevice(message, devicePermissions()) : message;
+    if (shown && socket.readyState === socket.OPEN) socket.send(JSON.stringify(shown));
+  };
   let alive = true;
   socket.on('pong', () => { alive = true; });
   const heartbeat = setInterval(() => {
@@ -559,13 +664,19 @@ function onConnection(socket: WebSocket) {
   }, PING_INTERVAL_MS);
   socket.on('close', () => { clients.delete(socket); presence.delete(socket); clearInterval(heartbeat); });
   socket.on('error', (error) => log('websocket error', error));
+  const device = caller.kind === 'device' ? devices.list().find((each) => each.id === caller.deviceId) : undefined;
+  if (device && devices.touch(device.id, address)) deviceNews(st.devices.firstConnection(device.name));
+  // the desktop's Settings > Devices shows when each was last seen
+  if (device) broadcast(devicesMessage(), 'master');
 
   send({
     t: 'hello', claude: claudeInfo(), roots: config.roots,
     sessions: sessions.list(), commands: sessions.getCommands(), folderCommands: sessions.getFolderCommands(), models: sessions.getModels(), quota: sessions.getQuota(), build: BUILD, crew: crew.list(),
     preferences: settings.preferences, onboarded: settings.onboarded, rootsLocked: config.rootsLocked, claudeDefaults, appUpdate,
     browsers: browsers.states(), browserAvailable: browsers.available, mods: mods.list(),
+    ...(device ? { device: { id: device.id, name: device.name, scope: deviceScope(devicePermissions()) } } : {}),
   });
+  if (caller.kind === 'master') send(devicesMessage());
   checkClaudeVersion().catch((error: unknown) => log('cannot read the Claude Code version', error));
   if (account) send({ t: 'claudeAccount', account });
   if (process.platform === 'win32') send({ t: 'terminals', choices: findTerminals() });
@@ -584,8 +695,14 @@ function onConnection(socket: WebSocket) {
     let message: ClientMessage | null = null;
     try { message = parseClientMessage(JSON.parse(String(data))); } catch { /* not JSON */ }
     if (!message) return;
+    // a device's scope (device-scope.ts): what it may not do is refused here, whatever its page shows
+    if (caller.kind === 'device') {
+      if (!deviceMay(message, devicePermissions())) { send({ t: 'toast', kind: 'error', text: st.devices.forbidden }); return; }
+      // a device in use is not idle: its 30 days start again (written once a minute at most)
+      devices.touch(caller.deviceId, address);
+    }
     if (message.t === 'presence') { presence.set(socket, message.active); return; }
-    handle(message, send).catch((error: unknown) => send({ t: 'toast', kind: 'error', text: error instanceof Error ? error.message : String(error) }));
+    handle(message, send, caller.kind === 'device').catch((error: unknown) => send({ t: 'toast', kind: 'error', text: error instanceof Error ? error.message : String(error) }));
   });
 }
 
@@ -610,7 +727,8 @@ function filesRoot(sessionId: string): string {
   return root;
 }
 
-async function handle(message: ClientMessage, send: (message: ServerMessage) => void) {
+/** `fromDevice`: sent by a linked phone, already let through by its scope (device-scope.ts). */
+async function handle(message: ClientMessage, send: (message: ServerMessage) => void, fromDevice = false) {
   switch (message.t) {
     case 'create': {
       // unnamed sessions take someone of the crew without a session, whose job fits the first message if possible;
@@ -688,7 +806,8 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'directories': send({ t: 'directories', directories: sessions.directories() }); break;
     case 'duplicate': {
       const taken = new Set(sessions.list().map((session) => session.name));
-      await sessions.duplicate(message.sessionId, crew.freeNameFor('', taken));
+      // a device's copy goes through the roots and the trust again, as a new session would
+      await sessions.duplicate(message.sessionId, crew.freeNameFor('', taken), fromDevice);
       break;
     }
     case 'updateClaude': {
@@ -873,6 +992,42 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       await openTerminal(folder, settings.preferences.terminal);
       break;
     }
+    case 'deviceOffer':
+      if (!accessAddress(message.via)) throw new Error(st.devices.noAccess);
+      if (!devices.createOffer(message.via)) throw new Error(st.devices.full(MAX_DEVICES));
+      pairingChanged();
+      break;
+    case 'deviceOfferCancel':
+      devices.cancelOffer();
+      pairingChanged();
+      break;
+    case 'accessRetry':
+      // tried again now rather than at the next round: its serve too, whatever it answered last
+      tailscale.serve = null;
+      await applyPhoneAccess();
+      break;
+    case 'deviceDecide': {
+      const name = devices.decide(message.requestId, message.allow);
+      if (name && !message.allow) console.log(`  ·  ${st.devices.refused(name)}`);
+      pairingChanged();
+      break;
+    }
+    case 'deviceRename': if (devices.rename(message.id, message.name)) broadcast(devicesMessage()); break;
+    case 'deviceRevoke': {
+      const gone = devices.revoke(message.id);
+      if (!gone) break;
+      disconnectDevices([gone.id]);
+      deviceNews(st.devices.revoked(gone.name));
+      broadcast(devicesMessage());
+      break;
+    }
+    case 'deviceRevokeAll': {
+      const gone = devices.revokeAll();
+      disconnectDevices(gone.map((each) => each.id));
+      if (gone.length) deviceNews(st.devices.revokedAll(gone.length));
+      broadcast(devicesMessage());
+      break;
+    }
   }
 }
 
@@ -887,32 +1042,39 @@ hooksServer.on('error', (error) => log(`webhooks port ${config.hooksPort}`, erro
 // and one taken there only leaves the mods' windows empty
 modsServer.on('error', (error) => log(`mods port ${config.modsPort}`, error));
 
-/** Opens or closes the phone's https address to match the setting and Tailscale (which can stop, sign out or come back). */
+/**
+ * Opens or closes the phone's https address to match the setting and Tailscale (which can stop, sign out or come back);
+ * a `tailscale serve` that failed is tried again each round (HTTPS certificates turned on meanwhile).
+ */
 function applyPhoneAccess(): Promise<void> {
   phoneChange = phoneChange.then(async () => {
-    const cli = settings.preferences.phoneAccess ? findTailscale() : null;
+    const enabled = settings.preferences.phoneAccess;
+    const cli = enabled ? findTailscale() : null;
     const wanted = cli ? await readTailscaleName(cli) : null;
-    const problem: PhoneProblem | null = !settings.preferences.phoneAccess ? null : !cli ? 'noTailscale' : !wanted ? 'signedOut' : null;
-    if (wanted === phoneName && problem === phone.problem) return;
+    const before = JSON.stringify(tailscale);
+    tailscale.installed = !!cli;
+    tailscale.name = wanted;
     if (phoneName && wanted !== phoneName) {
       forgetPhone(policy, phoneName);
       phoneName = null;
       const stopper = findTailscale();
       if (stopper) await stopServing(stopper).catch((error: unknown) => log('cannot stop tailscale serve', error));
     }
-    phone.problem = problem;
+    if (!wanted) tailscale.serve = null;
+    tailscale.checked = enabled;
     if (cli && wanted && wanted !== phoneName) {
       try {
         await serveBridge(cli, config.port);
         await serveMods(cli, config.modsPort).catch((error: unknown) => log('cannot serve the mods to the phone', error));
         allowPhone(policy, wanted);
         phoneName = wanted;
+        tailscale.serve = { name: wanted, ok: true };
       } catch (error) {
         log('cannot start tailscale serve', error);
-        phone.problem = 'serveFailed';
+        tailscale.serve = { name: wanted, error: error instanceof Error ? error.message : String(error) };
       }
     }
-    broadcast(triggersMessage());
+    if (JSON.stringify(tailscale) !== before) broadcast(devicesMessage(), 'master');
   });
   return phoneChange;
 }

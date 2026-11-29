@@ -59,10 +59,12 @@ export const common: Dictionary['common'] = {
   notices: {
     connecting: 'Connecting to the server…',
     stopped: 'Server stopped: run “npm start” in the office folder. This page reconnects by itself.',
-    unpairedPhone: 'This phone isn’t authorized yet: on your Mac, copy the link in Settings > Phone and open it here.',
+    unreachablePhone: 'Computer out of reach: check that it’s on, that Open Space is running and that Tailscale is connected on both sides.',
+    unpairedPhone: 'This phone isn’t linked yet: on your computer, open Settings > Devices and scan the code with it.',
     unpaired: 'This browser isn’t authorized yet: open the browser authorization link shown in the terminal (npm start opens it by itself when no tab is connected).',
     claudeMissing: 'Claude Code can’t be found on this computer: sessions can’t be started.',
     notConnected: 'Not connected to the server: try again in a moment.',
+    notFromPhone: 'Not allowed from a phone.',
     tooLong: (max) => `Too long to send: ${max.toLocaleString('en')} characters at most. Your text is still in the field.`,
     waitingForYou: (name) => `${name} is waiting for your answer`,
   },

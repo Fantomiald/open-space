@@ -7,14 +7,15 @@ import type { TerminalKind } from '../../shared/terminal.ts';
 import { applyGlassOpacity } from '../design/glass.ts';
 import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { INBOUND_POLICIES, WORKFLOW_SIZES, type ClaudeSettings, type ClaudeSwitch } from '../../shared/claude-settings.ts';
-import { ACCOUNTS_BROWSERS, EFFORTS, GLASS_OPACITY, WINDOW_STYLES, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, TIME_FORMATS, type Preferences } from '../../shared/protocol.ts';
+import { ACCOUNTS_BROWSERS, EFFORTS, FAILED_ON_COMPUTER, GLASS_OPACITY, WINDOW_STYLES, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, TIME_FORMATS, type Preferences } from '../../shared/protocol.ts';
 import { ROOM_THEMES, type RoomTheme } from '../../shared/room-themes.ts';
 import { matchesAll } from '../../shared/search.ts';
 import { t } from '../i18n/index.ts';
 import { homeRelative } from '../lib/format.ts';
 import { modeLabel, models } from '../state/labels.ts';
 import { outdatedSessions, SETTINGS_SECTIONS, useSessions, type SettingsSection } from '../state/sessions.ts';
-import { CONFIG_LABELS, settingEntries, type SettingRow } from '../state/settings-index.ts';
+import { CONFIG_LABELS, rowShown, sectionsShown, settingEntries, type SettingRow } from '../state/settings-index.ts';
+import { can, changedSettings, isDevice } from '../state/scope.ts';
 import {
   ActivityIcon, AgentIcon, AutomatonIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, CalendarIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CoffeeIcon, CopyIcon, RadioIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FestivalIcon, FolderIcon,
   CompactIcon, FreeWindowsIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, KeyboardIcon, LanguageIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon,
@@ -32,7 +33,9 @@ import { AccessGroup, ConnectionsGroups } from './ConnectionsPage.tsx';
 import { Switch } from './Switch.tsx';
 import { UsagePanel } from './UsagePanel.tsx';
 import { KeysPanel } from './KeysPanel.tsx';
+import { DevicesPanel } from './DevicesPanel.tsx';
 import { useAutosave } from './useAutosave.ts';
+import { useCan } from './useCan.ts';
 import { Row } from './PrefsRow.tsx';
 
 export const REPOSITORY = 'https://github.com/Fantomiald/open-space';
@@ -40,7 +43,7 @@ export const REPOSITORY = 'https://github.com/Fantomiald/open-space';
 const IN_APP = /Electron/.test(navigator.userAgent);
 
 const SECTION_ICONS: Record<SettingsSection, () => ReactNode> = {
-  general: SettingsIcon, sessions: TuneIcon, claude: TerminalIcon, folders: FolderIcon, office: PaletteIcon, connections: MessageIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, about: InfoIcon,
+  general: SettingsIcon, sessions: TuneIcon, claude: TerminalIcon, folders: FolderIcon, office: PaletteIcon, connections: MessageIcon, devices: PhoneIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, about: InfoIcon,
 };
 
 type Group = keyof typeof t.settings.prefs.groups;
@@ -63,8 +66,10 @@ const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group
 /** At the top of the settings while the Mac app downloads a new Open Space, then to restart on it. */
 function AppUpdateBanner() {
   const update = useSessions((s) => s.appUpdate);
+  // the Mac app restarts from the computer only
+  const restarts = useCan('restartApp');
   const words = t.settings.prefs.update;
-  if (update?.state !== 'downloading' && update?.state !== 'ready') return null;
+  if (!restarts || (update?.state !== 'downloading' && update?.state !== 'ready')) return null;
   const ready = update.state === 'ready';
   return (
     <div className="cp-prefs__banner" role="status">
@@ -83,6 +88,7 @@ function UpdateBanner() {
   const version = useSessions((s) => s.claude?.version);
   const sessions = useSessions((s) => s.sessions);
   const outdated = useMemo(() => outdatedSessions(Object.values(sessions), version), [sessions, version]);
+  const restarts = useCan('restartOutdated');
   const words = t.settings.prefs.update;
   if (!version || !outdated.length) return null;
   const waiting = outdated.some((session) => session.state === 'wait');
@@ -93,7 +99,7 @@ function UpdateBanner() {
         <strong>{words.installed(version)}</strong>
         <span className="cp-prefs__row-hint">{words.outdated(outdated.length, outdated[0].claudeVersion ?? '')}</span>
       </div>
-      {waiting && <button type="button" className="cp-button" data-variant="primary" onClick={() => useSessions.getState().restartOutdated()}>{words.restart}</button>}
+      {waiting && restarts && <button type="button" className="cp-button" data-variant="primary" onClick={() => useSessions.getState().restartOutdated()}>{words.restart}</button>}
     </div>
   );
 }
@@ -135,7 +141,10 @@ function SettingsEditor() {
   const language = useSessions((s) => s.language);
   const terminals = useSessions((s) => s.terminals);
   const hooksPort = useSessions((s) => s.triggers.hooksPort);
-  const phone = useSessions((s) => s.triggers.phone);
+  // a linked phone has only the sections and rows it may change (server/device-scope.ts): never Devices, Keys, the folders…
+  const scope = useSessions((s) => s.scope);
+  const onDevice = isDevice(scope);
+  const sections = useMemo(() => sectionsShown(scope, SETTINGS_SECTIONS), [scope]);
   const store = useSessions.getState;
   const [query, setQuery] = useState('');
   const content = useRef<HTMLDivElement>(null);
@@ -146,7 +155,10 @@ function SettingsEditor() {
   const terminal = draft.terminal ?? 'cmd';
   const change = (changes: Partial<Preferences>) => setDraft((current) => ({ ...current, ...changes }));
 
-  useEffect(() => { store().send({ t: 'suggestRoots' }); }, [store]);
+  // the folders offered are the computer's business
+  useEffect(() => { if (!onDevice) store().send({ t: 'suggestRoots' }); }, [store, onDevice]);
+  // a section the phone no longer has (the desktop took a permission back) gives way to the first one left
+  useEffect(() => { if (!sections.includes(section)) store().openSettings(true, sections[0]); }, [sections, section, store]);
 
   const close = () => store().openSettings(false);
   const words = t.settings.prefs;
@@ -156,7 +168,10 @@ function SettingsEditor() {
     if (!isAutomataFolder(next.automataFolder)) return t.settings.dialog.automataFolderInvalid;
     // a server older than this page sends no hooksAddress
     if (hooksAddressOf(next.hooksAddress ?? '') === null) return t.settings.dialog.hooksAddressInvalid;
-    return store().setPreferences(next) ? null : t.settings.noServer;
+    // a phone sends only what it changed of the settings it may change: the server refuses a message with any other
+    const changes = changedSettings(scope, preferences, next);
+    if (!Object.keys(changes).length) return null;
+    return store().setPreferences(changes) ? null : t.settings.noServer;
   });
 
   // a row picked in the search palette comes into view, lit for a moment
@@ -167,7 +182,7 @@ function SettingsEditor() {
 
   const goTo = (next: SettingsSection) => { setQuery(''); store().openSettings(true, next); };
 
-  const matches = useMemo(() => (query.trim() ? settingEntries().filter((entry) => matchesAll(`${entry.label} ${entry.sectionLabel} ${entry.words}`, query)) : null), [query]);
+  const matches = useMemo(() => (query.trim() ? settingEntries(scope).filter((entry) => matchesAll(`${entry.label} ${entry.sectionLabel} ${entry.words}`, query)) : null), [query, scope]);
 
   const setClaude = <K extends keyof ClaudeSettings>(key: K, value: ClaudeSettings[K]) => change({ claude: withSetting(draft.claude, key, value, claudeDefaults[key]) });
   /** Under a Claude Code row that Open Space sets: Claude Code's own value, and the way back to it. */
@@ -177,6 +192,7 @@ function SettingsEditor() {
   const onOff = (value: boolean | undefined) => (value === false ? words.off : words.on);
 
   const row = (id: SettingRow): ReactNode => {
+    if (!rowShown(scope, id)) return null;
     const rows = words.rows;
     const flash = flashRow === id;
     const config = CONFIG_LABELS[id];
@@ -470,20 +486,12 @@ function SettingsEditor() {
           )}
         </Row>
       );
-      case 'phoneAccess': {
-        // the saved setting, not the draft: the address only comes once the server applied it
-        const phoneNote = !preferences.phoneAccess ? null : phone?.link ? (
-          <div className="cp-hooks-guide">
-            <p className="cp-trigger__note">{rows.phoneAccess.ready}</p>
-            <Copyable text={phone.link} />
-          </div>
-        ) : <p className="cp-trigger__note">{rows.phoneAccess[phone?.problem ?? 'opening']}</p>;
-        return (
-          <Row key={id} id={id} flash={flash} icon={<PhoneIcon />} title={rows.phoneAccess.title} hint={rows.phoneAccess.hint} extra={phoneNote}>
-            <Switch checked={draft.phoneAccess ?? false} onChange={(phoneAccess) => change({ phoneAccess })} label={rows.phoneAccess.title} />
-          </Row>
-        );
-      }
+      // phone access lives in Devices, which a linked phone has none of
+      case 'phoneAccess': return (
+        <Row key={id} id={id} flash={flash} icon={<PhoneIcon />} title={rows.phoneAccess.title} hint={rows.phoneAccess.hint}>
+          {!onDevice && <button type="button" className="cp-button" onClick={() => goTo('devices')}>{rows.phoneAccess.open}</button>}
+        </Row>
+      );
       case 'journalFolder': return (
         <Row key={id} id={id} flash={flash} wide icon={<NotesIcon />} title={rows.journalFolder.title} hint={rows.journalFolder.hint}>
           <input aria-labelledby={`setting-${id}-title`} title={preferences.journalFolder} value={draft.journalFolder} onChange={(e) => change({ journalFolder: e.target.value })} spellCheck={false} />
@@ -495,15 +503,15 @@ function SettingsEditor() {
         </Row>
       );
       case 'version': return (
-        <Row key={id} id={id} flash={flash} icon={<SparklesIcon />} title={rows.version.title} hint={rows.version.hint}>
+        <Row key={id} id={id} flash={flash} icon={<SparklesIcon />} title={rows.version.title} hint={onDevice ? undefined : rows.version.hint}>
           <span className="cp-prefs__value">{__APP_VERSION__}</span>
-          {IN_APP && <AppUpdateAction />}
+          {IN_APP && !onDevice && <AppUpdateAction />}
         </Row>
       );
       case 'claude': return (
         <Row key={id} id={id} flash={flash} icon={<TerminalIcon />} title={rows.claude.title} hint={claude?.found ? claude.path && homeRelative(claude.path) : rows.claude.missing}>
           <span className="cp-prefs__value">{claude?.found ? rows.claude.found(claude.version ?? '') : '-'}</span>
-          {claude?.found && (
+          {claude?.found && can(scope, 'updateClaude') && (
             <CheckButton
               busy={claudeUpdate?.state === 'checking'}
               done={claudeUpdate?.state === 'upToDate' ? words.update.upToDate : claudeUpdate?.state === 'updated' ? words.update.updated : undefined}
@@ -515,17 +523,18 @@ function SettingsEditor() {
       case 'account': return (
         <Row
           key={id} id={id} flash={flash} icon={<ItsMeIcon />} title={rows.account.title}
-          hint={account?.failed ? rows.account.failed(account.failed) : account?.loggedIn ? [account.org, account.plan, account.via && rows.account.via(account.via)].filter(Boolean).join(' · ') : rows.account.hint}
+          hint={account?.failed ? (account.failed === FAILED_ON_COMPUTER ? rows.account.failedOnComputer : rows.account.failed(account.failed)) : account?.loggedIn ? [account.org, account.plan, account.via && rows.account.via(account.via)].filter(Boolean).join(' · ') : rows.account.hint}
         >
           <span className="cp-prefs__value">{account ? (account.loggedIn ? account.email : rows.account.signedOut) : '-'}</span>
-          {claude?.found && <AccountAction />}
+          {claude?.found && can(scope, 'claudeLogin') && <AccountAction />}
         </Row>
       );
       case 'links': return (
         <Row key={id} id={id} flash={flash} icon={<ChangelogIcon />} title={rows.links.title}>
           <span className="cp-prefs__links">
             <button type="button" className="cp-button" onClick={() => { close(); store().openShowcase('whatsNew'); }}>{t.showcase.whatsNew.reopen}</button>
-            <button type="button" className="cp-button" onClick={() => { close(); store().openShowcase('tour'); }}>{t.showcase.whatsNew.tour}</button>
+            {/* the tour shows the computer's layout */}
+            {!onDevice && <button type="button" className="cp-button" onClick={() => { close(); store().openShowcase('tour'); }}>{t.showcase.whatsNew.tour}</button>}
             <a className="cp-button" href={`${REPOSITORY}/releases`} target="_blank" rel="noreferrer">{rows.links.changelog} <ExternalLinkIcon /></a>
             <a className="cp-button" href={REPOSITORY} target="_blank" rel="noreferrer">{rows.links.source} <ExternalLinkIcon /></a>
           </span>
@@ -541,14 +550,15 @@ function SettingsEditor() {
   const body = (shown: SettingsSection) => {
     if (shown === 'usage') return <UsagePanel />;
     if (shown === 'keys') return <KeysPanel />;
+    if (shown === 'devices') return onDevice ? null : <DevicesPanel wanted={draft} change={change} />;
     if (shown === 'shortcuts') return <Shortcuts />;
-    const groups = (LAYOUT[shown] ?? []).map(([group, rows]) => (
+    const groups = (LAYOUT[shown] ?? []).filter(([, rows]) => rows.some((id) => rowShown(scope, id))).map(([group, rows]) => (
       <section key={group} className="cp-prefs__group" aria-label={words.groups[group]}>
         {((LAYOUT[shown]?.length ?? 0) > 1 || shown === 'connections') && <h4 className="cp-prefs__group-title">{words.groups[group]}</h4>}
         <div className="cp-prefs__card">{rows.map(row)}</div>
       </section>
     ));
-    return shown === 'connections' ? <>{groups}<ConnectionsGroups /><AccessGroup /></> : groups;
+    return shown === 'connections' && !onDevice ? <>{groups}<ConnectionsGroups /><AccessGroup /></> : groups;
   };
 
   const SectionIcon = SECTION_ICONS[section];
@@ -563,7 +573,7 @@ function SettingsEditor() {
             <input id="settings-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={words.search} spellCheck={false} />
           </label>
           <nav className="cp-prefs__menu" aria-label={words.menu}>
-            {SETTINGS_SECTIONS.map((id) => {
+            {sections.map((id) => {
               const Icon = SECTION_ICONS[id];
               return (
                 <button key={id} type="button" aria-current={!matches && id === section ? 'page' : undefined} onClick={() => goTo(id)}>
@@ -592,7 +602,7 @@ function SettingsEditor() {
           <div className="cp-prefs__content" ref={content} data-section={matches ? 'search' : section}>
             {!matches && <>{section !== 'about' && <AppUpdateBanner />}<UpdateBanner /></>}
             {matches ? (
-              matches.length ? SETTINGS_SECTIONS.filter((id) => matches.some((entry) => entry.section === id)).map((id) => {
+              matches.length ? sections.filter((id) => matches.some((entry) => entry.section === id)).map((id) => {
                 const found = matches.filter((entry) => entry.section === id);
                 const whole = found.some((entry) => entry.row === id);
                 return (
