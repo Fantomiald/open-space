@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it, mock } from 'node:test';
-import type { AccountsBrowser, GitPending, ServerMessage, SessionInfo } from '../shared/protocol.ts';
+import type { AccountsBrowser, GitPending, PullRequestLink, ServerMessage, SessionInfo } from '../shared/protocol.ts';
 import type { CatalogProbe, ElicitationAnswer, LaunchOptions, PermissionAnswer, ProcessFactory, ProcessHandle, ProcessHandlers } from './claude-process.ts';
 import type { Config } from './config.ts';
 import { asJson } from './json.ts';
@@ -783,6 +783,22 @@ describe('what a session leaves pending', () => {
     assert.deepEqual(second.find(id).pending?.map((item) => item.text), ['PR à ouvrir']);
     second.manager.setPending(id, []);
     assert.equal(second.find(id).pending, undefined);
+    await second.manager.shutdown();
+  });
+
+  it('keeps the pull requests it linked across a restart', async () => {
+    const dataDir = path.join(base, `data-pending-${++counter}`);
+    const first = setup({}, dataDir);
+    await first.manager.init();
+    const { id } = await first.manager.create({ cwd: projectA(), text: 'hi' });
+    const link: PullRequestLink = {
+      forge: 'github', host: 'github.com', repo: 'acme/app', number: 12, url: 'https://github.com/acme/app/pull/12', title: 'Add login', state: 'open', checks: 'pending', review: 'none', watched: true, checkedAt: 5,
+    };
+    first.manager.setPullRequests(id, [link]);
+    await first.manager.shutdown();
+    const second = setup({}, dataDir);
+    await second.manager.init();
+    assert.deepEqual(second.find(id).pullRequests, [link]);
     await second.manager.shutdown();
   });
 

@@ -183,10 +183,14 @@ export interface LaunchOptions {
  *   Claude Code also needs the account in Anthropic's rollout (growthbook flag tengu_chomp_inflection), else it sends none:
  *   CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=1 skips that check (checked with 2.1.311).
  */
-/** What a trigger's run does to its own session without asking: name itself, say it is done, say what is left pending (server/mcp.ts). */
-const RUN_TOOLS = ['rename_session', 'finish_run', 'set_pending'].map((tool) => `mcp__${MCP_SERVER_NAME}__${tool}`);
-/** Every session with Open Space's server is asked to say what it leaves pending at the end of a turn: never a permission prompt for that. */
-const SET_PENDING = `mcp__${MCP_SERVER_NAME}__set_pending`;
+/**
+ * Every session with Open Space's server is asked to say what it leaves pending at the end of a turn, and to link the
+ * pull requests it opens (watching them reads them through gh or gt, for a forge the user turned on): never a permission
+ * prompt for that (server/mcp.ts).
+ */
+const SESSION_TOOLS = ['set_pending', 'link_pull_request', 'watch_pull_request', 'unwatch_pull_request'].map((tool) => `mcp__${MCP_SERVER_NAME}__${tool}`);
+/** What a trigger's run does to its own session without asking: name itself, say it is done, and the above. */
+const RUN_TOOLS = [...['rename_session', 'finish_run'].map((tool) => `mcp__${MCP_SERVER_NAME}__${tool}`), ...SESSION_TOOLS];
 
 export function buildClaudeArgs(options: Pick<LaunchOptions, 'sessionId' | 'resume' | 'model' | 'effort' | 'ultracode' | 'fastMode' | 'permissionMode' | 'name' | 'untrusted' | 'user' | 'note' | 'addDirs' | 'settings' | 'forkOf' | 'worktree' | 'mcpConfig' | 'agents' | 'chrome' | 'openSpaceMcp' | 'agent' | 'allowedTools' | 'hidden' | 'run' | 'promptSuggestions' | 'restrict' | 'home'>): string[] {
   const args = [
@@ -213,7 +217,7 @@ export function buildClaudeArgs(options: Pick<LaunchOptions, 'sessionId' | 'resu
   if (mcpConfigs.length) args.push('--mcp-config', ...mcpConfigs);
   if (options.agent) args.push('--agent', options.agent);
   // a run names itself and says it is done without asking (st.prompt.run)
-  const allowed = [...(options.allowedTools ?? []), ...(options.run ? RUN_TOOLS : options.openSpaceMcp ? [SET_PENDING] : [])];
+  const allowed = [...(options.allowedTools ?? []), ...(options.run ? RUN_TOOLS : options.openSpaceMcp ? SESSION_TOOLS : [])];
   if (allowed.length) args.push('--allowedTools', allowed.join(','));
   if (options.hidden?.length) args.push('--disallowedTools', hiddenRules(options.hidden).join(','));
   if (options.agents) args.push('--agents', options.agents);
@@ -269,7 +273,7 @@ export function hiddenRules(files: readonly string[]): string[] {
  */
 export function identityPrompt(name: string, user = '', note = '', worktree?: LaunchOptions['worktree'], browser = false, shared = false, chrome = false, run = false, pending = false): string {
   const identity = st.prompt.identity(name, user.trim(), note.trim(), browser, shared, chrome);
-  return [identity, ...(pending ? [st.prompt.pending(user.trim())] : []), ...(worktree ? [st.prompt.worktree(worktree)] : []), ...(run ? [st.prompt.run] : [])].join('\n\n');
+  return [identity, ...(pending ? [st.prompt.pending(user.trim()), st.prompt.pullRequests] : []), ...(worktree ? [st.prompt.worktree(worktree)] : []), ...(run ? [st.prompt.run] : [])].join('\n\n');
 }
 
 /**

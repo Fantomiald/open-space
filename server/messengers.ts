@@ -526,6 +526,14 @@ export class Messengers {
     return !!session && this.bots.some((bot) => bot.chatId !== null && this.follows(bot, session, triggers));
   }
 
+  /** Tells the linked bots that follow the session (those told what it waits for) something about it: news of its pull requests (server/forges.ts). */
+  async tellFollowers(sessionId: string, text: string) {
+    const session = this.deps.sessions().find((each) => each.id === sessionId);
+    if (!session) return;
+    const triggers = this.deps.triggers();
+    for (const bot of this.bots) if (bot.chatId !== null && this.follows(bot, session, triggers)) await this.tell(bot, session, text);
+  }
+
   private follows(bot: Stored, session: SessionInfo, triggers: readonly Trigger[]): { done: boolean } | null {
     const key = `${bot.id}|${session.id}`;
     const forced = this.forced.get(key);
