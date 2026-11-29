@@ -3413,6 +3413,8 @@ a.cp-button { text-decoration: none; }
 .cp-dashboards__tabs { min-width: 0; height: var(--control-height); padding: 0; border: 0; background: none; overflow-x: auto; scrollbar-width: none; }
 .cp-dashboards__tabs button { height: 100%; padding-inline: var(--space-3); white-space: nowrap; }
 @media (max-width: 60rem) { .cp-header .cp-header__dashboards { order: 1; grid-column: 1 / -1; } }
+/* nothing in it (a linked phone, no dashboard to pick, nothing to make): no empty pill */
+.cp-header .cp-header__dashboards:empty { display: none; }
 /* something new in a mod: the same dot as the mods' button, on the dashboards' button, the tab that holds it, then its tile */
 .cp-header__where button[data-news]::after {
   content: ''; position: absolute; top: 0.2rem; right: 0.2rem; width: 0.5rem; height: 0.5rem; border-radius: 50%;
