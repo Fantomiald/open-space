@@ -4,17 +4,19 @@
 // missing and takes the user there; once it is, the pairing's QR code. The phone that scans it asks for access with a name and a 6-digit code it computed, which this screen shows too: the user allows it only when
 // both match. Then the list: each device's name, when it was added and last seen, from where, and the way to
 // rename or revoke one, or all of them. Last, what the phones may do beyond following and driving the sessions
-// (Preferences.devicePermissions, server/device-scope.ts). Only the browsers of this computer get this panel (and the
+// (Preferences.devicePermissions, server/device-scope.ts), and what their notifications say (Preferences.pushDetail,
+// server/push.ts): each phone turns its own on, the list shows which did. Only the browsers of this computer get this panel (and the
 // messages behind it): a linked device never does.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { accessShown, type AccessState } from '../../shared/access.ts';
 import { DEVICE_PERMISSIONS, MAX_DEVICE_NAME, spacedCode, type DeviceInfo, type DevicePermission, type DevicePermissions, type PairingState } from '../../shared/devices.ts';
 import type { ClientMessage, Preferences } from '../../shared/protocol.ts';
+import { PUSH_DETAILS, type PushDetail } from '../../shared/push.ts';
 import { locale, t } from '../i18n/index.ts';
 import { formatAgo } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
 import { useSessions } from '../state/sessions.ts';
-import { AlertIcon, AutomatonIcon, BranchIcon, FolderIcon, GlobeIcon, LockIcon, NotesIcon, OffIcon, PaletteIcon, PhoneIcon, PlusIcon, ReadyIcon, RefreshIcon, StartingIcon } from './Icons.tsx';
+import { AlertIcon, AutomatonIcon, BellIcon, BranchIcon, FolderIcon, GlobeIcon, LockIcon, NotesIcon, OffIcon, PaletteIcon, PhoneIcon, PlusIcon, ReadyIcon, RefreshIcon, StartingIcon } from './Icons.tsx';
 import { Copyable } from './Copyable.tsx';
 import { Row } from './PrefsRow.tsx';
 import { QrCode } from './QrCode.tsx';
@@ -23,7 +25,7 @@ import { Switch } from './Switch.tsx';
 const send = (message: ClientMessage) => useSessions.getState().send(message);
 
 /** The settings this panel switches, as the dialog's draft has them (saved with the others, see SettingsDialog). */
-type Wanted = Pick<Preferences, 'phoneAccess' | 'devicePermissions'>;
+type Wanted = Pick<Preferences, 'phoneAccess' | 'devicePermissions' | 'pushDetail'>;
 
 export function DevicesPanel({ wanted, change }: { wanted: Wanted; change: (changes: Partial<Preferences>) => void }) {
   const { devices, pairing, max, access } = useSessions((s) => s.devices);
@@ -77,7 +79,7 @@ export function DevicesPanel({ wanted, change }: { wanted: Wanted; change: (chan
         <div className="cp-prefs__card cp-keys__card">
           <table className="cp-keys__table cp-devices__table">
             <thead>
-              <tr><th>{words.columns.name}</th><th>{words.columns.added}</th><th>{words.columns.seen}</th><th>{words.columns.address}</th><th><span className="cp-sr-only">{words.columns.actions}</span></th></tr>
+              <tr><th>{words.columns.name}</th><th>{words.columns.added}</th><th>{words.columns.seen}</th><th>{words.columns.address}</th><th>{words.columns.notifications}</th><th><span className="cp-sr-only">{words.columns.actions}</span></th></tr>
             </thead>
             <tbody>{devices.map((device) => <DeviceRow key={device.id} device={device} />)}</tbody>
           </table>
@@ -87,8 +89,27 @@ export function DevicesPanel({ wanted, change }: { wanted: Wanted; change: (chan
       )}
       <p className="cp-keys__storage"><PhoneIcon />{words.expiry}</p>
 
+      <PushDetailChoice detail={wanted.pushDetail} onChange={(pushDetail) => change({ pushDetail })} />
+
       <Permissions permissions={wanted.devicePermissions} onChange={(devicePermissions) => change({ devicePermissions })} />
     </section>
+  );
+}
+
+/** How much the phones' notifications say on a locked screen, with what it looks like. */
+function PushDetailChoice({ detail, onChange }: { detail: PushDetail; onChange: (detail: PushDetail) => void }) {
+  const words = t.settings.devices.pushDetail;
+  return (
+    <>
+      <h4 className="cp-devices__step">{words.title}</h4>
+      <div className="cp-prefs__card">
+        <Row id="device-push-detail" icon={<BellIcon muted={false} />} title={words.level} hint={words.hint} extra={<span className="cp-prefs__row-hint">{words.examples[detail]}</span>}>
+          <select aria-labelledby="setting-device-push-detail-title" value={detail} onChange={(e) => onChange(e.target.value as PushDetail)}>
+            {PUSH_DETAILS.map((choice) => <option key={choice} value={choice}>{words.options[choice]}</option>)}
+          </select>
+        </Row>
+      </div>
+    </>
   );
 }
 
@@ -219,7 +240,7 @@ function DeviceRow({ device }: { device: DeviceInfo }) {
   if (mode === 'revoke') {
     return (
       <tr>
-        <td className="cp-keys__confirm" colSpan={5}>
+        <td className="cp-keys__confirm" colSpan={6}>
           <span>{words.revokeAsk(device.name)}</span>
           <span className="cp-keys__confirm-buttons">
             <button type="button" className="cp-button" data-size="small" data-variant="danger" onClick={() => send({ t: 'deviceRevoke', id: device.id })}>{words.revoke}</button>
@@ -233,7 +254,7 @@ function DeviceRow({ device }: { device: DeviceInfo }) {
     const save = () => { if (name.trim() && send({ t: 'deviceRename', id: device.id, name: name.trim() })) setMode('show'); };
     return (
       <tr>
-        <td className="cp-keys__confirm" colSpan={5}>
+        <td className="cp-keys__confirm" colSpan={6}>
           <form className="cp-devices__rename" onSubmit={(e) => { e.preventDefault(); save(); }}>
             <input aria-label={words.nameLabel} value={name} maxLength={MAX_DEVICE_NAME} onChange={(e) => setName(e.target.value)} spellCheck={false} />
             <span className="cp-keys__confirm-buttons">
@@ -251,6 +272,7 @@ function DeviceRow({ device }: { device: DeviceInfo }) {
       <td className="cp-keys__scope">{new Date(device.createdAt).toLocaleDateString(locale())}</td>
       <td className="cp-keys__when">{device.lastAddress ? formatAgo(now - device.lastSeenAt) : words.never}</td>
       <td className="cp-keys__used"><code>{device.lastAddress}</code></td>
+      <td className="cp-devices__push" data-on={device.notifications}><BellIcon muted={!device.notifications} />{device.notifications ? words.notificationsOn : words.notificationsOff}</td>
       <td className="cp-keys__actions">
         <button type="button" className="cp-button" data-size="small" data-variant="quiet" onClick={() => setMode('rename')}>{words.rename}</button>
         <button type="button" className="cp-button" data-size="small" data-variant="quiet" onClick={() => setMode('revoke')}>{words.revoke}</button>

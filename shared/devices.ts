@@ -21,8 +21,11 @@ export const MAX_DEVICE_NAME = 40;
 export type DeviceVia = 'tailscale';
 export const DEVICE_VIAS: readonly DeviceVia[] = ['tailscale'];
 
-/** A device as the desktop's page sees it: never its token nor its key. `lastAddress`: '' until it first connected. */
-export interface DeviceInfo { id: string; name: string; via: DeviceVia; createdAt: number; lastSeenAt: number; lastAddress: string }
+/**
+ * A device as the desktop's page sees it: never its token, its key nor its subscription. `lastAddress`: '' until it
+ * first connected; `notifications`: whether it subscribed to them (server/push.ts).
+ */
+export interface DeviceInfo { id: string; name: string; via: DeviceVia; createdAt: number; lastSeenAt: number; lastAddress: string; notifications: boolean }
 
 /**
  * The pairing under way, through one access (`via`): the offer behind the QR code (`url`, https://<name>/link#<id>.<code>),

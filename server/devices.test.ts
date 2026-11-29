@@ -159,6 +159,40 @@ describe('a linked device', () => {
     }
   });
 
+  it('keeps its notifications’ subscription across a restart, and loses it with the device', async () => {
+    const folder = mkdtempSync(path.join(os.tmpdir(), 'office-devices-'));
+    const file = path.join(folder, 'devices.json');
+    const push = { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' };
+    try {
+      const { cookie, id } = await linked(new Devices({ file }));
+      new Devices({ file }).setPush(id, push);
+      const restarted = new Devices({ file });
+      assert.equal(restarted.authenticate(cookie, 'tailscale')?.id, id, 'still linked');
+      assert.deepEqual(restarted.pushTargets(), [{ deviceId: id, subscription: push }]);
+      assert.equal(restarted.list()[0]?.notifications, true);
+      restarted.revoke(id);
+      assert.deepEqual(new Devices({ file }).pushTargets(), []);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it('stays linked when its stored subscription is not valid, without it', async () => {
+    const folder = mkdtempSync(path.join(os.tmpdir(), 'office-devices-'));
+    const file = path.join(folder, 'devices.json');
+    try {
+      const { cookie, id } = await linked(new Devices({ file }));
+      const stored = JSON.parse(readFileSync(file, 'utf8'));
+      stored.devices[0].push = { endpoint: 'https://evil.example/x', p256dh: 'x', auth: 'y' };
+      writeFileSync(file, JSON.stringify(stored));
+      const restarted = new Devices({ file });
+      assert.equal(restarted.authenticate(cookie, 'tailscale')?.id, id);
+      assert.deepEqual(restarted.pushTargets(), []);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
   it('is unlinked after 30 days without a connection, each connection starting them again', async () => {
     const { time, devices } = clock();
     const { cookie, id } = await linked(devices);
