@@ -154,6 +154,7 @@ export const composer = {
     always: 'Toujours pour ce projet',
     once: 'Cette fois',
     onlyNames: (who: string) => `${who} n’en verra que les noms.`,
+    fromComputer: 'Les clés se donnent depuis l’ordinateur.',
     pastePlaceholder: 'Colle la clé',
     lines: (count: number) => `${count} lignes collées`,
     clearValue: 'Effacer la valeur collée',

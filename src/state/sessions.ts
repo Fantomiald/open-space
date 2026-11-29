@@ -7,6 +7,7 @@ import { appendRunEvents, type RunLog } from './automata.ts';
 import type { ModInfo, ModSettings } from '../../shared/mods.ts';
 import { heardModEnv, heardModStore } from './mods.ts';
 import { heardPaths } from './path-mentions.ts';
+import { can } from './scope.ts';
 import type { KeysState, SecretEntry, VaultScope } from '../../shared/secrets.ts';
 import type { MessengerInput } from '../../shared/messengers.ts';
 import { create } from 'zustand';
@@ -1092,7 +1093,7 @@ export const useSessions = create<CommandPostState>((set, get) => ({
   openAutomata: (open, runId = null, agent = null, fresh = false) => {
     // a thread is read again each time it is shown: what was kept may have missed events while the page was away
     set((state) => ({ automataOpen: open, automataFresh: open && fresh, automatonId: open ? runId : null, automatonAgent: open && runId ? agent : null, automatonLogs: runId ? Object.fromEntries(Object.entries(state.automatonLogs).filter(([id]) => id !== runId)) : state.automatonLogs }));
-    if (open && runId) get().send({ t: 'automatonLog', runId });
+    if (open && runId && can(get().scope, 'automatonLog')) get().send({ t: 'automatonLog', runId });
   },
   saveTrigger: (id, trigger) => {
     set({ triggerError: null });

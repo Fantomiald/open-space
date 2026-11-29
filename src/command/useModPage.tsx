@@ -1,9 +1,10 @@
 import { createPortal } from 'react-dom';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { isModStoreName, modPageUrl, type ModInfo } from '../../shared/mods.ts';
-import type { SessionState } from '../../shared/protocol.ts';
+import type { ClientMessage, SessionState } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { awaitModEnv, costsForMods, isModData, MOD_TOKENS, onModStore, quotaForMods, sessionsForMods, type ModData } from '../state/mods.ts';
+import { canNow } from './useCan.ts';
 import { useSessions, type CommandPostState } from '../state/sessions.ts';
 import { Modal } from './Modal.tsx';
 
@@ -47,7 +48,9 @@ function currentTheme() {
  */
 export function useModPage(mod: ModInfo, paced: boolean) {
   const words = t.mods;
+  // on a linked phone, what a mod's page asks of the server that a phone may not have (its variables, its store) stays unanswered, without a word
   const send = useSessions((s) => s.send);
+  const quietSend = useCallback((message: ClientMessage) => canNow(message.t) && send(message), [send]);
   const frame = useRef<HTMLIFrameElement>(null);
   const [loads, setLoads] = useState(0);
   // the height its page says its content needs
@@ -120,7 +123,7 @@ export function useModPage(mod: ModInfo, paced: boolean) {
   }, [mod.refresh, mod.draft, paced]);
 
   // its data changed while it was not shown: now it is seen
-  useEffect(() => { if (mod.unread) send({ t: 'modSeen', id: mod.id }); }, [mod.unread, mod.id, send]);
+  useEffect(() => { if (mod.unread) quietSend({ t: 'modSeen', id: mod.id }); }, [mod.unread, mod.id, quietSend]);
 
   // what the page asks for, told again whenever it changes, until the page stops asking or it is no longer shown
   useEffect(() => {
@@ -148,13 +151,13 @@ export function useModPage(mod: ModInfo, paced: boolean) {
         case 'env': {
           const stop = awaitModEnv(mod.id, (env) => { envWaits.delete(stop); post({ openSpace: 'env', env }); });
           envWaits.add(stop);
-          send({ t: 'modEnv', id: mod.id });
+          quietSend({ t: 'modEnv', id: mod.id });
           break;
         }
-        case 'store-get': if (isModStoreName(message.name)) send({ t: 'modStoreGet', id: mod.id, name: message.name }); break;
+        case 'store-get': if (isModStoreName(message.name)) quietSend({ t: 'modStoreGet', id: mod.id, name: message.name }); break;
         case 'store-set': {
           const value = (message as { value?: unknown }).value;
-          if (isModStoreName(message.name) && value !== undefined) send({ t: 'modStoreSet', id: mod.id, name: message.name, value });
+          if (isModStoreName(message.name) && value !== undefined) quietSend({ t: 'modStoreSet', id: mod.id, name: message.name, value });
           break;
         }
         case 'refreshable': {
@@ -196,7 +199,7 @@ export function useModPage(mod: ModInfo, paced: boolean) {
       for (const stop of envWaits) stop();
       pageRefresh.current = null;
     };
-  }, [loads, mod.version, mod.id, mod.url, mod.trigger, send]);
+  }, [loads, mod.version, mod.id, mod.url, mod.trigger, send, quietSend]);
 
   const page = (
     <iframe

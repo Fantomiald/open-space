@@ -33,6 +33,7 @@ import { WhatsNew } from './command/WhatsNewDialog.tsx';
 import { useAltKey } from './lib/drag.ts';
 import { defaultFolder } from './lib/format.ts';
 import { runningShells } from './state/feed.ts';
+import { can, isDevice } from './state/scope.ts';
 import { isRunning } from './state/labels.ts';
 import { selectAttentionCount, useSessions } from './state/sessions.ts';
 import { tabTitle } from './state/queue.ts';
@@ -47,9 +48,11 @@ export function App() {
   const view = useSessions((s) => s.view);
   const phone = usePhone();
   // on a phone, the sessions' list in place of the rooms: the pixel office has no room there
+  // nor the dashboards on a linked phone without a mod (Header.tsx hides their button)
+  const noMods = useSessions((s) => isDevice(s.scope) && !s.mods?.length);
   useEffect(() => {
-    if (phone && view !== 'focus' && view !== 'dashboards') useSessions.getState().setView('focus');
-  }, [phone, view]);
+    if ((phone && view !== 'focus' && view !== 'dashboards') || (noMods && view === 'dashboards')) useSessions.getState().setView('focus');
+  }, [phone, view, noMods]);
   // the server room is always there to go to; it fills up once there is a trigger or the external runs' folder
   const room = view === 'repos' ? 'lounge' : view === 'automates' ? 'automata' : 'office';
   const day = useFestival();
@@ -72,12 +75,14 @@ export function App() {
 
   // the user's own bust: the tab's icon, and the macOS app's (kept by the server, see scripts/macos-app.py)
   const selfLook = useSessions((s) => s.crew.find((member) => member.self)?.look);
+  const onDevice = useSessions((s) => s.device !== null);
   useEffect(() => {
     if (!selfLook) return;
     const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     if (icon) { icon.type = 'image/png'; icon.href = chibiIcon(selfLook).toDataURL('image/png'); }
-    if (live) useSessions.getState().send({ t: 'avatar', png: chibiBust(selfLook).toDataURL('image/png').split(',')[1] });
-  }, [selfLook, live]);
+    // the Mac app's icon is the computer's business, not a linked phone's
+    if (live && !onDevice) useSessions.getState().send({ t: 'avatar', png: chibiBust(selfLook).toDataURL('image/png').split(',')[1] });
+  }, [selfLook, live, onDevice]);
 
   // what happened in the open session while the tab was hidden is seen once the tab is back
   useEffect(() => {
@@ -157,7 +162,7 @@ export function App() {
         const working = session && isRunning(session) && session.state !== 'starting';
         if (session && (working || shells.length)) {
           e.preventDefault();
-          for (const shellId of shells) state.send({ t: 'stopShell', sessionId: session.id, shellId });
+          if (can(state.scope, 'stopShell')) for (const shellId of shells) state.send({ t: 'stopShell', sessionId: session.id, shellId });
           if (working) state.send({ t: 'interrupt', sessionId: session.id });
           return;
         }

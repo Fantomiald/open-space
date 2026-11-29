@@ -1,6 +1,7 @@
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { backgroundWork } from '../state/labels.ts';
+import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { BranchName } from './BranchCard.tsx';
 import { KeepIcon, MergeIcon, RemoveIcon } from './Icons.tsx';
@@ -15,6 +16,8 @@ export function SwitchOffDialog({ session, onClose }: { session: SessionInfo; on
   const send = useSessions((s) => s.send);
   const closeOpen = useSessions((s) => s.closeOpen);
   const worktree = session.worktree;
+  // a phone without the branches keeps the branch: merging or throwing it away is the desktop's (server/device-scope.ts)
+  const branches = useCan('branch');
   if (!worktree) return null;
   const words = t.branches.switchOff;
   const status = worktree.status;
@@ -31,15 +34,19 @@ export function SwitchOffDialog({ session, onClose }: { session: SessionInfo; on
       {busy.length > 0 && <p className="cp-muted">{t.session.detail.stopsWith(busy.join(', '))}</p>}
       {worktree.borrowed && <p className="cp-muted">{words.desktop}</p>}
       <div className="cp-choices">
-        <button type="button" className="cp-choice" data-variant="primary" data-autofocus onClick={() => switchOff('merge')}>
-          <MergeIcon /><strong>{words.merge}</strong><span>{words.mergeText(session.name, worktree.base)}</span>
-        </button>
-        <button type="button" className="cp-choice" onClick={() => switchOff('keep')}>
+        {branches && (
+          <button type="button" className="cp-choice" data-variant="primary" data-autofocus onClick={() => switchOff('merge')}>
+            <MergeIcon /><strong>{words.merge}</strong><span>{words.mergeText(session.name, worktree.base)}</span>
+          </button>
+        )}
+        <button type="button" className="cp-choice" data-autofocus={!branches || undefined} onClick={() => switchOff('keep')}>
           <KeepIcon /><strong>{words.keep}</strong><span>{words.keepText}</span>
         </button>
-        <button type="button" className="cp-choice" data-variant="danger" onClick={() => switchOff('discard')}>
-          <RemoveIcon /><strong>{words.discard}</strong><span>{words.discardText}</span>
-        </button>
+        {branches && (
+          <button type="button" className="cp-choice" data-variant="danger" onClick={() => switchOff('discard')}>
+            <RemoveIcon /><strong>{words.discard}</strong><span>{words.discardText}</span>
+          </button>
+        )}
       </div>
       <div className="cp-form__actions">
         <button type="button" className="cp-button" data-variant="quiet" onClick={onClose}>{words.cancel}</button>

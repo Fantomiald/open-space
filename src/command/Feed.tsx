@@ -18,6 +18,7 @@ import { Prose } from './Prose.tsx';
 import { ActionBlock } from './ActionBlock.tsx';
 import { DiffBlock } from './DiffBlock.tsx';
 import { currentTurn, threadOf, toolSummary, turnPhase, turnWord, type Feed as FeedData, type FeedItem, type ThreadEntry, type ToolRun } from '../state/feed.ts';
+import { canNow } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { FeedSearch } from './FeedSearch.tsx';
 import { BranchCardView, BranchNewsItem } from './BranchCard.tsx';
@@ -282,7 +283,7 @@ function Item({ item, sessionId, speaker, openAgent, onView }: { item: ThreadEnt
         <li className="cp-feed__item" data-kind="shell" data-status={!item.done ? 'running' : item.code === 0 ? 'ok' : 'failed'}>
           <p className="cp-shell__command">
             <span className="cp-shell__prompt" aria-hidden="true">!</span><code>{item.command}</code><span className="cp-shell__status">{status}</span>
-            {!item.done && (
+            {!item.done && canNow('stopShell') && (
               <button type="button" className="cp-icon-button cp-shell__stop" aria-label={words.stop} title={words.stop} onClick={() => useSessions.getState().send({ t: 'stopShell', sessionId, shellId: item.shellId })}><PauseIcon /></button>
             )}
           </p>
