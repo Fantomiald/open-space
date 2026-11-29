@@ -2206,8 +2206,8 @@ button.cp-tag:hover { border-color: var(--color-accent); }
 .cp-list__agents { flex: none; font-size: var(--text-xs); font-weight: var(--weight-bold); color: var(--tone-work); }
 .cp-list__time { flex: none; margin-left: auto; font-size: var(--text-xs); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
 /* its conversation's prompt cache (Preferences.cacheTimer): still there, or gone and costly to write again */
-.cp-list__cache { flex: none; width: 0.4rem; height: 0.4rem; border-radius: 50%; background: var(--tone-reply); }
-.cp-list__cache[data-state='costly'] { background: var(--tone-permission); }
+.cp-cache-dot { flex: none; width: 0.4rem; height: 0.4rem; border-radius: 50%; background: var(--tone-reply); }
+.cp-cache-dot[data-state='costly'] { background: var(--tone-permission); }
 .cp-list__empty { margin: 0; padding: var(--space-3); font-size: var(--text-sm); color: var(--color-text-muted); }
 
 /* ── Search palette (⌘K): high on the screen, one field, results by kind ── */

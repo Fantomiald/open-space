@@ -5,12 +5,12 @@
 // Alt+its digit, App.tsx) opens a new session in its folder.
 import { useCallback, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type MouseEvent } from 'react';
 import { t } from '../i18n/index.ts';
-import { formatAge, formatAgo, formatDuration } from '../lib/format.ts';
+import { formatAge, formatAgo } from '../lib/format.ts';
+import { CacheDot } from './CacheDot.tsx';
 import { OPTION } from '../lib/platform.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useNow } from '../lib/useNow.ts';
 import { sessionStatus } from '../room/cast.ts';
-import { cacheCostText, cacheView } from '../state/cache.ts';
 import { stateLabel } from '../state/labels.ts';
 import { attentionKind, isWorking, type SeenSequences } from '../state/queue.ts';
 import { LIST_GROUPINGS, listGroups, type Kept, type ListGrouping } from '../state/list-groups.ts';
@@ -73,7 +73,6 @@ export function SessionList() {
   };
   // the times go on by the second while someone works, by the minute otherwise
   const now = useNow(15_000);
-  const cacheTimer = useSessions((s) => s.preferences.cacheTimer);
   const words = t.session.list;
   // folded down to the faces: the one under the pointer (or focused) says who it is beside the list
   const [peek, setPeek] = useState<{ id: string; x: number; y: number } | null>(null);
@@ -125,7 +124,7 @@ export function SessionList() {
                           {session.worktree && <BranchMark branch={session.worktree.branch} />}
                           {session.subagents.length > 0 && <span className="cp-list__agents">+{session.subagents.length}</span>}
                           <span className="cp-list__time">{working ? formatAge(elapsed) : formatAgo(elapsed)}</span>
-                          {cacheTimer && <CacheDot session={session} now={now} />}
+                          <CacheDot session={session} />
                         </span>
                         {/* its tags say what it is about at a glance; without any, its last words */}
                         <span className="cp-list__line" title={session.lastMessage || undefined}>
@@ -162,16 +161,6 @@ function NewInProject({ folder, label, digit, onOpen }: { folder: string; label:
       {keys && <kbd className="cp-kbd">{keys}</kbd>}<PlusIcon />
     </button>
   );
-}
-
-/** Its conversation's prompt cache (Preferences.cacheTimer): green while it lasts, amber once gone and costly to write again. */
-function CacheDot({ session, now }: { session: SessionInfo; now: number }) {
-  const preferences = useSessions((s) => s.preferences);
-  const view = cacheView(session.cache, now, preferences);
-  if (!view || (view.phase === 'expired' && !view.costly)) return null;
-  const words = t.session.cache;
-  const label = view.phase === 'expired' ? words.dotExpired(cacheCostText(view.cold, view.warm, preferences.cacheCostStyle)) : words.dotLive(formatDuration(view.remainingMs));
-  return <span className="cp-list__cache" data-state={view.phase === 'expired' ? 'costly' : 'live'} role="img" aria-label={label} title={label} />;
 }
 
 /** Who a face of the folded list is: name, tag, state and last words, beside it (as the room says what a click does). */
