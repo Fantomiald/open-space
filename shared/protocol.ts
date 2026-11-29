@@ -336,6 +336,8 @@ export interface SessionInfo {
   dismissedPending?: string[];
   /** what git says its folder holds that is not committed or not pushed (server/pending-git.ts); absent: nothing, or not a repository */
   git?: GitPending;
+  /** the pull requests its agent linked (link_pull_request, server/forges.ts), oldest first; absent: none */
+  pullRequests?: PullRequestLink[];
   /** put to rest by the user: its process is released and it waits in the break room until it gets a message */
   resting?: boolean;
   /** messages sent during a turn, oldest first: they leave together when the turn ends */
@@ -599,6 +601,49 @@ export interface Preferences {
   accountsBrowser: AccountsBrowser;
   /** the dashboards of mods (shared/dashboards.ts); absent until the first one is made */
   dashboards?: Dashboard[];
+  /** the forges whose CLI Open Space may call (the only way it reaches GitHub or Gitea); absent or false: off */
+  forges?: Partial<Record<Forge, boolean>>;
+}
+
+/** The source-control forges Open Space follows pull requests on, each through its own CLI: gh for GitHub, gt for Forgejo / Gitea. */
+export const FORGES = ['github', 'gitea'] as const;
+export type Forge = (typeof FORGES)[number];
+
+/** What the server found of a forge's CLI: installed (its version), and the accounts it is signed in to. */
+export interface ForgeStatus {
+  forge: Forge;
+  /** the command run: 'gh' or 'gt' */
+  cli: string;
+  /** its version, without the command's name ("2.105.0 (2026-11-17)"); absent: not installed */
+  version?: string;
+  /** the signed-in accounts, by host ("github.com", "https://git.example.com") */
+  accounts: { host: string; user: string }[];
+  /** why it could not be read, when installed */
+  error?: string;
+}
+
+export type PullRequestState = 'open' | 'draft' | 'merged' | 'closed';
+/** The checks of its head commit, taken together: none reported, some still running, all passed, one failed. */
+export type ChecksState = 'none' | 'pending' | 'success' | 'failure';
+export type ReviewState = 'approved' | 'changes_requested' | 'commented' | 'none';
+
+/** A pull request linked to a session, as last read from its forge. */
+export interface PullRequestLink {
+  forge: Forge;
+  /** "github.com", or the Gitea instance's base URL */
+  host: string;
+  /** OWNER/REPO */
+  repo: string;
+  number: number;
+  url: string;
+  title: string;
+  state: PullRequestState;
+  checks: ChecksState;
+  review: ReviewState;
+  /** the server polls it and wakes the session when its checks finish, a review comes or it is merged or closed */
+  watched: boolean;
+  /** epoch ms of the last read from the forge */
+  checkedAt: number;
 }
 
 /**
@@ -696,6 +741,10 @@ export type ClientMessage =
   | { t: 'onboard'; self: { name: string; look: Look; birthday?: string }; preferences: Preferences }
   /** the folders worth offering at the onboarding */
   | { t: 'suggestRoots' }
+  /** reads the forges' CLIs again (answered with `forges`) */
+  | { t: 'forges' }
+  /** stops watching a session's pull request (`unlink`: also takes it off the session) */
+  | { t: 'pullRequest'; sessionId: string; url: string; watched: false; unlink?: true }
   /** the user's bust as a PNG (base64), drawn by the page from their look: the macOS app's icon (scripts/macos-app.py) */
   | { t: 'avatar'; png: string }
   | { t: 'close'; sessionId: string }
@@ -848,6 +897,8 @@ export type ServerMessage =
   /** the settings changed (from any tab); `roots`: the folders in effect */
   | { t: 'preferences'; preferences: Preferences; roots: string[]; onboarded: boolean; claudeDefaults: ClaudeDefaults }
   | { t: 'rootSuggestions'; suggestions: RootSuggestion[] }
+  /** what the forges' CLIs say (on connect and after `forges`) */
+  | { t: 'forges'; forges: ForgeStatus[] }
   | { t: 'terminals'; choices: TerminalChoice[] }
   | { t: 'crew'; crew: CrewMember[] }
   | { t: 'conversations'; cwd: string; query?: string; conversations: Conversation[] }

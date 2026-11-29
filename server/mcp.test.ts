@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import type { ModInfo } from '../shared/mods.ts';
-import type { Preferences, SessionInfo } from '../shared/protocol.ts';
+import type { Preferences, PullRequestLink, SessionInfo } from '../shared/protocol.ts';
 import { parseTriggerInput, type Trigger } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
 import { ExternalKey, handleMcp, MCP_SETTINGS, openSpaceMcpConfig, sessionMcpKey, TOOLS, toolsFor, type Caller, type OpenSpaceApi } from './mcp.ts';
@@ -86,6 +86,9 @@ function fakeApi() {
       mods.splice(at, 1);
       return true;
     },
+    linkPullRequest: async (id, asked, watch) => { done.push(`link ${id} ${JSON.stringify(asked)} ${watch}`); return { url: 'url' in asked ? asked.url : '', watched: watch } as PullRequestLink; },
+    // only #12 is linked
+    watchPullRequest: (id, url, watched) => { done.push(`watch ${id} ${url} ${watched}`); return url.endsWith('/pull/12') ? { url, watched } as PullRequestLink : null; },
   };
   return { api, triggers, sessions, crew, done, preferences: () => preferences };
 }
@@ -108,7 +111,7 @@ describe('the open-space MCP server', () => {
   it('lets the external program alone follow the sessions and answer them, never a request for keys', async () => {
     const { api, done } = fakeApi();
     const external = (await call(api, 'tools/list', {}, EXTERNAL)).result!.tools as { name: string }[];
-    assert.equal(external.length, TOOLS.length - 5, 'all but send_file, for a chat, and what a session does to itself');
+    assert.equal(external.length, TOOLS.length - 8, 'all but send_file, for a chat, and what a session does to itself');
     assert.ok(external.every((each) => !('for' in each)));
     assert.ok(!toolsFor(S1).some((each) => ['list_sessions', 'send_message', 'answer_permission', 'stop_session'].includes(each.name)));
     assert.equal((await tool(api, 'answer_permission', { sessionId: 's5', requestId: 'r1', decision: 'allow' })).isError, true, 'a session cannot approve');
@@ -230,6 +233,21 @@ describe('the open-space MCP server', () => {
     assert.deepEqual(done, ['pending s1 ["Pas poussé"," "]', 'pending s1 []']);
     const told = await tool({ ...api, setPending: () => ['PR à ouvrir'] }, 'set_pending', { items: ['PR à ouvrir'] }, S1);
     assert.match(JSON.stringify(told), /the user removed them/);
+  });
+
+  it('lets a session link its pull requests by address or number, watched unless told not to, and nobody else', async () => {
+    const { api, done } = fakeApi();
+    assert.ok(!toolsFor(EXTERNAL).some((each) => each.name.includes('pull_request')));
+    await tool(api, 'link_pull_request', { number: '#12' }, S1);
+    await tool(api, 'link_pull_request', { url: ' https://github.com/acme/app/pull/12 ', watch: false }, S1);
+    assert.equal((await tool(api, 'link_pull_request', {}, S1)).isError, true, 'neither an address nor a number');
+    assert.equal((await tool(api, 'link_pull_request', { number: 12 }, EXTERNAL)).isError, true);
+    await tool(api, 'watch_pull_request', { url: 'https://github.com/acme/app/pull/13' }, S1);
+    assert.equal((await tool(api, 'unwatch_pull_request', { url: 'https://github.com/acme/app/pull/13' }, S1)).isError, true, 'not linked');
+    assert.deepEqual(done, [
+      'link s1 {"number":12} true', 'link s1 {"url":"https://github.com/acme/app/pull/12"} false',
+      'watch s1 https://github.com/acme/app/pull/13 true', 'link s1 {"url":"https://github.com/acme/app/pull/13"} true', 'watch s1 https://github.com/acme/app/pull/13 false',
+    ], 'a pull request not linked yet is linked to be watched');
   });
 
   it('speaks MCP: initialize, tools/list, notifications without an answer, unknown methods', async () => {

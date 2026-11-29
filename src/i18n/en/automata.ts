@@ -162,6 +162,22 @@ export const automata: Dictionary['automata'] = {
     local: 'Only on 127.0.0.1: a program on another computer cannot reach it.',
   },
 
+  forges: {
+    title: 'Forges',
+    intro: 'When a forge is on, Open Space calls its tool (gh, gt) to read and watch your sessions’ pull requests. With Telegram, it is the only network access Open Space has.',
+    refresh: 'Check again',
+    refreshHint: 'Reads the installed tools and signed-in accounts again',
+    names: { github: 'GitHub', gitea: 'Forgejo / Gitea' },
+    toggle: (name) => `Follow pull requests on ${name}`,
+    checking: 'Checking…',
+    installed: (cli, version) => `${cli} ${version}`,
+    account: (user, host) => `Signed in as ${user} (${host})`,
+    error: (message) => `Unreadable: ${message}`,
+    notSignedIn: { github: 'Not signed in: run gh auth login', gitea: 'Not signed in: run gt auth login --host <url>' },
+    notInstalled: 'Not installed',
+    install: { github: 'Install gh: cli.github.com', gitea: 'Install gt, then run gt auth login --host <url>' },
+  },
+
   runs: {
     head: 'The claude -p runs started outside Open Space, read only.',
     intro: 'Read only: the claude -p runs another program starts outside Open Space, read from the folder set in Settings > Notes.',

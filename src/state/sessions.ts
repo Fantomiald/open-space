@@ -24,7 +24,7 @@ import { startTrip, type PetTrip } from '../room/pet-trip.ts';
 import type { Look } from '../../shared/look.ts';
 import type { MusicApp, MusicTrack, NowPlaying } from '../../shared/music.ts';
 import { GLASS_OPACITY } from '../../shared/protocol.ts';
-import type { AppUpdate, Aside, BranchRow, FolderRepo, ClaudeAccount, ClaudeInfo, ClaudeUpdate, ClientMessage, Note, NoteFile, NoteMatch, Preferences, RootSuggestion, Conversation, CrewMember, FolderCode, ImageUpload, ContextUsage, InspectView, LoggedEvent, McpServer, UsageReport, PermissionDecision, SearchHit, Quota, ServerMessage, SessionChanges, SessionInfo, SessionOptions, SlashCommand, ModelChoice } from '../../shared/protocol.ts';
+import type { AppUpdate, Aside, BranchRow, FolderRepo, ClaudeAccount, ClaudeInfo, ClaudeUpdate, ClientMessage, ForgeStatus, Note, NoteFile, NoteMatch, Preferences, RootSuggestion, Conversation, CrewMember, FolderCode, ImageUpload, ContextUsage, InspectView, LoggedEvent, McpServer, UsageReport, PermissionDecision, SearchHit, Quota, ServerMessage, SessionChanges, SessionInfo, SessionOptions, SlashCommand, ModelChoice } from '../../shared/protocol.ts';
 import type { CostReport } from '../../shared/usage.ts';
 import { chime, errorChime, sampleChime } from '../lib/chime.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
@@ -248,6 +248,8 @@ export interface CommandPostState {
   /** folders offered at the onboarding, once asked for */
   rootSuggestions: RootSuggestion[] | null;
   terminals: TerminalChoice[];
+  /** what the forges' CLIs (gh, gt) say, once the server has told (null until then) */
+  forges: ForgeStatus[] | null;
   /** changes some of the settings (the server keeps them and tells every tab) */
   setPreferences: (changes: Partial<Preferences>) => boolean;
   /** a ding when a session finishes or needs the user */
@@ -536,6 +538,7 @@ export const useSessions = create<CommandPostState>((set, get) => ({
   appUpdate: null,
   rootSuggestions: null,
   terminals: [],
+  forges: null,
   // a window out stays quiet: Open Space's page rings already
   sound: !outTarget && readPreference('sound', true),
   paletteOpen: false,
@@ -621,6 +624,7 @@ export const useSessions = create<CommandPostState>((set, get) => ({
       case 'preferences': set({ ...languageState(message.preferences), preferences: message.preferences, roots: message.roots, onboarded: message.onboarded, claudeDefaults: message.claudeDefaults }); break;
       case 'rootSuggestions': set({ rootSuggestions: message.suggestions }); break;
       case 'terminals': set({ terminals: message.choices }); break;
+      case 'forges': set({ forges: message.forges }); break;
       case 'trustNeeded': if (lastCreate) set({ trustRequest: { cwd: message.cwd, code: message.code, options: lastCreate } }); break;
       case 'forgotten': {
         const { [message.sessionId]: _removed, ...sessions } = s.sessions;

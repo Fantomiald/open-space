@@ -11,7 +11,7 @@ import { hooksAddressOf } from '../shared/triggers.ts';
 import { NOTE_NAME } from '../shared/journal.ts';
 import { parseClaudeSettings } from '../shared/claude-settings.ts';
 import { parseDashboards } from '../shared/dashboards.ts';
-import { ACCOUNTS_BROWSERS, DEFAULT_PERMISSION_MODE, EFFORTS, GLASS_OPACITY, IDLE_COMPACT_MINUTES, ISOLATE_MODES, isPermissionMode, TIME_FORMATS, WINDOW_STYLES, type Preferences } from '../shared/protocol.ts';
+import { ACCOUNTS_BROWSERS, DEFAULT_PERMISSION_MODE, EFFORTS, FORGES, GLASS_OPACITY, IDLE_COMPACT_MINUTES, ISOLATE_MODES, isPermissionMode, TIME_FORMATS, WINDOW_STYLES, type Preferences } from '../shared/protocol.ts';
 import { asArray, isJson } from './json.ts';
 import { expandHomePath, isFullPath } from '../shared/paths.ts';
 import { TERMINALS, type TerminalKind } from '../shared/terminal.ts';
@@ -89,6 +89,9 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
     const folder = expandHomePath(raw.automataFolder.trim(), home);
     if (!folder || path.isAbsolute(folder)) found.automataFolder = folder && path.resolve(folder);
   }
+  // the forges whose CLI may be called: each true or false, the others left out (off)
+  const forges = raw.forges;
+  if (isJson(forges)) found.forges = Object.fromEntries(FORGES.filter((forge) => typeof forges[forge] === 'boolean').map((forge) => [forge, forges[forge]]));
   const hooksAddress = typeof raw.hooksAddress === 'string' ? hooksAddressOf(raw.hooksAddress) : null;
   if (hooksAddress !== null) found.hooksAddress = hooksAddress;
   return found;
