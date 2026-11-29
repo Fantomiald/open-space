@@ -5,8 +5,8 @@
 // triggers' runs, the display settings. Deny by default: a message type added later is refused to devices until it is
 // listed here. The decisions of trust stay at the desktop: settings, trusting a folder (server/trust.ts), the roots, the
 // devices, the phone's access and the permissions, the keys and the MCP access are never a device's. What goes out to a
-// device is decided per type too (DEVICE_SEES): a type nobody listed never reaches it, and the triggers lose the MCP key
-// and the webhooks' tokens.
+// device is decided per type too (DEVICE_SEES): a type nobody listed never reaches it, and the triggers lose the MCP key,
+// the webhooks' tokens and the messengers' link codes.
 import { DEVICE_PERMISSIONS, type DevicePermission, type DevicePermissions, type DeviceScope } from '../shared/devices.ts';
 import { FAILED_ON_COMPUTER, type ClaudeInfo, type ClientMessage, type Preferences, type ServerMessage } from '../shared/protocol.ts';
 
@@ -17,7 +17,7 @@ const ALWAYS: readonly MessageType[] = [
   // the sessions and their threads (log: what a reconnecting page missed), and the search over them
   'log', 'search', 'presence',
   // answering and writing to a session
-  'answer', 'reply', 'send', 'interrupt', 'unqueue', 'sendNow', 'resumeNow', 'aside', 'asideClose', 'findPaths', 'stopTask', 'dismissPending',
+  'answer', 'reply', 'send', 'interrupt', 'unqueue', 'sendNow', 'resumeNow', 'aside', 'asideClose', 'stopTask', 'dismissPending',
   // a session's name, tags, model and mode (one Open Space offers, messages.ts), its rest, its end (a branch's fate: `branches`), a copy of it
   'rename', 'tags', 'tune', 'rest', 'close', 'forget', 'duplicate',
   // a new session in an allowed folder, or one going on from a past conversation (sessions.create checks the roots and the trust)
@@ -36,7 +36,7 @@ const ALWAYS: readonly MessageType[] = [
 export const PERMISSION_MESSAGES = {
   notes: ['notes', 'readNote', 'writeNote', 'deleteNote', 'renameNote', 'searchNotes'],
   // reading only: never writeFile, fileAction nor revealFile
-  files: ['listFolder', 'readFile', 'inspect'],
+  files: ['listFolder', 'readFile', 'inspect', 'findPaths'],
   branches: ['branch', 'cleanBranches'],
   triggers: ['runTrigger', 'cancelTriggerRun'],
   preferences: ['preferences'],
@@ -108,7 +108,7 @@ export function forDevice(message: ServerMessage, permissions: DevicePermissions
   switch (message.t) {
     case 'triggers': {
       const { state } = message;
-      return { t: 'triggers', state: { ...state, externalMcp: null, triggers: state.triggers.map((trigger) => ({ ...trigger, token: '' })) } };
+      return { t: 'triggers', state: { ...state, externalMcp: null, messengers: state.messengers.map((messenger) => ({ ...messenger, linkCode: null })), triggers: state.triggers.map((trigger) => ({ ...trigger, token: '' })) } };
     }
     case 'hello': return { ...message, claude: withoutPath(message.claude) };
     case 'claude': return { t: 'claude', claude: withoutPath(message.claude) };

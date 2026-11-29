@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import type { Messenger } from '../shared/messengers.ts';
 import { NO_TRIGGERS, type Trigger } from '../shared/triggers.ts';
 import type { ClientMessage, ServerMessage } from '../shared/protocol.ts';
 import { deviceMay, deviceScope, forDevice } from './device-scope.ts';
@@ -65,7 +66,7 @@ const OPENS: Record<DevicePermission, ClientMessage[]> = {
     { t: 'notes' }, { t: 'readNote', name: 'a.md' }, { t: 'writeNote', name: 'a.md', text: '', version: null }, { t: 'deleteNote', name: 'a.md' },
     { t: 'renameNote', name: 'a.md', newName: 'b.md' }, { t: 'searchNotes', query: 'x' },
   ],
-  files: [{ t: 'listFolder', sessionId: 's1', folder: '' }, { t: 'readFile', sessionId: 's1', path: 'a.ts' }, { t: 'inspect', sessionId: 's1', view: 'mcp' }],
+  files: [{ t: 'listFolder', sessionId: 's1', folder: '' }, { t: 'readFile', sessionId: 's1', path: 'a.ts' }, { t: 'inspect', sessionId: 's1', view: 'mcp' }, { t: 'findPaths', id: 0, query: 'src', sessionId: 's1' }],
   branches: [{ t: 'branch', sessionId: 's1', action: 'merge' }, { t: 'cleanBranches', cwd: '/work/app', branches: [] }, { t: 'forget', sessionId: 's1', branch: 'discard' }],
   triggers: [{ t: 'runTrigger', id: 'abcdef1234' }, { t: 'cancelTriggerRun', id: 'abcdef1234' }],
   preferences: [{ t: 'preferences', preferences: { timestamps: true, turnDuration: false } }],
@@ -213,5 +214,12 @@ describe('what a linked device is sent', () => {
     assert.equal(shown?.t === 'triggers' && shown.state.externalMcp, null);
     assert.equal(shown?.t === 'triggers' && shown.state.triggers[0]?.token, '');
     assert.equal(shown?.t === 'triggers' && shown.state.triggers[0]?.name, 'Jira');
+  });
+
+  it('gets the messengers without their link codes: linking a chat to a bot is the computer’s decision', () => {
+    const bot = { id: 'bot12345', name: 'Ops', linked: false, linkCode: '123456' } as Messenger;
+    const shown = forDevice({ t: 'triggers', state: { ...NO_TRIGGERS, messengers: [bot] } }, ALL);
+    assert.equal(shown?.t === 'triggers' && shown.state.messengers[0]?.linkCode, null);
+    assert.equal(shown?.t === 'triggers' && shown.state.messengers[0]?.name, 'Ops');
   });
 });

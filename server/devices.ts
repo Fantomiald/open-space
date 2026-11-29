@@ -32,8 +32,8 @@ const CLAIMS_PER_MINUTE = 120;
 export const TOUCH_WRITE_MS = 60_000;
 
 /** 9 random bytes (ids), 32 random bytes (offer codes, request ids, tokens, nonces), in base64url. */
-const ID = /^[A-Za-z0-9_-]{12}$/;
-const SECRET = /^[A-Za-z0-9_-]{43}$/;
+export const ID = /^[A-Za-z0-9_-]{12}$/;
+export const SECRET = /^[A-Za-z0-9_-]{43}$/;
 const PHONE_NONCE = /^[A-Za-z0-9_-]{22,86}$/;
 /** an ECDSA P-256 signature as WebCrypto makes it: r and s, 32 bytes each */
 const SIGNATURE = /^[A-Za-z0-9_-]{86}$/;
@@ -120,15 +120,6 @@ export class Devices {
     // a device linked before `via` existed came through Tailscale
     // a subscription that no longer checks out is dropped alone: the device stays linked
     this.devices = raw.devices.filter(isDevice).slice(0, MAX_DEVICES).map(({ push, ...device }) => ({ ...device, via: device.via ?? 'tailscale', ...(isPushSubscription(push) ? { push } : {}) }));
-    // linked through an access that is gone (the local network): nothing answers where its cookie belongs, so it goes
-    const gone = raw.devices.filter((each) => isJson(each) && each.via !== undefined && !DEVICE_VIAS.includes(each.via as DeviceVia));
-    if (!gone.length) return;
-    console.log(`Open Space: ${gone.length} device(s) linked through an access that no longer exists, unlinked: ${gone.map((each) => (isJson(each) ? String(each.name) : '')).join(', ')}`);
-    try {
-      this.save();
-    } catch (error) {
-      console.error('Open Space: cannot write the devices file', error);
-    }
   }
 
   list(): DeviceInfo[] {
