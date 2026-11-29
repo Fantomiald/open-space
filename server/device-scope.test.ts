@@ -1,0 +1,215 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { NO_TRIGGERS, type Trigger } from '../shared/triggers.ts';
+import type { ClientMessage, ServerMessage } from '../shared/protocol.ts';
+import { deviceMay, deviceScope, forDevice } from './device-scope.ts';
+import { DEVICE_PERMISSIONS, NO_DEVICES, type DevicePermission, type DevicePermissions } from '../shared/devices.ts';
+import { parseClientMessage } from './messages.ts';
+
+const NONE: DevicePermissions = { notes: false, files: false, branches: false, triggers: false, preferences: false };
+const ALL: DevicePermissions = { notes: true, files: true, branches: true, triggers: true, preferences: true };
+
+const allowed: ClientMessage[] = [
+  { t: 'log', sessionId: 's1', after: 0 },
+  { t: 'answer', sessionId: 's1', requestId: 'r1', decision: 'allow' },
+  { t: 'reply', sessionId: 's1', requestId: 'r1', answers: { 'Which one?': 'Blue' } },
+  { t: 'send', sessionId: 's1', text: 'go on' },
+  { t: 'interrupt', sessionId: 's1' },
+  { t: 'create', options: { cwd: '/work/app', permissionMode: 'acceptEdits' } },
+  { t: 'create', options: { cwd: '/work/app', trust: 'restricted' } },
+  { t: 'create', options: { cwd: '/work/app', resumeId: 'c1' } },
+  { t: 'conversations', cwd: '/work/app' },
+  { t: 'presence', active: true },
+  { t: 'music', app: 'music' },
+  { t: 'close', sessionId: 's1' },
+  { t: 'forget', sessionId: 's1', branch: 'keep' },
+  { t: 'duplicate', sessionId: 's1' },
+  { t: 'rename', sessionId: 's1', name: 'Ada' },
+  { t: 'tags', sessionId: 's1', tags: ['web'] },
+  { t: 'tune', sessionId: 's1', permissionMode: 'plan' },
+  { t: 'stopTask', sessionId: 's1', taskId: 't1' },
+  { t: 'rest', sessionId: 's1' },
+  { t: 'dismissPending', sessionId: 's1', id: 'p1' },
+  { t: 'changes', sessionId: 's1' },
+  { t: 'branches', cwd: '/work/app' },
+  { t: 'costs' },
+  { t: 'modSeen', id: 'ventes' },
+];
+
+/** Never a device's, whatever the desktop switched on. */
+const refused: ClientMessage[] = [
+  { t: 'create', options: { cwd: '/work/app', trust: 'folder' } },
+  { t: 'saveKey', name: 'TOKEN', value: 'x', scope: { kind: 'all' } },
+  { t: 'secrets', sessionId: 's1', entries: [{ name: 'TOKEN', value: 'x' }] },
+  { t: 'externalMcp', enabled: true },
+  { t: 'deviceOffer', via: 'tailscale' },
+  { t: 'accessRetry' },
+  { t: 'deviceDecide', requestId: 'r', allow: true },
+  { t: 'deviceRevokeAll' },
+  { t: 'onboard', self: { name: 'Me', look: {} as never }, preferences: {} as never },
+  { t: 'music', app: 'music', action: { kind: 'toggle' } },
+  { t: 'writeFile', sessionId: 's1', path: 'a.ts', text: '', version: '0123456789abcdef' },
+  { t: 'fileAction', sessionId: 's1', action: { kind: 'delete', path: 'a.ts' } },
+  { t: 'revealFile', sessionId: 's1', path: 'a.ts' },
+  { t: 'shell', sessionId: 's1', command: 'ls' },
+  { t: 'openTerminal' },
+  { t: 'saveTrigger', trigger: {} as never },
+  { t: 'remoteControl', sessionId: 's1', enabled: true },
+];
+
+/** What each permission opens, as Settings > Devices promises it. */
+const OPENS: Record<DevicePermission, ClientMessage[]> = {
+  notes: [
+    { t: 'notes' }, { t: 'readNote', name: 'a.md' }, { t: 'writeNote', name: 'a.md', text: '', version: null }, { t: 'deleteNote', name: 'a.md' },
+    { t: 'renameNote', name: 'a.md', newName: 'b.md' }, { t: 'searchNotes', query: 'x' },
+  ],
+  files: [{ t: 'listFolder', sessionId: 's1', folder: '' }, { t: 'readFile', sessionId: 's1', path: 'a.ts' }, { t: 'inspect', sessionId: 's1', view: 'mcp' }],
+  branches: [{ t: 'branch', sessionId: 's1', action: 'merge' }, { t: 'cleanBranches', cwd: '/work/app', branches: [] }, { t: 'forget', sessionId: 's1', branch: 'discard' }],
+  triggers: [{ t: 'runTrigger', id: 'abcdef1234' }, { t: 'cancelTriggerRun', id: 'abcdef1234' }],
+  preferences: [{ t: 'preferences', preferences: { timestamps: true, turnDuration: false } }],
+};
+
+/** Every combination of the permissions. */
+const combinations: DevicePermissions[] = Array.from({ length: 2 ** DEVICE_PERMISSIONS.length }, (_, bits) =>
+  Object.fromEntries(DEVICE_PERMISSIONS.map((permission, index) => [permission, (bits & (1 << index)) !== 0])) as DevicePermissions);
+
+/** A device's `preferences` message as the server reads it off the socket. */
+const preferencesMessage = (preferences: Record<string, unknown>) => {
+  const message = parseClientMessage({ t: 'preferences', preferences });
+  assert.ok(message);
+  return message;
+};
+
+describe('what a linked device may send', () => {
+  it('follows, answers, writes to, starts, resumes and manages sessions, with no permission on', () => {
+    for (const message of allowed) assert.equal(deviceMay(message, NONE), true, JSON.stringify(message));
+  });
+
+  it('never touches the trust, the keys, the MCP access, the devices, the terminal nor a file’s writing, even with every permission on', () => {
+    for (const message of refused) assert.equal(deviceMay(message, ALL), false, JSON.stringify(message));
+  });
+
+  it('is refused a message type nobody listed for it', () => {
+    assert.equal(deviceMay({ t: 'machineAdd', name: 'nas' } as unknown as ClientMessage, ALL), false);
+  });
+
+  it('sends what a permission opens exactly while it is on, and its scope says so, for every combination', () => {
+    for (const permissions of combinations) {
+      const scope = deviceScope(permissions);
+      for (const permission of DEVICE_PERMISSIONS) {
+        for (const message of OPENS[permission]) {
+          assert.equal(deviceMay(message, permissions), permissions[permission], `${JSON.stringify(message)} under ${JSON.stringify(permissions)}`);
+          if (message.t !== 'forget' && message.t !== 'preferences') assert.equal(scope.messages.includes(message.t), permissions[permission], `${message.t} in the scope under ${JSON.stringify(permissions)}`);
+        }
+      }
+      for (const message of allowed) assert.ok(scope.messages.includes(message.t), `${message.t} always in the scope`);
+      for (const message of refused) assert.ok(!scope.messages.includes(message.t) || message.t === 'create' || message.t === 'music', `${message.t} never in the scope`);
+    }
+  });
+});
+
+describe('the settings a linked device may change', () => {
+  it('changes how the threads read once the desktop allows it', () => {
+    const message = preferencesMessage({ timeFormat: '24h', timestamps: true, turnDuration: false, detailedActions: true });
+    assert.equal(deviceMay(message, { ...NONE, preferences: true }), true);
+    assert.equal(deviceMay(message, NONE), false);
+  });
+
+  it('never changes the room nor the windows, which a phone does not show', () => {
+    for (const preferences of [{ theme: 'office' }, { festivals: false }, { glassOpacity: 80 }, { windowStyle: 'terminal' }, { reduceMotion: true }, { autoPip: false }]) {
+      assert.equal(deviceMay(preferencesMessage(preferences), ALL), false, JSON.stringify(preferences));
+    }
+  });
+
+  it('never changes the phone’s access nor the devices’ permissions, even with every permission on', () => {
+    assert.equal(deviceMay(preferencesMessage({ devicePermissions: ALL }), ALL), false);
+    assert.equal(deviceMay(preferencesMessage({ phoneAccess: true }), ALL), false);
+  });
+
+  it('never changes what sessions run with, nor the folders, the network or the alerts', () => {
+    const forbidden = [
+      { permissionMode: 'acceptEdits' }, { roots: ['/'] }, { defaultFolder: '/' }, { model: 'opus' }, { claude: { enableWorkflows: true } }, { hooksAddress: 'https://hooks.example.com' },
+      { automataFolder: '/tmp/a' }, { journalFolder: '/tmp/j' }, { agentNote: 'x' }, { notifications: false }, { remoteByDefault: true }, { accountsBrowser: 'chrome' }, { language: 'en' },
+    ];
+    for (const preferences of forbidden) assert.equal(deviceMay(preferencesMessage(preferences), ALL), false, JSON.stringify(preferences));
+  });
+
+  it('is refused whole when one setting carried is not its to change', () => {
+    assert.equal(deviceMay(preferencesMessage({ timestamps: true, phoneAccess: true }), ALL), false);
+  });
+
+  it('stars a note with the notes alone, and nothing else of the settings', () => {
+    const notesOnly = { ...NONE, notes: true };
+    assert.equal(deviceMay(preferencesMessage({ favoriteNotes: ['a.md'] }), notesOnly), true);
+    assert.equal(deviceMay(preferencesMessage({ theme: 'office' }), notesOnly), false);
+    assert.deepEqual(deviceScope(notesOnly).preferences, ['favoriteNotes']);
+  });
+});
+
+describe('a change of the permissions', () => {
+  it('applies to the next message and to the scope the device is sent', () => {
+    let permissions: DevicePermissions = { ...NONE, files: true };
+    const read: ClientMessage = { t: 'readFile', sessionId: 's1', path: 'a.ts' };
+    assert.equal(deviceMay(read, permissions), true);
+    permissions = { ...permissions, files: false };
+    assert.equal(deviceMay(read, permissions), false);
+    assert.ok(!deviceScope(permissions).messages.includes('readFile'));
+    assert.equal(forDevice({ t: 'folder', sessionId: 's1', folder: '', entries: [] }, permissions), null);
+  });
+});
+
+describe('what a linked device is sent', () => {
+  it('gets neither the devices, the keys, nor a mod’s variables', () => {
+    assert.equal(forDevice({ t: 'devices', state: NO_DEVICES }, ALL), null);
+    assert.equal(forDevice({ t: 'keys', state: { storage: 'memory', keys: [] } } as unknown as ServerMessage, ALL), null);
+    assert.equal(forDevice({ t: 'modEnv', id: 'ventes', env: { KEY: 'v' } }, ALL), null);
+  });
+
+  it('gets the sessions’ news, the past conversations and the costs as they are', () => {
+    for (const message of [{ t: 'forgotten', sessionId: 's1' }, { t: 'conversations', cwd: '/work/app', conversations: [] }, { t: 'costs', report: {} as never }] satisfies ServerMessage[]) {
+      assert.equal(forDevice(message, NONE), message);
+    }
+  });
+
+  it('gets the notes and the files only while their permission is on', () => {
+    const notes: ServerMessage = { t: 'notes', folder: '/j', files: [] };
+    const file: ServerMessage = { t: 'file', sessionId: 's1', file: { path: 'a.ts', text: '', version: '0' }, outcome: 'read' };
+    assert.equal(forDevice(notes, { ...NONE, notes: true }), notes);
+    assert.equal(forDevice(notes, NONE), null);
+    assert.equal(forDevice(file, { ...NONE, files: true }), file);
+    assert.equal(forDevice(file, NONE), null);
+  });
+
+  it('gets nothing of a message type nobody decided for it', () => {
+    assert.equal(forDevice({ t: 'machineSecrets', token: 'x' } as unknown as ServerMessage, ALL), null);
+  });
+
+  it('is told the Claude account failed, not the command line that failed', () => {
+    const failed = String.raw`Command failed: C:\x\claude.exe auth login`;
+    const shown = forDevice({ t: 'claudeAccount', account: { loggedIn: false, failed } }, ALL);
+    assert.ok(shown && 'account' in shown && shown.account.failed);
+    assert.ok(!JSON.stringify(shown).includes('claude.exe'));
+  });
+
+  it('gets Claude Code’s version, never where it is installed on the computer', () => {
+    const claude = { found: true, version: '2.1.0', path: '/Users/ada/.local/bin/claude' };
+    const messages: ServerMessage[] = [
+      { t: 'claude', claude },
+      { t: 'hello', claude, sessions: [], preferences: {} } as unknown as ServerMessage,
+      { t: 'claudeUpdate', update: { state: 'failed', text: `${claude.path}: permission denied` } },
+    ];
+    for (const message of messages) {
+      const shown = forDevice(message, ALL);
+      assert.ok(!JSON.stringify(shown).includes(claude.path), message.t);
+      if (shown && 'claude' in shown) assert.deepEqual(shown.claude, { found: true, version: '2.1.0' });
+    }
+  });
+
+  it('gets the triggers without the MCP key nor the webhooks’ tokens', () => {
+    const trigger = { id: 'abcdef1234', token: 'secret-token', name: 'Jira' } as Trigger;
+    const shown = forDevice({ t: 'triggers', state: { ...NO_TRIGGERS, triggers: [trigger], externalMcp: 'http://127.0.0.1:4848/mcp/external/key' } }, ALL);
+    assert.equal(shown?.t === 'triggers' && shown.state.externalMcp, null);
+    assert.equal(shown?.t === 'triggers' && shown.state.triggers[0]?.token, '');
+    assert.equal(shown?.t === 'triggers' && shown.state.triggers[0]?.name, 'Jira');
+  });
+});

@@ -2,13 +2,16 @@ import assert from 'node:assert/strict';
 import { resolveInside } from './paths.ts';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
+import type { webcrypto } from 'node:crypto';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import WebSocket from 'ws';
 import { createWebServer } from './http.ts';
-import { loopbackPolicy } from './security.ts';
+import { allowPhone, loopbackPolicy } from './security.ts';
+import { Devices } from './devices.ts';
+import { DEFAULT_DEVICE_PERMISSIONS, type DevicePermissions } from '../shared/devices.ts';
 
 const SECRET = 'test-secret';
 const COOKIE = `poste_session=${SECRET}`;
@@ -369,6 +372,129 @@ describe('WebSocket upgrade', () => {
       socket.write(`GET // HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`);
     });
     assert.equal((await fetch(`http://127.0.0.1:${port}/`)).status, 200);
+  });
+});
+
+describe('a phone linked under the Tailscale name', () => {
+  const NAME = 'studio.tail0000aa.ts.net';
+  const ORIGIN = `https://${NAME}`;
+  const devices = new Devices({ file: null });
+  let phonePort: number;
+  let phoneServer: ReturnType<typeof createWebServer>['server'];
+  let phoneBase: string;
+  /** what Settings > Devices lets phones do, changed by a test as the desktop would */
+  let permissions: DevicePermissions = { ...DEFAULT_DEVICE_PERMISSIONS };
+
+  /** A request as `tailscale serve` hands it over: the phone's name as Host. */
+  function request(method: string, target: string, headers: Record<string, string> = {}, body = ''): Promise<{ status: number; body: string; cookies: string[]; location?: string }> {
+    return new Promise((resolve, reject) => {
+      const sent = http.request({ host: '127.0.0.1', port: phonePort, path: target, method, headers: { Host: NAME, ...headers, ...(body ? { 'Content-Length': Buffer.byteLength(body) } : {}) } }, (res) => {
+        let data = '';
+        res.on('data', (chunk) => { data += chunk; });
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, body: data, cookies: res.headers['set-cookie'] ?? [], location: res.headers.location }));
+      });
+      sent.on('error', reject);
+      sent.end(body);
+    });
+  }
+  const postJson = (target: string, json: unknown, cookie = '') => request('POST', target, { Origin: ORIGIN, 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) }, JSON.stringify(json));
+  const socket = (cookie: string, proof?: string) => new Promise<'open' | 'rejected'>((resolve) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${phonePort}/ws${proof ? `?proof=${proof}` : ''}`, { origin: ORIGIN, headers: { Host: NAME, Cookie: cookie } });
+    ws.on('open', () => { ws.close(); resolve('open'); });
+    ws.on('error', () => resolve('rejected'));
+  });
+  const { subtle } = globalThis.crypto;
+  let keys: webcrypto.CryptoKeyPair;
+  let cookie = '';
+  /** what the page does before each WebSocket: a nonce asked with the cookie, signed with the key its browser keeps */
+  const proof = async () => {
+    const { nonce } = JSON.parse((await postJson('/device/challenge', {}, cookie)).body) as { nonce: string };
+    return `${nonce}.${Buffer.from(await subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, keys.privateKey, new TextEncoder().encode(nonce))).toString('base64url')}`;
+  };
+
+  before(async () => {
+    phoneBase = mkdtempSync(path.join(os.tmpdir(), 'office-phone-'));
+    mkdirSync(path.join(phoneBase, 'dist'));
+    writeFileSync(path.join(phoneBase, 'dist', 'index.html'), '<!doctype html><title>shell</title>');
+    writeFileSync(path.join(phoneBase, 'dist', 'photo.png'), 'png');
+    writeFileSync(path.join(phoneBase, 'dist', 'sw.js'), 'self.addEventListener("fetch", () => {});');
+    writeFileSync(path.join(phoneBase, 'dist', 'manifest.webmanifest'), '{"name":"Open Space"}');
+    const policy = loopbackPolicy([0], SECRET);
+    allowPhone(policy, NAME);
+    phonePort = await freePort();
+    phoneServer = createWebServer({
+      policy, distDir: path.join(phoneBase, 'dist'), soundsDir: phoneBase, attachmentsDir: phoneBase, uploadsDir: phoneBase, dev: false, devPort: 5174, onConnection: () => {}, log: () => {},
+      sessionFile: (sessionId, relative) => (sessionId === 's1' ? resolveInside(path.join(phoneBase, 'dist'), relative) : null),
+      devicePermissions: () => permissions,
+      devices: {
+        authenticate: (value, via) => devices.authenticate(value, via)?.id ?? null, challenge: (id) => devices.challenge(id), proofValid: (id, given) => devices.proofValid(id, given),
+        offerOpen: (via) => devices.offerOpen(via), link: (input, via) => devices.link(input, via), claim: (requestId, code, via) => devices.claim(requestId, code, via),
+      },
+    }).server;
+    await new Promise<void>((resolve) => phoneServer.listen(phonePort, '127.0.0.1', resolve));
+  });
+
+  after(() => {
+    phoneServer.close();
+    phoneServer.closeAllConnections();
+    rmSync(phoneBase, { recursive: true, force: true });
+  });
+
+  it('links through /link once the desktop says yes, and lets its WebSocket in with a fresh proof only', async () => {
+    keys = await subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+    const { kty, crv, x, y } = await subtle.exportKey('jwk', keys.publicKey);
+    const offer = devices.createOffer('tailscale')!;
+    const asked = await postJson('/link', { id: offer.id, code: offer.code, nonce: 'n'.repeat(22), name: 'iPhone', publicKey: { kty, crv, x, y } });
+    assert.equal(asked.status, 200);
+    const { requestId } = JSON.parse(asked.body) as { requestId: string };
+    assert.equal((await postJson('/link/claim', { requestId, code: offer.code })).status, 202);
+    devices.decide(requestId, true);
+    const claimed = await postJson('/link/claim', { requestId, code: offer.code });
+    assert.equal(claimed.status, 200);
+    const set = claimed.cookies.find((each) => each.startsWith('os_device='))!;
+    assert.match(set, /HttpOnly; Secure; SameSite=Strict/);
+    cookie = set.split(';')[0]!;
+
+    assert.equal(await socket(cookie), 'rejected');
+    const fresh = await proof();
+    assert.equal(await socket(cookie, fresh), 'open');
+    assert.equal(await socket(cookie, fresh), 'rejected');
+  });
+
+  it('shows a session’s files to a linked phone only while the desktop lets phones read them', async () => {
+    const photo = () => request('GET', '/files/s1/photo.png', { Cookie: cookie });
+    permissions = { ...permissions, files: false };
+    assert.equal((await photo()).status, 404);
+    permissions = { ...permissions, files: true };
+    assert.equal((await photo()).status, 200);
+    permissions = { ...permissions, files: false };
+    assert.equal((await photo()).status, 404, 'switched off again: the next request is refused');
+  });
+
+  it('shuts a revoked device out', async () => {
+    const before = await proof();
+    devices.revokeAll();
+    assert.equal(await socket(cookie, before), 'rejected');
+    assert.equal((await postJson('/device/challenge', {}, cookie)).status, 401);
+  });
+
+  it('refuses the master cookie and its /pair link there, and sends a phone linked the old way to /link', async () => {
+    const master = `poste_session=${SECRET}`;
+    assert.equal(await socket(master), 'rejected');
+    assert.equal((await request('GET', `/pair?secret=${SECRET}`)).status, 403);
+    const page = await request('GET', '/', { Cookie: master });
+    assert.equal(page.status, 303);
+    assert.equal(page.location, '/link?reason=old');
+    assert.match(page.cookies[0] ?? '', /^poste_session=; .*Max-Age=0/);
+  });
+
+  it('answers /link with no offer open at once, and counts none of it against the next offer', async () => {
+    const phone = await subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+    const { kty, crv, x, y } = await subtle.exportKey('jwk', phone.publicKey);
+    const ask = (id: string, code: string) => postJson('/link', { id, code, nonce: 'n'.repeat(22), name: 'iPhone', publicKey: { kty, crv, x, y } });
+    for (let i = 0; i < 10; i++) assert.equal((await ask('A'.repeat(12), 'B'.repeat(43))).status, 404);
+    const offer = devices.createOffer('tailscale')!;
+    assert.equal((await ask(offer.id, offer.code)).status, 200);
   });
 });
 

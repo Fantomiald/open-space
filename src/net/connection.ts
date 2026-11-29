@@ -1,10 +1,14 @@
 // The WebSocket to the bridge. The browser authenticates with the session cookie (set once by the /pair link),
-// so the page itself carries no secret. It reconnects on its own and tells apart a stopped server from a browser
-// that is not authorised, and lets the store resynchronise after each (re)connection.
+// so the page itself carries no secret. Under the phone's https address, a linked device's cookie is not enough: the
+// socket opens with a proof signed by the key its browser keeps (lib/device-key.ts), and a device the server no longer
+// knows goes to /link. It reconnects on its own and tells apart a stopped server from a browser that is not
+// authorised, and lets the store resynchronise after each (re)connection.
 import { MAX_TEXT, type ClientMessage, type ServerMessage } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { useFiles } from '../state/files.ts';
+import { can } from '../state/scope.ts';
 import { useSessions } from '../state/sessions.ts';
+import { deviceProof } from '../lib/device-key.ts';
 
 /** Short on purpose: `npm start` only opens a new tab when no open one came back within ~3 s. */
 const MAX_RETRY_MS = 2000;
@@ -21,6 +25,11 @@ function send(message: ClientMessage): boolean {
   // longer, the server would drop it without a word: say so here, and the text stays in the field
   if (typedText(message).length > MAX_TEXT) {
     useSessions.getState().toast('error', t.common.notices.tooLong(MAX_TEXT));
+    return false;
+  }
+  // what a linked phone may not ask is said here, without the round trip (the server refuses it anyway, device-scope.ts)
+  if (!can(useSessions.getState().scope, message.t)) {
+    useSessions.getState().toast('error', t.common.notices.notFromPhone);
     return false;
   }
   if (socket?.readyState === WebSocket.OPEN) {
@@ -43,11 +52,31 @@ async function diagnose(): Promise<'stopped' | 'unpaired' | 'connecting'> {
   }
 }
 
+/** Whether this page was opened under the phone's address: only `tailscale serve` hands it over in https (server/tailscale.ts). */
+export const onPhoneAddress = () => location.protocol === 'https:';
+
+/** Under the phone's address (https): the page that says how to link this device again (and forgets the installed app's worker, src/link/main.ts). */
+const relink = (reason?: 'key') => location.replace(reason ? `/link?reason=${reason}` : '/link');
+
 export function connect() {
   useSessions.setState({ send });
-  const open = () => {
-    const protocol = location.protocol === 'https:' ? 'wss' : 'ws';
-    const ws = new WebSocket(`${protocol}://${location.host}/ws`);
+  const retry = async () => {
+    attempts++;
+    const connection = await diagnose();
+    if (connection === 'unpaired' && onPhoneAddress()) { relink(); return; }
+    useSessions.setState({ connection });
+    setTimeout(() => { void open(); }, Math.min(MAX_RETRY_MS, 300 * attempts));
+  };
+  const open = async () => {
+    const device = onPhoneAddress();
+    let query = '';
+    if (device) {
+      const answer = await deviceProof().catch(() => null);
+      if (!answer) { await retry(); return; }
+      if ('missing' in answer) { relink(answer.missing === 'key' ? 'key' : undefined); return; }
+      query = `?proof=${encodeURIComponent(answer.proof)}`;
+    }
+    const ws = new WebSocket(`${device ? 'wss' : 'ws'}://${location.host}/ws${query}`);
     socket = ws;
     ws.onopen = () => {
       attempts = 0;
@@ -64,11 +93,7 @@ export function connect() {
       if (message.t === 'folder' || message.t === 'file') useFiles.getState().receive(message);
       else useSessions.getState().receive(message);
     };
-    ws.onclose = async () => {
-      attempts++;
-      useSessions.setState({ connection: await diagnose() });
-      setTimeout(open, Math.min(MAX_RETRY_MS, 300 * attempts));
-    };
+    ws.onclose = () => { void retry(); };
   };
-  open();
+  void open();
 }

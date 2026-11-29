@@ -9,6 +9,10 @@
 :root {
   color-scheme: dark;
 
+  /* A QR code is read best dark on light, in every window style (command/QrCode.tsx, the /link page) */
+  --qr-dark: #111111;
+  --qr-light: #ffffff;
+
   /* Typography */
   --font-ui: 'Plus Jakarta Sans Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;

@@ -18,6 +18,7 @@ import type { ModInfo, ModSettings } from './mods.ts';
 import type { MusicAction, MusicApp, MusicTrack, NowPlaying } from './music.ts';
 import type { TerminalChoice, TerminalKind } from './terminal.ts';
 import type { CostReport } from './usage.ts';
+import type { DevicePermissions, DeviceScope, DevicesState, DeviceVia } from './devices.ts';
 
 /**
  * The longest text a message may carry (the server drops a longer one; the page refuses it first and keeps it in the
@@ -105,6 +106,8 @@ export interface ClaudeInfo { found: boolean; version?: string; path?: string }
  * logout asked from the settings runs, `failed` why the last one did not work.
  */
 export interface ClaudeAccount { loggedIn: boolean; email?: string; org?: string; plan?: string; via?: string; busy?: 'login' | 'logout'; failed?: string }
+/** `ClaudeAccount.failed` as a phone gets it: the reason can name paths of the computer, so it stays there (server/device-scope.ts) */
+export const FAILED_ON_COMPUTER = '\u0000computer';
 
 /**
  * Where the Mac app is with a new Open Space: looking for one when asked (`checking`, then `upToDate` or `failed`),
@@ -546,6 +549,8 @@ export interface Preferences {
   remoteByDefault: boolean;
   /** the bridge also answers on this computer's Tailscale address, for the phone (server/index.ts applyPhoneAccess); never changed by a session */
   phoneAccess: boolean;
+  /** what the linked phones may do beyond following and driving the sessions (shared/devices.ts); never a device's to change */
+  devicePermissions: DevicePermissions;
   /** the pet, going from room to room: a cat, a dog, a droid, Rocky…, or none */
   pet: PetChoice;
   /** the place both rooms are dressed as (shared/room-themes.ts) */
@@ -839,10 +844,24 @@ export type ClientMessage =
   /** the session's browser (shared/browser.ts): opened, taken to an address, another tab shown, stopped */
   | { t: 'browser'; sessionId: string; lane: number; action: BrowserAction }
   /** a click, a scroll or a key of the user over the picture of the session's browser */
-  | { t: 'browserInput'; sessionId: string; lane: number; input: BrowserInput };
+  | { t: 'browserInput'; sessionId: string; lane: number; input: BrowserInput }
+  /**
+   * Settings > Devices (shared/devices.ts), from a browser of this computer only (never a device, server/device-scope.ts):
+   * a new offer for the QR code, through one access (it replaces the one shown), the offer put away, the yes or no to a
+   * phone's request, a device renamed, one unlinked, or all of them; Tailscale tried again now
+   */
+  | { t: 'deviceOffer'; via: DeviceVia }
+  | { t: 'accessRetry' }
+  | { t: 'deviceOfferCancel' }
+  | { t: 'deviceDecide'; requestId: string; allow: boolean }
+  | { t: 'deviceRename'; id: string; name: string }
+  | { t: 'deviceRevoke'; id: string }
+  | { t: 'deviceRevokeAll' };
 
 export type ServerMessage =
-  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; browserAvailable: boolean; /** none from a server older than the mods */ mods?: ModInfo[] }
+  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; browserAvailable: boolean; /** none from a server older than the mods */ mods?: ModInfo[]; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope } }
+  /** a linked device's scope changed (the desktop's Settings > Devices): to that device only */
+  | { t: 'deviceScope'; scope: DeviceScope }
   /** a session asked for in a folder that runs code of its own and was never trusted: the user decides (SessionOptions.trust) */
   | { t: 'trustNeeded'; cwd: string; code: FolderCode }
   /** the settings changed (from any tab); `roots`: the folders in effect */
@@ -920,7 +939,9 @@ export type ServerMessage =
   | { t: 'modStore'; id: string; name: string; value: unknown }
   | { t: 'toast'; kind: 'info' | 'error'; text: string }
   /** a session's browser changed tabs or address; null once it is closed */
-  | { t: 'browser'; sessionId: string; lane: number; browser: BrowserState | null };
+  | { t: 'browser'; sessionId: string; lane: number; browser: BrowserState | null }
+  /** the linked devices and the pairing under way (Settings > Devices): to the browsers of this computer only */
+  | { t: 'devices'; state: DevicesState };
 
 /** A side question (/btw) and its answer. */
 export interface AsideExchange { question: string; answer: string }

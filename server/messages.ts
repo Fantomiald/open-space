@@ -19,6 +19,10 @@ import type { BrowserAction, BrowserInput, MouseButton } from '../shared/browser
 import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
 import { CONVERSATION_ID } from './conversations.ts';
 import { asJson, asNumber, isJson } from './json.ts';
+import { DEVICE_VIAS, deviceName, type DeviceVia } from '../shared/devices.ts';
+
+/** A device's id (server/devices.ts): 9 random bytes in base64url. */
+const DEVICE_ID = /^[\w-]{12}$/;
 
 export const MAX_NAME = 40;
 const MAX_SEARCH = 100;
@@ -486,6 +490,14 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const input = parseBrowserInput(raw.input);
       return sessionId && input ? { t: 'browserInput', sessionId, lane: laneNumber(raw.lane), input } : null;
     }
+    case 'deviceOffer': return DEVICE_VIAS.includes(raw.via as DeviceVia) ? { t: 'deviceOffer', via: raw.via as DeviceVia } : null;
+    case 'deviceOfferCancel': case 'deviceRevokeAll': case 'accessRetry': return { t: raw.t };
+    case 'deviceDecide': return typeof raw.requestId === 'string' && /^[\w-]{43}$/.test(raw.requestId) && typeof raw.allow === 'boolean' ? { t: 'deviceDecide', requestId: raw.requestId, allow: raw.allow } : null;
+    case 'deviceRename': {
+      const name = deviceName(raw.name);
+      return typeof raw.id === 'string' && DEVICE_ID.test(raw.id) && name ? { t: 'deviceRename', id: raw.id, name } : null;
+    }
+    case 'deviceRevoke': return typeof raw.id === 'string' && DEVICE_ID.test(raw.id) ? { t: 'deviceRevoke', id: raw.id } : null;
     default: return null;
   }
 }

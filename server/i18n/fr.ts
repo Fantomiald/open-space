@@ -334,6 +334,20 @@ export const fr = {
     help: 'Écris-moi en langage normal (« où en est JD ? », « dis-lui de rajouter les tests »), ou réponds à un de mes messages pour écrire à sa session.\n\n/sessions qui fait quoi\n/run <déclencheur> [texte] lancer un déclencheur\n/new <dossier> <tâche> nouvelle session, avec Remote Control\n/stop <nom> arrêter une session\n/remote <nom> allumer Remote Control\n/follow <nom> me prévenir pour une session\n/unfollow <nom> ne plus me prévenir pour une session\n/reset oublier notre conversation',
     commands: { sessions: 'Qui fait quoi', run: 'Lancer un déclencheur', new: 'Nouvelle session', stop: 'Arrêter une session', remote: 'Allumer Remote Control', follow: 'Suivre une session', unfollow: 'Ne plus suivre une session', reset: 'Oublier la conversation', help: 'Aide' },
   },
+  /** the linked devices (server/devices.ts): their news, in the server's output and the desktop's notifications */
+  devices: {
+    title: 'Open Space : appareils',
+    asks: (name: string) => `${name} demande à se relier à cet ordinateur : vérifie le code dans Réglages > Appareils.`,
+    twice: 'Appairage annulé : un autre appareil a utilisé le code, ou l’a essayé trop de fois. Rien n’est relié. Crée un nouveau code.',
+    linked: (name: string) => `${name} est relié à cet ordinateur.`,
+    refused: (name: string) => `Demande de ${name} refusée.`,
+    firstConnection: (name: string) => `${name} s’est connecté pour la première fois.`,
+    revoked: (name: string) => `${name} n’est plus relié.`,
+    revokedAll: (count: number) => (count === 1 ? 'L’appareil relié ne l’est plus.' : `Les ${count} appareils reliés ne le sont plus.`),
+    forbidden: 'Pas autorisé depuis un téléphone.',
+    noAccess: 'Cet accès n’est pas prêt : règle-le d’abord dans Réglages > Appareils, étape 1. Le code mène à son adresse.',
+    full: (max: number) => `Déjà ${max} appareils reliés : révoque-en un d’abord.`,
+  },
   server: {
     stoppingRetry: 'Le serveur s’arrête : réessaie une fois relancé.',
     nameTaken: (asked: string, name: string) => `${asked} n’était pas dispo : c’est ${name} qui s’en occupe.`,

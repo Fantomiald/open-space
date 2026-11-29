@@ -11,6 +11,7 @@ import { hooksAddressOf } from '../shared/triggers.ts';
 import { NOTE_NAME } from '../shared/journal.ts';
 import { parseClaudeSettings } from '../shared/claude-settings.ts';
 import { parseDashboards } from '../shared/dashboards.ts';
+import { DEFAULT_DEVICE_PERMISSIONS, parseDevicePermissions } from '../shared/devices.ts';
 import { ACCOUNTS_BROWSERS, DEFAULT_PERMISSION_MODE, EFFORTS, GLASS_OPACITY, IDLE_COMPACT_MINUTES, ISOLATE_MODES, isPermissionMode, TIME_FORMATS, WINDOW_STYLES, type Preferences } from '../shared/protocol.ts';
 import { asArray, isJson } from './json.ts';
 import { expandHomePath, isFullPath } from '../shared/paths.ts';
@@ -41,6 +42,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   autoTagRule: '',
   remoteByDefault: false,
   phoneAccess: false,
+  // a settings file from before them has none: these
+  devicePermissions: DEFAULT_DEVICE_PERMISSIONS,
   // a settings file from before worktrees has none: it gets this one
   isolate: 'busy',
   accountsBrowser: 'shared',
@@ -68,6 +71,8 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (ISOLATE_MODES.some((mode) => mode === raw.isolate)) found.isolate = raw.isolate as Preferences['isolate'];
   if (ACCOUNTS_BROWSERS.some((browser) => browser === raw.accountsBrowser)) found.accountsBrowser = raw.accountsBrowser as Preferences['accountsBrowser'];
   if (raw.claude !== undefined) found.claude = parseClaudeSettings(raw.claude);
+  const devicePermissions = parseDevicePermissions(raw.devicePermissions);
+  if (devicePermissions) found.devicePermissions = devicePermissions;
   const dashboards = parseDashboards(raw.dashboards);
   if (dashboards) found.dashboards = dashboards;
   if (Array.isArray(raw.roots)) found.roots = [...new Set(asArray(raw.roots).filter((root): root is string => typeof root === 'string' && isFullPath(root)).map((root) => path.resolve(expandHomePath(root, home))))].slice(0, MAX_ROOTS);
