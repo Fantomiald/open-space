@@ -471,6 +471,18 @@ describe('a phone linked under the Tailscale name', () => {
     assert.equal((await photo()).status, 404, 'switched off again: the next request is refused');
   });
 
+  it('hands the installed app its worker and manifest with the device cookie only, always asked again', async () => {
+    for (const [target, type] of [['/sw.js', 'text/javascript'], ['/manifest.webmanifest', 'application/manifest+json']] as const) {
+      assert.equal((await request('GET', target)).status, 401, `${target} without a cookie`);
+      const linked = await new Promise<http.IncomingMessage>((resolve, reject) => {
+        http.get({ host: '127.0.0.1', port: phonePort, path: target, headers: { Host: NAME, Cookie: cookie } }, (res) => { res.resume(); resolve(res); }).on('error', reject);
+      });
+      assert.equal(linked.statusCode, 200, target);
+      assert.equal(linked.headers['content-type']?.split(';')[0], type, target);
+      assert.equal(linked.headers['cache-control'], 'no-cache', target);
+    }
+  });
+
   it('shuts a revoked device out', async () => {
     const before = await proof();
     devices.revokeAll();
