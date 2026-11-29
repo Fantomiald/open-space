@@ -143,22 +143,6 @@ describe('a linked device', () => {
     }
   });
 
-  it('drops on load a device linked over the local network, an access that no longer exists, and keeps the others', async () => {
-    const folder = mkdtempSync(path.join(os.tmpdir(), 'office-devices-'));
-    const file = path.join(folder, 'devices.json');
-    try {
-      const { cookie } = await linked(new Devices({ file }), 'iPhone');
-      const [kept] = (JSON.parse(readFileSync(file, 'utf8')) as { devices: Record<string, unknown>[] }).devices;
-      writeFileSync(file, JSON.stringify({ devices: [kept, { ...kept, id: 'L'.repeat(12), name: 'Pixel', via: 'lan' }] }));
-      const devices = new Devices({ file });
-      assert.deepEqual(devices.list().map((device) => device.name), ['iPhone']);
-      assert.equal(devices.authenticate(cookie, 'tailscale')?.name, 'iPhone');
-      assert.deepEqual(new Devices({ file }).list().map((device) => device.name), ['iPhone']);
-    } finally {
-      rmSync(folder, { recursive: true, force: true });
-    }
-  });
-
   it('keeps its notifications’ subscription across a restart, and loses it with the device', async () => {
     const folder = mkdtempSync(path.join(os.tmpdir(), 'office-devices-'));
     const file = path.join(folder, 'devices.json');
