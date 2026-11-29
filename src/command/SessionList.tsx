@@ -6,6 +6,7 @@
 import { useCallback, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type MouseEvent } from 'react';
 import { t } from '../i18n/index.ts';
 import { formatAge, formatAgo } from '../lib/format.ts';
+import { useMedia, WIDE_LAYOUT } from '../lib/media.ts';
 import { OPTION } from '../lib/platform.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useNow } from '../lib/useNow.ts';
@@ -38,6 +39,8 @@ export function SessionList() {
     writePreference('listFolded', next);
     setFolded(next);
   };
+  // the launcher beside the list, or under it in the one-column layout: where the empty list says to start one
+  const wide = useMedia(WIDE_LAYOUT);
   const [narrow, setNarrow] = useState(() => readPreference('listNarrow', false));
   const toggleNarrow = () => {
     writePreference('listNarrow', !narrow);
@@ -137,7 +140,7 @@ export function SessionList() {
             </ul>
           </section>
         ))}
-        {groups.length === 0 && !narrow && <p className="cp-list__empty">{words.empty}</p>}
+        {groups.length === 0 && !narrow && <p className="cp-list__empty">{wide ? words.empty : words.emptyBelow}</p>}
       </div>
       {peek && peeked && <Peek session={peeked} seen={seen} now={now} x={peek.x} y={peek.y} />}
       <button

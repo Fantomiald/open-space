@@ -6,6 +6,7 @@ import { modeLabel, models } from '../state/labels.ts';
 import { useSessions } from '../state/sessions.ts';
 import { BranchIcon, FastIcon, TuneIcon, UltracodeIcon } from './Icons.tsx';
 import { useDismiss } from './useDismiss.ts';
+import { usePanelAbove } from './usePanelAbove.ts';
 
 /** What the menu shows: a session's own settings, or those a new session will start with. */
 export interface Tuning { model: string; effort?: Effort; ultracode?: boolean; fastMode?: boolean; fastModeBlocked?: string; permissionMode: PermissionMode }
@@ -27,8 +28,10 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation }: 
   const ultracodeOffered = !!tuning.ultracode || effortHint === undefined || effortHint.includes('ultracode');
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(open, box, close);
+  usePanelAbove(open, box, panel);
   const panelId = useId();
   const words = t.composer.tune;
   const chosen = tuning.model || 'default';
@@ -64,7 +67,7 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation }: 
         </button>
       )}
       {open && (
-        <div className="cp-tune__panel" id={panelId} role="group" aria-label={words.title}>
+        <div ref={panel} className="cp-tune__panel cp-popup" popover="manual" id={panelId} role="group" aria-label={words.title}>
           <label className="cp-popover-field">
             <span>{words.model}</span>
             <select value={chosen} onChange={(e) => onChange({ model: e.target.value === 'default' ? '' : e.target.value })}>
