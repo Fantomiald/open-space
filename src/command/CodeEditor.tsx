@@ -11,8 +11,8 @@ import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutt
 import { classHighlighter } from '@lezer/highlight';
 import { useEffect, useRef } from 'react';
 
-/** `text` is read once: the editor is keyed by the parent when the text under it is replaced. */
-export default function CodeEditor({ path, text, label, onChange, onSave }: { path: string; text: string; label: string; onChange: (text: string) => void; onSave: () => void }) {
+/** `text` is read once: the editor is keyed by the parent when the text under it is replaced. `readOnly`: shown, not edited. */
+export default function CodeEditor({ path, text, label, onChange, onSave, readOnly = false }: { path: string; text: string; label: string; onChange: (text: string) => void; onSave: () => void; readOnly?: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   // the latest callbacks, without making a new editor for each
   const callbacks = useRef({ onChange, onSave });
@@ -28,7 +28,7 @@ export default function CodeEditor({ path, text, label, onChange, onSave }: { pa
         extensions: [
           lineNumbers(), highlightActiveLineGutter(), foldGutter(), history(), drawSelection(), indentOnInput(), bracketMatching(), closeBrackets(),
           autocompletion(), highlightActiveLine(), highlightSelectionMatches(), search({ top: true }), syntaxHighlighting(classHighlighter),
-          EditorView.lineWrapping, language.of([]),
+          EditorView.lineWrapping, language.of([]), EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly),
           EditorView.contentAttributes.of({ 'aria-label': label }),
           keymap.of([
             { key: 'Mod-s', preventDefault: true, run: () => { callbacks.current.onSave(); return true; } },

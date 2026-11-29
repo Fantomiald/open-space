@@ -128,6 +128,8 @@ function Stations({ picker }: { picker: (label: string) => ReactNode }) {
 function Remote({ app, picker }: { app: MusicApp; picker: (label: string) => ReactNode }) {
   const send = useSessions((s) => s.send);
   const now = useSessions((s) => (s.nowPlaying?.app === app ? s.nowPlaying : null));
+  // a linked phone sees what plays, and drives nothing of the computer's music (server/device-scope.ts)
+  const drives = useSessions((s) => s.device === null);
   /** the volume being set, shown until the app reports it */
   const [volume, setVolume] = useState<number | null>(null);
   const timer = useRef(0);
@@ -156,24 +158,26 @@ function Remote({ app, picker }: { app: MusicApp; picker: (label: string) => Rea
   const title = state === 'denied' ? words.denied : state === 'closed' ? (IS_WINDOWS ? words.closedWindows(name) : words.closed(name)) : track ? [track.title, track.artist].filter(Boolean).join(' · ') : now ? words.nothing : '';
   return (
     <section className="cp-radio" aria-label={name} data-playing={state === 'playing'} title={state === 'denied' ? (IS_WINDOWS ? words.deniedWindows(name) : words.deniedHelp(name)) : undefined}>
-      <button
-        type="button" className="cp-icon-button" data-variant="outlined" aria-label={state === 'playing' ? words.pauseTrack : words.playTrack}
-        disabled={state === 'denied' || now?.controls?.toggle === false} onClick={() => act({ kind: 'toggle' })}
-      >
-        {state === 'playing' ? <PauseIcon /> : <PlayIcon />}
-      </button>
+      {drives && (
+        <button
+          type="button" className="cp-icon-button" data-variant="outlined" aria-label={state === 'playing' ? words.pauseTrack : words.playTrack}
+          disabled={state === 'denied' || now?.controls?.toggle === false} onClick={() => act({ kind: 'toggle' })}
+        >
+          {state === 'playing' ? <PauseIcon /> : <PlayIcon />}
+        </button>
+      )}
       {now?.artwork ? <img className="cp-radio__art" src={now.artwork} alt="" /> : <span className="cp-radio__bars" aria-hidden="true"><span /><span /><span /></span>}
       <span className="cp-radio__now">
         {picker(state === 'paused' ? `${name} · ${words.paused}` : name)}
         <Marquee className="cp-radio__title" live>{title}</Marquee>
       </span>
-      <button type="button" className="cp-icon-button cp-radio__previous" aria-label={words.previousTrack} title={words.previousTrack} disabled={!track || now?.controls?.previous === false} onClick={() => act({ kind: 'previous' })}><PreviousIcon /></button>
-      <button type="button" className="cp-icon-button" aria-label={words.nextTrack} title={words.nextTrack} disabled={!track || now?.controls?.next === false} onClick={() => act({ kind: 'next' })}><NextIcon /></button>
-      {now?.controls?.volume !== false && <label className="cp-radio__volume">
+      {drives && <button type="button" className="cp-icon-button cp-radio__previous" aria-label={words.previousTrack} title={words.previousTrack} disabled={!track || now?.controls?.previous === false} onClick={() => act({ kind: 'previous' })}><PreviousIcon /></button>}
+      {drives && <button type="button" className="cp-icon-button" aria-label={words.nextTrack} title={words.nextTrack} disabled={!track || now?.controls?.next === false} onClick={() => act({ kind: 'next' })}><NextIcon /></button>}
+      {drives && now?.controls?.volume !== false && <label className="cp-radio__volume">
         <span className="cp-sr-only">{words.volume}</span>
         <input type="range" min={0} max={100} step={5} value={volume ?? now?.volume ?? 0} disabled={!now || state === 'closed' || state === 'denied'} onChange={(e) => changeVolume(Number(e.target.value))} />
       </label>}
-      {app === 'music' && state !== 'denied' && now?.controls?.library !== false && <Library />}
+      {drives && app === 'music' && state !== 'denied' && now?.controls?.library !== false && <Library />}
     </section>
   );
 }
