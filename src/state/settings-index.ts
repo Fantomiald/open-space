@@ -12,7 +12,7 @@ export type SettingRow = keyof typeof t.settings.prefs.rows;
 
 /** Where each row lives. A section without rows (keys, usage, shortcuts) is found by its own name. */
 export const ROWS: Readonly<Record<SettingRow, SettingsSection>> = {
-  language: 'general', timeFormat: 'general', reduceMotion: 'office', glassOpacity: 'office', windowStyle: 'office', tagColors: 'office', sound: 'general', notifications: 'general', terminal: 'general',
+  language: 'general', timeFormat: 'general', reduceMotion: 'office', glassOpacity: 'office', windowStyle: 'office', tagColors: 'office', sound: 'general', notifications: 'general', pushPhone: 'general', terminal: 'general',
   timestamps: 'general', turnDuration: 'general', detailedActions: 'general', copyOnSelect: 'general',
   model: 'sessions', effort: 'sessions', permissions: 'sessions', agentNote: 'sessions', autoTag: 'sessions', autoTagRule: 'sessions', remoteByDefault: 'sessions', isolate: 'sessions', accountsBrowser: 'sessions', autoPip: 'sessions', agentCursor: 'sessions',
   thinking: 'claude', outputStyle: 'claude', responseLanguage: 'claude', promptSuggestions: 'claude', autoCompact: 'claude', idleCompact: 'claude', autoContinue: 'claude', autoModeInPlan: 'claude',
@@ -34,12 +34,14 @@ export const CONFIG_LABELS: Readonly<Partial<Record<SettingRow, string>>> = {
 
 /** Shown on a browser of this computer only: what is for the room, the keyboard or the Mac app, none of which a linked phone has. */
 const DESKTOP = 'desktop';
-/** What a row changes: a setting (`set`), a message it sends (`send`), nothing of the server's (null: this page's own, or only shown), or the computer (DESKTOP). */
-type RowNeed = { set: keyof Preferences } | { send: ClientMessage['t'] } | typeof DESKTOP | null;
+/** Shown on a linked phone only: what is about the phone itself (its notifications). */
+const PHONE = 'phone';
+/** What a row changes: a setting (`set`), a message it sends (`send`), nothing of the server's (null: this page's own, or only shown), the computer (DESKTOP) or the phone (PHONE). */
+type RowNeed = { set: keyof Preferences } | { send: ClientMessage['t'] } | typeof DESKTOP | typeof PHONE | null;
 const CLAUDE = { set: 'claude' } as const;
 const ROW_NEEDS: Readonly<Record<SettingRow, RowNeed>> = {
   language: { set: 'language' }, timeFormat: { set: 'timeFormat' }, reduceMotion: { set: 'reduceMotion' }, glassOpacity: { set: 'glassOpacity' }, windowStyle: { set: 'windowStyle' },
-  tagColors: { set: 'tagColors' }, sound: null, notifications: { set: 'notifications' }, terminal: { set: 'terminal' }, timestamps: { set: 'timestamps' },
+  tagColors: { set: 'tagColors' }, sound: null, notifications: { set: 'notifications' }, pushPhone: PHONE, terminal: { set: 'terminal' }, timestamps: { set: 'timestamps' },
   turnDuration: { set: 'turnDuration' }, detailedActions: { set: 'detailedActions' }, copyOnSelect: { set: 'copyOnSelect' },
   model: { set: 'model' }, effort: { set: 'effort' }, permissions: { set: 'permissionMode' }, agentNote: { set: 'agentNote' }, autoTag: { set: 'autoTag' }, autoTagRule: { set: 'autoTagRule' },
   remoteByDefault: { set: 'remoteByDefault' }, isolate: { set: 'isolate' }, accountsBrowser: { set: 'accountsBrowser' }, autoPip: { set: 'autoPip' }, agentCursor: { set: 'agentCursor' },
@@ -59,6 +61,7 @@ const SECTION_NEEDS: Readonly<Partial<Record<SettingsSection, ClientMessage['t']
 export function rowShown(scope: DeviceScope | null, row: SettingRow): boolean {
   const need = ROW_NEEDS[row];
   if (need === DESKTOP) return !isDevice(scope);
+  if (need === PHONE) return isDevice(scope) && can(scope, 'pushSubscribe');
   return need === null || ('set' in need ? canSet(scope, need.set) : can(scope, need.send));
 }
 

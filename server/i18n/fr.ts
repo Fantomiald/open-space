@@ -205,6 +205,22 @@ export const fr = {
     question: 'te pose une question',
     error: 'a rencontré une erreur',
   },
+  /** the notifications on the linked phones (server/push.ts), at the detail level of Settings > Devices */
+  push: {
+    discreet: 'Une session t’attend',
+    waiting: {
+      permission: (name: string) => `${name} attend une autorisation`,
+      question: (name: string) => `${name} attend ta réponse`,
+      finished: (name: string) => `${name} a terminé`,
+      error: (name: string) => `${name} a planté`,
+    },
+    tool: (tool: string, detail: string) => `${tool} : ${detail}`,
+    allow: 'Autoriser',
+    deny: 'Refuser',
+    denied: 'Refusé depuis le téléphone',
+    onlyDevice: 'Les notifications du téléphone se règlent sur le téléphone.',
+    badSubscription: 'Ce service de notifications n’est pas accepté.',
+  },
   terminal: {
     unsupported: 'Ouvrir un terminal ne marche que sur macOS et Windows pour l’instant.',
     failed: 'Le terminal ne s’ouvre pas.',
