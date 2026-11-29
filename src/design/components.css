@@ -1219,7 +1219,7 @@ button.cp-tag:hover { border-color: var(--color-accent); }
 .cp-composer textarea { border-radius: var(--radius-lg); background: rgb(5 7 16 / 0.32); border-color: var(--color-border); }
 .cp-composer textarea[data-command='true'] { font-family: var(--font-mono); color: var(--color-accent); }
 .cp-composer__commands {
-  position: absolute; left: var(--space-4); right: var(--space-4); bottom: 100%; z-index: 5; list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow: auto;
+  list-style: none; padding: 0; overflow: auto;
   background: var(--glass-strong); border: var(--border-width) solid var(--glass-edge); border-radius: var(--radius-md); box-shadow: var(--shadow-overlay);
 }
 .cp-composer__commands li { padding: var(--space-2) var(--space-3); cursor: pointer; display: grid; font-size: var(--text-sm); }
@@ -1944,6 +1944,8 @@ button.cp-tag:hover { border-color: var(--color-accent); }
   position: fixed; inset: var(--panel-top, auto) auto var(--panel-bottom, auto) var(--panel-left, 0); margin: 0; box-sizing: border-box;
   max-height: var(--panel-max, 22rem); overflow-y: auto; overscroll-behavior: contain; color: var(--color-text);
 }
+/* the composer's command list (CommandField): as wide as its field, never taller than 40% of the window */
+.cp-composer__commands.cp-popup { width: var(--panel-width, auto); max-height: min(40vh, var(--panel-max, 40vh)); }
 .cp-tune > .cp-button { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
 .cp-tune__panel {
   width: 16rem; max-width: calc(100vw - 2 * var(--space-2)); display: grid; gap: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-4);
