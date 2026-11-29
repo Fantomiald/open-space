@@ -182,6 +182,21 @@ export const en: ServerDictionary = {
     question: 'has a question for you',
     error: 'ran into an error',
   },
+  push: {
+    discreet: 'A session needs you',
+    waiting: {
+      permission: (name: string) => `${name} is waiting for a permission`,
+      question: (name: string) => `${name} is waiting for your answer`,
+      finished: (name: string) => `${name} is done`,
+      error: (name: string) => `${name} failed`,
+    },
+    tool: (tool: string, detail: string) => `${tool}: ${detail}`,
+    allow: 'Allow',
+    deny: 'Deny',
+    denied: 'Denied from the phone',
+    onlyDevice: 'A phone’s notifications are set on the phone.',
+    badSubscription: 'This notification service isn’t accepted.',
+  },
   terminal: {
     unsupported: 'Opening a terminal only works on macOS and Windows for now.',
     failed: 'The terminal won’t open.',

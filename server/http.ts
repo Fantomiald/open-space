@@ -16,6 +16,9 @@ import { MAX_UPLOAD_BYTES, saveUpload, uploadPath } from './uploads.ts';
 import { principalOf, checkUpgrade, clearedSessionCookie, clientAddress, deviceCookie, hasSessionCookie, hostAllowed, hostKind, originAllowed, parseRequestUrl, phoneModsHost, secretsMatch, sessionCookie, viaOf, type AccessPolicy, type DeviceOf, type Principal } from './security.ts';
 import type { DevicePermissions, DeviceVia } from '../shared/devices.ts';
 import { parseClaimInput, parseLinkInput, type ClaimOutcome, type LinkInput, type LinkOutcome } from './devices.ts';
+import { ID_PATTERN } from '../shared/push.ts';
+import { parsePushSubscription, type PushSubscription } from './push.ts';
+import { isJson } from './json.ts';
 import { browserId } from '../shared/browser.ts';
 import { isModId, PHONE_MODS_PORT } from '../shared/mods.ts';
 import { TESTERS } from './browser.ts';
@@ -56,6 +59,10 @@ export interface WebServerOptions {
     /** a request on the open offer, through that access; null: a body that is not one, counted as a wrong try */
     link: (input: LinkInput | null, via: DeviceVia) => Promise<LinkOutcome>;
     claim: (requestId: string, code: string, via: DeviceVia) => ClaimOutcome;
+    /** "Refuser" on a notification: denies that request if it still waits and is a permission; false otherwise (never allows anything) */
+    deny: (deviceId: string, sessionId: string, requestId: string, address: string) => boolean;
+    /** the device's service worker got a new subscription from its push service (pushsubscriptionchange), or none */
+    resubscribe: (deviceId: string, subscription: PushSubscription | null) => void;
   };
   /** the real path of a file of a session's folder (see files.ts), previewed by its explorer under /files/ */
   sessionFile?: (sessionId: string, relative: string) => string | null;
@@ -142,6 +149,8 @@ const SVG_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src
 const LINK_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 /** What the /link endpoints take: a few short fields. */
 const MAX_LINK_BODY = 4096;
+/** POST /device/deny: the proof, a session and its request, nothing else (never a decision: it can only deny). */
+const DENY_KEYS = ['proof', 'requestId', 'sessionId'];
 /** POST /link: a few tries a minute, every phone together; /link/claim is asked every 1.5 s while the desktop decides. */
 /** What claude.ai wraps a published page in (the page starts with its own <title> and <style>, without <html> nor <head>). */
 const PAGE_SKELETON = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -435,6 +444,16 @@ export function createWebServer(options: WebServerOptions) {
    * the desktop decides, which hands it its device cookie; POST /device/challenge, the nonce a linked device signs
    * before each WebSocket. Bodies are short JSON, checked field by field (devices.ts parseLinkInput), wrong tries counted per offer (5 cancel it), a request's claims bounded.
    */
+  /** A short JSON body (MAX_LINK_BODY): null when it is none (not JSON, another type), undefined once answered (too long). */
+  async function readJson(req: http.IncomingMessage, res: http.ServerResponse): Promise<unknown> {
+    const json = String(req.headers['content-type']).startsWith('application/json') && Number(req.headers['content-length'] ?? 0) <= MAX_LINK_BODY;
+    let body: string | null = '';
+    if (json) body = await readBody(req, res, MAX_LINK_BODY);
+    else req.resume();
+    if (body === null) return undefined;
+    try { return JSON.parse(body); } catch { return null; }
+  }
+
   async function serveLink(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
     const headers = { 'Referrer-Policy': 'no-referrer' };
     if (url.pathname === '/link' && (req.method === 'GET' || req.method === 'HEAD')) {
@@ -454,16 +473,32 @@ export function createWebServer(options: WebServerOptions) {
       sendJson(res, 200, { nonce: devices.challenge(caller.deviceId) }, headers);
       return;
     }
+    if (url.pathname === '/device/deny' || url.pathname === '/device/push') {
+      // a linked device's service worker, which has no WebSocket: its cookie first (a stranger learns nothing more), then
+      // a nonce it was just given, signed by its key, as before a WebSocket
+      const caller = principalOfRequest(req);
+      if (caller?.kind !== 'device') { res.writeHead(401, headers).end(); req.resume(); return; }
+      const raw = await readJson(req, res);
+      if (raw === undefined) return;
+      if (!isJson(raw) || !devices.proofValid(caller.deviceId, typeof raw.proof === 'string' ? raw.proof : null)) { res.writeHead(401, headers).end(); return; }
+      if (url.pathname === '/device/push') {
+        const subscription = raw.subscription === null ? null : parsePushSubscription(raw.subscription);
+        if (Object.keys(raw).length !== 2 || (raw.subscription !== null && !subscription)) { res.writeHead(400, headers).end(); return; }
+        devices.resubscribe(caller.deviceId, subscription);
+        res.writeHead(204, headers).end();
+        return;
+      }
+      const { sessionId, requestId } = raw;
+      const shaped = Object.keys(raw).sort().join() === DENY_KEYS.join() && typeof sessionId === 'string' && ID_PATTERN.test(sessionId) && typeof requestId === 'string' && ID_PATTERN.test(requestId);
+      if (!shaped) { res.writeHead(400, headers).end(); return; }
+      res.writeHead(devices.deny(caller.deviceId, sessionId, requestId, clientAddress(policy, req)) ? 204 : 409, headers).end();
+      return;
+    }
     if (url.pathname !== '/link' && url.pathname !== '/link/claim') { res.writeHead(404).end(); req.resume(); return; }
     // no offer open: nothing to try, nothing counted (the tries are counted per offer, devices.ts link)
     if (url.pathname === '/link' && !devices.offerOpen(via)) { res.writeHead(404, headers).end(); req.resume(); return; }
-    const json = String(req.headers['content-type']).startsWith('application/json') && Number(req.headers['content-length'] ?? 0) <= MAX_LINK_BODY;
-    let body: string | null = '';
-    if (json) body = await readBody(req, res, MAX_LINK_BODY);
-    else req.resume();
-    if (body === null) return;
-    let raw: unknown = null;
-    try { raw = JSON.parse(body); } catch { /* not JSON: refused below */ }
+    const raw = await readJson(req, res);
+    if (raw === undefined) return;
     if (url.pathname === '/link') {
       // a malformed body is a wrong try on the open offer too
       const outcome = await devices.link(parseLinkInput(raw), via);
@@ -490,7 +525,7 @@ export function createWebServer(options: WebServerOptions) {
     if (!url) { res.writeHead(400).end('Bad request.'); return; }
     if (url.pathname.startsWith('/mcp/')) { await serveMcp(req, res, url); return; }
     if (url.pathname === '/pair') { pair(req, res, url); return; }
-    if (url.pathname === '/link' || url.pathname === '/link/claim' || url.pathname === '/device/challenge') { await serveLink(req, res, url); return; }
+    if (url.pathname === '/link' || url.pathname === '/link/claim' || url.pathname.startsWith('/device/')) { await serveLink(req, res, url); return; }
     if (url.pathname === '/upload') { await upload(req, res, url); return; }
     if (url.pathname.startsWith('/attachments/')) {
       // the user's screenshots: only for a browser holding the session cookie, named by content so cached for good

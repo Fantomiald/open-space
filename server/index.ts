@@ -14,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { WebSocket } from 'ws';
 import { defaultFolder } from '../shared/folders.ts';
-import { isPermissionMode, type AccountsBrowser, type AppUpdate, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type ServerMessage, type SessionOptions } from '../shared/protocol.ts';
+import { isPermissionMode, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
 import type { MusicApp } from '../shared/music.ts';
 import { ACCESS_CHECK_MS, ACCESS_RETRY_MS, accessNews, serveAgain, tailscaleState, type AccessState, type AccessWatch, type TailscaleSeen } from '../shared/access.ts';
 import { createAsideRunner } from './aside.ts';
@@ -30,6 +30,8 @@ import { parseClientMessage } from './messages.ts';
 import { allowPhone, forgetPhone, loopbackPolicy, readOrCreateSecret, type Principal } from './security.ts';
 import { Devices } from './devices.ts';
 import { deviceMay, deviceScope, forDevice } from './device-scope.ts';
+import { deniable, parsePushSubscription, PushSender, readOrCreateVapidKeys, type VapidKeys } from './push.ts';
+import { isJson } from './json.ts';
 import { MAX_DEVICES, type DeviceVia } from '../shared/devices.ts';
 import { bridgeServed, findTailscale, readTailscaleName, serveBridge, serveMods, stopServing } from './tailscale.ts';
 import { listProjectDirectories, resolveAllowedDirectory, resolveInside, suggestRoots } from './paths.ts';
@@ -95,8 +97,13 @@ const BUILD = (() => { try { return String(Math.round(statSync(path.join(DIST, '
 
 /** every open WebSocket, and who it is: a browser of this computer, or a linked device (whose messages go through forDevice) */
 const clients = new Map<WebSocket, Principal>();
-/** per tab: whether it is in front; no macOS notification while one is (the page rings instead) */
-const presence = new Map<WebSocket, boolean>();
+/**
+ * per tab: whether it is in front, and when its user last touched it (a browser of this computer only); no macOS
+ * notification while one is in front (the page rings instead), none to the phones while this computer's is in use (server/push.ts)
+ */
+const presence = new Map<WebSocket, { active: boolean; inputAt: number }>();
+/** the phones' notifications for a session's event (pushSender, set up once the devices are): nothing before */
+let pushAttention: (kind: AttentionKind, session: SessionInfo) => void = () => {};
 const settings = new Settings(path.join(config.dataDir, 'settings.json'));
 await settings.load();
 setServerLanguage(settings.preferences.language ?? 'fr');
@@ -208,7 +215,7 @@ function secretsEnv(sessionId: string): Record<string, string> {
 }
 
 /** Open Space's keys: no session's file tools reach them (claude-process.ts hiddenRules) */
-const HIDDEN_FILES = [...['secret', 'mcp-key', 'trigger-keys.json', 'mods-env.json', 'messengers.json'].map((file) => path.join(config.dataDir, file)), ...(vaultAt ? [vaultAt.file] : [])];
+const HIDDEN_FILES = [...['secret', 'mcp-key', 'trigger-keys.json', 'mods-env.json', 'messengers.json', 'push-vapid.json', 'devices.json'].map((file) => path.join(config.dataDir, file)), ...(vaultAt ? [vaultAt.file] : [])];
 
 const crew = new Crew(path.join(config.dataDir, 'crew.json'));
 await crew.load();
@@ -232,7 +239,8 @@ const sessions = new SessionManager({
   broadcast,
   log,
   onAttention: (kind, session) => {
-    if (settings.notifications && ![...presence.values()].some(Boolean)) notify(session, kind, log);
+    if (settings.notifications && ![...presence.values()].some((page) => page.active)) notify(session, kind, log);
+    pushAttention(kind, session);
   },
   browserMcp,
   // the open-space MCP server (server/mcp.ts), for the sessions whose folder was trusted: a restricted one could
@@ -380,6 +388,45 @@ const devices = new Devices({
 });
 // the sweep of idle devices, for those that nobody asks about
 setInterval(() => devices.list(), 3600_000).unref();
+/** This computer's VAPID keys (server/push.ts), made at start: without them (folder not writable) no phone gets notifications. */
+let vapid: VapidKeys | null = null;
+try { vapid = readOrCreateVapidKeys(path.join(config.dataDir, 'push-vapid.json')); } catch (error) { log('cannot make the notification keys', error); }
+const vapidKeys = () => { if (!vapid) throw new Error('no notification keys'); return vapid; };
+/** The notifications to the subscribed phones (server/push.ts): outgoing calls to the push services of the allowlist only. */
+const pushSender = new PushSender({
+  keys: vapidKeys,
+  targets: () => devices.pushTargets(),
+  pages: () => [...presence].map(([socket, page]) => {
+    const caller = clients.get(socket);
+    return { deviceId: caller?.kind === 'device' ? caller.deviceId : null, ...page };
+  }),
+  session: (id) => sessions.list().find((session) => session.id === id),
+  detail: () => settings.preferences.pushDetail,
+  drop: (deviceId, endpoint) => { devices.dropPush(deviceId, endpoint); pushChanged(deviceId); },
+  log: (message) => console.log(`  ·  ${message}`),
+});
+pushAttention = (kind, session) => pushSender.attention(kind, session);
+/** A device's subscription came or went: its own pages are told, and the desktop's Settings > Devices. */
+function pushChanged(deviceId: string) {
+  const payload = JSON.stringify({ t: 'push', on: devices.pushOn(deviceId) } satisfies ServerMessage);
+  for (const [client, caller] of clients) if (caller.kind === 'device' && caller.deviceId === deviceId && client.readyState === client.OPEN) client.send(payload);
+  broadcast(devicesMessage(), 'master');
+}
+/**
+ * "Refuser" on a phone's notification (POST /device/deny, already checked: its cookie, its proof): the request must
+ * still wait, be a permission (never a question), and the device must be allowed to answer; it is denied, never allowed.
+ */
+function denyFromDevice(deviceId: string, sessionId: string, requestId: string, address: string): boolean {
+  if (!deviceMay({ t: 'answer', sessionId, requestId, decision: 'deny' }, devicePermissions())) return false;
+  if (!deniable(sessions.list().find((session) => session.id === sessionId), requestId)) return false;
+  try {
+    sessions.answer(sessionId, requestId, 'deny');
+  } catch {
+    return false;
+  }
+  devices.touch(deviceId, address);
+  return true;
+}
 /** Each access as it is (shared/access.ts), and the address its pairing's QR code leads to: none while it is not ready. */
 const accessStates = () => ({ tailscale: tailscaleState({ enabled: settings.preferences.phoneAccess, ...tailscale }) });
 const accessAddress = (via: DeviceVia): string | null => {
@@ -627,6 +674,8 @@ const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: D
       if (outcome.kind === 'linked' || outcome.kind === 'expired') pairingChanged();
       return outcome;
     },
+    deny: denyFromDevice,
+    resubscribe: (deviceId, subscription) => { devices.setPush(deviceId, subscription); pushChanged(deviceId); },
   },
   devicePermissions,
   sessionFile: (sessionId, relative) => { try { return fileAt(filesRoot(sessionId), relative); } catch { return null; } },
@@ -686,7 +735,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
     sessions: sessions.list(), commands: sessions.getCommands(), folderCommands: sessions.getFolderCommands(), models: sessions.getModels(), quota: sessions.getQuota(), build: BUILD, crew: crew.list(),
     preferences: settings.preferences, onboarded: settings.onboarded, rootsLocked: config.rootsLocked, claudeDefaults, appUpdate,
     browsers: browsers.states(), browserAvailable: browsers.available, mods: mods.list(),
-    ...(device ? { device: { id: device.id, name: device.name, scope: deviceScope(devicePermissions()) } } : {}),
+    ...(device ? { device: { id: device.id, name: device.name, scope: deviceScope(devicePermissions()), ...(vapid ? { push: { key: vapid.publicKey, on: devices.pushOn(device.id) } } : {}) } } : {}),
   });
   if (caller.kind === 'master') send(devicesMessage());
   checkClaudeVersion().catch((error: unknown) => log('cannot read the Claude Code version', error));
@@ -705,15 +754,31 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
   socket.on('message', (data) => {
     if (stopping) { send({ t: 'toast', kind: 'error', text: st.server.stoppingRetry }); return; }
     let message: ClientMessage | null = null;
-    try { message = parseClientMessage(JSON.parse(String(data))); } catch { /* not JSON */ }
-    if (!message) return;
+    let raw: unknown = null;
+    try { raw = JSON.parse(String(data)); message = parseClientMessage(raw); } catch { /* not JSON */ }
+    if (!message) {
+      // a subscription to a push service we do not send to: the phone is told, and keeps it off
+      if (caller.kind === 'device' && isJson(raw) && raw.t === 'pushSubscribe') { send({ t: 'toast', kind: 'error', text: st.push.badSubscription }); send({ t: 'push', on: devices.pushOn(caller.deviceId) }); }
+      return;
+    }
     // a device's scope (device-scope.ts): what it may not do is refused here, whatever its page shows
     if (caller.kind === 'device') {
       if (!deviceMay(message, devicePermissions())) { send({ t: 'toast', kind: 'error', text: st.devices.forbidden }); return; }
       // a device in use is not idle: its 30 days start again (written once a minute at most)
       devices.touch(caller.deviceId, address);
     }
-    if (message.t === 'presence') { presence.set(socket, message.active); return; }
+    if (message.t === 'presence') {
+      // the user touching a page counts for this computer's pages only: a phone's own counts by being in front
+      const inputAt = caller.kind === 'master' && message.input ? Date.now() : presence.get(socket)?.inputAt ?? 0;
+      presence.set(socket, { active: message.active, inputAt });
+      return;
+    }
+    if (message.t === 'pushSubscribe' || message.t === 'pushUnsubscribe') {
+      if (caller.kind !== 'device') { send({ t: 'toast', kind: 'error', text: st.push.onlyDevice }); return; }
+      devices.setPush(caller.deviceId, message.t === 'pushSubscribe' ? parsePushSubscription(message.subscription) : null);
+      pushChanged(caller.deviceId);
+      return;
+    }
     handle(message, send, caller.kind === 'device').catch((error: unknown) => send({ t: 'toast', kind: 'error', text: error instanceof Error ? error.message : String(error) }));
   });
 }
@@ -780,7 +845,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     }
     case 'suggestRoots': send({ t: 'rootSuggestions', suggestions: suggestRoots(os.homedir(), process.platform === 'win32' ? await windowsKnownFolders(os.homedir(), process.env.OPEN_SPACE_KNOWN_FOLDERS) : undefined) }); break;
     case 'avatar': await saveAvatar(path.join(config.dataDir, 'avatar.png'), Buffer.from(message.png, 'base64')); break;
-    case 'presence': break;
+    case 'presence': case 'pushSubscribe': case 'pushUnsubscribe': break;
     case 'close': await sessions.close(message.sessionId); break;
     case 'tune': await sessions.tune(message.sessionId, { model: message.model, effort: message.effort, ultracode: message.ultracode, fastMode: message.fastMode, permissionMode: message.permissionMode }); break;
     case 'rename': sessions.rename(message.sessionId, message.name); break;

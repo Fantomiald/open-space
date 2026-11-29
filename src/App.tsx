@@ -39,6 +39,10 @@ import { selectAttentionCount, useSessions } from './state/sessions.ts';
 import { tabTitle } from './state/queue.ts';
 import { usePhone } from './lib/phone.ts';
 
+/** What tells that the user is at this computer's page, reported every 30 s at most (presence `input`). */
+const TOUCHES = ['pointerdown', 'keydown', 'wheel'] as const;
+const TOUCH_REPORT_MS = 30_000;
+
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 
@@ -94,20 +98,31 @@ export function App() {
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, []);
 
-  // whether this tab is in front: the server sends no macOS notification while one is (the page rings instead)
+  // whether this tab is in front: the server sends no macOS notification while one is (the page rings instead). On this
+  // computer, also when its user touches it (on coming back, then every 30 s at most): no notification goes to the
+  // phones while they are at it (server/push.ts). A phone's page counts by being in front alone.
   useEffect(() => {
     if (!live) return;
-    const report = () => useSessions.getState().send({ t: 'presence', active: document.visibilityState === 'visible' && document.hasFocus() });
-    report();
-    document.addEventListener('visibilitychange', report);
-    window.addEventListener('focus', report);
-    window.addEventListener('blur', report);
-    return () => {
-      document.removeEventListener('visibilitychange', report);
-      window.removeEventListener('focus', report);
-      window.removeEventListener('blur', report);
+    const inFront = () => document.visibilityState === 'visible' && document.hasFocus();
+    let touchedAt = 0;
+    const report = (input: boolean) => {
+      if (input) touchedAt = Date.now();
+      useSessions.getState().send({ t: 'presence', active: inFront(), ...(input ? { input: true as const } : {}) });
     };
-  }, [live]);
+    const changed = () => report(!onDevice && inFront());
+    const touched = () => { if (!onDevice && inFront() && Date.now() - touchedAt >= TOUCH_REPORT_MS) report(true); };
+    changed();
+    document.addEventListener('visibilitychange', changed);
+    window.addEventListener('focus', changed);
+    window.addEventListener('blur', changed);
+    for (const type of TOUCHES) window.addEventListener(type, touched, { passive: true, capture: true });
+    return () => {
+      document.removeEventListener('visibilitychange', changed);
+      window.removeEventListener('focus', changed);
+      window.removeEventListener('blur', changed);
+      for (const type of TOUCHES) window.removeEventListener(type, touched, { capture: true });
+    };
+  }, [live, onDevice]);
 
   // a link to a session (a click on a macOS notification opens the page on #session=<id>) opens it; #mod=<id> and
   // #browser=<id>:<lane> too, when a window out is put back (src/state/out.ts)

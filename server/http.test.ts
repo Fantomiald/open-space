@@ -11,6 +11,8 @@ import WebSocket from 'ws';
 import { createWebServer } from './http.ts';
 import { allowPhone, loopbackPolicy } from './security.ts';
 import { Devices } from './devices.ts';
+import { deniable } from './push.ts';
+import type { SessionInfo } from '../shared/protocol.ts';
 import { DEFAULT_DEVICE_PERMISSIONS, type DevicePermissions } from '../shared/devices.ts';
 
 const SECRET = 'test-secret';
@@ -384,6 +386,9 @@ describe('a phone linked under the Tailscale name', () => {
   let phoneBase: string;
   /** what Settings > Devices lets phones do, changed by a test as the desktop would */
   let permissions: DevicePermissions = { ...DEFAULT_DEVICE_PERMISSIONS };
+  /** the sessions "Refuser" may answer (index.ts denyFromDevice), and the requests it denied */
+  const asking = new Map<string, SessionInfo>();
+  const denied: string[] = [];
 
   /** A request as `tailscale serve` hands it over: the phone's name as Host. */
   function request(method: string, target: string, headers: Record<string, string> = {}, body = ''): Promise<{ status: number; body: string; cookies: string[]; location?: string }> {
@@ -429,6 +434,13 @@ describe('a phone linked under the Tailscale name', () => {
       devices: {
         authenticate: (value, via) => devices.authenticate(value, via)?.id ?? null, challenge: (id) => devices.challenge(id), proofValid: (id, given) => devices.proofValid(id, given),
         offerOpen: (via) => devices.offerOpen(via), link: (input, via) => devices.link(input, via), claim: (requestId, code, via) => devices.claim(requestId, code, via),
+        deny: (deviceId, sessionId, requestId) => {
+          if (!deniable(asking.get(sessionId), requestId)) return false;
+          denied.push(`${deviceId} ${sessionId} ${requestId}`);
+          asking.delete(sessionId);
+          return true;
+        },
+        resubscribe: () => {},
       },
     }).server;
     await new Promise<void>((resolve) => phoneServer.listen(phonePort, '127.0.0.1', resolve));
@@ -469,6 +481,39 @@ describe('a phone linked under the Tailscale name', () => {
     assert.equal((await photo()).status, 200);
     permissions = { ...permissions, files: false };
     assert.equal((await photo()).status, 404, 'switched off again: the next request is refused');
+  });
+
+  it('denies a permission from a notification with the device’s cookie and a fresh proof only, and never allows', async () => {
+    asking.set('s1', { id: 's1', permissions: [{ requestId: 'r1', who: 'chef', tool: 'Bash', detail: 'rm -rf build', canAlways: true }] } as unknown as SessionInfo);
+    asking.set('s2', { id: 's2', permissions: [{ requestId: 'q1', who: 'chef', tool: 'AskUserQuestion', detail: 'Which?', canAlways: false, questions: [{ question: 'Which?', header: 'Which', options: [], multiSelect: false }] }] } as unknown as SessionInfo);
+    const deny = async (body: Record<string, unknown>, from = cookie) => (await postJson('/device/deny', body, from)).status;
+    const request = { sessionId: 's1', requestId: 'r1' };
+
+    assert.equal(await deny({ ...request, proof: await proof() }, ''), 401, 'no cookie: nothing said of the session');
+    assert.equal(await deny(request), 401, 'no proof');
+    const used = await proof();
+    assert.equal(await deny({ sessionId: 's9', requestId: 'r9', proof: used }), 409);
+    assert.equal(await deny({ ...request, proof: used }), 401, 'a proof used once already');
+    assert.equal(await deny({ ...request, proof: `${(await proof()).split('.')[0]}.${'A'.repeat(86)}` }), 401, 'not signed by its key');
+    assert.equal(await deny({ ...request, proof: await proof(), decision: 'allow' }), 400, 'it takes no decision: it can only deny');
+    assert.equal(await deny({ sessionId: 's2', requestId: 'q1', proof: await proof() }), 409, 'a question is not refused this way');
+    assert.deepEqual(denied, []);
+
+    // another linked phone signs with its own key: its proof is no good for this cookie
+    const otherKeys = await subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+    const { kty, crv, x, y } = await subtle.exportKey('jwk', otherKeys.publicKey);
+    const offer = devices.createOffer('tailscale')!;
+    const { requestId } = JSON.parse((await postJson('/link', { id: offer.id, code: offer.code, nonce: 'm'.repeat(22), name: 'Pixel', publicKey: { kty, crv, x, y } })).body) as { requestId: string };
+    devices.decide(requestId, true);
+    const other = (await postJson('/link/claim', { requestId, code: offer.code })).cookies.find((each) => each.startsWith('os_device='))!.split(';')[0]!;
+    const { nonce } = JSON.parse((await postJson('/device/challenge', {}, other)).body) as { nonce: string };
+    const otherProof = `${nonce}.${Buffer.from(await subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, otherKeys.privateKey, new TextEncoder().encode(nonce))).toString('base64url')}`;
+    assert.equal(await deny({ ...request, proof: otherProof }), 401, 'the other phone’s proof under this cookie');
+
+    assert.equal(await deny({ ...request, proof: await proof() }), 204);
+    assert.equal(denied.length, 1);
+    assert.match(denied[0]!, / s1 r1$/);
+    assert.equal(await deny({ ...request, proof: await proof() }), 409, 'already answered');
   });
 
   it('hands the installed app its worker and manifest with the device cookie only, always asked again', async () => {

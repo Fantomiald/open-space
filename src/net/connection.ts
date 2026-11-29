@@ -10,6 +10,7 @@ import { can } from '../state/scope.ts';
 import { useSessions } from '../state/sessions.ts';
 import { deviceProof } from '../lib/device-key.ts';
 import { keepOffline } from '../lib/offline.ts';
+import { followNotificationClicks, syncPush } from '../lib/push.ts';
 
 /** Short on purpose: `npm start` only opens a new tab when no open one came back within ~3 s. */
 const MAX_RETRY_MS = 2000;
@@ -17,6 +18,7 @@ const MAX_RETRY_MS = 2000;
 let socket: WebSocket | null = null;
 let attempts = 0;
 let build = '';
+let followingClicks = false;
 
 /** The text the user typed or pasted in a message, which the server bounds (MAX_TEXT). */
 const typedText = (message: ClientMessage): string =>
@@ -95,6 +97,11 @@ export function connect() {
       if (message.t === 'hello' && message.device) keepOffline();
       if (message.t === 'folder' || message.t === 'file') useFiles.getState().receive(message);
       else useSessions.getState().receive(message);
+      // its notifications (lib/push.ts): the subscription its browser holds and the server's kept in step, a tap on one followed
+      if (message.t === 'hello' && message.device?.push) {
+        if (!followingClicks) { followingClicks = true; followNotificationClicks(); }
+        void syncPush(message.device.push.on, send).catch(() => {});
+      }
     };
     ws.onclose = () => { void retry(); };
   };

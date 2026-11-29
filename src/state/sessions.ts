@@ -3,6 +3,7 @@
 import { NO_AUTOMATA, type AgentRole, type AutomataState } from '../../shared/automata.ts';
 import { NO_TRIGGERS, type TriggerError, type TriggerInput, type TriggersState } from '../../shared/triggers.ts';
 import { DEFAULT_DEVICE_PERMISSIONS, NO_DEVICES, type DeviceScope, type DevicesState } from '../../shared/devices.ts';
+import { DEFAULT_PUSH_DETAIL } from '../../shared/push.ts';
 import { appendRunEvents, type RunLog } from './automata.ts';
 import type { ModInfo, ModSettings } from '../../shared/mods.ts';
 import { heardModEnv, heardModStore } from './mods.ts';
@@ -142,6 +143,8 @@ export interface CommandPostState {
   devices: DevicesState;
   /** this page is a linked device's (a phone, server/devices.ts): what it may do is limited, Settings > Devices is not for it */
   device: { id: string; name: string } | null;
+  /** on a linked device, its notifications as the server holds them (src/lib/push.ts): the key to subscribe with, and whether it holds a subscription */
+  push: { key: string; on: boolean } | null;
   /** on a linked device, what it may send now (src/state/scope.ts can); null on a browser of this computer: everything */
   scope: DeviceScope | null;
   /** the keys of the vault (names only) and how they are kept (Settings > Keys) */
@@ -483,6 +486,7 @@ export const useSessions = create<CommandPostState>((set, get) => ({
   triggers: NO_TRIGGERS,
   devices: NO_DEVICES,
   device: null,
+  push: null,
   scope: null,
   keys: { storage: 'memory', keys: [] },
   triggerError: null,
@@ -537,7 +541,7 @@ export const useSessions = create<CommandPostState>((set, get) => ({
   petTrip: startTrip(Date.now()),
   // the server's setting, given with its hello
   // the server's settings, given with its hello
-  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', festivals: true, officeLife: true, theme: 'office', pet: DEFAULT_PET, journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, glassOpacity: GLASS_OPACITY.initial, windowStyle: 'classic', tagColors: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', autoTag: false, autoTagRule: '', remoteByDefault: false, phoneAccess: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS },
+  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', festivals: true, officeLife: true, theme: 'office', pet: DEFAULT_PET, journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, glassOpacity: GLASS_OPACITY.initial, windowStyle: 'classic', tagColors: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', autoTag: false, autoTagRule: '', remoteByDefault: false, phoneAccess: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL },
   onboarded: true,
   language: initialLanguage,
   rootsLocked: false,
@@ -578,6 +582,7 @@ export const useSessions = create<CommandPostState>((set, get) => ({
         if (!message.preferences.language && !message.device) s.send({ t: 'preferences', preferences: { language: languageOf(navigator.languages) } });
         set({
           device: message.device ? { id: message.device.id, name: message.device.name } : null,
+          push: message.device?.push ?? null,
           scope: message.device?.scope ?? null,
           ...languageState(message.preferences),
           claude: message.claude, roots: message.roots, crew: message.crew, sessions, commands: message.commands, // a server started before these existed does not send them
@@ -723,6 +728,7 @@ export const useSessions = create<CommandPostState>((set, get) => ({
       case 'triggers': set({ triggers: message.state }); break;
       case 'devices': set({ devices: message.state }); break;
       case 'deviceScope': set({ scope: message.scope }); break;
+      case 'push': if (s.push) set({ push: { ...s.push, on: message.on } }); break;
       case 'keys': set({ keys: message.state }); break;
       case 'triggerError': set({ triggerError: message.error as TriggerError }); break;
       case 'agentRoles': set({ agentRoles: { cwd: message.cwd, roles: message.roles } }); break;

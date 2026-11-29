@@ -20,6 +20,7 @@ import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
 import { CONVERSATION_ID } from './conversations.ts';
 import { asJson, asNumber, isJson } from './json.ts';
 import { DEVICE_VIAS, deviceName, type DeviceVia } from '../shared/devices.ts';
+import { browserSubscription, parsePushSubscription } from './push.ts';
 
 /** A device's id (server/devices.ts): 9 random bytes in base64url. */
 const DEVICE_ID = /^[\w-]{12}$/;
@@ -235,7 +236,13 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return sessionId && question ? { t: 'aside', sessionId, question, ...(raw.follow === true ? { follow: true } : {}) } : null;
     }
     case 'asideClose': return sessionId ? { t: 'asideClose', sessionId } : null;
-    case 'presence': return typeof raw.active === 'boolean' ? { t: 'presence', active: raw.active } : null;
+    case 'presence': return typeof raw.active === 'boolean' ? { t: 'presence', active: raw.active, ...(raw.input === true ? { input: true as const } : {}) } : null;
+    case 'pushSubscribe': {
+      // an address of the push services we send to, and the phone's keys, checked field by field (server/push.ts)
+      const subscription = parsePushSubscription(raw.subscription);
+      return subscription ? { t: 'pushSubscribe', subscription: browserSubscription(subscription) } : null;
+    }
+    case 'pushUnsubscribe': return { t: 'pushUnsubscribe' };
     case 'preferences': return { t: 'preferences', preferences: parsePreferences(raw.preferences) };
     case 'suggestRoots': return { t: 'suggestRoots' };
     case 'avatar': {

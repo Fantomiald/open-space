@@ -28,6 +28,8 @@ const ALWAYS: readonly MessageType[] = [
   'music',
   // a mod's page shown on the phone: its news seen (the mods themselves are made and changed from the computer)
   'modSeen',
+  // its own notifications (server/push.ts): its subscription, or none (the detail level stays the computer's)
+  'pushSubscribe', 'pushUnsubscribe',
 ];
 
 /** What each permission of Settings > Devices opens: the messages, then what the server answers them with (DEVICE_SEES). */
@@ -86,6 +88,8 @@ const DEVICE_SEES = {
   paths: 'send', changes: 'send', branches: 'send', browser: 'send', toast: 'send', mods: 'send', automata: 'send', automatonEvents: 'send',
   appUpdate: 'send', musicApps: 'send', music: 'send', conversations: 'send', costs: 'send',
   deviceScope: 'send',
+  // whether its own subscription is held: only ever sent to that device (the desktop sees every device's in `devices`)
+  push: 'send',
   // the triggers without their keys; Claude Code without where it is installed on the computer (its version only), and the account's failure without its text (it may name that path)
   triggers: 'redact', hello: 'redact', claude: 'redact', claudeAccount: 'redact',
   notes: 'notes', note: 'notes', noteMatches: 'notes',
