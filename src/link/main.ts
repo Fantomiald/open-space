@@ -8,6 +8,7 @@ import { languageOf } from '../../shared/i18n.ts';
 import { link as en } from '../i18n/en/link.ts';
 import { link as fr } from '../i18n/fr/link.ts';
 import { base64url, newDeviceKey, saveDeviceKey } from '../lib/device-key.ts';
+import { forgetOffline } from '../lib/offline.ts';
 import '../design/tokens.css';
 import '../design/link.css';
 
@@ -137,6 +138,7 @@ async function notLinked(reason: string | null) {
       return;
     }
   }
+  void forgetOffline();
   show(
     el('p', 'ln__problem', reason === 'old' ? words.none.old : reason === 'key' ? words.none.key : words.none.plain),
     el('p', 'ln__text', words.none.how),

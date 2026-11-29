@@ -9,6 +9,7 @@ import { useFiles } from '../state/files.ts';
 import { can } from '../state/scope.ts';
 import { useSessions } from '../state/sessions.ts';
 import { deviceProof } from '../lib/device-key.ts';
+import { keepOffline } from '../lib/offline.ts';
 
 /** Short on purpose: `npm start` only opens a new tab when no open one came back within ~3 s. */
 const MAX_RETRY_MS = 2000;
@@ -90,6 +91,8 @@ export function connect() {
         if (build && build !== message.build) { location.reload(); return; }
         build = message.build;
       }
+      // a linked device's page: it may be installed on the phone's home screen and open while the computer is out of reach
+      if (message.t === 'hello' && message.device) keepOffline();
       if (message.t === 'folder' || message.t === 'file') useFiles.getState().receive(message);
       else useSessions.getState().receive(message);
     };

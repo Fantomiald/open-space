@@ -28,7 +28,7 @@
     "dev": "node scripts/dev.ts",
     "build": "vite build",
     "serve": "node server/index.ts",
-    "check": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p server/tsconfig.json && tsc --noEmit -p desktop/tsconfig.json",
+    "check": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p src/pwa/tsconfig.json && tsc --noEmit -p server/tsconfig.json && tsc --noEmit -p desktop/tsconfig.json",
     "lint": "biome lint",
     "test": "node --test \"server/**/*.test.ts\" \"shared/**/*.test.ts\" \"src/**/*.test.ts\"",
     "app:build": "node scripts/clean-app.mjs && vite build --outDir out/dist --emptyOutDir --logLevel warn && vite build -c vite.desktop.config.ts --logLevel warn && node scripts/copy-desktop-assets.mjs",

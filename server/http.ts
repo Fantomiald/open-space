@@ -21,13 +21,14 @@ import { isModId, PHONE_MODS_PORT } from '../shared/mods.ts';
 import { TESTERS } from './browser.ts';
 import { MAX_HOOK_BODY, type TriggerRunOutcome } from '../shared/triggers.ts';
 import { MAX_MCP_BODY, type Caller } from './mcp.ts';
+import { MANIFEST, SERVICE_WORKER } from '../shared/pwa.ts';
 
 /** The file types served: the compiled UI's, and what sessions send or publish. */
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.mp3': 'audio/mpeg', '.wav': 'audio/wav',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
-  '.json': 'application/json', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime',
+  '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime',
 };
 
 export interface WebServerOptions {
@@ -565,6 +566,11 @@ export function createWebServer(options: WebServerOptions) {
     const real = resolveInside(distDir, `.${pathname}`);
     const file = real && statSync(real).isFile() ? real : path.join(distDir, 'index.html');
     const ext = path.extname(file);
+    // the installed app's worker and manifest (shared/pwa.ts): for a browser that may open the app (the page asks them
+    // with its cookie), asked again each time so a new build reaches the phone; never the shell in their place
+    const pwaFile = pathname === SERVICE_WORKER || pathname === MANIFEST;
+    if (pwaFile && !authorised(req)) { res.writeHead(401, { 'Cache-Control': 'no-store' }).end(); return; }
+    if (pwaFile && file !== real) { res.writeHead(404).end(); return; }
     // under the phone's names, a page without a device's cookie goes to /link, which says how to link it; one that
     // holds the master cookie was authorised by the old /pair link, which no longer works there: it is told so
     if (ext === '.html' && viaOf(hostKind(policy, req)) && !authorised(req)) {
@@ -573,7 +579,7 @@ export function createWebServer(options: WebServerOptions) {
       return;
     }
     await serveFile(file, res, {
-      'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600',
+      'Cache-Control': ext === '.html' || pwaFile ? 'no-cache' : 'public, max-age=3600',
       ...(ext === '.html' ? { 'Content-Security-Policy': appCsp(), 'Referrer-Policy': 'no-referrer' } : {}),
     });
   }
