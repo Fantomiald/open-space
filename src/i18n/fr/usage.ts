@@ -12,6 +12,7 @@ export const usage = {
   tabsLabel: 'Vue',
   tiles: { today: 'Aujourd’hui', week: '7 derniers jours', month: '30 derniers jours' },
   turns: (count: number) => plural(count, 'réponse', 'réponses'),
+  rebuilds: { label: 'Reconstructions du cache', count: (count: number) => plural(count, 'reconstruction', 'reconstructions') },
   total: 'Total',
   chart: {
     others: 'Autres',

@@ -11,7 +11,8 @@ import { hooksAddressOf } from '../shared/triggers.ts';
 import { NOTE_NAME } from '../shared/journal.ts';
 import { parseClaudeSettings } from '../shared/claude-settings.ts';
 import { parseDashboards } from '../shared/dashboards.ts';
-import { ACCOUNTS_BROWSERS, DEFAULT_PERMISSION_MODE, EFFORTS, GLASS_OPACITY, IDLE_COMPACT_MINUTES, ISOLATE_MODES, isPermissionMode, TIME_FORMATS, WINDOW_STYLES, type Preferences } from '../shared/protocol.ts';
+import { CACHE_PREFERENCES } from '../shared/cache.ts';
+import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, DEFAULT_PERMISSION_MODE, EFFORTS, GLASS_OPACITY, IDLE_COMPACT_MINUTES, ISOLATE_MODES, isPermissionMode, TIME_FORMATS, WINDOW_STYLES, type Preferences } from '../shared/protocol.ts';
 import { asArray, isJson } from './json.ts';
 import { expandHomePath, isFullPath } from '../shared/paths.ts';
 import { TERMINALS, type TerminalKind } from '../shared/terminal.ts';
@@ -44,6 +45,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   // a settings file from before worktrees has none: it gets this one
   isolate: 'busy',
   accountsBrowser: 'shared',
+  ...CACHE_PREFERENCES,
 };
 
 export const MAX_AGENT_NOTE = 600;
@@ -59,7 +61,7 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (typeof raw.notifications === 'boolean') found.notifications = raw.notifications;
   if (typeof raw.festivals === 'boolean') found.festivals = raw.festivals;
   if (typeof raw.officeLife === 'boolean') found.officeLife = raw.officeLife;
-  for (const key of ['copyOnSelect', 'autoPip', 'agentCursor', 'timestamps', 'turnDuration', 'detailedActions', 'promptSuggestions', 'reduceMotion', 'autoTag', 'remoteByDefault', 'phoneAccess', 'tagColors', 'radio', 'hideNames'] as const) if (typeof raw[key] === 'boolean') found[key] = raw[key];
+  for (const key of ['copyOnSelect', 'autoPip', 'agentCursor', 'timestamps', 'turnDuration', 'detailedActions', 'promptSuggestions', 'reduceMotion', 'autoTag', 'remoteByDefault', 'phoneAccess', 'tagColors', 'radio', 'hideNames', 'cacheTimer'] as const) if (typeof raw[key] === 'boolean') found[key] = raw[key];
   if (raw.effort === '' || EFFORTS.some((effort) => effort === raw.effort)) found.effort = raw.effort as Preferences['effort'];
   if (typeof raw.glassOpacity === 'number' && raw.glassOpacity >= GLASS_OPACITY.min && raw.glassOpacity <= GLASS_OPACITY.max) found.glassOpacity = raw.glassOpacity;
   if (IDLE_COMPACT_MINUTES.some((minutes) => minutes === raw.idleCompact)) found.idleCompact = raw.idleCompact as number;
@@ -67,6 +69,10 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (TIME_FORMATS.some((format) => format === raw.timeFormat)) found.timeFormat = raw.timeFormat as Preferences['timeFormat'];
   if (ISOLATE_MODES.some((mode) => mode === raw.isolate)) found.isolate = raw.isolate as Preferences['isolate'];
   if (ACCOUNTS_BROWSERS.some((browser) => browser === raw.accountsBrowser)) found.accountsBrowser = raw.accountsBrowser as Preferences['accountsBrowser'];
+  if (CACHE_TTL_CHOICES.some((ttl) => ttl === raw.cacheTtl)) found.cacheTtl = raw.cacheTtl as Preferences['cacheTtl'];
+  if (CACHE_LEADS.some((minutes) => minutes === raw.cacheLead)) found.cacheLead = raw.cacheLead as number;
+  if (CACHE_COST_LIMITS.some((dollars) => dollars === raw.cacheCostLimit)) found.cacheCostLimit = raw.cacheCostLimit as number;
+  if (CACHE_COST_STYLES.some((style) => style === raw.cacheCostStyle)) found.cacheCostStyle = raw.cacheCostStyle as Preferences['cacheCostStyle'];
   if (raw.claude !== undefined) found.claude = parseClaudeSettings(raw.claude);
   const dashboards = parseDashboards(raw.dashboards);
   if (dashboards) found.dashboards = dashboards;

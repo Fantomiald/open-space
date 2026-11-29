@@ -3,7 +3,8 @@
 // started a sub-agent (every message of that sub-agent carries it as parent_tool_use_id).
 import path from 'node:path';
 import { actDetail, isSubagentHandback, permissionDetail, SUBAGENT_NAMES, cut } from '../shared/activity.ts';
-import type { BackgroundTask, ImageType, ImageUpload, OfficeEvent, PlanItem, Question, Quota, SlashCommand } from '../shared/protocol.ts';
+import { cacheRequest } from '../shared/cache.ts';
+import type { BackgroundTask, CacheRequest, ImageType, ImageUpload, OfficeEvent, PlanItem, Question, Quota, SlashCommand } from '../shared/protocol.ts';
 import { SWITCH_BROWSER_TOOL } from '../shared/triggers.ts';
 import { toolOutput } from './actions.ts';
 import { IMAGE_EXTENSIONS } from './attachments.ts';
@@ -11,6 +12,7 @@ import { DIFF_TOOLS, fileDiff } from './diffs.ts';
 import { st } from './i18n/index.ts';
 import { asArray, asJson, asNumber, asString, type Json } from './json.ts';
 import { costOf } from '../shared/usage.ts';
+import { answerUsage, TRAIL_IDS } from './usage.ts';
 
 export interface TurnResult { ok: boolean; text: string; ms: number }
 
@@ -98,6 +100,11 @@ export interface NormalizerOptions {
   onQuota: (quota: Quota) => void;
   /** what an answer cost, in dollars at list prices, once per answer (sub-agents' too) */
   onSpend?: (dollars: number) => void;
+  /**
+   * each answer of the session's own agent (sub-agents left out), once: the request it answered, for the prompt cache
+   * (shared/cache.ts); `reset` when a compaction came before it
+   */
+  onAnswer?: (request: CacheRequest, reset?: 'compact') => void;
   /** Claude Code started compacting the conversation (it ends with a compact event) */
   onCompacting?: () => void;
   onResult: (result: TurnResult) => void;
@@ -139,6 +146,8 @@ export interface NormalizerOptions {
   agentLaunch?: (agentId: string) => AgentLaunch | null;
   /** the session's folder, where the Artifact tool's relative paths start */
   cwd?: string;
+  /** time source, replaceable in tests */
+  now?: () => number;
 }
 
 export class Normalizer {
@@ -176,12 +185,25 @@ export class Normalizer {
   private lastLimit: LimitHit = NO_LIMIT;
   /** the limit was already told for the turn under way */
   private limitTold = false;
+  /** the session's own agent's answers already told (onAnswer) */
+  private answered = new Set<string>();
+  /** when the session's own agent was last given something to answer (a message, a tool result), until its next answer */
+  private askedAt: number | null = null;
+  /** the session's own agent answered since the last result */
+  private answeredInTurn = false;
+  /** a compaction happened since its last answer */
+  private compacted = false;
 
   private options: NormalizerOptions;
 
   constructor(options: NormalizerOptions) {
     this.options = options;
   }
+
+  private now() { return (this.options.now ?? Date.now)(); }
+
+  /** A message of the user's went to Claude Code now: the next answer's request is taken to start here. */
+  prompted() { this.askedAt = this.now(); }
 
   private pickName() {
     const { names } = this.options;
@@ -216,6 +238,10 @@ export class Normalizer {
         if (windows.length) this.options.onContext?.({ max: Math.max(...windows) });
         if (message.is_error && LIMIT_TEXT.test(asString(message.result))) this.tellLimit();
         this.limitTold = false;
+        // what was given to answer was answered (or was a command with no request): a turn Claude Code starts next is its own.
+        // After an answer, what is still asked was sent once the turn's last answer: it keeps its time.
+        if (!this.answeredInTurn) this.askedAt = null;
+        this.answeredInTurn = false;
         this.tellFastMode(message);
         this.options.onResult({
           ok: !message.is_error && message.subtype === 'success', text: asString(message.result), ms: asNumber(message.duration_ms),
@@ -304,6 +330,7 @@ export class Normalizer {
         const metadata = asJson(message.compact_metadata);
         const after = asNumber(metadata.post_tokens);
         this.options.emit({ k: 'compact', auto: metadata.trigger === 'auto', before: asNumber(metadata.pre_tokens), after });
+        this.compacted = true;
         if (after) this.options.onContext?.({ used: after });
         break;
       }
@@ -387,13 +414,26 @@ export class Normalizer {
     const id = asString(answer.id);
     if (!this.options.onSpend || !id || !Object.keys(usage).length || this.spent.has(id)) return;
     this.spent.add(id);
-    const created = asJson(usage.cache_creation);
-    const split = Object.keys(created).length > 0;
-    this.options.onSpend(costOf(asString(answer.model), {
-      input: asNumber(usage.input_tokens), output: asNumber(usage.output_tokens), cacheRead: asNumber(usage.cache_read_input_tokens),
-      cacheWrite5m: split ? asNumber(created.ephemeral_5m_input_tokens) : asNumber(usage.cache_creation_input_tokens),
-      cacheWrite1h: split ? asNumber(created.ephemeral_1h_input_tokens) : 0,
-    }));
+    this.options.onSpend(costOf(asString(answer.model), answerUsage(usage).tokens));
+  }
+
+  /**
+   * An answer of the session's own agent, told once by its id: its request was sent at the last input before it (a
+   * message, a tool result), else when the answer came (a turn Claude Code started by itself).
+   */
+  private answer(answer: Json, usage: Json) {
+    const id = asString(answer.id);
+    const model = asString(answer.model);
+    if (!this.options.onAnswer || !id || !model || model === '<synthetic>' || !Object.keys(usage).length || this.answered.has(id)) return;
+    this.answered.add(id);
+    if (this.answered.size > TRAIL_IDS) this.answered.delete(this.answered.values().next().value as string);
+    this.answeredInTurn = true;
+    const at = this.askedAt ?? this.now();
+    const reset = this.compacted ? 'compact' as const : undefined;
+    this.askedAt = null;
+    this.compacted = false;
+    const { tokens, fast } = answerUsage(usage);
+    this.options.onAnswer(cacheRequest(model, tokens, at, fast), reset);
   }
 
   private leave(id: string, ok: boolean, usage: Json = {}) {
@@ -415,6 +455,7 @@ export class Normalizer {
     // what this answer was given to read is the context as it stands (cache included); a sub-agent has its own
     const usage = asJson(asJson(message.message).usage);
     this.spend(asJson(message.message), usage);
+    if (who === 'chef') this.answer(asJson(message.message), usage);
     if (who === 'chef' && Object.keys(usage).length) {
       const used = asNumber(usage.input_tokens) + asNumber(usage.cache_creation_input_tokens) + asNumber(usage.cache_read_input_tokens) + asNumber(usage.output_tokens);
       if (used) this.options.onContext?.({ used });
@@ -465,6 +506,8 @@ export class Normalizer {
   }
 
   private user(message: Json) {
+    // a tool result for the session's own agent: its next request is sent now
+    if (!message.parent_tool_use_id && asArray(asJson(message.message).content).some((block) => asJson(block).type === 'tool_result')) this.askedAt = this.now();
     for (const block of asArray(asJson(message.message).content).map(asJson)) {
       if (block.type !== 'tool_result') continue;
       const id = asString(block.tool_use_id);

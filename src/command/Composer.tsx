@@ -11,6 +11,7 @@ import { useSessions } from '../state/sessions.ts';
 import { useNow } from '../lib/useNow.ts';
 import { AttachButton, AttachmentStrip } from './Attachments.tsx';
 import { BackgroundTasks } from './BackgroundTasks.tsx';
+import { CacheBand } from './CacheBand.tsx';
 import { CommandField, useMentionable } from './CommandField.tsx';
 import { AlertIcon, CloseIcon, CommandIcon, FileIcon, ImageIcon, PauseIcon, PencilIcon, PhoneIcon } from './Icons.tsx';
 import { PendingStrip } from './PendingStrip.tsx';
@@ -147,6 +148,7 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
       <PendingStrip session={session} />
       {paused && <PauseBanner session={session} until={session.pausedUntil!} />}
       <CompactHint session={session} />
+      <CacheBand session={session} />
       <AttachmentStrip attachments={attachments} />
       {field}
       <div className="cp-composer__actions">

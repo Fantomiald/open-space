@@ -918,6 +918,28 @@ describe('mentions', () => {
   });
 });
 
+describe('the prompt cache of a session', () => {
+  it('follows its agent’s answers from the message sent, keeps them across a restart, and sees the cache expired after', async () => {
+    const dataDir = path.join(base, `data-cache-${++counter}`);
+    const clock = { now: Date.parse('2026-11-20T09:00:00Z') };
+    const first = setup({}, dataDir, () => clock.now);
+    await first.manager.init();
+    const { id } = await first.manager.create({ cwd: projectA(), text: 'hi' });
+    clock.now += 3000;
+    first.processes[0].feed('simple-turn');
+    assert.deepEqual(first.find(id).cache?.requests.map(({ at, write, ttl }) => ({ at, write, ttl })), [{ at: Date.parse('2026-11-20T09:00:00Z'), write: 22543, ttl: '1h' }]);
+    await first.manager.shutdown();
+    const second = setup({}, dataDir, () => clock.now);
+    await second.manager.init();
+    assert.equal(second.find(id).cache?.totals.requests, 1, 'kept in sessions.json');
+    clock.now += 2 * 3_600_000;
+    second.manager.send(id, 'back');
+    second.processes[0].feed('simple-turn');
+    assert.equal(second.find(id).cache?.requests[1]?.rebuild, 'idle', 'two hours later, the hour-long cache is gone');
+    await second.manager.shutdown();
+  });
+});
+
 describe('the break room', () => {
   it('puts a session to rest, releasing its process, and calls it back with a message', async () => {
     const dataDir = path.join(base, `data-rest-${++counter}`);
