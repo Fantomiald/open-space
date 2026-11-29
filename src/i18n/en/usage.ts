@@ -11,6 +11,7 @@ export const usage: Dictionary['usage'] = {
   tabsLabel: 'View',
   tiles: { today: 'Today', week: 'Last 7 days', month: 'Last 30 days' },
   turns: (count: number) => plural(count, 'answer', 'answers'),
+  rebuilds: { label: 'Cache rebuilds', count: (count: number) => plural(count, 'rebuild', 'rebuilds') },
   total: 'Total',
   chart: {
     others: 'Others',
