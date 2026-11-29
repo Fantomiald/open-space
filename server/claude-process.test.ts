@@ -4,8 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { NO_RESTRICT } from '../shared/triggers.ts';
-import { buildClaudeArgs, claudeCommand, identityPrompt, parseAccount, parseCatalog, placeNote, renameNote, restrictionSettings } from './claude-process.ts';
+import { buildClaudeArgs, claudeCommand, identityPrompt, launchVariables, MCP_KEY_VARIABLE, parseAccount, parseCatalog, placeNote, renameNote, restrictionSettings } from './claude-process.ts';
 import { setServerLanguage } from './i18n/index.ts';
+import { openSpaceMcpConfig } from './mcp.ts';
 
 it('passes npm Claude arguments directly to Node without shell interpretation on Windows', () => {
   const args = ['--settings', JSON.stringify({ text: 'spaces & %PATH% "quotes"' })];
@@ -53,6 +54,13 @@ describe('buildClaudeArgs', () => {
     // switch_browser always waits for the user's yes, even in auto mode or allowed by the trigger
     assert.deepEqual(JSON.parse(alone[alone.indexOf('--settings') + 1]).permissions, { ask: ['mcp__open-space__switch_browser'] });
     assert.ok(!buildClaudeArgs(base).includes('--settings'), 'no open-space server, no rule');
+  });
+
+  it('gives the open-space server\'s key in the environment, never on the command line other users can read', () => {
+    const launch = { ...base, openSpaceMcp: openSpaceMcpConfig(`http://127.0.0.1:1/mcp/s/\${${MCP_KEY_VARIABLE}}`), openSpaceMcpKey: 'the-key' };
+    assert.ok(!buildClaudeArgs(launch).join(' ').includes('the-key'));
+    assert.equal(launchVariables(launch)[MCP_KEY_VARIABLE], 'the-key');
+    assert.ok(!(MCP_KEY_VARIABLE in launchVariables({})));
   });
 
   it('tells a session with the shared browser what it is for, and only then', () => {

@@ -40,8 +40,11 @@ export const AGENT_FILES = [
   'server/process-tree.ts',
 ] as const;
 
-/** A session of the daemon, as it says in `welcome`. `lastSeq`: the last journaled line it has for it. */
-export interface DaemonSession { sid: string; alive: boolean; lastSeq: number }
+/**
+ * A session of the daemon, as it says in `welcome`. `lastSeq`: the last journaled line it has for it; `written`: the `n`
+ * of the last write its process took (0 since its last spawn), so the hub sends again only the writes after it.
+ */
+export interface DaemonSession { sid: string; alive: boolean; lastSeq: number; written: number }
 
 /** What a remote machine runs, read at each connection. */
 export interface MachineFacts {
@@ -87,8 +90,10 @@ export type HubFrame =
   /** starts `claude` with these arguments (built by the hub's buildClaudeArgs) in `cwd`; `env` is added to the agent's
    * allow-listed environment; `idleMs`: released after this long at rest while no hub is attached (0 = never) */
   | { t: 'spawn'; sid: string; args: string[]; cwd: string; env: Record<string, string>; idleMs: number }
-  /** one stream-json line for the session's stdin (a user message, a control_response, a control_request of ours) */
-  | { t: 'write'; sid: string; line: string }
+  /** one stream-json line for the session's stdin (a user message, a control_response, a control_request of ours).
+   * `n` counts the writes to a process from 1 up: the daemon takes only one above the last it took (welcome's `written`),
+   * so the hub may send again, after a welcome, what a dead link may have lost */
+  | { t: 'write'; sid: string; line: string; n: number }
   /** ends stdin, then SIGTERM to the process group after graceMs, SIGKILL 3 s later */
   | { t: 'stop'; sid: string; graceMs: number }
   /** sends the journaled lines after `after`, then the control requests still waiting for an answer (`again`).

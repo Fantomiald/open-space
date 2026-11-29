@@ -147,6 +147,8 @@ interface Session {
   stopTimers: NodeJS.Timeout[];
   releasing: boolean;
   stderr: string;
+  /** the `n` of the last write its process took: a write sent again after a reconnection is not taken twice */
+  written: number;
 }
 
 interface Hub {
@@ -194,7 +196,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
   let retiredNow!: () => void;
   const retired = new Promise<void>((resolve) => { retiredNow = resolve; });
 
-  const newSession = (journal: Journal): Session => ({ sid: journal.sid, journal, child: null, open: new Map(), atRest: true, idleMs: 0, stopTimers: [], releasing: false, stderr: '' });
+  const newSession = (journal: Journal): Session => ({ sid: journal.sid, journal, child: null, open: new Map(), atRest: true, idleMs: 0, stopTimers: [], releasing: false, stderr: '', written: 0 });
   const alive = () => [...sessions.values()].filter((session) => session.child).length;
 
   const writeStatus = () => {
@@ -311,7 +313,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     if (existing?.child) return problem(target, `spawn ${sid}: it is running`);
     const session = existing ?? newSession(Journal.open(sessionsDir, sid));
     sessions.set(sid, session);
-    Object.assign(session, { open: new Map(), atRest: true, idleMs: Number(idleMs) > 0 ? Number(idleMs) : 0, releasing: false, stderr: '' });
+    // a new process: the hub counts its writes from 1 again
+    Object.assign(session, { open: new Map(), atRest: true, idleMs: Number(idleMs) > 0 ? Number(idleMs) : 0, releasing: false, stderr: '', written: 0 });
     target.following.add(sid);
     const command = claude();
     if (!command) return ended(session, { code: null, signal: null, stderr: 'claude was not found on this machine' });
@@ -388,7 +391,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
   const welcome = async (target: Hub) => {
     const facts = await machineFacts(claude(), version, relay.port);
     if (hub !== target) return;
-    const list = [...sessions.values()].map((session) => ({ sid: session.sid, alive: !!session.child, lastSeq: session.journal.meta.lastSeq }));
+    const list = [...sessions.values()].map((session) => ({ sid: session.sid, alive: !!session.child, lastSeq: session.journal.meta.lastSeq, written: session.written }));
     write(target, { t: 'welcome', facts, sessions: list });
     target.state = 'ready';
     for (const session of sessions.values()) scheduleIdle(session);
@@ -442,6 +445,11 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
         const session = sessionOf(target, frame.sid, 'write');
         if (!session) return;
         if (!session.child || typeof frame.line !== 'string') { problem(target, `write: ${session.sid} is not running`); return; }
+        const n = Number(frame.n);
+        if (!Number.isSafeInteger(n) || n < 1) { problem(target, `write: ${session.sid}: no write number`); return; }
+        // sent again after a reconnection, it reached claude already
+        if (n <= session.written) return;
+        session.written = n;
         try {
           const message = JSON.parse(frame.line) as { type?: unknown; response?: { request_id?: unknown } };
           // claude gets one answer per request: a second one (another screen of the hub's, a retry) never reaches it

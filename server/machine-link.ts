@@ -125,8 +125,8 @@ function validSessions(value: unknown): DaemonSession[] | null {
   if (!Array.isArray(value) || value.length > MAX_SESSIONS) return null;
   const sessions: DaemonSession[] = [];
   for (const session of value) {
-    if (!isJson(session) || !isSid(session.sid) || !isBoolean(session.alive) || !isSeq(session.lastSeq)) return null;
-    sessions.push({ sid: session.sid, alive: session.alive, lastSeq: session.lastSeq });
+    if (!isJson(session) || !isSid(session.sid) || !isBoolean(session.alive) || !isSeq(session.lastSeq) || !isSeq(session.written)) return null;
+    sessions.push({ sid: session.sid, alive: session.alive, lastSeq: session.lastSeq, written: session.written });
   }
   return sessions;
 }
@@ -275,6 +275,8 @@ export class MachineLink {
   private bufferedBytes = 0;
   private stateListeners = new Set<(state: MachineLinkState) => void>();
   private welcomeListeners = new Set<(sessions: DaemonSession[], facts: MachineFacts) => void>();
+  /** the daemon's sessions as the last welcome listed them, each lastSeq raised by the frames come since */
+  private daemonSessions = new Map<string, DaemonSession>();
 
   constructor(options: MachineLinkOptions) {
     this.machine = options.machine;
@@ -305,6 +307,12 @@ export class MachineLink {
     this.welcomeListeners.add(listener);
     return () => this.welcomeListeners.delete(listener);
   }
+
+  /**
+   * What the daemon has of session `sid`, as far as this link knows: its last welcome, and the highest seq come since.
+   * A new process of it numbers its lines after that lastSeq, and its writes from 1 again.
+   */
+  known(sid: string): DaemonSession | undefined { return this.daemonSessions.get(sid); }
 
   /** The frames of session `sid` from now on, after those kept for it meanwhile. One listener per session. */
   listen(sid: string, listener: (frame: SessionFrame) => void): () => void {
@@ -342,6 +350,8 @@ export class MachineLink {
     const line = JSON.stringify(frame);
     if (Buffer.byteLength(line) > MAX_FRAME_BYTES) { this.log(`${this.machine.name}: frame too long, not sent (${frame.t})`); return false; }
     channel.stdin.write(`${line}\n`);
+    // its journal goes: a new process of it numbers its lines from 1 again
+    if (frame.t === 'forget') this.daemonSessions.delete(frame.sid);
     return true;
   }
 
@@ -478,19 +488,24 @@ export class MachineLink {
     // what nobody listened to is sent again by the resumes this welcome brings
     this.buffered = [];
     this.bufferedBytes = 0;
+    this.daemonSessions = new Map(sessions.map((session) => [session.sid, { ...session }]));
     this.setState({
       state: 'online', node: facts.node, claude: facts.claude?.version ?? null,
       nodeOutdated: olderVersion(facts.node, this.nodeVersion),
       // the daemon still runs older files: it moves to ours once its sessions are done
       ...(facts.agentVersion !== bundle.version ? { agentPending: true } : {}),
     });
-    for (const listener of this.welcomeListeners) listener(sessions, facts);
+    // a copy: a listener may add one (a session adopted with attachRemote), which this welcome must not resume twice
+    for (const listener of [...this.welcomeListeners]) listener(sessions, facts);
   }
 
   private handle(frame: DaemonFrame) {
     switch (frame.t) {
       case 'msg':
       case 'exit': {
+        const known = this.daemonSessions.get(frame.sid);
+        if (!known) this.daemonSessions.set(frame.sid, { sid: frame.sid, alive: frame.t === 'msg', lastSeq: frame.seq, written: 0 });
+        else known.lastSeq = Math.max(known.lastSeq, frame.seq);
         const listener = this.listeners.get(frame.sid);
         if (listener) listener(frame);
         else this.keep(frame);

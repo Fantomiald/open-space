@@ -139,6 +139,8 @@ export interface LaunchOptions {
   agents?: string;
   /** the open-space MCP server (server/mcp.ts), a second --mcp-config apart from the browser's */
   openSpaceMcp?: string;
+  /** its key, which openSpaceMcp reads from MCP_KEY_VARIABLE: in claude's environment, never on its command line */
+  openSpaceMcpKey?: string;
   /** the role of Claude Code it runs as (.claude/agents/<role>.md), --agent */
   agent?: string;
   /** a trigger's run: told to name itself and to say when it is done (st.prompt.run) */
@@ -395,8 +397,15 @@ const KILL_AFTER_TERM_MS = 3000;
  * - auto-compact turned off in Claude Code's own /config is kept in ~/.claude.json, which wins over --settings: the
  *   variable turns it off whatever that file says.
  */
-export function launchVariables(launch: Pick<LaunchOptions, 'promptSuggestions' | 'settings'>): Record<string, string> {
-  return { CLAUDE_CODE_ATTACHMENTS_BY_PATH: '1', ...(launch.promptSuggestions ? { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: '1' } : {}), ...(launch.settings?.autoCompactEnabled === false ? { DISABLE_AUTO_COMPACT: '1' } : {}) };
+/**
+ * Where a session's claude finds its key to the open-space MCP server, which its --mcp-config names as
+ * ${OPEN_SPACE_MCP_KEY} (Claude Code expands it, checked with 2.1.332): a command line can be read by every user of the
+ * machine (/proc/<pid>/cmdline), an environment only by its owner.
+ */
+export const MCP_KEY_VARIABLE = 'OPEN_SPACE_MCP_KEY';
+
+export function launchVariables(launch: Pick<LaunchOptions, 'promptSuggestions' | 'settings' | 'openSpaceMcpKey'>): Record<string, string> {
+  return { CLAUDE_CODE_ATTACHMENTS_BY_PATH: '1', ...(launch.openSpaceMcpKey ? { [MCP_KEY_VARIABLE]: launch.openSpaceMcpKey } : {}),...(launch.promptSuggestions ? { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: '1' } : {}), ...(launch.settings?.autoCompactEnabled === false ? { DISABLE_AUTO_COMPACT: '1' } : {}) };
 }
 
 /** The stream-json lines a session's stdin takes, the same for a local process and a remote one (server/remote-process.ts). */

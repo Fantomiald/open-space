@@ -17,6 +17,7 @@ function scriptedLink() {
     listen: (_sid, each) => { listener = each; return () => { listener = undefined; }; },
     onWelcome: (each) => { welcomes.add(each); return () => welcomes.delete(each); },
     send: (frame) => { if (!state.online) return false; state.sent.push(frame); return true; },
+    known: () => undefined,
   };
   return {
     link, state,
@@ -69,14 +70,14 @@ describe('a session on a remote machine', () => {
     assert.equal(remote.lastSeq, 3);
   });
 
-  it('acknowledges a burst of lines once, and what is left when it is stopped', async () => {
+  it('acknowledges only the lines sessions.json keeps, even when it is stopped', () => {
     const daemon = scriptedLink();
     const remote = attachRemote(daemon.link, SID, 0, recorder().handlers);
     for (let seq = 1; seq <= 5; seq++) daemon.msg(seq, { seq });
-    await pause(400);
+    remote.saved(3);
     daemon.msg(6, { seq: 6 });
     void remote.stop(1000);
-    assert.deepEqual(daemon.state.sent.filter((frame) => frame.t !== 'resume'), [{ t: 'ack', sid: SID, seq: 5 }, { t: 'ack', sid: SID, seq: 6 }, { t: 'stop', sid: SID, graceMs: 1000 }]);
+    assert.deepEqual(daemon.state.sent.filter((frame) => frame.t !== 'resume'), [{ t: 'ack', sid: SID, seq: 3 }, { t: 'stop', sid: SID, graceMs: 1000 }]);
   });
 
   it('settles its own control request with Claude Code’s answer, which the session never sees', async () => {
@@ -104,7 +105,7 @@ describe('a session on a remote machine', () => {
     daemon.state.online = true;
     daemon.state.sent.length = 0;
     // the stop is asked once the machine is back, after the resume
-    daemon.welcome([{ sid: SID, alive: true, lastSeq: 8 }]);
+    daemon.welcome([{ sid: SID, alive: true, lastSeq: 8, written: 0 }]);
     assert.deepEqual(daemon.state.sent, [{ t: 'resume', sid: SID, after: 0 }, { t: 'stop', sid: SID, graceMs: 1000 }]);
     daemon.exit({ seq: 9, code: null, signal: 'SIGTERM', released: true });
     await stopped;
@@ -119,7 +120,7 @@ describe('a session on a remote machine', () => {
     daemon.state.online = false;
     attachRemote(daemon.link, SID, 4, seen.handlers);
     daemon.state.online = true;
-    daemon.welcome([{ sid: SID, alive: true, lastSeq: 7 }]);
+    daemon.welcome([{ sid: SID, alive: true, lastSeq: 7, written: 0 }]);
     assert.deepEqual(daemon.state.sent, [{ t: 'resume', sid: SID, after: 4 }]);
     daemon.welcome([]);
     assert.deepEqual(seen.exits, [{ code: null, signal: null, stderr: '', lost: true }]);

@@ -42,7 +42,7 @@ test('starts claude in its folder with the extra environment, numbers its lines 
   const hub = await connect(daemon);
   const sid = randomUUID();
   hub.send({ t: 'spawn', sid, args: [], cwd: work, env: { FAKE_MARKER: 'given' }, idleMs: 0 });
-  hub.send({ t: 'write', sid, line: userLine('hello') });
+  hub.send({ t: 'write', sid, line: userLine('hello'), n: 1 });
   await hub.next(isResult(sid));
 
   const init = JSON.parse(hub.messages(sid, 'system')[0].line);
@@ -60,22 +60,22 @@ test('a hub coming back gets exactly the lines written while it was away, then t
   const sid = randomUUID();
   const first = await connect(daemon);
   first.send({ t: 'spawn', sid, args: [], cwd: work, env: {}, idleMs: 0 });
-  first.send({ t: 'write', sid, line: userLine('hello') });
+  first.send({ t: 'write', sid, line: userLine('hello'), n: 1 });
   const seen = (await first.next(isResult(sid))) as Extract<DaemonFrame, { t: 'msg' }>;
   const signal = path.join(dir, 'go');
-  first.send({ t: 'write', sid, line: userLine(`after ${signal}`) });
+  first.send({ t: 'write', sid, line: userLine(`after ${signal}`), n: 2 });
   await first.close();
 
   writeFileSync(signal, '');
   await until(() => journalLines(dir, sid).some((frame) => frame.t === 'msg' && JSON.parse(frame.line).result === 'later'));
   const second = await connect(daemon);
   const welcome = second.frames[0] as Extract<DaemonFrame, { t: 'welcome' }>;
-  assert.deepEqual(welcome.sessions, [{ sid, alive: true, lastSeq: seen.seq + 2 }]);
+  assert.deepEqual(welcome.sessions, [{ sid, alive: true, lastSeq: seen.seq + 2, written: 2 }]);
   second.send({ t: 'resume', sid, after: seen.seq });
   await second.next(isResult(sid, 'later'));
   assert.deepEqual(seqs(second.messages(sid)), [seen.seq + 1, seen.seq + 2]);
 
-  second.send({ t: 'write', sid, line: userLine('hello') });
+  second.send({ t: 'write', sid, line: userLine('hello'), n: 3 });
   await second.next(isResult(sid, 'hi'));
   assert.deepEqual(seqs(second.messages(sid).filter((frame) => frame.seq > 0)), [4, 5, 6, 7, 8]);
 });
@@ -85,7 +85,7 @@ test('a question still open when the hub comes back is asked again, and the answ
   const sid = randomUUID();
   const first = await connect(daemon);
   first.send({ t: 'spawn', sid, args: [], cwd: work, env: {}, idleMs: 0 });
-  first.send({ t: 'write', sid, line: userLine('ask') });
+  first.send({ t: 'write', sid, line: userLine('ask'), n: 1 });
   const asked = (await first.next((frame) => frame.t === 'msg' && JSON.parse(frame.line).type === 'control_request')) as Extract<DaemonFrame, { t: 'msg' }>;
   first.send({ t: 'ack', sid, seq: asked.seq });
   await first.close();
@@ -97,14 +97,14 @@ test('a question still open when the hub comes back is asked again, and the answ
   assert.equal(JSON.parse(again.line).request_id, 'perm-1');
 
   const answer = (behavior: string) => JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'perm-1', response: { behavior } } });
-  second.send({ t: 'write', sid, line: answer('allow') });
+  second.send({ t: 'write', sid, line: answer('allow'), n: 2 });
   await second.next(isResult(sid, 'done'));
   assert.ok(second.messages(sid, 'assistant').some((frame) => frame.line.includes('answered allow')));
 
   // a second answer to the same request is refused and never reaches claude
-  second.send({ t: 'write', sid, line: answer('deny') });
+  second.send({ t: 'write', sid, line: answer('deny'), n: 3 });
   await second.next((frame) => frame.t === 'problem' && frame.message.includes('perm-1'));
-  second.send({ t: 'write', sid, line: userLine('hello') });
+  second.send({ t: 'write', sid, line: userLine('hello'), n: 4 });
   await second.next(isResult(sid, 'hi'));
   assert.ok(!second.messages(sid, 'assistant').some((frame) => frame.line.includes('answered deny')));
 
@@ -117,12 +117,31 @@ test('a question still open when the hub comes back is asked again, and the answ
   assert.equal(third.frames.filter((frame) => frame.t === 'msg' && frame.again).length, 0);
 });
 
+test('a write sent again after a reconnection reaches claude once, and the welcome says the last one it took', async (t) => {
+  const { work, daemon } = await setup(t);
+  const sid = randomUUID();
+  const first = await connect(daemon);
+  first.send({ t: 'spawn', sid, args: [], cwd: work, env: {}, idleMs: 0 });
+  first.send({ t: 'write', sid, line: userLine('hello'), n: 1 });
+  await first.next(isResult(sid, 'hi'));
+  await first.close();
+
+  const second = await connect(daemon);
+  assert.deepEqual((second.frames[0] as Extract<DaemonFrame, { t: 'welcome' }>).sessions, [{ sid, alive: true, lastSeq: 3, written: 1 }]);
+  second.send({ t: 'resume', sid, after: 3 });
+  // the hub did not know the first one arrived: both go again
+  second.send({ t: 'write', sid, line: userLine('hello'), n: 1 });
+  second.send({ t: 'write', sid, line: userLine('many 1'), n: 2 });
+  await second.next(isResult(sid, 'many'));
+  assert.deepEqual(second.messages(sid, 'result').map((frame) => JSON.parse(frame.line).result), ['many']);
+});
+
 test('acknowledged lines leave the journal file and are never sent again', async (t) => {
   const { dir, work, daemon } = await setup(t);
   const sid = randomUUID();
   const hub = await connect(daemon);
   hub.send({ t: 'spawn', sid, args: [], cwd: work, env: {}, idleMs: 0 });
-  hub.send({ t: 'write', sid, line: userLine('many 1500') });
+  hub.send({ t: 'write', sid, line: userLine('many 1500'), n: 1 });
   const last = (await hub.next(isResult(sid, 'many'))) as Extract<DaemonFrame, { t: 'msg' }>;
   assert.equal(last.seq, 1501);
   hub.send({ t: 'ack', sid, seq: 1400 });
@@ -141,7 +160,7 @@ test('a session at rest is released after idleMs while no hub is attached, never
   const sid = randomUUID();
   const hub = await connect(daemon);
   hub.send({ t: 'spawn', sid, args: [], cwd: work, env: {}, idleMs: 50 });
-  hub.send({ t: 'write', sid, line: userLine('hello') });
+  hub.send({ t: 'write', sid, line: userLine('hello'), n: 1 });
   await hub.next(isResult(sid));
   // nothing to wait on for what must not happen: ten times idleMs at rest, attached
   await new Promise((resolve) => setTimeout(resolve, 500));
@@ -176,7 +195,7 @@ test('a daemon started again says the sessions of the one before are lost, and k
 
   const hub = await connect(daemon);
   const sessions = (hub.frames[0] as Extract<DaemonFrame, { t: 'welcome' }>).sessions;
-  assert.deepEqual(sessions.sort((a, b) => a.lastSeq - b.lastSeq), [{ sid: other, alive: false, lastSeq: 3 }, { sid, alive: false, lastSeq: 8 }]);
+  assert.deepEqual(sessions.sort((a, b) => a.lastSeq - b.lastSeq), [{ sid: other, alive: false, lastSeq: 3, written: 0 }, { sid, alive: false, lastSeq: 8, written: 0 }]);
   hub.send({ t: 'resume', sid, after: 7 });
   const exit = await hub.next((frame) => frame.t === 'exit');
   assert.deepEqual(exit, { t: 'exit', sid, seq: 8, code: null, signal: null, stderr: '', lost: true });
@@ -190,7 +209,7 @@ test('a session forgotten while claude still writes leaves the daemon running', 
   const sid = randomUUID();
   const hub = await connect(daemon);
   hub.send({ t: 'spawn', sid, args: [], cwd: work, env: {}, idleMs: 0 });
-  hub.send({ t: 'write', sid, line: userLine('stream') });
+  hub.send({ t: 'write', sid, line: userLine('stream'), n: 1 });
   await hub.next((frame) => frame.t === 'msg' && frame.line.includes('more'));
   hub.send({ t: 'forget', sid });
 
@@ -214,7 +233,7 @@ test('a line of claude too large to send is said and left out, the session going
   const sid = randomUUID();
   const hub = await connect(daemon);
   hub.send({ t: 'spawn', sid, args: [], cwd: work, env: {}, idleMs: 0 });
-  hub.send({ t: 'write', sid, line: userLine('huge') });
+  hub.send({ t: 'write', sid, line: userLine('huge'), n: 1 });
   await hub.next(isResult(sid, 'huge'), 30_000);
   assert.ok(hub.frames.some((frame) => frame.t === 'problem'));
   assert.deepEqual(hub.messages(sid, 'assistant'), []);
@@ -238,7 +257,7 @@ test('a second hub replaces the first, which is let go and gets nothing more', a
   await first.closed;
   const sid = randomUUID();
   second.send({ t: 'spawn', sid, args: [], cwd: work, env: {}, idleMs: 0 });
-  second.send({ t: 'write', sid, line: userLine('hello') });
+  second.send({ t: 'write', sid, line: userLine('hello'), n: 1 });
   await second.next(isResult(sid));
   assert.deepEqual(first.messages(sid), []);
 });
@@ -255,7 +274,7 @@ test('a daemon makes way for newer files only with no session running and no hub
   const sid = randomUUID();
   const hub = await connect(daemon);
   hub.send({ t: 'spawn', sid, args: [], cwd: work, env: {}, idleMs: 0 });
-  hub.send({ t: 'write', sid, line: userLine('hello') });
+  hub.send({ t: 'write', sid, line: userLine('hello'), n: 1 });
   await hub.next(isResult(sid));
   await hub.close();
   assert.equal(await ask('newer'), false);

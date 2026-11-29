@@ -17,7 +17,7 @@ import type { MusicApp } from '../shared/music.ts';
 import type { PhoneProblem } from '../shared/triggers.ts';
 import { createAsideRunner } from './aside.ts';
 import { createTagger } from './auto-tag.ts';
-import { createCatalogProbe, createProcessFactory, findClaude, readAccount, readVersion, runAuth, runUpdate } from './claude-process.ts';
+import { createCatalogProbe, createProcessFactory, findClaude, MCP_KEY_VARIABLE, readAccount, readVersion, runAuth, runUpdate } from './claude-process.ts';
 import { loadConfig } from './config.ts';
 import { Crew } from './crew.ts';
 import { changedSettings } from '../shared/claude-settings.ts';
@@ -247,7 +247,7 @@ const sessions = new SessionManager({
   // the open-space MCP server (server/mcp.ts), for the sessions whose folder was trusted: a restricted one could
   // otherwise start sessions or triggers elsewhere
   // a remote machine's session reaches it on its machine, at its daemon's relay port (server/machine-link.ts)
-  openSpaceMcp: (sessionId, untrusted, port = config.port) => (untrusted ? undefined : openSpaceMcpConfig(`http://${HOST}:${port}/mcp/${sessionId}/${sessionMcpKey(secret, sessionId)}`)),
+  openSpaceMcp: (sessionId, untrusted, port = config.port) => (untrusted ? undefined : { config: openSpaceMcpConfig(`http://${HOST}:${port}/mcp/${sessionId}/\${${MCP_KEY_VARIABLE}}`), key: sessionMcpKey(secret, sessionId) }),
   secrets: { store: secretStore, env: secretsEnv },
   // a tester is done (its report given, or stopped): its browser goes with it, rather than staying in the views
   onSubagentLeft: (sessionId, type) => {
@@ -1020,9 +1020,10 @@ async function shutdown() {
   browsers.shutdown();
   automata.stop();
   triggers.stop();
-  // a remote machine's sessions are only let go of: they go on under its daemon, and are followed again at the next start
-  await sessions.shutdown();
+  // a remote machine's sessions are only let go of: they go on under its daemon, and are followed again at the next start.
+  // Their links end first, so no line comes (and none is acked) after the last save
   machines.stop();
+  await sessions.shutdown();
   process.exit(0);
 }
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => { void shutdown(); });

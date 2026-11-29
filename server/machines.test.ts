@@ -69,9 +69,9 @@ describe('the ssh command line', () => {
 
   it('uses the machine’s key and pinned host key only, forwards nothing and ends with the gate’s command', () => {
     assert.deepEqual(sshArgs(machine, '192.168.1.20', paths, 'attach'), [
-      '-T', '-F', 'none', '-i', paths.key,
-      '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
-      '-o', `UserKnownHostsFile=${paths.knownHosts}`, '-o', `GlobalKnownHostsFile=${paths.knownHosts}`, '-o', 'HostKeyAlias=os-abcdefghij12', '-o', 'UpdateHostKeys=no',
+      '-T', '-F', 'none',
+      '-o', `IdentityFile="${paths.key}"`, '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+      '-o', `UserKnownHostsFile="${paths.knownHosts}"`, '-o', `GlobalKnownHostsFile="${paths.knownHosts}"`, '-o', 'HostKeyAlias=os-abcdefghij12', '-o', 'UpdateHostKeys=no',
       '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', '-o', 'ConnectTimeout=10',
       '-o', 'ClearAllForwardings=yes', '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no', '-o', 'PermitLocalCommand=no', '-o', 'RequestTTY=no',
       '-p', '2222', '-l', 'pi', '192.168.1.20', 'attach',
@@ -84,6 +84,16 @@ describe('the ssh command line', () => {
     // a host name is resolved first: only an IP reaches ssh
     assert.throws(() => sshArgs(machine, 'pi.local', paths, 'info'));
     assert.throws(() => sshArgs(machine, '192.168.1.20', paths, 'sh -c id' as 'info'));
+  });
+
+  it('keeps an Open Space folder with spaces or % whole (checked with OpenSSH 10.6), and refuses one ssh would read otherwise', () => {
+    const office = path.resolve('/Users/Jean Dupont/100%/.open-space');
+    const args = sshArgs(machine, '192.168.1.20', { key: path.join(office, 'key'), knownHosts: path.join(office, 'known_hosts') }, 'info');
+    assert.ok(args.includes(`IdentityFile="${path.join(office.replace('%', '%%'), 'key')}"`));
+    assert.ok(args.includes(`UserKnownHostsFile="${path.join(office.replace('%', '%%'), 'known_hosts')}"`));
+    for (const odd of ['/Users/a"b', '/Users/$' + '{HOME}']) {
+      assert.throws(() => sshArgs(machine, '192.168.1.20', { ...paths, key: path.resolve(odd, 'key') }, 'info'));
+    }
   });
 });
 

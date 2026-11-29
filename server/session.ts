@@ -22,8 +22,11 @@ import type { SessionLog } from './session-log.ts';
 import { initialContext, reduce, type MachineContext, type MachineInput } from './session-state.ts';
 import { checkoutHome } from './worktrees.ts';
 
-/** A session's process: here, or on a remote machine, whose daemon numbers its lines (`lastSeq`, see server/remote-process.ts). */
-export type SessionProcess = ProcessHandle & { readonly lastSeq?: number };
+/**
+ * A session's process: here, or on a remote machine, whose daemon numbers its lines (`lastSeq`, see
+ * server/remote-process.ts) and may drop them once sessions.json keeps them (`saved`).
+ */
+export type SessionProcess = ProcessHandle & { readonly lastSeq?: number; saved?: (seq: number) => void };
 
 export interface SessionDeps {
   spawnProcess: (launch: LaunchOptions, handlers: ProcessHandlers) => SessionProcess;
@@ -135,6 +138,8 @@ export class Session {
   private context: MachineContext;
   private deps: SessionDeps;
   private process: SessionProcess | null = null;
+  /** the last remote process, kept past its end: the lines up to its exit are acked once sessions.json keeps them */
+  private lastRemote: SessionProcess | null = null;
   private normalizer: Normalizer | null = null;
   /** the only record of the requests waiting for the user; emptied at the end of each turn and when the process goes */
   private requests = new Map<string, PendingRequest>();
@@ -219,6 +224,16 @@ export class Session {
     const secrets = this.deps.secretNames?.() ?? [];
     const inherited = this.deps.inheritedSecrets?.() ?? [];
     return { ...this.info, permissions: [...this.requests.values()].map((request) => request.prompt), lastSeq: this.deps.log.lastSeq, ...(this.checkout && !this.info.worktree ? { checkout: this.checkout } : {}), ...(this.remote ? { remote: this.remote } : {}), ...(this.chrome ? { chrome: this.chrome } : {}), ...(this.suggestion ? { suggestion: this.suggestion } : {}), ...(secrets.length ? { secrets } : {}), ...(inherited.length ? { inheritedSecrets: inherited } : {}) };
+  }
+
+  /**
+   * What sessions.json is about to keep of its remote process (its remoteSeq), to be called once it is written: its
+   * daemon may then drop the lines up to it.
+   */
+  remoteKept(): (() => void) | undefined {
+    const handle = this.lastRemote;
+    const seq = this.info.remoteSeq ?? 0;
+    return handle?.saved ? () => handle.saved?.(seq) : undefined;
   }
 
   private now() { return (this.deps.now ?? Date.now)(); }
@@ -676,9 +691,15 @@ export class Session {
       onExit: (exit) => { if (handle) this.onExit(handle, exit); },
     });
     for (const refused of refusedEarly) handle.refuseControl(refused);
+    // a remote process's own journal from now on (a new one after a /clear): where a restart resumes it from
+    if (handle.lastSeq !== undefined && handle.lastSeq !== (this.info.remoteSeq ?? 0)) {
+      this.info.remoteSeq = handle.lastSeq;
+      this.deps.persist();
+    }
     this.normalizer = normalizer;
     this.stopRequest = null;
     this.process = handle;
+    if (handle.saved) this.lastRemote = handle;
   }
 
   /**

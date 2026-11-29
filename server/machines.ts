@@ -375,15 +375,17 @@ const COMMANDS: readonly MachineCommand[] = ['info', 'install', 'attach'];
 export function sshArgs(machine: Pick<Machine, 'id' | 'user' | 'port'>, ip: string, paths: Pick<MachinePaths, 'key' | 'knownHosts'>, command: MachineCommand): string[] {
   if (!MACHINE_ID.test(machine.id) || !MACHINE_USER.test(machine.user) || !isIP(ip) || !COMMANDS.includes(command)) throw new Error('refused ssh arguments');
   if (!Number.isInteger(machine.port) || machine.port < 1 || machine.port > 65535) throw new Error('refused ssh arguments');
-  if (!path.isAbsolute(paths.key) || !path.isAbsolute(paths.knownHosts)) throw new Error('refused ssh arguments');
+  if (![paths.key, paths.knownHosts].every((file) => path.isAbsolute(file) && !file.includes('"') && !file.includes('${'))) throw new Error('refused ssh arguments');
+  // given as options (-i checks its path before expanding it): quoted, ssh splitting a value at its spaces, and with its % doubled, ssh expanding %-tokens in both
+  const [key, knownHosts] = [paths.key, paths.knownHosts].map((file) => `"${file.replaceAll('%', '%%')}"`);
   const options = {
-    IdentitiesOnly: 'yes', BatchMode: 'yes', StrictHostKeyChecking: 'yes',
-    UserKnownHostsFile: paths.knownHosts, GlobalKnownHostsFile: paths.knownHosts, HostKeyAlias: hostKeyAlias(machine.id), UpdateHostKeys: 'no',
+    IdentityFile: key, IdentitiesOnly: 'yes', BatchMode: 'yes', StrictHostKeyChecking: 'yes',
+    UserKnownHostsFile: knownHosts, GlobalKnownHostsFile: knownHosts, HostKeyAlias: hostKeyAlias(machine.id), UpdateHostKeys: 'no',
     ServerAliveInterval: '15', ServerAliveCountMax: '3', ConnectTimeout: '10',
     ClearAllForwardings: 'yes', ForwardAgent: 'no', ForwardX11: 'no', PermitLocalCommand: 'no', RequestTTY: 'no',
   };
   return [
-    '-T', '-F', 'none', '-i', paths.key,
+    '-T', '-F', 'none',
     ...Object.entries(options).flatMap(([name, value]) => ['-o', `${name}=${value}`]),
     '-p', String(machine.port), '-l', machine.user, ip, command,
   ];

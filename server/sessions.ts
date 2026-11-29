@@ -66,7 +66,7 @@ const SWITCHED_OFF_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
 type BrowserLaunch = Pick<LaunchOptions, 'mcpConfig' | 'agents' | 'chrome'>;
 
 /** What the sessions of a remote machine need of its link (server/machine-link.ts). */
-export type SessionLink = Pick<MachineLink, 'listen' | 'onWelcome' | 'send' | 'rpc' | 'state' | 'machineFacts'>;
+export type SessionLink = Pick<MachineLink, 'listen' | 'onWelcome' | 'send' | 'known' | 'rpc' | 'state' | 'machineFacts'>;
 
 /** The remote machines the user added, and the link to each one (server/machine-hub.ts). */
 export interface MachineAccess {
@@ -77,6 +77,8 @@ export interface MachineAccess {
 
 /** Throws when a session runs on a remote machine that does not have `feature` yet (shared/machines.ts REMOTE_UNSUPPORTED). */
 /** A process of this computer that counts against OFFICE_MAX_LIVE (one asked to go no longer does). */
+/** The open-space server's --mcp-config and its key, which goes in claude's environment (MCP_KEY_VARIABLE). */
+const mcpLaunch = (mcp: { config: string; key: string } | undefined): Pick<LaunchOptions, 'openSpaceMcp' | 'openSpaceMcpKey'> => (mcp ? { openSpaceMcp: mcp.config, openSpaceMcpKey: mcp.key } : {});
 const livesHere = (session: Session) => session.alive && !session.leaving && !session.snapshot().machine;
 
 function requireFeature(on: { machine?: string }, feature: RemoteFeature) {
@@ -129,7 +131,7 @@ export interface SessionManagerDeps {
    * the --mcp-config of the open-space MCP server for a session (server/mcp.ts); nothing for one whose folder was not
    * trusted. `port`: where a remote machine's session reaches it (its daemon's relay), else this bridge's own
    */
-  openSpaceMcp?: (sessionId: string, untrusted: boolean, port?: number) => string | undefined;
+  openSpaceMcp?: (sessionId: string, untrusted: boolean, port?: number) => { config: string; key: string } | undefined;
   /** the keys the user gives the sessions, and the variables that let a session's os-secret reach them (server/secrets.ts) */
   secrets?: { store: SecretStore; env: (sessionId: string) => Record<string, string> };
   /** what git says a folder holds that is not committed or not pushed (server/pending-git.ts) */
@@ -161,6 +163,8 @@ export class SessionManager {
   /** an idle compaction failed (the session limit, most often): none is tried again until a turn ends well */
   private idleCompactPaused = false;
   private saveTimer: NodeJS.Timeout | null = null;
+  /** the save under way: the next one waits for it, so a file written last is never an older state */
+  private saving: Promise<void> = Promise.resolve();
   /** wakes the sessions the usage limit paused, a minute after the nearest reset */
   private limitTimer: NodeJS.Timeout | null = null;
   /** set by shutdown(): no new process may start after it */
@@ -435,7 +439,7 @@ export class SessionManager {
         this.launchedBrowsers.set(info.id, browsers);
         if (browsers.chrome) this.deps.openUserChrome?.();
         const openSpaceMcp = this.deps.openSpaceMcp?.(info.id, !!this.sessions.get(info.id)?.snapshot().untrusted);
-        return this.deps.spawnProcess({ ...launch, addDirs: [uploadsFolder(this.deps.config.dataDir), modsFolder(this.deps.config.dataDir)], ...browsers, ...(openSpaceMcp ? { openSpaceMcp } : {}), ...(env ? { env } : {}) }, handlers);
+        return this.deps.spawnProcess({ ...launch, addDirs: [uploadsFolder(this.deps.config.dataDir), modsFolder(this.deps.config.dataDir)], ...browsers, ...mcpLaunch(openSpaceMcp), ...(env ? { env } : {}) }, handlers);
       },
       log,
       broadcast: this.deps.broadcast,
@@ -500,7 +504,7 @@ export class SessionManager {
     const facts = link?.machineFacts;
     if (link?.state.state !== 'online' || !facts) throw new Error(st.machines.offline);
     const openSpaceMcp = this.deps.openSpaceMcp?.(sessionId, !!launch.untrusted, facts.relayPort);
-    return spawnRemote(link, { ...launch, hidden: undefined, ...(openSpaceMcp ? { openSpaceMcp } : {}) }, handlers, this.deps.config.idleMs);
+    return spawnRemote(link, { ...launch, hidden: undefined, ...mcpLaunch(openSpaceMcp) }, handlers, this.deps.config.idleMs);
   }
 
   private machineOnline(machine: string) { return this.deps.machines?.link(machine)?.state.state === 'online'; }
@@ -1529,12 +1533,20 @@ export class SessionManager {
     this.saveTimer.unref();
   }
 
-  private async saveNow() {
-    // a unique temporary name: a timer save and the shutdown save may overlap, and each rename must publish a complete file
+  private saveNow(): Promise<void> {
+    this.saving = this.saving.then(() => this.writeState());
+    return this.saving;
+  }
+
+  private async writeState() {
+    // a unique temporary name: each rename must publish a complete file
     const temporary = `${this.stateFile}.${randomUUID()}.tmp`;
+    // the remote processes' lines this file keeps: their daemons may drop them once it is written, not before
+    const kept = [...this.sessions.values()].flatMap((session) => session.remoteKept() ?? []);
     try {
       await writeFile(temporary, JSON.stringify({ version: 1, sessions: this.list(), commands: this.commands, quota: this.quota }), { mode: 0o600 });
       await rename(temporary, this.stateFile);
+      for (const done of kept) done();
     } catch (error) {
       this.deps.log('cannot save sessions.json', error);
       await rm(temporary, { force: true }).catch(() => {});

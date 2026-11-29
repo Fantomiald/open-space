@@ -8,6 +8,7 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { after, describe, it } from 'node:test';
 import { startDaemon } from '../agent/daemon.ts';
+import type { HubFrame } from '../shared/agent-protocol.ts';
 import type { Machine } from '../shared/machines.ts';
 import type { OfficeEvent, ServerMessage } from '../shared/protocol.ts';
 import { attachmentsFolder } from './attachments.ts';
@@ -64,6 +65,10 @@ let count = 0;
 async function openSpace(dataDir = path.join(dir, `data-${++count}`), idleMs = 60_000) {
   const messages: ServerMessage[] = [];
   const shells: string[] = [];
+  /** the frames its sessions sent to the machine */
+  const sent: HubFrame[] = [];
+  /** writes lost on the way while set, as on a link that died without ssh noticing yet */
+  const lossy = { writes: false };
   let current: Machine = machine;
   // the files of the machine as its readFile answers them: what is on this disk at the same path is another file
   const machineFiles = new Map<string, string>();
@@ -78,7 +83,12 @@ async function openSpace(dataDir = path.join(dir, `data-${++count}`), idleMs = 6
   const access: SessionLink = {
     listen: (sid, listener) => link.listen(sid, listener),
     onWelcome: (listener) => link.onWelcome(listener),
-    send: (frame) => link.send(frame),
+    send: (frame) => {
+      sent.push(frame);
+      if (lossy.writes && frame.t === 'write') return link.state.state === 'online';
+      return link.send(frame);
+    },
+    known: (sid) => link.known(sid),
     rpc: ((method, params) => {
       const there = method === 'readFile' ? machineFiles.get((params as { path: string }).path) : undefined;
       return there === undefined ? link.rpc(method, params) : Promise.resolve({ data: Buffer.from(there).toString('base64') });
@@ -94,9 +104,9 @@ async function openSpace(dataDir = path.join(dir, `data-${++count}`), idleMs = 6
   const events = (id: string): OfficeEvent[] => manager.logSince(id, 0).events.map((logged) => logged.ev);
   const said = (id: string, text: string) => events(id).some((ev) => ev.k === 'say' && ev.text === text);
   const alive = (id: string) => manager.sessionsOn(machine.id).some((session) => session.id === id && session.alive);
-  const stop = async () => { await manager.shutdown(); link.stop(); };
+  const stop = async () => { link.stop(); await manager.shutdown(); };
   const setRoots = (roots: string[]) => { current = { ...machine, roots }; manager.machineRootsChanged(machine.id); };
-  return { manager, link, messages, shells, dataDir, events, said, alive, stop, machineFiles, setRoots };
+  return { manager, link, messages, shells, sent, lossy, dataDir, events, said, alive, stop, machineFiles, setRoots };
 }
 
 const daemonAlive = () => (JSON.parse(readFileSync(path.join(agentDir, 'run', 'daemon.json'), 'utf8')) as { alive: number }).alive;
@@ -157,6 +167,11 @@ describe('a session on a remote machine', () => {
     assert.equal(session?.state, 'wait');
     assert.equal(second.alive(info.id), false);
     assert.equal(second.events(info.id).some((ev) => ev.k === 'error'), false);
+    // followed again once, and its next message starts a new process that hears nothing of the one before
+    assert.equal(second.sent.filter((frame) => frame.t === 'resume' && frame.sid === info.id).length, 1);
+    second.manager.send(info.id, 'hello');
+    await settled(() => second.events(info.id).filter((ev) => ev.k === 'say' && ev.text === 'hi').length === 2 && second.manager.list().some((listed) => listed.id === info.id && listed.state === 'wait'));
+    assert.equal(second.events(info.id).filter((ev) => ev.k === 'say' && ev.text === 'hi').length, 2);
     await second.manager.forget(info.id);
     await second.stop();
   });
@@ -174,6 +189,30 @@ describe('a session on a remote machine', () => {
     await settled(() => office.link.state.state === 'online');
     office.manager.answer(info.id, requestId, 'allow');
     await settled(() => office.said(info.id, 'answered allow'));
+    await office.manager.close(info.id);
+    await office.stop();
+  });
+
+  it('gets a message lost by a link that died unnoticed once the machine is back, and only once', async () => {
+    const office = await openSpace();
+    const info = await office.manager.create({ cwd: work, machine: machine.id });
+    office.manager.send(info.id, 'hello');
+    await settled(() => office.said(info.id, 'hi'));
+    const reconnect = async () => {
+      office.link.stop();
+      office.link.start();
+      await settled(() => office.link.state.state === 'online');
+    };
+    office.lossy.writes = true;
+    office.manager.send(info.id, 'many 1');
+    office.lossy.writes = false;
+    await reconnect();
+    await settled(() => office.said(info.id, 'line 0'));
+    // the daemon said it took it: not sent again
+    await reconnect();
+    office.manager.send(info.id, 'hello');
+    await settled(() => office.events(info.id).filter((ev) => ev.k === 'say' && ev.text === 'hi').length === 2);
+    assert.equal(office.events(info.id).filter((ev) => ev.k === 'say' && ev.text === 'line 0').length, 1);
     await office.manager.close(info.id);
     await office.stop();
   });
