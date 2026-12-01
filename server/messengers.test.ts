@@ -60,7 +60,7 @@ describe('the chat bots', () => {
     const events: LoggedEvent[] = [];
     const messengers = new Messengers({
       file: path.join(base, 'messengers.json'), api: fake.api,
-      sessions: () => [session], events: (_id, after) => events.filter((each) => each.seq > after), lastWords: () => 'Tests added.', triggers: () => [trigger],
+      sessions: () => [session], events: (_id, after) => events.filter((each) => each.seq > after), lastWords: () => 'Tests added in [app #12](https://github.com/acme/app/pull/12).', triggers: () => [trigger],
       answer: (id, requestId, decision) => done.push(`answer ${id} ${requestId} ${decision}`),
       reply: (id, requestId, answers) => done.push(`reply ${id} ${requestId} ${JSON.stringify(answers)}`),
       send: (id, text, files) => done.push(`send ${id} ${text} ${files.join(',')}`),
@@ -112,7 +112,8 @@ describe('the chat bots', () => {
       await messengers.tick();
       session.state = 'wait';
       await messengers.tick();
-      assert.ok(fake.sent('sendMessage').some((each) => String(each.body.text).includes('Tests added.')));
+      const finished = fake.sent('sendMessage').find((each) => String(each.body.text).includes('Tests added in app #12.'));
+      assert.deepEqual((finished?.body.entities as telegram.Entity[] | undefined)?.map((each) => each.type === 'text_link' && each.url), ['https://github.com/acme/app/pull/12'], 'the pull request is a tappable label');
     } finally {
       messengers.stop();
     }
