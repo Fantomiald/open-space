@@ -29,6 +29,8 @@ Open Space looks at the sessions every 2 seconds and tells each linked bot about
 - a session that stops on an error;
 - a session that finishes its turn, with its last words. Not a run that ended with `finish_run` and `quiet`: it has nothing for you.
 
+A link a session writes as `[label](https://…)` shows as its label, which you tap to open it.
+
 When you answer in Open Space, the buttons in Telegram are taken off.
 
 A bot follows:

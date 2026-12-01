@@ -499,7 +499,7 @@ export class Messengers {
     const sent = this.sent.get(key);
     if (next && sent) {
       const text = telegram.fit(`${st.messengers.answered(answer)}\n\n${next.question}\n\n${st.messengers.orReply}`);
-      await this.api.call(bot.token, 'editMessageText', { chat_id: bot.chatId, message_id: sent.messageId, text, reply_markup: { inline_keyboard: questionKeyboard(number, next) } });
+      await this.api.call(bot.token, 'editMessageText', { chat_id: bot.chatId, message_id: sent.messageId, ...telegram.formatted(text), reply_markup: { inline_keyboard: questionKeyboard(number, next) } });
       this.sent.set(key, { ...sent, text });
       return false;
     }
@@ -516,7 +516,7 @@ export class Messengers {
     this.sent.delete(key);
     this.keyWaits.delete(key);
     if (!sent) return;
-    await this.api.call(bot.token, 'editMessageText', { chat_id: sent.chatId, message_id: sent.messageId, text: telegram.fit(`${sent.text}\n\n${outcome}`) }).catch(() => undefined);
+    await this.api.call(bot.token, 'editMessageText', { chat_id: sent.chatId, message_id: sent.messageId, ...telegram.formatted(`${sent.text}\n\n${outcome}`) }).catch(() => undefined);
   }
 
   /** Whether a linked bot follows the session: someone can answer it from a chat (its keys too). */
@@ -570,7 +570,7 @@ export class Messengers {
     // kept before sending: the next tick does not send it twice while this one waits for Telegram
     this.sent.set(key, { chatId: bot.chatId!, messageId: 0, text });
     try {
-      const message = await this.api.call<TelegramMessage>(bot.token, 'sendMessage', { chat_id: bot.chatId, text, ...(buttons.length ? { reply_markup: { inline_keyboard: buttons } } : {}) });
+      const message = await this.api.call<TelegramMessage>(bot.token, 'sendMessage', { chat_id: bot.chatId, ...telegram.formatted(text), ...(buttons.length ? { reply_markup: { inline_keyboard: buttons } } : {}) });
       this.sent.set(key, { chatId: bot.chatId!, messageId: message.message_id, text });
       // a reply to a request for keys is never routed to the session (takeKeys)
       if (wait.secrets?.length) this.rememberKeys(bot, message.message_id, key);
@@ -612,7 +612,7 @@ export class Messengers {
   private async say(bot: Stored, text: string, replyTo?: number): Promise<TelegramMessage | null> {
     if (bot.chatId === null) return null;
     return this.api.call<TelegramMessage>(bot.token, 'sendMessage', {
-      chat_id: bot.chatId, text: telegram.fit(text), ...(replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}),
+      chat_id: bot.chatId, ...telegram.formatted(text), ...(replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}),
     }).catch((error: unknown) => { this.deps.log('messengers: cannot send', error); return null; });
   }
 
