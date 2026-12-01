@@ -99,6 +99,43 @@ export async function download(token: string, fileId: string): Promise<Buffer> {
 /** A text cut to what Telegram takes. */
 export const fit = (text: string, max = MAX_TEXT) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
+/** A tappable part of a message: a label with its address, or a bare address. Offsets count UTF-16 units, like JavaScript strings. */
+export type Entity = { type: 'text_link'; offset: number; length: number; url: string } | { type: 'url'; offset: number; length: number };
+export interface Formatted { text: string; entities?: Entity[] }
+
+const MARKDOWN_LINK = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g;
+// the punctuation that ends a sentence is not part of the address before it
+const BARE_URL = /https?:\/\/[^\s<>]*[^\s<>.,;:!?)\]'"]/g;
+
+/**
+ * A text as sendMessage takes it: each Markdown link `[label](https://…)` becomes its label, tappable, then the text is
+ * cut to `max`. The agents write links that way; without entities Telegram shows the brackets and the address. A text
+ * without links goes as it is (Telegram finds its bare addresses); with links, its bare addresses are marked too, so
+ * they stay tappable whatever Telegram does with a message that brings its own entities.
+ */
+export function formatted(source: string, max = MAX_TEXT): Formatted {
+  let text = '';
+  let from = 0;
+  const links: Entity[] = [];
+  for (const found of source.matchAll(MARKDOWN_LINK)) {
+    text += source.slice(from, found.index);
+    links.push({ type: 'text_link', offset: text.length, length: found[1]!.length, url: found[2]! });
+    text += found[1];
+    from = found.index + found[0].length;
+  }
+  if (!links.length) return { text: fit(source, max) };
+  text += source.slice(from);
+  const inLink = (at: number) => links.some((link) => at >= link.offset && at < link.offset + link.length);
+  const bare: Entity[] = [...text.matchAll(BARE_URL)]
+    .filter((found) => !inLink(found.index))
+    .map((found) => ({ type: 'url', offset: found.index, length: found[0].length }));
+  const cut = fit(text, max);
+  // a cut text ends with "…": an entity reaching it was cut too
+  const room = cut.length < text.length ? cut.length - 1 : cut.length;
+  const entities = [...links, ...bare].filter((entity) => entity.offset + entity.length <= room).sort((a, b) => a.offset - b.offset);
+  return entities.length ? { text: cut, entities } : { text: cut };
+}
+
 /** A command and what follows it: "/run ticket PROJ-12" gives ['run', 'ticket PROJ-12']; null for plain words. */
 export function parseCommand(text: string): [string, string] | null {
   const found = /^\/([a-z_]+)(?:@\w+)?(?:\s+([\s\S]*))?$/i.exec(text.trim());
