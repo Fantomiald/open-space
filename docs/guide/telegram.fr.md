@@ -29,6 +29,8 @@ Open Space regarde les sessions toutes les 2 secondes et prévient chaque bot re
 - une session qui s'arrête sur une erreur ;
 - une session qui finit son tour, avec ses derniers mots. Pas un run qui s'est fini par `finish_run` avec `quiet` : il n'a rien pour toi.
 
+Un lien qu'une session écrit `[libellé](https://…)` s'affiche comme son libellé, qu'on touche pour l'ouvrir.
+
 Quand tu réponds dans Open Space, les boutons disparaissent de Telegram.
 
 Un bot suit :
