@@ -7,6 +7,7 @@ import { t } from '../i18n/index.ts';
 import { folderName } from '../lib/format.ts';
 import { usePhone } from '../lib/phone.ts';
 import { commandAt, commandSuggestions, typedName, withOwnCommands } from '../state/commands.ts';
+import { commandAvailable } from '../state/machines.ts';
 import type { PathScope } from '../state/path-mentions.ts';
 import { commandsIn, useSessions } from '../state/sessions.ts';
 import { FileIcon, FolderIcon } from './Icons.tsx';
@@ -73,6 +74,8 @@ interface Props {
   cwd?: string;
   /** a session's field: Open Space's own commands are offered too (/tag, /focus…) */
   own?: boolean;
+  /** the remote machine the session runs on: the commands that need this computer are left out */
+  machine?: string;
   /** the sessions "@" names: suggested as it is typed, and marked in the text */
   people?: readonly Mentionable[];
   /** the folder whose files and folders "@" offers too, after the sessions (Claude Code reads what they name) */
@@ -89,7 +92,7 @@ interface Props {
  * value keeps it: "!ls"), and Backspace at the very start takes it away, back to a message. Like Claude Code's prompt
  * suggestions, an empty field shows `suggestion` in grey, and Tab writes it, ready to send or to change.
  */
-export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function CommandField({ id, label, value, onChange, onSubmit, placeholder, rows = 3, onPaste, shell = false, cwd, own = false, people, paths, suggestion }, ref) {
+export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function CommandField({ id, label, value, onChange, onSubmit, placeholder, rows = 3, onPaste, shell = false, cwd, own = false, machine, people, paths, suggestion }, ref) {
   const shellMode = shell && value.startsWith('!');
   // the space after the "!" is the prompt's, not the command's
   const shown = shellMode ? value.slice(1).replace(/^ +/, '') : value;
@@ -105,7 +108,7 @@ export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function Comm
   /** where the caret is in the value, as the user moves it */
   const [caret, setCaret] = useState(value.length);
   const folderCommands = useSessions((s) => commandsIn(s, cwd));
-  const commands = useMemo(() => (own ? withOwnCommands(folderCommands, true) : folderCommands), [folderCommands, own]);
+  const commands = useMemo(() => (own ? withOwnCommands(folderCommands, true) : folderCommands).filter((command) => commandAvailable(machine, command.name)), [folderCommands, own, machine]);
   const mentioning = shellMode || (!people?.length && !paths) ? null : mentionAt(value, Math.min(caret, value.length));
   const typing: { start: number; typed: string; end?: number } | null = mentioning ? { start: mentioning.start, end: mentioning.end, typed: `@${mentioning.typed}` }
     : shellMode ? null : commandAt(value, Math.min(caret, value.length));

@@ -10,7 +10,6 @@ import { OPTION } from '../lib/platform.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useNow } from '../lib/useNow.ts';
 import { sessionStatus } from '../room/cast.ts';
-import { stateLabel } from '../state/labels.ts';
 import { attentionKind, isWorking, type SeenSequences } from '../state/queue.ts';
 import { LIST_GROUPINGS, listGroups, type Kept, type ListGrouping } from '../state/list-groups.ts';
 import { usePendingLater } from '../state/pending-later.ts';
@@ -19,6 +18,7 @@ import { useSessions } from '../state/sessions.ts';
 import { useProjects } from '../state/useProjects.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { BranchMark } from './BranchCard.tsx';
+import { MachineMark, StateText } from './MachineMark.tsx';
 import { CheckIcon, ChevronDownIcon, FilterIcon, FoldListIcon, PlusIcon, UnfoldListIcon } from './Icons.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
@@ -100,7 +100,7 @@ export function SessionList() {
                 <span className="cp-list__hint">{hintOf(group)}</span>
                 {!group.state && group.waiting > 0 && <span className="cp-list__waiting" title={words.waitingCount(group.waiting)}>{group.waiting}</span>}
               </button>
-              {group.folder && <NewInProject folder={group.folder} label={titleOf(group)} digit={projectDigit(projects, group.folder)} onOpen={openNewSession} />}
+              {group.folder && <NewInProject folder={group.folder} machine={group.sessions[0]?.machine} label={titleOf(group)} digit={projectDigit(projects, group.folder)} onOpen={openNewSession} />}
             </h2>
             <ul className="cp-list__items" id={`list-${group.key}`} hidden={folded.includes(group.key)}>
               {group.sessions.map((session) => {
@@ -121,13 +121,14 @@ export function SessionList() {
                         <span className="cp-list__line">
                           <span className="cp-list__name">{session.name}</span>
                           {session.worktree && <BranchMark branch={session.worktree.branch} />}
+                          {session.machine && <MachineMark session={session} />}
                           {session.subagents.length > 0 && <span className="cp-list__agents">+{session.subagents.length}</span>}
                           <span className="cp-list__time">{working ? formatAge(elapsed) : formatAgo(elapsed)}</span>
                         </span>
                         {/* its tags say what it is about at a glance; without any, its last words */}
                         <span className="cp-list__line" title={session.lastMessage || undefined}>
                           {session.tags?.length ? <span className="cp-list__tags"><TagChips tags={session.tags} className="cp-list__tag" /></span>
-                            : <span className="cp-list__last">{session.lastMessage || stateLabel(session, kind)}</span>}
+                            : <span className="cp-list__last">{session.lastMessage || <StateText session={session} kind={kind} />}</span>}
                         </span>
                       </span>
                     </button>
@@ -151,11 +152,11 @@ export function SessionList() {
 }
 
 /** A project's +, shown when its title is under the pointer (or focused): a new session in its folder, with its shortcut. */
-function NewInProject({ folder, label, digit, onOpen }: { folder: string; label: string; digit: number | null; onOpen: (draft: { folder: string }) => void }) {
+function NewInProject({ folder, machine, label, digit, onOpen }: { folder: string; machine?: string; label: string; digit: number | null; onOpen: (draft: { folder: string; machine?: string }) => void }) {
   const words = t.session.list;
   const keys = digit ? `${OPTION}+${digit}` : '';
   return (
-    <button type="button" className="cp-list__add" aria-label={words.newIn(label)} title={keys ? `${words.newIn(label)} (${keys})` : words.newIn(label)} onClick={() => onOpen({ folder })}>
+    <button type="button" className="cp-list__add" aria-label={words.newIn(label)} title={keys ? `${words.newIn(label)} (${keys})` : words.newIn(label)} onClick={() => onOpen(machine ? { folder, machine } : { folder })}>
       {keys && <kbd className="cp-kbd">{keys}</kbd>}<PlusIcon />
     </button>
   );
@@ -174,7 +175,7 @@ function Peek({ session, seen, now, x, y }: { session: SessionInfo; seen: SeenSe
         {session.subagents.length > 0 && <span className="cp-list__agents">+{session.subagents.length}</span>}
       </span>
       <span className="cp-list__peek-state" data-status={sessionStatus(session, seen) ?? 'idle'}>
-        {stateLabel(session, attentionKind(session, seen))} · {working ? formatAge(elapsed) : formatAgo(elapsed)}
+        <StateText session={session} kind={attentionKind(session, seen)} /> · {working ? formatAge(elapsed) : formatAgo(elapsed)}
       </span>
       {session.lastMessage && <span className="cp-list__peek-last">{session.lastMessage.replace(/\*\*|`/g, '')}</span>}
     </div>

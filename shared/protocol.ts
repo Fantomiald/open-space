@@ -13,6 +13,7 @@ import type { Language } from './i18n.ts';
 import type { Job } from './jobs.ts';
 import type { PetChoice } from './pets.ts';
 import type { RoomTheme } from './room-themes.ts';
+import type { Machine, MachineLinkState, MachineNetwork } from './machines.ts';
 import type { Look } from './look.ts';
 import type { ModInfo, ModSettings } from './mods.ts';
 import type { MusicAction, MusicApp, MusicTrack, NowPlaying } from './music.ts';
@@ -296,7 +297,12 @@ export interface SessionInfo {
   /** also the Claude Code session id (the same UUID is used for --session-id and --resume) */
   id: string;
   name: string;
+  /** on `machine`, a path of that machine */
   cwd: string;
+  /** the remote machine it runs on (Machine.id); absent: this computer */
+  machine?: string;
+  /** on `machine`: the last line of its daemon's journal the server handled, where it resumes after a restart (server/remote-process.ts) */
+  remoteSeq?: number;
   /** requested model alias or full name; '' = Claude Code default */
   model: string;
   /** the model reported by Claude Code at init */
@@ -505,6 +511,8 @@ export interface SessionOptions {
   resumeId?: string;
   /** on a branch of its own, from `base` (the main checkout's branch when left out), in a worktree of the folder's repository */
   isolate?: { base?: string };
+  /** on a remote machine (Machine.id): `cwd` is one of its folders, inside its roots */
+  machine?: string;
 }
 
 /** A Claude Code conversation found on disk for a folder, that a new session can go on with. updatedAt: ms. */
@@ -667,6 +675,20 @@ export interface RootSuggestion { path: string; projects: number }
 
 export type ClientMessage =
   | { t: 'create'; options: SessionOptions }
+  /** a remote machine added (Réglages › Machines): the server answers with `machineSetup` */
+  | { t: 'machineAdd'; machine: { name: string; host: string; port: number; user: string; network: MachineNetwork; roots?: string[] } }
+  /** a new host, port or network unpins its host key (read and confirmed again) */
+  | { t: 'machineUpdate'; id: string; changes: Partial<Pick<Machine, 'name' | 'host' | 'port' | 'user' | 'network' | 'roots'>> }
+  /** the command to paste on the machine, again */
+  | { t: 'machineSetup'; id: string }
+  /** reads the machine's host key: the server answers with `machineHostKey` */
+  | { t: 'machineScan'; id: string }
+  /** the user compared the fingerprint with the one the machine printed: the server pins the key it read, never one from the page */
+  | { t: 'machinePin'; id: string; fingerprint: string }
+  /** refused while sessions are on it */
+  | { t: 'machineRemove'; id: string }
+  /** the subfolders of one of the machine's folders, to pick a session's (`id` is echoed back) */
+  | { t: 'machineDirs'; id: number; machine: string; path: string }
   /** the Claude Code conversations of a folder, to resume one; with `query`, those whose messages contain its words */
   | { t: 'conversations'; cwd: string; query?: string }
   | { t: 'send'; sessionId: string; text: string; images?: ImageUpload[]; files?: string[] }
@@ -919,6 +941,13 @@ export type ServerMessage =
   /** a value a mod's page saved (null: none) */
   | { t: 'modStore'; id: string; name: string; value: unknown }
   | { t: 'toast'; kind: 'info' | 'error'; text: string }
+  /** the remote machines and how each one's link is doing, after hello and after any change */
+  | { t: 'machines'; machines: Machine[]; links: Record<string, MachineLinkState> }
+  | { t: 'machineSetup'; id: string; command: string }
+  /** the host key read from the machine; `error`: it could not be read (address refused, nothing answers…) */
+  | { t: 'machineHostKey'; id: string; fingerprint?: string; error?: string }
+  /** `dirs` null: not a folder of the machine's roots, or the machine is offline (`error`) */
+  | { t: 'machineDirs'; id: number; machine: string; path: string; dirs: string[] | null; error?: string }
   /** a session's browser changed tabs or address; null once it is closed */
   | { t: 'browser'; sessionId: string; lane: number; browser: BrowserState | null };
 

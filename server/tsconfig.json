@@ -12,5 +12,5 @@
     "erasableSyntaxOnly": true,
     "types": ["node"]
   },
-  "include": [".", "../shared", "../scripts", "../src/state/logic.test.ts"]
+  "include": [".", "../agent", "../shared", "../scripts", "../src/state/logic.test.ts"]
 }

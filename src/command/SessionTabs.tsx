@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { remoteHas } from '../../shared/machines.ts';
 import { t } from '../i18n/index.ts';
 import { type PanelView, useSessions } from '../state/sessions.ts';
 import { AgentFace, type Subagent } from './Feed.tsx';
@@ -15,7 +16,8 @@ const LEAVE_DELAY_MS = 200;
  */
 export function SessionTabs({ sessionId, view, driving, agents, agent, setAgent }: { sessionId: string; view: PanelView; driving: boolean; agents: readonly Subagent[]; agent: string | null; setAgent: (agentId: string | null) => void }) {
   const showPanel = useSessions((s) => s.showPanel);
-  const browserAvailable = useSessions((s) => s.browserAvailable);
+  const machine = useSessions((s) => s.sessions[sessionId]?.machine);
+  const browserAvailable = useSessions((s) => s.browserAvailable) && remoteHas(machine, 'browser');
   const words = t.session.feed;
   const shownAgent = view === 'thread' ? agents.find((each) => each.agentId === agent) : undefined;
   const show = (target: PanelView) => { setAgent(null); showPanel(target); };
@@ -23,7 +25,7 @@ export function SessionTabs({ sessionId, view, driving, agents, agent, setAgent 
     <div className="cp-tabs">
       <div className="cp-tabs__list" role="tablist" aria-label={words.tabs}>
         <button type="button" role="tab" aria-selected={view === 'thread' && !shownAgent} aria-label={words.conversation} title={words.conversation} onClick={() => show('thread')}><MessageIcon /><span>{words.conversation}</span></button>
-        <button type="button" role="tab" aria-selected={view === 'files'} aria-label={words.filesTab} title={words.filesTab} onClick={() => show('files')}><FolderIcon /><span>{words.filesTab}</span></button>
+        {remoteHas(machine, 'files') && <button type="button" role="tab" aria-selected={view === 'files'} aria-label={words.filesTab} title={words.filesTab} onClick={() => show('files')}><FolderIcon /><span>{words.filesTab}</span></button>}
         {browserAvailable && <button type="button" role="tab" aria-selected={view === 'browser'} data-live={driving} aria-label={words.browserTab} title={driving ? words.browserLive : words.browserTab} onClick={() => show('browser')}><GlobeIcon /><span>{words.browserTab}</span></button>}
       </div>
       {agents.length > 0 && <AgentsMenu sessionId={sessionId} agents={agents} shown={shownAgent} onOpen={(agentId) => { showPanel('thread'); setAgent(agentId); }} />}

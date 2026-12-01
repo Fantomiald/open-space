@@ -139,6 +139,8 @@ export interface NormalizerOptions {
   agentLaunch?: (agentId: string) => AgentLaunch | null;
   /** the session's folder, where the Artifact tool's relative paths start */
   cwd?: string;
+  /** how its paths resolve: path.posix for a remote machine's session, this computer's by default */
+  paths?: Pick<typeof path, 'resolve'>;
 }
 
 export class Normalizer {
@@ -430,6 +432,18 @@ export class Normalizer {
     }
   }
 
+  /**
+   * Tool calls an earlier normalizer saw start (a remote machine's process followed again after Open Space was away):
+   * their results, still to come, end them in the thread as if this one had seen them start.
+   */
+  knowCalls(calls: Iterable<{ who: string; id: string; tool: string }>) {
+    for (const { who, id, tool } of calls) {
+      this.whoOfTool.set(id, who);
+      this.toolOf.set(id, tool);
+      if (DIFF_TOOLS.has(tool)) this.editing.set(id, tool);
+    }
+  }
+
   private toolUse(who: string, block: Json) {
     const id = asString(block.id);
     const name = asString(block.name);
@@ -540,7 +554,8 @@ export class Normalizer {
     const file = asString(result.path);
     if (!ARTIFACT_URL.test(url) || !/\.html?$/i.test(file)) return;
     const files = this.filesOf(url);
-    const root = path.resolve(this.options.cwd ?? '', asString(input.root));
+    const paths = this.options.paths ?? path;
+    const root = paths.resolve(this.options.cwd ?? '', asString(input.root));
     // `files`: a list of paths published as they are, or a map from the published path to a source (another artifact's file is left out)
     const listed: [string, unknown][] = Array.isArray(input.files)
       ? input.files.map((entry) => [asString(asJson(entry).path) || asString(entry), asString(asJson(entry).path) || asString(entry)])
@@ -548,7 +563,7 @@ export class Normalizer {
     for (const [published, source] of listed) {
       const from = typeof source === 'string' ? source : asString(asJson(source).from);
       if (source === null) files.delete(published);
-      else if (published && from) files.set(published.replace(/^\.?\//, ''), path.resolve(root, from));
+      else if (published && from) files.set(published.replace(/^\.?\//, ''), paths.resolve(root, from));
     }
     this.options.onArtifact?.(who, { url, path: file, title: asString(result.title).slice(0, 200), files: Object.fromEntries(files) });
   }

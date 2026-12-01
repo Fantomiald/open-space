@@ -17,7 +17,7 @@ import type { MusicApp } from '../shared/music.ts';
 import type { PhoneProblem } from '../shared/triggers.ts';
 import { createAsideRunner } from './aside.ts';
 import { createTagger } from './auto-tag.ts';
-import { createCatalogProbe, createProcessFactory, findClaude, readAccount, readVersion, runAuth, runUpdate } from './claude-process.ts';
+import { createCatalogProbe, createProcessFactory, findClaude, MCP_KEY_VARIABLE, readAccount, readVersion, runAuth, runUpdate } from './claude-process.ts';
 import { loadConfig } from './config.ts';
 import { Crew } from './crew.ts';
 import { changedSettings } from '../shared/claude-settings.ts';
@@ -50,7 +50,7 @@ import { Triggers } from './triggers.ts';
 import { KeyFile } from './key-file.ts';
 import { migrateShelf, pruneShelf, readVaultOwners, Vault, VaultShelf, writeVaultOwners, type KeyShelf } from './vault.ts';
 import { projectOf } from './worktrees.ts';
-import { ExternalKey, handleMcp, MCP_SETTINGS, messengerMcpKey, openSpaceMcpConfig, sessionMcpKey, type OpenSpaceApi } from './mcp.ts';
+import { ExternalKey, handleMcp, MCP_SETTINGS, machineOfCaller, storedAttachment, messengerMcpKey, openSpaceMcpConfig, sessionMcpKey, type OpenSpaceApi } from './mcp.ts';
 import { parseTriggerInput, ROLE_NAME, type TriggersState } from '../shared/triggers.ts';
 import { parsePreferences } from './settings.ts';
 import { controlMusic, installedMusicApps, musicLibrary, nowPlaying } from './music.ts';
@@ -61,6 +61,10 @@ import { installFilter } from './playwright-filter.ts';
 import { answerSecrets, installScript, SecretStore, secretsKey } from './secrets.ts';
 import { accountsBrowserOf, Browsers, browserKey, browserMcpConfig, findChrome, openUserChrome, testerAgents, testerLane, userMcpServers } from './browser.ts';
 import { browserId, laneOf, sessionOfBrowser } from '../shared/browser.ts';
+import { readAgentBundle } from './agent-bundle.ts';
+import { MachineHub } from './machine-hub.ts';
+import { MachineLink, sshTransport } from './machine-link.ts';
+import { findSsh, MachineStore, resolveMachineAddress, scanHostKey } from './machines.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
@@ -196,6 +200,28 @@ const HIDDEN_FILES = [...['secret', 'mcp-key', 'trigger-keys.json', 'mods-env.js
 const crew = new Crew(path.join(config.dataDir, 'crew.json'));
 await crew.load();
 
+/**
+ * The remote machines (server/machine-hub.ts): Open Space's second outgoing connection, SSH to the machines the user
+ * added and paired, and nowhere else. OpenSSH is looked for once: without it, no machine is reached.
+ */
+const machineStore = new MachineStore(config.dataDir);
+await machineStore.load();
+const ssh = findSsh();
+const machines = new MachineHub({
+  store: machineStore,
+  makeLink: (machine) => (ssh ? new MachineLink({ machine, transport: sshTransport(ssh.ssh, machine, machineStore.paths(machine.id)), bundle: () => readAgentBundle(), hubPort: config.port, policy, log }) : null),
+  scan: async (machine) => {
+    if (!ssh) throw new Error(st.machines.noSsh);
+    const address = await resolveMachineAddress(machine);
+    if (!address.ok) throw new Error(address.reason);
+    return scanHostKey(ssh.keyscan, address.ip, machine.port);
+  },
+  sessionsOn: (id) => sessions.sessionsOn(id),
+  onWelcome: (id, list) => sessions.machineWelcome(id, list),
+  onRoots: (id) => sessions.machineRootsChanged(id),
+  broadcast,
+});
+
 const sessions = new SessionManager({
   config,
   spawnProcess: claude ? createProcessFactory(claude, buildClaudeEnvironment(process.env, config.passthrough)) : null,
@@ -220,15 +246,19 @@ const sessions = new SessionManager({
   browserMcp,
   // the open-space MCP server (server/mcp.ts), for the sessions whose folder was trusted: a restricted one could
   // otherwise start sessions or triggers elsewhere
-  openSpaceMcp: (sessionId, untrusted) => (untrusted ? undefined : openSpaceMcpConfig(`http://${HOST}:${config.port}/mcp/${sessionId}/${sessionMcpKey(secret, sessionId)}`)),
+  // a remote machine's session reaches it on its machine, at its daemon's relay port (server/machine-link.ts)
+  openSpaceMcp: (sessionId, untrusted, port = config.port) => (untrusted ? undefined : { config: openSpaceMcpConfig(`http://${HOST}:${port}/mcp/${sessionId}/\${${MCP_KEY_VARIABLE}}`), key: sessionMcpKey(secret, sessionId) }),
   secrets: { store: secretStore, env: secretsEnv },
   // a tester is done (its report given, or stopped): its browser goes with it, rather than staying in the views
   onSubagentLeft: (sessionId, type) => {
     const lane = testerLane(type);
     if (lane) browsers.stop(browserId(sessionId, lane));
   },
+  machines,
 });
 await sessions.init();
+// after the sessions: each machine's welcome gives theirs their processes back
+machines.start();
 browsers.sweepProfiles(new Set(sessions.list().map((session) => session.id))).catch((error: unknown) => log('cannot sweep the browser profiles', error));
 const usage = new UsageLedger({ home: os.homedir(), cacheFile: path.join(config.dataDir, 'usage-cache.json'), log });
 
@@ -411,12 +441,12 @@ const mcpApi: OpenSpaceApi = {
     triggerKeys.drop(id);
     return true;
   },
-  startSession: async ({ cwd, prompt, name, model, permissionMode, role, remote }) => {
+  startSession: async ({ cwd, prompt, name, model, permissionMode, role, remote, machine }) => {
     const mode = permissionMode === undefined ? settings.preferences.permissionMode : isPermissionMode(permissionMode) ? permissionMode : null;
     if (!mode) throw new Error(st.triggers.errors.mode);
     if (role && !ROLE_NAME.test(role)) throw new Error(st.triggers.errors.role);
     try {
-      const { session } = await startSession({ cwd, text: prompt, permissionMode: mode, ...(name ? { name } : {}), ...(model || settings.preferences.model ? { model: model || settings.preferences.model } : {}) }, { ...(role ? { role } : {}), remote, spawned: true });
+      const { session } = await startSession({ cwd, text: prompt, permissionMode: mode, ...(machine ? { machine } : {}), ...(name ? { name } : {}), ...(model || settings.preferences.model ? { model: model || settings.preferences.model } : {}) }, { ...(role ? { role } : {}), remote, spawned: true });
       return session;
     } catch (error) {
       if (error instanceof TrustNeeded) throw new Error(st.triggers.trustNeeded(error.cwd));
@@ -439,6 +469,7 @@ const mcpApi: OpenSpaceApi = {
   },
   saveDashboards: (dashboards) => applyPreferences({ dashboards }),
   callerFolder: (caller) => ('session' in caller ? sessions.folderOf(caller.session) ?? null : null),
+  callerMachine: (caller) => machineOfCaller(sessions.list(), caller),
   sessions: () => sessions.list(),
   lastWords: (sessionId) => {
     const said = sessions.logSince(sessionId, 0).events.findLast(({ ev }) => ev.k === 'say');
@@ -454,7 +485,14 @@ const mcpApi: OpenSpaceApi = {
   setPending: (sessionId, items) => sessions.setPending(sessionId, items),
   finish: (sessionId, quiet) => sessions.finishAfterTurn(sessionId, quiet),
   switchBrowser: (sessionId, browser) => sessions.switchBrowserOnRequest(sessionId, browser),
-  sendFile: async (botId, file, caption) => {
+  sendFile: async (botId, file, caption, remoteSession) => {
+    // a remote session's path is its machine's: read there, a copy kept here is what goes
+    if (remoteSession) {
+      const copy = storedAttachment(attachmentsFolder(config.dataDir), await sessions.fileFromMachine(remoteSession, file));
+      if (!copy) throw new Error(st.messengers.fileRefused);
+      await messengers.sendFile(botId, copy, caption);
+      return;
+    }
     const allowed = [...config.roots, attachmentsFolder(config.dataDir), uploadsFolder(config.dataDir)];
     const found = path.isAbsolute(file) ? allowed.map((root) => resolveInside(root, file)).find(Boolean) : null;
     if (!found || HIDDEN_FILES.includes(found) || !statSync(found).isFile()) throw new Error(st.messengers.fileRefused);
@@ -579,6 +617,7 @@ function onConnection(socket: WebSocket) {
   send(triggersMessage());
   send(keysMessage());
   send({ t: 'musicApps', apps: musicApps });
+  send(machines.message());
   socket.on('message', (data) => {
     if (stopping) { send({ t: 'toast', kind: 'error', text: st.server.stoppingRetry }); return; }
     let message: ClientMessage | null = null;
@@ -598,17 +637,11 @@ const findPaths = pathFinder();
  */
 function mentionRoot(message: { sessionId: string } | { cwd: string }): string | null {
   if ('cwd' in message) return resolveAllowedDirectory(message.cwd, config.roots);
-  try { return filesRoot(message.sessionId); } catch { return null; }
+  try { return sessions.localFolder(message.sessionId, 'mentions'); } catch { return null; }
 }
 
-/** The real folder a session's explorer works in: its own, as long as it stays among the allowed ones. */
-function filesRoot(sessionId: string): string {
-  const cwd = sessions.folderOf(sessionId);
-  if (!cwd) throw new Error(st.sessions.notFound);
-  const root = resolveAllowedDirectory(cwd, [...config.roots, ...(config.ownRoots ?? [])]);
-  if (!root) throw new Error(st.files.outside);
-  return root;
-}
+/** The real folder a session's explorer works in: its own, as long as it stays among the allowed ones (never a remote machine's). */
+const filesRoot = (sessionId: string) => sessions.localFolder(sessionId, 'files');
 
 async function handle(message: ClientMessage, send: (message: ServerMessage) => void) {
   switch (message.t) {
@@ -660,10 +693,16 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'rest': await sessions.rest(message.sessionId); browsers.stopSession(message.sessionId); break;
     case 'forget': await sessions.forget(message.sessionId, message.branch); await browsers.forget(message.sessionId); break;
     case 'browser':
-      if (sessions.list().some((session) => session.id === message.sessionId)) await browsers.act(browserId(message.sessionId, message.lane), message.action).catch((error: unknown) => log('browser', error));
+      if (sessions.list().some((session) => session.id === message.sessionId)) {
+        sessions.requireLocal(message.sessionId, 'browser');
+        await browsers.act(browserId(message.sessionId, message.lane), message.action).catch((error: unknown) => log('browser', error));
+      }
       break;
     // a click lost while a tab closes is not worth telling
-    case 'browserInput': await browsers.input(browserId(message.sessionId, message.lane), message.input).catch(() => {}); break;
+    case 'browserInput':
+      sessions.requireLocal(message.sessionId, 'browser');
+      await browsers.input(browserId(message.sessionId, message.lane), message.input).catch(() => {});
+      break;
     case 'folderInfo': send({ t: 'folderInfo', cwd: message.cwd, repo: await sessions.folderInfo(message.cwd) }); break;
     case 'branch':
       switch (message.action) {
@@ -857,6 +896,17 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       broadcast(triggersMessage());
       break;
     case 'search': send({ t: 'searchResults', id: message.id, query: message.query, hits: sessions.search(message.query) }); break;
+    case 'machineAdd': {
+      const { id, command } = await machines.add(message.machine);
+      send({ t: 'machineSetup', id, command });
+      break;
+    }
+    case 'machineUpdate': await machines.update(message.id, message.changes); break;
+    case 'machineSetup': send({ t: 'machineSetup', id: message.id, command: await machines.setup(message.id) }); break;
+    case 'machineScan': send({ t: 'machineHostKey', id: message.id, ...await machines.scan(message.id) }); break;
+    case 'machinePin': await machines.pin(message.id, message.fingerprint); break;
+    case 'machineRemove': await machines.remove(message.id); break;
+    case 'machineDirs': send({ t: 'machineDirs', id: message.id, machine: message.machine, path: message.path, ...await machines.dirs(message.machine, message.path) }); break;
     case 'costs': {
       // the first reading of the transcripts is long: what is known goes out at once, the finished report follows
       if (usage.needsScan(message.fresh === true)) {
@@ -869,6 +919,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'music': send({ t: 'music', nowPlaying: message.action ? await controlMusic(message.app, message.action) : await nowPlaying(message.app) }); break;
     case 'musicLibrary': send({ t: 'musicLibrary', query: message.query, ...await musicLibrary(message.query) }); break;
     case 'openTerminal': {
+      if (message.sessionId) sessions.requireLocal(message.sessionId, 'terminal');
       const folder = (message.sessionId && sessions.folderOf(message.sessionId)) || defaultFolder(config.roots, settings.preferences.defaultFolder) || os.homedir();
       await openTerminal(folder, settings.preferences.terminal);
       break;
@@ -969,6 +1020,9 @@ async function shutdown() {
   browsers.shutdown();
   automata.stop();
   triggers.stop();
+  // a remote machine's sessions are only let go of: they go on under its daemon, and are followed again at the next start.
+  // Their links end first, so no line comes (and none is acked) after the last save
+  machines.stop();
   await sessions.shutdown();
   process.exit(0);
 }

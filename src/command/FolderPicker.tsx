@@ -8,9 +8,9 @@ import { useDismiss } from './useDismiss.ts';
  * The session's folder: typed, or picked in the folders found under the roots, which open above the field (the launcher
  * sits at the bottom of the window). Drawn by hand: the browser's own list (datalist) is as narrow as the field and
  * opened below it in Safari, out of the window. `field`: a full-width field in a form, its full path shown and its list
- * below it, instead of the launcher's chip.
+ * below it, instead of the launcher's chip. `plain`: the folders of another machine, shown as they are ("~" is this computer's).
  */
-export function FolderPicker({ directories, value, placeholder, onChange, field }: { directories: readonly string[]; value: string; placeholder: string; onChange: (folder: string) => void; field?: boolean }) {
+export function FolderPicker({ directories, value, placeholder, onChange, field, plain }: { directories: readonly string[]; value: string; placeholder: string; onChange: (folder: string) => void; field?: boolean; plain?: boolean }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const box = useRef<HTMLDivElement>(null);
@@ -35,7 +35,8 @@ export function FolderPicker({ directories, value, placeholder, onChange, field 
   }, [shown, field]);
   useEffect(() => { if (active >= 0) document.getElementById(`folder-option-${active}`)?.scrollIntoView({ block: 'nearest' }); }, [active]);
 
-  const pick = (directory: string) => { onChange(homeRelative(directory)); close(); };
+  const shownPath = (path: string) => (plain ? path : homeRelative(path));
+  const pick = (directory: string) => { onChange(shownPath(directory)); close(); };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
@@ -61,7 +62,7 @@ export function FolderPicker({ directories, value, placeholder, onChange, field 
       {shown && (
         <ul className="cp-folder__panel" id="folder-picker" role="listbox" aria-label={t.composer.folderPicker.list} style={room === undefined ? undefined : ({ '--room': `${room}px` } as CSSProperties)}>
           {matches.map((directory, index) => {
-            const { folder, name } = splitPath(homeRelative(directory));
+            const { folder, name } = splitPath(shownPath(directory));
             return (
               <li
                 key={directory} id={`folder-option-${index}`} role="option" aria-selected={index === active} className="cp-folder__option"

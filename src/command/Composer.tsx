@@ -1,10 +1,12 @@
 import { use, useState } from 'react';
+import { remoteHas } from '../../shared/machines.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { asideQuestion, nativeView, ownCommand, tuning } from '../state/commands.ts';
 import { readDraft, writeDraft } from '../state/drafts.ts';
 import { contextLevel, isRunning, pauseLabel } from '../state/labels.ts';
+import { commandAvailable } from '../state/machines.ts';
 import { isPaused } from '../state/queue.ts';
 import { closeCompact, compactClosed } from '../state/hints.ts';
 import { useSessions } from '../state/sessions.ts';
@@ -47,7 +49,10 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
   const interruptible = isRunning(session);
   const queued = session.queued ?? [];
   const paused = isPaused(session);
-  const own = attachments.items.length ? null : ownCommand(text);
+  // what a remote session lacks (/btw, /diff, /fork, /secret, /resume) is not Open Space's to do: it goes to Claude Code as it is
+  const typedOwn = attachments.items.length ? null : ownCommand(text);
+  const own = typedOwn && commandAvailable(session.machine, typedOwn.name) ? typedOwn : null;
+  const aside = (value: string) => (remoteHas(session.machine, 'aside') ? asideQuestion(value) : null);
   // during a turn a message waits for its end in the queue, unless it is one of Open Space's own commands (Session.send)
   const waits = busy && !own;
   /** a word from a command (/copy) shown in the emptied field for a moment */
@@ -55,7 +60,7 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
   const say = (word: string) => { setNote(word); window.setTimeout(() => setNote(null), 2000); };
 
   // "!command": run in the session's folder at once, without Claude, like Claude Code's bash mode
-  const shellCommand = text.startsWith('!') ? text.slice(1).trim() : null;
+  const shellCommand = remoteHas(session.machine, 'shell') && text.startsWith('!') ? text.slice(1).trim() : null;
   const ready = shellCommand !== null ? shellCommand !== '' : (text.trim() !== '' || attachments.items.length > 0) && !attachments.preparing;
   const submit = () => {
     if (!ready) return;
@@ -64,7 +69,7 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
       return;
     }
     // "/btw <question>": asked aside at once, even during a turn, without waiting in the queue (see AsidePanel)
-    const question = asideQuestion(text);
+    const question = aside(text);
     if (question !== null) {
       if (question && send({ t: 'aside', sessionId: session.id, question })) setText('');
       return;
@@ -94,11 +99,11 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
       : busy ? words.placeholderBusy(session.name)
         : stacked || phone ? words.placeholderShort : words.placeholder);
 
-  const sendLabel = shellCommand !== null ? words.run : asideQuestion(text) !== null ? words.askAside : stopped ? words.resumeAndSend : waits ? words.queue : words.send;
+  const sendLabel = shellCommand !== null ? words.run : aside(text) !== null ? words.askAside : stopped ? words.resumeAndSend : waits ? words.queue : words.send;
   const field = (
     <CommandField
       id={`composer-field-${session.id}`} label={words.fieldLabel(session.name)} value={text} onChange={setText} onSubmit={submit} placeholder={placeholder}
-      onPaste={attachments.onPaste} shell cwd={session.cwd} own people={people} paths={{ sessionId: session.id }}
+      onPaste={attachments.onPaste} shell={remoteHas(session.machine, 'shell')} cwd={session.cwd} machine={session.machine} own people={people} paths={remoteHas(session.machine, 'mentions') ? { sessionId: session.id } : undefined}
       suggestion={suggesting && !busy && !stopped && !note && !attachments.items.length ? session.suggestion : undefined}
     />
   );

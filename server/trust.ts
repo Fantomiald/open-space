@@ -39,14 +39,38 @@ function riskySettings(settings: Record<string, unknown>): string[] {
   return found;
 }
 
-const readJson = (file: string) => { try { return asJson(JSON.parse(readFileSync(file, 'utf8'))); } catch { return null; } };
+/** An object read from JSON text, or null for anything else (no text, bad JSON, an array or a value). */
+const parseObject = (text: string | null) => {
+  if (text === null) return null;
+  try {
+    const value: unknown = JSON.parse(text);
+    return isJson(value) ? value : null;
+  } catch {
+    return null;
+  }
+};
+const readText = (file: string) => { try { return readFileSync(file, 'utf8'); } catch { return null; } };
+const readJson = (file: string) => parseObject(readText(file));
+
+/** A folder's settings files as text (null: none), and whether it has a CLAUDE.md: read here, or on a remote machine (TrustFiles). */
+export interface FolderFiles { settings: string | null; localSettings: string | null; mcp: string | null; instructions: boolean }
 
 /** What a folder would run of its own with a session: its hooks, its MCP servers, its other settings that run or allow code, and whether it has a CLAUDE.md. */
 export function folderCode(cwd: string): FolderCode {
+  return folderCodeFrom({
+    settings: readText(path.join(cwd, '.claude', 'settings.json')),
+    localSettings: readText(path.join(cwd, '.claude', 'settings.local.json')),
+    mcp: readText(path.join(cwd, '.mcp.json')),
+    instructions: existsSync(path.join(cwd, 'CLAUDE.md')) || existsSync(path.join(cwd, '.claude', 'CLAUDE.md')),
+  });
+}
+
+/** folderCode from the files' text, which may come from a remote machine: whatever does not parse counts as no file. */
+export function folderCodeFrom(files: FolderFiles): FolderCode {
   const hooks: string[] = [];
   const settings: string[] = [];
-  for (const name of ['settings.json', 'settings.local.json']) {
-    const read = readJson(path.join(cwd, '.claude', name));
+  for (const text of [files.settings, files.localSettings]) {
+    const read = parseObject(text);
     if (!read) continue;
     settings.push(...riskySettings(read));
     for (const [event, groups] of Object.entries(asJson(read.hooks))) {
@@ -55,13 +79,12 @@ export function folderCode(cwd: string): FolderCode {
       }
     }
   }
-  const servers = asJson(readJson(path.join(cwd, '.mcp.json'))?.mcpServers);
+  const servers = asJson(parseObject(files.mcp)?.mcpServers);
   const mcpServers = Object.entries(servers).map(([name, server]) => {
     const { command, args, url } = asJson(server);
     return st.trust.entry(name, asString(url) || [asString(command), ...asArray(args).map((arg) => asString(arg))].join(' ').trim());
   });
-  const instructions = existsSync(path.join(cwd, 'CLAUDE.md')) || existsSync(path.join(cwd, '.claude', 'CLAUDE.md'));
-  return { hooks, mcpServers, settings, instructions };
+  return { hooks, mcpServers, settings, instructions: files.instructions };
 }
 
 export const runsCode = (code: FolderCode) => code.hooks.length > 0 || code.mcpServers.length > 0 || code.settings.length > 0;

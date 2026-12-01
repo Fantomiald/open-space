@@ -9,11 +9,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { DEFAULT_PERMISSION_MODE, EFFORTS, isPermissionMode, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type TuneChange } from '../shared/protocol.ts';
 import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, TRIGGER_ID, type TriggerRestrict, type TriggerTag } from '../shared/triggers.ts';
-import { attachmentsFolder, bundlePage, copyAttachment, saveAttachment, sweepAttachments } from './attachments.ts';
+import { attachmentsFolder, bundlePage, copyAttachment, saveAttachment, storeBundle, storeSent, sweepAttachments } from './attachments.ts';
 import { sweepUploads, uploadPath, uploadsFolder } from './uploads.ts';
 import { modsFolder } from './mods.ts';
 import { ConversationTags } from './conversation-tags.ts';
-import { TrustedFolders, folderCode, runsCode, trustedInClaudeCode } from './trust.ts';
+import { TrustedFolders, folderCode, folderCodeFrom, runsCode, trustedInClaudeCode } from './trust.ts';
+import { MACHINE_ID, remoteHas, withinRoots, type Machine, type RemoteFeature } from '../shared/machines.ts';
+import type { DaemonSession } from '../shared/agent-protocol.ts';
+import { isAbsolutePath } from '../shared/paths.ts';
+import type { MachineLink } from './machine-link.ts';
+import { attachRemote, spawnRemote } from './remote-process.ts';
 import { hasSharedBrowser } from './browser.ts';
 import type { KeyConsent, SecretStore } from './secrets.ts';
 import type { KeysCard, SecretEntry } from '../shared/secrets.ts';
@@ -22,7 +27,7 @@ import { findMentions, isNamedBy, mentionNames } from '../shared/mentions.ts';
 import type { AccountsBrowser, Aside, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, SessionChanges, WorktreeInfo } from '../shared/protocol.ts';
 import type { AsideRunner } from './aside.ts';
 import type { Tagger } from './auto-tag.ts';
-import type { CatalogProbe, LaunchOptions, ProcessFactory } from './claude-process.ts';
+import type { CatalogProbe, LaunchOptions, ProcessFactory, ProcessHandlers } from './claude-process.ts';
 import { desktopArchived, desktopSourceBranch } from './claude-desktop.ts';
 import type { Config } from './config.ts';
 import { importConversation, lastContextUse, lastExchanges, lastName, listConversations, searchConversations, worktreeTranscript } from './conversations.ts';
@@ -35,7 +40,7 @@ import { readGitPending } from './pending-git.ts';
 import { pickSessionName } from './names.ts';
 import { sessionChanges } from './changes.ts';
 import { listProjectDirectories, resolveAllowedDirectory } from './paths.ts';
-import { Session, newSessionInfo, type SessionDeps, type StoredInfo, type TurnEnd } from './session.ts';
+import { Session, newSessionInfo, type SessionDeps, type SessionProcess, type StoredInfo, type TurnEnd } from './session.ts';
 import { SessionLog, switchedOffFolder } from './session-log.ts';
 import { searchSessions } from './search.ts';
 import {
@@ -59,6 +64,26 @@ const SWITCHED_OFF_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** The browser options of a session's launch (SessionManagerDeps.browserMcp). */
 type BrowserLaunch = Pick<LaunchOptions, 'mcpConfig' | 'agents' | 'chrome'>;
+
+/** What the sessions of a remote machine need of its link (server/machine-link.ts). */
+export type SessionLink = Pick<MachineLink, 'listen' | 'onWelcome' | 'send' | 'known' | 'rpc' | 'state' | 'machineFacts'>;
+
+/** The remote machines the user added, and the link to each one (server/machine-hub.ts). */
+export interface MachineAccess {
+  machine: (id: string) => Machine | null;
+  /** null while it has none (not paired yet, OpenSSH missing) */
+  link: (id: string) => SessionLink | null;
+}
+
+/** Throws when a session runs on a remote machine that does not have `feature` yet (shared/machines.ts REMOTE_UNSUPPORTED). */
+/** A process of this computer that counts against OFFICE_MAX_LIVE (one asked to go no longer does). */
+/** The open-space server's --mcp-config and its key, which goes in claude's environment (MCP_KEY_VARIABLE). */
+const mcpLaunch = (mcp: { config: string; key: string } | undefined): Pick<LaunchOptions, 'openSpaceMcp' | 'openSpaceMcpKey'> => (mcp ? { openSpaceMcp: mcp.config, openSpaceMcpKey: mcp.key } : {});
+const livesHere = (session: Session) => session.alive && !session.leaving && !session.snapshot().machine;
+
+function requireFeature(on: { machine?: string }, feature: RemoteFeature) {
+  if (!remoteHas(on.machine, feature)) throw new Error(st.machines.unsupported);
+}
 
 export interface SessionManagerDeps {
   config: Config;
@@ -102,12 +127,17 @@ export interface SessionManagerDeps {
   openUserChrome?: () => void;
   /** Preferences.accountsBrowser: the browser of the user's accounts of the sessions without a choice of their own */
   accountsBrowser?: () => AccountsBrowser;
-  /** the --mcp-config of the open-space MCP server for a session (server/mcp.ts); nothing for one whose folder was not trusted */
-  openSpaceMcp?: (sessionId: string, untrusted: boolean) => string | undefined;
+  /**
+   * the --mcp-config of the open-space MCP server for a session (server/mcp.ts); nothing for one whose folder was not
+   * trusted. `port`: where a remote machine's session reaches it (its daemon's relay), else this bridge's own
+   */
+  openSpaceMcp?: (sessionId: string, untrusted: boolean, port?: number) => { config: string; key: string } | undefined;
   /** the keys the user gives the sessions, and the variables that let a session's os-secret reach them (server/secrets.ts) */
   secrets?: { store: SecretStore; env: (sessionId: string) => Record<string, string> };
   /** what git says a folder holds that is not committed or not pushed (server/pending-git.ts) */
   readGit?: (cwd: string) => Promise<GitPending | null>;
+  /** the remote machines, for the sessions that run on one; without it, none can */
+  machines?: MachineAccess;
 }
 
 /** The answer of a side question is sent at most this often while it is written. */
@@ -133,6 +163,8 @@ export class SessionManager {
   /** an idle compaction failed (the session limit, most often): none is tried again until a turn ends well */
   private idleCompactPaused = false;
   private saveTimer: NodeJS.Timeout | null = null;
+  /** the save under way: the next one waits for it, so a file written last is never an older state */
+  private saving: Promise<void> = Promise.resolve();
   /** wakes the sessions the usage limit paused, a minute after the nearest reset */
   private limitTimer: NodeJS.Timeout | null = null;
   /** set by shutdown(): no new process may start after it */
@@ -144,6 +176,8 @@ export class SessionManager {
   private conversationTags: ConversationTags;
   /** the side question of each session that has one, and how to withdraw it while it is asked */
   private asides = new Map<string, { aside: Aside; stop: () => void }>();
+  /** each remote machine's roots as the machine resolved them (symlinks followed), kept in memory */
+  private realRoots = new Map<string, string[]>();
   /** new conversations started here that have not sent a message with words yet: that message gives their tag */
   private awaitingTag = new Set<string>();
   /** the browsers each session's last process was launched with: what its conversation is told about is what it has */
@@ -175,10 +209,11 @@ export class SessionManager {
     this.quota = stored.quota;
     for (const info of stored.sessions) {
       // saved before the vault: its project is read once, then kept (see create)
-      info.project ??= projectOf(info.worktree?.home ?? info.cwd);
+      if (!info.machine) info.project ??= projectOf(info.worktree?.home ?? info.cwd);
       const log = await this.openLog(info.id);
       const session = this.createSession(info, log);
-      session.markInterrupted();
+      // a remote machine's session went on under its daemon: it is followed again at the machine's welcome (machineWelcome)
+      if (!info.machine || !this.deps.machines?.machine(info.machine)) session.markInterrupted();
       this.logs.set(info.id, log);
       this.sessions.set(info.id, session);
     }
@@ -233,7 +268,8 @@ export class SessionManager {
     const windows = new Map(this.list().flatMap((info) => (info.context?.max && info.activeModel ? [[info.activeModel, info.context.max] as const] : [])));
     for (const session of this.sessions.values()) {
       const info = session.snapshot();
-      if (info.context || !info.resumable) continue;
+      // a remote machine's conversation is not on this disk
+      if (info.context || !info.resumable || info.machine) continue;
       const last = await lastContextUse(info.cwd, session.conversationId, this.deps.home);
       const max = last && windows.get(last.model || info.activeModel);
       if (last && max) session.recallContext({ used: last.used, max });
@@ -294,7 +330,7 @@ export class SessionManager {
 
   /** The browser of the user's accounts this session uses; the setting's own: it follows the setting again. */
   setAccountsBrowser(id: string, browser: AccountsBrowser) {
-    const session = this.session(id);
+    const session = this.local(id, 'chrome');
     session.setAccountsBrowser(browser === (this.deps.accountsBrowser?.() ?? 'shared') ? undefined : browser);
     this.switchBrowsers(id);
   }
@@ -391,16 +427,19 @@ export class SessionManager {
   }
 
   private createSession(info: StoredInfo, log: SessionLog): Session {
+    // a session never changes machines: one of a remote machine reads, runs and keeps nothing of this computer's
+    const machine = info.machine;
     return new Session(info, {
       spawnProcess: (launch, handlers) => {
         if (this.stopping) throw new Error(st.sessions.stoppingNoStart);
+        if (machine) return this.spawnOnMachine(machine, info.id, launch, handlers);
         if (!this.deps.spawnProcess) throw new Error(st.sessions.claudeMissing);
         const env = this.deps.secrets?.env(info.id);
         const browsers = this.browserLaunch(info.id);
         this.launchedBrowsers.set(info.id, browsers);
         if (browsers.chrome) this.deps.openUserChrome?.();
         const openSpaceMcp = this.deps.openSpaceMcp?.(info.id, !!this.sessions.get(info.id)?.snapshot().untrusted);
-        return this.deps.spawnProcess({ ...launch, addDirs: [uploadsFolder(this.deps.config.dataDir), modsFolder(this.deps.config.dataDir)], ...browsers, ...(openSpaceMcp ? { openSpaceMcp } : {}), ...(env ? { env } : {}) }, handlers);
+        return this.deps.spawnProcess({ ...launch, addDirs: [uploadsFolder(this.deps.config.dataDir), modsFolder(this.deps.config.dataDir)], ...browsers, ...mcpLaunch(openSpaceMcp), ...(env ? { env } : {}) }, handlers);
       },
       log,
       broadcast: this.deps.broadcast,
@@ -408,39 +447,174 @@ export class SessionManager {
       // every mod's session counts in one project, the mods folder (Open Space's own roots)
       projectHome: (cwd) => this.deps.config.ownRoots?.find((root) => path.dirname(cwd) === root) ?? null,
       mentioned: (text) => this.introduceMentioned(info.id, text),
-      // a process started: the folder's commands may have changed since they were probed (a skill added)
-      onInitCommands: (names) => (this.deps.probeCatalog ? void this.probeFolder(info.cwd, !!info.untrusted) : this.setCommandNames(names)),
-      onCommandDetails: (details) => { if (!this.deps.probeCatalog) this.setCommandDetails(details); },
+      // a process started: the folder's commands may have changed since they were probed (a skill added); a remote
+      // machine's folder is not probed here, its sessions get the commands of no folder
+      onInitCommands: (names) => { if (!machine) { if (this.deps.probeCatalog) void this.probeFolder(info.cwd, !!info.untrusted); else this.setCommandNames(names); } },
+      onCommandDetails: (details) => { if (!machine && !this.deps.probeCatalog) this.setCommandDetails(details); },
       onQuota: (quota) => this.setQuota(quota),
       knownReset: () => this.knownReset(),
       onPauseChanged: () => this.armLimitTimer(),
       onCleared: () => this.awaitingTag.add(info.id),
-      allowedDirectory: (cwd) => resolveAllowedDirectory(cwd, this.roots()),
+      allowedDirectory: (cwd) => (machine ? this.machineFolder(machine, cwd) : resolveAllowedDirectory(cwd, this.roots())),
       saveImage: (image) => saveAttachment(attachmentsFolder(this.deps.config.dataDir), image),
-      uploadPath: (id) => uploadPath(uploadsFolder(this.deps.config.dataDir), id),
-      copyFile: (file) => copyAttachment(attachmentsFolder(this.deps.config.dataDir), file),
-      bundlePage: (page, files) => bundlePage(attachmentsFolder(this.deps.config.dataDir), page, files),
+      ...(machine ? {
+        // the paths a remote claude reports are its machine's: read there, never on this disk
+        copyFile: (file: string) => this.copyFromMachine(info.id, machine, file),
+        bundlePage: (page: string, files: Readonly<Record<string, string>>) => this.bundleFromMachine(info.id, machine, page, files),
+        reachable: () => this.machineOnline(machine),
+        // whoever closed it (the user, its caps, finish_run): the daemon drops what it kept of it
+        onClosed: () => this.forgetOnMachine(info.id),
+      } : {
+        uploadPath: (id: string) => uploadPath(uploadsFolder(this.deps.config.dataDir), id),
+        copyFile: (file: string) => copyAttachment(attachmentsFolder(this.deps.config.dataDir), file),
+        bundlePage: (page: string, files: Readonly<Record<string, string>>) => bundlePage(attachmentsFolder(this.deps.config.dataDir), page, files),
+        hidden: this.deps.hidden,
+        runShell: this.deps.runShell,
+      }),
       onAttention: (kind, session) => this.deps.onAttention?.(kind, session),
       onSubagentLeft: (type) => this.deps.onSubagentLeft?.(info.id, type),
       sharedBrowser: () => this.hasSharedBrowser(info.id),
       chrome: () => !!this.launchedBrowsers.get(info.id)?.chrome,
-      ...(this.deps.secrets ? { secretNames: () => this.deps.secrets?.store.names(info.id) ?? [] } : {}),
-      ...(this.deps.secrets?.store.lasting ? { inheritedSecrets: () => this.deps.secrets?.store.inherited(info.id) ?? [] } : {}),
+      // os-secret is not on a remote machine
+      ...(this.deps.secrets && !machine ? { secretNames: () => this.deps.secrets?.store.names(info.id) ?? [] } : {}),
+      ...(this.deps.secrets?.store.lasting && !machine ? { inheritedSecrets: () => this.deps.secrets?.store.inherited(info.id) ?? [] } : {}),
       identity: this.deps.identity,
       claudeSettings: this.deps.claudeSettings,
-      hidden: this.deps.hidden,
       promptSuggestions: this.deps.promptSuggestions,
       peerName: (address) => this.peerName(address),
-      liveCount: () => [...this.sessions.values()].filter((session) => session.alive && !session.leaving).length,
+      // OFFICE_MAX_LIVE is about this computer: a remote machine's processes are not counted, nor limited
+      liveCount: () => (machine ? 0 : [...this.sessions.values()].filter(livesHere).length),
       makeRoom: () => this.makeRoom(info.id),
       maxLive: this.deps.config.maxLive,
       idleMs: this.deps.config.idleMs,
       now: this.deps.now,
       graceMs: this.deps.graceMs,
-      runShell: this.deps.runShell,
       onTurnEnd: (session, how) => this.onTurnEnd(session.id, how),
       onAutoCompactFailed: () => { this.idleCompactPaused = true; },
     });
+  }
+
+  // ── remote machines (server/machine-hub.ts) ──
+  /**
+   * A session's `claude` started under its machine's daemon: nothing of this computer goes with it (no folder, browser,
+   * key nor file of here), and the open-space MCP server is reached through the machine's relay.
+   */
+  private spawnOnMachine(machine: string, sessionId: string, launch: LaunchOptions, handlers: ProcessHandlers): SessionProcess {
+    const link = this.deps.machines?.link(machine);
+    const facts = link?.machineFacts;
+    if (link?.state.state !== 'online' || !facts) throw new Error(st.machines.offline);
+    const openSpaceMcp = this.deps.openSpaceMcp?.(sessionId, !!launch.untrusted, facts.relayPort);
+    return spawnRemote(link, { ...launch, hidden: undefined, ...mcpLaunch(openSpaceMcp) }, handlers, this.deps.config.idleMs);
+  }
+
+  private machineOnline(machine: string) { return this.deps.machines?.link(machine)?.state.state === 'online'; }
+
+  /**
+   * A remote session's folder, checked again at each start like a local one's: still inside its machine's roots as they
+   * are now. The machine resolved it (realpath, rpc resolveDir) when the session was made, so a root given through a
+   * symlink holds it only by its real path (realRoots, asked of the machine at each welcome and roots change): the
+   * check stays textual, so it works offline too.
+   */
+  private machineFolder(machine: string, cwd: string): string | null {
+    const roots = this.deps.machines?.machine(machine)?.roots ?? [];
+    return withinRoots(cwd, [...roots, ...(this.realRoots.get(machine) ?? [])]) ? cwd : null;
+  }
+
+  /** The real paths of a machine's roots, as the machine resolves them; one it cannot resolve is left out. */
+  private async resolveRoots(machine: string) {
+    const link = this.deps.machines?.link(machine);
+    const roots = this.deps.machines?.machine(machine)?.roots ?? [];
+    if (!link) return;
+    const real = await Promise.all(roots.map((root) => link.rpc('resolveDir', { path: root, roots: [root] }).catch(() => null)));
+    if (JSON.stringify(roots) === JSON.stringify(this.deps.machines?.machine(machine)?.roots)) this.realRoots.set(machine, real.filter((root) => root !== null));
+  }
+
+  /** A machine's roots were changed by the user: the real paths of the old ones no longer count. */
+  machineRootsChanged(machine: string) {
+    this.realRoots.delete(machine);
+    void this.resolveRoots(machine);
+  }
+
+  /** A copy of a file a remote session sent, read through its machine; null, with a note in its thread, when it cannot be. */
+  /** A file of a remote session's machine, read there (rpc readFile) and kept among the attachments: the copy's path. */
+  async fileFromMachine(sessionId: string, file: string): Promise<string> {
+    const { machine } = this.session(sessionId).snapshot();
+    if (!machine) throw new Error(st.sessions.notFound);
+    return this.readFromMachine(machine, file);
+  }
+
+  private async readFromMachine(machine: string, file: string): Promise<string> {
+    const link = this.deps.machines?.link(machine);
+    if (!link) throw new Error(st.machines.offline);
+    if (!isAbsolutePath(file)) throw new Error(st.files.missing(file));
+    const { data } = await link.rpc('readFile', { path: file });
+    const stored = storeSent(attachmentsFolder(this.deps.config.dataDir), file, Buffer.from(data, 'base64'));
+    if (!stored) throw new Error(st.machines.fileTooBig);
+    return stored;
+  }
+
+  private async copyFromMachine(sessionId: string, machine: string, file: string): Promise<string | null> {
+    try {
+      return await this.readFromMachine(machine, file);
+    } catch (error) {
+      this.sessions.get(sessionId)?.announce({ k: 'note', text: st.machines.fileNotKept(path.posix.basename(file), error instanceof Error ? error.message : String(error)) });
+      return null;
+    }
+  }
+
+  private async bundleFromMachine(sessionId: string, machine: string, page: string, sources: Readonly<Record<string, string>>): Promise<string | null> {
+    const stored = await Promise.all(Object.entries(sources).map(async ([published, source]) => [published, await this.copyFromMachine(sessionId, machine, source)] as const));
+    return storeBundle(attachmentsFolder(this.deps.config.dataDir), page, Object.fromEntries(stored));
+  }
+
+  /**
+   * A machine's daemon said welcome (at each connection): its sessions without a process here get theirs back
+   * (attachRemote from their remoteSeq: what it wrote meanwhile goes through the normalizer like anything else), one it
+   * does not list any more lost it with the machine's restart, and what waits in their queues leaves.
+   */
+  machineWelcome(machine: string, listed: readonly DaemonSession[]) {
+    const link = this.deps.machines?.link(machine);
+    if (!link || this.stopping) return;
+    void this.resolveRoots(machine);
+    for (const session of this.sessions.values()) {
+      const info = session.snapshot();
+      if (info.machine !== machine) continue;
+      if (!session.alive) {
+        // the daemon knows it by the conversation its process was started with: its own id, or the one after a /clear
+        const daemon = listed.find((each) => each.sid === (info.conversationId ?? info.id)) ?? listed.find((each) => each.sid === info.id);
+        const after = info.remoteSeq ?? 0;
+        if (daemon && (daemon.alive || daemon.lastSeq > after)) session.adopt((handlers) => attachRemote(link, daemon.sid, after, handlers));
+        else session.lost();
+      }
+      // once every listener of this welcome ran: a live process asks for what it missed first (RemoteProcess)
+      queueMicrotask(() => session.reconnected());
+    }
+    // what the daemon keeps of a conversation nobody here follows any more (one before a /clear, a forget sent while it
+    // was offline): dropped, once its process is gone
+    const known = new Set([...this.sessions.values()].flatMap((session) => {
+      const info = session.snapshot();
+      return info.machine === machine ? [info.conversationId ?? info.id, info.id] : [];
+    }));
+    for (const each of listed) if (!each.alive && !known.has(each.sid)) link.send({ t: 'forget', sid: each.sid });
+  }
+
+  /** The sessions on a machine (closed ones too, until they are forgotten), and whether each has a process. */
+  sessionsOn(machine: string): { id: string; alive: boolean }[] {
+    return [...this.sessions.values()].flatMap((session) => (session.snapshot().machine === machine ? [{ id: session.id, alive: session.alive }] : []));
+  }
+
+  /** A remote session's process cannot be stopped while its machine is offline: refused, rather than waiting for it. */
+  private checkStoppable(session: Session) {
+    const { machine } = session.snapshot();
+    if (machine && session.alive && !this.machineOnline(machine)) throw new Error(st.machines.actionOffline);
+  }
+
+  /** The daemon of a remote session's machine drops what it kept of it (its process is gone, or never was). */
+  private forgetOnMachine(id: string) {
+    const info = this.sessions.get(id)?.snapshot();
+    if (!info?.machine) return;
+    const link = this.deps.machines?.link(info.machine);
+    for (const sid of new Set([info.conversationId ?? info.id, info.id])) link?.send({ t: 'forget', sid });
   }
 
   /**
@@ -531,13 +705,33 @@ export class SessionManager {
       ? [{ name: entry.name, utilization: entry.utilization, resetsAt: typeof entry.resetsAt === 'number' ? entry.resetsAt : null }] : []));
     return { fiveHour: raw.fiveHour, resetsAt, windows };
   }
-  /** The folder a session works in, or null when there is no such session. */
-  folderOf(id: string): string | null { return this.sessions.get(id)?.snapshot().cwd ?? null; }
+  /** The folder of this computer a session works in; null when there is no such session, or it runs on a remote machine. */
+  folderOf(id: string): string | null {
+    const info = this.sessions.get(id)?.snapshot();
+    return info && !info.machine ? info.cwd : null;
+  }
+
+  /** The session, once sure it has `feature`: one of a remote machine lacks what reads or runs something in its folder here. */
+  private local(id: string, feature: RemoteFeature): Session {
+    const session = this.session(id);
+    requireFeature(session.snapshot(), feature);
+    return session;
+  }
+
+  /** Throws for a session of a remote machine without `feature`, as every handler touching a session's folder here asks first. */
+  requireLocal(id: string, feature: RemoteFeature) { this.local(id, feature); }
+
+  /** The real folder a session works in on this computer, as long as it stays among the allowed ones; throws otherwise, or for a remote session without `feature`. */
+  localFolder(id: string, feature: RemoteFeature): string {
+    const root = resolveAllowedDirectory(this.local(id, feature).snapshot().cwd, this.roots());
+    if (!root) throw new Error(st.files.outside);
+    return root;
+  }
   directories(): string[] { return listProjectDirectories(this.deps.config.roots); }
 
   /** What a session changed in its files (see changes.ts). */
   changes(id: string): Promise<SessionChanges> {
-    const { cwd, conversationId, worktree } = this.session(id).snapshot();
+    const { cwd, conversationId, worktree } = this.local(id, 'changes').snapshot();
     return sessionChanges(cwd, conversationId ?? id, (directory) => resolveAllowedDirectory(directory, this.roots()) !== null, this.deps.home, worktree?.base);
   }
 
@@ -568,7 +762,7 @@ export class SessionManager {
    * (`follow`) to the one answered is asked with the exchange so far: each side question is a fork that remembers none.
    */
   aside(id: string, question: string, follow = false) {
-    const info = this.session(id).snapshot();
+    const info = this.local(id, 'aside').snapshot();
     if (!this.deps.askAside) throw new Error(st.sessions.claudeMissing);
     const cwd = resolveAllowedDirectory(info.cwd, this.roots());
     if (!cwd) throw new Error(st.sessions.folderGone);
@@ -641,7 +835,7 @@ export class SessionManager {
   private async probeAll() {
     if (!this.deps.probeCatalog) return;
     await this.probeFolder(os.homedir(), true, true);
-    const folders = new Map([...this.sessions.values()].map((session) => [session.snapshot().cwd, !!session.snapshot().untrusted]));
+    const folders = new Map([...this.sessions.values()].flatMap((session) => (session.snapshot().machine ? [] : [[session.snapshot().cwd, !!session.snapshot().untrusted] as const])));
     for (const [cwd, untrusted] of folders) await this.probeFolder(cwd, untrusted);
   }
 
@@ -680,14 +874,17 @@ export class SessionManager {
    */
   async create(options: SessionOptions, started: { trigger?: TriggerTag; role?: string; allowedTools?: string[]; restrict?: TriggerRestrict; remote?: boolean; caps?: { cost: number; minutes: number }; accountsBrowser?: AccountsBrowser; spawned?: boolean } = {}): Promise<SessionInfo> {
     if (this.stopping) throw new Error(st.sessions.stoppingNoCreate);
-    if (!this.deps.spawnProcess) throw new Error(st.sessions.claudeMissing);
-    const cwd = resolveAllowedDirectory(options.cwd, this.roots());
+    if (!options.machine && !this.deps.spawnProcess) throw new Error(st.sessions.claudeMissing);
+    const there = options.machine ? await this.remoteFolder(options.machine, options, started) : null;
+    const cwd = there ? there.cwd : resolveAllowedDirectory(options.cwd, this.roots());
     if (!cwd) throw new Error(st.sessions.outsideRoots);
-    // a folder running code of its own (hooks, MCP servers, settings) needs the user's word once (see trust.ts)
-    const code = folderCode(cwd);
-    const trusted = !runsCode(code) || trustedInClaudeCode(cwd, this.deps.home) || this.trusted.has(cwd);
+    // a folder running code of its own (hooks, MCP servers, settings) needs the user's word once (see trust.ts); a remote
+    // folder's is kept under a key of its own, the same path here being another folder
+    const code = there ? there.code : folderCode(cwd);
+    const trustKey = options.machine ? `machine:${options.machine}:${cwd}` : cwd;
+    const trusted = !runsCode(code) || (there ? there.trustedThere : trustedInClaudeCode(cwd, this.deps.home)) || this.trusted.has(trustKey);
     if (!trusted && !options.trust) throw new TrustNeeded(cwd, code);
-    if (!trusted && options.trust === 'folder') await this.trusted.add(cwd);
+    if (!trusted && options.trust === 'folder') await this.trusted.add(trustKey);
     if (options.resumeId && this.sessions.has(options.resumeId)) throw new Error(st.sessions.alreadyOpen);
     const taken = new Set([...this.sessions.values()].map((session) => session.snapshot().name));
     // one of Claude Desktop's, kept under the key of a worktree of the folder: its custom title is not a name
@@ -699,6 +896,7 @@ export class SessionManager {
     const name = options.name?.trim().slice(0, MAX_NAME) || formerName || pickSessionName(taken);
     // a resumed conversation keeps its id: the session goes on with it through --resume
     const info = newSessionInfo({ id: options.resumeId ?? randomUUID(), name, cwd, model: options.model ?? '', permissionMode: options.permissionMode ?? DEFAULT_PERMISSION_MODE }, this.now());
+    if (options.machine) info.machine = options.machine;
     if (options.resumeId) info.resumable = true;
     if (formerName) info.introducedAs = formerName;
     const formerTags = resumeId && this.conversationTags.get(resumeId);
@@ -711,7 +909,7 @@ export class SessionManager {
     if (!trusted && options.trust === 'restricted') info.untrusted = true;
     // the project of its keys (server/vault.ts), read now from the folder the user chose and kept: never read again from
     // files its agent could write (one naming another repository); its worktrees are of the same repository
-    info.project = projectOf(cwd);
+    if (!options.machine) info.project = projectOf(cwd);
     if (started.spawned) info.spawned = true;
     if (started.trigger) info.trigger = started.trigger;
     if (started.role) info.role = started.role;
@@ -726,7 +924,7 @@ export class SessionManager {
     if (!options.resumeId) this.awaitingTag.add(info.id);
     this.deps.broadcast({ t: 'session', session: session.snapshot() });
     this.save();
-    if (!this.folderCommands.has(cwd)) void this.probeFolder(cwd, !!info.untrusted);
+    if (!options.machine && !this.folderCommands.has(cwd)) void this.probeFolder(cwd, !!info.untrusted);
     if (options.resumeId) {
       const found = (await listConversations(cwd, new Set(), this.deps.home)).find((conversation) => conversation.id === options.resumeId);
       session.showHistory(found?.title ?? st.sessions.untitledConversation, restored ? [] : await lastExchanges(cwd, options.resumeId, 8, this.deps.home));
@@ -764,6 +962,25 @@ export class SessionManager {
     return session.snapshot();
   }
 
+  /**
+   * The folder of a new session on a remote machine, resolved there inside its roots, and what it would run of its own
+   * (its settings files, read there: untrusted text, see folderCodeFrom). What it does not have yet is refused first.
+   */
+  private async remoteFolder(id: string, options: SessionOptions, started: { role?: string }): Promise<{ cwd: string; code: FolderCode; trustedThere: boolean }> {
+    const machine = this.deps.machines?.machine(id);
+    if (!machine) throw new Error(st.machines.unknown);
+    if (options.isolate) requireFeature(options, 'worktree');
+    if (options.resumeId) requireFeature(options, 'resume');
+    if (options.files?.length) requireFeature(options, 'uploads');
+    if (started.role) requireFeature(options, 'roles');
+    const link = this.deps.machines?.link(id);
+    if (link?.state.state !== 'online') throw new Error(st.machines.offline);
+    const cwd = await link.rpc('resolveDir', { path: options.cwd, roots: machine.roots });
+    if (!cwd) throw new Error(st.sessions.outsideRoots);
+    const files = await link.rpc('trustFiles', { cwd });
+    return { cwd, code: folderCodeFrom(files), trustedThere: files.trustedInClaudeCode };
+  }
+
   /** A trigger's run in Remote Control, so that it can be followed and answered from the phone. */
   private remoteOn(session: Session) {
     if (!this.sessions.has(session.snapshot().id)) return;
@@ -775,7 +992,7 @@ export class SessionManager {
    * resumes its conversation on the next one). One at work, asking something or keeping its process is left alone.
    */
   private makeRoom(starting: string) {
-    const waiting = [...this.sessions.values()].filter((session) => session.alive && !session.leaving && session.snapshot().id !== starting);
+    const waiting = [...this.sessions.values()].filter((session) => livesHere(session) && session.snapshot().id !== starting);
     waiting.sort((a, b) => a.snapshot().stateSince - b.snapshot().stateSince);
     for (const session of waiting) if (session.release(st.sessions.stopped.forRoom)) return;
   }
@@ -915,7 +1132,7 @@ export class SessionManager {
   /** Looks again at what git says the session's folder holds that is not committed or not pushed; never in a folder not trusted, whose git config could run code. */
   private async refreshGit(id: string) {
     const info = this.sessions.get(id)?.snapshot();
-    if (!info || info.untrusted) return;
+    if (!info || info.untrusted || !remoteHas(info.machine, 'git')) return;
     const read = (this.gitReads.get(id) ?? 0) + 1;
     this.gitReads.set(id, read);
     const git = await (this.deps.readGit ?? readGitPending)(info.cwd);
@@ -925,7 +1142,7 @@ export class SessionManager {
   private isBusy(info: SessionInfo) { return info.state === 'starting' || info.state === 'work' || info.state === 'perm' || !!info.background; }
 
   private isolated(id: string): { session: Session; info: SessionInfo; worktree: WorktreeInfo } {
-    const session = this.session(id);
+    const session = this.local(id, 'worktree');
     const info = session.snapshot();
     if (!info.worktree) throw new Error(st.worktree.notIsolated);
     return { session, info, worktree: info.worktree };
@@ -1120,7 +1337,7 @@ export class SessionManager {
    */
   async duplicate(id: string, name?: string): Promise<SessionInfo> {
     if (this.stopping) throw new Error(st.sessions.stoppingNoCreate);
-    const source = this.session(id).snapshot();
+    const source = this.local(id, 'duplicate').snapshot();
     if (!source.resumable) throw new Error(st.sessions.nothingToDuplicate);
     const conversation = source.conversationId ?? source.id;
     const taken = new Set([...this.sessions.values()].map((session) => session.snapshot().name));
@@ -1141,7 +1358,7 @@ export class SessionManager {
   }
 
   send(id: string, text: string, images?: readonly ImageUpload[], files?: readonly string[]) {
-    const session = this.session(id);
+    const session = files?.length ? this.local(id, 'uploads') : this.session(id);
     // writing to the session again moves on from a failed merge: its card would stay over the new work
     const worktree = session.snapshot().worktree;
     if (worktree?.merge?.step === 'failed') session.setWorktree({ ...worktree, merge: undefined });
@@ -1167,7 +1384,7 @@ export class SessionManager {
   }
   answer(id: string, requestId: string, decision: PermissionDecision) { this.session(id).answer(requestId, decision); }
   reply(id: string, requestId: string, answers: Record<string, string>) { this.session(id).reply(requestId, answers); }
-  askSecrets(id: string, names: string[], why: string, keys?: KeysCard) { return this.session(id).askSecrets(names, why, keys); }
+  askSecrets(id: string, names: string[], why: string, keys?: KeysCard) { return this.local(id, 'secrets').askSecrets(names, why, keys); }
 
   /** Where a session stands for the vault (server/secrets.ts KeyPlace), but its project: null for an unknown one. */
   placeOf(id: string) { return this.sessions.get(id)?.keyPlace ?? null; }
@@ -1177,7 +1394,7 @@ export class SessionManager {
    * they handed over (`consent`): the names kept.
    */
   giveSecrets(id: string, requestId: string | undefined, entries: readonly SecretEntry[], consent?: KeyConsent): string[] {
-    const session = this.session(id);
+    const session = this.local(id, 'secrets');
     const kept = this.deps.secrets?.store.give(id, entries, consent) ?? [];
     if (!kept.length) throw new Error(st.sessions.noSecret);
     if (requestId) session.secretsGiven(requestId);
@@ -1185,7 +1402,7 @@ export class SessionManager {
   }
 
   forgetSecrets(id: string, names?: readonly string[]) {
-    this.session(id);
+    this.local(id, 'secrets');
     if (!names) this.deps.secrets?.store.drop(id);
     else for (const name of names) this.deps.secrets?.store.drop(id, name);
   }
@@ -1195,7 +1412,12 @@ export class SessionManager {
   interrupt(id: string) { this.session(id).interrupt(); }
   unqueue(id: string, queueId: string) { this.session(id).unqueue(queueId); }
   sendNow(id: string) { this.session(id).sendNow(); }
-  close(id: string) { return this.session(id).close(); }
+  /** Closes a session; a remote machine's daemon then drops what it kept of it. */
+  async close(id: string) {
+    const session = this.session(id);
+    this.checkStoppable(session);
+    await session.close();
+  }
   finishAfterTurn(id: string, quiet = false) { this.session(id).finishAfterTurn(quiet); }
   /** finish_run said the session's last turn had nothing for the user (false for an unknown session) */
   finishesQuietly(id: string) { return this.sessions.get(id)?.finishesQuietly ?? false; }
@@ -1210,10 +1432,14 @@ export class SessionManager {
   setTags(id: string, tags: readonly string[]) { this.session(id).setTags(tags); }
   setPending(id: string, items: readonly unknown[]): string[] { return this.session(id).setPending(items); }
   dismissPending(id: string, itemId: string) { this.session(id).dismissPending(itemId); }
-  rest(id: string) { return this.session(id).rest(); }
+  async rest(id: string) {
+    const session = this.session(id);
+    this.checkStoppable(session);
+    await session.rest();
+  }
   remoteControl(id: string, enabled: boolean) { return this.session(id).setRemote(enabled); }
   inspect(id: string, view: InspectView) { return this.session(id).inspect(view); }
-  shell(id: string, command: string) { return this.session(id).shell(command); }
+  shell(id: string, command: string) { return this.local(id, 'shell').shell(command); }
   stopShell(id: string, shellId: string) { this.session(id).stopShell(shellId); }
   stopTask(id: string, taskId: string) { return this.session(id).stopTask(taskId); }
   mcpAction(id: string, server: string, action: McpAction) { return this.session(id).mcpAction(server, action); }
@@ -1226,6 +1452,7 @@ export class SessionManager {
    */
   async forget(id: string, branch?: 'merge' | 'keep' | 'discard'): Promise<void> {
     const session = this.session(id);
+    this.checkStoppable(session);
     this.deps.secrets?.store.drop(id);
     const worktree = session.snapshot().worktree;
     if (worktree && branch === 'merge') return this.mergeBranch(id, true);
@@ -1235,8 +1462,12 @@ export class SessionManager {
       session.hold();
     }
     try {
+      // closing tells its machine to forget it (onClosed); one already without a process is told here
       if (session.alive) await session.close();
-      else await session.stopShells();
+      else {
+        await session.stopShells();
+        this.forgetOnMachine(id);
+      }
       if (worktree) await this.switchOffBranch(session, worktree, branch === 'discard');
     } catch (error) {
       if (worktree) session.finishPreparing(false);
@@ -1302,12 +1533,20 @@ export class SessionManager {
     this.saveTimer.unref();
   }
 
-  private async saveNow() {
-    // a unique temporary name: a timer save and the shutdown save may overlap, and each rename must publish a complete file
+  private saveNow(): Promise<void> {
+    this.saving = this.saving.then(() => this.writeState());
+    return this.saving;
+  }
+
+  private async writeState() {
+    // a unique temporary name: each rename must publish a complete file
     const temporary = `${this.stateFile}.${randomUUID()}.tmp`;
+    // the remote processes' lines this file keeps: their daemons may drop them once it is written, not before
+    const kept = [...this.sessions.values()].flatMap((session) => session.remoteKept() ?? []);
     try {
       await writeFile(temporary, JSON.stringify({ version: 1, sessions: this.list(), commands: this.commands, quota: this.quota }), { mode: 0o600 });
       await rename(temporary, this.stateFile);
+      for (const done of kept) done();
     } catch (error) {
       this.deps.log('cannot save sessions.json', error);
       await rm(temporary, { force: true }).catch(() => {});
@@ -1345,8 +1584,10 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
   const cwd = asString(raw.cwd);
   const state = asString(raw.state);
   if (!/^[\w-]{1,100}$/.test(id) || !cwd || !STATES.has(state)) return null;
+  const machine = MACHINE_ID.test(asString(raw.machine)) ? asString(raw.machine) : undefined;
   return {
     id, cwd, state: state as SessionInfo['state'], name: asString(raw.name, id.slice(0, 8)), model: asString(raw.model), activeModel: asString(raw.activeModel),
+    ...(machine ? { machine, ...(Number.isSafeInteger(raw.remoteSeq) && (raw.remoteSeq as number) > 0 ? { remoteSeq: raw.remoteSeq as number } : {}) } : {}),
     effort: (EFFORTS as readonly unknown[]).includes(raw.effort) ? raw.effort as Effort : undefined,
     ultracode: raw.ultracode === true || undefined,
     fastMode: raw.fastMode === true || undefined,

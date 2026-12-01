@@ -19,6 +19,8 @@ import type { BrowserAction, BrowserInput, MouseButton } from '../shared/browser
 import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
 import { CONVERSATION_ID } from './conversations.ts';
 import { asJson, asNumber, isJson } from './json.ts';
+import { MACHINE_HOST, MACHINE_ID, MACHINE_USER, type MachineNetwork } from '../shared/machines.ts';
+import { MAX_MACHINE_ROOTS } from './machines.ts';
 
 export const MAX_NAME = 40;
 const MAX_SEARCH = 100;
@@ -141,7 +143,35 @@ function parseOptions(raw: unknown): SessionOptions | null {
     if (base !== undefined && !isBranchName(base)) return null;
     result.isolate = base ? { base: base as string } : {};
   }
+  if (options.machine !== undefined) {
+    if (!isMachineId(options.machine)) return null;
+    result.machine = options.machine;
+  }
   return result;
+}
+
+const isMachineId = (value: unknown): value is string => typeof value === 'string' && MACHINE_ID.test(value);
+/** A machine's absolute folder ("/" first: the machines are Linux or macOS), as the page sends it. */
+const machinePath = (value: unknown): string | null => (typeof value === 'string' && value.length <= 4096 && value.startsWith('/') && !value.includes('\0') ? value : null);
+
+type MachineFields = Extract<ClientMessage, { t: 'machineUpdate' }>['changes'];
+
+/** A machine's fields as the form sends them, each one checked (MachineStore checks them again as a whole); null when one is off. */
+function parseMachineFields(raw: unknown, all: boolean): MachineFields | null {
+  if (!isJson(raw)) return null;
+  const fields: MachineFields = {};
+  const { name, host, port, user, network, roots } = raw;
+  if (name !== undefined) { if (typeof name !== 'string' || !name.trim() || name.length > 80) return null; fields.name = name; }
+  if (host !== undefined) { if (typeof host !== 'string' || host.length > 253 || !MACHINE_HOST.test(host)) return null; fields.host = host; }
+  if (port !== undefined) { if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) return null; fields.port = port; }
+  if (user !== undefined) { if (typeof user !== 'string' || !MACHINE_USER.test(user)) return null; fields.user = user; }
+  if (network !== undefined) { if (network !== 'lan' && network !== 'tailscale') return null; fields.network = network as MachineNetwork; }
+  if (roots !== undefined) {
+    if (!Array.isArray(roots) || roots.length > MAX_MACHINE_ROOTS || !roots.every((root) => machinePath(root) !== null)) return null;
+    fields.roots = roots as string[];
+  }
+  if (all && (fields.name === undefined || fields.host === undefined || fields.port === undefined || fields.user === undefined || fields.network === undefined)) return null;
+  return fields;
 }
 
 /**
@@ -185,6 +215,23 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
   if (!isJson(raw) || typeof raw.t !== 'string') return null;
   const sessionId = identifier(raw.sessionId);
   switch (raw.t) {
+    case 'machineAdd': {
+      const machine = parseMachineFields(raw.machine, true);
+      return machine ? { t: 'machineAdd', machine: machine as Extract<ClientMessage, { t: 'machineAdd' }>['machine'] } : null;
+    }
+    case 'machineUpdate': {
+      const changes = parseMachineFields(raw.changes, false);
+      return isMachineId(raw.id) && changes ? { t: 'machineUpdate', id: raw.id, changes } : null;
+    }
+    case 'machineSetup': case 'machineScan': case 'machineRemove':
+      return isMachineId(raw.id) ? { t: raw.t, id: raw.id } : null;
+    case 'machinePin':
+      return isMachineId(raw.id) && typeof raw.fingerprint === 'string' && /^SHA256:[A-Za-z0-9+/]{43}$/.test(raw.fingerprint) ? { t: 'machinePin', id: raw.id, fingerprint: raw.fingerprint } : null;
+    case 'machineDirs': {
+      const id = asNumber(raw.id, -1);
+      const folder = machinePath(raw.path);
+      return Number.isInteger(id) && id >= 0 && isMachineId(raw.machine) && folder ? { t: 'machineDirs', id, machine: raw.machine, path: folder } : null;
+    }
     case 'create': {
       const options = parseOptions(raw.options);
       return options ? { t: 'create', options } : null;

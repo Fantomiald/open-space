@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { allowPhone, checkUpgrade, createSecret, forgetPhone, hostAllowed, phoneModsHost, loopbackPolicy, parseRequestUrl, readCookie, readOrCreateSecret, secretsMatch, sessionCookie } from './security.ts';
+import { allowPhone, allowRelayHost, checkUpgrade, disallowRelayHost, createSecret, forgetPhone, hostAllowed, phoneModsHost, loopbackPolicy, parseRequestUrl, readCookie, readOrCreateSecret, secretsMatch, sessionCookie } from './security.ts';
 
 const fakeRequest = (headers: Record<string, string>) => ({ headers }) as unknown as IncomingMessage;
 const policy = loopbackPolicy([4848], 'secret-value');
@@ -107,5 +107,26 @@ describe('phone access', () => {
     assert.equal(phoneModsHost(phone, `${name}:8443`, 8443), null);
     assert.equal(checkUpgrade(phone, fakeRequest(headers)), 'bad-host');
     assert.equal(hostAllowed(phone, fakeRequest({ host: '127.0.0.1:4848' })), true);
+  });
+});
+
+describe('relayed requests of a remote machine', () => {
+  it('accepts their Host while a machine relays through it, never the Origin, and keeps the bridge’s own Host', () => {
+    const policy = loopbackPolicy([4848], 'secret-value');
+    const relayed = fakeRequest({ host: '127.0.0.1:4949' });
+    assert.equal(hostAllowed(policy, relayed), false);
+    // two machines whose daemons picked the same port: the Host stays until both are gone
+    allowRelayHost(policy, 4949);
+    allowRelayHost(policy, 4949);
+    assert.equal(hostAllowed(policy, relayed), true);
+    assert.equal(policy.allowedOrigins.has('http://127.0.0.1:4949'), false);
+    disallowRelayHost(policy, 4949);
+    assert.equal(hostAllowed(policy, relayed), true);
+    disallowRelayHost(policy, 4949);
+    assert.equal(hostAllowed(policy, relayed), false);
+    // a daemon relaying from the bridge's own port number never takes that Host away
+    allowRelayHost(policy, 4848);
+    disallowRelayHost(policy, 4848);
+    assert.equal(hostAllowed(policy, fakeRequest({ host: '127.0.0.1:4848' })), true);
   });
 });

@@ -23,6 +23,7 @@ import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-gr
 import { DASHBOARD_COLUMNS, DASHBOARD_ROW, MAX_DASHBOARD_NAME, MAX_DASHBOARDS, type Dashboard } from '../shared/dashboards.ts';
 import { MCP_SERVER_NAME, SWITCH_BROWSER, type Trigger, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
+import { resolveInside } from './paths.ts';
 import { MAX_PENDING } from '../shared/pending.ts';
 import { asArray, asJson, asString, isJson, type Json } from './json.ts';
 
@@ -86,15 +87,17 @@ export interface OpenSpaceApi {
   runTrigger: (id: string) => Promise<TriggerRun>;
   /** removes the trigger and its keys; false when there is no such trigger */
   deleteTrigger: (id: string) => Promise<boolean>;
-  /** starts a session like the page (crew name, trust rules); `remote`: Remote Control on */
-  startSession: (options: { cwd: string; prompt: string; name?: string; model?: string; permissionMode?: string; role?: string; remote: boolean }) => Promise<SessionInfo>;
+  /** starts a session like the page (crew name, trust rules); `remote`: Remote Control on; `machine`: on that remote machine, `cwd` being its own */
+  startSession: (options: { cwd: string; prompt: string; name?: string; model?: string; permissionMode?: string; role?: string; remote: boolean; machine?: string }) => Promise<SessionInfo>;
   addMember: (name: string, jobs: Job[]) => Promise<void>;
   crew: () => { name: string; jobs: Job[] }[];
   roles: (cwd: string) => Promise<AgentRole[]>;
   settings: () => Preferences;
   changeSettings: (changes: Json) => Promise<void>;
-  /** the folder of the calling session, for what is created without one */
+  /** the folder of the calling session, for what is created without one (never a remote machine's) */
   callerFolder: (caller: Caller) => string | null;
+  /** the remote machine the calling session runs on, null for one of this computer (shared/machines.ts) */
+  callerMachine: (caller: Caller) => string | null;
   sessions: () => SessionInfo[];
   /** what the session said last, '' when nothing yet */
   lastWords: (sessionId: string) => string;
@@ -126,8 +129,8 @@ export interface OpenSpaceApi {
   saveDashboards: (dashboards: Dashboard[]) => Promise<void>;
   /** puts the mod's folder in the Trash; false when there is no such mod */
   deleteMod: (id: string) => Promise<boolean>;
-  /** sends a file of an allowed folder to a bot's chat */
-  sendFile: (botId: string, file: string, caption: string) => Promise<void>;
+  /** sends a file of an allowed folder to a bot's chat; `remoteSession`: a file of that session's machine, read there (never on this disk) */
+  sendFile: (botId: string, file: string, caption: string, remoteSession?: string) => Promise<void>;
 }
 
 /** `for`: who is given it (everyone when absent). */
@@ -289,6 +292,27 @@ function chosenBot(api: OpenSpaceApi, name: unknown): { id: string } | { error: 
 
 const givenTo = (tool: Tool, caller: Caller) => !tool.for || tool.for.includes(audienceOf(caller));
 
+/**
+ * What reads or runs something on this computer (a folder, a role file, a trigger's or a mod's session here, a mod's
+ * folder, the user's Chrome): never for a session of a remote machine, whose paths are its machine's and which must not
+ * reach this disk through Open Space. send_file and create_session stay, on its own machine (see callTool).
+ */
+const LOCAL_ONLY: ReadonlySet<string> = new Set(['create_trigger', 'update_trigger', 'delete_trigger', 'run_trigger', 'list_roles', 'list_triggers', 'list_mods', 'create_mod', 'update_mod', 'delete_mod', SWITCH_BROWSER]);
+const refusedHere = (api: OpenSpaceApi, caller: Caller, name: string) => {
+  try { return LOCAL_ONLY.has(name) && api.callerMachine(caller) !== null; } catch { return true; }
+};
+
+/** The machine of a calling session, null for this computer. A session no longer known is refused, never taken for local. */
+export function machineOfCaller(known: readonly Pick<SessionInfo, 'id' | 'machine'>[], caller: Caller): string | null {
+  if (!('session' in caller)) return null;
+  const found = known.find((each) => each.id === caller.session);
+  if (!found) throw new Error(st.triggers.mcp.noSession(caller.session));
+  return found.machine ?? null;
+}
+
+/** A stored attachment name, as the file inside the attachments folder (what a messenger may send), or null. */
+export const storedAttachment = (folder: string, stored: string): string | null => resolveInside(folder, path.basename(stored));
+
 /** The tools a caller is given: a session never gets those that follow or answer the sessions. */
 export const toolsFor = (caller: Caller) => TOOLS.filter((each) => givenTo(each, caller)).map(({ for: _for, ...each }) => each);
 
@@ -306,6 +330,8 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
   const folder = () => asString(args.cwd) || api.callerFolder(caller) || '';
   const tool = TOOLS.find((each) => each.name === name);
   if (!tool || !givenTo(tool, caller)) return failure(st.triggers.mcp.unknownTool(name));
+  if (refusedHere(api, caller, name)) return failure(st.machines.unsupported);
+  const machine = api.callerMachine(caller);
   const sessionId = asString(args.sessionId);
   const session = () => {
     const found = api.sessions().find((each) => each.id === sessionId);
@@ -372,7 +398,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
     case 'send_file': {
       const bot = 'messenger' in caller ? { id: caller.messenger } : chosenBot(api, args.bot);
       if ('error' in bot) return failure(bot.error);
-      await api.sendFile(bot.id, asString(args.path), asString(args.caption).slice(0, 1000));
+      await api.sendFile(bot.id, asString(args.path), asString(args.caption).slice(0, 1000), machine && 'session' in caller ? caller.session : undefined);
       return text('sent');
     }
     case 'list_triggers': return text(api.triggers().map((trigger) => shown(api, trigger, api.lastRuns())));
@@ -400,8 +426,10 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       return run.outcome === 'started' || run.outcome === 'queued' ? text(run) : failure(run.error ?? run.outcome);
     }
     case 'create_session': {
+      // from a remote machine: on that machine only, in a folder it resolves inside its roots
+      const callerCwd = machine && 'session' in caller ? api.sessions().find((each) => each.id === caller.session)?.cwd ?? '' : '';
       const session = await api.startSession({
-        cwd: folder(), prompt: asString(args.prompt), remote: args.remote === true,
+        ...(machine ? { machine, cwd: asString(args.cwd) || callerCwd } : { cwd: folder() }), prompt: asString(args.prompt), remote: args.remote === true,
         ...(asString(args.name) ? { name: asString(args.name) } : {}), ...(asString(args.model) ? { model: asString(args.model) } : {}),
         ...(asString(args.permissionMode) ? { permissionMode: asString(args.permissionMode) } : {}), ...(asString(args.role) ? { role: asString(args.role) } : {}),
       });
@@ -495,7 +523,7 @@ async function answer(api: OpenSpaceApi, caller: Caller, message: unknown, versi
       });
     }
     case 'ping': return result(message.id, {});
-    case 'tools/list': return result(message.id, { tools: toolsFor(caller) });
+    case 'tools/list': return result(message.id, { tools: toolsFor(caller).filter((each) => !refusedHere(api, caller, each.name)) });
     case 'tools/call': {
       try {
         return result(message.id, await callTool(api, caller, asString(params.name), asJson(params.arguments)));

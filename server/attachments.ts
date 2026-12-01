@@ -36,11 +36,18 @@ export function saveAttachment(folder: string, image: ImageUpload): string {
 export function copyAttachment(folder: string, source: string): string | null {
   try {
     if (!statSync(source).isFile() || statSync(source).size > MAX_SENT_BYTES) return null;
-    const extension = path.extname(source).slice(1).toLowerCase();
-    return store(folder, readFileSync(source), /^[a-z0-9]{1,8}$/.test(extension) ? (extension === 'jpeg' ? 'jpg' : extension === 'htm' ? 'html' : extension) : 'bin');
+    return storeSent(folder, source, readFileSync(source));
   } catch {
     return null;
   }
+}
+
+/** Keeps the bytes of a file a session sent (read here, or on its remote machine), named by its content and the extension of `source`; null when too big. */
+export function storeSent(folder: string, source: string, bytes: Buffer): string | null {
+  if (bytes.length > MAX_SENT_BYTES) return null;
+  // the extension of either kind of path: a remote machine's is posix, whatever this computer is
+  const extension = path.posix.extname(source.replaceAll('\\', '/')).slice(1).toLowerCase();
+  return store(folder, bytes, /^[a-z0-9]{1,8}$/.test(extension) ? (extension === 'jpeg' ? 'jpg' : extension === 'htm' ? 'html' : extension) : 'bin');
 }
 
 function store(folder: string, bytes: Buffer, extension: string): string {
@@ -61,11 +68,12 @@ export interface PageBundle { page: string; files: Record<string, string> }
 
 /** Stores a page's files and the bundle naming them; returns the bundle's stored name, or null when no file could be read. */
 export function bundlePage(folder: string, page: string, sources: Readonly<Record<string, string>>): string | null {
-  const files: Record<string, string> = {};
-  for (const [published, source] of Object.entries(sources)) {
-    const stored = copyAttachment(folder, source);
-    if (stored) files[published] = stored;
-  }
+  return storeBundle(folder, page, Object.fromEntries(Object.entries(sources).map(([published, source]) => [published, copyAttachment(folder, source)])));
+}
+
+/** A page's bundle from its files already stored (by the path the page names them with; null: not kept); null when none was. */
+export function storeBundle(folder: string, page: string, stored: Readonly<Record<string, string | null>>): string | null {
+  const files = Object.fromEntries(Object.entries(stored).filter((entry): entry is [string, string] => entry[1] !== null));
   if (!Object.keys(files).length) return null;
   return store(folder, Buffer.from(JSON.stringify({ page, files } satisfies PageBundle)), BUNDLE_EXTENSION);
 }

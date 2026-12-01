@@ -100,6 +100,10 @@ A **mod** is a small window that a session codes for you from one sentence: "a m
 
 Each session gets its own Chromium browser, driven through Playwright. When it opens a page, a mini window shows it live: move it, resize it, click in it if the agent is stuck on a login, or open the full view in the thread (desktop 1920×1080 or mobile 390×844). For a broader check, four testers (`browser-tester-1` to `-4`) run four journeys at once, each in its own browser.
 
+## On another machine
+
+A session can run on another machine of yours, a Raspberry Pi or a home server, reachable on your local network or your tailnet. Add it in Settings › Machines, paste the command it gives in a terminal on that machine (Node 24 or later), compare the fingerprint shown, then pick its folders. Its sessions keep going while Open Space is off, and you find them again when it's back. The file explorer, the shell, worktrees and the browser don't work remotely yet.
+
 ## Your crew
 
 ![The Crew window: Léo, a green punk with a pink mohawk, a cyborg eye and a guitar on his back, with his birthday and his jobs](docs/images/crew.png)

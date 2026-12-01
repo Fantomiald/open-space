@@ -552,6 +552,20 @@ describe('Normalizer on pages Claude publishes (Artifact, as in the transcripts 
   });
 });
 
+describe('Normalizer on a page a remote machine\'s session publishes', () => {
+  it('resolves its files on the machine\'s POSIX paths, not this computer\'s', () => {
+    const published: Record<string, string>[] = [];
+    const normalizer = new Normalizer({
+      emit: () => {}, onInit: () => {}, onCommands: () => {}, onQuota: () => {}, onResult: () => {}, onRequest: () => {}, onCancel: () => {}, onPartial: () => {},
+      names: new Set(), onArtifact: (_who, artifact) => published.push(artifact.files), cwd: '/home/pi/code', paths: path.posix,
+    });
+    const url = 'https://claude.ai/artifact/abc123';
+    normalizer.handle({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'p1', name: 'Artifact', input: { file_path: 'site/index.html', root: 'site', files: { 'img/x.png': 'shots/x.png', 'a.css': '../a.css' } } }] } });
+    normalizer.handle({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'p1', content: 'ok' }] }, tool_use_result: { url, path: '/home/pi/code/site/index.html' } });
+    assert.deepEqual(published, [{ 'img/x.png': '/home/pi/code/site/shots/x.png', 'a.css': '/home/pi/code/a.css' }]);
+  });
+});
+
 describe('Normalizer on the context (as seen with 2.1.302)', () => {
   it('measures the context at each answer of the session’s own agent, the window at a turn’s end, and tells a compaction', () => {
     const contexts: { used?: number; max?: number }[] = [];

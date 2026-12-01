@@ -100,6 +100,10 @@ Les **dashboards** posent tes mods sur une grille de 12 colonnes, façon Grafana
 
 Chaque session a son propre navigateur Chromium, qu'elle pilote avec Playwright. Quand elle ouvre une page, une mini-fenêtre la montre en direct : déplace-la, redimensionne-la, clique dedans si l'agent bloque sur une connexion, ou ouvre la vue complète dans le fil (ordinateur 1920×1080 ou mobile 390×844). Pour un test plus large, quatre testeurs (`browser-tester-1` à `-4`) font quatre parcours en même temps, chacun dans son navigateur.
 
+## Sur une autre machine
+
+Une session peut tourner sur une autre machine à toi, un Raspberry Pi ou un serveur à la maison, joignable sur ton réseau local ou ton tailnet. Ajoute-la dans Réglages › Machines, colle la commande donnée dans un terminal de la machine (Node 24 ou plus), compare l'empreinte affichée, puis choisis ses dossiers. Ses sessions continuent quand Open Space est éteint, et tu les retrouves au retour. L'explorateur de fichiers, le shell, les worktrees et le navigateur ne marchent pas encore à distance.
+
 ## Ton équipe
 
 ![La fenêtre Équipe : Léo, punk à la peau verte, crête rose, œil cyborg et guitare dans le dos, avec son anniversaire et ses métiers](docs/images/crew.png)

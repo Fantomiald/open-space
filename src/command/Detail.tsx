@@ -1,4 +1,5 @@
 import { memo, use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { remoteHas } from '../../shared/machines.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { MAX_TAG, MAX_TAGS, parseTags, withoutTag } from '../../shared/tags.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
@@ -21,6 +22,7 @@ import { Composer, RemoteButton } from './Composer.tsx';
 import { INTERACTIVE, WindowDragContext } from './useWindowDrag.ts';
 import { Feed, type Subagent } from './Feed.tsx';
 import { FilesView } from './FilesView.tsx';
+import { MachineMark } from './MachineMark.tsx';
 import { SessionTabs } from './SessionTabs.tsx';
 import { BranchIcon, CloseIcon, DuplicateIcon, FolderIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PencilIcon, PhoneIcon, PlusIcon, PopOutIcon, PowerIcon, RestIcon, SearchIcon, TagIcon, TerminalIcon } from './Icons.tsx';
 import { OutControls } from './OutControls.tsx';
@@ -67,11 +69,11 @@ function SessionMenu({ session, searchOpen, onSearch, onKeys, onRest, onSwitchOf
           {!session.remote && (
             <button type="button" role="menuitem" title={t.session.remote.off} onClick={pick(() => send({ t: 'remoteControl', sessionId: session.id, enabled: true }))}><PhoneIcon />{words.remote}</button>
           )}
-          {session.resumable && (
+          {session.resumable && remoteHas(session.machine, 'duplicate') && (
             <button type="button" role="menuitem" title={words.duplicateTitle} onClick={pick(() => useSessions.getState().duplicateSession(session.id))}><DuplicateIcon />{words.duplicate}</button>
           )}
-          <button type="button" role="menuitem" title={words.keysTitle} onClick={pick(onKeys)}><KeyIcon />{words.keys}</button>
-          <button type="button" role="menuitem" title={words.terminalHereTitle} onClick={pick(() => useSessions.getState().openTerminal(session.id))}><TerminalIcon />{words.terminalHere}</button>
+          {remoteHas(session.machine, 'secrets') && <button type="button" role="menuitem" title={words.keysTitle} onClick={pick(onKeys)}><KeyIcon />{words.keys}</button>}
+          {remoteHas(session.machine, 'terminal') && <button type="button" role="menuitem" title={words.terminalHereTitle} onClick={pick(() => useSessions.getState().openTerminal(session.id))}><TerminalIcon />{words.terminalHere}</button>}
           {!session.resting && <button type="button" role="menuitem" title={words.restTitle} onClick={pick(onRest)}><RestIcon />{words.rest}</button>}
           <button type="button" role="menuitem" data-variant="danger" title={words.switchOffTitle} onClick={pick(onSwitchOff)}><PowerIcon />{words.switchOff}</button>
         </div>
@@ -121,11 +123,12 @@ export const Detail = memo(function Detail({ sessionId, detached = false }: { se
   const showPanel = useSessions((s) => s.showPanel);
   // what it changed, asked again at the end of each of its turns and when a sub-agent comes or goes
   const turns = session?.turns, helpers = session?.subagents.length, isolated = !!session?.worktree;
+  const hasChanges = remoteHas(session?.machine, 'changes');
   useEffect(() => {
-    if (live && turns !== undefined) send({ t: 'changes', sessionId });
+    if (live && turns !== undefined && hasChanges) send({ t: 'changes', sessionId });
     // a branch may change outside its turns too (a commit from the terminal): looked at again when the window opens
     if (live && isolated) send({ t: 'branch', sessionId, action: 'refresh' });
-  }, [sessionId, live, turns, helpers, isolated, send]);
+  }, [sessionId, live, turns, helpers, isolated, hasChanges, send]);
   const openBranches = useSessions((s) => s.openBranches);
   // its project beside its name, while the header shows them all (and they are several), unless it is the default folder
   const { projects, project } = useProjects();
@@ -143,7 +146,7 @@ export const Detail = memo(function Detail({ sessionId, detached = false }: { se
   const [agent, setAgent] = useState<string | null>(null);
   // the pictures of the next message: dropped anywhere on the panel, pasted or picked in the composer (App keys the
   // panel by session, so another session starts without them)
-  const attachments = useAttachments();
+  const attachments = useAttachments(!remoteHas(session?.machine, 'uploads'));
   if (!session) return null;
 
   const back = () => showPanel('thread');
@@ -201,6 +204,7 @@ export const Detail = memo(function Detail({ sessionId, detached = false }: { se
                 : <button type="button" className="cp-tag cp-detail__title-tag" data-empty="true" title={t.session.detail.addTag} onClick={() => setEditing('tags')}><TagIcon />{t.session.detail.tagShort}</button>}
             </h2>
           )}
+          <MachineMark session={session} />
           {projectChip && <span className="cp-detail__project" title={projectOf(session)}><FolderIcon />{projectChip}</span>}
           <StateBadge session={session} kind={attentionKind(session, seen)} />
           <div className="cp-detail__controls">
@@ -240,7 +244,7 @@ export const Detail = memo(function Detail({ sessionId, detached = false }: { se
             <button type="button" className="cp-tag" title={t.session.detail.keysTitle} onClick={() => openSecrets(session.id)}><KeyIcon />{t.session.detail.keysHeld(session.secrets.length)}</button>
           )}
           {session.context && <ContextChip context={session.context} onOpen={() => showPanel('context')} />}
-          {changes && changes.files.length > 0 && (
+          {hasChanges && changes && changes.files.length > 0 && (
             <button
               type="button" className="cp-changes-chip" aria-pressed={panelView === 'changes'} title={t.session.detail.changesTitle}
               onClick={() => showPanel(panelView === 'changes' ? 'thread' : 'changes')}

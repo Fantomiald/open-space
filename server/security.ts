@@ -58,6 +58,35 @@ export function forgetPhone(policy: AccessPolicy, name: string) {
   policy.allowedOrigins.delete(`https://${name}`);
 }
 
+/** How many connected machines relay through each Host (two daemons may pick the same port), by policy. */
+const relayHosts = new WeakMap<AccessPolicy, Map<string, number>>();
+
+/**
+ * Lets in the requests a remote machine's daemon relays to this bridge (server/machine-link.ts): its sessions reach the
+ * open-space MCP server at 127.0.0.1:<relayPort> on the machine, so that is their Host. Only the Host: the MCP routes
+ * ask for no Origin, and everything else still needs the cookie. A Host the policy had already (this bridge's own
+ * port) is never taken back by disallowRelayHost.
+ */
+export function allowRelayHost(policy: AccessPolicy, port: number) {
+  const host = `127.0.0.1:${port}`;
+  const counts = relayHosts.get(policy) ?? new Map<string, number>();
+  relayHosts.set(policy, counts);
+  const count = counts.get(host);
+  if (count === undefined && policy.allowedHosts.has(host)) return;
+  counts.set(host, (count ?? 0) + 1);
+  policy.allowedHosts.add(host);
+}
+
+export function disallowRelayHost(policy: AccessPolicy, port: number) {
+  const host = `127.0.0.1:${port}`;
+  const counts = relayHosts.get(policy);
+  const count = counts?.get(host);
+  if (!counts || !count) return;
+  if (count > 1) { counts.set(host, count - 1); return; }
+  counts.delete(host);
+  policy.allowedHosts.delete(host);
+}
+
 /** The phone's name when `host` is its mods address (<name>:8443, see allowPhone), else null. */
 export function phoneModsHost(policy: AccessPolicy, host: string, modsPort: number): string | null {
   const suffix = `:${modsPort}`;
