@@ -1,5 +1,9 @@
 # Versions
 
+## 1.37.7
+
+- Telegram : un lien qu'une session écrit `[libellé](https://…)` arrive comme son libellé, qu'on touche pour l'ouvrir, au lieu des crochets et de l'adresse entière. Les adresses nues restent cliquables. (PR #84 de JbPons)
+
 ## 1.37.6
 
 - Automates : ton propre lancement (« Lancer maintenant », /run sur Telegram, bouton ↻ d’un mod) part toujours, même si le run d’avant travaille encore ; l’horloge attend que les deux aient fini.
