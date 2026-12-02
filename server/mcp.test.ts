@@ -66,6 +66,7 @@ function fakeApi() {
     finish: (id, quiet) => { done.push(`finish ${id}${quiet ? ' quiet' : ''}`); },
     switchBrowser: (id, browser) => { done.push(`browser ${id} ${browser}`); return browser === 'shared' ? 'same' : 'switching'; },
     sendFile: async (bot, file) => { done.push(`file ${bot} ${file}`); },
+    setBotModel: (bot, model) => { done.push(`model ${bot} ${model}`); },
     bots: () => [{ id: 'bot00001', name: 'iMD', username: 'imd_juyin_bot' }],
     mods: () => mods,
     modGuide: () => '# the rules',
@@ -108,7 +109,7 @@ describe('the open-space MCP server', () => {
   it('lets the external program alone follow the sessions and answer them, never a request for keys', async () => {
     const { api, done } = fakeApi();
     const external = (await call(api, 'tools/list', {}, EXTERNAL)).result!.tools as { name: string }[];
-    assert.equal(external.length, TOOLS.length - 5, 'all but send_file, for a chat, and what a session does to itself');
+    assert.equal(external.length, TOOLS.length - 6, 'all but send_file and set_model, for a chat, and what a session does to itself');
     assert.ok(external.every((each) => !('for' in each)));
     assert.ok(!toolsFor(S1).some((each) => ['list_sessions', 'send_message', 'answer_permission', 'stop_session'].includes(each.name)));
     assert.equal((await tool(api, 'answer_permission', { sessionId: 's5', requestId: 'r1', decision: 'allow' })).isError, true, 'a session cannot approve');
@@ -151,6 +152,18 @@ describe('the open-space MCP server', () => {
     await tool(api, 'send_file', { path: '/work/app/a.png', bot: '@imd_juyin_bot' }, S1);
     assert.match((await tool(api, 'send_file', { path: '/work/app/a.png', bot: 'Perso' }, S1)).text, /iMD/, 'an unknown bot names the known ones');
     assert.deepEqual(done, ['remote s5 true', 'file bot00001 /work/app/shot.png', 'file bot00001 /work/app/report.pdf', 'file bot00001 /work/app/a.png'], 'a session sends to the only bot, or the one named');
+  });
+
+  it('lets a messenger\'s agent change its own model, and no one else', async () => {
+    const { api, done } = fakeApi();
+    assert.ok(toolsFor(BOT).some((each) => each.name === 'set_model'));
+    assert.ok(!toolsFor(S1).some((each) => each.name === 'set_model'));
+    assert.ok(!toolsFor(EXTERNAL).some((each) => each.name === 'set_model'));
+    assert.equal((await tool(api, 'set_model', { model: 'opus' }, BOT)).isError, false);
+    assert.equal((await tool(api, 'set_model', { model: 'gpt-5' }, BOT)).isError, true);
+    assert.equal((await tool(api, 'set_model', {}, BOT)).isError, true);
+    assert.equal((await tool(api, 'set_model', { model: 'sonnet' }, S1)).isError, true);
+    assert.deepEqual(done, ['model bot00001 opus']);
   });
 
   it('lets a session switch its own browser, never a trigger\'s', async () => {

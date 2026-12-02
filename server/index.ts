@@ -460,6 +460,7 @@ const mcpApi: OpenSpaceApi = {
     if (!found || HIDDEN_FILES.includes(found) || !statSync(found).isFile()) throw new Error(st.messengers.fileRefused);
     await messengers.sendFile(botId, found, caption);
   },
+  setBotModel: (botId, model) => messengers.setModel(botId, model),
 };
 
 

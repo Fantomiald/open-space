@@ -251,6 +251,7 @@ export const en: ServerDictionary = {
       finishing: 'The session will close at the end of this turn.',
       finishingQuietly: 'The session will close at the end of this turn, and the bots will not be told it finished.',
       unknownBrowser: 'Unknown browser: "chrome" or "shared".',
+      unknownModel: 'Unknown model: "haiku", "sonnet" or "opus".',
       sameBrowser: 'Your session already has this browser: go on.',
       switchingBrowser: 'Done. End your turn now, without doing anything else: Open Space relaunches your session with that browser and sends you a message to go on.',
     },

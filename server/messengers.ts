@@ -235,6 +235,15 @@ export class Messengers {
     this.deps.onChange();
   }
 
+  /** Its agent's model from its next message on (set_model): changed in place, so that a turn under way keeps its conversation. */
+  setModel(botId: string, model: string) {
+    const bot = this.bots.find((each) => each.id === botId);
+    if (!bot || bot.model === model) return;
+    bot.model = model;
+    this.write();
+    this.deps.onChange();
+  }
+
   /** Sends a file to a bot's chat (its agent's send_file). */
   async sendFile(botId: string, file: string, caption: string) {
     const bot = this.bots.find((each) => each.id === botId);

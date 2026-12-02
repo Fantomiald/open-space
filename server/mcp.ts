@@ -24,6 +24,7 @@ import { DASHBOARD_COLUMNS, DASHBOARD_ROW, MAX_DASHBOARD_NAME, MAX_DASHBOARDS, t
 import { MCP_SERVER_NAME, SWITCH_BROWSER, type Trigger, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
 import { MAX_PENDING } from '../shared/pending.ts';
+import { MESSENGER_MODELS } from '../shared/messengers.ts';
 import { asArray, asJson, asString, isJson, type Json } from './json.ts';
 
 /** The protocol versions known; another asked for gets the newest. */
@@ -128,6 +129,8 @@ export interface OpenSpaceApi {
   deleteMod: (id: string) => Promise<boolean>;
   /** sends a file of an allowed folder to a bot's chat */
   sendFile: (botId: string, file: string, caption: string) => Promise<void>;
+  /** the model a bot's agent answers with from its next message on, its conversation kept */
+  setBotModel: (botId: string, model: string) => void;
 }
 
 /** `for`: who is given it (everyone when absent). */
@@ -224,6 +227,12 @@ export const TOOLS: Tool[] = [
     name: 'send_file', for: ['session', 'messenger'],
     description: 'Sends a file to the user\'s chat (a screenshot, a video, a PDF) right now: its absolute path, inside the folders Open Space allows or a file a session sent. For a one-off "send me this on Telegram"; never make a trigger for it.',
     inputSchema: { type: 'object', properties: { path: { type: 'string' }, caption: { type: 'string' }, bot: { type: 'string', description: 'From a session: the bot, by name or @username (the user\'s bots, Connections page in Open Space); optional when there is only one; with several and none given by the user, ask them which' } }, required: ['path'] },
+    annotations: write,
+  },
+  {
+    name: 'set_model', for: ['messenger'],
+    description: 'Changes the model you answer with, when the user asks for it: haiku (quick), sonnet or opus (the most capable). It applies from the user\'s next message on; this conversation goes on.',
+    inputSchema: { type: 'object', properties: { model: { type: 'string', enum: [...MESSENGER_MODELS] } }, required: ['model'] },
     annotations: write,
   },
   { name: 'list_mods', description: 'Lists the Open Space mods: small windows the user\'s agents make (a page in a folder), with their id, name and folder.', inputSchema: { type: 'object', properties: {} }, annotations: read },
@@ -374,6 +383,13 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if ('error' in bot) return failure(bot.error);
       await api.sendFile(bot.id, asString(args.path), asString(args.caption).slice(0, 1000));
       return text('sent');
+    }
+    case 'set_model': {
+      if (!('messenger' in caller)) return failure(st.triggers.mcp.unknownTool(name));
+      const model = MESSENGER_MODELS.find((known) => known === args.model);
+      if (!model) return failure(st.triggers.mcp.unknownModel);
+      api.setBotModel(caller.messenger, model);
+      return text(`${model} from the next message on`);
     }
     case 'list_triggers': return text(api.triggers().map((trigger) => shown(api, trigger, api.lastRuns())));
     case 'create_trigger': case 'update_trigger': {

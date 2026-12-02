@@ -39,6 +39,8 @@ export const MAX_MESSENGER_NAME = 40;
 export const TELEGRAM_TOKEN = /^\d{5,16}:[\w-]{30,80}$/;
 /** The agent's model by default: quick and cheap, enough to understand a request and call Open Space's tools. */
 export const MESSENGER_MODEL = 'haiku';
+/** The models its agent switches to when asked (set_model). */
+export const MESSENGER_MODELS = ['haiku', 'sonnet', 'opus'] as const;
 const MODEL_NAME = /^[\w.[\]-]{0,80}$/;
 
 export type MessengerError = 'token' | 'model' | 'tooMany' | 'unknown';
