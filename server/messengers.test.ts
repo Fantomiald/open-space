@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -294,6 +294,44 @@ describe('the chat bots', () => {
     assert.equal(args[args.indexOf('--model') + 1], 'haiku');
     assert.ok(args.includes('--strict-mcp-config'));
     assert.ok(args[args.indexOf('--disallowedTools') + 1]!.includes('Read(//data/secret)'));
+  });
+});
+
+describe('the agent changing its model', () => {
+  it('answers with the new model from the next message on, its conversation kept, even when changed on the first one', async () => {
+    const fake = fakeTelegram();
+    const asked: { model: string; conversation: string | null }[] = [];
+    const file = path.join(base, 'messengers-model.json');
+    let messengers: Messengers;
+    messengers = new Messengers({
+      file, api: fake.api,
+      sessions: () => [], events: () => [], lastWords: () => '', triggers: () => [],
+      answer: () => {}, reply: () => {}, send: () => {}, interrupt: () => {}, remote: () => {}, fire: async () => { throw new Error('unused'); },
+      startSession: async () => { throw new Error('unused'); }, folders: () => [], saveUpload: (name) => name, attachment: () => null,
+      agent: async (bot, text, conversation) => {
+        asked.push({ model: bot.model, conversation });
+        // its set_model, called during its turn
+        if (text === 'passe sur opus') messengers.setModel(bot.id, 'opus');
+        return { text: 'ok', conversation: conversation ?? 'c1' };
+      },
+      giveSecrets: () => [], onChange: () => {}, log: () => {},
+    });
+    try {
+      messengers.save(undefined, { name: 'Phone', token: TOKEN, allSessions: false, model: '' });
+      fake.message(`/start ${messengers.list()[0]!.linkCode}`);
+      await until(() => messengers.list()[0]!.linked);
+      const answers = () => fake.sent('sendMessage').filter((each) => each.body.text === 'ok').length;
+      fake.message('passe sur opus');
+      await until(() => answers() === 1);
+      fake.message('il en est où JD ?');
+      await until(() => answers() === 2);
+      assert.deepEqual(asked, [{ model: '', conversation: null }, { model: 'opus', conversation: 'c1' }]);
+      assert.equal(messengers.list()[0]!.model, 'opus');
+      const stored = JSON.parse(readFileSync(file, 'utf8')) as { model: string; conversation: string }[];
+      assert.deepEqual([stored[0]!.model, stored[0]!.conversation], ['opus', 'c1'], 'both kept on disk');
+    } finally {
+      messengers.stop();
+    }
   });
 });
 

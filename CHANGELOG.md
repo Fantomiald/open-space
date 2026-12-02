@@ -1,5 +1,9 @@
 # Versions
 
+## 1.37.8
+
+- Telegram : demande à l'assistant de changer de modèle (« passe sur opus ») : il passe sur haiku, sonnet ou opus dès ton message suivant, et garde la conversation (outil `set_model`).
+
 ## 1.37.7
 
 - Telegram : un lien qu'une session écrit `[libellé](https://…)` arrive comme son libellé, qu'on touche pour l'ouvrir, au lieu des crochets et de l'adresse entière. Les adresses nues restent cliquables. (PR #84 de JbPons)
