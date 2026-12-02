@@ -7,7 +7,7 @@ import type { TerminalKind } from '../../shared/terminal.ts';
 import { applyGlassOpacity } from '../design/glass.ts';
 import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { INBOUND_POLICIES, WORKFLOW_SIZES, type ClaudeSettings, type ClaudeSwitch } from '../../shared/claude-settings.ts';
-import { ACCOUNTS_BROWSERS, EFFORTS, GLASS_OPACITY, WINDOW_STYLES, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, TIME_FORMATS, type Preferences } from '../../shared/protocol.ts';
+import { ACCOUNTS_BROWSERS, EFFORTS, GLASS_OPACITY, WINDOW_STYLES, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, type Preferences } from '../../shared/protocol.ts';
 import { ROOM_THEMES, type RoomTheme } from '../../shared/room-themes.ts';
 import { matchesAll } from '../../shared/search.ts';
 import { t } from '../i18n/index.ts';
@@ -18,7 +18,7 @@ import { CONFIG_LABELS, settingEntries, type SettingRow } from '../state/setting
 import {
   ActivityIcon, AgentIcon, AutomatonIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, CalendarIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CoffeeIcon, CopyIcon, RadioIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FestivalIcon, FolderIcon,
   CompactIcon, FreeWindowsIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, KeyboardIcon, LanguageIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon,
-  OpacityIcon, PaletteIcon, PhoneIcon, SparklesIcon, TerminalIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, WorkflowIcon,
+  OpacityIcon, PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, TerminalIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, WorkflowIcon,
 } from './Icons.tsx';
 import { Copyable } from './Copyable.tsx';
 import { AccountAction } from './AccountAction.tsx';
@@ -56,7 +56,7 @@ const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group
   // what Open Space looks like: the windows, then the room and its people
   office: [['appearance', ['windowStyle', 'glassOpacity', 'tagColors', 'reduceMotion']], ['life', ['theme', 'festivals', 'officeLife', 'hideNames', 'radio', 'previewFestival', 'previewHour']], ['crew', ['crew']]],
   // what starts sessions without the user at the keyboard, and the chat bots and programs that reach Open Space (body())
-  connections: [['automata', ['automata', 'hooksAddress', 'automataFolder']], ['phone', ['phoneAccess']]],
+  connections: [['automata', ['automata', 'automataPaused', 'runPermissionMinutes', 'hooksAddress', 'automataFolder']], ['phone', ['phoneAccess']]],
   about: [['appearance', ['version', 'claude', 'account', 'links', 'dockApp']]],
 };
 
@@ -445,6 +445,18 @@ function SettingsEditor() {
       case 'automata': return (
         <Row key={id} id={id} flash={flash} icon={<AutomatonIcon />} title={rows.automata.title} hint={rows.automata.hint}>
           <button type="button" className="cp-button" onClick={() => { close(); store().openAutomata(true); }}>{rows.automata.action}</button>
+        </Row>
+      );
+      case 'automataPaused': return (
+        <Row key={id} id={id} flash={flash} icon={<PauseIcon />} title={rows.automataPaused.title} hint={rows.automataPaused.hint}>
+          <Switch checked={draft.automataPaused} onChange={(automataPaused) => change({ automataPaused })} label={rows.automataPaused.title} />
+        </Row>
+      );
+      case 'runPermissionMinutes': return (
+        <Row key={id} id={id} flash={flash} icon={<TimerIcon />} title={rows.runPermissionMinutes.title} hint={rows.runPermissionMinutes.hint}>
+          <select aria-labelledby={`setting-${id}-title`} value={draft.runPermissionMinutes} onChange={(e) => change({ runPermissionMinutes: Number(e.target.value) })}>
+            {RUN_PERMISSION_MINUTES.map((minutes) => <option key={minutes} value={minutes}>{minutes ? rows.runPermissionMinutes.after(minutes) : rows.runPermissionMinutes.off}</option>)}
+          </select>
         </Row>
       );
       case 'hooksAddress': return (

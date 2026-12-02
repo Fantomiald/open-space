@@ -2907,6 +2907,9 @@ button.cp-tag:hover { border-color: var(--color-accent); }
 .cp-automata__dot[data-outcome='queued'] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--tone-work); }
 .cp-automata__dot[data-outcome='cancelled'] { background: var(--color-text-muted); }
 .cp-automata__dot[data-outcome='failed'] { background: var(--tone-error); }
+.cp-automata__dot[data-outcome='succeeded'] { background: var(--tone-reply); }
+.cp-automata__dot[data-outcome='missed'], .cp-automata__dot[data-outcome='limited'], .cp-automata__dot[data-outcome='capped'], .cp-automata__dot[data-outcome='unfinished'] { background: var(--tone-permission); }
+.cp-automata__dot[data-outcome='errored'] { background: var(--tone-error); }
 .cp-automata__run[data-status='failed'] .cp-automata__run-when { color: var(--tone-error); }
 .cp-trigger__bar { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: var(--space-2); padding: var(--space-3) var(--space-4) var(--space-3) var(--space-5); border-bottom: var(--border-width) solid var(--color-border); background: var(--color-surface-sunken); }
 .cp-trigger__state { display: inline-flex; flex: 1 1 0; min-width: 0; align-items: center; gap: var(--space-2); margin-right: auto; font-size: var(--text-sm); color: var(--color-text-muted); }
@@ -2949,7 +2952,7 @@ button.cp-tag:hover { border-color: var(--color-accent); }
 .cp-trigger__outcome { font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .cp-trigger__outcome::first-letter { text-transform: uppercase; }
 .cp-trigger__run-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); color: var(--color-text-muted); }
-.cp-trigger__runs li[data-outcome='failed'] .cp-trigger__outcome { color: var(--tone-error); }
+.cp-trigger__runs li:is([data-outcome='failed'], [data-outcome='errored']) .cp-trigger__outcome { color: var(--tone-error); }
 .cp-prefs__main > .cp-automata { flex: 1; height: auto; padding: var(--space-4) var(--space-5) var(--space-5); }
 @media (max-width: 40rem) {
   .cp-prefs__row-control .cp-segmented { width: 100%; }

@@ -62,6 +62,7 @@ export const automata = {
       maxCost: 'Plafond de coût ($)', maxCostHint: 'Le run s’arrête une fois cette somme dépensée, estimée au prix public. Vide : pas de plafond.',
       maxMinutes: 'Plafond de temps (min)', maxMinutesHint: 'Le run s’arrête au bout de ces minutes. Vide : pas de plafond.',
       noCap: 'Aucun',
+      catchUp: 'Rattraper un run manqué', catchUpHint: 'Si le Mac dormait ou Open Space était fermé à l’heure prévue, il part une fois au réveil. Éteint : tu es seulement prévenu.',
     },
     groups: { what: 'Ce qu’il fait', when: 'Quand', how: 'Comment il travaille', rules: 'Permissions', restrict: 'Départ allégé', options: 'Options' },
     newIntro: 'Il lancera une session tout seul, à heure fixe ou par webhook.',
@@ -99,9 +100,12 @@ export const automata = {
     runs: 'Derniers runs',
     noRuns: 'Pas encore lancé.',
     openSession: 'Ouvrir la session',
-    outcome: { working: 'en cours', asking: 'attend ta réponse', done: 'fini', queued: 'en attente', cancelled: 'annulé', skipped: 'ignoré', failed: 'échoué' },
+    outcome: {
+      working: 'en cours', asking: 'attend ta réponse', done: 'fini', queued: 'en attente', cancelled: 'annulé', skipped: 'ignoré', failed: 'jamais lancé', missed: 'manqué',
+      succeeded: 'réussi', errored: 'échoué', limited: 'coupé par la limite d’usage', capped: 'coupé par son plafond', unfinished: 'pas fini',
+    },
     cancelQueued: 'Annuler',
-    source: { cron: 'horaire', webhook: 'webhook', manual: 'à la main', agent: 'par un agent', test: 'test' },
+    source: { cron: 'horaire', webhook: 'webhook', manual: 'à la main', agent: 'par un agent', test: 'test', catchUp: 'rattrapage' },
     busyRule: (hook: boolean): string => hook
       ? 'Chaque appel lance sa propre session, jusqu’à 3 en même temps. Les suivants attendent leur tour, dans l’ordre.'
       : 'Un run à la fois : tant que le précédent travaille (ou attend ton accord), le départ suivant est sauté.',

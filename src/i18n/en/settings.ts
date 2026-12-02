@@ -187,6 +187,8 @@ export const settings: Dictionary['settings'] = {
       previewHour: { title: 'Try an hour', hint: 'The sky and the light at another time of day. Nothing is kept on reload.' },
       crew: { title: 'You, your crew and your pet', hint: 'Names, looks, birthdays and jobs.', action: 'Open crew' },
       automata: { title: 'Your automatons', hint: 'Their triggers (set time, webhook) and their last runs.', action: 'Open automatons' },
+      automataPaused: { title: 'Pause the automatons', hint: 'While on, no trigger starts: not on schedule, not by webhook, not by hand.' },
+      runPermissionMinutes: { title: 'Refuse a run’s requests on its own', hint: 'A permission request of an automaton’s run left unanswered this long is refused on its own, so the run does not stay stuck.', off: 'Never', after: (minutes: number) => (minutes < 60 ? `After ${minutes} min` : `After ${minutes / 60} h`) },
       hooksAddress: {
         title: 'Webhooks public address',
         hint: 'So that an online service (Jira, GitHub…) can start your automatons. Empty: only programs on this computer start them.',

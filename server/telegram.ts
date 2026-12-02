@@ -27,7 +27,7 @@ export interface TelegramMessage {
   video?: TelegramFile;
   audio?: TelegramFile;
   voice?: TelegramFile;
-  reply_to_message?: { message_id: number };
+  reply_to_message?: { message_id: number; text?: string; caption?: string };
 }
 export interface TelegramCallback { id: string; data?: string; message?: { message_id: number; chat: { id: number } } }
 export interface TelegramUpdate { update_id: number; message?: TelegramMessage; callback_query?: TelegramCallback }
@@ -36,21 +36,48 @@ export interface Button { text: string; callback_data: string }
 /** Telegram refused the call: `code` 401 for a wrong token, 409 when another program reads the same bot. */
 export class TelegramError extends Error {
   readonly code: number;
-  constructor(code: number, description: string) {
+  readonly retryAfter: number | null;
+  constructor(code: number, description: string, retryAfter: number | null = null) {
     super(description);
     this.code = code;
+    this.retryAfter = retryAfter;
   }
 }
 
+const MAX_RETRIES = 3;
+const MAX_RETRY_SECONDS = 60;
+
 async function answer<T>(response: Response): Promise<T> {
-  const body = await response.json().catch(() => null) as { ok?: boolean; result?: T; error_code?: number; description?: string } | null;
-  if (!body?.ok) throw new TelegramError(body?.error_code ?? response.status, body?.description ?? response.statusText);
+  const body = await response.json().catch(() => null) as { ok?: boolean; result?: T; error_code?: number; description?: string; parameters?: { retry_after?: number } } | null;
+  if (!body?.ok) {
+    const retryAfter = typeof body?.parameters?.retry_after === 'number' ? body.parameters.retry_after : null;
+    throw new TelegramError(body?.error_code ?? response.status, body?.description ?? response.statusText, retryAfter);
+  }
   return body.result as T;
+}
+
+const pause = (seconds: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
+  if (signal?.aborted) { reject(signal.reason); return; }
+  const stop = () => { clearTimeout(timer); reject(signal?.reason); };
+  const timer = setTimeout(() => { signal?.removeEventListener('abort', stop); resolve(); }, seconds * 1000);
+  signal?.addEventListener('abort', stop, { once: true });
+});
+
+export async function withRetry<T>(send: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await send();
+    } catch (error) {
+      const wait = error instanceof TelegramError ? error.retryAfter : null;
+      if (wait === null || wait > MAX_RETRY_SECONDS || attempt >= MAX_RETRIES) throw error;
+      await pause(wait, signal);
+    }
+  }
 }
 
 /** One method of the Bot API with a JSON body. */
 export async function call<T>(token: string, method: string, body: Record<string, unknown> = {}, signal?: AbortSignal): Promise<T> {
-  return answer<T>(await fetch(`${API}/bot${token}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal }));
+  return withRetry(async () => answer<T>(await fetch(`${API}/bot${token}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal })), signal);
 }
 
 const PHOTO = new Set(['.jpg', '.jpeg', '.png', '.webp']);
@@ -68,13 +95,22 @@ export function sendMethod(file: string): ['sendPhoto', 'photo'] | ['sendVideo',
 export async function sendFile(token: string, chatId: number, file: string, caption = '', replyTo?: number): Promise<TelegramMessage> {
   const bytes = await readFile(file);
   if (bytes.length > MAX_SEND) throw new TelegramError(413, 'file too large');
-  const [method, field] = sendMethod(file);
-  const form = new FormData();
-  form.append('chat_id', String(chatId));
-  if (caption) form.append('caption', caption.slice(0, MAX_CAPTION));
-  if (replyTo) form.append('reply_parameters', JSON.stringify({ message_id: replyTo, allow_sending_without_reply: true }));
-  form.append(field, new Blob([bytes]), path.basename(file));
-  return answer<TelegramMessage>(await fetch(`${API}/bot${token}/${method}`, { method: 'POST', body: form }));
+  return upload(token, chatId, sendMethod(file), bytes, path.basename(file), caption, replyTo);
+}
+
+export async function sendText(token: string, chatId: number, name: string, text: string, caption = '', replyTo?: number): Promise<TelegramMessage> {
+  return upload(token, chatId, ['sendDocument', 'document'], Buffer.from(text, 'utf8'), name, caption, replyTo);
+}
+
+function upload(token: string, chatId: number, [method, field]: ReturnType<typeof sendMethod>, bytes: Buffer<ArrayBuffer>, name: string, caption: string, replyTo?: number): Promise<TelegramMessage> {
+  return withRetry(async () => {
+    const form = new FormData();
+    form.append('chat_id', String(chatId));
+    if (caption) form.append('caption', caption.slice(0, MAX_CAPTION));
+    if (replyTo) form.append('reply_parameters', JSON.stringify({ message_id: replyTo, allow_sending_without_reply: true }));
+    form.append(field, new Blob([bytes]), name);
+    return answer<TelegramMessage>(await fetch(`${API}/bot${token}/${method}`, { method: 'POST', body: form }));
+  });
 }
 
 /** The file a message carries (the largest size of a photo), if any. */
@@ -134,6 +170,24 @@ export function formatted(source: string, max = MAX_TEXT): Formatted {
   const room = cut.length < text.length ? cut.length - 1 : cut.length;
   const entities = [...links, ...bare].filter((entity) => entity.offset + entity.length <= room).sort((a, b) => a.offset - b.offset);
   return entities.length ? { text: cut, entities } : { text: cut };
+}
+
+export function split(source: string, max = MAX_TEXT): string[] {
+  const parts: string[] = [];
+  let rest = source.trim();
+  while (rest.length > max) {
+    const window = rest.slice(0, max);
+    let at = [window.lastIndexOf('\n\n'), window.lastIndexOf('\n'), window.lastIndexOf(' ')].find((index) => index > max / 2) ?? max;
+    for (const found of rest.matchAll(MARKDOWN_LINK)) {
+      if (found.index >= at) break;
+      if (found.index > 0 && found.index + found[0].length > at) at = found.index;
+    }
+    if (at === max && /[\uD800-\uDBFF]/.test(rest[at - 1] ?? '')) at -= 1;
+    parts.push(rest.slice(0, at).trimEnd());
+    rest = rest.slice(at).trimStart();
+  }
+  if (rest) parts.push(rest);
+  return parts;
 }
 
 /** A command and what follows it: "/run ticket PROJ-12" gives ['run', 'ticket PROJ-12']; null for plain words. */
