@@ -3,7 +3,7 @@
 // (no compilation step), and so does Vite.
 import type { Dashboard } from './dashboards.ts';
 import type { AgentRole, AutomataState } from './automata.ts';
-import type { TriggerInput, TriggerRestrict, TriggersState, TriggerTag } from './triggers.ts';
+import type { RunEnd, TriggerInput, TriggerRestrict, TriggersState, TriggerTag } from './triggers.ts';
 import type { KeysCard, KeysState, SecretEntry, VaultScope } from './secrets.ts';
 import type { MessengerInput } from './messengers.ts';
 import type { BrowserAction, BrowserInput, BrowserState } from './browser.ts';
@@ -412,6 +412,7 @@ export interface SessionInfo {
   toldSecrets?: true;
   /** started by a trigger (shared/triggers.ts): it stands in the server room as a robot, instead of the office */
   trigger?: TriggerTag;
+  runEnd?: RunEnd;
   /** runs as this role of Claude Code (.claude/agents/<role>.md), given with --agent at every launch */
   role?: string;
   /** what it does without asking, on top of its mode (its trigger's rules), given with --allowedTools at every launch */
@@ -599,6 +600,8 @@ export interface Preferences {
   accountsBrowser: AccountsBrowser;
   /** the dashboards of mods (shared/dashboards.ts); absent until the first one is made */
   dashboards?: Dashboard[];
+  automataPaused: boolean;
+  runPermissionMinutes: number;
 }
 
 /**
@@ -616,6 +619,8 @@ export type AccountsBrowser = (typeof ACCOUNTS_BROWSERS)[number];
 
 /** The range of Preferences.glassOpacity: under its minimum, text on a pane over a bright sky can no longer be read. */
 export const GLASS_OPACITY = { min: 40, max: 100, step: 5, initial: 70 } as const;
+
+export const RUN_PERMISSION_MINUTES = [0, 5, 10, 30, 60] as const;
 
 /** The choices of Preferences.idleCompact, in minutes. */
 export const IDLE_COMPACT_MINUTES = [0, 15, 30, 60, 120, 240] as const;

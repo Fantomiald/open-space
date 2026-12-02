@@ -38,7 +38,7 @@ import { attachmentsFolder } from './attachments.ts';
 import { saveUpload, uploadsFolder } from './uploads.ts';
 import { Messengers } from './messengers.ts';
 import { createMessengerAgent } from './messenger-agent.ts';
-import { notify } from './notifier.ts';
+import { notify, notifyText } from './notifier.ts';
 import { setServerLanguage, st } from './i18n/index.ts';
 import { Settings } from './settings.ts';
 import { findTerminals, openTerminal, openWebPage } from './desktop.ts';
@@ -46,7 +46,7 @@ import { createShellRunner } from './shell.ts';
 import { deleteNote, listNotes, readNote, renameNote, searchNotes, writeNote } from './journal.ts';
 import { AutomataWatch } from './automata-watch.ts';
 import { rolesFor } from './agent-roles.ts';
-import { Triggers } from './triggers.ts';
+import { clockOf, Triggers } from './triggers.ts';
 import { KeyFile } from './key-file.ts';
 import { migrateShelf, pruneShelf, readVaultOwners, Vault, VaultShelf, writeVaultOwners, type KeyShelf } from './vault.ts';
 import { projectOf } from './worktrees.ts';
@@ -212,6 +212,7 @@ const sessions = new SessionManager({
   claudeSettings: () => settings.preferences.claude,
   hidden: HIDDEN_FILES,
   promptSuggestions: () => settings.preferences.promptSuggestions,
+  runPermissionMs: () => settings.preferences.runPermissionMinutes * 60_000,
   broadcast,
   log,
   onAttention: (kind, session) => {
@@ -268,7 +269,7 @@ const messengers = new Messengers({
   file: path.join(config.dataDir, 'messengers.json'),
   sessions: () => sessions.list(),
   events: (sessionId, after) => sessions.logSince(sessionId, after).events,
-  lastWords: (sessionId) => mcpApi.lastWords(sessionId).slice(0, 3000),
+  lastWords: (sessionId) => mcpApi.lastWords(sessionId),
   quiet: (sessionId) => sessions.finishesQuietly(sessionId),
   triggers: () => triggers.list(),
   answer: (sessionId, requestId, decision) => sessions.answer(sessionId, requestId, decision),
@@ -322,9 +323,22 @@ const triggers = new Triggers({
     return session?.state === 'perm' && session.permissions.length > 0 && session.permissions.every((prompt) => !!prompt.questions?.length && !prompt.declinable);
   },
   allowedFolder: (cwd) => resolveAllowedDirectory(cwd, config.roots),
+  paused: () => settings.preferences.automataPaused,
+  sessionEnds: () => new Map(sessions.list().flatMap((session) => (session.trigger ? [[session.id, { end: session.runEnd, state: session.state }] as const] : []))),
+  onRunEnd: (trigger, run) => {
+    const session = sessions.list().find((each) => each.id === run.sessionId);
+    const text = st.triggers.endNotice(trigger.name, st.triggers.ends[run.end ?? 'unfinished'], (session?.error ?? '').slice(0, 300));
+    tellUser(trigger.name, text, run.sessionId);
+  },
+  onMissed: (trigger, at, caughtUp) => tellUser(trigger.name, st.triggers.missedNotice(trigger.name, clockOf(at), caughtUp)),
   onChange: () => broadcast(triggersMessage()),
   log,
 });
+
+function tellUser(title: string, text: string, sessionId = '') {
+  void messengers.broadcast(text, sessionId || undefined).catch((error: unknown) => log('cannot tell the bots', error));
+  if (settings.notifications) notifyText(title, text, sessionId, log);
+}
 await triggers.load();
 // keys of triggers deleted before their keys went with them; not when triggers.json could not be read (its triggers are unknown)
 if (readableOrMissing(path.join(config.dataDir, 'triggers.json'))) pruneShelf(triggerKeys, (id) => !!triggers.get(id));
@@ -444,7 +458,10 @@ const mcpApi: OpenSpaceApi = {
     const said = sessions.logSince(sessionId, 0).events.findLast(({ ev }) => ev.k === 'say');
     return said?.ev.k === 'say' ? said.ev.text : '';
   },
-  send: (sessionId, text) => sessions.send(sessionId, text),
+  send: (sessionId, text, caller) => {
+    if ('messenger' in caller) messengers.awaitReply(caller.messenger, sessionId);
+    sessions.send(sessionId, text);
+  },
   answer: (sessionId, requestId, decision) => sessions.answer(sessionId, requestId, decision),
   reply: (sessionId, requestId, answers) => sessions.reply(sessionId, requestId, answers),
   interrupt: (sessionId) => sessions.interrupt(sessionId),
@@ -461,6 +478,8 @@ const mcpApi: OpenSpaceApi = {
     await messengers.sendFile(botId, found, caption);
   },
   setBotModel: (botId, model) => messengers.setModel(botId, model),
+  notify: (botId, sessionId, text) => messengers.notify(botId, sessionId, text),
+  follow: (botId, sessionId, mode) => messengers.setFollow(botId, sessionId, mode),
 };
 
 

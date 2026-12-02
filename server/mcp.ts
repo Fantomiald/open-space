@@ -24,8 +24,8 @@ import { DASHBOARD_COLUMNS, DASHBOARD_ROW, MAX_DASHBOARD_NAME, MAX_DASHBOARDS, t
 import { MCP_SERVER_NAME, SWITCH_BROWSER, type Trigger, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
 import { MAX_PENDING } from '../shared/pending.ts';
-import { MESSENGER_MODELS } from '../shared/messengers.ts';
-import { asArray, asJson, asString, isJson, type Json } from './json.ts';
+import { FOLLOW_MODES, MESSENGER_MODELS, type FollowMode } from '../shared/messengers.ts';
+import { asArray, asBoolean, asJson, asString, isJson, type Json } from './json.ts';
 
 /** The protocol versions known; another asked for gets the newest. */
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -100,7 +100,7 @@ export interface OpenSpaceApi {
   /** what the session said last, '' when nothing yet */
   lastWords: (sessionId: string) => string;
   /** these throw when the session is unknown */
-  send: (sessionId: string, text: string) => void;
+  send: (sessionId: string, text: string, caller: Caller) => void;
   answer: (sessionId: string, requestId: string, decision: PermissionDecision) => void;
   reply: (sessionId: string, requestId: string, answers: Record<string, string>) => void;
   interrupt: (sessionId: string) => void;
@@ -131,12 +131,15 @@ export interface OpenSpaceApi {
   sendFile: (botId: string, file: string, caption: string) => Promise<void>;
   /** the model a bot's agent answers with from its next message on, its conversation kept */
   setBotModel: (botId: string, model: string) => void;
+  notify: (botId: string, sessionId: string, text: string) => Promise<void>;
+  follow: (botId: string, sessionId: string, mode: FollowMode) => void;
 }
 
 /** `for`: who is given it (everyone when absent). */
 interface Tool { name: string; description: string; inputSchema: Json; annotations: Json; for?: readonly Audience[] }
 
 const FOLLOWERS: readonly Audience[] = ['external', 'messenger'];
+const MESSENGER_TOOLS = new Set(['list_sessions', 'send_message', 'stop_session', 'rest_session', 'set_remote', 'create_session', 'list_triggers', 'run_trigger', 'send_file', 'set_model', 'follow_session']);
 
 const triggerFields: Json = {
   name: { type: 'string', description: 'Short name shown in Open Space' },
@@ -167,15 +170,17 @@ const triggerFields: Json = {
   },
 };
 
+const LOCKED_FIELDS = ['prompt', 'cwd', 'permissionMode'] as const;
+
 const read = { readOnlyHint: true, openWorldHint: false };
 const write = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 
 export const TOOLS: Tool[] = [
   { name: 'list_triggers', description: 'Lists Open Space triggers (scheduled or webhook-started sessions) and their latest runs.', inputSchema: { type: 'object', properties: {} }, annotations: read },
   { name: 'create_trigger', description: 'Creates a trigger that starts an Open Space session on a schedule (cron) or from a webhook: for a task that comes back, never for a one-off one (to send the user a file now, send_file).', inputSchema: { type: 'object', properties: triggerFields, required: ['name', 'prompt', 'kind'] }, annotations: write },
-  { name: 'update_trigger', description: 'Changes an existing trigger; only the fields given change.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...triggerFields }, required: ['id'] }, annotations: write },
-  { name: 'delete_trigger', description: 'Deletes a trigger for good (its past runs stay in their sessions).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: { ...write, destructiveHint: true } },
-  { name: 'run_trigger', description: 'Starts a trigger\'s run now (a new session). A webhook trigger already running 3 queues it; a cron trigger whose previous run still works skips it.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: write },
+  { name: 'update_trigger', description: 'Changes an existing trigger; only the fields given change. From a session, its prompt, folder and permission mode are changed in Open Space only; never from an automaton\'s run.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...triggerFields }, required: ['id'] }, annotations: write },
+  { name: 'delete_trigger', description: 'Deletes a trigger for good (its past runs stay in their sessions). Not from a session: the user deletes it in Open Space.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: { ...write, destructiveHint: true } },
+  { name: 'run_trigger', description: 'Starts a trigger\'s run now (a new session); never a trigger turned off, nor from an automaton\'s run. A webhook trigger already running 3 queues it; a cron trigger whose previous run still works skips it.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: write },
   {
     name: 'create_session', description: 'Starts a new Open Space session in a project folder with a first message.',
     inputSchema: { type: 'object', properties: {
@@ -227,6 +232,18 @@ export const TOOLS: Tool[] = [
     name: 'send_file', for: ['session', 'messenger'],
     description: 'Sends a file to the user\'s chat (a screenshot, a video, a PDF) right now: its absolute path, inside the folders Open Space allows or a file a session sent. For a one-off "send me this on Telegram"; never make a trigger for it.',
     inputSchema: { type: 'object', properties: { path: { type: 'string' }, caption: { type: 'string' }, bot: { type: 'string', description: 'From a session: the bot, by name or @username (the user\'s bots, Connections page in Open Space); optional when there is only one; with several and none given by the user, ask them which' } }, required: ['path'] },
+    annotations: write,
+  },
+  {
+    name: 'notify', for: ['session'],
+    description: 'Writes a short text to the user on their phone (Telegram), right now: a question you need answered while they are away, or news they asked for. Their reply to it comes back to you as a message. Not for what Open Space already tells them (your permissions, the end of your turn).',
+    inputSchema: { type: 'object', properties: { text: { type: 'string' }, bot: { type: 'string', description: 'The bot, by name or @username; optional when there is only one' } }, required: ['text'] },
+    annotations: write,
+  },
+  {
+    name: 'follow_session', for: ['messenger'],
+    description: 'How the chat hears of a session: follow (everything, its ends included), mute (only what it waits for), unfollow (nothing).',
+    inputSchema: { type: 'object', properties: { sessionId: { type: 'string' }, mode: { type: 'string', enum: [...FOLLOW_MODES] } }, required: ['sessionId', 'mode'] },
     annotations: write,
   },
   {
@@ -296,7 +313,10 @@ function chosenBot(api: OpenSpaceApi, name: unknown): { id: string } | { error: 
   return 'unknown' in found ? { error: st.triggers.mcp.unknownBot(found.unknown, known) } : { id: (found.ids as string[])[0] };
 }
 
-const givenTo = (tool: Tool, caller: Caller) => !tool.for || tool.for.includes(audienceOf(caller));
+const givenTo = (tool: Tool, caller: Caller) => {
+  const audience = audienceOf(caller);
+  return (!tool.for || tool.for.includes(audience)) && (audience !== 'messenger' || MESSENGER_TOOLS.has(tool.name));
+};
 
 /** The tools a caller is given: a session never gets those that follow or answer the sessions. */
 export const toolsFor = (caller: Caller) => TOOLS.filter((each) => givenTo(each, caller)).map(({ for: _for, ...each }) => each);
@@ -316,6 +336,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
   const tool = TOOLS.find((each) => each.name === name);
   if (!tool || !givenTo(tool, caller)) return failure(st.triggers.mcp.unknownTool(name));
   const sessionId = asString(args.sessionId);
+  const fromRun = 'session' in caller && !!api.sessions().find((each) => each.id === caller.session)?.trigger;
   const session = () => {
     const found = api.sessions().find((each) => each.id === sessionId);
     if (!found) throw new Error(st.triggers.mcp.noSession(sessionId));
@@ -330,7 +351,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
     case 'send_message': {
       const words = asString(args.text).trim();
       if (!words) return failure(st.triggers.mcp.noText);
-      api.send(session().id, words);
+      api.send(session().id, words, caller);
       return text('sent');
     }
     case 'answer_permission': {
@@ -350,7 +371,12 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
     }
     case 'stop_session': api.interrupt(session().id); return text('stopped: the session keeps its place among the live ones (rest_session frees it)');
     case 'rest_session': await api.rest(session().id); return text('resting');
-    case 'set_remote': api.remote(session().id, args.enabled === true); return text(args.enabled === true ? 'on' : 'off');
+    case 'set_remote': {
+      const enabled = asBoolean(args.enabled);
+      if (enabled === null) return failure(st.triggers.mcp.noEnabled);
+      api.remote(session().id, enabled);
+      return text(enabled ? 'on' : 'off');
+    }
     case 'rename_session': case 'finish_run': case 'set_pending': {
       if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));
       if (name === 'set_pending') {
@@ -384,6 +410,22 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       await api.sendFile(bot.id, asString(args.path), asString(args.caption).slice(0, 1000));
       return text('sent');
     }
+    case 'notify': {
+      if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));
+      const words = asString(args.text).trim();
+      if (!words) return failure(st.triggers.mcp.noText);
+      const bot = chosenBot(api, args.bot);
+      if ('error' in bot) return failure(bot.error);
+      await api.notify(bot.id, caller.session, words);
+      return text('sent: their reply comes back to you as a message');
+    }
+    case 'follow_session': {
+      if (!('messenger' in caller)) return failure(st.triggers.mcp.unknownTool(name));
+      const mode = FOLLOW_MODES.find((known) => known === args.mode);
+      if (!mode) return failure(st.triggers.mcp.noMode);
+      api.follow(caller.messenger, session().id, mode);
+      return text(mode);
+    }
     case 'set_model': {
       if (!('messenger' in caller)) return failure(st.triggers.mcp.unknownTool(name));
       const model = MESSENGER_MODELS.find((known) => known === args.model);
@@ -393,9 +435,12 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
     }
     case 'list_triggers': return text(api.triggers().map((trigger) => shown(api, trigger, api.lastRuns())));
     case 'create_trigger': case 'update_trigger': {
+      if (fromRun) return failure(st.triggers.mcp.notFromRun);
       const id = name === 'update_trigger' ? asString(args.id) : undefined;
       const { id: _id, ...given } = args;
       const fields: Record<string, unknown> = { ...given };
+      const before = id ? api.triggers().find((trigger) => trigger.id === id) : undefined;
+      if ('session' in caller && before && LOCKED_FIELDS.some((key) => fields[key] !== undefined && fields[key] !== before[key])) return failure(st.triggers.mcp.fromApp);
       // an agent would widen its own rights through a trigger it starts
       if (!('external' in caller) && fields.allowedTools !== undefined) return failure(st.triggers.mcp.rulesFromPage);
       // nor reach the user's Chrome without the yes switch_browser asks for; its restrictions only take away, so a session may set them
@@ -410,14 +455,18 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const saved = await api.saveTrigger(id, name === 'create_trigger' ? { ...fields, cwd: folder() } : fields);
       return 'error' in saved ? failure(st.triggers.errors[saved.error]) : text(shown(api, saved.trigger, []));
     }
-    case 'delete_trigger': return (await api.deleteTrigger(asString(args.id))) ? text('deleted') : failure(st.triggers.errors.unknown);
+    case 'delete_trigger':
+      if (fromRun) return failure(st.triggers.mcp.notFromRun);
+      if ('session' in caller) return failure(st.triggers.mcp.fromApp);
+      return (await api.deleteTrigger(asString(args.id))) ? text('deleted') : failure(st.triggers.errors.unknown);
     case 'run_trigger': {
+      if (fromRun) return failure(st.triggers.mcp.notFromRun);
       const run = await api.runTrigger(asString(args.id));
       return run.outcome === 'started' || run.outcome === 'queued' ? text(run) : failure(run.error ?? run.outcome);
     }
     case 'create_session': {
       const session = await api.startSession({
-        cwd: folder(), prompt: asString(args.prompt), remote: args.remote === true,
+        cwd: folder(), prompt: asString(args.prompt), remote: asBoolean(args.remote) === true,
         ...(asString(args.name) ? { name: asString(args.name) } : {}), ...(asString(args.model) ? { model: asString(args.model) } : {}),
         ...(asString(args.permissionMode) ? { permissionMode: asString(args.permissionMode) } : {}), ...(asString(args.role) ? { role: asString(args.role) } : {}),
       });

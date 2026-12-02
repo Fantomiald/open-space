@@ -14,18 +14,26 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { MAX_MESSENGERS, MESSENGER_ID, type Messenger, type MessengerInput, type MessengerProblem } from '../shared/messengers.ts';
+import { type FollowMode, MAX_MESSENGERS, MESSENGER_ID, type Messenger, type MessengerInput, type MessengerProblem } from '../shared/messengers.ts';
 import type { LoggedEvent, PermissionDecision, PermissionPrompt, SessionInfo } from '../shared/protocol.ts';
 import type { SecretEntry } from '../shared/secrets.ts';
 import { SWITCH_BROWSER_TOOL, type Trigger, type TriggerRun } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
 import * as telegram from './telegram.ts';
+import { createTranscriber, type Transcriber, VoiceUnavailable } from './voice.ts';
 import type { Button, TelegramCallback, TelegramMessage, TelegramUpdate } from './telegram.ts';
 
 /** How often the sessions are looked at. */
 const TICK_MS = 2000;
 /** The messages kept to route a reply to its session. */
 const KEPT_REPLIES = 500;
+const TYPING_MS = 4000;
+const MAX_PARTS = 4;
+const IDLE_RESET_MS = 2 * 60 * 60 * 1000;
+const MAX_CONTEXT_FOLDERS = 80;
+const MAX_QUOTE = 1500;
+const MAX_NOTIFY = 20_000;
+
 
 interface Stored {
   id: string;
@@ -41,6 +49,7 @@ interface Stored {
   conversation: string | null;
   /** the messages that asked for keys, kept on disk: a reply after a restart is deleted, never passed to the agent */
   keyRequests?: number[];
+  lastAsked?: number;
 }
 
 export interface MessengersDeps {
@@ -71,6 +80,9 @@ export interface MessengersDeps {
   onChange: () => void;
   log: (message: string, error?: unknown) => void;
   api?: typeof telegram;
+  now?: () => number;
+  transcribe?: Transcriber;
+  timeZone?: () => string;
 }
 
 /** A wait sent to a chat, and its message. */
@@ -84,6 +96,7 @@ type KeysOutcome = { settle: string } | { say: string };
 type Question = NonNullable<PermissionPrompt['questions']>[number];
 
 const linkCode = () => String(randomInt(100_000, 1_000_000));
+const choiceId = () => randomBytes(9).toString('base64url');
 const busy = (session: SessionInfo) => session.state === 'work' || session.state === 'starting';
 /** Lowercase without accents, to match what is typed on a phone. */
 const plain = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
@@ -102,15 +115,15 @@ export function matchByName<T>(items: readonly T[], name: (item: T) => string, t
 }
 
 /** A question's buttons: one per option, ticked when picked if several can be, then a button to send them. */
-export function questionKeyboard(choice: number, question: Question, picked: readonly string[] = []): Button[][] {
+export function questionKeyboard(choice: string, question: Question, picked: readonly string[] = []): Button[][] {
   const rows = question.options.map((option, index) => [{
     text: `${question.multiSelect && picked.includes(option.label) ? '✓ ' : ''}${option.label}`.slice(0, 60), callback_data: `${question.multiSelect ? 'm' : 'q'}:${choice}:${index}`,
   }]);
   return question.multiSelect ? [...rows, [{ text: st.messengers.send, callback_data: `v:${choice}` }]] : rows;
 }
 
-/** What a session waits for, as a message and its buttons (`choice`: the number the buttons carry). */
-export function waitMessage(session: SessionInfo, wait: PermissionPrompt, choice: number): { text: string; buttons: Button[][] } {
+/** What a session waits for, as a message and its buttons (`choice`: the random id the buttons carry). */
+export function waitMessage(session: SessionInfo, wait: PermissionPrompt, choice: string): { text: string; buttons: Button[][] } {
   const words = st.messengers;
   const who = session.trigger ? `${session.name} (${session.trigger.name})` : session.name;
   // no buttons: the values come as a reply to this message (Messengers.takeKeys); keys of the vault are handed over in the page only
@@ -128,12 +141,12 @@ export function waitMessage(session: SessionInfo, wait: PermissionPrompt, choice
 export class Messengers {
   private readonly deps: MessengersDeps;
   private readonly api: typeof telegram;
+  private readonly transcribe: Transcriber;
   private bots: Stored[] = [];
   private readonly problems = new Map<string, MessengerProblem>();
   private readonly polling = new Map<string, AbortController>();
   private readonly sent = new Map<string, Sent>();
-  private readonly choices = new Map<number, Choice>();
-  private nextChoice = 1;
+  private readonly choices = new Map<string, Choice>();
   /** which session a message is about, by `bot|message`, for replies */
   private readonly about = new Map<string, string>();
   /** the keys a wait asks for, by its `bot|session|request` key like `sent`, until it is settled */
@@ -147,7 +160,8 @@ export class Messengers {
   /** the sessions a bot passed a reply or an answer to a question: it hears of them like those it started, their next answer included */
   private readonly replied = new Set<string>();
   /** the sessions a bot was told to follow (`/follow`) or to leave alone (`/unfollow`), whatever else says: never both for one session */
-  private readonly forced = new Map<string, boolean>();
+  private readonly forced = new Map<string, FollowMode>();
+  private readonly awaited = new Map<string, { after: number; started: boolean }>();
   private timer: NodeJS.Timeout | null = null;
   /** the plain words of each bot, answered one after the other (they resume the same conversation) */
   private readonly asking = new Map<string, Promise<unknown>>();
@@ -155,6 +169,7 @@ export class Messengers {
   constructor(deps: MessengersDeps) {
     this.deps = deps;
     this.api = deps.api ?? telegram;
+    this.transcribe = deps.transcribe ?? createTranscriber();
     try {
       const raw: unknown = JSON.parse(readFileSync(deps.file, 'utf8'));
       if (Array.isArray(raw)) this.bots = raw.filter((bot): bot is Stored => !!bot && typeof bot === 'object' && MESSENGER_ID.test(bot.id) && typeof bot.token === 'string').slice(0, MAX_MESSENGERS);
@@ -244,6 +259,32 @@ export class Messengers {
     this.deps.onChange();
   }
 
+  setFollow(botId: string, sessionId: string, mode: FollowMode) {
+    const key = `${botId}|${sessionId}`;
+    this.forced.set(key, mode);
+    if (mode === 'unfollow') this.awaited.delete(key);
+  }
+
+  async notify(botId: string, sessionId: string, text: string) {
+    const bot = this.bots.find((each) => each.id === botId);
+    const session = this.deps.sessions().find((each) => each.id === sessionId);
+    if (!bot?.chatId) throw new Error(st.messengers.notLinked);
+    if (!session) throw new Error(st.messengers.sessionGone);
+    const sent = await this.say(bot, `${session.name} : ${text.slice(0, MAX_NOTIFY)}`);
+    if (!sent.length) throw new Error(st.messengers.notSent);
+    for (const message of sent) this.remember(bot, message.message_id, session.id);
+  }
+
+  async broadcast(text: string, sessionId?: string) {
+    const failed = sessionId ? this.deps.sessions().find((each) => each.id === sessionId && each.state === 'error') : undefined;
+    const triggers = this.deps.triggers();
+    for (const bot of this.bots) {
+      if (bot.chatId === null || (failed && this.follows(bot, failed, triggers))) continue;
+      const sent = await this.say(bot, text);
+      if (sessionId) for (const message of sent) this.remember(bot, message.message_id, sessionId);
+    }
+  }
+
   /** Sends a file to a bot's chat (its agent's send_file). */
   async sendFile(botId: string, file: string, caption: string) {
     const bot = this.bots.find((each) => each.id === botId);
@@ -315,9 +356,11 @@ export class Messengers {
     // bot's commands stays a command; any other text, "/" first included, is values)
     const keyRequest = message.reply_to_message && !(command && isBotCommand(command[0])) ? this.keyRequestAt(bot, message.reply_to_message.message_id) : undefined;
     if (keyRequest !== undefined) return this.takeKeys(bot, message, keyRequest);
-    const files = await this.received(bot, message);
+    const heard = message.voice ? await this.hear(bot, message) : null;
+    if (message.voice && heard === null) return;
+    const files = heard === null ? await this.received(bot, message) : [];
     const replyTo = message.reply_to_message && this.about.get(`${bot.id}|${message.reply_to_message.message_id}`);
-    const text = (message.text ?? message.caption ?? '').trim();
+    const text = heard ?? (message.text ?? message.caption ?? '').trim();
     const question = message.reply_to_message && !command && text ? this.questionAt(bot, message.reply_to_message.message_id) : null;
     if (question) {
       await this.answerQuestion(bot, question.number, question.choice, text);
@@ -326,6 +369,7 @@ export class Messengers {
     if (replyTo && !command) {
       const session = this.deps.sessions().find((each) => each.id === replyTo);
       if (!session) return void await this.say(bot, st.messengers.sessionGone);
+      this.awaitReply(bot.id, session.id);
       this.deps.send(session.id, text, files);
       this.replied.add(`${bot.id}|${session.id}`);
       return void await this.say(bot, st.messengers.passed(session.name), message.message_id);
@@ -333,20 +377,59 @@ export class Messengers {
     if (command) return this.onCommand(bot, command[0], command[1], message);
     if (!text && !files.length) return;
     const previous = this.asking.get(bot.id) ?? Promise.resolve();
-    const turn = previous.then(() => this.ask(bot, text, files, message.message_id));
-    this.asking.set(bot.id, turn.catch(() => undefined));
-    await turn;
+    const quote = message.reply_to_message ? (message.reply_to_message.text ?? message.reply_to_message.caption ?? '') : '';
+    const turn = previous.then(() => this.ask(bot, text, files, message.message_id, quote));
+    this.asking.set(bot.id, turn.catch((error: unknown) => this.deps.log('messengers: cannot answer plain words', error)));
   }
 
-  private async ask(bot: Stored, text: string, files: readonly string[], messageId: number) {
-    await this.api.call(bot.token, 'sendChatAction', { chat_id: bot.chatId, action: 'typing' }).catch(() => undefined);
-    const before = new Set(this.deps.sessions().map((session) => session.id));
-    const asked = files.length ? `${text}\n\n${st.messengers.filesSent(files)}` : text;
-    const { text: answer, conversation } = await this.deps.agent({ id: bot.id, model: bot.model }, asked, bot.conversation);
-    if (conversation !== bot.conversation) { bot.conversation = conversation; this.write(); }
-    // the sessions its agent started are followed like those of /new
-    for (const session of this.deps.sessions()) if (!before.has(session.id)) this.started.add(`${bot.id}|${session.id}`);
-    await this.say(bot, answer || st.messengers.agentSilent, messageId);
+  awaitReply(botId: string, sessionId: string) {
+    const key = `${botId}|${sessionId}`;
+    if (this.forced.get(key) === 'unfollow') return;
+    this.awaited.set(key, { after: this.deps.events(sessionId, 0).at(-1)?.seq ?? 0, started: false });
+  }
+
+  private async ask(bot: Stored, text: string, files: readonly string[], messageId: number, quote = '') {
+    const typing = () => { void this.api.call(bot.token, 'sendChatAction', { chat_id: bot.chatId, action: 'typing' }).catch(() => undefined); };
+    typing();
+    const typingTimer = setInterval(typing, TYPING_MS);
+    typingTimer.unref?.();
+    try {
+      const before = new Set(this.deps.sessions().map((session) => session.id));
+      const now = this.deps.now?.() ?? Date.now();
+      if (bot.conversation && now - (bot.lastAsked ?? now) > IDLE_RESET_MS) bot.conversation = null;
+      bot.lastAsked = now;
+      this.write();
+      const words = files.length ? `${text}\n\n${st.messengers.filesSent(files)}` : text;
+      const asked = `${this.context(now, quote)}\n\n${words}`;
+      const { text: answer, conversation } = await this.deps.agent({ id: bot.id, model: bot.model }, asked, bot.conversation);
+      if (conversation !== bot.conversation) { bot.conversation = conversation; this.write(); }
+      // the sessions its agent started are followed like those of /new
+      for (const session of this.deps.sessions()) if (!before.has(session.id)) this.started.add(`${bot.id}|${session.id}`);
+      clearInterval(typingTimer);
+      await this.say(bot, answer || st.messengers.agentSilent, messageId);
+    } finally {
+      clearInterval(typingTimer);
+    }
+  }
+
+  private context(now: number, quote = ''): string {
+    const words = st.messengers.context;
+    const timeZone = this.deps.timeZone?.() ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const time = new Intl.DateTimeFormat(words.locale, { timeZone, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(now);
+    const clean = (value: string) => value.replace(/[<>]/g, ' ').trim();
+    const sessions = this.deps.sessions().filter((session) => session.state !== 'closed').map((session) => {
+      const state = st.messengers.states[session.state] ?? session.state;
+      return `- ${clean(session.name)} · ${clean(session.cwd)} · ${state}${session.remoteSession ? ' · RC' : ''}${session.trigger ? ` · ${clean(session.trigger.name)}` : ''}`;
+    });
+    const folders = this.deps.folders().slice(0, MAX_CONTEXT_FOLDERS).map((folder) => `- ${clean(folder)}`);
+    return [
+      '<context>',
+      `${words.time} : ${time} (${timeZone})`,
+      `${words.sessions} :`, ...(sessions.length ? sessions : [`- ${words.none}`]),
+      `${words.folders} :`, ...(folders.length ? folders : [`- ${words.none}`]),
+      ...(quote.trim() ? [`${words.quote} :`, clean(quote).slice(0, MAX_QUOTE)] : []),
+      '</context>',
+    ].join('\n');
   }
 
   /**
@@ -392,11 +475,33 @@ export class Messengers {
   }
 
   /** The question a message of the bot asks, while it waits. */
-  private questionAt(bot: Stored, messageId: number): { number: number; choice: Choice } | null {
+  private questionAt(bot: Stored, messageId: number): { number: string; choice: Choice } | null {
     for (const [number, choice] of this.choices) {
       if (choice.botId === bot.id && choice.questions && this.sent.get(`${bot.id}|${choice.sessionId}|${choice.requestId}`)?.messageId === messageId) return { number, choice };
     }
     return null;
+  }
+
+  private async hear(bot: Stored, message: TelegramMessage): Promise<string | null> {
+    const words = st.messengers;
+    try {
+      const bytes = await this.api.download(bot.token, message.voice!.file_id);
+      const text = await this.transcribe(bytes, words.context.locale);
+      if (!text) {
+        await this.say(bot, words.voiceEmpty, message.message_id);
+        return null;
+      }
+      await this.say(bot, words.heard(text), message.message_id);
+      return text;
+    } catch (error) {
+      if (error instanceof VoiceUnavailable) {
+        await this.say(bot, words.voiceUnavailable(error.missing), message.message_id);
+      } else {
+        this.deps.log('messengers: cannot hear a voice message', error);
+        await this.say(bot, words.voiceFailed, message.message_id);
+      }
+      return null;
+    }
   }
 
   /** The files of a message, kept as uploads a session opens. */
@@ -446,11 +551,11 @@ export class Messengers {
         else this.deps.remote(found.item.id, true);
         return reply(command === 'stop' ? words.stopped(found.item.name) : words.remoteOn(found.item.name));
       }
-      case 'follow': case 'unfollow': {
+      case 'follow': case 'unfollow': case 'mute': {
         const found = matchByName(sessions, (session) => session.name, rest);
         if (!found) return reply(words.whichSession(sessions.map((session) => session.name)));
-        this.forced.set(`${bot.id}|${found.item.id}`, command === 'follow');
-        return reply(command === 'follow' ? words.following(found.item.name) : words.unfollowed(found.item.name));
+        this.setFollow(bot.id, found.item.id, command);
+        return reply(command === 'follow' ? words.following(found.item.name) : command === 'mute' ? words.muted(found.item.name) : words.unfollowed(found.item.name));
       }
       case 'reset':
         bot.conversation = null;
@@ -461,12 +566,19 @@ export class Messengers {
   }
 
   private async onButton(bot: Stored, button: TelegramCallback) {
-    const [kind, number, value] = (button.data ?? '').split(':');
-    const choice = this.choices.get(Number(number));
-    const done = (text?: string) => this.api.call(bot.token, 'answerCallbackQuery', { callback_query_id: button.id, ...(text ? { text } : {}) }).catch(() => undefined);
+    const [kind, number = '', value] = (button.data ?? '').split(':');
+    const choice = this.choices.get(number);
+    const done = (text?: string) => this.api.call(bot.token, 'answerCallbackQuery', { callback_query_id: button.id, ...(text ? { text } : {}) })
+      .catch((error: unknown) => this.deps.log('messengers: cannot answer a button', error));
     if (!choice || choice.botId !== bot.id || button.message?.chat.id !== bot.chatId) return done(st.messengers.expired);
     const key = `${bot.id}|${choice.sessionId}|${choice.requestId}`;
     const sent = this.sent.get(key);
+    const waiting = this.deps.sessions().some((session) => session.id === choice.sessionId && session.permissions.some((each) => each.requestId === choice.requestId));
+    if (!waiting || sent?.messageId !== button.message?.message_id) {
+      this.choices.delete(number);
+      if (!waiting) await this.settle(bot, key, st.messengers.expired);
+      return done(st.messengers.expired);
+    }
     try {
       if (kind === 'p' && (value === 'allow' || value === 'deny' || value === 'always')) {
         this.deps.answer(choice.sessionId, choice.requestId, value);
@@ -478,15 +590,15 @@ export class Messengers {
         if (kind === 'm' && label) {
           // several can be picked: ticked or unticked, sent with the last button
           choice.picked = choice.picked.includes(label) ? choice.picked.filter((each) => each !== label) : [...choice.picked, label];
-          if (sent) await this.api.call(bot.token, 'editMessageReplyMarkup', { chat_id: bot.chatId, message_id: sent.messageId, reply_markup: { inline_keyboard: questionKeyboard(Number(number), question, choice.picked) } });
+          if (sent) await this.api.call(bot.token, 'editMessageReplyMarkup', { chat_id: bot.chatId, message_id: sent.messageId, reply_markup: { inline_keyboard: questionKeyboard(number, question, choice.picked) } });
           return done();
         }
         const answer = kind === 'v' ? choice.picked.join(', ') : label;
         if (!answer) return done(st.messengers.pickOne);
-        const finished = await this.answerQuestion(bot, Number(number), choice, answer);
+        const finished = await this.answerQuestion(bot, number, choice, answer);
         if (!finished) return done();
       } else return done(st.messengers.expired);
-      this.choices.delete(Number(number));
+      this.choices.delete(number);
       return done();
     } catch (error) {
       return done(error instanceof Error ? error.message.slice(0, 190) : st.messengers.expired);
@@ -497,7 +609,7 @@ export class Messengers {
    * Answers the question a wait is at (a button, the ticked ones, or words replied to its message); the next one takes
    * the same message. True once every question is answered and the session told.
    */
-  private async answerQuestion(bot: Stored, number: number, choice: Choice, answer: string): Promise<boolean> {
+  private async answerQuestion(bot: Stored, number: string, choice: Choice, answer: string): Promise<boolean> {
     const questions = choice.questions ?? [];
     const question = questions[Object.keys(choice.answers).length];
     if (!question) return false;
@@ -524,8 +636,10 @@ export class Messengers {
     const sent = this.sent.get(key);
     this.sent.delete(key);
     this.keyWaits.delete(key);
+    for (const [id, choice] of this.choices) if (`${choice.botId}|${choice.sessionId}|${choice.requestId}` === key) this.choices.delete(id);
     if (!sent) return;
-    await this.api.call(bot.token, 'editMessageText', { chat_id: sent.chatId, message_id: sent.messageId, ...telegram.formatted(`${sent.text}\n\n${outcome}`) }).catch(() => undefined);
+    await this.api.call(bot.token, 'editMessageText', { chat_id: sent.chatId, message_id: sent.messageId, ...telegram.formatted(`${sent.text}\n\n${outcome}`) })
+      .catch((error: unknown) => this.deps.log('messengers: cannot update a request', error));
   }
 
   /** Whether a linked bot follows the session: someone can answer it from a chat (its keys too). */
@@ -535,11 +649,18 @@ export class Messengers {
     return !!session && this.bots.some((bot) => bot.chatId !== null && this.follows(bot, session, triggers));
   }
 
-  private follows(bot: Stored, session: SessionInfo, triggers: readonly Trigger[]): { done: boolean } | null {
+  private follows(bot: Stored, session: SessionInfo, triggers: readonly Trigger[]): { done: boolean; muted?: boolean } | null {
+    const key = `${bot.id}|${session.id}`;
+    if (this.forced.get(key) === 'unfollow') return null;
+    return this.rule(bot, session, triggers) ?? (this.awaited.has(key) ? { done: false } : null);
+  }
+
+  private rule(bot: Stored, session: SessionInfo, triggers: readonly Trigger[]): { done: boolean; muted?: boolean } | null {
     const key = `${bot.id}|${session.id}`;
     const forced = this.forced.get(key);
-    if (forced === false) return null;
-    if (forced || bot.allSessions) return { done: true };
+    if (forced === 'unfollow') return null;
+    if (forced === 'mute') return { done: false, muted: true };
+    if (forced === 'follow' || bot.allSessions) return { done: true };
     // with Remote Control on, the user already follows a session it started or answered in the Claude app
     const remoteOn = session.remote ? session.remote.state !== 'failed' : !!session.remoteSession;
     // one it started, or wrote to from the chat: its end is told, whatever its trigger's notifyDone says
@@ -552,6 +673,10 @@ export class Messengers {
   async tick() {
     const sessions = this.deps.sessions();
     const triggers = this.deps.triggers();
+    for (const key of [...this.awaited.keys()]) {
+      const session = sessions.find((each) => key.endsWith(`|${each.id}`));
+      if (!session || session.state === 'closed') this.awaited.delete(key);
+    }
     for (const bot of this.bots) {
       if (bot.chatId === null) continue;
       const pending = new Set<string>();
@@ -563,7 +688,7 @@ export class Messengers {
           pending.add(key);
           if (!this.sent.has(key)) await this.sendWait(bot, session, wait, key);
         }
-        await this.news(bot, session, follow.done);
+        await this.news(bot, session, follow.done, !follow.muted);
       }
       for (const key of [...this.sent.keys()]) {
         if (key.startsWith(`${bot.id}|`) && !pending.has(key)) await this.settle(bot, key, st.messengers.answeredElsewhere);
@@ -572,7 +697,7 @@ export class Messengers {
   }
 
   private async sendWait(bot: Stored, session: SessionInfo, wait: PermissionPrompt, key: string) {
-    const choice = this.nextChoice++;
+    const choice = choiceId();
     const { text, buttons } = waitMessage(session, wait, choice);
     if (buttons.length) this.choices.set(choice, { botId: bot.id, sessionId: session.id, requestId: wait.requestId, ...(wait.questions ? { questions: wait.questions } : {}), answers: {}, picked: [] });
     if (wait.secrets?.length) this.keyWaits.set(key, { sessionId: session.id, requestId: wait.requestId, names: wait.secrets });
@@ -592,37 +717,76 @@ export class Messengers {
   }
 
   /** The files a session sent since last time, and whether it finished or stopped on an error. */
-  private async news(bot: Stored, session: SessionInfo, tellDone: boolean) {
+  private async news(bot: Stored, session: SessionInfo, tellDone: boolean, tellFiles: boolean) {
     const key = `${bot.id}|${session.id}`;
     const before = this.seen.get(key);
     const events = this.deps.events(session.id, before?.seq ?? 0);
     const seq = events.at(-1)?.seq ?? before?.seq ?? 0;
     this.seen.set(key, { seq, busy: busy(session), state: session.state });
-    // first sight: only what comes next is told
-    if (!before) return;
+    const answered = this.answered(key, session.id);
+    if (answered) this.seen.set(key, { seq, busy: false, state: session.state });
+    if (!before) {
+      if (answered) await this.tell(bot, session, st.messengers.done(session.name, this.deps.lastWords(session.id)));
+      return;
+    }
     for (const { ev } of events) {
-      if (ev.k !== 'files') continue;
+      if (ev.k !== 'files' || !tellFiles) continue;
       for (const file of ev.files) {
         const stored = file.stored && this.deps.attachment(file.stored);
         if (!stored) continue;
-        const message = await this.api.sendFile(bot.token, bot.chatId!, stored, `${session.name} : ${ev.caption ?? file.title}`).catch(() => null);
+        const message = await this.api.sendFile(bot.token, bot.chatId!, stored, `${session.name} : ${ev.caption ?? file.title}`).catch((error: unknown) => {
+          this.deps.log('messengers: cannot send a file', error);
+          return null;
+        });
         if (message) this.remember(bot, message.message_id, session.id);
       }
     }
-    if (session.state === 'error' && before.state !== 'error') await this.tell(bot, session, st.messengers.failed(session.name));
-    else if (tellDone && before.busy && session.state === 'wait' && !this.deps.quiet?.(session.id)) await this.tell(bot, session, st.messengers.done(session.name, this.deps.lastWords(session.id)));
+    if (session.state === 'error' && before.state !== 'error') {
+      this.awaited.delete(key);
+      await this.tell(bot, session, st.messengers.failed(session.name));
+    } else if (answered || (tellDone && before.busy && session.state === 'wait' && !this.deps.quiet?.(session.id))) {
+      await this.tell(bot, session, st.messengers.done(session.name, this.deps.lastWords(session.id)));
+    }
+  }
+
+  private answered(key: string, sessionId: string): boolean {
+    const awaited = this.awaited.get(key);
+    if (!awaited) return false;
+    const events = this.deps.events(sessionId, awaited.after);
+    for (const { ev } of events) {
+      if (ev.k === 'start') awaited.started = true;
+      else if (ev.k === 'end' && awaited.started) {
+        this.awaited.delete(key);
+        return true;
+      }
+    }
+    awaited.after = events.at(-1)?.seq ?? awaited.after;
+    return false;
   }
 
   private async tell(bot: Stored, session: SessionInfo, text: string) {
-    const message = await this.say(bot, text);
-    if (message) this.remember(bot, message.message_id, session.id);
+    for (const message of await this.say(bot, text)) this.remember(bot, message.message_id, session.id);
   }
 
-  private async say(bot: Stored, text: string, replyTo?: number): Promise<TelegramMessage | null> {
-    if (bot.chatId === null) return null;
-    return this.api.call<TelegramMessage>(bot.token, 'sendMessage', {
-      chat_id: bot.chatId, ...telegram.formatted(text), ...(replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}),
-    }).catch((error: unknown) => { this.deps.log('messengers: cannot send', error); return null; });
+  private async say(bot: Stored, text: string, replyTo?: number): Promise<TelegramMessage[]> {
+    if (bot.chatId === null) return [];
+    const chatId = bot.chatId;
+    const parts = telegram.split(text);
+    const sent: TelegramMessage[] = [];
+    const reply = (first: boolean) => (first && replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {});
+    try {
+      if (parts.length > MAX_PARTS) {
+        sent.push(await this.api.call<TelegramMessage>(bot.token, 'sendMessage', { chat_id: chatId, ...telegram.formatted(`${parts[0]}\n\n${st.messengers.continuedInFile}`), ...reply(true) }));
+        sent.push(await this.api.sendText(bot.token, chatId, 'message.txt', text));
+        return sent;
+      }
+      for (const [index, part] of (parts.length ? parts : [text]).entries()) {
+        sent.push(await this.api.call<TelegramMessage>(bot.token, 'sendMessage', { chat_id: chatId, ...telegram.formatted(part), ...reply(index === 0) }));
+      }
+    } catch (error) {
+      this.deps.log('messengers: cannot send', error);
+    }
+    return sent;
   }
 
   private remember(bot: Stored, messageId: number, sessionId: string) {
@@ -644,6 +808,6 @@ export class Messengers {
 }
 
 /** The bot's commands, in English like Telegram's own. */
-export const COMMANDS = ['sessions', 'run', 'new', 'stop', 'remote', 'follow', 'unfollow', 'reset', 'help'] as const;
+export const COMMANDS = ['sessions', 'run', 'new', 'stop', 'remote', 'follow', 'mute', 'unfollow', 'reset', 'help'] as const;
 /** One of the bot's commands, or /start. */
 const isBotCommand = (name: string) => name === 'start' || (COMMANDS as readonly string[]).includes(name);

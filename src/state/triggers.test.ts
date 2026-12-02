@@ -48,5 +48,9 @@ describe('what became of a run', () => {
     assert.equal(runStatus(run, session('closed')), 'done');
     assert.equal(runStatus(run, undefined), 'done');
     assert.equal(runStatus({ ...run, outcome: 'failed' }, undefined), 'failed');
+    assert.equal(runStatus({ ...run, end: 'errored' }, session('closed')), 'errored', 'a run that went wrong is never shown done');
+    assert.equal(runStatus({ ...run, end: 'unfinished' }, undefined), 'unfinished');
+    assert.equal(runStatus({ ...run, end: 'errored' }, { ...session('closed'), runEnd: 'succeeded' }), 'succeeded', 'its session knows best');
+    assert.equal(runStatus({ ...run, end: 'unfinished' }, session('work')), 'working');
   });
 });

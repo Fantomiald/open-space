@@ -17,7 +17,7 @@ import { Feed } from './Feed.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
 import {
   AutomatonIcon, BrandIcon, ChevronDownIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GlobeIcon, InstructionsOffIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PauseIcon, PhoneIcon, PlanIcon, PlayIcon,
-  PluginOffIcon, PlusIcon, PowerIcon, RemoveIcon, RulesIcon, ServerOffIcon, SparklesIcon, StopIcon, TagIcon, TimerIcon, TuneIcon, WebhookIcon,
+  PluginOffIcon, PlusIcon, PowerIcon, RefreshIcon, RemoveIcon, RulesIcon, ServerOffIcon, SparklesIcon, StopIcon, TagIcon, TimerIcon, TuneIcon, WebhookIcon,
 } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { PageHead } from './PageHead.tsx';
@@ -262,6 +262,11 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
                 <ScheduleField cron={draft.cron} onCron={(cron) => change({ cron })} />
               </Row>
             )}
+            {draft.kind === 'cron' && (
+              <Row id="trigger-catch-up" icon={<RefreshIcon />} title={fields.catchUp} hint={fields.catchUpHint}>
+                <Switch checked={draft.catchUp} label={fields.catchUp} onChange={(catchUp) => change({ catchUp })} />
+              </Row>
+            )}
             {/* its address comes with its key, made by the server once the trigger is saved as a webhook */}
             {draft.kind === 'webhook' && trigger?.kind !== 'webhook' && (
               <Row id="trigger-hook" wide icon={<LinkIcon />} title={words.hookUrl}>
@@ -396,11 +401,13 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
             <h4 className="cp-prefs__group-title">{words.runs}</h4>
             {runs.length ? (
               <ul className="cp-prefs__card cp-trigger__runs">
-                {runs.map((run) => (
-                  <li key={run.id} data-outcome={run.outcome}>
-                    <RunDot status={runStatus(run, sessions[run.sessionId ?? ''])} />
+                {runs.map((run) => {
+                  const status = runStatus(run, sessions[run.sessionId ?? '']);
+                  return (
+                  <li key={run.id} data-outcome={status}>
+                    <RunDot status={status} />
                     <span className="cp-trigger__run-text">
-                      <span className="cp-trigger__outcome">{words.outcome[runStatus(run, sessions[run.sessionId ?? ''])]}</span>
+                      <span className="cp-trigger__outcome">{words.outcome[status]}</span>
                       <span className="cp-trigger__run-meta">{words.source[run.source]} · {formatAgo(now - run.at)}{run.error ? ` · ${run.error}` : ''}</span>
                     </span>
                     {run.outcome === 'queued' && (
@@ -410,7 +417,8 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
                       <button type="button" className="cp-button" data-size="small" onClick={() => { openAutomata(false); show(run.sessionId!); }}>{sessions[run.sessionId].name} · {words.openSession}</button>
                     )}
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             ) : <p className="cp-prefs__empty">{words.noRuns}</p>}
             <p className="cp-trigger__note">{words.busyRule(draft.kind === 'webhook')}</p>

@@ -45,6 +45,7 @@ export interface TriggerInput {
   maxCost: number;
   /** a run is stopped after this many minutes (0: no cap) */
   maxMinutes: number;
+  catchUp: boolean;
   /**
    * what its runs start without, to start lighter. It only turns things off, so it needs no folder trust and a session
    * may set it through the MCP server, unlike allowedTools and browser.
@@ -74,15 +75,19 @@ export interface Trigger extends TriggerInput {
   createdAt: number;
 }
 
-export const RUN_SOURCES = ['cron', 'webhook', 'manual', 'agent', 'test'] as const;
+export const RUN_SOURCES = ['cron', 'webhook', 'manual', 'agent', 'test', 'catchUp'] as const;
 export type TriggerRunSource = (typeof RUN_SOURCES)[number];
 
 /**
  * Whether a firing started a session, waits its turn (a webhook trigger's runs all busy), was cancelled while waiting,
  * was skipped (a cron trigger's previous run still works, or the queue is full), or failed (the reason in `error`).
  */
-export const RUN_OUTCOMES = ['started', 'queued', 'cancelled', 'skipped', 'failed'] as const;
+export const RUN_OUTCOMES = ['started', 'queued', 'cancelled', 'skipped', 'failed', 'missed'] as const;
 export type TriggerRunOutcome = (typeof RUN_OUTCOMES)[number];
+
+export const RUN_ENDS = ['succeeded', 'errored', 'limited', 'capped', 'unfinished'] as const;
+export type RunEnd = (typeof RUN_ENDS)[number];
+export const isBadEnd = (end: RunEnd) => end !== 'succeeded';
 
 /** One firing of a trigger. `at`: when it was asked for. `sessionId`: the session it started, when it did. */
 export interface TriggerRun {
@@ -93,6 +98,8 @@ export interface TriggerRun {
   outcome: TriggerRunOutcome;
   sessionId?: string;
   error?: string;
+  end?: RunEnd;
+  told?: boolean;
 }
 
 /** What a session started by a trigger keeps of it (SessionInfo.trigger): its robot's colour and its link back. */
@@ -211,7 +218,7 @@ export function parseRestrict(raw: unknown, base: TriggerRestrict = NO_RESTRICT)
 }
 
 export const DEFAULT_TRIGGER: TriggerInput = {
-  name: '', cwd: '', prompt: '', kind: 'cron', cron: '0 8 * * 1-5', enabled: true, role: '', model: '', permissionMode: 'auto', remote: true, browser: '', allowedTools: [], messengers: [], notifyDone: true, maxCost: 0, maxMinutes: 0, restrict: NO_RESTRICT,
+  name: '', cwd: '', prompt: '', kind: 'cron', cron: '0 8 * * 1-5', enabled: true, role: '', model: '', permissionMode: 'auto', remote: true, browser: '', allowedTools: [], messengers: [], notifyDone: true, maxCost: 0, maxMinutes: 0, catchUp: false, restrict: NO_RESTRICT,
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -256,6 +263,7 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
     notifyDone: flag('notifyDone', base.notifyDone),
     maxCost: cap('maxCost', base.maxCost, MAX_RUN_COST, 0.01),
     maxMinutes: cap('maxMinutes', base.maxMinutes, MAX_RUN_MINUTES, 1),
+    catchUp: flag('catchUp', base.catchUp ?? false),
     restrict,
   };
   if (!input.name) return { error: 'name' };

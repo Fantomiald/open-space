@@ -11,6 +11,7 @@ import { st } from './i18n/index.ts';
 import { buildAgentArgs } from './messenger-agent.ts';
 import { matchByName, Messengers, type MessengersDeps, waitMessage } from './messengers.ts';
 import * as telegram from './telegram.ts';
+import { VoiceUnavailable } from './voice.ts';
 
 let base: string;
 before(() => { base = mkdtempSync(path.join(os.tmpdir(), 'office-messengers-')); });
@@ -311,7 +312,7 @@ describe('the agent changing its model', () => {
       agent: async (bot, text, conversation) => {
         asked.push({ model: bot.model, conversation });
         // its set_model, called during its turn
-        if (text === 'passe sur opus') messengers.setModel(bot.id, 'opus');
+        if (text.endsWith('passe sur opus')) messengers.setModel(bot.id, 'opus');
         return { text: 'ok', conversation: conversation ?? 'c1' };
       },
       giveSecrets: () => [], onChange: () => {}, log: () => {},
@@ -389,10 +390,10 @@ describe('keys given by replying to the bot', () => {
 
   it('names the keys asked and what they are for, without buttons', () => {
     const session = { name: 'JD' } as SessionInfo;
-    const one = waitMessage(session, ask(['GEMINI_API_KEY']), 1);
+    const one = waitMessage(session, ask(['GEMINI_API_KEY']), 'a');
     assert.ok(one.text.includes('GEMINI_API_KEY') && one.text.includes(WHY), one.text);
     assert.deepEqual(one.buttons, []);
-    const two = waitMessage(session, ask(['GEMINI_API_KEY', 'STRIPE_KEY']), 2);
+    const two = waitMessage(session, ask(['GEMINI_API_KEY', 'STRIPE_KEY']), 'b');
     assert.ok(two.text.indexOf('GEMINI_API_KEY') < two.text.indexOf('STRIPE_KEY') && two.text.includes(WHY), two.text);
     assert.notEqual(two.text.replace('GEMINI_API_KEY, STRIPE_KEY', ''), one.text.replace('GEMINI_API_KEY', ''), 'several keys: one value per line');
   });
@@ -524,6 +525,384 @@ describe('keys given by replying to the bot', () => {
       assert.deepEqual(fake.sent('deleteMessage').map((each) => each.body.message_id), [900, 901]);
       assert.deepEqual(elsewhere, [], 'the file is not kept either');
       assert.equal(leaked(VALUE), false);
+    } finally {
+      messengers.stop();
+    }
+  });
+  describe('the fixes of December', () => {
+    const setup = (file: string, overrides: Partial<MessengersDeps> = {}) => {
+      const fake = fakeTelegram();
+      const done: string[] = [];
+      const logged: string[] = [];
+      const events: LoggedEvent[] = [];
+      const session = { id: 's1', name: 'JD', cwd: '/work/pilou', state: 'wait', stateSince: 0, permissions: [] as PermissionPrompt[] } as unknown as SessionInfo;
+      const deps: MessengersDeps = {
+        file: path.join(base, file), api: fake.api,
+        sessions: () => [session], events: (_id, after) => events.filter((each) => each.seq > after), lastWords: () => 'All good.', triggers: () => [],
+        answer: (id, requestId, decision) => done.push(`answer ${id} ${requestId} ${decision}`), reply: () => {},
+        send: (id, text) => done.push(`send ${id} ${text}`), interrupt: () => {}, remote: () => {}, fire: async () => { throw new Error('unused'); },
+        startSession: async () => session, folders: () => ['/work/pilou'], saveUpload: (name) => name, attachment: () => null,
+        agent: async () => ({ text: 'ok', conversation: null }), giveSecrets: () => [], onChange: () => {}, log: (message) => logged.push(message),
+        ...overrides,
+      };
+      const messengers = new Messengers(deps);
+      const link = async (allSessions = false) => {
+        messengers.save(undefined, { name: 'Phone', token: TOKEN, allSessions, model: '' });
+        fake.message(`/start ${messengers.list()[0]!.linkCode}`);
+        await until(() => messengers.list()[0]!.linked);
+      };
+      const log = (ev: LoggedEvent['ev']) => events.push({ seq: events.length + 1, ev } as LoggedEvent);
+      return { fake, done, logged, events, session, messengers, link, log };
+    };
+
+    it('gives each button a random id, checked against the request it was sent for', async () => {
+      const { fake, done, session, messengers, link } = setup('messengers-buttons.json');
+      try {
+        await link(true);
+        session.state = 'perm';
+        session.permissions = [{ requestId: 'r1', who: 'JD', tool: 'Bash', detail: 'npm publish', canAlways: false }];
+        await messengers.tick();
+        const wait = fake.sent('sendMessage').find((each) => String(each.body.text).includes('npm publish'))!;
+        const allow = (wait.body.reply_markup as { inline_keyboard: telegram.Button[][] }).inline_keyboard[0]![0]!.callback_data;
+        assert.match(allow.split(':')[1]!, /^[\w-]{12}$/, 'not a counter that starts again at 1');
+        const answers = () => fake.sent('answerCallbackQuery');
+
+        fake.push({ callback_query: { id: 'old', data: 'p:1:allow', message: { message_id: wait.id!, chat: { id: 42 } } } });
+        await until(() => answers().length === 1);
+        assert.equal(answers()[0]!.body.text, st.messengers.expired, 'a button of before a restart');
+
+        fake.push({ callback_query: { id: 'other', data: allow, message: { message_id: wait.id! + 50, chat: { id: 42 } } } });
+        await until(() => answers().length === 2);
+        assert.equal(answers()[1]!.body.text, st.messengers.expired, 'the id on another message');
+
+        session.permissions = [{ requestId: 'r2', who: 'JD', tool: 'Bash', detail: 'npm install', canAlways: false }];
+        fake.push({ callback_query: { id: 'stale', data: allow, message: { message_id: wait.id!, chat: { id: 42 } } } });
+        await until(() => answers().length === 3);
+        assert.equal(answers()[2]!.body.text, st.messengers.expired, 'its request is no longer the one waiting');
+        assert.deepEqual(done, [], 'nothing answered');
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    it('follows a session it passed a message to until the end of the turn that takes it, Remote Control on or not', async () => {
+      const { fake, done, session, messengers, link, log } = setup('messengers-awaited.json');
+      try {
+        await link();
+        session.remoteSession = 'cse_1';
+        log({ k: 'end', ok: true, text: 'before', ms: 1 });
+        messengers.awaitReply(messengers.list()[0]!.id, 's1');
+        const told = () => fake.sent('sendMessage').filter((each) => String(each.body.text).includes('All good.')).length;
+        await messengers.tick();
+        session.state = 'work';
+        log({ k: 'end', ok: true, text: 'a turn under way', ms: 1 });
+        await messengers.tick();
+        assert.equal(told(), 0, 'the turn under way when it was sent is not its answer');
+        log({ k: 'start', text: 'go on' });
+        await messengers.tick();
+        log({ k: 'end', ok: true, text: 'All good.', ms: 1 });
+        session.state = 'wait';
+        await messengers.tick();
+        assert.equal(told(), 1);
+        session.state = 'work';
+        await messengers.tick();
+        log({ k: 'start', text: 'from the Claude app' });
+        log({ k: 'end', ok: true, text: 'All good.', ms: 1 });
+        session.state = 'wait';
+        await messengers.tick();
+        assert.equal(told(), 1, 'followed for that turn only');
+        assert.deepEqual(done, []);
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    it('leaves alone a session it was told to unfollow, though a message was passed to it, until told to follow it again', async () => {
+      const { fake, session, messengers, link, log } = setup('messengers-awaited-unfollow.json');
+      const said = (part: string) => fake.sent('sendMessage').some((each) => String(each.body.text).includes(part));
+      const turn = async () => {
+        messengers.awaitReply(messengers.list()[0]!.id, 's1');
+        session.state = 'work';
+        log({ k: 'start', text: 'go on' });
+        await messengers.tick();
+        log({ k: 'end', ok: true, text: 'All good.', ms: 1 });
+        session.state = 'wait';
+        await messengers.tick();
+      };
+      try {
+        await link();
+        fake.message('/unfollow jd');
+        await until(() => said(st.messengers.unfollowed('JD')));
+        await messengers.tick();
+        await turn();
+        assert.ok(!said('All good.'), '/unfollow wins');
+        fake.message('/follow jd');
+        await until(() => said(st.messengers.following('JD')));
+        await turn();
+        assert.ok(said('All good.'));
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    it('tells the answer once to a session whose ends it tells anyway', async () => {
+      const { fake, session, messengers, link, log } = setup('messengers-awaited-once.json');
+      try {
+        await link(true);
+        const told = () => fake.sent('sendMessage').filter((each) => String(each.body.text).includes('All good.')).length;
+        await messengers.tick();
+        messengers.awaitReply(messengers.list()[0]!.id, 's1');
+        session.state = 'work';
+        log({ k: 'start', text: 'go on' });
+        await messengers.tick();
+        log({ k: 'end', ok: true, text: 'All good.', ms: 1 });
+        await messengers.tick();
+        session.state = 'wait';
+        await messengers.tick();
+        assert.equal(told(), 1);
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    it('cuts a long end of turn into several messages, and sends a very long one as a file', async () => {
+      const paragraph = 'x'.repeat(3000);
+      let said = `${paragraph}\n\n${paragraph}`;
+      const sendText: string[] = [];
+      const { fake, session, messengers, link } = setup('messengers-long.json', { lastWords: () => said });
+      fake.api.sendText = async (_token, _chat, name, text) => { sendText.push(`${name} ${text.length}`); return { message_id: 999, chat: { id: 42 } }; };
+      const finish = async () => {
+        session.state = 'work';
+        await messengers.tick();
+        session.state = 'wait';
+        await messengers.tick();
+      };
+      try {
+        await link(true);
+        await messengers.tick();
+        const before = fake.sent('sendMessage').length;
+        await finish();
+        const parts = fake.sent('sendMessage').slice(before).map((each) => String(each.body.text));
+        assert.equal(parts.length, 2);
+        assert.ok(parts.every((part) => part.length <= telegram.MAX_TEXT && !part.endsWith('…')));
+        assert.ok(parts[1]!.startsWith('x'), 'nothing lost');
+
+        said = Array.from({ length: 10 }, () => paragraph).join('\n\n');
+        await finish();
+        assert.equal(sendText.length, 1);
+        assert.ok(String(fake.sent('sendMessage').at(-1)!.body.text).endsWith(st.messengers.continuedInFile));
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    it('logs a message Telegram refused', async () => {
+      const { fake, logged, messengers, link } = setup('messengers-logged.json');
+      try {
+        await link();
+        fake.failing.add('sendMessage');
+        await messengers.test(messengers.list()[0]!.id);
+        assert.ok(logged.includes('messengers: cannot send'));
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    it('answers the buttons while its agent thinks', async () => {
+      let release = () => {};
+      const thinking = new Promise<void>((resolve) => { release = resolve; });
+      const { fake, done, session, messengers, link } = setup('messengers-busy.json', {
+        agent: async () => { await thinking; return { text: 'done thinking', conversation: null }; },
+      });
+      try {
+        await link(true);
+        session.state = 'perm';
+        session.permissions = [{ requestId: 'r1', who: 'JD', tool: 'Bash', detail: 'npm publish', canAlways: false }];
+        await messengers.tick();
+        fake.message('il en est où JD ?');
+        await until(() => fake.sent('sendChatAction').length === 1);
+        const wait = fake.sent('sendMessage').find((each) => String(each.body.text).includes('npm publish'))!;
+        const allow = (wait.body.reply_markup as { inline_keyboard: telegram.Button[][] }).inline_keyboard[0]![0]!.callback_data;
+        fake.push({ callback_query: { id: 'cb', data: allow, message: { message_id: wait.id!, chat: { id: 42 } } } });
+        await until(() => done.includes('answer s1 r1 allow'));
+        assert.ok(!fake.sent('sendMessage').some((each) => each.body.text === 'done thinking'), 'answered before the agent');
+        release();
+        await until(() => fake.sent('sendMessage').some((each) => each.body.text === 'done thinking'));
+      } finally {
+        release();
+        messengers.stop();
+      }
+    });
+  });
+});
+
+describe('the bot of December, smarter', () => {
+  const setup = (file: string, overrides: Partial<MessengersDeps> = {}) => {
+    const fake = fakeTelegram();
+    const done: string[] = [];
+    const asked: { text: string; conversation: string | null }[] = [];
+    let now = Date.UTC(2026, 11, 2, 7, 5);
+    const session = { id: 's1', name: 'JD', cwd: '/work/pilou', state: 'work', stateSince: 0, permissions: [] as PermissionPrompt[], remoteSession: 'cse_1' } as unknown as SessionInfo;
+    const messengers = new Messengers({
+      file: path.join(base, file), api: fake.api,
+      sessions: () => [session], events: () => [], lastWords: () => 'All good.', triggers: () => [],
+      answer: () => {}, reply: () => {}, send: (id, text) => done.push(`send ${id} ${text}`), interrupt: () => {}, remote: () => {},
+      fire: async () => { throw new Error('unused'); }, startSession: async () => session, folders: () => ['/work/pilou', '/work/sova'],
+      saveUpload: (name) => name, attachment: () => null,
+      agent: async (_bot, text, conversation) => { asked.push({ text, conversation }); return { text: 'ok', conversation: conversation ?? `c${asked.length}` }; },
+      giveSecrets: () => [], onChange: () => {}, log: () => {}, now: () => now, timeZone: () => 'Asia/Bangkok',
+      ...overrides,
+    });
+    const link = async (allSessions = false) => {
+      messengers.save(undefined, { name: 'Phone', token: TOKEN, allSessions, model: '' });
+      fake.message(`/start ${messengers.list()[0]!.linkCode}`);
+      await until(() => messengers.list()[0]!.linked);
+    };
+    const later = (ms: number) => { now += ms; };
+    return { fake, done, asked, session, messengers, link, later };
+  };
+
+  it('gives its agent the local time, the open sessions, the project folders and the message replied to', async () => {
+    const { fake, asked, messengers, link } = setup('messengers-context.json');
+    try {
+      await link();
+      fake.message('relance-la', { reply_to_message: { message_id: 7, text: 'Sova a fini <script>' } });
+      await until(() => asked.length === 1);
+      const text = asked[0]!.text;
+      assert.ok(text.startsWith('<context>'), text);
+      assert.match(text, /14:05 \(Asia\/Bangkok\)/, 'local time, never UTC');
+      assert.ok(text.includes('- JD · /work/pilou · au travail · RC'));
+      assert.ok(text.includes('- /work/sova'));
+      assert.ok(text.includes('Sova a fini  script'), 'the quote cannot close the block');
+      assert.ok(text.endsWith('</context>\n\nrelance-la'));
+    } finally {
+      messengers.stop();
+    }
+  });
+
+  it('starts a new conversation after two hours without a message', async () => {
+    const { fake, asked, messengers, link, later } = setup('messengers-idle.json');
+    try {
+      await link();
+      fake.message('un');
+      await until(() => asked.length === 1);
+      later(60 * 60 * 1000);
+      fake.message('deux');
+      await until(() => asked.length === 2);
+      later(2 * 60 * 60 * 1000 + 1);
+      fake.message('trois');
+      await until(() => asked.length === 3);
+      assert.deepEqual(asked.map((each) => each.conversation), [null, 'c1', null]);
+    } finally {
+      messengers.stop();
+    }
+  });
+
+  it('mutes a session: what it waits for still comes, its end no longer does', async () => {
+    const { fake, session, messengers, link } = setup('messengers-mute.json');
+    try {
+      await link(true);
+      const said = (part: string) => fake.sent('sendMessage').some((each) => String(each.body.text).includes(part));
+      fake.message('/mute jd');
+      await until(() => said(st.messengers.muted('JD')));
+      await messengers.tick();
+      session.state = 'perm';
+      session.permissions = [{ requestId: 'r1', who: 'JD', tool: 'Bash', detail: 'npm publish', canAlways: false }];
+      await messengers.tick();
+      assert.ok(said('npm publish'));
+      session.permissions = [];
+      session.state = 'wait';
+      await messengers.tick();
+      assert.ok(!said('All good.'));
+    } finally {
+      messengers.stop();
+    }
+  });
+
+  it('writes what a session notifies, and sends the reply back to that session', async () => {
+    const { fake, done, messengers, link } = setup('messengers-notify.json');
+    try {
+      await link();
+      await messengers.notify(messengers.list()[0]!.id, 's1', 'Quelle branche ?');
+      const note = fake.sent('sendMessage').find((each) => each.body.text === 'JD : Quelle branche ?')!;
+      fake.message('main', { reply_to_message: { message_id: note.id! } });
+      await until(() => done.includes('send s1 main'));
+      fake.failing.add('sendMessage');
+      await assert.rejects(messengers.notify(messengers.list()[0]!.id, 's1', 'encore'));
+    } finally {
+      messengers.stop();
+    }
+  });
+
+  it('runs its agent on its own short prompt, without the built-in tools', () => {
+    const args = buildAgentArgs({ mcpUrl: 'http://127.0.0.1:1/mcp/messenger/b/k', model: '', conversation: 'c', resume: false, hidden: [], text: 'hi' });
+    assert.ok(!args.includes('--append-system-prompt') && !args.includes('--tools'));
+    assert.equal(args[args.indexOf('--system-prompt') + 1], st.messengers.agentPrompt);
+    assert.ok(st.messengers.agentPrompt.length < 3000);
+    const denied = args[args.indexOf('--disallowedTools') + 1]!.split(',');
+    assert.ok(['Bash', 'Read', 'Write', 'WebSearch', 'Task'].every((name) => denied.includes(name)));
+  });
+});
+
+describe('voice messages sent to the bot', () => {
+  const setup = (file: string, transcribe: MessengersDeps['transcribe']) => {
+    const fake = fakeTelegram();
+    const done: string[] = [];
+    const asked: string[] = [];
+    const session = { id: 's1', name: 'JD', cwd: '/work/pilou', state: 'wait', stateSince: 0, permissions: [] } as unknown as SessionInfo;
+    const messengers = new Messengers({
+      file: path.join(base, file), api: fake.api,
+      sessions: () => [session], events: () => [], lastWords: () => '', triggers: () => [],
+      answer: () => {}, reply: () => {}, send: (id, text, files) => done.push(`send ${id} ${text} ${files.join(',')}`), interrupt: () => {}, remote: () => {},
+      fire: async () => { throw new Error('unused'); }, startSession: async () => session, folders: () => [], saveUpload: (name) => name, attachment: () => null,
+      agent: async (_bot, text) => { asked.push(text); return { text: 'ok', conversation: null }; },
+      giveSecrets: () => [], onChange: () => {}, log: () => {}, transcribe,
+    });
+    const link = async () => {
+      messengers.save(undefined, { name: 'Phone', token: TOKEN, allSessions: false, model: '' });
+      fake.message(`/start ${messengers.list()[0]!.linkCode}`);
+      await until(() => messengers.list()[0]!.linked);
+    };
+    const voice = (extra: Partial<telegram.TelegramMessage> = {}) => fake.message('', { text: undefined, voice: { file_id: 'v1' }, ...extra });
+    const said = (text: string) => fake.sent('sendMessage').some((each) => each.body.text === text);
+    return { fake, done, asked, messengers, link, voice, said };
+  };
+
+  it('hears a voice message, says what it heard, and treats it as words', async () => {
+    const { asked, messengers, link, voice, said } = setup('messengers-voice.json', async (_bytes, locale) => `bonjour (${locale})`);
+    try {
+      await link();
+      voice();
+      await until(() => asked.length === 1);
+      assert.ok(said('🎤 bonjour (fr-FR)'));
+      assert.ok(asked[0]!.endsWith('bonjour (fr-FR)'), 'not a file');
+    } finally {
+      messengers.stop();
+    }
+  });
+
+  it('passes a voice reply to the session of the message replied to, as text', async () => {
+    const { fake, done, messengers, link, voice } = setup('messengers-voice-reply.json', async () => 'mets main');
+    try {
+      await link();
+      await messengers.notify(messengers.list()[0]!.id, 's1', 'Quelle branche ?');
+      const note = fake.sent('sendMessage').find((each) => each.body.text === 'JD : Quelle branche ?')!;
+      voice({ reply_to_message: { message_id: note.id! } });
+      await until(() => done.length === 1);
+      assert.deepEqual(done, ['send s1 mets main ']);
+    } finally {
+      messengers.stop();
+    }
+  });
+
+  it('says how to get voice messages when yap or ffmpeg is missing', async () => {
+    const { asked, messengers, link, voice, said } = setup('messengers-voice-missing.json', async () => { throw new VoiceUnavailable(['yap']); });
+    try {
+      await link();
+      voice();
+      await until(() => said(st.messengers.voiceUnavailable(['yap'])));
+      assert.match(st.messengers.voiceUnavailable(['yap']), /brew install yap/);
+      assert.deepEqual(asked, []);
     } finally {
       messengers.stop();
     }

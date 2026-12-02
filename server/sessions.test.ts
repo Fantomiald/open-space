@@ -161,6 +161,94 @@ describe('a trigger\'s caps', () => {
   });
 });
 
+describe('how a trigger\'s run ended', () => {
+  const RUN = { trigger: { id: 'abcdef1234', name: 'Nightly' } };
+
+  it('succeeded once it called finish_run, unfinished without it, and nothing for a session of the user', async () => {
+    const { manager, processes, find } = setup();
+    await manager.init();
+    const finished = await manager.create({ cwd: projectA() }, RUN);
+    manager.send(finished.id, 'go');
+    manager.finishAfterTurn(finished.id);
+    processes[0].feed('simple-turn');
+    assert.equal(find(finished.id).runEnd, 'succeeded');
+    const left = await manager.create({ cwd: projectA() }, RUN);
+    manager.send(left.id, 'go');
+    processes[1].feed('simple-turn');
+    assert.equal(find(left.id).runEnd, 'unfinished');
+    manager.send(left.id, 'and now finish');
+    assert.equal(find(left.id).runEnd, undefined, 'at work again: not ended');
+    const plain = await manager.create({ cwd: projectA() });
+    manager.send(plain.id, 'go');
+    processes[2].feed('simple-turn');
+    assert.equal(find(plain.id).runEnd, undefined);
+    await manager.shutdown();
+  });
+
+  it('errored when Claude Code ends the turn on an error or its process dies', async () => {
+    const { manager, processes, find } = setup();
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA() }, RUN);
+    manager.send(id, 'go');
+    processes[0].handlers.onMessage({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'API Error: 500', duration_ms: 5 });
+    assert.equal(find(id).runEnd, 'errored');
+    const crashed = await manager.create({ cwd: projectA() }, RUN);
+    manager.send(crashed.id, 'go');
+    processes[1].exit(1, null, 'boom');
+    assert.equal(find(crashed.id).state, 'error');
+    assert.equal(find(crashed.id).runEnd, 'errored');
+    await manager.shutdown();
+  });
+
+  it('cut by the usage limit, and by its cap', async () => {
+    const { manager, processes, find } = setup();
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' }, RUN);
+    processes[0].feed('rate-limit-hit');
+    assert.ok(find(id).pausedUntil);
+    assert.equal(find(id).runEnd, 'limited');
+    const capped = await manager.create({ cwd: projectA() }, { ...RUN, caps: { cost: 1, minutes: 0 } });
+    manager.send(capped.id, 'go');
+    processes[1].handlers.onMessage({ type: 'assistant', message: { id: 'msg_1', model: 'claude-opus-5-5', usage: { input_tokens: 100_000, output_tokens: 60_000 }, content: [{ type: 'text', text: 'Working' }] } });
+    await until(() => find(capped.id).state === 'closed');
+    assert.equal(find(capped.id).runEnd, 'capped');
+    await manager.shutdown();
+  });
+});
+
+describe('a run\'s request nobody answers', () => {
+  const controlRequestIndex = () => fixtureLines('permission-allowed').findIndex((line) => line.includes('"type":"control_request"'));
+
+  it('is refused on its own after the delay of the settings, for a trigger\'s run only', async () => {
+    const { manager, processes, find, messages } = setup({}, undefined, undefined, undefined, undefined, { runPermissionMs: () => 30 });
+    await manager.init();
+    const run = await manager.create({ cwd: projectA(), text: 'touch a file' }, { trigger: { id: 'abcdef1234', name: 'Nightly' } });
+    const plain = await manager.create({ cwd: projectA(), text: 'touch a file' });
+    processes[0].feed('permission-allowed', 0, controlRequestIndex() + 1);
+    processes[1].feed('permission-allowed', 0, controlRequestIndex() + 1);
+    assert.equal(find(run.id).state, 'perm');
+    await until(() => processes[0].answers.length > 0);
+    assert.deepEqual(processes[0].answers[0].answer, { allow: false });
+    assert.deepEqual(find(run.id).permissions, []);
+    assert.ok(messages.some((m) => m.t === 'ev' && m.sessionId === run.id && m.ev.k === 'note' && /personne n’a répondu en/.test(m.ev.text)));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.equal(processes[1].answers.length, 0, 'a session of the user waits for the user');
+    assert.equal(find(plain.id).state, 'perm');
+    await manager.shutdown();
+  });
+
+  it('waits for the user when the delay is off', async () => {
+    const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, { runPermissionMs: () => 0 });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'touch a file' }, { trigger: { id: 'abcdef1234', name: 'Nightly' } });
+    processes[0].feed('permission-allowed', 0, controlRequestIndex() + 1);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.equal(find(id).state, 'perm');
+    assert.equal(processes[0].answers.length, 0);
+    await manager.shutdown();
+  });
+});
+
 describe('a run that finishes quietly', () => {
   it('keeps the quiet of finish_run for the turn it ends, until the next message', async () => {
     const { manager, processes, find } = setup();

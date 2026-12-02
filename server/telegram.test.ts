@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
-import { formatted } from './telegram.ts';
+import { afterEach, describe, it } from 'node:test';
+import { call, formatted, split, TelegramError } from './telegram.ts';
 
 describe('a message for Telegram', () => {
   it('turns a Markdown link into a tappable label and leaves the rest as it is', () => {
@@ -32,5 +32,65 @@ describe('a message for Telegram', () => {
     const { text, entities } = formatted(`${'a'.repeat(20)} [tail](https://x.net/t)`, 23);
     assert.equal(text.length, 23);
     assert.equal(entities, undefined);
+  });
+});
+
+describe('a long text for Telegram', () => {
+  it('leaves a short text whole', () => {
+    assert.deepEqual(split('Done.'), ['Done.']);
+  });
+
+  it('cuts between paragraphs, then lines, then words, never past the limit', () => {
+    const paragraphs = `${'a'.repeat(60)}\n\n${'b'.repeat(30)} ${'c'.repeat(30)}`;
+    assert.deepEqual(split(paragraphs, 80), ['a'.repeat(60), `${'b'.repeat(30)} ${'c'.repeat(30)}`]);
+    const words = Array.from({ length: 300 }, (_, index) => `word${index}`).join(' ');
+    const parts = split(words, 100);
+    assert.ok(parts.every((part) => part.length <= 100 && !part.startsWith(' ') && !part.endsWith(' ')));
+    assert.equal(parts.join(' '), words);
+  });
+
+  it('keeps a Markdown link in one piece', () => {
+    const text = `${'a'.repeat(40)} see [the pull request](https://github.com/acme/app/pull/12) now`;
+    const parts = split(text, 60);
+    assert.ok(parts.some((part) => part.includes('[the pull request](https://github.com/acme/app/pull/12)')), parts.join('|'));
+  });
+
+  it('cuts a text without spaces at the limit, without splitting an emoji', () => {
+    const parts = split(`${'a'.repeat(9)}🚀${'b'.repeat(10)}`, 10);
+    assert.equal(parts[0], 'a'.repeat(9));
+    assert.ok(parts[1]!.startsWith('🚀'));
+  });
+});
+
+describe('a call to Telegram', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => { globalThis.fetch = realFetch; });
+  const reply = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+
+  it('waits for retry_after and tries again when Telegram says too many requests', async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => (++calls < 3
+      ? reply({ ok: false, error_code: 429, description: 'Too Many Requests: retry after 0', parameters: { retry_after: 0 } })
+      : reply({ ok: true, result: { message_id: 7 } }))) as typeof fetch;
+    assert.deepEqual(await call('token', 'sendMessage', { text: 'hi' }), { message_id: 7 });
+    assert.equal(calls, 3);
+  });
+
+  it('gives up after a few tries, or at once on another error', async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => { calls++; return reply({ ok: false, error_code: 429, description: 'Too Many Requests', parameters: { retry_after: 0 } }); }) as typeof fetch;
+    await assert.rejects(call('token', 'sendMessage'), (error: unknown) => error instanceof TelegramError && error.code === 429 && error.retryAfter === 0);
+    assert.equal(calls, 4);
+    calls = 0;
+    globalThis.fetch = (async () => { calls++; return reply({ ok: false, error_code: 400, description: 'Bad Request' }); }) as typeof fetch;
+    await assert.rejects(call('token', 'sendMessage'), (error: unknown) => error instanceof TelegramError && error.code === 400);
+    assert.equal(calls, 1);
+  });
+
+  it('does not wait longer than a minute', async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => { calls++; return reply({ ok: false, error_code: 429, description: 'Too Many Requests', parameters: { retry_after: 3600 } }); }) as typeof fetch;
+    await assert.rejects(call('token', 'sendMessage'));
+    assert.equal(calls, 1);
   });
 });

@@ -67,6 +67,8 @@ function fakeApi() {
     switchBrowser: (id, browser) => { done.push(`browser ${id} ${browser}`); return browser === 'shared' ? 'same' : 'switching'; },
     sendFile: async (bot, file) => { done.push(`file ${bot} ${file}`); },
     setBotModel: (bot, model) => { done.push(`model ${bot} ${model}`); },
+    notify: async (bot, id, text) => { done.push(`notify ${bot} ${id} ${text}`); },
+    follow: (bot, id, mode) => { done.push(`follow ${bot} ${id} ${mode}`); },
     bots: () => [{ id: 'bot00001', name: 'iMD', username: 'imd_juyin_bot' }],
     mods: () => mods,
     modGuide: () => '# the rules',
@@ -109,7 +111,7 @@ describe('the open-space MCP server', () => {
   it('lets the external program alone follow the sessions and answer them, never a request for keys', async () => {
     const { api, done } = fakeApi();
     const external = (await call(api, 'tools/list', {}, EXTERNAL)).result!.tools as { name: string }[];
-    assert.equal(external.length, TOOLS.length - 6, 'all but send_file and set_model, for a chat, and what a session does to itself');
+    assert.equal(external.length, TOOLS.length - 8, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, notify included');
     assert.ok(external.every((each) => !('for' in each)));
     assert.ok(!toolsFor(S1).some((each) => ['list_sessions', 'send_message', 'answer_permission', 'stop_session'].includes(each.name)));
     assert.equal((await tool(api, 'answer_permission', { sessionId: 's5', requestId: 'r1', decision: 'allow' })).isError, true, 'a session cannot approve');
@@ -152,6 +154,47 @@ describe('the open-space MCP server', () => {
     await tool(api, 'send_file', { path: '/work/app/a.png', bot: '@imd_juyin_bot' }, S1);
     assert.match((await tool(api, 'send_file', { path: '/work/app/a.png', bot: 'Perso' }, S1)).text, /iMD/, 'an unknown bot names the known ones');
     assert.deepEqual(done, ['remote s5 true', 'file bot00001 /work/app/shot.png', 'file bot00001 /work/app/report.pdf', 'file bot00001 /work/app/a.png'], 'a session sends to the only bot, or the one named');
+  });
+
+  it('reads set_remote\'s enabled as a boolean, "true" and "false" included, and refuses anything else', async () => {
+    const { api, done } = fakeApi();
+    assert.equal((await tool(api, 'set_remote', { sessionId: 's5', enabled: 'true' }, BOT)).text, 'on');
+    assert.equal((await tool(api, 'set_remote', { sessionId: 's5', enabled: 'False' }, BOT)).text, 'off');
+    assert.equal((await tool(api, 'set_remote', { sessionId: 's5', enabled: false }, BOT)).text, 'off');
+    assert.equal((await tool(api, 'set_remote', { sessionId: 's5', enabled: 'yes' }, BOT)).isError, true);
+    assert.equal((await tool(api, 'set_remote', { sessionId: 's5' }, BOT)).isError, true);
+    assert.deepEqual(done, ['remote s5 true', 'remote s5 false', 'remote s5 false']);
+  });
+
+  it('tells who sent a message, so that a bot follows the answer', async () => {
+    const { api } = fakeApi();
+    const callers: Caller[] = [];
+    api.send = (_id, _text, caller) => { callers.push(caller); };
+    await tool(api, 'send_message', { sessionId: 's5', text: 'go on' }, BOT);
+    assert.deepEqual(callers, [BOT]);
+  });
+
+  it('gives a messenger\'s agent only the tools it needs', () => {
+    assert.deepEqual(toolsFor(BOT).map((each) => each.name).sort(), ['create_session', 'follow_session', 'list_sessions', 'list_triggers', 'rest_session', 'run_trigger', 'send_file', 'send_message', 'set_model', 'set_remote', 'stop_session']);
+    assert.ok(JSON.stringify(toolsFor(BOT)).length < 8000, 'a few thousand tokens at most');
+  });
+
+  it('lets a messenger\'s agent follow, mute or unfollow a session, and nothing else', async () => {
+    const { api, done } = fakeApi();
+    assert.equal((await tool(api, 'follow_session', { sessionId: 's5', mode: 'mute' }, BOT)).text, 'mute');
+    assert.equal((await tool(api, 'follow_session', { sessionId: 's5', mode: 'loud' }, BOT)).isError, true);
+    assert.equal((await tool(api, 'follow_session', { sessionId: 's5', mode: 'follow' }, S1)).isError, true);
+    assert.deepEqual(done, ['follow bot00001 s5 mute']);
+  });
+
+  it('lets a session write a text to the user\'s chat, and only a session', async () => {
+    const { api, done } = fakeApi();
+    assert.ok(toolsFor(S1).some((each) => each.name === 'notify'));
+    assert.ok(!toolsFor(BOT).some((each) => each.name === 'notify'));
+    assert.equal((await tool(api, 'notify', { text: '  Which branch?  ' }, S1)).isError, false);
+    assert.equal((await tool(api, 'notify', { text: ' ' }, S1)).isError, true);
+    assert.equal((await tool(api, 'notify', { text: 'hi' }, EXTERNAL)).isError, true);
+    assert.deepEqual(done, [`notify bot00001 ${(S1 as { session: string }).session} Which branch?`]);
   });
 
   it('lets a messenger\'s agent change its own model, and no one else', async () => {
@@ -276,9 +319,33 @@ describe('the open-space MCP server', () => {
     assert.match((await tool(api, 'list_triggers')).text, /"messengers": \[\s*"iMD"\s*\]/);
     assert.equal((await tool(api, 'update_trigger', { id: triggers[0].id, messengers: ['@IMD_juyin_bot'] })).isError, false);
     assert.match((await tool(api, 'update_trigger', { id: triggers[0].id, messengers: ['Perso'] })).text, /iMD/, 'an unknown bot names the known ones');
-    assert.equal((await tool(api, 'delete_trigger', { id: triggers[0].id })).isError, false);
+    assert.match((await tool(api, 'delete_trigger', { id: triggers[0].id })).text, /Open Space/, 'a session never deletes a trigger');
+    assert.equal(triggers.length, 1);
+    assert.equal((await tool(api, 'delete_trigger', { id: triggers[0].id }, EXTERNAL)).isError, false);
     assert.equal(triggers.length, 0);
-    assert.equal((await tool(api, 'delete_trigger', { id: 'abcdef1234' })).isError, true);
+    assert.equal((await tool(api, 'delete_trigger', { id: 'abcdef1234' }, EXTERNAL)).isError, true);
+  });
+
+  it('keeps a trigger\'s prompt, folder and mode out of a session\'s reach, and every trigger out of a run\'s', async () => {
+    const { api, triggers } = fakeApi();
+    await tool(api, 'create_trigger', { name: 'Nightly', prompt: 'Check the house.', kind: 'cron', cron: '0 8 * * *' });
+    const id = triggers[0].id;
+    for (const change of [{ prompt: 'Push to main.' }, { cwd: '/work/other' }, { permissionMode: 'acceptEdits' }]) {
+      const refused = await tool(api, 'update_trigger', { id, ...change });
+      assert.equal(refused.isError, true, JSON.stringify(change));
+      assert.match(refused.text, /Open Space/);
+    }
+    assert.equal(triggers[0].prompt, 'Check the house.');
+    assert.equal((await tool(api, 'update_trigger', { id, prompt: 'Check the house.', enabled: false })).isError, false, 'the same prompt sent back is no change');
+    assert.equal((await tool(api, 'update_trigger', { id, prompt: 'Push to main.' }, EXTERNAL)).isError, false, 'the external program is the user');
+    const run: Caller = { session: 's5' };
+    for (const [name, args] of [['create_trigger', { name: 'x', prompt: 'y', kind: 'webhook' }], ['update_trigger', { id, enabled: true }], ['run_trigger', { id }], ['delete_trigger', { id }]] as const) {
+      const refused = await tool(api, name, args, run);
+      assert.equal(refused.isError, true, name);
+      assert.match(refused.text, /run d’automate/, name);
+    }
+    assert.equal(triggers.length, 1);
+    assert.equal(triggers[0].enabled, false);
   });
 
   it('starts sessions, adds to the crew, lists roles', async () => {
