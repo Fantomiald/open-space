@@ -11,24 +11,17 @@ import { openSpaceMcpConfig, MCP_SERVER } from './mcp.ts';
 import { asString, isJson } from './json.ts';
 import { signalTree } from './process-tree.ts';
 import { MESSENGER_MODEL } from '../shared/messengers.ts';
+import { st } from './i18n/index.ts';
 
 const TIME_LIMIT_MS = 180_000;
-const MAX_MESSAGE = 8000;
+const MAX_MESSAGE = 16_000;
 
-const SYSTEM_PROMPT = [
-  'You are the chat assistant of Open Space, an app on the user\'s computer that runs several Claude Code sessions side by side.',
-  'The user writes to you from their phone (Telegram). You act through the open-space tools only:',
-  '- list_sessions: who does what. Each session has a name (like JD), a folder (cwd), a state (work: at work; perm: waits for the user; wait: done with its turn), what it waits for, and lastWords, what it said last.',
-  '- send_message: passes a request to a session, as if the user typed it in Open Space.',
-  '- stop_session (interrupts a turn, the session stays live), rest_session (puts it to rest, which frees its place), set_remote (Remote Control: to follow and answer a session in the Claude app of the phone).',
-  '- create_session: starts a session in an absolute project folder (take it from the sessions\' folders, or ask); remote: true when the user wants Remote Control or to follow it from the phone.',
-  '- list_triggers, run_trigger: the automations. list_crew: the names sessions take.',
-  '- send_file: sends the user a file (a screenshot, a video, a PDF) by its absolute path.',
-  '- set_model: changes the model you answer with (haiku, sonnet, opus) when the user asks; it applies from their next message.',
-  'You cannot answer what a session waits for (permissions, questions): the user does it with the buttons in the chat. Say so if asked.',
-  'Speak of sessions by their name and their project ("JD, on pilou"). "Him", "her" or "it" is the session last talked about.',
-  'Answer in the user\'s language, in one to three short sentences of plain text: no markdown, no tables. Do what is asked without asking for confirmation, unless it is unclear.',
-].join('\n');
+const BUILT_IN_TOOLS = [
+  'Task', 'Agent', 'Artifact', 'ArtifactComments', 'ArtifactData', 'AskUserQuestion', 'Bash', 'BashOutput', 'KillShell', 'CronCreate', 'CronDelete', 'CronList',
+  'DesignSync', 'Edit', 'MultiEdit', 'EnterPlanMode', 'EnterWorktree', 'ExitPlanMode', 'ExitWorktree', 'Glob', 'Grep', 'ListAgents', 'LSP', 'Monitor',
+  'NotebookEdit', 'PushNotification', 'Read', 'RemoteTrigger', 'ReportFindings', 'ScheduleWakeup', 'SendMessage', 'Skill', 'SlashCommand', 'TaskStop',
+  'TodoWrite', 'WebFetch', 'WebSearch', 'Workflow', 'Write',
+];
 
 export type MessengerAgent = (bot: { id: string; model: string }, text: string, conversation: string | null) => Promise<{ text: string; conversation: string | null }>;
 
@@ -37,8 +30,8 @@ export function buildAgentArgs(options: { mcpUrl: string; model: string; convers
     '-p', '--output-format', 'json', '--model', options.model || MESSENGER_MODEL,
     options.resume ? '--resume' : '--session-id', options.conversation,
     '--setting-sources', 'project', '--strict-mcp-config', '--mcp-config', openSpaceMcpConfig(options.mcpUrl),
-    '--allowedTools', `mcp__${MCP_SERVER}`, ...(options.hidden.length ? ['--disallowedTools', hiddenRules(options.hidden).join(',')] : []),
-    '--disable-slash-commands', '--append-system-prompt', SYSTEM_PROMPT,
+    '--allowedTools', `mcp__${MCP_SERVER}`, '--disallowedTools', [...BUILT_IN_TOOLS, ...hiddenRules(options.hidden)].join(','),
+    '--disable-slash-commands', '--system-prompt', st.messengers.agentPrompt,
     '--', options.text.slice(0, MAX_MESSAGE),
   ];
 }

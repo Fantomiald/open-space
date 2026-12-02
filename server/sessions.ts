@@ -8,7 +8,7 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/p
 import os from 'node:os';
 import path from 'node:path';
 import { DEFAULT_PERMISSION_MODE, EFFORTS, isPermissionMode, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type TuneChange } from '../shared/protocol.ts';
-import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, TRIGGER_ID, type TriggerRestrict, type TriggerTag } from '../shared/triggers.ts';
+import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, RUN_ENDS, TRIGGER_ID, type TriggerRestrict, type TriggerTag } from '../shared/triggers.ts';
 import { attachmentsFolder, bundlePage, copyAttachment, saveAttachment, sweepAttachments } from './attachments.ts';
 import { sweepUploads, uploadPath, uploadsFolder } from './uploads.ts';
 import { modsFolder } from './mods.ts';
@@ -69,6 +69,7 @@ export interface SessionManagerDeps {
   now?: () => number;
   /** see SessionDeps.graceMs */
   graceMs?: number;
+  runPermissionMs?: () => number;
   /** where Claude Code keeps its conversations (~/.claude); tests point it elsewhere */
   home?: string;
   /** a session now waits for the user (see Session's deps) */
@@ -440,6 +441,7 @@ export class SessionManager {
       runShell: this.deps.runShell,
       onTurnEnd: (session, how) => this.onTurnEnd(session.id, how),
       onAutoCompactFailed: () => { this.idleCompactPaused = true; },
+      runPermissionMs: this.deps.runPermissionMs,
     });
   }
 
@@ -1375,6 +1377,7 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     accountsBrowser: raw.accountsBrowser === 'chrome' || raw.accountsBrowser === 'shared' ? raw.accountsBrowser : undefined,
     toldSecrets: raw.toldSecrets === true || undefined,
     trigger: parseTriggerTag(raw.trigger),
+    runEnd: RUN_ENDS.find((end) => end === raw.runEnd),
     role: ROLE_NAME.test(asString(raw.role)) ? asString(raw.role) : undefined,
     allowedTools: parseAllowRules(raw.allowedTools)?.length ? parseAllowRules(raw.allowedTools)! : undefined,
     restrict: storedRestrict(raw.restrict),

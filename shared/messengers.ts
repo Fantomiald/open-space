@@ -43,6 +43,9 @@ export const MESSENGER_MODEL = 'haiku';
 export const MESSENGER_MODELS = ['haiku', 'sonnet', 'opus'] as const;
 const MODEL_NAME = /^[\w.[\]-]{0,80}$/;
 
+export const FOLLOW_MODES = ['follow', 'unfollow', 'mute'] as const;
+export type FollowMode = (typeof FOLLOW_MODES)[number];
+
 export type MessengerError = 'token' | 'model' | 'tooMany' | 'unknown';
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);

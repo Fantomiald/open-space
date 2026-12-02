@@ -93,6 +93,7 @@ export interface SessionDeps {
   knownReset?: () => number | null;
   /** a pause of the usage limit began, moved or was lifted: the timer that resumes the sessions is set again */
   onPauseChanged?: () => void;
+  runPermissionMs?: () => number;
 }
 
 export type TurnEnd = 'done' | 'failed' | 'interrupted' | 'exited';
@@ -154,6 +155,7 @@ export class Session {
   private capDeadline = 0;
   /** what is left of the time cap (ms), counted again when its timer starts */
   private capLeft = 0;
+  private requestTimers = new Map<string, NodeJS.Timeout>();
   private queuedImages = new Map<string, readonly ImageUpload[]>();
   /** the other files of the queued messages, by queue id, as their upload ids (same) */
   private queuedFiles = new Map<string, readonly string[]>();
@@ -237,7 +239,10 @@ export class Session {
       // since when it works: a permission or a question on the way does not start it again
       const busy = (state: SessionState) => state === 'starting' || state === 'work' || state === 'perm';
       if (!busy(next.state)) this.info.busySince = undefined;
-      else if (!busy(this.info.state)) this.info.busySince = this.now();
+      else if (!busy(this.info.state)) {
+        this.info.busySince = this.now();
+        if (!this.autoCompaction) this.info.runEnd = undefined;
+      }
       this.info.state = next.state;
       this.info.stateSince = this.now();
       this.record({ k: 'state', state: next.state, reason });
@@ -249,6 +254,7 @@ export class Session {
   /** Called at startup for sessions found in a running state: their process died with the previous server. */
   markInterrupted() {
     if (this.info.state === 'starting' || this.info.state === 'work' || this.info.state === 'perm') {
+      if (this.info.trigger) this.info.runEnd = 'unfinished';
       this.apply({ type: 'exit', reason: 'closed' }, st.sessions.stopped.serverStopped);
     }
   }
@@ -859,6 +865,7 @@ export class Session {
     const ask = describeRequest(request, this.folder);
     const prompt: PermissionPrompt = { requestId: ask.requestId, who: ask.who, tool: ask.tool, detail: ask.detail, canAlways: ask.canAlways, ...(ask.always ? { always: ask.always } : {}), ...(ask.questions ? { questions: ask.questions } : {}) };
     this.requests.set(request.requestId, { input: request.input, suggestions: request.suggestions, prompt });
+    this.expireUnanswered(request.requestId);
     this.record(ask);
     this.apply({ type: 'permission_requested' });
     this.deps.onAttention?.(ask.questions ? 'question' : 'permission', this.snapshot());
@@ -879,13 +886,40 @@ export class Session {
     }));
     const prompt: PermissionPrompt = { requestId: request.requestId, who: 'chef', tool: request.server, detail, canAlways: false, ...(questions.length ? { questions, declinable: true } : {}) };
     this.requests.set(request.requestId, { input: {}, suggestions: [], prompt, fields: request.fields });
+    this.expireUnanswered(request.requestId);
     this.record({ k: 'ask', ...prompt });
     this.apply({ type: 'permission_requested' });
     this.deps.onAttention?.(questions.length ? 'question' : 'permission', this.snapshot());
   }
 
+  private expireUnanswered(requestId: string) {
+    const ms = this.info.trigger ? this.deps.runPermissionMs?.() ?? 0 : 0;
+    if (ms <= 0) return;
+    const timer = setTimeout(() => this.refuseUnanswered(requestId, ms), ms);
+    timer.unref();
+    this.requestTimers.set(requestId, timer);
+  }
+
+  private clearRequestTimer(requestId: string) {
+    const timer = this.requestTimers.get(requestId);
+    if (timer) clearTimeout(timer);
+    this.requestTimers.delete(requestId);
+  }
+
+  private refuseUnanswered(requestId: string, ms: number) {
+    this.requestTimers.delete(requestId);
+    const request = this.requests.get(requestId);
+    if (!request || !this.process?.alive) return;
+    this.record({ k: 'note', text: st.sessions.refusedUnanswered(Math.round(ms / 60_000)) });
+    if (request.fields) this.process.answerElicitation(requestId, { action: 'decline' });
+    else if (request.given) request.given(null);
+    else this.process.answerPermission(requestId, { allow: false });
+    this.settle(requestId, { k: 'ask_done', requestId, allow: false });
+  }
+
   /** Removes one request (answered or withdrawn) and records how it ended. */
   private settle(requestId: string, done: Extract<OfficeEvent, { k: 'ask_done' }>) {
+    this.clearRequestTimer(requestId);
     if (!this.requests.delete(requestId)) return;
     this.record(done);
     this.apply({ type: 'permission_resolved', remaining: this.requests.size });
@@ -893,6 +927,8 @@ export class Session {
 
   /** Requests nobody can answer any more (the turn ended, or the process is gone). The caller applies the next state. */
   private cancelRequests() {
+    for (const timer of this.requestTimers.values()) clearTimeout(timer);
+    this.requestTimers.clear();
     for (const [requestId, request] of this.requests) {
       this.record({ k: 'ask_done', requestId, allow: false, cancelled: true });
       request.given?.(null);
@@ -910,6 +946,7 @@ export class Session {
     const prompt: PermissionPrompt = { requestId, who: 'chef', tool: 'os-secret', detail: why, canAlways: false, secrets: names, ...(keys ? { keys } : {}) };
     return new Promise((resolve) => {
       this.requests.set(requestId, { input: {}, suggestions: [], prompt, given: resolve });
+      this.expireUnanswered(requestId);
       this.record({ k: 'ask', ...prompt });
       this.apply({ type: 'permission_requested' });
       this.deps.onAttention?.('question', this.snapshot());
@@ -1039,11 +1076,13 @@ export class Session {
   private stopCapped(note: string) {
     if (this.capped || this.context.state === 'closed') return;
     this.capped = true;
+    this.info.runEnd = 'capped';
     void this.close(note);
   }
 
   private endTurn(tell: boolean, how: TurnEnd = 'done') {
     this.turnOutput = false;
+    if (this.info.trigger) this.info.runEnd = this.paused ? 'limited' : how === 'failed' ? 'errored' : how === 'done' && this.finishing ? 'succeeded' : 'unfinished';
     // a /compact that ended without compacting (nothing to compact, refused): it is not under way any more
     this.info.compacting = undefined;
     this.apply({ type: 'turn_result' });
@@ -1310,6 +1349,7 @@ export class Session {
 
   private onExit(handle: ProcessHandle, code: number | null, signal: NodeJS.Signals | null, stderr: string) {
     if (this.process !== handle) return;
+    const wasBusy = this.context.state === 'starting' || this.context.state === 'work' || this.context.state === 'perm';
     this.clearIdleTimer();
     if (this.emptyResult) clearTimeout(this.emptyResult);
     this.emptyResult = null;
@@ -1333,6 +1373,7 @@ export class Session {
     const requested = this.stopRequest;
     this.stopRequest = null;
     if (requested) {
+      if (this.info.trigger && requested.reason === 'closed' && (wasBusy || !this.info.runEnd)) this.info.runEnd = this.capped ? 'capped' : 'unfinished';
       this.apply({ type: 'exit', reason: requested.reason }, requested.note);
       if (requested.reason === 'closed') this.deps.onTurnEnd?.(this.snapshot(), 'exited');
       requested.after?.();
@@ -1343,6 +1384,7 @@ export class Session {
       const message = stderr.split('\n').map((line) => line.trim()).filter(Boolean).slice(-3).join(' ')
         || (signal ? st.sessions.killed(signal) : st.sessions.exited(code));
       this.info.error = message;
+      if (this.info.trigger) this.info.runEnd = 'errored';
       this.record({ k: 'error', message });
       this.apply({ type: 'exit', reason: 'failed' }, message);
     }

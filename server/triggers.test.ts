@@ -4,9 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import type { SessionInfo } from '../shared/protocol.ts';
-import { DEFAULT_TRIGGER, hooksAddressOf, NO_RESTRICT, parseAllowRules, parseRestrict, parseTriggerInput, type Trigger, type TriggerInput } from '../shared/triggers.ts';
+import { DEFAULT_TRIGGER, hooksAddressOf, NO_RESTRICT, parseAllowRules, parseRestrict, parseTriggerInput, type RunEnd, type Trigger, type TriggerInput, type TriggerRun } from '../shared/triggers.ts';
 import { parseClientMessage } from './messages.ts';
-import { runPrompt, stillBusy, Triggers } from './triggers.ts';
+import { lastMissed, runPrompt, stillBusy, Triggers } from './triggers.ts';
 
 const base = mkdtempSync(path.join(os.tmpdir(), 'triggers-'));
 after(() => rmSync(base, { recursive: true, force: true }));
@@ -17,9 +17,14 @@ function setup(now = new Date(2026, 10, 9, 8, 0, 5).getTime()) {
   const started: { trigger: Trigger; prompt: string }[] = [];
   const states = new Map<string, SessionInfo['state']>();
   const answering = new Set<string>();
+  const ends = new Map<string, { end?: RunEnd; state: SessionInfo['state'] }>();
+  const told: TriggerRun[] = [];
+  const missed: { name: string; at: number; caughtUp: boolean }[] = [];
+  const pause = { on: false };
   let count = 0;
+  const file = path.join(mkdtempSync(path.join(base, 'office-')), 'triggers.json');
   const triggers = new Triggers({
-    file: path.join(mkdtempSync(path.join(base, 'office-')), 'triggers.json'),
+    file,
     start: async (trigger, prompt) => {
       if (trigger.cwd.includes('untrusted')) throw new Error('not trusted');
       started.push({ trigger, prompt });
@@ -29,12 +34,16 @@ function setup(now = new Date(2026, 10, 9, 8, 0, 5).getTime()) {
     },
     sessionState: (id) => states.get(id) ?? null,
     waitsOnAnswer: (id) => answering.has(id),
+    paused: () => pause.on,
+    sessionEnds: () => ends,
+    onRunEnd: (_trigger, run) => told.push({ ...run }),
+    onMissed: (trigger, at, caughtUp) => missed.push({ name: trigger.name, at, caughtUp }),
     allowedFolder: (cwd) => (cwd.startsWith('/work/') ? cwd : null),
     onChange: () => {},
     log: () => {},
     now: () => now,
   });
-  return { triggers, started, states, answering, setNow: (next: number) => { now = next; } };
+  return { triggers, file, started, states, answering, ends, told, missed, pause, setNow: (next: number) => { now = next; } };
 }
 
 describe('the webhooks\' public address', () => {
@@ -279,3 +288,124 @@ describe('the triggers', () => {
     assert.deepEqual(triggers.recentRuns(), []);
   });
 });
+
+describe('what became of a run', () => {
+  it('takes the real end of its session, and tells the user once of a run that went wrong', async () => {
+    const { triggers, ends, told } = setup();
+    const saved = await triggers.save(undefined, input());
+    assert.ok('trigger' in saved);
+    const run = await triggers.fire(saved.trigger.id, 'cron');
+    const sessionId = run.sessionId!;
+    ends.set(sessionId, { state: 'work' });
+    await triggers.watchEnds();
+    assert.equal(triggers.recentRuns()[0].end, undefined, 'at work: no end yet');
+    ends.set(sessionId, { end: 'errored', state: 'error' });
+    await triggers.watchEnds();
+    await triggers.watchEnds();
+    assert.equal(triggers.recentRuns()[0].end, 'errored');
+    assert.deepEqual(told.map((each) => each.end), ['errored'], 'told once');
+  });
+
+  it('says nothing of a run that succeeded, and of one left unfinished only once its session is closed', async () => {
+    const { triggers, ends, told } = setup();
+    const saved = await triggers.save(undefined, input({ kind: 'webhook' }));
+    assert.ok('trigger' in saved);
+    const [done, open, limited] = [await triggers.fire(saved.trigger.id, 'webhook'), await triggers.fire(saved.trigger.id, 'webhook'), await triggers.fire(saved.trigger.id, 'webhook')];
+    ends.set(done.sessionId!, { end: 'succeeded', state: 'closed' });
+    ends.set(open.sessionId!, { end: 'unfinished', state: 'wait' });
+    ends.set(limited.sessionId!, { end: 'limited', state: 'wait' });
+    await triggers.watchEnds();
+    assert.deepEqual(told.map((each) => each.end), ['limited']);
+    ends.set(open.sessionId!, { end: 'unfinished', state: 'closed' });
+    await triggers.watchEnds();
+    assert.deepEqual(told.map((each) => each.end), ['limited', 'unfinished']);
+    assert.deepEqual(triggers.recentRuns().map((each) => each.end).sort(), ['limited', 'succeeded', 'unfinished']);
+  });
+
+  it('keeps the end of a run across a restart', async () => {
+    const { triggers, ends, file } = setup();
+    const saved = await triggers.save(undefined, input());
+    assert.ok('trigger' in saved);
+    const run = await triggers.fire(saved.trigger.id, 'cron');
+    ends.set(run.sessionId!, { end: 'capped', state: 'closed' });
+    await triggers.watchEnds();
+    const again = new Triggers({ file, start: async () => ({}) as SessionInfo, sessionState: () => null, allowedFolder: (cwd) => cwd, onChange: () => {}, log: () => {} });
+    await again.load();
+    assert.equal(again.recentRuns()[0].end, 'capped');
+    assert.equal(again.recentRuns()[0].told, true);
+  });
+});
+
+describe('guards on starting a run', () => {
+  it('never starts a trigger turned off when an agent asks, only when the user does', async () => {
+    const { triggers, started } = setup();
+    const saved = await triggers.save(undefined, input({ enabled: false }));
+    assert.ok('trigger' in saved);
+    const refused = await triggers.fire(saved.trigger.id, 'agent');
+    assert.equal(refused.outcome, 'failed');
+    assert.equal(started.length, 0);
+    assert.equal((await triggers.fire(saved.trigger.id, 'manual')).outcome, 'started');
+  });
+
+  it('starts nothing while the automatons are paused, and holds the queue', async () => {
+    const { triggers, started, pause, states } = setup();
+    const cron = await triggers.save(undefined, input({ cron: '0 8 * * *' }));
+    const hook = await triggers.save(undefined, input({ name: 'Hook', kind: 'webhook' }));
+    assert.ok('trigger' in cron && 'trigger' in hook);
+    for (let count = 0; count < 3; count++) await triggers.fire(hook.trigger.id, 'webhook');
+    const waiting = await triggers.fire(hook.trigger.id, 'webhook');
+    assert.equal(waiting.outcome, 'queued');
+    pause.on = true;
+    triggers.tick();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    for (const source of ['manual', 'agent', 'webhook'] as const) assert.equal((await triggers.fire(cron.trigger.id, source)).outcome, 'skipped', source);
+    for (const [id, state] of states) if (state === 'work') states.set(id, 'wait');
+    triggers.drain();
+    assert.equal(started.length, 3, 'the queue waits for the pause to end');
+    pause.on = false;
+    triggers.drain();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(started.length, 4);
+    assert.match(triggers.recentRuns().find((run) => run.outcome === 'skipped')?.error ?? '', /pause/);
+  });
+});
+
+describe('runs missed while the Mac slept', () => {
+  it('finds the last time a schedule came between two moments, never the current minute', () => {
+    const at = (hour: number, minute: number) => new Date(2026, 10, 9, hour, minute).getTime();
+    assert.equal(lastMissed('0 8 * * *', at(7, 0), at(9, 0)), at(8, 0));
+    assert.equal(lastMissed('*/15 * * * *', at(7, 59), at(9, 0)), at(8, 45));
+    assert.equal(lastMissed('0 8 * * *', at(7, 0), at(8, 0) + 30_000), null, 'the clock fires the current minute itself');
+    assert.equal(lastMissed('0 8 * * *', at(8, 30), at(9, 0)), null);
+  });
+
+  it('tells of a missed run on waking, and starts it once when the trigger catches up', async () => {
+    const { triggers, started, missed, setNow } = setup(new Date(2026, 10, 9, 7, 0).getTime());
+    await triggers.save(undefined, input({ name: 'Told', cron: '0 8 * * *' }));
+    await triggers.save(undefined, input({ name: 'Caught', cron: '0 8 * * *', catchUp: true }));
+    await triggers.save(undefined, input({ name: 'Off', cron: '0 8 * * *', catchUp: true, enabled: false }));
+    triggers.tick();
+    setNow(new Date(2026, 10, 9, 9, 30).getTime());
+    triggers.tick();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(missed.map(({ name, caughtUp }) => [name, caughtUp]), [['Told', false], ['Caught', true]]);
+    assert.deepEqual(started.map(({ trigger }) => trigger.name), ['Caught']);
+    assert.equal(triggers.recentRuns().filter((run) => run.outcome === 'missed').length, 2);
+    setNow(new Date(2026, 10, 9, 9, 30, 20).getTime());
+    triggers.tick();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(missed.length, 2, 'once');
+  });
+
+  it('does not take a run that happened for a missed one after a restart', async () => {
+    const { triggers, missed, setNow } = setup(new Date(2026, 10, 9, 7, 58).getTime());
+    await triggers.save(undefined, input({ cron: '0 8 * * *' }));
+    triggers.tick();
+    setNow(new Date(2026, 10, 9, 8, 0, 5).getTime());
+    triggers.tick();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await triggers.catchUp(new Date(2026, 10, 9, 7, 58).getTime(), new Date(2026, 10, 9, 9, 0).getTime());
+    assert.equal(missed.length, 0);
+  });
+});
+

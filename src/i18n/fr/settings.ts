@@ -190,6 +190,8 @@ export const settings = {
       previewHour: { title: 'Essayer une heure', hint: 'Le ciel et la lumière à une autre heure. Rien n’est gardé au rechargement.' },
       crew: { title: 'Ton perso, ton équipe et ton animal', hint: 'Prénoms, looks, anniversaires et métiers.', action: 'Ouvrir l’équipe' },
       automata: { title: 'Tes automates', hint: 'Leurs déclencheurs (heure fixe, webhook) et leurs derniers lancements.', action: 'Ouvrir les automates' },
+      automataPaused: { title: 'Mettre les automates en pause', hint: 'Tant que c’est allumé, aucun déclencheur ne part : ni l’horaire, ni les webhooks, ni à la main.' },
+      runPermissionMinutes: { title: 'Refus auto des demandes d’un run', hint: 'Une demande d’accord d’un run d’automate restée sans réponse ce temps-là est refusée toute seule, pour que le run ne reste pas bloqué.', off: 'Jamais', after: (minutes: number) => (minutes < 60 ? `Après ${minutes} min` : `Après ${minutes / 60} h`) },
       hooksAddress: {
         title: 'Adresse publique des webhooks',
         hint: 'Pour qu’un service en ligne (Jira, GitHub…) lance tes automates. Vide : seuls les programmes de cet ordinateur les lancent.',

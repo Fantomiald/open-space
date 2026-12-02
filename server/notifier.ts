@@ -39,10 +39,14 @@ const PLAIN = ['on run argv', '  display notification (item 2 of argv) with titl
 
 export function notify(session: SessionInfo, kind: AttentionKind, log: (message: string, error?: unknown) => void) {
   const { title, body } = notificationText(session, kind);
-  if (appPort) { appPort.postMessage({ t: 'notify', title, body, sessionId: session.id }); return; }
+  notifyText(title, body, session.id, log);
+}
+
+export function notifyText(title: string, body: string, sessionId: string, log: (message: string, error?: unknown) => void) {
+  if (appPort) { appPort.postMessage({ t: 'notify', title, body, sessionId }); return; }
   if (process.platform !== 'darwin') return;
   const script = existsSync(APP) ? VIA_APP : PLAIN;
-  execFile('/usr/bin/osascript', [...script.flatMap((line) => ['-e', line]), title, body, session.id], { timeout: 10_000 }, (error) => {
+  execFile('/usr/bin/osascript', [...script.flatMap((line) => ['-e', line]), title, body, sessionId], { timeout: 10_000 }, (error) => {
     if (error) log('notification failed', error);
   });
 }

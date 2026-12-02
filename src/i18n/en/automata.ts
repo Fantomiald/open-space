@@ -56,6 +56,7 @@ export const automata: Dictionary['automata'] = {
       maxCost: 'Cost cap ($)', maxCostHint: 'The run stops once it has spent this much, estimated at list prices. Empty: no cap.',
       maxMinutes: 'Time cap (min)', maxMinutesHint: 'The run stops after this many minutes. Empty: no cap.',
       noCap: 'None',
+      catchUp: 'Catch up a missed run', catchUpHint: 'If the Mac was asleep or Open Space closed at the planned time, it starts once on waking. Off: you are only told.',
       modeHint: 'What the session may do without asking you.',
       pluginsOff: 'Plugins off', pluginsOffHint: 'Its runs start without them, and load less. One name@marketplace per line, or * for every plugin on in your Claude Code settings.',
       serversOff: 'MCP servers off', serversOffHint: 'One server name per line. Open Space’s own servers stay on.',
@@ -99,9 +100,12 @@ export const automata: Dictionary['automata'] = {
     runs: 'Latest runs',
     noRuns: 'Not started yet.',
     openSession: 'Open the session',
-    outcome: { working: 'running', asking: 'waiting for you', done: 'done', queued: 'waiting', cancelled: 'cancelled', skipped: 'skipped', failed: 'failed' },
+    outcome: {
+      working: 'running', asking: 'waiting for you', done: 'done', queued: 'waiting', cancelled: 'cancelled', skipped: 'skipped', failed: 'never started', missed: 'missed',
+      succeeded: 'succeeded', errored: 'failed', limited: 'cut by the usage limit', capped: 'cut by its cap', unfinished: 'not finished',
+    },
     cancelQueued: 'Cancel',
-    source: { cron: 'schedule', webhook: 'webhook', manual: 'by hand', agent: 'by an agent', test: 'test' },
+    source: { cron: 'schedule', webhook: 'webhook', manual: 'by hand', agent: 'by an agent', test: 'test', catchUp: 'catch-up' },
     busyRule: (hook: boolean): string => hook
       ? 'Each call starts its own session, up to 3 at once. The next ones wait their turn, in order.'
       : 'One run at a time: while the previous one works (or waits for your go), the next start is skipped.',

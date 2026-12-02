@@ -1,5 +1,17 @@
 # Versions
 
+## 1.38.0
+
+- Telegram : la réponse d'une session revient dans le chat après un message envoyé, même en Remote Control. Les longs messages sont découpés (fichier joint au-delà de 4 messages), « en train d'écrire » reste affiché sans geler le bot, et une limite de Telegram est attendue au lieu de perdre le message.
+- Telegram : les boutons d'une vieille demande répondent « Demande expirée. » au lieu d'agir sur la mauvaise.
+- Telegram : l'assistant connaît l'heure, tes sessions, tes dossiers et le message que tu cites. Il suit ou met en sourdine une session (`/mute`, `/unfollow`, qui l'emporte sur le suivi automatique) et repart de zéro après 2 h sans message.
+- Telegram : les vocaux sont transcrits sur le Mac (ffmpeg puis yap, rien ne part ailleurs). Sans yap, le bot le dit.
+- Telegram : une réponse citée à une notification est renvoyée à la session qui l'a envoyée.
+- Automates : le vrai statut de chaque run (fini, échoué, coupé), avec une alerte macOS et Telegram en cas d'échec. Un run manqué (Mac éteint) est signalé, avec « Rattraper ».
+- Automates : un automate désactivé ne part jamais. Pause globale dans Réglages › Connexions.
+- Automates : une session lancée par un automate ne peut plus créer, modifier, lancer ni supprimer d'automate ; une session normale ne peut ni en supprimer ni changer son prompt, son dossier ou son mode.
+- Automates : une demande d'accord sans réponse est refusée au bout de 10 min au lieu de bloquer le run.
+
 ## 1.37.8
 
 - Telegram : demande à l'assistant de changer de modèle (« passe sur opus ») : il passe sur haiku, sonnet ou opus dès ton message suivant, et garde la conversation (outil `set_model`).

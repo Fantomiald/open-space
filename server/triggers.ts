@@ -10,17 +10,20 @@
 // is a call still queued when it stopped.
 import { randomBytes } from 'node:crypto';
 import { readFile, rename, writeFile } from 'node:fs/promises';
-import { cronMatches, minuteOf, parseCron } from '../shared/cron.ts';
+import { cronMatches, minuteOf, nextCronRun, parseCron } from '../shared/cron.ts';
 import type { SessionInfo } from '../shared/protocol.ts';
 import {
-  KEPT_RUNS, MAX_HOOK_BODY, MAX_QUEUED, MAX_TRIGGERS, PARALLEL_HOOK_RUNS, parseTriggerInput, RUN_OUTCOMES, RUN_SOURCES, TRIGGER_ID,
-  type Trigger, type TriggerError, type TriggerInput, type TriggerRun, type TriggerRunSource,
+  isBadEnd, KEPT_RUNS, MAX_HOOK_BODY, MAX_QUEUED, MAX_TRIGGERS, PARALLEL_HOOK_RUNS, parseTriggerInput, RUN_ENDS, RUN_OUTCOMES, RUN_SOURCES, TRIGGER_ID,
+  type RunEnd, type Trigger, type TriggerError, type TriggerInput, type TriggerRun, type TriggerRunSource,
 } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
 import { asArray, asNumber, asString, isJson } from './json.ts';
 import { secretsMatch } from './security.ts';
 
 const CHECK_MS = 20_000;
+const ASLEEP_MS = 3 * CHECK_MS;
+const CLOCK_SAVE_MS = 5 * 60_000;
+const MISSED_LOOKUPS = 5000;
 /** how often the queues look for a run that ended */
 const DRAIN_MS = 2_000;
 const BUSY: ReadonlySet<SessionInfo['state']> = new Set(['starting', 'work', 'perm']);
@@ -46,8 +49,27 @@ export function runPrompt(prompt: string, payload: string | null, fence = random
 /** Whether a session of a previous run is still busy (`state`: its state, or null when it is gone). */
 export const stillBusy = (state: SessionInfo['state'] | null) => state !== null && BUSY.has(state);
 
-function parseStored(raw: unknown): { triggers: Trigger[]; runs: TriggerRun[] } {
-  if (!isJson(raw)) return { triggers: [], runs: [] };
+export const clockOf = (at: number) => {
+  const date = new Date(at);
+  const two = (value: number) => String(value).padStart(2, '0');
+  return `${two(date.getDate())}/${two(date.getMonth() + 1)} ${two(date.getHours())}:${two(date.getMinutes())}`;
+};
+
+export function lastMissed(expression: string, from: number, to: number): number | null {
+  const cron = parseCron(expression);
+  if (!cron) return null;
+  const before = minuteOf(to) * 60_000;
+  let found: number | null = null;
+  let at = nextCronRun(cron, from);
+  for (let count = 0; at !== null && at < before && count < MISSED_LOOKUPS; count++) {
+    found = at;
+    at = nextCronRun(cron, at);
+  }
+  return found;
+}
+
+function parseStored(raw: unknown): { triggers: Trigger[]; runs: TriggerRun[]; checkedAt: number } {
+  if (!isJson(raw)) return { triggers: [], runs: [], checkedAt: 0 };
   const triggers = asArray(raw.triggers).flatMap((entry): Trigger[] => {
     if (!isJson(entry) || !TRIGGER_ID.test(asString(entry.id))) return [];
     const parsed = parseTriggerInput(entry);
@@ -64,12 +86,13 @@ function parseStored(raw: unknown): { triggers: Trigger[]; runs: TriggerRun[] } 
     // the queue lived in memory: a call still waiting when Open Space stopped is lost, and said so
     const lost = outcome === 'queued';
     const error = lost ? st.triggers.lostInQueue : asString(entry.error).slice(0, 300);
+    const end = RUN_ENDS.find((known) => known === entry.end);
     return [{
       id: TRIGGER_ID.test(id) ? id : newRunId(), triggerId: asString(entry.triggerId), at: asNumber(entry.at), source, outcome: lost ? 'failed' : outcome,
-      ...(/^[\w-]{1,100}$/.test(sessionId) ? { sessionId } : {}), ...(error ? { error } : {}),
+      ...(/^[\w-]{1,100}$/.test(sessionId) ? { sessionId } : {}), ...(error ? { error } : {}), ...(end ? { end } : {}), ...(entry.told === true ? { told: true } : {}),
     }];
   }).slice(0, KEPT_RUNS);
-  return { triggers, runs };
+  return { triggers, runs, checkedAt: asNumber(raw.checkedAt) };
 }
 
 export interface TriggersOptions {
@@ -82,6 +105,10 @@ export interface TriggersOptions {
   waitsOnAnswer?: (sessionId: string) => boolean;
   /** the real folder when it is inside the allowed roots, else null */
   allowedFolder: (cwd: string) => string | null;
+  paused?: () => boolean;
+  sessionEnds?: () => Map<string, { end?: RunEnd; state: SessionInfo['state'] }>;
+  onRunEnd?: (trigger: Trigger, run: TriggerRun) => void;
+  onMissed?: (trigger: Trigger, at: number, caughtUp: boolean) => void;
   /** the triggers or their runs changed */
   onChange: () => void;
   log: (message: string, error?: unknown) => void;
@@ -102,6 +129,8 @@ export class Triggers {
   private timer: NodeJS.Timeout | undefined;
   private drainTimer: NodeJS.Timeout | undefined;
   private writes: Promise<unknown> = Promise.resolve();
+  private checkedAt = 0;
+  private clockSavedAt = 0;
 
   constructor(options: TriggersOptions) {
     this.options = options;
@@ -109,7 +138,7 @@ export class Triggers {
   }
 
   async load() {
-    try { ({ triggers: this.triggers, runs: this.runs } = parseStored(JSON.parse(await readFile(this.options.file, 'utf8')))); } catch { /* none yet */ }
+    try { ({ triggers: this.triggers, runs: this.runs, checkedAt: this.checkedAt } = parseStored(JSON.parse(await readFile(this.options.file, 'utf8')))); } catch { /* none yet */ }
   }
 
   start() {
@@ -177,6 +206,10 @@ export class Triggers {
   tick() {
     const now = this.now();
     const minute = minuteOf(now);
+    const last = this.checkedAt;
+    this.checkedAt = now;
+    if (last && now - last > ASLEEP_MS) void this.catchUp(last, now);
+    else if (now - this.clockSavedAt > CLOCK_SAVE_MS) void this.store(false);
     for (const trigger of this.triggers) {
       if (trigger.kind !== 'cron' || !trigger.enabled || this.firedIn.get(trigger.id) === minute) continue;
       const cron = parseCron(trigger.cron);
@@ -195,6 +228,8 @@ export class Triggers {
     const run: TriggerRun = { id: newRunId(), triggerId: id, at: this.now(), source, outcome: 'queued' };
     const trigger = this.get(id);
     if (!trigger) return { ...run, outcome: 'failed', error: st.triggers.unknown };
+    if (this.options.paused?.()) return this.record({ ...run, outcome: 'skipped', error: st.triggers.paused });
+    if (source === 'agent' && !trigger.enabled) return { ...run, outcome: 'failed', error: st.triggers.disabled };
     const queue = this.queues.get(id) ?? [];
     if (!queue.length && this.room(trigger) > 0) return this.launch(trigger, run, payload);
     if (trigger.kind !== 'webhook') {
@@ -210,6 +245,8 @@ export class Triggers {
 
   /** Starts the waiting calls that now have room, oldest first; a paused trigger keeps its own waiting. */
   drain() {
+    void this.watchEnds();
+    if (this.options.paused?.()) return;
     for (const [id, queue] of this.queues) {
       const trigger = this.get(id);
       if (!trigger) { this.queues.delete(id); continue; }
@@ -219,6 +256,37 @@ export class Triggers {
       }
       if (!queue.length) this.queues.delete(id);
     }
+  }
+
+  async catchUp(from: number, to: number) {
+    const paused = this.options.paused?.() ?? false;
+    for (const trigger of this.triggers) {
+      if (trigger.kind !== 'cron' || !trigger.enabled) continue;
+      const at = lastMissed(trigger.cron, from, to);
+      if (at === null || this.runs.some((run) => run.triggerId === trigger.id && run.at >= at)) continue;
+      await this.record({ id: newRunId(), triggerId: trigger.id, at, source: 'cron', outcome: 'missed', error: st.triggers.missed(clockOf(at)) });
+      const caughtUp = trigger.catchUp && !paused;
+      this.options.onMissed?.(trigger, at, caughtUp);
+      if (caughtUp) await this.fire(trigger.id, 'catchUp');
+    }
+  }
+
+  async watchEnds() {
+    const ends = this.options.sessionEnds?.();
+    if (!ends) return;
+    let changed = false;
+    for (const run of this.runs) {
+      const session = run.outcome === 'started' && run.sessionId ? ends.get(run.sessionId) : undefined;
+      if (!session) continue;
+      if (session.end && session.end !== run.end) { run.end = session.end; changed = true; }
+      if (!run.end || run.told || run.source === 'test' || !isBadEnd(run.end) || stillBusy(session.state)) continue;
+      if (run.end === 'unfinished' && session.state !== 'closed' && session.state !== 'error') continue;
+      run.told = true;
+      changed = true;
+      const trigger = this.get(run.triggerId);
+      if (trigger) this.options.onRunEnd?.(trigger, run);
+    }
+    if (changed) await this.store();
   }
 
   /** How many more runs of this trigger may start now. */
@@ -256,11 +324,12 @@ export class Triggers {
     return run;
   }
 
-  private store(): Promise<void> {
-    this.options.onChange();
+  private store(changed = true): Promise<void> {
+    if (changed) this.options.onChange();
+    this.clockSavedAt = this.now();
     const write = this.writes.then(async () => {
       const temporary = `${this.options.file}.${process.pid}.tmp`;
-      await writeFile(temporary, JSON.stringify({ triggers: this.triggers, runs: this.runs }, null, 2), { mode: 0o600 });
+      await writeFile(temporary, JSON.stringify({ triggers: this.triggers, runs: this.runs, checkedAt: this.checkedAt }, null, 2), { mode: 0o600 });
       await rename(temporary, this.options.file);
     });
     this.writes = write.catch((error: unknown) => this.options.log('cannot save the triggers', error));
