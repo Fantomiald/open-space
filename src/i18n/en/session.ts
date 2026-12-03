@@ -428,6 +428,20 @@ export const session: Dictionary['session'] = {
     more: (count: number) => `+ ${count} more`,
     less: 'Show less',
   },
+  /** the pull requests a session linked: the mark in the lists, the pill and menu in its head */
+  pullRequests: {
+    states: { open: 'open', draft: 'draft', merged: 'merged', closed: 'closed' },
+    checks: { none: 'no checks', pending: 'checks running', success: 'checks passed', failure: 'a check failed' },
+    /** the mark in the lists: the latest pull request's number, state and checks */
+    mark: (number, state, checks, more) => `PR #${number}, ${state}, ${checks}${more ? `, and ${more} more` : ''}`,
+    pill: (count) => (count === 1 ? 'See the session’s pull request' : `See the session’s ${count} pull requests`),
+    menu: 'The session’s pull requests',
+    open: (number, repo) => `Open PR #${number} of ${repo} in a new tab`,
+    unwatch: 'Stop watching',
+    unwatchLabel: (number) => `Stop watching PR #${number}`,
+    unlink: 'Remove from the session',
+    unlinkLabel: (number) => `Remove PR #${number} from the session`,
+  },
   todo: {
     allow: (tool, name) => `Allow ${tool ?? 'an action'} for ${name}`,
     switchBrowser: (name) => `Confirm ${name}'s browser`,

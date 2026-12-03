@@ -30,7 +30,7 @@ import { FoldersPicker, LANGUAGE_NAMES } from './PreferenceFields.tsx';
 import { PreviewFestival, PreviewHour } from './PreviewFields.tsx';
 import { SaveNote } from './SaveNote.tsx';
 import { Shortcuts } from './Shortcuts.tsx';
-import { AccessGroup, ConnectionsGroups } from './ConnectionsPage.tsx';
+import { AccessGroup, ConnectionsGroups, ForgesGroup } from './ConnectionsPage.tsx';
 import { Switch } from './Switch.tsx';
 import { UsagePanel } from './UsagePanel.tsx';
 import { KeysPanel } from './KeysPanel.tsx';
@@ -611,7 +611,7 @@ function SettingsEditor() {
         <div className="cp-prefs__card">{rows.map(row)}</div>
       </section>
     ));
-    return shown === 'connections' && !onDevice ? <>{groups}<ConnectionsGroups /><AccessGroup /></> : groups;
+    return shown === 'connections' && !onDevice ? <>{groups}<ConnectionsGroups /><ForgesGroup /><AccessGroup /></> : groups;
   };
 
   const SectionIcon = SECTION_ICONS[section];

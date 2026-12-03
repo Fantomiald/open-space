@@ -169,6 +169,22 @@ export const automata = {
     local: 'Seulement sur 127.0.0.1 : un programme d’un autre ordinateur ne peut pas l’atteindre.',
   },
 
+  forges: {
+    title: 'Forges',
+    intro: 'Quand une forge est activée, Open Space appelle son outil (gh, gt) pour lire et surveiller les pull requests de tes sessions. C’est, avec Telegram, le seul accès réseau d’Open Space.',
+    refresh: 'Revérifier',
+    refreshHint: 'Relit les outils installés et les comptes connectés',
+    names: { github: 'GitHub', gitea: 'Forgejo / Gitea' },
+    toggle: (name: string) => `Suivre les pull requests sur ${name}`,
+    checking: 'Vérification…',
+    installed: (cli: string, version: string) => `${cli} ${version}`,
+    account: (user: string, host: string) => `Connecté en tant que ${user} (${host})`,
+    error: (message: string) => `Illisible : ${message}`,
+    notSignedIn: { github: 'Non connecté : lance gh auth login', gitea: 'Non connecté : lance gt auth login --host <url>' },
+    notInstalled: 'Non installé',
+    install: { github: 'Installe gh : cli.github.com', gitea: 'Installe gt, puis lance gt auth login --host <url>' },
+  },
+
   runs: {
     head: 'Les « claude -p » lancés hors d’Open Space, en lecture seule.',
     intro: 'En lecture seule : les « claude -p » qu’un autre programme lance hors d’Open Space, lus dans le dossier réglé dans Réglages > Notes.',

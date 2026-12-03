@@ -15,7 +15,7 @@ import { CACHE_PREFERENCES } from '../shared/cache.ts';
 import { parseShortcuts } from '../shared/shortcuts.ts';
 import { DEFAULT_DEVICE_PERMISSIONS, parseDevicePermissions } from '../shared/devices.ts';
 import { DEFAULT_PUSH_DETAIL, isPushDetail } from '../shared/push.ts';
-import { ACCOUNT_ID, ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, DEFAULT_PERMISSION_MODE, EFFORTS, GLASS_OPACITY, IDLE_COMPACT_MINUTES, ISOLATE_MODES, isPermissionMode, RUN_PERMISSION_MINUTES, TIME_FORMATS, WINDOW_STYLES, type Preferences } from '../shared/protocol.ts';
+import { ACCOUNT_ID, ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, DEFAULT_PERMISSION_MODE, EFFORTS, FORGES, GLASS_OPACITY, IDLE_COMPACT_MINUTES, ISOLATE_MODES, isPermissionMode, RUN_PERMISSION_MINUTES, TIME_FORMATS, WINDOW_STYLES, type Preferences } from '../shared/protocol.ts';
 import { asArray, isJson } from './json.ts';
 import { expandHomePath, isFullPath } from '../shared/paths.ts';
 import { TERMINAL_MODES, TERMINALS, type TerminalKind, type TerminalMode } from '../shared/terminal.ts';
@@ -115,6 +115,9 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
     const folder = expandHomePath(raw.automataFolder.trim(), home);
     if (!folder || path.isAbsolute(folder)) found.automataFolder = folder && path.resolve(folder);
   }
+  // the forges whose CLI may be called: each true or false, the others left out (off)
+  const forges = raw.forges;
+  if (isJson(forges)) found.forges = Object.fromEntries(FORGES.filter((forge) => typeof forges[forge] === 'boolean').map((forge) => [forge, forges[forge]]));
   const hooksAddress = typeof raw.hooksAddress === 'string' ? hooksAddressOf(raw.hooksAddress) : null;
   if (hooksAddress !== null) found.hooksAddress = hooksAddress;
   return found;

@@ -22,6 +22,7 @@ import { useProjects } from '../state/useProjects.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { BranchMark } from './BranchCard.tsx';
+import { PullRequestMark } from './PullRequestBadge.tsx';
 import { CheckIcon, ChevronDownIcon, FilterIcon, FoldListIcon, PlusIcon, UnfoldListIcon } from './Icons.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
@@ -127,6 +128,7 @@ export function SessionList() {
                         <span className="cp-list__line">
                           <span className="cp-list__name">{session.name}</span>
                           {session.worktree && <BranchMark branch={session.worktree.branch} />}
+                          <PullRequestMark pullRequests={session.pullRequests} />
                           {session.subagents.length > 0 && <span className="cp-list__agents">+{session.subagents.length}</span>}
                           <span className="cp-list__time">{working ? formatAge(elapsed) : formatAgo(elapsed)}</span>
                           <CacheDot session={session} />
@@ -177,7 +179,8 @@ function Peek({ session, seen, now, x, y }: { session: SessionInfo; seen: SeenSe
       <span className="cp-list__line">
         <span className="cp-list__name">{session.name}</span>
         <TagChips tags={session.tags} className="cp-list__tag" />
-                          {session.worktree && <BranchMark branch={session.worktree.branch} />}
+        {session.worktree && <BranchMark branch={session.worktree.branch} />}
+        <PullRequestMark pullRequests={session.pullRequests} />
         {session.subagents.length > 0 && <span className="cp-list__agents">+{session.subagents.length}</span>}
       </span>
       <span className="cp-list__peek-state" data-status={sessionStatus(session, seen) ?? 'idle'}>

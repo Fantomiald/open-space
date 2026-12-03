@@ -143,6 +143,11 @@
   /* a conversation being compacted */
   --tone-compact: #c9a6ff;
   --tone-compact-soft: #251a3d;
+  /* a pull request's state, in its pill and menu (command/PullRequestBadge.tsx) */
+  --pr-open: var(--tone-reply);
+  --pr-draft: var(--tone-idle);
+  --pr-merged: var(--tone-compact);
+  --pr-closed: var(--tone-error);
   --diff-add: #6fdc9b;
   --diff-add-soft: #0f2a1a;
   --diff-remove: #ff8f8a;

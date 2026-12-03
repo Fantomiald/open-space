@@ -444,6 +444,20 @@ export const session = {
     more: (count: number) => (count === 1 ? '+ 1 autre' : `+ ${count} autres`),
     less: 'Réduire',
   },
+  /** the pull requests a session linked: the mark in the lists, the pill and menu in its head */
+  pullRequests: {
+    states: { open: 'ouverte', draft: 'brouillon', merged: 'fusionnée', closed: 'fermée' },
+    checks: { none: 'aucun contrôle', pending: 'contrôles en cours', success: 'contrôles réussis', failure: 'un contrôle a échoué' },
+    /** the mark in the lists: the latest pull request's number, state and checks */
+    mark: (number: number, state: string, checks: string, more: number) => `PR #${number}, ${state}, ${checks}${more ? `, et ${more} autre${more > 1 ? 's' : ''}` : ''}`,
+    pill: (count: number) => (count === 1 ? 'Voir la pull request de la session' : `Voir les ${count} pull requests de la session`),
+    menu: 'Pull requests de la session',
+    open: (number: number, repo: string) => `Ouvrir la PR #${number} de ${repo} dans un nouvel onglet`,
+    unwatch: 'Ne plus surveiller',
+    unwatchLabel: (number: number) => `Ne plus surveiller la PR #${number}`,
+    unlink: 'Retirer de la session',
+    unlinkLabel: (number: number) => `Retirer la PR #${number} de la session`,
+  },
   todo: {
     allow: (tool: string | undefined, name: string) => `Autoriser ${tool ?? 'une action'} pour ${name}`,
     switchBrowser: (name: string) => `Valider le navigateur de ${name}`,
