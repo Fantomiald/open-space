@@ -3552,6 +3552,12 @@ a.cp-button { text-decoration: none; }
   border: var(--border-width) solid var(--color-focus); background: var(--color-surface); color: var(--color-text); font: inherit;
 }
 .cp-dashboards__spacer { flex: 1 1 auto; }
+.cp-action-text { white-space: nowrap; }
+/* a narrow bar: the add button keeps its icon only, its name in its tooltip */
+@media (max-width: 40rem) {
+  .cp-action-text { display: none; }
+  .cp-detail__more > .cp-button:has(> .cp-action-text) { width: var(--control-height); padding: 0; justify-content: center; }
+}
 .cp-header__dashboards .cp-button { display: inline-flex; align-items: center; gap: var(--space-1); }
 .cp-header__dashboards .cp-detail__menu { max-height: min(24rem, 60vh); overflow-y: auto; }
 .cp-dashboards__grid { flex: none; position: relative; height: var(--grid-h); transition: height 200ms var(--easing); }

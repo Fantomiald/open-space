@@ -189,7 +189,7 @@ export function ActionMenu({ items, trigger }: { items: readonly MenuItem[]; tri
   return (
     <div className="cp-detail__more" ref={box}>
       <button type="button" className={trigger?.text ? 'cp-button' : 'cp-icon-button'} data-variant="outlined" aria-expanded={open} aria-haspopup="menu" aria-label={label} title={label} onClick={() => setOpen(!open)}>
-        {trigger?.icon ?? <MoreIcon />}{trigger?.text}
+        {trigger?.icon ?? <MoreIcon />}{trigger?.text && <span className="cp-action-text">{trigger.text}</span>}
       </button>
       {open && (
         <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={label}>
