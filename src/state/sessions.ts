@@ -373,6 +373,7 @@ export interface CommandPostState {
   claudeLogout: () => void;
   addAccount: (name: string) => void;
   accountLogin: (id: string) => void;
+  renameAccount: (id: string, name: string) => void;
   removeAccount: (id: string) => void;
   setSessionAccount: (sessionId: string, account: string) => void;
   /** lets the waiting sessions on an older Claude Code go, so that their next message starts the new one */
@@ -1079,6 +1080,7 @@ export const useSessions = create<CommandPostState>((set, get) => ({
   claudeLogout: () => { get().send({ t: 'claudeLogout' }); },
   addAccount: (name) => { get().send({ t: 'addAccount', name }); },
   accountLogin: (id) => { get().send({ t: 'accountLogin', id }); },
+  renameAccount: (id, name) => { get().send({ t: 'renameAccount', id, name }); },
   removeAccount: (id) => { get().send({ t: 'removeAccount', id }); },
   setSessionAccount: (sessionId, account) => { get().send({ t: 'sessionAccount', sessionId, account }); },
   restartOutdated: () => { get().send({ t: 'restartOutdated' }); },

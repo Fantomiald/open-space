@@ -99,6 +99,26 @@ describe('Accounts', () => {
   });
 });
 
+describe('renaming', () => {
+  it('renames the main account and an added one, and keeps the names', async () => {
+    const home = fakeHome();
+    const dataDir = path.join(base, 'data-rename');
+    const accounts = new Accounts({ dataDir, env: {}, home });
+    await accounts.load();
+    await accounts.add('Taf');
+    await accounts.rename('', 'Perso');
+    await accounts.rename('taf', 'Boulot');
+    await accounts.rename('taf', ' ');
+    await accounts.rename('nope', 'X');
+    const again = new Accounts({ dataDir, env: {}, home });
+    await again.load();
+    assert.equal(again.mainName(), 'Perso');
+    assert.deepEqual(again.list(), [{ id: 'taf', name: 'Boulot' }]);
+    await again.rename('', '');
+    assert.equal(again.mainName(), '');
+  });
+});
+
 describe('account messages', () => {
   it('checks what the page sends', () => {
     assert.deepEqual(parseClientMessage({ t: 'addAccount', name: ' Taf ' }), { t: 'addAccount', name: 'Taf' });
@@ -106,6 +126,10 @@ describe('account messages', () => {
     assert.deepEqual(parseClientMessage({ t: 'removeAccount', id: 'taf' }), { t: 'removeAccount', id: 'taf' });
     assert.equal(parseClientMessage({ t: 'removeAccount', id: '../x' }), null);
     assert.equal(parseClientMessage({ t: 'accountLogin', id: '' }), null);
+    assert.deepEqual(parseClientMessage({ t: 'renameAccount', id: '', name: ' Perso ' }), { t: 'renameAccount', id: '', name: 'Perso' });
+    assert.deepEqual(parseClientMessage({ t: 'renameAccount', id: '', name: '' }), { t: 'renameAccount', id: '', name: '' });
+    assert.equal(parseClientMessage({ t: 'renameAccount', id: 'taf', name: ' ' }), null);
+    assert.equal(parseClientMessage({ t: 'renameAccount', id: '../x', name: 'X' }), null);
     assert.deepEqual(parseClientMessage({ t: 'sessionAccount', sessionId: '0f8fad5b-d9cb-469f-a165-70867728950e', account: '' }), { t: 'sessionAccount', sessionId: '0f8fad5b-d9cb-469f-a165-70867728950e', account: '' });
     assert.equal(parseClientMessage({ t: 'create', options: { cwd: '/x', account: 'Bad Id' } }), null);
   });

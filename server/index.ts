@@ -211,7 +211,7 @@ function runAccount(own: string): { account?: string } {
   return chosen && accounts.has(id) ? { account: id } : {};
 }
 const accountsList = (): AccountInfo[] => [
-  { ...(account ?? { loggedIn: false }), id: MAIN_ACCOUNT, name: '', quota: sessions.quotaOf(MAIN_ACCOUNT) },
+  { ...(account ?? { loggedIn: false }), id: MAIN_ACCOUNT, name: accounts.mainName(), quota: sessions.quotaOf(MAIN_ACCOUNT) },
   ...accounts.list().map((each) => ({ ...(accountStates.get(each.id) ?? { loggedIn: false }), id: each.id, name: each.name, quota: sessions.quotaOf(each.id) })),
 ];
 const broadcastAccounts = () => broadcast({ t: 'accounts', accounts: accountsList() });
@@ -807,6 +807,12 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       if (!claude) break;
       const added = await accounts.add(message.name);
       await signAccount(added.id, 'login');
+      break;
+    }
+    case 'renameAccount': {
+      if (!accounts.has(message.id)) break;
+      await accounts.rename(message.id, message.name);
+      broadcastAccounts();
       break;
     }
     case 'accountLogin': if (message.id && accounts.has(message.id)) await signAccount(message.id, 'login'); break;

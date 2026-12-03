@@ -21,7 +21,6 @@ import {
   OpacityIcon, PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, TerminalIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, WorkflowIcon,
 } from './Icons.tsx';
 import { Copyable } from './Copyable.tsx';
-import { AccountAction } from './AccountAction.tsx';
 import { AccountsPanel } from './Accounts.tsx';
 import { AppUpdateAction, CheckButton } from './AppUpdateAction.tsx';
 import { Modal } from './Modal.tsx';
@@ -58,7 +57,7 @@ const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group
   office: [['appearance', ['windowStyle', 'glassOpacity', 'tagColors', 'reduceMotion']], ['life', ['theme', 'festivals', 'officeLife', 'hideNames', 'radio', 'previewFestival', 'previewHour']], ['crew', ['crew']]],
   // what starts sessions without the user at the keyboard, and the chat bots and programs that reach Open Space (body())
   connections: [['automata', ['automata', 'automataPaused', 'runPermissionMinutes', 'hooksAddress', 'automataFolder']], ['phone', ['phoneAccess']]],
-  about: [['appearance', ['version', 'claude', 'account', 'links', 'dockApp']]],
+  about: [['appearance', ['version', 'claude', 'links', 'dockApp']]],
 };
 
 /** At the top of the settings while the Mac app downloads a new Open Space, then to restart on it. */
@@ -127,7 +126,6 @@ function SettingsEditor() {
   const suggestions = useSessions((s) => s.rootSuggestions);
   const claude = useSessions((s) => s.claude);
   const claudeUpdate = useSessions((s) => s.claudeUpdate);
-  const account = useSessions((s) => s.claudeAccount);
   const claudeDefaults = useSessions((s) => s.claudeDefaults.current);
   const outputStyles = useSessions((s) => s.claudeDefaults.outputStyles);
   const sound = useSessions((s) => s.sound);
@@ -523,15 +521,6 @@ function SettingsEditor() {
               failure={claudeUpdate?.state === 'failed' ? claudeUpdate.text : undefined} onClick={() => store().updateClaude()}
             />
           )}
-        </Row>
-      );
-      case 'account': return (
-        <Row
-          key={id} id={id} flash={flash} icon={<ItsMeIcon />} title={rows.account.title}
-          hint={account?.failed ? rows.account.failed(account.failed) : account?.loggedIn ? [account.org, account.plan, account.via && rows.account.via(account.via)].filter(Boolean).join(' · ') : rows.account.hint}
-        >
-          <span className="cp-prefs__value">{account ? (account.loggedIn ? account.email : rows.account.signedOut) : '-'}</span>
-          {claude?.found && <AccountAction />}
         </Row>
       );
       case 'links': return (

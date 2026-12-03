@@ -760,6 +760,8 @@ export type ClientMessage =
   | { t: 'claudeLogin' }
   /** adds a Claude account under this name and signs it in (the browser opens); the answer comes as accounts */
   | { t: 'addAccount'; name: string }
+  /** renames an account; an empty name gives the main one its default label back */
+  | { t: 'renameAccount'; id: string; name: string }
   /** signs an added account in again */
   | { t: 'accountLogin'; id: string }
   /** signs an added account out and forgets it; its sessions go back to the main one */
