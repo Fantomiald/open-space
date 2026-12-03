@@ -111,7 +111,15 @@ export function parseShortcuts(raw: unknown): Partial<Shortcuts> {
 export const resolveShortcuts = (overrides: Partial<Shortcuts> | undefined): Shortcuts => ({ ...DEFAULT_SHORTCUTS, ...overrides });
 
 /** The action a combo does, if any. */
-export const actionOf = (combo: string, shortcuts: Shortcuts): ShortcutAction | undefined => SHORTCUT_ACTIONS.find((action) => shortcuts[action] === combo);
+const ALIASES: Record<string, ShortcutAction> = { 'Mod+Shift+k': 'search' };
+
+const aliasOf = (combo: string, shortcuts: Shortcuts): ShortcutAction | undefined => {
+  const action = ALIASES[combo];
+  return action && shortcuts[action] === DEFAULT_SHORTCUTS[action] ? action : undefined;
+};
+
+export const actionOf = (combo: string, shortcuts: Shortcuts): ShortcutAction | undefined =>
+  SHORTCUT_ACTIONS.find((action) => shortcuts[action] === combo) ?? aliasOf(combo, shortcuts);
 
 /** Why `combo` cannot be given to `action`: the page keeps it, or another action has it; null when it can. */
 export function shortcutProblem(action: ShortcutAction, combo: string, current: Shortcuts): 'reserved' | { taken: ShortcutAction } | null {
