@@ -69,18 +69,17 @@ export const showcase: Dictionary['showcase'] = {
     reopen: 'See what’s new',
     tour: 'Take the tour again',
     releases: {
-      '1.37': {
-        title: 'Your keys, pasted once',
+      '1.39': {
+        title: 'Several Claude accounts at once',
         items: {
-          vault: { title: 'The key vault', text: 'A key pasted into an agent’s card goes to the vault, encrypted by your system. Agents get it by name and never see the value.' },
-          scope: { title: 'You pick who gets it', text: 'Each key is for this session (by default), this project or everywhere. In one card, you can keep one key and not the other.' },
-          trust: { title: 'Always for this project', text: 'A saved key goes through without a card where you allowed it. A session started by an agent or from Telegram always asks again.' },
-          manage: { title: 'All in Settings, Keys', text: 'Keys of sessions, automatons and mods in one place: who used them and when, replace, remove.' },
-          light: { title: 'Lighter automatons', text: 'An automaton can start without the plugins, MCP servers or CLAUDE.md it does not need: its first context drops from 127k to 48k tokens.' },
+          accounts: { title: 'Your accounts, signed in together', text: 'Add another Claude account in Settings, Accounts. At the top, one click picks the one new sessions use, with each one’s usage.' },
+          session: { title: 'One account per session', text: 'In a session’s settings, switch its account: it goes on there with the same conversation.' },
+          fallback: { title: 'No more stuck at the limit', text: 'When an account reaches its usage limit, sessions go on on another signed-in account.' },
+          automata: { title: 'The automatons’ account', text: 'Pick the account of every automaton, or the one of a single automaton.' },
+          agents: { title: 'Your agents too', text: 'An agent or your Telegram bot starts a session on the account you name, or moves one.' },
         },
-        thanks: 'Thanks to Jean-Baptiste for the lighter automaton start (PR #62).',
       },
     },
-    actions: { automata: 'Open automatons', mods: 'See my mods', settings: 'Open the setting', tour: 'Take the tour', dashboards: 'Open dashboards', keys: 'Open keys' },
+    actions: { automata: 'Open automatons', mods: 'See my mods', settings: 'Open the setting', tour: 'Take the tour', dashboards: 'Open dashboards', keys: 'Open keys', accounts: 'Open accounts' },
   },
 };

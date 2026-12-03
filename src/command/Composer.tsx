@@ -1,5 +1,5 @@
 import { use, useState } from 'react';
-import type { SessionInfo } from '../../shared/protocol.ts';
+import { MAIN_ACCOUNT, type SessionInfo } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { asideQuestion, nativeView, ownCommand, tuning } from '../state/commands.ts';
@@ -107,7 +107,7 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
       <Tooltip text={words.commands}>
         <button type="button" className="cp-icon-button" data-variant="outlined" aria-label={words.commands} onClick={() => openPalette(true, '/')}><CommandIcon /></button>
       </Tooltip>
-      <TuneMenu tuning={session} cwd={session.cwd} onChange={(change) => send({ t: 'tune', sessionId: session.id, ...change })} compact={stacked} />
+      <TuneMenu tuning={session} cwd={session.cwd} onChange={(change) => send({ t: 'tune', sessionId: session.id, ...change })} compact={stacked} account={{ id: session.account ?? MAIN_ACCOUNT, onChange: (account) => send({ t: 'sessionAccount', sessionId: session.id, account }) }} />
       <AttachButton attachments={attachments} />
       {session.background && <BackgroundTasks sessionId={session.id} tasks={session.background} compact={stacked} />}
     </div>

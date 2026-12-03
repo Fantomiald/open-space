@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { DEFAULT_PERMISSION_MODE, EFFORTS, isPermissionMode, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type TuneChange } from '../shared/protocol.ts';
+import { ACCOUNT_ID, DEFAULT_PERMISSION_MODE, EFFORTS, MAIN_ACCOUNT, isPermissionMode, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type TuneChange } from '../shared/protocol.ts';
 import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, RUN_ENDS, TRIGGER_ID, type TriggerRestrict, type TriggerTag } from '../shared/triggers.ts';
 import { attachmentsFolder, bundlePage, copyAttachment, saveAttachment, sweepAttachments } from './attachments.ts';
 import { sweepUploads, uploadPath, uploadsFolder } from './uploads.ts';
@@ -103,6 +103,14 @@ export interface SessionManagerDeps {
   openUserChrome?: () => void;
   /** Preferences.accountsBrowser: the browser of the user's accounts of the sessions without a choice of their own */
   accountsBrowser?: () => AccountsBrowser;
+  /** the Claude accounts (server/accounts.ts): the variables of the one a session runs on, and its name */
+  accounts?: { env: (id: string | undefined) => Record<string, string>; has: (id: string) => boolean; nameOf: (id: string) => string; ids: () => string[]; signedIn: (id: string) => boolean };
+  /** Preferences.accountFallback */
+  accountFallback?: () => boolean;
+  /** Preferences.defaultAccount: the account new sessions run on */
+  defaultAccount?: () => string;
+  /** an account's usage changed */
+  onAccountQuota?: () => void;
   /** the --mcp-config of the open-space MCP server for a session (server/mcp.ts); nothing for one whose folder was not trusted */
   openSpaceMcp?: (sessionId: string, untrusted: boolean) => string | undefined;
   /** the keys the user gives the sessions, and the variables that let a session's os-secret reach them (server/secrets.ts) */
@@ -117,6 +125,8 @@ const ASIDE_EVERY_MS = 80;
 
 /** "Overage included": a weekly bucket Claude Code reports beside the model's own, with the same figures and no clear meaning to the user. */
 const HIDDEN_WINDOW = 'seven_day_overage_included';
+/** an account's usage from which it is taken as at its limit (Preferences.accountFallback) */
+const FULL_ACCOUNT = 0.9;
 export class SessionManager {
   private sessions = new Map<string, Session>();
   private logs = new Map<string, SessionLog>();
@@ -131,6 +141,10 @@ export class SessionManager {
   private probes = new Map<string, Promise<void>>();
   private commands: SlashCommand[] = [];
   private quota: Quota | null = null;
+  /** the last usage of each added account (`quota` is the main one's) */
+  private quotas = new Map<string, Quota>();
+  /** the account each running process was started on (MAIN_ACCOUNT: the main one) */
+  private launchedAccounts = new Map<string, string>();
   /** an idle compaction failed (the session limit, most often): none is tried again until a turn ends well */
   private idleCompactPaused = false;
   private saveTimer: NodeJS.Timeout | null = null;
@@ -174,6 +188,7 @@ export class SessionManager {
     const stored = await this.readStoredState();
     this.commands = stored.commands;
     this.quota = stored.quota;
+    this.quotas = stored.quotas;
     for (const info of stored.sessions) {
       // saved before the vault: its project is read once, then kept (see create)
       info.project ??= projectOf(info.worktree?.home ?? info.cwd);
@@ -219,9 +234,9 @@ export class SessionManager {
   /** The user would not wait for the usage limit to reset: the session resumes now. */
   resumeNow(id: string) { this.session(id).resumeAfterLimit(); }
 
-  /** When the five-hour window of the last usage known resets, in epoch ms, if it is still ahead. */
-  private knownReset(): number | null {
-    const resetsAt = this.quota?.resetsAt ?? null;
+  /** When the five-hour window of an account's last usage known resets, in epoch ms, if it is still ahead. */
+  private knownReset(account = MAIN_ACCOUNT): number | null {
+    const resetsAt = this.quotaOf(account)?.resetsAt ?? null;
     const resetsAtMs = resetsAt === null ? null : resetsAt < 1e12 ? resetsAt * 1000 : resetsAt;
     return resetsAtMs !== null && resetsAtMs > this.now() ? resetsAtMs : null;
   }
@@ -286,9 +301,11 @@ export class SessionManager {
    */
   private switchBrowsers(id: string) {
     const session = this.sessions.get(id);
-    if (!session?.alive || !this.browsersChanged(id)) { this.switchingBrowsers.delete(id); this.browserRequests.delete(id); return; }
+    const account = this.accountChanged(id);
+    if (!session?.alive || !(account || this.browsersChanged(id))) { this.switchingBrowsers.delete(id); this.browserRequests.delete(id); return; }
     const asked = this.browserRequests.get(id);
-    const switched = asked ? session.relaunch(st.prompt.browserSwitched(asked), st.sessions.stopped.relaunched) : session.release(st.sessions.stopped.browser);
+    const switched = asked ? session.relaunch(st.prompt.browserSwitched(asked), st.sessions.stopped.relaunched)
+      : session.release(account ? st.sessions.stopped.account(this.deps.accounts?.nameOf(this.accountOf(id)) ?? '') : st.sessions.stopped.browser);
     if (switched) { this.switchingBrowsers.delete(id); this.browserRequests.delete(id); }
     else this.switchingBrowsers.add(id);
   }
@@ -312,6 +329,63 @@ export class SessionManager {
     this.browserRequests.set(id, browser);
     this.switchingBrowsers.add(id);
     return 'switching';
+  }
+
+  /** The account a session runs on: its own while that account is still there, else the main one. */
+  private accountOf(id: string, stored?: StoredInfo): string {
+    const account = this.sessions.get(id)?.snapshot().account ?? stored?.account;
+    return account && this.deps.accounts?.has(account) ? account : MAIN_ACCOUNT;
+  }
+
+  /** Whether an account's last usage says it is at its limit (or close): a window at 90 % or more that has not reset. */
+  private full(account: string): boolean {
+    const quota = this.quotaOf(account);
+    if (!quota) return false;
+    const now = this.now();
+    const ahead = (resetsAt: number | null) => resetsAt === null || (resetsAt < 1e12 ? resetsAt * 1000 : resetsAt) > now;
+    return (quota.fiveHour >= FULL_ACCOUNT && ahead(quota.resetsAt)) || quota.windows.some((window) => window.utilization >= FULL_ACCOUNT && ahead(window.resetsAt));
+  }
+
+  /** The signed-in account other than `besides` with the most usage left and not at its limit, or null. */
+  private spareAccount(besides: string): string | null {
+    const ids = [MAIN_ACCOUNT, ...(this.deps.accounts?.ids() ?? [])];
+    const spare = ids.filter((id) => id !== besides && this.deps.accounts?.signedIn(id) && !this.full(id));
+    spare.sort((a, b) => (this.quotaOf(a)?.fiveHour ?? 0) - (this.quotaOf(b)?.fiveHour ?? 0));
+    return spare[0] ?? null;
+  }
+
+  /**
+   * The usage limit paused a session (Preferences.accountFallback on): it goes on now on another account, its
+   * conversation kept, or stays paused when none is left or it cannot stop now.
+   */
+  private fallBack(id: string) {
+    const session = this.sessions.get(id);
+    if (!session?.paused || !this.deps.accountFallback?.()) return;
+    const current = this.accountOf(id);
+    const spare = this.spareAccount(current);
+    if (spare === null) return;
+    session.setAccount(spare || undefined);
+    if (!session.resumeElsewhere(st.sessions.stopped.fallback(this.deps.accounts?.nameOf(spare) ?? ''))) session.setAccount(current || undefined);
+  }
+
+  /** Whether a session's process was started on another account than the one it now runs on. */
+  private accountChanged(id: string): boolean {
+    const launched = this.launchedAccounts.get(id);
+    return launched !== undefined && launched !== this.accountOf(id);
+  }
+
+  /** The session goes on on another account: its process is released, the next message starts on it (--resume). */
+  setAccount(id: string, account: string) {
+    if (account && !this.deps.accounts?.has(account)) return;
+    this.session(id).setAccount(account || undefined);
+    this.switchBrowsers(id);
+  }
+
+  /** An account was removed: its sessions go on on the main one. */
+  accountRemoved(account: string) {
+    for (const [id, session] of this.sessions) if (session.snapshot().account === account) this.setAccount(id, MAIN_ACCOUNT);
+    this.quotas.delete(account);
+    this.save();
   }
 
   /** Preferences.accountsBrowser changed: the sessions without a choice of their own switch. */
@@ -342,13 +416,13 @@ export class SessionManager {
     }
   }
 
-  private async readStoredState(): Promise<{ sessions: StoredInfo[]; commands: SlashCommand[]; quota: Quota | null }> {
+  private async readStoredState(): Promise<{ sessions: StoredInfo[]; commands: SlashCommand[]; quota: Quota | null; quotas: Map<string, Quota> }> {
     let raw: string;
     try {
       raw = await readFile(this.stateFile, 'utf8');
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') this.deps.log('cannot read sessions.json', error);
-      return { sessions: [], commands: [], quota: null };
+      return { sessions: [], commands: [], quota: null, quotas: new Map() };
     }
     try {
       const parsed = asJson(JSON.parse(raw));
@@ -356,13 +430,17 @@ export class SessionManager {
         sessions: asArray(parsed.sessions).map(parseStoredSession).filter((info): info is StoredInfo => info !== null),
         commands: asArray(parsed.commands).map(asJson).filter((c) => asString(c.name)).map((c) => ({ name: asString(c.name), description: asString(c.description) || undefined, argumentHint: asString(c.argumentHint) || undefined })),
         quota: this.storedQuota(parsed.quota),
+        quotas: new Map(Object.entries(asJson(parsed.quotas)).flatMap(([id, raw]) => {
+          const quota = id && ACCOUNT_ID.test(id) ? this.storedQuota(raw) : null;
+          return quota ? [[id, quota] as const] : [];
+        })),
       };
     } catch (error) {
       // keep the unreadable file for inspection rather than overwriting it with an empty list
       const backup = `${this.stateFile}.corrupt-${this.now()}`;
       await rename(this.stateFile, backup).catch(() => {});
       this.deps.log(`sessions.json is unreadable, moved to ${backup}`, error);
-      return { sessions: [], commands: [], quota: null };
+      return { sessions: [], commands: [], quota: null, quotas: new Map() };
     }
   }
 
@@ -396,12 +474,14 @@ export class SessionManager {
       spawnProcess: (launch, handlers) => {
         if (this.stopping) throw new Error(st.sessions.stoppingNoStart);
         if (!this.deps.spawnProcess) throw new Error(st.sessions.claudeMissing);
-        const env = this.deps.secrets?.env(info.id);
+        const account = this.accountOf(info.id, info);
+        const env = { ...this.deps.accounts?.env(account), ...this.deps.secrets?.env(info.id) };
+        this.launchedAccounts.set(info.id, account);
         const browsers = this.browserLaunch(info.id);
         this.launchedBrowsers.set(info.id, browsers);
         if (browsers.chrome) this.deps.openUserChrome?.();
         const openSpaceMcp = this.deps.openSpaceMcp?.(info.id, !!this.sessions.get(info.id)?.snapshot().untrusted);
-        return this.deps.spawnProcess({ ...launch, addDirs: [uploadsFolder(this.deps.config.dataDir), modsFolder(this.deps.config.dataDir)], ...browsers, ...(openSpaceMcp ? { openSpaceMcp } : {}), ...(env ? { env } : {}) }, handlers);
+        return this.deps.spawnProcess({ ...launch, addDirs: [uploadsFolder(this.deps.config.dataDir), modsFolder(this.deps.config.dataDir)], ...browsers, ...(openSpaceMcp ? { openSpaceMcp } : {}), ...(Object.keys(env).length ? { env } : {}) }, handlers);
       },
       log,
       broadcast: this.deps.broadcast,
@@ -412,9 +492,9 @@ export class SessionManager {
       // a process started: the folder's commands may have changed since they were probed (a skill added)
       onInitCommands: (names) => (this.deps.probeCatalog ? void this.probeFolder(info.cwd, !!info.untrusted) : this.setCommandNames(names)),
       onCommandDetails: (details) => { if (!this.deps.probeCatalog) this.setCommandDetails(details); },
-      onQuota: (quota) => this.setQuota(quota),
-      knownReset: () => this.knownReset(),
-      onPauseChanged: () => this.armLimitTimer(),
+      onQuota: (quota) => this.setQuota(quota, this.accountOf(info.id)),
+      knownReset: () => this.knownReset(this.accountOf(info.id)),
+      onPauseChanged: () => { this.armLimitTimer(); this.fallBack(info.id); },
       onCleared: () => this.awaitingTag.add(info.id),
       allowedDirectory: (cwd) => resolveAllowedDirectory(cwd, this.roots()),
       saveImage: (image) => saveAttachment(attachmentsFolder(this.deps.config.dataDir), image),
@@ -504,19 +584,24 @@ export class SessionManager {
   getCommands(): SlashCommand[] { return this.commands; }
   getFolderCommands(): Record<string, SlashCommand[]> { return Object.fromEntries(this.folderCommands); }
   getModels(): ModelChoice[] { return this.models; }
-  getQuota(): Quota | null { return this.quota; }
+  /** The usage the header shows: the default account's. */
+  getQuota(): Quota | null { return this.quotaOf(this.deps.defaultAccount?.() ?? MAIN_ACCOUNT); }
+  quotaOf(account: string): Quota | null { return account ? this.quotas.get(account) ?? null : this.quota; }
 
   /**
    * A report replaces the windows it carries and keeps the others until they reset: rate_limit_event has no model's
    * own weekly limit (Fable), only get_usage answers have it.
    */
-  private setQuota(quota: Quota) {
+  private setQuota(quota: Quota, account = MAIN_ACCOUNT) {
     const now = this.now();
     const windows = quota.windows.filter((window) => window.name !== HIDDEN_WINDOW);
-    const kept = (this.quota?.windows ?? []).filter((window) => window.name !== HIDDEN_WINDOW && !windows.some((fresh) => fresh.name === window.name)
+    const kept = (this.quotaOf(account)?.windows ?? []).filter((window) => window.name !== HIDDEN_WINDOW && !windows.some((fresh) => fresh.name === window.name)
       && (window.resetsAt === null || (window.resetsAt < 1e12 ? window.resetsAt * 1000 : window.resetsAt) > now));
-    this.quota = { ...quota, windows: [...windows, ...kept] };
-    this.deps.broadcast({ t: 'quota', quota: this.quota });
+    const merged = { ...quota, windows: [...windows, ...kept] };
+    if (account) this.quotas.set(account, merged);
+    else this.quota = merged;
+    if (account === (this.deps.defaultAccount?.() ?? MAIN_ACCOUNT)) this.deps.broadcast({ t: 'quota', quota: merged });
+    this.deps.onAccountQuota?.();
     this.save();
   }
 
@@ -720,6 +805,9 @@ export class SessionManager {
     if (started.allowedTools?.length) info.allowedTools = [...started.allowedTools];
     if (started.restrict && isRestricted(started.restrict)) info.restrict = started.restrict;
     if (started.accountsBrowser && started.accountsBrowser !== (this.deps.accountsBrowser?.() ?? 'shared')) info.accountsBrowser = started.accountsBrowser;
+    const preferred = this.deps.defaultAccount?.() ?? MAIN_ACCOUNT;
+    const account = options.account ?? (this.full(preferred) && this.deps.accountFallback?.() ? this.spareAccount(preferred) ?? preferred : preferred);
+    if (account && this.deps.accounts?.has(account)) info.account = account;
     const log = await this.openLog(info.id);
     const session = this.createSession(info, log);
     if (started.caps) session.limit(started.caps);
@@ -902,6 +990,7 @@ export class SessionManager {
   private onTurnEnd(id: string, how: TurnEnd) {
     if (how === 'done') this.idleCompactPaused = false;
     if (this.switchingBrowsers.has(id)) this.switchBrowsers(id);
+    this.fallBack(id);
     void this.refreshGit(id);
     const session = this.sessions.get(id);
     const worktree = session?.snapshot().worktree;
@@ -1247,6 +1336,7 @@ export class SessionManager {
     this.closeAside(id);
     this.sessions.delete(id);
     this.launchedBrowsers.delete(id);
+    this.launchedAccounts.delete(id);
     this.switchingBrowsers.delete(id);
     this.browserRequests.delete(id);
     const log = this.logs.get(id);
@@ -1308,7 +1398,7 @@ export class SessionManager {
     // a unique temporary name: a timer save and the shutdown save may overlap, and each rename must publish a complete file
     const temporary = `${this.stateFile}.${randomUUID()}.tmp`;
     try {
-      await writeFile(temporary, JSON.stringify({ version: 1, sessions: this.list(), commands: this.commands, quota: this.quota }), { mode: 0o600 });
+      await writeFile(temporary, JSON.stringify({ version: 1, sessions: this.list(), commands: this.commands, quota: this.quota, quotas: Object.fromEntries(this.quotas) }), { mode: 0o600 });
       await rename(temporary, this.stateFile);
     } catch (error) {
       this.deps.log('cannot save sessions.json', error);
@@ -1375,6 +1465,7 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     toldSharedBrowser: raw.toldSharedBrowser === true || undefined,
     toldChrome: raw.toldChrome === true || undefined,
     accountsBrowser: raw.accountsBrowser === 'chrome' || raw.accountsBrowser === 'shared' ? raw.accountsBrowser : undefined,
+    account: typeof raw.account === 'string' && raw.account && ACCOUNT_ID.test(raw.account) ? raw.account : undefined,
     toldSecrets: raw.toldSecrets === true || undefined,
     trigger: parseTriggerTag(raw.trigger),
     runEnd: RUN_ENDS.find((end) => end === raw.runEnd),

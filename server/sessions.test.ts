@@ -2415,3 +2415,80 @@ describe('the project of a session, for its keys', () => {
     await manager.shutdown();
   });
 });
+
+describe('the Claude accounts', () => {
+  const RESET = 1794002400_000;
+  const accounts = (signedIn = ['', 'taf']): SessionManagerDeps['accounts'] => ({
+    env: (id): Record<string, string> => (id === 'taf' ? { CLAUDE_CONFIG_DIR: '/accounts/taf' } : {}), has: (id) => id === '' || id === 'taf', nameOf: (id) => id || 'main',
+    ids: () => ['taf'], signedIn: (id) => signedIn.includes(id),
+  });
+  const configDir = (process: FakeProcess) => process.launch.env?.CLAUDE_CONFIG_DIR;
+
+  it('starts a session on its account, the default one when none is asked, and keeps each account\'s usage apart', async () => {
+    const { manager, processes, find } = setup({}, undefined, () => RESET - 3_600_000, undefined, undefined, { accounts: accounts(), defaultAccount: () => 'taf' });
+    await manager.init();
+    const onDefault = await manager.create({ cwd: projectA(), text: 'go' });
+    const onMain = await manager.create({ cwd: projectA(), text: 'go', account: '' });
+    assert.equal(find(onDefault.id).account, 'taf');
+    assert.equal(find(onMain.id).account, undefined);
+    assert.equal(configDir(processes[0]), '/accounts/taf');
+    assert.equal(configDir(processes[1]), undefined);
+    processes[0].feed('rate-limit-hit');
+    assert.ok(manager.quotaOf('taf'));
+    assert.equal(manager.quotaOf(''), null, 'the main account did not report anything');
+    await manager.shutdown();
+  });
+
+  it('moves a waiting session to another account: its process is released and the next message starts on it', async () => {
+    const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, { accounts: accounts() });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('simple-turn');
+    manager.setAccount(id, 'taf');
+    assert.equal(find(id).account, 'taf');
+    assert.equal(processes[0].alive, false);
+    manager.send(id, 'again');
+    await until(() => processes.length === 2);
+    assert.equal(configDir(processes[1]), '/accounts/taf');
+    assert.equal(processes[1].launch.resume, true, 'the conversation goes on');
+    await manager.shutdown();
+  });
+
+  it('starts new sessions on another account when the default one is at its limit, if the setting is on', async () => {
+    const dataDir = path.join(base, `data-accounts-${++counter}`);
+    mkdirSync(dataDir, { recursive: true });
+    writeFileSync(path.join(dataDir, 'sessions.json'), JSON.stringify({ version: 1, sessions: [], commands: [], quota: { fiveHour: 0.95, resetsAt: RESET, windows: [] } }));
+    let fallback = true;
+    const { manager, find } = setup({}, dataDir, () => RESET - 3_600_000, undefined, undefined, { accounts: accounts(), accountFallback: () => fallback });
+    await manager.init();
+    assert.equal(find((await manager.create({ cwd: projectA(), text: 'go' })).id).account, 'taf');
+    assert.equal(find((await manager.create({ cwd: projectA(), text: 'go', account: '' })).id).account, undefined, 'an account asked for is kept');
+    fallback = false;
+    assert.equal(find((await manager.create({ cwd: projectA(), text: 'go' })).id).account, undefined);
+    await manager.shutdown();
+  });
+
+  it('a session stopped by the usage limit goes on at once on another signed-in account, the conversation kept', async () => {
+    const { manager, processes, find } = setup({}, undefined, () => RESET - 3_600_000, undefined, undefined, { accounts: accounts(), accountFallback: () => true });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('rate-limit-hit');
+    await until(() => processes.length === 2);
+    assert.equal(find(id).account, 'taf');
+    assert.equal(find(id).pausedUntil, undefined);
+    assert.equal(configDir(processes[1]), '/accounts/taf');
+    assert.match(processes[1].sent[0] ?? '', /^La limite est repartie à zéro/);
+    await manager.shutdown();
+  });
+
+  it('stays paused when no other account is signed in', async () => {
+    const { manager, processes, find } = setup({}, undefined, () => RESET - 3_600_000, undefined, undefined, { accounts: accounts(['']), accountFallback: () => true });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('rate-limit-hit');
+    assert.equal(find(id).pausedUntil, RESET);
+    assert.equal(find(id).account, undefined);
+    assert.equal(processes.length, 1);
+    await manager.shutdown();
+  });
+});

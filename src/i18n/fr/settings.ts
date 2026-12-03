@@ -90,13 +90,14 @@ export const settings = {
     noMatch: (query: string) => `Aucun réglage pour « ${query} ».`,
     menu: 'Rubriques',
     sections: {
-      general: 'Général', sessions: 'Sessions', claude: 'Claude Code', folders: 'Dossiers et notes', office: 'Apparence', connections: 'Automates et connexions', keys: 'Clés',
+      general: 'Général', sessions: 'Sessions', claude: 'Claude Code', accounts: 'Comptes', folders: 'Dossiers et notes', office: 'Apparence', connections: 'Automates et connexions', keys: 'Clés',
       usage: 'Usage et coûts', shortcuts: 'Raccourcis', about: 'À propos',
     },
     intros: {
       general: 'La langue, l’affichage des fils, les sons et les notifications.',
       sessions: 'Comment démarrent les nouvelles sessions.',
       claude: 'Les réglages du /config de Claude Code, pour les sessions d’Open Space seulement. Ton Claude Code du terminal garde les siens.',
+      accounts: 'Tes comptes Claude, connectés en même temps. Plugins, MCP, hooks, mémoire et conversations sont les mêmes pour tous.',
       folders: 'Les sessions ne peuvent travailler que dans ces dossiers et leurs sous-dossiers. Plus le dossier des notes du tableau.',
       office: 'Les fenêtres, la salle en pixel art et ses habitants.',
       connections: 'Ce qui lance des sessions tout seul, tes bots de messagerie et les programmes qui pilotent Open Space.',

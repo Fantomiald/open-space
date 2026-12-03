@@ -10,6 +10,7 @@ import { useProjects } from '../state/useProjects.ts';
 import { AutomatonIcon, DashboardIcon, DeskIcon, FocusIcon, SearchIcon, SettingsIcon, SofaIcon } from './Icons.tsx';
 import { ModsButton } from './ModsPanel.tsx';
 import { QuotaMeter } from './QuotaMeter.tsx';
+import { AccountSwitcher } from './Accounts.tsx';
 import { Radio } from './Radio.tsx';
 import { usePhone } from '../lib/phone.ts';
 
@@ -81,6 +82,7 @@ export function Header() {
       {/* the dashboards' tabs and buttons, put here by Dashboards.tsx: the grid keeps the whole page under the header */}
       {view === 'dashboards' && <div className="cp-header__dashboards" id={DASHBOARDS_BAR} />}
       <div className="cp-header__tools">
+        <AccountSwitcher />
         {quota && <QuotaMeter quota={quota} />}
         <ModsButton />
         <Tooltip text={words.searchTitle}>
