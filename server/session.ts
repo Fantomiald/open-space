@@ -8,7 +8,7 @@ import { tail } from '../shared/activity.ts';
 import { addRequest } from '../shared/cache.ts';
 import type { ClaudeSettings } from '../shared/claude-settings.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
-import type { AccountsBrowser, AttentionKind, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionPrompt, Quota, RemoteControl, ServerMessage, SessionCache, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorktreeInfo } from '../shared/protocol.ts';
+import type { AccountsBrowser, AttentionKind, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionPrompt, PullRequestLink, Quota, RemoteControl, ServerMessage, SessionCache, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorktreeInfo } from '../shared/protocol.ts';
 import { VIDEO_EXTENSIONS } from './attachments.ts';
 import { chromeNote, placeNote, renameNote, secretsNote, sharedBrowserNote, type ProcessFactory, type ProcessHandle } from './claude-process.ts';
 import type { KeysCard } from '../shared/secrets.ts';
@@ -1335,6 +1335,17 @@ export class Session {
     if (JSON.stringify(next) === JSON.stringify(this.info.git)) return;
     this.info.git = next;
     this.publish();
+  }
+
+  /**
+   * The pull requests linked to it (server/forges.ts), none: undefined. Published when something else than when they were
+   * last read changed; a read that found nothing new is kept without a word, and goes with the next publish.
+   */
+  setPullRequests(links: readonly PullRequestLink[]) {
+    const shown = (list: readonly PullRequestLink[] | undefined) => JSON.stringify((list ?? []).map(({ checkedAt: _checkedAt, ...link }) => link));
+    const changed = shown(links) !== shown(this.info.pullRequests);
+    this.info.pullRequests = links.length ? [...links] : undefined;
+    if (changed) this.publish();
   }
 
   /** Puts these labels on the session (shared/tags.ts), or takes them all off (none). */

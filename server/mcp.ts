@@ -4,8 +4,8 @@
 // the secret, lets it in without a cookie) and at /mcp/external/<key> for another program, once the user turned that
 // access on in the Automates panel (a random key kept in OFFICE_DIR/mcp-key, replaced when regenerated).
 //
-// What it can do: list, create, change, start and delete triggers, start a session, add someone to the crew, read and change a
-// short list of harmless settings. Never: keys, secrets, the allowed folders, security, the folders' trust. A session's
+// What it can do: list, create, change, start and delete triggers, start a session, add someone to the crew, link and watch
+// the calling session's pull requests (server/forges.ts), read and change a short list of harmless settings. Never: keys, secrets, the allowed folders, security, the folders' trust. A session's
 // calls go through Claude Code's permissions like any tool (its permission mode); the external program is the user's.
 // The external program alone also answers the sessions (a bot that relays the permissions to a phone): a session never
 // gets these tools, or it could approve its own requests. A messenger's agent (server/messengers.ts, at
@@ -16,7 +16,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Job } from '../shared/jobs.ts';
-import { ACCOUNTS_BROWSERS, type AccountInfo, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type SessionInfo } from '../shared/protocol.ts';
+import { ACCOUNTS_BROWSERS, type AccountInfo, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type SessionInfo } from '../shared/protocol.ts';
 import type { AgentRole } from '../shared/automata.ts';
 import { MAX_MOD_REQUEST, type ModInfo } from '../shared/mods.ts';
 import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-grid.ts';
@@ -137,6 +137,10 @@ export interface OpenSpaceApi {
   setBotModel: (botId: string, model: string) => void;
   notify: (botId: string, sessionId: string, text: string) => Promise<void>;
   follow: (botId: string, sessionId: string, mode: FollowMode) => void;
+  /** reads a pull request from its forge and links it to the session, or updates it (server/forges.ts); throws why not */
+  linkPullRequest: (sessionId: string, asked: { url: string } | { number: number }, watch: boolean) => Promise<PullRequestLink>;
+  /** watches a pull request linked to the session, or stops; null when it is not linked */
+  watchPullRequest: (sessionId: string, url: string, watched: boolean) => PullRequestLink | null;
 }
 
 /** `for`: who is given it (everyone when absent). */
@@ -179,6 +183,9 @@ const triggerFields: Json = {
 const LOCKED_FIELDS = ['prompt', 'cwd', 'permissionMode'] as const;
 
 const read = { readOnlyHint: true, openWorldHint: false };
+/** the pull request tools read the forge through its CLI, and only change the calling session */
+const forgeRead = { readOnlyHint: true, openWorldHint: true };
+const prUrl = { type: 'string', description: 'The address of the pull request, e.g. https://github.com/OWNER/REPO/pull/12 or https://gitea.example.com/OWNER/REPO/pulls/12' };
 const write = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 
 export const TOOLS: Tool[] = [
@@ -241,6 +248,14 @@ export const TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: { quiet: { type: 'boolean', description: 'Nothing for the user: the bots are not told this run finished (the files you sent and an error still are). Default false' } } },
     annotations: read,
   },
+  {
+    name: 'link_pull_request', for: ['session'],
+    description: 'Links a pull request to your session in Open Space, which shows it with its checks and reviews. Call it for every pull request you create or push to (GitHub through gh, Gitea / Forgejo through gt). Give `url`, or `number` alone for one of the origin repository of your folder. Watched (the default), Open Space reads it every minute and writes to you when its checks finish, a review comes, or it is merged or closed: wait for that by ending your turn, never in a loop (an automaton run that waits on it does not call finish_run yet).',
+    inputSchema: { type: 'object', properties: { url: prUrl, number: { type: 'integer', description: 'Its number, instead of url' }, watch: { type: 'boolean', description: 'Default true' } } },
+    annotations: forgeRead,
+  },
+  { name: 'watch_pull_request', for: ['session'], description: 'Watches a pull request (linking it to your session if needed): when you are told to wait for its checks or a review. Open Space writes to you when its checks finish, a review comes, or it is merged or closed; end your turn meanwhile.', inputSchema: { type: 'object', properties: { url: prUrl }, required: ['url'] }, annotations: forgeRead },
+  { name: 'unwatch_pull_request', for: ['session'], description: 'Stops watching a pull request linked to your session: Open Space no longer writes to you about it, and still shows it.', inputSchema: { type: 'object', properties: { url: prUrl }, required: ['url'] }, annotations: read },
   {
     name: 'send_file', for: ['session', 'messenger'],
     description: 'Sends a file to the user\'s chat (a screenshot, a video, a PDF) right now: its absolute path, inside the folders Open Space allows or a file a session sent. For a one-off "send me this on Telegram"; never make a trigger for it.',
@@ -443,6 +458,22 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if (!browser) return failure(st.triggers.mcp.unknownBrowser);
       return text(api.switchBrowser(caller.session, browser) === 'same' ? st.triggers.mcp.sameBrowser : st.triggers.mcp.switchingBrowser);
     }
+    case 'link_pull_request': case 'watch_pull_request': case 'unwatch_pull_request': {
+      if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));
+      const url = asString(args.url).trim();
+      if (name === 'unwatch_pull_request') return api.watchPullRequest(caller.session, url, false) ? text(st.forges.unwatched) : failure(st.forges.notLinked);
+      if (name === 'watch_pull_request') {
+        if (!url) return failure(st.forges.notAPullRequest);
+        const watched = api.watchPullRequest(caller.session, url, true);
+        if (watched && !watched.watched) return failure(st.forges.ended);
+        return text(watched ?? await api.linkPullRequest(caller.session, { url }, true));
+      }
+      // a number may come as a string from a call made before the tool's schema was loaded
+      const number = typeof args.number === 'number' ? args.number : Number(asString(args.number).replace(/^#/, ''));
+      const asked = url ? { url } : Number.isInteger(number) && number > 0 ? { number } : null;
+      if (!asked) return failure(st.forges.noTarget);
+      return text(await api.linkPullRequest(caller.session, asked, args.watch !== false));
+    }
     case 'send_file': {
       const bot = 'messenger' in caller ? { id: caller.messenger } : chosenBot(api, args.bot);
       if ('error' in bot) return failure(bot.error);
@@ -617,7 +648,7 @@ async function answer(api: OpenSpaceApi, caller: Caller, message: unknown, versi
         protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: MCP_SERVER, version },
-        instructions: 'Drives Open Space, the app the sessions run in: triggers (sessions started on a schedule or by a webhook), new sessions, the crew, the mods and their dashboards, and a few display settings.',
+        instructions: 'Drives Open Space, the app the sessions run in: triggers (sessions started on a schedule or by a webhook), new sessions, the crew, the mods and their dashboards, the pull requests a session links, and a few display settings.',
       });
     }
     case 'ping': return result(message.id, {});
