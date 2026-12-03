@@ -66,7 +66,7 @@ export interface WebServerOptions {
   };
   /** the real path of a file of a session's folder (see files.ts), previewed by its explorer under /files/ */
   sessionFile?: (sessionId: string, relative: string) => string | null;
-  /** what Settings > Devices lets the phones do now (Preferences.devicePermissions): a device reads /files/ only with `files` */
+  /** what Settings > Devices lets the phones do now (Preferences.devicePermissions): a device reads /files/ only with `files` or `full` */
   devicePermissions?: () => DevicePermissions;
   log: (message: string, error?: unknown) => void;
   /** the sessions' browsers (see browser.ts) */
@@ -573,8 +573,9 @@ export function createWebServer(options: WebServerOptions) {
       // a picture, a PDF, a video or a sound of a session's folder, previewed by its explorer: /files/<session>/<path>
       const caller = principalOfRequest(req);
       if (!caller) { res.writeHead(401).end(); return; }
-      // a phone, while the desktop does not let phones read the files (asked again on each request)
-      if (caller.kind === 'device' && !options.devicePermissions?.().files) { res.writeHead(404).end(); return; }
+      // a phone, while the desktop does not let phones read the files nor gave them full access (asked again on each request)
+      const permissions = options.devicePermissions?.();
+      if (caller.kind === 'device' && !permissions?.files && !permissions?.full) { res.writeHead(404).end(); return; }
       let relative: string | null = null, sessionId = '';
       try {
         const [id = '', ...names] = url.pathname.slice('/files/'.length).split('/').map(decodeURIComponent);

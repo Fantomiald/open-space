@@ -6,7 +6,7 @@
 // rename or revoke one, or all of them. Last, what the phones may do beyond following and driving the sessions
 // (Preferences.devicePermissions, server/device-scope.ts), and what their notifications say (Preferences.pushDetail,
 // server/push.ts): each phone turns its own on, the list shows which did. Only the browsers of this computer get this panel (and the
-// messages behind it): a linked device never does.
+// messages behind it), and a phone the desktop gave full access, without the permissions: they are set at the computer only.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { accessShown, type AccessState } from '../../shared/access.ts';
 import { DEVICE_PERMISSIONS, MAX_DEVICE_NAME, spacedCode, type DeviceInfo, type DevicePermission, type DevicePermissions, type PairingState } from '../../shared/devices.ts';
@@ -15,8 +15,9 @@ import { PUSH_DETAILS, type PushDetail } from '../../shared/push.ts';
 import { locale, t } from '../i18n/index.ts';
 import { formatAgo } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
+import { isDevice } from '../state/scope.ts';
 import { useSessions } from '../state/sessions.ts';
-import { AlertIcon, AutomatonIcon, BellIcon, BranchIcon, FolderIcon, GlobeIcon, LockIcon, NotesIcon, OffIcon, PaletteIcon, PhoneIcon, PlusIcon, ReadyIcon, RefreshIcon, StartingIcon } from './Icons.tsx';
+import { AlertIcon, AutomatonIcon, BellIcon, BranchIcon, FolderIcon, GlobeIcon, KeyIcon, LockIcon, NotesIcon, OffIcon, PaletteIcon, PhoneIcon, PlusIcon, ReadyIcon, RefreshIcon, StartingIcon } from './Icons.tsx';
 import { Copyable } from './Copyable.tsx';
 import { Row } from './PrefsRow.tsx';
 import { QrCode } from './QrCode.tsx';
@@ -29,6 +30,7 @@ type Wanted = Pick<Preferences, 'phoneAccess' | 'devicePermissions' | 'pushDetai
 
 export function DevicesPanel({ wanted, change }: { wanted: Wanted; change: (changes: Partial<Preferences>) => void }) {
   const { devices, pairing, max, access } = useSessions((s) => s.devices);
+  const onDevice = useSessions((s) => isDevice(s.scope));
   const tailscale = accessShown(access.tailscale, wanted.phoneAccess);
   const ready = tailscale.state === 'ready';
   const [notice, setNotice] = useState<'missing' | 'full' | null>(null);
@@ -91,7 +93,7 @@ export function DevicesPanel({ wanted, change }: { wanted: Wanted; change: (chan
 
       <PushDetailChoice detail={wanted.pushDetail} onChange={(pushDetail) => change({ pushDetail })} />
 
-      <Permissions permissions={wanted.devicePermissions} onChange={(devicePermissions) => change({ devicePermissions })} />
+      {!onDevice && <Permissions permissions={wanted.devicePermissions} onChange={(devicePermissions) => change({ devicePermissions })} />}
     </section>
   );
 }
@@ -113,7 +115,7 @@ function PushDetailChoice({ detail, onChange }: { detail: PushDetail; onChange: 
   );
 }
 
-const PERMISSION_ICONS: Record<DevicePermission, () => ReactNode> = { notes: NotesIcon, files: FolderIcon, branches: BranchIcon, triggers: AutomatonIcon, preferences: PaletteIcon };
+const PERMISSION_ICONS: Record<DevicePermission, () => ReactNode> = { notes: NotesIcon, files: FolderIcon, branches: BranchIcon, triggers: AutomatonIcon, preferences: PaletteIcon, full: KeyIcon };
 
 /** What the phones may do beyond following and driving the sessions: one switch each; what never leaves the computer above them. */
 function Permissions({ permissions, onChange }: { permissions: DevicePermissions; onChange: (permissions: DevicePermissions) => void }) {

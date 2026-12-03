@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { DeviceScope } from '../../shared/devices.ts';
 import type { Preferences } from '../../shared/protocol.ts';
-import { can, canSet, changedSettings } from './scope.ts';
+import { can, canSet, changedSettings, isDevice, isLimited } from './scope.ts';
 
 const phone: DeviceScope = { messages: ['send', 'preferences'], preferences: ['theme', 'reduceMotion'] };
 const before = { theme: 'office', reduceMotion: false, phoneAccess: true, roots: ['/w'] } as unknown as Preferences;
@@ -24,5 +24,17 @@ describe('what the page may ask of the server', () => {
   it('a phone sends back only the settings it changed and may change, never its copy of the others', () => {
     const after = { ...before, theme: 'space', roots: ['/other'] } as Preferences;
     assert.deepEqual(changedSettings(phone, before, after), { theme: 'space' });
+  });
+
+  it('with full access, everything but the devices’ permissions, and the page is still a device’s', () => {
+    const full: DeviceScope = { ...phone, full: true };
+    assert.equal(can(full, 'writeFile'), true);
+    assert.equal(canSet(full, 'phoneAccess'), true);
+    assert.equal(canSet(full, 'devicePermissions'), false);
+    assert.equal(isDevice(full), true);
+    assert.equal(isLimited(full), false);
+    assert.equal(isLimited(phone), true);
+    const after = { ...before, theme: 'space', devicePermissions: { full: false } } as unknown as Preferences;
+    assert.deepEqual(changedSettings(full, before, after), { ...before, theme: 'space' });
   });
 });

@@ -6,7 +6,7 @@ import type { SettingsSection } from './sessions.ts';
 import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import type { DeviceScope } from '../../shared/devices.ts';
 import type { ClientMessage, Preferences } from '../../shared/protocol.ts';
-import { can, canSet, isDevice } from './scope.ts';
+import { can, canSet, isDevice, isLimited } from './scope.ts';
 
 export type SettingRow = keyof typeof t.settings.prefs.rows;
 
@@ -33,7 +33,7 @@ export const CONFIG_LABELS: Readonly<Partial<Record<SettingRow, string>>> = {
   ultracodeKeyword: 'Ultracode keyword trigger', workflowSize: 'Dynamic workflow size', inbound: 'Messages from your other sessions', artifacts: 'Artifacts',
 };
 
-/** Shown on a browser of this computer only: what is for the room, the keyboard or the Mac app, none of which a linked phone has. */
+/** Shown on a browser of this computer only, or a phone with full access: what is for the room, the keyboard or the Mac app. */
 const DESKTOP = 'desktop';
 /** Shown on a linked phone only: what is about the phone itself (its notifications). */
 const PHONE = 'phone';
@@ -62,7 +62,7 @@ const SECTION_NEEDS: Readonly<Partial<Record<SettingsSection, ClientMessage['t']
 /** Whether this page shows a row: every one on a browser of this computer, on a linked phone those it may use (src/state/scope.ts). */
 export function rowShown(scope: DeviceScope | null, row: SettingRow): boolean {
   const need = ROW_NEEDS[row];
-  if (need === DESKTOP) return !isDevice(scope);
+  if (need === DESKTOP) return !isLimited(scope);
   if (need === PHONE) return isDevice(scope) && can(scope, 'pushSubscribe');
   return need === null || ('set' in need ? canSet(scope, need.set) : can(scope, need.send));
 }
@@ -71,7 +71,7 @@ export function rowShown(scope: DeviceScope | null, row: SettingRow): boolean {
 export function sectionsShown<S extends SettingsSection>(scope: DeviceScope | null, sections: readonly S[]): S[] {
   return sections.filter((section) => {
     const need = SECTION_NEEDS[section];
-    if (need) return need === DESKTOP ? !isDevice(scope) : can(scope, need);
+    if (need) return need === DESKTOP ? !isLimited(scope) : can(scope, need);
     const rows = (Object.keys(ROWS) as SettingRow[]).filter((row) => ROWS[row] === section);
     return !rows.length || rows.some((row) => rowShown(scope, row));
   });

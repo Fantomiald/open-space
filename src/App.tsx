@@ -34,7 +34,7 @@ import { WhatsNew } from './command/WhatsNewDialog.tsx';
 import { useAltKey } from './lib/drag.ts';
 import { defaultFolder } from './lib/format.ts';
 import { runningShells } from './state/feed.ts';
-import { can, isDevice } from './state/scope.ts';
+import { can, isLimited } from './state/scope.ts';
 import { isRunning } from './state/labels.ts';
 import { selectAttentionCount, useSessions } from './state/sessions.ts';
 import { keyForShell, openTerminal } from './state/terminals.ts';
@@ -56,7 +56,7 @@ export function App() {
   const phone = usePhone();
   // on a phone, the sessions' list in place of the rooms: the pixel office has no room there
   // nor the dashboards on a linked phone without a mod (Header.tsx hides their button)
-  const noMods = useSessions((s) => isDevice(s.scope) && !s.mods?.length);
+  const noMods = useSessions((s) => isLimited(s.scope) && !s.mods?.length);
   useEffect(() => {
     if ((phone && view !== 'focus' && view !== 'dashboards') || (noMods && view === 'dashboards')) useSessions.getState().setView('focus');
   }, [phone, view, noMods]);

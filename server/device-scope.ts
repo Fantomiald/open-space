@@ -7,6 +7,8 @@
 // devices, the phone's access and the permissions, the keys and the MCP access are never a device's. What goes out to a
 // device is decided per type too (DEVICE_SEES): a type nobody listed never reaches it, and the triggers lose the MCP key,
 // the webhooks' tokens and the messengers' link codes.
+// Unless the desktop gave it full access (`full`): it then sends and gets everything a browser of this computer does,
+// but the permissions, changed at the computer only.
 import { DEVICE_PERMISSIONS, type DevicePermission, type DevicePermissions, type DeviceScope } from '../shared/devices.ts';
 import { FAILED_ON_COMPUTER, type ClaudeInfo, type ClientMessage, type Preferences, type ServerMessage } from '../shared/protocol.ts';
 
@@ -40,6 +42,8 @@ export const PERMISSION_MESSAGES = {
   branches: ['branch', 'cleanBranches'],
   triggers: ['runTrigger', 'cancelTriggerRun'],
   preferences: ['preferences'],
+  // everything: deviceMay and forDevice let it all through
+  full: [],
 } as const satisfies Record<DevicePermission, readonly MessageType[]>;
 
 /**
@@ -56,11 +60,13 @@ export function deviceScope(permissions: DevicePermissions): DeviceScope {
   const preferences: (keyof Preferences)[] = [...(permissions.preferences ? DEVICE_PREFERENCES : []), ...(permissions.notes ? NOTES_PREFERENCES : [])];
   const granted = DEVICE_PERMISSIONS.flatMap((permission) => (permissions[permission] ? PERMISSION_MESSAGES[permission] : []));
   const messages = new Set<MessageType>([...ALWAYS, ...granted, ...(preferences.length ? ['preferences' as const] : [])]);
-  return { messages: [...messages], preferences };
+  return { messages: [...messages], preferences, ...(permissions.full ? { full: true as const } : {}) };
 }
 
 /** Whether a device may send this message (already parsed by messages.ts) under the permissions in effect now. */
 export function deviceMay(message: ClientMessage, permissions: DevicePermissions): boolean {
+  // the permissions stay the computer's: a setting carrying them is refused, and the onboarding, which writes them all
+  if (permissions.full) return message.t !== 'onboard' && (message.t !== 'preferences' || !('devicePermissions' in message.preferences));
   const scope = deviceScope(permissions);
   if (!scope.messages.includes(message.t)) return false;
   switch (message.t) {
@@ -107,6 +113,7 @@ const DEVICE_SEES = {
 
 /** A message as a device gets it under the permissions in effect: without what it may not have; null when it gets nothing of it (any type not listed above). */
 export function forDevice(message: ServerMessage, permissions: DevicePermissions): ServerMessage | null {
+  if (permissions.full) return message;
   const decision: string | undefined = (DEVICE_SEES as Readonly<Record<string, string>>)[message.t];
   if (decision === 'send' || (DEVICE_PERMISSIONS.some((permission) => permission === decision && permissions[permission]))) return message;
   if (decision !== 'redact') return null;
