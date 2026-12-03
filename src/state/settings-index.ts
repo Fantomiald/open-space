@@ -12,7 +12,7 @@ export type SettingRow = keyof typeof t.settings.prefs.rows;
 
 /** Where each row lives. A section without rows (keys, usage, shortcuts, logs) is found by its own name. */
 export const ROWS: Readonly<Record<SettingRow, SettingsSection>> = {
-  language: 'general', timeFormat: 'general', reduceMotion: 'office', glassOpacity: 'office', windowStyle: 'office', tagColors: 'office', sound: 'general', notifications: 'general', pushPhone: 'general', terminal: 'general',
+  language: 'general', timeFormat: 'general', reduceMotion: 'office', glassOpacity: 'office', windowStyle: 'office', tagColors: 'office', sound: 'general', notifications: 'general', pushPhone: 'general', terminalMode: 'general', terminal: 'general',
   timestamps: 'general', turnDuration: 'general', detailedActions: 'general', copyOnSelect: 'general',
   model: 'sessions', effort: 'sessions', permissions: 'sessions', agentNote: 'sessions', autoTag: 'sessions', autoTagRule: 'sessions', remoteByDefault: 'sessions', isolate: 'sessions', accountsBrowser: 'sessions', autoPip: 'sessions', agentCursor: 'sessions',
   thinking: 'claude', outputStyle: 'claude', responseLanguage: 'claude', promptSuggestions: 'claude', autoCompact: 'claude', idleCompact: 'claude', autoContinue: 'claude', autoModeInPlan: 'claude',
@@ -52,7 +52,7 @@ const ROW_NEEDS: Readonly<Record<SettingRow, RowNeed>> = {
   // the crew's button opens its editing, the automatons' their management, the phone's access the devices
   crew: { send: 'saveMember' }, automata: { send: 'saveTrigger' }, hooksAddress: { set: 'hooksAddress' }, phoneAccess: { send: 'deviceOffer' },
   journalFolder: { set: 'journalFolder' }, automataFolder: { set: 'automataFolder' }, automataPaused: { set: 'automataPaused' }, runPermissionMinutes: { set: 'runPermissionMinutes' },
-  version: null, claude: null, account: null, links: null, dockApp: DESKTOP,
+  version: null, claude: null, account: null, links: null, dockApp: DESKTOP, terminalMode: DESKTOP,
 };
 /** The sections without rows, by what they send; the keyboard's shortcuts, by the computer. */
 const SECTION_NEEDS: Readonly<Partial<Record<SettingsSection, ClientMessage['t'] | typeof DESKTOP>>> = { accounts: DESKTOP, devices: 'deviceOffer', keys: 'saveKey', usage: 'costs', shortcuts: DESKTOP, logs: 'getLogs' };

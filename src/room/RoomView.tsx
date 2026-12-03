@@ -15,6 +15,7 @@ import { availability } from '../state/availability.ts';
 import { sessionsIn } from '../state/docking.ts';
 import { can } from '../state/scope.ts';
 import { useSessions } from '../state/sessions.ts';
+import { openTerminal } from '../state/terminals.ts';
 import { useReducedMotion } from '../lib/motion.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { USER_SPEAKER, onSpeech } from '../state/speech.ts';
@@ -302,7 +303,7 @@ export function RoomView({ room, day }: { room: RoomKind; day: FestivalDay }) {
     if (floor.isPortalAt(point)) { scene.walkPlayerToPortal(); return; }
     // what a linked phone may not open is no thing to click (src/state/scope.ts)
     const { scope } = useSessions.getState();
-    if (floor.isUserScreenAt(point) && can(scope, 'openTerminal')) { useSessions.getState().send({ t: 'openTerminal' }); return; }
+    if (floor.isUserScreenAt(point) && can(scope, 'openTerminal')) { openTerminal(null, useSessions.getState().selectedId); return; }
     if (floor.isBoardAt(point) && can(scope, 'notes')) { useSessions.getState().openBoard(true); return; }
     if (floor.isMetricsAt(point)) { useSessions.getState().openModsPanel(true); return; }
     const tile = toTile(point);

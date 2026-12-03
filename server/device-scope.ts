@@ -100,6 +100,7 @@ const DEVICE_SEES = {
   agentRoles: 'deny', musicLibrary: 'deny',
   // the Claude accounts name their emails, the server's log may name anything: the computer's only
   accounts: 'deny', logs: 'deny', logEntry: 'deny',
+  terminalTabs: 'deny', terminalOpened: 'deny', terminalOutput: 'deny',
 } as const satisfies Record<ServerMessage['t'], 'send' | 'redact' | 'deny' | DevicePermission>;
 
 /** A message as a device gets it under the permissions in effect: without what it may not have; null when it gets nothing of it (any type not listed above). */

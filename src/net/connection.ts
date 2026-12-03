@@ -11,6 +11,7 @@ import { useSessions } from '../state/sessions.ts';
 import { deviceProof } from '../lib/device-key.ts';
 import { keepOffline } from '../lib/offline.ts';
 import { followNotificationClicks, syncPush } from '../lib/push.ts';
+import { useTerminals } from '../state/terminals.ts';
 
 /** Short on purpose: `npm start` only opens a new tab when no open one came back within ~3 s. */
 const MAX_RETRY_MS = 2000;
@@ -96,6 +97,7 @@ export function connect() {
       // a linked device's page: it may be installed on the phone's home screen and open while the computer is out of reach
       if (message.t === 'hello' && message.device) keepOffline();
       if (message.t === 'folder' || message.t === 'file') useFiles.getState().receive(message);
+      else if (message.t === 'terminalTabs' || message.t === 'terminalOutput' || message.t === 'terminalOpened') useTerminals.getState().receive(message);
       else useSessions.getState().receive(message);
       // its notifications (lib/push.ts): the subscription its browser holds and the server's kept in step, a tap on one followed
       if (message.t === 'hello' && message.device?.push) {
