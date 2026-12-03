@@ -22,6 +22,7 @@ import { Sky, refreshFrost } from './room/Sky.tsx';
 import { chibiBust, chibiIcon } from './room/chibi.ts';
 import { useFestival } from './room/useFestival.ts';
 import { usePageStyle } from './command/usePageStyle.ts';
+import { useCacheAlerts } from './command/useCacheAlerts.ts';
 import { followOutWindows } from './net/out.ts';
 import { parseBackHash, parseOut } from './state/out.ts';
 import { setRoomTheme } from './room/themes/index.ts';
@@ -74,6 +75,7 @@ export function App() {
   const onboarded = useSessions((s) => s.onboarded);
   const bare = useSessions((s) => s.uiHidden && s.view !== 'focus' && s.view !== 'dashboards');
   usePageStyle();
+  useCacheAlerts();
 
   useEffect(() => { document.title = tabTitle(attention); }, [attention]);
   // the frost of the panes showed the room for up to a second after it went away (focus mode): drawn again at once

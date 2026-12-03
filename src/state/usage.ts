@@ -150,6 +150,12 @@ export function conversationsIn(report: CostReport, span: Span) {
 /** How many conversations were active in a period. */
 export const sessionsIn = (report: CostReport, period: Period) => conversationsIn(report, period).length;
 
+/** The prompt cache rebuilds over `days`, every project and model together: how many, and what they cost above a read. */
+export function rebuildsOn(report: CostReport, days: readonly string[]): { count: number; usd: number } {
+  const wanted = new Set(days);
+  return (report.rebuilds ?? []).filter((row) => wanted.has(row.day)).reduce((sum, row) => ({ count: sum.count + row.count, usd: sum.usd + row.usd }), { count: 0, usd: 0 });
+}
+
 /** The Monday ("YYYY-MM-DD") of the week of a day. */
 export function mondayOf(day: string): string {
   const [year, month, date] = day.split('-').map(Number);

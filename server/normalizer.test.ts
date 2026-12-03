@@ -2,8 +2,9 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import type { BackgroundTask, OfficeEvent, Quota, SlashCommand } from '../shared/protocol.ts';
+import type { BackgroundTask, CacheRequest, OfficeEvent, Quota, SlashCommand } from '../shared/protocol.ts';
 import { asJson } from './json.ts';
+import { TRAIL_IDS } from './usage.ts';
 import { Normalizer, describeRequest, ruleText, type AgentLaunch, type ChromeSight, type InitInfo, type LimitHit, type ScheduleChange, type ToolRequest, type TurnResult } from './normalizer.ts';
 
 function createNormalizer(peerName?: (address: string) => string, agentLaunch?: (agentId: string) => AgentLaunch | null) {
@@ -504,6 +505,83 @@ describe('Normalizer on what the answers cost', () => {
     answer('msg_2', [{ type: 'text', text: 'Again' }], 'some-unknown-model');
     normalizer.handle({ type: 'assistant', message: { id: 'msg_3', model: 'claude-opus-5-5', content: [], usage: { input_tokens: 0, output_tokens: 0, cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 1_000_000 } } } });
     assert.deepEqual(spent, [4 + 2, 0, 8]);
+  });
+});
+
+describe('Normalizer on the prompt cache', () => {
+  const follow = () => {
+    const clock = { now: 0 };
+    const answers: { request: CacheRequest; reset?: 'compact' }[] = [];
+    const normalizer = new Normalizer({
+      emit: () => {}, onInit: () => {}, onCommands: () => {}, onQuota: () => {}, onResult: () => {}, onRequest: () => {}, onCancel: () => {}, onPartial: () => {},
+      names: new Set(), onAnswer: (request, reset) => answers.push({ request, ...(reset ? { reset } : {}) }), now: () => clock.now,
+    });
+    return { normalizer, clock, answers };
+  };
+
+  it('tells each answer of the session’s own agent once, sent at the last input before it (a real turn with a sub-agent)', () => {
+    const { normalizer, clock, answers } = follow();
+    const lines = readFileSync(new URL('./fixtures/subagent-forwarded.jsonl', import.meta.url), 'utf8').split('\n').filter(Boolean);
+    clock.now = 500;
+    normalizer.prompted();
+    lines.forEach((line, index) => { clock.now = 1000 * (index + 1); normalizer.handle(asJson(JSON.parse(line))); });
+    // line 17 (index 16) is the sub-agent's report coming back to the main agent as its tool result
+    assert.deepEqual(answers, [
+      { request: { at: 500, model: 'claude-haiku-5-5', read: 13840, write: 25435, uncached: 2, output: 6, ttl: '1h' } },
+      { request: { at: 17_000, model: 'claude-haiku-5-5', read: 39275, write: 1059, uncached: 2, output: 4, ttl: '1h' } },
+    ], 'the sub-agent’s answers left out');
+  });
+
+  it('marks the answer after a compaction, and takes a turn Claude Code starts by itself as sent when its answer comes', () => {
+    const { normalizer, clock, answers } = follow();
+    const usage = { input_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 10, output_tokens: 1, speed: 'fast' };
+    normalizer.handle({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'auto', pre_tokens: 9000, post_tokens: 900 } });
+    clock.now = 7000;
+    normalizer.handle({ type: 'assistant', message: { id: 'm1', model: 'claude-opus-5-5', usage, content: [] } });
+    clock.now = 9000;
+    normalizer.handle({ type: 'assistant', message: { id: 'm2', model: 'claude-opus-5-5', usage, content: [] } });
+    assert.deepEqual(answers.map(({ request, reset }) => ({ at: request.at, fast: request.fast, reset })), [
+      { at: 7000, fast: true, reset: 'compact' },
+      { at: 9000, fast: true, reset: undefined },
+    ]);
+  });
+});
+
+describe('Normalizer on the answers of the prompt cache', () => {
+  const follow = () => {
+    const clock = { now: 0 };
+    const answers: CacheRequest[] = [];
+    const normalizer = new Normalizer({
+      emit: () => {}, onInit: () => {}, onCommands: () => {}, onQuota: () => {}, onResult: () => {}, onRequest: () => {}, onCancel: () => {}, onPartial: () => {},
+      names: new Set(), onAnswer: (request) => answers.push(request), now: () => clock.now,
+    });
+    const usage = { input_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 10, output_tokens: 1 };
+    const answer = (id: string) => normalizer.handle({ type: 'assistant', message: { id, model: 'claude-opus-5-5', usage, content: [] } });
+    return { normalizer, clock, answers, answer };
+  };
+
+  it('keeps the time of a message sent after the last answer of the turn whose result comes next', () => {
+    const { normalizer, clock, answers, answer } = follow();
+    clock.now = 100;
+    normalizer.prompted();
+    clock.now = 200;
+    answer('m1');
+    clock.now = 300;
+    normalizer.prompted();
+    clock.now = 400;
+    normalizer.handle({ type: 'result', subtype: 'success', is_error: false, result: '', duration_ms: 1 });
+    clock.now = 900;
+    answer('m2');
+    assert.deepEqual(answers.map((request) => request.at), [100, 300]);
+  });
+
+  it('forgets the oldest answer ids, so the memory stays bounded', () => {
+    const { answers, answer } = follow();
+    for (let index = 0; index <= TRAIL_IDS; index += 1) answer(`m${index}`);
+    answer(`m${TRAIL_IDS}`);
+    assert.equal(answers.length, TRAIL_IDS + 1, 'a recent id is still known');
+    answer('m0');
+    assert.equal(answers.length, TRAIL_IDS + 2, 'the oldest is forgotten');
   });
 });
 

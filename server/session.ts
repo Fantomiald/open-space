@@ -5,9 +5,10 @@ import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import path from 'node:path';
 import { tail } from '../shared/activity.ts';
+import { addRequest } from '../shared/cache.ts';
 import type { ClaudeSettings } from '../shared/claude-settings.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
-import type { AccountsBrowser, AttentionKind, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionPrompt, Quota, RemoteControl, ServerMessage, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorktreeInfo } from '../shared/protocol.ts';
+import type { AccountsBrowser, AttentionKind, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionPrompt, Quota, RemoteControl, ServerMessage, SessionCache, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorktreeInfo } from '../shared/protocol.ts';
 import { VIDEO_EXTENSIONS } from './attachments.ts';
 import { chromeNote, placeNote, renameNote, secretsNote, sharedBrowserNote, type ProcessFactory, type ProcessHandle } from './claude-process.ts';
 import type { KeysCard } from '../shared/secrets.ts';
@@ -548,6 +549,7 @@ export class Session {
     this.record({ k: 'start', text: shown ?? clean, ...(names.length ? { images: names } : {}), ...(uploaded.length ? { files: uploaded.map(({ id, name, size }) => ({ id, name, size })) } : {}) });
     if (uploaded.length < files.length) this.record({ k: 'note', text: st.sessions.uploadsGone(files.length - uploaded.length) });
     this.apply({ type: spawning ? 'spawn' : 'send' });
+    this.normalizer?.prompted();
     this.process?.send(outgoing, images);
   }
 
@@ -562,6 +564,8 @@ export class Session {
       onCommands: (commands) => this.deps.onCommandDetails(commands),
       onQuota: (quota) => { this.deps.onQuota(quota); this.askUsage(); },
       onSpend: (dollars) => this.onSpend(dollars),
+      // kept whether the cache timer is shown or not: turned on, it has the session's last answers at once
+      onAnswer: (request, reset) => { this.info.cache = addRequest(this.info.cache, request, reset); this.publish(); },
       onCompacting: () => { this.info.compacting ??= 'auto'; this.publish(); },
       onResult: (result) => this.onResult(result),
       onFastMode: (blocked) => this.onFastMode(blocked),
@@ -598,6 +602,7 @@ export class Session {
       peerName: this.deps.peerName,
       agentLaunch: (agentId) => agentLaunch(cwd, this.conversationId, agentId),
       cwd,
+      now: () => this.now(),
     });
     const handle: ProcessHandle = this.deps.spawnProcess(
       { cwd, sessionId: this.conversationId, resume: this.info.resumable, model: this.info.model, ...(this.info.effort ? { effort: this.info.effort } : {}), ...(this.info.ultracode ? { ultracode: true } : {}), ...(this.info.fastMode ? { fastMode: true } : {}), permissionMode: this.info.permissionMode, name: this.info.name, ...this.deps.identity?.(), ...(this.info.untrusted ? { untrusted: true } : {}), ...(this.deps.claudeSettings ? { settings: this.deps.claudeSettings() } : {}), ...(this.deps.promptSuggestions?.() && !this.info.trigger ? { promptSuggestions: true } : {}), ...(this.info.forkOf ? { forkOf: this.info.forkOf } : {}), ...(this.info.worktree ? { worktree: this.info.worktree } : {}), ...(this.info.role ? { agent: this.info.role } : {}), ...(this.info.trigger ? { run: true } : {}), ...(this.info.allowedTools?.length ? { allowedTools: this.info.allowedTools } : {}), ...(this.info.restrict ? { restrict: this.info.restrict } : {}), ...(this.deps.hidden?.length ? { hidden: this.deps.hidden } : {}) },
@@ -623,6 +628,13 @@ export class Session {
     this.publish();
   }
 
+  /** The prompt cache found at the end of its conversation on disk, kept unless the session reported an answer meanwhile. */
+  recallCache(cache: SessionCache) {
+    if (this.info.cache) return;
+    this.info.cache = cache;
+    this.publish();
+  }
+
   /** The Claude Code conversation the session goes on with (a new one after /clear). */
   get conversationId() { return this.info.conversationId ?? this.info.id; }
 
@@ -631,6 +643,7 @@ export class Session {
     if (init.conversationId && init.conversationId !== this.conversationId) {
       this.info.conversationId = init.conversationId === this.info.id ? undefined : init.conversationId;
       this.info.context = undefined;
+      this.info.cache = undefined;
       // the rules of the shared browser went with the old conversation when they were told in a message: told again
       this.info.toldSharedBrowser = undefined;
       this.info.toldChrome = undefined;
@@ -1025,6 +1038,7 @@ export class Session {
     this.info.compacting = 'auto';
     this.clearIdleTimer();
     this.apply({ type: hadProcess ? 'send' : 'spawn' });
+    this.normalizer?.prompted();
     this.process?.send(command, []);
     return true;
   }
