@@ -17,6 +17,7 @@ A trigger starts a session on its own, at a set time (cron) or when another prog
 | Model | The session's model. | empty |
 | Permission mode | What the session may do without asking you. | `auto` |
 | Rules | Tools it may use without asking, on top of its mode. One rule per line in Claude Code's format, 40 at most. | none |
+| May start | The other triggers its runs may start themselves with `run_trigger` (a coordinator and its workers). Set in Open Space only, never from a session. | none |
 | Keys | Values handed to every run through `os-secret` (see below). | none |
 | Remote Control | Follow the run and approve from the Claude app on your phone. | on |
 | Browser for your accounts | As in the settings, the shared browser, or "My Chrome" (your real Chrome through Claude in Chrome). Open Space opens Chrome in the background when it is closed (macOS). Set in Open Space only, never from a session. | as in the settings |
@@ -88,4 +89,4 @@ A run's session can call the MCP tool `finish_run` once its task is done and not
 
 ## From an agent
 
-Sessions, an external program and a Telegram bot can manage triggers through the MCP server: `list_triggers`, `create_trigger`, `update_trigger`, `run_trigger`. Only the external program can set a trigger's rules. See [MCP server](mcp.md).
+Sessions, an external program and a Telegram bot can manage triggers through the MCP server: `list_triggers`, `create_trigger`, `update_trigger`, `run_trigger`. Only the external program can set a trigger's rules. A trigger's run never creates, changes or deletes a trigger, and only starts those its trigger lists in **May start**; a test starts none. See [MCP server](mcp.md).
