@@ -1029,6 +1029,12 @@ button.cp-tag:hover { border-color: var(--color-accent); }
 .cp-detail__menu button:hover, .cp-detail__menu button:focus-visible { background: var(--color-surface); }
 .cp-detail__menu button[data-variant='danger'] { color: var(--tone-error); }
 .cp-detail__menu .cp-kbd { margin-left: auto; }
+/* a menu item that opens its own menu beside it (Submenu.tsx), on the side where it fits */
+.cp-submenu { display: grid; }
+.cp-submenu > button > .cp-icon:last-child { margin-left: auto; color: var(--color-text-muted); }
+.cp-submenu > button[aria-expanded='true'][data-side='left'] > .cp-icon:last-child { transform: scaleX(-1); }
+.cp-submenu > button[aria-expanded='true'] { background: var(--color-surface); }
+.cp-detail__menu.cp-submenu__panel { inset: var(--submenu-top, 0) auto auto var(--submenu-left, 0); min-width: 11rem; }
 .cp-agent-face { position: relative; flex: none; display: inline-flex; width: 22px; height: 22px; }
 .cp-agent-face img { width: 22px; height: 22px; image-rendering: pixelated; }
 .cp-agent-face .cp-feed__agent-dot { position: absolute; right: -2px; bottom: -1px; width: 0.5rem; height: 0.5rem; border: 2px solid var(--color-surface); box-sizing: content-box; }

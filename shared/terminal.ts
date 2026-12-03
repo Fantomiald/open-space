@@ -2,6 +2,14 @@ export const TERMINALS = ['cmd', 'powershell', 'git-bash'] as const;
 export type TerminalKind = (typeof TERMINALS)[number];
 export interface TerminalChoice { id: TerminalKind; name: string; path: string }
 
+export const EDITORS = ['vscode', 'cursor', 'zed'] as const;
+export type EditorKind = (typeof EDITORS)[number];
+export interface EditorChoice { id: EditorKind; name: string }
+
+/** Where a session's folder opens (the session menu's Open in…): the file manager, or a code editor found on this computer. */
+export const OPEN_TARGETS = ['folder', ...EDITORS] as const;
+export type OpenTarget = (typeof OPEN_TARGETS)[number];
+
 /** Where the room and the shortcut open a terminal: a window of the computer (the default), or tabs inside Open Space. */
 export const TERMINAL_MODES = ['external', 'internal'] as const;
 export type TerminalMode = (typeof TERMINAL_MODES)[number];
