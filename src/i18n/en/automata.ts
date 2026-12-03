@@ -63,6 +63,7 @@ export const automata: Dictionary['automata'] = {
       claudeMdOff: 'CLAUDE.md not loaded', claudeMdOffHint: 'One absolute path or glob per line: instructions its runs do not need.',
       memoryOff: 'Auto memory off', memoryOffHint: 'Its runs start without Claude Code’s auto memory.',
       browser: 'Browser for your accounts', browserHint: 'Where its runs go to your signed-in accounts. “My Chrome” goes through the Claude in Chrome extension: Chrome must be open when the run starts.', browserDefault: (label: string) => `As in the settings (${label})`, browsers: { shared: 'Shared browser', chrome: 'My Chrome' },
+      accountHint: 'The Claude account its runs use.', accountDefault: 'As in the settings (Settings > Accounts)',
     },
     groups: { what: 'What it does', when: 'When', how: 'How it works', rules: 'Permissions', restrict: 'Lighter start', options: 'Options' },
     newIntro: 'It will start a session on its own, at a set time or from a webhook.',

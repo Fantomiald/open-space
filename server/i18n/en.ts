@@ -97,6 +97,8 @@ export const en: ServerDictionary = {
       updated: 'Process released: the next message starts the new version of Claude Code.',
       browser: 'Process released: the next message starts with the other browser for your accounts.',
       relaunched: 'Browser switched: the session goes on with the other browser for your accounts.',
+      account: (name: string) => `Account switched: the next message goes out on ${name}, same conversation.`,
+      fallback: (name: string) => `Usage limit reached: the session goes on on ${name}, same conversation.`,
       compacted: 'Process released once the conversation was compacted.',
       moved: 'Process released to change folders.',
       forRoom: 'Process released to make room for another session: the next message resumes the conversation.',

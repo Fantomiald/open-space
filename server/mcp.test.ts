@@ -17,7 +17,7 @@ function fakeApi() {
   const triggers: Trigger[] = [];
   let preferences: Preferences = { ...DEFAULT_PREFERENCES };
   const crew: { name: string; jobs: string[] }[] = [];
-  const sessions: { cwd: string; prompt: string; remote: boolean }[] = [];
+  const sessions: { cwd: string; prompt: string; remote: boolean; account?: string }[] = [];
   const done: string[] = [];
   const mods: ModInfo[] = [];
   const live = [{
@@ -45,7 +45,13 @@ function fakeApi() {
       return true;
     },
     runTrigger: async (id) => ({ id: 'run00001', triggerId: id, at: 1, source: 'agent', outcome: 'started', sessionId: 's2' }),
-    startSession: async (options) => { sessions.push(options); return { id: 's9', name: 'Ada', cwd: options.cwd, permissionMode: 'auto' } as SessionInfo; },
+    startSession: async (options) => { sessions.push(options); return { id: 's9', name: 'Ada', cwd: options.cwd, permissionMode: 'auto', ...(options.account ? { account: options.account } : {}) } as SessionInfo; },
+    accounts: () => ({ list: [
+      { id: '', name: '', email: 'julien@example.com', plan: 'max', loggedIn: true, quota: { fiveHour: 0.42, resetsAt: null, windows: [] } },
+      { id: 'perso', name: 'Perso', email: 'perso@example.com', loggedIn: true, quota: null },
+      { id: 'pote', name: 'Pote', loggedIn: false, quota: null },
+    ], defaultId: '' }),
+    setAccount: (id, account) => { done.push(`account ${id} ${account}`); },
     addMember: async (name, jobs) => { crew.push({ name, jobs }); },
     crew: () => crew as { name: string; jobs: never[] }[],
     roles: async () => [{ name: 'home-automation', description: 'Runs the house.', model: '' }],
@@ -175,7 +181,7 @@ describe('the open-space MCP server', () => {
   });
 
   it('gives a messenger\'s agent only the tools it needs', () => {
-    assert.deepEqual(toolsFor(BOT).map((each) => each.name).sort(), ['create_session', 'follow_session', 'list_sessions', 'list_triggers', 'rest_session', 'run_trigger', 'send_file', 'send_message', 'set_model', 'set_remote', 'stop_session']);
+    assert.deepEqual(toolsFor(BOT).map((each) => each.name).sort(), ['create_session', 'follow_session', 'list_accounts', 'list_sessions', 'list_triggers', 'rest_session', 'run_trigger', 'send_file', 'send_message', 'set_model', 'set_remote', 'stop_session', 'switch_account']);
     assert.ok(JSON.stringify(toolsFor(BOT)).length < 8000, 'a few thousand tokens at most');
   });
 
@@ -423,3 +429,34 @@ describe('the open-space MCP server', () => {
   });
 });
 
+
+describe('the Claude accounts over MCP', () => {
+  it('lists them, the default one and their usage', async () => {
+    const { api } = fakeApi();
+    const listed = JSON.parse((await tool(api, 'list_accounts', {}, BOT)).text);
+    assert.deepEqual(listed.map((each: { id: string; default: boolean; signedIn: boolean }) => [each.id, each.default, each.signedIn]), [['main', true, true], ['perso', false, true], ['pote', false, false]]);
+    assert.equal(listed[0].fiveHourUsage, '42 %');
+  });
+
+  it('starts a session on the account named by its name or email, and only a signed-in one', async () => {
+    const { api, sessions } = fakeApi();
+    assert.equal(JSON.parse((await tool(api, 'create_session', { prompt: 'Hi', cwd: '/work/app', account: 'perso' }, EXTERNAL)).text).account, 'perso');
+    await tool(api, 'create_session', { prompt: 'Hi', cwd: '/work/app', account: 'JULIEN@example.com' }, EXTERNAL);
+    await tool(api, 'create_session', { prompt: 'Hi', cwd: '/work/app' }, EXTERNAL);
+    assert.deepEqual(sessions.map((each) => each.account), ['perso', '', undefined]);
+    const refused = await tool(api, 'create_session', { prompt: 'Hi', cwd: '/work/app', account: 'Pote' }, EXTERNAL);
+    assert.equal(refused.isError, true);
+    assert.match(refused.text, /not signed in/);
+    const unknown = await tool(api, 'create_session', { prompt: 'Hi', cwd: '/work/app', account: 'Boulot' }, EXTERNAL);
+    assert.match(unknown.text, /No such account.*Perso \(perso@example\.com\)/);
+    assert.equal(sessions.length, 3);
+  });
+
+  it('moves a session to another account, its own from a session', async () => {
+    const { api, done } = fakeApi();
+    assert.equal((await tool(api, 'switch_account', { sessionId: 's5', account: 'Perso' }, BOT)).isError, false);
+    assert.equal((await tool(api, 'switch_account', { sessionId: 'nope', account: 'Perso' }, BOT)).isError, true);
+    assert.equal((await tool(api, 'switch_account', { account: 'main' }, { session: 's5' })).isError, false);
+    assert.deepEqual(done, ['account s5 perso', 'account s5 ']);
+  });
+});

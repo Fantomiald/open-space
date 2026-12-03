@@ -3,7 +3,7 @@
 import { MESSENGER_ID, parseMessengerInput } from '../shared/messengers.ts';
 import { RUN_ID } from '../shared/automata.ts';
 import { MAX_HOOK_BODY, parseTriggerInput, TRIGGER_ID } from '../shared/triggers.ts';
-import { ACCOUNTS_BROWSERS, BRANCH_ACTIONS, EFFORTS, isPermissionMode, MAX_SESSION_FILE, MAX_TEXT, type BranchAction, type CleanedBranch, type ClientMessage, type Effort, type FileAction, type ImageUpload, type InspectView, type McpAction, type PermissionDecision, type SessionOptions } from '../shared/protocol.ts';
+import { ACCOUNT_ID, ACCOUNTS_BROWSERS, BRANCH_ACTIONS, EFFORTS, isPermissionMode, MAX_SESSION_FILE, MAX_TEXT, type BranchAction, type CleanedBranch, type ClientMessage, type Effort, type FileAction, type ImageUpload, type InspectView, type McpAction, type PermissionDecision, type SessionOptions } from '../shared/protocol.ts';
 import { IMAGE_EXTENSIONS } from './attachments.ts';
 import { MAX_FILES, UPLOAD_ID } from './uploads.ts';
 import { parseBirthday } from '../shared/festivals.ts';
@@ -140,6 +140,10 @@ function parseOptions(raw: unknown): SessionOptions | null {
     const base = isJson(options.isolate) ? options.isolate.base : null;
     if (base !== undefined && !isBranchName(base)) return null;
     result.isolate = base ? { base: base as string } : {};
+  }
+  if (options.account !== undefined) {
+    if (typeof options.account !== 'string' || !ACCOUNT_ID.test(options.account)) return null;
+    result.account = options.account;
   }
   return result;
 }
@@ -294,6 +298,15 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'updateClaude': return { t: 'updateClaude' };
     case 'claudeLogin': return { t: 'claudeLogin' };
     case 'claudeLogout': return { t: 'claudeLogout' };
+    case 'addAccount': {
+      const name = boundedString(raw.name, MAX_NAME)?.trim();
+      return name ? { t: 'addAccount', name } : null;
+    }
+    case 'accountLogin':
+    case 'removeAccount':
+      return typeof raw.id === 'string' && raw.id && ACCOUNT_ID.test(raw.id) ? { t: raw.t, id: raw.id } : null;
+    case 'sessionAccount':
+      return sessionId && typeof raw.account === 'string' && ACCOUNT_ID.test(raw.account) ? { t: 'sessionAccount', sessionId, account: raw.account } : null;
     case 'duplicate': return sessionId ? { t: 'duplicate', sessionId } : null;
     case 'restartOutdated': return { t: 'restartOutdated' };
     case 'restartApp': return { t: 'restartApp' };

@@ -71,18 +71,17 @@ export const showcase = {
     reopen: 'Voir les nouveautés',
     tour: 'Revoir la visite',
     releases: {
-      '1.37': {
-        title: 'Tes clés, collées une fois',
+      '1.39': {
+        title: 'Plusieurs comptes Claude à la fois',
         items: {
-          vault: { title: 'Le coffre de clés', text: 'Une clé collée dans la carte d’un agent va dans le coffre, chiffrée par ton système. Les agents la reçoivent par son nom, sans jamais voir la valeur.' },
-          scope: { title: 'Pour qui, tu choisis', text: 'Chaque clé vaut pour cette session (par défaut), ce projet ou partout. Dans une même carte, tu peux garder une clé et pas l’autre.' },
-          trust: { title: 'Toujours pour ce projet', text: 'Une clé enregistrée passe sans carte là où tu l’as permis. Une session lancée par un agent ou depuis Telegram te redemande toujours.' },
-          manage: { title: 'Tout dans Réglages, Clés', text: 'Les clés des sessions, des automates et des mods au même endroit : qui les a utilisées et quand, remplacer, retirer.' },
-          light: { title: 'Automates plus légers', text: 'Un automate peut démarrer sans tes plugins, serveurs MCP ou CLAUDE.md inutiles : son premier contexte passe de 127k à 48k jetons.' },
+          accounts: { title: 'Tes comptes, connectés ensemble', text: 'Ajoute un autre compte Claude dans Réglages, Comptes. En haut, un clic choisit celui des nouvelles sessions, avec l’usage de chacun.' },
+          session: { title: 'Un compte par session', text: 'Dans le réglage d’une session, change son compte, elle repart dessus avec la même conversation.' },
+          fallback: { title: 'Plus bloqué par la limite', text: 'Quand un compte arrive à sa limite d’usage, les sessions continuent sur un autre compte connecté.' },
+          automata: { title: 'Le compte des automates', text: 'Choisis le compte de tous les automates, ou celui d’un automate en particulier.' },
+          agents: { title: 'Tes agents aussi', text: 'Un agent ou ton bot Telegram lance une session sur le compte que tu nommes, ou en change.' },
         },
-        thanks: 'Merci à Jean-Baptiste pour le départ allégé des automates (PR #62).',
       },
     },
-    actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', settings: 'Ouvrir le réglage', tour: 'Faire la visite', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés' },
+    actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', settings: 'Ouvrir le réglage', tour: 'Faire la visite', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes' },
   },
 };

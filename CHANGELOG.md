@@ -1,5 +1,14 @@
 # Versions
 
+## 1.39.0
+
+- Comptes Claude : plusieurs comptes connectés en même temps. Ajoute-les dans Réglages › Comptes (connexion dans le navigateur) ; chaque compte a son propre dossier de config Claude Code, et plugins, MCP, hooks, mémoire et conversations restent les mêmes pour tous.
+- En haut, le compte des nouvelles sessions se change en un clic, avec l’usage 5 h de chaque compte ; l’anneau d’usage montre celui du compte par défaut.
+- Une session peut changer de compte (réglage de la session) : elle repart dessus avec la même conversation. Le lanceur choisit aussi le compte de la nouvelle session.
+- Bascule à la limite : quand un compte arrive à sa limite d’usage, les nouvelles sessions et celles qu’elle a arrêtées continuent sur un autre compte connecté (réglage, actif par défaut).
+- Automates : un compte pour tous les automates (Réglages › Comptes) ou pour un automate en particulier.
+- MCP : `list_accounts`, `switch_account` et le champ `account` de `create_session` et des automates ; un compte inconnu ou pas connecté est refusé, jamais remplacé par un autre.
+
 ## 1.38.0
 
 - Telegram : la réponse d'une session revient dans le chat après un message envoyé, même en Remote Control. Les longs messages sont découpés (fichier joint au-delà de 4 messages), « en train d'écrire » reste affiché sans geler le bot, et une limite de Telegram est attendue au lieu de perdre le message.
