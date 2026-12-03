@@ -8,6 +8,7 @@ import { t } from '../i18n/index.ts';
 import { IS_WINDOWS } from '../lib/platform.ts';
 import { accountsBrowserOfLane, accountsLanes, browserActionOf, browserLanes, browserTool, launchedByLooking, usedAccountsLane, modifiersOf, pictureFraction, shownLane, testersAtWork } from '../state/browser.ts';
 import { formatClock } from '../lib/format.ts';
+import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, DeskIcon, PhoneIcon, PipIcon, PowerIcon, RefreshIcon } from './Icons.tsx';
 
@@ -116,8 +117,9 @@ function AccountsSwitch({ session, lane }: { session: SessionInfo; lane: number 
   const send = useSessions((s) => s.send);
   const used = useAccountsBrowser(session);
   const shown = accountsBrowserOfLane(lane);
+  const switches = useCan('accountsBrowser');
   const words = t.session.browser;
-  if (!shown || shown === used) return null;
+  if (!switches || !shown || shown === used) return null;
   return (
     <div className="cp-browser__switch">
       <span>{used === 'chrome' ? words.usesChrome : words.usesShared}</span>
@@ -165,10 +167,17 @@ function BrowserPane({ session, lane, children }: { session: SessionInfo; lane: 
   const [typing, setTyping] = useState(false);
   useEffect(() => { if (!typing) setAddress(tab && tab.url !== 'about:blank' ? tab.url : ''); }, [tab, typing]);
   const act = (action: BrowserAction) => send({ t: 'browser', sessionId: session.id, lane, action });
+  // a linked phone watches the page, it does not drive the browser (server/device-scope.ts)
+  const drives = useCan('browser');
 
   return (
     <section className="cp-panel-view cp-browser" aria-label={words.label}>
       <header className="cp-panel-view__head cp-browser__bar">
+        {!drives ? (
+          <div className="cp-browser__address" data-readonly="true">
+            <span className="cp-browser__page" title={tab?.url}>{tab?.title || tab?.url || words.addressPlaceholder}</span>
+          </div>
+        ) : <>
         <div className="cp-browser__nav">
           <button type="button" className="cp-icon-button" data-size="small" aria-label={words.back} title={words.back} disabled={!browser} onClick={() => act({ kind: 'back' })}><ChevronLeftIcon /></button>
           <button type="button" className="cp-icon-button" data-size="small" aria-label={words.forward} title={words.forward} disabled={!browser} onClick={() => act({ kind: 'forward' })}><ChevronRightIcon /></button>
@@ -183,11 +192,12 @@ function BrowserPane({ session, lane, children }: { session: SessionInfo; lane: 
           />
         </form>
         <FormatSwitch session={session} lane={lane} format={browser && shownFormat(browser)} />
+        </>}
         <button type="button" className="cp-icon-button" data-size="small" aria-label={words.pip} title={words.pipTitle} disabled={!available} onClick={() => openPip({ sessionId: session.id, lane })}><PipIcon /></button>
-        {browser && <button type="button" className="cp-icon-button" data-variant="outlined" aria-label={words.close} title={words.closeTitle} onClick={() => act({ kind: 'stop' })}><PowerIcon /></button>}
+        {drives && browser && <button type="button" className="cp-icon-button" data-variant="outlined" aria-label={words.close} title={words.closeTitle} onClick={() => act({ kind: 'stop' })}><PowerIcon /></button>}
       </header>
       {children}
-      {browser && browser.tabs.length > 1 && (
+      {drives && browser && browser.tabs.length > 1 && (
         <div className="cp-browser__tabs" role="tablist" aria-label={words.tabs}>
           {browser.tabs.map((each) => (
             <div key={each.id} className="cp-browser__tab" data-active={each.id === browser.active}>
@@ -224,7 +234,9 @@ export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: n
   const lastMove = useRef(0);
   const pressed = useRef<MouseButton>('none');
 
-  const input = (event: BrowserInput) => send({ t: 'browserInput', sessionId: session.id, lane, input: event });
+  // a linked phone's clicks and keys stay with it: it only watches
+  const drives = useCan('browserInput');
+  const input = (event: BrowserInput) => { if (drives) send({ t: 'browserInput', sessionId: session.id, lane, input: event }); };
   const point = (event: { clientX: number; clientY: number }) => {
     const image = picture.current;
     return image ? pictureFraction(image.getBoundingClientRect(), { width: image.naturalWidth, height: image.naturalHeight }, { x: event.clientX, y: event.clientY }) : null;

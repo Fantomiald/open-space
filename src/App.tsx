@@ -33,11 +33,16 @@ import { WhatsNew } from './command/WhatsNewDialog.tsx';
 import { useAltKey } from './lib/drag.ts';
 import { defaultFolder } from './lib/format.ts';
 import { runningShells } from './state/feed.ts';
+import { can, isDevice } from './state/scope.ts';
 import { isRunning } from './state/labels.ts';
 import { selectAttentionCount, useSessions } from './state/sessions.ts';
 import { tabTitle } from './state/queue.ts';
 import { usePhone } from './lib/phone.ts';
 import { actionOf, comboOf, resolveShortcuts, type ShortcutAction } from '../shared/shortcuts.ts';
+
+/** What tells that the user is at this computer's page, reported every 30 s at most (presence `input`). */
+const TOUCHES = ['pointerdown', 'keydown', 'wheel'] as const;
+const TOUCH_REPORT_MS = 30_000;
 
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
@@ -48,9 +53,11 @@ export function App() {
   const view = useSessions((s) => s.view);
   const phone = usePhone();
   // on a phone, the sessions' list in place of the rooms: the pixel office has no room there
+  // nor the dashboards on a linked phone without a mod (Header.tsx hides their button)
+  const noMods = useSessions((s) => isDevice(s.scope) && !s.mods?.length);
   useEffect(() => {
-    if (phone && view !== 'focus' && view !== 'dashboards') useSessions.getState().setView('focus');
-  }, [phone, view]);
+    if ((phone && view !== 'focus' && view !== 'dashboards') || (noMods && view === 'dashboards')) useSessions.getState().setView('focus');
+  }, [phone, view, noMods]);
   // the server room is always there to go to; it fills up once there is a trigger or the external runs' folder
   const room = view === 'repos' ? 'lounge' : view === 'automates' ? 'automata' : 'office';
   const day = useFestival();
@@ -73,12 +80,14 @@ export function App() {
 
   // the user's own bust: the tab's icon, and the macOS app's (kept by the server, see scripts/macos-app.py)
   const selfLook = useSessions((s) => s.crew.find((member) => member.self)?.look);
+  const onDevice = useSessions((s) => s.device !== null);
   useEffect(() => {
     if (!selfLook) return;
     const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     if (icon) { icon.type = 'image/png'; icon.href = chibiIcon(selfLook).toDataURL('image/png'); }
-    if (live) useSessions.getState().send({ t: 'avatar', png: chibiBust(selfLook).toDataURL('image/png').split(',')[1] });
-  }, [selfLook, live]);
+    // the Mac app's icon is the computer's business, not a linked phone's
+    if (live && !onDevice) useSessions.getState().send({ t: 'avatar', png: chibiBust(selfLook).toDataURL('image/png').split(',')[1] });
+  }, [selfLook, live, onDevice]);
 
   // what happened in the open session while the tab was hidden is seen once the tab is back
   useEffect(() => {
@@ -90,20 +99,31 @@ export function App() {
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, []);
 
-  // whether this tab is in front: the server sends no macOS notification while one is (the page rings instead)
+  // whether this tab is in front: the server sends no macOS notification while one is (the page rings instead). On this
+  // computer, also when its user touches it (on coming back, then every 30 s at most): no notification goes to the
+  // phones while they are at it (server/push.ts). A phone's page counts by being in front alone.
   useEffect(() => {
     if (!live) return;
-    const report = () => useSessions.getState().send({ t: 'presence', active: document.visibilityState === 'visible' && document.hasFocus() });
-    report();
-    document.addEventListener('visibilitychange', report);
-    window.addEventListener('focus', report);
-    window.addEventListener('blur', report);
-    return () => {
-      document.removeEventListener('visibilitychange', report);
-      window.removeEventListener('focus', report);
-      window.removeEventListener('blur', report);
+    const inFront = () => document.visibilityState === 'visible' && document.hasFocus();
+    let touchedAt = 0;
+    const report = (input: boolean) => {
+      if (input) touchedAt = Date.now();
+      useSessions.getState().send({ t: 'presence', active: inFront(), ...(input ? { input: true as const } : {}) });
     };
-  }, [live]);
+    const changed = () => report(!onDevice && inFront());
+    const touched = () => { if (!onDevice && inFront() && Date.now() - touchedAt >= TOUCH_REPORT_MS) report(true); };
+    changed();
+    document.addEventListener('visibilitychange', changed);
+    window.addEventListener('focus', changed);
+    window.addEventListener('blur', changed);
+    for (const type of TOUCHES) window.addEventListener(type, touched, { passive: true, capture: true });
+    return () => {
+      document.removeEventListener('visibilitychange', changed);
+      window.removeEventListener('focus', changed);
+      window.removeEventListener('blur', changed);
+      for (const type of TOUCHES) window.removeEventListener(type, touched, { capture: true });
+    };
+  }, [live, onDevice]);
 
   // a link to a session (a click on a macOS notification opens the page on #session=<id>) opens it; #mod=<id> and
   // #browser=<id>:<lane> too, when a window out is put back (src/state/out.ts)
@@ -199,7 +219,7 @@ export function App() {
         const working = session && isRunning(session) && session.state !== 'starting';
         if (session && (working || shells.length)) {
           e.preventDefault();
-          for (const shellId of shells) state.send({ t: 'stopShell', sessionId: session.id, shellId });
+          if (can(state.scope, 'stopShell')) for (const shellId of shells) state.send({ t: 'stopShell', sessionId: session.id, shellId });
           if (working) state.send({ t: 'interrupt', sessionId: session.id });
           return;
         }

@@ -8,6 +8,8 @@ import { nativeView, ownCommand, typedName, withOwnCommands } from '../state/com
 import { attentionKind } from '../state/queue.ts';
 import { FILTERS, filterCounts, isCommandQuery, searchResults, type Action, type Filter, type Group, type Result } from '../state/search.ts';
 import { commandsIn, useSessions } from '../state/sessions.ts';
+import { can, canSet, isDevice } from '../state/scope.ts';
+import type { DeviceScope } from '../../shared/devices.ts';
 import { settingEntries } from '../state/settings-index.ts';
 import {
   AutomatonIcon, BellIcon, BranchIcon, ChartIcon, CommandIcon, CostIcon, CrewIcon, DeskIcon, EnterIcon, FocusIcon, KeyboardIcon, MOD_ICONS, ModsIcon, NotesIcon, PlusIcon, SearchIcon, SettingsIcon, SofaIcon, SoundIcon, TerminalIcon, TidyIcon, WeekIcon,
@@ -29,6 +31,15 @@ const TYPING_PAUSE_MS = 140;
 /** Everything the palette can do on its own, in the order shown when nothing is typed. */
 const ACTION_IDS = ['newSession', 'mods', 'usage', 'rewind', 'settings', 'crew', 'board', 'focus', 'tidyWindows', 'office', 'lounge', 'automata', 'newAutomaton', 'shortcuts', 'terminal', 'branches', 'sound', 'notifications'] as const;
 type ActionId = (typeof ACTION_IDS)[number];
+
+/** What an action sends, for those a linked phone may lack (src/state/scope.ts): the others only open a view of this page. */
+const ACTION_NEEDS: Partial<Record<ActionId, (scope: DeviceScope | null) => boolean>> = {
+  newSession: (scope) => can(scope, 'create'), usage: (scope) => can(scope, 'costs'), rewind: (scope) => can(scope, 'costs'), crew: (scope) => can(scope, 'saveMember'),
+  board: (scope) => can(scope, 'notes'), automata: (scope) => can(scope, 'saveTrigger') || can(scope, 'runTrigger'), newAutomaton: (scope) => can(scope, 'saveTrigger'),
+  terminal: (scope) => can(scope, 'openTerminal'), branches: (scope) => can(scope, 'branches'), notifications: (scope) => canSet(scope, 'notifications'),
+  // the keyboard's shortcuts mean nothing on a linked phone
+  shortcuts: (scope) => !isDevice(scope),
+};
 
 const ACTION_ICONS: Record<ActionId, () => ReactNode> = {
   newSession: PlusIcon, mods: ModsIcon, usage: ChartIcon, rewind: WeekIcon, settings: SettingsIcon, crew: CrewIcon, board: NotesIcon, focus: FocusIcon, tidyWindows: TidyIcon,
@@ -59,6 +70,7 @@ function PaletteContent() {
   const mods = useSessions((s) => s.mods) ?? NO_MODS;
   const searchResultsState = useSessions((s) => s.searchResults);
   const initial = useSessions((s) => s.paletteQuery);
+  const scope = useSessions((s) => s.scope);
   const [query, setQuery] = useState(initial);
   const [filter, setFilter] = useState<Filter>('all');
   const [target, setTarget] = useState<'selected' | 'new'>(selected ? 'selected' : 'new');
@@ -86,14 +98,15 @@ function PaletteContent() {
   const hits = threadQuery && searchResultsState?.query === threadQuery ? searchResultsState.hits : [];
   const searching = threadQuery !== '' && searchResultsState?.query !== threadQuery;
 
-  const actions = useMemo<Action[]>(() => ACTION_IDS.map((id): Action => {
+  // a linked phone without a mod has no mods to open (Header.tsx hides their button)
+  const actions = useMemo<Action[]>(() => ACTION_IDS.filter((id) => (ACTION_NEEDS[id]?.(scope) ?? true) && (id !== 'mods' || !isDevice(scope) || mods.length > 0)).map((id): Action => {
     const label = id === 'sound' ? (sound ? words.actions.soundOff : words.actions.soundOn)
       : id === 'notifications' ? (notifications ? words.actions.notificationsOff : words.actions.notificationsOn) : words.actions[id];
     const more = id === 'sound' ? words.actionWords.soundOn : id === 'notifications' ? words.actionWords.notificationsOn : words.actionWords[id];
     return { id, label, words: more };
     // each mod opens or comes to the front by its name
-  }).concat(mods.map((mod) => ({ id: `${MOD_ACTION}${mod.id}`, label: mod.name, words: `mod ${mod.description}` }))), [sound, notifications, words, mods]);
-  const settings = useMemo(settingEntries, []);
+  }).concat(mods.map((mod) => ({ id: `${MOD_ACTION}${mod.id}`, label: mod.name, words: `mod ${mod.description}` }))), [sound, notifications, words, mods, scope]);
+  const settings = useMemo(() => settingEntries(scope), [scope]);
 
   const everything = useMemo(
     () => searchResults({ query, filter: 'all', sessions: Object.values(sessions), hits, commands, actions, settings }),

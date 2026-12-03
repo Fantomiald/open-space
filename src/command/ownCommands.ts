@@ -5,6 +5,7 @@ import { t } from '../i18n/index.ts';
 import type { OwnName } from '../state/commands.ts';
 import { answerFromEnd, buildFeed, conversationMarkdown } from '../state/feed.ts';
 import { formatClock, homeRelative } from '../lib/format.ts';
+import { can } from '../state/scope.ts';
 import { useSessions } from '../state/sessions.ts';
 
 const CLAUDE_CODE_CHANGELOG = 'https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md';
@@ -17,6 +18,9 @@ export function runOwnCommand(name: OwnName, argument: string, session: SessionI
   const s = useSessions.getState();
   const id = session?.id;
   const items = () => buildFeed((id && s.logs[id]) || []).items;
+  // a linked phone has no account to sign in, no Remote Control, no keys to give (server/device-scope.ts)
+  const refused = (name === 'login' && !can(s.scope, 'claudeLogin')) || (name === 'remote-control' && !can(s.scope, 'remoteControl')) || (name === 'secret' && !can(s.scope, 'secrets'));
+  if (refused) { s.toast('error', t.common.notices.notFromPhone); return true; }
   switch (name) {
     case 'focus': s.setView(s.view === 'focus' ? 'salle' : 'focus'); return true;
     case 'stats': s.openSettings(true, 'usage', 'rewind'); return true;

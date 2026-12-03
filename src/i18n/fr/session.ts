@@ -366,6 +366,8 @@ export const session = {
     fold: 'Replier la liste',
     unfold: 'Déplier la liste',
     empty: 'Aucune session pour l’instant : lance la première à droite.',
+    /** the same, the launcher being under the list (the narrow layout) */
+    emptyBelow: 'Aucune session pour l’instant : lance la première ci-dessous.',
   },
   /** where the sessions are at, in the corner of the screen */
   status: {

@@ -4,12 +4,15 @@ import { t } from '../i18n/index.ts';
 import type { SettingEntry } from './search.ts';
 import type { SettingsSection } from './sessions.ts';
 import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
+import type { DeviceScope } from '../../shared/devices.ts';
+import type { ClientMessage, Preferences } from '../../shared/protocol.ts';
+import { can, canSet, isDevice } from './scope.ts';
 
 export type SettingRow = keyof typeof t.settings.prefs.rows;
 
 /** Where each row lives. A section without rows (keys, usage, shortcuts, logs) is found by its own name. */
 export const ROWS: Readonly<Record<SettingRow, SettingsSection>> = {
-  language: 'general', timeFormat: 'general', reduceMotion: 'office', glassOpacity: 'office', windowStyle: 'office', tagColors: 'office', sound: 'general', notifications: 'general', terminal: 'general',
+  language: 'general', timeFormat: 'general', reduceMotion: 'office', glassOpacity: 'office', windowStyle: 'office', tagColors: 'office', sound: 'general', notifications: 'general', pushPhone: 'general', terminal: 'general',
   timestamps: 'general', turnDuration: 'general', detailedActions: 'general', copyOnSelect: 'general',
   model: 'sessions', effort: 'sessions', permissions: 'sessions', agentNote: 'sessions', autoTag: 'sessions', autoTagRule: 'sessions', remoteByDefault: 'sessions', isolate: 'sessions', accountsBrowser: 'sessions', autoPip: 'sessions', agentCursor: 'sessions',
   thinking: 'claude', outputStyle: 'claude', responseLanguage: 'claude', promptSuggestions: 'claude', autoCompact: 'claude', idleCompact: 'claude', autoContinue: 'claude', autoModeInPlan: 'claude',
@@ -29,15 +32,60 @@ export const CONFIG_LABELS: Readonly<Partial<Record<SettingRow, string>>> = {
   ultracodeKeyword: 'Ultracode keyword trigger', workflowSize: 'Dynamic workflow size', inbound: 'Messages from your other sessions', artifacts: 'Artifacts',
 };
 
-/** The rows and the sections without rows, with the words they answer to (their title, hint and section). */
-export function settingEntries(): SettingEntry[] {
+/** Shown on a browser of this computer only: what is for the room, the keyboard or the Mac app, none of which a linked phone has. */
+const DESKTOP = 'desktop';
+/** Shown on a linked phone only: what is about the phone itself (its notifications). */
+const PHONE = 'phone';
+/** What a row changes: a setting (`set`), a message it sends (`send`), nothing of the server's (null: this page's own, or only shown), the computer (DESKTOP) or the phone (PHONE). */
+type RowNeed = { set: keyof Preferences } | { send: ClientMessage['t'] } | typeof DESKTOP | typeof PHONE | null;
+const CLAUDE = { set: 'claude' } as const;
+const ROW_NEEDS: Readonly<Record<SettingRow, RowNeed>> = {
+  language: { set: 'language' }, timeFormat: { set: 'timeFormat' }, reduceMotion: { set: 'reduceMotion' }, glassOpacity: { set: 'glassOpacity' }, windowStyle: { set: 'windowStyle' },
+  tagColors: { set: 'tagColors' }, sound: null, notifications: { set: 'notifications' }, pushPhone: PHONE, terminal: { set: 'terminal' }, timestamps: { set: 'timestamps' },
+  turnDuration: { set: 'turnDuration' }, detailedActions: { set: 'detailedActions' }, copyOnSelect: { set: 'copyOnSelect' },
+  model: { set: 'model' }, effort: { set: 'effort' }, permissions: { set: 'permissionMode' }, agentNote: { set: 'agentNote' }, autoTag: { set: 'autoTag' }, autoTagRule: { set: 'autoTagRule' },
+  remoteByDefault: { set: 'remoteByDefault' }, isolate: { set: 'isolate' }, accountsBrowser: { set: 'accountsBrowser' }, autoPip: { set: 'autoPip' }, agentCursor: { set: 'agentCursor' },
+  thinking: CLAUDE, outputStyle: CLAUDE, responseLanguage: CLAUDE, promptSuggestions: { set: 'promptSuggestions' }, autoCompact: CLAUDE, idleCompact: { set: 'idleCompact' },
+  autoContinue: CLAUDE, autoModeInPlan: CLAUDE, workflows: CLAUDE, ultracodeKeyword: CLAUDE, workflowSize: CLAUDE, inbound: CLAUDE, artifacts: CLAUDE,
+  roots: { set: 'roots' }, defaultFolder: { set: 'defaultFolder' },
+  theme: { set: 'theme' }, festivals: { set: 'festivals' }, officeLife: { set: 'officeLife' }, radio: { set: 'radio' }, hideNames: { set: 'hideNames' }, previewFestival: DESKTOP, previewHour: DESKTOP,
+  // the crew's button opens its editing, the automatons' their management, the phone's access the devices
+  crew: { send: 'saveMember' }, automata: { send: 'saveTrigger' }, hooksAddress: { set: 'hooksAddress' }, phoneAccess: { send: 'deviceOffer' },
+  journalFolder: { set: 'journalFolder' }, automataFolder: { set: 'automataFolder' }, automataPaused: { set: 'automataPaused' }, runPermissionMinutes: { set: 'runPermissionMinutes' },
+  version: null, claude: null, account: null, links: null, dockApp: DESKTOP,
+};
+/** The sections without rows, by what they send; the keyboard's shortcuts, by the computer. */
+const SECTION_NEEDS: Readonly<Partial<Record<SettingsSection, ClientMessage['t'] | typeof DESKTOP>>> = { accounts: DESKTOP, devices: 'deviceOffer', keys: 'saveKey', usage: 'costs', shortcuts: DESKTOP, logs: 'getLogs' };
+
+/** Whether this page shows a row: every one on a browser of this computer, on a linked phone those it may use (src/state/scope.ts). */
+export function rowShown(scope: DeviceScope | null, row: SettingRow): boolean {
+  const need = ROW_NEEDS[row];
+  if (need === DESKTOP) return !isDevice(scope);
+  if (need === PHONE) return isDevice(scope) && can(scope, 'pushSubscribe');
+  return need === null || ('set' in need ? canSet(scope, need.set) : can(scope, need.send));
+}
+
+/** The sections this page shows: those with a row it shows, or, without rows, whose messages it may send. */
+export function sectionsShown<S extends SettingsSection>(scope: DeviceScope | null, sections: readonly S[]): S[] {
+  return sections.filter((section) => {
+    const need = SECTION_NEEDS[section];
+    if (need) return need === DESKTOP ? !isDevice(scope) : can(scope, need);
+    const rows = (Object.keys(ROWS) as SettingRow[]).filter((row) => ROWS[row] === section);
+    return !rows.length || rows.some((row) => rowShown(scope, row));
+  });
+}
+
+/** The rows and the sections without rows, with the words they answer to (their title, hint and section); those this page shows. */
+export function settingEntries(scope: DeviceScope | null = null): SettingEntry[] {
   const words = t.settings.prefs;
-  const rows = (Object.keys(ROWS) as SettingRow[]).filter((row) => (row !== 'dockApp' || IS_MAC) && (row !== 'terminal' || IS_WINDOWS)).map((row) => {
+  const rows = (Object.keys(ROWS) as SettingRow[]).filter((row) => (row !== 'dockApp' || IS_MAC) && (row !== 'terminal' || IS_WINDOWS) && rowShown(scope, row)).map((row) => {
     const { title, hint } = words.rows[row] as { title: string; hint?: string };
     return { section: ROWS[row], row, label: title, sectionLabel: words.sections[ROWS[row]], words: `${hint ?? ''} ${CONFIG_LABELS[row] ? `${CONFIG_LABELS[row]} /config` : ''}` };
   });
-  const whole = (['keys', 'usage', 'shortcuts', 'logs'] as const).map((section) => ({
-    section, row: section, label: words.sections[section], sectionLabel: words.sections[section], words: `${words.intros[section]}${section === 'logs' ? ` ${t.settings.logs.words}` : ''}`,
+  const keywords: Partial<Record<SettingsSection, string>> = words.keywords;
+  const whole = sectionsShown(scope, ['devices', 'keys', 'usage', 'shortcuts', 'logs'] as const).map((section) => ({
+    section, row: section, label: words.sections[section], sectionLabel: words.sections[section],
+    words: `${words.intros[section]} ${keywords[section] ?? ''}${section === 'logs' ? ` ${t.settings.logs.words}` : ''}`,
   }));
   return [...whole, ...rows];
 }

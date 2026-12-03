@@ -8,6 +8,8 @@ export const mods: Dictionary['mods'] = {
   news: 'Something new in a mod',
   heading: 'Your mods',
   none: 'No mod yet. Describe one below: an agent builds it and it opens here.',
+  /** on a linked phone, in place of what invites to make one */
+  fromComputer: 'Mods are created from the computer; yours show up here.',
   open: 'open',
   draft: 'being built',
   unread: 'new',
@@ -92,6 +94,8 @@ export const mods: Dictionary['mods'] = {
     empty: 'This dashboard is empty.',
     emptyText: 'Add your mods, then lay them out: drag a mod by its title, pull its corner to resize it.',
     noMods: 'You have no mod yet. Describe one: an agent builds it, then you put it here.',
+    /** on a linked phone, which shows the dashboards as the computer laid them out */
+    placedFromComputer: 'Mods are put on a dashboard from the computer.',
     cancel: 'Cancel',
   },
 };

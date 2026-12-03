@@ -2,11 +2,14 @@
 // slash commands and UI selection. Server messages go through `receive`; user actions through the `send` set by net/connection.ts.
 import { NO_AUTOMATA, type AgentRole, type AutomataState } from '../../shared/automata.ts';
 import { NO_TRIGGERS, type TriggerError, type TriggerInput, type TriggersState } from '../../shared/triggers.ts';
+import { DEFAULT_DEVICE_PERMISSIONS, NO_DEVICES, type DeviceScope, type DevicesState } from '../../shared/devices.ts';
+import { DEFAULT_PUSH_DETAIL } from '../../shared/push.ts';
 import { appendRunEvents, type RunLog } from './automata.ts';
 import type { ModInfo, ModSettings } from '../../shared/mods.ts';
 import { heardModEnv, heardModStore } from './mods.ts';
 import { heardPaths } from './path-mentions.ts';
 import { keepToast } from './logs.ts';
+import { can } from './scope.ts';
 import type { KeysState, SecretEntry, VaultScope } from '../../shared/secrets.ts';
 import type { MessengerInput } from '../../shared/messengers.ts';
 import { create } from 'zustand';
@@ -65,7 +68,7 @@ const writeWindows = (state: CommandPostState) =>
 export const maxColumnsIn = (view: View) => maxColumns(window.innerWidth, tilingOf(view));
 
 /** The parts of the settings dialog, in the order of its menu. */
-export const SETTINGS_SECTIONS = ['general', 'office', 'sessions', 'claude', 'accounts', 'folders', 'connections', 'keys', 'usage', 'shortcuts', 'logs', 'about'] as const;
+export const SETTINGS_SECTIONS = ['general', 'office', 'sessions', 'claude', 'accounts', 'folders', 'connections', 'devices', 'keys', 'usage', 'shortcuts', 'logs', 'about'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 /** The latest search sent over every session's thread: only its answer is kept. */
@@ -137,6 +140,14 @@ export interface CommandPostState {
   automatonLogs: Record<string, RunLog>;
   /** the triggers and their last firings, as the server last told them (shared/triggers.ts) */
   triggers: TriggersState;
+  /** the linked devices and the pairing under way (Settings > Devices), told to the browsers of this computer only */
+  devices: DevicesState;
+  /** this page is a linked device's (a phone, server/devices.ts): what it may do is limited, Settings > Devices is not for it */
+  device: { id: string; name: string } | null;
+  /** on a linked device, its notifications as the server holds them (src/lib/push.ts): the key to subscribe with, and whether it holds a subscription */
+  push: { key: string; on: boolean } | null;
+  /** on a linked device, what it may send now (src/state/scope.ts can); null on a browser of this computer: everything */
+  scope: DeviceScope | null;
   /** the keys of the vault (names only) and how they are kept (Settings > Keys) */
   keys: KeysState;
   /** why the last trigger sent could not be saved (shared/triggers.ts TriggerError), until the next one */
@@ -488,6 +499,10 @@ export const useSessions = create<CommandPostState>((set, get) => ({
   automatonAgent: null,
   automatonLogs: {},
   triggers: NO_TRIGGERS,
+  devices: NO_DEVICES,
+  device: null,
+  push: null,
+  scope: null,
   keys: { storage: 'memory', keys: [] },
   triggerError: null,
   agentRoles: null,
@@ -541,7 +556,7 @@ export const useSessions = create<CommandPostState>((set, get) => ({
   petTrip: startTrip(Date.now()),
   // the server's setting, given with its hello
   // the server's settings, given with its hello
-  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', festivals: true, officeLife: true, theme: 'office', pet: DEFAULT_PET, journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, glassOpacity: GLASS_OPACITY.initial, windowStyle: 'classic', tagColors: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', remoteByDefault: false, phoneAccess: false, automataPaused: false, runPermissionMinutes: 10 },
+  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', festivals: true, officeLife: true, theme: 'office', pet: DEFAULT_PET, journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, glassOpacity: GLASS_OPACITY.initial, windowStyle: 'classic', tagColors: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', remoteByDefault: false, phoneAccess: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, automataPaused: false, runPermissionMinutes: 10 },
   onboarded: true,
   language: initialLanguage,
   rootsLocked: false,
@@ -586,9 +601,12 @@ export const useSessions = create<CommandPostState>((set, get) => ({
       case 'hello': {
         const sessions = Object.fromEntries(message.sessions.map((session) => [session.id, session]));
         keepDrafts(Object.keys(sessions));
-        // the browser's language becomes the setting until the user picks one: the server speaks it too
-        if (!message.preferences.language) s.send({ t: 'preferences', preferences: { language: languageOf(navigator.languages) } });
+        // the browser's language becomes the setting until the user picks one: the server speaks it too (a device may not set it)
+        if (!message.preferences.language && !message.device) s.send({ t: 'preferences', preferences: { language: languageOf(navigator.languages) } });
         set({
+          device: message.device ? { id: message.device.id, name: message.device.name } : null,
+          push: message.device?.push ?? null,
+          scope: message.device?.scope ?? null,
           ...languageState(message.preferences),
           claude: message.claude, roots: message.roots, crew: message.crew, sessions, commands: message.commands, // a server started before these existed does not send them
           folderCommands: message.folderCommands ?? {}, models: message.models ?? [], quota: message.quota,
@@ -732,6 +750,9 @@ export const useSessions = create<CommandPostState>((set, get) => ({
       case 'noteMatches': set({ noteMatches: { query: message.query, matches: message.matches } }); break;
       case 'automata': set({ automata: message.state }); break;
       case 'triggers': set({ triggers: message.state }); break;
+      case 'devices': set({ devices: message.state }); break;
+      case 'deviceScope': set({ scope: message.scope }); break;
+      case 'push': if (s.push) set({ push: { ...s.push, on: message.on } }); break;
       case 'keys': set({ keys: message.state }); break;
       case 'triggerError': set({ triggerError: message.error as TriggerError }); break;
       case 'agentRoles': set({ agentRoles: { cwd: message.cwd, roles: message.roles } }); break;
@@ -1111,7 +1132,7 @@ export const useSessions = create<CommandPostState>((set, get) => ({
   openAutomata: (open, runId = null, agent = null, fresh = false) => {
     // a thread is read again each time it is shown: what was kept may have missed events while the page was away
     set((state) => ({ automataOpen: open, automataFresh: open && fresh, automatonId: open ? runId : null, automatonAgent: open && runId ? agent : null, automatonLogs: runId ? Object.fromEntries(Object.entries(state.automatonLogs).filter(([id]) => id !== runId)) : state.automatonLogs }));
-    if (open && runId) get().send({ t: 'automatonLog', runId });
+    if (open && runId && can(get().scope, 'automatonLog')) get().send({ t: 'automatonLog', runId });
   },
   saveTrigger: (id, trigger) => {
     set({ triggerError: null });

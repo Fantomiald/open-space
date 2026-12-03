@@ -4,6 +4,20 @@ import { MAX_TEXT } from '../shared/protocol.ts';
 import { MAX_NAME, parseClientMessage } from './messages.ts';
 
 describe('parseClientMessage', () => {
+  it('takes a phone’s push subscription to a known push service only, its keys checked', () => {
+    const keys = { p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' };
+    const endpoint = 'https://web.push.apple.com/QHx';
+    assert.deepEqual(parseClientMessage({ t: 'pushSubscribe', subscription: { endpoint, keys, expirationTime: null } }), { t: 'pushSubscribe', subscription: { endpoint, keys } });
+    assert.equal(parseClientMessage({ t: 'pushSubscribe', subscription: { endpoint: 'https://192.168.1.10/push', keys } }), null);
+    assert.equal(parseClientMessage({ t: 'pushSubscribe', subscription: { endpoint, keys: { p256dh: keys.p256dh } } }), null);
+    assert.equal(parseClientMessage({ t: 'pushSubscribe', subscription: { endpoint, keys: { ...keys, auth: 'x'.repeat(5000) } } }), null);
+  });
+
+  it('reads that a tab of this computer was just touched, as true only', () => {
+    assert.deepEqual(parseClientMessage({ t: 'presence', active: true, input: true }), { t: 'presence', active: true, input: true });
+    assert.deepEqual(parseClientMessage({ t: 'presence', active: true, input: 'yes' }), { t: 'presence', active: true });
+  });
+
   it('takes the browser of the accounts a session uses, a known one only', () => {
     assert.deepEqual(parseClientMessage({ t: 'accountsBrowser', sessionId: 's1', browser: 'chrome' }), { t: 'accountsBrowser', sessionId: 's1', browser: 'chrome' });
     assert.equal(parseClientMessage({ t: 'accountsBrowser', sessionId: 's1', browser: 'firefox' }), null);
