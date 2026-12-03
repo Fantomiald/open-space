@@ -84,10 +84,12 @@ export function costOf(model: string, tokens: Tokens, fast = false): number {
   return parts.input + parts.cacheWrite + parts.cacheRead + parts.output;
 }
 
-/** What reading from the cache saved, in dollars, against paying the same tokens as plain input; 0 for a model without a price. */
+/** What the cache saved, in dollars, against paying every cached token as plain input, its writes' extra cost taken off; 0 for a model without a price. */
 export function cacheSavingsOf(model: string, tokens: Tokens, fast = false): number {
   const price = priceOf(model);
-  return price ? ((tokens.cacheRead * (price.input - price.cacheRead)) / 1_000_000) * (fast ? 2 : 1) : 0;
+  if (!price) return 0;
+  const saved = tokens.cacheRead * (price.input - price.cacheRead) - (tokens.cacheWrite5m * 0.25 + tokens.cacheWrite1h) * price.input;
+  return (Math.max(0, saved) / 1_000_000) * (fast ? 2 : 1);
 }
 
 export const totalTokens = (tokens: Tokens) => tokens.input + tokens.output + tokens.cacheWrite5m + tokens.cacheWrite1h + tokens.cacheRead;

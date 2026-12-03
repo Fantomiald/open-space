@@ -26,6 +26,9 @@ describe('usage prices', () => {
     assert.ok(Math.abs(cacheSavingsOf('claude-opus-5-5', read) - (4 - 0.2)) < 1e-9);
     assert.ok(Math.abs(cacheSavingsOf('claude-opus-5-5', read, true) - 2 * (4 - 0.2)) < 1e-9, 'fast mode doubles');
     assert.equal(cacheSavingsOf('claude-unknown-9', read), 0);
+    const written = { ...read, cacheWrite5m: 1_000_000 };
+    assert.ok(Math.abs(cacheSavingsOf('claude-opus-5-5', written) - (4 - 0.2 - 4 * 0.25)) < 1e-9, 'writes cost more than plain input');
+    assert.equal(cacheSavingsOf('claude-opus-5-5', { ...MILLION, cacheWrite1h: 1_000_000 }), 0, 'never below zero');
   });
 
   it('names models the way people say them', () => {
