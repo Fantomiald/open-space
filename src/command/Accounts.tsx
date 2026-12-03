@@ -1,0 +1,164 @@
+// The Claude accounts: the header's switch of the account new sessions start on, and Settings > Accounts, where they
+// are added (signed in in the browser), made the default, signed in again or removed (server/accounts.ts).
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { MAIN_ACCOUNT, type AccountInfo } from '../../shared/protocol.ts';
+import { t } from '../i18n/index.ts';
+import { useSessions } from '../state/sessions.ts';
+import { AutomatonIcon, CheckIcon, ChevronDownIcon, PlusIcon, RefreshIcon, RemoveIcon } from './Icons.tsx';
+import { Row } from './PrefsRow.tsx';
+import { Ring } from './QuotaMeter.tsx';
+import { Switch } from './Switch.tsx';
+import { useDismiss } from './useDismiss.ts';
+
+export const accountName = (account: Pick<AccountInfo, 'name'>) => account.name || t.common.accounts.main;
+
+const percent = (utilization: number) => Math.round(utilization * 100);
+
+/** Its five hours and fullest longer window, in percent; null before Claude Code sent any. */
+function usageOf(account: AccountInfo): { fiveHour: number; week: number | null } | null {
+  if (!account.quota) return null;
+  const longer = account.quota.windows.filter((window) => window.name !== 'five_hour').reduce((most, window) => Math.max(most, window.utilization), -1);
+  return { fiveHour: percent(account.quota.fiveHour), week: longer < 0 ? null : percent(longer) };
+}
+
+function usageText(account: AccountInfo) {
+  const usage = usageOf(account);
+  return usage ? t.common.accounts.usage(usage.fiveHour, usage.week) : t.common.accounts.noUsage;
+}
+
+/** The default account while it is still there, else the main one. */
+export function useDefaultAccount(): string {
+  return useSessions((s) => (s.accounts.some((account) => account.id === s.preferences.defaultAccount) ? s.preferences.defaultAccount : MAIN_ACCOUNT));
+}
+
+export function AccountBadge({ account }: { account: AccountInfo }) {
+  return <span className="cp-account__badge" data-main={account.id === MAIN_ACCOUNT || undefined} aria-hidden="true">{(account.name || account.email || accountName(account)).slice(0, 1).toUpperCase()}</span>;
+}
+
+/** In the header, once there are two accounts or more: the account new sessions start on, changed in one click. */
+export function AccountSwitcher() {
+  const accounts = useSessions((s) => s.accounts);
+  const chosen = useDefaultAccount();
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(open, box, close);
+  if (accounts.length < 2) return null;
+  const current = accounts.find((account) => account.id === chosen) ?? accounts[0]!;
+  const words = t.common.accounts;
+  const store = useSessions.getState;
+  const choose = (id: string) => { store().setPreferences({ defaultAccount: id }); setOpen(false); };
+  return (
+    <div className="cp-account" ref={box}>
+      <button type="button" className="cp-account__trigger" aria-expanded={open} aria-haspopup="menu" aria-label={words.button(accountName(current))} onClick={() => setOpen(!open)}>
+        <AccountBadge account={current} />
+        <span className="cp-account__name">{accountName(current)}</span>
+        <ChevronDownIcon />
+      </button>
+      {open && (
+        <div className="cp-account__menu" role="menu" aria-label={words.heading}>
+          <p className="cp-account__heading">{words.heading}</p>
+          {accounts.map((account) => (
+            <button
+              key={account.id} type="button" role="menuitemradio" aria-checked={account.id === current.id} className="cp-account__item"
+              disabled={!account.loggedIn} onClick={() => choose(account.id)}
+            >
+              <AccountBadge account={account} />
+              <span className="cp-account__text">
+                <span className="cp-account__title">{accountName(account)}</span>
+                <span className="cp-account__meta">{account.loggedIn ? [account.plan, account.email].filter(Boolean).join(' · ') : words.signedOut}</span>
+              </span>
+              {account.quota && <Ring name="five_hour" utilization={account.quota.fiveHour} />}
+            </button>
+          ))}
+          <div className="cp-account__separator" />
+          <button type="button" className="cp-account__link" onClick={() => { setOpen(false); store().openSettings(true, 'accounts'); }}>{words.manage}</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Settings > Accounts: each account with its usage, the default one, and the way to add, sign in again or remove one. */
+export function AccountsPanel() {
+  const accounts = useSessions((s) => s.accounts);
+  const sessions = useSessions((s) => s.sessions);
+  const counts = useMemo(() => Object.values(sessions).reduce<Record<string, number>>((all, session) => {
+    const id = session.account ?? MAIN_ACCOUNT;
+    all[id] = (all[id] ?? 0) + 1;
+    return all;
+  }, {}), [sessions]);
+  const chosen = useDefaultAccount();
+  const fallback = useSessions((s) => s.preferences.accountFallback);
+  const automata = useSessions((s) => s.preferences.automataAccount);
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState('');
+  const [removing, setRemoving] = useState<string | null>(null);
+  const words = t.common.accounts;
+  const store = useSessions.getState;
+  const add = () => {
+    if (!name.trim()) return;
+    store().addAccount(name.trim());
+    setName('');
+    setAdding(false);
+  };
+  return (
+    <section className="cp-prefs__group cp-accounts" aria-label={t.settings.prefs.sections.accounts}>
+      <div className="cp-prefs__card">
+        {accounts.map((account) => (
+          <div key={account.id} className="cp-prefs__row cp-accounts__row" data-default={account.id === chosen || undefined}>
+            <AccountBadge account={account} />
+            <div className="cp-prefs__row-text">
+              <span className="cp-prefs__row-title">{accountName(account)}{account.plan && <span className="cp-accounts__plan">{account.plan}</span>}</span>
+              <span className="cp-prefs__row-hint">
+                {account.busy === 'login' ? words.signingIn : account.loggedIn ? [account.email, words.sessions(counts[account.id] ?? 0), usageText(account)].filter(Boolean).join(' · ') : words.signedOut}
+              </span>
+              {account.failed && <span className="cp-accounts__failed" role="status">{account.failed}</span>}
+            </div>
+            <div className="cp-prefs__row-control cp-accounts__actions">
+              {account.loggedIn && (account.id === chosen
+                ? <span className="cp-accounts__default"><CheckIcon />{words.isDefault}</span>
+                : <button type="button" className="cp-button" data-size="small" onClick={() => store().setPreferences({ defaultAccount: account.id })}>{words.makeDefault}</button>)}
+              {account.id !== MAIN_ACCOUNT && !account.loggedIn && (
+                <button type="button" className="cp-button" data-size="small" data-variant="primary" disabled={!!account.busy} aria-busy={account.busy === 'login' || undefined} onClick={() => store().accountLogin(account.id)}>
+                  {account.busy === 'login' && <RefreshIcon />}{words.login}
+                </button>
+              )}
+              {account.id !== MAIN_ACCOUNT && (removing === account.id
+                ? <button type="button" className="cp-button" data-size="small" data-variant="danger" onClick={() => { setRemoving(null); store().removeAccount(account.id); }}>{words.confirmRemove}</button>
+                : <button type="button" className="cp-icon-button" aria-label={`${words.remove} ${accountName(account)}`} title={words.remove} disabled={!!account.busy} onClick={() => setRemoving(account.id)}><RemoveIcon /></button>)}
+            </div>
+          </div>
+        ))}
+        {adding ? (
+          <form className="cp-accounts__add-form" onSubmit={(event) => { event.preventDefault(); add(); }}>
+            <label className="cp-popover-field">
+              <span>{words.name}</span>
+              <input id="account-name" value={name} maxLength={40} placeholder={words.namePlaceholder} onChange={(event) => setName(event.target.value)} autoFocus />
+            </label>
+            <p className="cp-prefs__row-hint">{words.addHint}</p>
+            <div className="cp-accounts__form-actions">
+              <button type="button" className="cp-button" data-size="small" onClick={() => setAdding(false)}>{words.cancel}</button>
+              <button type="submit" className="cp-button" data-size="small" data-variant="primary" disabled={!name.trim()}>{words.login}</button>
+            </div>
+          </form>
+        ) : (
+          <button type="button" className="cp-accounts__add" onClick={() => setAdding(true)}><PlusIcon />{words.add}</button>
+        )}
+      </div>
+      {accounts.length > 1 && (
+        <div className="cp-prefs__card">
+          <Row id="accountFallback" icon={<RefreshIcon />} title={words.fallback} hint={words.fallbackHint}>
+            <Switch checked={fallback} label={words.fallback} onChange={(checked) => store().setPreferences({ accountFallback: checked })} />
+          </Row>
+          <Row id="automataAccount" icon={<AutomatonIcon />} title={words.automata} hint={words.automataHint}>
+            <select value={automata} aria-label={words.automata} onChange={(event) => store().setPreferences({ automataAccount: event.target.value })}>
+              <option value="">{words.automataDefault}</option>
+              {accounts.map((account) => <option key={account.id} value={account.id || 'main'} disabled={!account.loggedIn}>{accountName(account)}</option>)}
+            </select>
+          </Row>
+        </div>
+      )}
+    </section>
+  );
+}

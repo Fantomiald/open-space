@@ -43,7 +43,7 @@ export function QuotaMeter({ quota }: { quota: Quota }) {
 }
 
 /** One usage window as a ring, its percentage in the middle (its name for screen readers and on hover). */
-function Ring({ name, utilization }: { name: string; utilization: number }) {
+export function Ring({ name, utilization }: { name: string; utilization: number }) {
   return (
     <span className="cp-quota__ring" data-level={usageLevel(utilization)} title={quotaWindowName(name)}>
       <span className="cp-sr-only">{quotaWindowName(name)}</span>

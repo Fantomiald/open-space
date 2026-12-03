@@ -86,13 +86,14 @@ export const settings: Dictionary['settings'] = {
     noMatch: (query: string) => `No setting for “${query}”.`,
     menu: 'Sections',
     sections: {
-      general: 'General', sessions: 'Sessions', claude: 'Claude Code', folders: 'Folders and notes', office: 'Appearance', connections: 'Automatons and connections', keys: 'Keys',
+      general: 'General', sessions: 'Sessions', claude: 'Claude Code', accounts: 'Accounts', folders: 'Folders and notes', office: 'Appearance', connections: 'Automatons and connections', keys: 'Keys',
       usage: 'Usage and costs', shortcuts: 'Shortcuts', about: 'About',
     },
     intros: {
       general: 'Language, how threads look, sounds and notifications.',
       sessions: 'How new sessions start.',
       claude: 'Claude Code’s /config settings, for Open Space’s sessions only. Your Claude Code in the terminal keeps its own.',
+      accounts: 'Your Claude accounts, signed in at the same time. Plugins, MCP, hooks, memory and conversations are the same for all of them.',
       folders: 'Sessions can only work in these folders and their subfolders. Plus the folder of the whiteboard’s notes.',
       office: 'The windows, the pixel art room and its people.',
       connections: 'What starts sessions on its own, your chat bots and the programs that drive Open Space.',

@@ -22,6 +22,7 @@ import {
 } from './Icons.tsx';
 import { Copyable } from './Copyable.tsx';
 import { AccountAction } from './AccountAction.tsx';
+import { AccountsPanel } from './Accounts.tsx';
 import { AppUpdateAction, CheckButton } from './AppUpdateAction.tsx';
 import { Modal } from './Modal.tsx';
 import { FoldersPicker, LANGUAGE_NAMES } from './PreferenceFields.tsx';
@@ -40,7 +41,7 @@ export const REPOSITORY = 'https://github.com/Fantomiald/open-space';
 const IN_APP = /Electron/.test(navigator.userAgent);
 
 const SECTION_ICONS: Record<SettingsSection, () => ReactNode> = {
-  general: SettingsIcon, sessions: TuneIcon, claude: TerminalIcon, folders: FolderIcon, office: PaletteIcon, connections: MessageIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, about: InfoIcon,
+  general: SettingsIcon, sessions: TuneIcon, claude: TerminalIcon, accounts: ItsMeIcon, folders: FolderIcon, office: PaletteIcon, connections: MessageIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, about: InfoIcon,
 };
 
 type Group = keyof typeof t.settings.prefs.groups;
@@ -553,6 +554,7 @@ function SettingsEditor() {
   const body = (shown: SettingsSection) => {
     if (shown === 'usage') return <UsagePanel />;
     if (shown === 'keys') return <KeysPanel />;
+    if (shown === 'accounts') return <AccountsPanel />;
     if (shown === 'shortcuts') return <Shortcuts />;
     const groups = (LAYOUT[shown] ?? []).map(([group, rows]) => (
       <section key={group} className="cp-prefs__group" aria-label={words.groups[group]}>

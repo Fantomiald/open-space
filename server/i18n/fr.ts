@@ -115,6 +115,8 @@ export const fr = {
       updated: 'Processus relâché : le prochain message part avec la nouvelle version de Claude Code.',
       browser: 'Processus relâché : le prochain message part avec l’autre navigateur pour tes comptes.',
       relaunched: 'Navigateur changé : la session repart avec l’autre navigateur pour tes comptes.',
+      account: (name: string) => `Compte changé: le prochain message part sur ${name}, même conversation.`,
+      fallback: (name: string) => `Limite d’usage atteinte: la session continue sur ${name}, même conversation.`,
       compacted: 'Processus relâché après le compactage de la conversation.',
       moved: 'Processus relâché pour changer de dossier.',
       forRoom: 'Processus relâché pour faire de la place à une autre session : le prochain message reprend la conversation.',

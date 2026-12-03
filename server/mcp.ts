@@ -16,7 +16,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Job } from '../shared/jobs.ts';
-import { ACCOUNTS_BROWSERS, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type SessionInfo } from '../shared/protocol.ts';
+import { ACCOUNTS_BROWSERS, type AccountInfo, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type SessionInfo } from '../shared/protocol.ts';
 import type { AgentRole } from '../shared/automata.ts';
 import { MAX_MOD_REQUEST, type ModInfo } from '../shared/mods.ts';
 import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-grid.ts';
@@ -38,7 +38,7 @@ export const MCP_SERVER = MCP_SERVER_NAME;
 export const MCP_SETTINGS = [
   'language', 'theme', 'pet', 'festivals', 'officeLife', 'notifications', 'autoTag', 'autoTagRule', 'remoteByDefault', 'model', 'effort',
   'idleCompact', 'timeFormat', 'timestamps', 'turnDuration', 'detailedActions', 'reduceMotion', 'glassOpacity', 'windowStyle', 'tagColors',
-  'copyOnSelect', 'autoPip', 'agentCursor',
+  'copyOnSelect', 'autoPip', 'agentCursor', 'defaultAccount', 'accountFallback', 'automataAccount',
 ] as const satisfies readonly (keyof Preferences)[];
 
 /** A session's key to the MCP server, from Open Space's secret. */
@@ -88,7 +88,11 @@ export interface OpenSpaceApi {
   /** removes the trigger and its keys; false when there is no such trigger */
   deleteTrigger: (id: string) => Promise<boolean>;
   /** starts a session like the page (crew name, trust rules); `remote`: Remote Control on */
-  startSession: (options: { cwd: string; prompt: string; name?: string; model?: string; permissionMode?: string; role?: string; remote: boolean }) => Promise<SessionInfo>;
+  startSession: (options: { cwd: string; prompt: string; name?: string; model?: string; permissionMode?: string; role?: string; remote: boolean; account?: string }) => Promise<SessionInfo>;
+  /** the Claude accounts the sessions can run on, the main one first, and the default one's id */
+  accounts: () => { list: AccountInfo[]; defaultId: string };
+  /** the session goes on on another account (its next message starts on it); throws when the session is unknown */
+  setAccount: (sessionId: string, account: string) => void;
   addMember: (name: string, jobs: Job[]) => Promise<void>;
   crew: () => { name: string; jobs: Job[] }[];
   roles: (cwd: string) => Promise<AgentRole[]>;
@@ -139,7 +143,7 @@ export interface OpenSpaceApi {
 interface Tool { name: string; description: string; inputSchema: Json; annotations: Json; for?: readonly Audience[] }
 
 const FOLLOWERS: readonly Audience[] = ['external', 'messenger'];
-const MESSENGER_TOOLS = new Set(['list_sessions', 'send_message', 'stop_session', 'rest_session', 'set_remote', 'create_session', 'list_triggers', 'run_trigger', 'send_file', 'set_model', 'follow_session']);
+const MESSENGER_TOOLS = new Set(['list_sessions', 'send_message', 'stop_session', 'rest_session', 'set_remote', 'create_session', 'list_accounts', 'switch_account', 'list_triggers', 'run_trigger', 'send_file', 'set_model', 'follow_session']);
 
 const triggerFields: Json = {
   name: { type: 'string', description: 'Short name shown in Open Space' },
@@ -152,6 +156,7 @@ const triggerFields: Json = {
   model: { type: 'string', description: 'Model alias or name (optional)' },
   permissionMode: { type: 'string', enum: ['auto', 'acceptEdits', 'manual', 'plan'] },
   remote: { type: 'boolean', description: 'Remote Control on for each run (default true)' },
+  account: { type: 'string', description: 'The Claude account its runs use: an id from list_accounts ("main" for the main one), or "" for the default account' },
   browser: { type: 'string', enum: ['', ...ACCOUNTS_BROWSERS], description: 'The browser of the user\'s accounts its runs use: "chrome" (their own Chrome), "shared", or "" for the setting\'s. Only the external program sets it, never a session.' },
   allowedTools: { type: 'array', items: { type: 'string' }, description: 'Claude Code permission rules its runs use without asking, e.g. "Bash(git push *)". Only the external program sets them, never a session.' },
   messengers: { type: 'array', items: { type: 'string' }, description: 'Bots told what its runs wait for and the files they send, by name or @username (the user\'s bots, Connections page in Open Space); [] for none' },
@@ -187,7 +192,14 @@ export const TOOLS: Tool[] = [
       cwd: triggerFields.cwd, prompt: { type: 'string', description: 'First message' }, name: { type: 'string', description: 'Crew member or name (optional)' },
       model: triggerFields.model, permissionMode: triggerFields.permissionMode, role: triggerFields.role,
       remote: { type: 'boolean', description: 'Remote Control on, to follow and answer it from the Claude app (default false)' },
+      account: { type: 'string', description: 'The Claude account it runs on: its name, email or id (list_accounts); the default account when left out' },
     }, required: ['prompt'] },
+    annotations: write,
+  },
+  { name: 'list_accounts', description: 'Lists the Claude accounts Open Space sessions can run on: name, email, plan, whether signed in, which one new sessions use by default, and the last five-hour usage.', inputSchema: { type: 'object', properties: {} }, annotations: read },
+  {
+    name: 'switch_account', description: 'Moves a session to another Claude account: its process restarts on it at its next message (after the turn under way), the conversation goes on.',
+    inputSchema: { type: 'object', properties: { sessionId: { type: 'string', description: 'The session; from a session, your own when left out' }, account: { type: 'string', description: 'Its name, email or id (list_accounts)' } }, required: ['account'] },
     annotations: write,
   },
   { name: 'list_roles', description: 'Lists the Claude Code roles (.claude/agents) a session of a folder can use.', inputSchema: { type: 'object', properties: { cwd: triggerFields.cwd } }, annotations: read },
@@ -305,6 +317,21 @@ function botIds(api: OpenSpaceApi, names: unknown): { ids: unknown } | { unknown
   return { ids };
 }
 
+/**
+ * The account a tool names, by its id, name or email (any case), "main" for the main one; refused when it is not
+ * signed in, or names none or several.
+ */
+export function findAccount(accounts: readonly AccountInfo[], query: unknown): { id: string; label: string } | { error: string } {
+  const wanted = typeof query === 'string' ? query.trim().toLowerCase() : '';
+  const label = (account: AccountInfo) => account.name || account.email || 'main';
+  const known = accounts.map((account) => `${label(account)}${account.email && account.name ? ` (${account.email})` : ''}`).join(', ');
+  const matches = accounts.filter((account) => wanted && [account.id || 'main', account.name, account.email].some((each) => each?.toLowerCase() === wanted));
+  if (matches.length !== 1) return { error: `${matches.length ? 'Several accounts match' : 'No such account'} "${String(query)}". Accounts: ${known}` };
+  const found = matches[0]!;
+  if (!found.loggedIn) return { error: `${label(found)} is not signed in: the user signs it in from Settings > Accounts` };
+  return { id: found.id, label: label(found) };
+}
+
 /** The bot a session sends a file to: the one named, or the only one. */
 function chosenBot(api: OpenSpaceApi, name: unknown): { id: string } | { error: string } {
   const known = api.bots().map((bot) => bot.name);
@@ -345,7 +372,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
   switch (name) {
     case 'list_sessions': return text(api.sessions().filter((each) => each.state !== 'closed').map((each) => ({
       id: each.id, name: each.name, cwd: each.cwd, state: each.state, since: new Date(each.stateSince).toISOString(),
-      ...(each.trigger ? { trigger: each.trigger.name } : {}), remote: Boolean(each.remoteSession),
+      ...(each.trigger ? { trigger: each.trigger.name } : {}), remote: Boolean(each.remoteSession), account: each.account || 'main',
       waitsFor: each.permissions.map(shownWait), lastWords: api.lastWords(each.id).slice(0, 2000),
     })));
     case 'send_message': {
@@ -464,13 +491,31 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const run = await api.runTrigger(asString(args.id));
       return run.outcome === 'started' || run.outcome === 'queued' ? text(run) : failure(run.error ?? run.outcome);
     }
+    case 'list_accounts': {
+      const { list, defaultId } = api.accounts();
+      return text(list.map((each) => ({
+        id: each.id || 'main', name: each.name || 'main', email: each.email ?? null, plan: each.plan ?? null, signedIn: each.loggedIn,
+        default: each.id === defaultId, fiveHourUsage: each.quota ? `${Math.round(each.quota.fiveHour * 100)} %` : null,
+      })));
+    }
+    case 'switch_account': {
+      const account = findAccount(api.accounts().list, args.account);
+      if ('error' in account) return failure(account.error);
+      const id = sessionId || ('session' in caller ? caller.session : '');
+      if (!api.sessions().some((each) => each.id === id)) return failure(st.triggers.mcp.noSession(id));
+      api.setAccount(id, account.id);
+      return text(`switching to ${account.label}: the next message starts on it`);
+    }
     case 'create_session': {
+      const chosen = args.account === undefined || args.account === '' ? null : findAccount(api.accounts().list, args.account);
+      if (chosen && 'error' in chosen) return failure(chosen.error);
       const session = await api.startSession({
+        ...(chosen ? { account: chosen.id } : {}),
         cwd: folder(), prompt: asString(args.prompt), remote: asBoolean(args.remote) === true,
         ...(asString(args.name) ? { name: asString(args.name) } : {}), ...(asString(args.model) ? { model: asString(args.model) } : {}),
         ...(asString(args.permissionMode) ? { permissionMode: asString(args.permissionMode) } : {}), ...(asString(args.role) ? { role: asString(args.role) } : {}),
       });
-      return text({ id: session.id, name: session.name, cwd: session.cwd, permissionMode: session.permissionMode });
+      return text({ id: session.id, name: session.name, cwd: session.cwd, permissionMode: session.permissionMode, account: session.account || 'main' });
     }
     case 'list_roles': return text(await api.roles(folder()));
     case 'list_crew': return text(api.crew());

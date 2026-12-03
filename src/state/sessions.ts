@@ -24,7 +24,7 @@ import { startTrip, type PetTrip } from '../room/pet-trip.ts';
 import type { Look } from '../../shared/look.ts';
 import type { MusicApp, MusicTrack, NowPlaying } from '../../shared/music.ts';
 import { GLASS_OPACITY } from '../../shared/protocol.ts';
-import type { AppUpdate, Aside, BranchRow, FolderRepo, ClaudeAccount, ClaudeInfo, ClaudeUpdate, ClientMessage, Note, NoteFile, NoteMatch, Preferences, RootSuggestion, Conversation, CrewMember, FolderCode, ImageUpload, ContextUsage, InspectView, LoggedEvent, McpServer, UsageReport, PermissionDecision, SearchHit, Quota, ServerMessage, SessionChanges, SessionInfo, SessionOptions, SlashCommand, ModelChoice } from '../../shared/protocol.ts';
+import type { AccountInfo, AppUpdate, Aside, BranchRow, FolderRepo, ClaudeAccount, ClaudeInfo, ClaudeUpdate, ClientMessage, Note, NoteFile, NoteMatch, Preferences, RootSuggestion, Conversation, CrewMember, FolderCode, ImageUpload, ContextUsage, InspectView, LoggedEvent, McpServer, UsageReport, PermissionDecision, SearchHit, Quota, ServerMessage, SessionChanges, SessionInfo, SessionOptions, SlashCommand, ModelChoice } from '../../shared/protocol.ts';
 import type { CostReport } from '../../shared/usage.ts';
 import { chime, errorChime, sampleChime } from '../lib/chime.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
@@ -64,7 +64,7 @@ const writeWindows = (state: CommandPostState) =>
 export const maxColumnsIn = (view: View) => maxColumns(window.innerWidth, tilingOf(view));
 
 /** The parts of the settings dialog, in the order of its menu. */
-export const SETTINGS_SECTIONS = ['general', 'office', 'sessions', 'claude', 'folders', 'connections', 'keys', 'usage', 'shortcuts', 'about'] as const;
+export const SETTINGS_SECTIONS = ['general', 'office', 'sessions', 'claude', 'accounts', 'folders', 'connections', 'keys', 'usage', 'shortcuts', 'about'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 /** The latest search sent over every session's thread: only its answer is kept. */
@@ -243,6 +243,8 @@ export interface CommandPostState {
   claudeUpdate: ClaudeUpdate | null;
   /** who Claude Code is signed in as (null until the server has asked it) */
   claudeAccount: ClaudeAccount | null;
+  /** the Claude accounts the sessions can run on, the main one first */
+  accounts: AccountInfo[];
   /** a new Open Space the Mac app found (null outside the app, or when there is none) */
   appUpdate: AppUpdate | null;
   /** folders offered at the onboarding, once asked for */
@@ -369,6 +371,10 @@ export interface CommandPostState {
   /** runs `claude auth login` (the browser opens) or `claude auth logout` on the server */
   claudeLogin: () => void;
   claudeLogout: () => void;
+  addAccount: (name: string) => void;
+  accountLogin: (id: string) => void;
+  removeAccount: (id: string) => void;
+  setSessionAccount: (sessionId: string, account: string) => void;
   /** lets the waiting sessions on an older Claude Code go, so that their next message starts the new one */
   restartOutdated: () => void;
   /** restarts the Mac app on the new Open Space it downloaded */
@@ -526,13 +532,14 @@ export const useSessions = create<CommandPostState>((set, get) => ({
   petTrip: startTrip(Date.now()),
   // the server's setting, given with its hello
   // the server's settings, given with its hello
-  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', festivals: true, officeLife: true, theme: 'office', pet: DEFAULT_PET, journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, glassOpacity: GLASS_OPACITY.initial, windowStyle: 'classic', tagColors: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', autoTag: false, autoTagRule: '', remoteByDefault: false, phoneAccess: false, automataPaused: false, runPermissionMinutes: 10 },
+  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', festivals: true, officeLife: true, theme: 'office', pet: DEFAULT_PET, journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, glassOpacity: GLASS_OPACITY.initial, windowStyle: 'classic', tagColors: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', remoteByDefault: false, phoneAccess: false, automataPaused: false, runPermissionMinutes: 10 },
   onboarded: true,
   language: initialLanguage,
   rootsLocked: false,
   claudeDefaults: { current: {}, outputStyles: [] },
   claudeUpdate: null,
   claudeAccount: null,
+  accounts: [],
   appUpdate: null,
   rootSuggestions: null,
   terminals: [],
@@ -675,6 +682,7 @@ export const useSessions = create<CommandPostState>((set, get) => ({
       case 'claude': set({ claude: message.claude }); break;
       case 'claudeUpdate': set({ claudeUpdate: message.update }); break;
       case 'claudeAccount': set({ claudeAccount: message.account }); break;
+      case 'accounts': set({ accounts: message.accounts }); break;
       case 'appUpdate': set({ appUpdate: message.update }); break;
       case 'changes': set({ changes: { ...s.changes, [message.sessionId]: message.changes } }); break;
       case 'browser': {
@@ -1069,6 +1077,10 @@ export const useSessions = create<CommandPostState>((set, get) => ({
   updateClaude: () => { get().send({ t: 'updateClaude' }); },
   claudeLogin: () => { get().send({ t: 'claudeLogin' }); },
   claudeLogout: () => { get().send({ t: 'claudeLogout' }); },
+  addAccount: (name) => { get().send({ t: 'addAccount', name }); },
+  accountLogin: (id) => { get().send({ t: 'accountLogin', id }); },
+  removeAccount: (id) => { get().send({ t: 'removeAccount', id }); },
+  setSessionAccount: (sessionId, account) => { get().send({ t: 'sessionAccount', sessionId, account }); },
   restartOutdated: () => { get().send({ t: 'restartOutdated' }); },
   restartApp: () => { get().send({ t: 'restartApp' }); },
   checkApp: () => { get().send({ t: 'checkApp' }); },

@@ -336,6 +336,24 @@ export class Session {
     }
   }
 
+  /**
+   * The usage limit paused it and another account takes over (its account was changed first): its process stops, and it
+   * goes on now on a new one, the conversation kept. false: it cannot stop now (sub-agents, work in the background).
+   */
+  resumeElsewhere(note: string): boolean {
+    if (!this.paused || this.context.state === 'closed') return false;
+    if (!this.process?.alive) {
+      this.record({ k: 'note', text: note });
+      this.resumeAfterLimit();
+      return true;
+    }
+    if (this.context.state !== 'wait' || this.info.subagents.length > 0 || this.info.background) return false;
+    this.clearIdleTimer();
+    this.stopRequest = { reason: 'idle', note, after: () => this.resumeAfterLimit() };
+    void this.process.stop(2000);
+    return true;
+  }
+
   private onLimitHit(hit: LimitHit) {
     const until = hit.resetsAt ?? this.deps.knownReset?.() ?? this.now() + UNKNOWN_RESET_PAUSE_MS;
     this.pause(until > this.now() ? until : this.now() + PAST_RESET_PAUSE_MS);
@@ -1265,6 +1283,12 @@ export class Session {
   /** The browser of the user's accounts it uses, whatever the setting; undefined: the setting's (see SessionManager.switchBrowsers). */
   setAccountsBrowser(browser: AccountsBrowser | undefined) {
     this.info.accountsBrowser = browser;
+    this.publish();
+  }
+
+  /** The Claude account it runs on from its next launch; undefined: the main one. */
+  setAccount(account: string | undefined) {
+    this.info.account = account;
     this.publish();
   }
 

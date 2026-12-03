@@ -6,6 +6,7 @@ import { modeLabel, models } from '../state/labels.ts';
 import { useSessions } from '../state/sessions.ts';
 import { BranchIcon, FastIcon, TuneIcon, UltracodeIcon } from './Icons.tsx';
 import { useDismiss } from './useDismiss.ts';
+import { AccountBadge, accountName } from './Accounts.tsx';
 
 /** What the menu shows: a session's own settings, or those a new session will start with. */
 export interface Tuning { model: string; effort?: Effort; ultracode?: boolean; fastMode?: boolean; fastModeBlocked?: string; permissionMode: PermissionMode }
@@ -20,8 +21,13 @@ export interface Tuning { model: string; effort?: Effort; ultracode?: boolean; f
 /** The launcher's choice of a branch of its own for the new session (a folder in a git repository only). */
 export interface Isolation { isolated: boolean; onChange: (isolated: boolean) => void }
 
-export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation }: { tuning: Tuning; cwd: string; onChange: (change: TuneChange) => void; compact?: boolean; isolation?: Isolation }) {
+/** The Claude account the session runs on (or the new one will), when there are two or more. */
+export interface AccountChoice { id: string; onChange: (id: string) => void }
+
+export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, account }: { tuning: Tuning; cwd: string; onChange: (change: TuneChange) => void; compact?: boolean; isolation?: Isolation; account?: AccountChoice }) {
   const catalog = useSessions((s) => s.models);
+  const accounts = useSessions((s) => s.accounts);
+  const accountShown = account && accounts.length > 1 ? accounts.find((each) => each.id === account.id) : undefined;
   // Claude Code names ultracode in /effort's hint only when it is offered (dynamic workflows on, in its /config)
   const effortHint = useSessions((s) => (s.folderCommands[cwd] ?? s.commands).find((command) => command.name === 'effort')?.argumentHint);
   const ultracodeOffered = !!tuning.ultracode || effortHint === undefined || effortHint.includes('ultracode');
@@ -44,7 +50,7 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation }: 
   const steps: (Effort | '')[] = ['', ...model.efforts];
   const effort = tuning.effort && model.efforts.includes(tuning.effort) ? tuning.effort : '';
   const effortName = (value: Effort | '') => (value ? words.efforts[value] : words.defaultEffort);
-  const summary = [shortModelName(model), model.efforts.length > 0 && effortName(effort), modeLabel(tuning.permissionMode, 'short'), tuning.ultracode && words.ultracode, tuning.fastMode && words.fast].filter(Boolean).join(' · ');
+  const summary = [shortModelName(model), model.efforts.length > 0 && effortName(effort), modeLabel(tuning.permissionMode, 'short'), tuning.ultracode && words.ultracode, tuning.fastMode && words.fast, accountShown && accountName(accountShown)].filter(Boolean).join(' · ');
   // how far the slider is filled, and how hot it glows (data-effort)
   const fill = { '--fill': `${(steps.indexOf(effort) / Math.max(1, steps.length - 1)) * 100}%` } as CSSProperties;
   return (
@@ -60,6 +66,7 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation }: 
         <button type="button" className="cp-button cp-tune__chip" aria-expanded={open} aria-controls={panelId} aria-label={summary} title={summary} onClick={() => setOpen(!open)}>
           {tuning.ultracode && <span className="cp-tune__ultracode"><UltracodeIcon /></span>}
           {tuning.fastMode && <span className="cp-tune__fast"><FastIcon /></span>}
+          {accountShown && <AccountBadge account={accountShown} />}
           {shortModelName(model)}{model.efforts.length > 0 && <span className="cp-muted"> · <span className="cp-tune__level">{effortName(effort)}</span></span>}
         </button>
       )}
@@ -83,6 +90,14 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation }: 
               {PERMISSION_MODES.map((mode) => <option key={mode} value={mode}>{modeLabel(mode, 'short')}</option>)}
             </select>
           </label>
+          {account && accounts.length > 1 && (
+            <label className="cp-popover-field">
+              <span>{t.common.accounts.session}</span>
+              <select value={account.id} title={t.common.accounts.sessionHint} onChange={(e) => account.onChange(e.target.value)}>
+                {accounts.map((each) => <option key={each.id} value={each.id} disabled={!each.loggedIn}>{accountName(each)}</option>)}
+              </select>
+            </label>
+          )}
           {isolation && (
             <div className="cp-popover-field">
               <span id={`${panelId}-folder`}>{t.branches.tune.folder}</span>

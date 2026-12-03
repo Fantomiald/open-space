@@ -12,9 +12,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { WebSocket } from 'ws';
 import { defaultFolder } from '../shared/folders.ts';
-import { isPermissionMode, type AccountsBrowser, type AppUpdate, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type ServerMessage, type SessionOptions } from '../shared/protocol.ts';
+import { isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type ServerMessage, type SessionOptions } from '../shared/protocol.ts';
 import type { MusicApp } from '../shared/music.ts';
 import type { PhoneProblem } from '../shared/triggers.ts';
+import { Accounts } from './accounts.ts';
 import { createAsideRunner } from './aside.ts';
 import { createTagger } from './auto-tag.ts';
 import { createCatalogProbe, createProcessFactory, findClaude, readAccount, readVersion, runAuth, runUpdate } from './claude-process.ts';
@@ -196,8 +197,58 @@ const HIDDEN_FILES = [...['secret', 'mcp-key', 'trigger-keys.json', 'mods-env.js
 const crew = new Crew(path.join(config.dataDir, 'crew.json'));
 await crew.load();
 
+const accounts = new Accounts({ dataDir: config.dataDir, env: process.env });
+await accounts.load();
+/** what `claude auth status` last said of each added account, and a sign-in under way or failed */
+const accountStates = new Map<string, ClaudeAccount>();
+const accountName = (id: string) => accounts.list().find((each) => each.id === id)?.name ?? '';
+/** the default account, while it is still there */
+const defaultAccount = () => (accounts.has(settings.preferences.defaultAccount) ? settings.preferences.defaultAccount : MAIN_ACCOUNT);
+/** The account a trigger's run starts on: its own, else the automatons' one, else none (the default account, with its fallback). */
+function runAccount(own: string): { account?: string } {
+  const chosen = own || settings.preferences.automataAccount;
+  const id = chosen === 'main' ? MAIN_ACCOUNT : chosen;
+  return chosen && accounts.has(id) ? { account: id } : {};
+}
+const accountsList = (): AccountInfo[] => [
+  { ...(account ?? { loggedIn: false }), id: MAIN_ACCOUNT, name: '', quota: sessions.quotaOf(MAIN_ACCOUNT) },
+  ...accounts.list().map((each) => ({ ...(accountStates.get(each.id) ?? { loggedIn: false }), id: each.id, name: each.name, quota: sessions.quotaOf(each.id) })),
+];
+const broadcastAccounts = () => broadcast({ t: 'accounts', accounts: accountsList() });
+const accountEnv = (id: string) => ({ ...buildClaudeEnvironment(process.env, config.passthrough), ...accounts.env(id) });
+/** Reads again who each added account is signed in as. */
+async function checkAccounts() {
+  if (!claude) return;
+  await Promise.all(accounts.list().map(async ({ id }) => {
+    if (accountStates.get(id)?.busy) return;
+    accountStates.set(id, await readAccount(claude.path, accountEnv(id)) ?? { loggedIn: false });
+  }));
+  broadcastAccounts();
+}
+/** Signs an added account in or out (the browser opens for a sign-in), then reads it again. */
+async function signAccount(id: string, action: 'login' | 'logout') {
+  if (!claude || accountStates.get(id)?.busy) return;
+  accountStates.set(id, { ...(accountStates.get(id) ?? { loggedIn: false }), busy: action, failed: undefined });
+  broadcastAccounts();
+  let failed: string | undefined;
+  try {
+    await runAuth(claude.path, accountEnv(id), action);
+  } catch (error) {
+    failed = error instanceof Error ? error.message : String(error);
+  }
+  accountStates.set(id, { ...(await readAccount(claude.path, accountEnv(id)) ?? { loggedIn: false }), ...(failed ? { failed } : {}) });
+  broadcastAccounts();
+}
+
 const sessions = new SessionManager({
   config,
+  accounts: {
+    env: (id) => accounts.env(id), has: (id) => accounts.has(id), nameOf: (id) => accountName(id) || account?.email || 'main',
+    ids: () => accounts.list().map((each) => each.id), signedIn: (id) => (id ? accountStates.get(id)?.loggedIn : account?.loggedIn) === true,
+  },
+  accountFallback: () => settings.preferences.accountFallback,
+  defaultAccount,
+  onAccountQuota: () => broadcastAccounts(),
   spawnProcess: claude ? createProcessFactory(claude, buildClaudeEnvironment(process.env, config.passthrough)) : null,
   probeCatalog: claude ? createCatalogProbe(claude, buildClaudeEnvironment(process.env, config.passthrough)) : null,
   askAside: claude ? createAsideRunner(claude, buildClaudeEnvironment(process.env, config.passthrough)) : null,
@@ -305,7 +356,7 @@ const triggers = new Triggers({
     if (vaultElsewhere?.triggers[trigger.id]?.some((name) => !triggerKeys.names(trigger.id).includes(name))) throw new Error(st.triggers.keysElsewhere);
     try {
       const { session } = await startSession(
-        { cwd: trigger.cwd, text: prompt, name: trigger.name, ...(trigger.model ? { model: trigger.model } : {}), permissionMode: trigger.permissionMode },
+        { cwd: trigger.cwd, text: prompt, name: trigger.name, ...(trigger.model ? { model: trigger.model } : {}), permissionMode: trigger.permissionMode, ...runAccount(trigger.account) },
         { trigger: { id: trigger.id, name: trigger.name, ...(trigger.role ? { role: trigger.role } : {}) }, ...(trigger.role ? { role: trigger.role } : {}), allowedTools: trigger.allowedTools, restrict: trigger.restrict, remote: trigger.remote, caps: { cost: trigger.maxCost, minutes: trigger.maxMinutes }, ...(trigger.browser ? { accountsBrowser: trigger.browser } : {}) },
       );
       const keys = triggerKeys.entries(trigger.id);
@@ -366,7 +417,10 @@ async function applyPreferences(changes: Partial<typeof settings.preferences>) {
   const { roots, ...rest } = changes;
   const before = settings.preferences.claude;
   const accountsBefore = settings.preferences.accountsBrowser;
+  const defaultBefore = defaultAccount();
+  if (rest.defaultAccount !== undefined && !accounts.has(rest.defaultAccount)) delete rest.defaultAccount;
   await settings.update({ ...rest, ...(roots && !config.rootsLocked ? { roots } : {}) });
+  if (defaultAccount() !== defaultBefore) { const quota = sessions.getQuota(); if (quota) broadcast({ t: 'quota', quota }); }
   setServerLanguage(settings.preferences.language ?? 'fr');
   applyRoots();
   broadcast(preferencesMessage());
@@ -425,12 +479,14 @@ const mcpApi: OpenSpaceApi = {
     triggerKeys.drop(id);
     return true;
   },
-  startSession: async ({ cwd, prompt, name, model, permissionMode, role, remote }) => {
+  accounts: () => ({ list: accountsList(), defaultId: defaultAccount() }),
+  setAccount: (sessionId, account) => sessions.setAccount(sessionId, account),
+  startSession: async ({ cwd, prompt, name, model, permissionMode, role, remote, account }) => {
     const mode = permissionMode === undefined ? settings.preferences.permissionMode : isPermissionMode(permissionMode) ? permissionMode : null;
     if (!mode) throw new Error(st.triggers.errors.mode);
     if (role && !ROLE_NAME.test(role)) throw new Error(st.triggers.errors.role);
     try {
-      const { session } = await startSession({ cwd, text: prompt, permissionMode: mode, ...(name ? { name } : {}), ...(model || settings.preferences.model ? { model: model || settings.preferences.model } : {}) }, { ...(role ? { role } : {}), remote, spawned: true });
+      const { session } = await startSession({ cwd, text: prompt, permissionMode: mode, ...(account !== undefined ? { account } : {}), ...(name ? { name } : {}), ...(model || settings.preferences.model ? { model: model || settings.preferences.model } : {}) }, { ...(role ? { role } : {}), remote, spawned: true });
       return session;
     } catch (error) {
       if (error instanceof TrustNeeded) throw new Error(st.triggers.trustNeeded(error.cwd));
@@ -506,6 +562,7 @@ async function checkAccount(after?: { failed?: string }) {
   const changed = JSON.stringify(next) !== JSON.stringify(account);
   account = next;
   if (changed || after) broadcast({ t: 'claudeAccount', account: after?.failed ? { ...next, failed: after.failed } : next });
+  if (changed) broadcastAccounts();
 }
 // the conversations left alone long enough are compacted, one at a time (Preferences.idleCompact)
 setInterval(() => sessions.compactIdle(settings.preferences.idleCompact), 60_000).unref();
@@ -590,6 +647,8 @@ function onConnection(socket: WebSocket) {
   if (account) send({ t: 'claudeAccount', account });
   if (process.platform === 'win32') send({ t: 'terminals', choices: findTerminals() });
   if (!signing) checkAccount().catch((error: unknown) => log('cannot read the Claude Code account', error));
+  send({ t: 'accounts', accounts: accountsList() });
+  checkAccounts().catch((error: unknown) => log('cannot read the Claude accounts', error));
   readClaudeDefaults(os.homedir()).then((found) => {
     if (JSON.stringify(found) === JSON.stringify(claudeDefaults)) return;
     claudeDefaults = found;
@@ -744,6 +803,24 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       await checkAccount({ failed });
       break;
     }
+    case 'addAccount': {
+      if (!claude) break;
+      const added = await accounts.add(message.name);
+      await signAccount(added.id, 'login');
+      break;
+    }
+    case 'accountLogin': if (message.id && accounts.has(message.id)) await signAccount(message.id, 'login'); break;
+    case 'removeAccount': {
+      if (!message.id || !accounts.has(message.id)) break;
+      await signAccount(message.id, 'logout');
+      await accounts.remove(message.id);
+      accountStates.delete(message.id);
+      sessions.accountRemoved(message.id);
+      if (settings.preferences.defaultAccount === message.id) await applyPreferences({ defaultAccount: MAIN_ACCOUNT });
+      broadcastAccounts();
+      break;
+    }
+    case 'sessionAccount': sessions.setAccount(message.sessionId, message.account); break;
     case 'restartOutdated': if (installedClaude) sessions.releaseOutdated(installedClaude); break;
     case 'restartApp': if (appUpdate?.state === 'ready') appPort?.postMessage({ t: 'restart' }); break;
     case 'checkApp': if (appUpdate?.state !== 'downloading' && appUpdate?.state !== 'ready') appPort?.postMessage({ t: 'check' }); break;

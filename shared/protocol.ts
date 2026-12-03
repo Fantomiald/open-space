@@ -106,6 +106,17 @@ export interface ClaudeInfo { found: boolean; version?: string; path?: string }
  */
 export interface ClaudeAccount { loggedIn: boolean; email?: string; org?: string; plan?: string; via?: string; busy?: 'login' | 'logout'; failed?: string }
 
+/** The main account: Claude Code's own sign-in (no CLAUDE_CONFIG_DIR). */
+export const MAIN_ACCOUNT = '';
+/** an account's id: the main one's (empty), or the folder name of an added one */
+export const ACCOUNT_ID = /^[a-z0-9-]{0,24}$/;
+
+/**
+ * A Claude account the sessions can run on: the main one (id MAIN_ACCOUNT), or one added in Open Space, signed in in a
+ * Claude Code config folder of its own whose other files are the main one's (server/accounts.ts). `quota`: its last usage.
+ */
+export interface AccountInfo extends ClaudeAccount { id: string; name: string; quota: Quota | null }
+
 /**
  * Where the Mac app is with a new Open Space: looking for one when asked (`checking`, then `upToDate` or `failed`),
  * downloading the one found (`percent` 0 to 100), then ready to install by restarting the app.
@@ -395,6 +406,8 @@ export interface SessionInfo {
   suggestion?: string;
   /** the browser of the user's accounts it uses, chosen for it in its Browser view; absent: the one of the settings */
   accountsBrowser?: AccountsBrowser;
+  /** the Claude account it runs on (AccountInfo.id); absent: the main one */
+  account?: string;
   /** it works on a branch of its own, in a worktree */
   worktree?: WorktreeInfo;
   /**
@@ -506,6 +519,8 @@ export interface SessionOptions {
   resumeId?: string;
   /** on a branch of its own, from `base` (the main checkout's branch when left out), in a worktree of the folder's repository */
   isolate?: { base?: string };
+  /** the Claude account it runs on; absent: Preferences.defaultAccount */
+  account?: string;
 }
 
 /** A Claude Code conversation found on disk for a folder, that a new session can go on with. updatedAt: ms. */
@@ -598,6 +613,12 @@ export interface Preferences {
   isolate: IsolateMode;
   /** where the sessions of trusted folders reach the user's signed-in accounts (see AccountsBrowser) */
   accountsBrowser: AccountsBrowser;
+  /** when an account is at its usage limit, new sessions and the sessions it stopped go on on another signed-in account */
+  accountFallback: boolean;
+  /** the Claude account the automatons' runs use when theirs is not set: an account id, 'main', or '' for defaultAccount */
+  automataAccount: string;
+  /** the Claude account new sessions run on (AccountInfo.id, MAIN_ACCOUNT: the main one) */
+  defaultAccount: string;
   /** the dashboards of mods (shared/dashboards.ts); absent until the first one is made */
   dashboards?: Dashboard[];
   automataPaused: boolean;
@@ -737,6 +758,14 @@ export type ClientMessage =
   | { t: 'updateClaude' }
   /** runs `claude auth login` (it opens the browser) or `claude auth logout`; the answer comes as claudeAccount */
   | { t: 'claudeLogin' }
+  /** adds a Claude account under this name and signs it in (the browser opens); the answer comes as accounts */
+  | { t: 'addAccount'; name: string }
+  /** signs an added account in again */
+  | { t: 'accountLogin'; id: string }
+  /** signs an added account out and forgets it; its sessions go back to the main one */
+  | { t: 'removeAccount'; id: string }
+  /** the session goes on on another account: its process restarts with it, the conversation goes on */
+  | { t: 'sessionAccount'; sessionId: string; account: string }
   | { t: 'claudeLogout' }
   /** releases the waiting sessions that run an older Claude Code than the one installed */
   | { t: 'restartOutdated' }
@@ -878,6 +907,7 @@ export type ServerMessage =
   | { t: 'claude'; claude: ClaudeInfo }
   | { t: 'claudeUpdate'; update: ClaudeUpdate }
   | { t: 'claudeAccount'; account: ClaudeAccount }
+  | { t: 'accounts'; accounts: AccountInfo[] }
   /** where the Mac app is with a new Open Space (only when the bridge runs inside it) */
   | { t: 'appUpdate'; update: AppUpdate }
   | { t: 'changes'; sessionId: string; changes: SessionChanges }

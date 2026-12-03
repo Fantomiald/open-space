@@ -59,6 +59,7 @@ export const automata = {
       claudeMdOff: 'CLAUDE.md non chargés', claudeMdOffHint: 'Un chemin absolu ou un motif par ligne : des consignes dont ses runs n’ont pas besoin.',
       memoryOff: 'Mémoire auto coupée', memoryOffHint: 'Ses runs partent sans la mémoire automatique de Claude Code.',
       browser: 'Navigateur pour tes comptes', browserHint: 'Là où ses runs vont sur tes comptes connectés. « Mon Chrome » passe par l’extension Claude in Chrome : Chrome doit être ouvert à l’heure du run.', browserDefault: (label: string) => `Comme les réglages (${label})`, browsers: { shared: 'Navigateur partagé', chrome: 'Mon Chrome' },
+      accountHint: 'Le compte Claude sur lequel tournent ses runs.', accountDefault: 'Comme les réglages (Réglages > Comptes)',
       maxCost: 'Plafond de coût ($)', maxCostHint: 'Le run s’arrête une fois cette somme dépensée, estimée au prix public. Vide : pas de plafond.',
       maxMinutes: 'Plafond de temps (min)', maxMinutesHint: 'Le run s’arrête au bout de ces minutes. Vide : pas de plafond.',
       noCap: 'Aucun',
