@@ -6,6 +6,7 @@ import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { addTile, cellsOf, columnWidth, DASHBOARD_GAP, gridHeight, moveTile, removeTile, resizeTile, stacked, tileBox } from '../../shared/dashboard-grid.ts';
 import { MOD_HEAD } from '../state/mods.ts';
+import { useCan, useCanSet, useIsDevice } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { boxVariables } from './boxes.ts';
 import { DASHBOARDS_BAR } from './Header.tsx';
@@ -40,6 +41,8 @@ export function Dashboards() {
   const words = t.mods.dashboards;
   const saved = useSessions((s) => s.preferences.dashboards ?? NO_DASHBOARDS);
   const setPreferences = useSessions((s) => s.setPreferences);
+  // a linked phone shows the dashboards as they are: making and arranging them is the computer's (server/device-scope.ts)
+  const edits = useCanSet('dashboards');
   // what was just changed here, shown until the server sends the settings back with it
   const [pending, setPending] = useState<Dashboard[] | null>(null);
   // the server's copy arrived: it is the one shown again
@@ -85,16 +88,16 @@ export function Dashboards() {
             {dashboards.map((each) => (each.id === shown?.id && renaming ? (
               <NameField key={each.id} name={each.name} onDone={rename} />
             ) : (
-              <button key={each.id} type="button" role="tab" aria-selected={each.id === shown?.id} data-news={(each.id !== shown?.id && hasNews(each, unread)) || undefined} title={each.id !== shown?.id && hasNews(each, unread) ? words.tabNews(each.name || words.firstName) : undefined} onClick={() => choose(each.id)} onDoubleClick={() => { choose(each.id); setRenaming(true); }}>
+              <button key={each.id} type="button" role="tab" aria-selected={each.id === shown?.id} data-news={(each.id !== shown?.id && hasNews(each, unread)) || undefined} title={each.id !== shown?.id && hasNews(each, unread) ? words.tabNews(each.name || words.firstName) : undefined} onClick={() => choose(each.id)} onDoubleClick={() => { if (!edits) return; choose(each.id); setRenaming(true); }}>
                 {each.name || words.firstName}
               </button>
             )))}
           </div>
         )}
-        {dashboards.length < MAX_DASHBOARDS && (
+        {edits && dashboards.length < MAX_DASHBOARDS && (
           <button type="button" className="cp-icon-button" data-variant="outlined" aria-label={words.create} title={words.create} onClick={create}><PlusIcon /></button>
         )}
-        {shown && (
+        {edits && shown && (
           <ActionMenu
             trigger={{ label: words.more, icon: <SettingsIcon /> }}
             items={[
@@ -103,8 +106,8 @@ export function Dashboards() {
             ]}
           />
         )}
-        <span className="cp-dashboards__spacer" />
-        <AddMod placed={shown?.tiles ?? []} onAdd={change} />
+        {edits && <span className="cp-dashboards__spacer" />}
+        {edits && <AddMod placed={shown?.tiles ?? []} onAdd={change} />}
       </>, bar)}
       <Grid key={shown?.id ?? 'none'} tiles={shown?.tiles ?? []} onChange={change} />
       {removing && shown && (
@@ -165,6 +168,8 @@ function AddMod({ placed, onAdd }: { placed: readonly DashboardTile[]; onAdd: (t
 function Grid({ tiles, onChange }: { tiles: DashboardTile[]; onChange: (tiles: DashboardTile[]) => void }) {
   const words = t.mods.dashboards;
   const mods = useSessions((s) => s.mods);
+  // a linked phone neither makes mods nor lays them out: it is told where that is done
+  const onDevice = useIsDevice();
   const grid = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   // the empty grid and the filled one are two elements: the one shown is watched
@@ -237,7 +242,7 @@ function Grid({ tiles, onChange }: { tiles: DashboardTile[]; onChange: (tiles: D
     return (
       <div className="cp-dashboards__grid cp-dashboards__empty" ref={grid}>
         <p className="cp-dashboards__empty-title">{words.empty}</p>
-        <p>{mods?.length ? words.emptyText : words.noMods}</p>
+        <p>{onDevice ? (mods?.length ? words.placedFromComputer : t.mods.fromComputer) : mods?.length ? words.emptyText : words.noMods}</p>
       </div>
     );
   }
@@ -285,6 +290,8 @@ function Tile({ mod, box, carried, narrow, order, onPress, onFollow, onDrop, onT
   const fitted = narrow && !!fit;
   const style = { ...boxVariables(box), ...(narrow && { order }), ...(fitted && { '--fit': `${fit}px` }) } as CSSProperties;
   const openModSettings = useSessions((s) => s.openModSettings);
+  const configures = useCan('configureMod');
+  const edits = useCanSet('dashboards');
   const writer = useSessions((s) => Object.values(s.sessions).find((session) => session.cwd === mod.folder));
   const show = useSessions((s) => s.show);
   const Icon = MOD_ICONS[mod.icon];
@@ -300,8 +307,8 @@ function Tile({ mod, box, carried, narrow, order, onPress, onFollow, onDrop, onT
         {fresh && <span className="cp-dashboards__news" role="img" aria-label={words.unread} title={words.unread} />}
         <div className="cp-detail__controls">
           {!mod.draft && <button type="button" className="cp-icon-button" data-variant="outlined" aria-label={words.reload} title={refreshTitle} aria-busy={refreshing || undefined} onClick={refreshNow}><RefreshIcon /></button>}
-          <button type="button" className="cp-icon-button" data-variant="outlined" aria-label={words.settings} title={words.settingsTitle(mod.name)} onClick={() => openModSettings(mod.id)}><SettingsIcon /></button>
-          <button type="button" className="cp-icon-button" data-variant="outlined" aria-label={words.dashboards.takeOff} title={words.dashboards.takeOffTitle(mod.name)} onClick={onTakeOff}><CloseIcon /></button>
+          {configures && <button type="button" className="cp-icon-button" data-variant="outlined" aria-label={words.settings} title={words.settingsTitle(mod.name)} onClick={() => openModSettings(mod.id)}><SettingsIcon /></button>}
+          {edits && <button type="button" className="cp-icon-button" data-variant="outlined" aria-label={words.dashboards.takeOff} title={words.dashboards.takeOffTitle(mod.name)} onClick={onTakeOff}><CloseIcon /></button>}
         </div>
       </header>
       {mod.draft ? (

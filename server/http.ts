@@ -1,5 +1,7 @@
-// The web side of the bridge: serves the compiled UI, the /pair link that authorises a browser, and upgrades /ws to a
-// WebSocket. Every request goes through the Host check; the WebSocket also needs the Origin and the session cookie.
+// The web side of the bridge: serves the compiled UI, the /pair link that authorises a browser of this computer, the
+// /link page and endpoints that link a phone (server/devices.ts), and upgrades /ws to a WebSocket. Every request goes
+// through the Host check; the WebSocket also needs the Origin and a cookie good under that Host (security.ts principalOf),
+// and a device's its proof.
 import { createReadStream, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import http from 'node:http';
@@ -11,19 +13,25 @@ import { SPOTIFY_ARTWORK } from '../shared/music.ts';
 import { relativePath } from './messages.ts';
 import { resolveInside } from './paths.ts';
 import { MAX_UPLOAD_BYTES, saveUpload, uploadPath } from './uploads.ts';
-import { checkUpgrade, hasSessionCookie, hostAllowed, parseRequestUrl, phoneModsHost, secretsMatch, sessionCookie, type AccessPolicy } from './security.ts';
+import { principalOf, checkUpgrade, clearedSessionCookie, clientAddress, deviceCookie, hasSessionCookie, hostAllowed, hostKind, originAllowed, parseRequestUrl, phoneModsHost, secretsMatch, sessionCookie, viaOf, type AccessPolicy, type DeviceOf, type Principal } from './security.ts';
+import type { DevicePermissions, DeviceVia } from '../shared/devices.ts';
+import { parseClaimInput, parseLinkInput, type ClaimOutcome, type LinkInput, type LinkOutcome } from './devices.ts';
+import { ID_PATTERN } from '../shared/push.ts';
+import { parsePushSubscription, type PushSubscription } from './push.ts';
+import { isJson } from './json.ts';
 import { browserId } from '../shared/browser.ts';
 import { isModId, PHONE_MODS_PORT } from '../shared/mods.ts';
 import { TESTERS } from './browser.ts';
 import { MAX_HOOK_BODY, type TriggerRunOutcome } from '../shared/triggers.ts';
 import { MAX_MCP_BODY, type Caller } from './mcp.ts';
+import { MANIFEST, SERVICE_WORKER } from '../shared/pwa.ts';
 
 /** The file types served: the compiled UI's, and what sessions send or publish. */
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.mp3': 'audio/mpeg', '.wav': 'audio/wav',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
-  '.json': 'application/json', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime',
+  '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime',
 };
 
 export interface WebServerOptions {
@@ -38,9 +46,28 @@ export interface WebServerOptions {
   /** dev mode: the UI is served by Vite, the bridge only answers /ws */
   dev: boolean;
   devPort: number;
-  onConnection: (socket: WebSocket) => void;
+  /** a WebSocket let in: who it is (a browser of this computer, or a device) and where it comes from */
+  onConnection: (socket: WebSocket, caller: Principal, address: string) => void;
+  /** the linked devices (server/devices.ts): their cookies and proofs, and the pairing endpoints */
+  devices?: {
+    /** the device a device cookie's value is good for, if it was linked the way the request came */
+    authenticate: DeviceOf;
+    challenge: (deviceId: string) => string;
+    proofValid: (deviceId: string, proof: string | null) => boolean;
+    /** whether an offer is open through that access: without one, /link answers 404 at once */
+    offerOpen: (via: DeviceVia) => boolean;
+    /** a request on the open offer, through that access; null: a body that is not one, counted as a wrong try */
+    link: (input: LinkInput | null, via: DeviceVia) => Promise<LinkOutcome>;
+    claim: (requestId: string, code: string, via: DeviceVia) => ClaimOutcome;
+    /** "Refuser" on a notification: denies that request if it still waits and is a permission; false otherwise (never allows anything) */
+    deny: (deviceId: string, sessionId: string, requestId: string, address: string) => boolean;
+    /** the device's service worker got a new subscription from its push service (pushsubscriptionchange), or none */
+    resubscribe: (deviceId: string, subscription: PushSubscription | null) => void;
+  };
   /** the real path of a file of a session's folder (see files.ts), previewed by its explorer under /files/ */
   sessionFile?: (sessionId: string, relative: string) => string | null;
+  /** what Settings > Devices lets the phones do now (Preferences.devicePermissions): a device reads /files/ only with `files` */
+  devicePermissions?: () => DevicePermissions;
   log: (message: string, error?: unknown) => void;
   /** the sessions' browsers (see browser.ts) */
   /** what a session's os-secret asks for (server/secrets.ts), behind its key */
@@ -117,6 +144,14 @@ const modCsp = (framers: string) => [
 /** Where a mod's page is served: <mod>.localhost on the mods port (any *.localhost reaches the loopback). */
 const MOD_HOST = /^([a-z0-9][a-z0-9-]{0,39})\.localhost:(\d+)$/;
 const SVG_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:";
+
+/** The /link page (src/link/): its own script and style, its own endpoints, the installed app's manifest, nothing else. */
+const LINK_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+/** What the /link endpoints take: a few short fields. */
+const MAX_LINK_BODY = 4096;
+/** POST /device/deny: the proof, a session and its request, nothing else (never a decision: it can only deny). */
+const DENY_KEYS = ['proof', 'requestId', 'sessionId'];
+/** POST /link: a few tries a minute, every phone together; /link/claim is asked every 1.5 s while the desktop decides. */
 /** What claude.ai wraps a published page in (the page starts with its own <title> and <style>, without <html> nor <head>). */
 const PAGE_SKELETON = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
   + '<style>:root{color-scheme:light}body{margin:0;font:14px system-ui,-apple-system,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>';
@@ -147,6 +182,10 @@ function mcpCaller(mcp: McpOptions, parts: readonly string[]): Caller | null {
 
 export function createWebServer(options: WebServerOptions) {
   const { policy, distDir, soundsDir, attachmentsDir, uploadsDir, dev, devPort, log } = options;
+  const deviceOf: DeviceOf = (cookie, via) => options.devices?.authenticate(cookie, via) ?? null;
+  /** a browser of this computer with the master cookie, or a linked device under the phone's name (security.ts principalOf) */
+  const principalOfRequest = (req: http.IncomingMessage) => principalOf(policy, req, deviceOf);
+  const authorised = (req: http.IncomingMessage) => principalOfRequest(req) !== null;
   // the WebSocket under each name the page may be opened by (wss for the phone's https): Safari does not count it as 'self'
   const appCsp = () => [
     "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", `img-src 'self' data: blob: ${SPOTIFY_ARTWORK}`,
@@ -179,13 +218,15 @@ export function createWebServer(options: WebServerOptions) {
   }
 
   /**
-   * /pair?secret=... sets the session cookie and goes back to the app (the link printed at startup, opened by `npm start`).
+   * /pair?secret=... sets the session cookie and goes back to the app (the link printed at startup, opened by `npm start`),
+   * under this computer's own names only: under the phone's, a device is linked from Settings > Devices (/link).
    * /pair alone tells the page whether this browser is authorised (204) or not (401), so it can explain a refused WebSocket.
    */
   function pair(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
     const headers = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
     const secret = url.searchParams.get('secret');
-    if (secret === null) { res.writeHead(hasSessionCookie(policy, req) ? 204 : 401, headers).end(); return; }
+    if (secret === null) { res.writeHead(authorised(req) ? 204 : 401, headers).end(); return; }
+    if (hostKind(policy, req) !== 'local') { res.writeHead(403, headers).end('This link only works on the computer itself. Link a phone from Settings > Devices.'); return; }
     if (!secretsMatch(policy.secret, secret)) { res.writeHead(403, headers).end('Invalid authorisation link.'); return; }
     res.writeHead(303, { ...headers, 'Set-Cookie': sessionCookie(policy.secret), Location: '/' }).end();
   }
@@ -197,8 +238,7 @@ export function createWebServer(options: WebServerOptions) {
    */
   async function upload(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
     if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }).end(); return; }
-    const origin = req.headers.origin;
-    if (typeof origin !== 'string' || !policy.allowedOrigins.has(origin) || !hasSessionCookie(policy, req)) { res.writeHead(403).end(); return; }
+    if (!originAllowed(policy, req) || !authorised(req)) { res.writeHead(403).end(); return; }
     const declared = Number(req.headers['content-length']);
     if (!Number.isFinite(declared) || declared > MAX_UPLOAD_BYTES) { res.writeHead(413).end(); req.resume(); return; }
     const chunks: Buffer[] = [];
@@ -260,7 +300,7 @@ export function createWebServer(options: WebServerOptions) {
     const browser = options.browser;
     if (!browser || req.method !== 'GET' || !/^[\w-]{1,100}$/.test(sessionId) || !browser.known(sessionId)) { res.writeHead(404).end(); return; }
     if (kind === 'view' && !key) {
-      if (!hasSessionCookie(policy, req)) { res.writeHead(401).end(); return; }
+      if (!authorised(req)) { res.writeHead(401).end(); return; }
       const lane = Number(url.searchParams.get('lane') ?? 0);
       await browser.watch(sessionId, Number.isInteger(lane) && lane >= 0 && lane < 100 ? lane : 0, res);
       return;
@@ -392,6 +432,91 @@ export function createWebServer(options: WebServerOptions) {
     await serveFile(file, res, { 'Cache-Control': 'no-store', ...(file.endsWith('.svg') ? { 'Content-Security-Policy': SVG_CSP } : {}) });
   }
 
+  const sendJson = (res: http.ServerResponse, status: number, json: unknown, headers: http.OutgoingHttpHeaders = {}) => {
+    const payload = JSON.stringify(json);
+    res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload), 'Cache-Control': 'no-store', ...headers }).end(payload);
+  };
+
+  /**
+   * The phone linking itself (server/devices.ts), under the phone's Tailscale name only and from the /link page only
+   * (its Origin):
+   * GET /link, the page (no cookie needed); POST /link, its request on the offer scanned; POST /link/claim, asked until
+   * the desktop decides, which hands it its device cookie; POST /device/challenge, the nonce a linked device signs
+   * before each WebSocket. Bodies are short JSON, checked field by field (devices.ts parseLinkInput), wrong tries counted per offer (5 cancel it), a request's claims bounded.
+   */
+  /** A short JSON body (MAX_LINK_BODY): null when it is none (not JSON, another type), undefined once answered (too long). */
+  async function readJson(req: http.IncomingMessage, res: http.ServerResponse): Promise<unknown> {
+    const json = String(req.headers['content-type']).startsWith('application/json') && Number(req.headers['content-length'] ?? 0) <= MAX_LINK_BODY;
+    let body: string | null = '';
+    if (json) body = await readBody(req, res, MAX_LINK_BODY);
+    else req.resume();
+    if (body === null) return undefined;
+    try { return JSON.parse(body); } catch { return null; }
+  }
+
+  async function serveLink(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
+    const headers = { 'Referrer-Policy': 'no-referrer' };
+    if (url.pathname === '/link' && (req.method === 'GET' || req.method === 'HEAD')) {
+      const page = dev ? null : resolveInside(distDir, 'link.html');
+      if (!page || !statSync(page).isFile()) { res.writeHead(404).end(); return; }
+      await serveFile(page, res, { ...headers, 'Cache-Control': 'no-cache', 'Content-Security-Policy': LINK_CSP, 'X-Frame-Options': 'DENY' });
+      return;
+    }
+    const devices = options.devices;
+    const via = viaOf(hostKind(policy, req));
+    if (!devices || req.method !== 'POST' || !via) { res.writeHead(404).end(); req.resume(); return; }
+    if (!originAllowed(policy, req)) { res.writeHead(403).end(); req.resume(); return; }
+    if (url.pathname === '/device/challenge') {
+      req.resume();
+      const caller = principalOfRequest(req);
+      if (caller?.kind !== 'device') { res.writeHead(401, headers).end(); return; }
+      sendJson(res, 200, { nonce: devices.challenge(caller.deviceId) }, headers);
+      return;
+    }
+    if (url.pathname === '/device/deny' || url.pathname === '/device/push') {
+      // a linked device's service worker, which has no WebSocket: its cookie first (a stranger learns nothing more), then
+      // a nonce it was just given, signed by its key, as before a WebSocket
+      const caller = principalOfRequest(req);
+      if (caller?.kind !== 'device') { res.writeHead(401, headers).end(); req.resume(); return; }
+      const raw = await readJson(req, res);
+      if (raw === undefined) return;
+      if (!isJson(raw) || !devices.proofValid(caller.deviceId, typeof raw.proof === 'string' ? raw.proof : null)) { res.writeHead(401, headers).end(); return; }
+      if (url.pathname === '/device/push') {
+        const subscription = raw.subscription === null ? null : parsePushSubscription(raw.subscription);
+        if (Object.keys(raw).length !== 2 || (raw.subscription !== null && !subscription)) { res.writeHead(400, headers).end(); return; }
+        devices.resubscribe(caller.deviceId, subscription);
+        res.writeHead(204, headers).end();
+        return;
+      }
+      const { sessionId, requestId } = raw;
+      const shaped = Object.keys(raw).sort().join() === DENY_KEYS.join() && typeof sessionId === 'string' && ID_PATTERN.test(sessionId) && typeof requestId === 'string' && ID_PATTERN.test(requestId);
+      if (!shaped) { res.writeHead(400, headers).end(); return; }
+      res.writeHead(devices.deny(caller.deviceId, sessionId, requestId, clientAddress(policy, req)) ? 204 : 409, headers).end();
+      return;
+    }
+    if (url.pathname !== '/link' && url.pathname !== '/link/claim') { res.writeHead(404).end(); req.resume(); return; }
+    // no offer open: nothing to try, nothing counted (the tries are counted per offer, devices.ts link)
+    if (url.pathname === '/link' && !devices.offerOpen(via)) { res.writeHead(404, headers).end(); req.resume(); return; }
+    const raw = await readJson(req, res);
+    if (raw === undefined) return;
+    if (url.pathname === '/link') {
+      // a malformed body is a wrong try on the open offer too
+      const outcome = await devices.link(parseLinkInput(raw), via);
+      if (outcome.kind === 'requested') sendJson(res, 200, { requestId: outcome.requestId }, headers);
+      else if (outcome.kind === 'closed') res.writeHead(404, headers).end();
+      else sendJson(res, 403, { reason: outcome.kind }, headers);
+      return;
+    }
+    const input = parseClaimInput(raw);
+    if (!input) { res.writeHead(400, headers).end(); return; }
+    const outcome = devices.claim(input.requestId, input.code, via);
+    if (outcome.kind === 'pending') sendJson(res, 202, { pending: true }, headers);
+    else if (outcome.kind === 'busy') res.writeHead(429, { ...headers, 'Retry-After': '60' }).end();
+    // the master cookie an older link gave this phone goes: it is no longer good here
+    else if (outcome.kind === 'linked') sendJson(res, 200, { linked: true }, { ...headers, 'Set-Cookie': [deviceCookie(outcome.cookie), clearedSessionCookie] });
+    else sendJson(res, 403, { reason: outcome.kind }, headers);
+  }
+
   async function route(req: http.IncomingMessage, res: http.ServerResponse) {
     const url = parseRequestUrl(req.url);
     // a webhook comes through the user's tunnel, under another Host (see serveHook)
@@ -400,11 +525,12 @@ export function createWebServer(options: WebServerOptions) {
     if (!url) { res.writeHead(400).end('Bad request.'); return; }
     if (url.pathname.startsWith('/mcp/')) { await serveMcp(req, res, url); return; }
     if (url.pathname === '/pair') { pair(req, res, url); return; }
+    if (url.pathname === '/link' || url.pathname === '/link/claim' || url.pathname.startsWith('/device/')) { await serveLink(req, res, url); return; }
     if (url.pathname === '/upload') { await upload(req, res, url); return; }
     if (url.pathname.startsWith('/attachments/')) {
       // the user's screenshots: only for a browser holding the session cookie, named by content so cached for good
       const name = url.pathname.slice('/attachments/'.length);
-      if (!hasSessionCookie(policy, req)) { res.writeHead(401).end(); return; }
+      if (!authorised(req)) { res.writeHead(401).end(); return; }
       const stored = ATTACHMENT_NAME.test(name) ? resolveInside(attachmentsDir, name) : null;
       if (!stored || !statSync(stored).isFile()) { res.writeHead(404).end(); return; }
       const title = (url.searchParams.get('name') ?? name).replace(/[^\w.\- ]/g, '_').slice(0, 120) || name;
@@ -428,7 +554,7 @@ export function createWebServer(options: WebServerOptions) {
     }
     if (url.pathname.startsWith('/uploads/')) {
       // a file the user sent, shown in their message: a picture, a PDF, a video or a sound played, a text read, anything else downloaded
-      if (!hasSessionCookie(policy, req)) { res.writeHead(401).end(); return; }
+      if (!authorised(req)) { res.writeHead(401).end(); return; }
       let id = '';
       try { id = decodeURIComponent(url.pathname.slice('/uploads/'.length)); } catch { /* a bad escape: not found */ }
       const file = uploadPath(uploadsDir, id);
@@ -442,7 +568,10 @@ export function createWebServer(options: WebServerOptions) {
     }
     if (url.pathname.startsWith('/files/')) {
       // a picture, a PDF, a video or a sound of a session's folder, previewed by its explorer: /files/<session>/<path>
-      if (!hasSessionCookie(policy, req)) { res.writeHead(401).end(); return; }
+      const caller = principalOfRequest(req);
+      if (!caller) { res.writeHead(401).end(); return; }
+      // a phone, while the desktop does not let phones read the files (asked again on each request)
+      if (caller.kind === 'device' && !options.devicePermissions?.().files) { res.writeHead(404).end(); return; }
       let relative: string | null = null, sessionId = '';
       try {
         const [id = '', ...names] = url.pathname.slice('/files/'.length).split('/').map(decodeURIComponent);
@@ -472,8 +601,20 @@ export function createWebServer(options: WebServerOptions) {
     const real = resolveInside(distDir, `.${pathname}`);
     const file = real && statSync(real).isFile() ? real : path.join(distDir, 'index.html');
     const ext = path.extname(file);
+    // the installed app's worker and manifest (shared/pwa.ts): for a browser that may open the app (the page asks them
+    // with its cookie), asked again each time so a new build reaches the phone; never the shell in their place
+    const pwaFile = pathname === SERVICE_WORKER || pathname === MANIFEST;
+    if (pwaFile && !authorised(req)) { res.writeHead(401, { 'Cache-Control': 'no-store' }).end(); return; }
+    if (pwaFile && file !== real) { res.writeHead(404).end(); return; }
+    // under the phone's names, a page without a device's cookie goes to /link, which says how to link it; one that
+    // holds the master cookie was authorised by the old /pair link, which no longer works there: it is told so
+    if (ext === '.html' && viaOf(hostKind(policy, req)) && !authorised(req)) {
+      const old = hasSessionCookie(policy, req);
+      res.writeHead(303, { Location: old ? '/link?reason=old' : '/link', 'Cache-Control': 'no-store', ...(old ? { 'Set-Cookie': clearedSessionCookie } : {}) }).end();
+      return;
+    }
     await serveFile(file, res, {
-      'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600',
+      'Cache-Control': ext === '.html' || pwaFile ? 'no-cache' : 'public, max-age=3600',
       ...(ext === '.html' ? { 'Content-Security-Policy': appCsp(), 'Referrer-Policy': 'no-referrer' } : {}),
     });
   }
@@ -539,12 +680,15 @@ export function createWebServer(options: WebServerOptions) {
       });
       return;
     }
-    if (url?.pathname !== '/ws' || checkUpgrade(policy, req) !== 'ok') {
+    const { decision, caller } = url?.pathname === '/ws' ? checkUpgrade(policy, req, deviceOf) : { decision: 'bad-host', caller: null };
+    // a device's cookie is not enough: the nonce it was just given, signed by the key its browser keeps (devices.ts)
+    const proved = caller?.kind !== 'device' || !!options.devices?.proofValid(caller.deviceId, url?.searchParams.get('proof') ?? null);
+    if (decision !== 'ok' || !caller || !proved) {
       socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
       socket.destroy();
       return;
     }
-    wss.handleUpgrade(req, socket, head, (ws) => options.onConnection(ws));
+    wss.handleUpgrade(req, socket, head, (ws) => options.onConnection(ws, caller, clientAddress(policy, req)));
   });
   // a malformed request or a reset socket must never take the bridge down
   server.on('clientError', (_error, socket) => { socket.destroy(); });

@@ -8,6 +8,7 @@ import { useSessions } from '../state/sessions.ts';
 import { AlertIcon, BackIcon, KeyIcon, MOD_ICONS, ModsIcon, PencilIcon, PlayIcon, RefreshIcon, RemoveIcon, SendIcon, SettingsIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { SecretRows } from './SecretPrompt.tsx';
+import { useCan } from './useCan.ts';
 
 const NO_MODS: ModInfo[] = [];
 
@@ -46,6 +47,8 @@ function ModsContent() {
   const mods = useSessions((s) => s.mods) ?? NO_MODS;
   const { openModsPanel } = useSessions.getState();
   const [request, setRequest] = useState('');
+  // a linked phone opens the mods, never makes nor changes one (server/device-scope.ts)
+  const creates = useCan('createMod');
   const words = t.mods;
   const close = () => openModsPanel(false);
   const submit = (event: FormEvent) => {
@@ -54,7 +57,7 @@ function ModsContent() {
   };
   return (
     <div className="cp-mods__list">
-      <form className="cp-mods__new" onSubmit={submit}>
+      {creates && <form className="cp-mods__new" onSubmit={submit}>
         <label className="cp-mods__heading" htmlFor="cp-mods-request">{words.newHeading}</label>
         <div className="cp-mods__field">
           <input id="cp-mods-request" className="cp-mods__input" value={request} maxLength={MAX_MOD_REQUEST} placeholder={words.newPlaceholder} onChange={(event) => setRequest(event.target.value)} autoComplete="off" />
@@ -66,8 +69,10 @@ function ModsContent() {
           </div>
         )}
         <p className="cp-mods__hint">{words.newHint}</p>
-      </form>
-      {mods.length === 0 ? <p className="cp-mods__none">{words.none}</p> : (
+      </form>}
+      {/* a linked phone is told where mods are made, in place of the field that makes one */}
+      {!creates && <p className="cp-mods__none">{words.fromComputer}</p>}
+      {mods.length === 0 ? creates && <p className="cp-mods__none">{words.none}</p> : (
         <ul className="cp-mods__grid">
           {mods.map((mod) => <ModCard key={mod.id} mod={mod} />)}
         </ul>
@@ -83,6 +88,8 @@ function ModCard({ mod }: { mod: ModInfo }) {
   const isOpen = useSessions((s) => s.openMods.includes(mod.id));
   const { openMod, closeMod, deleteMod, openModSettings } = useSessions.getState();
   const [removing, setRemoving] = useState(false);
+  const configures = useCan('configureMod');
+  const removes = useCan('deleteMod');
   const words = t.mods;
   const Icon = MOD_ICONS[mod.icon];
   const chip = mod.draft ? <span className="cp-mods__chip">{words.draft}</span>
@@ -97,8 +104,8 @@ function ModCard({ mod }: { mod: ModInfo }) {
       <span className="cp-mods__foot">
         {chip}
         <span className="cp-mods__actions">
-          <button type="button" className="cp-icon-button" data-size="small" aria-label={words.settings} title={words.settingsTitle(mod.name)} onClick={() => openModSettings(mod.id)}><SettingsIcon /></button>
-          {removing
+          {configures && <button type="button" className="cp-icon-button" data-size="small" aria-label={words.settings} title={words.settingsTitle(mod.name)} onClick={() => openModSettings(mod.id)}><SettingsIcon /></button>}
+          {!removes ? null : removing
             ? <button type="button" className="cp-button cp-mods__confirm" onClick={() => deleteMod(mod.id)}>{words.confirmRemove}</button>
             : <button type="button" className="cp-icon-button" data-size="small" aria-label={words.remove} title={words.removeTitle(mod.name)} onClick={() => setRemoving(true)}><RemoveIcon /></button>}
         </span>

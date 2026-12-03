@@ -6,6 +6,7 @@ import { IS_WINDOWS, shortcut } from '../lib/platform.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { EMPTY_EXPLORER, fileKind, parentOf, previewOf, previewUrl, treeRows, useFiles, type FileKind, type OpenFile, type Preview, type TreeRow } from '../state/files.ts';
 import { useSessions } from '../state/sessions.ts';
+import { useCan } from './useCan.ts';
 import {
   AlertIcon, BackIcon, ChevronDownIcon, ChevronRightIcon, CodeIcon, PreviewIcon, RevealIcon, FileArchiveIcon, FileAudioIcon, FileCodeIcon, FileConfigIcon, FileDataIcon, FileIcon, FileImageIcon, FileLockIcon,
   FileTableIcon, FileTextIcon, FileVideoIcon, FolderIcon, FolderOpenIcon, NewFileIcon, NewFolderIcon, PencilIcon, RefreshIcon, RemoveIcon, SaveIcon,
@@ -102,6 +103,8 @@ function Placeholder() {
 
 function FileTree({ session, rows, listed, expanded, openPath, dirty, onOpened }: { session: SessionInfo; rows: TreeRow[]; listed: boolean; expanded: string[]; openPath: string | null; dirty: string | null; onOpened: () => void }) {
   const { toggle, open, act, refresh } = useFiles.getState();
+  // a linked phone reads the files, it never makes, renames nor deletes one (server/device-scope.ts)
+  const writes = useCan('fileAction');
   const [naming, setNaming] = useState<Naming | null>(null);
   const [removing, setRemoving] = useState<TreeRow | null>(null);
   const list = useRef<HTMLUListElement>(null);
@@ -128,8 +131,8 @@ function FileTree({ session, rows, listed, expanded, openPath, dirty, onOpened }
       case 'End': go(rows.at(-1)); break;
       case 'ArrowRight': if (row.folder && !unfolded) { event.preventDefault(); toggle(session.id, row.path); } else if (unfolded) go(rows[index + 1]); break;
       case 'ArrowLeft': if (unfolded) { event.preventDefault(); toggle(session.id, row.path); } else go(rows.find((each) => each.path === parentOf(row.path))); break;
-      case 'F2': event.preventDefault(); setNaming({ kind: 'rename', path: row.path, name: row.name }); break;
-      case 'Delete': case 'Backspace': if (event.key === 'Delete' || event.metaKey) { event.preventDefault(); setRemoving(row); } break;
+      case 'F2': if (writes) { event.preventDefault(); setNaming({ kind: 'rename', path: row.path, name: row.name }); } break;
+      case 'Delete': case 'Backspace': if (writes && (event.key === 'Delete' || event.metaKey)) { event.preventDefault(); setRemoving(row); } break;
     }
   };
   const field = (depth: number, initial = '', folder = false) => (
@@ -143,8 +146,8 @@ function FileTree({ session, rows, listed, expanded, openPath, dirty, onOpened }
       <header className="cp-files__head">
         <span className="cp-files__root" title={session.cwd}>{root}</span>
         <span className="cp-files__tools">
-          <button type="button" className="cp-icon-button" data-size="small" aria-label={words.newFile} title={words.newFile} onClick={() => setNaming({ kind: 'newFile', folder: '' })}><NewFileIcon /></button>
-          <button type="button" className="cp-icon-button" data-size="small" aria-label={words.newFolder} title={words.newFolder} onClick={() => setNaming({ kind: 'newFolder', folder: '' })}><NewFolderIcon /></button>
+          {writes && <button type="button" className="cp-icon-button" data-size="small" aria-label={words.newFile} title={words.newFile} onClick={() => setNaming({ kind: 'newFile', folder: '' })}><NewFileIcon /></button>}
+          {writes && <button type="button" className="cp-icon-button" data-size="small" aria-label={words.newFolder} title={words.newFolder} onClick={() => setNaming({ kind: 'newFolder', folder: '' })}><NewFolderIcon /></button>}
           <button type="button" className="cp-icon-button" data-size="small" aria-label={t.session.panel.refresh} title={t.session.panel.refresh} onClick={() => refresh(session.id)}><RefreshIcon /></button>
         </span>
       </header>
@@ -165,12 +168,12 @@ function FileTree({ session, rows, listed, expanded, openPath, dirty, onOpened }
                   {row.path === dirty && <span className="cp-files__dirty" role="img" aria-label={words.unsaved} />}
                 </button>
                 {/* out of the tab order: the keys (F2, Delete) reach them from the line */}
-                <span className="cp-files__actions">
+                {writes && <span className="cp-files__actions">
                   {row.folder && <button type="button" className="cp-icon-button" data-size="small" tabIndex={-1} aria-label={words.newFileIn(row.name)} title={words.newFileIn(row.name)} onClick={() => setNaming({ kind: 'newFile', folder: row.path })}><NewFileIcon /></button>}
                   {row.folder && <button type="button" className="cp-icon-button" data-size="small" tabIndex={-1} aria-label={words.newFolderIn(row.name)} title={words.newFolderIn(row.name)} onClick={() => setNaming({ kind: 'newFolder', folder: row.path })}><NewFolderIcon /></button>}
                   <button type="button" className="cp-icon-button" data-size="small" tabIndex={-1} aria-label={words.rename(row.name)} title={`${words.rename(row.name)} (F2)`} onClick={() => setNaming({ kind: 'rename', path: row.path, name: row.name })}><PencilIcon /></button>
                   <button type="button" className="cp-icon-button" data-size="small" data-variant="danger" tabIndex={-1} aria-label={words.remove(row.name)} title={words.remove(row.name)} onClick={() => setRemoving(row)}><RemoveIcon /></button>
-                </span>
+                </span>}
               </li>
               {unfolded && newField(row.path, row.depth + 1)}
             </Fragment>
@@ -228,6 +231,8 @@ function FilePane({ sessionId, file, onBack, onReveal }: { sessionId: string; fi
   const svg = preview === 'image' && file.text !== null;
   const asCode = svg && (codeOf === file.path || dirty);
   const reveal = () => useSessions.getState().send({ t: 'revealFile', sessionId, path: file.path });
+  // on a linked phone: read only, and no Finder to show it in
+  const writes = useCan('writeFile'), reveals = useCan('revealFile');
   const revealLabel = IS_WINDOWS ? words.revealWindows : words.reveal;
   return (
     <>
@@ -247,11 +252,11 @@ function FilePane({ sessionId, file, onBack, onReveal }: { sessionId: string; fi
             aria-label={asCode ? words.showPreview : words.showCode} title={asCode ? words.showPreview : words.showCode} onClick={() => setCodeOf(asCode ? null : file.path)}
           >{asCode ? <PreviewIcon /> : <CodeIcon />}</button>
         )}
-        {file.text === null && file.unreadable !== 'missing' && !file.loading && (
+        {reveals && file.text === null && file.unreadable !== 'missing' && !file.loading && (
           <button type="button" className="cp-icon-button" data-size="small" aria-label={revealLabel} title={revealLabel} onClick={reveal}><RevealIcon /></button>
         )}
         {file.saving ? <span className="cp-files__status" aria-live="polite">{words.saving}</span>
-          : dirty && !file.conflict && (
+          : writes && dirty && !file.conflict && (
             <button type="button" className="cp-button cp-files__save" data-size="small" data-variant="primary" title={words.saveTitle(shortcut('S'))} onClick={() => save(sessionId)}>
               <SaveIcon /><span>{words.save}</span><kbd className="cp-kbd">{shortcut('S')}</kbd>
             </button>
@@ -274,13 +279,13 @@ function FilePane({ sessionId, file, onBack, onReveal }: { sessionId: string; fi
             <span className="cp-files__empty-icon"><KindIcon name={name} /></span>
             <p>{words[file.unreadable ?? 'binary']}</p>
             {file.size !== undefined && <p className="cp-files__meta">{formatSize(file.size)}</p>}
-            {file.unreadable !== 'missing' && <button type="button" className="cp-button" data-size="small" onClick={reveal}><RevealIcon /><span>{revealLabel}</span></button>}
+            {reveals && file.unreadable !== 'missing' && <button type="button" className="cp-button" data-size="small" onClick={reveal}><RevealIcon /><span>{revealLabel}</span></button>}
           </div>
         ) : (
           <Suspense fallback={<Loading />}>
             <CodeEditor
               key={`${file.path}:${file.loaded}`} path={file.path} text={file.draft ?? file.text} label={words.editor(name)}
-              onChange={(text) => edit(sessionId, text)} onSave={() => save(sessionId)}
+              onChange={(text) => edit(sessionId, text)} onSave={() => { if (writes) save(sessionId); }} readOnly={!writes}
             />
           </Suspense>
         )}

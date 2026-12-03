@@ -5,6 +5,7 @@ import type { ContextCategory, ContextUsage, McpAction, McpServer, McpState, Usa
 import { locale, t } from '../i18n/index.ts';
 import { formatDuration, homeRelative, resetLabel, usageLevel } from '../lib/format.ts';
 import { contextLevel } from '../state/labels.ts';
+import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { LineCounts } from './Changes.tsx';
 import { AlertIcon } from './Icons.tsx';
@@ -55,6 +56,8 @@ export function McpView({ sessionId, cwd, onBack }: ViewProps & { cwd: string })
   // the server an action was asked for, until the next answer; the servers a sign-in was opened for
   const [working, setWorking] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState<ReadonlySet<string>>(new Set());
+  // a linked phone sees the MCP servers, it never connects nor turns one on or off (server/device-scope.ts)
+  const acts = useCan('mcpAction');
   useEffect(() => { setWorking(null); }, [servers]);
 
   // asked again while a server is connecting or a sign-in is under way, for two minutes at most
@@ -102,7 +105,7 @@ export function McpView({ sessionId, cwd, onBack }: ViewProps & { cwd: string })
                       {server.error && <p className="cp-mcp__error">{server.error}</p>}
                       {signingIn.has(server.name) && server.state === 'needs-auth' && <p className="cp-mcp__hint">{words.signingIn}</p>}
                     </div>
-                    <div className="cp-mcp__actions">
+                    {acts && <div className="cp-mcp__actions">
                       {server.state === 'failed' && <button type="button" className="cp-button" data-size="small" disabled={busy} onClick={() => act(server, 'reconnect')}>{words.reconnect}</button>}
                       {/* once the sign-in page is open: claude.ai's connectors only connect when asked again */}
                       {server.state === 'needs-auth' && (signingIn.has(server.name)
@@ -111,7 +114,7 @@ export function McpView({ sessionId, cwd, onBack }: ViewProps & { cwd: string })
                       {server.state === 'disabled'
                         ? <button type="button" className="cp-button" data-size="small" disabled={busy} onClick={() => act(server, 'enable')}>{words.enable}</button>
                         : server.state !== 'pending' && <button type="button" className="cp-button" data-size="small" data-variant="quiet" disabled={busy} title={words.disableTitle} onClick={() => act(server, 'disable')}>{words.disable}</button>}
-                    </div>
+                    </div>}
                   </li>
                 );
               })}

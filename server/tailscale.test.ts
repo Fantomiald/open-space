@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { tailscaleName } from './tailscale.ts';
+import { servesBridge, tailscaleName } from './tailscale.ts';
 
 describe('tailscaleName', () => {
   it('reads the computer name of a running Tailscale', () => {
@@ -12,5 +12,20 @@ describe('tailscaleName', () => {
     assert.equal(tailscaleName({ BackendState: 'NeedsLogin', Self: { DNSName: '' } }), null);
     assert.equal(tailscaleName({ BackendState: 'Running', Self: { DNSName: 'evil.com/x' } }), null);
     assert.equal(tailscaleName(null), null);
+  });
+});
+
+describe('servesBridge', () => {
+  const NAME = 'studio.tail0000aa.ts.net';
+  const served = (proxy: string) => ({ TCP: { 443: { HTTPS: true } }, Web: { [`${NAME}:443`]: { Handlers: { '/': { Proxy: proxy } } } } });
+
+  it('finds the bridge still behind the https address', () => {
+    assert.equal(servesBridge(served('http://127.0.0.1:4848'), NAME, 4848), true);
+  });
+
+  it('sees it gone after a reset, or replaced by another program', () => {
+    assert.equal(servesBridge({}, NAME, 4848), false);
+    assert.equal(servesBridge(served('http://127.0.0.1:3000'), NAME, 4848), false);
+    assert.equal(servesBridge({ Web: { [`${NAME}:443`]: { Handlers: { '/': { Text: 'hello' } } } } }, NAME, 4848), false);
   });
 });

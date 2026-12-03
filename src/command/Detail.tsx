@@ -33,6 +33,7 @@ import { StateBadge } from './StateBadge.tsx';
 import { SwitchOffDialog } from './SwitchOffDialog.tsx';
 import { asksBeforeSwitchingOff } from '../state/worktrees.ts';
 import { useAttachments } from './useAttachments.ts';
+import { useCan } from './useCan.ts';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
 import { sessionTagHues } from '../design/tag-colors.ts';
@@ -54,6 +55,8 @@ function SessionMenu({ session, searchOpen, onSearch, onKeys, onRest, onSwitchOf
   const words = t.session.detail;
   const searchKeys = useShortcutText('threadSearch');
   const pick = (action: () => void) => () => { action(); close(); };
+  // a linked phone has no Remote Control to turn on, no keys to give, no terminal (server/device-scope.ts)
+  const remotes = useCan('remoteControl'), keys = useCan('secrets'), terminal = useCan('openTerminal');
   return (
     <div className="cp-detail__more" ref={box}>
       <Tooltip text={words.more}>
@@ -65,14 +68,14 @@ function SessionMenu({ session, searchOpen, onSearch, onKeys, onRest, onSwitchOf
           {zoom && <button type="button" role="menuitem" title={zoom.zoomed ? t.session.detail.unzoomTitle : t.session.detail.zoomTitle} onClick={pick(zoom.toggle)}>{zoom.zoomed ? <MinimizeIcon /> : <MaximizeIcon />}{zoom.zoomed ? t.session.detail.unzoom : t.session.detail.zoom}</button>}
           {popOut && <button type="button" role="menuitem" title={t.common.out.popOutTitle} onClick={pick(popOut)}><PopOutIcon />{t.common.out.popOut}</button>}
           <button type="button" role="menuitem" onClick={pick(onSearch)}><SearchIcon />{searchOpen ? words.searchClose : words.search}<kbd className="cp-kbd">{searchKeys}</kbd></button>
-          {!session.remote && (
+          {remotes && !session.remote && (
             <button type="button" role="menuitem" title={t.session.remote.off} onClick={pick(() => send({ t: 'remoteControl', sessionId: session.id, enabled: true }))}><PhoneIcon />{words.remote}</button>
           )}
           {session.resumable && (
             <button type="button" role="menuitem" title={words.duplicateTitle} onClick={pick(() => useSessions.getState().duplicateSession(session.id))}><DuplicateIcon />{words.duplicate}</button>
           )}
-          <button type="button" role="menuitem" title={words.keysTitle} onClick={pick(onKeys)}><KeyIcon />{words.keys}</button>
-          <button type="button" role="menuitem" title={words.terminalHereTitle} onClick={pick(() => useSessions.getState().openTerminal(session.id))}><TerminalIcon />{words.terminalHere}</button>
+          {keys && <button type="button" role="menuitem" title={words.keysTitle} onClick={pick(onKeys)}><KeyIcon />{words.keys}</button>}
+          {terminal && <button type="button" role="menuitem" title={words.terminalHereTitle} onClick={pick(() => useSessions.getState().openTerminal(session.id))}><TerminalIcon />{words.terminalHere}</button>}
           {!session.resting && <button type="button" role="menuitem" title={words.restTitle} onClick={pick(onRest)}><RestIcon />{words.rest}</button>}
           <button type="button" role="menuitem" data-variant="danger" title={words.switchOffTitle} onClick={pick(onSwitchOff)}><PowerIcon />{words.switchOff}</button>
         </div>
@@ -118,15 +121,19 @@ export const Detail = memo(function Detail({ sessionId, detached = false }: { se
   const driving = useMemo(() => running && drivesBrowser(feed.items), [feed, running]);
   const changes = useSessions((s) => s.changes[sessionId]);
   const live = useSessions((s) => s.connection === 'live');
-  const panelView = useSessions((s) => (active ? s.panelView : (s.keptViews[sessionId] ?? 'thread')));
+  const askedView = useSessions((s) => (active ? s.panelView : (s.keptViews[sessionId] ?? 'thread')));
+  // a view a linked phone may no longer open (the desktop took the files back) gives way to the thread
+  const browsesFiles = useCan('listFolder'), inspects = useCan('inspect');
+  const panelView = (askedView === 'files' && !browsesFiles) || ((askedView === 'mcp' || askedView === 'context' || askedView === 'usage') && !inspects) ? 'thread' : askedView;
   const showPanel = useSessions((s) => s.showPanel);
   // what it changed, asked again at the end of each of its turns and when a sub-agent comes or goes
   const turns = session?.turns, helpers = session?.subagents.length, isolated = !!session?.worktree;
+  const branches = useCan('branch'), remotes = useCan('remoteControl'), keys = useCan('secrets');
   useEffect(() => {
     if (live && turns !== undefined) send({ t: 'changes', sessionId });
     // a branch may change outside its turns too (a commit from the terminal): looked at again when the window opens
-    if (live && isolated) send({ t: 'branch', sessionId, action: 'refresh' });
-  }, [sessionId, live, turns, helpers, isolated, send]);
+    if (live && isolated && branches) send({ t: 'branch', sessionId, action: 'refresh' });
+  }, [sessionId, live, turns, helpers, isolated, branches, send]);
   const openBranches = useSessions((s) => s.openBranches);
   // its project beside its name, while the header shows them all (and they are several), unless it is the default folder
   const { projects, project } = useProjects();
@@ -206,7 +213,7 @@ export const Detail = memo(function Detail({ sessionId, detached = false }: { se
           <StateBadge session={session} kind={attentionKind(session, seen)} />
           <div className="cp-detail__controls">
             {/* on, Remote Control stays in sight with its state; off, it waits in the menu */}
-            {session.remote && <RemoteButton session={session} />}
+            {remotes && session.remote && <RemoteButton session={session} />}
             <SessionMenu session={session} searchOpen={searchOpen} onSearch={() => openSearch(!searchOpen)} onKeys={() => openSecrets(session.id)} onRest={() => (backgroundWork(session).length ? setRestAsked(true) : rest())} onSwitchOff={() => setSwitchingOff(true)} onRename={() => setEditing('name')}
               zoom={several ? { zoomed, toggle: toggleZoom } : undefined} popOut={detached ? undefined : () => popOut({ kind: 'session', sessionId: session.id })}
             />
@@ -237,10 +244,10 @@ export const Detail = memo(function Detail({ sessionId, detached = false }: { se
               <BranchIcon /><span className="cp-branch-pill__name">{session.worktree.branch}</span>
             </button>
           )}
-          {session.secrets && (
+          {keys && session.secrets && (
             <button type="button" className="cp-tag" title={t.session.detail.keysTitle} onClick={() => openSecrets(session.id)}><KeyIcon />{t.session.detail.keysHeld(session.secrets.length)}</button>
           )}
-          {session.context && <ContextChip context={session.context} onOpen={() => showPanel('context')} />}
+          {inspects && session.context && <ContextChip context={session.context} onOpen={() => showPanel('context')} />}
           {changes && changes.files.length > 0 && (
             <button
               type="button" className="cp-changes-chip" aria-pressed={panelView === 'changes'} title={t.session.detail.changesTitle}

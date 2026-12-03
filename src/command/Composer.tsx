@@ -14,6 +14,7 @@ import { BackgroundTasks } from './BackgroundTasks.tsx';
 import { CommandField, useMentionable } from './CommandField.tsx';
 import { AlertIcon, CloseIcon, CommandIcon, FileIcon, ImageIcon, PauseIcon, PencilIcon, PhoneIcon } from './Icons.tsx';
 import { PendingStrip } from './PendingStrip.tsx';
+import { useCan } from './useCan.ts';
 import { runOwnCommand } from './ownCommands.ts';
 import { TuneMenu } from './TuneMenu.tsx';
 import type { Attachments } from './useAttachments.ts';
@@ -55,7 +56,9 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
   const say = (word: string) => { setNote(word); window.setTimeout(() => setNote(null), 2000); };
 
   // "!command": run in the session's folder at once, without Claude, like Claude Code's bash mode
-  const shellCommand = text.startsWith('!') ? text.slice(1).trim() : null;
+  // a linked phone has no shell of the computer's (server/device-scope.ts): "!" is then only text
+  const shells = useCan('shell');
+  const shellCommand = shells && text.startsWith('!') ? text.slice(1).trim() : null;
   const ready = shellCommand !== null ? shellCommand !== '' : (text.trim() !== '' || attachments.items.length > 0) && !attachments.preparing;
   const submit = () => {
     if (!ready) return;
@@ -98,7 +101,7 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
   const field = (
     <CommandField
       id={`composer-field-${session.id}`} label={words.fieldLabel(session.name)} value={text} onChange={setText} onSubmit={submit} placeholder={placeholder}
-      onPaste={attachments.onPaste} shell cwd={session.cwd} own people={people} paths={{ sessionId: session.id }}
+      onPaste={attachments.onPaste} shell={shells} cwd={session.cwd} own people={people} paths={{ sessionId: session.id }}
       suggestion={suggesting && !busy && !stopped && !note && !attachments.items.length ? session.suggestion : undefined}
     />
   );

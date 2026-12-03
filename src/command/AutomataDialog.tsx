@@ -10,6 +10,7 @@ import { allRuns, roleOf } from '../state/automata.ts';
 import { buildFeed } from '../state/feed.ts';
 import { modeLabel, models } from '../state/labels.ts';
 import { isWorking } from '../state/queue.ts';
+import { canNow, useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { folderChoices, nextStart, runStatus, runsOf, type RunStatus } from '../state/triggers.ts';
 import { Copyable } from './Copyable.tsx';
@@ -54,7 +55,9 @@ function Automata() {
   // a robot of an external run clicked in the room opens on its run
   const fresh = useSessions((s) => s.automataFresh);
   const sessions = useSessions((s) => s.sessions);
-  const [page, setPage] = useState<Page>(() => (picked ? 'runs' : { trigger: fresh ? null : state.triggers[0]?.id ?? null }));
+  // a linked phone runs or stops the triggers the desktop lets it, it never makes nor changes one (server/device-scope.ts)
+  const manages = useCan('saveTrigger'), readsRuns = useCan('automatonLog');
+  const [page, setPage] = useState<Page>(() => (picked && readsRuns ? 'runs' : { trigger: fresh && manages ? null : state.triggers[0]?.id ?? null }));
   const words = t.automata;
   const close = () => openAutomata(false);
   const last = useMemo(() => lastRuns(state.runs), [state.runs]);
@@ -82,9 +85,11 @@ function Automata() {
       <div className="cp-prefs cp-team">
         <aside className="cp-prefs__side">
           <div className="cp-prefs__brand"><AutomatonIcon /><span>{words.title}</span></div>
-          <button type="button" className="cp-button cp-team__add" aria-pressed={shown === null} onClick={() => setPage({ trigger: null })}>
-            <PlusIcon /><span className="cp-team__label">{words.triggers.add}</span>
-          </button>
+          {manages && (
+            <button type="button" className="cp-button cp-team__add" aria-pressed={shown === null} onClick={() => setPage({ trigger: null })}>
+              <PlusIcon /><span className="cp-team__label">{words.triggers.add}</span>
+            </button>
+          )}
           <nav className="cp-prefs__menu cp-automata__menu" aria-label={words.tabs.triggers}>
             {GROUPS.map(({ kind, title }) => {
               // the ones that run first, those paused under them
@@ -116,13 +121,14 @@ function Automata() {
             })}
           </nav>
           <nav className="cp-prefs__menu cp-team__pet" aria-label={words.title}>
-            {external && <button type="button" aria-current={page === 'runs' ? 'page' : undefined} onClick={() => setPage('runs')}><AutomatonIcon /><span>{words.tabs.runs}</span></button>}
+            {external && readsRuns && <button type="button" aria-current={page === 'runs' ? 'page' : undefined} onClick={() => setPage('runs')}><AutomatonIcon /><span>{words.tabs.runs}</span></button>}
             {/* they live in the settings, with the webhooks' address and the external runs' folder */}
-            <button type="button" onClick={() => { close(); useSessions.getState().openSettings(true, 'connections'); }}><MessageIcon /><span>{words.tabs.connections}</span></button>
+            {manages && <button type="button" onClick={() => { close(); useSessions.getState().openSettings(true, 'connections'); }}><MessageIcon /><span>{words.tabs.connections}</span></button>}
           </nav>
         </aside>
         <div className="cp-prefs__main">
           {page === 'runs' ? <RunsPage close={close} />
+            : !manages && !trigger ? <p className="cp-prefs__empty">{words.triggers.none}</p>
             : <TriggerPage key={trigger?.id ?? 'new'} trigger={trigger} close={close} />}
         </div>
       </div>
@@ -163,11 +169,12 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
   const folders = useMemo(() => [...new Set([...folderChoices(Object.values(sessions), roots), ...directories])], [sessions, roots, directories]);
   // the roles of the folder, asked again when it changes (a little after typing stops)
   useEffect(() => {
-    if (!draft.cwd.trim()) return;
+    if (!draft.cwd.trim() || !canNow('agentRoles')) return;
     const timer = setTimeout(() => askAgentRoles(draft.cwd.trim()), 400);
     return () => clearTimeout(timer);
   }, [draft.cwd, askAgentRoles]);
   const roles = agentRoles?.cwd === draft.cwd.trim() ? agentRoles.roles : [];
+  const manages = useCan('saveTrigger'), starts = useCan('runTrigger'), cancels = useCan('cancelTriggerRun');
   const next = nextStart(draft, now);
   const runs = trigger ? runsOf(triggers.runs, trigger.id) : [];
   // the sessions of its runs that still work or wait for a go, newest first: the newest can be stopped from here
@@ -211,7 +218,7 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
         intro={!trigger ? words.newIntro : !draft.enabled ? words.paused : trigger.kind === 'webhook' ? words.byHook : nextLabel}
         close={close}
       >
-        {trigger ? (
+        {!manages ? null : trigger ? (
           <>
             <SaveNote status={status} />
             {confirmRemove
@@ -231,14 +238,17 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
               <StopIcon />
             </button>
           )}
-          <button type="button" className="cp-icon-button" data-variant="outlined" aria-label={draft.enabled ? words.pause : words.resume} title={draft.enabled ? words.pause : words.resume} aria-pressed={!draft.enabled} onClick={() => change({ enabled: !draft.enabled })}>
-            {draft.enabled ? <PauseIcon /> : <PowerIcon />}
-          </button>
-          <button type="button" className="cp-button" data-variant="primary" title={words.runNowHint} onClick={() => runTrigger(trigger.id)}><PlayIcon /><span className="cp-team__label">{words.runNow}</span></button>
+          {manages && (
+            <button type="button" className="cp-icon-button" data-variant="outlined" aria-label={draft.enabled ? words.pause : words.resume} title={draft.enabled ? words.pause : words.resume} aria-pressed={!draft.enabled} onClick={() => change({ enabled: !draft.enabled })}>
+              {draft.enabled ? <PauseIcon /> : <PowerIcon />}
+            </button>
+          )}
+          {starts && <button type="button" className="cp-button" data-variant="primary" title={words.runNowHint} onClick={() => runTrigger(trigger.id)}><PlayIcon /><span className="cp-team__label">{words.runNow}</span></button>}
         </div>
       )}
       <div className="cp-prefs__content">
         {shownError && <p className="cp-trigger__error" role="alert">{shownError}</p>}
+        {manages && <>
         <section className="cp-prefs__group" aria-label={words.groups.what}>
           <h4 className="cp-prefs__group-title">{words.groups.what}</h4>
           <div className="cp-prefs__card">
@@ -420,6 +430,7 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
             </Row>
           </div>
         </section>
+        </>}
         {trigger && (
           <section className="cp-prefs__group" aria-label={words.runs}>
             <h4 className="cp-prefs__group-title">{words.runs}</h4>
@@ -434,7 +445,7 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
                       <span className="cp-trigger__outcome">{words.outcome[status]}</span>
                       <span className="cp-trigger__run-meta">{words.source[run.source]} · {formatAgo(now - run.at)}{run.error ? ` · ${run.error}` : ''}</span>
                     </span>
-                    {run.outcome === 'queued' && (
+                    {cancels && run.outcome === 'queued' && (
                       <button type="button" className="cp-button" data-size="small" onClick={() => cancelTriggerRun(run.id)}>{words.cancelQueued}</button>
                     )}
                     {run.sessionId && sessions[run.sessionId] && (

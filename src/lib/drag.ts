@@ -1,6 +1,7 @@
 // What moving things by hand shares: when a press becomes a drag, and the Alt key (Option on a Mac) that grabs a
 // window or the room from anywhere.
 import { useEffect, useState } from 'react';
+import { WIDE_LAYOUT } from './media.ts';
 import { IS_MAC } from './platform.ts';
 import { writePreference } from './preferences.ts';
 
@@ -48,7 +49,7 @@ export function useAltKey(): boolean {
 }
 
 /** Whether the screen is wide enough for windows and the room to be moved by hand (the small-screen layout shows one). */
-export const canArrange = () => window.matchMedia('(min-width: 60.01rem)').matches;
+export const canArrange = () => window.matchMedia(WIDE_LAYOUT).matches;
 
 /** Fired once the room or a window was moved with Alt: the hint about it has done its job (ArrangeHint.tsx). */
 export const ARRANGED_EVENT = 'cp:arranged';
