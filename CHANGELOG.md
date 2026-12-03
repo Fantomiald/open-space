@@ -1,5 +1,9 @@
 # Versions
 
+## 1.41.2
+
+- Téléphone: l'app ajoutée à l'écran d'accueil d'un iPhone se lie aussi. Elle ne voit pas la clé de Safari: on colle le lien du QR code (copié depuis Réglages › Appareils sur le Mac) dans la page « Lier ce navigateur ». Le titre de cette page ne passe plus sous le flou de la barre d'état.
+
 ## 1.41.1
 
 - Téléphone: le menu des comptes en haut passe sous la barre, sur toute la largeur et opaque, au lieu de sortir de l'écran.
