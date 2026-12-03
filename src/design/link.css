@@ -6,7 +6,7 @@ html, body { margin: 0; min-height: 100%; background: var(--color-bg); color: va
   gap: var(--space-4);
   max-width: 28rem;
   margin: 0 auto;
-  padding: max(var(--space-6), env(safe-area-inset-top)) var(--space-4) max(var(--space-6), env(safe-area-inset-bottom));
+  padding: calc(var(--space-6) + env(safe-area-inset-top)) var(--space-4) max(var(--space-6), env(safe-area-inset-bottom));
   font-size: var(--text-md);
   line-height: 1.5;
 }

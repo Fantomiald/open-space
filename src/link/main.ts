@@ -139,11 +139,37 @@ async function notLinked(reason: string | null) {
     }
   }
   void forgetOffline();
+  const installed = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
   show(
-    el('p', 'ln__problem', reason === 'old' ? words.none.old : reason === 'key' ? words.none.key : words.none.plain),
-    el('p', 'ln__text', words.none.how),
-    el('p', 'ln__text', words.none.otherBrowser),
+    el('p', 'ln__problem', reason === 'old' ? words.none.old : reason === 'key' && !installed ? words.none.key : words.none.plain),
+    el('p', 'ln__text', installed ? words.none.installed : words.none.how),
+    ...(installed ? [] : [el('p', 'ln__text', words.none.otherBrowser)]),
+    pasteForm(),
   );
+}
+
+function pasteForm() {
+  const form = el('form', 'ln__form');
+  const label = el('label', 'ln__label', words.paste.label);
+  const input = el('input', 'ln__input');
+  input.type = 'url';
+  input.placeholder = words.paste.placeholder;
+  input.required = true;
+  input.autocomplete = 'off';
+  input.spellcheck = false;
+  label.htmlFor = input.id = 'offer-link';
+  const button = el('button', 'ln__button', words.continue);
+  button.type = 'submit';
+  form.append(label, input, button);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const offer = OFFER.exec(input.value.trim().split('#').pop() ?? '');
+    if (!offer) { input.setCustomValidity(words.paste.invalid); input.reportValidity(); return; }
+    if (!globalThis.crypto?.subtle || !('indexedDB' in globalThis)) { failure(words.reasons.noCrypto); return; }
+    linkForm(offer);
+  });
+  input.addEventListener('input', () => input.setCustomValidity(''));
+  return form;
 }
 
 function linkForm(offer: RegExpExecArray) {
