@@ -74,6 +74,7 @@ const exists = (file: string) => { try { lstatSync(file); return true; } catch {
 
 export class Accounts {
   private stored: StoredAccount[] = [];
+  private main = '';
   private readonly file: string;
   private readonly folder: string;
   private readonly options: { dataDir: string; env: NodeJS.ProcessEnv; home?: string };
@@ -85,7 +86,19 @@ export class Accounts {
   }
 
   async load() {
-    this.stored = parseAccounts(await readJson(this.file));
+    const raw = await readJson(this.file);
+    this.stored = parseAccounts(raw);
+    this.main = isJson(raw) && typeof raw.main === 'string' ? raw.main.trim().slice(0, MAX_ACCOUNT_NAME) : '';
+  }
+
+  mainName(): string { return this.main; }
+
+  async rename(id: string, name: string) {
+    const trimmed = name.trim().slice(0, MAX_ACCOUNT_NAME);
+    if (id === MAIN_ACCOUNT) this.main = trimmed;
+    else if (trimmed && this.has(id)) this.stored = this.stored.map((account) => (account.id === id ? { ...account, name: trimmed } : account));
+    else return;
+    await this.save();
   }
 
   list(): readonly StoredAccount[] { return this.stored; }
@@ -161,7 +174,7 @@ export class Accounts {
   private async save() {
     await mkdir(this.options.dataDir, { recursive: true });
     const temporary = `${this.file}.tmp`;
-    await writeFile(temporary, `${JSON.stringify({ accounts: this.stored }, null, 2)}\n`);
+    await writeFile(temporary, `${JSON.stringify({ main: this.main, accounts: this.stored }, null, 2)}\n`);
     await rename(temporary, this.file);
   }
 }

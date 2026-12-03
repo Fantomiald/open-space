@@ -43,6 +43,7 @@ export const common = {
     makeDefault: 'Mettre par défaut',
     login: 'Se connecter',
     remove: 'Retirer',
+    rename: 'Renommer',
     confirmRemove: 'Oui, retirer',
     name: 'Nom du compte',
     namePlaceholder: 'Taf, Perso…',

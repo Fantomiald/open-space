@@ -302,6 +302,11 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const name = boundedString(raw.name, MAX_NAME)?.trim();
       return name ? { t: 'addAccount', name } : null;
     }
+    case 'renameAccount': {
+      const name = boundedString(raw.name, MAX_NAME)?.trim() ?? '';
+      if (typeof raw.id !== 'string' || !ACCOUNT_ID.test(raw.id) || (raw.id && !name)) return null;
+      return { t: 'renameAccount', id: raw.id, name };
+    }
     case 'accountLogin':
     case 'removeAccount':
       return typeof raw.id === 'string' && raw.id && ACCOUNT_ID.test(raw.id) ? { t: raw.t, id: raw.id } : null;

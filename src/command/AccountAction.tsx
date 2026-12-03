@@ -20,12 +20,12 @@ export function AccountAction() {
   return (
     <>
       {account.loggedIn && (
-        <button type="button" className="cp-button" disabled={busy} aria-busy={account.busy === 'logout' || undefined} onClick={() => setWarned(true)}>
+        <button type="button" className="cp-button" data-size="small" disabled={busy} aria-busy={account.busy === 'logout' || undefined} onClick={() => setWarned(true)}>
           {account.busy === 'logout' && <RefreshIcon />}{words.logout}
         </button>
       )}
       <button
-        type="button" className="cp-button" data-variant={account.loggedIn ? undefined : 'primary'} disabled={busy}
+        type="button" className="cp-button" data-size="small" data-variant={account.loggedIn ? undefined : 'primary'} disabled={busy}
         aria-busy={account.busy === 'login' || undefined} onClick={() => store().claudeLogin()}
       >
         {account.busy === 'login' ? <><RefreshIcon />{words.waiting}</> : account.loggedIn ? words.switch : words.login}

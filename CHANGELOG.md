@@ -1,5 +1,11 @@
 # Versions
 
+## 1.40.0
+
+- Automates : un automate peut lancer les automates que tu lui listes (« Peut lancer », dans ses permissions), pour les chaînes coordinateur et workers. Le reste reste bloqué depuis un run, merci JB.
+- Comptes : chaque compte se renomme (crayon au survol), le compte principal compris. Un nom vidé redonne « Compte principal ».
+- Comptes : se connecter, changer de compte et se déconnecter du compte principal se fait dans Réglages › Comptes ; la ligne en double d'À propos est retirée.
+
 ## 1.39.0
 
 - Comptes Claude : plusieurs comptes connectés en même temps. Ajoute-les dans Réglages › Comptes (connexion dans le navigateur) ; chaque compte a son propre dossier de config Claude Code, et plugins, MCP, hooks, mémoire et conversations restent les mêmes pour tous.

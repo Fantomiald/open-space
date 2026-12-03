@@ -4,7 +4,8 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { MAIN_ACCOUNT, type AccountInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
-import { AutomatonIcon, CheckIcon, ChevronDownIcon, PlusIcon, RefreshIcon, RemoveIcon } from './Icons.tsx';
+import { AccountAction } from './AccountAction.tsx';
+import { AutomatonIcon, CheckIcon, ChevronDownIcon, PencilIcon, PlusIcon, RefreshIcon, RemoveIcon } from './Icons.tsx';
 import { Row } from './PrefsRow.tsx';
 import { Ring } from './QuotaMeter.tsx';
 import { Switch } from './Switch.tsx';
@@ -94,6 +95,7 @@ export function AccountsPanel() {
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
   const [removing, setRemoving] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const words = t.common.accounts;
   const store = useSessions.getState;
   const add = () => {
@@ -102,6 +104,12 @@ export function AccountsPanel() {
     setName('');
     setAdding(false);
   };
+  const rename = () => {
+    if (!renaming) return;
+    const trimmed = renaming.name.trim();
+    if (trimmed || renaming.id === MAIN_ACCOUNT) store().renameAccount(renaming.id, trimmed);
+    setRenaming(null);
+  };
   return (
     <section className="cp-prefs__group cp-accounts" aria-label={t.settings.prefs.sections.accounts}>
       <div className="cp-prefs__card">
@@ -109,13 +117,27 @@ export function AccountsPanel() {
           <div key={account.id} className="cp-prefs__row cp-accounts__row" data-default={account.id === chosen || undefined}>
             <AccountBadge account={account} />
             <div className="cp-prefs__row-text">
-              <span className="cp-prefs__row-title">{accountName(account)}{account.plan && <span className="cp-accounts__plan">{account.plan}</span>}</span>
+              {renaming?.id === account.id ? (
+                <form className="cp-accounts__rename" onSubmit={(event) => { event.preventDefault(); rename(); }}>
+                  <input
+                    value={renaming.name} maxLength={40} aria-label={words.name} placeholder={account.id === MAIN_ACCOUNT ? words.main : words.namePlaceholder} autoFocus
+                    onChange={(event) => setRenaming({ id: account.id, name: event.target.value })} onBlur={rename}
+                    onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); setRenaming(null); } }}
+                  />
+                </form>
+              ) : (
+                <span className="cp-prefs__row-title">
+                  {accountName(account)}{account.plan && <span className="cp-accounts__plan">{account.plan}</span>}
+                  <button type="button" className="cp-icon-button cp-accounts__rename-button" aria-label={`${words.rename} ${accountName(account)}`} title={words.rename} onClick={() => setRenaming({ id: account.id, name: account.name })}><PencilIcon /></button>
+                </span>
+              )}
               <span className="cp-prefs__row-hint">
                 {account.busy === 'login' ? words.signingIn : account.loggedIn ? [account.email, words.sessions(counts[account.id] ?? 0), usageText(account)].filter(Boolean).join(' · ') : words.signedOut}
               </span>
               {account.failed && <span className="cp-accounts__failed" role="status">{account.failed}</span>}
             </div>
             <div className="cp-prefs__row-control cp-accounts__actions">
+              {account.id === MAIN_ACCOUNT && <AccountAction />}
               {account.loggedIn && (account.id === chosen
                 ? <span className="cp-accounts__default"><CheckIcon />{words.isDefault}</span>
                 : <button type="button" className="cp-button" data-size="small" onClick={() => store().setPreferences({ defaultAccount: account.id })}>{words.makeDefault}</button>)}
