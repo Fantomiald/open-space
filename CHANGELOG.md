@@ -1,5 +1,9 @@
 # Versions
 
+## 1.41.1
+
+- Téléphone: le menu des comptes en haut passe sous la barre, sur toute la largeur et opaque, au lieu de sortir de l'écran.
+
 ## 1.41.0
 
 - Téléphone: chaque téléphone se lie par un QR code dans Réglages › Appareils (code à 6 chiffres à valider sur le Mac), avec sa propre clé, révocable. Notifications push même écran verrouillé (Open Space ajouté à l'écran d'accueil), refus d'une demande depuis la notification, app installable. Les téléphones déjà utilisés doivent être liés une fois. Merci Quentin.
