@@ -36,6 +36,7 @@ import { runningShells } from './state/feed.ts';
 import { can, isDevice } from './state/scope.ts';
 import { isRunning } from './state/labels.ts';
 import { selectAttentionCount, useSessions } from './state/sessions.ts';
+import { keyForShell, openTerminal } from './state/terminals.ts';
 import { tabTitle } from './state/queue.ts';
 import { usePhone } from './lib/phone.ts';
 import { actionOf, comboOf, resolveShortcuts, type ShortcutAction } from '../shared/shortcuts.ts';
@@ -150,6 +151,8 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // in a terminal, every key is the shell's, but the one that hides it
+      if (keyForShell(e)) return;
       const state = useSessions.getState();
       const target = e.target instanceof HTMLElement ? e.target : null;
       const dialogOpen = () => !!document.querySelector('dialog[open]');
@@ -179,7 +182,7 @@ export function App() {
         }
         if ((plain || what === 'newSession' || what === 'quickSession') && (isTyping(target) || dialogOpen())) return false;
         switch (what) {
-          case 'terminal': e.preventDefault(); state.openTerminal(state.selectedId); return true;
+          case 'terminal': e.preventDefault(); openTerminal(state.selectedId); return true;
           case 'search': e.preventDefault(); state.openPalette(!state.paletteOpen); return true;
           case 'settings': e.preventDefault(); state.openSettings(!state.settingsOpen); return true;
           case 'focus': e.preventDefault(); state.setView(state.view === 'focus' ? 'salle' : 'focus'); return true;
