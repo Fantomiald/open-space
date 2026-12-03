@@ -25,8 +25,8 @@ export function runOwnCommand(name: OwnName, argument: string, session: SessionI
     case 'help': s.openPalette(true, '/'); return true;
     case 'release-notes': window.open(CLAUDE_CODE_CHANGELOG, '_blank', 'noopener'); return true;
     // "/login" starts the login at once, "/logout" asks first: both on the account's row, where it shows how it goes
-    case 'login': s.openSettings(true, 'about', 'account'); s.claudeLogin(); return true;
-    case 'logout': s.openSettings(true, 'about', 'account'); return true;
+    case 'login': s.openSettings(true, 'accounts'); s.claudeLogin(); return true;
+    case 'logout': s.openSettings(true, 'accounts'); return true;
     case 'resume': s.openNewSession({ resumeIn: session?.cwd ?? '' }); return true;
   }
   if (!session || !id) return false;

@@ -45,6 +45,7 @@ export const common: Dictionary['common'] = {
     makeDefault: 'Make default',
     login: 'Sign in',
     remove: 'Remove',
+    rename: 'Rename',
     confirmRemove: 'Yes, remove',
     name: 'Account name',
     namePlaceholder: 'Work, Personal…',
