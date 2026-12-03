@@ -106,7 +106,7 @@ test('a period\'s totals split its cost by kind of tokens and count what the cac
   ]);
   assert.deepEqual(summary.parts, { input: 4, cacheWrite: 5, cacheRead: 0.2 + 0.4, output: 20 });
   assert.ok(Math.abs(summary.cost - (4 + 5 + 0.6 + 20)) < 1e-9);
-  assert.ok(Math.abs(summary.savings - 3 * (4 - 0.2)) < 1e-9, 'fast reads saved twice as much');
+  assert.ok(Math.abs(summary.savings - (3 * (4 - 0.2) - 4 * 0.25)) < 1e-9, 'fast reads saved twice as much, writes cost their extra');
   assert.deepEqual([summary.processed, summary.uncachedInput, summary.cachedInput, summary.cacheWrite, summary.output, summary.turns], [6_000_000, 2_000_000, 2_000_000, 1_000_000, 1_000_000, 4]);
 });
 
