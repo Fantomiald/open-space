@@ -145,6 +145,39 @@ describe('the triggers', () => {
     assert.deepEqual(await triggers.save('nope0000', input()), { error: 'unknown' });
   });
 
+  it('takes the triggers its runs may start: trigger ids without repeats, none for a trigger saved before', () => {
+    const { mayStart: _none, ...before } = input();
+    const plain = parseTriggerInput(before);
+    assert.ok('input' in plain);
+    assert.deepEqual(plain.input.mayStart, [], 'none for a trigger saved before the field');
+    const listed = parseTriggerInput({ ...input(), mayStart: ['worker0001', 'worker0002', 'worker0001'] });
+    assert.ok('input' in listed);
+    assert.deepEqual(listed.input.mayStart, ['worker0001', 'worker0002'], 'kept as given, without repeats');
+    const kept = parseTriggerInput({ enabled: false }, listed.input);
+    assert.ok('input' in kept && kept.input.mayStart.length === 2, 'kept when not given');
+    const cleared = parseTriggerInput({ mayStart: [] }, listed.input);
+    assert.ok('input' in cleared && cleared.input.mayStart.length === 0, 'an empty list clears it');
+    for (const wrong of ['worker0001', [42], ['../escape'], ['short'], [''], Array.from({ length: 51 }, (_, at) => `worker${String(at).padStart(4, '0')}`)]) {
+      assert.deepEqual(parseTriggerInput({ ...input(), mayStart: wrong }), { error: 'mayStart' }, JSON.stringify(wrong));
+    }
+  });
+
+  it('keeps in mayStart only the other triggers that exist, and forgets a trigger once it is deleted', async () => {
+    const { triggers } = setup();
+    const worker = await triggers.save(undefined, input({ name: 'Worker' }));
+    assert.ok('trigger' in worker);
+    const coordinator = await triggers.save(undefined, input({ name: 'Coordinator', mayStart: [worker.trigger.id, 'unknown00001'] }));
+    assert.ok('trigger' in coordinator);
+    assert.deepEqual(coordinator.trigger.mayStart, [worker.trigger.id], 'an id that is no trigger is dropped');
+    const self = await triggers.save(coordinator.trigger.id, input({ name: 'Coordinator', mayStart: [worker.trigger.id, coordinator.trigger.id] }));
+    assert.ok('trigger' in self);
+    assert.deepEqual(self.trigger.mayStart, [worker.trigger.id], 'nor its own');
+    const back = await triggers.save(worker.trigger.id, input({ name: 'Worker', mayStart: [coordinator.trigger.id] }));
+    assert.ok('trigger' in back && back.trigger.mayStart[0] === coordinator.trigger.id, 'a worker may wake its coordinator');
+    assert.equal(await triggers.remove(worker.trigger.id), true);
+    assert.deepEqual(triggers.get(coordinator.trigger.id)?.mayStart, [], 'a deleted trigger leaves the lists');
+  });
+
   it('fires a cron trigger once in a matching minute, never when turned off', async () => {
     const { triggers, started, setNow } = setup();
     await triggers.save(undefined, input({ cron: '0 8 * * *' }));

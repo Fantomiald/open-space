@@ -40,6 +40,12 @@ export interface TriggerInput {
    * given with --allowedTools. Set from the page or the external program, never by a session (it would widen its own rights).
    */
   allowedTools: string[];
+  /**
+   * the other triggers its runs may start with run_trigger, by id (a coordinator's workers, a worker's coordinator): a run
+   * starts no trigger otherwise, and never creates, changes or deletes one. Set from the page or the external program,
+   * never by a session (it would let a run start what the user did not chain).
+   */
+  mayStart: string[];
   /** the bots (shared/messengers.ts) told what its runs wait for, the files they send, and with `notifyDone` when they finish */
   messengers: string[];
   notifyDone: boolean;
@@ -220,10 +226,16 @@ export function parseRestrict(raw: unknown, base: TriggerRestrict = NO_RESTRICT)
 }
 
 export const DEFAULT_TRIGGER: TriggerInput = {
-  name: '', cwd: '', prompt: '', kind: 'cron', cron: '0 8 * * 1-5', enabled: true, role: '', model: '', permissionMode: 'auto', remote: true, browser: '', account: '', allowedTools: [], messengers: [], notifyDone: true, maxCost: 0, maxMinutes: 0, catchUp: false, restrict: NO_RESTRICT,
+  name: '', cwd: '', prompt: '', kind: 'cron', cron: '0 8 * * 1-5', enabled: true, role: '', model: '', permissionMode: 'auto', remote: true, browser: '', account: '', allowedTools: [], mayStart: [], messengers: [], notifyDone: true, maxCost: 0, maxMinutes: 0, catchUp: false, restrict: NO_RESTRICT,
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Trigger ids from outside, without repeats (whether each names a trigger is the server's to check); null when one does not fit. */
+function parseTriggerIds(raw: unknown): string[] | null {
+  if (!Array.isArray(raw) || raw.length > MAX_TRIGGERS || !raw.every((id) => typeof id === 'string' && TRIGGER_ID.test(id))) return null;
+  return [...new Set(raw as string[])];
+}
 
 /**
  * A trigger's input from outside (the page, the MCP server, the file), over `base` for what is left out: null with the
@@ -243,6 +255,9 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
   if (!isPermissionMode(permissionMode)) return { error: 'mode' };
   const allowedTools = raw.allowedTools === undefined ? base.allowedTools : parseAllowRules(raw.allowedTools);
   if (!allowedTools) return { error: 'rules' };
+  // a trigger saved before mayStart starts none
+  const mayStart = raw.mayStart === undefined ? base.mayStart ?? [] : parseTriggerIds(raw.mayStart);
+  if (!mayStart) return { error: 'mayStart' };
   const messengers = raw.messengers === undefined ? base.messengers : parseMessengerIds(raw.messengers);
   if (!messengers) return { error: 'invalid' };
   // a trigger saved before restrictions has none
@@ -262,6 +277,7 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
     browser: ACCOUNTS_BROWSERS.find((known) => known === raw.browser) ?? (raw.browser === '' ? '' : base.browser ?? ''),
     account: typeof raw.account === 'string' && (raw.account === 'main' || ACCOUNT_ID.test(raw.account)) ? raw.account : base.account ?? '',
     allowedTools,
+    mayStart,
     messengers,
     notifyDone: flag('notifyDone', base.notifyDone),
     maxCost: cap('maxCost', base.maxCost, MAX_RUN_COST, 0.01),
@@ -278,7 +294,7 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
   return { input };
 }
 
-export type TriggerError = 'invalid' | 'name' | 'folder' | 'prompt' | 'cron' | 'role' | 'model' | 'mode' | 'rules' | 'restrict' | 'ownServer' | 'unknown' | 'tooMany';
+export type TriggerError = 'invalid' | 'name' | 'folder' | 'prompt' | 'cron' | 'role' | 'model' | 'mode' | 'rules' | 'mayStart' | 'restrict' | 'ownServer' | 'unknown' | 'tooMany';
 
 /** The input part of a trigger (to edit it). */
 export const inputOf = ({ id: _id, token: _token, createdAt: _createdAt, ...input }: Trigger): TriggerInput => input;
