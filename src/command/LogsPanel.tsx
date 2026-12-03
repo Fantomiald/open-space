@@ -21,7 +21,10 @@ export function LogsPanel() {
   const refresh = () => send({ t: 'getLogs' });
 
   // asked once open (and again on a reconnection: `send` changes); the server's new lines come on their own (logEntry)
-  useEffect(() => { send({ t: 'getLogs' }); }, [send]);
+  useEffect(() => {
+    send({ t: 'getLogs' });
+    return () => { send({ t: 'stopLogs' }); };
+  }, [send]);
   useEffect(() => {
     if (!copied) return;
     const timer = setTimeout(() => setCopied(false), COPIED_MS);
