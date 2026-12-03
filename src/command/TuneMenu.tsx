@@ -67,7 +67,7 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
           {tuning.ultracode && <span className="cp-tune__ultracode"><UltracodeIcon /></span>}
           {tuning.fastMode && <span className="cp-tune__fast"><FastIcon /></span>}
           {accountShown && <AccountBadge account={accountShown} />}
-          {shortModelName(model)}{model.efforts.length > 0 && <span className="cp-muted"> · <span className="cp-tune__level">{effortName(effort)}</span></span>}
+          <span className="cp-tune__summary">{shortModelName(model)}{model.efforts.length > 0 && <span className="cp-muted"> · <span className="cp-tune__level">{effortName(effort)}</span></span>}</span>
         </button>
       )}
       {open && (
