@@ -28,6 +28,7 @@ export function AudioPlayer({ src, download, title, size }: { src: string; downl
 
   return (
     <div className="cp-audio" data-failed={failed || undefined}>
+      {/* biome-ignore lint/a11y/useMediaCaption: a sound sent in a thread has no captions to give */}
       <audio
         ref={audio} src={src} preload="metadata"
         onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} onError={() => setFailed(true)}
