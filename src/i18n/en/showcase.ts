@@ -69,17 +69,18 @@ export const showcase: Dictionary['showcase'] = {
     reopen: 'See what’s new',
     tour: 'Take the tour again',
     releases: {
-      '1.39': {
-        title: 'Several Claude accounts at once',
+      '1.41': {
+        title: 'Your phone, your terminal and your PRs',
         items: {
-          accounts: { title: 'Your accounts, signed in together', text: 'Add another Claude account in Settings, Accounts. At the top, one click picks the one new sessions use, with each one’s usage.' },
-          session: { title: 'One account per session', text: 'In a session’s settings, switch its account: it goes on there with the same conversation.' },
-          fallback: { title: 'No more stuck at the limit', text: 'When an account reaches its usage limit, sessions go on on another signed-in account.' },
-          automata: { title: 'The automatons’ account', text: 'Pick the account of every automaton, or the one of a single automaton.' },
-          agents: { title: 'Your agents too', text: 'An agent or your Telegram bot starts a session on the account you name, or moves one.' },
+          phone: { title: 'Link your phone', text: 'In Settings, Devices, a QR code links your phone. It gets notifications even locked, and each phone has its own key.' },
+          terminal: { title: 'A terminal in Open Space', text: 'Terminal tabs at the bottom of each session, and a Run button on command blocks.' },
+          pullRequests: { title: 'Your PRs, watched', text: 'A session watches its pull request and only wakes up when CI fails or changes are requested.' },
+          openIn: { title: 'Open in…', text: 'A session’s menu opens its folder in Finder, a terminal, VS Code, Cursor or Zed.' },
+          shortcuts: { title: 'Your shortcuts', text: 'Change any keyboard shortcut in Settings, Shortcuts.' },
+          audio: { title: 'Sounds play in place', text: 'An mp3 in a conversation plays in a small player, no download needed.' },
         },
       },
     },
-    actions: { automata: 'Open automatons', mods: 'See my mods', settings: 'Open the setting', tour: 'Take the tour', dashboards: 'Open dashboards', keys: 'Open keys', accounts: 'Open accounts' },
+    actions: { automata: 'Open automatons', mods: 'See my mods', settings: 'Open the setting', tour: 'Take the tour', dashboards: 'Open dashboards', keys: 'Open keys', accounts: 'Open accounts', devices: 'Link a phone', shortcuts: 'Open shortcuts' },
   },
 };

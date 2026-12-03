@@ -3,7 +3,7 @@ import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useSessions } from '../state/sessions.ts';
 import { releaseToShow, type Release } from '../state/whats-new.ts';
-import { AutomatonIcon, CloseIcon, ExternalLinkIcon, ItsMeIcon, RefreshIcon, SparklesIcon, TuneIcon } from './Icons.tsx';
+import { CloseIcon, ExternalLinkIcon, FolderOpenIcon, SparklesIcon, KeyboardIcon, PhoneIcon, PlayIcon, PullRequestIcon, TerminalIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
 import { type Art, ShowcaseArt } from './ShowcaseArt.tsx';
@@ -13,15 +13,16 @@ import { SLIDES, Tour } from './Tour.tsx';
 export const SEEN_KEY = 'whats-new';
 export const markNewsSeen = () => writePreference(SEEN_KEY, __APP_VERSION__);
 
-type Action = 'automata' | 'mods' | 'settings' | 'tour' | 'dashboards' | 'keys' | 'accounts';
+type Action = 'automata' | 'mods' | 'settings' | 'tour' | 'dashboards' | 'keys' | 'accounts' | 'devices' | 'shortcuts';
 interface Item { id: string; icon: ComponentType; action?: Action }
 
 /** Each release's drawing and its points, in the order told; their words are in i18n (`showcase.whatsNew.releases`). */
 const LOOKS: Record<Release, { art: Art; items: readonly Item[] }> = {
-  '1.39': {
-    art: 'parallel',
+  '1.41': {
+    art: 'layout',
     items: [
-      { id: 'accounts', icon: ItsMeIcon, action: 'accounts' }, { id: 'session', icon: TuneIcon }, { id: 'fallback', icon: RefreshIcon }, { id: 'automata', icon: AutomatonIcon }, { id: 'agents', icon: SparklesIcon },
+      { id: 'phone', icon: PhoneIcon, action: 'devices' }, { id: 'terminal', icon: TerminalIcon }, { id: 'pullRequests', icon: PullRequestIcon },
+      { id: 'openIn', icon: FolderOpenIcon }, { id: 'shortcuts', icon: KeyboardIcon, action: 'shortcuts' }, { id: 'audio', icon: PlayIcon },
     ],
   },
 };
@@ -34,6 +35,8 @@ function act(action: Action) {
   else if (action === 'dashboards') store.setView('dashboards');
   else if (action === 'keys') store.openSettings(true, 'keys');
   else if (action === 'accounts') store.openSettings(true, 'accounts');
+  else if (action === 'devices') store.openSettings(true, 'devices');
+  else if (action === 'shortcuts') store.openSettings(true, 'shortcuts');
   else store.openSettings(true, 'sessions', 'autoTag');
 }
 
