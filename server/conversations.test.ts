@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
-import { agentLaunch, importConversation, lastContextUse, lastExchanges, listConversations, projectFolder, searchConversations } from './conversations.ts';
+import { agentLaunch, importConversation, lastUse, lastExchanges, listConversations, projectFolder, searchConversations } from './conversations.ts';
 
 const home = mkdtempSync(path.join(os.tmpdir(), 'office-conversations-'));
 after(() => rmSync(home, { recursive: true, force: true }));
@@ -119,14 +119,34 @@ describe('Claude Code conversations on disk', () => {
       { type: 'assistant', message: { model: 'claude-opus-5-5', usage: usage(40_000) } },
       { type: 'assistant', isSidechain: true, message: { model: 'claude-haiku-5-5', usage: usage(5) } },
     );
-    assert.deepEqual(await lastContextUse(cwd, C, home), { used: 41_010, model: 'claude-opus-5-5' });
+    assert.deepEqual((await lastUse(cwd, C, home)).context, { used: 41_010, model: 'claude-opus-5-5' });
     write(
       { type: 'assistant', message: { model: 'claude-opus-5-5', usage: usage(40_000) } },
       { type: 'system', subtype: 'compact_boundary', compactMetadata: { trigger: 'manual', preTokens: 41_010, postTokens: 5250 } },
     );
-    assert.deepEqual(await lastContextUse(cwd, C, home), { used: 5250, model: 'claude-opus-5-5' });
-    assert.equal(await lastContextUse(cwd, B, home), null, 'no answer yet');
-    assert.equal(await lastContextUse(cwd, '../etc', home), null);
+    assert.deepEqual((await lastUse(cwd, C, home)).context, { used: 5250, model: 'claude-opus-5-5' });
+    assert.equal((await lastUse(cwd, B, home)).context, null, 'no answer yet');
+    assert.equal((await lastUse(cwd, '../etc', home)).context, null);
+  });
+
+  it('reads the prompt cache of the main thread: one request per answer, sent when the entry before it was written', async () => {
+    const C = '7d1e2f30-4a5b-4c6d-8e9f-0a1b2c3d4e5f';
+    const usage = (read: number, written: number) => ({ input_tokens: 2, cache_read_input_tokens: read, cache_creation_input_tokens: written, cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: written }, output_tokens: 10 });
+    const answer = (id: string, timestamp: string, read: number, written: number) => ({ type: 'assistant', timestamp, message: { id, model: 'claude-opus-5-5', usage: usage(read, written) } });
+    writeFileSync(path.join(folder, `${C}.jsonl`), [
+      { type: 'user', timestamp: '2026-11-20T10:00:00.000Z', message: { content: 'go' } },
+      answer('m1', '2026-11-20T10:00:05.000Z', 0, 20_000),
+      answer('m1', '2026-11-20T10:00:06.000Z', 0, 20_000),
+      { type: 'assistant', isSidechain: true, timestamp: '2026-11-20T10:00:07.000Z', message: { id: 's1', model: 'claude-haiku-5-5', usage: usage(0, 9) } },
+      { type: 'user', timestamp: '2026-11-20T12:00:00.000Z', message: { content: [{ type: 'tool_result', content: 'x' }] } },
+      answer('m2', '2026-11-20T12:00:04.000Z', 0, 20_100),
+    ].map(line).join('\n'));
+    const { cache } = await lastUse(cwd, C, home);
+    assert.deepEqual(cache?.requests.map(({ at, model, read, write }) => ({ at, model, read, write })), [
+      { at: Date.parse('2026-11-20T10:00:00.000Z'), model: 'claude-opus-5-5', read: 0, write: 20_000 },
+      { at: Date.parse('2026-11-20T12:00:00.000Z'), model: 'claude-opus-5-5', read: 0, write: 20_100 },
+    ], 'the repeated block and the sub-agent left out');
+    assert.equal(cache?.requests[1].rebuild, 'idle', 'sent two hours after a cache kept one hour');
   });
 });
 

@@ -13,6 +13,7 @@ import { FoldersPicker, HabitsFields, LanguagePicker, PetPicker } from './Prefer
 import { ShowcaseArt } from './ShowcaseArt.tsx';
 import { ONBOARDING_SLIDES, Tour } from './Tour.tsx';
 import { markNewsSeen } from './WhatsNewDialog.tsx';
+import { CACHE_PREFERENCES } from '../../shared/cache.ts';
 
 /**
  * The first start: the language, who the user is (their own character, their birthday), the folders sessions may run in,
@@ -44,6 +45,7 @@ export function Onboarding() {
     automataFolder: '',
     hooksAddress: '',
     copyOnSelect: false, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, glassOpacity: GLASS_OPACITY.initial, windowStyle: 'classic', tagColors: false, remoteByDefault: false, phoneAccess: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, idleCompact: 0, accountsBrowser: 'shared', defaultAccount: '', accountFallback: true, automataAccount: '', automataPaused: false, runPermissionMinutes: 10,
+    ...CACHE_PREFERENCES,
   });
 
   useEffect(() => { send({ t: 'suggestRoots' }); }, [send]);

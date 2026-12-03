@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -120,5 +120,31 @@ describe('usage ledger', () => {
     const report = await files.ledger().report(false);
     assert.equal(sum(report).input, 7);
     assert.equal(report.conversations[0].minutes, 1);
+  });
+
+  it('counts the cache rebuilds of the main conversation, from one read to the next, sub-agents left out', async () => {
+    const files = setup('rebuilds');
+    // an hour-long cache written at 9:00, then a message at 11:00 that writes it all again
+    writeFileSync(files.main, userLine(at(9)) + answer({ id: 'm1', time: at(9, 1), written: 50_000, split: [50_000, 0] }));
+    writeFileSync(files.sub, userLine(at(9)) + answer({ id: 'a1', time: at(9, 1), written: 50_000, split: [50_000, 0] })
+      + userLine(at(11)) + answer({ id: 'a2', time: at(11, 1), written: 51_000, split: [51_000, 0] }));
+    assert.deepEqual((await files.ledger().report(false)).rebuilds, []);
+    appendFileSync(files.main, userLine(at(11)) + answer({ id: 'm2', time: at(11, 1), written: 51_000, split: [51_000, 0] }));
+    const rebuilds = (await files.ledger().report(true)).rebuilds ?? [];
+    assert.deepEqual(rebuilds.map(({ day, project, model, count }) => ({ day, project, model, count })), [{ day: dayOf(NOW), project: '/work/app', model: 'claude-opus-5-5', count: 1 }]);
+    // the 50 000 tokens m1 cached, written again at $8 instead of read at $0.20 per million
+    assert.ok(Math.abs(rebuilds[0].usd - 50_000 * 7.8 / 1_000_000) < 1e-9);
+  });
+
+  it('drops the persisted rebuild rows that are not valid', async () => {
+    const files = setup('rebuild-rows');
+    writeFileSync(files.main, userLine(at(9)) + answer({ id: 'm1', time: at(9, 1), written: 50_000, split: [50_000, 0] }));
+    await files.ledger().report(true);
+    const saved = JSON.parse(readFileSync(files.cache, 'utf8'));
+    const hour = new Date(2026, 9, 20, 9).getTime();
+    saved.files[files.main].rebuilds = [[hour, 'claude-opus-5-5', 1, 0.5], [hour, 'claude-opus-5-5', -1, 0.5], [hour, 7, 1, 0.5], [hour, 'x', 1, null], [hour, 'y', 'a', 1]];
+    writeFileSync(files.cache, JSON.stringify(saved));
+    const rebuilds = (await files.ledger().report(false)).rebuilds ?? [];
+    assert.deepEqual(rebuilds.map(({ model, count }) => ({ model, count })), [{ model: 'claude-opus-5-5', count: 1 }]);
   });
 });

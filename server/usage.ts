@@ -1,17 +1,20 @@
 // What Claude Code spent on this computer, read from its own transcripts (<home>/.claude/projects/**/*.jsonl, the
 // sub-agents' under <session>/subagents/) and cached in OFFICE_DIR/usage-cache.json. The files only grow, so each is
 // read once from where the last scan stopped; a file that shrank or was replaced is read again from its start.
-// The page prices the tokens (shared/usage.ts): this file only counts them, by hour, model and project.
+// The page prices the tokens (shared/usage.ts): this file only counts them, by hour, model and project, with the
+// prompt cache rebuilds of each main conversation (shared/cache.ts), followed answer after answer.
 import { readFileSync, type Dirent } from 'node:fs';
 import { open, readdir, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { addRequest, cacheRequest, parseCache } from '../shared/cache.ts';
+import type { CacheRequest, SessionCache } from '../shared/protocol.ts';
 import {
-  HOUR_MS, RECENT_HOURS, USAGE_DAYS, addTokens, dayOf, type ActiveHour, type ConversationSpan, type CostReport, type ModelDay, type ModelHour, type ProjectDay, type Tokens,
+  HOUR_MS, RECENT_HOURS, USAGE_DAYS, addTokens, dayOf, type ActiveHour, type ConversationSpan, type CostReport, type ModelDay, type ModelHour, type ProjectDay, type RebuildDay, type Tokens,
 } from '../shared/usage.ts';
-import { asJson, type Json, asNumber, asString } from './json.ts';
+import { asJson, isJson, type Json, asNumber, asString } from './json.ts';
 
 /** Bump when the cache's format changes: an older cache is then dropped and rebuilt. */
-const CACHE_VERSION = 1;
+const CACHE_VERSION = 2;
 const FRESH_MS = 60_000;
 const CHUNK = 4 * 1024 * 1024;
 /** How many (message id | request id) keys a file remembers: enough to recognize a message cut by the end of the last read. */
@@ -20,6 +23,57 @@ const DAY_MS = 86_400_000;
 
 /** The tokens of one hour for one model, as [input, output, cacheWrite5m, cacheWrite1h, cacheRead], and its answers. */
 interface Bucket { hour: number; model: string; fast: boolean; tokens: number[]; turns: number }
+/** The prompt cache rebuilds of one hour for one model: how many, and what they cost above reading (dollars). */
+interface RebuildBucket { hour: number; model: string; count: number; usd: number }
+
+/** The tokens of an answer's usage (`message.usage` in the stream and the transcripts), and whether fast mode served it. */
+export function answerUsage(usage: Json): { tokens: Tokens; fast: boolean } {
+  const split = asJson(usage.cache_creation);
+  const splitKnown = Object.keys(split).length > 0;
+  return {
+    tokens: {
+      input: asNumber(usage.input_tokens), output: asNumber(usage.output_tokens), cacheRead: asNumber(usage.cache_read_input_tokens),
+      cacheWrite5m: splitKnown ? asNumber(split.ephemeral_5m_input_tokens) : asNumber(usage.cache_creation_input_tokens),
+      cacheWrite1h: splitKnown ? asNumber(split.ephemeral_1h_input_tokens) : 0,
+    },
+    fast: usage.speed === 'fast',
+  };
+}
+
+/** How many answer ids a CacheTrail remembers: an answer's blocks come one after the other. */
+export const TRAIL_IDS = 20;
+
+/**
+ * A transcript's main conversation (sub-agents left out) followed entry after entry, for its prompt cache: the cache
+ * so far, when the last entry was written (a request is sent just after the entry before its answer), a compaction
+ * waiting for the next answer, and the last answers' ids (Claude Code writes an answer once per block).
+ */
+export interface CacheTrail { cache?: SessionCache; lastAt: number; compacted: boolean; answered: string[] }
+
+export const newTrail = (): CacheTrail => ({ lastAt: 0, compacted: false, answered: [] });
+
+/** Follows one transcript entry: the request it adds to the cache when it is a new answer of the main conversation, else null. */
+export function followRecord(trail: CacheTrail, record: Json): CacheRequest | null {
+  if (record.isSidechain === true) return null;
+  const time = Date.parse(asString(record.timestamp));
+  const message = asJson(record.message);
+  const usage = asJson(message.usage);
+  const model = asString(message.model);
+  const id = asString(message.id);
+  let added: CacheRequest | null = null;
+  if (record.type === 'system' && record.subtype === 'compact_boundary') {
+    trail.compacted = true;
+  } else if (record.type === 'assistant' && model && model !== '<synthetic>' && Object.keys(usage).length && !(id && trail.answered.includes(id))) {
+    if (id) trail.answered = [...trail.answered, id].slice(-TRAIL_IDS);
+    const { tokens, fast } = answerUsage(usage);
+    const at = trail.lastAt || (Number.isNaN(time) ? 0 : time);
+    trail.cache = addRequest(trail.cache, cacheRequest(model, tokens, at, fast), trail.compacted ? 'compact' : undefined);
+    trail.compacted = false;
+    added = trail.cache.requests.at(-1) ?? null;
+  }
+  if (!Number.isNaN(time)) trail.lastAt = time;
+  return added;
+}
 
 /** What one transcript file adds up to. `offset`: how far it was read (after its last complete line). */
 interface FileTotals {
@@ -30,9 +84,15 @@ interface FileTotals {
   /** the minutes (epoch minutes) in which something was written */
   minutes: Set<number>;
   recent: string[];
+  /** the cache rebuilds, keyed by hour (ms) | model */
+  rebuilds: Map<string, RebuildBucket>;
+  /** where its main conversation's cache stands; none for a sub-agent's file */
+  trail?: CacheTrail;
 }
 
-const emptyTotals = (sessionId: string): FileTotals => ({ size: 0, mtimeMs: 0, ino: 0, offset: 0, sessionId, project: '', buckets: new Map(), minutes: new Set(), recent: [] });
+const emptyTotals = (sessionId: string): FileTotals => ({ size: 0, mtimeMs: 0, ino: 0, offset: 0, sessionId, project: '', buckets: new Map(), minutes: new Set(), recent: [], rebuilds: new Map() });
+/** A sub-agent's transcript (<session>/subagents/agent-<id>.jsonl) has a cache of its own, not the conversation's. */
+const isSubagentFile = (file: string) => path.basename(path.dirname(file)) === 'subagents';
 const tokensOf = (list: number[]): Tokens => ({ input: list[0], output: list[1], cacheWrite5m: list[2], cacheWrite1h: list[3], cacheRead: list[4] });
 const startOfDay = (time: number) => { const date = new Date(time); return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime(); };
 const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -57,6 +117,19 @@ const TIMESTAMP = Buffer.from('"timestamp":"');
 const SESSION_ID = Buffer.from('"sessionId":"');
 const CWD = Buffer.from('"cwd":"');
 const USAGE = Buffer.from('"usage"');
+const COMPACT = Buffer.from('"compact_boundary"');
+const SIDECHAIN = Buffer.from('"isSidechain":true');
+
+/** Adds the rebuild of a request, if it is one, to a file's totals. */
+function addRebuild(totals: FileTotals, request: CacheRequest | null, time: number) {
+  if (!request?.rebuild) return;
+  const hour = Math.floor(time / 3_600_000) * 3_600_000;
+  const id = `${hour}|${request.model}`;
+  const bucket = totals.rebuilds.get(id) ?? { hour, model: request.model, count: 0, usd: 0 };
+  bucket.count += 1;
+  bucket.usd += request.rebuildUsd ?? 0;
+  totals.rebuilds.set(id, bucket);
+}
 
 /** Adds one transcript line to a file's totals. A line that is not what we look for, or broken, adds nothing. */
 function addLine(totals: FileTotals, line: Buffer, earliest: number) {
@@ -66,9 +139,14 @@ function addLine(totals: FileTotals, line: Buffer, earliest: number) {
   totals.minutes.add(Math.floor(time / 60_000));
   if (!totals.project) totals.project = stringField(line, CWD) ?? '';
   if (totals.sessionId === '') totals.sessionId = stringField(line, SESSION_ID) ?? '';
-  if (line.indexOf(USAGE) === -1) return;
+  if (line.indexOf(USAGE) === -1 && line.indexOf(COMPACT) === -1) {
+    // only its time matters to the cache: the next request was sent after it
+    if (totals.trail && line.indexOf(SIDECHAIN) === -1) totals.trail.lastAt = time;
+    return;
+  }
   let record: Json;
   try { record = asJson(JSON.parse(line.toString('utf8'))); } catch { return; }
+  if (totals.trail) addRebuild(totals, followRecord(totals.trail, record), time);
   if (record.type !== 'assistant') return;
   const message = asJson(record.message);
   const usage = asJson(message.usage);
@@ -80,20 +158,16 @@ function addLine(totals: FileTotals, line: Buffer, earliest: number) {
     totals.recent.push(key);
     if (totals.recent.length > RECENT_KEYS) totals.recent.shift();
   }
-  const written = asNumber(usage.cache_creation_input_tokens);
-  const split = asJson(usage.cache_creation);
-  const written1h = 'ephemeral_1h_input_tokens' in split ? asNumber(split.ephemeral_1h_input_tokens) : 0;
-  const written5m = 'ephemeral_5m_input_tokens' in split ? asNumber(split.ephemeral_5m_input_tokens) : written;
-  const fast = usage.speed === 'fast';
+  const { tokens, fast } = answerUsage(usage);
   const hour = Math.floor(time / HOUR_MS) * HOUR_MS;
   const id = `${hour}|${model}|${fast ? 1 : 0}`;
   let bucket = totals.buckets.get(id);
   if (!bucket) { bucket = { hour, model, fast, tokens: [0, 0, 0, 0, 0], turns: 0 }; totals.buckets.set(id, bucket); }
-  bucket.tokens[0] += asNumber(usage.input_tokens);
-  bucket.tokens[1] += asNumber(usage.output_tokens);
-  bucket.tokens[2] += written5m;
-  bucket.tokens[3] += written1h;
-  bucket.tokens[4] += asNumber(usage.cache_read_input_tokens);
+  bucket.tokens[0] += tokens.input;
+  bucket.tokens[1] += tokens.output;
+  bucket.tokens[2] += tokens.cacheWrite5m;
+  bucket.tokens[3] += tokens.cacheWrite1h;
+  bucket.tokens[4] += tokens.cacheRead;
   bucket.turns += 1;
 }
 
@@ -194,6 +268,7 @@ export class UsageLedger {
       totals = emptyTotals('');
       this.files.set(file, totals);
     }
+    if (!totals.trail && !isSubagentFile(file)) totals.trail = newTrail();
     totals.ino = info.ino;
     await readFrom(file, totals, earliest);
     totals.size = info.size;
@@ -207,6 +282,7 @@ export class UsageLedger {
     for (const [file, totals] of this.files) {
       for (const [id, bucket] of totals.buckets) if (bucket.hour < earliest) totals.buckets.delete(id);
       for (const minute of totals.minutes) if (minute < earliestMinute) totals.minutes.delete(minute);
+      for (const [id, bucket] of totals.rebuilds) if (bucket.hour < earliest) totals.rebuilds.delete(id);
       if (!onDisk.has(file) && totals.buckets.size === 0 && totals.minutes.size === 0) this.files.delete(file);
     }
   }
@@ -220,6 +296,7 @@ export class UsageLedger {
     const recent = new Map<string, ModelHour>();
     // the current hour and the ones before it, as the buckets are cut (whole hours since the epoch)
     const firstHour = Math.floor(now / HOUR_MS) * HOUR_MS - (RECENT_HOURS - 1) * HOUR_MS;
+    const rebuilds = new Map<string, RebuildDay>();
     const sessions = new Map<string, { project: string; minutes: Set<number> }>();
     for (const totals of this.files.values()) {
       for (const bucket of totals.buckets.values()) {
@@ -231,6 +308,14 @@ export class UsageLedger {
         tally(models, `${day}|${model}|${bucket.fast}`, { day, model, ...fast, tokens, turns });
         tally(projects, `${day}|${totals.project}|${model}|${bucket.fast}`, { day, project: totals.project, model, ...fast, tokens });
         if (bucket.hour >= firstHour) tally(recent, `${bucket.hour}|${totals.project}|${model}|${bucket.fast}`, { hour: bucket.hour, project: totals.project, model, ...fast, tokens, turns });
+      }
+      for (const bucket of totals.rebuilds.values()) {
+        const day = dayOf(bucket.hour);
+        if (day < firstDay) continue;
+        const key = `${day}|${totals.project}|${bucket.model}`;
+        const row = rebuilds.get(key);
+        if (row) { row.count += bucket.count; row.usd += bucket.usd; }
+        else rebuilds.set(key, { day, project: totals.project, model: bucket.model, count: bucket.count, usd: bucket.usd });
       }
       // a conversation's minutes are the union over its main file and its sub-agents' files
       const session = sessions.get(totals.sessionId) ?? { project: '', minutes: new Set<number>() };
@@ -259,7 +344,7 @@ export class UsageLedger {
       conversations.push({ id, project: session.project, start: start * 60_000, end: end * 60_000, minutes: session.minutes.size, days: [...days].sort() });
     }
     conversations.sort((a, b) => b.end - a.end);
-    return { generatedAt: now, scanning: false, models: [...models.values()], projects: [...projects.values()], recent: [...recent.values()], hours: [...hours.values()], conversations };
+    return { generatedAt: now, scanning: false, models: [...models.values()], projects: [...projects.values()], recent: [...recent.values()], hours: [...hours.values()], conversations, rebuilds: [...rebuilds.values()] };
   }
 
   private load() {
@@ -281,6 +366,19 @@ export class UsageLedger {
           const [hour, model, fast, ...rest] = row as [number, string, number, ...number[]];
           totals.buckets.set(`${hour}|${model}|${fast}`, { hour, model, fast: fast === 1, tokens: rest.slice(0, 5), turns: rest[5] });
         }
+        for (const row of Array.isArray(entry.rebuilds) ? entry.rebuilds : []) {
+          if (!Array.isArray(row) || row.length !== 4) continue;
+          const [hour, model, count, usd] = row as [number, string, number, number];
+          if (![hour, count, usd].every((value) => Number.isFinite(value) && value >= 0) || typeof model !== 'string') continue;
+          totals.rebuilds.set(`${hour}|${model}`, { hour, model, count, usd });
+        }
+        if (isJson(entry.trail)) {
+          const trail = entry.trail;
+          totals.trail = {
+            cache: parseCache(trail.cache), lastAt: asNumber(trail.lastAt), compacted: trail.compacted === true,
+            answered: Array.isArray(trail.answered) ? trail.answered.filter((id): id is string => typeof id === 'string') : [],
+          };
+        }
         this.files.set(file, totals);
       }
     } catch { /* missing or unreadable: everything is read again */ }
@@ -293,6 +391,9 @@ export class UsageLedger {
         size: totals.size, mtimeMs: totals.mtimeMs, ino: totals.ino, offset: totals.offset, sessionId: totals.sessionId, project: totals.project,
         recent: totals.recent, minutes: [...totals.minutes].sort((a, b) => a - b),
         buckets: [...totals.buckets.values()].map((bucket) => [bucket.hour, bucket.model, bucket.fast ? 1 : 0, ...bucket.tokens, bucket.turns]),
+        rebuilds: [...totals.rebuilds.values()].map((bucket) => [bucket.hour, bucket.model, bucket.count, bucket.usd]),
+        // the last request is all the next one is compared with
+        ...(totals.trail ? { trail: { ...totals.trail, cache: totals.trail.cache && { ...totals.trail.cache, requests: totals.trail.cache.requests.slice(-1) } } } : {}),
       };
     }
     const temporary = `${this.options.cacheFile}.${process.pid}.${Date.now()}.tmp`;
