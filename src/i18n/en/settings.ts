@@ -157,12 +157,13 @@ export const settings: Dictionary['settings'] = {
     },
     permissions: {
       title: 'What phones can do',
-      always: 'Settings, folders, trust, keys, the terminal and writing files always stay on the computer.',
+      always: 'Without full access, settings, folders, trust, keys, the terminal and writing files stay on the computer.',
       notes: { title: 'Notes', hint: 'Read and edit the whiteboard’s notes.' },
       files: { title: 'Files', hint: 'Browse and read the files of a session’s folder, never write to them.' },
       branches: { title: 'Branches', hint: 'Merge and clean a session’s branches.' },
       triggers: { title: 'Triggers', hint: 'Run or stop a trigger.' },
       preferences: { title: 'Display', hint: 'Change how the threads read (times, turn duration, action details), which applies to the computer too.' },
+      full: { title: 'Full access', hint: 'The phone does everything the computer does: change every setting, see and edit the keys, open the terminal, install updates. Only these permissions are set here. Turn it on for a phone of your own only.' },
     },
   },
   prefs: {

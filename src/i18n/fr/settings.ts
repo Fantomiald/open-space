@@ -163,12 +163,13 @@ export const settings = {
     },
     permissions: {
       title: 'Ce que les téléphones peuvent faire',
-      always: 'Les réglages, les dossiers, la confiance, les clés, le terminal et l’écriture de fichiers restent toujours sur l’ordinateur.',
+      always: 'Sans l’accès complet, les réglages, les dossiers, la confiance, les clés, le terminal et l’écriture de fichiers restent sur l’ordinateur.',
       notes: { title: 'Notes', hint: 'Lire et modifier les notes du tableau blanc.' },
       files: { title: 'Fichiers', hint: 'Parcourir et lire les fichiers du dossier d’une session, sans jamais y écrire.' },
       branches: { title: 'Branches', hint: 'Fusionner et nettoyer les branches d’une session.' },
       triggers: { title: 'Déclencheurs', hint: 'Lancer ou arrêter un déclencheur.' },
       preferences: { title: 'Affichage', hint: 'Changer l’affichage du fil (heures, durée des tours, détail des actions), qui s’applique aussi à l’ordinateur.' },
+      full: { title: 'Accès complet', hint: 'Le téléphone fait tout ce que fait l’ordinateur: changer tous les réglages, voir et modifier les clés, ouvrir le terminal, installer les mises à jour. Seules ces autorisations se règlent ici. À n’activer que pour un téléphone à toi.' },
     },
   },
   prefs: {

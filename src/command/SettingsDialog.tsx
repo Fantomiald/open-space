@@ -16,7 +16,7 @@ import { formatDollars, homeRelative } from '../lib/format.ts';
 import { modeLabel, models } from '../state/labels.ts';
 import { outdatedSessions, SETTINGS_SECTIONS, useSessions, type SettingsSection } from '../state/sessions.ts';
 import { CONFIG_LABELS, rowShown, sectionsShown, settingEntries, type SettingRow } from '../state/settings-index.ts';
-import { can, changedSettings, isDevice } from '../state/scope.ts';
+import { can, changedSettings, isDevice, isLimited } from '../state/scope.ts';
 import {
   ActivityIcon, AgentIcon, AutomatonIcon, CacheIcon, CostIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, CalendarIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CoffeeIcon, CopyIcon, RadioIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FestivalIcon, FolderIcon,
   CompactIcon, FreeWindowsIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon,
@@ -145,8 +145,11 @@ function SettingsEditor() {
   const terminalsAvailable = useTerminals((s) => s.available);
   const hooksPort = useSessions((s) => s.triggers.hooksPort);
   // a linked phone has only the sections and rows it may change (server/device-scope.ts): never Devices, Keys, the folders…
+  // unless the desktop gave it full access: then all of them, as on the computer
   const scope = useSessions((s) => s.scope);
   const onDevice = isDevice(scope);
+  const limited = isLimited(scope);
+  const appUpdate = useSessions((s) => s.appUpdate);
   const sections = useMemo(() => sectionsShown(scope, SETTINGS_SECTIONS), [scope]);
   const store = useSessions.getState;
   const [query, setQuery] = useState('');
@@ -159,7 +162,7 @@ function SettingsEditor() {
   const change = (changes: Partial<Preferences>) => setDraft((current) => ({ ...current, ...changes }));
 
   // the folders offered are the computer's business
-  useEffect(() => { if (!onDevice) store().send({ t: 'suggestRoots' }); }, [store, onDevice]);
+  useEffect(() => { if (!limited) store().send({ t: 'suggestRoots' }); }, [store, limited]);
   // a section the phone no longer has (the desktop took a permission back) gives way to the first one left
   useEffect(() => { if (!sections.includes(section)) store().openSettings(true, sections[0]); }, [sections, section, store]);
 
@@ -546,10 +549,10 @@ function SettingsEditor() {
           )}
         </Row>
       );
-      // phone access lives in Devices, which a linked phone has none of
+      // phone access lives in Devices, which a linked phone has none of without full access
       case 'phoneAccess': return (
         <Row key={id} id={id} flash={flash} icon={<PhoneIcon />} title={rows.phoneAccess.title} hint={rows.phoneAccess.hint}>
-          {!onDevice && <button type="button" className="cp-button" onClick={() => goTo('devices')}>{rows.phoneAccess.open}</button>}
+          {!limited && <button type="button" className="cp-button" onClick={() => goTo('devices')}>{rows.phoneAccess.open}</button>}
         </Row>
       );
       case 'journalFolder': return (
@@ -563,9 +566,10 @@ function SettingsEditor() {
         </Row>
       );
       case 'version': return (
-        <Row key={id} id={id} flash={flash} icon={<SparklesIcon />} title={rows.version.title} hint={onDevice ? undefined : rows.version.hint}>
+        <Row key={id} id={id} flash={flash} icon={<SparklesIcon />} title={rows.version.title} hint={limited ? undefined : rows.version.hint}>
           <span className="cp-prefs__value">{__APP_VERSION__}</span>
-          {IN_APP && !onDevice && <AppUpdateAction />}
+          {/* a phone with full access drives the Mac app's update, when the server runs in it (it says how its update goes) */}
+          {(IN_APP || (onDevice && !limited && appUpdate)) && <AppUpdateAction />}
         </Row>
       );
       case 'claude': return (
@@ -602,7 +606,7 @@ function SettingsEditor() {
     if (shown === 'usage') return <UsagePanel />;
     if (shown === 'keys') return <KeysPanel />;
     if (shown === 'accounts') return <AccountsPanel />;
-    if (shown === 'devices') return onDevice ? null : <DevicesPanel wanted={draft} change={change} />;
+    if (shown === 'devices') return limited ? null : <DevicesPanel wanted={draft} change={change} />;
     if (shown === 'shortcuts') return <Shortcuts />;
     if (shown === 'logs') return <LogsPanel />;
     const groups = (LAYOUT[shown] ?? []).filter(([, rows]) => rows.some((id) => rowShown(scope, id))).map(([group, rows]) => (
@@ -611,7 +615,7 @@ function SettingsEditor() {
         <div className="cp-prefs__card">{rows.map(row)}</div>
       </section>
     ));
-    return shown === 'connections' && !onDevice ? <>{groups}<ConnectionsGroups /><ForgesGroup /><AccessGroup /></> : groups;
+    return shown === 'connections' && !limited ? <>{groups}<ConnectionsGroups /><ForgesGroup /><AccessGroup /></> : groups;
   };
 
   const SectionIcon = SECTION_ICONS[section];

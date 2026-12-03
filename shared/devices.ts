@@ -51,13 +51,14 @@ export const NO_DEVICES: DevicesState = { devices: [], pairing: null, max: MAX_D
 
 /**
  * What the desktop lets the linked phones do on top of following and driving the sessions (Settings > Devices,
- * Preferences.devicePermissions): which messages each one opens is server/device-scope.ts's.
+ * Preferences.devicePermissions): which messages each one opens is server/device-scope.ts's. `full`: everything a
+ * browser of this computer does, the keys and the devices included, but the permissions themselves.
  */
-export const DEVICE_PERMISSIONS = ['notes', 'files', 'branches', 'triggers', 'preferences'] as const;
+export const DEVICE_PERMISSIONS = ['notes', 'files', 'branches', 'triggers', 'preferences', 'full'] as const;
 export type DevicePermission = (typeof DEVICE_PERMISSIONS)[number];
 export type DevicePermissions = Record<DevicePermission, boolean>;
 /** A settings file from before these permissions gets them: the notes, and nothing else. */
-export const DEFAULT_DEVICE_PERMISSIONS: DevicePermissions = { notes: true, files: false, branches: false, triggers: false, preferences: false };
+export const DEFAULT_DEVICE_PERMISSIONS: DevicePermissions = { notes: true, files: false, branches: false, triggers: false, preferences: false, full: false };
 
 /** The permissions found in untrusted JSON, a permission missing or not a boolean taking its default; null when it is no object. */
 export function parseDevicePermissions(raw: unknown): DevicePermissions | null {
@@ -69,9 +70,10 @@ export function parseDevicePermissions(raw: unknown): DevicePermissions | null {
 /**
  * What a linked device may send now, as the server tells its page (hello.device.scope, then `deviceScope` when the
  * desktop changes the permissions): the message types, and the settings a `preferences` message of its may carry.
- * The page hides the rest; the server refuses it whatever the page shows.
+ * The page hides the rest; the server refuses it whatever the page shows. `full`: the desktop gave it full access, the
+ * page then shows everything as a browser of this computer does.
  */
-export interface DeviceScope { messages: ClientMessage['t'][]; preferences: (keyof Preferences)[] }
+export interface DeviceScope { messages: ClientMessage['t'][]; preferences: (keyof Preferences)[]; full?: true }
 
 /** The device's name as typed: control characters out, spaces folded, bounded; null when nothing is left. */
 export function deviceName(raw: unknown): string | null {

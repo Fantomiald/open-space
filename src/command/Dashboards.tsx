@@ -6,7 +6,7 @@ import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { addTile, cellsOf, columnWidth, DASHBOARD_GAP, gridHeight, moveTile, removeTile, resizeTile, stacked, tileBox } from '../../shared/dashboard-grid.ts';
 import { MOD_HEAD } from '../state/mods.ts';
-import { useCan, useCanSet, useIsDevice } from './useCan.ts';
+import { useCan, useCanSet, useIsLimited } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { boxVariables } from './boxes.ts';
 import { DASHBOARDS_BAR } from './Header.tsx';
@@ -169,8 +169,8 @@ function AddMod({ placed, onAdd }: { placed: readonly DashboardTile[]; onAdd: (t
 function Grid({ tiles, onChange }: { tiles: DashboardTile[]; onChange: (tiles: DashboardTile[]) => void }) {
   const words = t.mods.dashboards;
   const mods = useSessions((s) => s.mods);
-  // a linked phone neither makes mods nor lays them out: it is told where that is done
-  const onDevice = useIsDevice();
+  // a linked phone without full access neither makes mods nor lays them out: it is told where that is done
+  const onDevice = useIsLimited();
   const grid = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   // the empty grid and the filled one are two elements: the one shown is watched

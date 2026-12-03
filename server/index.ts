@@ -200,7 +200,8 @@ function sendTo(targets: Iterable<WebSocket>, message: ServerMessage, to: 'all' 
     if (!caller || client.readyState !== client.OPEN) continue;
     // a client that does not read (frozen tab) must not make the bridge accumulate memory
     if (client.bufferedAmount > MAX_BUFFERED_BYTES) { client.terminate(); continue; }
-    if (caller.kind === 'master') { client.send(payload); continue; }
+    // a device with full access gets what this computer's browsers get, as they get it
+    if (caller.kind === 'master' || devicePermissions().full) { client.send(payload); continue; }
     if (to === 'master') continue;
     if (devicePayload === undefined) {
       const shown = forDevice(message, devicePermissions());
@@ -640,6 +641,14 @@ function disconnectDevices(ids: readonly string[]) {
   }
 }
 
+/**
+ * Full access given or taken back: each device connects again, so that its page starts over from what it may have
+ * now (the keys, the accounts, the devices… or none of them).
+ */
+function reconnectDevices() {
+  for (const [client, caller] of clients) if (caller.kind === 'device') client.close();
+}
+
 /** Tells each linked device what it may do now, after the desktop changed it (deviceScope, device-scope.ts). */
 function sendDeviceScopes() {
   const payload = JSON.stringify({ t: 'deviceScope', scope: deviceScope(devicePermissions()) } satisfies ServerMessage);
@@ -651,6 +660,7 @@ async function applyPreferences(changes: Partial<typeof settings.preferences>) {
   const { roots, ...rest } = changes;
   const before = settings.preferences.claude;
   const permissionsBefore = JSON.stringify(devicePermissions());
+  const fullBefore = devicePermissions().full;
   const accountsBefore = settings.preferences.accountsBrowser;
   const defaultBefore = defaultAccount();
   const forgesBefore = JSON.stringify(settings.preferences.forges ?? {});
@@ -665,7 +675,8 @@ async function applyPreferences(changes: Partial<typeof settings.preferences>) {
   applyRoots();
   broadcast(preferencesMessage());
   broadcast(devicesMessage(), 'master');
-  if (JSON.stringify(devicePermissions()) !== permissionsBefore) sendDeviceScopes();
+  if (devicePermissions().full !== fullBefore) reconnectDevices();
+  else if (JSON.stringify(devicePermissions()) !== permissionsBefore) sendDeviceScopes();
   await sessions.applySettings(changedSettings(before, settings.preferences.claude));
   if (settings.preferences.accountsBrowser !== accountsBefore) sessions.accountsBrowserChanged();
   if (JSON.stringify(settings.preferences.forges ?? {}) !== forgesBefore) detectForges().catch((error: unknown) => log('cannot read the forges', error));
@@ -930,7 +941,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
     browsers: browsers.states(), browserAvailable: browsers.available, mods: mods.list(), editors: installedEditors().map(({ id, name }) => ({ id, name })),
     ...(device ? { device: { id: device.id, name: device.name, scope: deviceScope(devicePermissions()), ...(keys ? { push: { key: keys.publicKey, on: devices.pushOn(device.id) } } : {}) } } : {}),
   });
-  if (caller.kind === 'master') send(devicesMessage());
+  if (caller.kind === 'master' || devicePermissions().full) send(devicesMessage());
   checkClaudeVersion().catch((error: unknown) => log('cannot read the Claude Code version', error));
   if (account) send({ t: 'claudeAccount', account });
   if (process.platform === 'win32') send({ t: 'terminals', choices: findTerminals() });
@@ -979,7 +990,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
       pushChanged(caller.deviceId);
       return;
     }
-    handle(message, send, terminalListener, caller.kind === 'device').catch((error: unknown) => send({ t: 'toast', kind: 'error', text: error instanceof Error ? error.message : String(error) }));
+    handle(message, send, terminalListener, caller.kind === 'device' && !devicePermissions().full).catch((error: unknown) => send({ t: 'toast', kind: 'error', text: error instanceof Error ? error.message : String(error) }));
   });
 }
 
@@ -1004,7 +1015,7 @@ function filesRoot(sessionId: string): string {
   return root;
 }
 
-/** `fromDevice`: sent by a linked phone, already let through by its scope (device-scope.ts). */
+/** `fromDevice`: sent by a linked phone without full access, already let through by its scope (device-scope.ts). */
 async function handle(message: ClientMessage, send: (message: ServerMessage) => void, terminalListener: TerminalListener, fromDevice = false) {
   switch (message.t) {
     case 'create': {

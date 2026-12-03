@@ -1,5 +1,9 @@
 # Versions
 
+## 1.42.0
+
+- Téléphone: une option « Accès complet » dans Réglages › Appareils, coupée par défaut. Allumée depuis l'ordinateur, le téléphone a tout ce que l'ordinateur a: tous les réglages, les comptes, les clés, le terminal, et le bouton Redémarrer pour installer une mise à jour. Seuls cet interrupteur et l'onboarding restent à l'ordinateur.
+
 ## 1.41.3
 
 - Téléphone (iPhone): le clavier ne fait plus remonter l'app hors de l'écran, la zone de saisie reste juste au-dessus.
