@@ -250,11 +250,11 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'link_pull_request', for: ['session'],
-    description: 'Links a pull request to your session in Open Space, which shows it with its checks and reviews. Call it for every pull request you create or push to (GitHub through gh, Gitea / Forgejo through gt). Give `url`, or `number` alone for one of the origin repository of your folder. Watched (the default), Open Space reads it every minute and writes to you when its checks finish, a review comes, or it is merged or closed: wait for that by ending your turn, never in a loop (an automaton run that waits on it does not call finish_run yet).',
+    description: 'Links a pull request to your session in Open Space, which shows it with its checks and reviews. Call it for every pull request you create or push to (GitHub through gh, Gitea / Forgejo through gt). Give `url`, or `number` alone for one of the origin repository of your folder. Watched (the default), Open Space reads it every minute and writes to you only when its checks fail or changes are requested (passing checks, an approval or a merge only update what it shows): wait for that by ending your turn, never in a loop (an automaton run that waits on it does not call finish_run yet).',
     inputSchema: { type: 'object', properties: { url: prUrl, number: { type: 'integer', description: 'Its number, instead of url' }, watch: { type: 'boolean', description: 'Default true' } } },
     annotations: forgeRead,
   },
-  { name: 'watch_pull_request', for: ['session'], description: 'Watches a pull request (linking it to your session if needed): when you are told to wait for its checks or a review. Open Space writes to you when its checks finish, a review comes, or it is merged or closed; end your turn meanwhile.', inputSchema: { type: 'object', properties: { url: prUrl }, required: ['url'] }, annotations: forgeRead },
+  { name: 'watch_pull_request', for: ['session'], description: 'Watches a pull request (linking it to your session if needed): when you are told to wait for its checks or a review. Open Space writes to you when its checks fail or changes are requested; end your turn meanwhile.', inputSchema: { type: 'object', properties: { url: prUrl }, required: ['url'] }, annotations: forgeRead },
   { name: 'unwatch_pull_request', for: ['session'], description: 'Stops watching a pull request linked to your session: Open Space no longer writes to you about it, and still shows it.', inputSchema: { type: 'object', properties: { url: prUrl }, required: ['url'] }, annotations: read },
   {
     name: 'send_file', for: ['session', 'messenger'],
