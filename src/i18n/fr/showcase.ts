@@ -71,17 +71,18 @@ export const showcase = {
     reopen: 'Voir les nouveautés',
     tour: 'Revoir la visite',
     releases: {
-      '1.39': {
-        title: 'Plusieurs comptes Claude à la fois',
+      '1.41': {
+        title: 'Ton téléphone, ton terminal et tes PR',
         items: {
-          accounts: { title: 'Tes comptes, connectés ensemble', text: 'Ajoute un autre compte Claude dans Réglages, Comptes. En haut, un clic choisit celui des nouvelles sessions, avec l’usage de chacun.' },
-          session: { title: 'Un compte par session', text: 'Dans le réglage d’une session, change son compte, elle repart dessus avec la même conversation.' },
-          fallback: { title: 'Plus bloqué par la limite', text: 'Quand un compte arrive à sa limite d’usage, les sessions continuent sur un autre compte connecté.' },
-          automata: { title: 'Le compte des automates', text: 'Choisis le compte de tous les automates, ou celui d’un automate en particulier.' },
-          agents: { title: 'Tes agents aussi', text: 'Un agent ou ton bot Telegram lance une session sur le compte que tu nommes, ou en change.' },
+          phone: { title: 'Lie ton téléphone', text: 'Dans Réglages, Appareils, un QR code lie ton téléphone. Il reçoit les notifications même verrouillé, et chaque téléphone a sa propre clé.' },
+          terminal: { title: 'Un terminal dans Open Space', text: 'Des onglets de terminal en bas de chaque session, et un bouton Lancer sur les blocs de commandes.' },
+          pullRequests: { title: 'Tes PR suivies', text: 'Une session suit sa pull request et ne se réveille que si la CI échoue ou qu’on demande des changements.' },
+          openIn: { title: 'Ouvrir dans…', text: 'Le menu d’une session ouvre son dossier dans le Finder, un terminal, VS Code, Cursor ou Zed.' },
+          shortcuts: { title: 'Tes raccourcis', text: 'Change chaque raccourci clavier dans Réglages, Raccourcis.' },
+          audio: { title: 'Les sons se lisent sur place', text: 'Un mp3 dans une conversation se lit dans un petit lecteur, sans le télécharger.' },
         },
       },
     },
-    actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', settings: 'Ouvrir le réglage', tour: 'Faire la visite', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes' },
+    actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', settings: 'Ouvrir le réglage', tour: 'Faire la visite', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un téléphone', shortcuts: 'Ouvrir les raccourcis' },
   },
 };

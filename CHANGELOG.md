@@ -1,5 +1,18 @@
 # Versions
 
+## 1.41.0
+
+- Téléphone: chaque téléphone se lie par un QR code dans Réglages › Appareils (code à 6 chiffres à valider sur le Mac), avec sa propre clé, révocable. Notifications push même écran verrouillé (Open Space ajouté à l'écran d'accueil), refus d'une demande depuis la notification, app installable. Les téléphones déjà utilisés doivent être liés une fois. Merci Quentin.
+- Terminal intégré: des onglets de terminal en bas de chaque session (réglage Terminal, « Dans Open Space »), et un bouton Lancer sur les blocs de commandes (un clic colle, Maj+clic lance). Merci Quentin.
+- Pull requests: une session lie et suit sa PR (gh pour GitHub, gt pour Gitea / Forgejo, forge à activer dans Réglages › Connexions). Open Space la relit chaque minute sans token et ne réveille la session que si la CI échoue ou qu'on demande des changements. Merci Quentin.
+- Ouvrir dans…: le menu d'une session ouvre son dossier dans le Finder, un terminal, VS Code, Cursor ou Zed.
+- Raccourcis: chaque raccourci se change dans Réglages › Raccourcis (un raccourci déjà pris est refusé). Merci Quentin.
+- Réglages › Journaux: les erreurs du serveur et les notifications passées, clés et dossier personnel masqués. Merci Quentin.
+- Usage: les dernières 24 h, les totaux, le coût par type et la part de chaque modèle ; minuteur du cache en option dans Réglages › Sessions. Merci Quentin.
+- Les sons (mp3, m4a, wav…) se lisent dans un petit lecteur dans la conversation.
+- Téléphone: plus de flou derrière les panneaux. Réglages: la croix en haut à droite sur écran étroit. Dashboards: « Nouveau dashboard » passe dans le menu ⚙.
+- Sélecteur de dossiers: les dossiers récents d'abord, les dossiers de build cachés. Tests Windows plus stables. Merci Quentin.
+
 ## 1.40.0
 
 - Automates : un automate peut lancer les automates que tu lui listes (« Peut lancer », dans ses permissions), pour les chaînes coordinateur et workers. Le reste reste bloqué depuis un run, merci JB.
