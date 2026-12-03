@@ -154,11 +154,15 @@ export class Triggers {
   recentRuns(): TriggerRun[] { return this.runs.map((run) => ({ ...run })); }
   get(id: string): Trigger | undefined { return this.triggers.find((trigger) => trigger.id === id); }
 
-  /** Adds a trigger (`id` undefined) or changes one; its folder must lie in the allowed roots. */
+  /**
+   * Adds a trigger (`id` undefined) or changes one; its folder must lie in the allowed roots. Of the triggers its runs may
+   * start, only the other ones that exist are kept.
+   */
   async save(id: string | undefined, input: TriggerInput): Promise<{ trigger: Trigger } | { error: TriggerError }> {
     const cwd = this.options.allowedFolder(input.cwd);
     if (!cwd) return { error: 'folder' };
-    const checked = { ...input, cwd };
+    const others = new Set(this.triggers.filter((trigger) => trigger.id !== id).map((trigger) => trigger.id));
+    const checked = { ...input, cwd, mayStart: input.mayStart.filter((each) => others.has(each)) };
     let trigger: Trigger;
     if (id === undefined) {
       if (this.triggers.length >= MAX_TRIGGERS) return { error: 'tooMany' };
@@ -178,6 +182,8 @@ export class Triggers {
     const before = this.triggers.length;
     this.triggers = this.triggers.filter((trigger) => trigger.id !== id);
     if (this.triggers.length === before) return false;
+    // no run may start it any more
+    this.triggers = this.triggers.map((trigger) => (trigger.mayStart.includes(id) ? { ...trigger, mayStart: trigger.mayStart.filter((each) => each !== id) } : trigger));
     this.runs = this.runs.filter((run) => run.triggerId !== id);
     this.queues.delete(id);
     await this.store();
