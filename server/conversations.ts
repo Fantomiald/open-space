@@ -9,10 +9,11 @@ import { createReadStream, existsSync, readFileSync } from 'node:fs';
 import { copyFile, cp, mkdir, open, readdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import type { Conversation } from '../shared/protocol.ts';
+import type { Conversation, SessionCache } from '../shared/protocol.ts';
 import { foldQuery, matchesAll, snippetOf } from '../shared/search.ts';
 import { asArray, asJson, asNumber, asString, isJson } from './json.ts';
 import type { AgentLaunch } from './normalizer.ts';
+import { followRecord, newTrail } from './usage.ts';
 
 export const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** Enough of a file's start to find its title and first message, and of its end to find the last exchanges. */
@@ -289,15 +290,21 @@ export async function lastName(cwd: string, id: string, home = os.homedir()): Pr
   }
 }
 
+/** What the end of a conversation on disk says of its context and of its prompt cache (see lastUse). */
+export interface LastUse { context: { used: number; model: string } | null; cache?: SessionCache }
+
 /**
  * How full a conversation's context was when it stopped: its last answer's usage (all it read, cached or not, and what
- * it wrote), or what a compaction after it left. With the answer's model, to find the window's size elsewhere.
+ * it wrote), or what a compaction after it left. With the answer's model, to find the window's size elsewhere. And its
+ * prompt cache, from the answers at the end of its file (`totals` count only those).
  */
-export async function lastContextUse(cwd: string, id: string, home = os.homedir()): Promise<{ used: number; model: string } | null> {
-  if (!CONVERSATION_ID.test(id)) return null;
+export async function lastUse(cwd: string, id: string, home = os.homedir()): Promise<LastUse> {
+  if (!CONVERSATION_ID.test(id)) return { context: null };
   try {
     let last: { used: number; model: string } | null = null;
+    const trail = newTrail();
     for (const record of records(await readSlice(await transcriptOf(cwd, id, home), true, TAIL_BYTES))) {
+      followRecord(trail, record);
       if (record.isSidechain === true) continue;
       if (record.type === 'assistant' && isJson(record.message) && isJson(record.message.usage)) {
         const usage = record.message.usage;
@@ -307,8 +314,8 @@ export async function lastContextUse(cwd: string, id: string, home = os.homedir(
       const after = asNumber(asJson(record.compactMetadata).postTokens);
       if (record.type === 'system' && record.subtype === 'compact_boundary' && last && after > 0) last = { ...last, used: after };
     }
-    return last;
+    return { context: last, ...(trail.cache ? { cache: trail.cache } : {}) };
   } catch {
-    return null;
+    return { context: null };
   }
 }

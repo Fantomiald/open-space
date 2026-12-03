@@ -4,12 +4,12 @@ import { locale, t } from '../i18n/index.ts';
 import { folderName, formatClock, formatDollars, formatHour, formatMinutes, formatPercent, formatTokens, homeRelative } from '../lib/format.ts';
 import { useSessions } from '../state/sessions.ts';
 import {
-  byModel, byProject, COST_PARTS, daysAfter, daysUntil, measure, mondayOf, OTHERS, PERIODS, perDay, perHour, rewindOf, rowsOf, SERIES_SLOTS, seriesOf,
+  byModel, byProject, COST_PARTS, daysAfter, daysUntil, measure, mondayOf, OTHERS, PERIODS, perDay, perHour, rebuildsOn, rewindOf, rowsOf, SERIES_SLOTS, seriesOf,
   sessionsIn, spentOn, summaryOf, type Metric, type Period, type Spending,
 } from '../state/usage.ts';
 import { BarChart, type Column } from './BarChart.tsx';
 import {
-  ActivityIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, CostIcon, FolderIcon, PeakIcon, RefreshIcon, TrendIcon, WeekIcon,
+  ActivityIcon, CacheIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, CostIcon, FolderIcon, PeakIcon, RefreshIcon, TrendIcon, WeekIcon,
 } from './Icons.tsx';
 
 const DAYS_SHOWN = 7;
@@ -164,16 +164,19 @@ function Overview({ report }: { report: CostReport }) {
     ['processed', formatTokens(summary.processed)], ['cachedInput', formatTokens(summary.cachedInput)], ['uncachedInput', formatTokens(summary.uncachedInput)],
     ['output', formatTokens(summary.output)], ['savings', formatDollars(summary.savings)],
   ] as const;
+  const cacheTimer = useSessions((s) => s.preferences.cacheTimer);
+  const rebuilds = rebuildsOn(report, daysUntil(today, 30));
   const recent = useMemo(() => perDay(report, daysUntil(today, USAGE_DAYS), series).reverse().filter((entry) => Object.keys(entry.values).length), [report, today, series]);
   const listed = allDays ? recent : recent.slice(0, DAYS_SHOWN);
   const dayName = (day: string) => (day === today ? words.today : day === daysUntil(today, 2)[0] ? words.yesterday : new Date(`${day}T12:00`).toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short' }));
 
   return (
     <>
-      <div className="cp-usage__tiles">
+      <div className="cp-usage__tiles" data-count={cacheTimer && rebuilds.count ? 4 : undefined}>
         <Tile icon={<CostIcon />} tone="0" label={words.tiles.today} value={formatDollars(spentOn(report, [today]).cost)} hint={words.turns(spentOn(report, [today]).turns)} />
         <Tile icon={<TrendIcon />} tone="1" label={words.tiles.week} value={formatDollars(spentOn(report, daysUntil(today, 7)).cost)} hint={words.tokensShort(formatTokens(totalTokens(spentOn(report, daysUntil(today, 7)).tokens)))} />
         <Tile icon={<WeekIcon />} tone="2" label={words.tiles.month} value={formatDollars(spentOn(report, daysUntil(today, 30)).cost)} hint={words.tokensShort(formatTokens(totalTokens(spentOn(report, daysUntil(today, 30)).tokens)))} />
+        {cacheTimer && rebuilds.count > 0 && <Tile icon={<CacheIcon />} tone="3" label={words.rebuilds.label} value={formatDollars(rebuilds.usd)} hint={words.chart.over(words.rebuilds.count(rebuilds.count), 30)} />}
       </div>
 
       <section className="cp-usage__card" aria-label={chartTitle}>

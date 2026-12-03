@@ -403,6 +403,8 @@ export interface SessionInfo {
   conversationId?: string;
   /** how full the conversation's context is, in tokens, as of the last answer (`max`: the model's window) */
   context?: { used: number; max: number };
+  /** the prompt cache of its conversation as its agent's last answers left it (shared/cache.ts); absent: no answer yet */
+  cache?: SessionCache;
   /** Remote Control is on: the session is also reachable from claude.ai/code and the Claude app, at `url` ('' until known) */
   remote?: RemoteControl;
   /** the page its agent last had in the user's own Chrome (not kept when Open Space restarts) */
@@ -437,6 +439,52 @@ export interface SessionInfo {
   allowedTools?: string[];
   /** what it starts without (its trigger's restrictions), merged into --settings at every launch; absent when nothing is */
   restrict?: TriggerRestrict;
+}
+
+/**
+ * Why an answer wrote its conversation's prompt cache again instead of reading it: `idle`, sent after the cache
+ * expired; `compact`, the first after a compaction; `model`, the model changed; `prefix`, the start of the prompt
+ * changed (it read less than half of what the previous answer left).
+ */
+export const CACHE_REBUILD_CAUSES = ['idle', 'compact', 'model', 'prefix'] as const;
+export type CacheRebuildCause = (typeof CACHE_REBUILD_CAUSES)[number];
+
+/** How long Anthropic keeps a prompt cache after the last request that wrote or read it. */
+export type CacheTtl = '5m' | '1h';
+
+/** How many of a session's last requests its SessionCache keeps. */
+export const CACHE_HISTORY = 10;
+
+/** One API request of a session's own agent (its sub-agents left out), as its answer's usage tells it, in tokens. */
+export interface CacheRequest {
+  /** when it was sent, epoch ms: approximately, the time of the last input before its answer (see Normalizer.prompted) */
+  at: number;
+  /** the model that answered */
+  model: string;
+  /** served in fast mode, at twice the price */
+  fast?: true;
+  /** read from the cache */
+  read: number;
+  /** written to the cache */
+  write: number;
+  /** sent without the cache */
+  uncached: number;
+  /** written by the answer */
+  output: number;
+  /** how long its cache is kept, from the last write seen in the session; absent: no write seen yet, unknown */
+  ttl?: CacheTtl;
+  /** it wrote again what was cached before, and why */
+  rebuild?: CacheRebuildCause;
+  /** what writing it again cost above reading it, in dollars at list prices (with `rebuild`) */
+  rebuildUsd?: number;
+}
+
+/** The prompt cache of a session's conversation: its last requests, and what all its requests add up to. */
+export interface SessionCache {
+  /** the last requests, oldest first, at most CACHE_HISTORY */
+  requests: CacheRequest[];
+  /** every request of the session, in tokens; `rebuilds` and `rebuildUsd` count those with a `rebuild` */
+  totals: { requests: number; read: number; write: number; uncached: number; output: number; rebuilds: number; rebuildUsd: number };
 }
 
 /** A line a session leaves pending: `since` is when its agent first said it (epoch ms). */
@@ -636,7 +684,28 @@ export interface Preferences {
   runPermissionMinutes: number;
   /** the keyboard shortcuts the user changed, by action (shared/shortcuts.ts); absent or left out: the defaults */
   shortcuts?: Partial<Record<ShortcutAction, string>>;
+  /** each session shows when the prompt cache of its conversation expires and what its next message costs (shared/cache.ts); off by default */
+  cacheTimer: boolean;
+  /** how long that cache is taken to last: 'auto', as each answer wrote it (see CacheRequest.ttl) */
+  cacheTtl: CacheTtlChoice;
+  /** how many minutes before the cache expires the session warns (see CACHE_LEADS; 0: chosen from the cache's lifetime) */
+  cacheLead: number;
+  /** the dollars from which writing the cache again counts as costly (see CACHE_COST_LIMITS) */
+  cacheCostLimit: number;
+  /** how a cost is shown: in dollars, or as how many times the warm one ('times', for a subscription that pays no dollars) */
+  cacheCostStyle: CacheCostStyle;
 }
+
+/** The choices of Preferences.cacheTtl. */
+export const CACHE_TTL_CHOICES = ['auto', '5m', '1h'] as const;
+export type CacheTtlChoice = (typeof CACHE_TTL_CHOICES)[number];
+/** The choices of Preferences.cacheLead, in minutes (0: chosen from the cache's lifetime). */
+export const CACHE_LEADS = [0, 1, 2, 5, 10] as const;
+/** The choices of Preferences.cacheCostLimit, in dollars. */
+export const CACHE_COST_LIMITS = [0.1, 0.25, 0.5, 1, 2, 5] as const;
+/** The choices of Preferences.cacheCostStyle. */
+export const CACHE_COST_STYLES = ['usd', 'times'] as const;
+export type CacheCostStyle = (typeof CACHE_COST_STYLES)[number];
 
 /**
  * The page a session's agent last had in the user's own Chrome (Preferences.accountsBrowser), read from its

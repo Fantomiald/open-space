@@ -7,6 +7,7 @@ import { useCallback, useMemo, useRef, useState, type CSSProperties, type FocusE
 import { t } from '../i18n/index.ts';
 import { formatAge, formatAgo } from '../lib/format.ts';
 import { useMedia, WIDE_LAYOUT } from '../lib/media.ts';
+import { CacheDot } from './CacheDot.tsx';
 import { OPTION } from '../lib/platform.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useNow } from '../lib/useNow.ts';
@@ -128,6 +129,7 @@ export function SessionList() {
                           {session.worktree && <BranchMark branch={session.worktree.branch} />}
                           {session.subagents.length > 0 && <span className="cp-list__agents">+{session.subagents.length}</span>}
                           <span className="cp-list__time">{working ? formatAge(elapsed) : formatAgo(elapsed)}</span>
+                          <CacheDot session={session} />
                         </span>
                         {/* its tags say what it is about at a glance; without any, its last words */}
                         <span className="cp-list__line" title={session.lastMessage || undefined}>
