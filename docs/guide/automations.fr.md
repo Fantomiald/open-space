@@ -17,6 +17,7 @@ Un déclencheur lance une session tout seul, à heure fixe (cron) ou quand un au
 | Modèle | Le modèle de la session. | vide |
 | Mode de permission | Ce que la session peut faire sans te demander. | `auto` |
 | Règles | Les outils qu'elle utilise sans demander, en plus de son mode. Une règle par ligne au format de Claude Code, 40 au plus. | aucune |
+| Peut lancer | Les autres déclencheurs que ses runs peuvent lancer eux-mêmes avec `run_trigger` (un coordinateur et ses ouvriers). Se règle dans Open Space seulement, jamais depuis une session. | aucun |
 | Clés | Des valeurs données à chaque run par `os-secret` (voir plus bas). | aucune |
 | Remote Control | Suivre le run et valider depuis l'app Claude du téléphone. | activé |
 | Navigateur pour tes comptes | Comme les réglages, le navigateur partagé, ou « Mon Chrome » (ton vrai Chrome via Claude in Chrome). Open Space ouvre Chrome en arrière-plan s'il est fermé (macOS). Se règle dans Open Space seulement, jamais depuis une session. | comme les réglages |
@@ -88,4 +89,4 @@ La session d'un run peut appeler l'outil MCP `finish_run` une fois sa tâche fai
 
 ## Depuis un agent
 
-Les sessions, un programme externe et un bot Telegram gèrent les déclencheurs par le serveur MCP : `list_triggers`, `create_trigger`, `update_trigger`, `run_trigger`. Seul le programme externe peut fixer les règles d'un déclencheur. Voir [Serveur MCP](mcp.fr.md).
+Les sessions, un programme externe et un bot Telegram gèrent les déclencheurs par le serveur MCP : `list_triggers`, `create_trigger`, `update_trigger`, `run_trigger`. Seul le programme externe peut fixer les règles d'un déclencheur. Un run ne crée, ne change ni ne supprime jamais de déclencheur, et ne lance que ceux que le sien liste dans **Peut lancer** ; un test n'en lance aucun. Voir [Serveur MCP](mcp.fr.md).
