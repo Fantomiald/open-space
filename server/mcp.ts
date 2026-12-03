@@ -159,6 +159,7 @@ const triggerFields: Json = {
   account: { type: 'string', description: 'The Claude account its runs use: an id from list_accounts ("main" for the main one), or "" for the default account' },
   browser: { type: 'string', enum: ['', ...ACCOUNTS_BROWSERS], description: 'The browser of the user\'s accounts its runs use: "chrome" (their own Chrome), "shared", or "" for the setting\'s. Only the external program sets it, never a session.' },
   allowedTools: { type: 'array', items: { type: 'string' }, description: 'Claude Code permission rules its runs use without asking, e.g. "Bash(git push *)". Only the external program sets them, never a session.' },
+  mayStart: { type: 'array', items: { type: 'string' }, description: 'Ids of the other triggers its runs may start with run_trigger, e.g. a coordinator\'s workers; an id that is not another trigger\'s is dropped. Only the external program sets them, never a session.' },
   messengers: { type: 'array', items: { type: 'string' }, description: 'Bots told what its runs wait for and the files they send, by name or @username (the user\'s bots, Connections page in Open Space); [] for none' },
   notifyDone: { type: 'boolean', description: 'Its bots are also told when a run finishes (default true)' },
   maxCost: { type: 'number', description: 'A run is stopped once it has spent this many dollars, estimated at list prices (0: no cap, the default)' },
@@ -181,11 +182,11 @@ const read = { readOnlyHint: true, openWorldHint: false };
 const write = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 
 export const TOOLS: Tool[] = [
-  { name: 'list_triggers', description: 'Lists Open Space triggers (scheduled or webhook-started sessions) and their latest runs.', inputSchema: { type: 'object', properties: {} }, annotations: read },
+  { name: 'list_triggers', description: 'Lists Open Space triggers (scheduled or webhook-started sessions) and their latest runs. A trigger\'s mayStart: the ids of the triggers its runs may start with run_trigger.', inputSchema: { type: 'object', properties: {} }, annotations: read },
   { name: 'create_trigger', description: 'Creates a trigger that starts an Open Space session on a schedule (cron) or from a webhook: for a task that comes back, never for a one-off one (to send the user a file now, send_file).', inputSchema: { type: 'object', properties: triggerFields, required: ['name', 'prompt', 'kind'] }, annotations: write },
   { name: 'update_trigger', description: 'Changes an existing trigger; only the fields given change. From a session, its prompt, folder and permission mode are changed in Open Space only; never from an automaton\'s run.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...triggerFields }, required: ['id'] }, annotations: write },
   { name: 'delete_trigger', description: 'Deletes a trigger for good (its past runs stay in their sessions). Not from a session: the user deletes it in Open Space.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: { ...write, destructiveHint: true } },
-  { name: 'run_trigger', description: 'Starts a trigger\'s run now (a new session); never a trigger turned off, nor from an automaton\'s run. A webhook trigger already running 3 queues it; a cron trigger whose previous run still works skips it.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: write },
+  { name: 'run_trigger', description: 'Starts a trigger\'s run now (a new session); never a trigger turned off. From an automaton\'s run, only a trigger its own trigger lists in mayStart (list_triggers), set by the user. A webhook trigger already running 3 queues it; a cron trigger whose previous run still works skips it.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: write },
   {
     name: 'create_session', description: 'Starts a new Open Space session in a project folder with a first message.',
     inputSchema: { type: 'object', properties: {
@@ -357,6 +358,17 @@ const shownWait = ({ requestId, tool, detail, canAlways, questions, secrets }: P
 const text = (value: unknown) => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }] });
 const failure = (message: string) => ({ ...text(message), isError: true });
 
+/**
+ * Whether a run may start this trigger: its own trigger lists it in mayStart (the user's choice), and it is not in plan
+ * mode (a test changes nothing).
+ */
+function runMayStart(api: OpenSpaceApi, sessionId: string, id: string): boolean {
+  const run = api.sessions().find((each) => each.id === sessionId);
+  if (!run?.trigger || run.permissionMode === 'plan') return false;
+  const own = run.trigger.id;
+  return api.triggers().find((trigger) => trigger.id === own)?.mayStart.includes(id) ?? false;
+}
+
 /** Runs a tool. Errors a tool meets are answered as a tool result with isError, as MCP wants. */
 export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, args: Json): Promise<Json> {
   const folder = () => asString(args.cwd) || api.callerFolder(caller) || '';
@@ -472,6 +484,8 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if (!('external' in caller) && fields.allowedTools !== undefined) return failure(st.triggers.mcp.rulesFromPage);
       // nor reach the user's Chrome without the yes switch_browser asks for; its restrictions only take away, so a session may set them
       if (!('external' in caller) && fields.browser !== undefined) return failure(st.triggers.mcp.browserFromPage);
+      // nor let runs start triggers the user did not chain
+      if (!('external' in caller) && fields.mayStart !== undefined) return failure(st.triggers.mcp.mayStartFromPage);
       // and the user's own CLAUDE.md files stay loaded: a run would otherwise drop the rules they set for every session
       if (!('external' in caller) && dropsUserRules(fields.restrict)) return failure(st.triggers.mcp.claudeMdFromPage);
       if (fields.messengers !== undefined) {
@@ -487,8 +501,10 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if ('session' in caller) return failure(st.triggers.mcp.fromApp);
       return (await api.deleteTrigger(asString(args.id))) ? text('deleted') : failure(st.triggers.errors.unknown);
     case 'run_trigger': {
-      if (fromRun) return failure(st.triggers.mcp.notFromRun);
-      const run = await api.runTrigger(asString(args.id));
+      const id = asString(args.id);
+      // a run starts only what its own trigger lists (a coordinator and its workers)
+      if (fromRun && !('session' in caller && runMayStart(api, caller.session, id))) return failure(st.triggers.mcp.notFromRun);
+      const run = await api.runTrigger(id);
       return run.outcome === 'started' || run.outcome === 'queued' ? text(run) : failure(run.error ?? run.outcome);
     }
     case 'list_accounts': {

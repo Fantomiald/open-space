@@ -17,7 +17,7 @@ import { Feed } from './Feed.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
 import {
   AutomatonIcon, BrandIcon, ChevronDownIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GlobeIcon, InstructionsOffIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PauseIcon, PhoneIcon, PlanIcon, PlayIcon,
-  ItsMeIcon, PluginOffIcon, PlusIcon, PowerIcon, RefreshIcon, RemoveIcon, RulesIcon, ServerOffIcon, SparklesIcon, StopIcon, TagIcon, TimerIcon, TuneIcon, WebhookIcon,
+  ItsMeIcon, PluginOffIcon, PlusIcon, PowerIcon, RefreshIcon, RemoveIcon, RulesIcon, ServerOffIcon, SparklesIcon, StopIcon, TagIcon, TimerIcon, TuneIcon, WebhookIcon, WorkflowIcon,
 } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { PageHead } from './PageHead.tsx';
@@ -195,6 +195,9 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
     change({ allowedTools: next });
   };
   const restrict = (next: Partial<TriggerRestrict>) => change({ restrict: { ...draft.restrict, ...next } });
+  // the triggers its runs may start themselves: any other one (the server keeps only those that exist)
+  const others = triggers.triggers.filter((each) => each.id !== trigger?.id);
+  const toggleStart = (id: string) => change({ mayStart: draft.mayStart.includes(id) ? draft.mayStart.filter((each) => each !== id) : [...draft.mayStart, id] });
   const shownError = problem ?? (serverError ? words.errors[serverError] : null);
   const nextLabel = next === undefined ? fields.scheduleHint
     : next === null ? fields.noNext
@@ -353,6 +356,17 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
                 <textarea className="cp-trigger__body" rows={Math.min(Math.max(rulesText.split('\n').length, 3), 12)} spellCheck={false} value={rulesText} placeholder={fields.rulesPlaceholder} aria-label={fields.rules} onChange={(e) => typeRules(e.target.value)} />
               </div>
             </Row>
+            {others.length > 0 && (
+              <Row id="trigger-may-start" wide icon={<WorkflowIcon />} title={fields.mayStart} hint={fields.mayStartHint}>
+                <div className="cp-trigger__presets" role="group" aria-label={fields.mayStart}>
+                  {others.map((other) => (
+                    <button key={other.id} type="button" className="cp-button" data-size="small" aria-pressed={draft.mayStart.includes(other.id)} onClick={() => toggleStart(other.id)}>
+                      <KindIcon trigger={other} />{other.name}
+                    </button>
+                  ))}
+                </div>
+              </Row>
+            )}
             {trigger && (
               <Row id="trigger-keys" wide icon={<KeyIcon />} title={fields.keys} hint={fields.keysHint}>
                 <TriggerKeys triggerId={trigger.id} />

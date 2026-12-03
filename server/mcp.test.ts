@@ -354,6 +354,47 @@ describe('the open-space MCP server', () => {
     assert.equal(triggers[0].enabled, false);
   });
 
+  it('lets a run start the triggers its own trigger lists in mayStart, and nothing else', async () => {
+    const { api, triggers } = fakeApi();
+    const make = (id: string, fields: Record<string, unknown>) => {
+      const parsed = parseTriggerInput({ name: id, cwd: '/work/app', prompt: 'Go', kind: 'webhook', ...fields });
+      assert.ok('input' in parsed);
+      triggers.push({ ...parsed.input, id, token: 'secret-token-'.repeat(4), createdAt: 1 });
+    };
+    // s5 is a run of abcdef1234: the coordinator, which lists one worker
+    make('abcdef1234', { mayStart: ['worker0001'] });
+    make('worker0001', { mayStart: ['abcdef1234'] });
+    make('worker0002', {});
+    const run: Caller = { session: 's5' };
+    assert.equal((await tool(api, 'run_trigger', { id: 'worker0001' }, run)).isError, false, 'a listed trigger starts');
+    const unlisted = await tool(api, 'run_trigger', { id: 'worker0002' }, run);
+    assert.equal(unlisted.isError, true, 'an unlisted one does not');
+    assert.match(unlisted.text, /run d’automate/);
+    for (const [name, args] of [['create_trigger', { name: 'x', prompt: 'y', kind: 'webhook' }], ['update_trigger', { id: 'worker0001', enabled: false }], ['delete_trigger', { id: 'worker0001' }]] as const) {
+      assert.equal((await tool(api, name, args, run)).isError, true, `${name} stays the user's`);
+    }
+    assert.equal(triggers.length, 3);
+    // a run in plan mode (a test) changes nothing, whatever its trigger lists
+    (api.sessions() as SessionInfo[]).push({ id: 's6', name: 'Test', cwd: '/work/app', state: 'work', permissionMode: 'plan', permissions: [], trigger: { id: 'abcdef1234', name: 'abcdef1234' } } as unknown as SessionInfo);
+    assert.equal((await tool(api, 'run_trigger', { id: 'worker0001' }, { session: 's6' })).isError, true);
+    assert.match((await tool(api, 'list_triggers', {}, run)).text, /"mayStart": \[\s*"worker0001"\s*\]/, 'an agent sees what each trigger may start');
+  });
+
+  it('lets only the user say which triggers a trigger\'s runs may start', async () => {
+    const { api, triggers } = fakeApi();
+    const chained = { name: 'Coordinator', prompt: 'Dispatch the work.', kind: 'cron', mayStart: ['worker0001'] };
+    const fromSession = await tool(api, 'create_trigger', chained, S1);
+    assert.equal(fromSession.isError, true, 'a session never draws a chain of automatons');
+    assert.match(fromSession.text, /Open Space/);
+    assert.equal(triggers.length, 0);
+    assert.equal((await tool(api, 'create_trigger', { ...chained, cwd: '/work/app' }, EXTERNAL)).isError, false, 'the external program is the user');
+    assert.deepEqual(triggers[0].mayStart, ['worker0001']);
+    assert.equal((await tool(api, 'update_trigger', { id: triggers[0].id, mayStart: [] }, S1)).isError, true);
+    assert.deepEqual(triggers[0].mayStart, ['worker0001']);
+    assert.equal((await tool(api, 'update_trigger', { id: triggers[0].id, mayStart: [] }, EXTERNAL)).isError, false);
+    assert.deepEqual(triggers[0].mayStart, []);
+  });
+
   it('starts sessions, adds to the crew, lists roles', async () => {
     const { api, sessions, crew } = fakeApi();
     assert.equal((await tool(api, 'create_session', { prompt: 'Hello', remote: true }, EXTERNAL)).isError, false);
