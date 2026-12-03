@@ -650,7 +650,7 @@ function SettingsEditor() {
                 <div><h3>{words.sections[section]}</h3><p>{words.intros[section]}</p></div>
               </>
             )}
-            <button type="button" className="cp-icon-button" aria-label={t.settings.close} title={t.settings.close} onClick={close}><CloseIcon /></button>
+            <button type="button" className="cp-icon-button cp-prefs__close" aria-label={t.settings.close} title={t.settings.close} onClick={close}><CloseIcon /></button>
           </header>
           <div className="cp-prefs__content" ref={content} data-section={matches ? 'search' : section}>
             {!matches && <>{section !== 'about' && <AppUpdateBanner />}<UpdateBanner /></>}
