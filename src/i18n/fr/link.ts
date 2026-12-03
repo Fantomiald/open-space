@@ -28,5 +28,11 @@ export const link = {
     key: 'Ce navigateur a perdu sa clé (ses données ont été effacées) ou l’appareil a été révoqué : il n’est plus lié.',
     how: 'Pour le lier : sur l’ordinateur, ouvre Réglages > Appareils, touche « Ajouter un téléphone », puis ouvre le lien du code QR dans ce navigateur.',
     otherBrowser: 'L’appareil photo ouvre le navigateur par défaut du téléphone. Pour lier un autre navigateur, copie le lien depuis l’appareil photo ou l’application de scan, puis colle-le dans ce navigateur.',
+    installed: 'L’app de l’écran d’accueil a sa propre mémoire, séparée de Safari : elle se lie à part. Sur l’ordinateur, ouvre Réglages > Appareils, touche « Ajouter un téléphone », puis « Afficher le lien » et copie-le : il arrive dans le presse-papier du téléphone. Colle-le ici.',
+  },
+  paste: {
+    label: 'Lien du code QR',
+    placeholder: 'https://…/link#…',
+    invalid: 'Ce n’est pas un lien de Réglages > Appareils.',
   },
 };
