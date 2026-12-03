@@ -539,6 +539,9 @@ export function createWebServer(options: WebServerOptions) {
       const extension = path.extname(name).slice(1);
       // a video is played, by ranges: the browser asks for the parts it needs to start, then to jump ahead
       if (VIDEO_EXTENSIONS.has(extension) && !url.searchParams.has('name')) { serveRanges(stored, req, res); return; }
+      // a sound too, played in the thread's small player
+      const sound = PREVIEW_TYPES[extension.toLowerCase()];
+      if (sound?.startsWith('audio/') && !url.searchParams.has('name')) { serveRanges(stored, req, res, { 'Content-Type': sound }); return; }
       if (TEXT_EXTENSIONS.has(extension) && !url.searchParams.has('name')) {
         await serveFile(stored, res, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'private, max-age=31536000, immutable', 'Content-Security-Policy': 'sandbox' });
         return;

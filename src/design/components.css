@@ -1067,6 +1067,17 @@ button.cp-tag:hover { border-color: var(--color-accent); }
 .cp-file__image:hover { border-color: var(--color-accent); }
 .cp-file__image img { display: block; max-width: 100%; max-height: 18rem; object-fit: contain; }
 /* a video a session sent: its first frame with a play mark, its name and a download button under it */
+.cp-audio {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); width: 22rem; max-width: 100%;
+  padding: var(--space-2); border: var(--border-width) solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-surface-sunken);
+}
+.cp-audio audio { display: none; }
+.cp-audio__play { background: var(--color-accent-soft); color: var(--color-accent); border-radius: 50%; }
+.cp-audio__body { display: grid; min-width: 0; }
+.cp-audio__title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.cp-audio__seek { width: 100%; accent-color: var(--color-accent); }
+.cp-audio__time { font-size: var(--text-xs); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+.cp-audio[data-failed] .cp-audio__time { color: var(--tone-error); }
 .cp-video { display: grid; gap: var(--space-2); width: fit-content; max-width: 100%; padding: var(--space-2); border: var(--border-width) solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-surface-sunken); }
 .cp-video__open { position: relative; display: block; width: 24rem; max-width: 100%; padding: 0; border: 0; border-radius: var(--radius-sm); overflow: hidden; cursor: pointer; background: var(--color-surface); }
 .cp-video__open video { display: block; width: 100%; max-height: 16rem; object-fit: contain; pointer-events: none; }
@@ -2522,7 +2533,10 @@ button.cp-tag:hover { border-color: var(--color-accent); }
   .cp-prefs { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .cp-prefs__side { flex-direction: row; flex-wrap: wrap; align-items: center; padding: var(--space-3); border-right: 0; border-bottom: var(--border-width) solid var(--color-border); }
   .cp-prefs__brand, .cp-prefs__foot { display: none; }
-  .cp-prefs__search { flex: 1 1 100%; }
+  .cp-prefs__search { flex: 1 1 100%; margin-right: calc(var(--control-height) + var(--space-2)); }
+  /* the close button goes to the dialog's top right corner, beside the search */
+  .cp-prefs { position: relative; }
+  .cp-prefs__close { position: absolute; top: var(--space-3); right: var(--space-3); z-index: 1; }
   .cp-prefs__menu { flex: 1 1 100%; display: flex; overflow-x: auto; scrollbar-width: none; }
   .cp-prefs__menu button { flex: none; }
   /* one row of chips: no group titles, every trigger shown */
@@ -3591,6 +3605,8 @@ a.cp-button { text-decoration: none; }
 .cp-app[data-device='phone'] :is(.cp-detail, .cp-launcher) { padding-bottom: env(safe-area-inset-bottom, 0px); }
 /* no room on a phone, so no theme sky (a dungeon's lava): Open Space's own night blue, also under Safari's bars */
 .cp-app[data-device='phone'] .cp-sky { display: none; }
+/* no blurred room behind the panes either: a plain tint over the night */
+.cp-app[data-device='phone'] { --glass-surface: linear-gradient(var(--glass), var(--glass)); }
 .cp-app.cp-app[data-device='phone'] { background: linear-gradient(180deg, #0b1430, #24366e); }
 :root:has(.cp-app[data-device='phone']), :root:has(.cp-app[data-device='phone']) body { background: #24366e; }
 .cp-app[data-device='phone'] .cp-detail__head { gap: var(--space-1); padding: var(--space-2) var(--space-3); }
