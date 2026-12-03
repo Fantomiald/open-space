@@ -8,7 +8,7 @@ import { nativeView, ownCommand, typedName, withOwnCommands } from '../state/com
 import { attentionKind } from '../state/queue.ts';
 import { FILTERS, filterCounts, isCommandQuery, searchResults, type Action, type Filter, type Group, type Result } from '../state/search.ts';
 import { commandsIn, useSessions } from '../state/sessions.ts';
-import { can, canSet, isDevice } from '../state/scope.ts';
+import { can, canSet, isLimited } from '../state/scope.ts';
 import type { DeviceScope } from '../../shared/devices.ts';
 import { openTerminal } from '../state/terminals.ts';
 import { settingEntries } from '../state/settings-index.ts';
@@ -38,8 +38,8 @@ const ACTION_NEEDS: Partial<Record<ActionId, (scope: DeviceScope | null) => bool
   newSession: (scope) => can(scope, 'create'), usage: (scope) => can(scope, 'costs'), rewind: (scope) => can(scope, 'costs'), crew: (scope) => can(scope, 'saveMember'),
   board: (scope) => can(scope, 'notes'), automata: (scope) => can(scope, 'saveTrigger') || can(scope, 'runTrigger'), newAutomaton: (scope) => can(scope, 'saveTrigger'),
   terminal: (scope) => can(scope, 'openTerminal'), branches: (scope) => can(scope, 'branches'), notifications: (scope) => canSet(scope, 'notifications'),
-  // the keyboard's shortcuts mean nothing on a linked phone
-  shortcuts: (scope) => !isDevice(scope),
+  // the keyboard's shortcuts mean nothing on a linked phone, unless it has full access (a tablet with a keyboard)
+  shortcuts: (scope) => !isLimited(scope),
 };
 
 const ACTION_ICONS: Record<ActionId, () => ReactNode> = {
@@ -100,7 +100,7 @@ function PaletteContent() {
   const searching = threadQuery !== '' && searchResultsState?.query !== threadQuery;
 
   // a linked phone without a mod has no mods to open (Header.tsx hides their button)
-  const actions = useMemo<Action[]>(() => ACTION_IDS.filter((id) => (ACTION_NEEDS[id]?.(scope) ?? true) && (id !== 'mods' || !isDevice(scope) || mods.length > 0)).map((id): Action => {
+  const actions = useMemo<Action[]>(() => ACTION_IDS.filter((id) => (ACTION_NEEDS[id]?.(scope) ?? true) && (id !== 'mods' || !isLimited(scope) || mods.length > 0)).map((id): Action => {
     const label = id === 'sound' ? (sound ? words.actions.soundOff : words.actions.soundOn)
       : id === 'notifications' ? (notifications ? words.actions.notificationsOff : words.actions.notificationsOn) : words.actions[id];
     const more = id === 'sound' ? words.actionWords.soundOn : id === 'notifications' ? words.actionWords.notificationsOn : words.actionWords[id];

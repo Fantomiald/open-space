@@ -71,7 +71,7 @@ describe('settings', () => {
     writeFileSync(file, JSON.stringify({ onboarded: true, phoneAccess: true }));
     const settings = new Settings(file);
     await settings.load();
-    assert.deepEqual(settings.preferences.devicePermissions, { notes: true, files: false, branches: false, triggers: false, preferences: false });
+    assert.deepEqual(settings.preferences.devicePermissions, { notes: true, files: false, branches: false, triggers: false, preferences: false, full: false });
   });
 
   it('needs the first start until it is done, and keeps the notifications of an older file', async () => {

@@ -485,6 +485,9 @@ describe('a phone linked under the Tailscale name', () => {
     assert.equal((await photo()).status, 200);
     permissions = { ...permissions, files: false };
     assert.equal((await photo()).status, 404, 'switched off again: the next request is refused');
+    permissions = { ...permissions, full: true };
+    assert.equal((await photo()).status, 200, 'full access reads them too');
+    permissions = { ...permissions, full: false };
   });
 
   it('denies a permission from a notification with the device’s cookie and a fresh proof only, and never allows', async () => {

@@ -4,11 +4,15 @@ import type { Messenger } from '../shared/messengers.ts';
 import { NO_TRIGGERS, type Trigger } from '../shared/triggers.ts';
 import type { ClientMessage, ServerMessage } from '../shared/protocol.ts';
 import { deviceMay, deviceScope, forDevice } from './device-scope.ts';
-import { DEVICE_PERMISSIONS, NO_DEVICES, type DevicePermission, type DevicePermissions } from '../shared/devices.ts';
+import { DEFAULT_DEVICE_PERMISSIONS, DEVICE_PERMISSIONS, NO_DEVICES, parseDevicePermissions, type DevicePermission, type DevicePermissions } from '../shared/devices.ts';
 import { parseClientMessage } from './messages.ts';
 
-const NONE: DevicePermissions = { notes: false, files: false, branches: false, triggers: false, preferences: false };
-const ALL: DevicePermissions = { notes: true, files: true, branches: true, triggers: true, preferences: true };
+const NONE: DevicePermissions = { notes: false, files: false, branches: false, triggers: false, preferences: false, full: false };
+/** Every permission but full access, which lets everything through. */
+const ALL: DevicePermissions = { notes: true, files: true, branches: true, triggers: true, preferences: true, full: false };
+const FULL: DevicePermissions = { ...NONE, full: true };
+/** The permissions that each open their own messages. */
+const SCOPED = DEVICE_PERMISSIONS.filter((permission) => permission !== 'full');
 
 const allowed: ClientMessage[] = [
   { t: 'log', sessionId: 's1', after: 0 },
@@ -61,7 +65,7 @@ const refused: ClientMessage[] = [
 ];
 
 /** What each permission opens, as Settings > Devices promises it. */
-const OPENS: Record<DevicePermission, ClientMessage[]> = {
+const OPENS: Record<Exclude<DevicePermission, 'full'>, ClientMessage[]> = {
   notes: [
     { t: 'notes' }, { t: 'readNote', name: 'a.md' }, { t: 'writeNote', name: 'a.md', text: '', version: null }, { t: 'deleteNote', name: 'a.md' },
     { t: 'renameNote', name: 'a.md', newName: 'b.md' }, { t: 'searchNotes', query: 'x' },
@@ -72,9 +76,9 @@ const OPENS: Record<DevicePermission, ClientMessage[]> = {
   preferences: [{ t: 'preferences', preferences: { timestamps: true, turnDuration: false } }],
 };
 
-/** Every combination of the permissions. */
-const combinations: DevicePermissions[] = Array.from({ length: 2 ** DEVICE_PERMISSIONS.length }, (_, bits) =>
-  Object.fromEntries(DEVICE_PERMISSIONS.map((permission, index) => [permission, (bits & (1 << index)) !== 0])) as DevicePermissions);
+/** Every combination of the permissions, without full access. */
+const combinations: DevicePermissions[] = Array.from({ length: 2 ** SCOPED.length }, (_, bits) =>
+  ({ ...NONE, ...Object.fromEntries(SCOPED.map((permission, index) => [permission, (bits & (1 << index)) !== 0])) }) as DevicePermissions);
 
 /** A device's `preferences` message as the server reads it off the socket. */
 const preferencesMessage = (preferences: Record<string, unknown>) => {
@@ -99,7 +103,7 @@ describe('what a linked device may send', () => {
   it('sends what a permission opens exactly while it is on, and its scope says so, for every combination', () => {
     for (const permissions of combinations) {
       const scope = deviceScope(permissions);
-      for (const permission of DEVICE_PERMISSIONS) {
+      for (const permission of SCOPED) {
         for (const message of OPENS[permission]) {
           assert.equal(deviceMay(message, permissions), permissions[permission], `${JSON.stringify(message)} under ${JSON.stringify(permissions)}`);
           if (message.t !== 'forget' && message.t !== 'preferences') assert.equal(scope.messages.includes(message.t), permissions[permission], `${message.t} in the scope under ${JSON.stringify(permissions)}`);
@@ -221,5 +225,43 @@ describe('what a linked device is sent', () => {
     const shown = forDevice({ t: 'triggers', state: { ...NO_TRIGGERS, messengers: [bot] } }, ALL);
     assert.equal(shown?.t === 'triggers' && shown.state.messengers[0]?.linkCode, null);
     assert.equal(shown?.t === 'triggers' && shown.state.messengers[0]?.name, 'Ops');
+  });
+});
+
+describe('a linked device with full access', () => {
+  it('is off by default, and read as off from a settings file without it', () => {
+    assert.equal(DEFAULT_DEVICE_PERMISSIONS.full, false);
+    assert.equal(parseDevicePermissions({ notes: true })?.full, false);
+    assert.equal(parseDevicePermissions({ full: 'yes' })?.full, false);
+    assert.equal(parseDevicePermissions({ full: true })?.full, true);
+  });
+
+  it('sends everything a browser of this computer sends but the onboarding, with no other permission on', () => {
+    for (const message of [...allowed, ...refused.filter((message) => message.t !== 'onboard'), ...Object.values(OPENS).flat()]) assert.equal(deviceMay(message, FULL), true, JSON.stringify(message));
+    assert.equal(deviceMay(preferencesMessage({ theme: 'office', roots: ['/'], phoneAccess: false }), FULL), true);
+    assert.equal(deviceMay({ t: 'restartApp' }, FULL), true);
+  });
+
+  it('never changes the devices’ permissions, which stay the computer’s', () => {
+    assert.equal(deviceMay(preferencesMessage({ devicePermissions: NONE }), FULL), false);
+    assert.equal(deviceMay(preferencesMessage({ theme: 'office', devicePermissions: FULL }), FULL), false);
+    assert.equal(deviceMay({ t: 'onboard', self: { name: 'Me', look: {} as never }, preferences: {} as never }, FULL), false, 'the onboarding writes them all');
+  });
+
+  it('gets every message as it is, the devices, the keys and the triggers’ tokens included', () => {
+    const trigger = { id: 'abcdef1234', token: 'secret-token', name: 'Jira' } as Trigger;
+    const messages: ServerMessage[] = [
+      { t: 'devices', state: NO_DEVICES },
+      { t: 'keys', state: { storage: 'memory', keys: [] } } as unknown as ServerMessage,
+      { t: 'modEnv', id: 'ventes', env: { KEY: 'v' } },
+      { t: 'triggers', state: { ...NO_TRIGGERS, triggers: [trigger], externalMcp: 'http://127.0.0.1:4848/mcp/external/key' } },
+      { t: 'claude', claude: { found: true, version: '2.1.0', path: '/Users/ada/.local/bin/claude' } },
+    ];
+    for (const message of messages) assert.equal(forDevice(message, FULL), message, message.t);
+  });
+
+  it('is told so in its scope, which lists the messages of no permission it lacks', () => {
+    assert.equal(deviceScope(FULL).full, true);
+    assert.equal(deviceScope(ALL).full, undefined);
   });
 });

@@ -13,7 +13,7 @@ import { AccountSwitcher } from './Accounts.tsx';
 import { Radio } from './Radio.tsx';
 import { useShortcutText } from './useShortcut.ts';
 import { usePhone } from '../lib/phone.ts';
-import { isDevice } from '../state/scope.ts';
+import { isDevice, isLimited } from '../state/scope.ts';
 
 /** The rooms; the server room is always there, as the triggers are made from it (ServerRoomEmpty when it is empty, its orb after). */
 const VIEWS = [['salle', DeskIcon, 'office'], ['repos', SofaIcon, 'lounge'], ['automates', AutomatonIcon, 'automata']] as const satisfies readonly (readonly [View, () => unknown, RoomKind])[];
@@ -35,7 +35,7 @@ export function Header() {
   const sessions = useSessions((s) => s.sessions);
   const seen = useSessions((s) => s.seen);
   // a linked phone opens the mods the computer made: without any, neither their button nor the dashboards
-  const modsShown = useSessions((s) => !isDevice(s.scope) || !!s.mods?.length);
+  const modsShown = useSessions((s) => !isLimited(s.scope) || !!s.mods?.length);
   // a mod on a dashboard has something new: a dot on the dashboards' button, until they are shown
   const dashboardsNews = useSessions((s) => {
     const unread = unreadMods(s.mods);
