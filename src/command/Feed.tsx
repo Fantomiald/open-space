@@ -19,6 +19,7 @@ import { ActionBlock } from './ActionBlock.tsx';
 import { DiffBlock } from './DiffBlock.tsx';
 import { currentTurn, threadOf, toolSummary, turnPhase, turnWord, type Feed as FeedData, type FeedItem, type ThreadEntry, type ToolRun } from '../state/feed.ts';
 import { canNow } from './useCan.ts';
+import { AudioPlayer } from './AudioPlayer.tsx';
 import { useSessions } from '../state/sessions.ts';
 import { FeedSearch } from './FeedSearch.tsx';
 import { BranchCardView, BranchNewsItem } from './BranchCard.tsx';
@@ -91,6 +92,7 @@ function SentFileView({ file, onView, caption }: { file: SentFile; onView: (imag
       </button>
     );
   }
+  if (previewOf(file.stored) === 'audio') return <AudioPlayer src={src} download={`${src}?name=${encodeURIComponent(file.title)}`} title={file.title} size={file.size} />;
   const extension = file.stored.split('.').pop() ?? '';
   if (TEXT_EXTENSIONS.has(extension) && file.size <= MAX_READ_BYTES) {
     const kind = extension === 'md' || extension === 'markdown' ? 'markdown' : 'text';
@@ -114,6 +116,7 @@ function UploadedFileView({ file, onView }: { file: UploadedFile; onView: (viewe
   const src = `/uploads/${file.id.split('/').map(encodeURIComponent).join('/')}`, download = `${src}?download`;
   const preview = previewOf(file.name);
   if (preview === 'video') return <SentVideo src={src} download={download} title={file.name} size={file.size} caption="" onView={onView} />;
+  if (preview === 'audio') return <AudioPlayer src={src} download={download} title={file.name} size={file.size} />;
   if (preview === 'image') {
     return (
       <button type="button" className="cp-file__image" title={words.open} onClick={() => onView({ src, alt: file.name, caption: file.name, kind: 'image' })}>
@@ -123,14 +126,13 @@ function UploadedFileView({ file, onView }: { file: UploadedFile; onView: (viewe
   }
   const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
   const readable = TEXT_EXTENSIONS.has(extension) && file.size <= MAX_READ_BYTES;
-  // a sound plays in the video player
-  const kind = preview === 'pdf' ? 'pdf' : preview === 'audio' ? 'video' : readable ? (extension === 'md' || extension === 'markdown' ? 'markdown' : 'text') : null;
+  const kind = preview === 'pdf' ? 'pdf' : readable ? (extension === 'md' || extension === 'markdown' ? 'markdown' : 'text') : null;
   if (!kind) {
     return <a className="cp-file" href={download} download={file.name} title={words.download}><DownloadIcon />{file.name}<span className="cp-file__size">{formatSize(file.size)}</span></a>;
   }
   return (
     <button type="button" className="cp-file" title={words.open} onClick={() => onView({ src, alt: file.name, caption: file.name, kind, link: { href: download, label: words.download, download: file.name } })}>
-      {preview === 'audio' ? <PlayIcon /> : <FileTextIcon />}{file.name}<span className="cp-file__size">{formatSize(file.size)}</span>
+      <FileTextIcon />{file.name}<span className="cp-file__size">{formatSize(file.size)}</span>
     </button>
   );
 }

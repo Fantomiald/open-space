@@ -125,7 +125,7 @@ export const session = {
       note: 'Claude la verra avec ton prochain message.',
     },
     /** the files a session sent (SendUserFile) and the picture viewer */
-    files: { read: 'Lire', open: 'Voir en grand', play: 'Lire la vidéo', download: 'Télécharger', missing: 'pas gardé (trop gros ou introuvable)' },
+    files: { read: 'Lire', open: 'Voir en grand', play: 'Lire la vidéo', listen: 'Écouter', pause: 'Pause', seek: 'Avancer dans le son', unplayable: 'Ce son ne se lit pas ici', download: 'Télécharger', missing: 'pas gardé (trop gros ou introuvable)' },
     viewer: { loading: 'Chargement…', unreadable: 'Impossible de lire ce fichier.', close: 'Fermer', original: 'Ouvrir l’original', onClaude: 'Ouvrir sur claude.ai' },
     /** a page a session published on claude.ai (its Artifact tool) */
     artifact: { open: (title: string) => `Voir « ${title} » en grand`, enlarge: 'Voir en grand', onClaude: 'Ouvrir sur claude.ai, dans un nouvel onglet' },

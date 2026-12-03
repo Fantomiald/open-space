@@ -122,7 +122,7 @@ export const session: Dictionary['session'] = {
       empty: '(no output)',
       note: 'Claude will see it with your next message.',
     },
-    files: { read: 'Read', open: 'View large', play: 'Play the video', download: 'Download', missing: 'not kept (too big or gone)' },
+    files: { read: 'Read', open: 'View large', play: 'Play the video', listen: 'Play', pause: 'Pause', seek: 'Move in the sound', unplayable: 'This sound won’t play here', download: 'Download', missing: 'not kept (too big or gone)' },
     viewer: { loading: 'Loading…', unreadable: 'This file cannot be read.', close: 'Close', original: 'Open the original', onClaude: 'Open on claude.ai' },
     artifact: { open: (title: string) => `View “${title}” large`, enlarge: 'View large', onClaude: 'Open on claude.ai, in a new tab' },
     compacted: (auto: boolean, before: number, after: number, idle = false) => `Conversation ${idle ? 'compacted during the break' : auto ? 'compacted automatically' : 'compacted'}: ${tokenCount(before, 'en-US')} → ${tokenCount(after, 'en-US')} tokens`,
