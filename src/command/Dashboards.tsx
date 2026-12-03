@@ -94,13 +94,14 @@ export function Dashboards() {
             )))}
           </div>
         )}
-        {edits && dashboards.length < MAX_DASHBOARDS && (
+        {edits && !shown && dashboards.length < MAX_DASHBOARDS && (
           <button type="button" className="cp-icon-button" data-variant="outlined" aria-label={words.create} title={words.create} onClick={create}><PlusIcon /></button>
         )}
         {edits && shown && (
           <ActionMenu
             trigger={{ label: words.more, icon: <SettingsIcon /> }}
             items={[
+              ...(dashboards.length < MAX_DASHBOARDS ? [{ label: words.create, title: words.create, icon: <PlusIcon />, run: create }] : []),
               { label: words.rename, title: words.renameTitle, icon: <PencilIcon />, run: () => setRenaming(true) },
               { label: words.remove, title: words.removeTitle, icon: <RemoveIcon />, run: () => setRemoving(true), danger: true },
             ]}
