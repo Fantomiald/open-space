@@ -5,6 +5,7 @@ import { followInTopLayer } from './top-layer.ts';
 
 const OPEN_DELAY_MS = 80;
 const CLOSE_DELAY_MS = 200;
+const SUBMENU_GAP = 6;
 
 /**
  * An item of a menu that opens a menu of its own beside it, on the side where it fits (src/lib/submenu.ts): on hover,
@@ -20,7 +21,9 @@ export function Submenu({ icon, label, title, children }: { icon: ReactNode; lab
     const element = panel.current, anchor = item.current;
     if (!open || !element || !anchor) return;
     return followInTopLayer(element, () => {
-      const place = submenuPlace(anchor.getBoundingClientRect(), { width: element.offsetWidth, height: element.offsetHeight }, { width: window.innerWidth, height: window.innerHeight });
+      // beside the whole menu, not just its item: the item sits inside the menu's padding
+      const itemBox = anchor.getBoundingClientRect(), menuBox = anchor.closest('[role="menu"]')?.getBoundingClientRect() ?? itemBox;
+      const place = submenuPlace({ left: menuBox.left, right: menuBox.right, top: itemBox.top }, { width: element.offsetWidth, height: element.offsetHeight }, { width: window.innerWidth, height: window.innerHeight }, SUBMENU_GAP);
       element.style.setProperty('--submenu-left', `${Math.round(place.left)}px`);
       element.style.setProperty('--submenu-top', `${Math.round(place.top)}px`);
       anchor.dataset.side = place.side;
