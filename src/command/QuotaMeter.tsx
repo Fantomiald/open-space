@@ -1,6 +1,7 @@
 import type { Quota } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
-import { quotaWindowName, resetLabel, usageLevel } from '../lib/format.ts';
+import { liveQuota, quotaWindowName, resetLabel, usageLevel } from '../lib/format.ts';
+import { useNow } from '../lib/useNow.ts';
 
 const percent = (utilization: number) => Math.round(utilization * 100);
 
@@ -8,7 +9,8 @@ const percent = (utilization: number) => Math.round(utilization * 100);
  * The usage in the header, as two rings that fill up: the five hours, then the fullest longer window (the week); hovering
  * or focusing them shows every usage window and when each frees up.
  */
-export function QuotaMeter({ quota }: { quota: Quota }) {
+export function QuotaMeter({ quota: reported }: { quota: Quota }) {
+  const quota = liveQuota(reported, useNow(60_000));
   const windows = quota.windows.length ? quota.windows : [{ name: 'five_hour', utilization: quota.fiveHour, resetsAt: quota.resetsAt }];
   const five = windows.find((window) => window.name === 'five_hour') ?? { name: 'five_hour', utilization: quota.fiveHour, resetsAt: quota.resetsAt };
   const longer = windows.filter((window) => window.name !== 'five_hour').reduce<(typeof windows)[number] | null>((most, window) => (!most || window.utilization > most.utilization ? window : most), null);

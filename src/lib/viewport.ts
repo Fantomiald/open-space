@@ -38,7 +38,7 @@ export function trackViewport(): () => void {
     root.style.setProperty('--app-height', `${appHeight(visual, window.innerHeight)}px`);
     // the page as it is laid out, without the shift given last time: only one that fits the window is put back. One
     // that scrolls on its own (onboarding, the out windows) keeps where the user is
-    const fits = root.scrollHeight - shift <= window.innerHeight + 1;
+    const fits = root.scrollHeight - shift <= root.clientHeight + 1;
     // the browser scrolled the page to keep the field in view; closed, the keyboard leaves it scrolled
     if (window.scrollY && fits && (visual?.scale ?? 1) <= 1) window.scrollTo(0, 0);
     // what the browser still keeps panned or scrolled (it may refuse the scroll back while the keyboard is open)
