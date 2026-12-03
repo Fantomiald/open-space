@@ -761,6 +761,7 @@ export type ClientMessage =
   | { t: 'log'; sessionId: string; after: number }
   /** the server's lines of Settings > Logs (answered with `logs`), or none of them any more */
   | { t: 'getLogs' }
+  | { t: 'stopLogs' }
   | { t: 'clearLogs' }
   | { t: 'directories' }
   /** a new session that goes on from this one's conversation, which stays as it is */

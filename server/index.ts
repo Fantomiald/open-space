@@ -96,7 +96,7 @@ const serverLog = new ServerLog({
   onAdd: (entry) => {
     if (pushingLog) return;
     pushingLog = true;
-    try { broadcast({ t: 'logEntry', entry }); } catch { /* never logged: it would come back here */ } finally { pushingLog = false; }
+    try { sendTo(logReaders, { t: 'logEntry', entry }); } catch { /* never logged: it would come back here */ } finally { pushingLog = false; }
   },
 });
 /** `live` false: kept for Settings > Logs, not sent to the pages (a failure of their own connection). */
@@ -129,6 +129,7 @@ const claude = await findClaude();
 const BUILD = (() => { try { return String(Math.round(statSync(path.join(DIST, 'index.html')).mtimeMs)); } catch { return 'dev'; } })();
 
 const clients = new Set<WebSocket>();
+const logReaders = new Set<WebSocket>();
 /** per tab: whether it is in front; no macOS notification while one is (the page rings instead) */
 const presence = new Map<WebSocket, boolean>();
 const settings = new Settings(path.join(config.dataDir, 'settings.json'));
@@ -168,7 +169,11 @@ function outgoing(message: ServerMessage): ServerMessage {
 }
 
 function broadcast(message: ServerMessage) {
-  const open = [...clients].filter((client) => client.readyState === client.OPEN);
+  sendTo(clients, message);
+}
+
+function sendTo(targets: Set<WebSocket>, message: ServerMessage) {
+  const open = [...targets].filter((client) => client.readyState === client.OPEN);
   if (!open.length) return;
   const payload = JSON.stringify(outgoing(message));
   for (const client of open) {
@@ -697,7 +702,7 @@ function onConnection(socket: WebSocket) {
     alive = false;
     socket.ping();
   }, PING_INTERVAL_MS);
-  socket.on('close', () => { clients.delete(socket); presence.delete(socket); clearInterval(heartbeat); });
+  socket.on('close', () => { clients.delete(socket); logReaders.delete(socket); presence.delete(socket); clearInterval(heartbeat); });
   socket.on('error', (error) => record('websocket error', error, false));
 
   send({
@@ -727,6 +732,8 @@ function onConnection(socket: WebSocket) {
     try { message = parseClientMessage(JSON.parse(String(data))); } catch { /* not JSON */ }
     if (!message) return;
     if (message.t === 'presence') { presence.set(socket, message.active); return; }
+    if (message.t === 'getLogs') logReaders.add(socket);
+    if (message.t === 'stopLogs') { logReaders.delete(socket); return; }
     handle(message, send).catch((error: unknown) => send({ t: 'toast', kind: 'error', text: error instanceof Error ? error.message : String(error) }));
   });
 }
