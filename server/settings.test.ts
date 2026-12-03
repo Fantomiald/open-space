@@ -35,6 +35,7 @@ describe('settings', () => {
     assert.deepEqual(parsePreferences({ terminalMode: 'tmux' }), {}, 'an unknown mode is left out: an older settings file has none, which means an outside window');
     assert.deepEqual(parsePreferences({ windowStyle: 'matrix' }), {});
     assert.deepEqual(parsePreferences({ remoteByDefault: true }), { remoteByDefault: true });
+    assert.deepEqual(parsePreferences({ forges: { github: true, gitea: 'yes', gitlab: true } }), { forges: { github: true } }, 'only the forges known, on or off');
     assert.deepEqual(parsePreferences({ remoteByDefault: 'yes' }), {});
     assert.deepEqual(parsePreferences({ tagColors: true }), { tagColors: true });
     assert.deepEqual(parsePreferences({ detailedActions: true }), { detailedActions: true });

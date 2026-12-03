@@ -19,7 +19,7 @@ import type { KeyConsent, SecretStore } from './secrets.ts';
 import type { KeysCard, SecretEntry } from '../shared/secrets.ts';
 import type { ShellRunner } from './shell.ts';
 import { findMentions, isNamedBy, mentionNames } from '../shared/mentions.ts';
-import type { AccountsBrowser, Aside, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, SessionChanges, WorktreeInfo } from '../shared/protocol.ts';
+import type { AccountsBrowser, Aside, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorktreeInfo } from '../shared/protocol.ts';
 import type { AsideRunner } from './aside.ts';
 import type { Tagger } from './auto-tag.ts';
 import type { CatalogProbe, LaunchOptions, ProcessFactory } from './claude-process.ts';
@@ -33,6 +33,7 @@ import { storedTags } from '../shared/tags.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
 import { parseCache } from '../shared/cache.ts';
 import { readGitPending } from './pending-git.ts';
+import { parsePullRequestLinks } from './forges.ts';
 import { pickSessionName } from './names.ts';
 import { sessionChanges } from './changes.ts';
 import { listProjectDirectories, resolveAllowedDirectory } from './paths.ts';
@@ -1324,6 +1325,8 @@ export class SessionManager {
   setTags(id: string, tags: readonly string[]) { this.session(id).setTags(tags); }
   setPending(id: string, items: readonly unknown[]): string[] { return this.session(id).setPending(items); }
   dismissPending(id: string, itemId: string) { this.session(id).dismissPending(itemId); }
+  /** the pull requests linked to a session (server/forges.ts); nothing for a session gone meanwhile */
+  setPullRequests(id: string, links: readonly PullRequestLink[]) { this.sessions.get(id)?.setPullRequests(links); }
   rest(id: string) { return this.session(id).rest(); }
   remoteControl(id: string, enabled: boolean) { return this.session(id).setRemote(enabled); }
   inspect(id: string, view: InspectView) { return this.session(id).inspect(view); }
@@ -1478,6 +1481,7 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     tags: storedTags(raw).length ? storedTags(raw) : undefined,
     pending: parsePending(raw.pending),
     dismissedPending: parseDismissed(raw.dismissedPending),
+    pullRequests: parsePullRequestLinks(raw.pullRequests),
     resting: raw.resting === true || undefined,
     remoteSession: /^cse_\w{1,100}$/.test(asString(raw.remoteSession)) ? asString(raw.remoteSession) : undefined,
     untrusted: raw.untrusted === true || undefined,

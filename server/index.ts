@@ -46,6 +46,7 @@ import { prepareSounds, soundsFolder } from './sounds.ts';
 import { attachmentsFolder } from './attachments.ts';
 import { saveUpload, uploadsFolder } from './uploads.ts';
 import { Messengers } from './messengers.ts';
+import { Forges, PULL_REQUEST_POLL_MS, PullRequests } from './forges.ts';
 import { createMessengerAgent } from './messenger-agent.ts';
 import { notify, notifyText } from './notifier.ts';
 import { setServerLanguage, st } from './i18n/index.ts';
@@ -442,6 +443,29 @@ const messengers = new Messengers({
 });
 keyStores.messengers = messengers;
 
+/**
+ * The forges' CLIs (server/forges.ts): with Telegram, Open Space's only way out, through gh and gt and only for a forge
+ * turned on in the settings. The pull requests the sessions link are read through them, the watched ones every minute.
+ */
+const forges = new Forges({ enabled: () => settings.preferences.forges ?? {} });
+const pullRequests = new PullRequests({
+  forges,
+  sessions: () => sessions.list(),
+  setLinks: (sessionId, links) => sessions.setPullRequests(sessionId, links),
+  // the path of a reply from Telegram: queued during a turn, and a resting session wakes up
+  wake: (sessionId, text) => sessions.send(sessionId, text),
+  notify: (sessionId, text) => { messengers.tellFollowers(sessionId, text).catch((error: unknown) => log('messengers: cannot tell the bots', error)); },
+  log,
+});
+const forgesMessage = (): ServerMessage => ({ t: 'forges', forges: forges.status });
+/** Reads the forges' CLIs again and tells every page. */
+async function detectForges() {
+  await forges.detect();
+  broadcast(forgesMessage());
+}
+detectForges().catch((error: unknown) => log('cannot read the forges', error));
+setInterval(() => { pullRequests.poll().catch((error: unknown) => log('cannot read the pull requests', error)); }, PULL_REQUEST_POLL_MS).unref();
+
 /** the keys each trigger hands its runs: in the vault, else in a file (server/key-file.ts) */
 const triggerKeys = await keyShelf('trigger', 'trigger-keys.json');
 keyStores.triggerKeys = triggerKeys;
@@ -629,10 +653,13 @@ async function applyPreferences(changes: Partial<typeof settings.preferences>) {
   const permissionsBefore = JSON.stringify(devicePermissions());
   const accountsBefore = settings.preferences.accountsBrowser;
   const defaultBefore = defaultAccount();
+  const forgesBefore = JSON.stringify(settings.preferences.forges ?? {});
+  // a forge left out of the change keeps its setting
+  const forgesChange = rest.forges ? { forges: { ...settings.preferences.forges, ...rest.forges } } : {};
   if (rest.defaultAccount !== undefined && !accounts.has(rest.defaultAccount)) delete rest.defaultAccount;
   // Tailscale is slow to answer: until it did, an access just turned on shows as starting, never as before
   if (changes.phoneAccess !== undefined && changes.phoneAccess !== settings.preferences.phoneAccess) tailscale.checked = false;
-  await settings.update({ ...rest, ...(roots && !config.rootsLocked ? { roots } : {}) });
+  await settings.update({ ...rest, ...forgesChange, ...(roots && !config.rootsLocked ? { roots } : {}) });
   if (defaultAccount() !== defaultBefore) { const quota = sessions.getQuota(); if (quota) broadcast({ t: 'quota', quota }); }
   setServerLanguage(settings.preferences.language ?? 'fr');
   applyRoots();
@@ -641,6 +668,7 @@ async function applyPreferences(changes: Partial<typeof settings.preferences>) {
   if (JSON.stringify(devicePermissions()) !== permissionsBefore) sendDeviceScopes();
   await sessions.applySettings(changedSettings(before, settings.preferences.claude));
   if (settings.preferences.accountsBrowser !== accountsBefore) sessions.accountsBrowserChanged();
+  if (JSON.stringify(settings.preferences.forges ?? {}) !== forgesBefore) detectForges().catch((error: unknown) => log('cannot read the forges', error));
   await applyPhoneAccess();
   await automata.poll();
 }
@@ -751,6 +779,8 @@ const mcpApi: OpenSpaceApi = {
   setBotModel: (botId, model) => messengers.setModel(botId, model),
   notify: (botId, sessionId, text) => messengers.notify(botId, sessionId, text),
   follow: (botId, sessionId, mode) => messengers.setFollow(botId, sessionId, mode),
+  linkPullRequest: (sessionId, asked, watch) => pullRequests.link(sessionId, asked, watch),
+  watchPullRequest: (sessionId, url, watched) => pullRequests.setWatched(sessionId, url, watched),
 };
 
 
@@ -917,6 +947,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
   send(triggersMessage());
   send(keysMessage());
   send({ t: 'musicApps', apps: musicApps });
+  send(forgesMessage());
   socket.on('message', (data) => {
     if (stopping) { send({ t: 'toast', kind: 'error', text: st.server.stoppingRetry }); return; }
     let message: ClientMessage | null = null;
@@ -1020,6 +1051,8 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'rename': sessions.rename(message.sessionId, message.name); break;
     case 'tags': sessions.setTags(message.sessionId, message.tags); break;
     case 'dismissPending': sessions.dismissPending(message.sessionId, message.id); break;
+    case 'forges': await detectForges(); break;
+    case 'pullRequest': pullRequests.setWatched(message.sessionId, message.url, message.watched, message.unlink === true); break;
     case 'accountsBrowser': sessions.setAccountsBrowser(message.sessionId, message.browser); break;
     case 'rest': await sessions.rest(message.sessionId); browsers.stopSession(message.sessionId); break;
     case 'forget': await sessions.forget(message.sessionId, message.branch); await browsers.forget(message.sessionId); break;

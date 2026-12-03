@@ -248,6 +248,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'pushUnsubscribe': return { t: 'pushUnsubscribe' };
     case 'preferences': return { t: 'preferences', preferences: parsePreferences(raw.preferences) };
     case 'suggestRoots': return { t: 'suggestRoots' };
+    case 'forges': return { t: 'forges' };
     case 'avatar': {
       const png = boundedString(raw.png, MAX_AVATAR);
       return png && /^[A-Za-z0-9+/]+=*$/.test(png) && Buffer.from(png, 'base64').subarray(0, 8).equals(PNG_SIGNATURE) ? { t: 'avatar', png } : null;
@@ -295,6 +296,10 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     }
     case 'rest': return sessionId ? { t: 'rest', sessionId } : null;
     case 'tags': return sessionId && Array.isArray(raw.tags) ? { t: 'tags', sessionId, tags: storedTags({ tags: raw.tags }) } : null;
+    case 'pullRequest': {
+      const url = boundedString(raw.url, 2000);
+      return sessionId && url && raw.watched === false ? { t: 'pullRequest', sessionId, url, watched: false, ...(raw.unlink === true ? { unlink: true as const } : {}) } : null;
+    }
     case 'dismissPending': {
       const id = boundedString(raw.id, 40);
       return sessionId && id ? { t: 'dismissPending', sessionId, id } : null;
