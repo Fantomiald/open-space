@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { comboOf, DEFAULT_SHORTCUTS, parseCombo, parseShortcuts, resolveShortcuts, shortcutProblem, withShortcut } from './shortcuts.ts';
+import { actionOf, comboOf, DEFAULT_SHORTCUTS, parseCombo, parseShortcuts, resolveShortcuts, shortcutProblem, withShortcut } from './shortcuts.ts';
 
 const press = (key: string, code: string, held: { meta?: boolean; ctrl?: boolean; alt?: boolean; shift?: boolean } = {}) =>
   comboOf({ key, code, metaKey: !!held.meta, ctrlKey: !!held.ctrl, altKey: !!held.alt, shiftKey: !!held.shift });
@@ -93,5 +93,13 @@ describe('changing a shortcut', () => {
     assert.deepEqual(withShortcut({ focus: 'Mod+j' }, 'search', 'Mod+p'), { focus: 'Mod+j', search: 'Mod+p' });
     assert.deepEqual(withShortcut({ search: 'Mod+p' }, 'search', DEFAULT_SHORTCUTS.search), {});
     assert.deepEqual(withShortcut({ search: 'Mod+p' }, 'search', null), {});
+  });
+});
+
+describe('the action a combo does', () => {
+  it('still opens the search with Shift held, as long as the search keeps its default', () => {
+    assert.equal(actionOf(press('K', 'KeyK', { meta: true, shift: true }) ?? '', resolveShortcuts({})), 'search');
+    assert.equal(actionOf('Mod+Shift+k', resolveShortcuts({ search: 'Mod+p' })), undefined, 'moved elsewhere, the search leaves it');
+    assert.equal(actionOf('Mod+Shift+k', resolveShortcuts({ focus: 'Mod+Shift+k' })), 'focus', 'given to another action, it goes there');
   });
 });
