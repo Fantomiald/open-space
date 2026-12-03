@@ -17,7 +17,7 @@ files:
   - node_modules/node-pty/package.json
   - node_modules/node-pty/lib/**/*
   - "!node_modules/node-pty/lib/**/*.{map,test.js}"
-  - "node_modules/node-pty/prebuilds/*-${arch}/**/*"
+  - "node_modules/node-pty/prebuilds/${platform}-${arch}/**/*"
   - "!node_modules/node-pty/prebuilds/**/*.pdb"
 # N-API prebuilds (the same binary for every Electron): nothing to compile, and nothing from the machine that builds
 npmRebuild: false
@@ -40,8 +40,6 @@ mac:
       arch: [arm64, x64]
     - target: zip
       arch: [arm64, x64]
-  files:
-    - "!node_modules/node-pty/prebuilds/win32-*/**/*"
   hardenedRuntime: true
   entitlements: desktop/build/entitlements.mac.plist
   entitlementsInherit: desktop/build/entitlements.mac.plist
@@ -51,8 +49,6 @@ mac:
 dmg:
   artifactName: Open Space-${version}-${arch}.${ext}
 win:
-  files:
-    - "!node_modules/node-pty/prebuilds/darwin-*/**/*"
   asarUnpack:
     - node_modules/node-pty/prebuilds/**/*
     - node_modules/node-pty/lib/worker/**/*
