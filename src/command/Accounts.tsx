@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { MAIN_ACCOUNT, type AccountInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
+import { liveQuota } from '../lib/format.ts';
 import { useSessions } from '../state/sessions.ts';
 import { AccountAction } from './AccountAction.tsx';
 import { AutomatonIcon, CheckIcon, ChevronDownIcon, PencilIcon, PlusIcon, RefreshIcon, RemoveIcon } from './Icons.tsx';
@@ -18,8 +19,9 @@ const percent = (utilization: number) => Math.round(utilization * 100);
 /** Its five hours and fullest longer window, in percent; null before Claude Code sent any. */
 function usageOf(account: AccountInfo): { fiveHour: number; week: number | null } | null {
   if (!account.quota) return null;
-  const longer = account.quota.windows.filter((window) => window.name !== 'five_hour').reduce((most, window) => Math.max(most, window.utilization), -1);
-  return { fiveHour: percent(account.quota.fiveHour), week: longer < 0 ? null : percent(longer) };
+  const quota = liveQuota(account.quota, Date.now());
+  const longer = quota.windows.filter((window) => window.name !== 'five_hour').reduce((most, window) => Math.max(most, window.utilization), -1);
+  return { fiveHour: percent(quota.fiveHour), week: longer < 0 ? null : percent(longer) };
 }
 
 function usageText(account: AccountInfo) {
@@ -69,7 +71,7 @@ export function AccountSwitcher() {
                 <span className="cp-account__title">{accountName(account)}</span>
                 <span className="cp-account__meta">{account.loggedIn ? [account.plan, account.email].filter(Boolean).join(' · ') : words.signedOut}</span>
               </span>
-              {account.quota && <Ring name="five_hour" utilization={account.quota.fiveHour} />}
+              {account.quota && <Ring name="five_hour" utilization={liveQuota(account.quota, Date.now()).fiveHour} />}
             </button>
           ))}
           <div className="cp-account__separator" />
