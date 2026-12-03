@@ -232,6 +232,9 @@ export const fr = {
     shellFailed: 'Le shell ne démarre pas.',
     noFolder: 'Cette session n’a pas de dossier où ouvrir un terminal.',
   },
+  editor: {
+    failed: (name: string) => `${name} ne s’ouvre pas.`,
+  },
   /** a hook or an MCP server a folder would run */
   trust: {
     entry: (name: string, what: string) => `${name} : ${what}`,
