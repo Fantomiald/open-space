@@ -1,5 +1,5 @@
 // Small display helpers.
-import type { TimeFormat } from '../../shared/protocol.ts';
+import type { Quota, TimeFormat } from '../../shared/protocol.ts';
 import { locale, t } from '../i18n/index.ts';
 export { isAbsolutePath as isAbsoluteFolder } from '../../shared/paths.ts';
 
@@ -114,3 +114,13 @@ export function formatPercent(share: number): string {
 export const formatHour = (at: number) => new Date(at).toLocaleTimeString(locale(), {
   hour: 'numeric', ...(clockFormat === 'auto' ? {} : { hour12: clockFormat === '12h' }),
 });
+
+const hasReset = (resetsAt: number | null, now: number) => resetsAt !== null && (resetsAt < 1e12 ? resetsAt * 1000 : resetsAt) <= now;
+
+export function liveQuota(quota: Quota, now: number): Quota {
+  return {
+    fiveHour: hasReset(quota.resetsAt, now) ? 0 : quota.fiveHour,
+    resetsAt: quota.resetsAt,
+    windows: quota.windows.map((window) => (hasReset(window.resetsAt, now) ? { ...window, utilization: 0 } : window)),
+  };
+}
