@@ -3,6 +3,7 @@ import type { MergeProblem, SessionInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { folderName } from '../lib/format.ts';
 import type { FeedItem } from '../state/feed.ts';
+import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { branchCard, branchSignature } from '../state/worktrees.ts';
 import { AlertIcon, BranchIcon, CheckIcon, MergeIcon, MoreIcon, PullRequestIcon, RefreshIcon, RemoveIcon, TimerIcon } from './Icons.tsx';
@@ -97,7 +98,9 @@ export function BranchCardView({ sessionId }: { sessionId: string }) {
   const card = session ? branchCard(session, snoozed) : null;
   const stamp = worktree ? `${worktree.status?.head}:${worktree.merge?.step}:${session?.state}:${refused}` : '';
   useEffect(() => { setPending(false); setConfirming(false); }, [stamp]);
-  if (!session || !worktree || !card) return null;
+  // merging or throwing a branch away from a phone needs the desktop's leave (Settings > Devices)
+  const acts = useCan('branch');
+  if (!acts || !session || !worktree || !card) return null;
   const words = t.branches.card;
   const act = (action: 'merge' | 'pr' | 'discard' | 'dismiss') => { setPending(true); send({ t: 'branch', sessionId, action }); };
   const discardable = () => setConfirming(true);

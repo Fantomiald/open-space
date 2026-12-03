@@ -1,0 +1,126 @@
+// What a linked device (a phone, server/devices.ts) may do on the WebSocket: follow the sessions and their threads,
+// answer their permissions and questions, write to them, interrupt, rename, tag, tune, rest or switch them off, and
+// start one in a folder already allowed with a mode Open Space offers. On top of that, what the desktop switched on in
+// Settings > Devices (Preferences.devicePermissions, shared/devices.ts): the notes, reading the files, the branches, the
+// triggers' runs, the display settings. Deny by default: a message type added later is refused to devices until it is
+// listed here. The decisions of trust stay at the desktop: settings, trusting a folder (server/trust.ts), the roots, the
+// devices, the phone's access and the permissions, the keys and the MCP access are never a device's. What goes out to a
+// device is decided per type too (DEVICE_SEES): a type nobody listed never reaches it, and the triggers lose the MCP key,
+// the webhooks' tokens and the messengers' link codes.
+import { DEVICE_PERMISSIONS, type DevicePermission, type DevicePermissions, type DeviceScope } from '../shared/devices.ts';
+import { FAILED_ON_COMPUTER, type ClaudeInfo, type ClientMessage, type Preferences, type ServerMessage } from '../shared/protocol.ts';
+
+type MessageType = ClientMessage['t'];
+
+/** The messages a device may always send; the page also sends `presence` (handled before) and nothing else on its own at load. */
+const ALWAYS: readonly MessageType[] = [
+  // the sessions and their threads (log: what a reconnecting page missed), and the search over them
+  'log', 'search', 'presence',
+  // answering and writing to a session
+  'answer', 'reply', 'send', 'interrupt', 'unqueue', 'sendNow', 'resumeNow', 'aside', 'asideClose', 'stopTask', 'dismissPending',
+  // a session's name, tags, model and mode (one Open Space offers, messages.ts), its rest, its end (a branch's fate: `branches`), a copy of it
+  'rename', 'tags', 'tune', 'rest', 'close', 'forget', 'duplicate',
+  // a new session in an allowed folder, or one going on from a past conversation (sessions.create checks the roots and the trust)
+  'create', 'directories', 'folderInfo', 'conversations',
+  // what a session changed, a folder's branches, what Claude Code spent: read only
+  'changes', 'branches', 'costs',
+  // what the radio plays, read only (its remote polls it)
+  'music',
+  // a mod's page shown on the phone: its news seen (the mods themselves are made and changed from the computer)
+  'modSeen',
+  // its own notifications (server/push.ts): its subscription, or none (the detail level stays the computer's)
+  'pushSubscribe', 'pushUnsubscribe',
+];
+
+/** What each permission of Settings > Devices opens: the messages, then what the server answers them with (DEVICE_SEES). */
+export const PERMISSION_MESSAGES = {
+  notes: ['notes', 'readNote', 'writeNote', 'deleteNote', 'renameNote', 'searchNotes'],
+  // reading only: never writeFile, fileAction nor revealFile
+  files: ['listFolder', 'readFile', 'inspect', 'findPaths'],
+  branches: ['branch', 'cleanBranches'],
+  triggers: ['runTrigger', 'cancelTriggerRun'],
+  preferences: ['preferences'],
+} as const satisfies Record<DevicePermission, readonly MessageType[]>;
+
+/**
+ * The settings a device may change with the `preferences` permission: how the threads it shows read (Settings > General),
+ * nothing of the room nor of the windows (a phone shows neither), nothing a session runs with, nothing of access, trust,
+ * keys, network or alerts. A message carrying any other is refused whole.
+ */
+export const DEVICE_PREFERENCES = ['timeFormat', 'timestamps', 'turnDuration', 'detailedActions'] as const satisfies readonly (keyof Preferences)[];
+/** With the notes, the star of a note (kept in the settings) goes with them. */
+const NOTES_PREFERENCES = ['favoriteNotes'] as const satisfies readonly (keyof Preferences)[];
+
+/** What a device may send under these permissions: its page hides the rest (sent in hello.device and `deviceScope`). */
+export function deviceScope(permissions: DevicePermissions): DeviceScope {
+  const preferences: (keyof Preferences)[] = [...(permissions.preferences ? DEVICE_PREFERENCES : []), ...(permissions.notes ? NOTES_PREFERENCES : [])];
+  const granted = DEVICE_PERMISSIONS.flatMap((permission) => (permissions[permission] ? PERMISSION_MESSAGES[permission] : []));
+  const messages = new Set<MessageType>([...ALWAYS, ...granted, ...(preferences.length ? ['preferences' as const] : [])]);
+  return { messages: [...messages], preferences };
+}
+
+/** Whether a device may send this message (already parsed by messages.ts) under the permissions in effect now. */
+export function deviceMay(message: ClientMessage, permissions: DevicePermissions): boolean {
+  const scope = deviceScope(permissions);
+  if (!scope.messages.includes(message.t)) return false;
+  switch (message.t) {
+    // trusting a folder that runs code of its own is the desktop's decision; running it without its settings is not
+    case 'create': return message.options.trust !== 'folder';
+    case 'music': return message.action === undefined;
+    // merging a branch or throwing it away on switching off is a branch's action
+    case 'forget': return message.branch === undefined || message.branch === 'keep' || permissions.branches;
+    // every setting carried must be one the device may change, or nothing is
+    case 'preferences': return Object.keys(message.preferences).every((key) => (scope.preferences as string[]).includes(key));
+    default: return true;
+  }
+}
+
+/**
+ * What a device gets of each message the server sends, decided for every type (the Record makes `npm run check` fail
+ * on a type added without a decision): 'send' as is, 'redact' without its secrets (forDevice), 'deny' never, or a
+ * permission's name: sent while the desktop allows it. Denied: what manages the desktop (devices, keys, settings'
+ * lists), the answers to requests a device may not make, and what could hold a secret (a mod's variables, its store).
+ */
+const DEVICE_SEES = {
+  // the sessions, their threads and what the page needs to show and drive them
+  session: 'send', forgotten: 'send', ev: 'send', aside: 'send', partial: 'send', log: 'send', commands: 'send', folderCommands: 'send',
+  models: 'send', directories: 'send', folderInfo: 'send', trustNeeded: 'send', preferences: 'send', crew: 'send', quota: 'send', searchResults: 'send',
+  paths: 'send', changes: 'send', branches: 'send', browser: 'send', toast: 'send', mods: 'send', automata: 'send', automatonEvents: 'send',
+  appUpdate: 'send', musicApps: 'send', music: 'send', conversations: 'send', costs: 'send',
+  deviceScope: 'send',
+  // whether its own subscription is held: only ever sent to that device (the desktop sees every device's in `devices`)
+  push: 'send',
+  // the triggers without their keys; Claude Code without where it is installed on the computer (its version only), and the account's failure without its text (it may name that path)
+  triggers: 'redact', hello: 'redact', claude: 'redact', claudeAccount: 'redact',
+  notes: 'notes', note: 'notes', noteMatches: 'notes',
+  folder: 'files', file: 'files', inspection: 'files',
+  devices: 'deny', keys: 'deny', modEnv: 'deny', modStore: 'deny', modCreated: 'deny', rootSuggestions: 'deny', terminals: 'deny',
+  // the answers to automatonLog, saveTrigger and updateClaude, never a device's (a failed update's text may name Claude Code's path)
+  automatonLog: 'deny', triggerError: 'deny', claudeUpdate: 'deny',
+  agentRoles: 'deny', musicLibrary: 'deny',
+  // the Claude accounts name their emails, the server's log may name anything: the computer's only
+  accounts: 'deny', logs: 'deny', logEntry: 'deny',
+} as const satisfies Record<ServerMessage['t'], 'send' | 'redact' | 'deny' | DevicePermission>;
+
+/** A message as a device gets it under the permissions in effect: without what it may not have; null when it gets nothing of it (any type not listed above). */
+export function forDevice(message: ServerMessage, permissions: DevicePermissions): ServerMessage | null {
+  const decision: string | undefined = (DEVICE_SEES as Readonly<Record<string, string>>)[message.t];
+  if (decision === 'send' || (DEVICE_PERMISSIONS.some((permission) => permission === decision && permissions[permission]))) return message;
+  if (decision !== 'redact') return null;
+  switch (message.t) {
+    case 'triggers': {
+      const { state } = message;
+      return { t: 'triggers', state: { ...state, externalMcp: null, messengers: state.messengers.map((messenger) => ({ ...messenger, linkCode: null })), triggers: state.triggers.map((trigger) => ({ ...trigger, token: '' })) } };
+    }
+    case 'hello': return { ...message, claude: withoutPath(message.claude) };
+    case 'claude': return { t: 'claude', claude: withoutPath(message.claude) };
+    case 'claudeAccount': {
+      const { failed, ...account } = message.account;
+      return { t: 'claudeAccount', account: failed ? { ...account, failed: FAILED_ON_COMPUTER } : account };
+    }
+    default: return null;
+  }
+}
+
+/** Claude Code as a device sees it: found or not and its version, never its path on the computer. */
+const withoutPath = ({ found, version }: ClaudeInfo): ClaudeInfo => (version === undefined ? { found } : { found, version });

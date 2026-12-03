@@ -760,6 +760,11 @@ export class SessionManager {
     return done;
   }
 
+  /** Whether a folder may run with its own settings: it runs no code, or the user trusted it (here or in Claude Code). */
+  private folderTrusted(cwd: string, code = folderCode(cwd)): boolean {
+    return !runsCode(code) || trustedInClaudeCode(cwd, this.deps.home) || this.trusted.has(cwd);
+  }
+
   /** The folders a session may run in: the user's, and Open Space's own. */
   private roots(): string[] {
     return [...this.deps.config.roots, ...(this.deps.config.ownRoots ?? [])];
@@ -777,7 +782,7 @@ export class SessionManager {
     if (!cwd) throw new Error(st.sessions.outsideRoots);
     // a folder running code of its own (hooks, MCP servers, settings) needs the user's word once (see trust.ts)
     const code = folderCode(cwd);
-    const trusted = !runsCode(code) || trustedInClaudeCode(cwd, this.deps.home) || this.trusted.has(cwd);
+    const trusted = this.folderTrusted(cwd, code);
     if (!trusted && !options.trust) throw new TrustNeeded(cwd, code);
     if (!trusted && options.trust === 'folder') await this.trusted.add(cwd);
     if (options.resumeId && this.sessions.has(options.resumeId)) throw new Error(st.sessions.alreadyOpen);
@@ -1213,17 +1218,22 @@ export class SessionManager {
   /**
    * A new session that goes on from `id`'s conversation as it is now, in the same folder and with the same settings,
    * under another name (`name`, or someone free): the original carries on its own. It waits for a message.
+   * `recheck` (a linked device's copy): its folder must still be in the roots, as for `create`, and a folder no longer
+   * trusted runs without its settings, the answer a device can give to `create`'s question of trust.
    */
-  async duplicate(id: string, name?: string): Promise<SessionInfo> {
+  async duplicate(id: string, name?: string, recheck = false): Promise<SessionInfo> {
     if (this.stopping) throw new Error(st.sessions.stoppingNoCreate);
     const source = this.session(id).snapshot();
     if (!source.resumable) throw new Error(st.sessions.nothingToDuplicate);
+    const cwd = recheck ? resolveAllowedDirectory(source.cwd, this.roots()) : source.cwd;
+    if (!cwd) throw new Error(st.sessions.outsideRoots);
+    const untrusted = source.untrusted || (recheck && !this.folderTrusted(cwd));
     const conversation = source.conversationId ?? source.id;
     const taken = new Set([...this.sessions.values()].map((session) => session.snapshot().name));
-    const info = newSessionInfo({ id: randomUUID(), name: name && !taken.has(name) ? name : pickSessionName(taken), cwd: source.cwd, model: source.model, permissionMode: source.permissionMode }, this.now());
+    const info = newSessionInfo({ id: randomUUID(), name: name && !taken.has(name) ? name : pickSessionName(taken), cwd, model: source.model, permissionMode: source.permissionMode }, this.now());
     Object.assign(info, {
       forkOf: conversation, introducedAs: source.introducedAs ?? source.name, context: source.context, ...(source.toldSharedBrowser ? { toldSharedBrowser: true as const } : {}), ...(source.toldChrome ? { toldChrome: true as const } : {}), ...(source.toldSecrets ? { toldSecrets: true as const } : {}),
-      ...(source.effort ? { effort: source.effort } : {}), ...(source.ultracode ? { ultracode: true } : {}), ...(source.fastMode ? { fastMode: true } : {}), ...(source.untrusted ? { untrusted: true } : {}), ...(source.project ? { project: source.project } : {}), ...(source.spawned ? { spawned: true as const } : {}), ...(source.tags ? { tags: [...source.tags] } : {}), ...(source.role ? { role: source.role } : {}), ...(source.allowedTools ? { allowedTools: [...source.allowedTools] } : {}), ...(source.restrict ? { restrict: source.restrict } : {}),
+      ...(source.effort ? { effort: source.effort } : {}), ...(source.ultracode ? { ultracode: true } : {}), ...(source.fastMode ? { fastMode: true } : {}), ...(untrusted ? { untrusted: true } : {}), ...(source.project ? { project: source.project } : {}), ...(source.spawned ? { spawned: true as const } : {}), ...(source.tags ? { tags: [...source.tags] } : {}), ...(source.role ? { role: source.role } : {}), ...(source.allowedTools ? { allowedTools: [...source.allowedTools] } : {}), ...(source.restrict ? { restrict: source.restrict } : {}),
     });
     const log = await this.openLog(info.id);
     const session = this.createSession(info, log);

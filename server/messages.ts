@@ -19,6 +19,9 @@ import type { BrowserAction, BrowserInput, MouseButton } from '../shared/browser
 import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
 import { CONVERSATION_ID } from './conversations.ts';
 import { asJson, asNumber, isJson } from './json.ts';
+import { DEVICE_VIAS, deviceName, type DeviceVia } from '../shared/devices.ts';
+import { ID as DEVICE_ID, SECRET as DEVICE_SECRET } from './devices.ts';
+import { browserSubscription, parsePushSubscription } from './push.ts';
 
 export const MAX_NAME = 40;
 const MAX_SEARCH = 100;
@@ -235,7 +238,13 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return sessionId && question ? { t: 'aside', sessionId, question, ...(raw.follow === true ? { follow: true } : {}) } : null;
     }
     case 'asideClose': return sessionId ? { t: 'asideClose', sessionId } : null;
-    case 'presence': return typeof raw.active === 'boolean' ? { t: 'presence', active: raw.active } : null;
+    case 'presence': return typeof raw.active === 'boolean' ? { t: 'presence', active: raw.active, ...(raw.input === true ? { input: true as const } : {}) } : null;
+    case 'pushSubscribe': {
+      // an address of the push services we send to, and the phone's keys, checked field by field (server/push.ts)
+      const subscription = parsePushSubscription(raw.subscription);
+      return subscription ? { t: 'pushSubscribe', subscription: browserSubscription(subscription) } : null;
+    }
+    case 'pushUnsubscribe': return { t: 'pushUnsubscribe' };
     case 'preferences': return { t: 'preferences', preferences: parsePreferences(raw.preferences) };
     case 'suggestRoots': return { t: 'suggestRoots' };
     case 'avatar': {
@@ -507,6 +516,14 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const input = parseBrowserInput(raw.input);
       return sessionId && input ? { t: 'browserInput', sessionId, lane: laneNumber(raw.lane), input } : null;
     }
+    case 'deviceOffer': return DEVICE_VIAS.includes(raw.via as DeviceVia) ? { t: 'deviceOffer', via: raw.via as DeviceVia } : null;
+    case 'deviceOfferCancel': case 'deviceRevokeAll': case 'accessRetry': return { t: raw.t };
+    case 'deviceDecide': return typeof raw.requestId === 'string' && DEVICE_SECRET.test(raw.requestId) && typeof raw.allow === 'boolean' ? { t: 'deviceDecide', requestId: raw.requestId, allow: raw.allow } : null;
+    case 'deviceRename': {
+      const name = deviceName(raw.name);
+      return typeof raw.id === 'string' && DEVICE_ID.test(raw.id) && name ? { t: 'deviceRename', id: raw.id, name } : null;
+    }
+    case 'deviceRevoke': return typeof raw.id === 'string' && DEVICE_ID.test(raw.id) ? { t: 'deviceRevoke', id: raw.id } : null;
     default: return null;
   }
 }

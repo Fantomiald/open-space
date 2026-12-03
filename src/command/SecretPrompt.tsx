@@ -4,6 +4,7 @@ import { isMultiline, isSecretName, PASTE_SCOPES, parseEnvBlock, type PasteScope
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { folderName } from '../lib/format.ts';
+import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { AlertIcon, CloseIcon, KeyIcon, PlusIcon, RemoveIcon, UndoIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
@@ -126,8 +127,28 @@ export function SecretPrompt({ sessionId, prompt }: { sessionId: string; prompt:
   const who = useSessions((s) => s.sessions[sessionId]?.name) ?? '';
   const card = prompt.keys;
   const paste = prompt.secrets ?? [];
+  // a linked phone never hands over a key: it may only refuse (server/device-scope.ts)
+  const gives = useCan('secrets');
+  if (!gives) return <RefuseOnly sessionId={sessionId} prompt={prompt} who={who} />;
   if (card?.stored.length && !paste.length) return <StoredPrompt sessionId={sessionId} prompt={prompt} who={who} stored={card.stored} canAlways={!!card.canAlways} />;
   return <PastePrompt sessionId={sessionId} prompt={prompt} who={who} />;
+}
+
+function RefuseOnly({ sessionId, prompt, who }: { sessionId: string; prompt: PermissionPrompt; who: string }) {
+  const answerPermission = useSessions((s) => s.answerPermission);
+  const buttons = useAnswerButtons();
+  const words = t.composer.secrets;
+  const count = (prompt.secrets?.length ?? 0) + (prompt.keys?.stored.length ?? 0);
+  return (
+    <div className="cp-permission cp-secrets" role="group" aria-label={words.askLabel}>
+      <div className="cp-permission__what"><KeyIcon /><strong>{who ? words.asksCount(who, count) : words.asks(count)}</strong></div>
+      {prompt.detail && <p className="cp-secrets__why">{prompt.detail}</p>}
+      <div className="cp-permission__actions">
+        <button type="button" className="cp-button" disabled={buttons.disabled} onClick={() => buttons.sent(answerPermission(sessionId, prompt.requestId, 'deny'))}>{words.refuse}</button>
+      </div>
+      <p className="cp-secrets__note">{words.fromComputer}</p>
+    </div>
+  );
 }
 
 function StoredPrompt({ sessionId, prompt, who, stored, canAlways }: { sessionId: string; prompt: PermissionPrompt; who: string; stored: readonly StoredOffer[]; canAlways: boolean }) {

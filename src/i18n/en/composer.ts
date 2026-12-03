@@ -151,6 +151,7 @@ export const composer: Dictionary['composer'] = {
     always: 'Always for this project',
     once: 'This time',
     onlyNames: (who: string) => `${who} will only see their names.`,
+    fromComputer: 'Keys are given from the computer.',
     pastePlaceholder: 'Paste the key',
     lines: (count: number) => `${count} lines pasted`,
     clearValue: 'Clear the pasted value',

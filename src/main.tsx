@@ -11,10 +11,12 @@ import { ErrorBoundary } from './command/ErrorBoundary.tsx';
 import { OutApp } from './command/OutApp.tsx';
 import { outTarget } from './state/out.ts';
 import { unlockChime } from './lib/chime.ts';
+import { trackViewport } from './lib/viewport.ts';
 import { connect } from './net/connection.ts';
 import { useSessions } from './state/sessions.ts';
 
 connect();
+trackViewport();
 // browsers keep the page silent until it gets a click or a key press
 for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, unlockChime, { passive: true });
 /** The page in the user's language: mounted again when it changes, so every text is read again (see src/i18n). */

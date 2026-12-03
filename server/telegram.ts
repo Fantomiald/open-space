@@ -1,4 +1,4 @@
-// Telegram's Bot API, as much as the messengers need (server/messengers.ts): the one outgoing connection of Open Space,
+// Telegram's Bot API, as much as the messengers need (server/messengers.ts): one of the two outgoing connections of Open Space (with server/push.ts),
 // to api.telegram.org only, and only once the user added a bot. Long polling (getUpdates) brings the messages, so no
 // public address nor tunnel is needed.
 import { readFile } from 'node:fs/promises';

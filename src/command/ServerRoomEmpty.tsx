@@ -3,6 +3,7 @@
 import { formatClock } from '../lib/format.ts';
 import { t } from '../i18n/index.ts';
 import { useNow } from '../lib/useNow.ts';
+import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { nextStart } from '../state/triggers.ts';
 import { AutomatonIcon, PlusIcon } from './Icons.tsx';
@@ -12,6 +13,7 @@ export function ServerRoomEmpty() {
   const empty = useSessions((s) => s.triggers.triggers.length === 0 && s.preferences.automataFolder === '' && s.automata.running.length + s.automata.recent.length === 0);
   const triggers = useSessions((s) => s.triggers.triggers);
   const openAutomata = useSessions((s) => s.openAutomata);
+  const manages = useCan('saveTrigger');
   const now = useNow(60_000);
   const words = t.automata.room;
   if (!empty) {
@@ -36,9 +38,11 @@ export function ServerRoomEmpty() {
       <AutomatonIcon />
       <strong>{words.empty}</strong>
       <p>{words.emptyText}</p>
-      <button type="button" className="cp-button" data-variant="primary" onClick={() => openAutomata(true, null, null, true)}>
-        <PlusIcon />{words.add}
-      </button>
+      {manages && (
+        <button type="button" className="cp-button" data-variant="primary" onClick={() => openAutomata(true, null, null, true)}>
+          <PlusIcon />{words.add}
+        </button>
+      )}
     </div>
   );
 }

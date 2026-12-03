@@ -4,11 +4,12 @@ import { describe, it } from 'node:test';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { allowPhone, checkUpgrade, createSecret, forgetPhone, hostAllowed, phoneModsHost, loopbackPolicy, parseRequestUrl, readCookie, readOrCreateSecret, secretsMatch, sessionCookie } from './security.ts';
+import { allowPhone, principalOf, checkUpgrade, createSecret, forgetPhone, hostAllowed, phoneModsHost, loopbackPolicy, parseRequestUrl, readCookie, readOrCreateSecret, secretsMatch, sessionCookie, type AccessPolicy, type DeviceOf, type Principal } from './security.ts';
 
 const fakeRequest = (headers: Record<string, string>) => ({ headers }) as unknown as IncomingMessage;
 const policy = loopbackPolicy([4848], 'secret-value');
 const goodHeaders = { host: '127.0.0.1:4848', origin: 'http://127.0.0.1:4848', cookie: 'other=1; poste_session=secret-value' };
+const upgrade = (on: AccessPolicy, headers: Record<string, string>, deviceOf: DeviceOf = () => null) => checkUpgrade(on, fakeRequest(headers), deviceOf).decision;
 
 describe('parseRequestUrl', () => {
   it('parses a normal target', () => {
@@ -79,33 +80,51 @@ describe('Host and Origin', () => {
   });
 
   it('upgrades only with host, origin and session cookie all valid', () => {
-    assert.equal(checkUpgrade(policy, fakeRequest(goodHeaders)), 'ok');
-    assert.equal(checkUpgrade(policy, fakeRequest({ ...goodHeaders, host: 'evil.example' })), 'bad-host');
-    assert.equal(checkUpgrade(policy, fakeRequest({ ...goodHeaders, origin: 'http://evil.example' })), 'bad-origin');
-    assert.equal(checkUpgrade(policy, fakeRequest({ host: goodHeaders.host, cookie: goodHeaders.cookie })), 'bad-origin');
-    assert.equal(checkUpgrade(policy, fakeRequest({ ...goodHeaders, origin: 'null' })), 'bad-origin');
-    assert.equal(checkUpgrade(policy, fakeRequest({ ...goodHeaders, cookie: 'poste_session=wrong' })), 'bad-cookie');
-    assert.equal(checkUpgrade(policy, fakeRequest({ host: goodHeaders.host, origin: goodHeaders.origin })), 'bad-cookie');
+    assert.equal(upgrade(policy, goodHeaders), 'ok');
+    assert.equal(upgrade(policy, { ...goodHeaders, host: 'evil.example' }), 'bad-host');
+    assert.equal(upgrade(policy, { ...goodHeaders, origin: 'http://evil.example' }), 'bad-origin');
+    assert.equal(upgrade(policy, { host: goodHeaders.host, cookie: goodHeaders.cookie }), 'bad-origin');
+    assert.equal(upgrade(policy, { ...goodHeaders, origin: 'null' }), 'bad-origin');
+    assert.equal(upgrade(policy, { ...goodHeaders, cookie: 'poste_session=wrong' }), 'bad-cookie');
+    assert.equal(upgrade(policy, { host: goodHeaders.host, origin: goodHeaders.origin }), 'bad-cookie');
   });
 });
 
 describe('phone access', () => {
-  it('accepts the phone through its Tailscale name only while allowed, cookie still required', () => {
+  const name = 'mac.tail875b6e.ts.net';
+  const deviceOf = (value: string) => (value === 'dev1.token' ? 'dev1' : null);
+
+  it('accepts the phone through its Tailscale name only while allowed, with a device cookie', () => {
     const phone = loopbackPolicy([4848], 'secret-value');
-    const name = 'mac.tail875b6e.ts.net';
-    const headers = { host: name, origin: `https://${name}`, cookie: 'poste_session=secret-value' };
-    assert.equal(checkUpgrade(phone, fakeRequest(headers)), 'bad-host');
+    const headers = { host: name, origin: `https://${name}`, cookie: 'os_device=dev1.token' };
+    assert.equal(upgrade(phone, headers, deviceOf), 'bad-host');
     allowPhone(phone, name);
-    assert.equal(checkUpgrade(phone, fakeRequest(headers)), 'ok');
-    assert.equal(checkUpgrade(phone, fakeRequest({ ...headers, host: `${name}:443` })), 'ok');
-    assert.equal(checkUpgrade(phone, fakeRequest({ ...headers, origin: `http://${name}` })), 'bad-origin');
-    assert.equal(checkUpgrade(phone, fakeRequest({ ...headers, cookie: '' })), 'bad-cookie');
+    assert.equal(upgrade(phone, headers, deviceOf), 'ok');
+    assert.equal(upgrade(phone, { ...headers, host: `${name}:443` }, deviceOf), 'ok');
+    assert.equal(upgrade(phone, { ...headers, origin: `http://${name}` }, deviceOf), 'bad-origin');
+    assert.equal(upgrade(phone, { ...headers, cookie: '' }, deviceOf), 'bad-cookie');
     assert.equal(phoneModsHost(phone, `${name}:8443`, 8443), name);
     assert.equal(phoneModsHost(phone, 'evil.ts.net:8443', 8443), null);
     assert.equal(phoneModsHost(phone, name, 8443), null);
     forgetPhone(phone, name);
     assert.equal(phoneModsHost(phone, `${name}:8443`, 8443), null);
-    assert.equal(checkUpgrade(phone, fakeRequest(headers)), 'bad-host');
+    assert.equal(upgrade(phone, headers, deviceOf), 'bad-host');
     assert.equal(hostAllowed(phone, fakeRequest({ host: '127.0.0.1:4848' })), true);
+  });
+
+  it('takes the master cookie on this computer only, and a device cookie under the phone name only', () => {
+    const phone = loopbackPolicy([4848], 'secret-value');
+    allowPhone(phone, name);
+    const master = 'poste_session=secret-value', device = 'os_device=dev1.token';
+    const cases: [host: string, cookie: string, expected: Principal | null][] = [
+      ['127.0.0.1:4848', master, { kind: 'master' }],
+      ['localhost:4848', device, null],
+      [name, master, null],
+      [name, device, { kind: 'device', deviceId: 'dev1' }],
+      [name, 'os_device=dev1.other', null],
+      [name, `${master}; ${device}`, { kind: 'device', deviceId: 'dev1' }],
+      ['evil.example:4848', master, null],
+    ];
+    for (const [host, cookie, expected] of cases) assert.deepEqual(principalOf(phone, fakeRequest({ host, cookie }), deviceOf), expected, `${host} ${cookie}`);
   });
 });

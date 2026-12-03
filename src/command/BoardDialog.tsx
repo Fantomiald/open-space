@@ -5,6 +5,7 @@ import { t } from '../i18n/index.ts';
 import { IS_MAC, shortcut } from '../lib/platform.ts';
 import { formatAgo, homeRelative } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
+import { useCan, useCanSet } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { copyWithLinks } from './copyLinks.ts';
 import { CheckIcon, CloseIcon, CopyIcon, InfoIcon, NotesIcon, PencilIcon, PlusIcon, RemoveIcon, SearchIcon, StarIcon } from './Icons.tsx';
@@ -24,7 +25,9 @@ const CHANGE_TIMEOUT_MS = 3000;
 
 export function BoardDialog() {
   const open = useSessions((s) => s.boardOpen);
-  return open ? <Board /> : null;
+  // the desktop may take the notes back from a phone while it reads them
+  const reads = useCan('notes');
+  return open && reads ? <Board /> : null;
 }
 
 /** The text shown of a note, and which note it is. */
@@ -54,6 +57,7 @@ function Board() {
   const noteMatches = useSessions((s) => s.noteMatches);
   const favorites = useSessions((s) => s.preferences.favoriteNotes);
   const setPreferences = useSessions((s) => s.setPreferences);
+  const stars = useCanSet('favoriteNotes');
   const now = useNow(60_000);
   const [selected, setSelected] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -224,6 +228,7 @@ function Board() {
   const star = (name: string) => {
     const on = favorites.includes(name);
     const label = on ? words.unstar(noteTitle(name)) : words.star(noteTitle(name));
+    if (!stars) return null;
     return <button type="button" className="cp-board__star" aria-pressed={on} aria-label={label} title={label} onClick={() => toggleFavorite(name)}><StarIcon /></button>;
   };
 

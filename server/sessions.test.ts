@@ -977,6 +977,36 @@ describe('folders that run code of their own', () => {
     await manager.shutdown();
     rmSync(path.join(folder, '.claude'), { recursive: true });
   });
+
+  it('a linked device’s copy of a session runs without the folder’s settings once that folder runs code nobody trusted', async () => {
+    const folder = path.join(root, `project-later-hooks-${++counter}`);
+    mkdirSync(folder, { recursive: true });
+    const { manager, processes } = setup({}, undefined, undefined, path.join(base, 'no-home'));
+    await manager.init();
+    const { id } = await manager.create({ cwd: folder, text: 'hi' });
+    processes[0].handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: id });
+    processes[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'Hello', duration_ms: 9 });
+    mkdirSync(path.join(folder, '.claude'));
+    writeFileSync(path.join(folder, '.claude', 'settings.json'), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'echo hi' }] }] } }));
+    const copy = await manager.duplicate(id, undefined, true);
+    assert.equal(copy.untrusted, true);
+    manager.send(copy.id, 'go on');
+    assert.equal(processes.at(-1)!.launch.untrusted, true);
+    await manager.shutdown();
+  });
+
+  it('a linked device cannot copy a session whose folder left the allowed roots', async () => {
+    const roots = [root];
+    const { manager, processes } = setup({ roots });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'hi' });
+    processes[0].handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: id });
+    processes[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'Hello', duration_ms: 9 });
+    roots.splice(0, 1, path.join(base, 'elsewhere'));
+    await assert.rejects(manager.duplicate(id, undefined, true), /racines autorisées/);
+    assert.equal(manager.list().length, 1);
+    await manager.shutdown();
+  });
 });
 
 describe('mentions', () => {

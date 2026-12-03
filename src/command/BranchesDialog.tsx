@@ -4,6 +4,7 @@ import { t } from '../i18n/index.ts';
 import { folderName, formatAge } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
 import { chibiHead, lookOfStranger } from '../room/chibi.ts';
+import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { branchLines, checkedByDefault, keyOf, loss, type BranchLine } from '../state/worktrees.ts';
 import { CheckIcon, CleanIcon, CloseIcon } from './Icons.tsx';
@@ -34,6 +35,8 @@ function BranchesPanel({ cwd }: { cwd: string }) {
   const sessions = useSessions((s) => s.sessions);
   const openBranches = useSessions((s) => s.openBranches);
   const send = useSessions((s) => s.send);
+  // a phone lists the branches; cleaning them needs the desktop's leave (Settings > Devices)
+  const cleans = useCan('cleanBranches');
   const now = useNow(60_000);
   const lines = useMemo(() => (list ? branchLines(list.rows, Object.values(sessions)) : []), [list, sessions]);
   const [checked, setChecked] = useState<Set<string> | null>(null);
@@ -112,9 +115,11 @@ function BranchesPanel({ cwd }: { cwd: string }) {
           <span className="cp-branches__meta" data-losing={losing || undefined}>
             {losing ? words.lost(lost.commits, lost.files) : picked.some((line) => line.row.folder) ? words.folders(picked.filter((line) => line.row.folder).length) : ''}
           </span>
-          <button type="button" className="cp-button" data-variant={losing ? 'danger' : 'primary'} disabled={!picked.length || cleaning} onClick={clean}>
-            <CleanIcon />{words.clean(picked.length)}
-          </button>
+          {cleans && (
+            <button type="button" className="cp-button" data-variant={losing ? 'danger' : 'primary'} disabled={!picked.length || cleaning} onClick={clean}>
+              <CleanIcon />{words.clean(picked.length)}
+            </button>
+          )}
         </footer>
       </div>
     </Modal>

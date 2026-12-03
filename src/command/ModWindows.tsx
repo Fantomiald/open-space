@@ -7,6 +7,7 @@ import { MOD_HEAD, modBox, modPlacementKey as placementKey, NOT_PLACED, openingS
 import { outKey } from '../state/out.ts';
 import { placePip } from '../state/pip.ts';
 import type { Box } from '../state/room-frame.ts';
+import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import type { Edge } from '../state/windows.ts';
 import { boxVariables, floatingSurface } from './boxes.ts';
@@ -51,6 +52,7 @@ export function ModWindows() {
 export function ModWindow({ mod, depth, spot, detached = false }: { mod: ModInfo; depth: number; spot: { left: number; top: number }; detached?: boolean }) {
   const words = t.mods;
   const { closeMod, openModSettings, popOut, show } = useSessions.getState();
+  const configures = useCan('configureMod');
   const openMod = (id: string) => { if (!detached) useSessions.getState().openMod(id); };
   const writer = useSessions((s) => Object.values(s.sessions).find((session) => session.cwd === mod.folder));
   const [placement, setPlacement] = useState<ModPlacement>(() => readPreference(placementKey(mod.id), NOT_PLACED));
@@ -147,7 +149,7 @@ export function ModWindow({ mod, depth, spot, detached = false }: { mod: ModInfo
           {!building && button(words.reload, refreshTitle, refreshNow, <RefreshIcon />, refreshing)}
           <ActionMenu
             items={[
-              { label: words.settings, title: words.settingsTitle(mod.name), icon: <SettingsIcon />, run: () => openModSettings(mod.id) },
+              ...(configures ? [{ label: words.settings, title: words.settingsTitle(mod.name), icon: <SettingsIcon />, run: () => openModSettings(mod.id) }] : []),
               ...(!docked && !detached ? [{ label: placement.folded ? words.unfold : words.fold, title: placement.folded ? words.unfold : words.fold, icon: placement.folded ? <ChevronDownIcon /> : <ChevronUpIcon />, run: fold }] : []),
               ...(detached ? [] : [{ label: t.common.out.popOut, title: t.common.out.popOutTitle, icon: <PopOutIcon />, run: () => popOut({ kind: 'mod', modId: mod.id }) }]),
             ]}

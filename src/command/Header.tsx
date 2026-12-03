@@ -6,13 +6,14 @@ import { roomSessions, type RoomKind } from '../room/cast.ts';
 import { seatedRuns } from '../state/automata.ts';
 import { selectOutdatedCount, useSessions, type View } from '../state/sessions.ts';
 import { useProjects } from '../state/useProjects.ts';
-import { AutomatonIcon, DashboardIcon, DeskIcon, FocusIcon, SearchIcon, SettingsIcon, SofaIcon } from './Icons.tsx';
+import { AutomatonIcon, DashboardIcon, DeskIcon, FocusIcon, PhoneIcon, SearchIcon, SettingsIcon, SofaIcon } from './Icons.tsx';
 import { ModsButton } from './ModsPanel.tsx';
 import { QuotaMeter } from './QuotaMeter.tsx';
 import { AccountSwitcher } from './Accounts.tsx';
 import { Radio } from './Radio.tsx';
 import { useShortcutText } from './useShortcut.ts';
 import { usePhone } from '../lib/phone.ts';
+import { isDevice } from '../state/scope.ts';
 
 /** The rooms; the server room is always there, as the triggers are made from it (ServerRoomEmpty when it is empty, its orb after). */
 const VIEWS = [['salle', DeskIcon, 'office'], ['repos', SofaIcon, 'lounge'], ['automates', AutomatonIcon, 'automata']] as const satisfies readonly (readonly [View, () => unknown, RoomKind])[];
@@ -33,6 +34,8 @@ export function Header() {
   const appReady = useSessions((s) => s.appUpdate?.state === 'ready');
   const sessions = useSessions((s) => s.sessions);
   const seen = useSessions((s) => s.seen);
+  // a linked phone opens the mods the computer made: without any, neither their button nor the dashboards
+  const modsShown = useSessions((s) => !isDevice(s.scope) || !!s.mods?.length);
   // a mod on a dashboard has something new: a dot on the dashboards' button, until they are shown
   const dashboardsNews = useSessions((s) => {
     const unread = unreadMods(s.mods);
@@ -65,11 +68,13 @@ export function Header() {
               </button>
             </Tooltip>
           ))}
-          <Tooltip text={dashboardsNews ? words.dashboardsNews : words.dashboardsTitle}>
-            <button type="button" aria-pressed={view === 'dashboards'} aria-label={dashboardsNews ? words.dashboardsNews : words.dashboards} data-news={dashboardsNews || undefined} onClick={() => setView('dashboards')}>
-              <DashboardIcon />
-            </button>
-          </Tooltip>
+          {modsShown && (
+            <Tooltip text={dashboardsNews ? words.dashboardsNews : words.dashboardsTitle}>
+              <button type="button" aria-pressed={view === 'dashboards'} aria-label={dashboardsNews ? words.dashboardsNews : words.dashboards} data-news={dashboardsNews || undefined} onClick={() => setView('dashboards')}>
+                <DashboardIcon />
+              </button>
+            </Tooltip>
+          )}
           {!phone && <span className="cp-header__divider" aria-hidden="true" />}
           <Tooltip text={words.focusTitle(focusKeys)}>
             <button type="button" aria-pressed={view === 'focus'} aria-label={words.focus} onClick={() => setView('focus')}>
@@ -85,7 +90,8 @@ export function Header() {
       <div className="cp-header__tools">
         <AccountSwitcher />
         {quota && <QuotaMeter quota={quota} />}
-        <ModsButton />
+        <PhoneAccessAlert />
+        {modsShown && <ModsButton />}
         <Tooltip text={words.searchTitle}>
           <button type="button" className="cp-button cp-header__search" data-variant="quiet" onClick={() => openPalette(true)} aria-label={words.search}>
             <SearchIcon /><kbd className="cp-kbd">{paletteKeys}</kbd>
@@ -101,6 +107,28 @@ export function Header() {
         </Tooltip>
       </div>
     </header>
+  );
+}
+
+/**
+ * On this computer only, while the phone's access is switched on but does not work (Tailscale stopped, signed out, a
+ * `tailscale serve` refused): a phone with a warning dot, why in its tooltip, Settings > Devices on a click. Nothing
+ * while it is starting, nor on a linked phone (it has a scope).
+ */
+function PhoneAccessAlert() {
+  const down = useSessions((s) => {
+    const access = s.devices.access.tailscale;
+    return !isDevice(s.scope) && s.preferences.phoneAccess && access.state === 'waiting' && access.reason !== 'starting' ? access.reason : null;
+  });
+  const openSettings = useSessions((s) => s.openSettings);
+  if (!down) return null;
+  const text = t.common.header.phoneDown(t.settings.devices.reasons[down]);
+  return (
+    <Tooltip text={text}>
+      <button type="button" className="cp-icon-button cp-header__phone" data-alert="true" aria-label={text} onClick={() => openSettings(true, 'devices')}>
+        <PhoneIcon />
+      </button>
+    </Tooltip>
   );
 }
 

@@ -354,6 +354,8 @@ export const session: Dictionary['session'] = {
     fold: 'Fold the list',
     unfold: 'Unfold the list',
     empty: 'No session yet: start the first one on the right.',
+    /** the same, the launcher being under the list (the narrow layout) */
+    emptyBelow: 'No session yet: start the first one below.',
   },
   status: {
     title: 'Status',

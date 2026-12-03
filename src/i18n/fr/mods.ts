@@ -8,6 +8,8 @@ export const mods = {
   news: 'Du nouveau dans un mod',
   heading: 'Tes mods',
   none: 'Aucun mod pour l’instant. Décris-en un ci-dessous : un agent le fabrique et il s’ouvre ici.',
+  /** on a linked phone, in place of what invites to make one */
+  fromComputer: 'Les mods se créent depuis l’ordinateur ; ceux que tu as apparaissent ici.',
   open: 'ouvert',
   draft: 'en fabrication',
   unread: 'du nouveau',
@@ -98,6 +100,8 @@ export const mods = {
     empty: 'Ce dashboard est vide.',
     emptyText: 'Ajoute tes mods, puis range-les : glisse un mod par son titre, tire son coin pour le redimensionner.',
     noMods: 'Tu n’as pas encore de mod. Décris-en un : un agent le fabrique, puis tu le poses ici.',
+    /** on a linked phone, which shows the dashboards as the computer laid them out */
+    placedFromComputer: 'Les mods se posent sur un dashboard depuis l’ordinateur.',
     cancel: 'Annuler',
   },
 };
