@@ -16,7 +16,7 @@ import { storedTags } from '../shared/tags.ts';
 import { isModId, isModStoreName, MAX_MOD_DESCRIPTION, MAX_MOD_ENV, MAX_MOD_NAME, MAX_MOD_REQUEST, MAX_MOD_STORE, MOD_ICONS, MOD_REFRESH, type ModSettings } from '../shared/mods.ts';
 import { MUSIC_APPS, type MusicAction, type MusicApp } from '../shared/music.ts';
 import type { BrowserAction, BrowserInput, MouseButton } from '../shared/browser.ts';
-import { MAX_TERMINAL_INPUT } from '../shared/terminal.ts';
+import { MAX_TERMINAL_INPUT, OPEN_TARGETS, type OpenTarget } from '../shared/terminal.ts';
 import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
 import { CONVERSATION_ID } from './conversations.ts';
 import { asJson, asNumber, isJson } from './json.ts';
@@ -339,6 +339,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const at = relativePath(raw.path);
       return sessionId && at ? { t: raw.t, sessionId, path: at } : null;
     }
+    case 'openIn': return sessionId && OPEN_TARGETS.includes(raw.target as OpenTarget) ? { t: 'openIn', sessionId, target: raw.target as OpenTarget } : null;
     case 'findPaths': {
       const query = boundedString(raw.query, MAX_PATH_QUERY);
       const id = asNumber(raw.id, -1);

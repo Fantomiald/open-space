@@ -208,6 +208,9 @@ export const en: ServerDictionary = {
     shellFailed: 'The shell won’t start.',
     noFolder: 'This session has no folder to open a terminal in.',
   },
+  editor: {
+    failed: (name: string) => `${name} won’t open.`,
+  },
   trust: {
     entry: (name: string, what: string) => `${name}: ${what}`,
   },

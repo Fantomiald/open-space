@@ -22,7 +22,7 @@ import { setClockFormat } from '../lib/format.ts';
 import type { Festival } from '../../shared/festivals.ts';
 import { languageOf, type Language } from '../../shared/i18n.ts';
 import type { Job } from '../../shared/jobs.ts';
-import type { TerminalChoice } from '../../shared/terminal.ts';
+import type { EditorChoice, TerminalChoice } from '../../shared/terminal.ts';
 import { DEFAULT_PET } from '../../shared/pets.ts';
 import { startTrip, type PetTrip } from '../room/pet-trip.ts';
 import type { Look } from '../../shared/look.ts';
@@ -170,6 +170,8 @@ export interface CommandPostState {
   browsers: Record<string, BrowserState>;
   /** a Chrome to launch was found on the computer */
   browserAvailable: boolean;
+  /** the code editors the server found, for the session menu's Open in… */
+  editors: EditorChoice[];
   /** the browser each session's panel shows, when not its own */
   browserLanes: Record<string, number>;
   /** the browser floating over the office, kept in this browser across reloads */
@@ -514,6 +516,7 @@ export const useSessions = create<CommandPostState>((set, get) => ({
   changes: {},
   browsers: {},
   browserAvailable: false,
+  editors: [],
   browserLanes: {},
   mods: null,
   openMods: readPreference<string[]>('mods-open', []),
@@ -612,7 +615,7 @@ export const useSessions = create<CommandPostState>((set, get) => ({
           claude: message.claude, roots: message.roots, crew: message.crew, sessions, commands: message.commands, // a server started before these existed does not send them
           folderCommands: message.folderCommands ?? {}, models: message.models ?? [], quota: message.quota,
           preferences: message.preferences, onboarded: message.onboarded, rootsLocked: message.rootsLocked, claudeDefaults: message.claudeDefaults, appUpdate: message.appUpdate,
-          browsers: message.browsers ?? {}, browserAvailable: message.browserAvailable ?? false, mods: message.mods ?? null,
+          browsers: message.browsers ?? {}, browserAvailable: message.browserAvailable ?? false, mods: message.mods ?? null, editors: message.editors ?? [],
         });
         // after a reconnection the windows stay; after a reload they come back as they were
         const kept = s.selectedId && sessions[s.selectedId] ? { columns: s.columns, selectedId: s.selectedId } : s.selectedId ? null : readLayout();

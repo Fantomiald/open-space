@@ -50,7 +50,7 @@ import { createMessengerAgent } from './messenger-agent.ts';
 import { notify, notifyText } from './notifier.ts';
 import { setServerLanguage, st } from './i18n/index.ts';
 import { Settings } from './settings.ts';
-import { findTerminals, openTerminal, openWebPage } from './desktop.ts';
+import { findTerminals, installedEditors, openFolder, openInEditor, openTerminal, openWebPage } from './desktop.ts';
 import { createShellRunner } from './shell.ts';
 import { TerminalManager, type TerminalListener } from './terminal.ts';
 import { deleteNote, listNotes, readNote, renameNote, searchNotes, writeNote } from './journal.ts';
@@ -897,7 +897,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
     t: 'hello', claude: claudeInfo(), roots: config.roots,
     sessions: sessions.list(), commands: sessions.getCommands(), folderCommands: sessions.getFolderCommands(), models: sessions.getModels(), quota: sessions.getQuota(), build: BUILD, crew: crew.list(),
     preferences: settings.preferences, onboarded: settings.onboarded, rootsLocked: config.rootsLocked, claudeDefaults, appUpdate,
-    browsers: browsers.states(), browserAvailable: browsers.available, mods: mods.list(),
+    browsers: browsers.states(), browserAvailable: browsers.available, mods: mods.list(), editors: installedEditors().map(({ id, name }) => ({ id, name })),
     ...(device ? { device: { id: device.id, name: device.name, scope: deviceScope(devicePermissions()), ...(keys ? { push: { key: keys.publicKey, on: devices.pushOn(device.id) } } : {}) } } : {}),
   });
   if (caller.kind === 'master') send(devicesMessage());
@@ -1121,6 +1121,14 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'changes': send({ t: 'changes', sessionId: message.sessionId, changes: await sessions.changes(message.sessionId) }); break;
     case 'listFolder': send({ t: 'folder', sessionId: message.sessionId, folder: message.folder, entries: await listFolder(filesRoot(message.sessionId), message.folder) }); break;
     case 'revealFile': revealFile(filesRoot(message.sessionId), message.path); break;
+    // the session's own folder, as the server knows it, never one from the page
+    case 'openIn': {
+      const folder = sessions.folderOf(message.sessionId);
+      if (!folder) throw new Error(st.terminal.noFolder);
+      if (message.target === 'folder') openFolder(folder);
+      else await openInEditor(folder, message.target);
+      break;
+    }
     case 'findPaths': {
       const root = mentionRoot(message);
       send({ t: 'paths', id: message.id, query: message.query, paths: root ? await findPaths(root, message.query) : [] });
