@@ -340,6 +340,7 @@ interface Live {
   frame: { data: Buffer; width: number; height: number } | null;
   format: BrowserFormat;
   pointer: BrowserPointer | null;
+  typing: boolean;
   viewers: Set<http.ServerResponse>;
   idleSince: number;
 }
@@ -391,7 +392,7 @@ export class Browsers {
 
   state(id: string): BrowserState | null {
     const live = this.live.get(id);
-    return live ? { tabs: [...live.tabs.values()], active: live.active, format: live.format, size: live.frame && { width: live.frame.width, height: live.frame.height }, pointer: live.pointer } : null;
+    return live ? { tabs: [...live.tabs.values()], active: live.active, format: live.format, size: live.frame && { width: live.frame.width, height: live.frame.height }, pointer: live.pointer, typing: live.typing } : null;
   }
 
   states(): Record<string, BrowserState> {
@@ -655,7 +656,7 @@ export class Browsers {
 
   /** A view of `chrome`, showing nothing yet. */
   private view(chrome: Chrome, id: string): Live {
-    return { chrome, tabs: new Map(), active: null, attached: null, casting: false, following: Promise.resolve(), frame: null, format: this.formats.get(id) ?? 'desktop', pointer: null, viewers: new Set(), idleSince: this.now() };
+    return { chrome, tabs: new Map(), active: null, attached: null, casting: false, following: Promise.resolve(), frame: null, format: this.formats.get(id) ?? 'desktop', pointer: null, typing: false, viewers: new Set(), idleSince: this.now() };
   }
 
   private async launch(id: string): Promise<Live> {
@@ -974,13 +975,23 @@ export class Browsers {
     switch (input.kind) {
       case 'mouse':
         await live.chrome.cdp.send('Input.dispatchMouseEvent', { type: input.type, x: input.x * width, y: input.y * height, button: input.button, clickCount: input.clicks, modifiers: input.modifiers }, page);
+        if (input.type === 'mouseReleased') await this.checkTyping(id, live, page);
         return;
       case 'wheel':
         await live.chrome.cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: input.x * width, y: input.y * height, deltaX: input.dx, deltaY: input.dy }, page);
         return;
-      case 'key': await live.chrome.cdp.send('Input.dispatchKeyEvent', keyEvent(input), page); return;
+      case 'key':
+        await live.chrome.cdp.send('Input.dispatchKeyEvent', keyEvent(input), page);
+        if (input.type === 'keyUp' && ['Enter', 'Tab', 'Escape'].includes(input.key)) await this.checkTyping(id, live, page);
+        return;
       case 'text': await live.chrome.cdp.send('Input.insertText', { text: input.text }, page); return;
     }
+  }
+
+  private async checkTyping(id: string, live: Live, page: string) {
+    const focused = asJson((await live.chrome.cdp.send('Runtime.evaluate', { expression: FOCUSED_FIELD, returnByValue: true }, page)).result).value;
+    live.typing = focused === 'text' || focused === 'password' || focused === 'frame';
+    this.deps.onState(id, this.state(id));
   }
 
   /** A browser or a view stopped: resolves once its Chrome has exited (it still writes to its profile while it shuts down), a view's at once. */
