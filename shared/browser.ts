@@ -41,6 +41,8 @@ export interface BrowserState {
   size: { width: number; height: number } | null;
   /** where its agent's mouse last went, as fractions of the page: Playwright's moves and clicks, never the user's */
   pointer: BrowserPointer | null;
+  /** a field to type in has focus in the shown page, after the user's last click: a phone then shows its keyboard */
+  typing: boolean;
 }
 
 /** `clicks` counts the agent's presses since the browser started, so that a view sees each new one. */

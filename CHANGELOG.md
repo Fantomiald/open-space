@@ -1,5 +1,10 @@
 # Versions
 
+## 1.42.1
+
+- Téléphone: toucher un champ dans un navigateur (le partagé compris) ouvre le clavier, et ce qu'on tape arrive dans la page. Le clavier se referme quand on touche autre chose qu'un champ.
+- Téléphone (iPhone, iOS 26): le haut de l'app installée n'est plus flouté par la barre d'état. Supprimer l'icône de l'écran d'accueil et la rajouter pour en profiter.
+
 ## 1.42.0
 
 - Téléphone: une option « Accès complet » dans Réglages › Appareils, coupée par défaut. Allumée depuis l'ordinateur, le téléphone a tout ce que l'ordinateur a: tous les réglages, les comptes, les clés, le terminal, et le bouton Redémarrer pour installer une mise à jour. Seuls cet interrupteur et l'onboarding restent à l'ordinateur.
