@@ -233,6 +233,7 @@ export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: n
   const picture = useRef<HTMLImageElement>(null);
   const lastMove = useRef(0);
   const pressed = useRef<MouseButton>('none');
+  const keys = useRef<HTMLTextAreaElement>(null);
 
   // a linked phone's clicks and keys stay with it: it only watches
   const drives = useCan('browserInput');
@@ -245,7 +246,30 @@ export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: n
     const at = point(event);
     if (at) input({ kind: 'mouse', type, ...at, button, clicks, modifiers: modifiersOf(event) });
   };
+  const press = (name: string) => { for (const type of ['keyDown', 'keyUp'] as const) input({ kind: 'key', type, key: name, code: name, modifiers: 0 }); };
+  const typeKeys = (field: HTMLTextAreaElement) => { if (field.value) input({ kind: 'text', text: field.value }); field.value = ''; };
+
+  // a phone's keyboard comes up only for a real field: a tap focuses this one, kept while the page has a field in focus
+  useEffect(() => {
+    const field = keys.current;
+    if (field && document.activeElement === field && !browser?.typing) field.blur();
+  }, [browser]);
+  useEffect(() => {
+    const field = keys.current;
+    if (!field) return;
+    const edit = (event: InputEvent) => {
+      const named = event.inputType.startsWith('delete') ? 'Backspace' : ['insertLineBreak', 'insertParagraph'].includes(event.inputType) ? 'Enter' : null;
+      if (!named) return;
+      event.preventDefault();
+      press(named);
+    };
+    field.addEventListener('beforeinput', edit);
+    return () => field.removeEventListener('beforeinput', edit);
+  });
+
   const key = (event: KeyboardEvent<HTMLDivElement>, type: 'keyDown' | 'keyUp') => {
+    // a phone's keyboard often names no key: its text comes through the field's input events
+    if (event.key === 'Unidentified' || event.nativeEvent.isComposing) return;
     // ⌘V (Ctrl+V on Windows) comes as a paste event, with the text of the computer's clipboard
     if ((event.metaKey || (IS_WINDOWS && event.ctrlKey)) && event.key.toLowerCase() === 'v') return;
     event.preventDefault();
@@ -273,12 +297,16 @@ export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: n
               key={generation} ref={picture} className="cp-browser__picture" src={`/browser/${session.id}/view?lane=${lane}&v=${generation}`} alt={tab?.title ?? ''} draggable={false}
               onPointerDown={(event) => {
                 event.preventDefault();
-                event.currentTarget.parentElement?.focus();
+                if (event.pointerType === 'mouse') event.currentTarget.parentElement?.focus();
                 event.currentTarget.setPointerCapture(event.pointerId);
                 pressed.current = BUTTONS[event.button] ?? 'left';
                 mouse(event, 'mousePressed', pressed.current, event.detail || 1);
               }}
-              onPointerUp={(event) => { mouse(event, 'mouseReleased', pressed.current, event.detail || 1); pressed.current = 'none'; }}
+              onPointerUp={(event) => {
+                mouse(event, 'mouseReleased', pressed.current, event.detail || 1);
+                pressed.current = 'none';
+                if (event.pointerType !== 'mouse' && drives) keys.current?.focus({ preventScroll: true });
+              }}
               onPointerMove={(event) => {
                 if (event.timeStamp - lastMove.current < MOVE_EVERY_MS) return;
                 lastMove.current = event.timeStamp;
@@ -286,6 +314,11 @@ export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: n
               }}
               onWheel={(event) => { const at = point(event); if (at) input({ kind: 'wheel', ...at, dx: event.deltaX, dy: event.deltaY }); }}
               onContextMenu={(event) => event.preventDefault()}
+            />
+            <textarea
+              ref={keys} className="cp-browser__keys" tabIndex={-1} aria-hidden autoCapitalize="off" autoComplete="off" autoCorrect="off" spellCheck={false}
+              onInput={(event) => { if (!(event.nativeEvent as InputEvent).isComposing) typeKeys(event.currentTarget); }}
+              onCompositionEnd={(event) => typeKeys(event.currentTarget)}
             />
             {!browser && <p className="cp-browser__note">{words.starting}</p>}
             {driver && cursorShown && <DriverOverlay driver={driver} browser={browser} />}

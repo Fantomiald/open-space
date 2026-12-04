@@ -23,8 +23,8 @@ const TAGS: HtmlTagDescriptor[] = [
   meta('theme-color', PWA_COLORS.background),
   meta('mobile-web-app-capable', 'yes'),
   meta('apple-mobile-web-app-capable', 'yes'),
-  // the app draws under the status bar and keeps clear of it (env(safe-area-inset-top), components.css)
-  meta('apple-mobile-web-app-status-bar-style', 'black-translucent'),
+  // not black-translucent: drawn under the status bar, iOS 26 blurs the top of the app with its Liquid Glass edge
+  meta('apple-mobile-web-app-status-bar-style', 'default'),
   meta('apple-mobile-web-app-title', NAME),
   { tag: 'link', attrs: { rel: 'apple-touch-icon', href: APPLE_TOUCH_ICON }, injectTo: 'head' },
 ];
