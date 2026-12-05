@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -19,6 +19,24 @@ describe('changes', () => {
       toolUse('NotebookEdit', { notebook_path: '/repo/n.ipynb' }), toolUse('Edit', { file_path: 'relative.ts' }), 'not json "tool_use"', toolUse('MultiEdit', { file_path: '/repo/a.ts' }),
     ].join('\n');
     assert.deepEqual(editedFiles(transcript), ['/repo/c.ts', '/repo/n.ipynb', '/repo/a.ts']);
+  });
+
+  it('reads again only what a transcript added since the last look', async () => {
+    const home = path.join(base, 'home-growing');
+    const repo = path.join(base, 'repo-growing');
+    mkdirSync(repo, { recursive: true });
+    execFileSync('git', ['init', '-q'], { cwd: repo });
+    for (const name of ['a.txt', 'b.txt', 'c.txt']) writeFileSync(path.join(repo, name), 'x\n');
+    const folder = projectFolder(repo, home);
+    mkdirSync(folder, { recursive: true });
+    const transcript = path.join(folder, 'growing.jsonl');
+    const listed = async () => (await sessionChanges(repo, 'growing', () => true, home)).files.map((file) => path.basename(file.path));
+    writeFileSync(transcript, `${toolUse('Write', { file_path: path.join(repo, 'a.txt') })}\n${toolUse('Write', { file_path: path.join(repo, 'b.txt') }).slice(0, 30)}`);
+    assert.deepEqual(await listed(), ['a.txt']);
+    appendFileSync(transcript, `${toolUse('Write', { file_path: path.join(repo, 'b.txt') }).slice(30)}\n${toolUse('Edit', { file_path: path.join(repo, 'a.txt') })}`);
+    assert.deepEqual(await listed(), ['a.txt', 'b.txt']);
+    appendFileSync(transcript, `\n${toolUse('Write', { file_path: path.join(repo, 'c.txt') })}\n`);
+    assert.deepEqual(await listed(), ['c.txt', 'a.txt', 'b.txt']);
   });
 
   it('reads git numstat and cuts a patch per file', () => {
