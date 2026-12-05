@@ -3,7 +3,7 @@ import { t } from '../i18n/index.ts';
 import { liveQuota, quotaWindowName, resetLabel, usageLevel } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
 
-const percent = (utilization: number) => Math.round(utilization * 100);
+const percent = (utilization: number) => Math.min(100, Math.max(0, Math.round(utilization * 100)));
 
 /**
  * The usage in the header, as two rings that fill up: the five hours, then the fullest longer window (the week); hovering

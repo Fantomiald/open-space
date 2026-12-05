@@ -14,7 +14,7 @@ import { useDismiss } from './useDismiss.ts';
 
 export const accountName = (account: Pick<AccountInfo, 'name'>) => account.name || t.common.accounts.main;
 
-const percent = (utilization: number) => Math.round(utilization * 100);
+const percent = (utilization: number) => Math.min(100, Math.max(0, Math.round(utilization * 100)));
 
 /** Its five hours and fullest longer window, in percent; null before Claude Code sent any. */
 function usageOf(account: AccountInfo): { fiveHour: number; week: number | null } | null {

@@ -3,6 +3,7 @@
 ## 1.42.3
 
 - Navigateur: on peut zoomer dans la page. Sur Mac, pincer le trackpad zoome autour du curseur (jusqu'à 500 %). Sur téléphone, deux doigts zooment et déplacent la vue, un doigt fait défiler la page. Les clics tombent au bon endroit même zoomé, et un bouton en haut à droite remet la taille normale.
+- Usage: la jauge ne dépasse plus 100 %, même quand Claude renvoie un peu plus.
 
 ## 1.42.2
 
