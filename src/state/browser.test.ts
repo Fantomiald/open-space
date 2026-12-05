@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { accountsBrowserOfLane, accountsLanes, usedAccountsLane, browserActionOf, browserLanes, browserTool, drivesBrowser, floatsOutOfSight, isBrowserTool, launchedByLooking, modifiersOf, pictureFraction, shownLane, testersAtWork } from './browser.ts';
+import { accountsBrowserOfLane, accountsLanes, usedAccountsLane, browserActionOf, browserLanes, browserTool, drivesBrowser, floatsOutOfSight, isBrowserTool, launchedByLooking, modifiersOf, NO_ZOOM, pagePixels, pictureFraction, shownLane, testersAtWork, zoomAt } from './browser.ts';
 import { CHROME_LANE, SHARED_LANE } from '../../shared/browser.ts';
 
 describe('the picture of a session’s browser', () => {
@@ -111,5 +111,24 @@ describe('a browser at work out of sight', () => {
     assert.equal(floatsOutOfSight(2), true);
     assert.equal(floatsOutOfSight(0), false);
     assert.equal(floatsOutOfSight(SHARED_LANE), false);
+  });
+});
+
+describe('zoomAt', () => {
+  const view = { width: 400, height: 300 };
+  it('keeps the point under the fingers where it is', () => {
+    const zoom = zoomAt(NO_ZOOM, 2, { x: 100, y: 100 }, view);
+    assert.deepEqual(zoom, { scale: 2, x: -100, y: -100 });
+  });
+  it('never lets the page leave a band in the view', () => {
+    assert.deepEqual(zoomAt(NO_ZOOM, 2, { x: 0, y: 0 }, view, { x: 50, y: 50 }), { scale: 2, x: 0, y: 0 });
+    assert.deepEqual(zoomAt(NO_ZOOM, 2, { x: 400, y: 300 }, view, { x: -50, y: -50 }), { scale: 2, x: -400, y: -300 });
+  });
+  it('comes back to no zoom below 1 and stops at 5', () => {
+    assert.deepEqual(zoomAt({ scale: 2, x: -100, y: -100 }, 0.5, { x: 0, y: 0 }, view), NO_ZOOM);
+    assert.equal(zoomAt(NO_ZOOM, 9, { x: 0, y: 0 }, view).scale, 5);
+  });
+  it('turns a finger move into page pixels', () => {
+    assert.equal(pagePixels({ left: 0, top: 0, width: 960, height: 540 }, { width: 1920, height: 1080 }), 2);
   });
 });

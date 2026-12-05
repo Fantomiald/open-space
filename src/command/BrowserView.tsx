@@ -6,7 +6,7 @@ import { isRunning } from '../state/labels.ts';
 import { darkEnoughForWhite, tagColor } from '../design/tag-colors.ts';
 import { t } from '../i18n/index.ts';
 import { IS_WINDOWS } from '../lib/platform.ts';
-import { accountsBrowserOfLane, accountsLanes, browserActionOf, browserLanes, browserTool, launchedByLooking, usedAccountsLane, modifiersOf, pictureFraction, shownLane, testersAtWork } from '../state/browser.ts';
+import { accountsBrowserOfLane, accountsLanes, browserActionOf, browserLanes, browserTool, launchedByLooking, usedAccountsLane, modifiersOf, NO_ZOOM, pagePixels, pictureFraction, shownLane, testersAtWork, zoomAt, type Zoom } from '../state/browser.ts';
 import { formatClock } from '../lib/format.ts';
 import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
@@ -234,6 +234,13 @@ export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: n
   const lastMove = useRef(0);
   const pressed = useRef<MouseButton>('none');
   const keys = useRef<HTMLTextAreaElement>(null);
+  const screen = useRef<HTMLDivElement>(null);
+  const [zoom, setZoom] = useState<Zoom>(NO_ZOOM);
+  const zoomNow = useRef(zoom);
+  zoomNow.current = zoom;
+  // the fingers on the view: one taps (a click) or slides (a scroll of the page), two zoom and move the view
+  const fingers = useRef(new Map<number, { x: number; y: number }>());
+  const gesture = useRef<{ mode: 'tap' | 'scroll' | 'pinch' | 'done'; from: { x: number; y: number }; distance: number; zoom: Zoom; scroll: { x: number; y: number } }>({ mode: 'done', from: { x: 0, y: 0 }, distance: 1, zoom: NO_ZOOM, scroll: { x: 0, y: 0 } });
 
   // a linked phone's clicks and keys stay with it: it only watches
   const drives = useCan('browserInput');
@@ -242,7 +249,12 @@ export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: n
     const image = picture.current;
     return image ? pictureFraction(image.getBoundingClientRect(), { width: image.naturalWidth, height: image.naturalHeight }, { x: event.clientX, y: event.clientY }) : null;
   };
-  const mouse = (event: PointerEvent<HTMLImageElement>, type: 'mousePressed' | 'mouseReleased' | 'mouseMoved', button: MouseButton, clicks: number) => {
+  const local = (at: { x: number; y: number }) => {
+    const box = screen.current?.getBoundingClientRect();
+    return box ? { x: at.x - box.left, y: at.y - box.top } : at;
+  };
+  const viewSize = () => { const box = screen.current?.getBoundingClientRect(); return { width: box?.width ?? 0, height: box?.height ?? 0 }; };
+  const mouse = (event: { clientX: number; clientY: number; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }, type: 'mousePressed' | 'mouseReleased' | 'mouseMoved', button: MouseButton, clicks: number) => {
     const at = point(event);
     if (at) input({ kind: 'mouse', type, ...at, button, clicks, modifiers: modifiersOf(event) });
   };
@@ -278,10 +290,67 @@ export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: n
   };
   const reopen = () => { setSeen(false); setGeneration(generation + 1); };
 
+  // a trackpad's pinch comes as a wheel with Ctrl: it zooms the view around the pointer instead of scrolling the page
+  useEffect(() => {
+    const view = screen.current;
+    if (!view) return;
+    const pinch = (event: WheelEvent) => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      const now = zoomNow.current;
+      setZoom(zoomAt(now, now.scale * Math.exp(-event.deltaY * 0.01), local({ x: event.clientX, y: event.clientY }), viewSize()));
+    };
+    view.addEventListener('wheel', pinch, { passive: false });
+    return () => view.removeEventListener('wheel', pinch);
+  });
+
+  const touchDown = (event: PointerEvent<HTMLDivElement>) => {
+    fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const all = [...fingers.current.values()];
+    if (all.length === 1) gesture.current = { ...gesture.current, mode: 'tap', from: all[0], scroll: { x: 0, y: 0 } };
+    else if (all.length === 2) {
+      const [a, b] = all;
+      gesture.current = { ...gesture.current, mode: 'pinch', from: local({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }), distance: Math.hypot(a.x - b.x, a.y - b.y) || 1, zoom: zoomNow.current };
+    }
+  };
+  const touchMove = (event: PointerEvent<HTMLDivElement>) => {
+    const before = fingers.current.get(event.pointerId);
+    if (!before) return;
+    const now = { x: event.clientX, y: event.clientY };
+    fingers.current.set(event.pointerId, now);
+    const state = gesture.current;
+    if (state.mode === 'tap' && Math.hypot(now.x - state.from.x, now.y - state.from.y) > 8) state.mode = 'scroll';
+    if (state.mode === 'scroll') {
+      const image = picture.current;
+      const ratio = image ? pagePixels(image.getBoundingClientRect(), { width: image.naturalWidth, height: image.naturalHeight }) : 1;
+      state.scroll = { x: state.scroll.x - (now.x - before.x) * ratio, y: state.scroll.y - (now.y - before.y) * ratio };
+      if (event.timeStamp - lastMove.current < MOVE_EVERY_MS) return;
+      lastMove.current = event.timeStamp;
+      const at = point({ clientX: now.x, clientY: now.y });
+      if (at) input({ kind: 'wheel', ...at, dx: state.scroll.x, dy: state.scroll.y });
+      state.scroll = { x: 0, y: 0 };
+    } else if (state.mode === 'pinch' && fingers.current.size === 2) {
+      const [a, b] = [...fingers.current.values()];
+      const middle = local({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+      const scale = (state.zoom.scale * Math.hypot(a.x - b.x, a.y - b.y)) / state.distance;
+      setZoom(zoomAt(state.zoom, scale, state.from, viewSize(), { x: middle.x - state.from.x, y: middle.y - state.from.y }));
+    }
+  };
+  const touchUp = (event: PointerEvent<HTMLDivElement>, cancelled: boolean) => {
+    if (!fingers.current.delete(event.pointerId)) return;
+    const state = gesture.current;
+    if (state.mode === 'tap' && !cancelled) {
+      mouse(event, 'mousePressed', 'left', 1);
+      mouse(event, 'mouseReleased', 'left', 1);
+      if (drives) keys.current?.focus({ preventScroll: true });
+    }
+    state.mode = 'done';
+  };
+
   return (
     // focusable, so the keys typed while it is in focus go to the page
     <div
-      className="cp-browser__screen" role="application" tabIndex={0} aria-label={words.view} data-driving={!!driver}
+      ref={screen} className="cp-browser__screen" role="application" tabIndex={0} aria-label={words.view} data-driving={!!driver}
       onKeyDown={(event) => key(event, 'keyDown')} onKeyUp={(event) => key(event, 'keyUp')}
       onPaste={(event) => { const text = event.clipboardData.getData('text'); if (text) { event.preventDefault(); input({ kind: 'text', text }); } }}
     >
@@ -293,35 +362,41 @@ export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: n
           </div>
         ) : (
           <>
-            <img
-              key={generation} ref={picture} className="cp-browser__picture" src={`/browser/${session.id}/view?lane=${lane}&v=${generation}`} alt={tab?.title ?? ''} draggable={false}
+            <div
+              className="cp-browser__zoom" style={{ '--zoom': zoom.scale, '--zoom-x': `${zoom.x}px`, '--zoom-y': `${zoom.y}px` } as CSSProperties}
               onPointerDown={(event) => {
                 event.preventDefault();
-                if (event.pointerType === 'mouse') event.currentTarget.parentElement?.focus();
                 event.currentTarget.setPointerCapture(event.pointerId);
+                if (event.pointerType !== 'mouse') { touchDown(event); return; }
+                event.currentTarget.parentElement?.focus();
                 pressed.current = BUTTONS[event.button] ?? 'left';
                 mouse(event, 'mousePressed', pressed.current, event.detail || 1);
               }}
               onPointerUp={(event) => {
+                if (event.pointerType !== 'mouse') { touchUp(event, false); return; }
                 mouse(event, 'mouseReleased', pressed.current, event.detail || 1);
                 pressed.current = 'none';
-                if (event.pointerType !== 'mouse' && drives) keys.current?.focus({ preventScroll: true });
               }}
+              onPointerCancel={(event) => { if (event.pointerType !== 'mouse') touchUp(event, true); }}
               onPointerMove={(event) => {
+                if (event.pointerType !== 'mouse') { touchMove(event); return; }
                 if (event.timeStamp - lastMove.current < MOVE_EVERY_MS) return;
                 lastMove.current = event.timeStamp;
                 mouse(event, 'mouseMoved', pressed.current, 0);
               }}
-              onWheel={(event) => { const at = point(event); if (at) input({ kind: 'wheel', ...at, dx: event.deltaX, dy: event.deltaY }); }}
+              onWheel={(event) => { if (event.ctrlKey) return; const at = point(event); if (at) input({ kind: 'wheel', ...at, dx: event.deltaX, dy: event.deltaY }); }}
               onContextMenu={(event) => event.preventDefault()}
-            />
+            >
+              <img key={generation} ref={picture} className="cp-browser__picture" src={`/browser/${session.id}/view?lane=${lane}&v=${generation}`} alt={tab?.title ?? ''} draggable={false} />
+              {driver && cursorShown && <DriverOverlay driver={driver} browser={browser} />}
+            </div>
+            {zoom.scale > 1 && <button type="button" className="cp-button cp-browser__unzoom" aria-label={words.resetZoom} title={words.resetZoom} onClick={() => setZoom(NO_ZOOM)}>{Math.round(zoom.scale * 100)} %</button>}
             <textarea
               ref={keys} className="cp-browser__keys" tabIndex={-1} aria-hidden autoCapitalize="off" autoComplete="off" autoCorrect="off" spellCheck={false}
               onInput={(event) => { if (!(event.nativeEvent as InputEvent).isComposing) typeKeys(event.currentTarget); }}
               onCompositionEnd={(event) => typeKeys(event.currentTarget)}
             />
             {!browser && <p className="cp-browser__note">{words.starting}</p>}
-            {driver && cursorShown && <DriverOverlay driver={driver} browser={browser} />}
           </>
         )}
     </div>
