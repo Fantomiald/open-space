@@ -1,7 +1,7 @@
 // Telegram's Bot API, as much as the messengers need (server/messengers.ts): one of the two outgoing connections of Open Space (with server/push.ts),
 // to api.telegram.org only, and only once the user added a bot. Long polling (getUpdates) brings the messages, so no
 // public address nor tunnel is needed.
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 const API = 'https://api.telegram.org';
@@ -93,8 +93,8 @@ export function sendMethod(file: string): ['sendPhoto', 'photo'] | ['sendVideo',
 
 /** Sends a file of the disk to a chat. */
 export async function sendFile(token: string, chatId: number, file: string, caption = '', replyTo?: number): Promise<TelegramMessage> {
+  if ((await stat(file)).size > MAX_SEND) throw new TelegramError(413, 'file too large');
   const bytes = await readFile(file);
-  if (bytes.length > MAX_SEND) throw new TelegramError(413, 'file too large');
   return upload(token, chatId, sendMethod(file), bytes, path.basename(file), caption, replyTo);
 }
 

@@ -211,21 +211,29 @@ function bytePatterns(query: string): RegExp[] {
 }
 
 /**
- * The lines of a file that match every pattern, read in pieces: a file can be larger than the longest string Node
- * allows (550 MB seen), and a piece without the first word is passed over without being split.
+ * The last message (the user's or Claude's) of a file that holds every word of `query`, read in pieces: a file can be
+ * larger than the longest string Node allows (550 MB seen), and a piece without the first word is passed over without
+ * being split. Only the last match is kept: a common word matches most of a file.
  */
-async function matchingLines(file: string, patterns: RegExp[]): Promise<string[]> {
-  const lines: string[] = [];
+async function lastMatchingMessage(file: string, patterns: RegExp[], query: string): Promise<string> {
+  let found = '';
+  const check = (line: string) => {
+    if (!patterns.every((pattern) => pattern.test(line))) return;
+    for (const record of records(Buffer.from(line, 'latin1').toString('utf8'))) {
+      const said = userText(record, Infinity) ?? assistantText(record, Infinity);
+      if (said && matchesAll(said, query)) found = said;
+    }
+  };
   let rest = '';
   for await (const piece of createReadStream(file, { encoding: 'latin1', highWaterMark: 16 * 1024 * 1024 })) {
     const text = rest + piece;
     const cut = text.lastIndexOf('\n');
     rest = text.slice(cut + 1);
     const whole = text.slice(0, cut + 1);
-    if (patterns[0].test(whole)) lines.push(...whole.split('\n').filter((line) => patterns.every((pattern) => pattern.test(line))));
+    if (patterns[0].test(whole)) for (const line of whole.split('\n')) check(line);
   }
-  if (patterns.every((pattern) => pattern.test(rest))) lines.push(rest);
-  return lines.map((line) => Buffer.from(line, 'latin1').toString('utf8'));
+  check(rest);
+  return found;
 }
 
 /**
@@ -245,11 +253,7 @@ export async function searchConversations(cwd: string, query: string, exclude: R
         if (conversation) tagged.push(conversation);
         continue;
       }
-      let found = '';
-      for (const record of records((await matchingLines(file, patterns)).join('\n'))) {
-        const said = userText(record, Infinity) ?? assistantText(record, Infinity);
-        if (said && matchesAll(said, query)) found = said;
-      }
+      const found = await lastMatchingMessage(file, patterns, query);
       const match = found && snippetOf(found, query);
       const conversation = match && await describe(id, file, updatedAt, worktree);
       if (conversation) conversations.push({ ...conversation, match });
