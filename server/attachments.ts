@@ -1,8 +1,8 @@
 // Images the user sends with a message (pasted or dropped screenshots), and the files a session's Claude sends the user
 // (its SendUserFile tool): stored once in OFFICE_DIR/attachments, named by their content, so the thread can show them
 // again even once the original changed. Served under /attachments/ to paired browsers only (http.ts).
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { readdir, readFile, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { ImageType, ImageUpload } from '../shared/protocol.ts';
@@ -37,10 +37,37 @@ export function copyAttachment(folder: string, source: string): string | null {
   try {
     if (!statSync(source).isFile() || statSync(source).size > MAX_SENT_BYTES) return null;
     const extension = path.extname(source).slice(1).toLowerCase();
-    return store(folder, readFileSync(source), /^[a-z0-9]{1,8}$/.test(extension) ? (extension === 'jpeg' ? 'jpg' : extension === 'htm' ? 'html' : extension) : 'bin');
+    return storeCopy(folder, source, /^[a-z0-9]{1,8}$/.test(extension) ? (extension === 'jpeg' ? 'jpg' : extension === 'htm' ? 'html' : extension) : 'bin');
   } catch {
     return null;
   }
+}
+
+function storeCopy(folder: string, source: string, extension: string): string {
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const copy = path.join(folder, `.copy-${randomUUID()}`);
+  try {
+    copyFileSync(source, copy);
+    chmodSync(copy, 0o600);
+    const name = `${hashOf(copy)}.${extension}`;
+    const file = path.join(folder, name);
+    if (!existsSync(file)) renameSync(copy, file);
+    return name;
+  } finally {
+    rmSync(copy, { force: true });
+  }
+}
+
+function hashOf(file: string): string {
+  const hash = createHash('sha256');
+  const buffer = Buffer.allocUnsafe(1024 * 1024);
+  const descriptor = openSync(file, 'r');
+  try {
+    for (let read = readSync(descriptor, buffer); read > 0; read = readSync(descriptor, buffer)) hash.update(buffer.subarray(0, read));
+  } finally {
+    closeSync(descriptor);
+  }
+  return hash.digest('hex');
 }
 
 function store(folder: string, bytes: Buffer, extension: string): string {

@@ -3,7 +3,8 @@
 // Code's /diff, a file whose changes were committed shows nothing any more. A file changed by a shell command (sed, a
 // generator) is not seen: only the editing tools leave its path.
 import { execFile } from 'node:child_process';
-import { readdir, readFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { FileChange, SessionChanges } from '../shared/protocol.ts';
 import { projectFolder } from './conversations.ts';
@@ -15,6 +16,10 @@ const PATCH_LIMIT = 80 * 1024;
 const TOTAL_LIMIT = 800 * 1024;
 /** Git's empty tree: what a repository without any commit is compared with. */
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+const SCANNED_LIMIT = 5000;
+const LINE_LIMIT = 64 * 1024 * 1024;
+const NEWLINE = 0x0a;
+const TOOL_USE = Buffer.from('"tool_use"');
 
 /** The files written by the editing tools in a transcript (JSON lines), the last written last. */
 export function editedFiles(transcript: string): string[] {
@@ -33,6 +38,64 @@ export function editedFiles(transcript: string): string[] {
     }
   }
   return [...files.keys()];
+}
+
+interface Scanned { size: number; offset: number; files: Map<string, true> }
+const scanned = new Map<string, Scanned>();
+const scanning = new Map<string, Promise<Scanned>>();
+
+function remember(files: Map<string, true>, found: readonly string[]) {
+  for (const file of found) {
+    files.delete(file);
+    files.set(file, true);
+  }
+}
+
+async function scan(file: string): Promise<Scanned> {
+  const size = (await stat(file)).size;
+  const known = scanned.get(file);
+  if (known && known.size === size) return known;
+  const entry: Scanned = known && known.offset <= size ? { size, offset: known.offset, files: new Map(known.files) } : { size, offset: 0, files: new Map() };
+  let rest: Buffer = Buffer.alloc(0);
+  let skipping = false;
+  let read = entry.offset;
+  for await (const piece of createReadStream(file, { start: entry.offset, end: size - 1 }) as AsyncIterable<Buffer>) {
+    read += piece.length;
+    let start = 0;
+    let end = piece.indexOf(NEWLINE);
+    while (end !== -1) {
+      const line = rest.length ? Buffer.concat([rest, piece.subarray(start, end)]) : piece.subarray(start, end);
+      rest = Buffer.alloc(0);
+      if (!skipping && line.includes(TOOL_USE)) remember(entry.files, editedFiles(line.toString('utf8')));
+      skipping = false;
+      entry.offset = read - piece.length + end + 1;
+      start = end + 1;
+      end = piece.indexOf(NEWLINE, start);
+    }
+    if (skipping) continue;
+    rest = Buffer.concat([rest, piece.subarray(start)]);
+    if (rest.length > LINE_LIMIT) {
+      rest = Buffer.alloc(0);
+      skipping = true;
+    }
+  }
+  entry.size = entry.offset;
+  scanned.delete(file);
+  scanned.set(file, entry);
+  while (scanned.size > SCANNED_LIMIT) scanned.delete(scanned.keys().next().value!);
+  if (skipping || !rest.includes(TOOL_USE)) return entry;
+  const files = new Map(entry.files);
+  remember(files, editedFiles(rest.toString('utf8')));
+  return { ...entry, files };
+}
+
+async function editedIn(file: string): Promise<string[]> {
+  let pending = scanning.get(file);
+  if (!pending) {
+    pending = scan(file).finally(() => scanning.delete(file));
+    scanning.set(file, pending);
+  }
+  return pending.then((entry) => [...entry.files.keys()], () => []);
 }
 
 /** The transcripts of a conversation: its own, then those of its sub-agents. */
@@ -130,8 +193,9 @@ async function branchWork(cwd: string, base: string): Promise<{ top: string; sta
  * compared from where it left `base`, commits included.
  */
 export async function sessionChanges(cwd: string, sessionId: string, allowed: (directory: string) => boolean, home?: string, base?: string): Promise<SessionChanges> {
-  const texts = await Promise.all((await transcripts(cwd, sessionId, home)).map((file) => readFile(file, 'utf8').catch(() => '')));
-  const edited = [...new Set(texts.flatMap(editedFiles))];
+  const perTranscript: string[][] = [];
+  for (const file of await transcripts(cwd, sessionId, home)) perTranscript.push(await editedIn(file));
+  const edited = [...new Set(perTranscript.flat())];
   const branch = base ? await branchWork(cwd, base) : null;
   const files = [...new Set([...(branch?.files ?? []), ...edited])].slice(-FILE_LIMIT);
   const repositories = new Map<string, string[]>();

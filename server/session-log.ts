@@ -38,6 +38,7 @@ export class SessionLog {
           const seq = asNumber(parsed.seq, this.seq + 1);
           this.events.push({ seq, at: asNumber(parsed.at), ev: parsed.ev as unknown as OfficeEvent });
           this.seq = Math.max(this.seq, seq);
+          if (this.events.length >= 2 * MEMORY_LIMIT) this.events.splice(0, this.events.length - MEMORY_LIMIT);
         } catch { /* partial line */ }
       }
     } catch (error) {

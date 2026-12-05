@@ -1,5 +1,11 @@
 # Versions
 
+## 1.42.2
+
+- Le serveur ne s'arrête plus quand plusieurs agents tournent en même temps: le compteur de fichiers modifiés d'une session relisait toute sa conversation et celles de ses sous-agents à chaque fin de tour (jusqu'à 3 Go de mémoire). Il ne lit plus que ce qui a été ajouté.
+- Chercher un mot courant dans « Reprendre » ne fait plus grimper la mémoire du serveur (1,2 Go avant, une centaine de Mo maintenant).
+- Envoi des pièces jointes, copie des fichiers partagés, chargement des fils au démarrage et fichiers Telegram: lus par morceaux au lieu d'être chargés en entier.
+
 ## 1.42.1
 
 - Téléphone: toucher un champ dans un navigateur (le partagé compris) ouvre le clavier, et ce qu'on tape arrive dans la page. Le clavier se referme quand on touche autre chose qu'un champ.

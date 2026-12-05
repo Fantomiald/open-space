@@ -58,6 +58,18 @@ describe('Claude Code conversations on disk', () => {
     assert.deepEqual(await searchConversations(searched, 'PROJ-1569', new Set([A]), home), []);
   });
 
+  it('keeps the latest matching message of a file read in several pieces, where most lines match', async () => {
+    const searched = '/Users/me/code/large';
+    mkdirSync(projectFolder(searched, home), { recursive: true });
+    const filler = line({ type: 'user', message: { content: [{ type: 'tool_result', content: `le build ${'x'.repeat(1000)}` }] } });
+    writeFileSync(path.join(projectFolder(searched, home), `${A}.jsonl`), [
+      line({ type: 'user', message: { role: 'user', content: 'Corrige le build du matin' } }),
+      ...Array.from({ length: 20_000 }, () => filler),
+      line({ type: 'user', message: { role: 'user', content: 'Relance le build du soir' } }),
+    ].join('\n'));
+    assert.equal((await searchConversations(searched, 'le build', new Set(), home))[0]?.match?.text, 'Relance le build du soir');
+  });
+
   it('finds first the conversations whose kept tags hold every word, even when no message does', async () => {
     const searched = '/Users/me/code/tagged';
     mkdirSync(projectFolder(searched, home), { recursive: true });

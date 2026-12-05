@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -22,6 +23,14 @@ describe('attachments', () => {
     assert.match(copyAttachment(folder, path.join(base, 'notes')) ?? '', /\.bin$/);
     assert.equal(copyAttachment(folder, path.join(base, 'missing.png')), null);
     assert.equal(copyAttachment(folder, base), null, 'not a folder');
+    assert.deepEqual(readdirSync(folder).filter((entry) => !ATTACHMENT_NAME.test(entry)), [], 'no copy left half-way');
+  });
+
+  it('names a large file by the hash of its whole content', () => {
+    const bytes = Buffer.alloc(3 * 1024 * 1024 + 7, 1);
+    const source = path.join(base, 'clip.mp4');
+    writeFileSync(source, bytes);
+    assert.equal(copyAttachment(path.join(base, 'large'), source), `${createHash('sha256').update(bytes).digest('hex')}.mp4`);
   });
 
   it('bundles a page with the files it loads, by the path the page names them with', async () => {

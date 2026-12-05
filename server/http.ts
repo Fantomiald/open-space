@@ -3,7 +3,7 @@
 // through the Host check; the WebSocket also needs the Origin and a cookie good under that Host (security.ts principalOf),
 // and a device's its proof.
 import { createReadStream, statSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -212,9 +212,10 @@ export function createWebServer(options: WebServerOptions) {
   }
 
   async function serveFile(file: string, res: http.ServerResponse, headers: http.OutgoingHttpHeaders) {
-    const body = await readFile(file);
-    res.writeHead(200, { 'Content-Type': TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', ...headers });
-    res.end(body);
+    const info = await stat(file);
+    if (!info.isFile()) throw Object.assign(new Error(`not a file: ${file}`), { code: 'EISDIR' });
+    res.writeHead(200, { 'Content-Type': TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Content-Length': info.size, ...headers });
+    createReadStream(file).on('error', () => res.destroy()).pipe(res);
   }
 
   /**
