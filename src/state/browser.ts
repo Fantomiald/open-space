@@ -4,6 +4,30 @@ import type { AccountsBrowser, SubagentInfo } from '../../shared/protocol.ts';
 import type { FeedItem } from './feed.ts';
 
 type Rect = { left: number; top: number; width: number; height: number };
+type Point = { x: number; y: number };
+
+/** The view zoomed into the page: scaled from its top left corner, then moved by x and y (pixels of the view). */
+export interface Zoom { scale: number; x: number; y: number }
+export const NO_ZOOM: Zoom = { scale: 1, x: 0, y: 0 };
+const MAX_ZOOM = 5;
+
+/** `zoom` brought to `scale` around `at` (a point of the view), then moved by `pan`: the page always covers the view. */
+export function zoomAt(zoom: Zoom, scale: number, at: Point, view: { width: number; height: number }, pan: Point = { x: 0, y: 0 }): Zoom {
+  const next = Math.min(MAX_ZOOM, Math.max(1, scale));
+  if (next <= 1.01) return NO_ZOOM;
+  const clamp = (value: number, size: number) => Math.min(0, Math.max(size - size * next, value));
+  return {
+    scale: next,
+    x: clamp(at.x - ((at.x - zoom.x) * next) / zoom.scale + pan.x, view.width),
+    y: clamp(at.y - ((at.y - zoom.y) * next) / zoom.scale + pan.y, view.height),
+  };
+}
+
+/** How many pixels of the page one pixel of its picture on screen stands for: a finger's move turns into a scroll. */
+export function pagePixels(box: Rect, picture: { width: number; height: number }): number {
+  const scale = Math.min(box.width / picture.width, box.height / picture.height);
+  return scale > 0 ? 1 / scale : 1;
+}
 
 /**
  * The pointer over the page, as fractions of it: the picture keeps its proportions inside its box (object-fit:

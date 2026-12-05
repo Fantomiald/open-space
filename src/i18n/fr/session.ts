@@ -291,6 +291,7 @@ export const session = {
     starting: 'Lancement du navigateur…',
     closed: 'Navigateur fermé.',
     reopen: 'Rouvrir',
+    resetZoom: 'Revenir à la taille normale',
     missing: 'Aucun Chrome sur cet ordinateur : installe Google Chrome (ou Chromium, Edge, Brave) pour avoir le navigateur intégré.',
     /** what the agent does in the page, by Playwright tool (browserActionOf), next to its cursor */
     actions: {

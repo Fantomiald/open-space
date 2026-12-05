@@ -1,5 +1,9 @@
 # Versions
 
+## 1.42.3
+
+- Navigateur: on peut zoomer dans la page. Sur Mac, pincer le trackpad zoome autour du curseur (jusqu'à 500 %). Sur téléphone, deux doigts zooment et déplacent la vue, un doigt fait défiler la page. Les clics tombent au bon endroit même zoomé, et un bouton en haut à droite remet la taille normale.
+
 ## 1.42.2
 
 - Le serveur ne s'arrête plus quand plusieurs agents tournent en même temps: le compteur de fichiers modifiés d'une session relisait toute sa conversation et celles de ses sous-agents à chaque fin de tour (jusqu'à 3 Go de mémoire). Il ne lit plus que ce qui a été ajouté.
