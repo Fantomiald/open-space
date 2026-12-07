@@ -14,7 +14,10 @@ import { asArray, asJson, asString } from './json.ts';
 
 /** The folder of the shared browser's profile under OFFICE_DIR/browsers: no session id starts with "_". */
 export const SHARED_PROFILE = '_shared';
-/** The sites whose logins the shared browser keeps, with their subdomains: what an owner leaves on any other is cleared. */
+/**
+ * The sites whose logins the shared browser keeps, with their subdomains: what an owner leaves on any other is cleared.
+ * Google's always, whatever the user's list (Preferences.keptSites) adds: a Google sign-in spans all of them.
+ */
 export const KEPT_SITES: readonly string[] = ['google.com', 'youtube.com'];
 /** The local Googles (google.fr, google.co.uk…): a Google sign-in sets its cookies there and on YouTube too. */
 const LOCAL_GOOGLE = /(?:^|\.)google\.(?:com?\.)?[a-z]{2}$/;
@@ -37,10 +40,10 @@ export function writeSites(file: string, hosts: readonly string[]): Promise<void
 
 export interface TargetInfo { targetId: string; type?: string; url?: string; openerId?: string }
 
-/** Whether `host` (or a cookie's domain, its leading dot aside) is one of the kept sites or under one. */
-export function isKept(host: string): boolean {
+/** Whether `host` (or a cookie's domain, its leading dot aside) is one of the kept sites, or of the user's `added`, or under one. */
+export function isKept(host: string, added: readonly string[] = []): boolean {
   const name = host.replace(/^\./, '').toLowerCase();
-  return LOCAL_GOOGLE.test(name) || KEPT_SITES.some((site) => name === site || name.endsWith(`.${site}`));
+  return LOCAL_GOOGLE.test(name) || [...KEPT_SITES, ...added].some((site) => name === site || name.endsWith(`.${site}`));
 }
 
 const under = (host: string, domain: string) => {
@@ -48,10 +51,10 @@ const under = (host: string, domain: string) => {
   return host === name || host.endsWith(`.${name}`);
 };
 
-/** The cookies to delete: those sent to one of the `sites` (origins), or with no `sites` every one, the kept sites' aside. */
-export function cookiesToClear<T extends { domain: string }>(cookies: T[], sites?: readonly string[]): T[] {
+/** The cookies to delete: those sent to one of the `sites` (origins), or with no `sites` every one, the kept sites' (and the user's `kept`) aside. */
+export function cookiesToClear<T extends { domain: string }>(cookies: T[], sites?: readonly string[], kept: readonly string[] = []): T[] {
   const hosts = sites?.map(hostOf);
-  return cookies.filter((cookie) => !isKept(cookie.domain) && (!hosts || hosts.some((host) => under(host, cookie.domain))));
+  return cookies.filter((cookie) => !isKept(cookie.domain, kept) && (!hosts || hosts.some((host) => under(host, cookie.domain))));
 }
 
 /** Who owns which tab of the shared browser, and the sites each owner's tabs went to. An owner is a browserId. */
@@ -59,6 +62,17 @@ export class SharedTabs {
   private readonly owners = new Map<string, string>();
   private readonly expected = new Map<string, string>();
   private readonly visited = new Map<string, Set<string>>();
+  /** the user's kept sites (Preferences.keptSites), read at each use: a change in the settings holds at once */
+  readonly keptSites: () => readonly string[];
+
+  constructor(keptSites: () => readonly string[] = () => []) {
+    this.keptSites = keptSites;
+  }
+
+  /** Whether a host (or a cookie's domain) is kept: Google's, or one of the user's sites. */
+  kept(host: string): boolean {
+    return isKept(host, this.keptSites());
+  }
 
   /** The address to create a tab of `owner` with: the tab is known to be its own when Chrome reports it. */
   expect(owner: string): string {
@@ -93,7 +107,7 @@ export class SharedTabs {
   /** A site an owner reached without a tab of its own (`os-secret cookie` or `auth`): cleared when it goes, like its visits. */
   visitAs(owner: string, url: string): string | undefined {
     const origin = originOf(url);
-    if (!origin || isKept(hostOf(origin))) return undefined;
+    if (!origin || this.kept(hostOf(origin))) return undefined;
     const origins = this.visited.get(owner) ?? new Set<string>();
     origins.add(origin);
     this.visited.set(owner, origins);
@@ -156,12 +170,12 @@ const refusal = (id: unknown, message: string, session?: string): CdpMessage => 
 const blank = (url: unknown) => url === undefined || url === '' || url === 'about:blank';
 
 /** Whether a cookie write sets or deletes a cookie of a kept site. */
-function touchesKept(method: string, params: Record<string, unknown>): boolean {
+function touchesKept(method: string, params: Record<string, unknown>, tabs: SharedTabs): boolean {
   if (!COOKIE_WRITES.has(method)) return false;
   const cookies = method === 'Network.setCookies' || method === 'Storage.setCookies' ? asArray(params.cookies).map(asJson) : [params];
   return cookies.some((cookie) => {
     const host = asString(cookie.domain) || hostOf(asString(cookie.url));
-    return host !== '' && isKept(host);
+    return host !== '' && tabs.kept(host);
   });
 }
 
@@ -198,7 +212,7 @@ export class SharedCdpFilter implements CdpFilter {
     const params = asJson(message.params);
     const session = typeof message.sessionId === 'string' ? message.sessionId : undefined;
     if (typeof method !== 'string') return { client: refusal(id, 'Not a command', session) };
-    if (BLOCKED.has(method) || touchesKept(method, params)) return { client: refusal(id, `${method} is not allowed in the shared browser`, session) };
+    if (BLOCKED.has(method) || touchesKept(method, params, this.tabs)) return { client: refusal(id, `${method} is not allowed in the shared browser`, session) };
     if (session !== undefined && !this.held.has(session) && !this.browserSessions.has(session)) return { client: refusal(id, 'Session with given id not found.', session) };
     if (ANSWERED.has(method)) return { client: { id, result: {}, ...(session !== undefined ? { sessionId: session } : {}) }, ...(method === 'Browser.close' ? { close: true as const } : {}) };
     if (method === 'Page.navigate' && !NAVIGABLE.test(asString(params.url))) return { client: refusal(id, 'Only web pages open in the shared browser', session) };

@@ -44,6 +44,13 @@ describe('settings', () => {
     assert.deepEqual(parsePreferences({ promptSuggestions: 'no' }), {});
     assert.deepEqual(parsePreferences({ accountsBrowser: 'chrome' }), { accountsBrowser: 'chrome' });
     assert.deepEqual(parsePreferences({ accountsBrowser: 'firefox' }), {}, 'an unknown browser is left out');
+    assert.deepEqual(DEFAULT_PREFERENCES.keptSites, [], 'Google’s sites are built in: the list holds the user’s own');
+    assert.deepEqual(parsePreferences({ keptSites: [' SSO.Example.org ', 'example.com', 'sso.example.org', 'xn--bcher-kva.example'] }), { keptSites: ['sso.example.org', 'example.com', 'xn--bcher-kva.example'] });
+    assert.deepEqual(parsePreferences({ keptSites: [] }), { keptSites: [] });
+    const refused = ['https://sso.example.org', 'sso.example.org/path', 'sso.example.org:8443', '*.example.org', '.example.org', 'example.org.', 'localhost', 'com', '192.168.1.10', 'exa mple.org', 'under_score.example.org', '-bad.example.org', '', `${'a'.repeat(64)}.example.org`, 3, null];
+    for (const entry of refused) assert.deepEqual(parsePreferences({ keptSites: [entry] }), { keptSites: [] }, String(entry));
+    assert.deepEqual(parsePreferences({ keptSites: 'example.org' }), {}, 'not a list: left out');
+    assert.equal(parsePreferences({ keptSites: Array.from({ length: 80 }, (_, i) => `s${i}.example.org`) }).keptSites?.length, 50);
     assert.equal(parsePreferences({ glassOpacity: 45 }).glassOpacity, 45);
     assert.deepEqual(parsePreferences({ glassOpacity: 5 }), {}, 'too see-through to read is left out');
     assert.deepEqual(parsePreferences({ isolate: 'always' }), { isolate: 'always' });

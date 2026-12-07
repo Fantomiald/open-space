@@ -3,6 +3,7 @@
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { keptSitesOf } from '../shared/browser.ts';
 import { isLanguage } from '../shared/i18n.ts';
 import { DEFAULT_PET, parsePet } from '../shared/pets.ts';
 import { DEFAULT_ROOM_THEME, isRoomTheme } from '../shared/room-themes.ts';
@@ -52,6 +53,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   // a settings file from before worktrees has none: it gets this one
   isolate: 'busy',
   accountsBrowser: 'shared',
+  // Google's sites are kept without being listed: these are the user's own
+  keptSites: [],
   defaultAccount: '',
   accountFallback: true,
   automataAccount: '',
@@ -83,6 +86,7 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (TIME_FORMATS.some((format) => format === raw.timeFormat)) found.timeFormat = raw.timeFormat as Preferences['timeFormat'];
   if (ISOLATE_MODES.some((mode) => mode === raw.isolate)) found.isolate = raw.isolate as Preferences['isolate'];
   if (ACCOUNTS_BROWSERS.some((browser) => browser === raw.accountsBrowser)) found.accountsBrowser = raw.accountsBrowser as Preferences['accountsBrowser'];
+  if (Array.isArray(raw.keptSites)) found.keptSites = keptSitesOf(raw.keptSites);
   if (typeof raw.defaultAccount === 'string' && ACCOUNT_ID.test(raw.defaultAccount)) found.defaultAccount = raw.defaultAccount;
   if (typeof raw.automataAccount === 'string' && (raw.automataAccount === 'main' || ACCOUNT_ID.test(raw.automataAccount))) found.automataAccount = raw.automataAccount;
   if (CACHE_TTL_CHOICES.some((ttl) => ttl === raw.cacheTtl)) found.cacheTtl = raw.cacheTtl as Preferences['cacheTtl'];
