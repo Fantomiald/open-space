@@ -69,15 +69,13 @@ export const showcase: Dictionary['showcase'] = {
     reopen: 'See what’s new',
     tour: 'Take the tour again',
     releases: {
-      '1.41': {
-        title: 'Your phone, your terminal and your PRs',
+      '1.42': {
+        title: 'Your phone does it all, and the browser zooms',
         items: {
-          phone: { title: 'Link your phone', text: 'In Settings, Devices, a QR code links your phone. It gets notifications even locked, and each phone has its own key.' },
-          terminal: { title: 'A terminal in Open Space', text: 'Terminal tabs at the bottom of each session, and a Run button on command blocks.' },
-          pullRequests: { title: 'Your PRs, watched', text: 'A session watches its pull request and only wakes up when CI fails or changes are requested.' },
-          openIn: { title: 'Open in…', text: 'A session’s menu opens its folder in Finder, a terminal, VS Code, Cursor or Zed.' },
-          shortcuts: { title: 'Your shortcuts', text: 'Change any keyboard shortcut in Settings, Shortcuts.' },
-          audio: { title: 'Sounds play in place', text: 'An mp3 in a conversation plays in a small player, no download needed.' },
+          fullAccess: { title: 'Full access', text: 'In Settings, Devices, a phone can do everything the computer does: settings, accounts, keys, terminal, restart. Off by default.' },
+          phoneKeyboard: { title: 'Type in the browser', text: 'On a phone, tapping a field in a browser opens the keyboard, and what you type reaches the page.' },
+          zoom: { title: 'Zoom into the page', text: 'Pinch the trackpad, or spread two fingers on a phone, to zoom into a browser. Clicks land in the right place.' },
+          memory: { title: 'A lighter server', text: 'Several agents at once no longer bring the server down, and searching in “Resume” no longer drives memory up.' },
         },
       },
     },
