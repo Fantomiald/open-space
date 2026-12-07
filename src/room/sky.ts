@@ -169,3 +169,21 @@ function paintFireworks(context: Context, width: number, height: number, seconds
   }
   context.globalAlpha = 1;
 }
+
+/**
+ * The mean change per colour channel (out of 255) under which a new frost is not worth it: no one sees it through the
+ * glass. The Christmas snow alone changes it by about 2 every second, and never more than that from the first one.
+ */
+const FROST_TOLERANCE = 4;
+
+/**
+ * Whether the frost behind the panes changed enough to be shown again. Each new one repaints every glass pane and the
+ * whole page under them, so a frost that only differs by a few pixels (someone walking in the room) is not shown.
+ * Compared with the one shown, not the last one looked at, so a slow drift ends up shown.
+ */
+export function frostChanged(shown: Uint8ClampedArray | null, next: Uint8ClampedArray): boolean {
+  if (!shown || shown.length !== next.length) return true;
+  let total = 0;
+  for (let i = 0; i < next.length; i += 4) total += Math.abs(next[i] - shown[i]) + Math.abs(next[i + 1] - shown[i + 1]) + Math.abs(next[i + 2] - shown[i + 2]);
+  return total / ((next.length / 4) * 3) >= FROST_TOLERANCE;
+}

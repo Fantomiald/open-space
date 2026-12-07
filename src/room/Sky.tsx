@@ -3,7 +3,7 @@ import type { Festival } from '../../shared/festivals.ts';
 import { useSessions } from '../state/sessions.ts';
 import { useReducedMotion } from '../lib/motion.ts';
 import { currentHour, lightingAt } from './lighting.ts';
-import { SKY_PIXEL, paintClouds, paintSky, paintSkyFestival, skyIsBusy } from './sky.ts';
+import { SKY_PIXEL, frostChanged, paintClouds, paintSky, paintSkyFestival, skyIsBusy } from './sky.ts';
 import { DRESS_EVENT, isDressed, themeKit, themedLighting } from './themes/index.ts';
 
 /** How often what moves in the sky moves on: the clouds go a sky pixel a second at most, snow and fireworks need more. */
@@ -12,6 +12,8 @@ const FESTIVAL_MS = 100;
 /** CSS pixels per pixel of the frost, and how often it follows what moves behind the panes. */
 const FROST_PIXEL = 12;
 const FROST_MS = 1000;
+/** A resize paints the frost again once it has settled, rather than at each of its many events. */
+const RESIZE_SETTLE_MS = 200;
 const FROST_EVENT = 'cp:frost';
 
 /** The frost follows at once what was just moved behind the panes (the room), rather than within FROST_MS. */
@@ -70,19 +72,21 @@ export function Sky({ festival }: { festival: Festival | null }) {
 
 /**
  * The frost of the glass panes (--frost, see --glass-surface in tokens.css): the sky and the rooms behind the panes,
- * blurred into an image of a pixel per FROST_PIXEL, smoothed back up by the browser. Kept up to date every FROST_MS
- * while the tab is visible; the next image is decoded before it replaces the last one, so no frame goes without.
+ * blurred into an image of a pixel per FROST_PIXEL, smoothed back up by the browser. Looked at every FROST_MS while the
+ * tab is visible and shown again only when it changed enough (frostChanged): each new one repaints every pane. The next
+ * image is decoded before it replaces the last one, so no frame goes without.
  */
 function frost(skies: readonly HTMLCanvasElement[]) {
   const root = document.documentElement;
   const sharp = document.createElement('canvas'), blurred = document.createElement('canvas');
-  let shown: string | null = null, waiting = false, again = false;
+  let shown: string | null = null, waiting = false, again = false, settling: number | undefined;
+  let shownPixels: Uint8ClampedArray | null = null;
   const update = () => {
     if (waiting) again = true;
     if (document.hidden || waiting) return;
     const width = Math.ceil(window.innerWidth / FROST_PIXEL), height = Math.ceil(window.innerHeight / FROST_PIXEL);
     for (const canvas of [sharp, blurred]) if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
-    const context = sharp.getContext('2d')!;
+    const context = sharp.getContext('2d', { willReadFrequently: true })!;
     context.imageSmoothingQuality = 'high';
     for (const canvas of skies) context.drawImage(canvas, 0, 0, width, height);
     for (const room of document.querySelectorAll<HTMLCanvasElement>('.cp-room__canvas')) {
@@ -95,6 +99,8 @@ function frost(skies: readonly HTMLCanvasElement[]) {
       context.drawImage(room, box.left / FROST_PIXEL, box.top / FROST_PIXEL, box.width / FROST_PIXEL, box.height / FROST_PIXEL);
       context.restore();
     }
+    const pixels = context.getImageData(0, 0, width, height).data;
+    if (!frostChanged(shownPixels, pixels)) return;
     // the sharp image under the blurred one: the blur fades out at the edges, the sharp one fills in
     const glass = blurred.getContext('2d')!;
     glass.drawImage(sharp, 0, 0);
@@ -111,6 +117,7 @@ function frost(skies: readonly HTMLCanvasElement[]) {
         root.style.setProperty('--frost', `url(${url})`);
         if (shown) URL.revokeObjectURL(shown);
         shown = url;
+        shownPixels = pixels;
       }, () => URL.revokeObjectURL(url)).finally(() => {
         waiting = false;
         if (again) { again = false; update(); }
@@ -119,11 +126,13 @@ function frost(skies: readonly HTMLCanvasElement[]) {
   };
   update();
   const timer = window.setInterval(update, FROST_MS);
-  window.addEventListener('resize', update);
+  const resized = () => { window.clearTimeout(settling); settling = window.setTimeout(update, RESIZE_SETTLE_MS); };
+  window.addEventListener('resize', resized);
   window.addEventListener(FROST_EVENT, update);
   return () => {
     window.clearInterval(timer);
-    window.removeEventListener('resize', update);
+    window.clearTimeout(settling);
+    window.removeEventListener('resize', resized);
     window.removeEventListener(FROST_EVENT, update);
     root.style.removeProperty('--frost');
     if (shown) URL.revokeObjectURL(shown);
