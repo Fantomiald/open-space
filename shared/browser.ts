@@ -20,6 +20,23 @@ export const laneOf = (id: string) => Number(id.split('.')[1] ?? 0);
 /** The lanes of a session's running browsers, its own first. */
 export const lanesOf = (ids: readonly string[], sessionId: string) => ids.filter((id) => sessionOfBrowser(id) === sessionId).map(laneOf).sort((a, b) => a - b);
 
+/** The most sites the user may keep in the shared browser (Preferences.keptSites), on top of Google's. */
+export const MAX_KEPT_SITES = 50;
+/** A plain host name of two labels or more, the last one not a number (no IP, scheme, port, path nor wildcard). */
+const KEPT_SITE = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/**
+ * A site whose logins the shared browser keeps, as typed in the settings: its host name in lower case, or null.
+ * ponytail: no public suffix list, so "co.uk" passes; it only widens what the user's own browser keeps.
+ */
+export function keptSiteOf(typed: string): string | null {
+  const host = typed.trim().toLowerCase();
+  return KEPT_SITE.test(host) ? host : null;
+}
+
+/** The user's kept sites from untrusted input: the valid ones, once each, MAX_KEPT_SITES at most. */
+export const keptSitesOf = (list: readonly unknown[]): string[] => [...new Set(list.flatMap((each) => (typeof each === 'string' ? keptSiteOf(each) ?? [] : [])))].slice(0, MAX_KEPT_SITES);
+
 export interface BrowserTab { id: string; url: string; title: string }
 
 /** The screen the browser's pages lay out for, whatever the size of the view showing them. */

@@ -217,6 +217,7 @@ const browsers = new Browsers({
   sessionAlive: (sessionId) => sessions.isAlive(sessionId),
   onState: (id, browser) => broadcast({ t: 'browser', sessionId: sessionOfBrowser(id), lane: laneOf(id), browser }),
   log,
+  keptSites: () => settings.preferences.keptSites,
 });
 const mcpServers = userMcpServers(path.join(os.homedir(), '.claude.json'));
 /** the key to the shared browser (server/shared-browser.ts), apart from the session's own: a restricted session never gets it */
