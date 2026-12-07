@@ -1,5 +1,10 @@
 # Versions
 
+## 1.42.4
+
+- Navigateur partagé: une liste « Sites gardés connectés » dans Réglages › Sessions › Navigateur. Un site qu'on y ajoute (un hôte par ligne, sous-domaines compris) garde sa connexion comme Google, au lieu d'être déconnecté à la fin de la session qui l'a ouvert et à chaque lancement. Les agents ne peuvent changer ni la liste ni les cookies de ces sites. Merci JB.
+- La fenêtre « Quoi de neuf » montre les nouveautés de la 1.42.
+
 ## 1.42.3
 
 - Navigateur: on peut zoomer dans la page. Sur Mac, pincer le trackpad zoome autour du curseur (jusqu'à 500 %). Sur téléphone, deux doigts zooment et déplacent la vue, un doigt fait défiler la page. Les clics tombent au bon endroit même zoomé, et un bouton en haut à droite remet la taille normale.

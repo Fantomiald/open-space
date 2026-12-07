@@ -71,15 +71,13 @@ export const showcase = {
     reopen: 'Voir les nouveautés',
     tour: 'Revoir la visite',
     releases: {
-      '1.41': {
-        title: 'Ton téléphone, ton terminal et tes PR',
+      '1.42': {
+        title: 'Ton téléphone a tout, et le navigateur zoome',
         items: {
-          phone: { title: 'Lie ton téléphone', text: 'Dans Réglages, Appareils, un QR code lie ton téléphone. Il reçoit les notifications même verrouillé, et chaque téléphone a sa propre clé.' },
-          terminal: { title: 'Un terminal dans Open Space', text: 'Des onglets de terminal en bas de chaque session, et un bouton Lancer sur les blocs de commandes.' },
-          pullRequests: { title: 'Tes PR suivies', text: 'Une session suit sa pull request et ne se réveille que si la CI échoue ou qu’on demande des changements.' },
-          openIn: { title: 'Ouvrir dans…', text: 'Le menu d’une session ouvre son dossier dans le Finder, un terminal, VS Code, Cursor ou Zed.' },
-          shortcuts: { title: 'Tes raccourcis', text: 'Change chaque raccourci clavier dans Réglages, Raccourcis.' },
-          audio: { title: 'Les sons se lisent sur place', text: 'Un mp3 dans une conversation se lit dans un petit lecteur, sans le télécharger.' },
+          fullAccess: { title: 'Accès complet', text: 'Dans Réglages, Appareils, un téléphone peut tout faire comme l’ordinateur: réglages, comptes, clés, terminal, redémarrage. Coupé par défaut.' },
+          phoneKeyboard: { title: 'Taper dans le navigateur', text: 'Sur téléphone, toucher un champ d’un navigateur ouvre le clavier, et ce que tu tapes arrive dans la page.' },
+          zoom: { title: 'Zoomer dans la page', text: 'Pince le trackpad ou écarte deux doigts sur téléphone pour zoomer dans un navigateur. Les clics tombent au bon endroit.' },
+          memory: { title: 'Un serveur plus léger', text: 'Plusieurs agents en même temps ne font plus tomber le serveur, et la recherche dans « Reprendre » ne fait plus grimper la mémoire.' },
         },
       },
     },

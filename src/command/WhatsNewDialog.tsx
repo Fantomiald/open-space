@@ -3,7 +3,7 @@ import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useSessions } from '../state/sessions.ts';
 import { releaseToShow, type Release } from '../state/whats-new.ts';
-import { CloseIcon, ExternalLinkIcon, FolderOpenIcon, SparklesIcon, KeyboardIcon, PhoneIcon, PlayIcon, PullRequestIcon, TerminalIcon } from './Icons.tsx';
+import { CloseIcon, ExternalLinkIcon, GaugeIcon, GlobeIcon, SparklesIcon, KeyboardIcon, PhoneIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
 import { type Art, ShowcaseArt } from './ShowcaseArt.tsx';
@@ -18,11 +18,11 @@ interface Item { id: string; icon: ComponentType; action?: Action }
 
 /** Each release's drawing and its points, in the order told; their words are in i18n (`showcase.whatsNew.releases`). */
 const LOOKS: Record<Release, { art: Art; items: readonly Item[] }> = {
-  '1.41': {
-    art: 'layout',
+  '1.42': {
+    art: 'browser',
     items: [
-      { id: 'phone', icon: PhoneIcon, action: 'devices' }, { id: 'terminal', icon: TerminalIcon }, { id: 'pullRequests', icon: PullRequestIcon },
-      { id: 'openIn', icon: FolderOpenIcon }, { id: 'shortcuts', icon: KeyboardIcon, action: 'shortcuts' }, { id: 'audio', icon: PlayIcon },
+      { id: 'fullAccess', icon: PhoneIcon, action: 'devices' }, { id: 'phoneKeyboard', icon: KeyboardIcon },
+      { id: 'zoom', icon: GlobeIcon }, { id: 'memory', icon: GaugeIcon },
     ],
   },
 };
