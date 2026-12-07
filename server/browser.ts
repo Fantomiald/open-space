@@ -355,6 +355,8 @@ export interface BrowsersDeps {
   onState: (id: string, state: BrowserState | null) => void;
   log: (message: string, error?: unknown) => void;
   now?: () => number;
+  /** Preferences.keptSites: the user's sites the shared browser keeps, on top of Google's */
+  keptSites?: () => readonly string[];
 }
 
 /** The shared Chrome (server/shared-browser.ts), its tabs whoever owns them, and how many Playwright are connected to it. */
@@ -368,7 +370,7 @@ interface Shared {
 export class Browsers {
   private readonly live = new Map<string, Live>();
   /** who owns which tab of the shared browser */
-  readonly sharedTabs = new SharedTabs();
+  readonly sharedTabs = new SharedTabs(() => this.deps.keptSites?.() ?? []);
   private shared: Shared | null = null;
   private sharedStarting: Promise<Shared> | null = null;
   /** the sites the shared browser's owners went to since it was launched: their site data goes at its next launch */
@@ -418,7 +420,7 @@ export class Browsers {
    */
   async setCookie(sessionId: string, cookie: { name: string; value: string; url: string }, shared = false) {
     // the user's own accounts (Google…) are kept in the shared browser: no session overwrites them, as its filter refuses too
-    if (shared && isKept(hostOf(cookie.url))) throw new Error('that site holds your own accounts in the shared browser');
+    if (shared && this.sharedTabs.kept(hostOf(cookie.url))) throw new Error('that site holds your own accounts in the shared browser');
     const chrome = shared ? (await this.ensureShared()).chrome : (await this.ensure(sessionId)).chrome;
     if (shared) this.visitedBy(sessionId, cookie.url);
     await chrome.cdp.send('Storage.setCookies', { cookies: [cookie] });
@@ -606,13 +608,15 @@ export class Browsers {
   /** The cookies sent to the `sites` (origins) deleted (every one with no `sites`), the kept sites' aside, and the data of the `sites` (or of `storage`). */
   private async clearSites(chrome: Chrome, sites?: string[], storage: string[] = sites ?? []) {
     const { cookies } = await chrome.cdp.send('Storage.getCookies');
-    const gone = cookiesToClear(asArray(cookies).map((cookie): Record<string, unknown> & { domain: string } => ({ ...asJson(cookie), domain: String(asJson(cookie).domain ?? '') })), sites);
+    const kept = this.sharedTabs.keptSites();
+    const gone = cookiesToClear(asArray(cookies).map((cookie): Record<string, unknown> & { domain: string } => ({ ...asJson(cookie), domain: String(asJson(cookie).domain ?? '') })), sites, kept);
     // a cookie set again already expired is deleted (Network.deleteCookies needs a page)
     if (gone.length) await chrome.cdp.send('Storage.setCookies', { cookies: gone.map((cookie) => ({
       name: cookie.name, value: '', domain: cookie.domain, path: cookie.path, secure: cookie.secure, httpOnly: cookie.httpOnly, expires: 1,
       ...(cookie.sameSite ? { sameSite: cookie.sameSite } : {}), ...(cookie.partitionKey ? { partitionKey: cookie.partitionKey } : {}),
     })) });
-    await this.clearStorage(chrome, storage);
+    // a site visited before the user kept it keeps its data too
+    await this.clearStorage(chrome, storage.filter((origin) => !isKept(hostOf(origin), kept)));
   }
 
   /**

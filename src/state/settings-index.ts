@@ -14,7 +14,7 @@ export type SettingRow = keyof typeof t.settings.prefs.rows;
 export const ROWS: Readonly<Record<SettingRow, SettingsSection>> = {
   language: 'general', timeFormat: 'general', reduceMotion: 'office', glassOpacity: 'office', windowStyle: 'office', tagColors: 'office', sound: 'general', notifications: 'general', pushPhone: 'general', terminalMode: 'general', terminal: 'general',
   timestamps: 'general', turnDuration: 'general', detailedActions: 'general', copyOnSelect: 'general',
-  model: 'sessions', effort: 'sessions', permissions: 'sessions', agentNote: 'sessions', autoTag: 'sessions', autoTagRule: 'sessions', remoteByDefault: 'sessions', isolate: 'sessions', accountsBrowser: 'sessions', autoPip: 'sessions', agentCursor: 'sessions',
+  model: 'sessions', effort: 'sessions', permissions: 'sessions', agentNote: 'sessions', autoTag: 'sessions', autoTagRule: 'sessions', remoteByDefault: 'sessions', isolate: 'sessions', accountsBrowser: 'sessions', keptSites: 'sessions', autoPip: 'sessions', agentCursor: 'sessions',
   cacheTimer: 'sessions', cacheTtl: 'sessions', cacheLead: 'sessions', cacheCostLimit: 'sessions', cacheCostStyle: 'sessions',
   thinking: 'claude', outputStyle: 'claude', responseLanguage: 'claude', promptSuggestions: 'claude', autoCompact: 'claude', idleCompact: 'claude', autoContinue: 'claude', autoModeInPlan: 'claude',
   workflows: 'claude', ultracodeKeyword: 'claude', workflowSize: 'claude', inbound: 'claude', artifacts: 'claude',
@@ -45,7 +45,7 @@ const ROW_NEEDS: Readonly<Record<SettingRow, RowNeed>> = {
   tagColors: { set: 'tagColors' }, sound: null, notifications: { set: 'notifications' }, pushPhone: PHONE, terminal: { set: 'terminal' }, timestamps: { set: 'timestamps' },
   turnDuration: { set: 'turnDuration' }, detailedActions: { set: 'detailedActions' }, copyOnSelect: { set: 'copyOnSelect' },
   model: { set: 'model' }, effort: { set: 'effort' }, permissions: { set: 'permissionMode' }, agentNote: { set: 'agentNote' }, autoTag: { set: 'autoTag' }, autoTagRule: { set: 'autoTagRule' },
-  remoteByDefault: { set: 'remoteByDefault' }, isolate: { set: 'isolate' }, accountsBrowser: { set: 'accountsBrowser' }, autoPip: { set: 'autoPip' }, agentCursor: { set: 'agentCursor' },
+  remoteByDefault: { set: 'remoteByDefault' }, isolate: { set: 'isolate' }, accountsBrowser: { set: 'accountsBrowser' }, keptSites: { set: 'keptSites' }, autoPip: { set: 'autoPip' }, agentCursor: { set: 'agentCursor' },
   thinking: CLAUDE, outputStyle: CLAUDE, responseLanguage: CLAUDE, promptSuggestions: { set: 'promptSuggestions' }, autoCompact: CLAUDE, idleCompact: { set: 'idleCompact' },
   autoContinue: CLAUDE, autoModeInPlan: CLAUDE, workflows: CLAUDE, ultracodeKeyword: CLAUDE, workflowSize: CLAUDE, inbound: CLAUDE, artifacts: CLAUDE,
   roots: { set: 'roots' }, defaultFolder: { set: 'defaultFolder' },
