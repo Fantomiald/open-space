@@ -674,6 +674,8 @@ export interface Preferences {
   isolate: IsolateMode;
   /** where the sessions of trusted folders reach the user's signed-in accounts (see AccountsBrowser) */
   accountsBrowser: AccountsBrowser;
+  /** the sites whose logins the shared browser keeps, with their subdomains, on top of Google's (shared/browser.ts keptSiteOf) */
+  keptSites: string[];
   /** when an account is at its usage limit, new sessions and the sessions it stopped go on on another signed-in account */
   accountFallback: boolean;
   /** the Claude account the automatons' runs use when theirs is not set: an account id, 'main', or '' for defaultAccount */

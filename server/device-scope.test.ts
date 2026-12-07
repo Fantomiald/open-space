@@ -136,7 +136,7 @@ describe('the settings a linked device may change', () => {
   it('never changes what sessions run with, nor the folders, the network or the alerts', () => {
     const forbidden = [
       { permissionMode: 'acceptEdits' }, { roots: ['/'] }, { defaultFolder: '/' }, { model: 'opus' }, { claude: { enableWorkflows: true } }, { hooksAddress: 'https://hooks.example.com' },
-      { automataFolder: '/tmp/a' }, { journalFolder: '/tmp/j' }, { agentNote: 'x' }, { notifications: false }, { remoteByDefault: true }, { accountsBrowser: 'chrome' }, { language: 'en' }, { pushDetail: 'full' },
+      { automataFolder: '/tmp/a' }, { journalFolder: '/tmp/j' }, { agentNote: 'x' }, { notifications: false }, { remoteByDefault: true }, { accountsBrowser: 'chrome' }, { keptSites: ['example.org'] }, { language: 'en' }, { pushDetail: 'full' },
     ];
     for (const preferences of forbidden) assert.equal(deviceMay(preferencesMessage(preferences), ALL), false, JSON.stringify(preferences));
   });

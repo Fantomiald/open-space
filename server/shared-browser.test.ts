@@ -77,6 +77,42 @@ describe('the sites kept', () => {
     assert.deepEqual(cookiesToClear([cookie('127.0.0.1')], ['http://127.0.0.1:8766']), [cookie('127.0.0.1')]);
     assert.deepEqual(cookiesToClear(cookies), [cookie('.example.org'), cookie('staging.example.org'), cookie('other.example')]);
   });
+
+  it('keeps the sites the user added, with their subdomains, and Google’s whatever the list holds', () => {
+    const added = ['example.org'];
+    assert.equal(isKept('example.org', added), true);
+    assert.equal(isKept('.example.org', added), true);
+    assert.equal(isKept('sso.example.org', added), true);
+    assert.equal(isKept('SSO.Example.org', added), true);
+    assert.equal(isKept('example.org.evil.example', added), false);
+    assert.equal(isKept('notexample.org', added), false);
+    assert.equal(isKept('sso.example.org'), false, 'a site is not kept until the user adds it');
+    assert.equal(isKept('accounts.google.com', added), true);
+    assert.equal(isKept('.youtube.com', []), true, 'an empty list still keeps Google');
+    assert.equal(isKept('www.google.co.uk', []), true);
+  });
+
+  it('keeps the cookies of a site the user added, and still clears the others', () => {
+    const cookie = (domain: string) => ({ name: 'n', domain, path: '/' });
+    const cookies = [cookie('sso.example.org'), cookie('.example.org'), cookie('staging.example.com'), cookie('.google.com')];
+    // at launch: every cookie but the kept ones
+    assert.deepEqual(cookiesToClear(cookies, undefined, ['example.org']), [cookie('staging.example.com')]);
+    // an owner gone: the sites it visited, a kept one aside
+    assert.deepEqual(cookiesToClear(cookies, ['https://sso.example.org', 'https://staging.example.com'], ['example.org']), [cookie('staging.example.com')]);
+    assert.deepEqual(cookiesToClear(cookies, ['https://sso.example.org']), [cookie('sso.example.org'), cookie('.example.org')], 'unlisted, its login goes');
+  });
+
+  it('reads the user’s list each time: a site added later is no longer recorded for clearing', () => {
+    let added: string[] = [];
+    const tabs = new SharedTabs(() => added);
+    tabs.claim({ targetId: 't1', type: 'page', url: tabs.expect('s1') });
+    assert.equal(tabs.visit('t1', 'https://sso.example.org/oauth2/start'), 'https://sso.example.org');
+    added = ['example.org'];
+    assert.equal(tabs.kept('sso.example.org'), true);
+    assert.equal(tabs.visit('t1', 'https://app.example.org/'), undefined);
+    assert.equal(tabs.visitAs('s1', 'https://sso.example.org/'), undefined);
+    assert.equal(tabs.visit('t1', 'https://staging.example.com/'), 'https://staging.example.com');
+  });
 });
 
 const attached = (sessionId: string, targetId: string, url: string, extra: Record<string, unknown> = {}): CdpMessage => ({
@@ -219,6 +255,16 @@ describe('the shared browser seen by one owner', () => {
     assert.ok(refused({ id: 5, method: 'Network.setCookie', sessionId: 'S', params: { name: 'SID', value: '', url: 'https://accounts.google.com/' } }));
     assert.ok(!refused({ id: 6, method: 'Storage.setCookies', params: { cookies: [{ name: 'qa', value: '1', domain: '127.0.0.1', path: '/' }] } }));
     assert.ok(!refused({ id: 7, method: 'Network.deleteCookies', sessionId: 'S', params: { name: 'qa', url: 'http://127.0.0.1:8766/' } }));
+  });
+
+  it('refuses changing the cookies of a site the user keeps, as Google’s', () => {
+    const filter = new SharedCdpFilter('s1', new SharedTabs(() => ['example.org']));
+    filter.fromUpstream(attached('S', 't', created(filter)));
+    const refused = (message: CdpMessage) => !filter.fromClient(message).upstream;
+    assert.ok(refused({ id: 1, method: 'Network.setCookie', sessionId: 'S', params: { name: '_oauth2_proxy', value: 'x', url: 'https://sso.example.org/' } }));
+    assert.ok(refused({ id: 2, method: 'Network.deleteCookies', sessionId: 'S', params: { name: '_oauth2_proxy', domain: '.example.org' } }));
+    assert.ok(refused({ id: 3, method: 'Storage.setCookies', params: { cookies: [{ name: 'SID', value: '', domain: '.google.com', path: '/' }] } }));
+    assert.ok(!refused({ id: 4, method: 'Storage.setCookies', params: { cookies: [{ name: 'qa', value: '1', domain: 'staging.example.com', path: '/' }] } }));
   });
 
   it('keeps the owners apart where Chrome has one setting for all, and lets no tab crash the browser', () => {

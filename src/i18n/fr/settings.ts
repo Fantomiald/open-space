@@ -49,6 +49,7 @@ export const settings = {
     journalFolderInvalid: `Le dossier des notes doit être un chemin complet (${FULL_PATH}).`,
     automataFolderPlaceholder: IS_WINDOWS ? 'C:\\Users\\toi\\agents' : '~/agents',
     hooksAddressInvalid: 'L’adresse publique des webhooks doit commencer par https://, sans ? ni #, ou rester vide.',
+    keptSiteInvalid: (site: string) => `« ${site} » n’est pas un nom de site : tape son hôte seul, comme example.org (sans https://, chemin, port ni *).`,
     automataFolderInvalid: `Le dossier des runs externes doit être un chemin complet (${FULL_PATH}), ou rester vide.`,
     // around <code>python3 scripts/macos-app.py</code>
     elsewhere: ['Ton prénom, ton perso et les anniversaires se changent dans Équipe. Sur Mac, l’app du Dock se crée (ou prend ton nouveau perso comme icône) avec ', '.'],
@@ -292,6 +293,7 @@ export const settings = {
         options: { busy: 'Quand le dossier est déjà pris', always: 'Toujours', never: 'Jamais' },
       },
       accountsBrowser: { title: 'Navigateur pour tes comptes', hint: 'Là où les sessions vont sur tes comptes connectés. « Mon Chrome » passe par l’extension Claude in Chrome : ton vrai Chrome, connecté partout, messagerie comprise. Dossiers approuvés seulement, au prochain lancement de chaque session.', options: { shared: 'Navigateur partagé', chrome: 'Mon Chrome' } },
+      keptSites: { title: 'Sites gardés connectés', hint: 'Le navigateur partagé garde tes connexions à ces sites et à leurs sous-domaines, comme pour Google, YouTube et les Google locaux (toujours gardés). Sur tout autre site, une connexion part avec la session qui l’a ouverte. Les sessions ne peuvent pas changer les cookies de ces sites. Un site par ligne.', placeholder: 'sso.example.org' },
       autoPip: { title: 'Mini-fenêtre automatique', hint: 'Le navigateur d’un testeur s’ouvre tout seul en mini-fenêtre, et revient quand tu quittes la vue Navigateur. Une session qui vérifie ses propres pages fait juste clignoter son globe.' },
       agentCursor: { title: 'Curseur de l’agent', hint: 'Quand un agent travaille dans un navigateur, son curseur et un liseré à sa couleur montrent où il agit.' },
       roots: { title: 'Dossiers autorisés', hint: 'Coche ceux où tu ranges tes projets.' },

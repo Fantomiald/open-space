@@ -3,6 +3,7 @@ import { LANGUAGES, type Language } from '../../shared/i18n.ts';
 import { isAutomataFolder } from '../../shared/automata.ts';
 import { isFullPath } from '../../shared/paths.ts';
 import { hooksAddressOf } from '../../shared/triggers.ts';
+import { keptSiteOf, keptSitesOf } from '../../shared/browser.ts';
 import { TERMINAL_MODES, type TerminalKind, type TerminalMode } from '../../shared/terminal.ts';
 import { useTerminals } from '../state/terminals.ts';
 import { applyGlassOpacity } from '../design/glass.ts';
@@ -19,7 +20,7 @@ import { CONFIG_LABELS, rowShown, sectionsShown, settingEntries, type SettingRow
 import { can, changedSettings, isDevice, isLimited } from '../state/scope.ts';
 import {
   ActivityIcon, AgentIcon, AutomatonIcon, CacheIcon, CostIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, CalendarIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CoffeeIcon, CopyIcon, RadioIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FestivalIcon, FolderIcon,
-  CompactIcon, FreeWindowsIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon,
+  CompactIcon, FreeWindowsIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon,
   OpacityIcon, PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, TerminalIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, WorkflowIcon,
 } from './Icons.tsx';
 import { Copyable } from './Copyable.tsx';
@@ -53,7 +54,7 @@ type Group = keyof typeof t.settings.prefs.groups;
 /** The rows of each section, by group, in the order shown. */
 const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group, readonly SettingRow[]])[]>>> = {
   general: [['appearance', ['language', 'timeFormat']], ['system', IS_WINDOWS ? ['terminalMode', 'terminal'] : ['terminalMode']], ['text', ['timestamps', 'turnDuration', 'detailedActions', 'copyOnSelect']], ['alerts', ['sound', 'notifications', 'pushPhone']]],
-  sessions: [['defaults', ['model', 'effort', 'permissions', 'remoteByDefault']], ['agents', ['agentNote', 'autoTag', 'autoTagRule']], ['branches', ['isolate']], ['browser', ['accountsBrowser', 'autoPip', 'agentCursor']], ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']]],
+  sessions: [['defaults', ['model', 'effort', 'permissions', 'remoteByDefault']], ['agents', ['agentNote', 'autoTag', 'autoTagRule']], ['branches', ['isolate']], ['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']]],
   claude: [
     ['reasoning', ['thinking', 'outputStyle', 'responseLanguage', 'promptSuggestions']], ['autonomy', ['autoCompact', 'idleCompact', 'autoContinue', 'autoModeInPlan']],
     ['workflows', ['workflows', 'ultracodeKeyword', 'workflowSize']], ['together', ['inbound', 'artifacts']],
@@ -174,8 +175,11 @@ function SettingsEditor() {
     if (!isAutomataFolder(next.automataFolder)) return t.settings.dialog.automataFolderInvalid;
     // a server older than this page sends no hooksAddress
     if (hooksAddressOf(next.hooksAddress ?? '') === null) return t.settings.dialog.hooksAddressInvalid;
+    // the kept sites as typed, one per line (none from a server older than this page): a wrong one is shown, never dropped without a word
+    const wrongSite = (next.keptSites ?? []).find((site) => site.trim() && !keptSiteOf(site));
+    if (wrongSite !== undefined) return t.settings.dialog.keptSiteInvalid(wrongSite.trim());
     // a phone sends only what it changed of the settings it may change: the server refuses a message with any other
-    const changes = changedSettings(scope, preferences, next);
+    const changes = changedSettings(scope, preferences, { ...next, keptSites: keptSitesOf(next.keptSites ?? []) });
     if (!Object.keys(changes).length) return null;
     return store().setPreferences(changes) ? null : t.settings.noServer;
   });
@@ -440,6 +444,11 @@ function SettingsEditor() {
           <select aria-labelledby={`setting-${id}-title`} value={draft.accountsBrowser} onChange={(e) => change({ accountsBrowser: e.target.value as Preferences['accountsBrowser'] })}>
             {ACCOUNTS_BROWSERS.map((browser) => <option key={browser} value={browser}>{rows.accountsBrowser.options[browser]}</option>)}
           </select>
+        </Row>
+      );
+      case 'keptSites': return (
+        <Row key={id} id={id} flash={flash} wide icon={<LockIcon />} title={rows.keptSites.title} hint={rows.keptSites.hint}>
+          <textarea aria-labelledby={`setting-${id}-title`} rows={3} value={(draft.keptSites ?? []).join('\n')} onChange={(e) => change({ keptSites: e.target.value.split('\n') })} placeholder={rows.keptSites.placeholder} spellCheck={false} autoCapitalize="none" />
         </Row>
       );
       case 'autoPip': return (
