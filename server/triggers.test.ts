@@ -98,15 +98,18 @@ describe('the triggers', () => {
     assert.ok('input' in kept && kept.input.maxMinutes === 30, 'what does not fit leaves it as it was');
   });
 
-  it('takes restrictions that only turn things off: plugins, MCP servers, CLAUDE.md files, auto memory', () => {
+  it('takes restrictions that only turn things off: plugins, MCP servers, CLAUDE.md files, skills, auto memory', () => {
     const { restrict: _none, ...before } = input();
     const plain = parseTriggerInput(before);
     assert.ok('input' in plain);
     assert.deepEqual(plain.input.restrict, NO_RESTRICT, 'none for a trigger saved before them');
-    const restrict = { plugins: ['*', 'ecc@ecc', 'ecc@ecc'], mcpServers: ['github', 'plugin:ecc:chrome-devtools', 'claude.ai Gmail'], claudeMd: ['/tmp/work/CLAUDE.md', '/tmp/notes/**', '**/legacy/CLAUDE.md', 'C:\\work\\CLAUDE.md'], autoMemoryOff: true };
+    const restrict = { plugins: ['*', 'ecc@ecc', 'ecc@ecc'], mcpServers: ['github', 'plugin:ecc:chrome-devtools', 'claude.ai Gmail'], claudeMd: ['/tmp/work/CLAUDE.md', '/tmp/notes/**', '**/legacy/CLAUDE.md', 'C:\\work\\CLAUDE.md'], skills: ['deploy', 'deploy', 'anthropic-skills:pdf', 'web_check.v2'], autoMemoryOff: true };
     const full = parseTriggerInput({ ...input(), restrict });
     assert.ok('input' in full);
-    assert.deepEqual(full.input.restrict, { ...restrict, plugins: ['*', 'ecc@ecc'] }, 'kept as given, without repeats');
+    assert.deepEqual(full.input.restrict, { ...restrict, plugins: ['*', 'ecc@ecc'], skills: ['deploy', 'anthropic-skills:pdf', 'web_check.v2'] }, 'kept as given, without repeats');
+    // a restriction saved before skills could be turned off still reads, with none off
+    const older = parseRestrict({ plugins: ['*'], mcpServers: [], claudeMd: [], autoMemoryOff: true });
+    assert.deepEqual(older, { ...NO_RESTRICT, plugins: ['*'], autoMemoryOff: true });
     // update_trigger: the keys given change, the others stay
     const kept = parseTriggerInput({ restrict: { autoMemoryOff: false } }, full.input);
     assert.ok('input' in kept && kept.input.restrict.plugins.length === 2 && kept.input.restrict.claudeMd.length === 4 && !kept.input.restrict.autoMemoryOff);
@@ -118,12 +121,13 @@ describe('the triggers', () => {
       const parsed = parseTriggerInput({ ...input(), restrict });
       return 'error' in parsed ? parsed.error : 'accepted';
     };
-    for (const wrong of [null, [], 'plugins', { plugins: 'ecc@ecc' }, { plugins: { 'ecc@ecc': true } }, { enabledPlugins: { 'ecc@ecc': true } }, { autoMemoryEnabled: true }, { autoMemoryOff: 'yes' }, { autoMemoryOff: 1 }]) {
+    for (const wrong of [null, [], 'plugins', { plugins: 'ecc@ecc' }, { plugins: { 'ecc@ecc': true } }, { enabledPlugins: { 'ecc@ecc': true } }, { autoMemoryEnabled: true }, { autoMemoryOff: 'yes' }, { autoMemoryOff: 1 }, { skillOverrides: { deploy: 'on' } }, { skills: { deploy: 'off' } }, { disableBundledSkills: true }]) {
       assert.equal(refused(wrong), 'restrict', JSON.stringify(wrong));
     }
     for (const plugins of [[''], ['ecc'], [' ecc@ecc'], ['@ecc'], [42], ['a@b@c']]) assert.equal(refused({ plugins }), 'restrict', JSON.stringify(plugins));
     for (const mcpServers of [[''], [' github'], ['git hub '], [true], ['x'.repeat(101)]]) assert.equal(refused({ mcpServers }), 'restrict', JSON.stringify(mcpServers));
     for (const claudeMd of [[''], ['CLAUDE.md'], ['~/CLAUDE.md'], ['./CLAUDE.md'], ['/tmp/a\nb'], [`/${'x'.repeat(500)}`]]) assert.equal(refused({ claudeMd }), 'restrict', JSON.stringify(claudeMd));
+    for (const skills of [[''], [' deploy'], ['de ploy'], ['/deploy'], ['a:b:c'], ['deploy:'], [7], ['x'.repeat(101)]]) assert.equal(refused({ skills }), 'restrict', JSON.stringify(skills));
     assert.equal(refused({ mcpServers: Array.from({ length: 51 }, (_, at) => `server-${at}`) }), 'restrict', '50 at most');
     assert.equal(refused({ mcpServers: Array.from({ length: 50 }, (_, at) => `server-${at}`) }), 'accepted');
     // the servers Open Space gives its sessions: its own, their browsers and their testers'
