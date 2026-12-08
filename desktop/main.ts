@@ -61,6 +61,7 @@ let update: AppUpdate | null = null;
 let installing = false;
 /** the notifications shown, kept so their click handler is not collected with them */
 const shown = new Set<Notification>();
+const NOTIFICATIONS_KEPT = 20;
 
 const log = (line: string) => {
   try { appendFileSync(logFile, `${line}\n`); } catch { /* no data folder yet */ }
@@ -327,6 +328,7 @@ function showNotification(title: string, body: string, sessionId: string) {
   if (!Notification.isSupported()) return;
   const notification = new Notification({ title, body, silent: true });
   shown.add(notification);
+  if (shown.size > NOTIFICATIONS_KEPT) shown.delete(shown.values().next().value as Notification);
   notification.on('click', () => { shown.delete(notification); openSession(sessionId); });
   notification.on('close', () => shown.delete(notification));
   notification.show();

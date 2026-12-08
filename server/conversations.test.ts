@@ -70,6 +70,17 @@ describe('Claude Code conversations on disk', () => {
     assert.equal((await searchConversations(searched, 'le build', new Set(), home))[0]?.match?.text, 'Relance le build du soir');
   });
 
+  it('stops a search once its bytes are spent, and throws once it is called off', async () => {
+    const searched = '/Users/me/code/budget';
+    mkdirSync(projectFolder(searched, home), { recursive: true });
+    writeFileSync(path.join(projectFolder(searched, home), `${A}.jsonl`), line({ type: 'user', message: { role: 'user', content: 'Relance le build' } }));
+    assert.equal((await searchConversations(searched, 'build', new Set(), home, new Map(), { bytes: 1 })).length, 1, 'the piece read is searched');
+    assert.deepEqual(await searchConversations(searched, 'build', new Set(), home, new Map(), { bytes: 0 }), []);
+    const controller = new AbortController();
+    controller.abort();
+    await assert.rejects(searchConversations(searched, 'build', new Set(), home, new Map(), { signal: controller.signal }));
+  });
+
   it('finds first the conversations whose kept tags hold every word, even when no message does', async () => {
     const searched = '/Users/me/code/tagged';
     mkdirSync(projectFolder(searched, home), { recursive: true });

@@ -1175,6 +1175,7 @@ describe('a normal turn', () => {
     const url = 'https://claude.ai/code/artifact/45d6ab09-7dfe-4be7-b936-67421f2ca900';
     emit({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'a1', name: 'Artifact', input: { file_path: path.join(folder, 'report.html') } }] } });
     emit({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'a1', content: 'Published' }] }, tool_use_result: { url, path: path.join(folder, 'report.html'), title: 'Report' } });
+    await until(() => messages.some((m) => m.t === 'ev' && m.sessionId === id && m.ev.k === 'artifact'));
     const events = messages.flatMap((m) => (m.t === 'ev' && m.sessionId === id ? [m.ev] : []));
     const sent = events.flatMap((ev) => (ev.k === 'files' ? ev.files : []));
     assert.deepEqual(sent.map(({ title, image, page }) => ({ title, image, page })), [
@@ -2381,7 +2382,7 @@ describe('persistence and resynchronisation', () => {
     await second.manager.init();
     assert.equal(second.find(id).state, 'closed');
     assert.equal(second.find(id).resumable, true);
-    assert.equal(second.manager.logSince(id, 0).events.at(-1)?.ev.k, 'state');
+    assert.equal((await second.manager.readLog(id, 0)).events.at(-1)?.ev.k, 'state');
     await second.manager.shutdown();
     await first.manager.shutdown();
   });

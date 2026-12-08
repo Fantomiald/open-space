@@ -301,15 +301,14 @@ export class SharedCdpFilter implements CdpFilter {
 
 /** What a relay does with each message: the shared browser's filter, or nothing at all for a browser of one owner. */
 export interface CdpFilter {
-  fromClient(message: CdpMessage): { upstream?: CdpMessage; client?: CdpMessage; close?: true };
-  fromUpstream(message: CdpMessage): { client?: CdpMessage; upstream: CdpMessage[] };
+  fromClient?(message: CdpMessage): { upstream?: CdpMessage; client?: CdpMessage; close?: true };
+  fromUpstream?(message: CdpMessage): { client?: CdpMessage; upstream: CdpMessage[] };
 }
 
+type Frame = string | Buffer;
+
 /** A browser of one owner (a session's own, a tester's): every message goes through as it is. */
-export const PASS_THROUGH: CdpFilter = {
-  fromClient: (message) => ({ upstream: message }),
-  fromUpstream: (message) => ({ client: message, upstream: [] }),
-};
+export const PASS_THROUGH: CdpFilter = {};
 
 /**
  * One owner's Playwright connected to the shared Chrome through Open Space (`client`, its WebSocket on Open Space's server),
@@ -325,7 +324,7 @@ export function relayCdp(client: WebSocket, upstreamUrl: string, filter: CdpFilt
   // gone while the Chrome started (see Browsers.relay): its close already happened, nothing would end the relay
   if (client.readyState !== WebSocket.OPEN) return false;
   const upstream = new WebSocket(upstreamUrl, { perMessageDeflate: false, maxPayload: 64_000_000 });
-  const waiting: string[] = [];
+  const waiting: Frame[] = [];
   let ended = false;
   const end = () => {
     if (ended) return;
@@ -334,30 +333,34 @@ export function relayCdp(client: WebSocket, upstreamUrl: string, filter: CdpFilt
     if (upstream.readyState === WebSocket.CONNECTING) upstream.terminate();
     else upstream.close();
   };
-  const parse = (data: unknown): CdpMessage | null => {
+  const parse = (data: Buffer): CdpMessage | null => {
     try { return { ...asJson(JSON.parse(String(data))) }; } catch { return null; }
   };
-  const toChrome = (message: CdpMessage) => {
-    const data = JSON.stringify(message);
-    if (upstream.readyState === WebSocket.OPEN) upstream.send(data);
+  const toChrome = (data: Frame) => {
+    if (upstream.readyState === WebSocket.OPEN) upstream.send(data, { binary: false });
     else waiting.push(data);
   };
-  const toPlaywright = (message: CdpMessage) => { if (client.readyState === WebSocket.OPEN) client.send(JSON.stringify(message)); };
-  client.on('message', (data) => {
+  const toPlaywright = (data: Frame) => { if (client.readyState === WebSocket.OPEN) client.send(data, { binary: false }); };
+  const encoded = (message: CdpMessage, parsed: CdpMessage, data: Buffer): Frame => (message === parsed ? data : JSON.stringify(message));
+  client.on('message', (raw) => {
+    const data = raw as Buffer;
+    if (!filter.fromClient && !onCommand) { toChrome(data); return; }
     const message = parse(data);
     if (!message) return;
-    const result = filter.fromClient(message);
-    if (result.upstream) { onCommand?.(result.upstream); toChrome(result.upstream); }
-    if (result.client) toPlaywright(result.client);
+    const result: ReturnType<NonNullable<CdpFilter['fromClient']>> = filter.fromClient ? filter.fromClient(message) : { upstream: message };
+    if (result.upstream) { onCommand?.(result.upstream); toChrome(encoded(result.upstream, message, data)); }
+    if (result.client) toPlaywright(encoded(result.client, message, data));
     if (result.close) end();
   });
-  upstream.on('open', () => { for (const data of waiting.splice(0)) upstream.send(data); });
-  upstream.on('message', (data) => {
+  upstream.on('open', () => { for (const data of waiting.splice(0)) upstream.send(data, { binary: false }); });
+  upstream.on('message', (raw) => {
+    const data = raw as Buffer;
+    if (!filter.fromUpstream) { toPlaywright(data); return; }
     const message = parse(data);
     if (!message) return;
     const result = filter.fromUpstream(message);
-    for (const call of result.upstream) toChrome(call);
-    if (result.client) toPlaywright(result.client);
+    for (const call of result.upstream) toChrome(JSON.stringify(call));
+    if (result.client) toPlaywright(encoded(result.client, message, data));
   });
   client.on('close', end);
   upstream.on('close', end);

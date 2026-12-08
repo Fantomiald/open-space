@@ -43,6 +43,14 @@ describe('event log', () => {
     assert.equal(merged.length, CLIENT_LOG_LIMIT);
     assert.equal(merged.at(-1)?.seq, CLIENT_LOG_LIMIT + 10);
   });
+
+  it('keeps a full log at its bound when a live event comes', () => {
+    const full = Array.from({ length: CLIENT_LOG_LIMIT }, (_, i) => logged(i + 1));
+    const result = appendLive(full, logged(CLIENT_LOG_LIMIT + 1));
+    assert.equal(result.kind === 'appended' && result.log.length, CLIENT_LOG_LIMIT);
+    assert.equal(result.kind === 'appended' && result.log.at(-1)?.seq, CLIENT_LOG_LIMIT + 1);
+    assert.equal(full.length, CLIENT_LOG_LIMIT);
+  });
 });
 
 describe('attention queue', () => {

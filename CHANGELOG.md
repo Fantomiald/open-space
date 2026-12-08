@@ -1,5 +1,12 @@
 # Versions
 
+## 1.42.5
+
+- Moins de CPU au repos: la neige du ciel suit le même rythme que la salle, le givre des panneaux n'est refait que quand ce qu'il y a derrière a vraiment changé (merci JB), et la salle passe à 5 images/s quand la fenêtre n'a pas le focus.
+- Moins de mémoire dans l'interface: la conversation d'une session fermée est libérée (les 3 dernières restent prêtes), et les caches des personnages ont une limite.
+- Moins de mémoire dans le serveur: les sessions terminées ne gardent plus leur fil en mémoire, une recherche dans « Reprendre » s'arrête dès qu'on tape la suite, et oublier plusieurs sessions d'affilée ne relit plus tous les journaux en même temps.
+- Serveur: les fichiers joints sont copiés sans bloquer, les gros fichiers non suivis ne sont plus lus en entier, et le fichier des coûts n'est réécrit que s'il a changé.
+
 ## 1.42.4
 
 - Navigateur partagé: une liste « Sites gardés connectés » dans Réglages › Sessions › Navigateur. Un site qu'on y ajoute (un hôte par ligne, sous-domaines compris) garde sa connexion comme Google, au lieu d'être déconnecté à la fin de la session qui l'a ouvert et à chaque lancement. Les agents ne peuvent changer ni la liste ni les cookies de ces sites. Merci JB.

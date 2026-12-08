@@ -48,6 +48,8 @@ const CHROME_TOOL = /^mcp__claude-in-chrome__/;
 
 /** The longest prompt suggestion kept: Claude Code predicts a short message, a field's worth at most. */
 const MAX_SUGGESTION = 2000;
+const SPENT_KEPT = 500;
+const SENT_MESSAGES_KEPT = 200;
 
 /**
  * What starts a command the field runs in the session's folder without Claude nor any permission (shell mode): a
@@ -414,6 +416,7 @@ export class Normalizer {
     const id = asString(answer.id);
     if (!this.options.onSpend || !id || !Object.keys(usage).length || this.spent.has(id)) return;
     this.spent.add(id);
+    if (this.spent.size > SPENT_KEPT) this.spent.delete(this.spent.values().next().value as string);
     this.options.onSpend(costOf(asString(answer.model), answerUsage(usage).tokens));
   }
 
@@ -438,6 +441,7 @@ export class Normalizer {
 
   private leave(id: string, ok: boolean, usage: Json = {}) {
     if (!this.present.delete(id)) return;
+    this.writing.delete(id);
     this.options.emit({ k: 'leave', who: id, ok, tokens: asNumber(usage.total_tokens), tools: asNumber(usage.tool_uses), ms: asNumber(usage.duration_ms) });
   }
 
@@ -499,6 +503,7 @@ export class Normalizer {
       const to = asString(input.to);
       const recipient = this.options.peerName?.(to) ?? to;
       this.sentMessages.set(id, asString(input.message));
+      if (this.sentMessages.size > SENT_MESSAGES_KEPT) this.sentMessages.delete(this.sentMessages.keys().next().value as string);
       this.options.emit({ k: 'act', who, id, tool: name, detail: cut(st.normalizer.sentTo(recipient || st.normalizer.recipientUnknown, asString(input.summary) || asString(input.message)), 160) });
     } else {
       this.options.emit({ k: 'act', who, id, tool: name, detail: actDetail(name, input, st.normalizer.searchIn) });
@@ -513,6 +518,9 @@ export class Normalizer {
       const id = asString(block.tool_use_id);
       const who = this.whoOfTool.get(id);
       if (who === undefined) continue;
+      this.whoOfTool.delete(id);
+      const tool = this.toolOf.get(id) ?? '';
+      this.toolOf.delete(id);
       const display = this.sending.get(id);
       if (display !== undefined) {
         this.sending.delete(id);
@@ -548,7 +556,11 @@ export class Normalizer {
         if (asString(result.agentId)) this.agentTasks.set(asString(result.agentId), id);
         // except for one sent to the background (or elsewhere): that result is a placeholder, and the sub-agent goes on
         // working until its task_notification
-        if (result.status === 'async_launched' || result.status === 'remote_launched') continue;
+        if (result.status === 'async_launched' || result.status === 'remote_launched') {
+          this.whoOfTool.set(id, who);
+          this.toolOf.set(id, tool);
+          continue;
+        }
         if (!this.reported.has(id)) {
           const text = asString(asJson(result.handbackReport).text) || textOf(block.content);
           if (text.trim()) { this.reported.add(id); this.options.emit({ k: 'report', who: id, text: text.slice(0, 20000) }); }
@@ -559,8 +571,7 @@ export class Normalizer {
       }
       // the result of a Task call whose sub-agent already left with its task_notification
       if (this.hired.has(id)) continue;
-      const output = toolOutput(this.toolOf.get(id) ?? '', block.content, asJson(message.tool_use_result));
-      this.toolOf.delete(id);
+      const output = toolOutput(tool, block.content, asJson(message.tool_use_result));
       this.options.emit({ k: 'act_done', who, id, ok: !block.is_error, ...(output ? { output } : {}) });
     }
   }

@@ -93,7 +93,23 @@ async function musicArtwork(trackId: string): Promise<string | null> {
   return artwork;
 }
 
-export async function nowPlaying(app: MusicApp): Promise<NowPlaying> {
+const NOW_PLAYING_MS = 2000;
+const latest = new Map<MusicApp, { playing: Promise<NowPlaying>; until: number }>();
+
+export function nowPlaying(app: MusicApp): Promise<NowPlaying> {
+  const known = latest.get(app);
+  if (known && Date.now() < known.until) return known.playing;
+  return readAgain(app);
+}
+
+function readAgain(app: MusicApp): Promise<NowPlaying> {
+  const entry = { playing: readNowPlaying(app), until: Number.POSITIVE_INFINITY };
+  latest.set(app, entry);
+  entry.playing.then(() => { entry.until = Date.now() + NOW_PLAYING_MS; }, () => { if (latest.get(app) === entry) latest.delete(app); });
+  return entry.playing;
+}
+
+async function readNowPlaying(app: MusicApp): Promise<NowPlaying> {
   if (process.platform === 'win32') return windowsNowPlaying(app);
   const empty: NowPlaying = { app, state: 'closed', track: null, position: 0, volume: 0, artwork: null };
   let output: string;
@@ -120,7 +136,7 @@ export async function controlMusic(app: MusicApp, action: MusicAction): Promise<
   } catch (error) {
     if (error instanceof Denied) return { app, state: 'denied', track: null, position: 0, volume: 0, artwork: null };
   }
-  return nowPlaying(app);
+  return readAgain(app);
 }
 
 /** Music's playlists (made by the user, not the library itself), and the library's tracks that match `query` when there is one. */

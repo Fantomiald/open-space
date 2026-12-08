@@ -8,6 +8,8 @@ import { css, mix, rgb } from './lighting.ts';
 import { HAT_HEIGHT, NO_OUTFIT, outfitKey, wornOutfit, type Hat, type Outfit } from './outfits.ts';
 import { ART_SCALE, artCanvas, outline, shadedBall, tones, type Tones } from './pixel-art.ts';
 import { hash, type Pose, type SpriteSource } from './sprites.ts';
+import { Lru } from '../lib/lru.ts';
+import { ghostColour, ghostOf } from './ghost.ts';
 import { paintWardrobeBehind, paintWardrobeGlow, paintWardrobeLegs, paintWardrobeRaisedSleeve, paintWardrobeTop, underWardrobe, wardrobeSleeve } from './wardrobe.ts';
 import { isWardrobeHat, paintWardrobeEyes, paintWardrobeHair, paintWardrobeHat, paintWardrobeOverHair, type WardrobeHat } from './wardrobe-head.ts';
 
@@ -443,30 +445,47 @@ function mirrored(source: HTMLCanvasElement): HTMLCanvasElement {
   return canvas;
 }
 
-const sprites = new Map<string, HTMLCanvasElement>();
-/** The canvas of a look in a pose (and in a festival's outfit), drawn the first time it is needed. */
-export function chibiSprite(look: Look, pose: Pose, festive: Outfit = NO_OUTFIT): HTMLCanvasElement {
-  const outfit = wornOutfit(look, festive);
+const sprites = new Lru<string, HTMLCanvasElement>(1000);
+const lookKeys = new WeakMap<Look, string>();
+function lookKey(look: Look): string {
+  let key = lookKeys.get(look);
+  if (key === undefined) {
+    key = JSON.stringify(look);
+    lookKeys.set(look, key);
+  }
+  return key;
+}
+
+function frameOf(pose: Pose): Frame {
   const back = pose.direction.startsWith('up');
-  const left = pose.direction.endsWith('left');
-  const frame: Frame = {
+  return {
     back, posture: pose.posture, step: pose.posture === 'walk' || pose.gesture !== 'none' ? pose.step : 0,
     blinking: !back && pose.blinking, smiling: !back && pose.smiling, gesture: pose.gesture,
   };
-  const key = `${JSON.stringify(look)}|${frame.back}|${frame.posture}|${frame.step}|${frame.blinking}|${frame.smiling}|${frame.gesture}|${left}|${outfitKey(outfit)}`;
+}
+
+function paintSprite(look: Look, pose: Pose, outfit: Outfit): HTMLCanvasElement {
+  const right = paint(look, frameOf(pose), outfit);
+  return pose.direction.endsWith('left') ? mirrored(right) : right;
+}
+
+/** The canvas of a look in a pose (and in a festival's outfit), drawn the first time it is needed. */
+export function chibiSprite(look: Look, pose: Pose, festive: Outfit = NO_OUTFIT): HTMLCanvasElement {
+  const outfit = wornOutfit(look, festive);
+  const frame = frameOf(pose);
+  const key = `${lookKey(look)}|${frame.back}|${frame.posture}|${frame.step}|${frame.blinking}|${frame.smiling}|${frame.gesture}|${pose.direction.endsWith('left')}|${outfitKey(outfit)}`;
   let sprite = sprites.get(key);
   if (!sprite) {
-    const right = paint(look, frame, outfit);
-    sprite = left ? mirrored(right) : right;
+    sprite = paintSprite(look, pose, outfit);
     sprites.set(key, sprite);
   }
   return sprite;
 }
 
-const heads = new Map<string, string>();
+const heads = new Lru<string, string>(300);
 /** The face of a look as an image (for the speech bubbles). */
 export function chibiHead(look: Look): string {
-  const key = JSON.stringify(look);
+  const key = lookKey(look);
   let url = heads.get(key);
   if (!url) {
     const sprite = chibiSprite(look, { direction: 'down-right', posture: 'stand', step: 0, blinking: false, smiling: true, gesture: 'none' });
@@ -534,19 +553,20 @@ const DUMMY: Partial<Look> = {
 const STANDING: Pose = { direction: 'down-right', posture: 'stand', step: 0, blinking: false, smiling: true, gesture: 'none' };
 const FROM_BEHIND: Pose = { ...STANDING, direction: 'up-right' };
 
-const pieces = new Map<string, string>();
+const pieces = new Lru<string, string>(500);
+export const forgetPieces = () => pieces.clear();
 /**
  * One piece of the wardrobe (`piece`, in the colours of `look`) on a see-through dummy, cut to the part of the body
  * it is worn on: the crew editor's choices. The body and the trousers are found by drawing the dummy again in other
  * colours (what changes is theirs), and drawn faint, their outline dotted; the piece keeps its own.
  */
 export function chibiPiece(look: Look, piece: Partial<Look>, part: BodyPart): string {
-  const key = `${JSON.stringify(look)}|${JSON.stringify(piece)}|${part}`;
+  const key = `${lookKey(look)}|${JSON.stringify(piece)}|${part}`;
   let url = pieces.get(key);
   if (url) return url;
   const dressed: Look = { ...look, ...DUMMY, ...piece };
   const pixels = (variant: Look) => {
-    const sprite = chibiSprite(variant, part === 'back' ? FROM_BEHIND : STANDING);
+    const sprite = paintSprite(variant, part === 'back' ? FROM_BEHIND : STANDING, wornOutfit(variant, NO_OUTFIT));
     return sprite.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, sprite.width, sprite.height).data;
   };
   const shown = pixels(dressed);
@@ -608,14 +628,15 @@ export function chibiSprites(lookFor: (personId: string) => Look, outfitFor: (pe
       const hat = personId === undefined ? undefined : wornOutfit(lookFor(personId), outfitFor(personId)).hat;
       return (pose.posture === 'sit' ? 50 : 52) + (hat ? HAT_HEIGHT[hat] * ART_SCALE : 0);
     },
-    draw(context, personId, pose, x, y) {
-      const sprite = chibiSprite(lookFor(personId), pose, outfitFor(personId));
+    draw(context, personId, pose, x, y, ghost = false) {
+      const own = chibiSprite(lookFor(personId), pose, outfitFor(personId));
+      const sprite = ghost ? ghostOf(own) : own;
       const previous = context.imageSmoothingEnabled;
       context.imageSmoothingEnabled = false;
       context.drawImage(sprite, Math.round(x - FEET.x * ART_SCALE), Math.round(y - FEET.y * ART_SCALE), sprite.width * ART_SCALE, sprite.height * ART_SCALE);
       context.imageSmoothingEnabled = previous;
     },
-    drawTypingHand(context, personId, feet, hand, step) {
+    drawTypingHand(context, personId, feet, hand, step, ghost = false) {
       const look = lookFor(personId);
       if (look.top === 'blanket') return;
       const skin = tones(look.skin);
@@ -631,7 +652,7 @@ export function chibiSprites(lookFor: (personId: string) => Look, outfitFor: (pe
       // chibi limbs are short and thick: a forearm three art pixels thick from the elbow to the keys, lit on top and
       // shaded underneath, with no outline across the arm
       const cell = (x: number, y: number, colour: string) => {
-        context.fillStyle = colour;
+        context.fillStyle = ghost ? ghostColour(colour) : colour;
         context.fillRect(Math.round(x / ART_SCALE) * ART_SCALE, Math.round(y / ART_SCALE) * ART_SCALE, ART_SCALE, ART_SCALE);
       };
       const steps = Math.ceil(Math.hypot(end.x - elbow.x, end.y - elbow.y) / ART_SCALE);

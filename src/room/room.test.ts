@@ -16,6 +16,7 @@ import { createPet, isSpeaking, petBeam, petWords, stepPet, type Pet } from './p
 import { assignSeats } from './seats.ts';
 import { NO_GEAR, parseLook, randomLook } from '../../shared/look.ts';
 import { AUTOMATON_LOOK, DEFAULT_LOOK, ROBOT_ACCENTS } from '../design/people-palette.ts';
+import { frostChanged } from './sky.ts';
 import { furnitureDepth } from './pixel-furniture.ts';
 import { chestOf, cordEnd, cordPath, isOrbAt, orbCenter, orbFloorY, packetsOn, pulseRings, waitingSign } from './server-room.ts';
 import { packetShare, skyLinks, skyNodes, skyTowers } from './themes/servers-sky.ts';
@@ -1232,5 +1233,22 @@ describe('the automatons as robots', () => {
     const state: AutomataState = { folder: 'ok', running: [run], recent: [], tasks: [], roles: [], agents: { lead: [{ id: 'c1', role: 'code-reviewer', task: '' }] } };
     const plan = planRoom([], {}, NOBODY, SERVER_ROOM.seats.length, 'automata', new Set(), seatedRuns(state));
     assert.deepEqual(plan.people.map((person) => person.automatonRole), ['planner', 'code-reviewer']);
+  });
+});
+
+describe('the frost behind the glass panes', () => {
+  const frame = (width: number, height: number, level: number) => new Uint8ClampedArray(width * height * 4).fill(level);
+
+  it('is shown again only when what is behind the panes changed enough: each new one repaints every pane', () => {
+    const shown = frame(160, 90, 100);
+    assert.equal(frostChanged(null, shown), true, 'the first one');
+    assert.equal(frostChanged(shown, frame(161, 90, 100)), true, 'the window was resized');
+    assert.equal(frostChanged(shown, frame(160, 90, 100)), false, 'nothing moved');
+    const walker = shown.slice();
+    for (let pixel = 0; pixel < 12; pixel++) walker.fill(255, pixel * 4, pixel * 4 + 3);
+    assert.equal(frostChanged(shown, walker), false, 'someone took a few steps in the room');
+    const snow = shown.map((level, index) => (index % 4 === 3 ? level : level + (index % 2 ? 3 : -3)));
+    assert.equal(frostChanged(shown, snow), false, 'the snow falling over the sky');
+    assert.equal(frostChanged(shown, frame(160, 90, 108)), true, 'the light of the hour changed');
   });
 });

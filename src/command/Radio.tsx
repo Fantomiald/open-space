@@ -21,6 +21,7 @@ const STATIONS = [
 
 /** How often the remote asks the app what it plays (only while the tab is visible). */
 const POLL_MS = 2000;
+const IDLE_POLL_MS = 10_000;
 
 type Source = 'radio' | MusicApp;
 type Status = 'off' | 'loading' | 'on' | 'failed';
@@ -134,13 +135,19 @@ function Remote({ app, picker }: { app: MusicApp; picker: (label: string) => Rea
   const [volume, setVolume] = useState<number | null>(null);
   const timer = useRef(0);
 
+  const playing = now?.state === 'playing';
   useEffect(() => {
-    const ask = () => { if (!document.hidden) send({ t: 'music', app }); };
+    let poll = 0;
+    const ask = () => {
+      window.clearTimeout(poll);
+      if (!document.hidden) send({ t: 'music', app });
+      poll = window.setTimeout(ask, playing && document.hasFocus() ? POLL_MS : IDLE_POLL_MS);
+    };
     ask();
-    const poll = window.setInterval(ask, POLL_MS);
     document.addEventListener('visibilitychange', ask);
-    return () => { window.clearInterval(poll); document.removeEventListener('visibilitychange', ask); };
-  }, [app, send]);
+    window.addEventListener('focus', ask);
+    return () => { window.clearTimeout(poll); document.removeEventListener('visibilitychange', ask); window.removeEventListener('focus', ask); };
+  }, [app, send, playing]);
   useEffect(() => { if (volume !== null && now?.volume === volume) setVolume(null); }, [now, volume]);
   useEffect(() => () => window.clearTimeout(timer.current), []);
 

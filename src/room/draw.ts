@@ -32,6 +32,7 @@ import { stackLabels } from './labels.ts';
 import { roomPointOnWall } from './wall-art.ts';
 import { sessionTagColors } from '../design/tag-colors.ts';
 import { roomTags } from '../../shared/tags.ts';
+import { ghostColour } from './ghost.ts';
 
 /** How long a visitor at a birthday party wishes it, in ms. */
 const WISH_MS = 4000;
@@ -370,22 +371,22 @@ function visitorPose(visitor: Visitor, options: FrameOptions): { pose: Pose; lif
 }
 
 /** `lift`: drawn this many room pixels above the floor (someone sitting on the sofa). */
-function paintPerson(context: Context, sprites: SpriteSource, id: string, walker: Walker, pose: Pose, selected: boolean, lift = 0, grounded = true) {
+function paintPerson(context: Context, sprites: SpriteSource, id: string, walker: Walker, pose: Pose, selected: boolean, lift = 0, grounded = true, ghost = false) {
   const feet = raise(toScreen(walker.position), lift);
   if (pose.posture !== 'sit' && grounded) {
-    context.fillStyle = P.shadow;
+    context.fillStyle = ghost ? ghostColour(P.shadow) : P.shadow;
     context.beginPath();
     context.ellipse(feet.x, feet.y, 11, 4, 0, 0, Math.PI * 2);
     context.fill();
   }
   if (selected) {
-    context.strokeStyle = P.selection;
+    context.strokeStyle = ghost ? ghostColour(P.selection) : P.selection;
     context.lineWidth = 1;
     context.beginPath();
     context.ellipse(feet.x, feet.y, 13, 5.5, 0, 0, Math.PI * 2);
     context.stroke();
   }
-  sprites.draw(context, id, pose, feet.x, feet.y);
+  sprites.draw(context, id, pose, feet.x, feet.y, ghost);
 }
 
 /** On each free seat while someone is carried, a ring and an arrow above the chair; both stronger on the one they would land on, taken or not. */
@@ -458,7 +459,6 @@ const SHOWN_AGENTS = 3;
 /** A name tag away from the pointer and from the open session, and not calling the user: there to read, without hiding the room. */
 const FAINT_TAG_ALPHA = 0.7;
 /** the people of the projects left out by the header's filter: still at their desk, but dark grey and a little see-through, so they draw no eye */
-const GHOST_FILTER = 'grayscale(1) brightness(0.4)';
 const GHOST_ALPHA = 0.7;
 /** room pixels between the top of a head and its name tag */
 const TAG_LIFT = 5;
@@ -629,7 +629,7 @@ function paintMetricsBadge(context: Context, at: Point, time: number) {
   paintIconBubble(context, at.x, at.y - 12 + bob, P.metricsBadge, EXCLAMATION, 1.5, P.outline);
 }
 
-const wallCache = new Map<Layout, { key: string; canvas: HTMLCanvasElement }>();
+const wallCache = new WeakMap<Layout, { key: string; canvas: HTMLCanvasElement }>();
 /** What hangs on a room's walls (windows, clock, TV), painted again every quarter of an hour. */
 function wallItems(layout: Layout, lighting: Lighting, hour: number, festival: Festival | null, guests: readonly string[]): HTMLCanvasElement {
   const key = `${roomTheme()}@${Math.round(hour * 4)}`;
@@ -831,12 +831,10 @@ export function paintFrame(context: Context, backdrop: HTMLCanvasElement, scene:
   const occupied = new Set(seated.map((character) => character.seat));
   const isSelected = (character: Character) => options.openSessionIds.includes(character.person.sessionId);
   const isGhost = (character: Character) => options.ghostIds.has(character.person.sessionId);
-  const ghostly = (character: Character, paint: (on: Context) => void) => (on: Context) => {
-    if (!isGhost(character)) return paint(on);
-    on.filter = GHOST_FILTER;
+  const ghostly = (character: Character, paint: (on: Context, ghost: boolean) => void) => (on: Context) => {
+    if (!isGhost(character)) return paint(on, false);
     on.globalAlpha = GHOST_ALPHA;
-    paint(on);
-    on.filter = 'none';
+    paint(on, true);
     on.globalAlpha = 1;
   };
   const layers: Layer[] = [];
@@ -846,7 +844,7 @@ export function paintFrame(context: Context, backdrop: HTMLCanvasElement, scene:
     if (character === scene.carried) continue;
     const pose = poseFor(character);
     const lift = character.phase === 'seated' ? scene.floor.seatLift(character.seat) : 0;
-    layers.push({ depth: depthOf(character.position), paint: ghostly(character, (on) => paintPerson(on, sprites, character.person.id, character, pose, isSelected(character), lift)) });
+    layers.push({ depth: depthOf(character.position), paint: ghostly(character, (on, ghost) => paintPerson(on, sprites, character.person.id, character, pose, isSelected(character), lift, true, ghost)) });
   }
   // the keys of a desk's laptop that show, right of its lid, where the visible hand of whoever types there rests
   for (const piece of layout.furniture) {
@@ -857,7 +855,7 @@ export function paintFrame(context: Context, backdrop: HTMLCanvasElement, scene:
     if (pose.gesture !== 'typing' || pose.direction !== 'down-left') continue;
     const feet = raise(toScreen(typist.position), scene.floor.seatLift(typist.seat));
     const hand = raise(toScreen({ x: piece.x + 0.96, y: piece.y + 0.22 }), 12 * ART_SCALE);
-    layers.push({ depth: furnitureDepth(piece) + 0.01, paint: ghostly(typist, (on) => sprites.drawTypingHand(on, typist.person.id, feet, hand, pose.step)) });
+    layers.push({ depth: furnitureDepth(piece) + 0.01, paint: ghostly(typist, (on, ghost) => sprites.drawTypingHand(on, typist.person.id, feet, hand, pose.step, ghost)) });
   }
   // those still outside, behind the first of two, are not in the room yet
   const visitors = [...(scene.visits?.visitors.values() ?? [])].filter((visitor) => visitor.outside <= 0);

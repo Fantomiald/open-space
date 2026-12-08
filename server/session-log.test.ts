@@ -37,4 +37,36 @@ describe('SessionLog', () => {
     assert.ok(truncated);
     rmSync(base, { recursive: true, force: true });
   });
+
+  it('once released keeps only what people said in memory, and reads the rest again from the file when asked', async () => {
+    const base = mkdtempSync(path.join(os.tmpdir(), 'office-log-'));
+    const file = path.join(base, 's.jsonl');
+    const log = new SessionLog(file, () => {});
+    log.append(1, { k: 'start', text: 'hello' });
+    log.append(2, { k: 'state', state: 'work' });
+    log.append(3, { k: 'say', who: 'chef', text: 'done' });
+    await log.close();
+    log.release();
+    log.append(4, { k: 'state', state: 'closed' });
+    assert.deepEqual(log.inMemory.map((event) => event.ev.k), ['start', 'say', 'state']);
+    assert.equal(log.since(0).truncated, true);
+    assert.deepEqual(log.since(3).events.map((event) => event.seq), [4], 'what came after is still in memory');
+    const { events, truncated } = await log.read(0);
+    assert.deepEqual(events.map((event) => event.seq), [1, 2, 3, 4]);
+    assert.equal(truncated, false);
+    assert.equal(log.lastSeq, 4);
+    await log.close();
+    rmSync(base, { recursive: true, force: true });
+  });
+
+  it('keeps in memory on release what is not written yet', async () => {
+    const base = mkdtempSync(path.join(os.tmpdir(), 'office-log-'));
+    const log = new SessionLog(path.join(base, 's.jsonl'), () => {});
+    log.append(1, { k: 'state', state: 'work' });
+    log.release();
+    assert.deepEqual(log.inMemory.map((event) => event.seq), [1]);
+    assert.deepEqual((await log.read(0)).events.map((event) => event.seq), [1]);
+    await log.close();
+    rmSync(base, { recursive: true, force: true });
+  });
 });

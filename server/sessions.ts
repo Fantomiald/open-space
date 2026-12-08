@@ -9,8 +9,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { ACCOUNT_ID, DEFAULT_PERMISSION_MODE, EFFORTS, MAIN_ACCOUNT, isPermissionMode, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type TuneChange } from '../shared/protocol.ts';
 import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, RUN_ENDS, TRIGGER_ID, type TriggerRestrict, type TriggerTag } from '../shared/triggers.ts';
-import { attachmentsFolder, bundlePage, copyAttachment, saveAttachment, sweepAttachments } from './attachments.ts';
-import { sweepUploads, uploadPath, uploadsFolder } from './uploads.ts';
+import { ATTACHMENT_PATTERN, attachmentsFolder, bundlePage, copyAttachment, namedInLogs, saveAttachment, sweepAttachments } from './attachments.ts';
+import { sweepUploads, UPLOAD_PATTERN, uploadPath, uploadsFolder } from './uploads.ts';
 import { modsFolder } from './mods.ts';
 import { ConversationTags } from './conversation-tags.ts';
 import { TrustedFolders, folderCode, runsCode, trustedInClaudeCode } from './trust.ts';
@@ -48,6 +48,9 @@ import {
 
 const STATES: ReadonlySet<string> = new Set(['starting', 'work', 'perm', 'wait', 'done', 'closed', 'error']);
 const SAVE_DELAY_MS = 500;
+const GIT_READS_AT_ONCE = 2;
+const LOG_RELEASE_EVERY_MS = 60_000;
+const LOG_IDLE_MS = 10 * 60_000;
 /** A session paused by the usage limit resumes this long after the reset, for claude.ai to have reset it too. */
 const LIMIT_RESUME_DELAY_MS = 60_000;
 /** The longest delay setTimeout keeps (2^31 - 1 ms): a later reset is looked at again after it. */
@@ -153,6 +156,9 @@ export class SessionManager {
   /** an idle compaction failed (the session limit, most often): none is tried again until a turn ends well */
   private idleCompactPaused = false;
   private saveTimer: NodeJS.Timeout | null = null;
+  private sweeping = false;
+  private releaseTimer: NodeJS.Timeout | null = null;
+  private sweepAgain = false;
   /** wakes the sessions the usage limit paused, a minute after the nearest reset */
   private limitTimer: NodeJS.Timeout | null = null;
   /** set by shutdown(): no new process may start after it */
@@ -200,13 +206,16 @@ export class SessionManager {
       const log = await this.openLog(info.id);
       const session = this.createSession(info, log);
       session.markInterrupted();
+      if (session.snapshot().state === 'closed') log.release();
       this.logs.set(info.id, log);
       this.sessions.set(info.id, session);
     }
+    this.releaseTimer = setInterval(() => this.releaseIdleLogs(), LOG_RELEASE_EVERY_MS);
+    this.releaseTimer.unref();
     this.save();
     this.sweep();
     await this.checkWorktrees();
-    for (const id of this.sessions.keys()) void this.refreshGit(id);
+    void this.refreshOpenGit();
     void this.fillContexts();
     void this.probeAll();
     // Remote Control was on when the server stopped: back on, on the same session of claude.ai
@@ -407,11 +416,24 @@ export class SessionManager {
 
   /** Removes in the background the threads of sessions switched off too long ago, then the stored pictures and files no thread names any more (see sweepAttachments). */
   private sweep() {
-    this.dropOldThreads()
-      .catch((error) => this.deps.log('cannot drop the old threads', error))
-      .then(() => sweepAttachments(attachmentsFolder(this.deps.config.dataDir), this.logsDir, this.now(), this.chromePictures()))
+    if (this.sweeping) { this.sweepAgain = true; return; }
+    this.sweeping = true;
+    this.sweepOnce()
+      .catch((error) => this.deps.log('cannot sweep the attachments', error))
+      .finally(() => {
+        this.sweeping = false;
+        if (!this.sweepAgain) return;
+        this.sweepAgain = false;
+        this.sweep();
+      });
+  }
+
+  private async sweepOnce() {
+    await this.dropOldThreads().catch((error) => this.deps.log('cannot drop the old threads', error));
+    const [pictures, uploads] = await namedInLogs(this.logsDir, [ATTACHMENT_PATTERN, UPLOAD_PATTERN]);
+    await sweepAttachments(attachmentsFolder(this.deps.config.dataDir), pictures, this.now(), this.chromePictures())
       .catch((error) => this.deps.log('cannot sweep the attachments', error));
-    sweepUploads(uploadsFolder(this.deps.config.dataDir), this.logsDir, this.now())
+    await sweepUploads(uploadsFolder(this.deps.config.dataDir), uploads, this.now())
       .catch((error) => this.deps.log('cannot sweep the uploads', error));
   }
 
@@ -640,12 +662,12 @@ export class SessionManager {
   }
 
   /** The Claude Code conversations of an allowed folder that are not open here yet; with `query`, those that contain its words. */
-  async conversations(directory: string, query?: string): Promise<Conversation[]> {
+  async conversations(directory: string, query?: string, signal?: AbortSignal): Promise<Conversation[]> {
     const cwd = resolveAllowedDirectory(directory, this.roots());
     if (!cwd) throw new Error(st.sessions.outsideRoots);
     const open = new Set([...this.sessions.values()].map((session) => session.conversationId));
     const [found, archived] = await Promise.all([
-      query ? searchConversations(cwd, query, open, this.deps.home, this.conversationTags.all()) : listConversations(cwd, open, this.deps.home),
+      query ? searchConversations(cwd, query, open, this.deps.home, this.conversationTags.all(), { signal }) : listConversations(cwd, open, this.deps.home),
       desktopArchived(this.deps.home).catch(() => new Set<string>()),
     ]);
     return found.map((conversation) => {
@@ -704,9 +726,25 @@ export class SessionManager {
     return this.logs.get(id)?.since(after) ?? { events: [], truncated: false };
   }
 
+  async readLog(id: string, after: number): Promise<{ events: LoggedEvent[]; truncated: boolean }> {
+    return await this.logs.get(id)?.read(after, this.now()) ?? { events: [], truncated: false };
+  }
+
+  lastSaid(id: string): string {
+    const said = this.logs.get(id)?.inMemory.findLast(({ ev }) => ev.k === 'say');
+    return said?.ev.k === 'say' ? said.ev.text : '';
+  }
+
+  private releaseIdleLogs() {
+    const now = this.now();
+    for (const [id, log] of this.logs) {
+      if (this.sessions.get(id)?.snapshot().state === 'closed' && now - log.usedAt > LOG_IDLE_MS) log.release();
+    }
+  }
+
   /** The threads of every session (what is in memory) searched for `query`. */
   search(query: string): SearchHit[] {
-    return searchSessions([...this.logs].map(([id, log]): [string, LoggedEvent[]] => [id, log.since(0).events]), query);
+    return searchSessions([...this.logs].map(([id, log]): [string, readonly LoggedEvent[]] => [id, log.inMemory]), query);
   }
 
   // ── commands ──
@@ -1026,10 +1064,31 @@ export class SessionManager {
   private async refreshGit(id: string) {
     const info = this.sessions.get(id)?.snapshot();
     if (!info || info.untrusted) return;
-    const read = (this.gitReads.get(id) ?? 0) + 1;
-    this.gitReads.set(id, read);
-    const git = await (this.deps.readGit ?? readGitPending)(info.cwd);
-    if (this.gitReads.get(id) === read) this.sessions.get(id)?.setGit(git);
+    await this.readGitFor(info.cwd, [id]);
+  }
+
+  private async readGitFor(cwd: string, ids: readonly string[]) {
+    const reads = ids.map((id) => {
+      const read = (this.gitReads.get(id) ?? 0) + 1;
+      this.gitReads.set(id, read);
+      return read;
+    });
+    const git = await (this.deps.readGit ?? readGitPending)(cwd);
+    for (const [index, id] of ids.entries()) if (this.gitReads.get(id) === reads[index]) this.sessions.get(id)?.setGit(git);
+  }
+
+  private async refreshOpenGit() {
+    const folders = new Map<string, string[]>();
+    for (const [id, session] of this.sessions) {
+      const info = session.snapshot();
+      if (info.untrusted || info.state === 'closed') continue;
+      folders.set(info.cwd, [...folders.get(info.cwd) ?? [], id]);
+    }
+    const queue = [...folders];
+    const work = async () => {
+      for (let next = queue.shift(); next; next = queue.shift()) await this.readGitFor(next[0], next[1]);
+    };
+    await Promise.all(Array.from({ length: GIT_READS_AT_ONCE }, work));
   }
 
   private isBusy(info: SessionInfo) { return info.state === 'starting' || info.state === 'work' || info.state === 'perm' || !!info.background; }
@@ -1442,6 +1501,8 @@ export class SessionManager {
     this.saveTimer = null;
     if (this.limitTimer) clearTimeout(this.limitTimer);
     this.limitTimer = null;
+    if (this.releaseTimer) clearInterval(this.releaseTimer);
+    this.releaseTimer = null;
     await Promise.all([...this.sessions.values()].map((session) => session.shutdown()));
     await this.saveNow();
     await Promise.all([...this.logs.values()].map((log) => log.close()));

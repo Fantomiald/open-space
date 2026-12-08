@@ -36,6 +36,7 @@ import { dressRoom, themedLighting } from './themes/index.ts';
 import { SERVERS } from './themes/servers.ts';
 import { robotHead, robotLook, withRobots, type RobotLook } from './robot.ts';
 import { pixelFurniture } from './pixel-furniture.ts';
+import { onTick } from './tick.ts';
 import { PLAYER_ID, Scene, selfName, type Character } from './scene.ts';
 import type { Pose } from './sprites.ts';
 import { modsNews, showsMetricsBadge } from './metrics.ts';
@@ -44,7 +45,7 @@ import { ArrangeHint } from './ArrangeHint.tsx';
 import { boardContent } from './whiteboard.ts';
 import { advanceTrip, exitsOf, through } from './pet-trip.ts';
 
-const FRAME_MS = 1000 / 15;
+const LOOKS_KEPT = 500;
 
 /** `scale`: CSS pixels per canvas pixel. `offset`: how much of the canvas is cropped on the left (narrow screens zoom in). */
 interface StageLayout { width: number; scale: number; offset: number }
@@ -164,13 +165,24 @@ export function RoomView({ room, day }: { room: RoomKind; day: FestivalDay }) {
   const hint = useRef<HTMLDivElement>(null);
   const [hintText, setHintText] = useState<string | null>(null);
   // the user wears their own look; a session, sub-agent or visitor named like a crew member wears that member's look
-  const lookFor = useMemo(() => (personId: string): Look => {
-    if (personId === PLAYER_ID) return crewRef.current.find((member) => member.self)?.look ?? DEFAULT_LOOK;
-    // an automaton, and the runs it started (their faces on its tag): never a look of the crew
-    if (runOfPerson(personId)) return AUTOMATON_LOOK;
-    const name = scene.nameOf(personId);
-    const member = crewRef.current.find((candidate) => !candidate.self && candidate.name === name);
-    return member ? member.look ?? DEFAULT_LOOK : lookOfStranger(personId);
+  const lookFor = useMemo(() => {
+    let looks = { crew: crewRef.current, byPerson: new Map<string, { name: string; look: Look }>() };
+    const find = (personId: string, name: string): Look => {
+      if (personId === PLAYER_ID) return crewRef.current.find((member) => member.self)?.look ?? DEFAULT_LOOK;
+      // an automaton, and the runs it started (their faces on its tag): never a look of the crew
+      if (runOfPerson(personId)) return AUTOMATON_LOOK;
+      const member = crewRef.current.find((candidate) => !candidate.self && candidate.name === name);
+      return member ? member.look ?? DEFAULT_LOOK : lookOfStranger(personId);
+    };
+    return (personId: string): Look => {
+      if (looks.crew !== crewRef.current || looks.byPerson.size > LOOKS_KEPT) looks = { crew: crewRef.current, byPerson: new Map() };
+      const name = personId === PLAYER_ID ? '' : scene.nameOf(personId);
+      const known = looks.byPerson.get(personId);
+      if (known?.name === name) return known.look;
+      const look = find(personId, name);
+      looks.byPerson.set(personId, { name, look });
+      return look;
+    };
   }, [scene]);
   // what the festival puts on everyone (a sub-agent's head, in a tag, is drawn without it)
   // the automatons are robots of their role (robot.ts), everyone else a chibi in the festival's outfit
@@ -212,7 +224,7 @@ export function RoomView({ room, day }: { room: RoomKind; day: FestivalDay }) {
     context.imageSmoothingEnabled = false;
     const backdrop = paintBackdrop(floor.layout, festival, decorOf(room), guests);
     const dozing = room === 'lounge';
-    let timer: number | undefined;
+    let stopTicking: (() => void) | undefined;
     let last = 0;
     const frame = () => {
       const now = performance.now();
@@ -232,12 +244,12 @@ export function RoomView({ room, day }: { room: RoomKind; day: FestivalDay }) {
       if (scene.playerTeleported) { scene.playerTeleported = false; useSessions.getState().teleport(room === 'office' ? 'automates' : 'salle'); }
     };
     const start = () => {
-      if (timer !== undefined || document.hidden) return;
+      if (stopTicking || document.hidden) return;
       last = performance.now();
       frame();
-      timer = window.setInterval(frame, FRAME_MS);
+      stopTicking = onTick(frame);
     };
-    const stop = () => { window.clearInterval(timer); timer = undefined; };
+    const stop = () => { stopTicking?.(); stopTicking = undefined; };
     const onVisibility = () => (document.hidden ? stop() : start());
     document.addEventListener('visibilitychange', onVisibility);
     void document.fonts.load(TAG_FONT);

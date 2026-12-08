@@ -4,7 +4,7 @@ import { JOBS, type Job } from '../../shared/jobs.ts';
 import { BEARD_STYLES, BOTTOMS, EYES, GEAR, GEAR_SLOTS, HAIR_STYLES, HATS, SHOES, TOPS, isCostumePiece, randomLook, type GearSlot, type Look } from '../../shared/look.ts';
 import type { CrewMember } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
-import { GEAR_PARTS, HAT_ROWS, chibiHead, chibiPiece, chibiSprite, type BodyPart } from '../room/chibi.ts';
+import { GEAR_PARTS, HAT_ROWS, chibiHead, chibiPiece, chibiSprite, forgetPieces, type BodyPart } from '../room/chibi.ts';
 import type { Pose } from '../room/sprites.ts';
 import { FIXED_COLOUR } from '../room/wardrobe.ts';
 import { useSessions } from '../state/sessions.ts';
@@ -207,6 +207,7 @@ export function LookEditor({ look, onLook, name, onName, birthday, onBirthday, j
 }) {
   const [direction, setDirection] = useState(0);
   const [tab, setTab] = useState<Tab>('face');
+  useEffect(() => forgetPieces, []);
   const words = t.settings.look;
   const labels = words.options;
   const change = (part: Partial<Look>) => onLook({ ...look, ...part });

@@ -34,7 +34,7 @@ import { chime, errorChime, sampleChime } from '../lib/chime.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { keepDrafts, writeDraft } from './drafts.ts';
 import { language as initialLanguage, setLanguage } from '../i18n/index.ts';
-import { appendLive, mergeLog } from './log.ts';
+import { appendLive, mergeLog, releaseLogs } from './log.ts';
 import { addTo, fitColumns, FOCUS_TILING, maxColumns, moveIn, nextFocus, removeFrom, replaceIn, ROOM_TILING, type Columns, type DropSlot } from './stack.ts';
 import { afterEvent, withPartial, type Partials } from './partials.ts';
 import { keepSizes, sanitizeWindows, withoutWindow, type Arrangement, type FreeLayout, type GridSizes, type WindowsPreference } from './windows.ts';
@@ -204,6 +204,7 @@ export interface CommandPostState {
   logs: Record<string, LoggedEvent[]>;
   /** sessions whose log answer has arrived (before that the log is empty because unknown, not because empty) */
   logLoaded: Record<string, boolean>;
+  closedLogIds: string[];
   /** the messages still being written, in every session */
   partials: Partials;
   /** each session's side question (/btw) and its answer, while it is shown */
@@ -539,6 +540,7 @@ export const useSessions = create<CommandPostState>((set, get) => ({
   sessions: {},
   logs: {},
   logLoaded: {},
+  closedLogIds: [],
   partials: {},
   asides: {},
   commands: [],
@@ -673,7 +675,8 @@ export const useSessions = create<CommandPostState>((set, get) => ({
       case 'trustNeeded': if (lastCreate) set({ trustRequest: { cwd: message.cwd, code: message.code, options: lastCreate } }); break;
       case 'forgotten': {
         const { [message.sessionId]: _removed, ...sessions } = s.sessions;
-        const { [message.sessionId]: _log, ...logs } = s.logs;
+        const gone = message.sessionId;
+        const without = <T>(record: Readonly<Record<string, T>>) => Object.fromEntries(Object.entries(record).filter(([id]) => id !== gone)) as Record<string, T>;
         const { [message.sessionId]: _seen, ...seen } = s.seen;
         writePreference('seen', seen);
         if (s.branchSnoozes[message.sessionId]) {
@@ -683,7 +686,12 @@ export const useSessions = create<CommandPostState>((set, get) => ({
         }
         writeDraft(message.sessionId, '');
         if (s.openIds.includes(message.sessionId)) get().closeOpen(message.sessionId);
-        set({ sessions, logs, seen, free: withoutWindow(get().free, message.sessionId) });
+        const after = get();
+        set({
+          sessions, seen, free: withoutWindow(after.free, gone),
+          logs: without(after.logs), logLoaded: without(after.logLoaded), closedLogIds: after.closedLogIds.filter((id) => id !== gone),
+          changes: without(after.changes), inspections: without(after.inspections), partials: without(after.partials), asides: without(after.asides),
+        });
         writeWindows(get());
         break;
       }
@@ -890,6 +898,12 @@ export const useSessions = create<CommandPostState>((set, get) => ({
     writeLayout(columns, get().selectedId);
     writeWindows(get());
     for (const sessionId of openIds) get().follow(sessionId);
+    const s = get();
+    const kept = s.selectedId ? [...openIds, s.selectedId] : openIds;
+    const followed = releaseLogs({ logs: s.logs, logLoaded: s.logLoaded, closedLogIds: s.closedLogIds }, kept);
+    const staleChanges = Object.keys(s.changes).some((id) => !kept.includes(id));
+    if (followed.logs === s.logs && followed.logLoaded === s.logLoaded && followed.closedLogIds === s.closedLogIds && !staleChanges) return;
+    set({ ...followed, changes: staleChanges ? Object.fromEntries(Object.entries(s.changes).filter(([id]) => kept.includes(id))) : s.changes });
   },
 
   moveWindow: (id, to) => {
@@ -1139,7 +1153,7 @@ export const useSessions = create<CommandPostState>((set, get) => ({
   openBoard: (open) => set({ boardOpen: open, ...(open ? {} : { lastNote: null }) }),
   openAutomata: (open, runId = null, agent = null, fresh = false) => {
     // a thread is read again each time it is shown: what was kept may have missed events while the page was away
-    set((state) => ({ automataOpen: open, automataFresh: open && fresh, automatonId: open ? runId : null, automatonAgent: open && runId ? agent : null, automatonLogs: runId ? Object.fromEntries(Object.entries(state.automatonLogs).filter(([id]) => id !== runId)) : state.automatonLogs }));
+    set((state) => ({ automataOpen: open, automataFresh: open && fresh, automatonId: open ? runId : null, automatonAgent: open && runId ? agent : null, automatonLogs: !open ? {} : runId ? Object.fromEntries(Object.entries(state.automatonLogs).filter(([id]) => id !== runId)) : state.automatonLogs }));
     if (open && runId && can(get().scope, 'automatonLog')) get().send({ t: 'automatonLog', runId });
   },
   saveTrigger: (id, trigger) => {
