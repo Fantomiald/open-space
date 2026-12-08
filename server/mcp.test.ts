@@ -234,7 +234,7 @@ describe('the open-space MCP server', () => {
 
   it('lets a session set what a trigger\'s runs start without, since it only takes away', async () => {
     const { api, triggers } = fakeApi();
-    const restrict = { plugins: ['*'], mcpServers: ['github'], claudeMd: ['/tmp/work/CLAUDE.md'], autoMemoryOff: true };
+    const restrict = { plugins: ['*'], mcpServers: ['github'], claudeMd: ['/tmp/work/CLAUDE.md'], skills: ['deploy'], autoMemoryOff: true };
     assert.equal((await tool(api, 'create_trigger', { name: 'Lean', prompt: 'Go', kind: 'cron', restrict }, S1)).isError, false);
     assert.deepEqual(triggers[0].restrict, restrict);
     assert.equal((await tool(api, 'update_trigger', { id: triggers[0].id, restrict: { mcpServers: [] } }, S1)).isError, false);
