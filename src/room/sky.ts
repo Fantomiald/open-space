@@ -169,3 +169,12 @@ function paintFireworks(context: Context, width: number, height: number, seconds
   }
   context.globalAlpha = 1;
 }
+
+const FROST_TOLERANCE = 4;
+
+export function frostChanged(shown: Uint8ClampedArray | null, next: Uint8ClampedArray): boolean {
+  if (!shown || shown.length !== next.length) return true;
+  let total = 0;
+  for (let i = 0; i < next.length; i += 4) total += Math.abs(next[i] - shown[i]) + Math.abs(next[i + 1] - shown[i + 1]) + Math.abs(next[i + 2] - shown[i + 2]);
+  return total / ((next.length / 4) * 3) >= FROST_TOLERANCE;
+}

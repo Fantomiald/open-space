@@ -6,6 +6,7 @@
 import { PEOPLE_INK as INK, ROBOT_ACCENTS, ROBOT_METAL as M } from '../design/people-palette.ts';
 import { ART_SCALE, artCanvas, outline, tones } from './pixel-art.ts';
 import { hash, type Pose, type SpriteSource } from './sprites.ts';
+import { ghostOf } from './ghost.ts';
 
 /** How a robot looks: its accent, and whether it is a lead, a run the orchestrator launched (taller, crowned). */
 export interface RobotLook { accent: string; lead: boolean }
@@ -158,18 +159,19 @@ export function withRobots(people: SpriteSource, lookOf: (personId: string) => R
       const robot = robotOf(personId);
       return robot ? robotHeight(robot) : people.height(pose, personId);
     },
-    draw(context, personId, pose, x, y) {
+    draw(context, personId, pose, x, y, ghost = false) {
       const robot = robotOf(personId);
-      if (!robot) return people.draw(context, personId, pose, x, y);
-      const sprite = robotSprite(robot, pose);
+      if (!robot) return people.draw(context, personId, pose, x, y, ghost);
+      const own = robotSprite(robot, pose);
+      const sprite = ghost ? ghostOf(own) : own;
       const previous = context.imageSmoothingEnabled;
       context.imageSmoothingEnabled = false;
       context.drawImage(sprite, Math.round(x - FEET.x * ART_SCALE), Math.round(y - FEET.y * ART_SCALE), sprite.width * ART_SCALE, sprite.height * ART_SCALE);
       context.imageSmoothingEnabled = previous;
     },
     // a robot never sits at a desk: no hand on the keys
-    drawTypingHand(context, personId, feet, hand, step) {
-      if (!robotOf(personId)) people.drawTypingHand(context, personId, feet, hand, step);
+    drawTypingHand(context, personId, feet, hand, step, ghost = false) {
+      if (!robotOf(personId)) people.drawTypingHand(context, personId, feet, hand, step, ghost);
     },
     drawHead(context, personId, x, y, size) {
       const robot = robotOf(personId);

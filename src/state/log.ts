@@ -3,6 +3,7 @@ import type { LoggedEvent } from '../../shared/protocol.ts';
 
 /** Events kept per followed session (older ones stay on the server). */
 export const CLIENT_LOG_LIMIT = 3000;
+export const KEPT_CLOSED_LOGS = 3;
 
 /** Adds events the log does not have yet (those after its last sequence number), in order. */
 export function mergeLog(current: readonly LoggedEvent[], incoming: readonly LoggedEvent[]): LoggedEvent[] {
@@ -19,5 +20,28 @@ export function appendLive(current: readonly LoggedEvent[], event: LoggedEvent):
   const lastSeq = current.at(-1)?.seq ?? 0;
   if (event.seq <= lastSeq) return { kind: 'duplicate' };
   if (event.seq !== lastSeq + 1) return { kind: 'gap', after: lastSeq };
-  return { kind: 'appended', log: mergeLog(current, [event]) };
+  const kept = current.length >= CLIENT_LOG_LIMIT ? current.slice(current.length - CLIENT_LOG_LIMIT + 1) : current.slice();
+  kept.push(event);
+  return { kind: 'appended', log: kept };
+}
+
+export interface FollowedLogs {
+  logs: Record<string, LoggedEvent[]>;
+  logLoaded: Record<string, boolean>;
+  closedLogIds: string[];
+}
+
+export function releaseLogs(followed: FollowedLogs, openIds: readonly string[]): FollowedLogs {
+  const open = new Set(openIds);
+  const closedNow = Object.keys(followed.logs).filter((id) => !open.has(id) && !followed.closedLogIds.includes(id));
+  const closedLogIds = [...followed.closedLogIds, ...closedNow].filter((id) => !open.has(id) && id in followed.logs).slice(-KEPT_CLOSED_LOGS);
+  const kept = (id: string) => open.has(id) || closedLogIds.includes(id);
+  const released = Object.keys(followed.logs).some((id) => !kept(id)) || Object.keys(followed.logLoaded).some((id) => !kept(id));
+  const sameClosed = closedLogIds.length === followed.closedLogIds.length && closedLogIds.every((id, index) => id === followed.closedLogIds[index]);
+  if (!released && sameClosed) return followed;
+  return {
+    logs: Object.fromEntries(Object.entries(followed.logs).filter(([id]) => kept(id))),
+    logLoaded: Object.fromEntries(Object.entries(followed.logLoaded).filter(([id]) => kept(id))),
+    closedLogIds,
+  };
 }

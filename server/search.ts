@@ -17,7 +17,7 @@ function wording(event: LoggedEvent['ev']): { who: SearchHit['who']; text: strin
 }
 
 /** Every word of `query` in a message, newest first: at most 4 hits per session and `limit` in all. */
-export function searchSessions(logs: Iterable<[string, LoggedEvent[]]>, query: string, limit = 60): SearchHit[] {
+export function searchSessions(logs: Iterable<[string, readonly LoggedEvent[]]>, query: string, limit = 60): SearchHit[] {
   if (foldQuery(query).length < MIN_QUERY) return [];
   const hits: SearchHit[] = [];
   for (const [sessionId, events] of logs) {

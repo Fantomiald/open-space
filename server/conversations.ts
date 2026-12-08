@@ -21,6 +21,7 @@ const HEAD_BYTES = 192 * 1024;
 const TAIL_BYTES = 768 * 1024;
 const LIST_LIMIT = 40;
 const TEXT_MAX = 2000;
+const SEARCH_BYTES = 1024 * 1024 * 1024;
 
 /** A folder's key in ~/.claude/projects: its path with every character but letters and digits turned into "-". */
 export const projectKey = (cwd: string) => cwd.replace(/[^a-zA-Z0-9]/g, '-');
@@ -210,12 +211,14 @@ function bytePatterns(query: string): RegExp[] {
   }).join(''), 'i'));
 }
 
+interface SearchLimits { signal?: AbortSignal; bytesLeft: number }
+
 /**
  * The last message (the user's or Claude's) of a file that holds every word of `query`, read in pieces: a file can be
  * larger than the longest string Node allows (550 MB seen), and a piece without the first word is passed over without
  * being split. Only the last match is kept: a common word matches most of a file.
  */
-async function lastMatchingMessage(file: string, patterns: RegExp[], query: string): Promise<string> {
+async function lastMatchingMessage(file: string, patterns: RegExp[], query: string, search: SearchLimits): Promise<string> {
   let found = '';
   const check = (line: string) => {
     if (!patterns.every((pattern) => pattern.test(line))) return;
@@ -226,6 +229,8 @@ async function lastMatchingMessage(file: string, patterns: RegExp[], query: stri
   };
   let rest = '';
   for await (const piece of createReadStream(file, { encoding: 'latin1', highWaterMark: 16 * 1024 * 1024 })) {
+    if (search.signal?.aborted || search.bytesLeft <= 0) return found;
+    search.bytesLeft -= piece.length;
     const text = rest + piece;
     const cut = text.lastIndexOf('\n');
     rest = text.slice(cut + 1);
@@ -240,12 +245,14 @@ async function lastMatchingMessage(file: string, patterns: RegExp[], query: stri
  * The folder's conversations with a message (the user's or Claude's) that holds every word of `query`, most recent
  * first, each with its latest such message; before them, those whose `tags` (kept when their session left) hold them all.
  */
-export async function searchConversations(cwd: string, query: string, exclude: ReadonlySet<string>, home = os.homedir(), tags: ReadonlyMap<string, readonly string[]> = new Map()): Promise<Conversation[]> {
+export async function searchConversations(cwd: string, query: string, exclude: ReadonlySet<string>, home = os.homedir(), tags: ReadonlyMap<string, readonly string[]> = new Map(), { signal, bytes = SEARCH_BYTES }: { signal?: AbortSignal; bytes?: number } = {}): Promise<Conversation[]> {
   const patterns = bytePatterns(query);
   if (!patterns.length) return [];
+  const search: SearchLimits = { signal, bytesLeft: bytes };
   const tagged: Conversation[] = [];
   const conversations: Conversation[] = [];
   for (const { id, file, updatedAt, worktree } of await conversationFiles(cwd, exclude, home)) {
+    signal?.throwIfAborted();
     if (tagged.length + conversations.length >= LIST_LIMIT) break;
     try {
       if (matchesAll((tags.get(id) ?? []).join(' '), query)) {
@@ -253,12 +260,14 @@ export async function searchConversations(cwd: string, query: string, exclude: R
         if (conversation) tagged.push(conversation);
         continue;
       }
-      const found = await lastMatchingMessage(file, patterns, query);
+      if (search.bytesLeft <= 0) continue;
+      const found = await lastMatchingMessage(file, patterns, query, search);
       const match = found && snippetOf(found, query);
       const conversation = match && await describe(id, file, updatedAt, worktree);
       if (conversation) conversations.push({ ...conversation, match });
     } catch { /* unreadable: skipped */ }
   }
+  signal?.throwIfAborted();
   return [...tagged, ...conversations];
 }
 

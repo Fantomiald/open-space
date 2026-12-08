@@ -6,7 +6,6 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { namedInLogs } from './attachments.ts';
 
 /** A file the user sends, up to this size. */
 export const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
@@ -49,11 +48,12 @@ export function uploadPath(folder: string, id: string): string | null {
 /** An upload this recent is kept even when no log names it: it may still be waiting in a field, or in a queue. */
 export const UPLOAD_GRACE_MS = 24 * 60 * 60 * 1000;
 
+export const UPLOAD_PATTERN = /[0-9a-f]{16}(?=\/)/g;
+
 /** Removes the uploaded files no session log names any more (see sweepAttachments); returns how many folders went. */
-export async function sweepUploads(folder: string, logsDir: string, now = Date.now()): Promise<number> {
+export async function sweepUploads(folder: string, named: ReadonlySet<string>, now = Date.now()): Promise<number> {
   const stored = (await readdir(folder).catch(() => [] as string[])).filter((name) => /^[0-9a-f]{16}$/.test(name));
   if (!stored.length) return 0;
-  const named = await namedInLogs(logsDir, /[0-9a-f]{16}(?=\/)/g);
   let removed = 0;
   for (const name of stored.filter((candidate) => !named.has(candidate))) {
     const directory = path.join(folder, name);
