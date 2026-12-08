@@ -187,13 +187,14 @@ describe('a trigger\'s restrictions', () => {
   const settingsOf = (args: string[]) => JSON.parse(args[args.indexOf('--settings') + 1]);
 
   it('merges what they turn off into the --settings Open Space already gives, keeping its keys', () => {
-    const restrict = { plugins: ['*', 'review@market', 'extra@market'], mcpServers: ['github', 'plugin:ecc:chrome-devtools'], claudeMd: ['/tmp/work/CLAUDE.md', '/tmp/notes/**'], autoMemoryOff: true };
+    const restrict = { plugins: ['*', 'review@market', 'extra@market'], mcpServers: ['github', 'plugin:ecc:chrome-devtools'], claudeMd: ['/tmp/work/CLAUDE.md', '/tmp/notes/**'], skills: ['deploy', 'anthropic-skills:pdf'], autoMemoryOff: true };
     const args = buildClaudeArgs({ ...base, home, settings: { autoCompactEnabled: false }, fastMode: true, openSpaceMcp: '{"mcpServers":{"open-space":{}}}', restrict });
     assert.deepEqual(settingsOf(args), {
       autoCompactEnabled: false,
       enabledPlugins: { 'docs@market': false, 'review@market': false, 'extra@market': false },
       deniedMcpServers: [{ serverName: 'github' }, { serverName: 'plugin:ecc:chrome-devtools' }],
       claudeMdExcludes: ['/tmp/work/CLAUDE.md', '/tmp/notes/**'],
+      skillOverrides: { deploy: 'off', 'anthropic-skills:pdf': 'off' },
       autoMemoryEnabled: false,
       permissions: { ask: ['mcp__open-space__switch_browser'] },
       fastMode: true,

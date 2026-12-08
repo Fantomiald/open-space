@@ -62,6 +62,7 @@ export const automata: Dictionary['automata'] = {
       pluginsOff: 'Plugins off', pluginsOffHint: 'Its runs start without them, and load less. One name@marketplace per line, or * for every plugin on in your Claude Code settings.',
       serversOff: 'MCP servers off', serversOffHint: 'One server name per line. Open Space’s own servers stay on.',
       claudeMdOff: 'CLAUDE.md not loaded', claudeMdOffHint: 'One absolute path or glob per line: instructions its runs do not need.',
+      skillsOff: 'Skills off', skillsOffHint: 'Its runs are not shown them, and start lighter. One skill name per line, as in /skills; a plugin’s skills go off with the plugin. Leave workflow-authoring on: off, its text moves into the Workflow tool and weighs more.',
       memoryOff: 'Auto memory off', memoryOffHint: 'Its runs start without Claude Code’s auto memory.',
       browser: 'Browser for your accounts', browserHint: 'Where its runs go to your signed-in accounts. “My Chrome” goes through the Claude in Chrome extension: Chrome must be open when the run starts.', browserDefault: (label: string) => `As in the settings (${label})`, browsers: { shared: 'Shared browser', chrome: 'My Chrome' },
       accountHint: 'The Claude account its runs use.', accountDefault: 'As in the settings (Settings > Accounts)',
