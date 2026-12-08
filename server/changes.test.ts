@@ -84,4 +84,23 @@ describe('changes', () => {
     assert.match(changes.files[3].patch, /^@@ .* @@\n one\n-two\n\+TWO\n\+three\n$/);
     assert.deepEqual({ added: changes.added, removed: changes.removed, touched: changes.touched }, { added: 4, removed: 2, touched: 6 });
   });
+
+  it('counts every line of a long new file but sends only its start, and does not read a very large one', async () => {
+    const home = path.join(base, 'home-long');
+    const repo = path.join(base, 'repo-long');
+    mkdirSync(repo, { recursive: true });
+    execFileSync('git', ['init', '-q'], { cwd: repo });
+    writeFileSync(path.join(repo, 'long.txt'), `${Array.from({ length: 30_000 }, (_, index) => `line ${index}`).join('\n')}\n`);
+    writeFileSync(path.join(repo, 'huge.log'), Buffer.alloc(5 * 1024 * 1024, 'a'));
+    const folder = projectFolder(repo, home);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(path.join(folder, 'session.jsonl'), [toolUse('Write', { file_path: path.join(repo, 'long.txt') }), toolUse('Write', { file_path: path.join(repo, 'huge.log') })].join('\n'));
+    const changes = await sessionChanges(repo, 'session', () => true, home);
+    const long = changes.files.find((file) => file.path.endsWith('long.txt'));
+    const huge = changes.files.find((file) => file.path.endsWith('huge.log'));
+    assert.equal(long?.added, 30_000);
+    assert.equal(long?.truncated, true);
+    assert.ok(long?.patch.startsWith('@@ -0,0 +1,30000 @@\n+line 0\n') && long.patch.length <= 80 * 1024 && long.patch.endsWith('\n'));
+    assert.deepEqual(huge && { status: huge.status, added: huge.added, patch: huge.patch, truncated: huge.truncated }, { status: 'added', added: 0, patch: '', truncated: true });
+  });
 });

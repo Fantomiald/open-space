@@ -88,6 +88,7 @@ const OPEN_IF_ALONE_AFTER_MS = 3000;
 /** how often the numbers file is looked at, for the badge on the numbers object (scripts or sessions rewrite it now and then) */
 /** how often the installed Claude Code is asked its version */
 const CLAUDE_CHECK_MS = 10 * 60_000;
+const CONNECTION_CHECK_MS = 30_000;
 
 /** Each place a key of Open Space lives, set as soon as it is made: Settings > Logs masks their values from the first line on. */
 const keyStores: { secret?: string; vault?: Vault | null; secretStore?: SecretStore; externalKey?: ExternalKey; triggerKeys?: KeyShelf; modKeys?: KeyShelf; messengers?: Messengers } = {};
@@ -765,10 +766,7 @@ const mcpApi: OpenSpaceApi = {
   saveDashboards: (dashboards) => applyPreferences({ dashboards }),
   callerFolder: (caller) => ('session' in caller ? sessions.folderOf(caller.session) ?? null : null),
   sessions: () => sessions.list(),
-  lastWords: (sessionId) => {
-    const said = sessions.logSince(sessionId, 0).events.findLast(({ ev }) => ev.k === 'say');
-    return said?.ev.k === 'say' ? said.ev.text : '';
-  },
+  lastWords: (sessionId) => sessions.lastSaid(sessionId),
   send: (sessionId, text, caller) => {
     if ('messenger' in caller) messengers.awaitReply(caller.messenger, sessionId);
     sessions.send(sessionId, text);
@@ -827,6 +825,30 @@ setInterval(() => { checkClaudeVersion().catch((error: unknown) => log('cannot r
 
 /** Claude Code's own settings, read again whenever a page connects (the user may have changed them in its /config) */
 let claudeDefaults = await readClaudeDefaults(os.homedir());
+async function checkClaudeDefaults() {
+  const found = await readClaudeDefaults(os.homedir());
+  if (JSON.stringify(found) === JSON.stringify(claudeDefaults)) return;
+  claudeDefaults = found;
+  broadcast(preferencesMessage());
+}
+
+function atMostEvery(task: () => Promise<void>, ms: number): () => Promise<void> {
+  let running: Promise<void> | null = null;
+  let doneAt = Number.NEGATIVE_INFINITY;
+  return () => {
+    if (running) return running;
+    if (Date.now() - doneAt < ms) return Promise.resolve();
+    running = task().finally(() => {
+      running = null;
+      doneAt = Date.now();
+    });
+    return running;
+  };
+}
+const versionOnConnection = atMostEvery(checkClaudeVersion, CONNECTION_CHECK_MS);
+const accountOnConnection = atMostEvery(() => checkAccount(), CONNECTION_CHECK_MS);
+const accountsOnConnection = atMostEvery(checkAccounts, CONNECTION_CHECK_MS);
+const defaultsOnConnection = atMostEvery(checkClaudeDefaults, CONNECTION_CHECK_MS);
 const preferencesMessage = (): ServerMessage => ({ t: 'preferences', preferences: settings.preferences, roots: config.roots, onboarded: settings.onboarded, claudeDefaults });
 prepareSounds(config.dataDir, log);
 /** the kit the mods load, and the guide their sessions read: beside the page once built, in public/ while developing */
@@ -927,7 +949,17 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
     if (socket.bufferedAmount > MAX_BUFFERED_BYTES) { socket.terminate(); return; }
     send(message);
   };
-  socket.on('close', () => { clients.delete(socket); logReaders.delete(socket); presence.delete(socket); clearInterval(heartbeat); terminals.detachAll(terminalListener); });
+  let search: AbortController | null = null;
+  const findConversations = (cwd: string, query?: string) => {
+    search?.abort();
+    const controller = new AbortController();
+    search = controller;
+    sessions.conversations(cwd, query, controller.signal)
+      .then((conversations) => { if (!controller.signal.aborted) send({ t: 'conversations', cwd, ...(query ? { query } : {}), conversations }); })
+      .catch((error: unknown) => { if (!controller.signal.aborted) send({ t: 'toast', kind: 'error', text: error instanceof Error ? error.message : String(error) }); })
+      .finally(() => { if (search === controller) search = null; });
+  };
+  socket.on('close', () => { search?.abort(); clients.delete(socket); logReaders.delete(socket); presence.delete(socket); clearInterval(heartbeat); terminals.detachAll(terminalListener); });
   socket.on('error', (error) => record('websocket error', error, false));
   const device = caller.kind === 'device' ? devices.list().find((each) => each.id === caller.deviceId) : undefined;
   if (device && devices.touch(device.id, address)) deviceNews(st.devices.firstConnection(device.name));
@@ -943,18 +975,14 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
     ...(device ? { device: { id: device.id, name: device.name, scope: deviceScope(devicePermissions()), ...(keys ? { push: { key: keys.publicKey, on: devices.pushOn(device.id) } } : {}) } } : {}),
   });
   if (caller.kind === 'master' || devicePermissions().full) send(devicesMessage());
-  checkClaudeVersion().catch((error: unknown) => log('cannot read the Claude Code version', error));
+  versionOnConnection().catch((error: unknown) => log('cannot read the Claude Code version', error));
   if (account) send({ t: 'claudeAccount', account });
   if (process.platform === 'win32') send({ t: 'terminals', choices: findTerminals() });
   send(terminals.message());
-  if (!signing) checkAccount().catch((error: unknown) => log('cannot read the Claude Code account', error));
+  if (!signing) accountOnConnection().catch((error: unknown) => log('cannot read the Claude Code account', error));
   send({ t: 'accounts', accounts: accountsList() });
-  checkAccounts().catch((error: unknown) => log('cannot read the Claude accounts', error));
-  readClaudeDefaults(os.homedir()).then((found) => {
-    if (JSON.stringify(found) === JSON.stringify(claudeDefaults)) return;
-    claudeDefaults = found;
-    broadcast(preferencesMessage());
-  }).catch((error: unknown) => log('cannot read the Claude Code settings', error));
+  accountsOnConnection().catch((error: unknown) => log('cannot read the Claude accounts', error));
+  defaultsOnConnection().catch((error: unknown) => log('cannot read the Claude Code settings', error));
   send({ t: 'automata', state: automata.state });
   send(triggersMessage());
   send(keysMessage());
@@ -982,6 +1010,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
       presence.set(socket, { active: message.active, inputAt });
       return;
     }
+    if (message.t === 'conversations') { findConversations(message.cwd, message.query); return; }
     if (message.t === 'getLogs') logReaders.add(socket);
     if (message.t === 'stopLogs') { logReaders.delete(socket); return; }
     if (message.t === 'pushSubscribe' || message.t === 'pushUnsubscribe') {
@@ -1093,7 +1122,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       send({ t: 'branches', cwd: message.cwd, ...await sessions.branches(message.cwd), ...(failed.length ? { failed } : {}) });
       break;
     }
-    case 'log': send({ t: 'log', sessionId: message.sessionId, ...sessions.logSince(message.sessionId, message.after) }); break;
+    case 'log': send({ t: 'log', sessionId: message.sessionId, ...await sessions.readLog(message.sessionId, message.after) }); break;
     case 'getLogs': send({ t: 'logs', entries: serverLog.list() }); break;
     case 'clearLogs': serverLog.clear(); broadcast({ t: 'logs', entries: [], cleared: true }); break;
     case 'directories': send({ t: 'directories', directories: await sessions.directories() }); break;
@@ -1193,7 +1222,6 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       if (action.kind === 'newFile') send({ t: 'file', sessionId: message.sessionId, file: await readSessionFile(root, action.folder ? `${action.folder}/${action.name}` : action.name), outcome: 'read' });
       break;
     }
-    case 'conversations': send({ t: 'conversations', cwd: message.cwd, ...(message.query ? { query: message.query } : {}), conversations: await sessions.conversations(message.cwd, message.query) }); break;
     case 'saveMember':
       await crew.save(message.previousName, message.name, message.look, message.birthday, message.jobs);
       broadcast({ t: 'crew', crew: crew.list() });

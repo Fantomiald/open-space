@@ -51,9 +51,9 @@ export interface SessionDeps {
   /** where a file the user uploaded is (see uploads.ts), or null */
   uploadPath?: (id: string) => string | null;
   /** keeps a copy of a file Claude sent; its stored name, or null (see attachments.ts) */
-  copyFile?: (path: string) => string | null;
+  copyFile?: (path: string) => Promise<string | null>;
   /** keeps a copy of the files a published page loads, by the path it names them with; the stored bundle's name, or null (see attachments.ts) */
-  bundlePage?: (page: string, files: Readonly<Record<string, string>>) => string | null;
+  bundlePage?: (page: string, files: Readonly<Record<string, string>>) => Promise<string | null>;
   /** how many claude processes are alive across all sessions */
   liveCount: () => number;
   /** the project a folder belongs to when it is not its own (a mod's folder: the mods folder), else null */
@@ -118,6 +118,8 @@ const LAST_MESSAGE_LENGTH = 400;
 const GRACE_MS = 3000;
 /** The text being written is sent at most this often: one message per chunk would flood the clients. */
 const PARTIAL_EVERY_MS = 80;
+const PARTIAL_LONG = 4000;
+const PARTIAL_LONG_EVERY_MS = 250;
 /** get_usage calls claude.ai: asked at most this often per session (see askUsage) */
 const USAGE_EVERY_MS = 5 * 60_000;
 /** How long a session stopped by a limit whose reset is unknown is paused at most. */
@@ -163,6 +165,7 @@ export class Session {
   /** the text being written not sent yet, by who writes it */
   private partials = new Map<string, string>();
   private partialTimer: NodeJS.Timeout | null = null;
+  private copies: Promise<void> = Promise.resolve();
   /** when get_usage was last asked for the header's usage (see askUsage) */
   private usageAskedAt = Number.NEGATIVE_INFINITY;
   /** where other Claude Code sessions reach the current process (see InitInfo), '' before its init */
@@ -580,24 +583,26 @@ export class Session {
       onSchedule: (change) => this.onSchedule(change),
       onLimitHit: (hit) => this.onLimitHit(hit),
       onContext: ({ used, max }) => { this.info.context = { used: used ?? this.info.context?.used ?? 0, max: max ?? this.info.context?.max ?? 0 }; },
-      onFiles: (who, caption, files, display) => this.onEvent({
-        k: 'files', who, ...(caption.trim() ? { caption: caption.slice(0, 2000) } : {}),
-        files: files.map((file) => {
-          const stored = this.deps.copyFile?.(file.path) ?? null;
-          const extension = stored?.split('.').pop();
-          // a page is previewed unless Claude sent it as a mere attachment ('attach'); an SVG is a picture
-          return {
-            title: path.basename(file.path), stored, image: file.image || extension === 'svg', size: file.size,
-            ...(extension === 'html' && display !== 'attach' ? { page: true as const } : {}),
-            ...(extension && VIDEO_EXTENSIONS.has(extension) && display !== 'attach' ? { video: true as const } : {}),
-          };
-        }),
+      onFiles: (who, caption, files, display) => this.afterCopies(async () => {
+        const stored = await Promise.all(files.map((file) => this.deps.copyFile?.(file.path) ?? null));
+        this.onEvent({
+          k: 'files', who, ...(caption.trim() ? { caption: caption.slice(0, 2000) } : {}),
+          files: files.map((file, index) => {
+            const extension = stored[index]?.split('.').pop();
+            // a page is previewed unless Claude sent it as a mere attachment ('attach'); an SVG is a picture
+            return {
+              title: path.basename(file.path), stored: stored[index], image: file.image || extension === 'svg', size: file.size,
+              ...(extension === 'html' && display !== 'attach' ? { page: true as const } : {}),
+              ...(extension && VIDEO_EXTENSIONS.has(extension) && display !== 'attach' ? { video: true as const } : {}),
+            };
+          }),
+        });
       }),
-      onArtifact: (who, artifact) => {
-        const stored = this.deps.copyFile?.(artifact.path) ?? null;
-        const bundle = stored && Object.keys(artifact.files).length ? this.deps.bundlePage?.(stored, artifact.files) : null;
+      onArtifact: (who, artifact) => this.afterCopies(async () => {
+        const stored = await this.deps.copyFile?.(artifact.path) ?? null;
+        const bundle = stored && Object.keys(artifact.files).length ? await this.deps.bundlePage?.(stored, artifact.files).catch(() => null) : null;
         this.onEvent({ k: 'artifact', who, title: artifact.title || path.basename(artifact.path), url: artifact.url, stored, ...(bundle ? { bundle } : {}) });
-      },
+      }),
       names: this.subagentNames,
       peerName: this.deps.peerName,
       agentLaunch: (agentId) => agentLaunch(cwd, this.conversationId, agentId),
@@ -852,6 +857,10 @@ export class Session {
     return this.info.subagents.length > 0 || !!this.info.background || !!this.remote;
   }
 
+  private afterCopies(task: () => Promise<void>) {
+    this.copies = this.copies.then(task).catch(() => undefined);
+  }
+
   private onPartial(who: string, text: string) {
     if (this.autoCompaction) return;
     this.partials.set(who, text);
@@ -859,7 +868,7 @@ export class Session {
       this.partialTimer = null;
       for (const [writer, written] of this.partials) this.deps.broadcast({ t: 'partial', sessionId: this.info.id, who: writer, text: written });
       this.partials.clear();
-    }, PARTIAL_EVERY_MS);
+    }, text.length > PARTIAL_LONG ? PARTIAL_LONG_EVERY_MS : PARTIAL_EVERY_MS);
   }
 
   private onEvent(event: OfficeEvent) {

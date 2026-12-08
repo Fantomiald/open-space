@@ -176,21 +176,28 @@ async function readFrom(file: string, totals: FileTotals, earliest: number) {
   const handle = await open(file, 'r');
   try {
     const buffer = Buffer.allocUnsafe(CHUNK);
-    let pending: Buffer = Buffer.alloc(0);
+    let pending: Buffer[] = [];
+    let pendingLength = 0;
     let position = totals.offset;
     for (;;) {
       const { bytesRead } = await handle.read(buffer, 0, CHUNK, position);
       if (bytesRead === 0) break;
       position += bytesRead;
-      const data = pending.length ? Buffer.concat([pending, buffer.subarray(0, bytesRead)]) : buffer.subarray(0, bytesRead);
+      const data = buffer.subarray(0, bytesRead);
       let start = 0;
       for (let end = data.indexOf(0x0a); end !== -1; end = data.indexOf(0x0a, start)) {
-        if (end > start) addLine(totals, data.subarray(start, end), earliest);
+        const line = pendingLength ? Buffer.concat([...pending, data.subarray(start, end)]) : data.subarray(start, end);
+        pending = [];
+        pendingLength = 0;
+        if (line.length) addLine(totals, line, earliest);
         start = end + 1;
       }
       // the end of the chunk is the start of a line still being written: kept (copied, the buffer is reused) for the next chunk
-      pending = Buffer.from(data.subarray(start));
-      totals.offset = position - pending.length;
+      if (start < bytesRead) {
+        pending.push(Buffer.from(data.subarray(start)));
+        pendingLength += bytesRead - start;
+      }
+      totals.offset = position - pendingLength;
     }
   } finally { await handle.close(); }
 }
@@ -216,6 +223,7 @@ export class UsageLedger {
   private running: Promise<CostReport> | null = null;
   private scannedAt = 0;
   private built: CostReport | null = null;
+  private changed = false;
 
   constructor(options: UsageOptions) {
     this.options = options;
@@ -255,7 +263,10 @@ export class UsageLedger {
     this.prune(earliest, seen);
     this.scannedAt = this.now();
     this.built = this.build();
-    await this.save();
+    if (this.changed) {
+      this.changed = false;
+      await this.save();
+    }
     return this.built;
   }
 
@@ -263,6 +274,7 @@ export class UsageLedger {
     const info = await stat(file);
     let totals = this.files.get(file);
     if (totals && totals.size === info.size && totals.mtimeMs === info.mtimeMs && totals.ino === info.ino) return;
+    this.changed = true;
     // shrunk, replaced or touched back in time: what was counted from it is dropped and it is read again
     if (!totals || info.size < totals.offset || info.ino !== totals.ino || info.mtimeMs < totals.mtimeMs) {
       totals = emptyTotals('');
@@ -280,10 +292,15 @@ export class UsageLedger {
   private prune(earliest: number, onDisk: ReadonlySet<string>) {
     const earliestMinute = Math.floor(earliest / 60_000);
     for (const [file, totals] of this.files) {
+      const before = totals.buckets.size + totals.minutes.size + totals.rebuilds.size;
       for (const [id, bucket] of totals.buckets) if (bucket.hour < earliest) totals.buckets.delete(id);
       for (const minute of totals.minutes) if (minute < earliestMinute) totals.minutes.delete(minute);
       for (const [id, bucket] of totals.rebuilds) if (bucket.hour < earliest) totals.rebuilds.delete(id);
-      if (!onDisk.has(file) && totals.buckets.size === 0 && totals.minutes.size === 0) this.files.delete(file);
+      if (totals.buckets.size + totals.minutes.size + totals.rebuilds.size !== before) this.changed = true;
+      if (!onDisk.has(file) && totals.buckets.size === 0 && totals.minutes.size === 0) {
+        this.files.delete(file);
+        this.changed = true;
+      }
     }
   }
 

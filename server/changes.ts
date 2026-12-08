@@ -4,7 +4,7 @@
 // generator) is not seen: only the editing tools leave its path.
 import { execFile } from 'node:child_process';
 import { createReadStream } from 'node:fs';
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { FileChange, SessionChanges } from '../shared/protocol.ts';
 import { projectFolder } from './conversations.ts';
@@ -14,6 +14,7 @@ const EDITING_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const FILE_LIMIT = 200;
 const PATCH_LIMIT = 80 * 1024;
 const TOTAL_LIMIT = 800 * 1024;
+const UNTRACKED_LIMIT = 4 * 1024 * 1024;
 /** Git's empty tree: what a repository without any commit is compared with. */
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 const SCANNED_LIMIT = 5000;
@@ -56,7 +57,8 @@ async function scan(file: string): Promise<Scanned> {
   const known = scanned.get(file);
   if (known && known.size === size) return known;
   const entry: Scanned = known && known.offset <= size ? { size, offset: known.offset, files: new Map(known.files) } : { size, offset: 0, files: new Map() };
-  let rest: Buffer = Buffer.alloc(0);
+  let rest: Buffer[] = [];
+  let restLength = 0;
   let skipping = false;
   let read = entry.offset;
   for await (const piece of createReadStream(file, { start: entry.offset, end: size - 1 }) as AsyncIterable<Buffer>) {
@@ -64,8 +66,9 @@ async function scan(file: string): Promise<Scanned> {
     let start = 0;
     let end = piece.indexOf(NEWLINE);
     while (end !== -1) {
-      const line = rest.length ? Buffer.concat([rest, piece.subarray(start, end)]) : piece.subarray(start, end);
-      rest = Buffer.alloc(0);
+      const line = rest.length ? Buffer.concat([...rest, piece.subarray(start, end)]) : piece.subarray(start, end);
+      rest = [];
+      restLength = 0;
       if (!skipping && line.includes(TOOL_USE)) remember(entry.files, editedFiles(line.toString('utf8')));
       skipping = false;
       entry.offset = read - piece.length + end + 1;
@@ -73,9 +76,11 @@ async function scan(file: string): Promise<Scanned> {
       end = piece.indexOf(NEWLINE, start);
     }
     if (skipping) continue;
-    rest = Buffer.concat([rest, piece.subarray(start)]);
-    if (rest.length > LINE_LIMIT) {
-      rest = Buffer.alloc(0);
+    rest.push(piece.subarray(start));
+    restLength += piece.length - start;
+    if (restLength > LINE_LIMIT) {
+      rest = [];
+      restLength = 0;
       skipping = true;
     }
   }
@@ -83,9 +88,10 @@ async function scan(file: string): Promise<Scanned> {
   scanned.delete(file);
   scanned.set(file, entry);
   while (scanned.size > SCANNED_LIMIT) scanned.delete(scanned.keys().next().value!);
-  if (skipping || !rest.includes(TOOL_USE)) return entry;
+  const last = Buffer.concat(rest);
+  if (skipping || !last.includes(TOOL_USE)) return entry;
   const files = new Map(entry.files);
-  remember(files, editedFiles(rest.toString('utf8')));
+  remember(files, editedFiles(last.toString('utf8')));
   return { ...entry, files };
 }
 
@@ -137,11 +143,29 @@ const cutPatch = (patch: string): { patch: string; truncated?: true } => (patch.
 
 /** A new file not yet known to git, as an addition of all its lines. */
 async function untracked(file: string): Promise<Omit<FileChange, 'path'>> {
-  const content = await readFile(file).catch(() => null);
-  if (!content) return { status: 'deleted', added: 0, removed: 0, patch: '' };
-  if (content.includes(0)) return { status: 'added', added: 0, removed: 0, patch: '', binary: true };
-  const lines = content.toString('utf8').replace(/\n$/, '').split('\n');
-  return { status: 'added', added: lines.length, removed: 0, ...cutPatch(`@@ -0,0 +1,${lines.length} @@\n${lines.map((line) => `+${line}`).join('\n')}\n`) };
+  const info = await stat(file).catch(() => null);
+  if (!info) return { status: 'deleted', added: 0, removed: 0, patch: '' };
+  if (info.size > UNTRACKED_LIMIT) return { status: 'added', added: 0, removed: 0, patch: '', truncated: true };
+  let newlines = 0;
+  let lastByte = -1;
+  const head: Buffer[] = [];
+  let headLength = 0;
+  try {
+    for await (const piece of createReadStream(file) as AsyncIterable<Buffer>) {
+      if (piece.includes(0)) return { status: 'added', added: 0, removed: 0, patch: '', binary: true };
+      for (let at = piece.indexOf(NEWLINE); at !== -1; at = piece.indexOf(NEWLINE, at + 1)) newlines++;
+      lastByte = piece[piece.length - 1];
+      if (headLength < PATCH_LIMIT) {
+        head.push(piece.subarray(0, PATCH_LIMIT - headLength));
+        headLength += Math.min(piece.length, PATCH_LIMIT - headLength);
+      }
+    }
+  } catch {
+    return { status: 'deleted', added: 0, removed: 0, patch: '' };
+  }
+  const count = newlines + (lastByte === NEWLINE ? 0 : 1);
+  const lines = Buffer.concat(head).toString('utf8').replace(/\n$/, '').split('\n');
+  return { status: 'added', added: count, removed: 0, ...cutPatch(`@@ -0,0 +1,${count} @@\n${lines.map((line) => `+${line}`).join('\n')}\n`) };
 }
 
 /** What git says of some files of one repository against its last commit (or `since`); files without changes are left out. */

@@ -906,16 +906,23 @@ export class Browsers {
 
   /** The shown tab as a stream of JPEG pictures (multipart/x-mixed-replace, which an <img> plays), launching the browser if needed. */
   async watch(id: string, res: http.ServerResponse) {
-    const live = await this.ensure(id);
-    res.writeHead(200, { 'Content-Type': `multipart/x-mixed-replace; boundary=${BOUNDARY}`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-    res.write(PICTURE_HEAD);
-    live.viewers.add(res);
-    if (live.frame) this.sendFrame(res, live.frame.data);
+    let watched: Live | null = null;
+    let closed = false;
     res.on('close', () => {
+      closed = true;
+      const live = watched;
+      if (!live) return;
       live.viewers.delete(res);
       if (!live.viewers.size) live.idleSince = this.now();
       void this.cast(live).catch(() => {});
     });
+    const live = await this.ensure(id);
+    if (closed || res.destroyed) return;
+    watched = live;
+    res.writeHead(200, { 'Content-Type': `multipart/x-mixed-replace; boundary=${BOUNDARY}`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+    res.write(PICTURE_HEAD);
+    live.viewers.add(res);
+    if (live.frame) this.sendFrame(res, live.frame.data);
     if (!live.active) await live.chrome.cdp.send('Target.createTarget', { url: this.blank(id), ...(laneOf(id) === SHARED_LANE ? { newWindow: true } : {}) });
     else await this.attach(live).catch((error) => this.deps.log('cannot follow the browser tab', error));
   }

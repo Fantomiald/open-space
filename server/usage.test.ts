@@ -100,6 +100,20 @@ describe('usage ledger', () => {
     assert.equal(sum(await second.report(true)).input, 11);
   });
 
+  it('writes its cache only when a scan changed something, and reads a long line split over many chunks', async () => {
+    const files = setup('unchanged');
+    const long = `${JSON.stringify({ type: 'user', timestamp: at(9), sessionId: 's1', cwd: '/work/app', message: { content: 'x'.repeat(9 * 1024 * 1024) } })}\n`;
+    writeFileSync(files.main, long + answer({ id: 'm1', time: at(9, 1), input: 5 }));
+    const ledger = files.ledger();
+    assert.equal(sum(await ledger.report(true)).input, 5);
+    writeFileSync(files.cache, 'kept');
+    await ledger.report(true);
+    assert.equal(readFileSync(files.cache, 'utf8'), 'kept', 'nothing new: not written again');
+    appendFileSync(files.main, answer({ id: 'm2', time: at(9, 2), input: 6 }));
+    assert.equal(sum(await ledger.report(true)).input, 11);
+    assert.notEqual(readFileSync(files.cache, 'utf8'), 'kept');
+  });
+
   it('keeps the last 24 hours hour by hour, with their project', async () => {
     const files = setup('recent');
     // counted from the hour NOW is in, as the buckets are cut: the same in every time zone, half-hour ones included

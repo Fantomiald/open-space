@@ -102,7 +102,8 @@ export type TerminalListener = (message: ServerMessage) => void;
 interface Tab {
   info: TerminalTab;
   pty: Pty | null;
-  scrollback: string;
+  scrollback: string[];
+  scrollbackLength: number;
   /** output waiting for the next flush */
   pending: string;
   timer: NodeJS.Timeout | null;
@@ -188,7 +189,7 @@ export class TerminalManager {
       throw new Error(st.terminal.shellFailed);
     }
     const info: TerminalTab = { id: randomUUID(), sessionId, title: tabTitle(shell.title, mine.map((tab) => tab.title)), shell: shell.family };
-    const tab: Tab = { info, pty, scrollback: '', pending: '', timer: null, listeners: new Set() };
+    const tab: Tab = { info, pty, scrollback: [], scrollbackLength: 0, pending: '', timer: null, listeners: new Set() };
     this.tabs.set(info.id, tab);
     pty.onData((data) => {
       tab.pending += data;
@@ -212,7 +213,9 @@ export class TerminalManager {
     if (!tab.pending) return;
     const data = tab.pending;
     tab.pending = '';
-    tab.scrollback = appendScrollback(tab.scrollback, data);
+    tab.scrollback.push(data);
+    tab.scrollbackLength += data.length;
+    while (tab.scrollbackLength - tab.scrollback[0].length >= MAX_SCROLLBACK) tab.scrollbackLength -= tab.scrollback.shift()?.length ?? 0;
     for (const listener of tab.listeners) listener({ t: 'terminalOutput', terminalId: tab.info.id, data });
   }
 
@@ -223,7 +226,10 @@ export class TerminalManager {
     // what is waiting belongs to the replay, not after it
     this.flush(tab);
     tab.listeners.add(listener);
-    listener({ t: 'terminalOutput', terminalId, data: tab.scrollback, replay: true });
+    const scrollback = appendScrollback('', tab.scrollback.join(''));
+    tab.scrollback = [scrollback];
+    tab.scrollbackLength = scrollback.length;
+    listener({ t: 'terminalOutput', terminalId, data: scrollback, replay: true });
   }
 
   detach(terminalId: string, listener: TerminalListener) { this.tabs.get(terminalId)?.listeners.delete(listener); }

@@ -49,3 +49,42 @@ describe('the toasts of Settings > Logs', () => {
     assert.deepEqual(useSessions.getState().shownToasts, []);
   });
 });
+
+describe('the logs of the sessions', () => {
+  const think = { k: 'think', who: 'chef' } as const;
+
+  it('lets go of the logs of the sessions closed long ago, and asks for one again when it opens', () => {
+    const sent: ClientMessage[] = [];
+    useSessions.setState({ send: (message) => { sent.push(message); return true; } });
+    const ids = ['s1', 's2', 's3', 's4', 's5'];
+    useSessions.getState().receive(hello(ids.map(session)));
+    useSessions.setState({ logs: {}, logLoaded: {}, closedLogIds: [], changes: {}, selectedId: null });
+    for (const id of ids) {
+      useSessions.getState().arrange([[id]]);
+      useSessions.getState().receive({ t: 'log', sessionId: id, events: [{ seq: 1, at: 1, ev: think }] } as ServerMessage);
+      useSessions.getState().receive({ t: 'changes', sessionId: id, changes: {} } as ServerMessage);
+    }
+    assert.deepEqual(Object.keys(useSessions.getState().logs).sort(), ['s2', 's3', 's4', 's5']);
+    assert.deepEqual(Object.keys(useSessions.getState().logLoaded).sort(), ['s2', 's3', 's4', 's5']);
+    assert.deepEqual(Object.keys(useSessions.getState().changes), ['s5']);
+
+    useSessions.getState().receive({ t: 'ev', sessionId: 's1', seq: 2, at: 2, ev: think } as ServerMessage);
+    assert.equal(useSessions.getState().logs.s1, undefined);
+
+    sent.length = 0;
+    useSessions.getState().arrange([['s1']]);
+    assert.deepEqual(sent.filter((message) => message.t === 'log'), [{ t: 'log', sessionId: 's1', after: 0 }]);
+    assert.equal(useSessions.getState().logLoaded.s1, false);
+    assert.deepEqual(useSessions.getState().closedLogIds, ['s3', 's4', 's5']);
+  });
+
+  it('forgets everything kept for a forgotten session', () => {
+    useSessions.getState().receive({ t: 'aside', sessionId: 's4', aside: { question: 'why?' } } as ServerMessage);
+    useSessions.getState().receive({ t: 'forgotten', sessionId: 's4' } as ServerMessage);
+    const state = useSessions.getState();
+    assert.equal(state.logs.s4, undefined);
+    assert.equal(state.logLoaded.s4, undefined);
+    assert.equal(state.asides.s4, undefined);
+    assert.ok(!state.closedLogIds.includes('s4'));
+  });
+});

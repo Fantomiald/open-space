@@ -163,6 +163,7 @@ export class Messengers {
   private readonly forced = new Map<string, FollowMode>();
   private readonly awaited = new Map<string, { after: number; started: boolean }>();
   private timer: NodeJS.Timeout | null = null;
+  private ticking = false;
   /** the plain words of each bot, answered one after the other (they resume the same conversation) */
   private readonly asking = new Map<string, Promise<unknown>>();
 
@@ -682,12 +683,26 @@ export class Messengers {
 
   /** Tells each linked bot what changed in the sessions it follows. */
   async tick() {
+    if (this.ticking || !this.bots.some((bot) => bot.chatId !== null)) return;
+    this.ticking = true;
+    try {
+      await this.tellBots();
+    } finally {
+      this.ticking = false;
+    }
+  }
+
+  private async tellBots() {
     const sessions = this.deps.sessions();
     const triggers = this.deps.triggers();
     for (const key of [...this.awaited.keys()]) {
       const session = sessions.find((each) => key.endsWith(`|${each.id}`));
       if (!session || session.state === 'closed') this.awaited.delete(key);
     }
+    const ids = new Set(sessions.map((session) => session.id));
+    const gone = (key: string) => !ids.has(key.slice(key.indexOf('|') + 1));
+    for (const kept of [this.seen, this.forced]) for (const key of [...kept.keys()]) if (gone(key)) kept.delete(key);
+    for (const kept of [this.started, this.replied]) for (const key of [...kept]) if (gone(key)) kept.delete(key);
     for (const bot of this.bots) {
       if (bot.chatId === null) continue;
       const pending = new Set<string>();

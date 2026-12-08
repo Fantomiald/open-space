@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync }
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
-import { saveUpload, sweepUploads, UPLOAD_GRACE_MS, uploadName, uploadPath } from './uploads.ts';
+import { namedInLogs } from './attachments.ts';
+import { saveUpload, sweepUploads, UPLOAD_GRACE_MS, UPLOAD_PATTERN, uploadName, uploadPath } from './uploads.ts';
 
 const base = mkdtempSync(path.join(os.tmpdir(), 'office-uploads-'));
 after(() => rmSync(base, { recursive: true, force: true }));
@@ -32,7 +33,7 @@ describe('uploads', () => {
     // attached again (still waiting in a field): its grace starts over
     saveUpload(folder, 'new.zip', Buffer.from('2'));
     writeFileSync(path.join(logs, 's1.jsonl'), `${JSON.stringify({ seq: 1, at: 1, ev: { k: 'start', text: '', files: [{ id: kept, name: 'keep.zip', size: 1 }] } })}\n`);
-    assert.equal(await sweepUploads(folder, logs), 1);
+    assert.equal(await sweepUploads(folder, (await namedInLogs(logs, [UPLOAD_PATTERN]))[0]), 1);
     assert.deepEqual([kept, forgotten, fresh].map((id) => existsSync(path.join(folder, id))), [true, false, true]);
   });
 });
