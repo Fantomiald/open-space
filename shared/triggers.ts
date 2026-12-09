@@ -4,7 +4,7 @@
 import { CHROME_SERVER, PLAYWRIGHT_SERVER, SHARED_SERVER } from './browser.ts';
 import { isCron } from './cron.ts';
 import { parseMessengerIds, type Messenger } from './messengers.ts';
-import { ACCOUNT_ID, ACCOUNTS_BROWSERS, isPermissionMode, type AccountsBrowser, type PermissionMode } from './protocol.ts';
+import { ACCOUNT_ID, ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, type AccountsBrowser, type Effort, type PermissionMode } from './protocol.ts';
 
 export const TRIGGER_KINDS = ['cron', 'webhook'] as const;
 export type TriggerKind = (typeof TRIGGER_KINDS)[number];
@@ -24,6 +24,8 @@ export interface TriggerInput {
   role: string;
   /** '' : the model of the settings */
   model: string;
+  /** how hard its runs think, given as --effort; '' : the settings' effort, else the model's own */
+  effort: Effort | '';
   /** never bypassPermissions nor dontAsk (they are not PermissionModes) */
   permissionMode: PermissionMode;
   /** Remote Control turned on for each run (validate from the phone) */
@@ -213,7 +215,7 @@ export function parseRestrict(raw: unknown, base: TriggerRestrict = NO_RESTRICT)
 }
 
 export const DEFAULT_TRIGGER: TriggerInput = {
-  name: '', cwd: '', prompt: '', kind: 'cron', cron: '0 8 * * 1-5', enabled: true, role: '', model: '', permissionMode: 'auto', remote: true, browser: '', account: '', allowedTools: [], mayStart: [], messengers: [], notifyDone: true, maxCost: 0, maxMinutes: 0, catchUp: false, restrict: NO_RESTRICT,
+  name: '', cwd: '', prompt: '', kind: 'cron', cron: '0 8 * * 1-5', enabled: true, role: '', model: '', effort: '', permissionMode: 'auto', remote: true, browser: '', account: '', allowedTools: [], mayStart: [], messengers: [], notifyDone: true, maxCost: 0, maxMinutes: 0, catchUp: false, restrict: NO_RESTRICT,
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -247,6 +249,9 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
   if (!mayStart) return { error: 'mayStart' };
   const messengers = raw.messengers === undefined ? base.messengers : parseMessengerIds(raw.messengers);
   if (!messengers) return { error: 'invalid' };
+  // a trigger saved before efforts runs at the settings' one
+  const effort = raw.effort === undefined ? base.effort ?? '' : raw.effort;
+  if (effort !== '' && !(EFFORTS as readonly unknown[]).includes(effort)) return { error: 'effort' };
   // a trigger saved before restrictions has none
   const restrict = raw.restrict === undefined ? base.restrict ?? NO_RESTRICT : parseRestrict(raw.restrict, base.restrict ?? NO_RESTRICT);
   if (typeof restrict === 'string') return { error: restrict };
@@ -259,6 +264,7 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
     enabled: flag('enabled', base.enabled),
     role: text('role', base.role, 64),
     model: text('model', base.model, 80),
+    effort: effort as Effort | '',
     permissionMode,
     remote: flag('remote', base.remote),
     browser: ACCOUNTS_BROWSERS.find((known) => known === raw.browser) ?? (raw.browser === '' ? '' : base.browser ?? ''),
@@ -281,7 +287,7 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
   return { input };
 }
 
-export type TriggerError = 'invalid' | 'name' | 'folder' | 'prompt' | 'cron' | 'role' | 'model' | 'mode' | 'rules' | 'mayStart' | 'restrict' | 'ownServer' | 'unknown' | 'tooMany';
+export type TriggerError = 'invalid' | 'name' | 'folder' | 'prompt' | 'cron' | 'role' | 'model' | 'effort' | 'mode' | 'rules' | 'mayStart' | 'restrict' | 'ownServer' | 'unknown' | 'tooMany';
 
 /** The input part of a trigger (to edit it). */
 export const inputOf = ({ id: _id, token: _token, createdAt: _createdAt, ...input }: Trigger): TriggerInput => input;

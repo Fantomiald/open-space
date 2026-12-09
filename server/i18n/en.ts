@@ -257,7 +257,7 @@ export const en: ServerDictionary = {
     errors: {
       invalid: 'These settings do not fit.', name: 'Give the trigger a name.', folder: 'This folder is not among the allowed folders.',
       prompt: 'Write the first message.', cron: 'The schedule is not a 5-field cron expression.', role: 'This role name does not fit.',
-      model: 'This model name does not fit.', mode: 'This permission mode is not offered.', rules: 'A rule does not fit: a tool, and what it applies to in brackets, like Bash(git push *). 40 at most.', unknown: 'This trigger no longer exists.', tooMany: 'Too many triggers (50 at most).',
+      model: 'This model name does not fit.', effort: 'This effort is not one Claude Code takes: low, medium, high, xhigh or max.', mode: 'This permission mode is not offered.', rules: 'A rule does not fit: a tool, and what it applies to in brackets, like Bash(git push *). 40 at most.', unknown: 'This trigger no longer exists.', tooMany: 'Too many triggers (50 at most).',
       restrict: 'A restriction does not fit: plugins as name@marketplace or *, server names, CLAUDE.md as absolute paths or globs, 50 of each at most.',
       ownServer: 'This MCP server is one Open Space gives its sessions: its runs need it.',
       mayStart: 'The triggers it may start are not a list of trigger ids (50 at most).',

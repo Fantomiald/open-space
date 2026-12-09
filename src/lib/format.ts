@@ -124,3 +124,6 @@ export function liveQuota(quota: Quota, now: number): Quota {
     windows: quota.windows.map((window) => (hasReset(window.resetsAt, now) ? { ...window, utilization: 0 } : window)),
   };
 }
+
+/** "medium" -> "Medium", in the page's language */
+export const capitalized = (text: string) => text.charAt(0).toLocaleUpperCase() + text.slice(1);

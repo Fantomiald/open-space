@@ -87,6 +87,20 @@ describe('the triggers', () => {
     assert.equal(of({ browser: '' }, chrome), '', 'back to the setting');
   });
 
+  it('takes the effort of its runs, Claude Code\'s own when left out, and refuses one Claude Code does not take', () => {
+    const of = (raw: Record<string, unknown>, from?: TriggerInput) => { const parsed = parseTriggerInput({ ...input(), ...raw }, from); return 'input' in parsed ? parsed.input.effort : parsed.error; };
+    assert.equal(of({}), '');
+    assert.equal(of({ effort: 'high' }), 'high');
+    assert.equal(of({ effort: 'ultra' }), 'effort');
+    assert.equal(of({ effort: 3 }), 'effort');
+    const high = { ...input(), effort: 'high' as const };
+    assert.equal(of({ effort: undefined }, high), 'high', 'kept when not given');
+    assert.equal(of({ effort: '' }, high), '', 'back to Claude Code\'s own');
+    const before = { ...input() } as Partial<TriggerInput>;
+    delete before.effort;
+    assert.equal(of({ effort: undefined }, before as TriggerInput), '', 'a trigger saved before efforts');
+  });
+
   it('takes a cost cap and a time cap, both optional, within bounds', () => {
     const plain = parseTriggerInput(input());
     assert.ok('input' in plain && plain.input.maxCost === 0 && plain.input.maxMinutes === 0, 'no cap by default');
