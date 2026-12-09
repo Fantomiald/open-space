@@ -8,7 +8,7 @@ import { parseClientMessage } from './messages.ts';
 
 let base: string;
 before(() => { base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'office-accounts-'))); });
-after(() => rmSync(base, { recursive: true, force: true }));
+after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
 
 let homes = 0;
 /** a home with a main Claude Code folder (a skill, settings, conversations) and its .claude.json */

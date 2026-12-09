@@ -8,7 +8,7 @@ import { KeyFile } from './key-file.ts';
 import { modKey, Mods } from './mods.ts';
 
 const base = mkdtempSync(path.join(os.tmpdir(), 'office-mods-'));
-after(() => rmSync(base, { recursive: true, force: true }));
+after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
 const kitDir = path.join(base, 'kit');
 mkdirSync(kitDir);
 writeFileSync(path.join(kitDir, 'GUIDE.md'), '# the rules\n');
@@ -41,7 +41,7 @@ describe('mods folder', () => {
     await again.remove(made.id);
     assert.deepEqual(again.envOf(made.id), { TOKEN: 'abc' }, 'kept while it is in the Trash');
     assert.deepEqual(again.inTrash(), { [made.id]: 'Tickets' });
-    rmSync(path.join(base, 'Trash'), { recursive: true, force: true });
+    rmSync(path.join(base, 'Trash'), { recursive: true, force: true, maxRetries: 10 });
     mkdirSync(path.join(base, 'Trash'));
     await again.checkTrash();
     assert.deepEqual(again.envOf(made.id), {}, 'gone once the Trash is emptied');

@@ -6,7 +6,7 @@ import { after, describe, it } from 'node:test';
 import { folderCode, runsCode, trustedInClaudeCode } from './trust.ts';
 
 const base = mkdtempSync(path.join(os.tmpdir(), 'office-trust-'));
-after(() => rmSync(base, { recursive: true, force: true }));
+after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
 
 describe('folders that run code of their own', () => {
   it('lists the hooks and MCP servers a folder would start, and its CLAUDE.md', () => {

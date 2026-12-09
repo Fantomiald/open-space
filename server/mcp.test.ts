@@ -11,7 +11,7 @@ import { ExternalKey, handleMcp, MCP_SETTINGS, openSpaceMcpConfig, sessionMcpKey
 import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
 
 const base = mkdtempSync(path.join(os.tmpdir(), 'mcp-'));
-after(() => rmSync(base, { recursive: true, force: true }));
+after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
 
 function fakeApi() {
   const triggers: Trigger[] = [];
@@ -59,6 +59,7 @@ function fakeApi() {
     settings: () => preferences,
     changeSettings: async (changes) => { preferences = { ...preferences, ...parsePreferences(changes) }; },
     saveDashboards: async (dashboards) => { preferences = { ...preferences, dashboards }; },
+    saveListSections: async (listSections) => { preferences = { ...preferences, listSections }; },
     callerFolder: (caller) => ('session' in caller && caller.session === 's1' ? '/work/app' : null),
     sessions: () => live,
     lastWords: () => 'Plan ready.',
@@ -271,6 +272,28 @@ describe('the open-space MCP server', () => {
     assert.equal((await tool(api, 'finish_run', {}, S1)).isError, true, 'not a run');
     assert.equal((await tool(api, 'finish_run', {}, RUN)).isError, false);
     assert.deepEqual(done, ['rename s5 PROJ-1549', 'finish s5']);
+  });
+
+  it('moves a session into a section by name, and makes one only when asked', async () => {
+    const { api, preferences } = fakeApi();
+    const RUN: Caller = { session: 's5' };
+    assert.equal((await tool(api, 'move_to_section', {}, RUN)).isError, true, 'no section given');
+    assert.equal((await tool(api, 'move_to_section', { section: 'À MEP' }, S1)).isError, true, 'not a live session');
+    const asked = await tool(api, 'move_to_section', { section: 'À MEP' }, RUN);
+    assert.equal(asked.isError, true, 'never made without being asked');
+    assert.equal(preferences().listSections, undefined);
+    assert.match((await tool(api, 'move_to_section', { section: 'À MEP', create: true }, RUN)).text, /À MEP/);
+    const made = preferences().listSections!;
+    assert.equal(made.sections.length, 1);
+    assert.equal(made.placed.s5, made.sections[0].id);
+    await tool(api, 'move_to_section', { section: 'a mep', sessionId: 's5' }, EXTERNAL);
+    assert.equal(preferences().listSections!.sections.length, 1, 'matched case and accents aside');
+    const typo = await tool(api, 'move_to_section', { section: 'A MPE' }, RUN);
+    assert.equal(typo.isError, true);
+    assert.match(typo.text, /À MEP/, 'a typo gets the sections there are, to pick from');
+    assert.equal(preferences().listSections!.sections.length, 1);
+    await tool(api, 'move_to_section', { section: '' }, RUN);
+    assert.equal(preferences().listSections!.placed.s5, undefined, 'back to To sort');
   });
 
   it('lets a run finish quietly, with nothing for the user, only when it says so', async () => {

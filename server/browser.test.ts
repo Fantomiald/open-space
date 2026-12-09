@@ -210,7 +210,7 @@ describe('the profiles swept', () => {
     for (const name of ['_shared', 'gone', 's1']) mkdirSync(path.join(folder, name));
     await new Browsers({ chrome: null, folder, sessionAlive: () => false, onState: () => {}, log: () => {} }).sweepProfiles(new Set(['s1']));
     assert.deepEqual(['_shared', 'gone', 's1'].map((name) => existsSync(path.join(folder, name))), [true, false, true]);
-    rmSync(folder, { recursive: true, force: true });
+    rmSync(folder, { recursive: true, force: true, maxRetries: 10 });
   });
 });
 

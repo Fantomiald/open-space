@@ -38,7 +38,7 @@ describe('the filter around a session’s Playwright server', { skip: process.pl
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}/secrets/s/key`;
   });
-  after(() => { server.close(); rmSync(base, { recursive: true, force: true }); });
+  after(() => { server.close(); rmSync(base, { recursive: true, force: true, maxRetries: 10 }); });
 
   function run(folder: string, env: Record<string, string>): Promise<{ code: number; stdout: string }> {
     const filter = installFilter(path.join(base, 'data'));

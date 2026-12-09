@@ -11,7 +11,7 @@ import { answerSecrets, envFileAt, envValue, installScript, loginOf, SecretStore
 
 let base: string;
 before(() => { base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'office-secrets-'))); });
-after(() => rmSync(base, { recursive: true, force: true }));
+after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
 
 describe('the keys given to a session', () => {
   it('keeps them by session, gives back their names only, and forgets them', () => {

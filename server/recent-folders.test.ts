@@ -16,7 +16,7 @@ describe('mostRecentFirst', () => {
 describe('lastConversationTimes', () => {
   const withHome = async (run: (home: string) => Promise<void>) => {
     const home = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'office-recent-')));
-    try { await run(home); } finally { rmSync(home, { recursive: true, force: true }); }
+    try { await run(home); } finally { rmSync(home, { recursive: true, force: true, maxRetries: 10 }); }
   };
   const conversation = (key: string, name: string, seconds: number) => {
     mkdirSync(key, { recursive: true });

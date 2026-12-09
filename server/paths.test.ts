@@ -23,7 +23,7 @@ before(() => {
   mkdirSync(path.join(base, 'root-evil'));
 });
 
-after(() => rmSync(base, { recursive: true, force: true }));
+after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
 
 describe('isWithin', () => {
   it('is lexically strict about siblings sharing a prefix', () => {

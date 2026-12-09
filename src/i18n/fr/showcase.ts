@@ -71,14 +71,15 @@ export const showcase = {
     reopen: 'Voir les nouveautés',
     tour: 'Revoir la visite',
     releases: {
-      '1.43': {
-        title: 'Un nouveau look, à ta mesure',
+      '1.44': {
+        title: 'Tes sessions rangées à ta façon',
         items: {
-          themes: { title: 'Thèmes de terminal', text: 'Dracula, Tokyo Night, Catppuccin, One Dark Pro, Night Owl et d’autres thèmes connus colorent les fenêtres et le fil. La police et le fil façon Claude Code se règlent à part.' },
-          resize: { title: 'Tout se redimensionne', text: 'Glisse le bord de la liste des sessions ou la séparation entre la conversation et le navigateur. La taille est gardée, et la liste se replie si tu la rends trop étroite.' },
-          agents: { title: 'Sous-agents regroupés', text: 'Les sous-agents d’une session sont rangés sous elle avec ce que chacun fait, et le menu de la liste peut les cacher.' },
-          phone: { title: 'Téléphone plein écran', text: 'Fenêtres en plein écran avec la croix en haut à droite, plus de clavier qui s’ouvre tout seul, et les messages en haut, qu’un toucher fait disparaître.' },
+          sections: { title: 'Tes propres sections', text: 'Groupe la liste par « Mes sections »: crée-les, renomme-les d’un double-clic, et glisse les sessions et les sections où tu veux.' },
+          move: { title: 'Rangées en le demandant', text: 'Dis « range-la dans À MEP » dans une conversation et elle part dans cette section.' },
+          effort: { title: 'L’effort des automates', text: 'Chaque déclencheur choisit l’effort de ses runs, de low à max, à côté du modèle.' },
+          tune: { title: 'Modèle et effort par run', text: 'Un automate coordinateur lance un de ses automates sur le modèle et l’effort qu’il veut, pour ce run seulement.' },
         },
+        thanks: 'Merci JB pour l’effort et le modèle des automates.',
       },
     },
     actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', settings: 'Ouvrir le réglage', tour: 'Faire la visite', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un téléphone', shortcuts: 'Ouvrir les raccourcis', look: 'Choisir un thème' },

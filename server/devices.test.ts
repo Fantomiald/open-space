@@ -139,7 +139,7 @@ describe('a linked device', () => {
       assert.equal(new Devices({ file }).authenticate(cookie, 'tailscale')?.name, 'iPhone');
       assert.equal(new Devices({ file }).authenticate(`${cookie.split('.')[0]}.${'x'.repeat(43)}`, 'tailscale'), null);
     } finally {
-      rmSync(folder, { recursive: true, force: true });
+      rmSync(folder, { recursive: true, force: true, maxRetries: 10 });
     }
   });
 
@@ -157,7 +157,7 @@ describe('a linked device', () => {
       restarted.revoke(id);
       assert.deepEqual(new Devices({ file }).pushTargets(), []);
     } finally {
-      rmSync(folder, { recursive: true, force: true });
+      rmSync(folder, { recursive: true, force: true, maxRetries: 10 });
     }
   });
 
@@ -173,7 +173,7 @@ describe('a linked device', () => {
       assert.equal(restarted.authenticate(cookie, 'tailscale')?.id, id);
       assert.deepEqual(restarted.pushTargets(), []);
     } finally {
-      rmSync(folder, { recursive: true, force: true });
+      rmSync(folder, { recursive: true, force: true, maxRetries: 10 });
     }
   });
 
@@ -216,7 +216,7 @@ describe('a linked device', () => {
       devices.touch(id, '100.64.0.3');
       assert.equal(written(), '100.64.0.3');
     } finally {
-      rmSync(folder, { recursive: true, force: true });
+      rmSync(folder, { recursive: true, force: true, maxRetries: 10 });
     }
   });
 
@@ -230,7 +230,7 @@ describe('a linked device', () => {
       writeFileSync(path.join(folder, 'data'), '');
       assert.equal(devices.touch(id, '100.64.0.1'), true);
     } finally {
-      rmSync(folder, { recursive: true, force: true });
+      rmSync(folder, { recursive: true, force: true, maxRetries: 10 });
     }
   });
 
