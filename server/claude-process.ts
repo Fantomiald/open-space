@@ -232,9 +232,12 @@ export function buildClaudeArgs(options: Pick<LaunchOptions, 'sessionId' | 'resu
 /**
  * What a trigger's restrictions add to a session's --settings: each key only turns something off, never on (checked
  * with 2.1.329: as flag settings, the plugins and servers named are gone from the init, the CLAUDE.md files and auto
- * memory left out, a run's first context 48k tokens instead of 127k). ALL_PLUGINS stands for the plugins the user's
- * settings turn on, read now. A server of the session's own --mcp-config is never denied (`kept`): it is its browser or
- * Open Space's, even under the name of a server of the user's it takes the place of.
+ * memory left out, a run's first context 48k tokens instead of 127k; checked with 2.1.337: the skills named, personal,
+ * project, bundled or claude.ai's, are gone from the skill listing the model gets, a run left with 5 of its 48 starting
+ * ~7k tokens lighter; a plugin's skills stay, skillOverrides leaves them to the plugin; workflow-authoring off makes the
+ * start heavier, its reference then rides in the Workflow tool, and so does disableBundledSkills, not used). ALL_PLUGINS
+ * stands for the plugins the user's settings turn on, read now. A server of the session's own --mcp-config is never
+ * denied (`kept`): it is its browser or Open Space's, even under the name of a server of the user's it takes the place of.
  */
 export function restrictionSettings(restrict: TriggerRestrict, home?: string, kept: ReadonlySet<string> = new Set()): Record<string, unknown> {
   const plugins = [...new Set(restrict.plugins.flatMap((plugin) => (plugin === ALL_PLUGINS ? userPlugins(home) : [plugin])))];
@@ -243,6 +246,7 @@ export function restrictionSettings(restrict: TriggerRestrict, home?: string, ke
     ...(plugins.length ? { enabledPlugins: Object.fromEntries(plugins.map((plugin) => [plugin, false])) } : {}),
     ...(servers.length ? { deniedMcpServers: servers.map((serverName) => ({ serverName })) } : {}),
     ...(restrict.claudeMd.length ? { claudeMdExcludes: [...restrict.claudeMd] } : {}),
+    ...(restrict.skills.length ? { skillOverrides: Object.fromEntries(restrict.skills.map((skill) => [skill, 'off'])) } : {}),
     ...(restrict.autoMemoryOff ? { autoMemoryEnabled: false } : {}),
   };
 }

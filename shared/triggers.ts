@@ -72,6 +72,8 @@ export interface TriggerRestrict {
   mcpServers: string[];
   /** CLAUDE.md files not loaded when a run starts: absolute paths or globs, as claudeMdExcludes takes them */
   claudeMd: string[];
+  /** skills turned off, by name (skillOverrides "off"): personal, project, bundled and claude.ai ones; a plugin's go with its plugin */
+  skills: string[];
   /** auto memory off */
   autoMemoryOff: boolean;
 }
@@ -174,7 +176,7 @@ export function parseAllowRules(raw: unknown): string[] | null {
 
 const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._[\]-]{0,79}$/;
 
-export const NO_RESTRICT: TriggerRestrict = { plugins: [], mcpServers: [], claudeMd: [], autoMemoryOff: false };
+export const NO_RESTRICT: TriggerRestrict = { plugins: [], mcpServers: [], claudeMd: [], skills: [], autoMemoryOff: false };
 /** In TriggerRestrict.plugins: every plugin turned on in the user's ~/.claude/settings.json, read when a run starts. */
 export const ALL_PLUGINS = '*';
 /** The most names a restriction list takes. */
@@ -184,12 +186,14 @@ const PLUGIN_NAME = /^\w[\w.-]{0,99}@\w[\w.-]{0,99}$/;
 const SERVER_NAME = /^[\w.:@-](?:[\w .:@-]{0,98}[\w.:@-])?$/;
 /** A CLAUDE.md to leave out: an absolute path or glob, or a glob of any folder ("**\/CLAUDE.md"), on one line. */
 const CLAUDE_MD = /^(?:\/|[A-Za-z]:[\\/]|\*\*\/)\P{Cc}{1,499}$/u;
+/** A skill's name as Claude Code lists it: "deploy", or with its namespace, "anthropic-skills:pdf". */
+const SKILL_NAME = /^\w[\w.-]{0,99}(?::\w[\w.-]{0,99})?$/;
 
 /** The MCP servers Open Space gives its sessions itself (its own, their browsers, their testers'): a run needs them. */
 export const isOwnServer = (name: string) => [MCP_SERVER_NAME, PLAYWRIGHT_SERVER, SHARED_SERVER, CHROME_SERVER].includes(name) || /^tester-(browser|shared)-\d+$/.test(name);
 
 /** Whether a restriction turns anything off. */
-export const isRestricted = (restrict: TriggerRestrict) => restrict.plugins.length + restrict.mcpServers.length + restrict.claudeMd.length > 0 || restrict.autoMemoryOff;
+export const isRestricted = (restrict: TriggerRestrict) => restrict.plugins.length + restrict.mcpServers.length + restrict.claudeMd.length + restrict.skills.length > 0 || restrict.autoMemoryOff;
 
 /**
  * A trigger's restrictions from outside, over `base` for a key left out; the error's key when one does not fit: an
@@ -197,7 +201,7 @@ export const isRestricted = (restrict: TriggerRestrict) => restrict.plugins.leng
  */
 export function parseRestrict(raw: unknown, base: TriggerRestrict = NO_RESTRICT): TriggerRestrict | 'restrict' | 'ownServer' {
   if (!isRecord(raw) || Object.keys(raw).some((key) => !Object.hasOwn(NO_RESTRICT, key))) return 'restrict';
-  const list = (key: 'plugins' | 'mcpServers' | 'claudeMd', fits: (name: string) => boolean): string[] | null => {
+  const list = (key: 'plugins' | 'mcpServers' | 'claudeMd' | 'skills', fits: (name: string) => boolean): string[] | null => {
     const given = raw[key];
     if (given === undefined) return base[key];
     if (!Array.isArray(given) || given.length > MAX_RESTRICTED || !given.every((name) => typeof name === 'string' && fits(name))) return null;
@@ -206,10 +210,11 @@ export function parseRestrict(raw: unknown, base: TriggerRestrict = NO_RESTRICT)
   const plugins = list('plugins', (name) => name === ALL_PLUGINS || PLUGIN_NAME.test(name));
   const mcpServers = list('mcpServers', (name) => SERVER_NAME.test(name));
   const claudeMd = list('claudeMd', (name) => CLAUDE_MD.test(name));
+  const skills = list('skills', (name) => SKILL_NAME.test(name));
   const autoMemoryOff = raw.autoMemoryOff === undefined ? base.autoMemoryOff : raw.autoMemoryOff;
-  if (!plugins || !mcpServers || !claudeMd || typeof autoMemoryOff !== 'boolean') return 'restrict';
+  if (!plugins || !mcpServers || !claudeMd || !skills || typeof autoMemoryOff !== 'boolean') return 'restrict';
   if (mcpServers.some(isOwnServer)) return 'ownServer';
-  return { plugins, mcpServers, claudeMd, autoMemoryOff };
+  return { plugins, mcpServers, claudeMd, skills, autoMemoryOff };
 }
 
 export const DEFAULT_TRIGGER: TriggerInput = {
