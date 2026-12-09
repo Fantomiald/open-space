@@ -5,9 +5,9 @@ import { SETTINGS_SECTIONS } from './sessions.ts';
 import { rowShown, sectionsShown } from './settings-index.ts';
 
 describe('the settings a linked phone shows', () => {
-  it('are General, Usage and About only, whatever the computer allows it', () => {
+  it('are General, Appearance (its window style and thread font), Usage and About only, whatever the computer allows it', () => {
     const everything = deviceScope({ notes: true, files: true, branches: true, triggers: true, preferences: true, full: false });
-    assert.deepEqual(sectionsShown(everything, SETTINGS_SECTIONS), ['general', 'usage', 'about']);
+    assert.deepEqual(sectionsShown(everything, SETTINGS_SECTIONS), ['general', 'office', 'usage', 'about']);
   });
 
   it('are every section with full access, as on the computer, and its notifications row is still shown', () => {

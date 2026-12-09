@@ -25,7 +25,6 @@ const allowed: ClientMessage[] = [
   { t: 'create', options: { cwd: '/work/app', resumeId: 'c1' } },
   { t: 'conversations', cwd: '/work/app' },
   { t: 'presence', active: true },
-  { t: 'music', app: 'music' },
   { t: 'close', sessionId: 's1' },
   { t: 'forget', sessionId: 's1', branch: 'keep' },
   { t: 'duplicate', sessionId: 's1' },
@@ -54,7 +53,6 @@ const refused: ClientMessage[] = [
   { t: 'deviceDecide', requestId: 'r', allow: true },
   { t: 'deviceRevokeAll' },
   { t: 'onboard', self: { name: 'Me', look: {} as never }, preferences: {} as never },
-  { t: 'music', app: 'music', action: { kind: 'toggle' } },
   { t: 'writeFile', sessionId: 's1', path: 'a.ts', text: '', version: '0123456789abcdef' },
   { t: 'fileAction', sessionId: 's1', action: { kind: 'delete', path: 'a.ts' } },
   { t: 'revealFile', sessionId: 's1', path: 'a.ts' },
@@ -110,20 +108,20 @@ describe('what a linked device may send', () => {
         }
       }
       for (const message of allowed) assert.ok(scope.messages.includes(message.t), `${message.t} always in the scope`);
-      for (const message of refused) assert.ok(!scope.messages.includes(message.t) || message.t === 'create' || message.t === 'music', `${message.t} never in the scope`);
+      for (const message of refused) assert.ok(!scope.messages.includes(message.t) || message.t === 'create', `${message.t} never in the scope`);
     }
   });
 });
 
 describe('the settings a linked device may change', () => {
-  it('changes how the threads read once the desktop allows it', () => {
-    const message = preferencesMessage({ timeFormat: '24h', timestamps: true, turnDuration: false, detailedActions: true });
+  it('changes how the threads read and look once the desktop allows it', () => {
+    const message = preferencesMessage({ timeFormat: '24h', timestamps: true, turnDuration: false, detailedActions: true, windowStyle: 'dracula', threadFont: 'mono' });
     assert.equal(deviceMay(message, { ...NONE, preferences: true }), true);
     assert.equal(deviceMay(message, NONE), false);
   });
 
-  it('never changes the room nor the windows, which a phone does not show', () => {
-    for (const preferences of [{ theme: 'office' }, { festivals: false }, { glassOpacity: 80 }, { windowStyle: 'terminal' }, { reduceMotion: true }, { autoPip: false }]) {
+  it('never changes the room, which a phone does not show', () => {
+    for (const preferences of [{ theme: 'office' }, { festivals: false }, { glassOpacity: 80 }, { reduceMotion: true }, { autoPip: false }]) {
       assert.equal(deviceMay(preferencesMessage(preferences), ALL), false, JSON.stringify(preferences));
     }
   });

@@ -19,11 +19,12 @@
   --font-pixel: 'Pixelify Sans', 'Plus Jakarta Sans Variable', ui-monospace, monospace;
   --font-round: 'Fredoka', 'Plus Jakarta Sans Variable', system-ui, sans-serif;
   /* the whiteboard's note titles, as written with a marker (Kalam, OFL, bundled from @fontsource/kalam) */
+  --text-2xs: 0.6875rem;
   --text-xs: 0.75rem;
   --text-sm: 0.8125rem;
-  --text-md: 0.9375rem;
-  --text-lg: 1.125rem;
-  --text-xl: 1.5rem;
+  --text-md: 0.875rem;
+  --text-lg: 1rem;
+  --text-xl: 1.25rem;
   --weight-regular: 400;
   --weight-medium: 550;
   --weight-bold: 700;
@@ -38,10 +39,11 @@
   --space-6: 2.5rem;
 
   /* Shape and depth */
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-xl: 22px;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
   /* fixed heights: the header's pills, the badges and chips of a line, the little counts */
   --pill-height: 2.5rem;
   --control-height: 2rem;
@@ -72,7 +74,7 @@
   --easing: cubic-bezier(0.2, 0.7, 0.3, 1);
 
   /* Surfaces and text */
-  --color-surface-raised: #182033;
+  --color-surface-raised: #1b1f26;
   /* around the room: the sky of its windows at the room's hour (--sky-top, --sky-bottom set by RoomView), night until then */
   --color-backdrop: linear-gradient(180deg, var(--sky-top, #0b1430) 0%, var(--sky-bottom, #24366e) 100%);
   /* focus mode: no sky, the night it starts from, whatever the hour */
@@ -82,9 +84,9 @@
    * Chromium drops a live blur for a frame whenever the page repaints (typing, scrolling, a bubble), and panes blink.
    * What opens over the panes (menus, popovers, dialogs) is a denser tint alone.
    */
-  --glass-opacity: 0.70; /* Preferences.glassOpacity, set by src/design/glass.ts */
-  --glass-rgb: 16 20 36;
-  --glass-dense-rgb: 16 19 34;
+  --glass-opacity: 1; /* Preferences.glassOpacity, set by src/design/glass.ts */
+  --glass-rgb: 16 18 23;
+  --glass-dense-rgb: 27 30 37;
   --glass: rgb(var(--glass-rgb) / var(--glass-opacity));
   --glass-surface: linear-gradient(var(--glass), var(--glass)), var(--frost, none) 0 0 / 100vw 100vh no-repeat fixed;
   /* never as see-through as the panes: what opens over them must stay readable over their text */
@@ -92,7 +94,7 @@
   /* the same, for what must hide what scrolls under it (a sticky bar) */
   --glass-solid: rgb(var(--glass-dense-rgb));
   /* a menu over fields: nothing under it shows through */
-  --menu-solid: rgb(20 24 40);
+  --menu-solid: rgb(var(--glass-dense-rgb));
   --glass-tint: rgb(255 255 255 / 0.05);
   --glass-edge: rgb(255 255 255 / 0.10);
   /* the floor a person or a pet stands on in the crew dialog: a soft spotlight */
@@ -101,19 +103,21 @@
   /* a slider's track, on glass */
   --track: rgb(255 255 255 / 0.22);
   --glass-shadow: inset 0 1px 0 rgb(255 255 255 / 0.07), 0 18px 50px rgb(4 5 14 / 0.45);
-  /* what is chosen (the pressed option of a group, the radio's play button): solid and light */
+  /* what is chosen (the pressed option of a group): solid and light */
   --selected: #eef1fa;
   --selected-text: #11142a;
   /* the user's own messages: the accent through the glass; the agent's are plain glass */
   --bubble-mine: rgb(154 168 255 / 0.22);
   --bubble-mine-edge: rgb(154 168 255 / 0.38);
-  --color-bg: #0b0e16;
-  --color-surface: #121725;
-  --color-surface-sunken: #080b12;
-  --color-border: #222a3c;
-  --color-border-strong: #33405a;
-  --color-text: #e9edf7;
-  --color-text-muted: #9ba5bd;
+  --color-bg: #0d0f13;
+  --color-surface: #14171d;
+  --color-surface-sunken: #0a0c10;
+  --color-border: #252a33;
+  --color-border-strong: #2f343e;
+  --color-text: #e7e9ec;
+  --color-text-muted: #8a9099;
+  --color-text-secondary: color-mix(in srgb, var(--color-text) 60%, var(--color-text-muted));
+  --color-text-faint: color-mix(in srgb, var(--color-text-muted) 70%, var(--color-bg));
   --color-accent: #9aa8ff;
   --color-accent-text: #0d1230;
   --color-accent-soft: rgb(154 168 255 / 0.28);
@@ -188,17 +192,156 @@
 
 }
 
-/*
- * The cellar (src/room/themes/cellar.ts) dresses the panes too: a terminal, light monospace text on near black, tighter
- * corners, phosphor green for what the indigo accent means elsewhere.
- */
 /* Preferences.windowStyle: the window styles other than the classic one, apart from the room's theme */
+:root[data-window-style='nightowl'] {
+  --glass-rgb: 1 22 39;
+  --glass-dense-rgb: 16 36 52;
+  --menu-solid: rgb(16 36 52);
+  --selected: #d6deeb;
+  --selected-text: #011627;
+  --bubble-mine: rgb(130 170 255 / 0.14);
+  --bubble-mine-edge: transparent;
+  --color-backdrop: #010f1b;
+  --color-bg: #011627;
+  --color-surface: #091d2d;
+  --color-surface-sunken: #010f1b;
+  --color-surface-raised: #102434;
+  --color-border: #1d3b53;
+  --color-border-strong: #344f64;
+  --color-text: #d6deeb;
+  --color-text-muted: #89a4bb;
+  --color-accent: #82aaff;
+  --color-accent-text: #011627;
+  --color-accent-soft: rgb(130 170 255 / 0.22);
+  --color-focus: #a8c4ff;
+  --tone-permission: #ecc48d;
+  --tone-permission-soft: #273237;
+  --tone-reply: #addb67;
+  --tone-reply-soft: #1d3631;
+  --tone-work: #7fdbca;
+  --tone-work-soft: #153641;
+  --tone-error: #ef5350;
+  --tone-error-soft: #27202e;
+  --tone-peer: #c792ea;
+  --tone-peer-soft: #212a46;
+  --tone-compact: #82aaff;
+  --tone-compact-soft: #162e4a;
+  --mark: rgb(236 196 141 / 0.26);
+  --mark-text: #ecc48d;
+}
+
+:root[data-window-style='onedark'] {
+  --glass-rgb: 40 44 52;
+  --glass-dense-rgb: 53 57 64;
+  --menu-solid: rgb(53 57 64);
+  --selected: #abb2bf;
+  --selected-text: #282c34;
+  --bubble-mine: rgb(97 175 239 / 0.14);
+  --bubble-mine-edge: transparent;
+  --color-backdrop: #1c1f24;
+  --color-bg: #282c34;
+  --color-surface: #2e323a;
+  --color-surface-sunken: #1c1f24;
+  --color-surface-raised: #353940;
+  --color-border: #3e4451;
+  --color-border-strong: #515762;
+  --color-text: #abb2bf;
+  --color-text-muted: #7f848e;
+  --color-accent: #61afef;
+  --color-accent-text: #282c34;
+  --color-accent-soft: rgb(97 175 239 / 0.22);
+  --color-focus: #90c7f4;
+  --tone-permission: #e5c07b;
+  --tone-permission-soft: #46443f;
+  --tone-reply: #98c379;
+  --tone-reply-soft: #3a443f;
+  --tone-work: #56b6c2;
+  --tone-work-soft: #2f424b;
+  --tone-error: #e06c75;
+  --tone-error-soft: #45363e;
+  --tone-peer: #c678dd;
+  --tone-peer-soft: #41384f;
+  --tone-compact: #61afef;
+  --tone-compact-soft: #314152;
+  --mark: rgb(229 192 123 / 0.26);
+  --mark-text: #e5c07b;
+}
+
+:root[data-window-style='github'] {
+  --glass-rgb: 13 17 23;
+  --glass-dense-rgb: 28 31 37;
+  --menu-solid: rgb(28 31 37);
+  --selected: #e6edf3;
+  --selected-text: #0d1117;
+  --bubble-mine: rgb(47 129 247 / 0.14);
+  --bubble-mine-edge: transparent;
+  --color-backdrop: #090c10;
+  --color-bg: #0d1117;
+  --color-surface: #14181e;
+  --color-surface-sunken: #090c10;
+  --color-surface-raised: #1c1f25;
+  --color-border: #30363d;
+  --color-border-strong: #454a50;
+  --color-text: #e6edf3;
+  --color-text-muted: #8d96a0;
+  --color-accent: #2f81f7;
+  --color-accent-text: #ffffff;
+  --color-accent-soft: rgb(47 129 247 / 0.22);
+  --color-focus: #6da7f9;
+  --tone-permission: #d29922;
+  --tone-permission-soft: #2d2719;
+  --tone-reply: #3fb950;
+  --tone-reply-soft: #152c20;
+  --tone-work: #58a6ff;
+  --tone-work-soft: #19293c;
+  --tone-error: #f85149;
+  --tone-error-soft: #331b1f;
+  --tone-peer: #bc8cff;
+  --tone-peer-soft: #29253c;
+  --tone-compact: #2f81f7;
+  --tone-compact-soft: #12233b;
+  --mark: rgb(210 153 34 / 0.26);
+  --mark-text: #d29922;
+}
+
+:root[data-window-style='monokai'] {
+  --glass-rgb: 39 40 34;
+  --glass-dense-rgb: 52 53 47;
+  --menu-solid: rgb(52 53 47);
+  --selected: #f8f8f2;
+  --selected-text: #272822;
+  --bubble-mine: rgb(166 226 46 / 0.14);
+  --bubble-mine-edge: transparent;
+  --color-backdrop: #1b1c18;
+  --color-bg: #272822;
+  --color-surface: #2d2e29;
+  --color-surface-sunken: #1b1c18;
+  --color-surface-raised: #34352f;
+  --color-border: #49483e;
+  --color-border-strong: #5b5a51;
+  --color-text: #f8f8f2;
+  --color-text-muted: #a59f85;
+  --color-accent: #a6e22e;
+  --color-accent-text: #272822;
+  --color-accent-soft: rgb(166 226 46 / 0.22);
+  --color-focus: #c1eb6d;
+  --tone-permission: #e6db74;
+  --tone-permission-soft: #46452f;
+  --tone-reply: #a6e22e;
+  --tone-reply-soft: #3b4624;
+  --tone-work: #66d9ef;
+  --tone-work-soft: #314443;
+  --tone-error: #f92672;
+  --tone-error-soft: #49282f;
+  --tone-peer: #ae81ff;
+  --tone-peer-soft: #3d3645;
+  --tone-compact: #a6e22e;
+  --tone-compact-soft: #3b4624;
+  --mark: rgb(230 219 116 / 0.26);
+  --mark-text: #e6db74;
+}
+
 :root[data-window-style='hacker'] {
-  --font-ui: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
-  --radius-sm: 3px;
-  --radius-md: 4px;
-  --radius-lg: 6px;
-  --radius-xl: 8px;
   --glass-rgb: 6 10 8;
   --glass-dense-rgb: 7 11 9;
   --menu-solid: rgb(9 14 11);
@@ -227,11 +370,6 @@
 }
 
 :root[data-window-style='terminal'] {
-  --font-ui: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
-  --radius-sm: 3px;
-  --radius-md: 4px;
-  --radius-lg: 6px;
-  --radius-xl: 8px;
   --glass-rgb: 20 21 24;
   --glass-dense-rgb: 24 25 29;
   --menu-solid: rgb(28 29 33);
@@ -260,188 +398,225 @@
   --diff-remove-soft: rgb(122 41 54);
 }
 
-:root[data-window-style='neon'] {
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-xl: 10px;
-  --glass-rgb: 20 10 38;
-  --glass-dense-rgb: 24 12 44;
-  --menu-solid: rgb(28 14 50);
-  --glass-tint: rgb(255 120 200 / 0.05);
-  --glass-edge: rgb(255 79 163 / 0.42);
-  --glass-shadow: inset 0 1px 0 rgb(92 230 255 / 0.12), 0 0 22px rgb(255 79 163 / 0.2), 0 18px 50px rgb(4 0 16 / 0.55);
-  --selected: #ffd9ee;
-  --selected-text: #2a0418;
-  --bubble-mine: rgb(255 79 163 / 0.2);
-  --bubble-mine-edge: rgb(255 79 163 / 0.55);
-  --track: rgb(92 230 255 / 0.25);
-  --color-bg: #12082a;
-  --color-surface: #1a0e36;
-  --color-surface-sunken: #0c0520;
-  --color-surface-raised: #241446;
-  --color-border: #38225a;
-  --color-border-strong: #5a3a88;
-  --color-text: #f4eaff;
-  --color-text-muted: #ab9ecb;
-  --color-accent: #ff5fae;
-  --color-accent-text: #2a0418;
-  --color-accent-soft: rgb(255 95 174 / 0.26);
-  --color-focus: #5ce6ff;
-  --flash: rgb(92 230 255 / 0.14);
+:root[data-window-style='catppuccin'] {
+  --glass-rgb: 30 30 46;
+  --glass-dense-rgb: 44 44 59;
+  --menu-solid: rgb(44 44 59);
+  --selected: #cdd6f4;
+  --selected-text: #1e1e2e;
+  --bubble-mine: rgb(203 166 247 / 0.14);
+  --bubble-mine-edge: transparent;
+  --color-backdrop: #151520;
+  --color-bg: #1e1e2e;
+  --color-surface: #252534;
+  --color-surface-sunken: #151520;
+  --color-surface-raised: #2c2c3b;
+  --color-border: #313244;
+  --color-border-strong: #464657;
+  --color-text: #cdd6f4;
+  --color-text-muted: #7f849c;
+  --color-accent: #cba6f7;
+  --color-accent-text: #1e1e2e;
+  --color-accent-soft: rgb(203 166 247 / 0.22);
+  --color-focus: #dbc1f9;
+  --tone-permission: #f9e2af;
+  --tone-permission-soft: #413d43;
+  --tone-reply: #a6e3a1;
+  --tone-reply-soft: #343e40;
+  --tone-work: #89b4fa;
+  --tone-work-soft: #2f364f;
+  --tone-error: #f38ba8;
+  --tone-error-soft: #402f42;
+  --tone-peer: #f5c2e7;
+  --tone-peer-soft: #40384c;
+  --tone-compact: #cba6f7;
+  --tone-compact-soft: #3a344e;
+  --mark: rgb(249 226 175 / 0.26);
+  --mark-text: #f9e2af;
 }
 
-:root[data-window-style='dungeon'] {
-  --radius-sm: 3px;
-  --radius-md: 4px;
-  --radius-lg: 5px;
-  --radius-xl: 6px;
-  --glass-rgb: 34 27 38;
-  --glass-dense-rgb: 38 30 42;
-  --menu-solid: rgb(44 35 48);
-  --glass-tint: rgb(240 210 150 / 0.05);
-  --glass-edge: rgb(230 180 85 / 0.32);
-  --glass-shadow: inset 0 1px 0 rgb(240 210 150 / 0.1), 0 18px 50px rgb(8 4 10 / 0.6);
-  --selected: #f4e3b8;
-  --selected-text: #2a1b05;
-  --bubble-mine: rgb(230 180 85 / 0.18);
-  --bubble-mine-edge: rgb(230 180 85 / 0.45);
-  --track: rgb(240 210 150 / 0.22);
-  --color-bg: #1c1620;
-  --color-surface: #262028;
-  --color-surface-sunken: #151017;
-  --color-surface-raised: #322a34;
-  --color-border: #44394a;
-  --color-border-strong: #6a5a58;
-  --color-text: #f0e7d4;
-  --color-text-muted: #ad9f94;
-  --color-accent: #e8b859;
-  --color-accent-text: #2a1b05;
-  --color-accent-soft: rgb(232 184 89 / 0.24);
-  --color-focus: #f6d88e;
-  --flash: rgb(232 184 89 / 0.14);
+:root[data-window-style='dracula'] {
+  --glass-rgb: 33 34 44;
+  --glass-dense-rgb: 46 47 57;
+  --menu-solid: rgb(46 47 57);
+  --selected: #f8f8f2;
+  --selected-text: #21222c;
+  --bubble-mine: rgb(189 147 249 / 0.14);
+  --bubble-mine-edge: transparent;
+  --color-backdrop: #17181f;
+  --color-bg: #21222c;
+  --color-surface: #282932;
+  --color-surface-sunken: #17181f;
+  --color-surface-raised: #2e2f39;
+  --color-border: #44475a;
+  --color-border-strong: #57596a;
+  --color-text: #f8f8f2;
+  --color-text-muted: #7a86b8;
+  --color-accent: #bd93f9;
+  --color-accent-text: #21222c;
+  --color-accent-soft: rgb(189 147 249 / 0.22);
+  --color-focus: #d1b3fb;
+  --tone-permission: #f1fa8c;
+  --tone-permission-soft: #42453b;
+  --tone-reply: #50fa7b;
+  --tone-reply-soft: #294539;
+  --tone-work: #8be9fd;
+  --tone-work-soft: #32424d;
+  --tone-error: #ff5555;
+  --tone-error-soft: #452a33;
+  --tone-peer: #ff79c6;
+  --tone-peer-soft: #453045;
+  --tone-compact: #bd93f9;
+  --tone-compact-soft: #3a344d;
+  --mark: rgb(241 250 140 / 0.26);
+  --mark-text: #f1fa8c;
 }
 
-:root[data-window-style='space'] {
-  --radius-sm: 2px;
-  --radius-md: 3px;
-  --radius-lg: 4px;
-  --radius-xl: 6px;
-  --glass-rgb: 13 21 38;
-  --glass-dense-rgb: 15 24 42;
-  --menu-solid: rgb(18 28 48);
-  --glass-tint: rgb(120 210 255 / 0.05);
-  --glass-edge: rgb(90 209 255 / 0.34);
-  --glass-shadow: inset 0 1px 0 rgb(190 235 255 / 0.1), 0 18px 50px rgb(2 6 18 / 0.6);
-  --selected: #dff4ff;
-  --selected-text: #04202e;
-  --bubble-mine: rgb(90 209 255 / 0.17);
-  --bubble-mine-edge: rgb(90 209 255 / 0.42);
-  --track: rgb(190 235 255 / 0.22);
-  --color-bg: #0b1322;
-  --color-surface: #111b30;
-  --color-surface-sunken: #070d1a;
-  --color-surface-raised: #18243c;
-  --color-border: #23324d;
-  --color-border-strong: #3a5272;
-  --color-text: #e8f3ff;
-  --color-text-muted: #94a9c2;
-  --color-accent: #5ad1ff;
-  --color-accent-text: #04202e;
-  --color-accent-soft: rgb(90 209 255 / 0.24);
-  --color-focus: #a6e6ff;
-  --flash: rgb(90 209 255 / 0.14);
+:root[data-window-style='tokyonight'] {
+  --glass-rgb: 26 27 38;
+  --glass-dense-rgb: 40 41 51;
+  --menu-solid: rgb(40 41 51);
+  --selected: #c0caf5;
+  --selected-text: #1a1b26;
+  --bubble-mine: rgb(122 162 247 / 0.14);
+  --bubble-mine-edge: transparent;
+  --color-backdrop: #12131b;
+  --color-bg: #1a1b26;
+  --color-surface: #21222d;
+  --color-surface-sunken: #12131b;
+  --color-surface-raised: #282933;
+  --color-border: #292e42;
+  --color-border-strong: #3e4355;
+  --color-text: #c0caf5;
+  --color-text-muted: #737aa2;
+  --color-accent: #7aa2f7;
+  --color-accent-text: #1a1b26;
+  --color-accent-soft: rgb(122 162 247 / 0.22);
+  --color-focus: #a2bef9;
+  --tone-permission: #e0af68;
+  --tone-permission-soft: #3a3331;
+  --tone-reply: #9ece6a;
+  --tone-reply-soft: #2f3831;
+  --tone-work: #7dcfff;
+  --tone-work-soft: #2a3849;
+  --tone-error: #f7768e;
+  --tone-error-soft: #3d2a37;
+  --tone-peer: #bb9af7;
+  --tone-peer-soft: #342f47;
+  --tone-compact: #7aa2f7;
+  --tone-compact-soft: #293147;
+  --mark: rgb(224 175 104 / 0.26);
+  --mark-text: #e0af68;
 }
 
-:root[data-window-style='beach'] {
-  --radius-sm: 10px;
-  --radius-md: 14px;
-  --radius-lg: 18px;
-  --radius-xl: 24px;
-  --glass-rgb: 12 42 50;
-  --glass-dense-rgb: 14 46 54;
-  --menu-solid: rgb(18 52 60);
-  --glass-tint: rgb(170 240 230 / 0.06);
-  --glass-edge: rgb(240 217 166 / 0.3);
-  --glass-shadow: inset 0 1px 0 rgb(240 217 166 / 0.12), 0 18px 50px rgb(2 20 26 / 0.5);
-  --selected: #fbeecb;
-  --selected-text: #2a1d06;
-  --bubble-mine: rgb(79 216 207 / 0.18);
-  --bubble-mine-edge: rgb(79 216 207 / 0.45);
-  --track: rgb(240 217 166 / 0.25);
-  --color-bg: #0c262e;
-  --color-surface: #123540;
-  --color-surface-sunken: #081c22;
-  --color-surface-raised: #184450;
-  --color-border: #21525c;
-  --color-border-strong: #3b7780;
-  --color-text: #fdf5e2;
-  --color-text-muted: #a9c6be;
-  --color-accent: #4fd8cf;
-  --color-accent-text: #04231f;
-  --color-accent-soft: rgb(79 216 207 / 0.24);
-  --color-focus: #f0d9a6;
-  --flash: rgb(79 216 207 / 0.14);
+:root[data-window-style='nord'] {
+  --glass-rgb: 46 52 64;
+  --glass-dense-rgb: 59 64 75;
+  --menu-solid: rgb(59 64 75);
+  --selected: #eceff4;
+  --selected-text: #2e3440;
+  --bubble-mine: rgb(136 192 208 / 0.14);
+  --bubble-mine-edge: transparent;
+  --color-backdrop: #20242d;
+  --color-bg: #2e3440;
+  --color-surface: #343a46;
+  --color-surface-sunken: #20242d;
+  --color-surface-raised: #3b404b;
+  --color-border: #434c5e;
+  --color-border-strong: #565e6e;
+  --color-text: #eceff4;
+  --color-text-muted: #8b97ad;
+  --color-accent: #88c0d0;
+  --color-accent-text: #2e3440;
+  --color-accent-soft: rgb(136 192 208 / 0.22);
+  --color-focus: #acd3de;
+  --tone-permission: #ebcb8b;
+  --tone-permission-soft: #4c4c4c;
+  --tone-reply: #a3be8c;
+  --tone-reply-soft: #414a4c;
+  --tone-work: #81a1c1;
+  --tone-work-soft: #3b4555;
+  --tone-error: #bf616a;
+  --tone-error-soft: #453b47;
+  --tone-peer: #b48ead;
+  --tone-peer-soft: #434251;
+  --tone-compact: #88c0d0;
+  --tone-compact-soft: #3c4a57;
+  --mark: rgb(235 203 139 / 0.26);
+  --mark-text: #ebcb8b;
 }
 
-:root[data-window-style='pirate'] {
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-xl: 12px;
-  --glass-rgb: 40 26 14;
-  --glass-dense-rgb: 44 29 16;
-  --menu-solid: rgb(50 33 18);
-  --glass-tint: rgb(240 215 160 / 0.05);
-  --glass-edge: rgb(216 168 56 / 0.36);
-  --glass-shadow: inset 0 1px 0 rgb(240 215 160 / 0.1), 0 18px 50px rgb(14 7 2 / 0.6);
-  --selected: #f2e4bf;
-  --selected-text: #2a1a07;
-  --bubble-mine: rgb(216 168 56 / 0.17);
-  --bubble-mine-edge: rgb(216 168 56 / 0.42);
-  --track: rgb(240 215 160 / 0.22);
-  --color-bg: #21150a;
-  --color-surface: #2d1e10;
-  --color-surface-sunken: #170e06;
-  --color-surface-raised: #3b2915;
-  --color-border: #4d3519;
-  --color-border-strong: #77562d;
-  --color-text: #f4e7ca;
-  --color-text-muted: #bba585;
-  --color-accent: #e2ab3c;
-  --color-accent-text: #2a1a07;
-  --color-accent-soft: rgb(226 171 60 / 0.24);
-  --color-focus: #f3d283;
-  --flash: rgb(226 171 60 / 0.14);
+:root[data-window-style='gruvbox'] {
+  --glass-rgb: 29 32 33;
+  --glass-dense-rgb: 43 45 46;
+  --menu-solid: rgb(43 45 46);
+  --selected: #ebdbb2;
+  --selected-text: #1d2021;
+  --bubble-mine: rgb(250 189 47 / 0.14);
+  --bubble-mine-edge: transparent;
+  --color-backdrop: #141617;
+  --color-bg: #1d2021;
+  --color-surface: #242728;
+  --color-surface-sunken: #141617;
+  --color-surface-raised: #2b2d2e;
+  --color-border: #3c3836;
+  --color-border-strong: #504c4a;
+  --color-text: #ebdbb2;
+  --color-text-muted: #a89984;
+  --color-accent: #fabd2f;
+  --color-accent-text: #1d2021;
+  --color-accent-soft: rgb(250 189 47 / 0.22);
+  --color-focus: #fcd16d;
+  --tone-permission: #fe8019;
+  --tone-permission-soft: #412f20;
+  --tone-reply: #b8bb26;
+  --tone-reply-soft: #363922;
+  --tone-work: #83a598;
+  --tone-work-soft: #2d3534;
+  --tone-error: #fb4934;
+  --tone-error-soft: #412724;
+  --tone-peer: #d3869b;
+  --tone-peer-soft: #3a3035;
+  --tone-compact: #fabd2f;
+  --tone-compact-soft: #403923;
+  --mark: rgb(254 128 25 / 0.26);
+  --mark-text: #fe8019;
 }
 
-:root[data-window-style='forest'] {
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-xl: 22px;
-  --glass-rgb: 22 34 20;
-  --glass-dense-rgb: 25 38 22;
-  --menu-solid: rgb(30 44 26);
-  --glass-tint: rgb(190 225 130 / 0.05);
-  --glass-edge: rgb(166 214 90 / 0.3);
-  --glass-shadow: inset 0 1px 0 rgb(220 240 170 / 0.09), 0 18px 50px rgb(5 12 4 / 0.55);
-  --selected: #eaf3cf;
-  --selected-text: #16240a;
-  --bubble-mine: rgb(166 214 90 / 0.16);
-  --bubble-mine-edge: rgb(166 214 90 / 0.4);
-  --track: rgb(220 240 170 / 0.22);
-  --color-bg: #141f12;
-  --color-surface: #1b2a18;
-  --color-surface-sunken: #0e170c;
-  --color-surface-raised: #243620;
-  --color-border: #30462a;
-  --color-border-strong: #50693f;
-  --color-text: #f0f4de;
-  --color-text-muted: #a5b58c;
-  --color-accent: #a9d95f;
-  --color-accent-text: #16240a;
-  --color-accent-soft: rgb(169 217 95 / 0.24);
-  --color-focus: #e8c866;
-  --flash: rgb(169 217 95 / 0.14);
+:root[data-window-style='rosepine'] {
+  --glass-rgb: 25 23 36;
+  --glass-dense-rgb: 39 37 49;
+  --menu-solid: rgb(39 37 49);
+  --selected: #e0def4;
+  --selected-text: #191724;
+  --bubble-mine: rgb(196 167 231 / 0.14);
+  --bubble-mine-edge: transparent;
+  --color-backdrop: #121019;
+  --color-bg: #191724;
+  --color-surface: #201e2b;
+  --color-surface-sunken: #121019;
+  --color-surface-raised: #272531;
+  --color-border: #26233a;
+  --color-border-strong: #3c394e;
+  --color-text: #e0def4;
+  --color-text-muted: #908caa;
+  --color-accent: #c4a7e7;
+  --color-accent-text: #191724;
+  --color-accent-soft: rgb(196 167 231 / 0.22);
+  --color-focus: #d6c1ee;
+  --tone-permission: #f6c177;
+  --tone-permission-soft: #3c3231;
+  --tone-reply: #9ccfd8;
+  --tone-reply-soft: #2e3441;
+  --tone-work: #9ccfd8;
+  --tone-work-soft: #2e3441;
+  --tone-error: #eb6f92;
+  --tone-error-soft: #3b2536;
+  --tone-peer: #ebbcba;
+  --tone-peer-soft: #3b313c;
+  --tone-compact: #c4a7e7;
+  --tone-compact-soft: #342e43;
+  --mark: rgb(246 193 119 / 0.26);
+  --mark-text: #f6c177;
 }
+

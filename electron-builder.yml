@@ -44,8 +44,8 @@ mac:
   entitlements: desktop/build/entitlements.mac.plist
   entitlementsInherit: desktop/build/entitlements.mac.plist
   extendInfo:
-    # asked once, the first time Open Space drives Music or Spotify (the radio) or opens a terminal
-    NSAppleEventsUsageDescription: Open Space pilote Musique ou Spotify pour la radio du bureau, et ouvre ton terminal.
+    # asked once, the first time Open Space opens a terminal
+    NSAppleEventsUsageDescription: Open Space ouvre ton terminal.
 dmg:
   artifactName: Open Space-${version}-${arch}.${ext}
 win:

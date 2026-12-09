@@ -3,7 +3,7 @@ import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useSessions } from '../state/sessions.ts';
 import { releaseToShow, type Release } from '../state/whats-new.ts';
-import { CloseIcon, ExternalLinkIcon, GaugeIcon, GlobeIcon, SparklesIcon, KeyboardIcon, PhoneIcon } from './Icons.tsx';
+import { AgentIcon, CloseIcon, ColumnsIcon, ExternalLinkIcon, PaletteIcon, SparklesIcon, PhoneIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
 import { type Art, ShowcaseArt } from './ShowcaseArt.tsx';
@@ -13,16 +13,16 @@ import { SLIDES, Tour } from './Tour.tsx';
 export const SEEN_KEY = 'whats-new';
 export const markNewsSeen = () => writePreference(SEEN_KEY, __APP_VERSION__);
 
-type Action = 'automata' | 'mods' | 'settings' | 'tour' | 'dashboards' | 'keys' | 'accounts' | 'devices' | 'shortcuts';
+type Action = 'automata' | 'mods' | 'settings' | 'tour' | 'dashboards' | 'keys' | 'accounts' | 'devices' | 'shortcuts' | 'look';
 interface Item { id: string; icon: ComponentType; action?: Action }
 
 /** Each release's drawing and its points, in the order told; their words are in i18n (`showcase.whatsNew.releases`). */
 const LOOKS: Record<Release, { art: Art; items: readonly Item[] }> = {
-  '1.42': {
-    art: 'browser',
+  '1.43': {
+    art: 'parallel',
     items: [
-      { id: 'fullAccess', icon: PhoneIcon, action: 'devices' }, { id: 'phoneKeyboard', icon: KeyboardIcon },
-      { id: 'zoom', icon: GlobeIcon }, { id: 'memory', icon: GaugeIcon },
+      { id: 'themes', icon: PaletteIcon, action: 'look' }, { id: 'resize', icon: ColumnsIcon },
+      { id: 'agents', icon: AgentIcon }, { id: 'phone', icon: PhoneIcon },
     ],
   },
 };
@@ -37,6 +37,7 @@ function act(action: Action) {
   else if (action === 'accounts') store.openSettings(true, 'accounts');
   else if (action === 'devices') store.openSettings(true, 'devices');
   else if (action === 'shortcuts') store.openSettings(true, 'shortcuts');
+  else if (action === 'look') store.openSettings(true, 'office', 'windowStyle');
   else store.openSettings(true, 'sessions', 'autoTag');
 }
 
@@ -82,7 +83,7 @@ function NewsDialog({ release, onClose }: { release: Release; onClose: () => voi
           <p className="cp-news__kicker"><SparklesIcon />{words.kicker(__APP_VERSION__)}</p>
           <h2>{words.title}</h2>
           <p className="cp-muted">{words.intro}</p>
-          <button type="button" className="cp-icon-button cp-news__close" aria-label={words.close} title={words.close} onClick={onClose}><CloseIcon /></button>
+          <button type="button" className="cp-icon-button cp-news__close cp-own-close" aria-label={words.close} title={words.close} onClick={onClose}><CloseIcon /></button>
         </header>
         <div className="cp-news__list">
           <ReleaseNews release={release} onAction={(action) => { onClose(); act(action); }} />
@@ -105,7 +106,7 @@ function TourDialog({ onClose }: { onClose: () => void }) {
   return (
     <Modal title={words.label} onClose={onClose} look="showcase">
       <div className="cp-news" data-tour="true">
-        <button type="button" className="cp-icon-button cp-news__close" aria-label={t.settings.close} title={t.settings.close} onClick={onClose}><CloseIcon /></button>
+        <button type="button" className="cp-icon-button cp-news__close cp-own-close" aria-label={t.settings.close} title={t.settings.close} onClick={onClose}><CloseIcon /></button>
         <Tour index={index} onIndex={setIndex} look={look} inDialog />
         <footer className="cp-news__foot">
           {index > 0 && <button type="button" className="cp-button" onClick={() => setIndex(index - 1)}>{words.previous}</button>}

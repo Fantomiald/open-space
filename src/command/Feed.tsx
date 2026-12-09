@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { TEXT_EXTENSIONS, type SentFile, type UploadedFile } from '../../shared/protocol.ts';
 import { previewOf } from '../state/files.ts';
 import { DEFAULT_LOOK } from '../design/people-palette.ts';
@@ -12,12 +12,12 @@ import { useNow } from '../lib/useNow.ts';
 import { chibiHead, lookOfStranger } from '../room/chibi.ts';
 import { robotHead, robotLook } from '../room/robot.ts';
 import { runOfPerson } from '../../shared/automata.ts';
-import { ChevronDownIcon, CompactIcon, DownloadIcon, ExternalLinkIcon, FileTextIcon, PauseIcon, PeerIcon, PlayIcon, SendIcon } from './Icons.tsx';
+import { AgentIcon, ChevronDownIcon, CompactIcon, DownloadIcon, ExternalLinkIcon, FailedIcon, FileTextIcon, GlobeIcon, McpIcon, NewFileIcon, PauseIcon, PeerIcon, PencilIcon, PlanIcon, PlayIcon, QuestionIcon, ReadyIcon, RevealIcon, SearchIcon, SendIcon, StartingIcon, TerminalIcon, ToolIcon } from './Icons.tsx';
 import { Viewer, type Viewed } from './Viewer.tsx';
 import { Prose } from './Prose.tsx';
 import { ActionBlock } from './ActionBlock.tsx';
 import { DiffBlock } from './DiffBlock.tsx';
-import { currentTurn, threadOf, toolSummary, turnPhase, turnWord, type Feed as FeedData, type FeedItem, type ThreadEntry, type ToolRun } from '../state/feed.ts';
+import { actionName, currentTurn, threadOf, turnPhase, turnWord, type Feed as FeedData, type FeedItem, type ThreadEntry, type ToolRun } from '../state/feed.ts';
 import { canNow } from './useCan.ts';
 import { AudioPlayer } from './AudioPlayer.tsx';
 import { useSessions } from '../state/sessions.ts';
@@ -38,26 +38,66 @@ export function AgentFace({ sessionId, agent }: { sessionId: string; agent: Suba
   );
 }
 
-/** A run of tool calls as one line ("8 actions · Read ×3, Bash ×2"), opening on the calls themselves. */
+const ACTION_ICONS: Record<string, () => ReactNode> = {
+  Read: FileTextIcon, Edit: PencilIcon, MultiEdit: PencilIcon, NotebookEdit: PencilIcon, Write: NewFileIcon, Bash: TerminalIcon, Grep: SearchIcon, Glob: RevealIcon,
+  WebFetch: GlobeIcon, WebSearch: GlobeIcon, TodoWrite: PlanIcon, Task: AgentIcon, Agent: AgentIcon,
+};
+
+function actionResult(call: FeedItem & { kind: 'tool' }): ReactNode {
+  const words = t.session.feed;
+  if (call.ok === false) return <span className="cp-act__failed">{words.failed}</span>;
+  if (call.ok === null) return null;
+  if (call.diff) return <><span className="cp-act__added">+{call.diff.added}</span>{call.diff.removed > 0 && <span className="cp-act__removed">−{call.diff.removed}</span>}</>;
+  if (call.output?.read) return words.lines(call.output.total);
+  if ((call.tool === 'Grep' || call.tool === 'Glob') && call.output) return words.results(call.output.total);
+  return null;
+}
+
+function ActionLine({ call }: { call: FeedItem & { kind: 'tool' } }) {
+  const mcp = call.tool.startsWith('mcp__');
+  const Shape = ACTION_ICONS[call.tool] ?? (mcp ? McpIcon : ToolIcon);
+  const verb = actionVerb(call);
+  const status = call.ok === null ? 'running' : call.ok ? 'done' : 'failed';
+  return (
+    <li className="cp-act" data-status={status}>
+      <span className="cp-act__icon">{status === 'running' ? <StartingIcon /> : status === 'failed' ? <FailedIcon /> : <Shape />}</span>
+      <span className="cp-act__verb">{verb}</span>
+      {call.detail && <code className="cp-act__target">{call.detail}</code>}
+      <span className="cp-act__result">{actionResult(call)}</span>
+    </li>
+  );
+}
+
+function actionVerb(call: FeedItem & { kind: 'tool' }): string {
+  const verbs = t.session.feed.verbs;
+  return call.tool === 'Write' && call.diff?.created ? verbs.created : verbs[call.tool] ?? actionName(call.tool);
+}
+
+function verbSummary(calls: readonly (FeedItem & { kind: 'tool' })[]): string {
+  const counts = new Map<string, number>();
+  for (const call of calls) counts.set(actionVerb(call), (counts.get(actionVerb(call)) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1]).map(([verb, count]) => (count > 1 ? `${verb} ×${count}` : verb)).join(', ');
+}
+
 function Tools({ run }: { run: ToolRun }) {
-  const running = run.tools.find((tool) => tool.ok === null);
+  const [open, setOpen] = useState(false);
+  const words = t.session.feed;
+  const only = run.tools.length === 1 ? run.tools[0] : undefined;
+  if (only) return <li className="cp-feed__item" data-kind="tools"><ul className="cp-acts"><ActionLine call={only} /></ul></li>;
+  const running = run.tools.findLast((tool) => tool.ok === null);
   const failed = run.tools.filter((tool) => tool.ok === false).length;
+  const status = running ? 'running' : failed ? 'failed' : 'done';
   return (
     <li className="cp-feed__item" data-kind="tools">
-      <details>
-        <summary>
-          <span className="cp-feed__count">{t.session.feed.actions(run.tools.length)}</span>
-          <span className="cp-feed__detail">{running ? t.session.feed.running(running.tool, running.detail) : toolSummary(run.tools)}</span>
-          {failed > 0 && <span className="cp-feed__flag">{t.session.feed.failures(failed)}</span>}
-        </summary>
-        <ul>
-          {run.tools.map((tool) => (
-            <li key={tool.id} className="cp-feed__tool" data-ok={tool.ok === null ? 'pending' : tool.ok ? 'yes' : 'no'}>
-              <code>{tool.tool}</code><span className="cp-feed__detail">{tool.detail}</span>
-            </li>
-          ))}
-        </ul>
-      </details>
+      <button type="button" className="cp-act cp-act__run" data-status={status} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="cp-act__icon">{running ? <StartingIcon /> : failed ? <FailedIcon /> : <ToolIcon />}</span>
+        <span className="cp-act__verb">{words.actions(run.tools.length)}</span>
+        {running
+          ? <><span className="cp-act__summary">{actionVerb(running)}</span>{running.detail && <code className="cp-act__target">{running.detail}</code>}</>
+          : <span className="cp-act__summary">{verbSummary(run.tools)}</span>}
+        <span className="cp-act__result">{failed > 0 && <span className="cp-act__failed">{words.failures(failed)}</span>}<ChevronDownIcon /></span>
+      </button>
+      {open && <ul className="cp-acts cp-acts--open">{run.tools.map((tool) => <ActionLine key={tool.id} call={tool} />)}</ul>}
     </li>
   );
 }
@@ -236,28 +276,16 @@ function Item({ item, sessionId, speaker, openAgent, onView }: { item: ThreadEnt
         </li>
       );
     case 'subagent':
-      return (
-        <li className="cp-feed__item" data-kind="subagent" data-status={item.status}>
-          <button type="button" className="cp-feed__agent" onClick={() => openAgent(item.agentId)}>
-            <AgentFace sessionId={sessionId} agent={item} />
-            <span className="cp-feed__agent-name">{item.name}</span>
-            <span className="cp-feed__agent-task">{item.task}</span>
-            <span className="cp-feed__agent-status">{t.session.feed.subagentStatus[item.status]}</span>
-          </button>
-          {item.report && (
-            <details className="cp-fold">
-              <summary className="cp-fold__summary">{t.session.feed.report}</summary>
-              <Prose className="cp-feed__text" text={item.report} />
-            </details>
-          )}
-        </li>
-      );
+      return <SubagentLine item={item} sessionId={sessionId} openAgent={openAgent} />;
     case 'permission':
       return (
         <li className="cp-feed__item" data-kind="permission" data-status={item.status}>
-          <code>{item.author ? `${item.author} · ` : ''}{item.question ? t.session.feed.question : permissionTitle(item.tool)}</code>
-          <span className="cp-feed__detail">{item.detail}</span>
-          <span className="cp-feed__flag">{(item.question ? t.session.feed.questionStatus : t.session.feed.permissionStatus)[item.status]}</span>
+          <div className="cp-act" data-status={item.status === 'pending' ? 'asking' : 'done'}>
+            <span className="cp-act__icon">{item.question ? <QuestionIcon /> : <TerminalIcon />}</span>
+            <span className="cp-act__verb">{item.author ? `${item.author} · ` : ''}{item.question ? t.session.feed.question : permissionTitle(item.tool)}</span>
+            {item.detail && <code className="cp-act__target">{item.detail}</code>}
+            <span className="cp-act__result cp-feed__flag">{(item.question ? t.session.feed.questionStatus : t.session.feed.permissionStatus)[item.status]}</span>
+          </div>
         </li>
       );
     case 'peer':
@@ -295,6 +323,29 @@ function Item({ item, sessionId, speaker, openAgent, onView }: { item: ThreadEnt
       );
     }
   }
+}
+
+function SubagentLine({ item, sessionId, openAgent }: { item: Subagent; sessionId: string; openAgent: (agentId: string) => void }) {
+  const now = useNow(item.status === 'working' ? 1000 : 60_000);
+  return (
+    <li className="cp-feed__item" data-kind="subagent" data-status={item.status}>
+      <div className="cp-act" data-status={item.status === 'working' ? 'running' : item.status === 'done' ? 'done' : 'failed'}>
+        <span className="cp-act__icon">{item.status === 'working' ? <StartingIcon /> : item.status === 'done' ? <ReadyIcon /> : <FailedIcon />}</span>
+        <button type="button" className="cp-feed__agent" onClick={() => openAgent(item.agentId)}>
+          <AgentFace sessionId={sessionId} agent={item} />
+          <span className="cp-feed__agent-name">{item.name}</span>
+          <span className="cp-feed__agent-task">{item.task}</span>
+        </button>
+        <span className="cp-act__result">{item.status === 'working' ? formatDuration(now - item.at) : t.session.feed.subagentStatus[item.status]}</span>
+      </div>
+      {item.report && (
+        <details className="cp-fold">
+          <summary className="cp-fold__summary">{t.session.feed.report}</summary>
+          <Prose className="cp-feed__text" text={item.report} />
+        </details>
+      )}
+    </li>
+  );
 }
 
 /** A message another session sent this one: the sender's face when they are of the crew, and who it went to. */
@@ -354,7 +405,7 @@ function Working({ items, speaker, sessionId }: { items: readonly FeedItem[]; sp
     <li className="cp-feed__item" data-kind="typing">
       <span className="cp-feed__who">{speaker}</span>
       <span className="cp-feed__working">
-        <span className="cp-feed__typing" role="img" aria-label={words.thinking(speaker)}><span /><span /><span /></span>
+        <span className="cp-feed__spinner" role="img" aria-label={words.thinking(speaker)}><StartingIcon /></span>
         {turn && <span className="cp-feed__working-text">{words.working(turnWord(turn.startId, words.turnWords).doing, formatDuration(now - turn.at), doing)}</span>}
       </span>
     </li>

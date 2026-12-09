@@ -26,8 +26,6 @@ const ALWAYS: readonly MessageType[] = [
   'create', 'directories', 'folderInfo', 'conversations',
   // what a session changed, a folder's branches, what Claude Code spent: read only
   'changes', 'branches', 'costs',
-  // what the radio plays, read only (its remote polls it)
-  'music',
   // a mod's page shown on the phone: its news seen (the mods themselves are made and changed from the computer)
   'modSeen',
   // its own notifications (server/push.ts): its subscription, or none (the detail level stays the computer's)
@@ -47,11 +45,11 @@ export const PERMISSION_MESSAGES = {
 } as const satisfies Record<DevicePermission, readonly MessageType[]>;
 
 /**
- * The settings a device may change with the `preferences` permission: how the threads it shows read (Settings > General),
- * nothing of the room nor of the windows (a phone shows neither), nothing a session runs with, nothing of access, trust,
+ * The settings a device may change with the `preferences` permission: how the threads it shows read and look (Settings > General,
+ * the window style, the thread's font and look), nothing of the room (a phone does not show it), nothing a session runs with, nothing of access, trust,
  * keys, network or alerts. A message carrying any other is refused whole.
  */
-export const DEVICE_PREFERENCES = ['timeFormat', 'timestamps', 'turnDuration', 'detailedActions'] as const satisfies readonly (keyof Preferences)[];
+export const DEVICE_PREFERENCES = ['timeFormat', 'timestamps', 'turnDuration', 'detailedActions', 'windowStyle', 'threadFont', 'terminalThread'] as const satisfies readonly (keyof Preferences)[];
 /** With the notes, the star of a note (kept in the settings) goes with them. */
 const NOTES_PREFERENCES = ['favoriteNotes'] as const satisfies readonly (keyof Preferences)[];
 
@@ -72,7 +70,6 @@ export function deviceMay(message: ClientMessage, permissions: DevicePermissions
   switch (message.t) {
     // trusting a folder that runs code of its own is the desktop's decision; running it without its settings is not
     case 'create': return message.options.trust !== 'folder';
-    case 'music': return message.action === undefined;
     // merging a branch or throwing it away on switching off is a branch's action
     case 'forget': return message.branch === undefined || message.branch === 'keep' || permissions.branches;
     // every setting carried must be one the device may change, or nothing is
@@ -92,7 +89,7 @@ const DEVICE_SEES = {
   session: 'send', forgotten: 'send', ev: 'send', aside: 'send', partial: 'send', log: 'send', commands: 'send', folderCommands: 'send',
   models: 'send', directories: 'send', folderInfo: 'send', trustNeeded: 'send', preferences: 'send', crew: 'send', quota: 'send', searchResults: 'send',
   paths: 'send', changes: 'send', branches: 'send', browser: 'send', toast: 'send', mods: 'send', automata: 'send', automatonEvents: 'send',
-  appUpdate: 'send', musicApps: 'send', music: 'send', conversations: 'send', costs: 'send',
+  appUpdate: 'send', conversations: 'send', costs: 'send',
   deviceScope: 'send',
   // whether its own subscription is held: only ever sent to that device (the desktop sees every device's in `devices`)
   push: 'send',
@@ -103,7 +100,7 @@ const DEVICE_SEES = {
   devices: 'deny', keys: 'deny', modEnv: 'deny', modStore: 'deny', modCreated: 'deny', rootSuggestions: 'deny', terminals: 'deny',
   // the answers to automatonLog, saveTrigger and updateClaude, never a device's (a failed update's text may name Claude Code's path)
   automatonLog: 'deny', triggerError: 'deny', claudeUpdate: 'deny',
-  agentRoles: 'deny', musicLibrary: 'deny',
+  agentRoles: 'deny',
   // the Claude accounts name their emails, the server's log may name anything: the computer's only
   accounts: 'deny', logs: 'deny', logEntry: 'deny',
   terminalTabs: 'deny', terminalOpened: 'deny', terminalOutput: 'deny',

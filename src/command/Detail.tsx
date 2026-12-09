@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, use, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { MAX_TAG, MAX_TAGS, parseTags, withoutTag } from '../../shared/tags.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
@@ -15,6 +15,9 @@ import { openTerminal, useTerminals } from '../state/terminals.ts';
 import { DropOverlay } from './Attachments.tsx';
 import { AsidePanel } from './AsidePanel.tsx';
 import { BrowserView } from './BrowserView.tsx';
+import { SessionHead } from './SessionFace.tsx';
+import { readPreference, writePreference } from '../lib/preferences.ts';
+import { ResizeHandle } from './ResizeHandle.tsx';
 import { ChangesView, LineCounts } from './Changes.tsx';
 import { ContextChip, ContextView, McpView, UsageView } from './ClaudeViews.tsx';
 import { Composer, RemoteButton } from './Composer.tsx';
@@ -23,7 +26,7 @@ import { INTERACTIVE, WindowDragContext } from './useWindowDrag.ts';
 import { Feed, type Subagent } from './Feed.tsx';
 import { FilesView } from './FilesView.tsx';
 import { SessionTabs } from './SessionTabs.tsx';
-import { BranchIcon, CloseIcon, CodeIcon, DuplicateIcon, FolderIcon, FolderOpenIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PencilIcon, PhoneIcon, PlusIcon, PopOutIcon, PowerIcon, RestIcon, SearchIcon, TagIcon, TerminalIcon } from './Icons.tsx';
+import { BranchIcon, CloseIcon, CodeIcon, DuplicateIcon, FolderIcon, FolderOpenIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PencilIcon, PlanIcon, PhoneIcon, PlusIcon, PopOutIcon, PowerIcon, RestIcon, SearchIcon, TagIcon, TerminalIcon } from './Icons.tsx';
 import { PullRequestPill } from './PullRequestBadge.tsx';
 import { OutControls } from './OutControls.tsx';
 import { Modal } from './Modal.tsx';
@@ -105,6 +108,8 @@ function SessionMenu({ session, searchOpen, onSearch, onKeys, onRest, onSwitchOf
   );
 }
 const NO_DRAFTS: Readonly<Record<string, string>> = {};
+const SPLIT_WIDTH = 840;
+const SPLIT_MIN = { thread: 380, browser: 360 };
 
 /**
  * One open session over the room. Several can be open side by side (see Stack): the one the user is in
@@ -147,6 +152,29 @@ export const Detail = memo(function Detail({ sessionId, detached = false }: { se
   const browsesFiles = useCan('listFolder'), inspects = useCan('inspect');
   const panelView = (askedView === 'files' && !browsesFiles) || ((askedView === 'mcp' || askedView === 'context' || askedView === 'usage') && !inspects) ? 'thread' : askedView;
   const showPanel = useSessions((s) => s.showPanel);
+  const focusMode = useSessions((s) => s.mode === 'focus');
+  const panel = useRef<HTMLElement>(null);
+  const [roomy, setRoomy] = useState(false);
+  const known = Boolean(session);
+  useEffect(() => {
+    const el = panel.current;
+    if (!el || !focusMode) return;
+    const observer = new ResizeObserver(() => setRoomy(el.clientWidth >= SPLIT_WIDTH));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [focusMode, known]);
+  const split = focusMode && roomy && panelView === 'browser';
+  const splitBox = useRef<HTMLDivElement>(null);
+  const [share, setShare] = useState(() => readPreference<number | null>('splitShare', null));
+  const splitDrag = useRef(share);
+  const dragSplit = (x: number) => {
+    const box = splitBox.current?.getBoundingClientRect();
+    if (!box) return;
+    const lowest = SPLIT_MIN.thread / box.width, highest = 1 - SPLIT_MIN.browser / box.width;
+    const next = Math.min(Math.max((x - box.left) / box.width, lowest), highest);
+    splitDrag.current = next;
+    setShare(next);
+  };
   // what it changed, asked again at the end of each of its turns and when a sub-agent comes or goes
   const turns = session?.turns, helpers = session?.subagents.length, isolated = !!session?.worktree;
   const branches = useCan('branch'), remotes = useCan('remoteControl'), keys = useCan('secrets');
@@ -209,9 +237,18 @@ export const Detail = memo(function Detail({ sessionId, detached = false }: { se
   );
   const editedTag = editing !== null && typeof editing === 'object' ? editing.tag : undefined;
 
+  const planLabel = t.session.detail.plan(feed.plan.filter((item) => item.status === 'completed').length, feed.plan.length);
+  const bottom = (
+    <>
+      {first && (first.secrets ? <SecretPrompt key={first.requestId} sessionId={session.id} prompt={first} />
+        : first.questions ? <QuestionPrompt key={first.requestId} sessionId={session.id} prompt={first} />
+        : <PermissionPrompt key={first.requestId} sessionId={session.id} prompt={first} more={others.length} />)}
+      <Composer key={session.id} session={session} attachments={attachments} />
+    </>
+  );
   return (
     <aside
-      className="cp-detail" data-active={active} data-view={panelView} data-attention={attentionKind(session, seen) ?? undefined} aria-label={t.session.detail.label(session.name)} {...attachments.dropTarget}
+      ref={panel} className="cp-detail" data-active={active} data-view={panelView} data-split={split || undefined} data-attention={attentionKind(session, seen) ?? undefined} aria-label={t.session.detail.label(session.name)} {...attachments.dropTarget}
       onPointerDownCapture={() => focus(session.id)} onFocusCapture={() => focus(session.id)}
     >
       <DropOverlay attachments={attachments} />
@@ -223,6 +260,7 @@ export const Detail = memo(function Detail({ sessionId, detached = false }: { se
           {editing === 'name' ? field('name') : (
             <h2>
               {/* a double click on the name renames it (also in the menu) */}
+              <SessionHead session={session} />
               <span className="cp-detail__name" title={t.session.detail.renameHint} onDoubleClick={(e) => { e.stopPropagation(); setEditing('name'); }}>{session.name}</span>
               {/* shown only where the line under the title is hidden for room */}
               {tags.length
@@ -280,6 +318,12 @@ export const Detail = memo(function Detail({ sessionId, detached = false }: { se
             </button>
           )}
           {pages.length > 0 && <PublishedPages pages={pages} />}
+          {feed.plan.length > 0 && (
+            <details className="cp-plan">
+              <summary title={planLabel} aria-label={planLabel}><PlanIcon />{feed.plan.filter((item) => item.status === 'completed').length}/{feed.plan.length}</summary>
+              <ul>{feed.plan.map((item) => <li key={item.text} data-status={item.status}>{item.text}</li>)}</ul>
+            </details>
+          )}
         </div>
         {session.untrusted && <p className="cp-detail__meta cp-detail__untrusted" title={t.session.detail.untrustedTitle}>{t.session.detail.untrusted}</p>}
         {switchingOff && asksBeforeSwitchingOff(session) && <SwitchOffDialog session={session} onClose={() => setSwitchingOff(false)} />}
@@ -306,14 +350,19 @@ export const Detail = memo(function Detail({ sessionId, detached = false }: { se
         )}
         {session.error && <p className="cp-detail__error" role="alert">{session.error}</p>}
       </header>
-      {feed.plan.length > 0 && (
-        <details className="cp-plan">
-          <summary>{t.session.detail.plan(feed.plan.filter((item) => item.status === 'completed').length, feed.plan.length)}</summary>
-          <ul>{feed.plan.map((item) => <li key={item.text} data-status={item.status}>{item.text}</li>)}</ul>
-        </details>
-      )}
       <SessionTabs sessionId={session.id} view={panelView} driving={driving} agents={agents} agent={agent} setAgent={setAgent} />
-      {panelView === 'browser' ? <BrowserView session={session} />
+      {split ? (
+        <div ref={splitBox} className="cp-detail__split" style={share ? ({ '--thread-share': `${share * 100}%` } as CSSProperties) : undefined}>
+          <div className="cp-detail__thread">
+            <CodeRunContext value={session.id}>
+              <Feed feed={feed} sessionId={session.id} loading={!loaded} speaker={session.name} working={isRunning(session) && session.state !== 'perm'} drafts={drafts} agent={agent} setAgent={setAgent} />
+            </CodeRunContext>
+            {bottom}
+          </div>
+          <BrowserView session={session} />
+          <ResizeHandle className="cp-detail__splitter" label={t.session.detail.resizeSplit} onMove={dragSplit} onEnd={() => writePreference('splitShare', splitDrag.current)} onReset={() => { writePreference('splitShare', null); splitDrag.current = null; setShare(null); }} />
+        </div>
+      ) : panelView === 'browser' ? <BrowserView session={session} />
         : panelView === 'files' ? <FilesView session={session} />
         : panelView === 'changes' ? <ChangesView cwd={session.cwd} changes={changes} onBack={back} onRefresh={() => send({ t: 'changes', sessionId: session.id })} />
         : panelView === 'mcp' ? <McpView sessionId={session.id} cwd={session.cwd} onBack={back} />
@@ -326,10 +375,7 @@ export const Detail = memo(function Detail({ sessionId, detached = false }: { se
               )}
       <CodeRunContext value={session.id}><AsidePanel session={session} /></CodeRunContext>
       {/* at the bottom, by the field, as in Claude Code */}
-      {first && (first.secrets ? <SecretPrompt key={first.requestId} sessionId={session.id} prompt={first} />
-        : first.questions ? <QuestionPrompt key={first.requestId} sessionId={session.id} prompt={first} />
-        : <PermissionPrompt key={first.requestId} sessionId={session.id} prompt={first} more={others.length} />)}
-      <Composer key={session.id} session={session} attachments={attachments} />
+      {!split && bottom}
       {/* at the very bottom, as a drawer (VS Code's panel) */}
       <TerminalSlot sessionId={session.id} />
     </aside>

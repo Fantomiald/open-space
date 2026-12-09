@@ -14,7 +14,6 @@ import { isPasteScope, isSecretName, MAX_SECRET_LENGTH, MAX_SECRETS, type Secret
 import { parseLook } from '../shared/look.ts';
 import { storedTags } from '../shared/tags.ts';
 import { isModId, isModStoreName, MAX_MOD_DESCRIPTION, MAX_MOD_ENV, MAX_MOD_NAME, MAX_MOD_REQUEST, MAX_MOD_STORE, MOD_ICONS, MOD_REFRESH, type ModSettings } from '../shared/mods.ts';
-import { MUSIC_APPS, type MusicAction, type MusicApp } from '../shared/music.ts';
 import type { BrowserAction, BrowserInput, MouseButton } from '../shared/browser.ts';
 import { MAX_TERMINAL_INPUT, OPEN_TARGETS, type OpenTarget } from '../shared/terminal.ts';
 import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
@@ -25,7 +24,6 @@ import { ID as DEVICE_ID, SECRET as DEVICE_SECRET } from './devices.ts';
 import { browserSubscription, parsePushSubscription } from './push.ts';
 
 export const MAX_NAME = 40;
-const MAX_SEARCH = 100;
 /** The search over every session's threads takes a few words. */
 const MAX_QUERY = 200;
 /** Pictures per message, and the size of one in base64 (Claude takes 5 MB a picture; the page shrinks them first). */
@@ -505,16 +503,6 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return query !== null && Number.isInteger(id) && id >= 0 ? { t: 'search', id, query } : null;
     }
     case 'costs': return { t: 'costs', ...(raw.fresh === true ? { fresh: true } : {}) };
-    case 'music': {
-      if (!MUSIC_APPS.includes(raw.app as MusicApp)) return null;
-      if (raw.action === undefined) return { t: 'music', app: raw.app as MusicApp };
-      const action = parseMusicAction(raw.action);
-      return action ? { t: 'music', app: raw.app as MusicApp, action } : null;
-    }
-    case 'musicLibrary': {
-      const query = boundedString(raw.query, MAX_SEARCH);
-      return query !== null ? { t: 'musicLibrary', query: query.trim() } : null;
-    }
     case 'browser': {
       const action = parseBrowserAction(raw.action);
       return sessionId && action ? { t: 'browser', sessionId, lane: laneNumber(raw.lane), action } : null;
@@ -595,17 +583,6 @@ function parseBrowserInput(value: unknown): BrowserInput | null {
       return { kind: 'key', type: value.type, key, code, modifiers: modifiers(value.modifiers) };
     }
     case 'text': { const text = boundedString(value.text, MAX_TEXT); return text ? { kind: 'text', text } : null; }
-    default: return null;
-  }
-}
-
-function parseMusicAction(value: unknown): MusicAction | null {
-  if (!isJson(value)) return null;
-  switch (value.kind) {
-    case 'toggle': case 'next': case 'previous': return { kind: value.kind };
-    case 'volume': return typeof value.volume === 'number' && value.volume >= 0 && value.volume <= 100 ? { kind: 'volume', volume: value.volume } : null;
-    case 'playlist': { const name = boundedString(value.name, 200); return name ? { kind: 'playlist', name } : null; }
-    case 'track': return typeof value.id === 'string' && /^[0-9A-F]{16}$/.test(value.id) ? { kind: 'track', id: value.id } : null;
     default: return null;
   }
 }

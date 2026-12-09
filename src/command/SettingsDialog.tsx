@@ -9,7 +9,7 @@ import { useTerminals } from '../state/terminals.ts';
 import { applyGlassOpacity } from '../design/glass.ts';
 import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { INBOUND_POLICIES, WORKFLOW_SIZES, type ClaudeSettings, type ClaudeSwitch } from '../../shared/claude-settings.ts';
-import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, GLASS_OPACITY, WINDOW_STYLES, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, type Preferences } from '../../shared/protocol.ts';
+import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, GLASS_OPACITY, THREAD_FONTS, WINDOW_STYLES, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, type Preferences } from '../../shared/protocol.ts';
 import { ROOM_THEMES, type RoomTheme } from '../../shared/room-themes.ts';
 import { matchesAll } from '../../shared/search.ts';
 import { t } from '../i18n/index.ts';
@@ -19,9 +19,9 @@ import { outdatedSessions, SETTINGS_SECTIONS, useSessions, type SettingsSection 
 import { CONFIG_LABELS, rowShown, sectionsShown, settingEntries, type SettingRow } from '../state/settings-index.ts';
 import { can, changedSettings, isDevice, isLimited } from '../state/scope.ts';
 import {
-  ActivityIcon, AgentIcon, AutomatonIcon, CacheIcon, CostIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, CalendarIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CoffeeIcon, CopyIcon, RadioIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FestivalIcon, FolderIcon,
+  ActivityIcon, AgentIcon, AutomatonIcon, CacheIcon, CostIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, CalendarIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CoffeeIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FestivalIcon, FolderIcon,
   CompactIcon, FreeWindowsIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon,
-  OpacityIcon, PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, TerminalIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, WorkflowIcon,
+  OpacityIcon, PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, WorkflowIcon,
 } from './Icons.tsx';
 import { Copyable } from './Copyable.tsx';
 import { AccountsPanel } from './Accounts.tsx';
@@ -61,7 +61,7 @@ const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group
   ],
   folders: [['places', ['roots', 'defaultFolder']], ['files', ['journalFolder']]],
   // what Open Space looks like: the windows, then the room and its people
-  office: [['appearance', ['windowStyle', 'glassOpacity', 'tagColors', 'reduceMotion']], ['life', ['theme', 'festivals', 'officeLife', 'hideNames', 'radio', 'previewFestival', 'previewHour']], ['crew', ['crew']]],
+  office: [['appearance', ['windowStyle', 'threadFont', 'terminalThread', 'glassOpacity', 'tagColors', 'reduceMotion']], ['life', ['theme', 'festivals', 'officeLife', 'hideNames', 'previewFestival', 'previewHour']], ['crew', ['crew']]],
   // what starts sessions without the user at the keyboard, and the chat bots and programs that reach Open Space (body())
   connections: [['automata', ['automata', 'automataPaused', 'runPermissionMinutes', 'hooksAddress', 'automataFolder']], ['phone', ['phoneAccess']]],
   about: [['appearance', ['version', 'claude', 'links', 'dockApp']]],
@@ -255,11 +255,23 @@ function SettingsEditor() {
           <Switch checked={draft.reduceMotion} onChange={(reduceMotion) => change({ reduceMotion })} label={rows.reduceMotion.title} />
         </Row>
       );
+      case 'threadFont': return (
+        <Row key={id} id={id} flash={flash} icon={<TypeIcon />} title={rows.threadFont.title} hint={rows.threadFont.hint}>
+          <select aria-labelledby={`setting-${id}-title`} value={draft.threadFont} onChange={(e) => change({ threadFont: e.target.value as Preferences['threadFont'] })}>
+            {THREAD_FONTS.map((font) => <option key={font} value={font}>{rows.threadFont.options[font]}</option>)}
+          </select>
+        </Row>
+      );
       case 'windowStyle': return (
-        <Row key={id} id={id} flash={flash} icon={<TerminalIcon />} title={rows.windowStyle.title} hint={rows.windowStyle.hint}>
+        <Row key={id} id={id} flash={flash} icon={<PaletteIcon />} title={rows.windowStyle.title} hint={rows.windowStyle.hint}>
           <select aria-labelledby={`setting-${id}-title`} value={draft.windowStyle} onChange={(e) => change({ windowStyle: e.target.value as Preferences['windowStyle'] })}>
             {WINDOW_STYLES.map((style) => <option key={style} value={style}>{rows.windowStyle.options[style]}</option>)}
           </select>
+        </Row>
+      );
+      case 'terminalThread': return (
+        <Row key={id} id={id} flash={flash} icon={<TerminalIcon />} title={rows.terminalThread.title} hint={rows.terminalThread.hint}>
+          <Switch checked={draft.terminalThread} onChange={(terminalThread) => change({ terminalThread })} label={rows.terminalThread.title} />
         </Row>
       );
       case 'tagColors': return (
@@ -498,11 +510,6 @@ function SettingsEditor() {
           <Switch checked={draft.hideNames === true} onChange={(hideNames) => change({ hideNames })} label={rows.hideNames.title} />
         </Row>
       );
-      case 'radio': return (
-        <Row key={id} id={id} flash={flash} icon={<RadioIcon />} title={rows.radio.title} hint={rows.radio.hint}>
-          <Switch checked={draft.radio !== false} onChange={(radio) => change({ radio })} label={rows.radio.title} />
-        </Row>
-      );
       case 'previewFestival': return (
         <Row key={id} id={id} flash={flash} icon={<CalendarIcon />} title={rows.previewFestival.title} hint={rows.previewFestival.hint}>
           <PreviewFestival labelledBy={`setting-${id}-title`} />
@@ -663,7 +670,7 @@ function SettingsEditor() {
                 <div><h3>{words.sections[section]}</h3><p>{words.intros[section]}</p></div>
               </>
             )}
-            <button type="button" className="cp-icon-button cp-prefs__close" aria-label={t.settings.close} title={t.settings.close} onClick={close}><CloseIcon /></button>
+            <button type="button" className="cp-icon-button cp-prefs__close cp-own-close" aria-label={t.settings.close} title={t.settings.close} onClick={close}><CloseIcon /></button>
           </header>
           <div className="cp-prefs__content" ref={content} data-section={matches ? 'search' : section}>
             {!matches && <>{section !== 'about' && <AppUpdateBanner />}<UpdateBanner /></>}

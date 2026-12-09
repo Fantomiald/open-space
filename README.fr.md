@@ -121,7 +121,7 @@ Sept thèmes dans **Réglages > Bureau** : une navette spatiale, une rue de Toky
 
 Le ciel suit ton heure : nuages le jour, étoiles et bureau éclairé la nuit. Les salles se déguisent pour 14 occasions, de Noël et Halloween à Songkran et à l'anniversaire de chaque membre de l'équipe. L'icône calendrier du bandeau permet de toutes les essayer.
 
-Dans le bureau, clique sur l'écran de ton poste pour ouvrir un terminal (dans une fenêtre de ton ordinateur, ou dans la fenêtre de la session, selon les Réglages), et sur le tableau blanc pour lire et modifier tes notes (un onglet par fichier Markdown de `~/Journal`, que tes sessions peuvent aussi remplir ; le dossier se change dans les Réglages). Indique un fichier de chiffres dans les Réglages et une pile de billets apparaît sur ton bureau, avec un « ! » rouge quand le fichier a changé. La radio joue du lo-fi, ou pilote Musique ou Spotify (sous Windows : lecture, pause et morceau suivant ou précédent seulement, le lecteur ouvert).
+Dans le bureau, clique sur l'écran de ton poste pour ouvrir un terminal (dans une fenêtre de ton ordinateur, ou dans la fenêtre de la session, selon les Réglages), et sur le tableau blanc pour lire et modifier tes notes (un onglet par fichier Markdown de `~/Journal`, que tes sessions peuvent aussi remplir ; le dossier se change dans les Réglages). Indique un fichier de chiffres dans les Réglages et une pile de billets apparaît sur ton bureau, avec un « ! » rouge quand le fichier a changé.
 
 ## Installer
 
@@ -161,7 +161,7 @@ Le premier lancement demande ton prénom et ton perso, les dossiers où les sess
 - Le serveur n'écoute que sur `127.0.0.1` et refuse tout navigateur sans le cookie d'autorisation.
 - Les sessions ne travaillent que dans les dossiers que tu as choisis.
 - Un dossier dont les réglages font tourner du code (hooks, serveurs MCP du projet) ne démarre qu'avec ton accord. Sans ton accord, la session tourne sans ces réglages.
-- Les variables `ANTHROPIC_*` et tes autres secrets de shell ne sont pas transmis aux sessions. Le serveur n'appelle rien sur internet (la radio passe directement par ton navigateur).
+- Les variables `ANTHROPIC_*` et tes autres secrets de shell ne sont pas transmis aux sessions. Le serveur n'appelle rien sur internet.
 - Les nouvelles sessions démarrent en mode **Auto** : Claude décide, et te demande quand quelque chose est risqué. Choisis « Demande à chaque fois » dans les Réglages pour tout valider.
 
 ## Bon à savoir

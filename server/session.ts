@@ -889,7 +889,7 @@ export class Session {
     const own = (ev.k === 'say' || ev.k === 'act' || ev.k === 'think') ? ev.who === 'chef' : ev.k === 'hire' && ev.workflow === undefined;
     if (this.context.state === 'wait' && own) this.apply({ type: 'activity' });
     if (ev.k === 'say' && ev.who === 'chef') this.info.lastMessage = tail(ev.text, LAST_MESSAGE_LENGTH);
-    if (ev.k === 'hire') this.info.subagents = [...this.info.subagents, { id: ev.id, name: ev.name, type: ev.type }];
+    if (ev.k === 'hire') this.info.subagents = [...this.info.subagents, { id: ev.id, name: ev.name, type: ev.type, task: ev.task }];
     if (ev.k === 'leave') {
       const gone = this.info.subagents.find((subagent) => subagent.id === ev.who);
       if (gone) this.deps.onSubagentLeft?.(gone.type);
