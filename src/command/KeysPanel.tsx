@@ -1,13 +1,14 @@
 // Settings > Keys: the keys of the vault (server/vault.ts), names only: who each is kept for (every session, a project,
 // a trigger, a mod), who used it and when (in amber after a month), and the way to add, replace or delete one. A key
 // replaced here is replaced for every session it was handed to. The last line says how they are kept on this computer.
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { SecretEntry, StoredKey, VaultScope } from '../../shared/secrets.ts';
+import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { folderName, formatAgo, homeRelative } from '../lib/format.ts';
 import { isStale, projectChoices, sortKeys } from '../state/keys.ts';
 import { useSessions } from '../state/sessions.ts';
-import { AlertIcon, LockIcon, PlusIcon } from './Icons.tsx';
+import { AlertIcon, CloseIcon, LockIcon, PencilIcon, PlusIcon } from './Icons.tsx';
 import { SecretRows } from './SecretPrompt.tsx';
 
 const MAX_PROJECTS_NAMED = 3;
@@ -59,6 +60,24 @@ function useOwnerName() {
   };
 }
 
+function KeyName({ name }: { name: string }) {
+  const cell = useRef<HTMLTableCellElement>(null);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const element = cell.current!;
+    const measure = () => {
+      const code = element.querySelector('code');
+      setCut(code ? code.scrollWidth > code.clientWidth : false);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [name]);
+  const code = <code tabIndex={cut ? 0 : undefined}>{name}</code>;
+  return <td ref={cell} className="cp-keys__name">{cut ? <Tooltip text={name}>{code}</Tooltip> : code}</td>;
+}
+
 function KeyRow({ stored, replace }: { stored: StoredKey; replace: () => void }) {
   const deleteKey = useSessions((s) => s.deleteKey);
   const ownerName = useOwnerName();
@@ -86,13 +105,13 @@ function KeyRow({ stored, replace }: { stored: StoredKey; replace: () => void })
   }
   return (
     <tr>
-      <td className="cp-keys__name"><code>{stored.name}</code></td>
+      <KeyName name={stored.name} />
       <td className="cp-keys__scope"><span className="cp-keys__pill" data-scope={stored.scope} title={stored.scope === 'project' ? homeRelative(stored.owner ?? '') : undefined}>{owner}</span></td>
       <td className="cp-keys__used">{usedBy}</td>
       <td className="cp-keys__when" data-stale={isStale(stored, now)} title={stored.lastUsed?.by}>{stored.lastUsed ? formatAgo(now - stored.lastUsed.at) : words.never}</td>
       <td className="cp-keys__actions">
-        <button type="button" className="cp-button" data-size="small" data-variant="quiet" onClick={replace}>{words.replace}</button>
-        <button type="button" className="cp-button" data-size="small" data-variant="quiet" onClick={() => setRemoving(true)}>{words.remove}</button>
+        <Tooltip text={words.replace}><button type="button" className="cp-icon-button" data-size="small" aria-label={words.replace} onClick={replace}><PencilIcon /></button></Tooltip>
+        <Tooltip text={words.remove}><button type="button" className="cp-icon-button" data-size="small" aria-label={words.remove} onClick={() => setRemoving(true)}><CloseIcon /></button></Tooltip>
       </td>
     </tr>
   );
