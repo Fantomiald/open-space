@@ -1,5 +1,10 @@
 # Versions
 
+## 1.44.0
+
+- Automates: chaque déclencheur peut choisir l'effort de ses runs (low à max), à côté du modèle. Merci JB.
+- Automates: un automate coordinateur peut lancer un de ses automates sur le modèle et l'effort qu'il choisit, pour ce run seulement, sans changer le déclencheur. Merci JB.
+
 ## 1.43.1
 
 - Fenêtres côte à côte: elles ne tremblent plus sur un grand écran avec une souris branchée (une barre de défilement apparaissait puis disparaissait en boucle). Merci GC.
