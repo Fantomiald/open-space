@@ -16,7 +16,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Job } from '../shared/jobs.ts';
-import { ACCOUNTS_BROWSERS, type AccountInfo, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type SessionInfo } from '../shared/protocol.ts';
+import { ACCOUNTS_BROWSERS, EFFORTS, type AccountInfo, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type SessionInfo } from '../shared/protocol.ts';
 import type { AgentRole } from '../shared/automata.ts';
 import { MAX_MOD_REQUEST, type ModInfo } from '../shared/mods.ts';
 import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-grid.ts';
@@ -158,6 +158,7 @@ const triggerFields: Json = {
   enabled: { type: 'boolean' },
   role: { type: 'string', description: 'Claude Code role (.claude/agents/<role>.md) the run uses as --agent (optional)' },
   model: { type: 'string', description: 'Model alias or name (optional)' },
+  effort: { type: 'string', enum: ['', ...EFFORTS], description: 'How hard its runs think, given as --effort; "" for the effort of the user\'s Claude Code settings, else the model\'s own (the default)' },
   permissionMode: { type: 'string', enum: ['auto', 'acceptEdits', 'manual', 'plan'] },
   remote: { type: 'boolean', description: 'Remote Control on for each run (default true)' },
   account: { type: 'string', description: 'The Claude account its runs use: an id from list_accounts ("main" for the main one), or "" for the default account' },
