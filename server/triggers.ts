@@ -14,7 +14,7 @@ import { cronMatches, minuteOf, nextCronRun, parseCron } from '../shared/cron.ts
 import type { SessionInfo } from '../shared/protocol.ts';
 import {
   isBadEnd, KEPT_RUNS, MAX_HOOK_BODY, MAX_QUEUED, MAX_TRIGGERS, PARALLEL_HOOK_RUNS, parseTriggerInput, RUN_ENDS, RUN_OUTCOMES, RUN_SOURCES, TRIGGER_ID,
-  type RunEnd, type Trigger, type TriggerError, type TriggerInput, type TriggerRun, type TriggerRunSource,
+  type RunEnd, type RunTune, type Trigger, type TriggerError, type TriggerInput, type TriggerRun, type TriggerRunSource,
 } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
 import { asArray, asNumber, asString, isJson } from './json.ts';
@@ -125,7 +125,7 @@ export class Triggers {
   /** sessions being started, by trigger */
   private readonly firing = new Map<string, number>();
   /** the webhook calls waiting their turn, by trigger, oldest first */
-  private readonly queues = new Map<string, { run: TriggerRun; payload: string | null }[]>();
+  private readonly queues = new Map<string, { run: TriggerRun; payload: string | null; tune: RunTune }[]>();
   private timer: NodeJS.Timeout | undefined;
   private drainTimer: NodeJS.Timeout | undefined;
   private writes: Promise<unknown> = Promise.resolve();
@@ -227,24 +227,24 @@ export class Triggers {
 
   /**
    * Starts a run, or queues it when a webhook trigger already works at its limit (a cron trigger's is skipped instead,
-   * unless the user asked for it). `payload`: what a webhook sent. A test run is in plan mode: the session says what it
-   * would do and changes nothing.
+   * unless the user asked for it). `payload`: what a webhook sent. `tune`: the model and effort of this run only, over the
+   * trigger's (run_trigger). A test run is in plan mode: the session says what it would do and changes nothing.
    */
-  async fire(id: string, source: TriggerRunSource, payload: string | null = null): Promise<TriggerRun> {
+  async fire(id: string, source: TriggerRunSource, payload: string | null = null, tune: RunTune = {}): Promise<TriggerRun> {
     const run: TriggerRun = { id: newRunId(), triggerId: id, at: this.now(), source, outcome: 'queued' };
     const trigger = this.get(id);
     if (!trigger) return { ...run, outcome: 'failed', error: st.triggers.unknown };
     if (this.options.paused?.()) return this.record({ ...run, outcome: 'skipped', error: st.triggers.paused });
     if (source === 'agent' && !trigger.enabled) return { ...run, outcome: 'failed', error: st.triggers.disabled };
     const queue = this.queues.get(id) ?? [];
-    if (!queue.length && this.room(trigger) > 0) return this.launch(trigger, run, payload);
+    if (!queue.length && this.room(trigger) > 0) return this.launch(trigger, run, payload, tune);
     if (trigger.kind !== 'webhook') {
       // the user's own run of a cron trigger is never turned away: it starts beside the one still at work, and counts
       // like it in room(), so the clock waits for both
-      return source === 'manual' ? this.launch(trigger, run, payload) : this.record({ ...run, outcome: 'skipped', error: st.triggers.stillBusy });
+      return source === 'manual' ? this.launch(trigger, run, payload, tune) : this.record({ ...run, outcome: 'skipped', error: st.triggers.stillBusy });
     }
     if (queue.length >= MAX_QUEUED) return this.record({ ...run, outcome: 'skipped', error: st.triggers.queueFull });
-    queue.push({ run, payload });
+    queue.push({ run, payload, tune });
     this.queues.set(id, queue);
     return this.record(run);
   }
@@ -257,8 +257,8 @@ export class Triggers {
       const trigger = this.get(id);
       if (!trigger) { this.queues.delete(id); continue; }
       while (trigger.enabled && queue.length && this.room(trigger) > 0) {
-        const { run, payload } = queue.shift()!;
-        void this.launch(trigger, run, payload);
+        const { run, payload, tune } = queue.shift()!;
+        void this.launch(trigger, run, payload, tune);
       }
       if (!queue.length) this.queues.delete(id);
     }
@@ -306,9 +306,10 @@ export class Triggers {
   }
 
   /** Starts the session of a run (counted at once, so the room is right before it is up); a queued run is updated in place. */
-  private async launch(saved: Trigger, run: TriggerRun, payload: string | null): Promise<TriggerRun> {
+  private async launch(saved: Trigger, run: TriggerRun, payload: string | null, tune: RunTune = {}): Promise<TriggerRun> {
+    const tuned = { ...saved, ...tune };
     // a test changes nothing: plan mode, and none of the rules that let it act without asking
-    const trigger = run.source === 'test' ? { ...saved, permissionMode: 'plan' as const, allowedTools: [] } : saved;
+    const trigger = run.source === 'test' ? { ...tuned, permissionMode: 'plan' as const, allowedTools: [] } : tuned;
     this.firing.set(trigger.id, (this.firing.get(trigger.id) ?? 0) + 1);
     try {
       const session = await this.options.start(trigger, runPrompt(trigger.prompt, payload));
