@@ -63,6 +63,7 @@ export const automata = {
       promptHint: 'Envoyé à la session à chaque lancement.',
       kindHint: 'À une heure donnée, ou quand un autre programme appelle son adresse.',
       modelHint: 'Le modèle de la session.',
+      effort: 'Effort', effortDefault: 'Celui de Claude Code', effortHint: 'Combien ses runs réfléchissent. Celui de Claude Code : ses réglages, sinon celui du modèle.',
       modeHint: 'Ce que la session peut faire sans te demander.',
       pluginsOff: 'Plugins coupés', pluginsOffHint: 'Ses runs partent sans eux, et chargent moins. Un nom@marketplace par ligne, ou * pour tous les plugins activés dans tes réglages Claude Code.',
       serversOff: 'Serveurs MCP coupés', serversOffHint: 'Un nom de serveur par ligne. Ceux d’Open Space restent.',
@@ -83,7 +84,7 @@ export const automata = {
     errors: {
       invalid: 'Ces réglages ne vont pas.', name: 'Donne un nom au déclencheur.', folder: 'Ce dossier n’est pas dans les dossiers autorisés.',
       prompt: 'Écris le message de départ.', cron: 'L’horaire n’est pas une expression cron à 5 champs.', role: 'Ce nom de rôle ne va pas.',
-      model: 'Ce nom de modèle ne va pas.', mode: 'Ce mode de permission n’est pas proposé.', rules: 'Une règle ne va pas : un outil, et entre parenthèses ce qu’il vise, comme Bash(git push *). 40 au plus.', unknown: 'Ce déclencheur n’existe plus.', tooMany: 'Trop de déclencheurs (50 au plus).',
+      model: 'Ce nom de modèle ne va pas.', effort: 'Cet effort n’est pas un de ceux de Claude Code : low, medium, high, xhigh ou max.', mode: 'Ce mode de permission n’est pas proposé.', rules: 'Une règle ne va pas : un outil, et entre parenthèses ce qu’il vise, comme Bash(git push *). 40 au plus.', unknown: 'Ce déclencheur n’existe plus.', tooMany: 'Trop de déclencheurs (50 au plus).',
       restrict: 'Une restriction ne va pas : les plugins en nom@marketplace ou *, des noms de serveurs, les CLAUDE.md en chemins absolus ou motifs, 50 de chaque au plus.',
       ownServer: 'Ce serveur MCP est un de ceux qu’Open Space donne à ses sessions : ses runs en ont besoin.',
       mayStart: 'Les déclencheurs qu’il peut lancer ne sont pas une liste d’identifiants de déclencheurs (50 au plus).',
