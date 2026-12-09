@@ -67,6 +67,7 @@ export const automata = {
       pluginsOff: 'Plugins coupés', pluginsOffHint: 'Ses runs partent sans eux, et chargent moins. Un nom@marketplace par ligne, ou * pour tous les plugins activés dans tes réglages Claude Code.',
       serversOff: 'Serveurs MCP coupés', serversOffHint: 'Un nom de serveur par ligne. Ceux d’Open Space restent.',
       claudeMdOff: 'CLAUDE.md non chargés', claudeMdOffHint: 'Un chemin absolu ou un motif par ligne : des consignes dont ses runs n’ont pas besoin.',
+      skillsOff: 'Skills coupés', skillsOffHint: 'Ses runs ne les voient pas, et partent plus légers. Un nom de skill par ligne, comme dans /skills ; ceux d’un plugin partent avec le plugin. Laisse workflow-authoring : coupé, son texte passe dans l’outil Workflow et pèse plus lourd.',
       memoryOff: 'Mémoire auto coupée', memoryOffHint: 'Ses runs partent sans la mémoire automatique de Claude Code.',
       browser: 'Navigateur pour tes comptes', browserHint: 'Là où ses runs vont sur tes comptes connectés. « Mon Chrome » passe par l’extension Claude in Chrome : Chrome doit être ouvert à l’heure du run.', browserDefault: (label: string) => `Comme les réglages (${label})`, browsers: { shared: 'Navigateur partagé', chrome: 'Mon Chrome' },
       accountHint: 'Le compte Claude sur lequel tournent ses runs.', accountDefault: 'Comme les réglages (Réglages > Comptes)',

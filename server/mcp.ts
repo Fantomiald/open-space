@@ -175,6 +175,7 @@ const triggerFields: Json = {
       plugins: { type: 'array', items: { type: 'string' }, description: 'Plugins turned off, as "name@marketplace"; "*" for every plugin turned on in the user\'s ~/.claude/settings.json' },
       mcpServers: { type: 'array', items: { type: 'string' }, description: 'MCP servers turned off, by name; never open-space nor the browser servers Open Space adds' },
       claudeMd: { type: 'array', items: { type: 'string' }, description: 'CLAUDE.md files not loaded at start: absolute paths or globs, e.g. "/path/to/repo/CLAUDE.md", "/path/to/notes/**", "**/legacy/CLAUDE.md". From a session: project files by absolute path only, never the user\'s ~/.claude ones nor a glob' },
+      skills: { type: 'array', items: { type: 'string' }, description: 'Skills its runs are not shown, by name as Claude Code lists them: personal, project, bundled or claude.ai skills, e.g. "deploy", "anthropic-skills:pdf". A plugin\'s skills go with its plugin (plugins). Leave "workflow-authoring" on: off, Claude Code puts its reference in the Workflow tool, a heavier start' },
       autoMemoryOff: { type: 'boolean', description: 'true: auto memory off' },
     },
   },
