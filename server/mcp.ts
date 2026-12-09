@@ -16,13 +16,15 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Job } from '../shared/jobs.ts';
+import { keptSiteOf, MAX_KEPT_SITES } from '../shared/browser.ts';
+import { isKept } from './shared-browser.ts';
 import { ACCOUNTS_BROWSERS, EFFORTS, type AccountInfo, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type SessionInfo } from '../shared/protocol.ts';
 import type { AgentRole } from '../shared/automata.ts';
 import { MAX_MOD_REQUEST, type ModInfo } from '../shared/mods.ts';
 import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-grid.ts';
 import { DASHBOARD_COLUMNS, DASHBOARD_ROW, MAX_DASHBOARD_NAME, MAX_DASHBOARDS, type Dashboard } from '../shared/dashboards.ts';
 import { addSection, MAX_SECTIONS, NO_SECTIONS, placeSession, sectionName, type ListSections } from '../shared/list-sections.ts';
-import { MCP_SERVER_NAME, parseRunTune, SWITCH_BROWSER, type RunTune, type Trigger, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
+import { KEEP_SIGNED_IN, MCP_SERVER_NAME, parseRunTune, SWITCH_BROWSER, type RunTune, type Trigger, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
 import { MAX_PENDING } from '../shared/pending.ts';
 import { FOLLOW_MODES, MESSENGER_MODELS, type FollowMode } from '../shared/messengers.ts';
@@ -119,6 +121,8 @@ export interface OpenSpaceApi {
   finish: (sessionId: string, quiet: boolean) => void;
   /** switch_browser, the user's yes given: the session goes on with that browser once its turn ends ('same': it has it) */
   switchBrowser: (sessionId: string, browser: AccountsBrowser) => 'switching' | 'same';
+  /** keep_signed_in, the user's yes given: adds the site to the shared browser's kept ones (Preferences.keptSites) */
+  keepSite: (site: string) => Promise<void>;
   /** the user's bots, to name in a trigger's `messengers` */
   bots: () => { id: string; name: string; username: string | null }[];
   mods: () => ModInfo[];
@@ -250,6 +254,12 @@ export const TOOLS: Tool[] = [
     name: SWITCH_BROWSER, for: ['session'],
     description: 'Switches the browser of the user\'s accounts your session uses: "chrome" (the user\'s own Chrome, through Claude in Chrome, the default) or "shared" (Open Space\'s shared browser). Only when the user asked for it in this conversation or in your task, never on your own. The user confirms it in Open Space, Telegram or the Claude app; once it is done, end your turn: Open Space relaunches your session with that browser and tells you to go on.',
     inputSchema: { type: 'object', properties: { browser: { type: 'string', enum: [...ACCOUNTS_BROWSERS] }, reason: { type: 'string', description: 'What the user asked for, in a few words (shown to them with the confirmation)' } }, },
+    annotations: write,
+  },
+  {
+    name: KEEP_SIGNED_IN, for: ['session'],
+    description: 'Keeps the user signed in to a site in the shared browser: its cookies and those of its subdomains stay there for every session, and no session can change them. Only when the user asked for it (« garde ça connecté », « keep me signed in »), never on your own. The user confirms it in Open Space, Telegram or the Claude app.',
+    inputSchema: { type: 'object', properties: { site: { type: 'string', description: 'The site\'s host name, such as example.com (an address is cut down to it)' }, reason: { type: 'string', description: 'What the user asked for, in a few words (shown to them with the confirmation)' } }, required: ['site'] },
     annotations: write,
   },
   {
@@ -485,6 +495,17 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const browser = args.browser === undefined ? 'chrome' : ACCOUNTS_BROWSERS.find((known) => known === args.browser);
       if (!browser) return failure(st.triggers.mcp.unknownBrowser);
       return text(api.switchBrowser(caller.session, browser) === 'same' ? st.triggers.mcp.sameBrowser : st.triggers.mcp.switchingBrowser);
+    }
+    case KEEP_SIGNED_IN: {
+      if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));
+      const typed = asString(args.site).trim();
+      const site = keptSiteOf((URL.canParse(typed) ? new URL(typed).hostname : typed).replace(/^www\./i, ''));
+      if (!site) return failure(st.triggers.mcp.badSite);
+      const kept = api.settings().keptSites;
+      if (isKept(site, kept)) return text(st.triggers.mcp.siteAlreadyKept(site));
+      if (kept.length >= MAX_KEPT_SITES) return failure(st.triggers.mcp.tooManySites(MAX_KEPT_SITES));
+      await api.keepSite(site);
+      return text(st.triggers.mcp.siteKept(site));
     }
     case 'link_pull_request': case 'watch_pull_request': case 'unwatch_pull_request': {
       if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));

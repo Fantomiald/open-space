@@ -9,7 +9,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import type { ClaudeSettings } from '../shared/claude-settings.ts';
 import { type ClaudeAccount, EFFORTS, type Effort, type ImageUpload, type ModelChoice, type PermissionMode, type SlashCommand, type WorktreeInfo } from '../shared/protocol.ts';
-import { ALL_PLUGINS, MCP_SERVER_NAME, SWITCH_BROWSER_TOOL, type TriggerRestrict } from '../shared/triggers.ts';
+import { ALL_PLUGINS, ALWAYS_ASKED_TOOLS, MCP_SERVER_NAME, type TriggerRestrict } from '../shared/triggers.ts';
 import { userPlugins } from './claude-settings.ts';
 import { st } from './i18n/index.ts';
 import { asArray, asJson, asString, isJson, type Json } from './json.ts';
@@ -203,10 +203,10 @@ export function buildClaudeArgs(options: Pick<LaunchOptions, 'sessionId' | 'resu
   if (options.model) args.push('--model', options.model);
   if (options.effort) args.push('--effort', options.effort);
   // ultracode is a settings key of its own, so that it holds at any effort (`--effort ultracode` would replace the level)
-  // switch_browser always waits for the user's yes, whatever the mode or the rules that allow it: an ask rule wins over
+  // switch_browser and keep_signed_in always wait for the user's yes, whatever the mode or the rules that allow it: an ask rule wins over
   // both (checked with 2.1.325, in auto mode and with the tool in --allowedTools), and the yes can come from Telegram or
   // Remote Control, since it is a permission of Claude Code's
-  const askRules = options.openSpaceMcp ? { permissions: { ask: [SWITCH_BROWSER_TOOL] } } : {};
+  const askRules = options.openSpaceMcp ? { permissions: { ask: [...ALWAYS_ASKED_TOOLS] } } : {};
   const restricted = options.restrict ? restrictionSettings(options.restrict, options.home, configServers([options.mcpConfig, options.openSpaceMcp])) : {};
   const settings = { ...options.settings, ...restricted, ...askRules, ...(options.ultracode ? { ultracode: true } : {}), ...(options.fastMode ? { fastMode: true } : {}) };
   if (Object.keys(settings).length) args.push('--settings', JSON.stringify(settings));

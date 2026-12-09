@@ -320,12 +320,17 @@ export const fr = {
       unknownBrowser: 'Navigateur inconnu : "chrome" ou "shared".',
       unknownModel: 'Modèle inconnu : "haiku", "sonnet" ou "opus".',
       sameBrowser: 'Ta session a déjà ce navigateur : continue.',
+      badSite: 'Ce n’est pas un site: donne son nom, comme example.com.',
+      siteKept: (site: string) => `Fait: le navigateur partagé garde les connexions à ${site} et à ses sous-domaines.`,
+      siteAlreadyKept: (site: string) => `${site} est déjà gardé: continue.`,
+      tooManySites: (max: number) => `Le navigateur partagé garde déjà ${max} sites, le maximum: l’utilisateur doit en retirer un dans les réglages d’abord.`,
       switchingBrowser: 'Validé. Termine ton tour maintenant, sans rien faire d’autre : Open Space relance ta session avec ce navigateur et t’envoie un message pour reprendre.',
     },
   },
   messengers: {
     permission: (who: string, tool: string, detail: string) => `${who} demande : ${tool}${detail ? `\n${detail}` : ''}`,
     switchBrowser: 'changer de navigateur',
+    keepSignedIn: 'garder un site connecté dans le navigateur partagé',
     question: (who: string, question: string) => `${who} demande :\n${question}`,
     keys: (who: string, names: readonly string[], why: string) => (names.length > 1
       ? `${who} attend des clés : ${names.join(', ')}${why ? `\n${why}` : ''}\n\nRéponds à ce message avec leurs valeurs, une par ligne, dans cet ordre : ton message est effacé aussitôt, l’agent ne les voit jamais, et elles ne sont gardées que pour cette session. Ou donne-les dans Open Space.`
