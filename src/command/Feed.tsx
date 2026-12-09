@@ -12,7 +12,7 @@ import { useNow } from '../lib/useNow.ts';
 import { chibiHead, lookOfStranger } from '../room/chibi.ts';
 import { robotHead, robotLook } from '../room/robot.ts';
 import { runOfPerson } from '../../shared/automata.ts';
-import { AgentIcon, ChevronDownIcon, CompactIcon, DownloadIcon, ExternalLinkIcon, FailedIcon, FileTextIcon, GlobeIcon, McpIcon, NewFileIcon, PauseIcon, PeerIcon, PencilIcon, PlanIcon, PlayIcon, QuestionIcon, ReadyIcon, RevealIcon, SearchIcon, SendIcon, StartingIcon, TerminalIcon, ToolIcon } from './Icons.tsx';
+import { AgentIcon, ChevronDownIcon, CompactIcon, DownloadIcon, ExternalLinkIcon, FailedIcon, FileIcon, FileTextIcon, GlobeIcon, McpIcon, NewFileIcon, PauseIcon, PeerIcon, PencilIcon, PlanIcon, PlayIcon, QuestionIcon, ReadyIcon, RevealIcon, SearchIcon, SendIcon, StartingIcon, TerminalIcon, ToolIcon } from './Icons.tsx';
 import { Viewer, type Viewed } from './Viewer.tsx';
 import { Prose } from './Prose.tsx';
 import { ActionBlock } from './ActionBlock.tsx';
@@ -109,7 +109,7 @@ const MAX_READ_BYTES = 5_000_000;
 /** A file a session sent: a picture or a text to open in large, any other file to download (its own name kept). */
 function SentFileView({ file, onView, caption }: { file: SentFile; onView: (image: Viewed) => void; caption: string }) {
   const words = t.session.feed.files;
-  if (!file.stored) return <span className="cp-file" data-missing="true" title={words.missing}>{file.title}<span className="cp-file__size">{words.missing}</span></span>;
+  if (!file.stored) return <span className="cp-file" data-missing="true" title={words.missing}><FileCard name={file.title} meta={words.missing} icon={<FileIcon />} /></span>;
   const src = `/attachments/${file.stored}`;
   // older threads have no `video` mark: their stored name tells
   if (file.video || /\.(mp4|m4v|webm|mov)$/.test(file.stored)) return <SentVideo src={src} download={`${src}?name=${encodeURIComponent(file.title)}`} title={file.title} size={file.size} caption={caption} onView={onView} />;
@@ -139,14 +139,34 @@ function SentFileView({ file, onView, caption }: { file: SentFile; onView: (imag
     const download = `${src}?name=${encodeURIComponent(file.title)}`;
     return (
       <button type="button" className="cp-file" title={words.read} onClick={() => onView({ src, alt: file.title, caption: caption || file.title, kind, link: { href: download, label: words.download, download: file.title } })}>
-        <FileTextIcon />{file.title}<span className="cp-file__size">{formatSize(file.size)}</span>
+        <FileCard name={file.title} size={file.size} icon={<FileTextIcon />} />
       </button>
     );
   }
   return (
     <a className="cp-file" href={`${src}?name=${encodeURIComponent(file.title)}`} download={file.title} title={words.download}>
-      <DownloadIcon />{file.title}<span className="cp-file__size">{formatSize(file.size)}</span>
+      <FileCard name={file.title} size={file.size} icon={<FileIcon />} download />
     </a>
+  );
+}
+
+const FILE_TONES: Record<string, string> = {
+  pdf: 'document', doc: 'document', docx: 'document', pages: 'document', key: 'document', ppt: 'document', pptx: 'document',
+  csv: 'table', xls: 'table', xlsx: 'table', numbers: 'table', tsv: 'table', json: 'table', sql: 'table',
+  zip: 'archive', gz: 'archive', tar: 'archive', rar: 'archive', '7z': 'archive', dmg: 'archive', pkg: 'archive', exe: 'archive', ipa: 'archive', apk: 'archive',
+};
+
+function FileCard({ name, size, meta, icon, download }: { name: string; size?: number; meta?: string; icon: ReactNode; download?: boolean }) {
+  const extension = name.includes('.') ? name.split('.').pop()?.toUpperCase() : undefined;
+  return (
+    <>
+      <span className="cp-file__icon" data-tone={FILE_TONES[extension?.toLowerCase() ?? '']} aria-hidden="true">{icon}</span>
+      <span className="cp-file__body">
+        <span className="cp-file__name" title={name}>{name}</span>
+        <span className="cp-file__meta">{meta ?? [extension, size === undefined ? undefined : formatSize(size)].filter(Boolean).join(' · ')}</span>
+      </span>
+      {download && <span className="cp-file__action" aria-hidden="true"><DownloadIcon /></span>}
+    </>
   );
 }
 
@@ -168,11 +188,11 @@ function UploadedFileView({ file, onView }: { file: UploadedFile; onView: (viewe
   const readable = TEXT_EXTENSIONS.has(extension) && file.size <= MAX_READ_BYTES;
   const kind = preview === 'pdf' ? 'pdf' : readable ? (extension === 'md' || extension === 'markdown' ? 'markdown' : 'text') : null;
   if (!kind) {
-    return <a className="cp-file" href={download} download={file.name} title={words.download}><DownloadIcon />{file.name}<span className="cp-file__size">{formatSize(file.size)}</span></a>;
+    return <a className="cp-file" href={download} download={file.name} title={words.download}><FileCard name={file.name} size={file.size} icon={<FileIcon />} download /></a>;
   }
   return (
     <button type="button" className="cp-file" title={words.open} onClick={() => onView({ src, alt: file.name, caption: file.name, kind, link: { href: download, label: words.download, download: file.name } })}>
-      <FileTextIcon />{file.name}<span className="cp-file__size">{formatSize(file.size)}</span>
+      <FileCard name={file.name} size={file.size} icon={<FileTextIcon />} />
     </button>
   );
 }
