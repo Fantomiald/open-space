@@ -69,7 +69,7 @@ import { appCipher, appPort, vaultPlace } from './app-port.ts';
 import { installFilter } from './playwright-filter.ts';
 import { answerSecrets, installScript, SecretStore, secretsKey } from './secrets.ts';
 import { accountsBrowserOf, Browsers, browserKey, browserMcpConfig, findChrome, openUserChrome, testerAgents, testerLane, userMcpServers } from './browser.ts';
-import { browserId, laneOf, sessionOfBrowser } from '../shared/browser.ts';
+import { browserId, keptSitesOf, laneOf, sessionOfBrowser } from '../shared/browser.ts';
 import { maskKnown, redact } from '../shared/redact.ts';
 import { ServerLog } from './server-log.ts';
 
@@ -777,6 +777,7 @@ const mcpApi: OpenSpaceApi = {
   setPending: (sessionId, items) => sessions.setPending(sessionId, items),
   finish: (sessionId, quiet) => sessions.finishAfterTurn(sessionId, quiet),
   switchBrowser: (sessionId, browser) => sessions.switchBrowserOnRequest(sessionId, browser),
+  keepSite: (site) => applyPreferences({ keptSites: keptSitesOf([...settings.preferences.keptSites, site]) }),
   sendFile: async (botId, file, caption) => {
     const allowed = [...config.roots, attachmentsFolder(config.dataDir), uploadsFolder(config.dataDir)];
     const found = path.isAbsolute(file) ? allowed.map((root) => resolveInside(root, file)).find(Boolean) : null;

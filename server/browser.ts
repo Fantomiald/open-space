@@ -69,13 +69,29 @@ export function findChrome(env: NodeJS.ProcessEnv): string | null {
  * with Chrome 156), so its owner's Playwright could not click in it any more. None plays sound: what an agent tests
  * (a video, a song) would play out loud on the user's speakers, and the page only shows its picture.
  */
-export function chromeArgs(profile: string, shared: boolean): string[] {
+export function chromeArgs(profile: string, shared: boolean, userAgent: string | null = null): string[] {
   return [
     ...(process.platform === 'win32' ? ['--enable-automation'] : []),
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--window-size=${VIEWPORT.width},${VIEWPORT.height}`, `--force-device-scale-factor=${VIEWPORT.scale}`,
+    ...HUMAN_LOOK, ...(userAgent ? [`--user-agent=${userAgent}`] : []),
     '--mute-audio', '--no-first-run', '--no-default-browser-check', '--disable-search-engine-choice-screen', '--hide-crash-restore-bubble',
     ...(shared ? ['--disable-backgrounding-occluded-windows'] : []), 'about:blank',
   ];
+}
+
+/**
+ * What keeps Cloudflare and the captchas from taking the headless Chrome for a robot: no automation flag, and a real
+ * screen around the window instead of headless's 800×600 (checked with Chrome 158: 7 protected sites out of 8 let it in).
+ */
+const HUMAN_LOOK = ['--disable-blink-features=AutomationControlled', '--screen-info={0,0 2560x1440 workAreaTop=25}'];
+
+const USER_AGENT_SYSTEMS: Partial<Record<NodeJS.Platform, string>> = { darwin: 'Macintosh; Intel Mac OS X 10_15_7', linux: 'X11; Linux x86_64' };
+
+/** The user agent of the desktop Chrome whose `--version` is `version`, in place of headless's, which says HeadlessChrome. */
+export function userAgentOf(version: string, platform: NodeJS.Platform = process.platform): string | null {
+  const major = /(\d+)\.\d+\.\d+\.\d+/.exec(version)?.[1];
+  const system = USER_AGENT_SYSTEMS[platform];
+  return major && system ? `Mozilla/5.0 (${system}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36` : null;
 }
 
 /**
@@ -677,6 +693,17 @@ export class Browsers {
     return live;
   }
 
+  private userAgentLookup?: Promise<string | null>;
+
+  /** The user agent the Chromes launched show, looked up once from the installed Chrome's version (none on Windows, whose Chrome prints none). */
+  private userAgent(chrome: string): Promise<string | null> {
+    this.userAgentLookup ??= new Promise((resolve) => {
+      if (process.platform === 'win32') { resolve(null); return; }
+      execFile(chrome, ['--version'], { timeout: 5_000 }, (error, version) => resolve(error ? null : userAgentOf(version)));
+    });
+    return this.userAgentLookup;
+  }
+
   private async startChrome(name: string, onEvent: (method: string, params: Record<string, unknown>, session?: string) => void, onGone: () => void): Promise<Chrome> {
     const chrome = this.deps.chrome;
     if (!chrome) throw new Error('no Chrome installed');
@@ -685,7 +712,7 @@ export class Browsers {
     await this.freeProfile(profile);
     const portFile = path.join(profile, 'DevToolsActivePort');
     await rm(portFile, { force: true });
-    const child = spawn(chrome, chromeArgs(profile, name === SHARED_PROFILE), { stdio: 'ignore' });
+    const child = spawn(chrome, chromeArgs(profile, name === SHARED_PROFILE, await this.userAgent(chrome)), { stdio: 'ignore' });
     const exited = new Promise<never>((_, reject) => child.once('exit', (code) => reject(new Error(`Chrome stopped (${code})`))));
     exited.catch(() => {});
     const deadline = this.now() + START_TIMEOUT_MS;

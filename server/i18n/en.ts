@@ -294,12 +294,17 @@ export const en: ServerDictionary = {
       unknownBrowser: 'Unknown browser: "chrome" or "shared".',
       unknownModel: 'Unknown model: "haiku", "sonnet" or "opus".',
       sameBrowser: 'Your session already has this browser: go on.',
+      badSite: 'Not a site: give its host name, such as example.com.',
+      siteKept: (site: string) => `Done: the shared browser keeps the sign-ins to ${site} and its subdomains.`,
+      siteAlreadyKept: (site: string) => `${site} is already kept: go on.`,
+      tooManySites: (max: number) => `The shared browser already keeps ${max} sites, the most it can: the user has to remove one in the settings first.`,
       switchingBrowser: 'Done. End your turn now, without doing anything else: Open Space relaunches your session with that browser and sends you a message to go on.',
     },
   },
   messengers: {
     permission: (who: string, tool: string, detail: string) => `${who} asks: ${tool}${detail ? `\n${detail}` : ''}`,
     switchBrowser: 'to switch browser',
+    keepSignedIn: 'to keep a site signed in, in the shared browser',
     question: (who: string, question: string) => `${who} asks:\n${question}`,
     keys: (who: string, names: readonly string[], why: string) => (names.length > 1
       ? `${who} waits for keys: ${names.join(', ')}${why ? `\n${why}` : ''}\n\nReply to this message with their values, one per line, in this order: your message is deleted at once, the agent never sees them, and they are kept for this session only. Or give them in Open Space.`

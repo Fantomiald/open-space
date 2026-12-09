@@ -17,7 +17,7 @@ import path from 'node:path';
 import { type FollowMode, MAX_MESSENGERS, MESSENGER_ID, type Messenger, type MessengerInput, type MessengerProblem } from '../shared/messengers.ts';
 import type { LoggedEvent, PermissionDecision, PermissionPrompt, SessionInfo } from '../shared/protocol.ts';
 import type { SecretEntry } from '../shared/secrets.ts';
-import { SWITCH_BROWSER_TOOL, type Trigger, type TriggerRun } from '../shared/triggers.ts';
+import { KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL, type Trigger, type TriggerRun } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
 import * as telegram from './telegram.ts';
 import { createTranscriber, type Transcriber, VoiceUnavailable } from './voice.ts';
@@ -135,7 +135,7 @@ export function waitMessage(session: SessionInfo, wait: PermissionPrompt, choice
   }
   const buttons: Button[] = [{ text: words.allow, callback_data: `p:${choice}:allow` }, { text: words.deny, callback_data: `p:${choice}:deny` }];
   if (wait.canAlways) buttons.push({ text: words.always, callback_data: `p:${choice}:always` });
-  return { text: telegram.fit(words.permission(who, wait.tool === SWITCH_BROWSER_TOOL ? words.switchBrowser : wait.tool ?? '', wait.detail ?? '')), buttons: [buttons] };
+  return { text: telegram.fit(words.permission(who, wait.tool === SWITCH_BROWSER_TOOL ? words.switchBrowser : wait.tool === KEEP_SIGNED_IN_TOOL ? words.keepSignedIn : wait.tool ?? '', wait.detail ?? '')), buttons: [buttons] };
 }
 
 export class Messengers {
