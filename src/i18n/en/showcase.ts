@@ -69,16 +69,16 @@ export const showcase: Dictionary['showcase'] = {
     reopen: 'See what’s new',
     tour: 'Take the tour again',
     releases: {
-      '1.42': {
-        title: 'Your phone does it all, and the browser zooms',
+      '1.43': {
+        title: 'A new look, made to measure',
         items: {
-          fullAccess: { title: 'Full access', text: 'In Settings, Devices, a phone can do everything the computer does: settings, accounts, keys, terminal, restart. Off by default.' },
-          phoneKeyboard: { title: 'Type in the browser', text: 'On a phone, tapping a field in a browser opens the keyboard, and what you type reaches the page.' },
-          zoom: { title: 'Zoom into the page', text: 'Pinch the trackpad, or spread two fingers on a phone, to zoom into a browser. Clicks land in the right place.' },
-          memory: { title: 'A lighter server', text: 'Several agents at once no longer bring the server down, and searching in “Resume” no longer drives memory up.' },
+          themes: { title: 'Terminal themes', text: 'Dracula, Tokyo Night, Catppuccin, One Dark Pro, Night Owl and other well-known themes colour the windows and the thread. The font and the Claude Code style thread are set apart.' },
+          resize: { title: 'Everything resizes', text: 'Drag the edge of the session list, or the split between the conversation and the browser. The size is kept, and the list folds if you make it too narrow.' },
+          agents: { title: 'Sub-agents grouped', text: 'A session’s sub-agents sit under it with what each one is doing, and the list menu can hide them.' },
+          phone: { title: 'Full screen on the phone', text: 'Windows fill the screen with the close button top right, the keyboard no longer opens on its own, and messages show at the top, gone with a tap.' },
         },
       },
     },
-    actions: { automata: 'Open automatons', mods: 'See my mods', settings: 'Open the setting', tour: 'Take the tour', dashboards: 'Open dashboards', keys: 'Open keys', accounts: 'Open accounts', devices: 'Link a phone', shortcuts: 'Open shortcuts' },
+    actions: { automata: 'Open automatons', mods: 'See my mods', settings: 'Open the setting', tour: 'Take the tour', dashboards: 'Open dashboards', keys: 'Open keys', accounts: 'Open accounts', devices: 'Link a phone', shortcuts: 'Open shortcuts', look: 'Pick a theme' },
   },
 };

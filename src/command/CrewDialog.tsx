@@ -371,7 +371,7 @@ function Pieces<T extends string>({ label, options, labels, value, onPick, pictu
 
 /**
  * The accessories worn in one place of the body, with the headphones by the face and the watch by the hand: those two
- * are worn with anything (the radio puts headphones on too), so each stays a trait of its own.
+ * are worn with anything, so each stays a trait of its own.
  */
 function GearPieces<Slot extends GearSlot>({ slot, look, onChange }: { slot: Slot; look: Look; onChange: (part: Partial<Look>) => void }) {
   const words = t.settings.look;

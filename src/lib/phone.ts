@@ -4,3 +4,5 @@ import { useMedia } from './media.ts';
 const QUERY = '(hover: none) and (pointer: coarse) and (max-width: 40rem), (hover: none) and (pointer: coarse) and (max-height: 30rem)';
 
 export const usePhone = () => useMedia(QUERY);
+
+export const isPhone = () => window.matchMedia(QUERY).matches;

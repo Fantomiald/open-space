@@ -63,7 +63,7 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
           <button
             type="button" className="cp-icon-button cp-tune__chip" data-variant="outlined" aria-expanded={open} aria-controls={panelId}
             aria-label={`${words.title} : ${summary}`} onClick={() => setOpen(!open)}
-          ><TuneIcon /></button>
+          >{accountShown ? <AccountBadge account={accountShown} /> : <TuneIcon />}</button>
         </Tooltip>
       ) : (
         <button type="button" className="cp-button cp-tune__chip" aria-expanded={open} aria-controls={panelId} aria-label={summary} title={summary} onClick={() => setOpen(!open)}>

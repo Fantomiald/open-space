@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { BoardDialog } from './command/BoardDialog.tsx';
 import { BranchesDialog } from './command/BranchesDialog.tsx';
-import { AutomataDialog } from './command/AutomataDialog.tsx';
+import { AutomataDialog, AutomataPage } from './command/AutomataDialog.tsx';
 import { ModsDialog } from './command/ModsPanel.tsx';
 import { ModWindows } from './command/ModWindows.tsx';
 import { Dashboards } from './command/Dashboards.tsx';
@@ -13,7 +13,7 @@ import { Onboarding } from './command/Onboarding.tsx';
 import { SettingsDialog } from './command/SettingsDialog.tsx';
 import { Header } from './command/Header.tsx';
 import { Launcher } from './command/Launcher.tsx';
-import { AttentionAnnouncer, ConnectionBanner, Toasts } from './command/Notices.tsx';
+import { AttentionAnnouncer, Notices } from './command/Notices.tsx';
 import { activeProject, projectsOf } from './state/projects.ts';
 import { RoomView } from './room/RoomView.tsx';
 import { ServerRoomEmpty } from './command/ServerRoomEmpty.tsx';
@@ -53,7 +53,9 @@ export function App() {
   // Alt held shows the grab cursors over the room and the windows (drag.ts)
   useAltKey();
   const view = useSessions((s) => s.view);
+  const mode = useSessions((s) => s.mode);
   const phone = usePhone();
+  useEffect(() => { document.documentElement.dataset.mode = mode; }, [mode]);
   // on a phone, the sessions' list in place of the rooms: the pixel office has no room there
   // nor the dashboards on a linked phone without a mod (Header.tsx hides their button)
   const noMods = useSessions((s) => isLimited(s.scope) && !s.mods?.length);
@@ -73,6 +75,7 @@ export function App() {
   const live = useSessions((s) => s.connection === 'live');
   const known = useSessions((s) => s.claude !== null);
   const onboarded = useSessions((s) => s.onboarded);
+  const automataPage = useSessions((s) => s.automataOpen && s.mode === 'focus' && s.view === 'focus');
   const bare = useSessions((s) => s.uiHidden && s.view !== 'focus' && s.view !== 'dashboards');
   usePageStyle();
   useCacheAlerts();
@@ -187,7 +190,7 @@ export function App() {
           case 'terminal': e.preventDefault(); openTerminal(state.selectedId); return true;
           case 'search': e.preventDefault(); state.openPalette(!state.paletteOpen); return true;
           case 'settings': e.preventDefault(); state.openSettings(!state.settingsOpen); return true;
-          case 'focus': e.preventDefault(); state.setView(state.view === 'focus' ? 'salle' : 'focus'); return true;
+          case 'focus': e.preventDefault(); state.setMode(state.mode === 'focus' ? 'pixel' : 'focus'); return true;
           // with a session open, its thread (the browser's own search does not see folded actions)
           case 'threadSearch':
             if (!state.selectedId || dialogOpen()) return false;
@@ -201,7 +204,7 @@ export function App() {
             e.preventDefault();
             const { preferences } = state;
             // the dashboards hold no session: back to the office to write it
-            if (state.view === 'dashboards') state.setView('salle');
+            if (state.view === 'dashboards') state.setView(state.mode === 'focus' ? 'focus' : state.room);
             if (what === 'quickSession') state.createSession({ cwd: defaultFolder(state.roots, activeProject(projectsOf(Object.values(state.sessions), state.seen), state.project) || preferences.defaultFolder), model: preferences.model, ...(preferences.effort ? { effort: preferences.effort } : {}), permissionMode: preferences.permissionMode });
             else state.openNewSession({});
             return true;
@@ -250,7 +253,7 @@ export function App() {
     if (s.view !== 'dashboards') return;
     const session = s.selectedId && s.selectedId !== before.selectedId;
     const mod = s.openMods.some((id) => !before.openMods.includes(id));
-    if (session || mod) s.setView('salle');
+    if (session || mod) s.setView(s.mode === 'focus' ? 'focus' : s.room);
   }), []);
 
   useEffect(() => {
@@ -260,21 +263,21 @@ export function App() {
   }, []);
 
   // the first start: nothing else until the user said who they are and where sessions may work
-  if (known && !onboarded) return <div className="cp-app"><Onboarding /><Toasts /></div>;
+  if (known && !onboarded) return <div className="cp-app"><Notices /><Onboarding /></div>;
 
   return (
-    <div className="cp-app" data-view={view} data-bare={bare} data-device={phone ? 'phone' : undefined}>
-      <Sky key={theme} festival={day.festival} />
+    <div className="cp-app" data-view={view} data-mode={mode} data-bare={bare} data-device={phone ? 'phone' : undefined}>
+      {mode === 'pixel' && <Sky key={theme} festival={day.festival} />}
       <Header />
-      <ConnectionBanner />
+      <Notices />
       {/* the dashboards show no session: one still selected must not take their place on a narrow screen */}
-      <main className="cp-main" data-detail={view !== 'dashboards' && selectedId !== null} data-view={view}>
+      <main className="cp-main" data-detail={view !== 'dashboards' && !automataPage && selectedId !== null} data-view={view} data-page={automataPage ? 'automata' : undefined}>
         <div className="cp-main__content">
-          {view === 'focus' ? <SessionList /> : view === 'dashboards' ? <Dashboards /> : <RoomView key={`${room}:${theme}:${day.festival}:${day.guests.join()}`} room={room} day={day}/>}
+          {automataPage ? <AutomataPage /> : view === 'focus' ? <SessionList /> : view === 'dashboards' ? <Dashboards /> : <RoomView key={`${room}:${theme}:${day.festival}:${day.guests.join()}`} room={room} day={day}/>}
           {room === 'automata' && view !== 'focus' && <ServerRoomEmpty />}
         </div>
         {/* docked mods keep their place in the grid, the launcher beside them; the dashboards are the mods alone */}
-        {view === 'dashboards' ? null : openIds.length || docked ? <Stack /> : <Launcher />}
+        {view === 'dashboards' || automataPage ? null : openIds.length || docked ? <Stack /> : <Launcher />}
       </main>
       {view !== 'focus' && view !== 'dashboards' && <StatusPanel />}
       {view !== 'dashboards' && <ModWindows />}
@@ -290,7 +293,6 @@ export function App() {
       <ModsDialog />
       <TrustDialog />
       {known && <WhatsNew />}
-      <Toasts />
       <AttentionAnnouncer />
     </div>
   );

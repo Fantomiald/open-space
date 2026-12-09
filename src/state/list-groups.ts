@@ -6,7 +6,7 @@ import { roomSessions } from '../room/cast.ts';
 import { pendingEntries } from './pending.ts';
 import { isPutOff } from './pending-later.ts';
 import { projectOf } from './projects.ts';
-import { ATTENTION_RANK, attentionKind, type SeenSequences } from './queue.ts';
+import { ATTENTION_RANK, attentionKind, byLatest, type SeenSequences } from './queue.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
 
 export const LIST_GROUPINGS = ['state', 'project'] as const;
@@ -20,7 +20,7 @@ export interface ListGroup { key: string; state?: StateGroup; label?: string; fo
 /** The session just opened from the waiting group, kept there until another is opened, at the place it had. */
 export interface Kept { id: string; index: number }
 
-const latestFirst = (list: readonly SessionInfo[]) => [...list].sort((a, b) => b.stateSince - a.stateSince);
+const latestFirst = (list: readonly SessionInfo[]) => [...list].sort(byLatest);
 
 /** `later`: the leftovers the user put off (pending-later.ts), whose sessions go with the done ones. */
 export function listGroups(
@@ -28,11 +28,11 @@ export function listGroups(
 ): ListGroup[] {
   const [queue, working, idle] = roomSessions(all, seen, 'office');
   const [resting] = roomSessions(all, seen, 'lounge');
-  const automata = roomSessions(all, seen, 'automata').flat();
+  const automata = latestFirst(roomSessions(all, seen, 'automata').flat());
   const finishing = new Set(pendingEntries(idle).filter((entry) => !isPutOff(later, entry.session)).map((entry) => entry.session.id));
   // unlike the queue (the longest waiting first), the list shows the latest first, blocked sessions still on top
   const rank = (session: SessionInfo) => ATTENTION_RANK[attentionKind(session, seen) ?? 'finished'];
-  const waitingNow = [...queue].sort((a, b) => rank(a) - rank(b) || b.stateSince - a.stateSince);
+  const waitingNow = [...queue].sort((a, b) => rank(a) - rank(b) || byLatest(a, b));
   let waiting = waitingNow;
   let finish = latestFirst(idle.filter((session) => finishing.has(session.id)));
   let ready = latestFirst(idle.filter((session) => !finishing.has(session.id)));
@@ -44,7 +44,7 @@ export function listGroups(
     waiting = [...waitingNow.slice(0, kept.index), moved, ...waitingNow.slice(kept.index)];
   }
   const count = (list: readonly SessionInfo[]) => list.filter((session) => attentionKind(session, seen) !== null).length;
-  const states: [StateGroup, SessionInfo[]][] = [['working', working], ['waiting', waiting], ['finish', finish], ['ready', ready], ['resting', latestFirst(resting)]];
+  const states: [StateGroup, SessionInfo[]][] = [['working', latestFirst(working)], ['waiting', waiting], ['finish', finish], ['ready', ready], ['resting', latestFirst(resting)]];
   const tail: ListGroup[] = automata.length ? [{ key: 'automata', state: 'automata', sessions: automata, waiting: count(automata) }] : [];
   if (grouping === 'state') {
     return [...states.filter(([, list]) => list.length > 0).map(([state, list]) => ({ key: state, state, sessions: list, waiting: count(list) })), ...tail];

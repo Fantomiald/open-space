@@ -10,7 +10,7 @@ export function PageHead({ picture, title, intro, children, close }: { picture: 
       <div><h3>{title}</h3><p>{intro}</p></div>
       <div className="cp-team__actions">
         {children}
-        <button type="button" className="cp-icon-button" aria-label={t.settings.close} title={t.settings.close} onClick={close}><CloseIcon /></button>
+        <button type="button" className="cp-icon-button cp-prefs__close cp-own-close" aria-label={t.settings.close} title={t.settings.close} onClick={close}><CloseIcon /></button>
       </div>
     </header>
   );

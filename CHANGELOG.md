@@ -1,5 +1,19 @@
 # Versions
 
+## 1.43.0
+
+- Nouveau look: header plus sobre, une seule échelle de tailles de texte, survols cohérents, tags et badges bien centrés.
+- Thèmes de terminal connus pour les fenêtres et le fil: Dracula, Tokyo Night, Catppuccin, Nord, Gruvbox, Rosé Pine, Night Owl, One Dark Pro, GitHub Dark, Monokai, Pumpkin et 1337. Un thème ne change plus la police, qui se choisit à part (Inter, Geist, système, mono…), tout comme le fil façon Claude Code.
+- Redimensionnement: le bord de la liste des sessions et la séparation entre la conversation et le navigateur se glissent, la taille est gardée, et la liste se replie sous un seuil. Double-clic pour revenir à la taille par défaut.
+- Sous-agents: rangés sous leur session avec ce que chacun fait, « +N » au-delà de trois, et une option du menu de la liste pour les cacher.
+- Listes: le plus récent en haut de chaque catégorie. Les tags passent avant les noms, avec « +N » et une infobulle quand ils ne tiennent pas.
+- Filtre de projet: sorti du header, dans le panneau État.
+- Fenêtres étroites: la saisie montre l'initiale du compte Claude utilisé quand il y en a plusieurs.
+- Téléphone: toutes les fenêtres en plein écran avec la croix en haut à droite, la recherche comprise (« Nouvelle session » fixé en bas), plus de clavier ouvert tout seul, haut et bas de l'écran à la couleur du thème, automates et comptes refaits.
+- Notifications: la connexion au serveur et les messages s'empilent en haut, flottants, et disparaissent d'un toucher.
+- Automates: un vrai état vide, et les lignes s'ouvrent au clavier.
+- La radio (Musique, Spotify) est retirée.
+
 ## 1.42.5
 
 - Moins de CPU au repos: la neige du ciel suit le même rythme que la salle, le givre des panneaux n'est refait que quand ce qu'il y a derrière a vraiment changé (merci JB), et la salle passe à 5 images/s quand la fenêtre n'a pas le focus.

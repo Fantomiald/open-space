@@ -14,12 +14,12 @@ export interface GridSizes { columns: number[]; rows: number[][] }
 export const equal = (count: number) => Array.from({ length: count }, () => 1 / count);
 
 /** Where each track starts and how long it is, `fractions` sharing `length` less the gaps between the tracks. */
-function tracks(fractions: readonly number[], length: number) {
-  const free = length - (fractions.length - 1) * GAP;
+function tracks(fractions: readonly number[], length: number, gap = GAP) {
+  const free = length - (fractions.length - 1) * gap;
   let start = 0;
   return fractions.map((fraction) => {
     const track = { start, size: free * fraction };
-    start += track.size + GAP;
+    start += track.size + gap;
     return track;
   });
 }
@@ -32,16 +32,16 @@ export const heightsOf = (columns: Columns, sizes: GridSizes | null, column: num
 };
 
 /** The grid of `placement`, each window a box: the windows of a column share its whole height. */
-export function gridBoxes(columns: Columns, sizes: GridSizes | null, area: { width: number; height: number }, tiling: Tiling): Record<string, Box> {
+export function gridBoxes(columns: Columns, sizes: GridSizes | null, area: { width: number; height: number }, tiling: Tiling, gap = GAP): Record<string, Box> {
   const { slots } = placement(columns, tiling);
   const widths = widthsOf(columns, sizes);
   // the columns from the left: over the room the first one is on the right
   const order = columns.map((_, column) => (tiling.side === 'right' ? columns.length - 1 - column : column));
-  const across = tracks(order.map((_, visual) => widths[order.indexOf(visual)]), area.width);
+  const across = tracks(order.map((_, visual) => widths[order.indexOf(visual)]), area.width, gap);
   const boxes: Record<string, Box> = {};
   for (const { id, row } of slots) {
     const column = columns.findIndex((ids) => ids.includes(id));
-    const { start: top, size: height } = tracks(heightsOf(columns, sizes, column), area.height)[row];
+    const { start: top, size: height } = tracks(heightsOf(columns, sizes, column), area.height, gap)[row];
     const { start: left, size: width } = across[order[column]];
     boxes[id] = { left, top, width, height };
   }

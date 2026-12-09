@@ -3,9 +3,9 @@
 // look, as in the room), its state as a sign on the face, how long it has been so, and its tags (else its last words). A click opens it beside the open ones (or goes to it when open); a
 // group folds away, and the whole list down to the faces (remembered in this browser). A project's + (on hover, or
 // Alt+its digit, App.tsx) opens a new session in its folder.
-import { useCallback, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type MouseEvent } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type MouseEvent } from 'react';
 import { t } from '../i18n/index.ts';
-import { formatAge, formatAgo } from '../lib/format.ts';
+import { formatAge } from '../lib/format.ts';
 import { useMedia, WIDE_LAYOUT } from '../lib/media.ts';
 import { CacheDot } from './CacheDot.tsx';
 import { OPTION } from '../lib/platform.ts';
@@ -24,10 +24,15 @@ import { useShortcutText } from './useShortcut.ts';
 import { BranchMark } from './BranchCard.tsx';
 import { PullRequestMark } from './PullRequestBadge.tsx';
 import { CheckIcon, ChevronDownIcon, FilterIcon, FoldListIcon, PlusIcon, UnfoldListIcon } from './Icons.tsx';
+import { chibiHead, lookOfStranger } from '../room/chibi.ts';
 import { useDismiss } from './useDismiss.ts';
+import { ResizeHandle } from './ResizeHandle.tsx';
 import { useMenuBelow } from './useMenuBelow.ts';
 import { SessionFace } from './SessionFace.tsx';
-import { TagChips } from './TagChips.tsx';
+import { FitTags, TagChips } from './TagChips.tsx';
+
+const AGENTS_SHOWN = 3;
+const LIST_WIDTH = { min: 220, max: 480, collapse: 160 };
 
 export function SessionList() {
   const sessions = useSessions((s) => s.sessions);
@@ -45,16 +50,52 @@ export function SessionList() {
   // the launcher beside the list, or under it in the one-column layout: where the empty list says to start one
   const wide = useMedia(WIDE_LAYOUT);
   const [narrow, setNarrow] = useState(() => readPreference('listNarrow', false));
+  const slim = narrow && wide;
   const toggleNarrow = () => {
     writePreference('listNarrow', !narrow);
     setNarrow(!narrow);
   };
-  const { project } = useProjects();
+  const list = useRef<HTMLElement>(null);
+  const [width, setWidth] = useState(() => readPreference<number | null>('listWidth', null));
+  const dragged = useRef({ width, narrow });
+  useLayoutEffect(() => {
+    const main = list.current?.closest<HTMLElement>('.cp-main');
+    if (!main) return;
+    if (width && !slim) main.style.setProperty('--list-chosen', `${width}px`);
+    else main.style.removeProperty('--list-chosen');
+  }, [width, slim]);
+  const dragTo = (x: number) => {
+    const left = list.current?.getBoundingClientRect().left ?? 0;
+    const wanted = x - left;
+    const folds = wanted < LIST_WIDTH.collapse;
+    const next = folds ? dragged.current.width : Math.round(Math.min(Math.max(wanted, LIST_WIDTH.min), LIST_WIDTH.max));
+    dragged.current = { width: next, narrow: folds };
+    setNarrow(folds);
+    if (!folds) setWidth(next);
+  };
+  const endDrag = () => {
+    writePreference('listNarrow', dragged.current.narrow);
+    writePreference('listWidth', dragged.current.width);
+  };
+  const resetWidth = () => {
+    writePreference('listWidth', null);
+    writePreference('listNarrow', false);
+    dragged.current = { width: null, narrow: false };
+    setWidth(null);
+    setNarrow(false);
+  };
+  const { project: chosen } = useProjects();
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+  const unfold = (id: string) => setUnfolded((current) => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next; });
+  const pixel = useSessions((s) => s.mode === 'pixel');
+  const project = pixel ? chosen : '';
   const [grouping, setGrouping] = useState<ListGrouping>(() => {
     const stored = readPreference<string>('listGrouping', 'state');
     return LIST_GROUPINGS.find((each) => each === stored) ?? 'state';
   });
   const groupBy = (next: ListGrouping) => { writePreference('listGrouping', next); setGrouping(next); };
+  const [agentsShown, setAgentsShown] = useState(() => readPreference<boolean>('listAgents', true));
+  const toggleAgents = () => { writePreference('listAgents', !agentsShown); setAgentsShown(!agentsShown); };
   // the one opened from the waiting group stays there while it is the one in front
   const [kept, setKept] = useState<Kept | null>(null);
   const keptNow = kept?.id === selectedId ? kept : null;
@@ -83,20 +124,21 @@ export function SessionList() {
   // folded down to the faces: the one under the pointer (or focused) says who it is beside the list
   const [peek, setPeek] = useState<{ id: string; x: number; y: number } | null>(null);
   const peekAt = (id: string) => (event: MouseEvent<HTMLElement> | FocusEvent<HTMLElement>) => {
-    if (!narrow) return;
+    if (!slim) return;
     const box = event.currentTarget.getBoundingClientRect();
     setPeek({ id, x: box.right + 8, y: box.top + box.height / 2 });
   };
-  const peeked = narrow && peek ? sessions[peek.id] : undefined;
+  const peeked = slim && peek ? sessions[peek.id] : undefined;
 
   return (
-    <nav className="cp-list" aria-label={words.title} data-narrow={narrow}>
+    <nav ref={list} className="cp-list" aria-label={words.title} data-narrow={slim}>
+      {wide && <ResizeHandle className="cp-list__resize" label={words.resize} onMove={dragTo} onEnd={endDrag} onReset={resetWidth} />}
       <div className="cp-list__head">
         <h2 className="cp-list__heading">{words.title}</h2>
-        <GroupingMenu grouping={grouping} onPick={groupBy} />
-        <button type="button" className="cp-icon-button" aria-expanded={!narrow} aria-label={narrow ? words.unfold : words.fold} title={narrow ? words.unfold : words.fold} onClick={toggleNarrow}>
-          {narrow ? <UnfoldListIcon /> : <FoldListIcon />}
-        </button>
+        <GroupingMenu grouping={grouping} onPick={groupBy} agentsShown={agentsShown} onToggleAgents={toggleAgents} />
+        {wide && <button type="button" className="cp-icon-button" aria-expanded={!slim} aria-label={slim ? words.unfold : words.fold} title={slim ? words.unfold : words.fold} onClick={toggleNarrow}>
+          {slim ? <UnfoldListIcon /> : <FoldListIcon />}
+        </button>}
       </div>
       <div className="cp-list__body">
         {groups.map((group) => (
@@ -116,10 +158,10 @@ export function SessionList() {
                 const working = isWorking(session);
                 const elapsed = now - (working ? session.busySince ?? session.stateSince : session.stateSince);
                 return (
-                  <li key={session.id}>
+                  <li key={session.id} className="cp-list__entry">
                     <button
                       type="button" className="cp-list__item" data-status={status ?? 'idle'} data-active={session.id === selectedId} aria-current={openIds.includes(session.id)}
-                      title={narrow ? undefined : words.open} aria-label={narrow ? session.name : undefined}
+                      title={slim ? undefined : words.open} aria-label={slim ? session.name : undefined}
                       onClick={() => open(session.id)}
                       onMouseEnter={peekAt(session.id)} onFocus={peekAt(session.id)} onMouseLeave={() => setPeek(null)} onBlur={() => setPeek(null)}
                     >
@@ -127,30 +169,47 @@ export function SessionList() {
                       <span className="cp-list__text">
                         <span className="cp-list__line">
                           <span className="cp-list__name">{session.name}</span>
+                          {session.tags?.length ? <FitTags tags={session.tags} className="cp-list__tags" chipClass="cp-list__tag" /> : null}
                           {session.worktree && <BranchMark branch={session.worktree.branch} />}
                           <PullRequestMark pullRequests={session.pullRequests} />
-                          {session.subagents.length > 0 && <span className="cp-list__agents">+{session.subagents.length}</span>}
-                          <span className="cp-list__time">{working ? formatAge(elapsed) : formatAgo(elapsed)}</span>
+                          {(slim || !agentsShown) && session.subagents.length > 0 && <span className="cp-list__agents" title={words.subagents(session.subagents.length)}>+{session.subagents.length}</span>}
+                          <span className="cp-list__time">{formatAge(elapsed)}</span>
                           <CacheDot session={session} />
                         </span>
-                        {/* its tags say what it is about at a glance; without any, its last words */}
                         <span className="cp-list__line" title={session.lastMessage || undefined}>
-                          {session.tags?.length ? <span className="cp-list__tags"><TagChips tags={session.tags} className="cp-list__tag" /></span>
-                            : <span className="cp-list__last">{session.lastMessage || stateLabel(session, kind)}</span>}
+                          <span className="cp-list__last">{session.lastMessage || stateLabel(session, kind)}</span>
                         </span>
                       </span>
                     </button>
+                    {!slim && agentsShown && session.subagents.length > 0 && (
+                      <ul className="cp-list__subagents">
+                        {(unfolded.has(session.id) ? session.subagents : session.subagents.slice(0, AGENTS_SHOWN)).map((agent) => (
+                          <li key={agent.id} className="cp-list__subagent">
+                            <img src={chibiHead(lookOfStranger(`${session.id}/${agent.id}`))} alt="" width={16} height={16} />
+                            <span className="cp-list__subagent-name">{agent.name}</span>
+                            {agent.task && agent.task !== agent.name && <span className="cp-list__subagent-task">{agent.task}</span>}
+                          </li>
+                        ))}
+                        {session.subagents.length > AGENTS_SHOWN && (
+                          <li>
+                            <button type="button" className="cp-list__subagents-more" onClick={() => unfold(session.id)}>
+                              {unfolded.has(session.id) ? words.agentsLess : words.agentsMore(session.subagents.length - AGENTS_SHOWN)}
+                            </button>
+                          </li>
+                        )}
+                      </ul>
+                    )}
                   </li>
                 );
               })}
             </ul>
           </section>
         ))}
-        {groups.length === 0 && !narrow && <p className="cp-list__empty">{wide ? words.empty : words.emptyBelow}</p>}
+        {groups.length === 0 && !slim && <p className="cp-list__empty">{wide ? words.empty : words.emptyBelow}</p>}
       </div>
       {peek && peeked && <Peek session={peeked} seen={seen} now={now} x={peek.x} y={peek.y} />}
       <button
-        type="button" className="cp-button cp-list__new" data-variant={openIds.length ? undefined : 'primary'} aria-label={narrow ? words.new : undefined} title={narrow ? `${words.new} (${newKeys})` : undefined}
+        type="button" className="cp-button cp-list__new" data-variant={openIds.length ? undefined : 'primary'} aria-label={slim ? words.new : undefined} title={slim ? `${words.new} (${newKeys})` : undefined}
         onClick={() => openNewSession({})}
       >
         <PlusIcon /> <span className="cp-list__new-label">{words.new}</span> <kbd className="cp-kbd">{newKeys}</kbd>
@@ -184,15 +243,15 @@ function Peek({ session, seen, now, x, y }: { session: SessionInfo; seen: SeenSe
         {session.subagents.length > 0 && <span className="cp-list__agents">+{session.subagents.length}</span>}
       </span>
       <span className="cp-list__peek-state" data-status={sessionStatus(session, seen) ?? 'idle'}>
-        {stateLabel(session, attentionKind(session, seen))} · {working ? formatAge(elapsed) : formatAgo(elapsed)}
+        {stateLabel(session, attentionKind(session, seen))} · {formatAge(elapsed)}
       </span>
       {session.lastMessage && <span className="cp-list__peek-last">{session.lastMessage.replace(/\*\*|`/g, '')}</span>}
     </div>
   );
 }
 
-/** How the list is grouped, behind a filter button: by state or by project. */
-function GroupingMenu({ grouping, onPick }: { grouping: ListGrouping; onPick: (grouping: ListGrouping) => void }) {
+/** How the list is grouped, behind a filter button: by state or by project, and whether it shows the sub-agents. */
+function GroupingMenu({ grouping, onPick, agentsShown, onToggleAgents }: { grouping: ListGrouping; onPick: (grouping: ListGrouping) => void; agentsShown: boolean; onToggleAgents: () => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -213,6 +272,10 @@ function GroupingMenu({ grouping, onPick }: { grouping: ListGrouping; onPick: (g
               <span className="cp-list__check">{grouping === each && <CheckIcon />}</span>{words.groupByTitle(words.groupings[each])}
             </button>
           ))}
+          <hr className="cp-list__menu-line" />
+          <button type="button" role="menuitemcheckbox" aria-checked={agentsShown} onClick={() => { onToggleAgents(); close(); }}>
+            <span className="cp-list__check">{agentsShown && <CheckIcon />}</span>{words.showAgents}
+          </button>
         </div>
       )}
     </div>

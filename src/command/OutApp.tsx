@@ -8,7 +8,7 @@ import { OutBrowser } from './BrowserPip.tsx';
 import { CopyOnSelect } from './CopyOnSelect.tsx';
 import { Detail } from './Detail.tsx';
 import { ModWindow } from './ModWindows.tsx';
-import { ConnectionBanner } from './Notices.tsx';
+import { Notices } from './Notices.tsx';
 import { usePageStyle } from './usePageStyle.ts';
 
 const NO_SPOT = { left: 0, top: 0 };
@@ -57,7 +57,7 @@ export function OutApp({ target }: { target: OutTarget }) {
 
   return (
     <div className="cp-out" data-kind={target.kind}>
-      <ConnectionBanner />
+      <Notices />
       {target.kind === 'session' && session && <Detail sessionId={session.id} detached />}
       {target.kind === 'mod' && mod && <ModWindow mod={mod} depth={0} spot={NO_SPOT} detached />}
       {target.kind === 'browser' && session && <OutBrowser session={session} lane={target.lane} />}

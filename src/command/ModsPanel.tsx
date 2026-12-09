@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { isPhone } from '../lib/phone.ts';
 import { MAX_MOD_DESCRIPTION, MAX_MOD_NAME, MAX_MOD_REQUEST, MOD_ICONS as ICON_NAMES, MOD_REFRESH, type ModIcon, type ModInfo } from '../../shared/mods.ts';
 import { isSecretName, type SecretEntry } from '../../shared/secrets.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
@@ -78,7 +79,7 @@ function ModsContent() {
         </ul>
       )}
       <div className="cp-form__actions">
-        <button type="button" className="cp-button" onClick={close}>{t.settings.close}</button>
+        <button type="button" className="cp-button cp-own-close" onClick={close}>{t.settings.close}</button>
       </div>
     </div>
   );
@@ -124,7 +125,7 @@ const withValue = (rows: readonly SecretEntry[]) => rows.map((row) => ({ name: r
 function ModSettingsView({ mod }: { mod: ModInfo }) {
   const { openModSettings, configureMod, editMod } = useSessions.getState();
   const first = useRef<HTMLInputElement>(null);
-  useEffect(() => { first.current?.focus(); }, []);
+  useEffect(() => { if (!isPhone()) first.current?.focus(); }, []);
   const words = t.mods.settingsView;
   const [name, setName] = useState(mod.name);
   const [description, setDescription] = useState(mod.description);

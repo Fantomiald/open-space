@@ -4,8 +4,8 @@ import type { ReactNode } from 'react';
 import type { ModIcon } from '../../shared/mods.ts';
 import {
   AppWindow, Archive, ShieldCheck, Blend, Cpu, Eraser, FileDiff, GitBranch, GitMerge, GitPullRequest, GitPullRequestDraft, GitPullRequestClosed, EyeOff, ArrowLeft, Check, ArrowRight, Bell, BellOff, CalendarHeart, ChevronDown, ChevronUp, ChevronsUpDown, CircleAlert, Command, Download, Ellipsis, ExternalLink, File, Link, FileText, Image, Info, LayoutGrid, Maximize2, Minimize2, ListMusic, MessagesSquare, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Paperclip, Pause, Pencil, Palette, Play, Plus, Power, CircleDollarSign, Keyboard, NotebookPen, MessageSquareText, ChartColumn,
-  Clock, Folder, FolderOpen, FolderPlus, FilePlus, Save, FileCode, FileBraces, FileImage, FileCog, FileLock, FileArchive, FilePlay, FileMusic, FileSpreadsheet, Copy, Languages, PartyPopper, Activity, Webhook, TrendingUp, CalendarDays, Bot, CornerDownLeft, ArrowUpDown, ScrollText, Coffee, Gauge, Timer, Hourglass, Sparkles, ChevronLeft, ChevronRight, RotateCw, CopyPlus, Brain, Shrink, ListChecks, Workflow, Inbox, Search, Settings, Shuffle, SkipBack, SlidersHorizontal, SkipForward, Smartphone, Sofa, Square, SquareTerminal, Star, Tag, Trash2, UserCheck, Users, Volume2, PawPrint, RotateCcw, VolumeX, X, Zap, Globe, KeyRound, PictureInPicture2, Pin, PinOff, SquareArrowOutUpRight, SquareArrowDownLeft,CodeXml, Eye, FolderSearch, type LucideIcon, List, Puzzle, Coins, ChartLine, Heart,
-  Radio, Focus, ListFilter, MousePointer2, LayoutDashboard, GripVertical, FastForward, Unplug, ServerOff, FileX, BookX, Lock, Undo2, Logs, LoaderCircle, CircleCheck, CircleOff,
+  Clock, Folder, FolderOpen, FolderPlus, FilePlus, Save, FileCode, FileBraces, FileImage, FileCog, FileLock, FileArchive, FilePlay, FileMusic, FileSpreadsheet, Copy, Languages, PartyPopper, Activity, Webhook, TrendingUp, CalendarDays, Bot, CornerDownLeft, ArrowUpDown, ScrollText, Coffee, Gauge, Timer, Hourglass, Sparkles, ChevronLeft, ChevronRight, RotateCw, CopyPlus, Brain, Shrink, ListChecks, Workflow, Inbox, Search, Settings, Shuffle, SkipBack, SlidersHorizontal, SkipForward, Smartphone, Sofa, Square, SquareTerminal, Star, Type, Tag, Trash2, UserCheck, Users, Volume2, PawPrint, RotateCcw, VolumeX, X, Zap, Globe, KeyRound, PictureInPicture2, Pin, PinOff, SquareArrowOutUpRight, SquareArrowDownLeft,CodeXml, Eye, FolderSearch, type LucideIcon, List, Puzzle, Coins, ChartLine, Heart,
+  Focus, Columns2, CircleHelp, CircleX, Wrench, Plug, ListFilter, MousePointer2, LayoutDashboard, GripVertical, FastForward, Unplug, ServerOff, FileX, BookX, Lock, Undo2, Logs, LoaderCircle, CircleCheck, CircleOff,
 } from 'lucide-react';
 
 const icon = (Shape: LucideIcon) => () => <Shape className="cp-icon" size={16} strokeWidth={1.75} aria-hidden="true" />;
@@ -26,6 +26,21 @@ export const GripIcon = icon(GripVertical);
 export const DiffIcon = icon(FileDiff);
 /** Focus mode: the sessions as a list beside their windows. */
 export const FocusIcon = icon(Focus);
+const PIXEL_BODY = [[3, 0], [4, 0], [5, 0], [6, 0], [2, 1], [3, 1], [4, 1], [5, 1], [6, 1], [7, 1], [2, 2], [3, 2], [7, 2], [2, 3], [1, 6], [2, 6], [3, 6], [4, 6], [5, 6], [6, 6], [7, 6], [8, 6], [2, 7], [3, 7], [4, 7], [5, 7], [6, 7], [7, 7], [2, 8], [3, 8], [4, 8], [5, 8], [6, 8], [7, 8], [2, 9], [3, 9], [6, 9], [7, 9]] as const;
+const PIXEL_FACE = [[4, 2], [5, 2], [6, 2], [3, 3], [4, 3], [5, 3], [6, 3], [7, 3], [2, 4], [3, 4], [4, 4], [5, 4], [6, 4], [7, 4], [3, 5], [4, 5], [5, 5], [6, 5], [0, 7], [9, 7]] as const;
+export const PixelArtIcon = () => (
+  <svg className="cp-icon cp-icon--pixel" width={16} height={16} viewBox="-1 -1 12 12" fill="currentColor" shapeRendering="crispEdges" aria-hidden="true">
+    {PIXEL_BODY.map(([x, y]) => <rect key={`${x},${y}`} x={x} y={y} width={1.02} height={1.02} />)}
+    <g opacity={0.45}>{PIXEL_FACE.map(([x, y]) => <rect key={`${x},${y}`} x={x} y={y} width={1.02} height={1.02} />)}</g>
+  </svg>
+);
+export const ColumnsIcon = icon(Columns2);
+export const FailedIcon = icon(CircleX);
+export const QuestionIcon = icon(CircleHelp);
+export const ToolIcon = icon(Wrench);
+export const McpIcon = icon(Plug);
+export const SessionsIcon = icon(MessagesSquare);
+
 export const FilterIcon = icon(ListFilter);
 export const FoldListIcon = icon(PanelLeftClose);
 export const UnfoldListIcon = icon(PanelLeftOpen);
@@ -76,6 +91,7 @@ export const ReadyIcon = icon(CircleCheck);
 export const StartingIcon = icon(LoaderCircle);
 export const OffIcon = icon(CircleOff);
 export const TerminalIcon = icon(SquareTerminal);
+export const TypeIcon = icon(Type);
 /**
  * The Run button of a shell code block, written into the HTML of a message (src/lib/markdown.ts), where React draws
  * nothing: Lucide's "terminal", at the size and stroke of the others.
@@ -101,7 +117,6 @@ export const StopIcon = icon(Square);
 export const NextIcon = icon(SkipForward);
 export const PreviousIcon = icon(SkipBack);
 export const LibraryIcon = icon(ListMusic);
-export const RadioIcon = icon(Radio);
 export const SendIcon = icon(ArrowRight);
 export const MaximizeIcon = icon(Maximize2);
 export const MinimizeIcon = icon(Minimize2);

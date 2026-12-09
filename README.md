@@ -121,7 +121,7 @@ Seven themes under **Settings > Office**: a space shuttle, a neon Tokyo street, 
 
 The sky follows your clock: clouds by day, stars and a lit-up office at night. The rooms dress up for 14 occasions, from Christmas and Halloween to Songkran and each crew member's birthday. The calendar icon in the top bar lets you try them all.
 
-Around the office, click the screen on your desk to open a terminal (in a window of your computer, or in the session's window, as set in Settings), and the whiteboard to read and edit your notes (one tab per Markdown file of `~/Journal`, which your sessions can fill too; the folder is set in Settings). Point Settings at a file of numbers and a pile of banknotes shows up on your desk, with a red "!" when the file changed. The radio plays lo-fi, or drives Music or Spotify (on Windows: play, pause and skip only, with the player open).
+Around the office, click the screen on your desk to open a terminal (in a window of your computer, or in the session's window, as set in Settings), and the whiteboard to read and edit your notes (one tab per Markdown file of `~/Journal`, which your sessions can fill too; the folder is set in Settings). Point Settings at a file of numbers and a pile of banknotes shows up on your desk, with a red "!" when the file changed.
 
 ## Install
 
@@ -161,7 +161,7 @@ The first launch asks your first name and character, the folders sessions may wo
 - The server only listens on `127.0.0.1` and refuses any browser without the authorization cookie.
 - Sessions only work in the folders you chose.
 - A folder whose settings run code (hooks, the project's MCP servers) only starts once you agree. Without your agreement, the session runs without those settings.
-- `ANTHROPIC_*` variables and your other shell secrets aren't passed to sessions. The server makes no call to the internet (the radio plays straight in your browser).
+- `ANTHROPIC_*` variables and your other shell secrets aren't passed to sessions. The server makes no call to the internet.
 - New sessions start in **Auto** mode: Claude decides, and asks you when something is risky. Pick "Asks every time" in Settings to approve everything.
 
 ## Good to know

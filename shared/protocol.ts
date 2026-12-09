@@ -16,7 +16,6 @@ import type { RoomTheme } from './room-themes.ts';
 import type { ShortcutAction } from './shortcuts.ts';
 import type { Look } from './look.ts';
 import type { ModInfo, ModSettings } from './mods.ts';
-import type { MusicAction, MusicApp, MusicTrack, NowPlaying } from './music.ts';
 import type { EditorChoice, OpenTarget, TerminalChoice, TerminalKind, TerminalMode, TerminalTab } from './terminal.ts';
 import type { CostReport } from './usage.ts';
 import type { DevicePermissions, DeviceScope, DevicesState, DeviceVia } from './devices.ts';
@@ -172,7 +171,7 @@ export const DEFAULT_PERMISSION_MODE: PermissionMode = 'auto';
 export const isPermissionMode = (value: unknown): value is PermissionMode => PERMISSION_MODES.some((mode) => mode === value);
 
 /** A sub-agent at work: `id` is the id of the Agent/Task call that started it (the `who` of its events). */
-export interface SubagentInfo { id: string; name: string; type: string }
+export interface SubagentInfo { id: string; name: string; type: string; task?: string }
 /**
  * A command Claude Code runs in the background (Bash with run_in_background, Monitor…): it wakes the session up when it ends.
  * `kind`: a Bash command (Claude Code also counts a Monitor call as one), or a monitor of an MCP server or a web socket; left
@@ -607,8 +606,6 @@ export interface Preferences {
   festivals: boolean;
   /** the crew without a session drops by the office now and then (src/room/visitors.ts) */
   officeLife: boolean;
-  /** the radio in the header; absent in older settings means shown */
-  radio?: boolean;
   /** the room's labels show a session's tags alone (its name when it has none, or under the pointer); absent means off */
   hideNames?: boolean;
   /** a new session gets a tag of one or two words from its first message (server/auto-tag.ts) */
@@ -666,6 +663,8 @@ export interface Preferences {
   /** how much of what is behind the glass panes their tint hides, in percent (see GLASS_OPACITY) */
   glassOpacity: number;
   windowStyle: WindowStyle;
+  threadFont: ThreadFont;
+  terminalThread: boolean;
   /** each session tag in a colour of its own, from its name (src/design/tag-colors.ts) */
   tagColors: boolean;
   /** minutes without a message after which a long conversation is compacted on its own (0 : never) */
@@ -768,7 +767,7 @@ export const ACCOUNTS_BROWSERS = ['shared', 'chrome'] as const;
 export type AccountsBrowser = (typeof ACCOUNTS_BROWSERS)[number];
 
 /** The range of Preferences.glassOpacity: under its minimum, text on a pane over a bright sky can no longer be read. */
-export const GLASS_OPACITY = { min: 40, max: 100, step: 5, initial: 70 } as const;
+export const GLASS_OPACITY = { min: 40, max: 100, step: 5, initial: 100 } as const;
 
 export const RUN_PERMISSION_MINUTES = [0, 5, 10, 30, 60] as const;
 
@@ -776,8 +775,10 @@ export const RUN_PERMISSION_MINUTES = [0, 5, 10, 30, 60] as const;
 export const IDLE_COMPACT_MINUTES = [0, 15, 30, 60, 120, 240] as const;
 
 /** How the windows and the thread are dressed, whatever the room's theme: only a skin, every control stays (tokens.css, components.css). */
-export const WINDOW_STYLES = ['classic', 'match', 'terminal', 'hacker', 'neon', 'dungeon', 'space', 'beach', 'pirate', 'forest'] as const;
+export const WINDOW_STYLES = ['classic', 'terminal', 'catppuccin', 'dracula', 'tokyonight', 'nord', 'gruvbox', 'rosepine', 'nightowl', 'onedark', 'github', 'monokai', 'hacker'] as const;
 export type WindowStyle = (typeof WINDOW_STYLES)[number];
+export const THREAD_FONTS = ['ui', 'system', 'inter', 'geist', 'mono'] as const;
+export type ThreadFont = (typeof THREAD_FONTS)[number];
 export const TIME_FORMATS = ['auto', '24h', '12h'] as const;
 export type TimeFormat = (typeof TIME_FORMATS)[number];
 
@@ -1018,10 +1019,6 @@ export type ClientMessage =
   | { t: 'search'; id: number; query: string }
   /** what Claude Code spent on this computer, read again if it is older than a minute (`fresh`: read again now) */
   | { t: 'costs'; fresh?: boolean }
-  /** what a music app of the computer plays, after `action` when there is one (the radio asks every few seconds) */
-  | { t: 'music'; app: MusicApp; action?: MusicAction }
-  /** Music's playlists, and the tracks of its library that match `query` (none for an empty query) */
-  | { t: 'musicLibrary'; query: string }
   /** the session's browser (shared/browser.ts): opened, taken to an address, another tab shown, stopped */
   | { t: 'browser'; sessionId: string; lane: number; action: BrowserAction }
   /** a click, a scroll or a key of the user over the picture of the session's browser */
@@ -1125,10 +1122,6 @@ export type ServerMessage =
   /** a trigger could not be saved: the reason's key (shared/triggers.ts TriggerError) */
   | { t: 'triggerError'; error: string }
   | { t: 'agentRoles'; cwd: string; roles: AgentRole[] }
-  /** the music apps the radio can drive, sent at connection (none outside macOS) */
-  | { t: 'musicApps'; apps: MusicApp[] }
-  | { t: 'music'; nowPlaying: NowPlaying }
-  | { t: 'musicLibrary'; query: string; playlists: string[]; tracks: MusicTrack[] }
   | { t: 'searchResults'; id: number; query: string; hits: SearchHit[] }
   /** the answer to 'findPaths': the best paths for `query`, at most MAX_PATH_MATCHES */
   | { t: 'paths'; id: number; query: string; paths: PathEntry[] }

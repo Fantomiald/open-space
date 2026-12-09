@@ -11,7 +11,7 @@
        Developer ID builds keep library validation (no other library can be loaded into the app) -->
   <key>com.apple.security.cs.disable-library-validation</key>
   <true/>
-  <!-- osascript for Music, Spotify and the terminal (server/music.ts, server/desktop.ts) -->
+  <!-- osascript for the terminal (server/desktop.ts) -->
   <key>com.apple.security.automation.apple-events</key>
   <true/>
 </dict>

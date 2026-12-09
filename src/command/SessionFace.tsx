@@ -1,9 +1,13 @@
+import type { ReactNode } from 'react';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { DEFAULT_LOOK } from '../design/people-palette.ts';
 import { sessionStatus, type Status } from '../room/cast.ts';
 import { chibiHead, lookOfStranger } from '../room/chibi.ts';
 import { STATUS_GLYPHS, WORKING_DOTS } from '../room/status-glyphs.ts';
 import { useSessions } from '../state/sessions.ts';
+import { AlertIcon, FailedIcon, QuestionIcon, ReadyIcon, StartingIcon } from './Icons.tsx';
+
+const STATUS_ICONS: Partial<Record<Exclude<Status, null>, () => ReactNode>> = { working: StartingIcon, compacting: StartingIcon, permission: AlertIcon, question: QuestionIcon, finished: ReadyIcon, error: FailedIcon };
 
 /** The sign on a face, the pixels of the round icon on a name tag in the room (its dots bob the same way). */
 function Sign({ status }: { status: Exclude<Status, null> }) {
@@ -25,6 +29,12 @@ export function SessionFace({ session, resting = false }: { session: SessionInfo
     <span className="cp-face" data-status={status ?? 'idle'} data-resting={resting}>
       <img src={chibiHead(member ? member.look ?? DEFAULT_LOOK : lookOfStranger(session.id))} alt="" width={36} height={36} />
       {status && <Sign status={status} />}
+      {status && STATUS_ICONS[status] && <span className="cp-face__icon">{STATUS_ICONS[status]!()}</span>}
     </span>
   );
+}
+
+export function SessionHead({ session }: { session: SessionInfo }) {
+  const member = useSessions((s) => s.crew.find((candidate) => !candidate.self && candidate.name === session.name));
+  return <img className="cp-detail__face" src={chibiHead(member ? member.look ?? DEFAULT_LOOK : lookOfStranger(session.id))} alt="" width={22} height={22} />;
 }

@@ -6,6 +6,15 @@ export const automata = {
   hint: (role: string) => `Run externe · ${role}`,
   triggerHint: (name: string) => `Lancé par un déclencheur · ${name}`,
 
+  board: {
+    columns: { name: 'Nom', start: 'Déclencheur', last: 'Dernier lancement', next: 'Prochain', on: 'Actif' },
+    summary: (on: number, working: number) => `${on} actif${on > 1 ? 's' : ''}${working ? ` · ${working} en cours` : ''}`,
+    upcoming: (name: string, when: string) => `prochain: ${name}, ${when}`,
+    never: 'Jamais lancé',
+    onCall: 'À l’appel',
+    weekdays: 'Lun-ven',
+  },
+
   room: {
     empty: 'Aucun automate pour l’instant',
     emptyText: 'Un automate lance une session tout seul, à heure fixe ou par webhook.',

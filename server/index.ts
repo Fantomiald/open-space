@@ -16,7 +16,6 @@ import { inspect } from 'node:util';
 import type { WebSocket } from 'ws';
 import { defaultFolder } from '../shared/folders.ts';
 import { isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
-import type { MusicApp } from '../shared/music.ts';
 import { Accounts } from './accounts.ts';
 import { ACCESS_CHECK_MS, ACCESS_RETRY_MS, accessNews, serveAgain, tailscaleState, type AccessState, type AccessWatch, type TailscaleSeen } from '../shared/access.ts';
 import { createAsideRunner } from './aside.ts';
@@ -64,7 +63,6 @@ import { projectOf } from './worktrees.ts';
 import { ExternalKey, handleMcp, MCP_SETTINGS, messengerMcpKey, openSpaceMcpConfig, sessionMcpKey, type OpenSpaceApi } from './mcp.ts';
 import { parseTriggerInput, ROLE_NAME, type TriggersState } from '../shared/triggers.ts';
 import { parsePreferences } from './settings.ts';
-import { controlMusic, installedMusicApps, musicLibrary, nowPlaying } from './music.ts';
 import { modKey, Mods, modsFolder } from './mods.ts';
 import { saveAvatar } from './crew.ts';
 import { appCipher, appPort, vaultPlace } from './app-port.ts';
@@ -393,8 +391,6 @@ function changeNotes<T>(change: () => Promise<T>): Promise<T> {
 }
 const notesMessage = async (): Promise<ServerMessage> => ({ t: 'notes', folder: settings.preferences.journalFolder, files: await listNotes(settings.preferences.journalFolder) });
 // on Windows, looking for the players takes PowerShell a few seconds: the page learns them once found
-let musicApps: MusicApp[] = [];
-void installedMusicApps().then((apps) => { musicApps = apps; broadcast({ t: 'musicApps', apps }); });
 /** the user's automatons, watched read-only from the folder of the settings (server/automata-watch.ts) */
 const automata = new AutomataWatch({ folder: () => settings.preferences.automataFolder, broadcast, log });
 automata.start();
@@ -986,7 +982,6 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
   send({ t: 'automata', state: automata.state });
   send(triggersMessage());
   send(keysMessage());
-  send({ t: 'musicApps', apps: musicApps });
   send(forgesMessage());
   socket.on('message', (data) => {
     if (stopping) { send({ t: 'toast', kind: 'error', text: st.server.stoppingRetry }); return; }
@@ -1338,8 +1333,6 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       send({ t: 'costs', report: await usage.report(message.fresh === true) });
       break;
     }
-    case 'music': send({ t: 'music', nowPlaying: message.action ? await controlMusic(message.app, message.action) : await nowPlaying(message.app) }); break;
-    case 'musicLibrary': send({ t: 'musicLibrary', query: message.query, ...await musicLibrary(message.query) }); break;
     case 'terminalOpen': {
       // the answer goes to the page that asked, with the reason when there is none
       try {

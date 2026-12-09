@@ -205,13 +205,6 @@ export function actionName(tool: string): string {
   return mcp ? `${mcp[1]} - ${mcp[2]} (MCP)` : tool;
 }
 
-/** "Read ×3, Bash, Edit ×2": the tools of a run, most used first. */
-export function toolSummary(tools: readonly { tool: string }[]): string {
-  const counts = new Map<string, number>();
-  for (const { tool } of tools) counts.set(tool, (counts.get(tool) ?? 0) + 1);
-  return [...counts].sort((a, b) => b[1] - a[1]).map(([tool, count]) => (count > 1 ? `${tool} ×${count}` : tool)).join(', ');
-}
-
 /** The session's own answer `n` from the end (1: the last), for /copy; null when there is none that far back. */
 export function answerFromEnd(items: readonly FeedItem[], n: number): string | null {
   const answers = items.filter((item): item is FeedItem & { kind: 'assistant' } => item.kind === 'assistant' && item.agent === null);

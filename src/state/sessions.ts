@@ -26,7 +26,6 @@ import type { EditorChoice, TerminalChoice } from '../../shared/terminal.ts';
 import { DEFAULT_PET } from '../../shared/pets.ts';
 import { startTrip, type PetTrip } from '../room/pet-trip.ts';
 import type { Look } from '../../shared/look.ts';
-import type { MusicApp, MusicTrack, NowPlaying } from '../../shared/music.ts';
 import { GLASS_OPACITY, MAX_SERVER_LOG } from '../../shared/protocol.ts';
 import type { AccountInfo, AppUpdate, Aside, BranchRow, FolderRepo, LogEntry, ClaudeAccount, ClaudeInfo, ClaudeUpdate, ClientMessage, ForgeStatus, Note, NoteFile, NoteMatch, Preferences, RootSuggestion, Conversation, CrewMember, FolderCode, ImageUpload, ContextUsage, InspectView, LoggedEvent, McpServer, UsageReport, PermissionDecision, SearchHit, Quota, ServerMessage, SessionChanges, SessionInfo, SessionOptions, SlashCommand, ModelChoice } from '../../shared/protocol.ts';
 import type { CostReport } from '../../shared/usage.ts';
@@ -56,6 +55,9 @@ export type Connection = 'connecting' | 'live' | 'stopped' | 'unpaired';
 /** The office, the break room, or focus mode: the sessions listed beside their windows, without the room. */
 /** the rooms, the dashboards of mods (src/command/Dashboards.tsx), and focus mode */
 export type View = 'salle' | 'repos' | 'automates' | 'dashboards' | 'focus';
+export type Mode = 'pixel' | 'focus';
+type Room = 'salle' | 'repos' | 'automates';
+const isRoom = (view: View): view is Room => view === 'salle' || view === 'repos' || view === 'automates';
 
 export const tilingOf = (view: View) => (view === 'focus' ? FOCUS_TILING : ROOM_TILING);
 export const arrangementOf = (view: View): Arrangement => (view === 'focus' ? 'focus' : 'room');
@@ -157,12 +159,6 @@ export interface CommandPostState {
   agentRoles: { cwd: string; roles: AgentRole[] } | null;
   /** the mod whose settings that panel shows, instead of the list */
   modSettings: string | null;
-  /** the music apps of the computer the radio can drive (none outside macOS) */
-  musicApps: MusicApp[];
-  /** what the music app the radio drives plays, as last asked for */
-  nowPlaying: NowPlaying | null;
-  /** Music's playlists and the library's tracks found for `query`, as last asked for */
-  musicLibrary: { query: string; playlists: string[]; tracks: MusicTrack[] } | null;
   directories: string[];
   /** what each session changed in its files, as last asked for */
   changes: Record<string, SessionChanges>;
@@ -237,6 +233,8 @@ export interface CommandPostState {
   /** the sessions' windows floating over the grid, by arrangement */
   free: Record<Arrangement, FreeLayout>;
   view: View;
+  mode: Mode;
+  room: Room;
   /** the folder whose sessions the header's filter keeps in sight ('' = all): the others are ghosts in the room, out of the list */
   project: string;
   /** false until the user changes room: they then come in through the door instead of sitting at their desk */
@@ -372,6 +370,7 @@ export interface CommandPostState {
   /** the user is looking at this session: what it shows now is no longer news */
   markSeen: (sessionId: string) => void;
   setView: (view: View) => void;
+  setMode: (mode: Mode) => void;
   /** to the other room through the teleporter: the user comes in on its twin */
   teleport: (view: View) => void;
   /** the pet went on to another room (or the room shown moved it on by the clock) */
@@ -433,6 +432,7 @@ export interface CommandPostState {
   closeLauncher: () => void;
   /** `fromServer`: a toast the server sent, which it keeps among its own lines (so the page does not) */
   toast: (kind: Toast['kind'], text: string, fromServer?: boolean) => void;
+  dismissToast: (id: number) => void;
   /** empties Settings > Logs: the toasts this page showed and the server's lines */
   clearLogs: () => void;
 
@@ -512,9 +512,6 @@ export const useSessions = create<CommandPostState>((set, get) => ({
   keys: { storage: 'memory', keys: [] },
   triggerError: null,
   agentRoles: null,
-  musicApps: [],
-  nowPlaying: null,
-  musicLibrary: null,
   directories: [],
   changes: {},
   browsers: {},
@@ -558,13 +555,15 @@ export const useSessions = create<CommandPostState>((set, get) => ({
   free: savedWindows.free,
   // 'bureau' (the old pixel office) and anything unknown open the meeting room
   view: (['repos', 'automates', 'dashboards', 'focus'] as const).find((view) => view === readPreference<string>('view', 'salle')) ?? 'salle',
+  mode: readPreference<string>('mode', readPreference<string>('view', 'salle') === 'focus' ? 'focus' : 'pixel') === 'focus' ? 'focus' : 'pixel',
+  room: (['repos', 'automates'] as const).find((room) => room === readPreference<string>('room', 'salle')) ?? 'salle',
   project: readPreference('project', ''),
   enteredThroughDoor: false,
   arrivedByPortal: false,
   petTrip: startTrip(Date.now()),
   // the server's setting, given with its hello
   // the server's settings, given with its hello
-  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', festivals: true, officeLife: true, theme: 'office', pet: DEFAULT_PET, journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, glassOpacity: GLASS_OPACITY.initial, windowStyle: 'classic', tagColors: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', remoteByDefault: false, phoneAccess: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, automataPaused: false, runPermissionMinutes: 10, ...CACHE_PREFERENCES },
+  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', festivals: true, officeLife: true, theme: 'office', pet: DEFAULT_PET, journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, glassOpacity: GLASS_OPACITY.initial, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, tagColors: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', remoteByDefault: false, phoneAccess: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, automataPaused: false, runPermissionMinutes: 10, ...CACHE_PREFERENCES },
   onboarded: true,
   language: initialLanguage,
   rootsLocked: false,
@@ -596,8 +595,9 @@ export const useSessions = create<CommandPostState>((set, get) => ({
   toast: (kind, text, fromServer = false) => {
     const id = ++toastId;
     set((s) => ({ toasts: [...s.toasts, { id, kind, text }].slice(-4), ...(fromServer ? {} : { shownToasts: keepToast(s.shownToasts, kind, text, Date.now()) }) }));
-    setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), kind === 'error' ? 8000 : 4500);
+    setTimeout(() => get().dismissToast(id), kind === 'error' ? 8000 : 4500);
   },
+  dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((toast) => toast.id !== id) })),
 
   clearLogs: () => {
     // only once the server has the order: otherwise both lists stay as they are
@@ -779,9 +779,6 @@ export const useSessions = create<CommandPostState>((set, get) => ({
         if (log) set({ automatonLogs: { ...s.automatonLogs, [message.runId]: appendRunEvents(log, message.events) } });
         break;
       }
-      case 'musicApps': set({ musicApps: message.apps }); break;
-      case 'music': set({ nowPlaying: message.nowPlaying }); break;
-      case 'musicLibrary': set({ musicLibrary: { query: message.query, playlists: message.playlists, tracks: message.tracks } }); break;
       // an answer to an older query, overtaken by the one typed since, is dropped
       case 'searchResults': if (message.id === searchId) set({ searchResults: { id: message.id, query: message.query, hits: message.hits } }); break;
       case 'paths': heardPaths(message.id, message.query, message.paths); break;
@@ -1095,9 +1092,21 @@ export const useSessions = create<CommandPostState>((set, get) => ({
     set({ arrivedByPortal: true });
   },
   movePet: (petTrip) => set({ petTrip }),
+  setMode: (mode) => {
+    const s = get();
+    if (mode === 'focus') s.setView('focus');
+    else if (s.view === 'focus' || s.view === 'dashboards') s.setView(s.room);
+    else { writePreference('mode', mode); set({ mode }); }
+  },
+
   setView: (view) => {
     const s = get();
+    if (s.automataOpen && s.mode === 'focus') set({ automataOpen: false });
     writePreference('view', view);
+    const mode: Mode = view === 'focus' ? 'focus' : isRoom(view) ? 'pixel' : s.mode;
+    writePreference('mode', mode);
+    if (isRoom(view)) writePreference('room', view);
+    set({ mode, ...(isRoom(view) ? { room: view } : {}) });
     if (view !== 'focus') set({ launcherOpen: false });
     // from one room to the other the user walks through the door; out of focus mode or the dashboards they are back at their desk
     const room = (each: View) => each !== 'focus' && each !== 'dashboards';
@@ -1152,6 +1161,7 @@ export const useSessions = create<CommandPostState>((set, get) => ({
   openSettings: (open, section, row) => set((state) => ({ settingsOpen: open, settingsRow: row ?? null, settingsSection: section ?? (open && !state.settingsOpen ? 'general' : state.settingsSection) })),
   openBoard: (open) => set({ boardOpen: open, ...(open ? {} : { lastNote: null }) }),
   openAutomata: (open, runId = null, agent = null, fresh = false) => {
+    if (open && get().mode === 'focus' && get().view !== 'focus') get().setView('focus');
     // a thread is read again each time it is shown: what was kept may have missed events while the page was away
     set((state) => ({ automataOpen: open, automataFresh: open && fresh, automatonId: open ? runId : null, automatonAgent: open && runId ? agent : null, automatonLogs: !open ? {} : runId ? Object.fromEntries(Object.entries(state.automatonLogs).filter(([id]) => id !== runId)) : state.automatonLogs }));
     if (open && runId && can(get().scope, 'automatonLog')) get().send({ t: 'automatonLog', runId });

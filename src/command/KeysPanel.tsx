@@ -38,7 +38,7 @@ export function KeysPanel() {
           </table>
         </div>
       ) : (
-        <p className="cp-prefs__empty">{storage === 'memory' ? words.storage.memory : words.empty}</p>
+        storage !== 'memory' && <p className="cp-prefs__empty">{words.empty}</p>
       )}
       <p className="cp-keys__storage" data-storage={storage}><LockIcon />{words.storage[storage]}</p>
     </section>

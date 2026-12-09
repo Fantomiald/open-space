@@ -6,7 +6,7 @@ import { backgroundLabel, backgroundWork, contextLevel, pauseLabel, stateLabel, 
 import { asideQuestion, commandSuggestions, findCommands, ownCommand, withOwnCommands, hintValues, nativeView, tuning, commandAt, typedName } from './commands.ts';
 import { diffRows } from './diff.ts';
 import { addTo, fitColumns, FOCUS_TILING, isFull, maxColumns, nextFocus, placement, removeFrom, replaceIn, retile } from './stack.ts';
-import { answerFromEnd, buildFeed, conversationMarkdown, publishedPages, threadOf, toolSummary, currentTurn, turnPhase, turnWord, runningShells, type FeedItem } from './feed.ts';
+import { answerFromEnd, buildFeed, conversationMarkdown, publishedPages, threadOf, currentTurn, turnPhase, turnWord, runningShells, type FeedItem } from './feed.ts';
 import { matchFolders } from './folders.ts';
 import { appendLive, CLIENT_LOG_LIMIT, mergeLog } from './log.ts';
 import { attentionKind, attentionQueue, newlyWaiting, otherSessions, tabTitle } from './queue.ts';
@@ -189,7 +189,6 @@ describe('buildFeed', () => {
     const bob = threadOf(feed.items, 't1');
     assert.deepEqual(bob.map((entry) => entry.kind), ['tools']);
     assert.equal(bob[0].kind === 'tools' && bob[0].tools.length, 1);
-    assert.equal(toolSummary([{ tool: 'Read' }, { tool: 'Bash' }, { tool: 'Read' }]), 'Read ×2, Bash');
   });
 
   it('keeps the latest plan apart from the thread', () => {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BRANCH_PREFIX, workSlug } from '../../shared/worktrees.ts';
 import type { Effort, PermissionMode, TuneChange } from '../../shared/protocol.ts';
 import { useDefaultAccount } from './Accounts.tsx';
-import { defaultFolder, folderName, formatAgo, homeRelative } from '../lib/format.ts';
+import { defaultFolder, folderName, formatAge, homeRelative } from '../lib/format.ts';
 import { availability, stillFree } from '../state/availability.ts';
 import { useProjects } from '../state/useProjects.ts';
 import { useSessions } from '../state/sessions.ts';
@@ -21,7 +21,7 @@ import { FolderPicker } from './FolderPicker.tsx';
 import { Snippet } from './Snippet.tsx';
 import { PersonPicker } from './PersonPicker.tsx';
 import { TuneMenu } from './TuneMenu.tsx';
-import { usePhone } from '../lib/phone.ts';
+import { isPhone, usePhone } from '../lib/phone.ts';
 
 
 /**
@@ -103,7 +103,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
     if (draft.resumeIn || draft.folder) setFolder(draft.resumeIn || draft.folder || '');
     if (draft.command) setText(draft.command);
     if (draft.person) setAsked(draft.person);
-    field.current?.focus();
+    if (!isPhone()) field.current?.focus();
     openNewSession(null);
   }, [draft, openNewSession, setText]);
 
@@ -187,7 +187,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
                           <span className="cp-resume__when">
                             {conversation.tags && <ResumeTags tags={conversation.tags} />}
                             {conversation.archived && <span className="cp-tag cp-resume__archived" title={words.archivedTitle}><KeepIcon />{words.archived}</span>}
-                            {formatAgo(Date.now() - conversation.updatedAt)}
+                            {formatAge(Date.now() - conversation.updatedAt)}
                           </span>
                           {conversation.match ? <span className="cp-resume__preview"><Snippet {...conversation.match} /></span>
                             : conversation.preview && conversation.preview !== conversation.title && <span className="cp-resume__preview">{conversation.preview}</span>}

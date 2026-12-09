@@ -372,7 +372,7 @@ function Board() {
                 <button type="button" className="cp-icon-button" aria-label={words.delete} title={words.delete} aria-expanded={confirmingDelete} onClick={() => setConfirmingDelete(!confirmingDelete)}><RemoveIcon /></button>
               </div>
             )}
-            <button type="button" className="cp-icon-button" aria-label={t.settings.close} title={t.settings.close} onClick={() => openBoard(false)}><CloseIcon /></button>
+            <button type="button" className="cp-icon-button cp-own-close" aria-label={t.settings.close} title={t.settings.close} onClick={() => openBoard(false)}><CloseIcon /></button>
           </header>
 
           {confirmingDelete && selected && (
