@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { addressOf, MODIFIERS, SHARED_LANE, shownFormat } from '../shared/browser.ts';
-import { accountsBrowserOf, authAnswer, openUserChrome, browserKey, browserMcpConfig, Browsers, chromeArgs, FOCUSED_FIELD, keyEvent, PICTURE_HEAD, picturePart, shortAddress, testerAgent, typingTab, TESTERS, testerAgents, testerLane } from './browser.ts';
+import { accountsBrowserOf, authAnswer, openUserChrome, browserKey, browserMcpConfig, Browsers, chromeArgs, FOCUSED_FIELD, keyEvent, PICTURE_HEAD, picturePart, shortAddress, testerAgent, typingTab, TESTERS, testerAgents, testerLane, userAgentOf } from './browser.ts';
 import { browserId, lanesOf, sessionOfBrowser } from '../shared/browser.ts';
 import { buildClaudeArgs } from './claude-process.ts';
 import { parseClientMessage } from './messages.ts';
@@ -223,6 +223,16 @@ describe('the Chrome launched', () => {
     assert.ok(!chromeArgs('/p/s1', false).includes('--disable-backgrounding-occluded-windows'));
     assert.ok(chromeArgs('/p/s1', false).includes('--user-data-dir=/p/s1'));
     assert.equal(chromeArgs('/p/s1', false).at(-1), 'about:blank');
+  });
+  it('does not look like a robot: no automation flag, a real screen, the user agent of a desktop Chrome', () => {
+    const args = chromeArgs('/p/s1', false, 'Mozilla/5.0 Chrome/158.0.0.0');
+    assert.ok(args.includes('--disable-blink-features=AutomationControlled'));
+    assert.ok(args.some((arg) => arg.startsWith('--screen-info=')));
+    assert.ok(args.includes('--user-agent=Mozilla/5.0 Chrome/158.0.0.0'));
+    assert.ok(!chromeArgs('/p/s1', false).some((arg) => arg.startsWith('--user-agent=')));
+    assert.equal(userAgentOf('Google Chrome 158.0.8127.108\n', 'darwin'), 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36');
+    assert.equal(userAgentOf('Google Chrome 158.0.8127.108', 'win32'), null);
+    assert.equal(userAgentOf('nothing', 'darwin'), null);
   });
 });
 

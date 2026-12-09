@@ -60,6 +60,7 @@ function fakeApi() {
     changeSettings: async (changes) => { preferences = { ...preferences, ...parsePreferences(changes) }; },
     saveDashboards: async (dashboards) => { preferences = { ...preferences, dashboards }; },
     saveListSections: async (listSections) => { preferences = { ...preferences, listSections }; },
+    keepSite: async (site) => { done.push(`keep ${site}`); preferences = { ...preferences, keptSites: [...preferences.keptSites, site] }; },
     callerFolder: (caller) => ('session' in caller && caller.session === 's1' ? '/work/app' : null),
     sessions: () => live,
     lastWords: () => 'Plan ready.',
@@ -122,7 +123,7 @@ describe('the open-space MCP server', () => {
   it('lets the external program alone follow the sessions and answer them, never a request for keys', async () => {
     const { api, done } = fakeApi();
     const external = (await call(api, 'tools/list', {}, EXTERNAL)).result!.tools as { name: string }[];
-    assert.equal(external.length, TOOLS.length - 11, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, notify and its pull requests included');
+    assert.equal(external.length, TOOLS.length - 12, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, notify and its pull requests included');
     assert.ok(external.every((each) => !('for' in each)));
     assert.ok(!toolsFor(S1).some((each) => ['list_sessions', 'send_message', 'answer_permission', 'stop_session'].includes(each.name)));
     assert.equal((await tool(api, 'answer_permission', { sessionId: 's5', requestId: 'r1', decision: 'allow' })).isError, true, 'a session cannot approve');
@@ -218,6 +219,18 @@ describe('the open-space MCP server', () => {
     assert.equal((await tool(api, 'set_model', {}, BOT)).isError, true);
     assert.equal((await tool(api, 'set_model', { model: 'sonnet' }, S1)).isError, true);
     assert.deepEqual(done, ['model bot00001 opus']);
+  });
+
+  it('lets a session keep a site signed in in the shared browser, once, and only a real site', async () => {
+    const { api, done } = fakeApi();
+    assert.ok(toolsFor(S1).some((each) => each.name === 'keep_signed_in'));
+    assert.ok(!toolsFor(EXTERNAL).some((each) => each.name === 'keep_signed_in'));
+    assert.equal((await tool(api, 'keep_signed_in', { site: 'https://www.Notion.so/my-page?x=1' }, S1)).isError, false);
+    assert.equal((await tool(api, 'keep_signed_in', { site: 'app.notion.so' }, S1)).isError, false, 'a subdomain of a kept site is kept already');
+    assert.equal((await tool(api, 'keep_signed_in', { site: 'mail.google.com' }, S1)).isError, false, 'Google is always kept');
+    assert.equal((await tool(api, 'keep_signed_in', { site: '127.0.0.1' }, S1)).isError, true);
+    assert.equal((await tool(api, 'keep_signed_in', { site: '' }, S1)).isError, true);
+    assert.deepEqual(done, ['keep notion.so']);
   });
 
   it('lets a session switch its own browser, never a trigger\'s', async () => {

@@ -1,5 +1,10 @@
 # Versions
 
+## 1.44.3
+
+- Le navigateur partagé et ceux des sessions ne se font plus prendre pour des robots: la plupart des sites protégés par Cloudflare s'ouvrent, et la case « Vérifiez que vous êtes humain » est acceptée quand on la coche.
+- « Garde ça connecté »: un agent peut ajouter un site aux sites gardés connectés du navigateur partagé, après ta confirmation (dans Open Space, Telegram ou l'app Claude).
+
 ## 1.44.2
 
 - Fichiers dans le fil: une carte de largeur fixe avec une icône colorée par type (document, tableur, archive), le nom sur deux lignes au plus et le type avec la taille dessous, au lieu d'un nom étiré sur toute la largeur.

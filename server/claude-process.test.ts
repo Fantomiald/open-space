@@ -51,7 +51,7 @@ describe('buildClaudeArgs', () => {
     const alone = buildClaudeArgs({ ...base, openSpaceMcp: openSpace });
     assert.equal(alone[alone.indexOf('--append-system-prompt') + 1], identityPrompt('Iris', '', '', undefined, false, false, false, false, true));
     // switch_browser always waits for the user's yes, even in auto mode or allowed by the trigger
-    assert.deepEqual(JSON.parse(alone[alone.indexOf('--settings') + 1]).permissions, { ask: ['mcp__open-space__switch_browser'] });
+    assert.deepEqual(JSON.parse(alone[alone.indexOf('--settings') + 1]).permissions, { ask: ['mcp__open-space__switch_browser', 'mcp__open-space__keep_signed_in'] });
     assert.ok(!buildClaudeArgs(base).includes('--settings'), 'no open-space server, no rule');
   });
 
@@ -196,7 +196,7 @@ describe('a trigger\'s restrictions', () => {
       claudeMdExcludes: ['/tmp/work/CLAUDE.md', '/tmp/notes/**'],
       skillOverrides: { deploy: 'off', 'anthropic-skills:pdf': 'off' },
       autoMemoryEnabled: false,
-      permissions: { ask: ['mcp__open-space__switch_browser'] },
+      permissions: { ask: ['mcp__open-space__switch_browser', 'mcp__open-space__keep_signed_in'] },
       fastMode: true,
     });
     assert.equal(args.filter((arg) => arg === '--settings').length, 1);

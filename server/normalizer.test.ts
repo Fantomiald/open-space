@@ -259,6 +259,12 @@ describe('AskUserQuestion', () => {
     assert.equal(ask.detail, 'Which colour?\nWhich sizes?');
   });
 
+  it('asks for keep_signed_in with the site, never with an "always"', () => {
+    const ask = describeRequest({ requestId: 'k1', who: 'chef', tool: 'mcp__open-space__keep_signed_in', input: { site: 'notion.so', reason: 'garde ça connecté' }, suggestions: [{ type: 'addRules', rules: [{ toolName: 'mcp__open-space__keep_signed_in' }] }] }, '/work');
+    assert.equal(ask.canAlways, false);
+    assert.equal(ask.detail, 'notion.so · garde ça connecté');
+  });
+
   it('asks for switch_browser in words, never with an "always" the ask rule would outweigh', () => {
     const ask = describeRequest({ requestId: 'b1', who: 'chef', tool: 'mcp__open-space__switch_browser', input: { browser: 'chrome', reason: '/tz-arcade' }, suggestions: [{ type: 'addRules', rules: [{ toolName: 'mcp__open-space__switch_browser' }] }] }, '/work');
     assert.equal(ask.canAlways, false);
