@@ -289,6 +289,25 @@ describe('the triggers', () => {
     assert.equal(parseClientMessage({ t: 'cancelTriggerRun', id: '../x' }), null);
   });
 
+  it('starts a run on the model and effort it is given, the trigger staying as it was, a queued call keeping its own', async () => {
+    const { triggers, started, states } = setup();
+    const saved = await triggers.save(undefined, input({ kind: 'webhook', model: 'haiku', effort: 'low' }));
+    assert.ok('trigger' in saved);
+    const id = saved.trigger.id;
+    await triggers.fire(id, 'agent', null, { model: 'opus', effort: 'high' });
+    assert.deepEqual([started[0].trigger.model, started[0].trigger.effort], ['opus', 'high']);
+    await triggers.fire(id, 'agent');
+    assert.deepEqual([started[1].trigger.model, started[1].trigger.effort], ['haiku', 'low'], 'none given: the trigger\'s');
+    await triggers.fire(id, 'agent', null, { effort: 'xhigh' });
+    assert.deepEqual([started[2].trigger.model, started[2].trigger.effort], ['haiku', 'xhigh'], 'only what is given changes');
+    assert.equal((await triggers.fire(id, 'agent', null, { model: 'sonnet', effort: 'medium' })).outcome, 'queued');
+    states.set('session-1', 'wait');
+    triggers.drain();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.deepEqual([started[3].trigger.model, started[3].trigger.effort], ['sonnet', 'medium'], 'the queued call starts on its own');
+    assert.deepEqual([triggers.list()[0].model, triggers.list()[0].effort], ['haiku', 'low'], 'the trigger is unchanged');
+  });
+
   it('holds a paused trigger\'s queue, and says a call queued before a stop was lost', async () => {
     const { triggers, started, states } = setup();
     const saved = await triggers.save(undefined, input({ kind: 'webhook' }));

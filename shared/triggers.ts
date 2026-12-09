@@ -287,6 +287,21 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
   return { input };
 }
 
+/**
+ * What the start of one run may change of its trigger, for that run only (run_trigger): its model and its effort. The
+ * trigger stays as it is, so a coordinator picks each worker run's model without changing the trigger, which a run never does.
+ */
+export interface RunTune { model?: string; effort?: Effort }
+
+/** A run's model and effort from outside, the trigger's for one left out or empty; the error's key when one does not fit. */
+export function parseRunTune(raw: { model?: unknown; effort?: unknown }): RunTune | 'model' | 'effort' {
+  const model = raw.model === undefined ? '' : typeof raw.model === 'string' ? raw.model.trim() : null;
+  if (model === null || (model && !MODEL_NAME.test(model))) return 'model';
+  const effort = raw.effort ?? '';
+  if (effort !== '' && !(EFFORTS as readonly unknown[]).includes(effort)) return 'effort';
+  return { ...(model ? { model } : {}), ...(effort ? { effort: effort as Effort } : {}) };
+}
+
 export type TriggerError = 'invalid' | 'name' | 'folder' | 'prompt' | 'cron' | 'role' | 'model' | 'effort' | 'mode' | 'rules' | 'mayStart' | 'restrict' | 'ownServer' | 'unknown' | 'tooMany';
 
 /** The input part of a trigger (to edit it). */

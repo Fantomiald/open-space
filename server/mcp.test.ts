@@ -5,7 +5,7 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import type { ModInfo } from '../shared/mods.ts';
 import type { Preferences, PullRequestLink, SessionInfo } from '../shared/protocol.ts';
-import { parseTriggerInput, type Trigger } from '../shared/triggers.ts';
+import { parseTriggerInput, type RunTune, type Trigger } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
 import { ExternalKey, handleMcp, MCP_SETTINGS, openSpaceMcpConfig, sessionMcpKey, TOOLS, toolsFor, type Caller, type OpenSpaceApi } from './mcp.ts';
 import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
@@ -28,6 +28,7 @@ function fakeApi() {
       { requestId: 'r3', who: 'Hugo', tool: 'Bash', detail: 'Stripe', canAlways: false, secrets: ['STRIPE_KEY'] },
     ],
   }] as unknown as SessionInfo[];
+  const runs: { id: string; tune?: RunTune }[] = [];
   const api: OpenSpaceApi = {
     triggers: () => triggers,
     lastRuns: () => [],
@@ -44,7 +45,7 @@ function fakeApi() {
       triggers.splice(at, 1);
       return true;
     },
-    runTrigger: async (id) => ({ id: 'run00001', triggerId: id, at: 1, source: 'agent', outcome: 'started', sessionId: 's2' }),
+    runTrigger: async (id, tune) => { runs.push({ id, tune }); return { id: 'run00001', triggerId: id, at: 1, source: 'agent', outcome: 'started', sessionId: 's2' }; },
     startSession: async (options) => { sessions.push(options); return { id: 's9', name: 'Ada', cwd: options.cwd, permissionMode: 'auto', ...(options.account ? { account: options.account } : {}) } as SessionInfo; },
     accounts: () => ({ list: [
       { id: '', name: '', email: 'julien@example.com', plan: 'max', loggedIn: true, quota: { fiveHour: 0.42, resetsAt: null, windows: [] } },
@@ -99,7 +100,7 @@ function fakeApi() {
     // only #12 is linked
     watchPullRequest: (id, url, watched) => { done.push(`watch ${id} ${url} ${watched}`); return url.endsWith('/pull/12') ? { url, watched } as PullRequestLink : null; },
   };
-  return { api, triggers, sessions, crew, done, preferences: () => preferences };
+  return { api, triggers, sessions, crew, done, runs, preferences: () => preferences };
 }
 
 const S1: Caller = { session: 's1' };
@@ -373,7 +374,7 @@ describe('the open-space MCP server', () => {
   });
 
   it('lets a run start the triggers its own trigger lists in mayStart, and nothing else', async () => {
-    const { api, triggers } = fakeApi();
+    const { api, triggers, runs } = fakeApi();
     const make = (id: string, fields: Record<string, unknown>) => {
       const parsed = parseTriggerInput({ name: id, cwd: '/work/app', prompt: 'Go', kind: 'webhook', ...fields });
       assert.ok('input' in parsed);
@@ -396,6 +397,13 @@ describe('the open-space MCP server', () => {
     (api.sessions() as SessionInfo[]).push({ id: 's6', name: 'Test', cwd: '/work/app', state: 'work', permissionMode: 'plan', permissions: [], trigger: { id: 'abcdef1234', name: 'abcdef1234' } } as unknown as SessionInfo);
     assert.equal((await tool(api, 'run_trigger', { id: 'worker0001' }, { session: 's6' })).isError, true);
     assert.match((await tool(api, 'list_triggers', {}, run)).text, /"mayStart": \[\s*"worker0001"\s*\]/, 'an agent sees what each trigger may start');
+    // the coordinator picks the model and effort of a worker's run, for that run only
+    runs.length = 0;
+    assert.equal((await tool(api, 'run_trigger', { id: 'worker0001', model: 'opus', effort: 'high' }, run)).isError, false);
+    assert.deepEqual(runs, [{ id: 'worker0001', tune: { model: 'opus', effort: 'high' } }]);
+    assert.equal((await tool(api, 'run_trigger', { id: 'worker0001', effort: 'ultra' }, run)).isError, true, 'an effort Claude Code does not take');
+    assert.equal((await tool(api, 'run_trigger', { id: 'worker0001', model: 'op us' }, run)).isError, true, 'a model name that does not fit');
+    assert.equal(runs.length, 1);
   });
 
   it('lets only the user say which triggers a trigger\'s runs may start', async () => {
