@@ -1,5 +1,13 @@
 # Versions
 
+## 1.43.1
+
+- Fenêtres côte à côte: elles ne tremblent plus sur un grand écran avec une souris branchée (une barre de défilement apparaissait puis disparaissait en boucle). Merci GC.
+- Automates: le démarrage allégé peut aussi couper des skills par nom, pour des runs plus légers. Merci JB.
+- Mode focus: le lanceur Nouvelle conversation rangé parmi les fenêtres n'a plus de coins arrondis.
+- La pastille du compte est centrée dans son bouton rond.
+- Fil façon Claude Code: un espace entre les images ou fichiers joints et le texte du message, alignés à gauche.
+
 ## 1.43.0
 
 - Nouveau look: header plus sobre, une seule échelle de tailles de texte, survols cohérents, tags et badges bien centrés.
