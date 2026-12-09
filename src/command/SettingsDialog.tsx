@@ -13,7 +13,7 @@ import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, C
 import { ROOM_THEMES, type RoomTheme } from '../../shared/room-themes.ts';
 import { matchesAll } from '../../shared/search.ts';
 import { t } from '../i18n/index.ts';
-import { formatDollars, homeRelative } from '../lib/format.ts';
+import { capitalized, formatDollars, homeRelative } from '../lib/format.ts';
 import { modeLabel, models } from '../state/labels.ts';
 import { outdatedSessions, SETTINGS_SECTIONS, useSessions, type SettingsSection } from '../state/sessions.ts';
 import { CONFIG_LABELS, rowShown, sectionsShown, settingEntries, type SettingRow } from '../state/settings-index.ts';
@@ -120,7 +120,6 @@ const CLAUDE_SWITCH_ROWS: Readonly<Partial<Record<SettingRow, readonly [ClaudeSw
   artifacts: ['enableArtifact', FreeWindowsIcon],
 };
 
-const capitalized = (text: string) => text.charAt(0).toLocaleUpperCase() + text.slice(1);
 
 /** The Claude Code settings with `key` set to `value`, or left to Claude Code when that is what it does anyway. */
 function withSetting<K extends keyof ClaudeSettings>(settings: ClaudeSettings, key: K, value: ClaudeSettings[K], inherited: ClaudeSettings[K]): ClaudeSettings {

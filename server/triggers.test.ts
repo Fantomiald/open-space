@@ -87,6 +87,20 @@ describe('the triggers', () => {
     assert.equal(of({ browser: '' }, chrome), '', 'back to the setting');
   });
 
+  it('takes the effort of its runs, Claude Code\'s own when left out, and refuses one Claude Code does not take', () => {
+    const of = (raw: Record<string, unknown>, from?: TriggerInput) => { const parsed = parseTriggerInput({ ...input(), ...raw }, from); return 'input' in parsed ? parsed.input.effort : parsed.error; };
+    assert.equal(of({}), '');
+    assert.equal(of({ effort: 'high' }), 'high');
+    assert.equal(of({ effort: 'ultra' }), 'effort');
+    assert.equal(of({ effort: 3 }), 'effort');
+    const high = { ...input(), effort: 'high' as const };
+    assert.equal(of({ effort: undefined }, high), 'high', 'kept when not given');
+    assert.equal(of({ effort: '' }, high), '', 'back to Claude Code\'s own');
+    const before = { ...input() } as Partial<TriggerInput>;
+    delete before.effort;
+    assert.equal(of({ effort: undefined }, before as TriggerInput), '', 'a trigger saved before efforts');
+  });
+
   it('takes a cost cap and a time cap, both optional, within bounds', () => {
     const plain = parseTriggerInput(input());
     assert.ok('input' in plain && plain.input.maxCost === 0 && plain.input.maxMinutes === 0, 'no cap by default');
@@ -277,6 +291,25 @@ describe('the triggers', () => {
     assert.deepEqual(started.map(({ prompt }) => /\n(\w)\n<\/webhook/.exec(prompt)?.[1]), ['a', 'b', 'c', 'd', 'f'], 'oldest first, the cancelled one never');
     assert.deepEqual(triggers.recentRuns().map((run) => run.outcome).sort(), ['cancelled', 'started', 'started', 'started', 'started', 'started']);
     assert.equal(parseClientMessage({ t: 'cancelTriggerRun', id: '../x' }), null);
+  });
+
+  it('starts a run on the model and effort it is given, the trigger staying as it was, a queued call keeping its own', async () => {
+    const { triggers, started, states } = setup();
+    const saved = await triggers.save(undefined, input({ kind: 'webhook', model: 'haiku', effort: 'low' }));
+    assert.ok('trigger' in saved);
+    const id = saved.trigger.id;
+    await triggers.fire(id, 'agent', null, { model: 'opus', effort: 'high' });
+    assert.deepEqual([started[0].trigger.model, started[0].trigger.effort], ['opus', 'high']);
+    await triggers.fire(id, 'agent');
+    assert.deepEqual([started[1].trigger.model, started[1].trigger.effort], ['haiku', 'low'], 'none given: the trigger\'s');
+    await triggers.fire(id, 'agent', null, { effort: 'xhigh' });
+    assert.deepEqual([started[2].trigger.model, started[2].trigger.effort], ['haiku', 'xhigh'], 'only what is given changes');
+    assert.equal((await triggers.fire(id, 'agent', null, { model: 'sonnet', effort: 'medium' })).outcome, 'queued');
+    states.set('session-1', 'wait');
+    triggers.drain();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.deepEqual([started[3].trigger.model, started[3].trigger.effort], ['sonnet', 'medium'], 'the queued call starts on its own');
+    assert.deepEqual([triggers.list()[0].model, triggers.list()[0].effort], ['haiku', 'low'], 'the trigger is unchanged');
   });
 
   it('holds a paused trigger\'s queue, and says a call queued before a stop was lost', async () => {
