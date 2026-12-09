@@ -5,6 +5,7 @@ const tokenCount = (count: number, locale: string) => new Intl.NumberFormat(loca
 export const session = {
   files: (count: number) => plural(count, 'fichier', 'fichiers'),
   detail: {
+    resizeSplit: 'Tirer pour partager la place avec le navigateur, double-clic pour moitié-moitié',
     label: (name: string) => `Session ${name}`,
     defaultModel: 'modèle par défaut',
     newName: 'Nouveau prénom',
@@ -101,8 +102,11 @@ export const session = {
     agentsTitle: (working: number, all: number) => (working ? `${plural(working, 'sous-agent au travail', 'sous-agents au travail')} sur ${all}` : plural(all, 'sous-agent, terminé', 'sous-agents, terminés')),
     agentsList: 'Sous-agents de la session',
     actions: (count: number) => (count === 1 ? '1 action' : `${count} actions`),
-    running: (tool: string, detail: string) => `en cours : ${tool} ${detail}`,
     failures: (count: number) => (count === 1 ? '1 échec' : `${count} échecs`),
+    verbs: { Read: 'Lu', Edit: 'Modifié', MultiEdit: 'Modifié', NotebookEdit: 'Modifié', Write: 'Écrit', created: 'Créé', Bash: 'Lancé', Grep: 'Cherché', Glob: 'Listé', WebFetch: 'Ouvert', WebSearch: 'Recherché', TodoWrite: 'Plan', Task: 'Agent', Agent: 'Agent', Skill: 'Skill' } as Record<string, string>,
+    lines: (count: number) => (count === 1 ? '1 ligne' : `${count} lignes`),
+    results: (count: number) => (count === 1 ? '1 résultat' : `${count} résultats`),
+    failed: 'échec',
     you: 'Toi',
     imageTitle: 'Voir l’image en grand',
     imageAlt: 'Jointe à ton message',
@@ -396,6 +400,9 @@ export const session = {
   },
   /** focus mode's list of sessions, beside their windows */
   list: {
+    subagents: (count: number) => (count === 1 ? '1 sous-agent au travail' : `${count} sous-agents au travail`),
+    agentsMore: (count: number) => (count === 1 ? '+ 1 autre' : `+ ${count} autres`),
+    agentsLess: 'Voir moins',
     title: 'Sessions',
     new: 'Nouvelle session',
     newIn: (project: string) => `Nouvelle session dans ${project}`,
@@ -404,6 +411,8 @@ export const session = {
     groupBy: 'Grouper la liste',
     groupByTitle: (by: string) => `Grouper par ${by.toLowerCase()}`,
     groupings: { state: 'État', project: 'Projet' },
+    showAgents: 'Afficher les sous-agents',
+    resize: 'Tirer pour élargir ou réduire la liste, double-clic pour revenir à la largeur de départ',
     waitingCount: (count: number) => (count > 1 ? `${count} sessions t’attendent` : 'Une session t’attend'),
     open: 'Clic : l’ouvrir à côté des autres, ou y aller si elle est ouverte',
     collapse: (group: string) => `Replier ou déplier : ${group}`,

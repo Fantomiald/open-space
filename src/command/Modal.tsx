@@ -1,4 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { t } from '../i18n/index.ts';
+import { isPhone, usePhone } from '../lib/phone.ts';
+import { CloseIcon } from './Icons.tsx';
 
 /**
  * A modal dialog on the native <dialog> element: focus trap, Escape and screen-reader semantics come with it; the
@@ -8,17 +11,21 @@ import { useEffect, useRef, type ReactNode } from 'react';
  */
 export function Modal({ title, onClose, children, wide, look }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; look?: 'palette' | 'panel' | 'sheet' | 'showcase' }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const keepsFocus = useRef(look === 'palette');
+  const full = usePhone();
   useEffect(() => {
     const element = dialog.current;
     if (element && !element.open) element.showModal();
     // showModal focuses the first button, and React's autoFocus came before it, on a dialog still hidden: the
     // dialog's action, marked data-autofocus, gets the focus so Enter does it
     element?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+    const focused = document.activeElement;
+    if (!keepsFocus.current && isPhone() && focused instanceof HTMLElement && element?.contains(focused)) focused.blur();
     return () => element?.close();
   }, []);
   return (
     <dialog
-      ref={dialog} className="cp-modal" data-wide={wide} data-look={look} aria-label={title}
+      ref={dialog} className="cp-modal" data-wide={wide} data-look={look} data-full={full || undefined} aria-label={title}
       onClose={onClose}
       onClick={(e) => { if (e.target === dialog.current) onClose(); }}
     >
@@ -26,6 +33,7 @@ export function Modal({ title, onClose, children, wide, look }: { title: string;
         <h2 className="cp-modal__title">{title}</h2>
         {children}
       </div>
+      {full && <button type="button" className="cp-icon-button cp-modal__close" aria-label={t.settings.close} title={t.settings.close} onClick={onClose}><CloseIcon /></button>}
     </dialog>
   );
 }

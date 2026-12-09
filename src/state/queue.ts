@@ -30,6 +30,10 @@ export function attentionQueue(sessions: readonly SessionInfo[], seen: SeenSeque
     .sort((a, b) => ATTENTION_RANK[a.kind] - ATTENTION_RANK[b.kind] || a.session.stateSince - b.session.stateSince);
 }
 
+/** The latest first: by when its turn started while it works, by when its state last changed otherwise. */
+export const byLatest = (a: SessionInfo, b: SessionInfo) => sinceOf(b) - sinceOf(a);
+const sinceOf = (session: SessionInfo) => (isWorking(session) ? session.busySince ?? session.stateSince : session.stateSince);
+
 /** The usage limit stopped it: it resumes on its own at `pausedUntil`, nothing for the user to read meanwhile. */
 export const isPaused = (session: SessionInfo) => session.state === 'wait' && session.pausedUntil !== undefined;
 

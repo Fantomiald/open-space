@@ -9,7 +9,6 @@ import path from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { ATTACHMENT_NAME, readBundle, SHOWN_EXTENSIONS, VIDEO_EXTENSIONS } from './attachments.ts';
 import { PREVIEW_TYPES, TEXT_EXTENSIONS } from '../shared/protocol.ts';
-import { SPOTIFY_ARTWORK } from '../shared/music.ts';
 import { relativePath } from './messages.ts';
 import { resolveInside } from './paths.ts';
 import { MAX_UPLOAD_BYTES, saveUpload, uploadPath } from './uploads.ts';
@@ -188,8 +187,8 @@ export function createWebServer(options: WebServerOptions) {
   const authorised = (req: http.IncomingMessage) => principalOfRequest(req) !== null;
   // the WebSocket under each name the page may be opened by (wss for the phone's https): Safari does not count it as 'self'
   const appCsp = () => [
-    "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", `img-src 'self' data: blob: ${SPOTIFY_ARTWORK}`,
-    "font-src 'self' data:", "media-src 'self' blob: data: https:", "worker-src 'self' blob:",
+    "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", `img-src 'self' data: blob:`,
+    "font-src 'self' data:", "media-src 'self' blob: data:", "worker-src 'self' blob:",
     `connect-src 'self' ${[...policy.allowedHosts].flatMap((host) => [`ws://${host}`, `wss://${host}`]).join(' ')}`, "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'",
     ...(options.mods ? [`frame-src 'self' http://*.localhost:${options.mods.port} ${[...policy.allowedOrigins].filter((origin) => origin.startsWith('https://')).map((origin) => `${origin}:${PHONE_MODS_PORT}`).join(' ')}`] : []),
   ].join('; ');

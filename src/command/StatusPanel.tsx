@@ -11,8 +11,9 @@ import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useNow } from '../lib/useNow.ts';
 import { roomSessions } from '../room/cast.ts';
 import { backgroundLabel, pauseLabel, todoLabel } from '../state/labels.ts';
-import { attentionQueue, isPaused, otherSessions } from '../state/queue.ts';
+import { ATTENTION_RANK, attentionQueue, byLatest, isPaused, otherSessions } from '../state/queue.ts';
 import { inProject } from '../state/projects.ts';
+import { ProjectMenu } from './ProjectMenu.tsx';
 import { useSessions } from '../state/sessions.ts';
 import { useProjects } from '../state/useProjects.ts';
 import { pendingEntries, type PendingEntry } from '../state/pending.ts';
@@ -23,7 +24,7 @@ import { BranchMark } from './BranchCard.tsx';
 import { CacheDot } from './CacheDot.tsx';
 import { PullRequestMark } from './PullRequestBadge.tsx';
 import { Marquee } from './Marquee.tsx';
-import { TagChips } from './TagChips.tsx';
+import { FitTags } from './TagChips.tsx';
 
 const FOLDED_KEY = 'poste:status-folded';
 const readFolded = () => { try { return localStorage.getItem(FOLDED_KEY) === 'true'; } catch { return false; } };
@@ -52,14 +53,14 @@ function StatusGroup({ group, count, folded, onFold, children }: { group: Group;
 /** What a row says first: the label (the name, or what to do for whom), then the session's tag and branch, and `marked`, a mark for a trigger's run. */
 function RowName({ session, label, marked = false }: { session: SessionInfo; label: string; marked?: boolean }) {
   return (
-    <>
+    <span className="cp-status__title-line">
       <span className="cp-status__name">{label}</span>
       <CacheDot session={session} />
-      <TagChips tags={session.tags} className="cp-status__tag" short />
+      {session.tags?.length ? <FitTags tags={session.tags} className="cp-status__tags" chipClass="cp-status__tag" /> : null}
       {session.worktree && <BranchMark branch={session.worktree.branch} />}
       <PullRequestMark pullRequests={session.pullRequests} />
       {marked && session.trigger && <span className="cp-status__automaton" title={t.session.status.automata}><AutomatonIcon /></span>}
-    </>
+    </span>
   );
 }
 
@@ -145,12 +146,12 @@ export function StatusPanel() {
   const { project } = useProjects();
   const shown = useMemo(() => Object.values(sessions).filter((session) => inProject(session, project)), [sessions, project]);
   const [waiting, toRead] = useMemo(() => {
-    const all = attentionQueue(shown, seen);
+    const all = attentionQueue(shown, seen).sort((a, b) => ATTENTION_RANK[a.kind] - ATTENTION_RANK[b.kind] || byLatest(a.session, b.session));
     const done = ({ session, kind }: (typeof all)[number]) => !!session.trigger && kind === 'finished';
     return [all.filter((entry) => !done(entry)), all.filter(done)];
   }, [shown, seen]);
   const [working, atWork] = useMemo(() => {
-    const all = otherSessions(shown, seen).working;
+    const all = [...otherSessions(shown, seen).working].sort(byLatest);
     return [all.filter((session) => !session.trigger), all.filter((session) => session.trigger)];
   }, [shown, seen]);
   const automata = toRead.length + atWork.length;
@@ -167,13 +168,13 @@ export function StatusPanel() {
   }, [idle, later]);
   // the times go on by the second while someone works, by the minute otherwise
   const now = useNow(15_000);
-  if (!waiting.length && !toFinish.length && !working.length && !ready.length && !automata) return null;
+  if (!project && !waiting.length && !toFinish.length && !working.length && !ready.length && !automata) return null;
   const words = t.session.status;
   const waitingRow = ({ session, kind }: (typeof waiting)[number], marked: boolean) => (
     <li key={session.id}>
       <button type="button" className="cp-status__item" data-kind={kind} aria-current={openIds.includes(session.id)} onClick={() => show(session.id)}>
         <span className="cp-status__dot" aria-hidden="true" />
-        <span className="cp-status__label"><RowName session={session} label={todoLabel(session, kind)} marked={marked} /></span>
+        <span className="cp-status__label"><RowName session={session} label={todoLabel(session, kind)} marked={marked} />{session.lastMessage && <span className="cp-status__sub">{session.lastMessage}</span>}</span>
         <span className="cp-status__time">{formatAge(now - session.stateSince)}</span>
       </button>
     </li>
@@ -195,6 +196,7 @@ export function StatusPanel() {
           : <span className="cp-status__dot" aria-hidden="true" />}
         <span className="cp-status__label">
           <RowName session={session} label={session.name} />
+          {session.lastMessage && <span className="cp-status__sub">{session.lastMessage}</span>}
           {notes.length > 0 && <Marquee className="cp-status__notes">{notes.join(' · ')}</Marquee>}
         </span>
         <span className="cp-status__time">{formatAge(now - (session.busySince ?? session.stateSince))}</span>
@@ -206,15 +208,18 @@ export function StatusPanel() {
   return (
     <section className="cp-status" aria-label={words.title} data-folded={folded} style={size ? ({ '--status-width': `${size.width}px`, '--status-height': `${size.height}px` } as CSSProperties) : undefined}>
       {!folded && <span className="cp-status__resize" aria-hidden="true" title={words.resize} onPointerDown={resize} onDoubleClick={() => { writePreference('statusSize', null); setSize(null); }} />}
+      <div className="cp-status__top">
       <button type="button" className="cp-status__head" aria-expanded={!folded} title={folded ? words.unfold : words.fold} onClick={fold}>
+        <span className="cp-status__chevron">{folded ? <ChevronUpIcon /> : <ChevronDownIcon />}</span>
         <span className="cp-status__title">{words.title}</span>
         {working.length > 0 && <span className="cp-status__count" data-kind="working" title={words.working}>{working.length}</span>}
         {waiting.length > 0 && <span className="cp-status__count" data-kind="waiting" title={words.waiting}>{waiting.length}</span>}
         {toFinish.length > 0 && <span className="cp-status__count" data-kind="finish" title={words.finish}>{toFinish.length}</span>}
         {ready.length > 0 && <span className="cp-status__count" data-kind="ready" title={words.ready}>{ready.length}</span>}
         {automata > 0 && <span className="cp-status__count" data-kind="automata" title={words.automata}><AutomatonIcon />{automata}</span>}
-        {folded ? <ChevronUpIcon /> : <ChevronDownIcon />}
       </button>
+      {!folded && <ProjectMenu />}
+      </div>
       {!folded && (
         <div className="cp-status__body">
           {working.length > 0 && (
@@ -240,7 +245,7 @@ export function StatusPanel() {
                       <span className="cp-status__dot" aria-hidden="true" />
                       <span className="cp-status__label">
                         <RowName session={session} label={session.name} />
-                        {pending && <ReadyNote pending={pending} />}
+                        {pending ? <ReadyNote pending={pending} /> : session.lastMessage && <span className="cp-status__sub">{session.lastMessage}</span>}
                       </span>
                       <span className="cp-status__time">{formatAge(now - session.stateSince)}</span>
                     </button>

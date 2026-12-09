@@ -71,16 +71,16 @@ export const showcase = {
     reopen: 'Voir les nouveautés',
     tour: 'Revoir la visite',
     releases: {
-      '1.42': {
-        title: 'Ton téléphone a tout, et le navigateur zoome',
+      '1.43': {
+        title: 'Un nouveau look, à ta mesure',
         items: {
-          fullAccess: { title: 'Accès complet', text: 'Dans Réglages, Appareils, un téléphone peut tout faire comme l’ordinateur: réglages, comptes, clés, terminal, redémarrage. Coupé par défaut.' },
-          phoneKeyboard: { title: 'Taper dans le navigateur', text: 'Sur téléphone, toucher un champ d’un navigateur ouvre le clavier, et ce que tu tapes arrive dans la page.' },
-          zoom: { title: 'Zoomer dans la page', text: 'Pince le trackpad ou écarte deux doigts sur téléphone pour zoomer dans un navigateur. Les clics tombent au bon endroit.' },
-          memory: { title: 'Un serveur plus léger', text: 'Plusieurs agents en même temps ne font plus tomber le serveur, et la recherche dans « Reprendre » ne fait plus grimper la mémoire.' },
+          themes: { title: 'Thèmes de terminal', text: 'Dracula, Tokyo Night, Catppuccin, One Dark Pro, Night Owl et d’autres thèmes connus colorent les fenêtres et le fil. La police et le fil façon Claude Code se règlent à part.' },
+          resize: { title: 'Tout se redimensionne', text: 'Glisse le bord de la liste des sessions ou la séparation entre la conversation et le navigateur. La taille est gardée, et la liste se replie si tu la rends trop étroite.' },
+          agents: { title: 'Sous-agents regroupés', text: 'Les sous-agents d’une session sont rangés sous elle avec ce que chacun fait, et le menu de la liste peut les cacher.' },
+          phone: { title: 'Téléphone plein écran', text: 'Fenêtres en plein écran avec la croix en haut à droite, plus de clavier qui s’ouvre tout seul, et les messages en haut, qu’un toucher fait disparaître.' },
         },
       },
     },
-    actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', settings: 'Ouvrir le réglage', tour: 'Faire la visite', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un téléphone', shortcuts: 'Ouvrir les raccourcis' },
+    actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', settings: 'Ouvrir le réglage', tour: 'Faire la visite', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un téléphone', shortcuts: 'Ouvrir les raccourcis', look: 'Choisir un thème' },
   },
 };

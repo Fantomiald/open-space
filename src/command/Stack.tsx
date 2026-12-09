@@ -111,9 +111,10 @@ export function Stack() {
     const width = Math.min(stackWidth === null ? natural : Math.min(Math.max(stackWidth * window.innerWidth, range.min), range.max), area.width);
     return { left: area.width - width, top: 0, width, height: area.height };
   };
+  const gap = view === 'focus' ? 1 : GAP;
   const gridAt = (grid: Columns) => {
     const box = gridArea(grid.length);
-    return box ? offset(gridBoxes(grid, sizes, box, tiling), box) : null;
+    return box ? offset(gridBoxes(grid, sizes, box, tiling, gap), box) : null;
   };
   /** where the stack is on the page: the mods' windows are placed on the page */
   const origin = () => element.current?.getBoundingClientRect() ?? { left: 0, top: 0 };
@@ -333,7 +334,7 @@ export function Stack() {
         ))}
         {shownArea && grid && !drag && zoomed === null && laidOut.length > 0 && (
           <GridHandles
-            columns={laidOut} boxes={grid} area={shownArea} tiling={tiling} sizes={sizes} onResize={resizeGrid}
+            columns={laidOut} boxes={grid} area={shownArea} tiling={tiling} sizes={sizes} onResize={resizeGrid} gap={gap}
             edge={view === 'focus' ? undefined : { width: shownArea.width, ...edgeRange, onResize: (next) => setStackWidth(next === null ? null : next / window.innerWidth) }}
           />
         )}

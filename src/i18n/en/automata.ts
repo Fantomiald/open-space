@@ -6,6 +6,15 @@ export const automata: Dictionary['automata'] = {
   hint: (role: string) => `External run · ${role}`,
   triggerHint: (name: string) => `Started by a trigger · ${name}`,
 
+  board: {
+    columns: { name: 'Name', start: 'Starts', last: 'Last run', next: 'Next', on: 'On' },
+    summary: (on: number, working: number) => `${on} on${working ? ` · ${working} running` : ''}`,
+    upcoming: (name: string, when: string) => `next: ${name}, ${when}`,
+    never: 'Never run',
+    onCall: 'When called',
+    weekdays: 'Mon-Fri',
+  },
+
   room: {
     empty: 'No automaton yet',
     emptyText: 'An automaton starts a session on its own, at a set time or from a webhook.',

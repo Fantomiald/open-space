@@ -71,7 +71,7 @@ function BranchesPanel({ cwd }: { cwd: string }) {
       <div className="cp-branches">
         <header className="cp-branches__head">
           <h2>{words.title(repo)}</h2>
-          <button type="button" className="cp-icon-button" aria-label={words.close} title={words.close} onClick={close}><CloseIcon /></button>
+          <button type="button" className="cp-icon-button cp-own-close" aria-label={words.close} title={words.close} onClick={close}><CloseIcon /></button>
         </header>
         {!list ? <p className="cp-muted cp-branches__empty">{words.loading}</p>
           : !list.root ? <p className="cp-muted cp-branches__empty">{words.notRepo}</p>
