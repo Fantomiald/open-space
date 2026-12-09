@@ -9,7 +9,7 @@ import { parseClientMessage } from './messages.ts';
 import { lastMissed, runPrompt, stillBusy, Triggers } from './triggers.ts';
 
 const base = mkdtempSync(path.join(os.tmpdir(), 'triggers-'));
-after(() => rmSync(base, { recursive: true, force: true }));
+after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
 
 const input = (fields: Partial<TriggerInput> = {}): TriggerInput => ({ ...DEFAULT_TRIGGER, name: 'Recap', cwd: '/work/app', prompt: 'Sum up yesterday.', ...fields });
 

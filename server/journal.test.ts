@@ -26,7 +26,7 @@ before(() => {
   symlinkSync(path.join(base, 'outside', 'nowhere.md'), path.join(folder, 'dangling.md'));
 });
 
-after(() => rmSync(base, { recursive: true, force: true }));
+after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
 
 describe('the whiteboard notes', () => {
   it('lists the Markdown files right inside the folder, not hidden ones, sub-folders nor links', async () => {

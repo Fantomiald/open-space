@@ -13,7 +13,7 @@ import { projectOf } from './worktrees.ts';
 
 let base: string;
 before(() => { base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'office-vault-'))); });
-after(() => rmSync(base, { recursive: true, force: true }));
+after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
 
 /** stands for safeStorage: a value it seals is not readable as is, one it was not given cannot be opened */
 const cipher: Cipher = {

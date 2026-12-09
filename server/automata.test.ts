@@ -177,7 +177,7 @@ describe('watching the automatons\' folder', () => {
     transcript = path.join(conversations, `${SESSION}.jsonl`);
     writeFileSync(transcript, `${lines.slice(0, 2).join('\n')}\n`);
   });
-  after(() => rmSync(base, { recursive: true, force: true }));
+  after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
 
   const listing = () => readdirSync(folder, { recursive: true }).map(String).sort().map((name) => `${name}:${statSync(path.join(folder, name)).mtimeMs}`);
 

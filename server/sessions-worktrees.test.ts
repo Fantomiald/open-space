@@ -40,7 +40,7 @@ class FakeProcess implements ProcessHandle {
 }
 
 const scratch = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'office-isolated-')));
-after(() => rmSync(scratch, { recursive: true, force: true }));
+after(() => rmSync(scratch, { recursive: true, force: true, maxRetries: 10 }));
 const root = path.join(scratch, 'root');
 const home = path.join(scratch, 'home');
 mkdirSync(root, { recursive: true });
@@ -64,7 +64,8 @@ function repository(): string {
 }
 
 async function until(check: () => boolean, what: string) {
-  for (let tries = 0; tries < 200; tries++) {
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
     if (check()) return;
     await new Promise((resolve) => setTimeout(resolve, 15));
   }
@@ -700,7 +701,7 @@ describe('a Claude Desktop conversation, in a worktree of the folder', () => {
     await manager.create({ cwd: repo, resumeId: C, text: 'On continue' });
     await until(() => find(C).worktree?.status !== undefined && processes.length === 1, 'the worktree');
     assert.equal(find(C).worktree?.base, 'dev');
-    rmSync(desktopDataFolder(home), { recursive: true, force: true });
+    rmSync(desktopDataFolder(home), { recursive: true, force: true, maxRetries: 10 });
     await manager.shutdown();
   });
 
@@ -715,7 +716,7 @@ describe('a Claude Desktop conversation, in a worktree of the folder', () => {
     write(path.join(records, 'local_other.json'), JSON.stringify({ cliSessionId: '00000000-0000-4000-8000-000000000000', isArchived: true }));
     write(path.join(records, 'local_this.json'), JSON.stringify({ cliSessionId: C, isArchived: true }));
     assert.equal((await manager.conversations(repo)).find((conversation) => conversation.id === C)?.archived, true);
-    rmSync(desktopDataFolder(home), { recursive: true, force: true });
+    rmSync(desktopDataFolder(home), { recursive: true, force: true, maxRetries: 10 });
     await manager.shutdown();
   });
 

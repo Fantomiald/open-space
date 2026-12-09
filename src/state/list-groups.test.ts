@@ -26,6 +26,14 @@ describe('the list in groups', () => {
     assert.deepEqual(byProject.map((group) => group.folder), ['/code/app', '/code/site']);
   });
 
+  it('by the user\'s sections: unplaced ones to sort first, every section in its order even empty, the states in order inside', () => {
+    const sections = { sections: [{ id: 'mep', name: 'À MEP' }, { id: 'review', name: 'En review' }, { id: 'empty', name: 'Vide' }], placed: { b: 'review', c: 'mep', d: 'review', a: 'gone' } };
+    const bySection = listGroups([unseen, read, other, resting], seen, 'sections', null, {}, sections);
+    assert.deepEqual(keys(bySection), [['section:', ['a']], ['section:mep', ['c']], ['section:review', ['b', 'd']], ['section:empty', []]]);
+    assert.deepEqual(bySection.map((group) => group.section), [null, 'mep', 'review', 'empty']);
+    assert.deepEqual(keys(listGroups([read], seen, 'sections', null, {}, { sections: [{ id: 'review', name: 'En review' }], placed: { b: 'review' } })), [['section:review', ['b']]]);
+  });
+
   it('by state: who works first, and a read session that left something to do goes to finish until put off', () => {
     const working = session('w', '/code/app', { state: 'work' });
     const leftover = session('f', '/code/app', { stateSince: 3, pending: [{ id: 'p', text: 'Mettre la clé', since: 1 }] } as Partial<SessionInfo>);

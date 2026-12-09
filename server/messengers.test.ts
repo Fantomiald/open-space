@@ -15,7 +15,7 @@ import { VoiceUnavailable } from './voice.ts';
 
 let base: string;
 before(() => { base = mkdtempSync(path.join(os.tmpdir(), 'office-messengers-')); });
-after(() => rmSync(base, { recursive: true, force: true }));
+after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
 
 const TOKEN = `123456:${'a'.repeat(35)}`;
 const until = async (check: () => boolean) => {

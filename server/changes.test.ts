@@ -8,7 +8,7 @@ import { editedFiles, parseNumstat, sessionChanges, splitPatch } from './changes
 import { projectFolder } from './conversations.ts';
 
 const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'office-changes-')));
-after(() => rmSync(base, { recursive: true, force: true }));
+after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
 
 const toolUse = (name: string, input: Record<string, unknown>) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name, input }] } });
 

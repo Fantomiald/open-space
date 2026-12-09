@@ -19,7 +19,7 @@ it('offers redirected Windows known folders, without scanning OneDrive, AppData 
     assert.deepEqual(parseKnownFolders(JSON.stringify(['relative', 42, desktop])), [desktop]);
     assert.deepEqual(parseKnownFolders('bad json'), []);
     assert.ok(!suggestRoots(home, [path.join(home, 'missing')]).some((entry) => entry.path.endsWith('missing')));
-  } finally { rmSync(home, { recursive: true, force: true }); }
+  } finally { rmSync(home, { recursive: true, force: true, maxRetries: 10 }); }
 });
 
 it('saves native Windows notes settings and expands legacy native home paths', { skip: process.platform !== 'win32' }, () => {

@@ -8,14 +8,15 @@ import { isPutOff } from './pending-later.ts';
 import { projectOf } from './projects.ts';
 import { ATTENTION_RANK, attentionKind, byLatest, type SeenSequences } from './queue.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
+import { NO_SECTIONS, type ListSections } from '../../shared/list-sections.ts';
 
-export const LIST_GROUPINGS = ['state', 'project'] as const;
+export const LIST_GROUPINGS = ['state', 'project', 'sections'] as const;
 export type ListGrouping = (typeof LIST_GROUPINGS)[number];
 
 export type StateGroup = 'working' | 'waiting' | 'finish' | 'ready' | 'resting' | 'automata';
 
 /** A group of the list: a state, or a project (`label`, its `folder`); `waiting`: how many wait for the user. */
-export interface ListGroup { key: string; state?: StateGroup; label?: string; folder?: string; sessions: SessionInfo[]; waiting: number }
+export interface ListGroup { key: string; state?: StateGroup; label?: string; folder?: string; section?: string | null; sessions: SessionInfo[]; waiting: number }
 
 /** The session just opened from the waiting group, kept there until another is opened, at the place it had. */
 export interface Kept { id: string; index: number }
@@ -25,6 +26,7 @@ const latestFirst = (list: readonly SessionInfo[]) => [...list].sort(byLatest);
 /** `later`: the leftovers the user put off (pending-later.ts), whose sessions go with the done ones. */
 export function listGroups(
   all: readonly SessionInfo[], seen: SeenSequences, grouping: ListGrouping, kept: Kept | null = null, later: Readonly<Record<string, string>> = {},
+  sections: ListSections = NO_SECTIONS,
 ): ListGroup[] {
   const [queue, working, idle] = roomSessions(all, seen, 'office');
   const [resting] = roomSessions(all, seen, 'lounge');
@@ -48,6 +50,21 @@ export function listGroups(
   const tail: ListGroup[] = automata.length ? [{ key: 'automata', state: 'automata', sessions: automata, waiting: count(automata) }] : [];
   if (grouping === 'state') {
     return [...states.filter(([, list]) => list.length > 0).map(([state, list]) => ({ key: state, state, sessions: list, waiting: count(list) })), ...tail];
+  }
+  if (grouping === 'sections') {
+    const known = new Set(sections.sections.map((section) => section.id));
+    const unsorted: ListGroup = { key: 'section:', section: null, sessions: [], waiting: 0 };
+    const own: ListGroup[] = sections.sections.map((section) => ({ key: `section:${section.id}`, section: section.id, label: section.name, sessions: [], waiting: 0 }));
+    const byId = new Map(own.map((group) => [group.section, group]));
+    for (const [, list] of states) {
+      for (const session of list) {
+        const placed = sections.placed[session.id];
+        const group = (placed && known.has(placed) ? byId.get(placed) : undefined) ?? unsorted;
+        group.sessions.push(session);
+        if (attentionKind(session, seen) !== null) group.waiting += 1;
+      }
+    }
+    return [...(unsorted.sessions.length ? [unsorted] : []), ...own, ...tail];
   }
   const byKey = new Map<string, ListGroup>();
   for (const [, list] of states) {

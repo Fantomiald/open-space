@@ -3,7 +3,7 @@
 // look, as in the room), its state as a sign on the face, how long it has been so, and its tags (else its last words). A click opens it beside the open ones (or goes to it when open); a
 // group folds away, and the whole list down to the faces (remembered in this browser). A project's + (on hover, or
 // Alt+its digit, App.tsx) opens a new session in its folder.
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type MouseEvent } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FocusEvent, type MouseEvent } from 'react';
 import { t } from '../i18n/index.ts';
 import { formatAge } from '../lib/format.ts';
 import { useMedia, WIDE_LAYOUT } from '../lib/media.ts';
@@ -14,16 +14,17 @@ import { useNow } from '../lib/useNow.ts';
 import { sessionStatus } from '../room/cast.ts';
 import { stateLabel } from '../state/labels.ts';
 import { attentionKind, isWorking, type SeenSequences } from '../state/queue.ts';
-import { LIST_GROUPINGS, listGroups, type Kept, type ListGrouping } from '../state/list-groups.ts';
+import { LIST_GROUPINGS, listGroups, type Kept, type ListGroup, type ListGrouping } from '../state/list-groups.ts';
 import { usePendingLater } from '../state/pending-later.ts';
 import { inProject, projectDigit, projectsOf } from '../state/projects.ts';
 import { useSessions } from '../state/sessions.ts';
 import { useProjects } from '../state/useProjects.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
+import { addSection, moveSection, NO_SECTIONS, placeSession, removeSection, renameSection, type ListSections } from '../../shared/list-sections.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { BranchMark } from './BranchCard.tsx';
 import { PullRequestMark } from './PullRequestBadge.tsx';
-import { CheckIcon, ChevronDownIcon, FilterIcon, FoldListIcon, PlusIcon, UnfoldListIcon } from './Icons.tsx';
+import { CheckIcon, ChevronDownIcon, FilterIcon, FoldListIcon, MoreIcon, PlusIcon, UnfoldListIcon } from './Icons.tsx';
 import { chibiHead, lookOfStranger } from '../room/chibi.ts';
 import { useDismiss } from './useDismiss.ts';
 import { ResizeHandle } from './ResizeHandle.tsx';
@@ -33,6 +34,9 @@ import { FitTags, TagChips } from './TagChips.tsx';
 
 const AGENTS_SHOWN = 3;
 const LIST_WIDTH = { min: 220, max: 480, collapse: 160 };
+const UNSORTED: ListGroup = { key: 'section:', section: null, sessions: [], waiting: 0 };
+
+type Carried = { kind: 'session' | 'section'; id: string };
 
 export function SessionList() {
   const sessions = useSessions((s) => s.sessions);
@@ -100,10 +104,48 @@ export function SessionList() {
   const [kept, setKept] = useState<Kept | null>(null);
   const keptNow = kept?.id === selectedId ? kept : null;
   const later = usePendingLater((s) => s.later);
-  const groups = useMemo(
-    () => listGroups(Object.values(sessions).filter((session) => inProject(session, project)), seen, grouping, keptNow, later),
-    [sessions, seen, project, grouping, keptNow, later],
+  const sections = useSessions((s) => s.preferences.listSections ?? NO_SECTIONS);
+  const setPreferences = useSessions((s) => s.setPreferences);
+  const saveSections = (next: ListSections) => { if (next !== sections) setPreferences({ listSections: next }); };
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [carried, setCarried] = useState<Carried | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const sorting = grouping === 'sections';
+  const listed = useMemo(
+    () => listGroups(Object.values(sessions).filter((session) => inProject(session, project)), seen, grouping, keptNow, later, sections),
+    [sessions, seen, project, grouping, keptNow, later, sections],
   );
+  const groups = carried?.kind === 'session' && !listed.some((group) => group.section === null) ? [UNSORTED, ...listed] : listed;
+  const newSection = () => {
+    const id = crypto.randomUUID().slice(0, 8);
+    saveSections(addSection(sections, id, words.newSection));
+    setRenaming(id);
+  };
+  const endCarry = () => { setCarried(null); setOver(null); };
+  const carry = (kind: Carried['kind'], id: string) => (event: DragEvent<HTMLElement>) => {
+    event.stopPropagation();
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', id);
+    setCarried({ kind, id });
+  };
+  const accepts = (group: ListGroup) => carried !== null && group.section !== undefined && (carried.kind === 'session' || group.section !== null);
+  const dropTarget = (group: ListGroup) => ({
+    onDragOver: (event: DragEvent<HTMLElement>) => {
+      if (!accepts(group)) return;
+      event.preventDefault();
+      if (over !== group.key) setOver(group.key);
+    },
+    onDragLeave: (event: DragEvent<HTMLElement>) => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null) && over === group.key) setOver(null);
+    },
+    onDrop: (event: DragEvent<HTMLElement>) => {
+      if (!carried || !accepts(group)) return;
+      event.preventDefault();
+      if (carried.kind === 'session') saveSections(placeSession(sections, carried.id, group.section ?? null));
+      else saveSections(moveSection(sections, carried.id, group.section ?? null));
+      endCarry();
+    },
+  });
   // the digits of Alt+1…9 follow the header's projects (by name), not the list's order, which moves with who waits
   const projects = useMemo(() => projectsOf(Object.values(sessions), seen), [sessions, seen]);
   const open = (id: string) => {
@@ -112,7 +154,7 @@ export function SessionList() {
     setKept(index >= 0 ? { id, index } : null);
     show(id);
   };
-  const titleOf = (group: (typeof groups)[number]) => (group.state ? words.groups[group.state] : (group.label ?? ''));
+  const titleOf = (group: (typeof groups)[number]) => (group.state ? words.groups[group.state] : group.section === null ? words.unsorted : (group.label ?? ''));
   const hintOf = (group: (typeof groups)[number]) => {
     const hint = group.state ? words.hints[group.state] : '';
     return folded.includes(group.key) && hint ? `${hint}, ${group.sessions.length}` : hint || group.sessions.length;
@@ -135,22 +177,36 @@ export function SessionList() {
       {wide && <ResizeHandle className="cp-list__resize" label={words.resize} onMove={dragTo} onEnd={endDrag} onReset={resetWidth} />}
       <div className="cp-list__head">
         <h2 className="cp-list__heading">{words.title}</h2>
-        <GroupingMenu grouping={grouping} onPick={groupBy} agentsShown={agentsShown} onToggleAgents={toggleAgents} />
+        <GroupingMenu grouping={grouping} onPick={groupBy} agentsShown={agentsShown} onToggleAgents={toggleAgents} onNewSection={newSection} />
         {wide && <button type="button" className="cp-icon-button" aria-expanded={!slim} aria-label={slim ? words.unfold : words.fold} title={slim ? words.unfold : words.fold} onClick={toggleNarrow}>
           {slim ? <UnfoldListIcon /> : <FoldListIcon />}
         </button>}
       </div>
       <div className="cp-list__body">
         {groups.map((group) => (
-          <section key={group.key} className="cp-list__group" data-group={group.state ?? 'project'}>
-            <h2 className="cp-list__title">
-              <button type="button" aria-expanded={!folded.includes(group.key)} aria-controls={`list-${group.key}`} title={words.collapse(titleOf(group))} onClick={() => fold(group.key)}>
-                <ChevronDownIcon /> <span>{titleOf(group)}</span>
-                <span className="cp-list__hint">{hintOf(group)}</span>
-                {!group.state && group.waiting > 0 && <span className="cp-list__waiting" title={words.waitingCount(group.waiting)}>{group.waiting}</span>}
-              </button>
-              {group.folder && <NewInProject folder={group.folder} label={titleOf(group)} digit={projectDigit(projects, group.folder)} onOpen={openNewSession} />}
-            </h2>
+          <section
+            key={group.key} className="cp-list__group" data-group={group.state ?? (group.section !== undefined ? 'section' : 'project')}
+            data-drop={over === group.key ? carried?.kind : undefined} {...(sorting ? dropTarget(group) : {})}
+          >
+            {group.section ? (
+              <SectionTitle
+                group={group} title={titleOf(group)} hint={hintOf(group)} folded={folded.includes(group.key)} onFold={() => fold(group.key)}
+                renaming={renaming === group.section} onStartRename={() => setRenaming(group.section ?? null)}
+                onRename={(name) => { saveSections(renameSection(sections, group.section ?? '', name)); setRenaming(null); }} onCancelRename={() => setRenaming(null)}
+                onRemove={() => saveSections(removeSection(sections, group.section ?? ''))}
+                onCarry={carry('section', group.section)} onCarryEnd={endCarry} carried={carried?.kind === 'section' && carried.id === group.section}
+              />
+            ) : (
+              <h2 className="cp-list__title">
+                <button type="button" aria-expanded={!folded.includes(group.key)} aria-controls={`list-${group.key}`} title={words.collapse(titleOf(group))} onClick={() => fold(group.key)}>
+                  <ChevronDownIcon /> <span>{titleOf(group)}</span>
+                  <span className="cp-list__hint">{hintOf(group)}</span>
+                  {!group.state && group.waiting > 0 && <span className="cp-list__waiting" title={words.waitingCount(group.waiting)}>{group.waiting}</span>}
+                </button>
+                {group.folder && <NewInProject folder={group.folder} label={titleOf(group)} digit={projectDigit(projects, group.folder)} onOpen={openNewSession} />}
+              </h2>
+            )}
+            {group.section !== undefined && group.sessions.length === 0 && !folded.includes(group.key) && !slim && <p className="cp-list__drop">{words.dropHere}</p>}
             <ul className="cp-list__items" id={`list-${group.key}`} hidden={folded.includes(group.key)}>
               {group.sessions.map((session) => {
                 const status = sessionStatus(session, seen);
@@ -158,7 +214,10 @@ export function SessionList() {
                 const working = isWorking(session);
                 const elapsed = now - (working ? session.busySince ?? session.stateSince : session.stateSince);
                 return (
-                  <li key={session.id} className="cp-list__entry">
+                  <li
+                    key={session.id} className="cp-list__entry" draggable={sorting} data-carried={carried?.id === session.id || undefined}
+                    onDragStart={sorting ? carry('session', session.id) : undefined} onDragEnd={sorting ? endCarry : undefined}
+                  >
                     <button
                       type="button" className="cp-list__item" data-status={status ?? 'idle'} data-active={session.id === selectedId} aria-current={openIds.includes(session.id)}
                       title={slim ? undefined : words.open} aria-label={slim ? session.name : undefined}
@@ -205,7 +264,15 @@ export function SessionList() {
             </ul>
           </section>
         ))}
-        {groups.length === 0 && !slim && <p className="cp-list__empty">{wide ? words.empty : words.emptyBelow}</p>}
+        {sorting && !slim && (
+          <button
+            type="button" className="cp-list__add-section" data-drop={over === 'section-end' ? 'section' : undefined} onClick={newSection}
+            onDragOver={(event) => { if (carried?.kind !== 'section') return; event.preventDefault(); setOver('section-end'); }}
+            onDragLeave={() => { if (over === 'section-end') setOver(null); }}
+            onDrop={(event) => { if (carried?.kind !== 'section') return; event.preventDefault(); saveSections(moveSection(sections, carried.id, null)); endCarry(); }}
+          ><PlusIcon />{words.addSection}</button>
+        )}
+        {groups.length === 0 && !slim && !sorting && <p className="cp-list__empty">{wide ? words.empty : words.emptyBelow}</p>}
       </div>
       {peek && peeked && <Peek session={peeked} seen={seen} now={now} x={peek.x} y={peek.y} />}
       <button
@@ -251,7 +318,7 @@ function Peek({ session, seen, now, x, y }: { session: SessionInfo; seen: SeenSe
 }
 
 /** How the list is grouped, behind a filter button: by state or by project, and whether it shows the sub-agents. */
-function GroupingMenu({ grouping, onPick, agentsShown, onToggleAgents }: { grouping: ListGrouping; onPick: (grouping: ListGrouping) => void; agentsShown: boolean; onToggleAgents: () => void }) {
+function GroupingMenu({ grouping, onPick, agentsShown, onToggleAgents, onNewSection }: { grouping: ListGrouping; onPick: (grouping: ListGrouping) => void; agentsShown: boolean; onToggleAgents: () => void; onNewSection: () => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -269,9 +336,14 @@ function GroupingMenu({ grouping, onPick, agentsShown, onToggleAgents }: { group
         <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={words.groupBy}>
           {LIST_GROUPINGS.map((each) => (
             <button key={each} type="button" role="menuitemradio" aria-checked={grouping === each} onClick={() => { onPick(each); close(); }}>
-              <span className="cp-list__check">{grouping === each && <CheckIcon />}</span>{words.groupByTitle(words.groupings[each])}
+              <span className="cp-list__check">{grouping === each && <CheckIcon />}</span>{words.groupingItems[each]}
             </button>
           ))}
+          {grouping === 'sections' && (
+            <button type="button" role="menuitem" onClick={() => { onNewSection(); close(); }}>
+              <span className="cp-list__check"><PlusIcon /></span>{words.newSection}
+            </button>
+          )}
           <hr className="cp-list__menu-line" />
           <button type="button" role="menuitemcheckbox" aria-checked={agentsShown} onClick={() => { onToggleAgents(); close(); }}>
             <span className="cp-list__check">{agentsShown && <CheckIcon />}</span>{words.showAgents}
@@ -279,5 +351,51 @@ function GroupingMenu({ grouping, onPick, agentsShown, onToggleAgents }: { group
         </div>
       )}
     </div>
+  );
+}
+
+function SectionTitle({ group, title, hint, folded, onFold, renaming, onStartRename, onRename, onCancelRename, onRemove, onCarry, onCarryEnd, carried }: {
+  group: ListGroup; title: string; hint: string | number; folded: boolean; onFold: () => void; renaming: boolean; onStartRename: () => void;
+  onRename: (name: string) => void; onCancelRename: () => void; onRemove: () => void; onCarry: (event: DragEvent<HTMLElement>) => void; onCarryEnd: () => void; carried: boolean;
+}) {
+  const words = t.session.list;
+  const box = useRef<HTMLHeadingElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(open, box, close);
+  useMenuBelow(open, button, menu);
+  if (renaming) {
+    return (
+      <h2 className="cp-list__title" ref={box}>
+        <input
+          className="cp-list__rename" defaultValue={title} maxLength={40} aria-label={words.sectionName} autoFocus onFocus={(event) => event.currentTarget.select()}
+          onKeyDown={(event) => { if (event.key === 'Enter') onRename(event.currentTarget.value); if (event.key === 'Escape') { event.stopPropagation(); onCancelRename(); } }}
+          onBlur={(event) => onRename(event.currentTarget.value)}
+        />
+      </h2>
+    );
+  }
+  return (
+    <h2 className="cp-list__title" ref={box} draggable onDragStart={onCarry} onDragEnd={onCarryEnd} data-carried={carried || undefined}>
+      <button
+        type="button" aria-expanded={!folded} aria-controls={`list-${group.key}`} title={words.sectionTitle(title)} onClick={onFold}
+        onDoubleClick={(event) => { event.preventDefault(); onStartRename(); }}
+      >
+        <ChevronDownIcon /> <span>{title}</span>
+        <span className="cp-list__hint">{hint}</span>
+        {group.waiting > 0 && <span className="cp-list__waiting" title={words.waitingCount(group.waiting)}>{group.waiting}</span>}
+      </button>
+      <button ref={button} type="button" className="cp-list__add" aria-label={words.sectionMenu(title)} title={words.sectionMenu(title)} aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen(!open)}>
+        <MoreIcon />
+      </button>
+      {open && (
+        <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={words.sectionMenu(title)}>
+          <button type="button" role="menuitem" onClick={() => { close(); onStartRename(); }}>{words.renameSection}</button>
+          <button type="button" role="menuitem" data-variant="danger" onClick={() => { close(); onRemove(); }}>{words.removeSection}</button>
+        </div>
+      )}
+    </h2>
   );
 }

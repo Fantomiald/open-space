@@ -19,7 +19,7 @@ const RFC = {
 const subscription: PushSubscription = { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', p256dh: RFC.uaPublic, auth: RFC.auth };
 
 const folder = mkdtempSync(path.join(os.tmpdir(), 'office-push-'));
-after(() => rmSync(folder, { recursive: true, force: true }));
+after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 10 }));
 const keysFile = path.join(folder, 'push-vapid.json');
 
 const ask = (prompt: Partial<PermissionPrompt> = {}): PermissionPrompt => ({ requestId: 'r1', who: 'chef', tool: 'Bash', detail: 'npm test', canAlways: true, ...prompt });

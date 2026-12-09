@@ -1,5 +1,12 @@
 # Versions
 
+## 1.44.1
+
+- Liste des sessions: un groupement « Mes sections » avec tes propres sections. Tu les crées, les renommes d'un double-clic et glisses les sessions et les sections où tu veux. L'état d'une session ne change pas.
+- Dans une conversation, « range-la dans À MEP » la déplace dans cette section. Une section n'est créée que si tu demandes une nouvelle.
+- Citer quelqu'un avec @ ne décale plus le curseur dans la saisie.
+- La fenêtre « Quoi de neuf » présente la 1.44, et les tests passent sous Windows.
+
 ## 1.44.0
 
 - Automates: chaque déclencheur peut choisir l'effort de ses runs (low à max), à côté du modèle. Merci JB.

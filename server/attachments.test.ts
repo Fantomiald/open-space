@@ -9,7 +9,7 @@ import { UPLOAD_PATTERN } from './uploads.ts';
 
 const base = mkdtempSync(path.join(os.tmpdir(), 'office-attachments-'));
 const named = async (logs: string) => (await namedInLogs(logs, [ATTACHMENT_PATTERN]))[0];
-after(() => rmSync(base, { recursive: true, force: true }));
+after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
 
 describe('attachments', () => {
   it('keeps a copy of a file a session sent, named by its content, once', async () => {

@@ -6,7 +6,7 @@ import { after, describe, it } from 'node:test';
 import { agentLaunch, importConversation, lastUse, lastExchanges, listConversations, projectFolder, searchConversations } from './conversations.ts';
 
 const home = mkdtempSync(path.join(os.tmpdir(), 'office-conversations-'));
-after(() => rmSync(home, { recursive: true, force: true }));
+after(() => rmSync(home, { recursive: true, force: true, maxRetries: 10 }));
 const cwd = '/Users/me/code/my_app';
 const A = '0552561c-ed98-44d9-97f9-e8b3abc2bf14';
 const B = 'c0e9b38f-6acd-4694-a6dd-7a19abdba4f6';

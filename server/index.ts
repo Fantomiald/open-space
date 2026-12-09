@@ -760,6 +760,7 @@ const mcpApi: OpenSpaceApi = {
     await applyPreferences(parsePreferences(allowed));
   },
   saveDashboards: (dashboards) => applyPreferences({ dashboards }),
+  saveListSections: (listSections) => applyPreferences({ listSections }),
   callerFolder: (caller) => ('session' in caller ? sessions.folderOf(caller.session) ?? null : null),
   sessions: () => sessions.list(),
   lastWords: (sessionId) => sessions.lastSaid(sessionId),

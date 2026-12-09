@@ -6,7 +6,7 @@ import { after, describe, it } from 'node:test';
 import { createTranscriber, findBinary, VoiceUnavailable } from './voice.ts';
 
 const base = mkdtempSync(path.join(os.tmpdir(), 'voice-'));
-after(() => rmSync(base, { recursive: true, force: true }));
+after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
 
 const script = (name: string, body: string) => {
   const file = path.join(base, name);

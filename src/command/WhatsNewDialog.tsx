@@ -3,7 +3,7 @@ import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useSessions } from '../state/sessions.ts';
 import { releaseToShow, type Release } from '../state/whats-new.ts';
-import { AgentIcon, CloseIcon, ColumnsIcon, ExternalLinkIcon, PaletteIcon, SparklesIcon, PhoneIcon } from './Icons.tsx';
+import { AutomatonIcon, CloseIcon, ExternalLinkIcon, FolderIcon, GaugeIcon, MessageIcon, SparklesIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
 import { type Art, ShowcaseArt } from './ShowcaseArt.tsx';
@@ -18,11 +18,11 @@ interface Item { id: string; icon: ComponentType; action?: Action }
 
 /** Each release's drawing and its points, in the order told; their words are in i18n (`showcase.whatsNew.releases`). */
 const LOOKS: Record<Release, { art: Art; items: readonly Item[] }> = {
-  '1.43': {
+  '1.44': {
     art: 'parallel',
     items: [
-      { id: 'themes', icon: PaletteIcon, action: 'look' }, { id: 'resize', icon: ColumnsIcon },
-      { id: 'agents', icon: AgentIcon }, { id: 'phone', icon: PhoneIcon },
+      { id: 'sections', icon: FolderIcon }, { id: 'move', icon: MessageIcon },
+      { id: 'effort', icon: GaugeIcon, action: 'automata' }, { id: 'tune', icon: AutomatonIcon },
     ],
   },
 };

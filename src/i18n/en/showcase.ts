@@ -69,14 +69,15 @@ export const showcase: Dictionary['showcase'] = {
     reopen: 'See what’s new',
     tour: 'Take the tour again',
     releases: {
-      '1.43': {
-        title: 'A new look, made to measure',
+      '1.44': {
+        title: 'Your sessions, sorted your way',
         items: {
-          themes: { title: 'Terminal themes', text: 'Dracula, Tokyo Night, Catppuccin, One Dark Pro, Night Owl and other well-known themes colour the windows and the thread. The font and the Claude Code style thread are set apart.' },
-          resize: { title: 'Everything resizes', text: 'Drag the edge of the session list, or the split between the conversation and the browser. The size is kept, and the list folds if you make it too narrow.' },
-          agents: { title: 'Sub-agents grouped', text: 'A session’s sub-agents sit under it with what each one is doing, and the list menu can hide them.' },
-          phone: { title: 'Full screen on the phone', text: 'Windows fill the screen with the close button top right, the keyboard no longer opens on its own, and messages show at the top, gone with a tap.' },
+          sections: { title: 'Your own sections', text: 'Group the list by “My sections”: make them, rename them with a double click, and drag sessions and sections where you want.' },
+          move: { title: 'Sorted by asking', text: 'Say “move it to Release” in a conversation and it goes into that section.' },
+          effort: { title: 'Automaton effort', text: 'Each trigger picks the effort of its runs, from low to max, next to the model.' },
+          tune: { title: 'Model and effort per run', text: 'A coordinating automaton starts one of its automatons on the model and effort it wants, for that run only.' },
         },
+        thanks: 'Thanks JB for the automatons’ effort and model.',
       },
     },
     actions: { automata: 'Open automatons', mods: 'See my mods', settings: 'Open the setting', tour: 'Take the tour', dashboards: 'Open dashboards', keys: 'Open keys', accounts: 'Open accounts', devices: 'Link a phone', shortcuts: 'Open shortcuts', look: 'Pick a theme' },

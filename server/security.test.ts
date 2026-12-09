@@ -55,7 +55,7 @@ describe('secret and cookie', () => {
     const replaced = readOrCreateSecret(file);
     assert.notEqual(replaced, 'short');
     assert.equal(readFileSync(file, 'utf8').trim(), replaced);
-    rmSync(folder, { recursive: true, force: true });
+    rmSync(folder, { recursive: true, force: true, maxRetries: 10 });
   });
 
   it('reads one cookie out of a Cookie header', () => {

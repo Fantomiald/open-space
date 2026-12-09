@@ -87,7 +87,7 @@ before(() => {
   mkdirSync(path.join(root, 'project-a'), { recursive: true });
   mkdirSync(path.join(root, 'project-b'));
 });
-after(() => rmSync(base, { recursive: true, force: true }));
+after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
 
 function setup(overrides: Partial<Config> = {}, dataDir = path.join(base, `data-${++counter}`), now?: () => number, home?: string, probeCatalog?: CatalogProbe, deps: Partial<SessionManagerDeps> = {}) {
   const processes: FakeProcess[] = [];

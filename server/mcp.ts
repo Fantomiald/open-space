@@ -21,6 +21,7 @@ import type { AgentRole } from '../shared/automata.ts';
 import { MAX_MOD_REQUEST, type ModInfo } from '../shared/mods.ts';
 import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-grid.ts';
 import { DASHBOARD_COLUMNS, DASHBOARD_ROW, MAX_DASHBOARD_NAME, MAX_DASHBOARDS, type Dashboard } from '../shared/dashboards.ts';
+import { addSection, MAX_SECTIONS, NO_SECTIONS, placeSession, sectionName, type ListSections } from '../shared/list-sections.ts';
 import { MCP_SERVER_NAME, parseRunTune, SWITCH_BROWSER, type RunTune, type Trigger, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
 import { MAX_PENDING } from '../shared/pending.ts';
@@ -129,6 +130,7 @@ export interface OpenSpaceApi {
   editMod: (id: string, request: string) => Promise<{ sessionId: string } | null>;
   /** keeps these dashboards of mods (Preferences.dashboards), every page shown them at once */
   saveDashboards: (dashboards: Dashboard[]) => Promise<void>;
+  saveListSections: (sections: ListSections) => Promise<void>;
   /** puts the mod's folder in the Trash; false when there is no such mod */
   deleteMod: (id: string) => Promise<boolean>;
   /** sends a file of an allowed folder to a bot's chat */
@@ -232,6 +234,12 @@ export const TOOLS: Tool[] = [
   { name: 'set_remote', for: FOLLOWERS, description: 'Turns Remote Control on or off for a session, to follow and answer it from the Claude app of the phone.', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' }, enabled: { type: 'boolean' } }, required: ['sessionId', 'enabled'] }, annotations: write },
   // what a session does to itself only, nothing of the user's: read-only to Claude Code, so that a run in plan mode may too
   { name: 'rename_session', for: ['session'], description: 'Renames your own session in Open Space: a short name for what you work on, e.g. a ticket\'s key.', inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] }, annotations: read },
+  {
+    name: 'move_to_section',
+    description: 'Moves a session into one of the user\'s own sections of Open Space\'s session list ("My sections" grouping), e.g. "move it to À MEP". The section is matched by name, case and accents aside; with no match nothing moves and the answer lists the sections there are: pick the one the user meant (a typo, another wording) and call again, or ask them. Make a new section (create: true) only when the user asks for a new one in so many words. section "" sends it back to "To sort". From a session, sessionId left out moves your own.',
+    inputSchema: { type: 'object', properties: { section: { type: 'string', description: 'The section\'s name, as the user\'s list has it; "" for To sort' }, create: { type: 'boolean', description: 'Make the section when none has that name: only when the user asked for a new section' }, sessionId: { type: 'string', description: 'The session to move (list_sessions); left out, your own' } }, required: ['section'] },
+    annotations: read,
+  },
   {
     name: 'set_pending', for: ['session'],
     description: 'Sets what only the user can still settle for your task, replacing the previous list: a key or an access to give, a step to do by hand, a decision to make. Not the state of git (Open Space reads it itself), not what you could do next, not suggestions: when in doubt, leave it out. Call it with an empty list once all is settled. One short line per item.',
@@ -452,6 +460,24 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const quiet = args.quiet === true;
       api.finish(caller.session, quiet);
       return text(quiet ? st.triggers.mcp.finishingQuietly : st.triggers.mcp.finishing);
+    }
+    case 'move_to_section': {
+      const target = sessionId || ('session' in caller ? caller.session : '');
+      if (!target || !api.sessions().some((each) => each.id === target)) return failure(st.triggers.mcp.noSession(target));
+      if (typeof args.section !== 'string') return failure(st.triggers.mcp.noSection);
+      const current = api.settings().listSections ?? NO_SECTIONS;
+      const wanted = sectionName(args.section);
+      const fold = (name: string) => name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+      let sections = current;
+      let section = wanted ? current.sections.find((each) => fold(each.name) === fold(wanted)) : undefined;
+      if (wanted && !section) {
+        if (args.create !== true) return failure(st.triggers.mcp.noSuchSection(wanted, current.sections.map((each) => each.name)));
+        if (current.sections.length >= MAX_SECTIONS) return failure(st.triggers.mcp.tooManySections(MAX_SECTIONS));
+        sections = addSection(current, randomBytes(4).toString('hex'), wanted);
+        section = sections.sections.at(-1);
+      }
+      await api.saveListSections(placeSession(sections, target, section?.id ?? null));
+      return text({ movedTo: section?.name ?? 'To sort', sections: sections.sections.map((each) => each.name) });
     }
     case SWITCH_BROWSER: {
       if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));
