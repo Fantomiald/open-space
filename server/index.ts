@@ -724,7 +724,7 @@ const mcpApi: OpenSpaceApi = {
     // an agent never sets bypassPermissions or dontAsk: parseTriggerInput only knows the modes Open Space offers
     return triggers.save(id, parsed.input);
   },
-  runTrigger: (id) => triggers.fire(id, 'agent'),
+  runTrigger: (id, tune) => triggers.fire(id, 'agent', null, tune),
   deleteTrigger: async (id) => {
     if (!triggers.get(id)) return false;
     await triggers.remove(id);
