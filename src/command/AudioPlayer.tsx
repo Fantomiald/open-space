@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type CSSProperties } from 'react';
 import { t } from '../i18n/index.ts';
 import { formatSize } from '../lib/format.ts';
 import { DownloadIcon, PauseIcon, PlayIcon } from './Icons.tsx';
@@ -42,6 +42,7 @@ export function AudioPlayer({ src, download, title, size }: { src: string; downl
         <span className="cp-audio__title">{title}</span>
         <input
           type="range" className="cp-audio__seek" min={0} max={duration} step={0.1} value={Math.min(time, duration)} disabled={!duration} aria-label={words.seek}
+          style={{ '--played': `${duration ? (Math.min(time, duration) / duration) * 100 : 0}%` } as CSSProperties}
           onChange={(event) => { const element = audio.current; if (element) { element.currentTime = Number(event.target.value); setTime(element.currentTime); } }}
         />
         <span className="cp-audio__time">{failed ? words.unplayable : `${clock(time)} / ${duration ? clock(duration) : '-'} · ${formatSize(size)}`}</span>

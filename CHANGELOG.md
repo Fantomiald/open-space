@@ -1,5 +1,12 @@
 # Versions
 
+## 1.44.2
+
+- Fichiers dans le fil: une carte de largeur fixe avec une icône colorée par type (document, tableur, archive), le nom sur deux lignes au plus et le type avec la taille dessous, au lieu d'un nom étiré sur toute la largeur.
+- Images, vidéos, sons et pages envoyés ont tous la même largeur maximale et ne débordent plus d'une conversation étroite. Plusieurs images s'affichent en vignettes.
+- Une vidéo verticale garde sa forme, sans bandes noires. La barre d'un son se remplit pendant la lecture.
+- L'aperçu d'une page tient en entier dans sa carte, même dans une fenêtre étroite.
+
 ## 1.44.1
 
 - Liste des sessions: un groupement « Mes sections » avec tes propres sections. Tu les crées, les renommes d'un double-clic et glisses les sessions et les sections où tu veux. L'état d'une session ne change pas.
