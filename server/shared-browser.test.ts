@@ -365,6 +365,6 @@ describe('the sites left to clear', () => {
     assert.deepEqual(await readSites(file), ['staging.example.org', 'app.example.com']);
     writeFileSync(file, '{not json');
     assert.deepEqual(await readSites(file), []);
-    rmSync(folder, { recursive: true, force: true });
+    rmSync(folder, { recursive: true, force: true, maxRetries: 10 });
   });
 });

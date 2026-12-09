@@ -137,7 +137,7 @@ after(() => {
   server.closeAllConnections();
   hooksServer.close();
   modsServer.close();
-  rmSync(base, { recursive: true, force: true });
+  rmSync(base, { recursive: true, force: true, maxRetries: 10 });
 });
 
 describe('HTTP requests', () => {
@@ -453,7 +453,7 @@ describe('a phone linked under the Tailscale name', () => {
   after(() => {
     phoneServer.close();
     phoneServer.closeAllConnections();
-    rmSync(phoneBase, { recursive: true, force: true });
+    rmSync(phoneBase, { recursive: true, force: true, maxRetries: 10 });
   });
 
   it('links through /link once the desktop says yes, and lets its WebSocket in with a fresh proof only', async () => {

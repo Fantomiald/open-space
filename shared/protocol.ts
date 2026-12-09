@@ -2,6 +2,7 @@
 // Everything goes through one JSON WebSocket. Erasable syntax only: Node reads this file as is
 // (no compilation step), and so does Vite.
 import type { Dashboard } from './dashboards.ts';
+import type { ListSections } from './list-sections.ts';
 import type { AgentRole, AutomataState } from './automata.ts';
 import type { RunEnd, TriggerInput, TriggerRestrict, TriggersState, TriggerTag } from './triggers.ts';
 import type { KeysCard, KeysState, SecretEntry, VaultScope } from './secrets.ts';
@@ -683,6 +684,8 @@ export interface Preferences {
   defaultAccount: string;
   /** the dashboards of mods (shared/dashboards.ts); absent until the first one is made */
   dashboards?: Dashboard[];
+  /** the user's own sections of the session list (shared/list-sections.ts); absent until the first one is made */
+  listSections?: ListSections;
   automataPaused: boolean;
   runPermissionMinutes: number;
   /** the keyboard shortcuts the user changed, by action (shared/shortcuts.ts); absent or left out: the defaults */

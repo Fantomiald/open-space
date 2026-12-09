@@ -6,7 +6,7 @@ import { after, describe, it } from 'node:test';
 import { DEFAULT_PREFERENCES, Settings, parsePreferences } from './settings.ts';
 
 const folder = mkdtempSync(path.join(os.tmpdir(), 'office-settings-'));
-after(() => rmSync(folder, { recursive: true, force: true }));
+after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 10 }));
 
 describe('settings', () => {
   it('keeps only what is valid from the page: absolute folders, known modes, a short note', () => {

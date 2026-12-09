@@ -26,7 +26,7 @@ describe('a session’s file explorer', () => {
     symlinkSync(path.join(base, 'outside'), path.join(root, 'leak'));
     symlinkSync(path.join(root, 'src'), path.join(root, 'sources'));
   });
-  after(() => rmSync(base, { recursive: true, force: true }));
+  after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
 
   it('lists folders first, then files in a person’s order, without .git or links leading out', async () => {
     assert.deepEqual(await listFolder(root, ''), [

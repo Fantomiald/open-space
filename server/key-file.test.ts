@@ -9,7 +9,7 @@ import { KeyFile } from './key-file.ts';
 
 let base: string;
 before(() => { base = mkdtempSync(path.join(os.tmpdir(), 'office-key-file-')); });
-after(() => rmSync(base, { recursive: true, force: true }));
+after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
 
 describe('the keys a trigger hands its runs', () => {
   it('keeps them in a file only the user reads, and gives back their names for the page', () => {

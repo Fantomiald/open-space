@@ -12,7 +12,7 @@ import {
 } from './worktrees.ts';
 
 const scratch = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'os-worktrees-')));
-after(() => rmSync(scratch, { recursive: true, force: true }));
+after(() => rmSync(scratch, { recursive: true, force: true, maxRetries: 10 }));
 
 const IDENTITY = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com'];
 const sh = (cwd: string, ...args: string[]) => execFileSync('git', [...IDENTITY, ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });

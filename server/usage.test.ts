@@ -7,7 +7,7 @@ import { costOf, dayOf, type CostReport, type Tokens } from '../shared/usage.ts'
 import { UsageLedger } from './usage.ts';
 
 const base = mkdtempSync(path.join(os.tmpdir(), 'office-usage-'));
-after(() => rmSync(base, { recursive: true, force: true }));
+after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
 
 const NOW = new Date(2026, 9, 20, 15, 0, 0).getTime();
 const at = (hours: number, minutes = 0) => new Date(2026, 9, 20, hours, minutes, 5).toISOString();

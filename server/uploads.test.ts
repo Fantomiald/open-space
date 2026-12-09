@@ -7,7 +7,7 @@ import { namedInLogs } from './attachments.ts';
 import { saveUpload, sweepUploads, UPLOAD_GRACE_MS, UPLOAD_PATTERN, uploadName, uploadPath } from './uploads.ts';
 
 const base = mkdtempSync(path.join(os.tmpdir(), 'office-uploads-'));
-after(() => rmSync(base, { recursive: true, force: true }));
+after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
 
 describe('uploads', () => {
   it('keeps a file under its own name, made safe, in a folder named by its content', () => {

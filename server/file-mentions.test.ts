@@ -37,7 +37,7 @@ describe('the paths "@" offers', () => {
     write(path.join(plain, 'node_modules', 'pkg', 'index.js'));
     write(path.join(plain, '.git', 'HEAD'));
   });
-  after(() => rmSync(base, { recursive: true, force: true }));
+  after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
 
   it('takes git’s list in a repository: tracked and new files, their folders, without what is ignored or node_modules', async () => {
     const listed = sorted(await listPaths(repo));

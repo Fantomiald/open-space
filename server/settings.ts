@@ -12,6 +12,7 @@ import { hooksAddressOf } from '../shared/triggers.ts';
 import { NOTE_NAME } from '../shared/journal.ts';
 import { parseClaudeSettings } from '../shared/claude-settings.ts';
 import { parseDashboards } from '../shared/dashboards.ts';
+import { parseListSections } from '../shared/list-sections.ts';
 import { CACHE_PREFERENCES } from '../shared/cache.ts';
 import { parseShortcuts } from '../shared/shortcuts.ts';
 import { DEFAULT_DEVICE_PERMISSIONS, parseDevicePermissions } from '../shared/devices.ts';
@@ -102,6 +103,8 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (isPushDetail(raw.pushDetail)) found.pushDetail = raw.pushDetail;
   const dashboards = parseDashboards(raw.dashboards);
   if (dashboards) found.dashboards = dashboards;
+  const listSections = parseListSections(raw.listSections);
+  if (listSections) found.listSections = listSections;
   if (raw.shortcuts !== undefined) found.shortcuts = parseShortcuts(raw.shortcuts);
   if (Array.isArray(raw.roots)) found.roots = [...new Set(asArray(raw.roots).filter((root): root is string => typeof root === 'string' && isFullPath(root)).map((root) => path.resolve(expandHomePath(root, home))))].slice(0, MAX_ROOTS);
   if (typeof raw.defaultFolder === 'string' && (raw.defaultFolder === '' || path.isAbsolute(raw.defaultFolder))) found.defaultFolder = raw.defaultFolder && path.resolve(raw.defaultFolder);

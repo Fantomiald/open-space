@@ -20,7 +20,7 @@ describe('SessionLog', () => {
     const lines = readFileSync(path.join(folder, 's.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
     assert.deepEqual(lines.map((line) => line.ev.text), ['kept']);
     assert.equal(lines[0].seq, 2);
-    rmSync(base, { recursive: true, force: true });
+    rmSync(base, { recursive: true, force: true, maxRetries: 10 });
   });
 
   it('loads only the last events of a long file, with the last seq', async () => {
@@ -35,7 +35,7 @@ describe('SessionLog', () => {
     assert.equal(events[0].seq, total - MEMORY_LIMIT + 1);
     assert.equal(log.lastSeq, total);
     assert.ok(truncated);
-    rmSync(base, { recursive: true, force: true });
+    rmSync(base, { recursive: true, force: true, maxRetries: 10 });
   });
 
   it('once released keeps only what people said in memory, and reads the rest again from the file when asked', async () => {
@@ -56,7 +56,7 @@ describe('SessionLog', () => {
     assert.equal(truncated, false);
     assert.equal(log.lastSeq, 4);
     await log.close();
-    rmSync(base, { recursive: true, force: true });
+    rmSync(base, { recursive: true, force: true, maxRetries: 10 });
   });
 
   it('keeps in memory on release what is not written yet', async () => {
@@ -67,6 +67,6 @@ describe('SessionLog', () => {
     assert.deepEqual(log.inMemory.map((event) => event.seq), [1]);
     assert.deepEqual((await log.read(0)).events.map((event) => event.seq), [1]);
     await log.close();
-    rmSync(base, { recursive: true, force: true });
+    rmSync(base, { recursive: true, force: true, maxRetries: 10 });
   });
 });

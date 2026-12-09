@@ -8,7 +8,7 @@ import { parseLook } from '../shared/look.ts';
 import { Crew } from './crew.ts';
 
 const folder = mkdtempSync(path.join(os.tmpdir(), 'office-crew-'));
-after(() => rmSync(folder, { recursive: true, force: true }));
+after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 10 }));
 
 describe('crew', () => {
   it('names a new session after someone of the crew without one, at random, and nobody once all are taken', async () => {

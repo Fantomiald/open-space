@@ -49,7 +49,7 @@ export const PERMISSION_MESSAGES = {
  * the window style, the thread's font and look), nothing of the room (a phone does not show it), nothing a session runs with, nothing of access, trust,
  * keys, network or alerts. A message carrying any other is refused whole.
  */
-export const DEVICE_PREFERENCES = ['timeFormat', 'timestamps', 'turnDuration', 'detailedActions', 'windowStyle', 'threadFont', 'terminalThread'] as const satisfies readonly (keyof Preferences)[];
+export const DEVICE_PREFERENCES = ['timeFormat', 'timestamps', 'turnDuration', 'detailedActions', 'windowStyle', 'threadFont', 'terminalThread', 'listSections'] as const satisfies readonly (keyof Preferences)[];
 /** With the notes, the star of a note (kept in the settings) goes with them. */
 const NOTES_PREFERENCES = ['favoriteNotes'] as const satisfies readonly (keyof Preferences)[];
 

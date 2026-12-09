@@ -37,6 +37,8 @@ interface Suggestion { key: string; label: string; aside?: string; hint?: string
  * The sessions whose name or one of its tags starts with what follows the "@", then those whose name or tag holds it,
  * accents and case aside: one line each, its name then its tags. Completing writes the one typed: a tag when only it fits.
  */
+const MIRRORED = ['font-family', 'font-size', 'font-weight', 'font-style', 'letter-spacing', 'word-spacing', 'line-height', 'text-indent', 'tab-size', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width', 'box-sizing'];
+
 function mentionSuggestions(people: readonly Mentionable[], typed: string): Suggestion[] {
   const word = foldQuery(typed);
   const line = (person: Mentionable, test: (folded: string) => boolean): Suggestion | null => {
@@ -134,6 +136,24 @@ export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function Comm
   const marks = useMemo(() => (shellMode || !people?.length ? [] : findMentions(value, mentionNames(people.map((person) => person.session)))), [value, people, shellMode]);
   const overlay = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { if (overlay.current && area.current) overlay.current.scrollTop = area.current.scrollTop; });
+  const marked = marks.length > 0;
+  useLayoutEffect(() => {
+    const copy = overlay.current, source = area.current;
+    if (!marked || !copy || !source) return;
+    const match = () => {
+      const look = getComputedStyle(source);
+      for (const property of MIRRORED) copy.style.setProperty(property, look.getPropertyValue(property));
+      const box = source.getBoundingClientRect(), frame = copy.parentElement!.getBoundingClientRect();
+      copy.style.setProperty('left', `${box.left - frame.left - copy.parentElement!.clientLeft}px`);
+      copy.style.setProperty('top', `${box.top - frame.top - copy.parentElement!.clientTop}px`);
+      copy.style.setProperty('width', `${box.width}px`);
+      copy.style.setProperty('height', `${box.height}px`);
+    };
+    match();
+    const observer = new ResizeObserver(match);
+    observer.observe(source);
+    return () => observer.disconnect();
+  }, [marked]);
   const listId = `${id}-commands`;
   // in the top layer, as wide as the field: out of the clipping of the launcher and the detail, never cut off
   usePanelAbove(!!current, field, list, true);

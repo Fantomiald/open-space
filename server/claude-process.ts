@@ -188,7 +188,7 @@ export interface LaunchOptions {
  * pull requests it opens (watching them reads them through gh or gt, for a forge the user turned on): never a permission
  * prompt for that (server/mcp.ts).
  */
-const SESSION_TOOLS = ['set_pending', 'link_pull_request', 'watch_pull_request', 'unwatch_pull_request'].map((tool) => `mcp__${MCP_SERVER_NAME}__${tool}`);
+const SESSION_TOOLS = ['set_pending', 'move_to_section', 'link_pull_request', 'watch_pull_request', 'unwatch_pull_request'].map((tool) => `mcp__${MCP_SERVER_NAME}__${tool}`);
 /** What a trigger's run does to its own session without asking: name itself, say it is done, and the above. */
 const RUN_TOOLS = [...['rename_session', 'finish_run'].map((tool) => `mcp__${MCP_SERVER_NAME}__${tool}`), ...SESSION_TOOLS];
 
