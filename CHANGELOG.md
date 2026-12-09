@@ -7,6 +7,7 @@
 - Mode focus: le lanceur Nouvelle conversation rangé parmi les fenêtres n'a plus de coins arrondis.
 - La pastille du compte est centrée dans son bouton rond.
 - Fil façon Claude Code: un espace entre les images ou fichiers joints et le texte du message, alignés à gauche.
+- Réglages > Clés: les noms tiennent sur une ligne (le nom complet au survol s'il est coupé), Remplacer et Supprimer deviennent un crayon et une croix.
 
 ## 1.43.0
 
