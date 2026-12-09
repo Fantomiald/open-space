@@ -17,7 +17,7 @@ import { Copyable } from './Copyable.tsx';
 import { Feed } from './Feed.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
 import {
-  AutomatonIcon, BrandIcon, ChevronDownIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GlobeIcon, InstructionsOffIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PauseIcon, PhoneIcon, PlanIcon, PlayIcon,
+  AutomatonIcon, BrandIcon, ChevronDownIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GlobeIcon, InstructionsOffIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PauseIcon, PhoneIcon, PlanIcon, PlayIcon, SkillOffIcon,
   ItsMeIcon, PluginOffIcon, PlusIcon, PowerIcon, RefreshIcon, RemoveIcon, RulesIcon, ServerOffIcon, SparklesIcon, StopIcon, TagIcon, TimerIcon, TuneIcon, WebhookIcon, WorkflowIcon,
 } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
@@ -410,6 +410,9 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
             </Row>
             <Row id="trigger-claude-md-off" wide icon={<InstructionsOffIcon />} title={fields.claudeMdOff} hint={fields.claudeMdOffHint}>
               <LinesField value={draft.restrict.claudeMd} label={fields.claudeMdOff} placeholder="/path/to/CLAUDE.md" onChange={(claudeMd) => restrict({ claudeMd })} />
+            </Row>
+            <Row id="trigger-skills-off" wide icon={<SkillOffIcon />} title={fields.skillsOff} hint={fields.skillsOffHint}>
+              <LinesField value={draft.restrict.skills} label={fields.skillsOff} placeholder="deploy" onChange={(skills) => restrict({ skills })} />
             </Row>
             <Row id="trigger-memory-off" icon={<MemoryOffIcon />} title={fields.memoryOff} hint={fields.memoryOffHint}>
               <Switch checked={draft.restrict.autoMemoryOff} label={fields.memoryOff} onChange={(autoMemoryOff) => restrict({ autoMemoryOff })} />

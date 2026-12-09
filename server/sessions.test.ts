@@ -534,11 +534,11 @@ describe('the user’s own Chrome', () => {
 
   it('a trigger\'s run starts without what its trigger restricts, after a restart and in a duplicate too', async () => {
     const dataDir = path.join(base, `data-restrict-${++counter}`);
-    const restrict = { plugins: ['*'], mcpServers: ['github'], claudeMd: ['/tmp/work/CLAUDE.md'], autoMemoryOff: true };
+    const restrict = { plugins: ['*'], mcpServers: ['github'], claudeMd: ['/tmp/work/CLAUDE.md'], skills: ['deploy'], autoMemoryOff: true };
     const first = setup({}, dataDir);
     await first.manager.init();
     const { id } = await first.manager.create({ cwd: projectA(), text: 'go' }, { trigger: { id: 't1', name: 'Lean' }, restrict });
-    const plain = await first.manager.create({ cwd: projectA(), text: 'go' }, { trigger: { id: 't2', name: 'Full' }, restrict: { plugins: [], mcpServers: [], claudeMd: [], autoMemoryOff: false } });
+    const plain = await first.manager.create({ cwd: projectA(), text: 'go' }, { trigger: { id: 't2', name: 'Full' }, restrict: { plugins: [], mcpServers: [], claudeMd: [], skills: [], autoMemoryOff: false } });
     assert.deepEqual(first.processes[0].launch.restrict, restrict);
     assert.equal(first.processes[1].launch.restrict, undefined, 'nothing restricted, nothing kept');
     assert.equal(first.find(plain.id).restrict, undefined);
