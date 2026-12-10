@@ -1,5 +1,9 @@
 # Versions
 
+## 1.44.6
+
+- Saisie: taper dans une longue conversation ne recalcule plus le style de toute l'app à chaque touche, la saisie ne rame plus. Merci GC.
+
 ## 1.44.5
 
 - Clés: `os-secret list` montre aussi les clés enregistrées que la session peut demander, et les agents la regardent avant de te demander une clé. Ils ne redemandent plus une clé que tu as déjà gardée.
