@@ -7,6 +7,7 @@ import { MAX_TEXT, type ClientMessage, type ServerMessage } from '../../shared/p
 import { t } from '../i18n/index.ts';
 import { useFiles } from '../state/files.ts';
 import { can } from '../state/scope.ts';
+import { batched } from '../state/batch.ts';
 import { useSessions } from '../state/sessions.ts';
 import { deviceProof } from '../lib/device-key.ts';
 import { keepOffline } from '../lib/offline.ts';
@@ -89,23 +90,48 @@ export function connect() {
     ws.onmessage = (event) => {
       let message: ServerMessage;
       try { message = JSON.parse(String(event.data)) as ServerMessage; } catch { return; }
-      if (message.t === 'hello' && message.build !== 'dev') {
-        // the UI was rebuilt since this tab was opened: reload to get the matching code
-        if (build && build !== message.build) { location.reload(); return; }
-        build = message.build;
-      }
-      // a linked device's page: it may be installed on the phone's home screen and open while the computer is out of reach
-      if (message.t === 'hello' && message.device) keepOffline();
-      if (message.t === 'folder' || message.t === 'file') useFiles.getState().receive(message);
-      else if (message.t === 'terminalTabs' || message.t === 'terminalOutput' || message.t === 'terminalOpened') useTerminals.getState().receive(message);
-      else useSessions.getState().receive(message);
-      // its notifications (lib/push.ts): the subscription its browser holds and the server's kept in step, a tap on one followed
-      if (message.t === 'hello' && message.device?.push) {
-        if (!followingClicks) { followingClicks = true; followNotificationClicks(); }
-        void syncPush(message.device.push.on, send).catch(() => {});
-      }
+      inbox.push(message);
+      if (flushing === undefined) flushing = window.setTimeout(flush, BATCH_MS);
     };
     ws.onclose = () => { void retry(); };
   };
   void open();
+}
+
+/**
+ * The server's messages, applied together at most BATCH_MS after the first: with several sessions at work they come by
+ * dozens a second, and the screen is told once per batch (state/batch.ts) instead of once per message.
+ */
+const BATCH_MS = 50;
+let inbox: ServerMessage[] = [];
+let flushing: number | undefined;
+
+function flush() {
+  flushing = undefined;
+  const messages = inbox;
+  inbox = [];
+  batched(() => {
+    for (const message of messages) {
+      // one that fails does not take the rest of the batch with it: it is reported as before, the others applied
+      try { receive(message); } catch (error) { queueMicrotask(() => { throw error; }); }
+    }
+  });
+}
+
+function receive(message: ServerMessage) {
+  if (message.t === 'hello' && message.build !== 'dev') {
+    // the UI was rebuilt since this tab was opened: reload to get the matching code
+    if (build && build !== message.build) { location.reload(); return; }
+    build = message.build;
+  }
+  // a linked device's page: it may be installed on the phone's home screen and open while the computer is out of reach
+  if (message.t === 'hello' && message.device) keepOffline();
+  if (message.t === 'folder' || message.t === 'file') useFiles.getState().receive(message);
+  else if (message.t === 'terminalTabs' || message.t === 'terminalOutput' || message.t === 'terminalOpened') useTerminals.getState().receive(message);
+  else useSessions.getState().receive(message);
+  // its notifications (lib/push.ts): the subscription its browser holds and the server's kept in step, a tap on one followed
+  if (message.t === 'hello' && message.device?.push) {
+    if (!followingClicks) { followingClicks = true; followNotificationClicks(); }
+    void syncPush(message.device.push.on, send).catch(() => {});
+  }
 }
