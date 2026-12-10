@@ -68,4 +68,4 @@ Une session ou un bot ne peut pas fixer les règles d'un déclencheur (`allowedT
 
 ## Les réglages accessibles par MCP
 
-`language`, `theme`, `pet`, `festivals`, `officeLife`, `notifications`, `autoTag`, `autoTagRule`, `remoteByDefault`, `model`, `effort`, `idleCompact`, `timeFormat`, `timestamps`, `turnDuration`, `detailedActions`, `reduceMotion`, `glassOpacity`, `windowStyle`, `tagColors`, `copyOnSelect`, `autoPip`.
+`language`, `theme`, `pet`, `festivals`, `officeLife`, `notifications`, `autoTag`, `autoTagRule`, `remoteByDefault`, `model`, `effort`, `idleCompact`, `timeFormat`, `timestamps`, `turnDuration`, `detailedActions`, `reduceMotion`, `windowStyle`, `tagColors`, `copyOnSelect`, `autoPip`.

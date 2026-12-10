@@ -85,7 +85,7 @@
    * Chromium drops a live blur for a frame whenever the page repaints (typing, scrolling, a bubble), and panes blink.
    * What opens over the panes (menus, popovers, dialogs) is a denser tint alone.
    */
-  --glass-opacity: 1; /* Preferences.glassOpacity, set by src/design/glass.ts */
+  --glass-opacity: 1;
   --glass-rgb: 16 18 23;
   --glass-dense-rgb: 27 30 37;
   --glass: rgb(var(--glass-rgb) / var(--glass-opacity));
@@ -194,7 +194,7 @@
 }
 
 /* Preferences.windowStyle: the window styles other than the classic one, apart from the room's theme */
-:root[data-window-style='nightowl'] {
+:root[data-window-style='nightowl'], .cp-style-preview[data-window-style='nightowl'] {
   --glass-rgb: 1 22 39;
   --glass-dense-rgb: 16 36 52;
   --menu-solid: rgb(16 36 52);
@@ -231,7 +231,7 @@
   --mark-text: #ecc48d;
 }
 
-:root[data-window-style='onedark'] {
+:root[data-window-style='onedark'], .cp-style-preview[data-window-style='onedark'] {
   --glass-rgb: 40 44 52;
   --glass-dense-rgb: 53 57 64;
   --menu-solid: rgb(53 57 64);
@@ -268,7 +268,7 @@
   --mark-text: #e5c07b;
 }
 
-:root[data-window-style='github'] {
+:root[data-window-style='github'], .cp-style-preview[data-window-style='github'] {
   --glass-rgb: 13 17 23;
   --glass-dense-rgb: 28 31 37;
   --menu-solid: rgb(28 31 37);
@@ -305,7 +305,7 @@
   --mark-text: #d29922;
 }
 
-:root[data-window-style='monokai'] {
+:root[data-window-style='monokai'], .cp-style-preview[data-window-style='monokai'] {
   --glass-rgb: 39 40 34;
   --glass-dense-rgb: 52 53 47;
   --menu-solid: rgb(52 53 47);
@@ -342,7 +342,7 @@
   --mark-text: #e6db74;
 }
 
-:root[data-window-style='hacker'] {
+:root[data-window-style='hacker'], .cp-style-preview[data-window-style='hacker'] {
   --glass-rgb: 6 10 8;
   --glass-dense-rgb: 7 11 9;
   --menu-solid: rgb(9 14 11);
@@ -370,7 +370,7 @@
   --flash: rgb(95 240 143 / 0.14);
 }
 
-:root[data-window-style='terminal'] {
+:root[data-window-style='terminal'], .cp-style-preview[data-window-style='terminal'] {
   --glass-rgb: 20 21 24;
   --glass-dense-rgb: 24 25 29;
   --menu-solid: rgb(28 29 33);
@@ -399,7 +399,7 @@
   --diff-remove-soft: rgb(122 41 54);
 }
 
-:root[data-window-style='catppuccin'] {
+:root[data-window-style='catppuccin'], .cp-style-preview[data-window-style='catppuccin'] {
   --glass-rgb: 30 30 46;
   --glass-dense-rgb: 44 44 59;
   --menu-solid: rgb(44 44 59);
@@ -436,7 +436,7 @@
   --mark-text: #f9e2af;
 }
 
-:root[data-window-style='dracula'] {
+:root[data-window-style='dracula'], .cp-style-preview[data-window-style='dracula'] {
   --glass-rgb: 33 34 44;
   --glass-dense-rgb: 46 47 57;
   --menu-solid: rgb(46 47 57);
@@ -473,7 +473,7 @@
   --mark-text: #f1fa8c;
 }
 
-:root[data-window-style='tokyonight'] {
+:root[data-window-style='tokyonight'], .cp-style-preview[data-window-style='tokyonight'] {
   --glass-rgb: 26 27 38;
   --glass-dense-rgb: 40 41 51;
   --menu-solid: rgb(40 41 51);
@@ -510,7 +510,7 @@
   --mark-text: #e0af68;
 }
 
-:root[data-window-style='nord'] {
+:root[data-window-style='nord'], .cp-style-preview[data-window-style='nord'] {
   --glass-rgb: 46 52 64;
   --glass-dense-rgb: 59 64 75;
   --menu-solid: rgb(59 64 75);
@@ -547,7 +547,7 @@
   --mark-text: #ebcb8b;
 }
 
-:root[data-window-style='gruvbox'] {
+:root[data-window-style='gruvbox'], .cp-style-preview[data-window-style='gruvbox'] {
   --glass-rgb: 29 32 33;
   --glass-dense-rgb: 43 45 46;
   --menu-solid: rgb(43 45 46);
@@ -584,7 +584,7 @@
   --mark-text: #fe8019;
 }
 
-:root[data-window-style='rosepine'] {
+:root[data-window-style='rosepine'], .cp-style-preview[data-window-style='rosepine'] {
   --glass-rgb: 25 23 36;
   --glass-dense-rgb: 39 37 49;
   --menu-solid: rgb(39 37 49);
@@ -621,3 +621,12 @@
   --mark-text: #f6c177;
 }
 
+
+.cp-style-preview[data-window-style='classic'] {
+  --color-bg: #0d0f13;
+  --color-surface: #14171d;
+  --color-border: #252a33;
+  --color-text: #e7e9ec;
+  --color-text-muted: #8a9099;
+  --color-accent: #9aa8ff;
+}

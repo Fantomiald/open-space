@@ -177,7 +177,7 @@ export function SessionList() {
       {wide && <ResizeHandle className="cp-list__resize" label={words.resize} onMove={dragTo} onEnd={endDrag} onReset={resetWidth} />}
       <div className="cp-list__head">
         <h2 className="cp-list__heading">{words.title}</h2>
-        <GroupingMenu grouping={grouping} onPick={groupBy} agentsShown={agentsShown} onToggleAgents={toggleAgents} onNewSection={newSection} />
+        <GroupingMenu grouping={grouping} onPick={groupBy} agentsShown={agentsShown} onToggleAgents={toggleAgents} />
         {wide && <button type="button" className="cp-icon-button" aria-expanded={!slim} aria-label={slim ? words.unfold : words.fold} title={slim ? words.unfold : words.fold} onClick={toggleNarrow}>
           {slim ? <UnfoldListIcon /> : <FoldListIcon />}
         </button>}
@@ -270,7 +270,7 @@ export function SessionList() {
             onDragOver={(event) => { if (carried?.kind !== 'section') return; event.preventDefault(); setOver('section-end'); }}
             onDragLeave={() => { if (over === 'section-end') setOver(null); }}
             onDrop={(event) => { if (carried?.kind !== 'section') return; event.preventDefault(); saveSections(moveSection(sections, carried.id, null)); endCarry(); }}
-          ><PlusIcon />{words.addSection}</button>
+          ><PlusIcon /><span>{words.newSection}</span></button>
         )}
         {groups.length === 0 && !slim && !sorting && <p className="cp-list__empty">{wide ? words.empty : words.emptyBelow}</p>}
       </div>
@@ -318,7 +318,7 @@ function Peek({ session, seen, now, x, y }: { session: SessionInfo; seen: SeenSe
 }
 
 /** How the list is grouped, behind a filter button: by state or by project, and whether it shows the sub-agents. */
-function GroupingMenu({ grouping, onPick, agentsShown, onToggleAgents, onNewSection }: { grouping: ListGrouping; onPick: (grouping: ListGrouping) => void; agentsShown: boolean; onToggleAgents: () => void; onNewSection: () => void }) {
+function GroupingMenu({ grouping, onPick, agentsShown, onToggleAgents }: { grouping: ListGrouping; onPick: (grouping: ListGrouping) => void; agentsShown: boolean; onToggleAgents: () => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -339,11 +339,6 @@ function GroupingMenu({ grouping, onPick, agentsShown, onToggleAgents, onNewSect
               <span className="cp-list__check">{grouping === each && <CheckIcon />}</span>{words.groupingItems[each]}
             </button>
           ))}
-          {grouping === 'sections' && (
-            <button type="button" role="menuitem" onClick={() => { onNewSection(); close(); }}>
-              <span className="cp-list__check"><PlusIcon /></span>{words.newSection}
-            </button>
-          )}
           <hr className="cp-list__menu-line" />
           <button type="button" role="menuitemcheckbox" aria-checked={agentsShown} onClick={() => { onToggleAgents(); close(); }}>
             <span className="cp-list__check">{agentsShown && <CheckIcon />}</span>{words.showAgents}

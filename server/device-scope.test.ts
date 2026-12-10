@@ -121,7 +121,7 @@ describe('the settings a linked device may change', () => {
   });
 
   it('never changes the room, which a phone does not show', () => {
-    for (const preferences of [{ theme: 'office' }, { festivals: false }, { glassOpacity: 80 }, { reduceMotion: true }, { autoPip: false }]) {
+    for (const preferences of [{ theme: 'office' }, { festivals: false }, { reduceMotion: true }, { autoPip: false }]) {
       assert.equal(deviceMay(preferencesMessage(preferences), ALL), false, JSON.stringify(preferences));
     }
   });
