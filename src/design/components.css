@@ -4043,7 +4043,7 @@ a.cp-button { text-decoration: none; }
 .cp-automata-page__side .cp-prefs__row-control :is(input:not([type='checkbox']), select, textarea, .cp-segmented) { width: 100%; max-width: none; min-width: 0; }
 .cp-automata-page__side .cp-prefs__head { padding: 0.9rem 1rem; }
 .cp-automata-page .cp-automata-page__side .cp-prefs__row-control:not(:has(> .cp-switch)) { display: grid; grid-template-columns: minmax(0, 1fr); }
-.cp-automata-page .cp-automata-page__side .cp-prefs__row-control:not(:has(> .cp-switch)) > :not(.cp-switch) { width: 100%; max-width: none; min-width: 0; }
+.cp-automata-page .cp-automata-page__side .cp-prefs__row-control > :not(.cp-switch) { width: 100%; max-width: none; min-width: 0; }
 .cp-automata-page .cp-automata-page__side .cp-prefs__row-control :is(textarea, input:not([type='checkbox']), select) { width: 100%; max-width: none; }
 details.cp-prefs__fold { display: block; }
 details.cp-prefs__fold > summary { display: flex; align-items: center; gap: 0.4rem; list-style: none; cursor: pointer; user-select: none; }
