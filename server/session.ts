@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import path from 'node:path';
-import { tail } from '../shared/activity.ts';
+import { cut, tail } from '../shared/activity.ts';
 import { addRequest } from '../shared/cache.ts';
 import type { ClaudeSettings } from '../shared/claude-settings.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
@@ -17,7 +17,7 @@ import { st } from './i18n/index.ts';
 import { asString, type Json } from './json.ts';
 import { parseContextUsage, parseMcpServers, parseUsageReport, quotaFromUsage } from './inspect.ts';
 import type { ShellRunner } from './shell.ts';
-import { Normalizer, describeRequest, elicitationContent, type ChromeSight, type ElicitationField, type ElicitationRequest, type InitInfo, type LimitHit, type ScheduleChange, type ToolRequest, type TurnResult } from './normalizer.ts';
+import { Normalizer, describeRequest, elicitationContent, type AskEvent, type ChromeSight, type ElicitationField, type ElicitationRequest, type InitInfo, type LimitHit, type ScheduleChange, type ToolRequest, type TurnResult } from './normalizer.ts';
 import { applySchedule, noSchedules, pendingSchedules, scheduledUntil, type Schedules } from './schedules.ts';
 import type { SessionLog } from './session-log.ts';
 import { initialContext, reduce, type MachineContext, type MachineInput } from './session-state.ts';
@@ -115,6 +115,7 @@ export type StoredInfo = Omit<SessionInfo, 'permissions' | 'lastSeq' | 'remote' 
 const FINISH_DELAY_MS = 5000;
 const RUN_LEFT_MS = 60 * 60_000;
 const LAST_MESSAGE_LENGTH = 400;
+const REASON_LENGTH = 600;
 const GRACE_MS = 3000;
 /** The text being written is sent at most this often: one message per chunk would flood the clients. */
 const PARTIAL_EVERY_MS = 80;
@@ -165,6 +166,8 @@ export class Session {
   /** the text being written not sent yet, by who writes it */
   private partials = new Map<string, string>();
   private partialTimer: NodeJS.Timeout | null = null;
+  /** what an agent wrote last, and how many tools it called since: the reason of a permission it asks just after */
+  private lastSay = new Map<string, { text: string; acts: number }>();
   private copies: Promise<void> = Promise.resolve();
   /** when get_usage was last asked for the header's usage (see askUsage) */
   private usageAskedAt = Number.NEGATIVE_INFINITY;
@@ -889,6 +892,9 @@ export class Session {
     const own = (ev.k === 'say' || ev.k === 'act' || ev.k === 'think') ? ev.who === 'chef' : ev.k === 'hire' && ev.workflow === undefined;
     if (this.context.state === 'wait' && own) this.apply({ type: 'activity' });
     if (ev.k === 'say' && ev.who === 'chef') this.info.lastMessage = tail(ev.text, LAST_MESSAGE_LENGTH);
+    if (ev.k === 'say') this.lastSay.set(ev.who, { text: ev.text, acts: 0 });
+    if (ev.k === 'act') { const said = this.lastSay.get(ev.who); if (said) said.acts++; }
+    if (ev.k === 'start') this.lastSay.clear();
     if (ev.k === 'hire') this.info.subagents = [...this.info.subagents, { id: ev.id, name: ev.name, type: ev.type, task: ev.task }];
     if (ev.k === 'leave') {
       const gone = this.info.subagents.find((subagent) => subagent.id === ev.who);
@@ -902,8 +908,10 @@ export class Session {
   }
 
   private onRequest(request: ToolRequest) {
-    const ask = describeRequest(request, this.folder);
-    const prompt: PermissionPrompt = { requestId: ask.requestId, who: ask.who, tool: ask.tool, detail: ask.detail, canAlways: ask.canAlways, ...(ask.always ? { always: ask.always } : {}), ...(ask.questions ? { questions: ask.questions } : {}) };
+    const said = this.lastSay.get(request.who);
+    const reason = said && said.acts <= 1 ? cut(said.text.trim(), REASON_LENGTH) : '';
+    const ask: AskEvent = { ...describeRequest(request, this.folder), ...(reason ? { reason } : {}) };
+    const prompt: PermissionPrompt = { requestId: ask.requestId, who: ask.who, tool: ask.tool, detail: ask.detail, canAlways: ask.canAlways, ...(ask.always ? { always: ask.always } : {}), ...(ask.questions ? { questions: ask.questions } : {}), ...(ask.diff ? { diff: ask.diff } : {}), ...(ask.reason ? { reason: ask.reason } : {}) };
     this.requests.set(request.requestId, { input: request.input, suggestions: request.suggestions, prompt });
     this.expireUnanswered(request.requestId);
     this.record(ask);

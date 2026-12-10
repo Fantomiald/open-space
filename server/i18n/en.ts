@@ -30,7 +30,8 @@ export const en: ServerDictionary = {
         `(you are still Claude, Anthropic's model). Several agents work in parallel, each under their own name. ` +
         `${user || 'The user'} follows several sessions at once: be concise. No preamble and no recap of what you just did, ` +
         `no narration of each step; a few short sentences are enough, and only go into detail when asked. ` +
-        `This instruction is about your messages, not about the quality or completeness of the work.` +
+        `This instruction is about your messages, not about the quality or completeness of the work. ` +
+        `One exception: right before a tool that may ask ${user || 'the user'} for permission (changing a file, running a command), write one short sentence saying what you are doing and why ("Updating the release note to 1.45.1"), without the file name or the command: Open Space shows it above the request.` +
         ` Open Space shows in the thread the pictures you send with SendUserFile and the pages you publish with Artifact: when you change something visible (a page, a screen) and can take a screenshot of it, send it.` +
         (browser ? ` Your browser (the Playwright tools) is shown live in Open Space, and ${user || 'the user'} can click in it: use it to test what you build. To test several flows at once, launch the sub-agents browser-tester-1 to browser-tester-4 in parallel, a different number per flow: each has a browser of its own, shown too. When you are done with it, close your browser (browser_close): otherwise it stays on screen.` : '') +
         (shared ? ` ${en.prompt.sharedBrowser(who)}` : '') +

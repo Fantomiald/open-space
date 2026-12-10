@@ -2,6 +2,7 @@ import type { PermissionDecision, PermissionPrompt as Prompt } from '../../share
 import { t } from '../i18n/index.ts';
 import { permissionTitle } from '../state/labels.ts';
 import { useSessions } from '../state/sessions.ts';
+import { EditDiff } from './DiffBlock.tsx';
 import { useAnswerButtons } from './useAnswerButtons.ts';
 
 /** A tool call waiting for yes / no / always, with the exact command or path it is about. Mount with `key={prompt.requestId}`. */
@@ -17,7 +18,8 @@ export function PermissionPrompt({ sessionId, prompt, more }: { sessionId: strin
         <strong>{permissionTitle(prompt.tool)}</strong>
         {more ? <span className="cp-muted">{words.morePending(more)}</span> : null}
       </div>
-      <pre className="cp-permission__detail">{prompt.detail}</pre>
+      {prompt.reason && <p className="cp-permission__reason">{prompt.reason}</p>}
+      {prompt.diff ? <div className="cp-permission__diff"><EditDiff diff={prompt.diff} /></div> : <pre className="cp-permission__detail">{prompt.detail}</pre>}
       <div className="cp-permission__actions">
         <button type="button" className="cp-button" data-variant="primary" disabled={buttons.disabled} onClick={() => answer('allow')}>{words.yes}</button>
         <button type="button" className="cp-button" disabled={buttons.disabled} onClick={() => answer('deny')}>{words.no}</button>

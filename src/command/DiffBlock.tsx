@@ -13,6 +13,11 @@ const SIGNS = { context: ' ', add: '+', remove: '−', hunk: '' } as const;
  * highlighter has loaded (src/lib/highlight.ts: the text escaped, in tok-* spans).
  */
 export function DiffBlock({ diff }: { diff: FileDiff }) {
+  return <li className="cp-feed__item" data-kind="diff"><EditDiff diff={diff} /></li>;
+}
+
+/** The change itself, also shown in a permission prompt before the call runs. */
+export function EditDiff({ diff }: { diff: FileDiff }) {
   const words = t.session.feed.diff;
   const rows = useMemo(() => editRows(diff.hunks), [diff]);
   const [open, setOpen] = useState(false);
@@ -25,33 +30,31 @@ export function DiffBlock({ diff }: { diff: FileDiff }) {
   }, [rows, diff.path]);
   const shown = open ? rows : rows.slice(0, SHOWN_ROWS);
   return (
-    <li className="cp-feed__item" data-kind="diff">
-      <div className="cp-edit">
-        <p className="cp-edit__head"><code>{diff.created ? words.write : words.update}</code>({diff.path})</p>
-        <p className="cp-edit__summary">{diff.created ? words.wrote(diff.added) : words.changed(diff.added, diff.removed)}</p>
-        <div className="cp-diff">
-          <table className="cp-code">
-            <tbody>
-              {shown.map((row, index) => (
-                <tr key={`${row.kind}:${row.number}:${rows.indexOf(row)}`} data-kind={row.kind}>
-                  <td className="cp-diff__number">{row.kind === 'hunk' ? '⋮' : row.number}</td>
-                  <td className="cp-diff__line">
-                    <span aria-hidden="true">{SIGNS[row.kind]}</span>
-                    {coloured?.[index] !== undefined
-                      // biome-ignore lint/security/noDangerouslySetInnerHtml: highlightedLines escapes the code and only adds tok-* spans
-                      ? <code dangerouslySetInnerHTML={{ __html: coloured[index] }} />
-                      : <code>{row.text}</code>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {rows.length > SHOWN_ROWS && (
-          <button type="button" className="cp-edit__more" onClick={() => setOpen(!open)}>{open ? words.less : words.more(rows.length - SHOWN_ROWS)}</button>
-        )}
-        {diff.truncated && <p className="cp-edit__summary">{words.cut}</p>}
+    <div className="cp-edit">
+      <p className="cp-edit__head"><code>{diff.created ? words.write : words.update}</code>({diff.path})</p>
+      <p className="cp-edit__summary">{diff.created ? words.wrote(diff.added) : words.changed(diff.added, diff.removed)}</p>
+      <div className="cp-diff">
+        <table className="cp-code">
+          <tbody>
+            {shown.map((row, index) => (
+              <tr key={`${row.kind}:${row.number}:${rows.indexOf(row)}`} data-kind={row.kind}>
+                <td className="cp-diff__number">{row.kind === 'hunk' ? '⋮' : row.number}</td>
+                <td className="cp-diff__line">
+                  <span aria-hidden="true">{SIGNS[row.kind]}</span>
+                  {coloured?.[index] !== undefined
+                    // biome-ignore lint/security/noDangerouslySetInnerHtml: highlightedLines escapes the code and only adds tok-* spans
+                    ? <code dangerouslySetInnerHTML={{ __html: coloured[index] }} />
+                    : <code>{row.text}</code>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
-    </li>
+      {rows.length > SHOWN_ROWS && (
+        <button type="button" className="cp-edit__more" onClick={() => setOpen(!open)}>{open ? words.less : words.more(rows.length - SHOWN_ROWS)}</button>
+      )}
+      {diff.truncated && <p className="cp-edit__summary">{words.cut}</p>}
+    </div>
   );
 }
