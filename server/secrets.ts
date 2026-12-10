@@ -147,6 +147,14 @@ export class SecretStore {
     return [...new Set([...this.given(sessionId), ...this.inherited(sessionId)])].sort();
   }
 
+  /** The keys of the vault the session may ask for but does not hold yet (none for a trigger's run). */
+  saved(sessionId: string): string[] {
+    const place = this.place(sessionId);
+    if (!place || place.trigger || !this.vault) return [];
+    const held = this.names(sessionId);
+    return this.vault.namesFor(place.project).filter((name) => !held.includes(name));
+  }
+
   /** The keys given to the session alone. */
   given(sessionId: string): string[] {
     const keys = this.kept.get(sessionId);
@@ -304,7 +312,9 @@ export async function answerSecrets({ sessionId, action, form }: SecretsRequest,
   switch (action) {
     case 'list': {
       const names = store.names(sessionId);
-      return { status: 200, text: names.length ? names.join('\n') : 'No key yet.' };
+      const saved = store.saved(sessionId);
+      const lines = [...names, ...(saved.length ? ['Saved, yours with `os-secret ask NAME`:', ...saved] : [])];
+      return { status: 200, text: lines.length ? lines.join('\n') : 'No key yet.' };
     }
     case 'ask': {
       const names = [...new Set((form.get('names') ?? '').split(NAMES_SEPARATOR).filter(Boolean))];
@@ -423,7 +433,7 @@ usage() {
   cat <<'EOF'
 os-secret ask NAME... [--why "what it is for"]   takes the keys the user saved, or asks for them (a box in Open Space, waits up to 10 min)
 os-secret ask NAME --again --why "what failed"    the key you were given does not work: asks the user to replace it
-os-secret list                                    the names of the keys given (never their values)
+os-secret list                                    the names of the keys given, then those saved you can ask for (never their values)
 os-secret env NAME [FILE] [--as VAR]              writes NAME into a .env file (default .env here), replacing its line
 os-secret run NAME... -- COMMAND...               runs COMMAND with the keys as environment variables, output masked
 os-secret file NAME -- COMMAND...                 writes the key in a temporary file (600) whose path is in $NAME_FILE, runs COMMAND, then deletes it; output masked

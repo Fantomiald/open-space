@@ -1,5 +1,9 @@
 # Versions
 
+## 1.44.5
+
+- Clés: `os-secret list` montre aussi les clés enregistrées que la session peut demander, et les agents la regardent avant de te demander une clé. Ils ne redemandent plus une clé que tu as déjà gardée.
+
 ## 1.44.4
 
 - Tags automatiques: une session qui démarre par une commande avec un sujet (« /ticket KIIN-1351 ») est taguée à partir de ce qui suit la commande. Une commande seule (/clear) attend toujours le message suivant.

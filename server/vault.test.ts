@@ -63,6 +63,19 @@ describe('the keys vault', () => {
 });
 
 describe('the keys of a session with a vault', () => {
+  it('lists the saved keys a session may ask for, apart from those it holds, and none to a trigger', async () => {
+    const vault = await Vault.open(vaultFile(), cipher, 'keychain');
+    vault.set('ASC_ISSUER_ID', { kind: 'all' }, 'issuer');
+    vault.set('APP_KEY', { kind: 'project', path: '/repo/app' }, 'for app');
+    vault.set('OTHER_KEY', { kind: 'project', path: '/repo/other' }, 'for other');
+    const store = storeWith(vault, { s: {}, run: { trigger: true } });
+    const list = async (sessionId: string) => (await answerSecrets({ sessionId, action: 'list', form: new URLSearchParams() }, deps(store))).text;
+    assert.equal(await list('s'), 'Saved, yours with `os-secret ask NAME`:\nAPP_KEY\nASC_ISSUER_ID');
+    store.grant('s', ['ASC_ISSUER_ID']);
+    assert.equal(await list('s'), 'ASC_ISSUER_ID\nSaved, yours with `os-secret ask NAME`:\nAPP_KEY');
+    assert.equal(await list('run'), 'No key yet.');
+  });
+
   it('prefers its own copy, then its project, then every session', async () => {
     const vault = await Vault.open(vaultFile(), cipher, 'keychain');
     vault.set('KEY', { kind: 'all' }, 'everywhere');
