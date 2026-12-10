@@ -6,10 +6,10 @@ import { hooksAddressOf } from '../../shared/triggers.ts';
 import { keptSiteOf, keptSitesOf } from '../../shared/browser.ts';
 import { TERMINAL_MODES, type TerminalKind, type TerminalMode } from '../../shared/terminal.ts';
 import { useTerminals } from '../state/terminals.ts';
-import { applyGlassOpacity } from '../design/glass.ts';
 import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { INBOUND_POLICIES, WORKFLOW_SIZES, type ClaudeSettings, type ClaudeSwitch } from '../../shared/claude-settings.ts';
-import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, GLASS_OPACITY, THREAD_FONTS, WINDOW_STYLES, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, type Preferences } from '../../shared/protocol.ts';
+import { StylePicker } from './StylePicker.tsx';
+import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, THREAD_FONTS, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, type Preferences } from '../../shared/protocol.ts';
 import { ROOM_THEMES, type RoomTheme } from '../../shared/room-themes.ts';
 import { matchesAll } from '../../shared/search.ts';
 import { t } from '../i18n/index.ts';
@@ -21,7 +21,7 @@ import { can, changedSettings, isDevice, isLimited } from '../state/scope.ts';
 import {
   ActivityIcon, AgentIcon, AutomatonIcon, CacheIcon, CostIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, CalendarIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CoffeeIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FestivalIcon, FolderIcon,
   CompactIcon, FreeWindowsIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon,
-  OpacityIcon, PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, WorkflowIcon,
+  PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, WorkflowIcon,
 } from './Icons.tsx';
 import { Copyable } from './Copyable.tsx';
 import { AccountsPanel } from './Accounts.tsx';
@@ -61,7 +61,7 @@ const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group
   ],
   folders: [['places', ['roots', 'defaultFolder']], ['files', ['journalFolder']]],
   // what Open Space looks like: the windows, then the room and its people
-  office: [['appearance', ['windowStyle', 'threadFont', 'terminalThread', 'glassOpacity', 'tagColors', 'reduceMotion']], ['life', ['theme', 'festivals', 'officeLife', 'hideNames', 'previewFestival', 'previewHour']], ['crew', ['crew']]],
+  office: [['appearance', ['windowStyle', 'threadFont', 'terminalThread', 'tagColors', 'reduceMotion']], ['life', ['theme', 'festivals', 'officeLife', 'hideNames', 'previewFestival', 'previewHour']], ['crew', ['crew']]],
   // what starts sessions without the user at the keyboard, and the chat bots and programs that reach Open Space (body())
   connections: [['automata', ['automata', 'automataPaused', 'runPermissionMinutes', 'hooksAddress', 'automataFolder']], ['phone', ['phoneAccess']]],
   about: [['appearance', ['version', 'claude', 'links', 'dockApp']]],
@@ -262,10 +262,8 @@ function SettingsEditor() {
         </Row>
       );
       case 'windowStyle': return (
-        <Row key={id} id={id} flash={flash} icon={<PaletteIcon />} title={rows.windowStyle.title} hint={rows.windowStyle.hint}>
-          <select aria-labelledby={`setting-${id}-title`} value={draft.windowStyle} onChange={(e) => change({ windowStyle: e.target.value as Preferences['windowStyle'] })}>
-            {WINDOW_STYLES.map((style) => <option key={style} value={style}>{rows.windowStyle.options[style]}</option>)}
-          </select>
+        <Row key={id} id={id} flash={flash} wide icon={<PaletteIcon />} title={rows.windowStyle.title} hint={rows.windowStyle.hint}>
+          <StylePicker windowStyle={draft.windowStyle} customStyles={draft.customStyles ?? []} customStyleId={draft.customStyleId} styleOverrides={draft.styleOverrides ?? {}} onChange={change} />
         </Row>
       );
       case 'terminalThread': return (
@@ -276,15 +274,6 @@ function SettingsEditor() {
       case 'tagColors': return (
         <Row key={id} id={id} flash={flash} icon={<TagIcon />} title={rows.tagColors.title} hint={rows.tagColors.hint}>
           <Switch checked={draft.tagColors} onChange={(tagColors) => change({ tagColors })} label={rows.tagColors.title} />
-        </Row>
-      );
-      case 'glassOpacity': return (
-        <Row key={id} id={id} flash={flash} icon={<OpacityIcon />} title={rows.glassOpacity.title} hint={rows.glassOpacity.hint}>
-          <input
-            type="range" aria-labelledby={`setting-${id}-title`} min={GLASS_OPACITY.min} max={GLASS_OPACITY.max} step={GLASS_OPACITY.step} value={draft.glassOpacity}
-            onChange={(e) => { const glassOpacity = Number(e.target.value); applyGlassOpacity(glassOpacity); change({ glassOpacity }); }}
-          />
-          <output className="cp-prefs__value">{draft.glassOpacity} %</output>
         </Row>
       );
       case 'timestamps': return (

@@ -1,6 +1,7 @@
 // The contract between the browser and the bridge (the Node server driving Claude Code).
 // Everything goes through one JSON WebSocket. Erasable syntax only: Node reads this file as is
 // (no compilation step), and so does Vite.
+import type { CustomStyle, SavedStyle } from './custom-style.ts';
 import type { Dashboard } from './dashboards.ts';
 import type { ListSections } from './list-sections.ts';
 import type { AgentRole, AutomataState } from './automata.ts';
@@ -661,9 +662,10 @@ export interface Preferences {
   promptSuggestions: boolean;
   /** animations and transitions cut short, whatever the system says */
   reduceMotion: boolean;
-  /** how much of what is behind the glass panes their tint hides, in percent (see GLASS_OPACITY) */
-  glassOpacity: number;
   windowStyle: WindowStyle;
+  customStyles?: SavedStyle[];
+  customStyleId?: string;
+  styleOverrides?: Partial<Record<WindowStyle, CustomStyle>>;
   threadFont: ThreadFont;
   terminalThread: boolean;
   /** each session tag in a colour of its own, from its name (src/design/tag-colors.ts) */
@@ -769,8 +771,6 @@ export interface ChromeView { url: string; title: string; at: number; picture?: 
 export const ACCOUNTS_BROWSERS = ['shared', 'chrome'] as const;
 export type AccountsBrowser = (typeof ACCOUNTS_BROWSERS)[number];
 
-/** The range of Preferences.glassOpacity: under its minimum, text on a pane over a bright sky can no longer be read. */
-export const GLASS_OPACITY = { min: 40, max: 100, step: 5, initial: 100 } as const;
 
 export const RUN_PERMISSION_MINUTES = [0, 5, 10, 30, 60] as const;
 
@@ -778,7 +778,7 @@ export const RUN_PERMISSION_MINUTES = [0, 5, 10, 30, 60] as const;
 export const IDLE_COMPACT_MINUTES = [0, 15, 30, 60, 120, 240] as const;
 
 /** How the windows and the thread are dressed, whatever the room's theme: only a skin, every control stays (tokens.css, components.css). */
-export const WINDOW_STYLES = ['classic', 'terminal', 'catppuccin', 'dracula', 'tokyonight', 'nord', 'gruvbox', 'rosepine', 'nightowl', 'onedark', 'github', 'monokai', 'hacker'] as const;
+export const WINDOW_STYLES = ['classic', 'terminal', 'catppuccin', 'dracula', 'tokyonight', 'nord', 'gruvbox', 'rosepine', 'nightowl', 'onedark', 'github', 'monokai', 'hacker', 'custom'] as const;
 export type WindowStyle = (typeof WINDOW_STYLES)[number];
 export const THREAD_FONTS = ['ui', 'system', 'inter', 'geist', 'mono'] as const;
 export type ThreadFont = (typeof THREAD_FONTS)[number];

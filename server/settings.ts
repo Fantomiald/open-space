@@ -13,11 +13,12 @@ import { NOTE_NAME } from '../shared/journal.ts';
 import { parseClaudeSettings } from '../shared/claude-settings.ts';
 import { parseDashboards } from '../shared/dashboards.ts';
 import { parseListSections } from '../shared/list-sections.ts';
+import { isStyleId, parseSavedStyles, parseStyleOverrides } from '../shared/custom-style.ts';
 import { CACHE_PREFERENCES } from '../shared/cache.ts';
 import { parseShortcuts } from '../shared/shortcuts.ts';
 import { DEFAULT_DEVICE_PERMISSIONS, parseDevicePermissions } from '../shared/devices.ts';
 import { DEFAULT_PUSH_DETAIL, isPushDetail } from '../shared/push.ts';
-import { ACCOUNT_ID, ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, DEFAULT_PERMISSION_MODE, EFFORTS, FORGES, GLASS_OPACITY, IDLE_COMPACT_MINUTES, ISOLATE_MODES, isPermissionMode, RUN_PERMISSION_MINUTES, THREAD_FONTS, TIME_FORMATS, WINDOW_STYLES, type Preferences } from '../shared/protocol.ts';
+import { ACCOUNT_ID, ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, DEFAULT_PERMISSION_MODE, EFFORTS, FORGES, IDLE_COMPACT_MINUTES, ISOLATE_MODES, isPermissionMode, RUN_PERMISSION_MINUTES, THREAD_FONTS, TIME_FORMATS, WINDOW_STYLES, type Preferences } from '../shared/protocol.ts';
 import { asArray, isJson } from './json.ts';
 import { expandHomePath, isFullPath } from '../shared/paths.ts';
 import { TERMINAL_MODES, TERMINALS, type TerminalKind, type TerminalMode } from '../shared/terminal.ts';
@@ -39,7 +40,6 @@ export const DEFAULT_PREFERENCES: Preferences = {
   detailedActions: false,
   promptSuggestions: true,
   reduceMotion: false,
-  glassOpacity: GLASS_OPACITY.initial,
   windowStyle: 'classic',
   threadFont: 'ui',
   terminalThread: false,
@@ -82,7 +82,6 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (typeof raw.officeLife === 'boolean') found.officeLife = raw.officeLife;
   for (const key of ['copyOnSelect', 'autoPip', 'agentCursor', 'timestamps', 'turnDuration', 'detailedActions', 'promptSuggestions', 'reduceMotion', 'autoTag', 'remoteByDefault', 'phoneAccess', 'tagColors', 'terminalThread', 'hideNames', 'automataPaused', 'accountFallback', 'cacheTimer'] as const) if (typeof raw[key] === 'boolean') found[key] = raw[key];
   if (raw.effort === '' || EFFORTS.some((effort) => effort === raw.effort)) found.effort = raw.effort as Preferences['effort'];
-  if (typeof raw.glassOpacity === 'number' && raw.glassOpacity >= GLASS_OPACITY.min && raw.glassOpacity <= GLASS_OPACITY.max) found.glassOpacity = raw.glassOpacity;
   if (RUN_PERMISSION_MINUTES.some((minutes) => minutes === raw.runPermissionMinutes)) found.runPermissionMinutes = raw.runPermissionMinutes as number;
   if (IDLE_COMPACT_MINUTES.some((minutes) => minutes === raw.idleCompact)) found.idleCompact = raw.idleCompact as number;
   if (WINDOW_STYLES.some((style) => style === raw.windowStyle)) found.windowStyle = raw.windowStyle as Preferences['windowStyle'];
@@ -105,6 +104,11 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (dashboards) found.dashboards = dashboards;
   const listSections = parseListSections(raw.listSections);
   if (listSections) found.listSections = listSections;
+  const customStyles = parseSavedStyles(raw.customStyles);
+  if (customStyles) found.customStyles = customStyles;
+  if (isStyleId(raw.customStyleId)) found.customStyleId = raw.customStyleId;
+  const styleOverrides = parseStyleOverrides(raw.styleOverrides, WINDOW_STYLES.filter((style) => style !== 'custom'));
+  if (styleOverrides) found.styleOverrides = styleOverrides;
   if (raw.shortcuts !== undefined) found.shortcuts = parseShortcuts(raw.shortcuts);
   if (Array.isArray(raw.roots)) found.roots = [...new Set(asArray(raw.roots).filter((root): root is string => typeof root === 'string' && isFullPath(root)).map((root) => path.resolve(expandHomePath(root, home))))].slice(0, MAX_ROOTS);
   if (typeof raw.defaultFolder === 'string' && (raw.defaultFolder === '' || path.isAbsolute(raw.defaultFolder))) found.defaultFolder = raw.defaultFolder && path.resolve(raw.defaultFolder);

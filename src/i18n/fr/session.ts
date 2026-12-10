@@ -413,7 +413,6 @@ export const session = {
     groupingItems: { state: 'Par état', project: 'Par projet', sections: 'Mes sections' },
     unsorted: 'À ranger',
     newSection: 'Nouvelle section',
-    addSection: 'Section',
     sectionName: 'Nom de la section',
     sectionTitle: (section: string) => `${section} : clic pour replier, double-clic pour renommer, glisser pour déplacer`,
     sectionMenu: (section: string) => `Options de ${section}`,

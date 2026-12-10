@@ -69,15 +69,15 @@ export const showcase: Dictionary['showcase'] = {
     reopen: 'See what’s new',
     tour: 'Take the tour again',
     releases: {
-      '1.44': {
-        title: 'Your sessions, sorted your way',
+      '1.45': {
+        title: 'Your colours, your styles',
         items: {
-          sections: { title: 'Your own sections', text: 'Group the list by “My sections”: make them, rename them with a double click, and drag sessions and sections where you want.' },
-          move: { title: 'Sorted by asking', text: 'Say “move it to Release” in a conversation and it goes into that section.' },
-          effort: { title: 'Automaton effort', text: 'Each trigger picks the effort of its runs, from low to max, next to the model.' },
-          tune: { title: 'Model and effort per run', text: 'A coordinating automaton starts one of its automatons on the model and effort it wants, for that run only.' },
+          styles: { title: 'Make your own styles', text: 'Pick 6 colours starting from any style and keep them under the name you want. Everything else follows.' },
+          edit: { title: 'Tweak the built-in styles', text: 'Change a colour of Dracula or Nord directly, and reset it in one click.' },
+          sections: { title: 'New section, below your sections', text: 'The button sits at the end of the list, and each section’s menu lines up with its title.' },
+          typing: { title: 'Typing without lag', text: 'Typing in a long conversation no longer restyles the whole app on every keystroke.' },
         },
-        thanks: 'Thanks JB for the automatons’ effort and model.',
+        thanks: 'Thanks GC for the faster typing.',
       },
     },
     actions: { automata: 'Open automatons', mods: 'See my mods', settings: 'Open the setting', tour: 'Take the tour', dashboards: 'Open dashboards', keys: 'Open keys', accounts: 'Open accounts', devices: 'Link a phone', shortcuts: 'Open shortcuts', look: 'Pick a theme' },

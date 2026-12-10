@@ -71,15 +71,15 @@ export const showcase = {
     reopen: 'Voir les nouveautés',
     tour: 'Revoir la visite',
     releases: {
-      '1.44': {
-        title: 'Tes sessions rangées à ta façon',
+      '1.45': {
+        title: 'Tes couleurs, tes styles',
         items: {
-          sections: { title: 'Tes propres sections', text: 'Groupe la liste par « Mes sections »: crée-les, renomme-les d’un double-clic, et glisse les sessions et les sections où tu veux.' },
-          move: { title: 'Rangées en le demandant', text: 'Dis « range-la dans À MEP » dans une conversation et elle part dans cette section.' },
-          effort: { title: 'L’effort des automates', text: 'Chaque déclencheur choisit l’effort de ses runs, de low à max, à côté du modèle.' },
-          tune: { title: 'Modèle et effort par run', text: 'Un automate coordinateur lance un de ses automates sur le modèle et l’effort qu’il veut, pour ce run seulement.' },
+          styles: { title: 'Crée tes styles', text: 'Choisis 6 couleurs à partir de n’importe quel style et garde-les sous le nom que tu veux. Tout le reste suit.' },
+          edit: { title: 'Retouche les styles d’origine', text: 'Change une couleur de Dracula ou de Nord directement, et réinitialise-le en un clic.' },
+          sections: { title: 'Nouvelle section, sous tes sections', text: 'Le bouton est à la fin de la liste, et le menu de chaque section est bien aligné.' },
+          typing: { title: 'Une saisie qui ne rame plus', text: 'Taper dans une longue conversation ne recalcule plus le style de toute l’app à chaque touche.' },
         },
-        thanks: 'Merci JB pour l’effort et le modèle des automates.',
+        thanks: 'Merci GC pour la saisie plus rapide.',
       },
     },
     actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', settings: 'Ouvrir le réglage', tour: 'Faire la visite', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un téléphone', shortcuts: 'Ouvrir les raccourcis', look: 'Choisir un thème' },
