@@ -7,10 +7,18 @@ export { isAbsolutePath as isAbsoluteFolder } from '../../shared/paths.ts';
 let clockFormat: TimeFormat = 'auto';
 export const setClockFormat = (format: TimeFormat) => { clockFormat = format; };
 
+/** the formatter of formatClock, made again only when the language or the time format changes: making one is slow,
+ * and a thread shows a time on each of its messages */
+let clock: { key: string; format: Intl.DateTimeFormat } | undefined;
+
 /** "14:05" or "2:05 PM": a time of day, as the user wants it written. */
-export const formatClock = (at: number) => new Date(at).toLocaleTimeString(locale(), {
-  hour: '2-digit', minute: '2-digit', ...(clockFormat === 'auto' ? {} : { hour12: clockFormat === '12h' }),
-});
+export function formatClock(at: number): string {
+  const key = `${locale()}|${clockFormat}`;
+  if (clock?.key !== key) {
+    clock = { key, format: new Intl.DateTimeFormat(locale(), { hour: '2-digit', minute: '2-digit', ...(clockFormat === 'auto' ? {} : { hour12: clockFormat === '12h' }) }) };
+  }
+  return clock.format.format(at);
+}
 
 /** "12/03 14:05:09": when a line of Settings > Logs came, to the second, as the user writes times. */
 export const formatLogTime = (at: number) => new Date(at).toLocaleString(locale(), {
