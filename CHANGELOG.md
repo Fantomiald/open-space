@@ -1,5 +1,10 @@
 # Versions
 
+## 1.44.4
+
+- Tags automatiques: une session qui démarre par une commande avec un sujet (« /ticket KIIN-1351 ») est taguée à partir de ce qui suit la commande. Une commande seule (/clear) attend toujours le message suivant.
+- Mouvement réduit: plus aucune transition lancée sur chaque élément de la page, l'app ne gonfle plus en mémoire quand le réglage est activé. Merci GC.
+
 ## 1.44.3
 
 - Le navigateur partagé et ceux des sessions ne se font plus prendre pour des robots: la plupart des sites protégés par Cloudflare s'ouvrent, et la case « Vérifiez que vous êtes humain » est acceptée quand on la coche.

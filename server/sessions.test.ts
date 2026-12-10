@@ -732,6 +732,18 @@ describe('automatic tags', () => {
     await second.manager.shutdown();
   });
 
+  it('tags a session started by a slash command from what follows its name', async () => {
+    const tags = tagging(true);
+    const { manager, find } = setup({}, undefined, undefined, undefined, undefined, tags.deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: '/ticket KIIN-1351 (travaille dans un worktree)' });
+    assert.deepEqual(tags.asked, ['KIIN-1351 (travaille dans un worktree)']);
+    tags.answer('KIIN-1351');
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(find(id).tags, ['KIIN-1351']);
+    await manager.shutdown();
+  });
+
   it('takes the tags off on /clear and tags the new conversation from its first plain message', async () => {
     const tags = tagging(true);
     const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, tags.deps);
