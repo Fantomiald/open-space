@@ -1328,11 +1328,12 @@ export class SessionManager {
     const info = session.snapshot();
     const tagger = this.deps.tagger;
     if (!this.awaitingTag.has(info.id)) return;
-    // a slash command or a message without words says nothing of the subject: the next one may
-    if (!text.trim() || text.trimStart().startsWith('/')) return;
+    // a slash command speaks of the subject only by what follows its name: alone, or a message without words, the next one may
+    const subject = text.trimStart().startsWith('/') ? text.trimStart().replace(/^\/\S*/, '').trim() : text.trim() && text;
+    if (!subject) return;
     this.awaitingTag.delete(info.id);
     if (!tagger || !this.deps.autoTag?.() || info.tags?.length) return;
-    void tagger(text, this.deps.tagRule?.()).then((tag) => {
+    void tagger(subject, this.deps.tagRule?.()).then((tag) => {
       const current = this.sessions.get(info.id);
       if (!tag || !current || current.snapshot().tags?.length) return;
       current.setTags([tag]);
