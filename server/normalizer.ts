@@ -8,7 +8,7 @@ import type { BackgroundTask, CacheRequest, ImageType, ImageUpload, OfficeEvent,
 import { ALWAYS_ASKED_TOOLS } from '../shared/triggers.ts';
 import { toolOutput } from './actions.ts';
 import { IMAGE_EXTENSIONS } from './attachments.ts';
-import { DIFF_TOOLS, fileDiff } from './diffs.ts';
+import { DIFF_TOOLS, fileDiff, requestDiff } from './diffs.ts';
 import { st } from './i18n/index.ts';
 import { asArray, asJson, asNumber, asString, type Json } from './json.ts';
 import { costOf } from '../shared/usage.ts';
@@ -717,5 +717,6 @@ export function describeRequest(request: ToolRequest, folder: string): AskEvent 
   const always = suggestions.flatMap((suggestion) => asArray(suggestion.rules).map(asJson)).map(ruleText);
   // "always" would add an allow rule, which the ask rule on switch_browser or keep_signed_in outweighs: it would ask again anyway
   if (ALWAYS_ASKED_TOOLS.includes(tool)) return { k: 'ask', who, requestId, tool, detail: permissionDetail(tool, input, folder), canAlways: false };
-  return { k: 'ask', who, requestId, tool, detail: permissionDetail(tool, input, folder), canAlways: suggestions.length > 0, ...(always.length ? { always } : {}) };
+  const diff = requestDiff(tool, input, folder);
+  return { k: 'ask', who, requestId, tool, detail: permissionDetail(tool, input, folder), canAlways: suggestions.length > 0, ...(always.length ? { always } : {}), ...(diff ? { diff } : {}) };
 }

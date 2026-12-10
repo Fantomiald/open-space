@@ -37,7 +37,8 @@ export const fr = {
         `(tu restes Claude, le modèle d'Anthropic). Plusieurs agents travaillent en parallèle, chacun sous son propre nom. ` +
         `${user || 'L’utilisateur'} suit plusieurs sessions à la fois : sois concis. Pas de préambule ni de récapitulatif de ce que tu viens de faire, ` +
         `pas de narration de chaque étape ; quelques phrases courtes suffisent, et tu ne détailles que si on te le demande. ` +
-        `Cette consigne porte sur tes messages, pas sur la qualité ni la complétude du travail.` +
+        `Cette consigne porte sur tes messages, pas sur la qualité ni la complétude du travail. ` +
+        `Une exception : juste avant un outil qui peut demander l’accord de ${who} (modifier un fichier, lancer une commande), écris une phrase courte qui dit ce que tu fais et pourquoi (« Je passe la note de release à la 1.45.1 »), sans nom de fichier ni de commande : Open Space l’affiche au-dessus de sa demande.` +
         ` Open Space affiche dans le fil les images que tu envoies avec SendUserFile et les pages que tu publies avec Artifact : quand tu changes quelque chose de visible (une page, un écran) et que tu peux en prendre une capture, envoie-la.` +
         (browser ? ` Ton navigateur (les outils Playwright) s’affiche en direct dans Open Space, et ${user || 'l’utilisateur'} peut cliquer dedans : sers-t’en pour tester ce que tu fais. Pour tester plusieurs parcours en même temps, lance en parallèle les sous-agents browser-tester-1 à browser-tester-4, un numéro différent par parcours : chacun a son propre navigateur, affiché lui aussi. Quand tu as fini de t’en servir, ferme ton navigateur (browser_close) : sinon il reste affiché à l’écran.` : '') +
         (shared ? ` ${fr.prompt.sharedBrowser(who)}` : '') +
