@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { isAbsolutePath } from '../../shared/paths.ts';
-import { folderName, homeRelative, splitPath, withoutTrailingSeparator } from './format.ts';
+import { folderName, formatClock, homeRelative, setClockFormat, splitPath, withoutTrailingSeparator } from './format.ts';
+import { setLanguage } from '../i18n/index.ts';
 import { matchFolders } from '../state/folders.ts';
 
 it('accepts drive and UNC roots, including a drive root, and rejects relative Windows paths', () => {
@@ -25,4 +26,16 @@ it('drops the separator ending a parent folder, except for a root', () => {
   assert.equal(withoutTrailingSeparator('~/'), '~');
   assert.equal(withoutTrailingSeparator('C:\\'), 'C:\\');
   assert.equal(withoutTrailingSeparator('/'), '/');
+});
+
+it('writes a time of day as the user chose, also after the language or the time format changed', () => {
+  const at = new Date(2026, 11, 10, 14, 5).getTime();
+  setLanguage('en');
+  setClockFormat('12h');
+  assert.match(formatClock(at), /^02:05\s?PM$/);
+  setClockFormat('24h');
+  assert.equal(formatClock(at), '14:05');
+  setLanguage('fr');
+  setClockFormat('auto');
+  assert.equal(formatClock(at), new Date(at).toLocaleTimeString('fr', { hour: '2-digit', minute: '2-digit' }));
 });
