@@ -1,5 +1,10 @@
 # Versions
 
+## 1.45.2
+
+- Demandes d'accord: avant une modif de fichier, la carte montre ce qui change (l'ancien texte en rouge, le nouveau en vert) au lieu du seul nom du fichier.
+- Les agents écrivent une phrase courte juste avant une action qui peut te demander ton accord, et la carte l'affiche au-dessus: tu sais ce qu'ils font et pourquoi.
+
 ## 1.45.1
 
 - Fluidité: avec beaucoup de sessions au travail en même temps, la fenêtre ne rame plus. Les messages du serveur sont appliqués par paquets, les roues « au travail » tournent sur la carte graphique et l'heure des messages se formate plus vite. Merci JB.
