@@ -335,6 +335,9 @@ button.cp-notice { font: inherit; font-size: var(--text-sm); cursor: pointer; }
 .cp-permission__detail { margin: 0; max-height: 7.5rem; overflow: auto; white-space: pre-wrap; word-break: break-all; font: var(--text-xs) / 1.45 var(--font-mono); background: var(--color-surface-sunken); border: var(--border-width) solid var(--color-border); padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); }
 .cp-permission__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .cp-permission__always { margin: 0; color: var(--color-text-muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.cp-permission__reason { margin: 0; max-height: 4.5rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-sm); color: var(--color-text); }
+.cp-permission__diff { max-height: 16rem; overflow: auto; border-radius: var(--radius-sm); }
+.cp-permission__diff .cp-edit .cp-diff td.cp-diff__line { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* ── Detail panel ── */
 /* the open sessions, each in its place of a grid: columns from the right, rows from the top (stack.ts) */

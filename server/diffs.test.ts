@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import { asJson } from './json.ts';
-import { fileDiff, MAX_DIFF_LINES } from './diffs.ts';
+import { fileDiff, MAX_DIFF_LINES, requestDiff } from './diffs.ts';
 
 /** The tool results of fixtures/edit-turn.jsonl (claude -p 2.1.318: an Edit of cart.js, then a Write creating notes.md). */
 const results = readFileSync(new URL('./fixtures/edit-turn.jsonl', import.meta.url), 'utf8').split('\n').filter(Boolean)
@@ -39,5 +41,35 @@ describe('the diff of a file the session changed', () => {
     assert.equal(fileDiff('Read', read, '/Users/me/shop'), null);
     assert.equal(fileDiff('Edit', { filePath: '/a/b.ts' }, '/a'), null);
     assert.equal(fileDiff('Edit', { filePath: '/a/b.ts', structuredPatch: [] }, '/a'), null);
+  });
+});
+
+describe('the diff of a change waiting for permission', () => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'request-diff-'));
+  const file = path.join(folder, 'notes.md');
+  writeFileSync(file, 'one\ntwo\nthree\nfour\nfive\nsix\nseven\n');
+
+  it('shows an Edit at its line in the file, its unchanged lines as context', () => {
+    assert.deepEqual(requestDiff('Edit', { file_path: file, old_string: 'five\nsix', new_string: 'five\nSIX' }, folder), {
+      path: 'notes.md', created: false, added: 1, removed: 1,
+      hunks: [{ oldStart: 5, newStart: 5, lines: [' five', '-six', '+SIX'] }],
+    });
+  });
+
+  it('shows each edit of a MultiEdit', () => {
+    const diff = requestDiff('MultiEdit', { file_path: file, edits: [{ old_string: 'one', new_string: '1' }, { old_string: 'seven', new_string: '7' }] }, folder);
+    assert.deepEqual(diff?.hunks, [{ oldStart: 1, newStart: 1, lines: ['-one', '+1'] }, { oldStart: 7, newStart: 7, lines: ['-seven', '+7'] }]);
+  });
+
+  it('shows a Write over a file as the lines it changes, and a new file as all added', () => {
+    const over = requestDiff('Write', { file_path: file, content: 'one\ntwo\nthree\nfour\nFIVE\nsix\nseven\n' }, folder);
+    assert.deepEqual(over?.hunks, [{ oldStart: 2, newStart: 2, lines: [' two', ' three', ' four', '-five', '+FIVE', ' six', ' seven'] }]);
+    const created = requestDiff('Write', { file_path: path.join(folder, 'new.md'), content: 'hello\n' }, folder);
+    assert.deepEqual([created?.created, created?.hunks], [true, [{ oldStart: 0, newStart: 1, lines: ['+hello'] }]]);
+  });
+
+  it('says nothing of a change that changes nothing, nor of another tool', () => {
+    assert.equal(requestDiff('Edit', { file_path: file, old_string: 'one', new_string: 'one' }, folder), null);
+    assert.equal(requestDiff('Bash', { command: 'ls' }, folder), null);
   });
 });

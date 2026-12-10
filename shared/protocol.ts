@@ -55,7 +55,7 @@ export type OfficeEvent =
   /** a sub-agent finished its work */
   | { k: 'leave'; who: string; ok: boolean; tokens: number; tools: number; ms: number }
   /** questions = an AskUserQuestion call, answered with a reply instead of yes/no */
-  | { k: 'ask'; who: string; requestId: string; tool: string; detail: string; canAlways: boolean; always?: string[]; questions?: Question[]; secrets?: string[]; keys?: KeysCard; declinable?: boolean }
+  | { k: 'ask'; who: string; requestId: string; tool: string; detail: string; canAlways: boolean; always?: string[]; questions?: Question[]; secrets?: string[]; keys?: KeysCard; declinable?: boolean; diff?: FileDiff; reason?: string }
   | { k: 'ask_done'; requestId: string; allow: boolean; cancelled?: boolean }
   /** a turn ended */
   | { k: 'end'; ok: boolean; text: string; ms: number; stopped?: boolean }
@@ -162,9 +162,12 @@ export interface Question { question: string; header: string; options: QuestionO
 
 /** A tool call waiting for the user's yes or no, or, when `questions` is set, for the answers to an AskUserQuestion call. */
 /** `always`: what "Toujours" would allow for the rest of the session, in words (one line per rule). */
-/** `secrets`: the names of keys the agent asks for with `os-secret ask` (see shared/secrets.ts); `detail` is then what they are for. */
+/**
+ * `secrets`: the names of keys the agent asks for with `os-secret ask` (see shared/secrets.ts); `detail` is then what they are for.
+ * `diff`: what a file change would change; `reason`: what the agent wrote just before asking.
+ */
 /** `declinable`: questions an MCP server asks (an elicitation), which the user may refuse to answer with a no. */
-export interface PermissionPrompt { requestId: string; who: string; tool: string; detail: string; canAlways: boolean; always?: string[]; questions?: Question[]; secrets?: string[]; keys?: KeysCard; declinable?: boolean }
+export interface PermissionPrompt { requestId: string; who: string; tool: string; detail: string; canAlways: boolean; always?: string[]; questions?: Question[]; secrets?: string[]; keys?: KeysCard; declinable?: boolean; diff?: FileDiff; reason?: string }
 
 /** Claude Code permission modes offered per session (bypassPermissions and dontAsk are left out on purpose). */
 export const PERMISSION_MODES = ['auto', 'acceptEdits', 'manual', 'plan'] as const;
