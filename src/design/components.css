@@ -2719,7 +2719,7 @@ button.cp-tag:hover { border-color: var(--color-accent); }
   /* biome-ignore lint/complexity/noImportantStyles: same */
   animation-iteration-count: 1 !important;
   /* biome-ignore lint/complexity/noImportantStyles: same */
-  transition-duration: 0.01ms !important;
+  transition-duration: 0s !important;
   /* biome-ignore lint/complexity/noImportantStyles: same */
   scroll-behavior: auto !important;
 }
