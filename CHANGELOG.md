@@ -1,5 +1,9 @@
 # Versions
 
+## 1.45.1
+
+- Fluidité: avec beaucoup de sessions au travail en même temps, la fenêtre ne rame plus. Les messages du serveur sont appliqués par paquets, les roues « au travail » tournent sur la carte graphique et l'heure des messages se formate plus vite. Merci JB.
+
 ## 1.45.0
 
 - Styles des fenêtres: une galerie avec un aperçu de chaque style. Tu crées tes propres styles à partir de n'importe lequel (6 couleurs: fond, panneaux, bordures, texte, texte discret, accent), tu les renommes, les dupliques et les supprimes.
