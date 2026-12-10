@@ -45,6 +45,7 @@ import { CACHE_PREFERENCES } from '../../shared/cache.ts';
 import { openOut } from '../net/out.ts';
 import { outKey, outSize, outTarget, parseOut, type OutTarget } from './out.ts';
 import { announceSpeech, answerSpeech, earlySpeech, pauseSpeech, replySpeech, speechOf } from './speech.ts';
+import { deferring } from './batch.ts';
 
 /** The open windows, kept in this browser so a reload finds them as they were. */
 const readLayout = () => readPreference<{ columns: string[][]; selectedId: string | null } | null>('layout', null);
@@ -482,7 +483,8 @@ function languageState(preferences: Preferences): { language: Language } {
   return { language };
 }
 
-export const useSessions = create<CommandPostState>((set, get) => ({
+// the server's messages come in batches (net/connection.ts): the screen is told once per batch
+export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   connection: 'connecting',
   claude: null,
   roots: [],
@@ -1233,7 +1235,7 @@ export const useSessions = create<CommandPostState>((set, get) => ({
     if (sent) announceSpeech(replySpeech(sessionId, answers));
     return sent;
   },
-}));
+})));
 
 /** Sessions waiting for the user and not seen yet, for the tab title. */
 export const selectAttentionCount = (state: CommandPostState) => attentionQueue(Object.values(state.sessions), state.seen).length;
