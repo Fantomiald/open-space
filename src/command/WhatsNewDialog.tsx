@@ -3,7 +3,7 @@ import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useSessions } from '../state/sessions.ts';
 import { releaseToShow, type Release } from '../state/whats-new.ts';
-import { AutomatonIcon, CloseIcon, ExternalLinkIcon, FolderIcon, GaugeIcon, MessageIcon, SparklesIcon } from './Icons.tsx';
+import { CloseIcon, ExternalLinkIcon, FolderIcon, PaletteIcon, ResetIcon, SparklesIcon, TypeIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
 import { type Art, ShowcaseArt } from './ShowcaseArt.tsx';
@@ -18,11 +18,11 @@ interface Item { id: string; icon: ComponentType; action?: Action }
 
 /** Each release's drawing and its points, in the order told; their words are in i18n (`showcase.whatsNew.releases`). */
 const LOOKS: Record<Release, { art: Art; items: readonly Item[] }> = {
-  '1.44': {
-    art: 'parallel',
+  '1.45': {
+    art: 'layout',
     items: [
-      { id: 'sections', icon: FolderIcon }, { id: 'move', icon: MessageIcon },
-      { id: 'effort', icon: GaugeIcon, action: 'automata' }, { id: 'tune', icon: AutomatonIcon },
+      { id: 'styles', icon: PaletteIcon, action: 'look' }, { id: 'edit', icon: ResetIcon, action: 'look' },
+      { id: 'sections', icon: FolderIcon }, { id: 'typing', icon: TypeIcon },
     ],
   },
 };

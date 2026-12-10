@@ -51,8 +51,6 @@ describe('settings', () => {
     for (const entry of refused) assert.deepEqual(parsePreferences({ keptSites: [entry] }), { keptSites: [] }, String(entry));
     assert.deepEqual(parsePreferences({ keptSites: 'example.org' }), {}, 'not a list: left out');
     assert.equal(parsePreferences({ keptSites: Array.from({ length: 80 }, (_, i) => `s${i}.example.org`) }).keptSites?.length, 50);
-    assert.equal(parsePreferences({ glassOpacity: 45 }).glassOpacity, 45);
-    assert.deepEqual(parsePreferences({ glassOpacity: 5 }), {}, 'too see-through to read is left out');
     assert.deepEqual(parsePreferences({ isolate: 'always' }), { isolate: 'always' });
     assert.deepEqual(parsePreferences({ isolate: 'sometimes' }), {}, 'an unknown way to isolate is left out');
     assert.deepEqual(parsePreferences({ shortcuts: { search: 'Mod+p', hide: 'Escape' } }), { shortcuts: { search: 'Mod+p' } }, 'the shortcuts the user changed, the invalid ones left out');
@@ -94,5 +92,32 @@ describe('settings', () => {
     assert.equal(reloaded.onboarded, true);
     assert.deepEqual(reloaded.preferences, { ...DEFAULT_PREFERENCES, notifications: false, roots: [path.resolve('/w')], agentNote: 'Tutoie-moi.' });
     assert.equal(JSON.parse(readFileSync(file, 'utf8')).onboarded, true);
+  });
+});
+
+describe('saved window styles', () => {
+  const colors = { bg: '#21222C', surface: '#282932', border: '#44475a', text: '#f8f8f2', muted: '#7a86b8', accent: '#ff7ab6' };
+
+  it('keeps valid styles with a trimmed name and lowercase colours, and drops the broken ones', () => {
+    const found = parsePreferences({
+      customStyleId: 'style-a',
+      customStyles: [
+        { id: 'style-a', name: '  Rose   de nuit ', colors },
+        { id: 'style-a', name: 'Twice', colors },
+        { id: 'style-b', name: '   ', colors },
+        { id: 'style-c', name: 'Broken', colors: { ...colors, accent: 'pink' } },
+      ],
+    });
+    assert.equal(found.customStyleId, 'style-a');
+    assert.deepEqual(found.customStyles, [{ id: 'style-a', name: 'Rose de nuit', colors: { ...colors, bg: '#21222c' } }]);
+  });
+
+  it('keeps the colours changed on a built-in style, and nothing for an unknown one', () => {
+    const found = parsePreferences({ styleOverrides: { terminal: colors, custom: colors, unknown: colors, nord: { ...colors, bg: 'nope' } } });
+    assert.deepEqual(found.styleOverrides, { terminal: { ...colors, bg: '#21222c' } });
+  });
+
+  it('ignores styles that are not a list', () => {
+    assert.equal(parsePreferences({ customStyles: { id: 'style-a' } }).customStyles, undefined);
   });
 });

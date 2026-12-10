@@ -399,7 +399,6 @@ export const session: Dictionary['session'] = {
     groupingItems: { state: 'By state', project: 'By project', sections: 'My sections' },
     unsorted: 'To sort',
     newSection: 'New section',
-    addSection: 'Section',
     sectionName: 'Section name',
     sectionTitle: (section: string) => `${section}: click to fold, double-click to rename, drag to move`,
     sectionMenu: (section: string) => `${section} options`,

@@ -1,5 +1,13 @@
 # Versions
 
+## 1.45.0
+
+- Styles des fenêtres: une galerie avec un aperçu de chaque style. Tu crées tes propres styles à partir de n'importe lequel (6 couleurs: fond, panneaux, bordures, texte, texte discret, accent), tu les renommes, les dupliques et les supprimes.
+- Un style d'origine se retouche directement: il prend un point « modifié » et se réinitialise en un clic.
+- Liste des sessions: « Nouvelle section » est un bouton sous tes sections, plus dans le menu de tri, et le menu de chaque section est aligné sur son titre.
+- La ligne qui apparaît entre deux fenêtres pour les redimensionner va d'un bout à l'autre.
+- Le réglage « Opacité des fenêtres » est retiré: les fenêtres sont opaques depuis la 1.43.
+
 ## 1.44.6
 
 - Saisie: taper dans une longue conversation ne recalcule plus le style de toute l'app à chaque touche, la saisie ne rame plus. Merci GC.
