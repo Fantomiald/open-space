@@ -114,6 +114,12 @@ export class Vault {
     return { id: found.id, value: found.value, scope: found.scope.kind === 'project' ? 'project' : 'all', allowed: found.allowed.includes(project) };
   }
 
+  /** The names a session of `project` can ask for: its project's keys and those for every session, with a value. */
+  namesFor(project: string): string[] {
+    const usable = this.entries.filter((entry) => entry.value !== null && (entry.scope.kind === 'all' || (entry.scope.kind === 'project' && entry.scope.path === project)));
+    return [...new Set(usable.map((entry) => entry.name))].sort();
+  }
+
   /** An entry handed to a session of `project`, while it holds a value and is still for that project or every session. */
   handed(id: string, project: string): { id: string; value: string; scope: 'project' | 'all' } | null {
     const found = this.entries.find((entry) => entry.id === id);
