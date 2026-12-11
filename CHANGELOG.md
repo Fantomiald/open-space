@@ -1,5 +1,9 @@
 # Versions
 
+## 1.45.3
+
+- Navigateur: en mode focus, quand la conversation et le navigateur sont côte à côte, l'aperçu de la page s'affiche de nouveau (il restait vide).
+
 ## 1.45.2
 
 - Demandes d'accord: avant une modif de fichier, la carte montre ce qui change (l'ancien texte en rouge, le nouveau en vert) au lieu du seul nom du fichier.

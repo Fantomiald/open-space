@@ -3829,7 +3829,7 @@ a.cp-button { text-decoration: none; }
 /* Focus mode with room enough: the session's browser to the right of its conversation, in the same card */
 .cp-detail__split { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .cp-detail__split > :first-child { min-height: 0; display: flex; flex-direction: column; }
-.cp-detail__split > :last-child { min-height: 0; display: flex; flex-direction: column; border-left: var(--border-width) solid var(--color-border); }
+.cp-detail__split > .cp-browser { min-height: 0; display: flex; flex-direction: column; border-left: var(--border-width) solid var(--color-border); }
 .cp-feed__item[data-kind='subagent'] .cp-feed__agent-name { flex: none; white-space: nowrap; }
 .cp-feed__item[data-kind='subagent'] .cp-feed__agent-task { min-width: 0; flex: 0 1 auto; }
 .cp-feed__item[data-kind='subagent'] .cp-act { min-width: 0; }
