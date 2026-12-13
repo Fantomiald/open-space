@@ -612,6 +612,27 @@ describe('Normalizer on pages Claude publishes (Artifact, as in the transcripts 
     assert.deepEqual(events.filter((event) => event.k === 'act').length, 4, 'each call keeps its action line');
   });
 
+  it('passes on a page published through the claude-artifacts MCP server, with its file when published from one', () => {
+    const published: { url: string; path: string; title: string }[] = [];
+    const normalizer = new Normalizer({
+      emit: () => {}, onInit: () => {}, onCommands: () => {}, onQuota: () => {}, onResult: () => {}, onRequest: () => {}, onCancel: () => {}, onPartial: () => {},
+      names: new Set(), onArtifact: (_who, artifact) => published.push({ url: artifact.url, path: artifact.path, title: artifact.title }),
+    });
+    const call = (id: string, name: string, input: object, result: string, isError = false) => {
+      normalizer.handle({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } });
+      normalizer.handle({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text: result }], is_error: isError }] } });
+    };
+    const url = 'https://claude.ai/artifact/4AkYXY6d1Eff9ijTibyJqt';
+    call('m1', 'mcp__claude-artifacts__publish_version', { title: 'Test', content: '<!DOCTYPE html>' }, JSON.stringify({ slug: 's', title: 'Test', url, version: '1' }));
+    call('m2', 'mcp__claude-artifacts__publish_files', { files: [{ as: 'index.html', path: '/work/page.html' }] }, JSON.stringify({ title: 'Files', url }));
+    call('m3', 'mcp__claude-artifacts__read_artifact', { slug: 's' }, JSON.stringify({ title: 'Read', url }));
+    call('m4', 'mcp__claude-artifacts__publish_version', { content: '' }, 'conflict', true);
+    call('m5', 'mcp__claude-artifacts__edit_version', { slug: 's' }, JSON.stringify({ url: 'https://evil.example/artifact/1' }));
+    call('m6', 'mcp__my-artifacts__publish_version', { content: '' }, JSON.stringify({ title: 'Other server', url }));
+    call('m7', 'mcp__claude-artifacts__publish_files', { files: [{ as: 'index.html', path: '/home/notes.txt' }] }, JSON.stringify({ title: 'Not a page', url }));
+    assert.deepEqual(published, [{ url, path: '', title: 'Test' }, { url, path: '/work/page.html', title: 'Files' }, { url, path: '', title: 'Not a page' }]);
+  });
+
   it('gathers the files a page loads: assets uploaded to it, and its own files, kept from one publish to the next', () => {
     const published: Record<string, string>[] = [];
     const normalizer = new Normalizer({

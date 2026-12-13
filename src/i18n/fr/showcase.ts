@@ -71,15 +71,14 @@ export const showcase = {
     reopen: 'Voir les nouveautés',
     tour: 'Revoir la visite',
     releases: {
-      '1.45': {
-        title: 'Tes couleurs, tes styles',
+      '1.46': {
+        title: 'Tes artifacts à côté de la conv',
         items: {
-          styles: { title: 'Crée tes styles', text: 'Choisis 6 couleurs à partir de n’importe quel style et garde-les sous le nom que tu veux. Tout le reste suit.' },
-          edit: { title: 'Retouche les styles d’origine', text: 'Change une couleur de Dracula ou de Nord directement, et réinitialise-le en un clic.' },
-          sections: { title: 'Nouvelle section, sous tes sections', text: 'Le bouton est à la fin de la liste, et le menu de chaque section est bien aligné.' },
-          typing: { title: 'Une saisie qui ne rame plus', text: 'Taper dans une longue conversation ne recalcule plus le style de toute l’app à chaque touche.' },
+          pages: { title: 'Un onglet Pages', text: 'Les artifacts claude.ai s’ouvrent en direct sur la moitié de l’écran, à côté de la conversation. Colle un lien pour en ajouter un.' },
+          auto: { title: 'Ils s’ouvrent seuls', text: 'Une page publiée par la session, ou un lien claude.ai dans la conversation, s’ouvre à droite sans rien faire.' },
+          accounts: { title: 'Le bon compte, tout seul', text: 'Chaque compte garde sa connexion. Si un compte n’a pas accès, Open Space essaie les autres et passe sur le bon.' },
+          signin: { title: 'Connexion dans l’app', text: 'Connecte-toi à claude.ai avec Google ou Apple sans quitter Open Space.' },
         },
-        thanks: 'Merci GC pour la saisie plus rapide.',
       },
     },
     actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', settings: 'Ouvrir le réglage', tour: 'Faire la visite', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un téléphone', shortcuts: 'Ouvrir les raccourcis', look: 'Choisir un thème' },

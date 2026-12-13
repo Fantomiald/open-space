@@ -4,7 +4,7 @@ import { MAX_TAG, MAX_TAGS, parseTags, withoutTag } from '../../shared/tags.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { drivesBrowser } from '../state/browser.ts';
-import { buildFeed, publishedPages } from '../state/feed.ts';
+import { buildFeed, claudePageLinks, lastNewPage, publishedPages } from '../state/feed.ts';
 import { backgroundWork, isRunning } from '../state/labels.ts';
 import { attentionKind } from '../state/queue.ts';
 import { projectOf } from '../state/projects.ts';
@@ -31,7 +31,7 @@ import { PullRequestPill } from './PullRequestBadge.tsx';
 import { OutControls } from './OutControls.tsx';
 import { Modal } from './Modal.tsx';
 import { PermissionPrompt } from './PermissionPrompt.tsx';
-import { PublishedPages } from './PublishedPages.tsx';
+import { PagesView } from './PagesView.tsx';
 import { QuestionPrompt } from './QuestionPrompt.tsx';
 import { useShortcutText } from './useShortcut.ts';
 import { SecretPrompt, SecretsDialog } from './SecretPrompt.tsx';
@@ -163,7 +163,20 @@ export const Detail = memo(function Detail({ sessionId, detached = false }: { se
     observer.observe(el);
     return () => observer.disconnect();
   }, [focusMode, known]);
-  const split = focusMode && roomy && panelView === 'browser';
+  const split = focusMode && roomy && (panelView === 'browser' || panelView === 'pages');
+  const showPage = useSessions((s) => s.showPage);
+  // a page the session publishes, or a claude.ai link the user sends, opens beside the conversation when the window has
+  // room for both; those already there when it loads stay listed
+  const shared = useMemo(() => lastNewPage(feed.items), [feed]);
+  const sharedSeen = useRef<number | null | undefined>(undefined);
+  const beside = focusMode && roomy;
+  useEffect(() => {
+    if (!loaded) return;
+    const id = shared?.id ?? null;
+    if (sharedSeen.current === undefined || id === null || id === sharedSeen.current) { sharedSeen.current = id; return; }
+    sharedSeen.current = id;
+    if (shared && beside) showPage(sessionId, shared.url);
+  }, [shared, loaded, beside, sessionId, showPage]);
   const splitBox = useRef<HTMLDivElement>(null);
   const [share, setShare] = useState(() => readPreference<number | null>('splitShare', null));
   const splitDrag = useRef(share);
@@ -250,6 +263,13 @@ export const Detail = memo(function Detail({ sessionId, detached = false }: { se
     <aside
       ref={panel} className="cp-detail" data-active={active} data-view={panelView} data-split={split || undefined} data-attention={attentionKind(session, seen) ?? undefined} aria-label={t.session.detail.label(session.name)} {...attachments.dropTarget}
       onPointerDownCapture={() => focus(session.id)} onFocusCapture={() => focus(session.id)}
+      onClickCapture={(event) => {
+        const link = (event.target as Element).closest('.cp-prose a[href], a.cp-artifact__title');
+        const url = link && claudePageLinks(link.getAttribute('href') ?? '')[0];
+        // only where it can show: live in the Mac app, or Open Space's copy; elsewhere the link opens claude.ai
+        const shows = !!window.openSpaceDesktop || !!pages.find((page) => page.url === url)?.copy;
+        if (url && shows && !event.metaKey && !event.ctrlKey) { event.preventDefault(); event.stopPropagation(); showPage(session.id, url); }
+      }}
     >
       <DropOverlay attachments={attachments} />
       {/* a double click on the head, outside its buttons, zooms it (as on a window's title bar) */}
@@ -317,7 +337,6 @@ export const Detail = memo(function Detail({ sessionId, detached = false }: { se
               <span>{t.session.files(changes.files.length)}</span>
             </button>
           )}
-          {pages.length > 0 && <PublishedPages pages={pages} />}
           {feed.plan.length > 0 && (
             <details className="cp-plan">
               <summary title={planLabel} aria-label={planLabel}><PlanIcon />{feed.plan.filter((item) => item.status === 'completed').length}/{feed.plan.length}</summary>
@@ -350,7 +369,7 @@ export const Detail = memo(function Detail({ sessionId, detached = false }: { se
         )}
         {session.error && <p className="cp-detail__error" role="alert">{session.error}</p>}
       </header>
-      <SessionTabs sessionId={session.id} view={panelView} driving={driving} agents={agents} agent={agent} setAgent={setAgent} />
+      <SessionTabs sessionId={session.id} view={panelView} pages={pages.length} driving={driving} agents={agents} agent={agent} setAgent={setAgent} />
       {split ? (
         <div ref={splitBox} className="cp-detail__split" style={share ? ({ '--thread-share': `${share * 100}%` } as CSSProperties) : undefined}>
           <div className="cp-detail__thread">
@@ -359,10 +378,11 @@ export const Detail = memo(function Detail({ sessionId, detached = false }: { se
             </CodeRunContext>
             {bottom}
           </div>
-          <BrowserView session={session} />
+          {panelView === 'pages' ? <PagesView session={session} pages={pages} /> : <BrowserView session={session} />}
           <ResizeHandle className="cp-detail__splitter" label={t.session.detail.resizeSplit} onMove={dragSplit} onEnd={() => writePreference('splitShare', splitDrag.current)} onReset={() => { writePreference('splitShare', null); splitDrag.current = null; setShare(null); }} />
         </div>
       ) : panelView === 'browser' ? <BrowserView session={session} />
+        : panelView === 'pages' ? <PagesView session={session} pages={pages} />
         : panelView === 'files' ? <FilesView session={session} />
         : panelView === 'changes' ? <ChangesView cwd={session.cwd} changes={changes} onBack={back} onRefresh={() => send({ t: 'changes', sessionId: session.id })} />
         : panelView === 'mcp' ? <McpView sessionId={session.id} cwd={session.cwd} onBack={back} />
