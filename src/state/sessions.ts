@@ -86,10 +86,10 @@ export interface Toast { id: number; kind: 'info' | 'error'; text: string }
 export interface NewSessionDraft { command?: string; person?: string; resumeIn?: string; folder?: string }
 
 /** What the session panel shows under its header: the conversation, what the session changed, its browser, or one of the views of Claude Code. */
-export type PanelView = 'thread' | 'changes' | 'browser' | 'files' | InspectView;
+export type PanelView = 'thread' | 'changes' | 'browser' | 'files' | 'pages' | InspectView;
 /** The views a window keeps when another one takes the focus; the others go back to its conversation. */
-export type KeptView = 'files' | 'browser';
-const isKept = (view: PanelView): view is KeptView => view === 'files' || view === 'browser';
+export type KeptView = 'files' | 'browser' | 'pages';
+const isKept = (view: PanelView): view is KeptView => view === 'files' || view === 'browser' || view === 'pages';
 
 /** Whether a session's window shows its browser, focused or not. */
 export const showsBrowser = (s: { selectedId: string | null; panelView: PanelView; openIds: string[]; keptViews: Record<string, KeptView> }, sessionId: string) =>
@@ -343,6 +343,9 @@ export interface CommandPostState {
   showPanel: (view: PanelView) => void;
   openSecrets: (sessionId: string | null, name?: string) => void;
   showBrowserLane: (sessionId: string, lane: number) => void;
+  /** the page a session's Pages view shows, by its claude.ai address */
+  shownPages: Record<string, string>;
+  showPage: (sessionId: string, url: string) => void;
   /** takes a browser out of its session's window, which goes back to the conversation */
   openModsPanel: (open: boolean) => void;
   /** shows a mod's settings in the mods' panel (null: back to the list) */
@@ -972,12 +975,18 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   showPanel: (view) => {
     const s = get();
     set({ panelView: view });
-    if (s.selectedId && view !== 'thread' && view !== 'changes' && view !== 'browser' && view !== 'files') s.send({ t: 'inspect', sessionId: s.selectedId, view });
+    if (s.selectedId && view !== 'thread' && view !== 'changes' && view !== 'browser' && view !== 'files' && view !== 'pages') s.send({ t: 'inspect', sessionId: s.selectedId, view });
   },
 
   openSecrets: (sessionId, name = '') => set({ secretsOpen: sessionId ? { sessionId, name } : null }),
 
   showBrowserLane: (sessionId, lane) => set({ browserLanes: { ...get().browserLanes, [sessionId]: lane } }),
+
+  shownPages: {},
+  showPage: (sessionId, url) => {
+    set({ shownPages: { ...get().shownPages, [sessionId]: url } });
+    if (get().selectedId === sessionId) get().showPanel('pages');
+  },
 
   openModsPanel: (open) => set({ modsOpen: open, modSettings: null }),
 

@@ -165,6 +165,8 @@ export class Normalizer {
   private sending = new Map<string, string>();
   /** Artifact calls publishing a page or uploading assets, waiting for their result (the address comes with it): their input */
   private publishing = new Map<string, Record<string, unknown>>();
+  /** the same through the claude-artifacts MCP server, whose result is its JSON as text */
+  private publishingMcp = new Map<string, Record<string, unknown>>();
   /** the local files of each artifact so far, by its address: what a later publish of its page leaves out is kept there */
   private artifactFiles = new Map<string, Map<string, string>>();
   /** the tool of each call waiting for its result, which says what it gave back (server/actions.ts) */
@@ -489,6 +491,7 @@ export class Normalizer {
     if (schedule) this.scheduling.set(id, schedule);
     // a page or an asset upload, not a read, list or delete
     if (name === 'Artifact' && (input.action ?? 'publish') === 'publish' && (input.file_path || input.file_paths)) this.publishing.set(id, input);
+    if (ARTIFACT_MCP.test(name)) this.publishingMcp.set(id, input);
     if (DIFF_TOOLS.has(name)) this.editing.set(id, name);
     if (CHROME_TOOL.test(name)) this.inChrome.add(id);
     if (name === 'Agent' || name === 'Task') {
@@ -534,6 +537,11 @@ export class Normalizer {
       if (schedule) {
         this.scheduling.delete(id);
         if (!block.is_error) this.options.onSchedule?.(schedule);
+      }
+      const viaMcp = this.publishingMcp.get(id);
+      if (viaMcp) {
+        this.publishingMcp.delete(id);
+        if (!block.is_error) this.publishedMcp(who, viaMcp, textOf(block.content));
       }
       const publish = this.publishing.get(id);
       if (publish) {
@@ -607,6 +615,17 @@ export class Normalizer {
     this.options.onArtifact?.(who, { url, path: file, title: asString(result.title).slice(0, 200), files: Object.fromEntries(files) });
   }
 
+  /** A page published through the MCP server: its address and title; Open Space keeps a copy only of a page published from a file. */
+  private publishedMcp(who: string, input: Record<string, unknown>, text: string) {
+    let result: Json;
+    try { result = asJson(JSON.parse(text)); } catch { return; }
+    const url = asString(result.url);
+    if (!ARTIFACT_URL.test(url)) return;
+    const page = asArray(input.files).map(asJson).find((file) => asString(file.as) === 'index.html');
+    const file = asString(page?.path);
+    this.options.onArtifact?.(who, { url, path: path.isAbsolute(file) && /\.html?$/i.test(file) ? file : '', title: asString(result.title).slice(0, 200), files: {} });
+  }
+
   private filesOf(url: string): Map<string, string> {
     let files = this.artifactFiles.get(url);
     if (!files) { files = new Map(); this.artifactFiles.set(url, files); }
@@ -632,6 +651,7 @@ function scheduleOf(tool: string, input: Record<string, unknown>): ScheduleChang
 }
 
 /** A page of claude.ai's artifacts, the only address an artifact card links to. */
+const ARTIFACT_MCP = /^mcp__claude-artifacts__(?:publish_version|publish_files|edit_version)$/;
 const ARTIFACT_URL = /^https:\/\/claude\.ai\/(code\/)?artifact\/[\w-]{1,100}$/;
 
 function textOf(content: unknown): string {

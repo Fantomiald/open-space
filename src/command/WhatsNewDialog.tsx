@@ -3,7 +3,7 @@ import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useSessions } from '../state/sessions.ts';
 import { releaseToShow, type Release } from '../state/whats-new.ts';
-import { CloseIcon, ExternalLinkIcon, FolderIcon, PaletteIcon, ResetIcon, SparklesIcon, TypeIcon } from './Icons.tsx';
+import { CloseIcon, ColumnsIcon, CrewIcon, ExternalLinkIcon, KeyIcon, LinkIcon, SparklesIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
 import { type Art, ShowcaseArt } from './ShowcaseArt.tsx';
@@ -18,11 +18,11 @@ interface Item { id: string; icon: ComponentType; action?: Action }
 
 /** Each release's drawing and its points, in the order told; their words are in i18n (`showcase.whatsNew.releases`). */
 const LOOKS: Record<Release, { art: Art; items: readonly Item[] }> = {
-  '1.45': {
-    art: 'layout',
+  '1.46': {
+    art: 'browser',
     items: [
-      { id: 'styles', icon: PaletteIcon, action: 'look' }, { id: 'edit', icon: ResetIcon, action: 'look' },
-      { id: 'sections', icon: FolderIcon }, { id: 'typing', icon: TypeIcon },
+      { id: 'pages', icon: ColumnsIcon }, { id: 'auto', icon: LinkIcon },
+      { id: 'accounts', icon: CrewIcon, action: 'accounts' }, { id: 'signin', icon: KeyIcon },
     ],
   },
 };

@@ -541,6 +541,23 @@ button.cp-tag:hover { border-color: var(--color-accent); }
 .cp-browser__tab-close:hover { background: var(--color-surface); color: var(--color-text); }
 .cp-browser__tab-close .cp-icon { width: 0.75rem; height: 0.75rem; }
 .cp-browser__screen { position: relative; flex: 1 1 0; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; background: var(--color-surface-sunken); outline: none; overflow: hidden; }
+/* a page published on claude.ai (PagesView): live in a webview of the Mac app, Open Space's copy while it loads */
+.cp-pages-view__picker { position: relative; display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; height: var(--badge-height); padding: 0 var(--space-2); border-radius: var(--radius-sm); color: var(--color-text); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.cp-pages-view__picker[data-kind='page'] { flex: 1 1 auto; }
+.cp-pages-view__picker[data-kind='account'] { flex: none; max-width: 11rem; color: var(--color-text-muted); font-size: var(--text-xs); }
+.cp-pages-view__picker:has(select):hover { background: var(--color-surface); color: var(--color-text); }
+.cp-pages-view__picker:has(select:focus-visible) { box-shadow: 0 0 0 2px var(--color-accent); }
+.cp-pages-view__picker .cp-account__badge { width: 1.125rem; height: 1.125rem; font-size: 0.625rem; }
+.cp-pages-view__picked { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-pages-view__picker > .cp-icon { flex: none; width: 0.875rem; height: 0.875rem; margin-left: calc(-1 * var(--space-1)); color: var(--color-text-muted); }
+.cp-pages-view__picker > select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.cp-pages-view__screen { background: var(--color-surface); }
+.cp-pages-view__live, .cp-pages-view__frame { grid-area: 1 / 1; place-self: stretch; width: 100%; height: 100%; border: 0; }
+.cp-pages-view__live[data-hidden] { visibility: hidden; pointer-events: none; }
+.cp-pages-view__frame { background: var(--color-surface); }
+.cp-pages-view__account { grid-area: 1 / 1; place-self: start stretch; z-index: 1; margin: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); border: var(--border-width) solid var(--color-border); background: var(--color-surface-raised); box-shadow: var(--shadow-raised); font-size: var(--text-xs); color: var(--color-text); }
+.cp-pages-view__slot { display: contents; }
+.cp-pages-view__notice { flex: none; margin: 0; padding: var(--space-1) var(--space-3); font-size: var(--text-xs); color: var(--tone-error); }
 .cp-browser__screen:focus-visible { box-shadow: inset 0 0 0 2px var(--color-accent); }
 /* the agent at work in the page (DriverOverlay): a glowing outline in its colour, its name on the top edge, its cursor */
 .cp-browser__screen { container-type: size; }
@@ -589,18 +606,6 @@ button.cp-tag:hover { border-color: var(--color-accent); }
 .cp-pip .cp-browser__screen { border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
 .cp-pip .cp-stack__handle { z-index: 3; }
 /* the pages a session published on claude.ai: the chip opens their list under the head, as wide as the window allows (PublishedPages.tsx) */
-.cp-pages { display: flex; }
-.cp-pages__panel {
-  position: absolute; z-index: 7; left: var(--space-4); right: var(--space-4); top: calc(100% - var(--space-2)); display: grid; max-width: 26rem;
-  margin: 0; padding: var(--space-1); list-style: none;
-}
-.cp-pages__open {
-  display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); border-radius: var(--radius-sm);
-  color: var(--color-text); font-size: var(--text-sm); text-decoration: none;
-}
-.cp-pages__open:hover, .cp-pages__open:focus-visible { background: var(--color-surface); }
-.cp-pages__open .cp-icon { flex: none; margin-left: auto; color: var(--color-text-muted); }
-.cp-pages__title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* Remote Control in the field's bar: the phone, and a dot grey when off, green once connected */
 .cp-remote-button { position: relative; }
 .cp-remote-button__dot { position: absolute; right: 0.3rem; bottom: 0.3rem; width: 0.4rem; height: 0.4rem; border-radius: 50%; background: var(--tone-idle); box-shadow: 0 0 0 2px var(--color-surface); }
@@ -817,13 +822,15 @@ button.cp-tag:hover { border-color: var(--color-accent); }
   background: var(--tone-reply-soft); color: var(--tone-reply); font: var(--weight-bold) 0.6875rem / 1 var(--font-mono);
   margin-inline: var(--space-1); box-shadow: 0 0 0 1px var(--tone-reply); animation: cp-tabs-breathe 2.4s ease-in-out infinite;
 }
+/* how many pages it published or linked to: plain, nothing at work */
+.cp-tabs__count[data-quiet] { margin: 0 0 0 calc(var(--space-1) - var(--space-2)); background: var(--color-surface-sunken); color: var(--color-text-muted); box-shadow: none; animation: none; font-family: inherit; font-variant-numeric: tabular-nums; }
 @keyframes cp-tabs-breathe { 50% { box-shadow: 0 0 0 3px var(--tone-reply-soft), 0 0 0 1px var(--tone-reply); } }
 .cp-tabs__menu { min-width: 17rem; max-width: min(26rem, calc(100vw - 2 * var(--space-2))); max-height: min(24rem, calc(100vh - 2 * var(--space-2))); margin: 0; list-style: none; }
 .cp-detail__menu.cp-tabs__menu button { width: 100%; display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; white-space: normal; }
 .cp-detail__menu.cp-tabs__menu button[aria-current='true'] { background: var(--color-surface); }
 /* icons only, the name on the tab shown; in a narrow window the sub-agents' button keeps only its icon too */
 .cp-tabs__list button { padding-inline: var(--space-2); }
-.cp-tabs__list button:not([aria-selected='true']) > span { display: none; }
+.cp-tabs__list button:not([aria-selected='true']) > span:not(.cp-tabs__count) { display: none; }
 @container (max-width: 22rem) {
   .cp-tabs__agents > button > span:not(.cp-tabs__count) { display: none; }
 }
@@ -1107,6 +1114,8 @@ button.cp-tag:hover { border-color: var(--color-accent); }
 .cp-artifact__open:hover { box-shadow: inset 0 0 0 2px var(--color-accent); }
 .cp-artifact__bar { margin: 0; display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: 2rem; padding-left: var(--space-1); }
 .cp-artifact__title { flex: 1; min-width: 0; font-size: var(--text-sm); font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+a.cp-artifact__title { color: inherit; text-decoration: none; }
+a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-file {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); width: var(--media-width); max-width: 100%; min-height: 3.5rem;
   padding: var(--space-2) var(--space-3) var(--space-2) var(--space-2); border-radius: var(--radius-md); border: var(--border-width) solid var(--color-border-strong);
@@ -2091,7 +2100,7 @@ button.cp-tag:hover { border-color: var(--color-accent); }
  * Menus that open over the glass (the person, the folder, a session's sub-agents, the room's other people): denser glass,
  * since the panel's own surfaces are translucent and would let the text under them show through.
  */
-.cp-detail__menu, .cp-pages__panel, .cp-person__panel, .cp-folder__panel, .cp-room .cp-room__more ul {
+.cp-detail__menu, .cp-person__panel, .cp-folder__panel, .cp-room .cp-room__more ul {
   background: var(--glass-strong); border: var(--border-width) solid var(--glass-edge); border-radius: var(--radius-lg); box-shadow: var(--glass-shadow);
 }
 
@@ -3829,7 +3838,7 @@ a.cp-button { text-decoration: none; }
 /* Focus mode with room enough: the session's browser to the right of its conversation, in the same card */
 .cp-detail__split { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .cp-detail__split > :first-child { min-height: 0; display: flex; flex-direction: column; }
-.cp-detail__split > .cp-browser { min-height: 0; display: flex; flex-direction: column; border-left: var(--border-width) solid var(--color-border); }
+.cp-detail__split > :is(.cp-browser, .cp-pages-view) { min-height: 0; display: flex; flex-direction: column; border-left: var(--border-width) solid var(--color-border); }
 .cp-feed__item[data-kind='subagent'] .cp-feed__agent-name { flex: none; white-space: nowrap; }
 .cp-feed__item[data-kind='subagent'] .cp-feed__agent-task { min-width: 0; flex: 0 1 auto; }
 .cp-feed__item[data-kind='subagent'] .cp-act { min-width: 0; }

@@ -602,7 +602,7 @@ export class Session {
         });
       }),
       onArtifact: (who, artifact) => this.afterCopies(async () => {
-        const stored = await this.deps.copyFile?.(artifact.path) ?? null;
+        const stored = artifact.path ? await this.deps.copyFile?.(artifact.path) ?? null : null;
         const bundle = stored && Object.keys(artifact.files).length ? await this.deps.bundlePage?.(stored, artifact.files).catch(() => null) : null;
         this.onEvent({ k: 'artifact', who, title: artifact.title || path.basename(artifact.path), url: artifact.url, stored, ...(bundle ? { bundle } : {}) });
       }),
