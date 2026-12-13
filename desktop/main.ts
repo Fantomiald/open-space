@@ -7,7 +7,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, watch, writeFileSy
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BrowserWindow, Menu, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, safeStorage, screen, shell, utilityProcess, type NativeImage, type UtilityProcess } from 'electron';
+import { BrowserWindow, Menu, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, safeStorage, screen, session, shell, utilityProcess, type NativeImage, type UtilityProcess } from 'electron';
 import electronUpdater from 'electron-updater';
 import type { AppMessage, AppNews } from '../server/app-port.ts';
 import type { AppUpdate } from '../shared/protocol.ts';
@@ -175,7 +175,7 @@ function showWindow() {
     title: 'Open Space', backgroundColor: BACKGROUND, show: false,
     ...(process.platform === 'win32' ? { icon: avatarIcon ?? path.join(OUT, 'desktop', 'icon.png') } : {}),
     // plugins: Chromium's PDF viewer, for the PDFs the files explorer shows (the only plugin left)
-    webPreferences: { contextIsolation: true, sandbox: true, spellcheck: true, plugins: true, preload: path.join(OUT, 'desktop', 'preload.cjs') },
+    webPreferences: { contextIsolation: true, sandbox: true, spellcheck: true, plugins: true, webviewTag: true, preload: path.join(OUT, 'desktop', 'preload.cjs') },
   });
   const current = window;
   // given again once the window exists: on Windows, a place on a screen scaled unlike the main one gets a wrong size
@@ -211,7 +211,7 @@ function showWindow() {
 function guard(contents: Electron.WebContents) {
   const isAttachment = (url: string) => url.startsWith(`${address}/attachments/`);
   contents.setWindowOpenHandler(({ url, features }) => {
-    if (isAttachment(url)) return { action: 'allow', overrideBrowserWindowOptions: { width: 1100, height: 800, backgroundColor: BACKGROUND } };
+    if (isAttachment(url)) return { action: 'allow', overrideBrowserWindowOptions: { width: 1100, height: 800, backgroundColor: BACKGROUND, webPreferences: { webviewTag: false } } };
     const key = outKeyOf(url);
     if (key) openOut(key, sizeOf(features));
     else openOutside(url);
@@ -233,6 +233,61 @@ function guard(contents: Electron.WebContents) {
     event.preventDefault();
     openOutside(url);
   });
+}
+
+const CLAUDE_PAGE = /^https:\/\/claude\.ai\//;
+const CLAUDE_PARTITION = /^persist:claude-[\w-]+$/;
+/** where a webview's page and its sign-in windows may go: claude.ai and the sign-in pages it sends to (Google, Apple) */
+const SIGN_IN_PAGE = /^https:\/\/(?:claude\.ai|accounts\.google\.com|accounts\.youtube\.com|appleid\.apple\.com|idmsa\.apple\.com)\//;
+
+/**
+ * The pages published on claude.ai, live beside a session (src/command/PagesView.tsx), for every web contents of the
+ * app: only Open Space's own page (not a file opened from it) may hold a webview, on claude.ai, in a partition of its
+ * own per Claude account (signed in once, kept), with nothing of the app's preload and the web's usual safety. Its page
+ * and its sign-in windows stay on claude.ai and its sign-in pages; any other address opens in the browser. It reads as
+ * Chrome, which Google's sign-in asks for.
+ */
+function guardPages(contents: Electron.WebContents) {
+  contents.on('will-attach-webview', (event, preferences, params) => {
+    const embedder = contents.getURL();
+    const ours = (embedder === address || embedder.startsWith(`${address}/`)) && !embedder.startsWith(`${address}/attachments/`);
+    if (!ours || !CLAUDE_PAGE.test(params.src) || !CLAUDE_PARTITION.test(params.partition ?? '')) { event.preventDefault(); return; }
+    delete preferences.preload;
+    delete (preferences as { preloadURL?: string }).preloadURL;
+    Object.assign(preferences, {
+      nodeIntegration: false, nodeIntegrationInSubFrames: false, contextIsolation: true, sandbox: true, webSecurity: true,
+      allowRunningInsecureContent: false, experimentalFeatures: false, webviewTag: false, partition: params.partition,
+    });
+    session.fromPartition(params.partition).setUserAgent(chromeAgent());
+  });
+  contents.on('did-attach-webview', (_event, guest) => {
+    keepOnSignInPages(guest);
+    guest.setWindowOpenHandler(({ url }) => {
+      if (!SIGN_IN_PAGE.test(url)) { openOutside(url); return { action: 'deny' }; }
+      const parent = BrowserWindow.fromWebContents(contents) ?? undefined;
+      return { action: 'allow', overrideBrowserWindowOptions: { parent, width: 480, height: 680, autoHideMenuBar: true, backgroundColor: BACKGROUND } };
+    });
+    guest.on('did-create-window', (popup) => {
+      keepOnSignInPages(popup.webContents);
+      popup.webContents.setWindowOpenHandler(({ url }) => { openOutside(url); return { action: 'deny' }; });
+    });
+  });
+}
+
+/** A page of claude.ai or a sign-in window: anywhere else, the address opens in the browser and the page stays. */
+function keepOnSignInPages(contents: Electron.WebContents) {
+  const stay = (event: Electron.Event, url: string) => {
+    if (SIGN_IN_PAGE.test(url)) return;
+    event.preventDefault();
+    openOutside(url);
+  };
+  contents.on('will-navigate', (event, url) => stay(event, url));
+  contents.on('will-redirect', (event, url) => stay(event, url));
+}
+
+/** The app's user agent without its Electron and app tokens: Chrome's. */
+function chromeAgent(): string {
+  return app.userAgentFallback.split(' ').filter((token) => !/^(?!Mozilla|AppleWebKit|Chrome|Safari)[\w.-]+\/[\d.]+$/.test(token)).join(' ');
 }
 
 /** The key of a window taken out, from its page's address (/?out=<key>); null for any other address. */
@@ -285,7 +340,7 @@ function openOut(key: string, size?: { width: number; height: number }) {
     // the page's head carries it (-webkit-app-region in components.css); its own close button closes it
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' as const } : {}),
     ...(process.platform === 'win32' ? { icon: avatarIcon ?? path.join(OUT, 'desktop', 'icon.png') } : {}),
-    webPreferences: { contextIsolation: true, sandbox: true, spellcheck: true, plugins: true, preload: path.join(OUT, 'desktop', 'preload.cjs') },
+    webPreferences: { contextIsolation: true, sandbox: true, spellcheck: true, plugins: true, webviewTag: true, preload: path.join(OUT, 'desktop', 'preload.cjs') },
   });
   if (process.platform === 'darwin') current.setWindowButtonVisibility(false);
   keepOnTop(current, !saved.behind.includes(key));
@@ -557,5 +612,6 @@ else {
     quitting = true;
     stopBridge(bridge);
   });
+  app.on('web-contents-created', (_event, contents) => guardPages(contents));
   app.whenReady().then(start).catch((error: unknown) => { log(`  !  ${error instanceof Error ? error.message : error}`); showBroken(); });
 }

@@ -69,15 +69,14 @@ export const showcase: Dictionary['showcase'] = {
     reopen: 'See what’s new',
     tour: 'Take the tour again',
     releases: {
-      '1.45': {
-        title: 'Your colours, your styles',
+      '1.46': {
+        title: 'Your artifacts beside the chat',
         items: {
-          styles: { title: 'Make your own styles', text: 'Pick 6 colours starting from any style and keep them under the name you want. Everything else follows.' },
-          edit: { title: 'Tweak the built-in styles', text: 'Change a colour of Dracula or Nord directly, and reset it in one click.' },
-          sections: { title: 'New section, below your sections', text: 'The button sits at the end of the list, and each section’s menu lines up with its title.' },
-          typing: { title: 'Typing without lag', text: 'Typing in a long conversation no longer restyles the whole app on every keystroke.' },
+          pages: { title: 'A Pages tab', text: 'claude.ai artifacts open live on half the screen, next to the conversation. Paste a link to add one.' },
+          auto: { title: 'They open on their own', text: 'A page the session publishes, or a claude.ai link in the conversation, opens on the right by itself.' },
+          accounts: { title: 'The right account, by itself', text: 'Each account keeps its sign-in. If one has no access, Open Space tries the others and switches to the right one.' },
+          signin: { title: 'Sign in inside the app', text: 'Sign in to claude.ai with Google or Apple without leaving Open Space.' },
         },
-        thanks: 'Thanks GC for the faster typing.',
       },
     },
     actions: { automata: 'Open automatons', mods: 'See my mods', settings: 'Open the setting', tour: 'Take the tour', dashboards: 'Open dashboards', keys: 'Open keys', accounts: 'Open accounts', devices: 'Link a phone', shortcuts: 'Open shortcuts', look: 'Pick a theme' },

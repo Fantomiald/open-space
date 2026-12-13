@@ -6,7 +6,7 @@ import { backgroundLabel, backgroundWork, contextLevel, pauseLabel, stateLabel, 
 import { asideQuestion, commandSuggestions, findCommands, ownCommand, withOwnCommands, hintValues, nativeView, tuning, commandAt, typedName } from './commands.ts';
 import { diffRows } from './diff.ts';
 import { addTo, fitColumns, FOCUS_TILING, isFull, maxColumns, nextFocus, placement, removeFrom, replaceIn, retile } from './stack.ts';
-import { answerFromEnd, buildFeed, conversationMarkdown, publishedPages, threadOf, currentTurn, turnPhase, turnWord, runningShells, type FeedItem } from './feed.ts';
+import { answerFromEnd, buildFeed, conversationMarkdown, lastNewPage, publishedPages, threadOf, currentTurn, turnPhase, turnWord, runningShells, type FeedItem } from './feed.ts';
 import { matchFolders } from './folders.ts';
 import { appendLive, CLIENT_LOG_LIMIT, mergeLog } from './log.ts';
 import { attentionKind, attentionQueue, newlyWaiting, otherSessions, tabTitle } from './queue.ts';
@@ -229,10 +229,25 @@ describe('buildFeed', () => {
     const events: OfficeEvent[] = [
       { k: 'artifact', who: 'chef', title: 'Plan', url: 'https://claude.ai/artifact/a', stored: null },
       { k: 'artifact', who: 't1', title: 'Report', url: 'https://claude.ai/artifact/b', stored: null },
-      { k: 'artifact', who: 'chef', title: 'Plan v2', url: 'https://claude.ai/artifact/a', stored: null },
+      { k: 'artifact', who: 'chef', title: 'Plan v2', url: 'https://claude.ai/artifact/a', stored: 'f00.html' },
     ];
     const items = buildFeed(events.map((ev, index) => logged(index + 1, ev))).items;
-    assert.deepEqual(publishedPages(items), [{ url: 'https://claude.ai/artifact/a', title: 'Plan v2' }, { url: 'https://claude.ai/artifact/b', title: 'Report' }]);
+    assert.deepEqual(publishedPages(items), [{ url: 'https://claude.ai/artifact/a', title: 'Plan v2', copy: '/attachments/f00.html' }, { url: 'https://claude.ai/artifact/b', title: 'Report', copy: null }]);
+  });
+
+  it('lists the claude.ai pages the messages link to, and the last one the user sent or the session published', () => {
+    const events: OfficeEvent[] = [
+      { k: 'start', text: 'look at https://claude.ai/artifact/shared1 please' },
+      { k: 'say', who: 'chef', text: 'Published: https://claude.ai/artifact/a' },
+      { k: 'artifact', who: 'chef', title: 'Plan', url: 'https://claude.ai/artifact/a', stored: null },
+      { k: 'start', text: 'and https://claude.ai/artifact/shared2' },
+    ];
+    const items = buildFeed(events.map((ev, index) => logged(index + 1, ev))).items;
+    assert.deepEqual(publishedPages(items).map((page) => [page.url, page.title]), [
+      ['https://claude.ai/artifact/shared2', ''], ['https://claude.ai/artifact/a', 'Plan'], ['https://claude.ai/artifact/shared1', ''],
+    ]);
+    assert.equal(lastNewPage(items)?.url, 'https://claude.ai/artifact/shared2');
+    assert.equal(lastNewPage(items.slice(0, -1))?.url, 'https://claude.ai/artifact/a', 'a page the session published');
   });
 
   it('shows a command run with "!" with its output once it ended, outside the turns', () => {

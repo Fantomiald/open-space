@@ -1,5 +1,13 @@
 # Versions
 
+## 1.46.0
+
+- Onglet Pages: les artifacts claude.ai s'ouvrent en direct à côté de la conversation, sur la moitié de l'écran comme le navigateur. Un menu passe d'une page à l'autre, et tu colles un lien pour en ajouter une.
+- Les pages qu'une session publie (outil claude-artifacts compris) s'ouvrent seules à droite en mode focus, et un lien claude.ai dans la conversation s'ouvre au même endroit.
+- Comptes: chaque compte Claude garde sa connexion. Si la page est refusée sur un compte, Open Space essaie les autres et passe sur celui qui y a accès; le choix se fait aussi dans la barre de la page.
+- Connexion à claude.ai avec Google ou Apple directement dans l'app.
+- Le nombre de pages s'affiche sur l'onglet, même quand il est fermé.
+
 ## 1.45.3
 
 - Navigateur: en mode focus, quand la conversation et le navigateur sont côte à côte, l'aperçu de la page s'affiche de nouveau (il restait vide).

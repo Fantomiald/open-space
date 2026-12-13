@@ -17,12 +17,13 @@ import { Viewer, type Viewed } from './Viewer.tsx';
 import { Prose } from './Prose.tsx';
 import { ActionBlock } from './ActionBlock.tsx';
 import { DiffBlock } from './DiffBlock.tsx';
-import { actionName, currentTurn, threadOf, turnPhase, turnWord, type Feed as FeedData, type FeedItem, type ThreadEntry, type ToolRun } from '../state/feed.ts';
+import { actionName, currentTurn, pageCopy, threadOf, turnPhase, turnWord, type Feed as FeedData, type FeedItem, type ThreadEntry, type ToolRun } from '../state/feed.ts';
 import { canNow } from './useCan.ts';
 import { AudioPlayer } from './AudioPlayer.tsx';
 import { useSessions } from '../state/sessions.ts';
 import { FeedSearch } from './FeedSearch.tsx';
 import { BranchCardView, BranchNewsItem } from './BranchCard.tsx';
+import { pageTitle } from './PagesView.tsx';
 
 export type Subagent = FeedItem & { kind: 'subagent' };
 
@@ -211,15 +212,14 @@ function PagePreview({ src, title, onOpen }: { src: string; title: string; onOpe
 /** A page a session published on claude.ai: its preview (claude.ai cannot be framed elsewhere), and its address there. */
 function ArtifactCard({ item, speaker, onView }: { item: FeedItem & { kind: 'artifact' }; speaker: string; onView: (viewed: Viewed) => void }) {
   const words = t.session.feed.artifact;
-  // with its pictures and files, when Open Space has them (see servePage in server/http.ts)
-  const src = item.bundle ? `/pages/${item.bundle.split('.')[0]}/` : item.stored ? `/attachments/${item.stored}` : null;
+  const src = pageCopy(item);
   return (
     <li className="cp-feed__item" data-kind="artifact" data-named={item.author ? 'true' : undefined}>
       <span className="cp-feed__who">{item.author ?? speaker}</span>
       <div className="cp-artifact">
         {src && <PagePreview src={src} title={item.title} onOpen={() => onView({ src, alt: item.title, caption: item.title, kind: 'page', link: { href: item.url, label: t.session.feed.viewer.onClaude } })} />}
         <p className="cp-artifact__bar">
-          <span className="cp-artifact__title">{item.title}</span>
+          <a className="cp-artifact__title" href={item.url} target="_blank" rel="noopener noreferrer" title={t.session.detail.openPage(pageTitle(item))}>{pageTitle(item)}</a>
           <a className="cp-icon-button" href={item.url} target="_blank" rel="noopener noreferrer" aria-label={words.onClaude} title={words.onClaude}><ExternalLinkIcon /></a>
         </p>
       </div>

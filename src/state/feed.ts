@@ -163,17 +163,46 @@ export interface ToolRun { id: number; kind: 'tools'; tools: (FeedItem & { kind:
 export interface ActionEntry { id: number; kind: 'diff' | 'action'; call: FeedItem & { kind: 'tool' } }
 export type ThreadEntry = Exclude<FeedItem, { kind: 'tool' }> | ToolRun | ActionEntry;
 
-export interface PublishedPage { url: string; title: string }
+export interface PublishedPage { url: string; title: string; copy: string | null }
 
-/** The pages the session published on claude.ai, the latest first: a page published again keeps its place at the top with its new title. */
+/** Where Open Space serves its own copy of a published page, with its pictures and files when it has them (servePage in server/http.ts). */
+export function pageCopy(item: { bundle: string | null; stored: string | null }): string | null {
+  if (item.bundle) return `/pages/${item.bundle.split('.')[0]}/`;
+  return item.stored ? `/attachments/${item.stored}` : null;
+}
+
+const CLAUDE_PAGE_LINK = /https:\/\/claude\.ai\/(?:code\/)?(?:artifact|public\/artifacts)\/[\w-]{1,100}/g;
+
+/** The claude.ai pages a text links to. */
+export const claudePageLinks = (text: string): string[] => [...new Set(text.match(CLAUDE_PAGE_LINK) ?? [])];
+
+/**
+ * The pages the session published on claude.ai, and those a message of the conversation links to (untitled), the
+ * latest first: a page published again keeps its place at the top with its new title.
+ */
 export function publishedPages(items: readonly FeedItem[]): PublishedPage[] {
   const pages = new Map<string, PublishedPage>();
   for (const item of items) {
-    if (item.kind !== 'artifact') continue;
-    pages.delete(item.url);
-    pages.set(item.url, { url: item.url, title: item.title });
+    if (item.kind === 'artifact') {
+      const before = pages.get(item.url);
+      pages.delete(item.url);
+      pages.set(item.url, { url: item.url, title: item.title || before?.title || '', copy: pageCopy(item) ?? before?.copy ?? null });
+    } else if (item.kind === 'user' || item.kind === 'assistant') {
+      for (const url of claudePageLinks(item.text)) if (!pages.has(url)) pages.set(url, { url, title: '', copy: null });
+    }
   }
   return [...pages.values()].reverse();
+}
+
+/** The last claude.ai page the session published or the user linked to in a message, with that item's id. */
+export function lastNewPage(items: readonly FeedItem[]): { id: number; url: string } | null {
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index];
+    if (item.kind === 'artifact') return { id: item.id, url: item.url };
+    const url = item.kind === 'user' ? claudePageLinks(item.text).at(-1) : undefined;
+    if (url) return { id: item.id, url };
+  }
+  return null;
 }
 
 /**
