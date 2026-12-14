@@ -46,6 +46,8 @@ export interface SessionDeps {
   secretNames?: () => string[];
   /** the Codex and Gemini workers it may delegate to with the open-space tools (server/workers); empty without them */
   workers?: () => WorkerCli[];
+  /** stops the workers it delegated to: a run closed by its caps or once done leaves none behind (rest keeps them) */
+  stopWorkers?: () => void;
   /** of those, the ones handed from the vault (server/vault.ts); absent without a vault */
   inheritedSecrets?: () => string[];
   /** stores a picture sent by the user and returns its name (see attachments.ts) */
@@ -1144,7 +1146,15 @@ export class Session {
     if (this.capped || this.context.state === 'closed') return;
     this.capped = true;
     this.info.runEnd = 'capped';
+    this.deps.stopWorkers?.();
     void this.close(note);
+  }
+
+  /** A trigger's run left alone since `turns` closes, with its workers. */
+  private closeLeftRun(turns: number) {
+    if (this.info.turns !== turns || this.context.state !== 'wait' || this.info.queued?.length) return;
+    this.deps.stopWorkers?.();
+    void this.close();
   }
 
   private endTurn(tell: boolean, how: TurnEnd = 'done') {
@@ -1173,7 +1183,7 @@ export class Session {
     const closeIn = this.finishing ? FINISH_DELAY_MS : this.info.trigger ? RUN_LEFT_MS : null;
     if (closeIn !== null) {
       const turns = this.info.turns;
-      const later = setTimeout(() => { if (this.info.turns === turns && this.context.state === 'wait' && !this.info.queued?.length) void this.close(); }, closeIn);
+      const later = setTimeout(() => this.closeLeftRun(turns), closeIn);
       later.unref();
     }
   }

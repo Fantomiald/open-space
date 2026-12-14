@@ -68,6 +68,31 @@ describe('startWorkerProcess', () => {
     setTimeout(() => run.stop(), 200);
     assert.equal(lastEnd(await collect(run.events)).ok, false);
   });
+  it('kills a CLI still alive after its end once the grace is over, and on stop()', async () => {
+    const parse = (line: string): WorkerEvent[] => (line === 'done' ? [{ t: 'end', ok: true, text: '', tokens: 0 }] : [{ t: 'say', text: line }]);
+    const lingering = 'console.log(process.pid);console.log("done");setInterval(()=>{},1000)';
+    const pidOf = (events: WorkerEvent[]) => Number(events.flatMap((event) => (event.t === 'say' ? [event.text] : []))[0]);
+    const signal = (pid: number, name: NodeJS.Signals | 0) => {
+      try {
+        process.kill(pid, name);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const pids: number[] = [];
+    try {
+      const graced = startWorkerProcess({ file: process.execPath, args: ['-e', lingering], cwd: tmp, env: process.env, parse, graceMs: 200 });
+      pids.push(pidOf(await collect(graced.events)));
+      const stopped = startWorkerProcess({ file: process.execPath, args: ['-e', lingering], cwd: tmp, env: process.env, parse, graceMs: 60_000 });
+      pids.push(pidOf(await collect(stopped.events)));
+      stopped.stop();
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      assert.deepEqual(pids.map((pid) => signal(pid, 0)), [false, false]);
+    } finally {
+      for (const pid of pids) signal(pid, 'SIGKILL');
+    }
+  });
   it('stops a worker that never ends once its time is up', async () => {
     const end = lastEnd(await collect(node('setInterval(()=>{},1000)', () => [], 300).events));
     assert.equal(end.ok, false);
@@ -103,6 +128,17 @@ describe('scopeDiff', () => {
     const commit = git(repo, 'rev-parse', 'HEAD').trim();
     assert.match(await scopeDiff(repo, { commit }), /\+three/);
     assert.match(await scopeDiff(repo, { base: 'main' }), /\+three/);
+  });
+  it('reads untracked files in a repository without a commit yet', async () => {
+    const repo = mkdtempSync(join(tmp, 'empty-'));
+    git(repo, 'init', '-q');
+    writeFileSync(join(repo, 'first.txt'), 'hello\n');
+    assert.match(await scopeDiff(repo, { uncommitted: true }), /\+hello/);
+  });
+  it('fails rather than sending an empty diff when git cannot give it', async () => {
+    const repo = gitRepoWith({ 'big.txt': 'small\n' });
+    writeFileSync(join(repo, 'big.txt'), 'x'.repeat(100).concat('\n').repeat(110_000));
+    await assert.rejects(scopeDiff(repo, { uncommitted: true }));
   });
   it('refuses a ref that could be an option', async () => {
     const repo = gitRepoWith({ 'a.txt': 'one\n' });
