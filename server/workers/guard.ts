@@ -1,18 +1,11 @@
 // A review must not change the folder it reads. Open Space takes the folder's fingerprint before and after: when it
 // moved, the report says so first. The chef may have written meanwhile, so it is a signal to check, not a proof.
-import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { lstat, readlink } from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { promisify } from 'node:util';
-
-const runFile = promisify(execFile);
-
-const GIT_MAX_BUFFER = 10 * 1024 * 1024;
-
-const git = async (cwd: string, args: string[]) => (await runFile('git', args, { cwd, maxBuffer: GIT_MAX_BUFFER, encoding: 'utf8', windowsHide: true })).stdout;
+import { workerGit as git } from './git.ts';
 
 /** The paths `git status --porcelain=v1 -z` lists; a rename or copy also gives its source, which is skipped. */
 function statusPaths(status: string): string[] {
