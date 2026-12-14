@@ -490,5 +490,8 @@ export const fr = {
     },
     diffCut: (shown: number, total: number) => `[diff coupé : ${shown} caractères montrés sur ${total}]`,
     failed: 'l’employé s’est arrêté sans rapport',
+    exited: (code: string) => `l’employé s’est arrêté (code ${code}) sans rapport`,
+    stopped: 'employé arrêté',
+    timeout: (minutes: number) => `délai dépassé : l’employé a été arrêté au bout de ${minutes} min`,
   },
 };
