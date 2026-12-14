@@ -277,6 +277,30 @@ describe('Workers.delegate', () => {
     assert.equal(host.sent[0].split('\n\n')[1], 'rien à signaler');
   });
 
+  it('a task that touched the git hooks or the agent settings says so right under the title', async () => {
+    const snapshots = [new Map([['.git/config', 'a']]), new Map([['.git/config', 'b'], ['.git/hooks/pre-commit', 'c']])];
+    const { workers, host, codex } = setup({ deps: { controlFiles: async () => snapshots.shift() ?? new Map() } });
+    started(workers.delegate('s1', task()));
+    await until(() => codex.runs.length === 1);
+    codex.runs[0].push({ t: 'files', paths: ['calc.py', '.claude/settings.json'] });
+    codex.runs[0].push({ t: 'end', ok: true, text: 'fait', tokens: 1 });
+    await until(() => host.sent.length === 1);
+    const warning = host.sent[0].split('\n\n')[1];
+    assert.match(warning, /\.claude\/settings\.json/);
+    assert.match(warning, /\.git\/config/);
+    assert.match(warning, /\.git\/hooks\/pre-commit/);
+    assert.doesNotMatch(warning, /calc\.py/);
+  });
+
+  it('a task that left the control files alone has no such warning', async () => {
+    const { workers, host, codex } = setup({ deps: { controlFiles: async () => new Map([['.git/config', 'a']]) } });
+    started(workers.delegate('s1', task()));
+    await until(() => codex.runs.length === 1);
+    codex.runs[0].push({ t: 'end', ok: true, text: 'fait', tokens: 1 });
+    await until(() => host.sent.length === 1);
+    assert.equal(host.sent[0].split('\n\n')[1], 'fait');
+  });
+
   it('names skip the sub-agents and workers already in the session', () => {
     const { workers } = setup({ host: fakeHost({ names: ['Bob'] }) });
     assert.equal(started(workers.delegate('s1', review())).name, 'Lulu');
