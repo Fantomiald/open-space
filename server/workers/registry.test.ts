@@ -95,6 +95,9 @@ describe('parseDelegate', () => {
     assert.deepEqual(parseDelegate({ worker: 'codex', kind: 'review', task: 'x', scope: { commit: 'abc123' } }), { worker: 'codex', kind: 'review', task: 'x', scope: { commit: 'abc123' } });
     assert.ok('error' in parseDelegate({ worker: 'codex', kind: 'deploy', task: 'x' }));
     assert.ok('error' in parseDelegate({ worker: 'codex', kind: 'task', task: 'x', model: 3 }));
+    assert.ok('error' in parseDelegate({ worker: 'codex', kind: 'task', task: 'x', model: '--dangerously-bypass-approvals-and-sandbox' }));
+    assert.ok('error' in parseDelegate({ worker: 'gemini', kind: 'task', task: 'x', model: 'm x' }));
+    assert.equal((parseDelegate({ worker: 'codex', kind: 'task', task: 'x', model: 'gpt-5.1-codex' }) as DelegateRequest).model, 'gpt-5.1-codex');
   });
 });
 
