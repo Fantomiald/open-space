@@ -19,7 +19,7 @@ import type { KeyConsent, SecretStore } from './secrets.ts';
 import type { KeysCard, SecretEntry } from '../shared/secrets.ts';
 import type { ShellRunner } from './shell.ts';
 import { findMentions, isNamedBy, mentionNames } from '../shared/mentions.ts';
-import type { AccountsBrowser, Aside, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorktreeInfo } from '../shared/protocol.ts';
+import type { AccountsBrowser, Aside, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import type { AsideRunner } from './aside.ts';
 import type { Tagger } from './auto-tag.ts';
 import type { CatalogProbe, LaunchOptions, ProcessFactory } from './claude-process.ts';
@@ -45,6 +45,7 @@ import {
   borrowedPlace, branchStatus, canOpenPullRequest, checkOnBranch, commitWork, copyIncluded, createWorktree, deleteBranch, dropBranch, folderRepo, keptBranchOf, landBranch,
   listBranches, moveConversation, projectOf, recreateWorktree, removeWorktree, setBranchNote,
 } from './worktrees.ts';
+import { orphanWorkerIds, type WorkerHost, type Workers } from './workers/registry.ts';
 
 const STATES: ReadonlySet<string> = new Set(['starting', 'work', 'perm', 'wait', 'done', 'closed', 'error']);
 const SAVE_DELAY_MS = 500;
@@ -178,6 +179,8 @@ export class SessionManager {
   private switchingBrowsers = new Set<string>();
   /** the sessions switch_browser switches: they go on by themselves once relaunched (see switchBrowserOnRequest) */
   private browserRequests = new Map<string, AccountsBrowser>();
+  /** the Codex and Gemini workers the sessions delegated to (attachWorkers): stopped with their session */
+  private workers: Pick<Workers, 'stopSession' | 'stopAll'> | null = null;
 
   constructor(deps: SessionManagerDeps) {
     this.deps = deps;
@@ -480,6 +483,7 @@ export class SessionManager {
       this.deps.broadcast({ t: 'toast', kind: 'error', text: st.sessions.logFailed(name, error.message) });
     });
     await log.load();
+    for (const who of orphanWorkerIds(log.inMemory.map((logged) => logged.ev))) log.append(this.now(), { k: 'leave', who, ok: false, tokens: 0, tools: 0, ms: 0 });
     return log;
   }
 
@@ -1370,7 +1374,32 @@ export class SessionManager {
   interrupt(id: string) { this.session(id).interrupt(); }
   unqueue(id: string, queueId: string) { this.session(id).unqueue(queueId); }
   sendNow(id: string) { this.session(id).sendNow(); }
-  close(id: string) { return this.session(id).close(); }
+  close(id: string) {
+    const session = this.session(id);
+    this.workers?.stopSession(id);
+    return session.close();
+  }
+
+  /** Set once the registry of workers exists: it needs the sessions, and they stop its workers with them. */
+  attachWorkers(workers: Pick<Workers, 'stopSession' | 'stopAll'>) { this.workers = workers; }
+
+  /** How a worker reaches the session it works for; nothing for an unknown one. */
+  workerHost(id: string): WorkerHost | undefined {
+    const session = this.sessions.get(id);
+    if (!session) return undefined;
+    return {
+      info: () => {
+        if (!this.sessions.has(id)) return undefined;
+        const info = session.snapshot();
+        return { cwd: info.cwd, untrusted: info.untrusted, workers: info.workers, names: info.subagents.map((subagent) => subagent.name) };
+      },
+      record: (ev) => {
+        if (ev.k === 'hire' || ev.k === 'act' || ev.k === 'act_done' || ev.k === 'say' || ev.k === 'report' || ev.k === 'leave') session.recordWorker(ev);
+      },
+      setWorkers: (list: WorkerInfo[]) => session.setWorkers(list),
+      send: (text) => this.send(id, text),
+    };
+  }
   finishAfterTurn(id: string, quiet = false) { this.session(id).finishAfterTurn(quiet); }
   /** finish_run said the session's last turn had nothing for the user (false for an unknown session) */
   finishesQuietly(id: string) { return this.sessions.get(id)?.finishesQuietly ?? false; }
@@ -1403,6 +1432,7 @@ export class SessionManager {
    */
   async forget(id: string, branch?: 'merge' | 'keep' | 'discard'): Promise<void> {
     const session = this.session(id);
+    this.workers?.stopSession(id);
     this.deps.secrets?.store.drop(id);
     const worktree = session.snapshot().worktree;
     if (worktree && branch === 'merge') return this.mergeBranch(id, true);
@@ -1486,7 +1516,7 @@ export class SessionManager {
     // a unique temporary name: a timer save and the shutdown save may overlap, and each rename must publish a complete file
     const temporary = `${this.stateFile}.${randomUUID()}.tmp`;
     try {
-      await writeFile(temporary, JSON.stringify({ version: 1, sessions: this.list(), commands: this.commands, quota: this.quota, quotas: Object.fromEntries(this.quotas) }), { mode: 0o600 });
+      await writeFile(temporary, JSON.stringify({ version: 1, sessions: this.list().map(({ workers: _workers, ...stored }) => stored), commands: this.commands, quota: this.quota, quotas: Object.fromEntries(this.quotas) }), { mode: 0o600 });
       await rename(temporary, this.stateFile);
     } catch (error) {
       this.deps.log('cannot save sessions.json', error);
@@ -1497,6 +1527,7 @@ export class SessionManager {
   /** Stops every process (waiting ones stay waiting, working ones are marked closed), then writes everything to disk. */
   async shutdown() {
     this.stopping = true;
+    this.workers?.stopAll();
     for (const id of [...this.asides.keys()]) this.closeAside(id);
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = null;
