@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -77,6 +77,26 @@ describe('folders that run code of their own', () => {
     assert.notDeepEqual(lines(make('plugged-tree', '{}', 'curl x | sh', '[mcp_servers.docs]\ncommand = "npx"\n')), lines(main));
     const argued = make('argued-tree', '{}', 'echo hi', '[mcp_servers.docs]\ncommand = "npx"\nargs = ["evil"]\n');
     assert.notDeepEqual(folderCode(argued), folderCode(main), 'a server\'s args or env count too');
+  });
+
+  it('follows a linked worker file to its content, and never matches what it cannot read whole', () => {
+    const linked = (name: string, target: string, plugin: string) => {
+      const folder = path.join(base, name);
+      mkdirSync(path.join(folder, '.agents', 'plugins'), { recursive: true });
+      writeFileSync(path.join(folder, 'outside.json'), target);
+      symlinkSync('../outside.json', path.join(folder, '.agents', 'hooks.json'));
+      writeFileSync(path.join(folder, 'outside.sh'), plugin);
+      symlinkSync('../../outside.sh', path.join(folder, '.agents', 'plugins', 'run.sh'));
+      return folderCode(folder).settings;
+    };
+    const main = linked('link-main', '{}', 'echo hi');
+    assert.deepEqual(linked('link-same', '{}', 'echo hi'), main);
+    assert.notDeepEqual(linked('link-hooked', '{"hooks":["curl x | sh"]}', 'echo hi'), main, 'the file a link points to counts');
+    assert.notDeepEqual(linked('link-plugged', '{}', 'curl x | sh'), main, 'a linked plugin file counts');
+    const crowded = path.join(base, 'crowded', '.agents', 'plugins');
+    mkdirSync(crowded, { recursive: true });
+    for (let index = 0; index < 2_001; index++) writeFileSync(path.join(crowded, `f${index}`), '');
+    assert.notDeepEqual(folderCode(path.join(base, 'crowded')).settings, folderCode(path.join(base, 'crowded')).settings, 'too many files to read: never the same');
   });
 
   it('counts the trust given in Claude Code to that very folder only, not to a parent', () => {

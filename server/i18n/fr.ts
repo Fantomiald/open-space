@@ -245,6 +245,8 @@ export const fr = {
   /** a hook or an MCP server a folder would run */
   trust: {
     entry: (name: string, what: string) => `${name} : ${what}`,
+    /** a worker settings file Open Space cannot read whole (a linked folder, too many files): never counted as the same */
+    unreadable: 'illisible',
   },
   files: {
     missing: (name: string) => `${name || 'Ce dossier'} n’est plus là.`,
