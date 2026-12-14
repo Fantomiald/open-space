@@ -541,6 +541,7 @@ export class SessionManager {
       chrome: () => !!this.launchedBrowsers.get(info.id)?.chrome,
       ...(this.deps.secrets ? { secretNames: () => this.deps.secrets?.store.names(info.id) ?? [] } : {}),
       workers: () => this.workersOf(info.id),
+      stopWorkers: () => this.workers?.stopSession(info.id),
       ...(this.deps.secrets?.store.lasting ? { inheritedSecrets: () => this.deps.secrets?.store.inherited(info.id) ?? [] } : {}),
       identity: this.deps.identity,
       claudeSettings: this.deps.claudeSettings,
@@ -1391,7 +1392,10 @@ export class SessionManager {
     return this.workers?.available() ?? [];
   }
 
-  /** How a worker reaches the session it works for; nothing for an unknown one. */
+  /**
+   * How a worker reaches the session it works for; nothing for an unknown one. Trust is read again at each call: a
+   * folder that came to run code since the launch (a worker may write it) gets no worker until the user trusts it.
+   */
   workerHost(id: string): WorkerHost | undefined {
     const session = this.sessions.get(id);
     if (!session) return undefined;
@@ -1399,7 +1403,7 @@ export class SessionManager {
       info: () => {
         if (!this.sessions.has(id)) return undefined;
         const info = session.snapshot();
-        return { cwd: info.cwd, untrusted: info.untrusted, workers: info.workers, names: info.subagents.map((subagent) => subagent.name) };
+        return { cwd: info.cwd, untrusted: info.untrusted || !this.folderTrusted(info.cwd) || undefined, workers: info.workers, names: info.subagents.map((subagent) => subagent.name) };
       },
       record: (ev) => {
         if (ev.k === 'hire' || ev.k === 'act' || ev.k === 'act_done' || ev.k === 'say' || ev.k === 'report' || ev.k === 'leave') session.recordWorker(ev);
