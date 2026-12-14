@@ -390,7 +390,16 @@ const workerDrivers: Partial<Record<WorkerCli, WorkerDriver>> = {
   ...(codexCli ? { codex: createCodexDriver(codexCli, workerEnv) } : {}),
   ...(agyCli ? { gemini: createAgyDriver(agyCli, workerEnv) } : {}),
 };
-const workers = new Workers({ host: (sessionId) => sessions.workerHost(sessionId), drivers: () => workerDrivers, model: () => '' });
+const workersFound = Object.keys(workerDrivers) as WorkerCli[];
+const workerChosen: Record<WorkerCli, () => { on: boolean; model: string }> = {
+  codex: () => ({ on: settings.preferences.codexWorker, model: settings.preferences.codexModel }),
+  gemini: () => ({ on: settings.preferences.geminiWorker, model: settings.preferences.geminiModel }),
+};
+const workers = new Workers({
+  host: (sessionId) => sessions.workerHost(sessionId),
+  drivers: () => Object.fromEntries(workersFound.filter((cli) => workerChosen[cli]().on).map((cli) => [cli, workerDrivers[cli]])),
+  model: (cli) => workerChosen[cli]().model,
+});
 sessions.attachWorkers(workers);
 browsers.sweepProfiles(new Set(sessions.list().map((session) => session.id))).catch((error: unknown) => log('cannot sweep the browser profiles', error));
 const usage = new UsageLedger({ home: os.homedir(), cacheFile: path.join(config.dataDir, 'usage-cache.json'), log });
@@ -983,7 +992,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
   send({
     t: 'hello', claude: claudeInfo(), roots: config.roots,
     sessions: sessions.list(), commands: sessions.getCommands(), folderCommands: sessions.getFolderCommands(), models: sessions.getModels(), quota: sessions.getQuota(), build: BUILD, crew: crew.list(),
-    preferences: settings.preferences, onboarded: settings.onboarded, rootsLocked: config.rootsLocked, claudeDefaults, appUpdate,
+    preferences: settings.preferences, onboarded: settings.onboarded, rootsLocked: config.rootsLocked, claudeDefaults, appUpdate, workersFound,
     browsers: browsers.states(), browserAvailable: browsers.available, mods: mods.list(), editors: installedEditors().map(({ id, name }) => ({ id, name })),
     ...(device ? { device: { id: device.id, name: device.name, scope: deviceScope(devicePermissions()), ...(keys ? { push: { key: keys.publicKey, on: devices.pushOn(device.id) } } : {}) } } : {}),
   });
