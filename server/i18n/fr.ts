@@ -505,6 +505,7 @@ export const fr = {
     noReport: '(aucun texte rendu)',
     reportCut: (max: number) => `[rapport coupé à ${max} caractères]`,
     moved: 'Attention : le dossier a changé pendant la relecture. L’employé ne devait rien écrire ; si ce n’est pas toi, vérifie le diff.',
+    controlFiles: (files: string[]) => `Attention : l’employé a touché des fichiers qui font tourner du code (git, réglages d’agent) : ${files.join(', ')}. Vérifie-les avant ton prochain commit ou ta prochaine session dans ce dossier.`,
     changedFiles: (files: string[], more: number) => `Fichiers changés : ${files.join(', ')}${more ? ` et ${more} autres` : ''}`,
     denied: (count: number) => `${count} commande${count > 1 ? 's' : ''} refusée${count > 1 ? 's' : ''} : l’employé n’a lancé ni tests ni build, à toi de vérifier.`,
     refuse: {

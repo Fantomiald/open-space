@@ -3,7 +3,7 @@ import { SUBAGENT_NAMES } from '../../shared/activity.ts';
 import type { OfficeEvent, WorkerCli, WorkerInfo, WorkerKind } from '../../shared/protocol.ts';
 import { st } from '../i18n/index.ts';
 import { isGitRef } from './codex.ts';
-import { folderFingerprint } from './guard.ts';
+import { changedControlFiles, controlFiles, folderFingerprint, isControlFile } from './guard.ts';
 import type { WorkerDriver, WorkerEvent, WorkerRun, WorkerRunOptions, WorkerScope } from './types.ts';
 
 export const MAX_WORKERS = 3;
@@ -25,6 +25,7 @@ export interface WorkersDeps {
   drivers(): Partial<Record<WorkerCli, WorkerDriver>>;
   model(cli: WorkerCli): string;
   fingerprint?: (cwd: string) => Promise<string>;
+  controlFiles?: (cwd: string) => Promise<Map<string, string>>;
   now?: () => number;
   newId?: () => string;
   pickName?: (taken: string[]) => string;
@@ -64,10 +65,11 @@ export function parseDelegate(args: Record<string, unknown>): DelegateRequest | 
 }
 
 /** The message a worker's session receives when it is done. */
-export function workerReport(input: { name: string; cli: WorkerCli; kind: WorkerKind; ok: boolean; text: string; error?: string; files: string[]; denied: number; moved: boolean }): string {
+export function workerReport(input: { name: string; cli: WorkerCli; kind: WorkerKind; ok: boolean; text: string; error?: string; files: string[]; denied: number; moved: boolean; control?: string[] }): string {
   const body = input.text.trim();
   const sections = [
     st.workers.reportTitle(input.name, CLI_LABEL[input.cli], st.workers.kind[input.kind]),
+    input.control?.length ? st.workers.controlFiles(input.control) : '',
     input.moved ? st.workers.moved : '',
     input.ok ? '' : st.workers.reportFailed(input.error || st.workers.failed),
     body ? (body.length > REPORT_MAX ? `${body.slice(0, REPORT_MAX)}\n${st.workers.reportCut(REPORT_MAX)}` : body) : input.ok ? st.workers.noReport : '',
@@ -169,9 +171,14 @@ export class Workers {
     return (this.deps.fingerprint ?? folderFingerprint)(cwd).catch(() => '');
   }
 
+  private async controlFiles(cwd: string) {
+    return (this.deps.controlFiles ?? controlFiles)(cwd).catch(() => new Map<string, string>());
+  }
+
   private async drive(entry: Entry, driver: WorkerDriver, cwd: string, request: DelegateRequest) {
     const review = request.kind === 'review';
     const before = review ? await this.fingerprint(cwd) : '';
+    const controlBefore = await this.controlFiles(cwd);
     if (entry.stopped) return this.finish(entry);
     const settingsModel = this.deps.model(request.worker);
     const model = request.model || (isModelName(settingsModel) ? settingsModel : undefined);
@@ -200,9 +207,10 @@ export class Workers {
     }
 
     const after = review && before !== '' ? await this.fingerprint(cwd) : before;
+    const control = [...new Set([...changedControlFiles(controlBefore, await this.controlFiles(cwd)), ...[...files].filter(isControlFile)])].sort();
     const ok = end.ok && !entry.stopped;
     if (!entry.stopped) {
-      const text = workerReport({ name: entry.info.name, cli: entry.info.worker, kind: entry.info.kind, ok: end.ok, text: end.text, error: end.error, files: [...files], denied, moved: after !== before });
+      const text = workerReport({ name: entry.info.name, cli: entry.info.worker, kind: entry.info.kind, ok: end.ok, text: end.text, error: end.error, files: [...files], denied, moved: after !== before, control });
       this.recordTo(entry.sessionId, { k: 'report', who, text });
       this.sendTo(entry.sessionId, text);
     }
