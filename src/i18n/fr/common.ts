@@ -119,9 +119,11 @@ export const common = {
       Learning: 'Te fait écrire des bouts de code pour apprendre',
     },
   },
+  sessionTagPrompt: 'Choisis un tag d’un seul mot qui dit de quoi parle cette conversation (par exemple « paroles » pour un ticket sur une option de paroles), et pose-le sur ta session avec l’outil tag_session d’open-space. Si un de ses tags ne colle plus, enlève-le (remove: true). Réponds juste avec le tag.',
   ownCommands: {
     btw: { description: 'Une question à côté : la session répond sans s’interrompre, et ça n’entre pas dans sa conversation', argumentHint: '<ta question>' },
     tag: { description: 'Met ces tags à la session, séparés par des virgules, ou les enlève sans rien après', argumentHint: '[tag, tag…]' },
+    'session-tag': { description: 'La session choisit elle-même un tag d’un mot qui dit de quoi elle parle' },
     rename: { description: 'Renomme la session, ici et dans Claude Code', argumentHint: '<nouveau nom>' },
     plan: { description: 'Passe en mode Plan, et lance la tâche si tu en donnes une', argumentHint: '[tâche]' },
     review: { description: 'Relit le code changé : raccourci de /code-review', argumentHint: '[effort] [PR, branche ou chemin]' },

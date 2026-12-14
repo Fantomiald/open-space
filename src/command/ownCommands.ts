@@ -37,6 +37,7 @@ export function runOwnCommand(name: OwnName, argument: string, session: SessionI
   switch (name) {
     case 'btw': return false;
     case 'tag': return s.send({ t: 'tags', sessionId: id, tags: parseTags(argument) });
+    case 'session-tag': return s.sendText(id, t.common.sessionTagPrompt);
     case 'rename': return !!argument && s.send({ t: 'rename', sessionId: id, name: argument.slice(0, 40) });
     case 'plan': {
       const sent = s.send({ t: 'tune', sessionId: id, permissionMode: 'plan' });

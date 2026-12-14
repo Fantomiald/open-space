@@ -774,6 +774,7 @@ const mcpApi: OpenSpaceApi = {
   rest: async (sessionId) => { await sessions.rest(sessionId); await browsers.stopSession(sessionId); },
   remote: (sessionId, enabled) => { void sessions.remoteControl(sessionId, enabled); },
   rename: (sessionId, name) => sessions.rename(sessionId, name),
+  setTags: (sessionId, tags) => sessions.setTags(sessionId, tags),
   setPending: (sessionId, items) => sessions.setPending(sessionId, items),
   finish: (sessionId, quiet) => sessions.finishAfterTurn(sessionId, quiet),
   switchBrowser: (sessionId, browser) => sessions.switchBrowserOnRequest(sessionId, browser),

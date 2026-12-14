@@ -71,6 +71,11 @@ function fakeApi() {
     rest: async (id) => { done.push(`rest ${id}`); },
     remote: (id, enabled) => { done.push(`remote ${id} ${enabled}`); },
     rename: (id, name) => { done.push(`rename ${id} ${name}`); },
+    setTags: (id, tags) => {
+      done.push(`tags ${id} ${tags.join('|')}`);
+      const tagged = live.find((each) => each.id === id);
+      if (tagged) tagged.tags = [...tags];
+    },
     setPending: (id, items) => { done.push(`pending ${id} ${JSON.stringify(items)}`); return []; },
     finish: (id, quiet) => { done.push(`finish ${id}${quiet ? ' quiet' : ''}`); },
     switchBrowser: (id, browser) => { done.push(`browser ${id} ${browser}`); return browser === 'shared' ? 'same' : 'switching'; },
@@ -123,7 +128,7 @@ describe('the open-space MCP server', () => {
   it('lets the external program alone follow the sessions and answer them, never a request for keys', async () => {
     const { api, done } = fakeApi();
     const external = (await call(api, 'tools/list', {}, EXTERNAL)).result!.tools as { name: string }[];
-    assert.equal(external.length, TOOLS.length - 12, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, notify and its pull requests included');
+    assert.equal(external.length, TOOLS.length - 13, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, notify and its pull requests included');
     assert.ok(external.every((each) => !('for' in each)));
     assert.ok(!toolsFor(S1).some((each) => ['list_sessions', 'send_message', 'answer_permission', 'stop_session'].includes(each.name)));
     assert.equal((await tool(api, 'answer_permission', { sessionId: 's5', requestId: 'r1', decision: 'allow' })).isError, true, 'a session cannot approve');
@@ -285,6 +290,21 @@ describe('the open-space MCP server', () => {
     assert.equal((await tool(api, 'finish_run', {}, S1)).isError, true, 'not a run');
     assert.equal((await tool(api, 'finish_run', {}, RUN)).isError, false);
     assert.deepEqual(done, ['rename s5 PROJ-1549', 'finish s5']);
+  });
+
+  it('lets a session tag itself, added to the tags it has, and take a tag off', async () => {
+    const { api, done } = fakeApi();
+    const RUN: Caller = { session: 's5' };
+    assert.ok(!toolsFor(EXTERNAL).some((each) => each.name === 'tag_session'));
+    assert.equal((await tool(api, 'tag_session', { tag: 'paroles' }, EXTERNAL)).isError, true, 'not from outside a session');
+    assert.deepEqual(JSON.parse((await tool(api, 'tag_session', { tag: ' paroles ' }, RUN)).text), { tags: ['paroles'] });
+    assert.equal((await tool(api, 'tag_session', { tag: ' ' }, RUN)).isError, true);
+    assert.equal((await tool(api, 'tag_session', {}, RUN)).isError, true, 'a call without its arguments');
+    assert.equal((await tool(api, 'tag_session', { tag: 'Paroles' }, RUN)).isError, true, 'a tag it has, whatever its case');
+    assert.deepEqual(JSON.parse((await tool(api, 'tag_session', { tag: 'mode, karaoké' }, RUN)).text), { tags: ['paroles', 'mode karaoké'] }, 'one tag, never a list');
+    assert.equal((await tool(api, 'tag_session', { tag: 'pdf', remove: true }, RUN)).isError, true, 'a tag it does not have');
+    assert.deepEqual(JSON.parse((await tool(api, 'tag_session', { tag: 'Paroles', remove: true }, RUN)).text), { tags: ['mode karaoké'] });
+    assert.deepEqual(done, ['tags s5 paroles', 'tags s5 paroles|mode karaoké', 'tags s5 mode karaoké']);
   });
 
   it('moves a session into a section by name, and makes one only when asked', async () => {
