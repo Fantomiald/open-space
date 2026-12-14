@@ -473,4 +473,10 @@ export const fr = {
     claudeMissing: '  Claude Code introuvable : impossible de lancer des sessions.',
     stopHint: '  Pour arrêter : Ctrl + C. Les onglets ouverts se reconnectent seuls au prochain lancement.',
   },
+  /** the helpers a session's Claude hands work to (server/workers/) */
+  workers: {
+    reviewPrompt: (task: string, commands: string[]) =>
+      `Relis ces changements, sans rien modifier. Ce qu'on te demande : ${task}\n\nLes changements à relire : ${commands.map((each) => `\`${each}\``).join(', ')}.\n\nRéponds par une liste de remarques classées de la plus grave à la moins grave, chacune avec le fichier et la ligne, ce qui ne va pas et comment le corriger. S'il n'y a rien à redire, dis-le en une ligne.`,
+    failed: 'l’employé s’est arrêté sans rapport',
+  },
 };
