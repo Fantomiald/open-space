@@ -64,6 +64,7 @@ const setup = (options: { host?: FakeHost; fingerprints?: string[]; deps?: Parti
     drivers: () => ({ codex: codex.driver, gemini: gemini.driver }),
     model: () => '',
     fingerprint: async () => prints.shift() ?? '',
+    controlFiles: async () => new Map(),
     now: () => 1000,
     newId: () => `w${++ids}`,
     ...options.deps,
