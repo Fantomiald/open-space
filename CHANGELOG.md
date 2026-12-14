@@ -1,5 +1,9 @@
 # Versions
 
+## 1.46.2
+
+- Liste des sessions: un clic sur les sous-agents d'une carte ouvre aussi la session, comme le reste de la carte. « + 1 autre » déplie toujours la liste.
+
 ## 1.46.1
 
 - Tags: une session peut poser ou enlever un tag sur elle-même (outil `tag_session` d'open-space), sans demande de permission.
