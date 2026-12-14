@@ -470,6 +470,7 @@ export const en: ServerDictionary = {
     noReport: '(no text returned)',
     reportCut: (max: number) => `[report cut at ${max} characters]`,
     moved: 'Warning: the folder changed during the review. The worker was not meant to write anything; if it was not you, check the diff.',
+    controlFiles: (files: string[]) => `Warning: the worker touched files that run code (git, agent settings): ${files.join(', ')}. Check them before your next commit or your next session in this folder.`,
     changedFiles: (files: string[], more: number) => `Files changed: ${files.join(', ')}${more ? ` and ${more} more` : ''}`,
     denied: (count: number) => `${count} command${count > 1 ? 's' : ''} refused: the worker ran no tests and no build, check them yourself.`,
     refuse: {
