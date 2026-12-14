@@ -241,7 +241,7 @@ export function SessionList() {
                       </span>
                     </button>
                     {!slim && agentsShown && session.subagents.length > 0 && (
-                      <ul className="cp-list__subagents">
+                      <ul className="cp-list__subagents" onClick={() => open(session.id)}>
                         {(unfolded.has(session.id) ? session.subagents : session.subagents.slice(0, AGENTS_SHOWN)).map((agent) => (
                           <li key={agent.id} className="cp-list__subagent">
                             <img src={chibiHead(lookOfStranger(`${session.id}/${agent.id}`))} alt="" width={16} height={16} />
@@ -251,7 +251,7 @@ export function SessionList() {
                         ))}
                         {session.subagents.length > AGENTS_SHOWN && (
                           <li>
-                            <button type="button" className="cp-list__subagents-more" onClick={() => unfold(session.id)}>
+                            <button type="button" className="cp-list__subagents-more" onClick={(event) => { event.stopPropagation(); unfold(session.id); }}>
                               {unfolded.has(session.id) ? words.agentsLess : words.agentsMore(session.subagents.length - AGENTS_SHOWN)}
                             </button>
                           </li>
