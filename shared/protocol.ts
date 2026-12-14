@@ -444,6 +444,8 @@ export interface SessionInfo {
   toldChrome?: true;
   /** its conversation knows os-secret (server/secrets.ts): in the system prompt of a new one, else told once in a message */
   toldSecrets?: true;
+  /** its conversation knows the workers it may delegate to (server/workers): in the system prompt of a new one, else told once in a message */
+  toldWorkers?: true;
   /** started by a trigger (shared/triggers.ts): it stands in the server room as a robot, instead of the office */
   trigger?: TriggerTag;
   runEnd?: RunEnd;

@@ -8,9 +8,9 @@ import { cut, tail } from '../shared/activity.ts';
 import { addRequest } from '../shared/cache.ts';
 import type { ClaudeSettings } from '../shared/claude-settings.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
-import type { AccountsBrowser, AttentionKind, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionPrompt, PullRequestLink, Quota, RemoteControl, ServerMessage, SessionCache, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
+import type { AccountsBrowser, AttentionKind, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionPrompt, PullRequestLink, Quota, RemoteControl, ServerMessage, SessionCache, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import { VIDEO_EXTENSIONS } from './attachments.ts';
-import { chromeNote, placeNote, renameNote, secretsNote, sharedBrowserNote, type ProcessFactory, type ProcessHandle } from './claude-process.ts';
+import { chromeNote, placeNote, renameNote, secretsNote, sharedBrowserNote, workersNote, type ProcessFactory, type ProcessHandle } from './claude-process.ts';
 import type { KeysCard } from '../shared/secrets.ts';
 import { agentLaunch } from './conversations.ts';
 import { st } from './i18n/index.ts';
@@ -44,6 +44,8 @@ export interface SessionDeps {
   chrome?: () => boolean;
   /** the names of the keys the user gave it (server/secrets.ts); absent without os-secret */
   secretNames?: () => string[];
+  /** the Codex and Gemini workers it may delegate to with the open-space tools (server/workers); empty without them */
+  workers?: () => WorkerCli[];
   /** of those, the ones handed from the vault (server/vault.ts); absent without a vault */
   inheritedSecrets?: () => string[];
   /** stores a picture sent by the user and returns its name (see attachments.ts) */
@@ -514,6 +516,7 @@ export class Session {
         this.info.introducedAs = this.info.name;
         this.info.toldPlace = this.info.cwd;
         this.info.toldSecrets = this.deps.secretNames ? true : undefined;
+        this.info.toldWorkers = this.deps.workers?.().length ? true : undefined;
       }
       this.startProcess();
       if (fresh) {
@@ -547,6 +550,11 @@ export class Session {
     if (!this.info.toldSecrets && !command && this.deps.secretNames) {
       outgoing = secretsNote(this.deps.identity?.().user) + outgoing;
       this.info.toldSecrets = true;
+    }
+    const workers = command ? [] : (this.deps.workers?.() ?? []);
+    if (!this.info.toldWorkers && workers.length) {
+      outgoing = workersNote(workers) + outgoing;
+      this.info.toldWorkers = true;
     }
     if (this.shellNotes.length && !command) {
       outgoing = `${this.shellNotes.join('\n\n')}\n\n${outgoing}`;
@@ -665,6 +673,7 @@ export class Session {
       this.info.toldSharedBrowser = undefined;
       this.info.toldChrome = undefined;
       this.info.toldSecrets = undefined;
+      this.info.toldWorkers = undefined;
       this.info.tags = undefined;
       this.info.pending = undefined;
       this.info.dismissedPending = undefined;
