@@ -19,7 +19,7 @@ import type { KeyConsent, SecretStore } from './secrets.ts';
 import type { KeysCard, SecretEntry } from '../shared/secrets.ts';
 import type { ShellRunner } from './shell.ts';
 import { findMentions, isNamedBy, mentionNames } from '../shared/mentions.ts';
-import type { AccountsBrowser, Aside, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
+import type { AccountsBrowser, Aside, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import type { AsideRunner } from './aside.ts';
 import type { Tagger } from './auto-tag.ts';
 import type { CatalogProbe, LaunchOptions, ProcessFactory } from './claude-process.ts';
@@ -180,7 +180,7 @@ export class SessionManager {
   /** the sessions switch_browser switches: they go on by themselves once relaunched (see switchBrowserOnRequest) */
   private browserRequests = new Map<string, AccountsBrowser>();
   /** the Codex and Gemini workers the sessions delegated to (attachWorkers): stopped with their session */
-  private workers: Pick<Workers, 'stopSession' | 'stopAll'> | null = null;
+  private workers: Pick<Workers, 'stopSession' | 'stopAll' | 'available'> | null = null;
 
   constructor(deps: SessionManagerDeps) {
     this.deps = deps;
@@ -514,7 +514,8 @@ export class SessionManager {
         this.launchedBrowsers.set(info.id, browsers);
         if (browsers.chrome) this.deps.openUserChrome?.();
         const openSpaceMcp = this.deps.openSpaceMcp?.(info.id, !!this.sessions.get(info.id)?.snapshot().untrusted);
-        return this.deps.spawnProcess({ ...launch, addDirs: [uploadsFolder(this.deps.config.dataDir), modsFolder(this.deps.config.dataDir)], ...browsers, ...(openSpaceMcp ? { openSpaceMcp } : {}), ...(Object.keys(env).length ? { env } : {}) }, handlers);
+        const workers = this.workersOf(info.id);
+        return this.deps.spawnProcess({ ...launch, addDirs: [uploadsFolder(this.deps.config.dataDir), modsFolder(this.deps.config.dataDir)], ...browsers, ...(openSpaceMcp ? { openSpaceMcp } : {}), ...(workers.length ? { workers } : {}), ...(Object.keys(env).length ? { env } : {}) }, handlers);
       },
       log,
       broadcast: this.deps.broadcast,
@@ -539,6 +540,7 @@ export class SessionManager {
       sharedBrowser: () => this.hasSharedBrowser(info.id),
       chrome: () => !!this.launchedBrowsers.get(info.id)?.chrome,
       ...(this.deps.secrets ? { secretNames: () => this.deps.secrets?.store.names(info.id) ?? [] } : {}),
+      workers: () => this.workersOf(info.id),
       ...(this.deps.secrets?.store.lasting ? { inheritedSecrets: () => this.deps.secrets?.store.inherited(info.id) ?? [] } : {}),
       identity: this.deps.identity,
       claudeSettings: this.deps.claudeSettings,
@@ -1304,7 +1306,7 @@ export class SessionManager {
     const taken = new Set([...this.sessions.values()].map((session) => session.snapshot().name));
     const info = newSessionInfo({ id: randomUUID(), name: name && !taken.has(name) ? name : pickSessionName(taken), cwd, model: source.model, permissionMode: source.permissionMode }, this.now());
     Object.assign(info, {
-      forkOf: conversation, introducedAs: source.introducedAs ?? source.name, context: source.context, ...(source.toldSharedBrowser ? { toldSharedBrowser: true as const } : {}), ...(source.toldChrome ? { toldChrome: true as const } : {}), ...(source.toldSecrets ? { toldSecrets: true as const } : {}),
+      forkOf: conversation, introducedAs: source.introducedAs ?? source.name, context: source.context, ...(source.toldSharedBrowser ? { toldSharedBrowser: true as const } : {}), ...(source.toldChrome ? { toldChrome: true as const } : {}), ...(source.toldSecrets ? { toldSecrets: true as const } : {}), ...(source.toldWorkers ? { toldWorkers: true as const } : {}),
       ...(source.effort ? { effort: source.effort } : {}), ...(source.ultracode ? { ultracode: true } : {}), ...(source.fastMode ? { fastMode: true } : {}), ...(untrusted ? { untrusted: true } : {}), ...(source.project ? { project: source.project } : {}), ...(source.spawned ? { spawned: true as const } : {}), ...(source.tags ? { tags: [...source.tags] } : {}), ...(source.role ? { role: source.role } : {}), ...(source.allowedTools ? { allowedTools: [...source.allowedTools] } : {}), ...(source.restrict ? { restrict: source.restrict } : {}),
     });
     const log = await this.openLog(info.id);
@@ -1381,7 +1383,13 @@ export class SessionManager {
   }
 
   /** Set once the registry of workers exists: it needs the sessions, and they stop its workers with them. */
-  attachWorkers(workers: Pick<Workers, 'stopSession' | 'stopAll'>) { this.workers = workers; }
+  attachWorkers(workers: Pick<Workers, 'stopSession' | 'stopAll' | 'available'>) { this.workers = workers; }
+
+  /** The workers a session may delegate to: none without the open-space tools (an untrusted folder, no MCP server). */
+  private workersOf(sessionId: string): WorkerCli[] {
+    if (!this.deps.openSpaceMcp?.(sessionId, !!this.sessions.get(sessionId)?.snapshot().untrusted)) return [];
+    return this.workers?.available() ?? [];
+  }
 
   /** How a worker reaches the session it works for; nothing for an unknown one. */
   workerHost(id: string): WorkerHost | undefined {
@@ -1590,6 +1598,7 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     accountsBrowser: raw.accountsBrowser === 'chrome' || raw.accountsBrowser === 'shared' ? raw.accountsBrowser : undefined,
     account: typeof raw.account === 'string' && raw.account && ACCOUNT_ID.test(raw.account) ? raw.account : undefined,
     toldSecrets: raw.toldSecrets === true || undefined,
+    toldWorkers: raw.toldWorkers === true || undefined,
     trigger: parseTriggerTag(raw.trigger),
     runEnd: RUN_ENDS.find((end) => end === raw.runEnd),
     role: ROLE_NAME.test(asString(raw.role)) ? asString(raw.role) : undefined,
