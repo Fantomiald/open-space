@@ -44,7 +44,7 @@ export type OfficeEvent =
   | { k: 'say'; who: string; text: string }
   | { k: 'plan'; items: PlanItem[] }
   /** `workflow`: the workflow it works in, by its description (Claude Code's Workflow tool), absent for an Agent call */
-  | { k: 'hire'; id: string; type: string; name: string; task: string; prompt: string; workflow?: string }
+  | { k: 'hire'; id: string; type: string; name: string; task: string; prompt: string; workflow?: string; worker?: WorkerCli }
   | { k: 'act'; who: string; id: string; tool: string; detail: string }
   /** `output`: what it gave back, kept short (server/actions.ts); absent in logs of older versions */
   | { k: 'act_done'; who: string; id: string; ok: boolean; output?: ToolOutput }
@@ -177,6 +177,12 @@ export const isPermissionMode = (value: unknown): value is PermissionMode => PER
 
 /** A sub-agent at work: `id` is the id of the Agent/Task call that started it (the `who` of its events). */
 export interface SubagentInfo { id: string; name: string; type: string; task?: string }
+/** The command-line agent a session's Claude hands work to (the MCP's delegate tool). */
+export type WorkerCli = 'codex' | 'gemini';
+/** A review reads and answers; a task may change files. */
+export type WorkerKind = 'review' | 'task';
+/** A helper another CLI runs for a session (server/workers/registry.ts); `since`: when it started, in ms. */
+export interface WorkerInfo { id: string; name: string; worker: WorkerCli; kind: WorkerKind; since: number }
 /**
  * A command Claude Code runs in the background (Bash with run_in_background, Monitor…): it wakes the session up when it ends.
  * `kind`: a Bash command (Claude Code also counts a Monitor call as one), or a monitor of an MCP server or a web socket; left
@@ -384,6 +390,8 @@ export interface SessionInfo {
   spawned?: true;
   /** sub-agents currently working, oldest first */
   subagents: SubagentInfo[];
+  /** helpers its Claude delegated to (Codex, Gemini) still working, oldest first; absent when none; not saved */
+  workers?: WorkerInfo[];
   /** commands it left running in the background, oldest first; absent when none */
   background?: BackgroundTask[];
   /** wake-ups it planned on its own (a /loop, cron jobs), still to come; absent when none */
