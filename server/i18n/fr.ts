@@ -1,5 +1,9 @@
 import type { AsideExchange, Forge } from '../../shared/protocol.ts';
 
+/** how a worker answers a review, whatever it reads the changes from */
+const REVIEW_ANSWER =
+  "Réponds par une liste de remarques classées de la plus grave à la moins grave, chacune avec le fichier et la ligne, ce qui ne va pas et comment le corriger. S'il n'y a rien à redire, dis-le en une ligne.";
+
 /** where an isolated session works (see WorktreeInfo) */
 type Place = { branch: string; base: string; root: string; mainRoot: string };
 
@@ -476,7 +480,15 @@ export const fr = {
   /** the helpers a session's Claude hands work to (server/workers/) */
   workers: {
     reviewPrompt: (task: string, commands: string[]) =>
-      `Relis ces changements, sans rien modifier. Ce qu'on te demande : ${task}\n\nLes changements à relire : ${commands.map((each) => `\`${each}\``).join(', ')}.\n\nRéponds par une liste de remarques classées de la plus grave à la moins grave, chacune avec le fichier et la ligne, ce qui ne va pas et comment le corriger. S'il n'y a rien à redire, dis-le en une ligne.`,
+      `Relis ces changements, sans rien modifier. Ce qu'on te demande : ${task}\n\nLes changements à relire : ${commands.map((each) => `\`${each}\``).join(', ')}.\n\n${REVIEW_ANSWER}`,
+    reviewDiffPrompt: (task: string, scope: string, diff: string) =>
+      `Relis ces changements, sans rien modifier et sans lancer de commande. Ce qu'on te demande : ${task}\n\nLa relecture porte sur ${scope}. Le diff :\n\n\`\`\`diff\n${diff}\n\`\`\`\n\n${REVIEW_ANSWER}`,
+    scope: {
+      uncommitted: 'le travail pas encore commité, fichiers nouveaux compris',
+      base: (base: string) => `la branche comparée à ${base}`,
+      commit: (commit: string) => `le commit ${commit}`,
+    },
+    diffCut: (shown: number, total: number) => `[diff coupé : ${shown} caractères montrés sur ${total}]`,
     failed: 'l’employé s’est arrêté sans rapport',
   },
 };
