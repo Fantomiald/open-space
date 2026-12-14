@@ -2573,3 +2573,60 @@ describe('the Claude accounts', () => {
     await manager.shutdown();
   });
 });
+
+describe('workers (Codex, Gemini) a session delegated to', () => {
+  const workerHire = { k: 'hire', id: 'w1', type: 'review', name: 'Bob', task: 'relis', prompt: 'relis', worker: 'codex' } as const;
+
+  it('a worker hire goes into the thread, not into the sub-agents, and does not change the state', async () => {
+    const { manager, processes, messages, find } = setup();
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('simple-turn');
+    const before = find(id).state;
+    manager.workerHost(id)?.record(workerHire);
+    assert.deepEqual(find(id).subagents, []);
+    assert.equal(find(id).state, before);
+    assert.ok(messages.some((message) => message.t === 'ev' && message.sessionId === id && message.ev.k === 'hire'));
+    assert.equal(manager.workerHost('nope'), undefined);
+    await manager.shutdown();
+  });
+
+  it('close and forget stop the session workers, shutdown stops them all', async () => {
+    const { manager } = setup();
+    await manager.init();
+    const stopped: string[] = [];
+    let all = 0;
+    manager.attachWorkers({ stopSession: (sessionId) => stopped.push(sessionId), stopAll: () => all++ });
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    const other = await manager.create({ cwd: projectA(), text: 'go' });
+    await manager.close(id);
+    assert.deepEqual(stopped, [id]);
+    await manager.forget(other.id);
+    assert.deepEqual(stopped, [id, other.id]);
+    await manager.shutdown();
+    assert.equal(all, 1);
+  });
+
+  it('a worker hired before a restart gets a failed leave when its log is opened', async () => {
+    const context = setup();
+    mkdirSync(path.join(context.dataDir, 'logs'), { recursive: true });
+    const session = { id: 'orphan-1', name: 'Iris', cwd: projectA(), state: 'wait', model: '', turns: 1, resumable: true };
+    writeFileSync(path.join(context.dataDir, 'sessions.json'), JSON.stringify({ version: 1, sessions: [session], commands: [] }));
+    writeFileSync(path.join(context.dataDir, 'logs', 'orphan-1.jsonl'), `${JSON.stringify({ seq: 1, at: 1, ev: workerHire })}\n`);
+    await context.manager.init();
+    await context.manager.shutdown();
+    const lines = readFileSync(path.join(context.dataDir, 'logs', 'orphan-1.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line).ev);
+    assert.ok(lines.some((ev) => ev.k === 'leave' && ev.who === 'w1' && ev.ok === false));
+  });
+
+  it('the workers a session shows are not saved in sessions.json', async () => {
+    const { manager, find, dataDir } = setup();
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    manager.workerHost(id)?.setWorkers([{ id: 'w1', name: 'Bob', worker: 'codex', kind: 'review', since: 1 }]);
+    assert.equal(find(id).workers?.length, 1);
+    await manager.shutdown();
+    const stored = JSON.parse(readFileSync(path.join(dataDir, 'sessions.json'), 'utf8'));
+    assert.equal(stored.sessions.some((each: Record<string, unknown>) => 'workers' in each), false);
+  });
+});

@@ -25,7 +25,11 @@ import { loadConfig } from './config.ts';
 import { Crew } from './crew.ts';
 import { changedSettings } from '../shared/claude-settings.ts';
 import { readClaudeDefaults } from './claude-settings.ts';
-import { buildClaudeEnvironment } from './environment.ts';
+import { buildClaudeEnvironment, withoutClaudeOnly } from './environment.ts';
+import { Workers } from './workers/registry.ts';
+import { createAgyDriver, createCodexDriver, findCli } from './workers/run.ts';
+import type { WorkerCli } from '../shared/protocol.ts';
+import type { WorkerDriver } from './workers/types.ts';
 import { createWebServer } from './http.ts';
 import { parseClientMessage } from './messages.ts';
 import { allowPhone, forgetPhone, loopbackPolicy, readOrCreateSecret, type Principal } from './security.ts';
@@ -379,6 +383,15 @@ const sessions = new SessionManager({
   },
 });
 await sessions.init();
+/** the Codex and Gemini workers a session delegates to (server/workers): their CLIs found once, at start */
+const workerEnv = withoutClaudeOnly(buildClaudeEnvironment(process.env, config.passthrough));
+const [codexCli, agyCli] = await Promise.all([findCli('codex', workerEnv), findCli('agy', workerEnv)]);
+const workerDrivers: Partial<Record<WorkerCli, WorkerDriver>> = {
+  ...(codexCli ? { codex: createCodexDriver(codexCli, workerEnv) } : {}),
+  ...(agyCli ? { gemini: createAgyDriver(agyCli, workerEnv) } : {}),
+};
+const workers = new Workers({ host: (sessionId) => sessions.workerHost(sessionId), drivers: () => workerDrivers, model: () => '' });
+sessions.attachWorkers(workers);
 browsers.sweepProfiles(new Set(sessions.list().map((session) => session.id))).catch((error: unknown) => log('cannot sweep the browser profiles', error));
 const usage = new UsageLedger({ home: os.homedir(), cacheFile: path.join(config.dataDir, 'usage-cache.json'), log });
 
