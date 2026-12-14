@@ -478,7 +478,7 @@ export const en: ServerDictionary = {
       worker: 'worker must be "codex" or "gemini"',
       kind: 'kind must be "review" or "task"',
       task: 'task is empty',
-      model: 'model must be a string',
+      model: 'model must be a model name: letters, digits, . _ : / -, no space, not starting with a dash',
       scope: 'scope must be { uncommitted: true }, { base: "<branch>" } or { commit: "<sha>" }',
       ref: (ref: string) => `“${ref}” is not a valid branch or commit name`,
     },
