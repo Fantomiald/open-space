@@ -434,6 +434,8 @@ describe('slash commands', () => {
     assert.deepEqual(ownCommand(' /login '), { name: 'login', argument: '' });
     assert.deepEqual(ownCommand('/tag front end'), { name: 'tag', argument: 'front end' });
     assert.deepEqual(ownCommand('/tag'), { name: 'tag', argument: '' }, 'removes the tag');
+    assert.deepEqual(ownCommand('/session-tag'), { name: 'session-tag', argument: '' });
+    assert.equal(ownCommand('/session-tag paroles'), null, 'it picks the tag itself');
     assert.deepEqual(ownCommand('/rc'), { name: 'remote-control', argument: '' });
     assert.deepEqual(ownCommand('/plan corrige le login'), { name: 'plan', argument: 'corrige le login' });
     assert.equal(ownCommand('/login now'), null, 'a command taking nothing, with something after: Claude Code’s');
