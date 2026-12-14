@@ -1,5 +1,10 @@
 # Versions
 
+## 1.46.1
+
+- Tags: une session peut poser ou enlever un tag sur elle-même (outil `tag_session` d'open-space), sans demande de permission.
+- `/session-tag`: la session choisit elle-même un tag d'un mot qui dit de quoi parle la conversation, et enlève ceux qui ne collent plus.
+
 ## 1.46.0
 
 - Onglet Pages: les artifacts claude.ai s'ouvrent en direct à côté de la conversation, sur la moitié de l'écran comme le navigateur. Un menu passe d'une page à l'autre, et tu colles un lien pour en ajouter une.

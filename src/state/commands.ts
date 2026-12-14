@@ -92,6 +92,7 @@ export function findCommands(commands: readonly SlashCommand[], query: string): 
 const OWN_COMMANDS = {
   btw: { argument: 'required', session: true },
   tag: { argument: 'optional', session: true },
+  'session-tag': { argument: 'none', session: true },
   rename: { argument: 'optional', session: true },
   plan: { argument: 'optional', session: true },
   review: { argument: 'optional', session: true },

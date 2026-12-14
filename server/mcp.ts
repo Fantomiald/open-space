@@ -27,6 +27,7 @@ import { addSection, MAX_SECTIONS, NO_SECTIONS, placeSession, sectionName, type 
 import { KEEP_SIGNED_IN, MCP_SERVER_NAME, parseRunTune, SWITCH_BROWSER, type RunTune, type Trigger, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
 import { MAX_PENDING } from '../shared/pending.ts';
+import { MAX_TAG, MAX_TAGS, withoutTag, withTags } from '../shared/tags.ts';
 import { FOLLOW_MODES, MESSENGER_MODELS, type FollowMode } from '../shared/messengers.ts';
 import { asArray, asBoolean, asJson, asString, isJson, type Json } from './json.ts';
 
@@ -115,6 +116,7 @@ export interface OpenSpaceApi {
   rest: (sessionId: string) => Promise<void>;
   remote: (sessionId: string, enabled: boolean) => void;
   rename: (sessionId: string, name: string) => void;
+  setTags: (sessionId: string, tags: readonly string[]) => void;
   /** replaces what the session leaves pending with these lines, untrusted (shared/pending.ts tidies them); returns those the user removed before, left out */
   setPending: (sessionId: string, items: unknown[]) => string[];
   /** closes the session once its turn ends (`quiet`: nothing in it for the user, the bots are not told it finished) */
@@ -238,6 +240,7 @@ export const TOOLS: Tool[] = [
   { name: 'set_remote', for: FOLLOWERS, description: 'Turns Remote Control on or off for a session, to follow and answer it from the Claude app of the phone.', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' }, enabled: { type: 'boolean' } }, required: ['sessionId', 'enabled'] }, annotations: write },
   // what a session does to itself only, nothing of the user's: read-only to Claude Code, so that a run in plan mode may too
   { name: 'rename_session', for: ['session'], description: 'Renames your own session in Open Space: a short name for what you work on, e.g. a ticket\'s key.', inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] }, annotations: read },
+  { name: 'tag_session', for: ['session'], description: `Puts a tag on your own session in Open Space, as the user does by hand: one or two words naming what it is about, e.g. "lyrics" for a ticket on a lyrics option. Added to its tags (${MAX_TAGS} at most, ${MAX_TAG} characters each), or taken off with remove: true; the answer lists them.`, inputSchema: { type: 'object', properties: { tag: { type: 'string' }, remove: { type: 'boolean', description: 'Takes this tag off instead (default false)' } }, required: ['tag'] }, annotations: read },
   {
     name: 'move_to_section',
     description: 'Moves a session into one of the user\'s own sections of Open Space\'s session list ("My sections" grouping), e.g. "move it to À MEP". The section is matched by name, case and accents aside; with no match nothing moves and the answer lists the sections there are: pick the one the user meant (a typo, another wording) and call again, or ask them. Make a new section (create: true) only when the user asks for a new one in so many words. section "" sends it back to "To sort". From a session, sessionId left out moves your own.',
@@ -451,7 +454,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       api.remote(session().id, enabled);
       return text(enabled ? 'on' : 'off');
     }
-    case 'rename_session': case 'finish_run': case 'set_pending': {
+    case 'rename_session': case 'tag_session': case 'finish_run': case 'set_pending': {
       if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));
       if (name === 'set_pending') {
         // a call made before Claude Code has the tool's schema comes without arguments: never read that as clearing the list
@@ -465,6 +468,15 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
         if (!named) return failure(st.triggers.mcp.noName);
         api.rename(caller.session, named);
         return text('renamed');
+      }
+      if (name === 'tag_session') {
+        const current = api.sessions().find((each) => each.id === caller.session)?.tags ?? [];
+        const tag = asString(args.tag).replace(/\s*,\s*/g, ' ').trim();
+        const tags = args.remove === true ? withoutTag(current, tag) : withTags(current, tag);
+        if (args.remove === true && tags.length === current.length) return failure(st.triggers.mcp.noSuchTag(current));
+        if (tags.length === current.length) return failure(tags.length >= MAX_TAGS ? st.triggers.mcp.tooManyTags(MAX_TAGS) : st.triggers.mcp.noTag);
+        api.setTags(caller.session, tags);
+        return text({ tags });
       }
       if (!api.sessions().find((each) => each.id === caller.session)?.trigger) return failure(st.triggers.mcp.notARun);
       const quiet = args.quiet === true;

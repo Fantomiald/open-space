@@ -119,9 +119,11 @@ export const common: Dictionary['common'] = {
       Learning: 'Has you write bits of code to learn',
     },
   },
+  sessionTagPrompt: 'Pick a one-word tag that says what this conversation is about (for instance "lyrics" for a ticket on a lyrics option), and put it on your session with the tag_session tool of open-space. If one of its tags no longer fits, take it off (remove: true). Answer with the tag only.',
   ownCommands: {
     btw: { description: 'A side question: the session answers without stopping, and it stays out of its conversation', argumentHint: '<your question>' },
     tag: { description: 'Gives the session these tags, separated by commas, or removes them with nothing after', argumentHint: '[tag, tag…]' },
+    'session-tag': { description: 'The session picks a one-word tag itself, saying what it is about' },
     rename: { description: 'Renames the session, here and in Claude Code', argumentHint: '<new name>' },
     plan: { description: 'Switches to Plan mode, and starts the task if you give one', argumentHint: '[task]' },
     review: { description: 'Reviews the changed code: short for /code-review', argumentHint: '[effort] [PR, branch or path]' },
