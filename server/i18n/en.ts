@@ -481,6 +481,7 @@ export const en: ServerDictionary = {
       model: 'model must be a model name: letters, digits, . _ : / -, no space, not starting with a dash',
       scope: 'scope must be { uncommitted: true }, { base: "<branch>" } or { commit: "<sha>" }',
       ref: (ref: string) => `“${ref}” is not a valid branch or commit name`,
+      noWorker: (id: string) => `No worker “${id}” works for this session (list_workers).`,
     },
   },
 };
