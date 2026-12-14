@@ -803,6 +803,7 @@ const mcpApi: OpenSpaceApi = {
   follow: (botId, sessionId, mode) => messengers.setFollow(botId, sessionId, mode),
   linkPullRequest: (sessionId, asked, watch) => pullRequests.link(sessionId, asked, watch),
   watchPullRequest: (sessionId, url, watched) => pullRequests.setWatched(sessionId, url, watched),
+  workers,
 };
 
 

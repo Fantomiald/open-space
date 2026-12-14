@@ -10,7 +10,7 @@ export const MAX_WORKERS = 3;
 export const REPORT_MAX = 8_000;
 
 const FILES_SHOWN = 30;
-const CLI_LABEL: Record<WorkerCli, string> = { codex: 'Codex', gemini: 'Gemini' };
+export const CLI_LABEL: Record<WorkerCli, string> = { codex: 'Codex', gemini: 'Gemini' };
 
 /** The session a worker reports to, as the registry sees it. `names` lists the sub-agent names already in use there. */
 export interface WorkerHost {
