@@ -34,7 +34,12 @@ export interface DelegateRequest { worker: WorkerCli; kind: WorkerKind; task: st
 
 interface Entry { sessionId: string; info: WorkerInfo; run?: WorkerRun; stopped: boolean }
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const MODEL_NAME = /^[A-Za-z0-9][\w.:/-]{0,99}$/;
+
+/** A model name a CLI can take after its model flag: never read as an option of its own. */
+export const isModelName = (value: string) => MODEL_NAME.test(value);
+
+const isObject =(value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 function parseScope(value: unknown): WorkerScope | { error: string } {
   if (value === undefined) return { uncommitted: true };
@@ -52,7 +57,7 @@ export function parseDelegate(args: Record<string, unknown>): DelegateRequest | 
   if (worker !== 'codex' && worker !== 'gemini') return { error: st.workers.refuse.worker };
   if (kind !== 'review' && kind !== 'task') return { error: st.workers.refuse.kind };
   if (typeof task !== 'string' || !task.trim()) return { error: st.workers.refuse.task };
-  if (model !== undefined && (typeof model !== 'string' || !model.trim())) return { error: st.workers.refuse.model };
+  if (model !== undefined && (typeof model !== 'string' || !isModelName(model.trim()))) return { error: st.workers.refuse.model };
   const scope = parseScope(args.scope);
   if ('error' in scope) return scope;
   return { worker, kind, task: task.trim(), ...(typeof model === 'string' ? { model: model.trim() } : {}), scope };
@@ -168,7 +173,8 @@ export class Workers {
     const review = request.kind === 'review';
     const before = review ? await this.fingerprint(cwd) : '';
     if (entry.stopped) return this.finish(entry);
-    const model = request.model || this.deps.model(request.worker) || undefined;
+    const settingsModel = this.deps.model(request.worker);
+    const model = request.model || (isModelName(settingsModel) ? settingsModel : undefined);
     entry.run = startRun(driver, { cwd, kind: request.kind, task: request.task, scope: request.scope, ...(model ? { model } : {}) });
 
     const files = new Set<string>();
