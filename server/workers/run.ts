@@ -11,6 +11,7 @@ import { st } from '../i18n/index.ts';
 import { signalTree } from '../process-tree.ts';
 import { AGY_DIFF_MAX, agyArgs, createAgyParser } from './agy.ts';
 import { codexArgs, createCodexParser, isGitRef } from './codex.ts';
+import { PLAIN_DIFF, workerGit as git } from './git.ts';
 import type { WorkerDriver, WorkerEvent, WorkerRun, WorkerRunOptions, WorkerScope } from './types.ts';
 
 /** A worker still running after this long is stopped. */
@@ -19,14 +20,13 @@ export const WORKER_TIMEOUT_MS = 30 * 60_000;
 const KILL_DELAY_MS = 3000;
 const STDERR_TAIL = 1000;
 const VERSION_TIMEOUT_MS = 5000;
-const GIT_MAX_BUFFER = 10 * 1024 * 1024;
 
 const runFile = promisify(execFile);
 
 const failedEnd = (error: string): WorkerEvent => ({ t: 'end', ok: false, text: '', error, tokens: 0 });
 
 /** Events pushed by the process and read once by the registry; nothing is kept after the `end`. */
-function createEventQueue() {
+export function createEventQueue() {
   const items: WorkerEvent[] = [];
   let wake: (() => void) | null = null;
   let ended = false;
@@ -164,8 +164,6 @@ export function createAgyDriver(file: string, env: NodeJS.ProcessEnv): WorkerDri
   };
 }
 
-const git = async (cwd: string, args: string[]) => (await runFile('git', args, { cwd, maxBuffer: GIT_MAX_BUFFER, encoding: 'utf8', windowsHide: true })).stdout;
-
 async function readStart(file: string, size: number): Promise<Buffer> {
   const handle = await open(file, 'r');
   try {
@@ -190,7 +188,7 @@ async function untrackedBlock(cwd: string, name: string, room: number): Promise<
 }
 
 async function uncommittedDiff(cwd: string): Promise<string> {
-  const tracked = await git(cwd, ['diff', '--no-color', '--no-ext-diff', 'HEAD']).catch(() => '');
+  const tracked = await git(cwd, ['diff', ...PLAIN_DIFF, 'HEAD']).catch(() => '');
   const untracked = (await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'])).split('\0').filter(Boolean);
   let diff = tracked;
   for (const name of untracked) {
@@ -204,11 +202,11 @@ async function uncommittedDiff(cwd: string): Promise<string> {
 export async function scopeDiff(cwd: string, scope: WorkerScope): Promise<string> {
   if ('base' in scope) {
     if (!isGitRef(scope.base)) throw new Error(`invalid git ref: ${scope.base}`);
-    return git(cwd, ['diff', '--no-color', '--no-ext-diff', `${scope.base}...HEAD`]);
+    return git(cwd, ['diff', ...PLAIN_DIFF, `${scope.base}...HEAD`]);
   }
   if ('commit' in scope) {
     if (!isGitRef(scope.commit)) throw new Error(`invalid git ref: ${scope.commit}`);
-    return git(cwd, ['show', '--no-color', '--no-ext-diff', scope.commit]);
+    return git(cwd, ['show', ...PLAIN_DIFF, scope.commit]);
   }
   return uncommittedDiff(cwd);
 }
