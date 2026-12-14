@@ -200,7 +200,7 @@ export const settings = {
       about: 'La version d’Open Space et de Claude Code.',
     },
     groups: {
-      appearance: 'Affichage', alerts: 'Alertes', text: 'Fils', reasoning: 'Réflexion et réponses', autonomy: 'Autonomie', workflows: 'Workflows', together: 'Entre sessions', defaults: 'Par défaut', agents: 'Agents', branches: 'Branches', browser: 'Navigateur', places: 'Dossiers de travail', system: 'Système', life: 'Ambiance', crew: 'Équipe', automata: 'Automates', phone: 'Téléphone', files: 'Fichiers', cache: 'Cache',
+      appearance: 'Affichage', alerts: 'Alertes', text: 'Fils', reasoning: 'Réflexion et réponses', autonomy: 'Autonomie', workflows: 'Workflows', together: 'Entre sessions', defaults: 'Par défaut', agents: 'Agents', branches: 'Branches', browser: 'Navigateur', places: 'Dossiers de travail', system: 'Système', life: 'Ambiance', crew: 'Équipe', automata: 'Automates', phone: 'Téléphone', files: 'Fichiers', cache: 'Cache', workers: 'Employés',
     },
     inherit: (value: string) => `Comme Claude Code (${value})`,
     inheritAction: 'Comme Claude Code',
@@ -288,6 +288,10 @@ export const settings = {
       remoteByDefault: { title: 'Remote Control par défaut', hint: 'Chaque nouvelle conversation est joignable depuis ton téléphone et claude.ai. Elle garde son process actif, donc quand les sessions actives approchent de la limite, les suivantes démarrent sans (leur bouton l’active quand même).' },
       autoTag: { title: 'Tag automatique', hint: 'Une nouvelle session reçoit un tag d’un ou deux mots tiré de son premier message (Haiku, moins d’un centime).' },
       autoTagRule: { title: 'Consigne pour le tag', hint: 'Ce que le tag doit être quand ça s’applique. Sinon, il reste tiré du sujet.', placeholder: 'Si on parle d’un ticket, mets sa clé (PROJ-1576).' },
+      codexWorker: { title: 'Codex', hint: 'Une session peut lui confier une tâche ou une relecture.', missing: 'Le CLI codex n’a pas été trouvé sur cet ordinateur.' },
+      codexModel: { title: 'Modèle de Codex', hint: 'Quand la session n’en choisit pas. Vide : celui du CLI.', placeholder: 'celui du CLI' },
+      geminiWorker: { title: 'Gemini', hint: 'Une session peut lui confier une tâche ou une relecture, par le CLI Antigravity (agy).', missing: 'Le CLI agy n’a pas été trouvé sur cet ordinateur.' },
+      geminiModel: { title: 'Modèle de Gemini', hint: 'Quand la session n’en choisit pas. Vide : celui du CLI.', placeholder: 'celui du CLI' },
       isolate: {
         title: 'Isoler les sessions',
         hint: 'Une nouvelle session sur une branche et dans un dossier à elle (un worktree git), pour ne pas toucher aux fichiers des autres. Open Space fusionne quand tu le demandes.',
