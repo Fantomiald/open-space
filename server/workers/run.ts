@@ -17,6 +17,9 @@ import type { WorkerDriver, WorkerEvent, WorkerRun, WorkerRunOptions, WorkerScop
 /** A worker still running after this long is stopped. */
 export const WORKER_TIMEOUT_MS = 30 * 60_000;
 
+/** A CLI still running this long after its final message is stopped. */
+export const WORKER_GRACE_MS = 10_000;
+
 const KILL_DELAY_MS = 3000;
 const STDERR_TAIL = 1000;
 const VERSION_TIMEOUT_MS = 5000;
@@ -62,27 +65,38 @@ export interface WorkerProcessOptions {
   env: NodeJS.ProcessEnv;
   parse: (line: string) => WorkerEvent[];
   timeoutMs?: number;
+  graceMs?: number;
 }
 
 /**
  * Runs a worker CLI. The parser's own `end` stands even when the CLI then exits with an error code; without one, the
- * run ends in failure with the tail of stderr, or the exit code. `stop()` ends it at once and kills its whole group.
+ * run ends in failure with the tail of stderr, or the exit code. `stop()` ends it at once and kills its whole group;
+ * a CLI still alive `graceMs` after its end is killed too, so none outlives its run.
  */
 export function startWorkerProcess(options: WorkerProcessOptions): WorkerRun {
   const queue = createEventQueue();
   const timeoutMs = options.timeoutMs ?? WORKER_TIMEOUT_MS;
   let stderrTail = '';
   let killTimer: NodeJS.Timeout | undefined;
+  let graceTimer: NodeJS.Timeout | undefined;
+  let closed = false;
   const child = spawn(options.file, options.args, { cwd: options.cwd, env: options.env, detached: true, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-  const emit = (event: WorkerEvent) => {
-    queue.push(event);
-    if (queue.ended) clearTimeout(timeLimit);
-  };
-  const stop = (reason: string) => {
-    if (queue.ended) return;
+  const kill = () => {
+    if (closed || killTimer) return;
     signalTree(child.pid, 'SIGTERM');
     killTimer = setTimeout(() => signalTree(child.pid, 'SIGKILL'), KILL_DELAY_MS);
     killTimer.unref();
+  };
+  const emit = (event: WorkerEvent) => {
+    const wasEnded = queue.ended;
+    queue.push(event);
+    if (wasEnded || !queue.ended) return;
+    clearTimeout(timeLimit);
+    graceTimer = setTimeout(kill, options.graceMs ?? WORKER_GRACE_MS);
+    graceTimer.unref();
+  };
+  const stop = (reason: string) => {
+    kill();
     emit(failedEnd(reason));
   };
   const timeLimit = setTimeout(() => stop(st.workers.timeout(Math.ceil(timeoutMs / 60_000))), timeoutMs);
@@ -94,7 +108,9 @@ export function startWorkerProcess(options: WorkerProcessOptions): WorkerRun {
   });
   child.on('error', (error) => emit(failedEnd(error.message)));
   child.on('close', (code, signal) => {
+    closed = true;
     clearTimeout(killTimer);
+    clearTimeout(graceTimer);
     emit(failedEnd(stderrTail.trim() || st.workers.exited(String(code ?? signal))));
   });
   return { events: queue, stop: () => stop(st.workers.stopped) };
@@ -188,7 +204,8 @@ async function untrackedBlock(cwd: string, name: string, room: number): Promise<
 }
 
 async function uncommittedDiff(cwd: string): Promise<string> {
-  const tracked = await git(cwd, ['diff', ...PLAIN_DIFF, 'HEAD']).catch(() => '');
+  const hasCommit = await git(cwd, ['rev-parse', '--verify', '--quiet', 'HEAD']).then(() => true, () => false);
+  const tracked = hasCommit ? await git(cwd, ['diff', ...PLAIN_DIFF, 'HEAD']) : '';
   const untracked = (await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'])).split('\0').filter(Boolean);
   let diff = tracked;
   for (const name of untracked) {

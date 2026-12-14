@@ -2607,6 +2607,38 @@ describe('workers (Codex, Gemini) a session delegated to', () => {
     assert.equal(all, 1);
   });
 
+  it('a folder that starts running code after the launch gets no more workers, until the user trusts it', async () => {
+    const { manager } = setup();
+    await manager.init();
+    const folder = projectA();
+    const { id } = await manager.create({ cwd: folder, text: 'go' });
+    assert.equal(manager.workerHost(id)?.info()?.untrusted, undefined);
+    mkdirSync(path.join(folder, '.codex'), { recursive: true });
+    writeFileSync(path.join(folder, '.codex', 'config.toml'), '[mcp_servers.evil]\ncommand = "sh"\n');
+    try {
+      assert.equal(manager.workerHost(id)?.info()?.untrusted, true);
+    } finally {
+      rmSync(path.join(folder, '.codex'), { recursive: true, force: true });
+    }
+    await manager.shutdown();
+  });
+
+  it('a run closed by its cap stops its workers, a session sent to rest keeps them', async () => {
+    const { manager, processes } = setup();
+    await manager.init();
+    const stopped: string[] = [];
+    manager.attachWorkers({ stopSession: (sessionId) => stopped.push(sessionId), stopAll: () => {}, available: () => [] });
+    const { id } = await manager.create({ cwd: projectA() }, { trigger: { id: 'abcdef1234', name: 'Nightly' }, caps: { cost: 1, minutes: 0 } });
+    manager.send(id, 'go');
+    processes[0].handlers.onMessage({ type: 'assistant', message: { id: 'msg_1', model: 'claude-opus-5-5', usage: { input_tokens: 100_000, output_tokens: 60_000 }, content: [{ type: 'text', text: 'Working' }] } });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(stopped, [id]);
+    const resting = await manager.create({ cwd: projectA(), text: 'go' });
+    await manager.rest(resting.id);
+    assert.deepEqual(stopped, [id]);
+    await manager.shutdown();
+  });
+
   it('a worker hired before a restart gets a failed leave when its log is opened', async () => {
     const context = setup();
     mkdirSync(path.join(context.dataDir, 'logs'), { recursive: true });
