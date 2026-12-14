@@ -219,6 +219,7 @@ export const en: ServerDictionary = {
   },
   trust: {
     entry: (name: string, what: string) => `${name}: ${what}`,
+    unreadable: 'unreadable',
   },
   files: {
     missing: (name: string) => `${name || 'This folder'} is not there any more.`,

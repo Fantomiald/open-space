@@ -5,7 +5,7 @@
 // checked too). Its CLAUDE.md is still read: that flag does not cover it.
 // Its other settings can run code too: an env with BASH_ENV runs a script before every Bash command, a statusLine or
 // a plugin runs its own (checked: BASH_ENV ran without a word). So any key outside the harmless ones counts.
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, statSync } from 'node:fs';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -71,26 +71,36 @@ function codexMcpServers(toml: string): string[] {
 const FINGERPRINT_FILES = 2_000;
 
 /**
- * A short digest of a file, or of a folder's every file and link (their paths and contents): two folders whose worker
- * settings show the same lines run the same code.
+ * A short digest of a file, or of a folder's every file (their paths and contents), a link counting as its text and
+ * the file it points to: two folders whose worker settings show the same lines run the same code. Throws on what it
+ * cannot read whole (a linked folder, too many files, an unreadable one).
  */
 function fingerprint(target: string): string {
   const hash = createHash('sha256');
   const add = (relative: string, full: string) => {
-    const kind = lstatSync(full);
-    if (kind.isSymbolicLink()) hash.update(`${relative}\0link\0${readlinkSync(full)}\0`);
-    else if (kind.isFile()) hash.update(`${relative}\0file\0`).update(readFileSync(full)).update('\0');
+    const link = lstatSync(full).isSymbolicLink();
+    const kind = statSync(full);
+    if (link && kind.isDirectory()) throw new Error(`linked folder: ${full}`);
+    if (!kind.isFile()) return;
+    hash.update(`${relative}\0${link ? `link\0${readlinkSync(full)}` : 'file'}\0`).update(readFileSync(full)).update('\0');
   };
   if (!statSync(target).isDirectory()) add('', target);
   else {
     const entries = readdirSync(target, { recursive: true, encoding: 'utf8' }).sort();
-    for (const relative of entries.slice(0, FINGERPRINT_FILES)) add(relative, path.join(target, relative));
-    if (entries.length > FINGERPRINT_FILES) hash.update(`\0more\0${entries.length}`);
+    if (entries.length > FINGERPRINT_FILES) throw new Error(`too many files: ${target}`);
+    for (const relative of entries) add(relative, path.join(target, relative));
   }
   return hash.digest('hex').slice(0, 12);
 }
 
-const fingerprinted = (file: string, what: string) => { try { return `${what} · ${fingerprint(file)}`; } catch { return what; } };
+/** `what` and the fingerprint of `file`; what cannot be fingerprinted gets a mark of its own each time, never equal to another. */
+const fingerprinted = (file: string, what: string) => {
+  try {
+    return `${what} · ${fingerprint(file)}`;
+  } catch {
+    return `${what} · ${st.trust.unreadable} ${randomUUID().slice(0, 8)}`;
+  }
+};
 
 /** What the Codex and Gemini workers would run of this folder: the MCP servers of its Codex config, and their settings files, each with its fingerprint. */
 function workerCode(cwd: string): { mcpServers: string[]; settings: string[] } {
