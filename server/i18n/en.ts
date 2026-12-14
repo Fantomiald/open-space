@@ -458,5 +458,8 @@ export const en: ServerDictionary = {
     },
     diffCut: (shown: number, total: number) => `[diff cut: ${shown} of ${total} characters shown]`,
     failed: 'the worker stopped without a report',
+    exited: (code: string) => `the worker stopped (code ${code}) without a report`,
+    stopped: 'worker stopped',
+    timeout: (minutes: number) => `timeout: the worker was stopped after ${minutes} min`,
   },
 };
