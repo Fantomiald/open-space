@@ -442,4 +442,9 @@ export const en: ServerDictionary = {
     claudeMissing: '  Claude Code not found: sessions can’t be started.',
     stopHint: '  To stop: Ctrl + C. Open tabs reconnect on their own at the next launch.',
   },
+  workers: {
+    reviewPrompt: (task: string, commands: string[]) =>
+      `Review these changes without modifying anything. What you are asked: ${task}\n\nThe changes to review: ${commands.map((each) => `\`${each}\``).join(', ')}.\n\nAnswer with a list of findings, most serious first, each with its file and line, what is wrong and how to fix it. If there is nothing to report, say so in one line.`,
+    failed: 'the worker stopped without a report',
+  },
 };
