@@ -40,8 +40,43 @@ function riskySettings(settings: Record<string, unknown>): string[] {
 }
 
 const readJson = (file: string) => { try { return asJson(JSON.parse(readFileSync(file, 'utf8'))); } catch { return null; } };
+const readText = (file: string) => { try { return readFileSync(file, 'utf8'); } catch { return null; } };
 
-/** What a folder would run of its own with a session: its hooks, its MCP servers, its other settings that run or allow code, and whether it has a CLAUDE.md. */
+/** The files of a folder the Codex and Gemini workers read, and run code from, with the CLIs that read them. */
+const WORKER_FILES: [string, string][] = [['.agents/hooks.json', 'Codex, Gemini'], ['.agents/plugins', 'Codex, Gemini'], ['.gemini/settings.json', 'Gemini']];
+const CODEX_CONFIG = '.codex/config.toml';
+const TOML_TABLE = /^\s*\[([^\]]+)\]\s*$/;
+const TOML_STRING = /^\s*(command|url)\s*=\s*["']([^"']*)["']/;
+
+/** The MCP servers of a Codex config.toml, read from its [mcp_servers.<name>] tables: their command, or their url. */
+function codexMcpServers(toml: string): string[] {
+  const servers: string[] = [];
+  let current: { name: string; what: string } | null = null;
+  for (const line of toml.split(/\r?\n/)) {
+    const table = TOML_TABLE.exec(line);
+    if (table) {
+      if (current) servers.push(st.trust.entry(current.name, current.what));
+      const name = /^mcp_servers\.(.+)$/.exec(table[1].trim())?.[1];
+      current = name && !name.includes('.') ? { name: name.replace(/^["']|["']$/g, ''), what: '' } : null;
+      continue;
+    }
+    const value = current && !current.what ? TOML_STRING.exec(line) : null;
+    if (current && value) current.what = value[2];
+  }
+  if (current) servers.push(st.trust.entry(current.name, current.what));
+  return servers;
+}
+
+/** What the Codex and Gemini workers would run of this folder: the MCP servers of its Codex config, and their other settings files. */
+function workerCode(cwd: string): { mcpServers: string[]; settings: string[] } {
+  const toml = readText(path.join(cwd, CODEX_CONFIG));
+  const mcpServers = toml === null ? [] : codexMcpServers(toml);
+  const settings = toml !== null && mcpServers.length === 0 ? [st.trust.entry(CODEX_CONFIG, 'Codex')] : [];
+  for (const [file, clis] of WORKER_FILES) if (existsSync(path.join(cwd, file))) settings.push(st.trust.entry(file, clis));
+  return { mcpServers, settings };
+}
+
+/** What a folder would run of its own with a session or its workers: its hooks, its MCP servers, its other settings that run or allow code, and whether it has a CLAUDE.md. */
 export function folderCode(cwd: string): FolderCode {
   const hooks: string[] = [];
   const settings: string[] = [];
@@ -61,7 +96,8 @@ export function folderCode(cwd: string): FolderCode {
     return st.trust.entry(name, asString(url) || [asString(command), ...asArray(args).map((arg) => asString(arg))].join(' ').trim());
   });
   const instructions = existsSync(path.join(cwd, 'CLAUDE.md')) || existsSync(path.join(cwd, '.claude', 'CLAUDE.md'));
-  return { hooks, mcpServers, settings, instructions };
+  const workers = workerCode(cwd);
+  return { hooks, mcpServers: [...mcpServers, ...workers.mcpServers], settings: [...settings, ...workers.settings], instructions };
 }
 
 export const runsCode = (code: FolderCode) => code.hooks.length > 0 || code.mcpServers.length > 0 || code.settings.length > 0;
