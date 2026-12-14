@@ -513,6 +513,7 @@ export const fr = {
       model: 'model doit être un nom de modèle : lettres, chiffres, . _ : / -, sans espace, et ne commence pas par un tiret',
       scope: 'scope doit être { uncommitted: true }, { base: "<branche>" } ou { commit: "<sha>" }',
       ref: (ref: string) => `« ${ref} » n’est pas un nom de branche ou de commit valide`,
+      noWorker: (id: string) => `Aucun employé « ${id} » ne travaille pour cette session (list_workers).`,
     },
   },
 };
