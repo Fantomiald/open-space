@@ -5,7 +5,8 @@
 // checked too). Its CLAUDE.md is still read: that flag does not cover it.
 // Its other settings can run code too: an env with BASH_ENV runs a script before every Bash command, a statusLine or
 // a plugin runs its own (checked: BASH_ENV ran without a word). So any key outside the harmless ones counts.
-import { existsSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, statSync } from 'node:fs';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -67,12 +68,39 @@ function codexMcpServers(toml: string): string[] {
   return servers;
 }
 
-/** What the Codex and Gemini workers would run of this folder: the MCP servers of its Codex config, and their other settings files. */
+const FINGERPRINT_FILES = 2_000;
+
+/**
+ * A short digest of a file, or of a folder's every file and link (their paths and contents): two folders whose worker
+ * settings show the same lines run the same code.
+ */
+function fingerprint(target: string): string {
+  const hash = createHash('sha256');
+  const add = (relative: string, full: string) => {
+    const kind = lstatSync(full);
+    if (kind.isSymbolicLink()) hash.update(`${relative}\0link\0${readlinkSync(full)}\0`);
+    else if (kind.isFile()) hash.update(`${relative}\0file\0`).update(readFileSync(full)).update('\0');
+  };
+  if (!statSync(target).isDirectory()) add('', target);
+  else {
+    const entries = readdirSync(target, { recursive: true, encoding: 'utf8' }).sort();
+    for (const relative of entries.slice(0, FINGERPRINT_FILES)) add(relative, path.join(target, relative));
+    if (entries.length > FINGERPRINT_FILES) hash.update(`\0more\0${entries.length}`);
+  }
+  return hash.digest('hex').slice(0, 12);
+}
+
+const fingerprinted = (file: string, what: string) => { try { return `${what} · ${fingerprint(file)}`; } catch { return what; } };
+
+/** What the Codex and Gemini workers would run of this folder: the MCP servers of its Codex config, and their settings files, each with its fingerprint. */
 function workerCode(cwd: string): { mcpServers: string[]; settings: string[] } {
   const toml = readText(path.join(cwd, CODEX_CONFIG));
   const mcpServers = toml === null ? [] : codexMcpServers(toml);
-  const settings = toml !== null && mcpServers.length === 0 ? [st.trust.entry(CODEX_CONFIG, 'Codex')] : [];
-  for (const [file, clis] of WORKER_FILES) if (existsSync(path.join(cwd, file))) settings.push(st.trust.entry(file, clis));
+  const settings = toml === null ? [] : [st.trust.entry(CODEX_CONFIG, fingerprinted(path.join(cwd, CODEX_CONFIG), 'Codex'))];
+  for (const [file, clis] of WORKER_FILES) {
+    const full = path.join(cwd, file);
+    if (existsSync(full)) settings.push(st.trust.entry(file, fingerprinted(full, clis)));
+  }
   return { mcpServers, settings };
 }
 
