@@ -5,7 +5,7 @@
 // capsules of their own room, the server room, as robots.
 import { automatonAgentPersonId, automatonPersonId, roleLabel } from '../../shared/automata.ts';
 import type { SeatedAutomaton } from '../state/automata.ts';
-import type { SessionInfo } from '../../shared/protocol.ts';
+import type { SessionInfo, WorkerCli } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { attentionKind, attentionQueue, isWorking, type AttentionKind, type SeenSequences } from '../state/queue.ts';
 import { assignSeats } from './seats.ts';
@@ -13,7 +13,8 @@ import { assignSeats } from './seats.ts';
 /** The icon above someone's head: an attention kind, at work, or nothing. */
 export type Status = AttentionKind | 'working' | 'compacting' | null;
 
-export interface Agent { id: string; name: string; type: string }
+/** Who works beside a person: a sub-agent of their session, or a worker it delegated to (`worker`: its CLI). */
+export interface Agent { id: string; name: string; type: string; worker?: WorkerCli }
 
 export interface Person {
   /** the session id */
@@ -130,7 +131,10 @@ export function planRoom(
   const people: Person[] = admitted.map((session) => ({
     id: session.id, sessionId: session.id, name: session.name,
     title: roleTitle(session.command) ?? session.name, status: sessionStatus(session, seen),
-    agents: session.subagents.map(({ id, name, type }) => ({ id, name, type: type || t.room.subagent })),
+    agents: [
+      ...session.subagents.map(({ id, name, type }) => ({ id, name, type: type || t.room.subagent })),
+      ...(session.workers ?? []).map(({ id, name, kind, worker }) => ({ id, name, type: t.room.workerKind[kind], worker })),
+    ],
     tags: session.tags ?? [],
     branch: !!session.worktree,
     // a trigger's run is a robot of its role, else of its trigger (src/room/robot.ts)
