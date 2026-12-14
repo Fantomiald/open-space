@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it, mock } from 'node:test';
-import type { AccountsBrowser, GitPending, PullRequestLink, ServerMessage, SessionInfo } from '../shared/protocol.ts';
+import type { AccountsBrowser, GitPending, PullRequestLink, ServerMessage, SessionInfo, WorkerCli } from '../shared/protocol.ts';
 import type { CatalogProbe, ElicitationAnswer, LaunchOptions, PermissionAnswer, ProcessFactory, ProcessHandle, ProcessHandlers } from './claude-process.ts';
 import type { Config } from './config.ts';
 import { asJson } from './json.ts';
@@ -2596,7 +2596,7 @@ describe('workers (Codex, Gemini) a session delegated to', () => {
     await manager.init();
     const stopped: string[] = [];
     let all = 0;
-    manager.attachWorkers({ stopSession: (sessionId) => stopped.push(sessionId), stopAll: () => all++ });
+    manager.attachWorkers({ stopSession: (sessionId) => stopped.push(sessionId), stopAll: () => all++, available: () => [] });
     const { id } = await manager.create({ cwd: projectA(), text: 'go' });
     const other = await manager.create({ cwd: projectA(), text: 'go' });
     await manager.close(id);
@@ -2617,6 +2617,60 @@ describe('workers (Codex, Gemini) a session delegated to', () => {
     await context.manager.shutdown();
     const lines = readFileSync(path.join(context.dataDir, 'logs', 'orphan-1.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line).ev);
     assert.ok(lines.some((ev) => ev.k === 'leave' && ev.who === 'w1' && ev.ok === false));
+  });
+
+  const chefDeps: Partial<SessionManagerDeps> = { openSpaceMcp: () => '{"mcpServers":{}}' };
+  const hiring = { stopSession: () => {}, stopAll: () => {}, available: (): WorkerCli[] => ['codex', 'gemini'] };
+  const chefTurn = (process: { handlers: ProcessHandlers }, conversation: string) => {
+    process.handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: conversation });
+    process.handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'ok', duration_ms: 5 });
+  };
+
+  it('a new conversation learns its workers from its system prompt, a resumed one once in a message', async () => {
+    const { manager, processes, find, dataDir } = setup({}, undefined, undefined, undefined, undefined, chefDeps);
+    await manager.init();
+    manager.attachWorkers(hiring);
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    assert.deepEqual(processes[0].launch.workers, ['codex', 'gemini']);
+    assert.deepEqual(processes[0].sent, ['go']);
+    assert.equal(find(id).toldWorkers, true);
+    chefTurn(processes[0], id);
+    const copy = await manager.duplicate(id);
+    assert.equal(find(copy.id).toldWorkers, true);
+    await manager.shutdown();
+    const stored = JSON.parse(readFileSync(path.join(dataDir, 'sessions.json'), 'utf8'));
+    assert.equal(stored.sessions.find((each: { id: string }) => each.id === id).toldWorkers, true);
+    const again = setup({}, dataDir, undefined, undefined, undefined, chefDeps);
+    await again.manager.init();
+    again.manager.attachWorkers(hiring);
+    assert.equal(again.find(id).toldWorkers, true, 'kept in sessions.json');
+    await again.manager.shutdown();
+  });
+
+  it('a conversation resumed without knowing its workers is told once, before its message', async () => {
+    const context = setup({}, undefined, undefined, undefined, undefined, chefDeps);
+    mkdirSync(context.dataDir, { recursive: true });
+    const session = { id: 'chef-1', name: 'Iris', cwd: projectA(), state: 'wait', model: '', turns: 1, resumable: true };
+    writeFileSync(path.join(context.dataDir, 'sessions.json'), JSON.stringify({ version: 1, sessions: [session], commands: [] }));
+    await context.manager.init();
+    context.manager.attachWorkers(hiring);
+    context.manager.send('chef-1', 'go');
+    assert.match(context.processes[0].sent[0], /^\(Note d'Open Space : [\s\S]*delegate[\s\S]*\n\ngo$/);
+    assert.equal(context.find('chef-1').toldWorkers, true);
+    chefTurn(context.processes[0], 'chef-1');
+    context.manager.send('chef-1', 'encore');
+    assert.equal(context.processes[0].sent.at(-1), 'encore');
+    await context.manager.shutdown();
+  });
+
+  it('a session without the open-space tools hears nothing of the workers', async () => {
+    const { manager, processes, find } = setup();
+    await manager.init();
+    manager.attachWorkers(hiring);
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    assert.equal(processes[0].launch.workers, undefined);
+    assert.equal(find(id).toldWorkers, undefined);
+    await manager.shutdown();
   });
 
   it('the workers a session shows are not saved in sessions.json', async () => {
