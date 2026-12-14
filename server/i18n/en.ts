@@ -1,6 +1,10 @@
 import type { AsideExchange, Forge } from '../../shared/protocol.ts';
 import type { ServerDictionary } from './index.ts';
 
+/** how a worker answers a review, whatever it reads the changes from */
+const REVIEW_ANSWER =
+  'Answer with a list of findings, most serious first, each with its file and line, what is wrong and how to fix it. If there is nothing to report, say so in one line.';
+
 /** where an isolated session works (see WorktreeInfo) */
 type Place = { branch: string; base: string; root: string; mainRoot: string };
 
@@ -444,7 +448,15 @@ export const en: ServerDictionary = {
   },
   workers: {
     reviewPrompt: (task: string, commands: string[]) =>
-      `Review these changes without modifying anything. What you are asked: ${task}\n\nThe changes to review: ${commands.map((each) => `\`${each}\``).join(', ')}.\n\nAnswer with a list of findings, most serious first, each with its file and line, what is wrong and how to fix it. If there is nothing to report, say so in one line.`,
+      `Review these changes without modifying anything. What you are asked: ${task}\n\nThe changes to review: ${commands.map((each) => `\`${each}\``).join(', ')}.\n\n${REVIEW_ANSWER}`,
+    reviewDiffPrompt: (task: string, scope: string, diff: string) =>
+      `Review these changes without modifying anything and without running any command. What you are asked: ${task}\n\nThe review covers ${scope}. The diff:\n\n\`\`\`diff\n${diff}\n\`\`\`\n\n${REVIEW_ANSWER}`,
+    scope: {
+      uncommitted: 'the work not committed yet, new files included',
+      base: (base: string) => `the branch compared with ${base}`,
+      commit: (commit: string) => `commit ${commit}`,
+    },
+    diffCut: (shown: number, total: number) => `[diff cut: ${shown} of ${total} characters shown]`,
     failed: 'the worker stopped without a report',
   },
 };
