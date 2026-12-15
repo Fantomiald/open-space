@@ -1,5 +1,10 @@
 # Versions
 
+## 1.46.3
+
+- Mes sections: une session éteinte ou supprimée quitte sa section, et celles déjà éteintes en sont retirées au lancement. Un agent qui lit les sections n'y compte plus que les sessions ouvertes.
+- Liste des sessions: un tag coupé par « … » montre son nom en entier au survol, même quand il rétrécit après coup (un badge de PR qui arrive).
+
 ## 1.46.2
 
 - Liste des sessions: un clic sur les sous-agents d'une carte ouvre aussi la session, comme le reste de la carte. « + 1 autre » déplie toujours la liste.
