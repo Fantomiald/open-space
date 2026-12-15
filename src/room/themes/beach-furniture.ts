@@ -7,7 +7,7 @@ import { ROOM_PALETTE } from '../../design/room-palette.ts';
 import { BEACH_FURNITURE as F } from '../../design/theme-beach.ts';
 import type { FurniturePiece, Layout, PieceKind } from '../../../shared/room-layout.ts';
 import { toScreen, type Point } from '../geometry.ts';
-import { furnitureDepth, writeOnBoard, type Design, type Painter } from '../pixel-furniture.ts';
+import { furnitureDepth, writeOnBoard, type Design, type Painter, joinTableRun, paintTableRun, placeOf, type TableLook } from '../pixel-furniture.ts';
 import { ART_SCALE, tones } from '../pixel-art.ts';
 import { pick } from '../sky.ts';
 import type { ThemeEffect, ThemeLight } from './kit.ts';
@@ -159,8 +159,20 @@ function paintShelfThings(p: Painter) {
 /** The seats' top, where the office's cushions are. */
 const SEAT_TOP = 7;
 
+const TABLE: TableLook = { leg: F.driftwoodDark, top: F.driftwood, topLight: tones(F.driftwood).light };
+
 export const BEACH_FURNITURE: Partial<Record<PieceKind, Design>> = {
   // a surfboard on two driftwood trestles, a laptop with a sticker, a coconut to drink
+  meetingTable: { height: 22, paint(p, piece) {
+    paintTableRun(p, piece, TABLE);
+    const x = placeOf(piece);
+    laptop(p, x + 0.25, x + 0.95, 0.4, F.stickers[pick(`sticker${piece.x},${piece.y}`, F.stickers.length)]);
+    p.box(x + 1.15, 0.42, 0.36, 0.3, 11, 0.6, F.map);
+    coconut(p, x - 0.3, 0.3, 11);
+  }, fine(p, piece) {
+    joinTableRun(p, piece, TABLE);
+    for (const y of [0.7, 1.35]) alongTop(p, y, 0, piece.width, 11, F.driftwoodDark);
+  } },
   desk: { height: 22, paint(p, piece) {
     for (const x of [0.25, 1.6]) {
       p.box(x, 0.15, 0.12, 0.1, 0, 9, F.driftwoodDark);

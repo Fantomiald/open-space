@@ -33,11 +33,11 @@ function highlightBlocks(root: HTMLElement) {
  * afterwards get the same escaped text, split into spans. The sessions named with "@" show in color, as in the field.
  * In a session's conversation (CodeRunContext), its shell code blocks can be pasted into the session's terminal.
  */
-export function Prose({ text, className }: { text: string; className: string }) {
+export function Prose({ text, className, mentions }: { text: string; className: string; mentions?: readonly string[] }) {
   const sessions = useSessions((s) => s.sessions);
   const runIn = use(CodeRunContext);
   const runs = useTerminals((s) => s.available) && runIn !== null;
-  const html = useMemo(() => mdToHtml(text, mentionNames(Object.values(sessions)), runs ? RUN : undefined), [text, sessions, runs]);
+  const html = useMemo(() => mdToHtml(text, [...new Set([...mentionNames(Object.values(sessions)), ...(mentions ?? [])])], runs ? RUN : undefined), [text, sessions, runs, mentions]);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => { if (root.current) highlightBlocks(root.current); }, [html]);
   // biome-ignore lint/security/noDangerouslySetInnerHtml: mdToHtml escapes raw HTML (see src/lib/markdown.ts)

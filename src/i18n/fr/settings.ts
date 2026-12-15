@@ -88,6 +88,7 @@ export const settings = {
     scope: 'Portée',
     replaceTitle: (name: string) => `Nouvelle valeur pour ${name}`,
     empty: 'Aucune clé enregistrée. Quand un agent en demande une, choisis « Ce projet » ou « Partout » pour la garder.',
+    emptyMemory: 'Aucune clé enregistrée. Quand un agent en demande une, colle-la dans sa session: pour les garder ici, lance Open Space depuis son app.',
     storage: {
       keychain: 'Chiffrées par le Trousseau macOS.',
       windows: 'Chiffrées sur le disque par Windows pour ton compte : un autre compte ne peut pas les lire, mais un programme lancé sous ton compte, oui.',

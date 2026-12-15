@@ -4,10 +4,9 @@ const every = (seconds: number) => (seconds === 60 ? 'Every minute' : seconds ==
 
 export const mods: Dictionary['mods'] = {
   title: 'Mods',
-  buttonTitle: 'Your mods: small windows your agents make',
+  buttonTitle: 'Mods: small windows your agents make',
   news: 'Something new in a mod',
   heading: 'Your mods',
-  none: 'No mod yet. Describe one below: an agent builds it and it opens here.',
   /** on a linked phone, in place of what invites to make one */
   fromComputer: 'Mods are created from the computer; yours show up here.',
   open: 'open',
@@ -82,6 +81,7 @@ export const mods: Dictionary['mods'] = {
     removeQuestion: (name) => `Delete “${name}”?`,
     removeText: 'Its mods stay in your mods; only how they are laid out here goes.',
     more: 'Dashboard actions',
+    manage: 'Manage',
     add: 'Add a mod',
     addTitle: 'Put one of your mods on this dashboard',
     allPlaced: 'All your mods are already here',

@@ -5,7 +5,7 @@
 // Alt+its digit, App.tsx) opens a new session in its folder.
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FocusEvent, type MouseEvent } from 'react';
 import { t } from '../i18n/index.ts';
-import { formatAge } from '../lib/format.ts';
+import { formatAge, plainText } from '../lib/format.ts';
 import { useMedia, WIDE_LAYOUT } from '../lib/media.ts';
 import { CacheDot } from './CacheDot.tsx';
 import { OPTION } from '../lib/platform.ts';
@@ -27,9 +27,11 @@ import { PullRequestMark } from './PullRequestBadge.tsx';
 import { CheckIcon, ChevronDownIcon, FilterIcon, FoldListIcon, MoreIcon, PlusIcon, UnfoldListIcon } from './Icons.tsx';
 import { chibiHead, lookOfStranger } from '../room/chibi.ts';
 import { useDismiss } from './useDismiss.ts';
+import { outsideEndedRuns } from '../state/teams.ts';
 import { ResizeHandle } from './ResizeHandle.tsx';
 import { useMenuBelow } from './useMenuBelow.ts';
-import { SessionFace } from './SessionFace.tsx';
+import { SessionFace, TeamFace } from './SessionFace.tsx';
+import { peopleOf } from './TeamSalon.tsx';
 import { FitTags, TagChips } from './TagChips.tsx';
 
 const AGENTS_SHOWN = 3;
@@ -111,9 +113,11 @@ export function SessionList() {
   const [carried, setCarried] = useState<Carried | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const sorting = grouping === 'sections';
+  const runs = useSessions((s) => s.teams.runs);
+  const asking = useMemo(() => new Set(runs.filter((run) => !run.ended && run.members.some((member) => member.step === 'ready')).map((run) => run.id)), [runs]);
   const listed = useMemo(
-    () => listGroups(Object.values(sessions).filter((session) => inProject(session, project)), seen, grouping, keptNow, later, sections),
-    [sessions, seen, project, grouping, keptNow, later, sections],
+    () => listGroups(outsideEndedRuns(Object.values(sessions), runs).filter((session) => inProject(session, project)), seen, grouping, keptNow, later, sections, asking),
+    [sessions, runs, seen, project, grouping, keptNow, later, sections, asking],
   );
   const groups = carried?.kind === 'session' && !listed.some((group) => group.section === null) ? [UNSORTED, ...listed] : listed;
   const newSection = () => {
@@ -147,7 +151,7 @@ export function SessionList() {
     },
   });
   // the digits of Alt+1…9 follow the header's projects (by name), not the list's order, which moves with who waits
-  const projects = useMemo(() => projectsOf(Object.values(sessions), seen), [sessions, seen]);
+  const projects = useMemo(() => projectsOf(Object.values(sessions), seen, runs), [sessions, seen, runs]);
   const open = (id: string) => {
     const waiting = groups.find((group) => group.state === 'waiting')?.sessions ?? [];
     const index = waiting.findIndex((session) => session.id === id);
@@ -213,6 +217,13 @@ export function SessionList() {
                 const kind = attentionKind(session, seen);
                 const working = isWorking(session);
                 const elapsed = now - (working ? session.busySince ?? session.stateSince : session.stateSince);
+                if (session.team) {
+                  return (
+                    <li key={session.id} className="cp-list__entry">
+                      <TeamEntry front={session} slim={slim} elapsed={elapsed} selectedId={selectedId} openIds={openIds} onOpen={open} />
+                    </li>
+                  );
+                }
                 return (
                   <li
                     key={session.id} className="cp-list__entry" draggable={sorting} data-carried={carried?.id === session.id || undefined}
@@ -235,8 +246,8 @@ export function SessionList() {
                           <span className="cp-list__time">{formatAge(elapsed)}</span>
                           <CacheDot session={session} />
                         </span>
-                        <span className="cp-list__line" title={session.lastMessage || undefined}>
-                          <span className="cp-list__last">{session.lastMessage || stateLabel(session, kind)}</span>
+                        <span className="cp-list__line" title={plainText(session.lastMessage) || undefined}>
+                          <span className="cp-list__last">{plainText(session.lastMessage) || stateLabel(session, kind)}</span>
                         </span>
                       </span>
                     </button>
@@ -312,7 +323,7 @@ function Peek({ session, seen, now, x, y }: { session: SessionInfo; seen: SeenSe
       <span className="cp-list__peek-state" data-status={sessionStatus(session, seen) ?? 'idle'}>
         {stateLabel(session, attentionKind(session, seen))} · {formatAge(elapsed)}
       </span>
-      {session.lastMessage && <span className="cp-list__peek-last">{session.lastMessage.replace(/\*\*|`/g, '')}</span>}
+      {session.lastMessage && <span className="cp-list__peek-last">{plainText(session.lastMessage)}</span>}
     </div>
   );
 }
@@ -392,5 +403,48 @@ function SectionTitle({ group, title, hint, folded, onFold, renaming, onStartRen
         </div>
       )}
     </h2>
+  );
+}
+
+
+function TeamEntry({ front, slim, elapsed, selectedId, openIds, onOpen }: {
+  front: SessionInfo; slim: boolean; elapsed: number; selectedId: string | null; openIds: readonly string[]; onOpen: (id: string) => void;
+}) {
+  const run = useSessions((s) => s.teams.runs.find((each) => each.id === front.team?.runId));
+  const team = useSessions((s) => s.teams.teams.find((each) => each.id === front.team?.teamId));
+  const sessions = useSessions((s) => s.sessions);
+  const seen = useSessions((s) => s.seen);
+  const words = t.teams;
+  const people = run ? peopleOf(run, team) : [];
+  const nameOf = (id: string | undefined) => people.find((person) => person.id === id)?.name ?? '';
+  const all = [run?.leadSessionId, ...(run?.members.map((member) => member.sessionId) ?? [])].flatMap((id) => (id && sessions[id] ? [sessions[id]] : []));
+  const own = all.filter((session) => session.state !== 'closed');
+  const lead = run?.leadSessionId ? sessions[run.leadSessionId] : undefined;
+  const target = lead && lead.state !== 'closed' ? lead : front;
+  const ready = run && !run.ended ? run.members.filter((member) => member.step === 'ready') : [];
+  const spoken = [...(run?.feed ?? [])].reverse().find((post) => post.text && (post.kind === 'say' || post.kind === 'message' || post.kind === 'user'));
+  const last = ready.length ? words.list.waitsForYou(ready.map((member) => nameOf(member.memberId)).join(', '))
+    : spoken ? (spoken.kind === 'user' ? `${words.list.you}: ${plainText(spoken.text)}` : `${nameOf(spoken.from)}: ${plainText(spoken.text)}`)
+    : plainText(front.lastMessage) || stateLabel(front, attentionKind(front, seen));
+  const name = run?.teamName || front.team?.name || team?.name || '';
+  const status = ready.length ? 'question' : sessionStatus(front, seen);
+  return (
+    <button
+      type="button" className="cp-list__item" data-status={status ?? 'idle'}
+      data-active={own.some((session) => session.id === selectedId)} aria-current={own.some((session) => openIds.includes(session.id))}
+      title={slim ? undefined : t.session.list.open} aria-label={slim ? name : undefined}
+      onClick={() => { if (run) useSessions.getState().teamTab(run.id, target.id, null, target.id); else onOpen(target.id); }}
+    >
+      <TeamFace sessions={all.length ? all : [front]} status={status} />
+      <span className="cp-list__text">
+        <span className="cp-list__line">
+          <span className="cp-list__name">{name}</span>
+          <span className="cp-list__time">{formatAge(elapsed)}</span>
+        </span>
+        <span className="cp-list__line" title={last}>
+          <span className="cp-list__last">{last}</span>
+        </span>
+      </span>
+    </button>
   );
 }

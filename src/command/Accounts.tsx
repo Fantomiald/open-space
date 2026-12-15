@@ -38,29 +38,33 @@ export function AccountBadge({ account }: { account: AccountInfo }) {
   return <span className="cp-account__badge" data-main={account.id === MAIN_ACCOUNT || undefined} aria-hidden="true">{(account.name || account.email || accountName(account)).slice(0, 1).toUpperCase()}</span>;
 }
 
-/** In the header, once there are two accounts or more: the account new sessions start on, changed in one click. */
 export function AccountSwitcher() {
-  const accounts = useSessions((s) => s.accounts);
   const chosen = useDefaultAccount();
+  const store = useSessions.getState;
+  return <AccountMenu value={chosen} onChange={(id) => store().setPreferences({ defaultAccount: id })} />;
+}
+
+export function AccountMenu({ value, onChange, compact = false, heading = t.common.accounts.heading, label = t.common.accounts.button }: { value: string; onChange: (id: string) => void; compact?: boolean; heading?: string; label?: (name: string) => string }) {
+  const accounts = useSessions((s) => s.accounts);
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(open, box, close);
   if (accounts.length < 2) return null;
-  const current = accounts.find((account) => account.id === chosen) ?? accounts[0]!;
+  const current = accounts.find((account) => account.id === value) ?? accounts[0]!;
   const words = t.common.accounts;
   const store = useSessions.getState;
-  const choose = (id: string) => { store().setPreferences({ defaultAccount: id }); setOpen(false); };
+  const choose = (id: string) => { onChange(id); setOpen(false); };
   return (
-    <div className="cp-account" ref={box}>
-      <button type="button" className="cp-account__trigger" aria-expanded={open} aria-haspopup="menu" aria-label={words.button(accountName(current))} onClick={() => setOpen(!open)}>
+    <div className="cp-account" data-compact={compact || undefined} ref={box}>
+      <button type="button" className="cp-account__trigger" aria-expanded={open} aria-haspopup="menu" aria-label={label(accountName(current))} title={label(accountName(current))} onClick={() => setOpen(!open)}>
         <AccountBadge account={current} />
-        <span className="cp-account__name">{accountName(current)}</span>
+        {!compact && <span className="cp-account__name">{accountName(current)}</span>}
         <ChevronDownIcon />
       </button>
       {open && (
-        <div className="cp-account__menu" role="menu" aria-label={words.heading}>
-          <p className="cp-account__heading">{words.heading}</p>
+        <div className="cp-account__menu" role="menu" aria-label={heading}>
+          <p className="cp-account__heading">{heading}</p>
           {accounts.map((account) => (
             <button
               key={account.id} type="button" role="menuitemradio" aria-checked={account.id === current.id} className="cp-account__item"
@@ -144,7 +148,7 @@ export function AccountsPanel() {
                 ? <span className="cp-accounts__default"><CheckIcon />{words.isDefault}</span>
                 : <button type="button" className="cp-button" data-size="small" onClick={() => store().setPreferences({ defaultAccount: account.id })}>{words.makeDefault}</button>)}
               {account.id !== MAIN_ACCOUNT && !account.loggedIn && (
-                <button type="button" className="cp-button" data-size="small" data-variant="primary" disabled={!!account.busy} aria-busy={account.busy === 'login' || undefined} onClick={() => store().accountLogin(account.id)}>
+                <button type="button" className="cp-button" data-size="small" disabled={!!account.busy} aria-busy={account.busy === 'login' || undefined} onClick={() => store().accountLogin(account.id)}>
                   {account.busy === 'login' && <RefreshIcon />}{words.login}
                 </button>
               )}

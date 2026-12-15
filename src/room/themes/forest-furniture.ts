@@ -5,7 +5,7 @@
 import { ROOM_PALETTE } from '../../design/room-palette.ts';
 import { FOREST_FURNITURE as F } from '../../design/theme-forest.ts';
 import type { FurniturePiece, PieceKind } from '../../../shared/room-layout.ts';
-import { standing, writeOnBoard, type Design, type Painter } from '../pixel-furniture.ts';
+import { standing, writeOnBoard, type Design, type Painter, joinTableRun, paintTableRun, placeOf, type TableLook } from '../pixel-furniture.ts';
 import { tones } from '../pixel-art.ts';
 import { pick } from '../sky.ts';
 
@@ -170,8 +170,23 @@ const ARCHES = [[0.14, 0.94], [1.06, 1.86]] as const;
 /** The lantern on its branch: its middle, and the glass where the fireflies fly. */
 export const LANTERN = { x: 0.62, y: 0.42, low: 20, high: 28 };
 
+const TABLE: TableLook = { top: F.wood, topLight: F.woodTop, paintLeg: (p, x, y) => { stump(p, { x, y }, 0, 9, 3); roots(p, { x, y }, 3); } };
+
 export const FOREST_FURNITURE: Partial<Record<PieceKind, Design>> = {
   // a thick plank with a live edge on two short logs, moss along its back, a mushroom at a foot
+  meetingTable: { height: 24, paint(p, piece) {
+    paintTableRun(p, piece, TABLE);
+    p.onFront(piece.depth, 0, piece.width, 9, 10, F.bark);
+    const x = placeOf(piece);
+    laptop(p, x + 0.25, 0.2, 0.7, 0.4);
+    p.onFront(0.61, x + 0.55, x + 0.65, 14, 15, F.laptopLeaf);
+    p.box(x + 1.15, 0.4, 0.45, 0.3, 11, 1, F.paper);
+    p.box(x - 0.35, 0.25, 0.14, 0.14, 11, 3, F.clay, F.tea);
+  }, fine(p, piece) {
+    joinTableRun(p, piece, TABLE);
+    p.onFront(piece.depth, -0.2, 0.2, 9, 10, F.bark);
+    grainAlongX(p, 0.05, piece.width - 0.05, [0.8, 1.3, 1.7], 11);
+  } },
   desk: { height: 24, paint(p) {
     for (const x of [0.32, 1.68]) {
       stump(p, { x, y: 0.5 }, 0, 9, 3);

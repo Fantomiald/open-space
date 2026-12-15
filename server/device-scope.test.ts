@@ -262,4 +262,19 @@ describe('a linked device with full access', () => {
     assert.equal(deviceScope(FULL).full, true);
     assert.equal(deviceScope(ALL).full, undefined);
   });
+
+  it('lets a device follow and drive a mission\'s group, without its folders and prompts', () => {
+    for (const message of [{ t: 'teamSay', runId: 'abcdefgh34', text: 'go' }, { t: 'approveTeamMember', runId: 'abcdefgh34', memberId: 'm1' }, { t: 'stopTeamRun', runId: 'abcdefgh34' }, { t: 'reopenTeamRun', runId: 'abcdefgh34' }, { t: 'relaunchTeamMember', runId: 'abcdefgh34', memberId: 'm1' }] as ClientMessage[]) {
+      assert.equal(deviceMay(message, NONE), true, message.t);
+    }
+    assert.equal(deviceMay({ t: 'launchTeam', id: 'abcdefgh12', task: '' }, NONE), false);
+    const lead = { name: 'Nora', prompt: 'secret brief', model: '', effort: '' as const };
+    const member = { id: 'm1', name: 'Pico', job: '', command: '', prompt: 'secret part', model: '', effort: '' as const, after: [], afterYou: false };
+    const crew = { cwd: '/Users/me/app', permissionMode: 'auto' as const, language: 'fr' as const, lead, members: [member], agents: { a1: { role: 'Dev', prompt: 'secret way', skills: [], model: '', effort: '' as const } } };
+    const message: ServerMessage = { t: 'teams', state: { teams: [{ id: 'abcdefgh12', createdAt: 0, name: 'App', note: '', cwd: '/Users/me/app', permissionMode: 'auto', lead, members: [member] }], runs: [{ id: 'abcdefgh34', teamId: 'abcdefgh12', teamName: 'App', at: 0, task: 'go', members: [], crew }] } };
+    const shown = JSON.stringify(forDevice(message, NONE));
+    for (const secret of ['/Users/me', 'secret brief', 'secret part', 'secret way']) assert.ok(!shown.includes(secret), secret);
+    assert.ok(shown.includes('Pico'));
+    assert.equal(forDevice(message, FULL), message);
+  });
 });

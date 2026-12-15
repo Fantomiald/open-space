@@ -51,6 +51,11 @@ export const showcase: Dictionary['showcase'] = {
       focus: 'focus mode',
       search: 'search',
       newSession: 'new chat',
+      pipelineLead: 'Lou',
+      pipelineConductor: 'Conductor',
+      pipelineSpec: 'Spec',
+      pipelineDev: 'Dev',
+      pipelineTest: 'Test',
     },
     slide: (index: number, count: number) => `${index} of ${count}`,
     goTo: (index: number) => `Go to step ${index}`,
@@ -69,16 +74,17 @@ export const showcase: Dictionary['showcase'] = {
     reopen: 'See what’s new',
     tour: 'Take the tour again',
     releases: {
-      '1.46': {
-        title: 'Your artifacts beside the chat',
+      '1.47': {
+        title: 'Your agents work as a team',
         items: {
-          pages: { title: 'A Pages tab', text: 'claude.ai artifacts open live on half the screen, next to the conversation. Paste a link to add one.' },
-          auto: { title: 'They open on their own', text: 'A page the session publishes, or a claude.ai link in the conversation, opens on the right by itself.' },
-          accounts: { title: 'The right account, by itself', text: 'Each account keeps its sign-in. If one has no access, Open Space tries the others and switches to the right one.' },
-          signin: { title: 'Sign in inside the app', text: 'Sign in to claude.ai with Google or Apple without leaving Open Space.' },
+          pipelines: { title: 'Agent pipelines', text: 'Draw who does what on a canvas: each agent starts once those it waits for are done, and a conductor leads the whole run.' },
+          agents: { title: 'Your agent library', text: 'Make your agents once (job, way of working, model, skills) and reuse them from one pipeline to the next.' },
+          salon: { title: 'The group room', text: 'A group chat: watch the agents hand over to each other, answer their questions one by one and tag whoever you want.' },
+          automata: { title: 'Started by an automaton', text: 'An automaton starts a pipeline on a schedule or from a webhook, and several runs can go at the same time.' },
+          pages: { title: 'Cleaner pages', text: 'Pipelines, Agents and Automata share the same centered layout, and dashboards get more room.' },
         },
       },
     },
-    actions: { automata: 'Open automatons', mods: 'See my mods', settings: 'Open the setting', tour: 'Take the tour', dashboards: 'Open dashboards', keys: 'Open keys', accounts: 'Open accounts', devices: 'Link a phone', shortcuts: 'Open shortcuts', look: 'Pick a theme' },
+    actions: { automata: 'Open automatons', mods: 'See my mods', settings: 'Open the setting', tour: 'Take the tour', dashboards: 'Open dashboards', keys: 'Open keys', accounts: 'Open accounts', devices: 'Link a phone', shortcuts: 'Open shortcuts', look: 'Pick a theme', pipelines: 'Open pipelines' },
   },
 };

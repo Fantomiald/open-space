@@ -23,6 +23,7 @@ export function exitsOf(room: RoomKind): { via: Passage; to: RoomKind }[] {
     case 'office': return [{ via: 'door', to: 'lounge' }, { via: 'portal', to: 'automata' }];
     case 'lounge': return [{ via: 'door', to: 'office' }];
     case 'automata': return [{ via: 'portal', to: 'office' }];
+    case 'team': return [{ via: 'door', to: 'office' }];
   }
 }
 

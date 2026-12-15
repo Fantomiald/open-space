@@ -26,6 +26,8 @@ import { INTERACTIVE, WindowDragContext } from './useWindowDrag.ts';
 import { Feed, type Subagent } from './Feed.tsx';
 import { FilesView } from './FilesView.tsx';
 import { SessionTabs } from './SessionTabs.tsx';
+import { TeamBar } from './TeamBar.tsx';
+import { TeamSalon } from './TeamSalon.tsx';
 import { BranchIcon, CloseIcon, CodeIcon, DuplicateIcon, FolderIcon, FolderOpenIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PencilIcon, PlanIcon, PhoneIcon, PlusIcon, PopOutIcon, PowerIcon, RestIcon, SearchIcon, TagIcon, TerminalIcon } from './Icons.tsx';
 import { PullRequestPill } from './PullRequestBadge.tsx';
 import { OutControls } from './OutControls.tsx';
@@ -120,6 +122,12 @@ const SPLIT_MIN = { thread: 380, browser: 360 };
  * in a window taken out of Open Space (OutApp), which closing it closes.
  */
 export const Detail = memo(function Detail({ sessionId, detached = false }: { sessionId: string; detached?: boolean }) {
+  const runId = useSessions((s) => s.sessions[sessionId]?.team?.runId);
+  const salon = useSessions((s) => !!runId && (s.teamView[runId] ?? 'salon') === 'salon' && s.teams.runs.some((run) => run.id === runId));
+  return salon ? <TeamSalon sessionId={sessionId} detached={detached} /> : <SessionDetail sessionId={sessionId} detached={detached} />;
+});
+
+const SessionDetail = memo(function SessionDetail({ sessionId, detached = false }: { sessionId: string; detached?: boolean }) {
   const active = useSessions((s) => s.selectedId === sessionId);
   const session = useSessions((s) => s.sessions[sessionId]);
   const events = useSessions((s) => s.logs[sessionId]) ?? NO_EVENTS;
@@ -369,6 +377,7 @@ export const Detail = memo(function Detail({ sessionId, detached = false }: { se
         )}
         {session.error && <p className="cp-detail__error" role="alert">{session.error}</p>}
       </header>
+      {session.team && <TeamBar session={session} />}
       <SessionTabs sessionId={session.id} view={panelView} pages={pages.length} driving={driving} agents={agents} agent={agent} setAgent={setAgent} />
       {split ? (
         <div ref={splitBox} className="cp-detail__split" style={share ? ({ '--thread-share': `${share * 100}%` } as CSSProperties) : undefined}>

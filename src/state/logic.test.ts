@@ -9,7 +9,7 @@ import { addTo, fitColumns, FOCUS_TILING, isFull, maxColumns, nextFocus, placeme
 import { answerFromEnd, buildFeed, conversationMarkdown, lastNewPage, publishedPages, threadOf, currentTurn, turnPhase, turnWord, runningShells, type FeedItem } from './feed.ts';
 import { matchFolders } from './folders.ts';
 import { appendLive, CLIENT_LOG_LIMIT, mergeLog } from './log.ts';
-import { attentionKind, attentionQueue, newlyWaiting, otherSessions, tabTitle } from './queue.ts';
+import { attentionKind, attentionQueue, concernsUser, newlyWaiting, otherSessions, tabTitle } from './queue.ts';
 import { sessionStatus } from '../room/cast.ts';
 import { afterEvent, withPartial } from './partials.ts';
 import { questionAnswers } from './questions.ts';
@@ -650,4 +650,12 @@ describe('copying and exporting a conversation', () => {
     assert.equal(conversationMarkdown(items, { name: 'Iris', folder: '~/app', you: 'Toi', clock: () => '14:02' }),
       '# Iris\n\n~/app\n\n**Toi** · 14:02\n\nsalut\n\n**Iris** · 14:02\n\npremier\n\n**Iris** · 14:02\n\nsecond\n');
   });
+});
+
+it('an agent of a pipeline ending its turn does not call the user, its lead and any request do', () => {
+  const of = (member?: string) => ({ ...(member ? { team: { runId: 'r', teamId: 't', name: 'Team', member } } : {}) }) as never;
+  assert.equal(concernsUser({ session: of('m1'), kind: 'finished' }), false);
+  assert.equal(concernsUser({ session: of('m1'), kind: 'question' }), true);
+  assert.equal(concernsUser({ session: of('lead'), kind: 'finished' }), true);
+  assert.equal(concernsUser({ session: of(), kind: 'finished' }), true);
 });

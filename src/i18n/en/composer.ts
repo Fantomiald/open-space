@@ -7,6 +7,8 @@ export const composer: Dictionary['composer'] = {
     placeholderBusy: (name: string) => `${name} is working: your message leaves when their turn ends…`,
     placeholder: 'Write to this session, or / for a command (Enter sends, Shift+Enter adds a line)',
     placeholderShort: 'Message, or / command',
+    groupPlaceholder: 'Write to the group, @ to reach one agent',
+    groupEnded: 'The group has ended',
     queueLabel: 'Queued messages',
     queued: (count: number) => plural(count, 'queued message', 'queued messages'),
     leaveAtTurnEnd: ', sent when the turn ends',

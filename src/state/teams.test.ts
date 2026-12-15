@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { agentCopy, DEFAULT_TEAM, LEAD, parseTeamInput, type TeamInput, type TeamMember } from '../../shared/teams.ts';
+import { FLOW_START, flowSpots, linkAfter, outsideEndedRuns, placeMember, runState, withAgent } from './teams.ts';
+import { blankAgent, copyOfAgent, freeAgentName, variedLook } from './agents.ts';
+import { AGENT_ID } from '../../shared/agents.ts';
+
+const member = (id: string, after: string[] = []): TeamMember => ({ id, name: id, job: '', command: '', prompt: '', model: '', effort: '', after, afterYou: false });
+const team = (members: TeamMember[]): TeamInput => ({ ...DEFAULT_TEAM, name: 'T', cwd: '/tmp', lead: { ...DEFAULT_TEAM.lead, name: 'Bob' }, members });
+
+test('flowSpots puts each agent one column after those it waits for', () => {
+  const spots = flowSpots(team([member('a'), member('b', ['a']), member('c', ['a', 'b'])]));
+  assert.ok(spots.get('a')!.x < spots.get('b')!.x);
+  assert.ok(spots.get('b')!.x < spots.get('c')!.x);
+  assert.ok(spots.get(FLOW_START)!.x < spots.get('a')!.x);
+  assert.ok(spots.get(LEAD)!.y < spots.get('a')!.y);
+});
+
+test('flowSpots keeps a saved spot', () => {
+  const moved = placeMember(team([member('a')]), 'a', { x: 900, y: 40 });
+  assert.deepEqual(flowSpots(moved).get('a'), { x: 900, y: 40 });
+});
+
+test('linkAfter adds a wait, refuses loops, and the start link clears waits', () => {
+  const base = team([member('a'), member('b', ['a'])]);
+  assert.equal(linkAfter(base, 'b', 'a'), null);
+  assert.equal(linkAfter(base, 'a', 'b'), null);
+  assert.equal(linkAfter(base, 'a', 'a'), null);
+  const third = linkAfter(team([member('a'), member('b'), member('c')]), 'a', 'c')!;
+  assert.deepEqual(third.members[2].after, ['a']);
+  assert.deepEqual(linkAfter(base, FLOW_START, 'b')!.members[1].after, []);
+});
+
+test('a saved spot survives the parse, a broken one is dropped', () => {
+  const raw = { ...team([{ ...member('a'), spot: { x: 12.4, y: -3 } }, { ...member('b'), spot: { x: 'no' } as never }]), lead: { name: 'Bob', spot: { x: 1, y: 2 } } };
+  const parsed = parseTeamInput(raw);
+  assert.ok('input' in parsed);
+  assert.deepEqual(parsed.input.members[0].spot, { x: 12, y: -3 });
+  assert.equal(parsed.input.members[1].spot, undefined);
+  assert.deepEqual(parsed.input.lead.spot, { x: 1, y: 2 });
+});
+
+test('an agent of the library joins a mission under its name, numbered when it is there already', () => {
+  const once = withAgent(team([]), { id: 'designer', name: 'Lulu' });
+  const twice = withAgent(once.team, { id: 'designer', name: 'Lulu' });
+  assert.deepEqual(twice.team.members.map((each) => [each.name, each.agent]), [['Lulu', 'designer'], ['Lulu 2', 'designer']]);
+  assert.equal(twice.id, twice.team.members[1].id);
+});
+
+test('a new agent gets an id the server takes and a monster, a copy a free name', () => {
+  const made = blankAgent('Zed');
+  assert.match(made.id, AGENT_ID);
+  assert.ok(made.look.species);
+  const library = [{ ...made, preset: true, modified: false }];
+  const copy = copyOfAgent(library[0], library);
+  assert.equal(copy.name, 'Zed 2');
+  assert.notEqual(copy.id, made.id);
+  assert.ok(!('preset' in copy));
+  assert.equal(freeAgentName([{ name: 'Zed' }, { name: 'zed 2' }], 'Zed'), 'Zed 3');
+});
+
+test('the second copy of an agent in a mission wears the next colour', () => {
+  const members = [{ name: 'Pico', agent: 'dev' }, { name: 'Rex', agent: 'rev' }, { name: 'Pico 2', agent: 'dev' }];
+  assert.deepEqual(members.map((each) => agentCopy(members, each.name)), [0, 0, 1]);
+  const look = blankAgent('Pico', () => 0).look;
+  assert.equal(variedLook(look, 0), look);
+  assert.notEqual(variedLook(look, 1).skin, look.skin);
+  assert.equal(variedLook(look, 1).species, look.species);
+});
+
+test('a run with an interrupted agent waits for the user', () => {
+  const run = { id: 'r', teamId: 't', teamName: 'T', at: 0, task: '', members: [{ memberId: 'm1', step: 'interrupted' as const }] };
+  assert.equal(runState(run, {}, {}), 'asking');
+});
+
+test('the sessions of a closed run leave the list, those of a running one and plain sessions stay', () => {
+  const team = (runId: string) => ({ team: { runId, teamId: 't', name: 'Team', member: 'lead' } }) as never;
+  const sessions = [{ id: 'a', ...team('old') }, { id: 'b', ...team('live') }, { id: 'c' }] as { id: string; team?: never; state?: never }[];
+  const kept = outsideEndedRuns(sessions, [{ id: 'old', ended: true }, { id: 'live' }]);
+  assert.deepEqual(kept.map((session) => session.id), ['b', 'c']);
+});
+
+test('a resting session of a run no longer kept leaves the list, a live one stays', () => {
+  const team = { runId: 'gone', teamId: 't', name: 'Team', member: 'm1' };
+  const sessions = [{ id: 'a', team, state: 'closed' as const }, { id: 'b', team, state: 'work' as const }];
+  assert.deepEqual(outsideEndedRuns(sessions, []).map((session) => session.id), ['b']);
+});
+
+test('moving one card keeps the lead, the launch and the other agents where they were', () => {
+  const member = (id: string, after: string[] = []) => ({ id, name: id, job: '', command: '', prompt: '', model: '', effort: '' as const, after, afterYou: false });
+  const team: TeamInput = { ...DEFAULT_TEAM, name: 'T', cwd: '/x', lead: { ...DEFAULT_TEAM.lead, name: 'Lou' }, members: [member('m1'), member('m2'), member('m3', ['m1'])] };
+  const before = flowSpots(team);
+  const moved = placeMember(team, 'm1', { x: -400, y: 900 });
+  const after = flowSpots(moved);
+  assert.deepEqual(after.get('m1'), { x: -400, y: 900 });
+  for (const id of [LEAD, FLOW_START, 'm2', 'm3']) assert.deepEqual(after.get(id), before.get(id), id);
+  const parsed = parseTeamInput(moved);
+  assert.ok('input' in parsed && parsed.input.start);
+});
