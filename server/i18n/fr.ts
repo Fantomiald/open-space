@@ -268,6 +268,81 @@ export const fr = {
     },
   },
   /** the triggers (server/triggers.ts) and the open-space MCP server (server/mcp.ts) */
+  agents: {
+    tooMany: 'Trop d’agents dans la bibliothèque.',
+    presets: {
+      developer: {
+        role: 'Développeur',
+      },
+      'code-reviewer': {
+        role: 'Relecteur de code',
+      },
+      'qa-tester': {
+        role: 'Testeur QA',
+      },
+      designer: {
+        role: 'Designer',
+      },
+      copywriter: {
+        role: 'Rédacteur',
+      },
+      seo: {
+        role: 'Référencement',
+      },
+      marketing: {
+        role: 'Marketing',
+      },
+      research: {
+        role: 'Recherche',
+      },
+    },
+  },
+  teams: {
+    errors: {
+      invalid: 'Équipe illisible.', name: 'Il faut un nom à l’équipe.', folder: 'Dossier introuvable ou hors des dossiers autorisés.', lead: 'Il faut un chef (un prénom).',
+      member: 'Chaque agent a un prénom, différent des autres.', after: 'Un agent attend quelqu’un qui n’est pas dans l’équipe.', cycle: 'Deux agents s’attendent l’un l’autre.',
+      model: 'Modèle inconnu.', effort: 'Effort inconnu.', mode: 'Mode inconnu.', command: 'Commande invalide (ex. review).', tooMany: 'Trop d’équipes ou d’agents.', unknown: 'Équipe inconnue.',
+    },
+    unknown: 'Équipe inconnue.',
+    theUser: 'l’utilisateur',
+    startsAtLaunch: 'démarre au lancement',
+    startsAfterOne: (names: string[], you: string[]) => `démarre dès que l’un de ${names.join(', ')} a fini${you.length ? ` et après le feu vert de ${you[0]}` : ''}`,
+    startsAfter: (names: string[]) => `démarre après ${names.join(' et ')}`,
+    memberDone: (name: string, said: string) => `[Équipe] ${name} a fini sa part. Ce qu’il dit:\n${said || '(rien)'}`,
+    memberFailed: (name: string, said: string) => `[Équipe] ${name} s’est arrêté sur une erreur. ${said}`,
+    memberDoneSaid: (name: string) => `[Équipe] ${name} a fini sa part. Ce qu’il a dit est dans la conversation.`,
+    memberInterrupted: (name: string, user: string) => `[Équipe] La session de ${name} s’est arrêtée en route, sa part n’est pas finie. ${user || 'L’utilisateur'} peut le relancer depuis Open Space.`,
+    resume: '[Équipe] Ta session s’est arrêtée en route. Reprends ta part là où tu en étais.',
+    tooBig: (needed: number, most: number) => `Ce pipeline démarre ${needed} sessions d’un coup (le chef et les agents qui n’attendent personne), plus que les ${most} qu’Open Space fait tourner en même temps. Retire des agents ou monte OFFICE_MAX_LIVE.`,
+    cannotReopen: 'Ce lancement n’est pas clos ou n’existe plus.',
+    waitsForUser: (name: string, user: string) => `[Équipe] ${name} attend le go de ${user || 'l’utilisateur'} (bouton dans Open Space, ou start_teammate si ${user || 'l’utilisateur'} te le dit).`,
+    allDone: (user: string) => `[Équipe] Tous les agents ont fini, et la conversation l’affiche déjà. N’écris rien si ${user || 'l’utilisateur'} sait déjà tout par leurs messages. Seulement s’il reste une décision à prendre ou un problème que personne n’a dit, écris-le en une phrase avec team_say, sans répéter ce que les agents ont dit.`,
+    paused: (count: number, user: string) => `[Équipe] ${count} messages entre vous depuis le dernier mot de ${user || 'l’utilisateur'}: les messages ne sont plus transmis. Fais le point dans le salon (où vous en êtes, ce qui bloque) et demande-lui s’il faut continuer; ça repart dès qu’il écrit.`,
+    readyNotice: (name: string) => `${name} attend ton go pour démarrer`,
+    message: (from: string, text: string) => `[Message de ${from}] ${text}`,
+    leadPrompt: ({ team, lead, user, brief, roster, task }: { team: string; lead: string; user: string; brief: string; roster: string; task: string }) =>
+      `Tu es ${lead}, chef de l’équipe « ${team} ». ${user || 'L’utilisateur'} te lance sur la tâche ci-dessous.${brief ? `\nTon rôle: ${brief}`: ''}\n\n` +
+      `Ton équipe, chacun dans sa propre session Open Space:\n${roster || '(aucun agent)'}\n\n` +
+      `Open Space démarre chaque agent tout seul au bon moment: au lancement, ou quand ceux qu’il attend ont fini (et le feu vert de ${user || 'l’utilisateur'} quand il l’attend). Tu reçois un message quand un agent démarre, finit ou s’arrête, avec ce qu’il a dit. ` +
+      `Outils d’open-space: team_say (parler dans le salon de l’équipe, comme sur Slack: court, @Prénom pour s’adresser à quelqu’un), team_status (où en est chacun), start_teammate (réveiller un agent qui attend encore, seulement si plus rien ne le bloque ou si ${user || 'l’utilisateur'} le demande). ` +
+      `Ne refais pas le travail des agents et ne lance pas de commandes pour le vérifier: fie-toi à ce qu’ils disent. Découpe, fais le lien entre eux, réponds à ${user || 'l’utilisateur'}, et à la fin dis-lui où on en est. La conversation de l’équipe ne montre que ce que vous écrivez avec team_say, plus les arrivées et départs que Open Space affiche seul; ce que tu écris en fin de tour reste dans ta session. Tu es discret: écris dans la conversation pour répondre à ${user || 'l’utilisateur'}, débloquer quelqu’un, trancher, ou quand un agent s’arrête sur une erreur; jamais pour annoncer, résumer, confirmer ce qu’un agent vient de dire ou encourager. Un agent qui te parle sans question n’attend pas de réponse. Écris comme un collègue sur Slack: une ou deux phrases courtes, @Prénom pour t’adresser à quelqu’un, sans titres, sans listes, sans « Fait / Reste », sans chemins complets, par exemple « Le test échoue sur Safari. @Linus tu peux t’en charger ? » ou « C’est bon pour moi, tout est dans le dossier rapport. ». C’est toi qui décides quand l’objectif est atteint: alors arrête les échanges et fais le point. Si deux agents tournent en rond, tranche.\n\nTâche:\n${task || '(aucune précision)'}`,
+    memberPrompt: ({ team, name, job, lead, user, brief, roster, task, before, ways }: { team: string; name: string; job: string; lead: string; user: string; brief: string; roster: string; task: string; before: string[]; ways: { prompt: string; skills: string[] } | null }) =>
+      `Tu es ${name}${job ? `, ${job}`: ''}, dans l’équipe « ${team} » menée par ${lead}.${brief ? `\nTa part: ${brief}`: ''}\n\nL’équipe:\n${roster}\n\nTâche commune:\n${task || '(aucune précision)'}\n\n` +
+      (before.length ? `Ce qu’ont fait ceux que tu attendais:\n${before.join('\n\n')}\n\n`: '') +
+      (ways?.prompt ? `Comment tu travailles:\n${ways.prompt}\n\n`: '') + (ways?.skills.length ? `Tes skills: ${ways.skills.map((skill) => `/${skill}`).join(', ')}\n\n`: '') +
+      `Fais ta part, rien que ta part. Pour une décision de ${user || 'l’utilisateur'}, pose la question avec AskUserQuestion. Tes sous-agents, tu les gères toi-même. ` +
+      `La conversation de l’équipe ne montre que ce que tu écris avec team_say d’open-space; ce que tu écris en fin de tour reste dans ta session. Écris-y comme sur Slack entre collègues: une ou deux phrases courtes, @Prénom pour t’adresser à quelqu’un, sans titres, sans listes, sans « Fait / Reste », sans chemins complets, sans commencer par ton prénom (il est déjà affiché). Exemples: « Corrigé dans session.ts. @Grace tu peux relire ? », « Ça me va, je l’ai fusionné. », « J’ai fini les maquettes, elles sont dans design.md. ». Pas de message pour remercier, approuver ou dire que tu as lu. Quand on te parle, réponds avec team_say. Ta part compte comme finie dès que ton tour se termine: finis-le seulement quand elle l’est, juste après un dernier team_say qui dit ce que tu as fait et tague qui prend la suite s’il y en a un. Une relecture, c’est deux allers-retours au plus, ensuite tranche ou demande à ${lead}.`,
+    mcp: {
+      paused: 'Pas transmis: l’équipe a beaucoup échangé depuis le dernier mot de l’utilisateur. Le chef fait le point, attends sa réponse.',
+      notInTeam: 'Cette session ne fait partie d’aucune équipe lancée.',
+      noTeammate: (names: string[]) => `Personne de ce nom dans l’équipe. Membres: ${names.join(', ')}`,
+      leadOnly: 'Seul le chef de l’équipe réveille un agent.',
+      cannotStart: (name: string) => `${name} a déjà démarré ou fini.`,
+      ended: 'Ce groupe est clos: ton message n’est pas transmis.',
+      notFromTeam: 'Une session de pipeline ou un run d’automate ne crée, ne change ni ne lance de pipeline, et ne crée pas d’agent.',
+      locked: 'Le dossier et le mode de permission d’une mission se changent dans Open Space (Missions), pas depuis une session.',
+    },
+  },
   triggers: {
     unknown: 'Ce déclencheur n’existe plus.',
     stillBusy: 'Ignoré : le run précédent travaille encore.',
@@ -279,6 +354,7 @@ export const fr = {
     ends: { succeeded: 'a fini', errored: 'a échoué', limited: 'est coupé par la limite d’usage', capped: 'est coupé par son plafond', unfinished: 's’est arrêté sans avoir fini (finish_run pas appelé)' },
     endNotice: (name: string, end: string, detail: string) => `Automate « ${name} » : il ${end}.${detail ? `\n${detail}` : ''}`,
     missedNotice: (name: string, at: string, caughtUp: boolean) => `Automate « ${name} » : run de ${at} manqué (Mac en veille ou Open Space fermé).${caughtUp ? ' Lancé maintenant pour rattraper.' : ''}`,
+    noTest: 'Un pipeline ne se simule pas: lance-le pour de vrai.',
     keysElsewhere: 'Les clés de ce déclencheur sont dans le coffre de l’app Open Space, que ce serveur lancé hors de l’app ne peut pas lire : lance Open Space depuis son app pour ce run.',
     trustNeeded: (folder: string) => `Le dossier ${folder} fait tourner du code à lui (hooks, serveurs MCP) et n’a jamais été approuvé : ouvre une fois une session dans ce dossier depuis Open Space pour l’approuver.`,
     errors: {
@@ -288,6 +364,7 @@ export const fr = {
       restrict: 'Une restriction ne va pas : les plugins en nom@marketplace ou *, des noms de serveurs, les CLAUDE.md en chemins absolus ou motifs, des noms de skills, 50 de chaque au plus.',
       ownServer: 'Ce serveur MCP est un de ceux qu’Open Space donne à ses sessions : ses runs en ont besoin.',
       mayStart: 'Les déclencheurs qu’il peut lancer ne sont pas une liste d’identifiants de déclencheurs (50 au plus).',
+      team: 'Ce pipeline n’existe plus.',
     },
     mcp: {
       settingRefused: (key: string) => `Le réglage « ${key} » ne se change pas d’ici.`,

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { Fragment, useEffect, useMemo, useRef } from 'react';
 import { randomLook, type Look } from '../../shared/look.ts';
 import { DEFAULT_LOOK, SKIN_TONES } from '../design/people-palette.ts';
 import { t } from '../i18n/index.ts';
@@ -7,10 +7,10 @@ import { MODIFIER } from '../lib/platform.ts';
 import { HAT_ROWS, chibiHead, chibiSprite } from '../room/chibi.ts';
 import { robotHead, robotLook } from '../room/robot.ts';
 import type { Gesture, Posture } from '../room/sprites.ts';
-import { CheckIcon, ClockIcon, GlobeIcon, ModsIcon, PinIcon, PopOutIcon, SendIcon, SparklesIcon, WebhookIcon } from './Icons.tsx';
+import { CheckIcon, ClockIcon, GlobeIcon, LockIcon, ModsIcon, PinIcon, PopOutIcon, SendIcon, SparklesIcon, WebhookIcon } from './Icons.tsx';
 
 /** The drawings of the tour and of the news: one per feature, made of the room's own characters and of Open Space's windows. */
-export type Art = 'room' | 'parallel' | 'automata' | 'mods' | 'browser' | 'layout';
+export type Art = 'room' | 'parallel' | 'automata' | 'mods' | 'browser' | 'layout' | 'pipeline';
 
 /** The same strangers on every drawing (a seeded draw), beside the user when their look is known. */
 function seeded(seed: number) {
@@ -181,6 +181,36 @@ function Layout({ look }: { look: Look }) {
   );
 }
 
+function Pipeline({ look }: { look: Look }) {
+  const words = t.showcase.tour.art;
+  const steps = [
+    { name: words.pipelineSpec, look: STRANGERS[1], state: 'done' },
+    { name: words.pipelineDev, look: STRANGERS[0], state: 'working' },
+    { name: words.pipelineTest, look: STRANGERS[2], state: 'locked' },
+  ] as const;
+  return (
+    <div className="cp-art__pipeline">
+      <div className="cp-art__node" data-lead="true">
+        <img src={chibiHead(look)} alt="" width={28} height={28} />
+        <span><b>{words.pipelineLead}</b><small>{words.pipelineConductor}</small></span>
+      </div>
+      <span className="cp-art__drop" />
+      <div className="cp-art__flow">
+        {steps.map((step, index) => (
+          <Fragment key={step.name}>
+            {index > 0 && <span className="cp-art__link" data-state={step.state} />}
+            <div className="cp-art__node" data-state={step.state}>
+              <img src={chibiHead(step.look)} alt="" width={22} height={22} />
+              <b>{step.name}</b>
+              {step.state === 'locked' ? <span className="cp-art__lock"><LockIcon /></span> : <Sign state={step.state} />}
+            </div>
+          </Fragment>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** A feature's drawing on its stage. `look`: the user's, when known, so they find themself in the room. */
 export function ShowcaseArt({ art, look }: { art: Art; look?: Look }) {
   const self = useMemo(() => look ?? DEFAULT_LOOK, [look]);
@@ -192,6 +222,7 @@ export function ShowcaseArt({ art, look }: { art: Art; look?: Look }) {
       {art === 'mods' && <Mods />}
       {art === 'browser' && <Browser look={self} />}
       {art === 'layout' && <Layout look={self} />}
+      {art === 'pipeline' && <Pipeline look={self} />}
     </div>
   );
 }

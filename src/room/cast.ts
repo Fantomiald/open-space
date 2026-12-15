@@ -6,6 +6,7 @@
 import { automatonAgentPersonId, automatonPersonId, roleLabel } from '../../shared/automata.ts';
 import type { SeatedAutomaton } from '../state/automata.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
+import { LEAD, type TeamRun } from '../../shared/teams.ts';
 import { t } from '../i18n/index.ts';
 import { attentionKind, attentionQueue, isWorking, type AttentionKind, type SeenSequences } from '../state/queue.ts';
 import { assignSeats } from './seats.ts';
@@ -67,15 +68,14 @@ export function sessionStatus(session: SessionInfo, seen: SeenSequences): Status
 }
 
 /** The office, the break room, and the server room (the automatons': the sessions started by a trigger, and the external runs). */
-export type RoomKind = 'office' | 'lounge' | 'automata';
+export type RoomKind = 'office' | 'lounge' | 'automata' | 'team';
 
 /** Which room's festival decorations a room takes (festivals.ts): the automatons' server room never has any, it counts as the office. */
 export const decorOf = (room: RoomKind): 'office' | 'lounge' => (room === 'lounge' ? 'lounge' : 'office');
 
 const STOPPED: ReadonlySet<SessionInfo['state']> = new Set(['closed', 'done', 'error']);
 
-/** Sessions that belong in a room, by priority (in the office: waiting for the user, then working, then idle; oldest first in each group). */
-export function roomSessions(all: readonly SessionInfo[], seen: SeenSequences, room: RoomKind = 'office'): SessionInfo[][] {
+export function stateGroups(all: readonly SessionInfo[], seen: SeenSequences, room: Exclude<RoomKind, 'team'> = 'office'): SessionInfo[][] {
   const inLounge = (session: SessionInfo) => session.resting === true || (STOPPED.has(session.state) && attentionKind(session, seen) === null);
   // a trigger's run stands in the server room while it works or has something to show, and is in no room after
   const own = all.filter((session) => (room === 'automata') === !!session.trigger);
@@ -89,6 +89,29 @@ export function roomSessions(all: readonly SessionInfo[], seen: SeenSequences, r
     rest.filter(isWorking),
     rest.filter((session) => session.state === 'wait' && !isWorking(session)),
   ];
+}
+
+export function teamSessions(all: readonly SessionInfo[], teamRun: string | undefined): SessionInfo[] {
+  const rank = (session: SessionInfo) => (session.team?.member === LEAD ? 0 : 1);
+  return all.filter((session) => session.team?.runId === teamRun && session.state !== 'closed' && !session.resting)
+    .sort((a, b) => rank(a) - rank(b) || a.createdAt - b.createdAt);
+}
+
+export interface TeamRoom { runId: string; name: string; status: 'working' | 'waiting' | null }
+
+export function liveTeamRooms(runs: readonly TeamRun[], all: readonly SessionInfo[], seen: SeenSequences): TeamRoom[] {
+  return runs.filter((run) => !run.ended).flatMap((run) => {
+    const sessions = teamSessions(all, run.id);
+    if (sessions.length === 0) return [];
+    const status = sessions.some((session) => attentionKind(session, seen) !== null) ? 'waiting' : sessions.some(isWorking) ? 'working' : null;
+    return [{ runId: run.id, name: run.teamName, status }];
+  });
+}
+
+/** Sessions that belong in a room, by priority (in the office: waiting for the user, then working, then idle; oldest first in each group). */
+export function roomSessions(all: readonly SessionInfo[], seen: SeenSequences, room: RoomKind = 'office', teamRun?: string): SessionInfo[][] {
+  if (room === 'team') return [teamSessions(all, teamRun)];
+  return stateGroups(all.filter((session) => !session.team || (room === 'lounge' && session.resting === true)), seen, room);
 }
 
 /** Within a priority group, people already seated keep their place before newcomers (no musical chairs). */
@@ -119,10 +142,10 @@ export function automatonPerson({ run, agent }: SeatedAutomaton): Person {
 export function planRoom(
   sessions: readonly SessionInfo[], seen: SeenSequences, previousSeats: ReadonlyMap<string, number>, seatCount: number,
   room: RoomKind = 'office', reserved: ReadonlySet<number> = new Set(),
-  automata: readonly SeatedAutomaton[] = [],
+  automata: readonly SeatedAutomaton[] = [], teamRun?: string,
 ): RoomPlan {
   const isSeated = (id: string) => previousSeats.has(id);
-  const eligible = roomSessions(sessions, seen, room).flatMap((group) => seatedFirst(group, (session) => isSeated(session.id)));
+  const eligible = roomSessions(sessions, seen, room, teamRun).flatMap((group) => seatedFirst(group, (session) => isSeated(session.id)));
   const admitted = eligible.slice(0, seatCount - reserved.size);
   const left = seatCount - reserved.size - admitted.length;
   const bots = room === 'automata' ? seatedFirst(automata, (bot) => isSeated(automatonPerson(bot).id)).slice(0, Math.max(0, left)) : [];

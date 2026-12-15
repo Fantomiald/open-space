@@ -52,6 +52,11 @@ export const showcase = {
       focus: 'mode focus',
       search: 'chercher',
       newSession: 'nouvelle conv',
+      pipelineLead: 'Lou',
+      pipelineConductor: 'Chef d’orchestre',
+      pipelineSpec: 'Spec',
+      pipelineDev: 'Dev',
+      pipelineTest: 'Test',
     },
     slide: (index: number, count: number) => `${index} sur ${count}`,
     goTo: (index: number) => `Aller à l’étape ${index}`,
@@ -71,16 +76,17 @@ export const showcase = {
     reopen: 'Voir les nouveautés',
     tour: 'Revoir la visite',
     releases: {
-      '1.46': {
-        title: 'Tes artifacts à côté de la conv',
+      '1.47': {
+        title: 'Tes agents travaillent en équipe',
         items: {
-          pages: { title: 'Un onglet Pages', text: 'Les artifacts claude.ai s’ouvrent en direct sur la moitié de l’écran, à côté de la conversation. Colle un lien pour en ajouter un.' },
-          auto: { title: 'Ils s’ouvrent seuls', text: 'Une page publiée par la session, ou un lien claude.ai dans la conversation, s’ouvre à droite sans rien faire.' },
-          accounts: { title: 'Le bon compte, tout seul', text: 'Chaque compte garde sa connexion. Si un compte n’a pas accès, Open Space essaie les autres et passe sur le bon.' },
-          signin: { title: 'Connexion dans l’app', text: 'Connecte-toi à claude.ai avec Google ou Apple sans quitter Open Space.' },
+          pipelines: { title: 'Des pipelines d’agents', text: 'Dessine qui fait quoi sur un canvas: chaque agent démarre quand ceux qu’il attend ont fini, et un chef d’orchestre mène le tout.' },
+          agents: { title: 'Ta bibliothèque d’agents', text: 'Crée tes agents une fois (métier, façon de travailler, modèle, skills) et réutilise-les d’un pipeline à l’autre.' },
+          salon: { title: 'Le salon du groupe', text: 'Une conversation de groupe: tu vois les agents se passer le relais, tu réponds à leurs questions une par une et tu tagues qui tu veux.' },
+          automata: { title: 'Lancés par un automate', text: 'Un automate lance un pipeline à heure fixe ou par webhook, et plusieurs lancements peuvent tourner en même temps.' },
+          pages: { title: 'Des pages plus nettes', text: 'Pipelines, Agents et Automates partagent la même mise en page, centrée, et les dashboards gagnent de la place.' },
         },
       },
     },
-    actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', settings: 'Ouvrir le réglage', tour: 'Faire la visite', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un téléphone', shortcuts: 'Ouvrir les raccourcis', look: 'Choisir un thème' },
+    actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', settings: 'Ouvrir le réglage', tour: 'Faire la visite', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un téléphone', shortcuts: 'Ouvrir les raccourcis', look: 'Choisir un thème', pipelines: 'Ouvrir les pipelines' },
   },
 };

@@ -1,5 +1,18 @@
 # Versions
 
+## 1.47.0
+
+- Pipelines: un chef d'orchestre et des agents lancés ensemble sur une tâche. Sur un canvas, tu dessines qui attend qui: chaque agent démarre quand ceux qu'il attend ont fini, ou après ton go (cadenas). Annuler et rétablir (⌘Z, ⇧⌘Z), Échap, ⌘D pour dupliquer un agent, positions gardées.
+- Agents: une bibliothèque d'agents réutilisables (métier, façon de travailler, modèle, skills, tête), à côté des pipelines. Dans un pipeline, une carte est un agent de la bibliothèque ou un agent ponctuel.
+- Salon du groupe: une conversation de groupe où les agents se passent le relais et se taguent. Les demandes (questions, accords, clés, go) arrivent une à la fois avec des flèches pour passer de l'une à l'autre, et « Débloqué » montre qui démarre.
+- La saisie du salon est celle d'une conversation: commandes, pièces jointes, @ des agents et des fichiers, et choix du compte de tout le groupe.
+- Le menu ⋯ du groupe fait comme celui d'une conversation: renommer, agrandir, sortir dans une fenêtre, chercher (⌘F), clés pour tous les agents, repos (rouvrable) et éteindre (supprimé pour de bon).
+- Un pipeline peut tourner plusieurs fois en même temps, chaque lancement avec son salon.
+- Automates: un automate peut lancer un pipeline au lieu d'une session, à heure fixe ou par webhook. Supprimer un pipeline met en pause les automates qui le lancent.
+- Les agents d'un groupe ne sonnent plus à chaque fin de tour: seul le chef te prévient.
+- `os-secret ask` et `os-secret list` ne demandent plus d'accord.
+- Pipelines, Agents et Automates partagent la même mise en page centrée; les dashboards ont des marges plus fines, alignées sur l'écart entre les tuiles.
+
 ## 1.46.3
 
 - Mes sections: une session éteinte ou supprimée quitte sa section, et celles déjà éteintes en sont retirées au lancement. Un agent qui lit les sections n'y compte plus que les sessions ouvertes.

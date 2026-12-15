@@ -40,6 +40,12 @@ export type GearSlot = keyof typeof GEAR;
 export const GEAR_SLOTS = Object.keys(GEAR) as GearSlot[];
 export const EYES = ['round', 'wide', 'sleepy', 'lashes', 'happy', ...WARDROBE_EYES] as const;
 
+export const SPECIES = ['imp', 'cyclops', 'alien', 'goblin', 'threeEyes', 'slime', 'bat', 'yeti', 'octopus', 'unicorn', 'frog', 'dino'] as const;
+export type Species = (typeof SPECIES)[number];
+const BALD_SPECIES: ReadonlySet<Species> = new Set(['cyclops', 'alien', 'slime', 'frog', 'unicorn', 'dino', 'threeEyes']);
+const HATTED_SPECIES: ReadonlySet<Species> = new Set(['cyclops', 'goblin', 'yeti', 'octopus']);
+export const speciesBald = (species: Species) => BALD_SPECIES.has(species);
+export const speciesHat = (species: Species) => HATTED_SPECIES.has(species);
 export type HairStyle = (typeof HAIR_STYLES)[number];
 export type BeardStyle = (typeof BEARD_STYLES)[number];
 export type Top = (typeof TOPS)[number];
@@ -79,6 +85,7 @@ export interface Look extends WornGear {
   shoesColor: string;
   watch: boolean;
   backColor: string;
+  species?: Species;
 }
 
 /** The traits that came after the first looks: a look saved without them gets these, and keeps everything else. */
@@ -113,6 +120,7 @@ export function parseLook(raw: unknown): Look | null {
     hat: look.hat as HatStyle, hatColor: look.hatColor as string, top: look.top as Top, topColor: look.topColor as string, accentColor: look.accentColor as string,
     bottom: look.bottom as Bottom, bottomColor: look.bottomColor as string, shoes: look.shoes as Shoes, shoesColor: look.shoesColor as string,
     watch: look.watch as boolean, backColor: look.backColor as string, ...Object.fromEntries(GEAR_SLOTS.map((slot) => [slot, look[slot]])) as WornGear,
+    ...(oneOf(SPECIES, look.species) ? { species: look.species } : {}),
   };
 }
 

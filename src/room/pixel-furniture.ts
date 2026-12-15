@@ -2,7 +2,7 @@
 // turned to the viewer), with its details, drawn once at art resolution on its own canvas, outlined, and kept.
 import { ROOM_PALETTE } from '../design/room-palette.ts';
 import { reducedMotion } from '../lib/motion.ts';
-import { TOPS, type FurniturePiece, type PieceKind } from '../../shared/room-layout.ts';
+import { TOPS, meetingSeatX, type FurniturePiece, type PieceKind } from '../../shared/room-layout.ts';
 import { toScreen, type Point } from './geometry.ts';
 import { ART_SCALE, artCanvas, fillPolygon, outline, ring, shadedBall, tones } from './pixel-art.ts';
 import { themeKit } from './themes/index.ts';
@@ -33,6 +33,33 @@ export interface Painter {
   /** a pixel `across` art pixels right of the middle of the footprint (left when negative), `z` up: for upright shapes */
   upright(across: number, z: number, colour: string, middle?: { x: number; y: number }): void;
 }
+
+export interface TableLook { top: string; topLight?: string; legHeight?: number; slab?: number; leg?: string; paintLeg?: (p: Painter, x: number, y: number) => void }
+
+const tableTop = (look: TableLook) => (look.legHeight ?? 9) + (look.slab ?? 2);
+
+export function paintTableRun(p: Painter, piece: FurniturePiece, look: TableLook) {
+  const { width, depth, run } = piece;
+  const legHeight = look.legHeight ?? 9;
+  const ends = [run === 'middle' || run === 'last' ? null : 0.15, run === 'middle' || run === 'first' ? null : width - 0.15];
+  for (const x of ends) {
+    if (x === null) continue;
+    for (const y of [0.17, depth - 0.17]) {
+      if (look.paintLeg) look.paintLeg(p, x, y);
+      else if (look.leg) p.box(x - 0.07, y - 0.07, 0.14, 0.14, 0, legHeight, look.leg);
+    }
+  }
+  p.box(0, 0, width, depth, legHeight, look.slab ?? 2, look.top, look.topLight);
+}
+
+export function joinTableRun(p: Painter, piece: FurniturePiece, look: TableLook) {
+  if (piece.run !== 'middle' && piece.run !== 'last') return;
+  const top = tableTop(look);
+  p.box(-0.2, 0, 0.4, piece.depth, top, 0, look.top, look.topLight ?? tones(look.top).light);
+  p.onFront(piece.depth, -0.2, 0.2, top - (look.slab ?? 2), top, tones(look.top).base);
+}
+
+export const placeOf = (piece: FurniturePiece) => meetingSeatX(piece) - piece.x;
 
 /** The user's laptop on their desk, keyboard and lid (floor.ts finds the same box under the pointer). */
 export function paintLaptop(p: Painter) {
@@ -385,6 +412,8 @@ const EGG = [
 /** The balloons of a bunch: how far right of its weight, how high, and their colour. */
 const BALLOON_BUNCH = [[-5, 52, 0], [4, 56, 1], [-1, 62, 2], [6, 64, 3], [-7, 64, 4]] as const;
 
+const OFFICE_TABLE: TableLook = { leg: C.metal, top: C.wood };
+
 const DESIGNS: Record<FurniturePiece['kind'], Design> = {
   ...SERVER_DESIGNS,
   desk: { height: 22, paint(p) {
@@ -485,6 +514,15 @@ const DESIGNS: Record<FurniturePiece['kind'], Design> = {
     p.box(width * 0.3, depth * 0.4, 0.14, 0.14, 7, 3, C.mug);
     p.box(width * 0.55, depth * 0.3, 0.4, 0.3, 7, 1, C.paper);
   } },
+  meetingTable: { height: 22, paint(p, piece) {
+    paintTableRun(p, piece, OFFICE_TABLE);
+    const x = placeOf(piece);
+    p.box(x + 0.25, 0.2, 0.7, 0.4, 11, 1, C.lightMetal);
+    p.box(x + 0.25, 0.55, 0.7, 0.06, 12, 5, C.lightMetal);
+    p.onFront(0.61, x + 0.55, x + 0.65, 14, 15, C.paper);
+    p.box(x + 1.15, 0.3, 0.4, 0.5, 11, 0.5, C.paper);
+    p.box(x - 0.35, 0.3, 0.14, 0.14, 11, 3, C.mug);
+  }, fine: (p, piece) => joinTableRun(p, piece, OFFICE_TABLE) },
   floorLamp: { height: 34, paint(p) {
     p.box(0.3, 0.3, 0.4, 0.4, 0, 1, C.metal);
     p.box(0.46, 0.46, 0.08, 0.08, 1, 22, C.metal);

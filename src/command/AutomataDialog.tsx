@@ -18,7 +18,7 @@ import { Feed } from './Feed.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
 import {
   AutomatonIcon, BrandIcon, ChevronDownIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PauseIcon, PhoneIcon, PlanIcon, PlayIcon, SkillOffIcon,
-  ItsMeIcon, PluginOffIcon, PlusIcon, PowerIcon, RefreshIcon, RemoveIcon, RulesIcon, ServerOffIcon, SparklesIcon, StopIcon, TagIcon, TimerIcon, TuneIcon, WebhookIcon, WorkflowIcon,
+  ItsMeIcon, PluginOffIcon, PlusIcon, PowerIcon, RefreshIcon, RemoveIcon, RulesIcon, ServerOffIcon, SparklesIcon, StopIcon, TagIcon, TeamIcon, TimerIcon, TuneIcon, WebhookIcon, WorkflowIcon,
 } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { PageHead } from './PageHead.tsx';
@@ -165,6 +165,7 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
   const defaults = useSessions((s) => s.preferences);
   const accounts = useSessions((s) => s.accounts);
   const triggers = useSessions((s) => s.triggers);
+  const pipelines = useSessions((s) => s.teams.teams);
   const serverError = useSessions((s) => s.triggerError);
   const agentRoles = useSessions((s) => s.agentRoles);
   const { saveTrigger, deleteTrigger, runTrigger, cancelTriggerRun, askAgentRoles, show, openAutomata, openSettings, send: sendMessage } = useSessions.getState();
@@ -258,7 +259,7 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
               {draft.enabled ? <PauseIcon /> : <PowerIcon />}
             </button>
           )}
-          {starts && <button type="button" className="cp-button" data-variant="primary" title={words.runNowHint} onClick={() => runTrigger(trigger.id)}><PlayIcon /><span className="cp-team__label">{words.runNow}</span></button>}
+          {starts && <button type="button" className="cp-button" title={words.runNowHint} onClick={() => runTrigger(trigger.id)}><PlayIcon /><span className="cp-team__label">{words.runNow}</span></button>}
         </div>
       )}
       <div className="cp-prefs__content">
@@ -270,11 +271,22 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
             <Row id="trigger-name" icon={<TagIcon />} title={fields.name} hint={fields.nameHint}>
               <input value={draft.name} maxLength={60} placeholder={fields.namePlaceholder} aria-label={fields.name} onChange={(e) => change({ name: e.target.value })} />
             </Row>
-            <Row id="trigger-folder" wide icon={<FolderIcon />} title={fields.folder} hint={fields.folderHint}>
-              <FolderPicker field directories={folders} value={draft.cwd} placeholder={homeRelative(roots[0] ?? '')} onChange={(cwd) => change({ cwd })} />
-            </Row>
-            <Row id="trigger-prompt" wide icon={<MessageIcon />} title={fields.prompt} hint={fields.promptHint}>
-              <textarea rows={3} value={draft.prompt} placeholder={fields.promptPlaceholder} aria-label={fields.prompt} onChange={(e) => change({ prompt: e.target.value })} />
+            {(pipelines.length > 0 || !!draft.team) && (
+              <Row id="trigger-launches" icon={<TeamIcon />} title={fields.launches} hint={fields.launchesHint}>
+                <select value={draft.team} aria-label={fields.launches} onChange={(e) => change({ team: e.target.value, ...(e.target.value || draft.cwd ? {} : { cwd: defaults.defaultFolder || roots[0] || '' }) })}>
+                  <option value="">{fields.aSession}</option>
+                  {draft.team && !pipelines.some((team) => team.id === draft.team) && <option value={draft.team}>{t.automata.triggers.errors.team}</option>}
+                  {pipelines.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
+                </select>
+              </Row>
+            )}
+            {!draft.team && (
+              <Row id="trigger-folder" wide icon={<FolderIcon />} title={fields.folder} hint={fields.folderHint}>
+                <FolderPicker field directories={folders} value={draft.cwd} placeholder={homeRelative(roots[0] ?? '')} onChange={(cwd) => change({ cwd })} />
+              </Row>
+            )}
+            <Row id="trigger-prompt" wide icon={<MessageIcon />} title={draft.team ? fields.task : fields.prompt} hint={draft.team ? fields.taskHint : fields.promptHint}>
+              <textarea rows={3} value={draft.prompt} placeholder={draft.team ? fields.taskPlaceholder : fields.promptPlaceholder} aria-label={draft.team ? fields.task : fields.prompt} onChange={(e) => change({ prompt: e.target.value })} />
             </Row>
           </div>
         </section>
@@ -314,7 +326,7 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
                 )}
               </Row>
             )}
-            {draft.kind === 'webhook' && trigger?.kind === 'webhook' && (
+            {draft.kind === 'webhook' && trigger?.kind === 'webhook' && !draft.team && (
               <Row id="trigger-test-body" wide icon={<FileCodeIcon />} title={words.testBody} hint={words.testBodyHint}>
                 <div className="cp-trigger__test">
                   <textarea className="cp-trigger__body" rows={3} spellCheck={false} value={testBody} aria-label={words.testBody} onChange={(e) => setTestBody(e.target.value)} />
@@ -324,6 +336,7 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
             )}
           </div>
         </section>
+        {!draft.team && <>
         <details className="cp-prefs__group cp-prefs__fold" aria-label={words.groups.how}>
           <summary className="cp-prefs__group-title">{words.groups.how}<ChevronDownIcon /></summary>
           <div className="cp-prefs__card">
@@ -455,6 +468,7 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
           </div>
         </details>
         </>}
+        </>}
         {trigger && (
           <section className="cp-prefs__group cp-trigger__history" aria-label={words.runs}>
             <h4 className="cp-prefs__group-title">{words.runs}</h4>
@@ -522,6 +536,8 @@ function TriggerBoard({ shown, runsShown, external, onPick, onRuns }: { shown: s
   const state = useSessions((s) => s.triggers);
   const sessions = useSessions((s) => s.sessions);
   const { saveTrigger, runTrigger } = useSessions.getState();
+  const pipelines = useSessions((s) => s.teams.teams);
+  const pipelineNames = useMemo(() => new Map(pipelines.map((team) => [team.id, team.name])), [pipelines]);
   const manages = useCan('saveTrigger'), starts = useCan('runTrigger');
   const now = useNow(30_000);
   const words = t.automata, board = words.board;
@@ -550,9 +566,9 @@ function TriggerBoard({ shown, runsShown, external, onPick, onRuns }: { shown: s
           {rows.length > 0 && <p>{board.summary(rows.filter((each) => each.enabled).length, working)}{upcoming && <> · {board.upcoming(upcoming.trigger.name, dayLabel(upcoming.at, now))}</>}</p>}
         </div>
         {external && <button type="button" className="cp-button" aria-pressed={runsShown} onClick={onRuns}><AutomatonIcon />{words.tabs.runs}</button>}
-        {manages && rows.length > 0 && <button type="button" className="cp-button" data-variant="primary" aria-pressed={shown === null} onClick={() => onPick(null)}><PlusIcon />{words.triggers.add}</button>}
+        {manages && rows.length > 0 && shown !== null && <button type="button" className="cp-button" data-variant="primary" onClick={() => onPick(null)}><PlusIcon />{words.triggers.add}</button>}
       </div>
-      {rows.length === 0 ? (
+      {rows.length === 0 ? shown !== null && (
         <div className="cp-autoboard__empty">
           <span className="cp-autoboard__empty-icon"><AutomatonIcon /></span>
           <h3>{words.triggers.none}</h3>
@@ -571,7 +587,7 @@ function TriggerBoard({ shown, runsShown, external, onPick, onRuns }: { shown: s
             return (
               <div key={trigger.id} className="cp-autoboard__row" role="row" aria-current={shown === trigger.id || undefined} data-off={!trigger.enabled || undefined} onClick={() => onPick(trigger.id)}>
                 <span className="cp-autoboard__icon" role="cell"><KindIcon trigger={trigger} /></span>
-                <span className="cp-autoboard__name" role="cell"><button type="button" className="cp-autoboard__open" onClick={(e) => { e.stopPropagation(); onPick(trigger.id); }}>{trigger.name}</button><small>{folderName(trigger.cwd)}</small></span>
+                <span className="cp-autoboard__name" role="cell"><button type="button" className="cp-autoboard__open" onClick={(e) => { e.stopPropagation(); onPick(trigger.id); }}>{trigger.name}</button><small>{trigger.team ? pipelineNames.get(trigger.team) ?? t.automata.triggers.errors.team : folderName(trigger.cwd)}</small></span>
                 <span role="cell">{scheduleLabel(trigger)}</span>
                 <span className="cp-autoboard__last" role="cell">
                   {info

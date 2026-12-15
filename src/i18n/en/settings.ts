@@ -84,6 +84,7 @@ export const settings: Dictionary['settings'] = {
     scope: 'Scope',
     replaceTitle: (name: string) => `New value for ${name}`,
     empty: 'No saved key yet. When an agent asks for one, pick “This project” or “Everywhere” to keep it.',
+    emptyMemory: 'No saved key yet. When an agent asks for one, paste it in its session: to keep them here, start Open Space from its app.',
     storage: {
       keychain: 'Encrypted by the macOS Keychain.',
       windows: 'Encrypted on disk by Windows for your account: another account cannot read them, but a program running under your account can.',

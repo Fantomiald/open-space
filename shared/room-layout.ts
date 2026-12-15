@@ -10,6 +10,7 @@ export const ROOM = { width: 20, depth: 14 };
 export type PieceKind =
   | 'desk' | 'bossDesk' | 'chair' | 'plant' | 'bigPlant' | 'bookshelf' | 'sofa' | 'sofaArm' | 'couch' | 'couchArm' | 'lowTable'
   | 'floorLamp' | 'cooler' | 'whiteboard' | 'counter'
+  | 'meetingTable'
   // the automatons' server room: racks along the walls, the capsules they stand in (their back, then their glass drawn
   // over whoever stands in it), and the orb floating in the middle
   | 'serverRack' | 'pod' | 'podGlass' | 'orb'
@@ -41,6 +42,7 @@ export interface FurniturePiece {
   front?: true;
   /** a teleporter against the left wall: its ring along y, its face to the room (+x), instead of across x facing +y */
   turned?: true;
+  run?: 'first' | 'middle' | 'last';
 }
 
 /**
@@ -262,6 +264,42 @@ export const LOUNGE: Layout = {
   playerSpots: sofaSpots([...ARMCHAIR.seats, ...COUCHES.flatMap((item) => item.seats), ...LOUNGE_WALL_SOFA.seats]),
 };
 
+export const MEETING_PLACE = 2.5;
+const MEETING_TABLE = { fromX: 2.5, y: 7, depth: 2, places: 6 };
+const MEETING_PIECES = Array.from({ length: MEETING_TABLE.places }, (_, index) => MEETING_TABLE.fromX + index * MEETING_PLACE);
+const MEETING_SOFA = wallSofa(10, 2);
+export const meetingSeatX = (table: Pick<FurniturePiece, 'x' | 'width'>) => table.x + table.width / 2 - 0.5;
+const MEETING_SEATS: readonly Seat[] = MEETING_PIECES.map((table) => {
+  const x = meetingSeatX({ x: table, width: MEETING_PLACE }), y = MEETING_TABLE.y - 1;
+  return { x, y, facing: 4, at: { x: x + 0.5, y: y + 0.5 }, lift: DESK_SEAT_LIFT };
+});
+const runOf = (index: number, count: number): FurniturePiece['run'] => (index === 0 ? 'first' : index === count - 1 ? 'last' : 'middle');
+
+export const MEETING: Layout = {
+  furniture: [
+    ...MEETING_PIECES.map((x, index) => piece('meetingTable', x, MEETING_TABLE.y, MEETING_PLACE, MEETING_TABLE.depth, true, { run: runOf(index, MEETING_PIECES.length) })),
+    ...MEETING_SEATS.map((seat) => piece('chair', seat.x, seat.y, 1, 1, false)),
+    ...MEETING_SOFA.pieces,
+    piece('lowTable', 1.2, 10, 1, 2),
+    piece('plant', 0, 0),
+    piece('bigPlant', 19, 0),
+    piece('floorLamp', 0, 13),
+    piece('plant', 4, 13),
+    piece('counter', 15, 13, 3),
+    piece('cooler', 18, 13),
+    piece('plant', 19, 13),
+  ],
+  seats: MEETING_SEATS,
+  rugs: [{ x: 1.5, y: 4.5, width: 17, depth: 6.5, colour: 'blue' }],
+  wallItems: [
+    { kind: 'window', fromX: 1, width: 4.6 },
+    { kind: 'tv', fromX: 7.6, width: 4.8 },
+    { kind: 'window', fromX: 14.4, width: 4.6 },
+  ],
+  door: { x: 0, y: 8 },
+  playerSpots: sofaSpots(MEETING_SOFA.seats),
+};
+
 /* The automatons' server room */
 
 /** The orb floating in the middle of the server room: the tile under its centre, and how high it floats (art pixels). */
@@ -377,7 +415,7 @@ export const withMetrics = (layout: Layout): Layout => (layout === OFFICE ? { ..
 /** A room as it is for a festival (or none): its furniture, plus the festival's, and the festival's places to drop by. */
 export function layoutOn(layout: Layout, festival: Festival | null): Layout {
   // the server room keeps its own look, festival or not
-  if (!festival || layout === SERVER_ROOM) return layout;
+  if (!festival || layout === SERVER_ROOM || layout === MEETING) return layout;
   const office = layout !== LOUNGE;
   return {
     ...layout,

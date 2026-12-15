@@ -6,6 +6,8 @@ import type { Dashboard } from './dashboards.ts';
 import type { ListSections } from './list-sections.ts';
 import type { AgentRole, AutomataState } from './automata.ts';
 import type { RunEnd, TriggerInput, TriggerRestrict, TriggersState, TriggerTag } from './triggers.ts';
+import type { Agent, LibraryAgent } from './agents.ts';
+import type { TeamInput, TeamsState, TeamTag } from './teams.ts';
 import type { KeysCard, KeysState, SecretEntry, VaultScope } from './secrets.ts';
 import type { MessengerInput } from './messengers.ts';
 import type { BrowserAction, BrowserInput, BrowserState } from './browser.ts';
@@ -438,6 +440,8 @@ export interface SessionInfo {
   toldSecrets?: true;
   /** started by a trigger (shared/triggers.ts): it stands in the server room as a robot, instead of the office */
   trigger?: TriggerTag;
+  /** one of a team's run (shared/teams.ts): its lead or one of its agents, in the team's meeting room */
+  team?: TeamTag;
   runEnd?: RunEnd;
   /** runs as this role of Claude Code (.claude/agents/<role>.md), given with --agent at every launch */
   role?: string;
@@ -965,6 +969,9 @@ export type ClientMessage =
   /** adds a crew member (previousName null) or updates the one called previousName */
   | { t: 'saveMember'; previousName: string | null; name: string; look: Look; birthday?: string; jobs?: Job[] }
   | { t: 'removeMember'; name: string }
+  | { t: 'saveAgent'; agent: Agent }
+  | { t: 'removeAgent'; id: string }
+  | { t: 'resetAgent'; id: string }
   /** someone of the crew becomes the user */
   | { t: 'becomeSelf'; name: string }
   /** the notes of the whiteboard (the journal folder) */
@@ -998,6 +1005,18 @@ export type ClientMessage =
   /** adds a trigger (no `id`) or changes one (answered with `triggers`, or a `triggerError`) */
   | { t: 'saveTrigger'; id?: string; trigger: TriggerInput }
   | { t: 'deleteTrigger'; id: string }
+  | { t: 'saveTeam'; id?: string; team: TeamInput }
+  | { t: 'deleteTeam'; id: string }
+  | { t: 'launchTeam'; id: string; task: string }
+  | { t: 'approveTeamMember'; runId: string; memberId: string }
+  | { t: 'stopTeamRun'; runId: string }
+  | { t: 'teamAccount'; runId: string; account: string }
+  | { t: 'forgetTeamRun'; runId: string }
+  | { t: 'renameTeamRun'; runId: string; name: string }
+  | { t: 'teamSecrets'; runId: string; entries: SecretEntry[] }
+  | { t: 'reopenTeamRun'; runId: string }
+  | { t: 'relaunchTeamMember'; runId: string; memberId: string }
+  | { t: 'teamSay'; runId: string; text: string; images?: ImageUpload[]; files?: string[] }
   /** keys a trigger hands each of its runs' `os-secret` (in the vault, else server/key-file.ts), added or replaced */
   | { t: 'triggerKeys'; id: string; entries: SecretEntry[] }
   /** Settings > Keys: a key added to the vault (`scope`, a project's folder checked by the server) or one replaced (`id`) */
@@ -1075,6 +1094,7 @@ export type ServerMessage =
   /** output of a tab, to the pages attached to it; `replay`: its recent output, sent once on attach (the page clears the tab first) */
   | { t: 'terminalOutput'; terminalId: string; data: string; replay?: boolean }
   | { t: 'crew'; crew: CrewMember[] }
+  | { t: 'agents'; agents: LibraryAgent[] }
   | { t: 'conversations'; cwd: string; query?: string; conversations: Conversation[] }
   /** `repo` null: not in a git repository */
   | { t: 'folderInfo'; cwd: string; repo: FolderRepo | null }
@@ -1123,6 +1143,8 @@ export type ServerMessage =
   | { t: 'automatonEvents'; runId: string; events: LoggedEvent[] }
   /** the triggers and their last firings (shared/triggers.ts): sent at connection and whenever they change */
   | { t: 'triggers'; state: TriggersState }
+  | { t: 'teams'; state: TeamsState }
+  | { t: 'teamError'; error: string }
   /** the keys of the vault (names only) and how they are kept: at connection, and whenever they change */
   | { t: 'keys'; state: KeysState }
   /** a trigger could not be saved: the reason's key (shared/triggers.ts TriggerError) */

@@ -73,7 +73,7 @@ function ModsContent() {
       </form>}
       {/* a linked phone is told where mods are made, in place of the field that makes one */}
       {!creates && <p className="cp-mods__none">{words.fromComputer}</p>}
-      {mods.length === 0 ? creates && <p className="cp-mods__none">{words.none}</p> : (
+      {mods.length > 0 && (
         <ul className="cp-mods__grid">
           {mods.map((mod) => <ModCard key={mod.id} mod={mod} />)}
         </ul>

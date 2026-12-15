@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ModInfo } from '../../shared/mods.ts';
 import { foldQuery } from '../../shared/search.ts';
 import { locale, t } from '../i18n/index.ts';
-import { defaultFolder, folderName, formatClock } from '../lib/format.ts';
+import { defaultFolder, folderName, formatClock, plainText } from '../lib/format.ts';
 import { shownFolder } from '../state/worktrees.ts';
 import { nativeView, ownCommand, typedName, withOwnCommands } from '../state/commands.ts';
 import { attentionKind } from '../state/queue.ts';
@@ -217,7 +217,7 @@ function PaletteContent() {
     switch (result.kind) {
       case 'session': return (
         <div key={result.key} {...attributes}>
-          <SessionFace session={result.session} />
+          <SessionFace session={result.session} signed={false} />
           <span className="cp-find__text">
             <span className="cp-find__line">
               <span className="cp-find__name">{result.session.name}</span>
@@ -225,7 +225,7 @@ function PaletteContent() {
               <StateBadge session={result.session} kind={attentionKind(result.session, seen)} />
               <span className="cp-find__when">{when(result.session.stateSince, now)}</span>
             </span>
-            <span className="cp-find__detail"><span className="cp-find__folder">{folderName(shownFolder(result.session))}</span>{result.session.lastMessage && <> · {result.session.lastMessage}</>}</span>
+            <span className="cp-find__detail"><span className="cp-find__folder">{folderName(shownFolder(result.session))}</span>{result.session.lastMessage && <> · {plainText(result.session.lastMessage)}</>}</span>
           </span>
         </div>
       );

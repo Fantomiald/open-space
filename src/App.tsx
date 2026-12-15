@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { BoardDialog } from './command/BoardDialog.tsx';
 import { BranchesDialog } from './command/BranchesDialog.tsx';
 import { AutomataDialog, AutomataPage } from './command/AutomataDialog.tsx';
+import { TeamsDialog, TeamsPage } from './command/TeamsDialog.tsx';
 import { ModsDialog } from './command/ModsPanel.tsx';
 import { ModWindows } from './command/ModWindows.tsx';
 import { Dashboards } from './command/Dashboards.tsx';
@@ -17,6 +18,7 @@ import { AttentionAnnouncer, Notices } from './command/Notices.tsx';
 import { activeProject, projectsOf } from './state/projects.ts';
 import { RoomView } from './room/RoomView.tsx';
 import { ServerRoomEmpty } from './command/ServerRoomEmpty.tsx';
+import { RoomStrip } from './command/RoomStrip.tsx';
 import { SessionList } from './command/SessionList.tsx';
 import { Sky, refreshFrost } from './room/Sky.tsx';
 import { chibiBust, chibiIcon } from './room/chibi.ts';
@@ -63,7 +65,8 @@ export function App() {
     if ((phone && view !== 'focus' && view !== 'dashboards') || (noMods && view === 'dashboards')) useSessions.getState().setView('focus');
   }, [phone, view, noMods]);
   // the server room is always there to go to; it fills up once there is a trigger or the external runs' folder
-  const room = view === 'repos' ? 'lounge' : view === 'automates' ? 'automata' : 'office';
+  const teamRoom = useSessions((s) => s.teamRoom);
+  const room = view === 'repos' ? 'lounge' : view === 'automates' ? 'automata' : teamRoom ? 'team' : 'office';
   const day = useFestival();
   // the room and the sky read the theme as they paint: set before they mount again for it (their keys)
   const theme = useSessions((s) => s.preferences.theme);
@@ -76,6 +79,7 @@ export function App() {
   const known = useSessions((s) => s.claude !== null);
   const onboarded = useSessions((s) => s.onboarded);
   const automataPage = useSessions((s) => s.automataOpen && s.mode === 'focus' && s.view === 'focus');
+  const teamsPage = useSessions((s) => s.teamsOpen && s.mode === 'focus' && s.view === 'focus');
   const bare = useSessions((s) => s.uiHidden && s.view !== 'focus' && s.view !== 'dashboards');
   usePageStyle();
   useCacheAlerts();
@@ -205,7 +209,7 @@ export function App() {
             const { preferences } = state;
             // the dashboards hold no session: back to the office to write it
             if (state.view === 'dashboards') state.setView(state.mode === 'focus' ? 'focus' : state.room);
-            if (what === 'quickSession') state.createSession({ cwd: defaultFolder(state.roots, activeProject(projectsOf(Object.values(state.sessions), state.seen), state.project) || preferences.defaultFolder), model: preferences.model, ...(preferences.effort ? { effort: preferences.effort } : {}), permissionMode: preferences.permissionMode });
+            if (what === 'quickSession') state.createSession({ cwd: defaultFolder(state.roots, activeProject(projectsOf(Object.values(state.sessions), state.seen, state.teams.runs), state.project) || preferences.defaultFolder), model: preferences.model, ...(preferences.effort ? { effort: preferences.effort } : {}), permissionMode: preferences.permissionMode });
             else state.openNewSession({});
             return true;
           }
@@ -239,7 +243,7 @@ export function App() {
       // Not while typing: on a Mac, Alt+digit types characters ({ on a French keyboard).
       const digit = /^Digit([1-9])$/.exec(e.code);
       if (digit && e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && !isTyping(target) && !dialogOpen()) {
-        const project = projectsOf(Object.values(state.sessions), state.seen)[Number(digit[1]) - 1];
+        const project = projectsOf(Object.values(state.sessions), state.seen, state.teams.runs)[Number(digit[1]) - 1];
         if (project) { e.preventDefault(); state.openNewSession({ folder: project.folder }); }
         return;
       }
@@ -271,13 +275,14 @@ export function App() {
       <Header />
       <Notices />
       {/* the dashboards show no session: one still selected must not take their place on a narrow screen */}
-      <main className="cp-main" data-detail={view !== 'dashboards' && !automataPage && selectedId !== null} data-view={view} data-page={automataPage ? 'automata' : undefined}>
+      <main className="cp-main" data-detail={view !== 'dashboards' && !automataPage && !teamsPage && selectedId !== null} data-view={view} data-page={automataPage || teamsPage ? 'automata' : undefined}>
         <div className="cp-main__content">
-          {automataPage ? <AutomataPage /> : view === 'focus' ? <SessionList /> : view === 'dashboards' ? <Dashboards /> : <RoomView key={`${room}:${theme}:${day.festival}:${day.guests.join()}`} room={room} day={day}/>}
+          {teamsPage ? <TeamsPage /> : automataPage ? <AutomataPage /> : view === 'focus' ? <SessionList /> : view === 'dashboards' ? <Dashboards /> : <RoomView key={`${room}:${teamRoom}:${theme}:${day.festival}:${day.guests.join()}`} room={room} day={day} teamRun={teamRoom ?? undefined}/>}
+          {mode === 'pixel' && view === 'salle' && <RoomStrip />}
           {room === 'automata' && view !== 'focus' && <ServerRoomEmpty />}
         </div>
         {/* docked mods keep their place in the grid, the launcher beside them; the dashboards are the mods alone */}
-        {view === 'dashboards' || automataPage ? null : openIds.length || docked ? <Stack /> : <Launcher />}
+        {view === 'dashboards' || automataPage || teamsPage ? null : openIds.length || docked ? <Stack /> : <Launcher />}
       </main>
       {view !== 'focus' && view !== 'dashboards' && <StatusPanel />}
       {view !== 'dashboards' && <ModWindows />}
@@ -290,6 +295,7 @@ export function App() {
       <BoardDialog />
       <BranchesDialog />
       <AutomataDialog />
+      <TeamsDialog />
       <ModsDialog />
       <TrustDialog />
       {known && <WhatsNew />}

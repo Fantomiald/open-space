@@ -5,7 +5,7 @@ import { ROOM_PALETTE } from '../../design/room-palette.ts';
 import { SPACE_FURNITURE as F } from '../../design/theme-space.ts';
 import type { FurniturePiece, Layout, PieceKind } from '../../../shared/room-layout.ts';
 import { toScreen, type Point } from '../geometry.ts';
-import { furnitureDepth, writeOnBoard, type Design, type Painter } from '../pixel-furniture.ts';
+import { furnitureDepth, writeOnBoard, type Design, type Painter, joinTableRun, paintTableRun, placeOf, type TableLook } from '../pixel-furniture.ts';
 import { ART_SCALE, tones } from '../pixel-art.ts';
 import { pick } from '../sky.ts';
 import type { ThemeEffect, ThemeLight } from './kit.ts';
@@ -116,8 +116,26 @@ const BUDS = [[-2, 13], [2, 15], [0, 11], [3, 11], [-3, 10]] as const;
 const VINES = [[-4, 25, 19], [-1, 24, 17], [3, 26, 21], [5, 27, 23]] as const;
 const budOf = (piece: FurniturePiece) => F.buds[(piece.x + piece.y) % 2];
 
+const TABLE: TableLook = { top: F.hull, topLight: F.hullTop };
+
 export const SPACE_FURNITURE: Partial<Record<PieceKind, Design>> = {
   // a white console on a dark keel, floating on its thrusters; a holographic screen where the laptop was
+  meetingTable: { height: 22, paint(p, piece) {
+    p.box(piece.width / 2 - 0.45, piece.depth / 2 - 0.3, 0.9, 0.6, 0, 7, F.keel);
+    p.box(0.1, 0.1, piece.width - 0.2, piece.depth - 0.2, 7, 2, F.hullShade, F.hullTop);
+    paintTableRun(p, piece, TABLE);
+    p.onFront(piece.depth, 0, piece.width, 9, 10, F.glow);
+    const x = placeOf(piece);
+    p.box(x + 0.25, 0.2, 0.7, 0.4, 11, 1, F.keel, F.glowDim);
+    p.box(x - 0.35, 0.25, 0.14, 0.14, 11, 3, F.hull, F.drink);
+    p.box(x + 1.15, 0.4, 0.35, 0.25, 11, 1, F.pad, F.padScreen);
+  }, fine(p, piece) {
+    joinTableRun(p, piece, TABLE);
+    p.onFront(piece.depth, -0.2, 0.2, 9, 10, F.glow);
+    const x = placeOf(piece);
+    holoScreen(p, SCREEN.y, x + SCREEN.desk.fromX, x + SCREEN.desk.toX, SCREEN.low, SCREEN.high);
+    thruster(p, piece.width / 2, piece.depth / 2, 4);
+  }, ground: (p, piece) => halo(p, { x: piece.width / 2, y: piece.depth / 2 }, 16) },
   desk: { height: 22, paint(p) {
     p.box(0.55, 0.3, 0.9, 0.35, 5, 2, F.keel);
     p.box(0.12, 0.08, 1.76, 0.8, 7, 2, F.hullShade, F.hullTop);
