@@ -45,7 +45,9 @@ export function FitTags({ tags, className, chipClass }: { tags: readonly string[
     measure();
     document.fonts?.ready.then(measure);
     const observer = new ResizeObserver(measure);
-    observer.observe(element.closest('.cp-status__title-line, .cp-list__line') ?? element);
+    observer.observe(element);
+    const line = element.closest('.cp-status__title-line, .cp-list__line');
+    if (line) observer.observe(line);
     return () => observer.disconnect();
   }, [tags]);
   return (

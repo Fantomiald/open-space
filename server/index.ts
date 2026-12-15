@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
 import type { WebSocket } from 'ws';
 import { defaultFolder } from '../shared/folders.ts';
+import { keepOpenSessions } from '../shared/list-sections.ts';
 import { isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
 import { Accounts } from './accounts.ts';
 import { ACCESS_CHECK_MS, ACCESS_RETRY_MS, accessNews, serveAgain, tailscaleState, type AccessState, type AccessWatch, type TailscaleSeen } from '../shared/access.ts';
@@ -363,7 +364,13 @@ const sessions = new SessionManager({
   promptSuggestions: () => settings.preferences.promptSuggestions,
   runPermissionMs: () => settings.preferences.runPermissionMinutes * 60_000,
   // a forgotten session's tabs go with it, whatever forgot it (a merge, a failed first message)...
-  broadcast: (message) => { if (message.t === 'forgotten') terminals.closeSession(message.sessionId); broadcast(message); },
+  broadcast: (message) => {
+    if (message.t === 'forgotten') {
+      terminals.closeSession(message.sessionId);
+      dropClosedFromSections().catch((error: unknown) => log('cannot update the list sections', error));
+    }
+    broadcast(message);
+  },
   // ...and before its worktree is removed, once that is safe: a shell standing in the folder would keep Windows from removing it
   beforeWorktreeRemoval: (sessionId) => terminals.closeSession(sessionId),
   log,
@@ -675,6 +682,13 @@ function sendDeviceScopes() {
   for (const [client, caller] of clients) if (caller.kind === 'device' && client.readyState === client.OPEN) client.send(payload);
 }
 
+async function dropClosedFromSections() {
+  const current = settings.preferences.listSections;
+  if (!current) return;
+  const kept = keepOpenSessions(current, new Set(sessions.list().map((session) => session.id)));
+  if (kept !== current) await applyPreferences({ listSections: kept });
+}
+
 /** Changes settings the page or the MCP server sent (already checked), and tells every page. */
 async function applyPreferences(changes: Partial<typeof settings.preferences>) {
   const { roots, ...rest } = changes;
@@ -879,6 +893,7 @@ const modKeys = await keyShelf('mod', 'mods-env.json');
 keyStores.modKeys = modKeys;
 const mods = new Mods({ folder: modsFolder(config.dataDir), kitDir: MOD_KIT, seenFile: path.join(config.dataDir, 'mods-seen.json'), keys: modKeys, trashFile: path.join(config.dataDir, 'mods-trashed.json'), secret, port: config.modsPort, onChange: (list) => broadcast({ t: 'mods', mods: list }), log });
 await mods.prepare();
+await dropClosedFromSections();
 // a key of the vault changed: the sessions it was handed to, Settings > Keys, the triggers' and the mods' names
 if (vault) writeVaultOwners(VAULT_OWNERS, vault);
 vault?.watch(() => {

@@ -68,3 +68,8 @@ export function moveSection(current: ListSections, id: string, before: string | 
   const at = before === null ? rest.length : rest.findIndex((section) => section.id === before);
   return { ...current, sections: [...rest.slice(0, at < 0 ? rest.length : at), moving, ...rest.slice(at < 0 ? rest.length : at)] };
 }
+
+export function keepOpenSessions(current: ListSections, open: ReadonlySet<string>): ListSections {
+  const placed = Object.entries(current.placed).filter(([session]) => open.has(session));
+  return placed.length === Object.keys(current.placed).length ? current : { ...current, placed: Object.fromEntries(placed) };
+}
