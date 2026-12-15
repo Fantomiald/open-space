@@ -52,9 +52,10 @@ type Page = { person: string | null; visit: number } | 'pet';
 function CrewEditor() {
   const openCrew = useSessions((s) => s.openCrew);
   const crew = useSessions((s) => s.crew);
+  const asked = useSessions((s) => s.crewPerson);
   const close = () => openCrew(false);
   const self = crew.find((member) => member.self) ?? crew[0];
-  const [page, setPage] = useState<Page>({ person: self?.name ?? null, visit: 0 });
+  const [page, setPage] = useState<Page>({ person: (asked && crew.some((member) => member.name === asked) ? asked : self?.name) ?? null, visit: 0 });
   const [visits, setVisits] = useState(0);
   const open = (person: string | null) => { setVisits(visits + 1); setPage({ person, visit: visits + 1 }); };
   const follow = useCallback((person: string | null) => setPage((current) => (typeof current === 'string' ? current : { ...current, person })), []);
@@ -399,7 +400,7 @@ function PieceButton({ label, picture, pressed, onPick }: { label: string; pictu
   );
 }
 
-function Swatches({ label, colours, value, onPick }: { label: string; colours: readonly string[]; value: string; onPick: (colour: string) => void }) {
+export function Swatches({ label, colours, value, onPick }: { label: string; colours: readonly string[]; value: string; onPick: (colour: string) => void }) {
   return (
     <div className="cp-crew__field" role="group" aria-label={label}>
       <span className="cp-crew__label">{label}</span>

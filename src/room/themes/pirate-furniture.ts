@@ -7,7 +7,7 @@ import { PIRATE_FURNITURE as F, PIRATE_PALETTE as P } from '../../design/theme-p
 import type { FurniturePiece, Layout, PieceKind } from '../../../shared/room-layout.ts';
 import { toScreen, type Point } from '../geometry.ts';
 import { css, rgb, type Lighting, type Rgb } from '../lighting.ts';
-import { writeOnBoard, type Design, type Painter } from '../pixel-furniture.ts';
+import { writeOnBoard, type Design, type Painter, joinTableRun, paintTableRun, placeOf, type TableLook } from '../pixel-furniture.ts';
 import { ART_SCALE, tones } from '../pixel-art.ts';
 import { pick } from '../sky.ts';
 import type { ThemeLight } from './kit.ts';
@@ -129,8 +129,27 @@ function paintChart(p: Painter) {
 }
 const BOARD_BALLOONS = [[0.15, 56, 0], [0.55, 60, 2], [0.3, 65, 1]] as const;
 
+const TABLE: TableLook = {
+  top: F.mahogany, topLight: F.mahoganyTop, paintLeg(p, x, y) {
+    p.box(x - 0.06, y - 0.06, 0.12, 0.12, 0, 1, F.gold);
+    p.box(x - 0.04, y - 0.04, 0.08, 0.08, 1, 3, F.darkWood);
+    p.box(x - 0.06, y - 0.06, 0.12, 0.12, 4, 1.5, F.mahogany);
+    p.box(x - 0.04, y - 0.04, 0.08, 0.08, 5.5, 3.5, F.darkWood);
+  },
+};
+
 export const PIRATE_FURNITURE: Partial<Record<PieceKind, Design>> = {
   // a writing desk in varnished mahogany on turned legs, a drawer, the logbook, a chart weighed by its compass, a quill
+  meetingTable: { height: 22, paint(p, piece) {
+    paintTableRun(p, piece, TABLE);
+    const x = placeOf(piece);
+    logbook(p, x + 0.25, 0.7);
+    p.box(x + 1.1, 0.38, 0.5, 0.45, 11, 0.5, P.parchmentDark, P.parchment);
+    compass(p, x - 0.4, 0.2);
+  }, fine(p, piece) {
+    joinTableRun(p, piece, TABLE);
+    p.onFront(piece.depth, 0, piece.width, 9.5, 10, F.gold);
+  } },
   desk: { height: 22, paint(p) {
     for (const [x, y] of [[0.06, 0.08], [1.82, 0.08], [0.06, 0.8], [1.82, 0.8]]) {
       p.box(x, y, 0.12, 0.12, 0, 1, F.gold);

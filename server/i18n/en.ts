@@ -242,6 +242,81 @@ export const en: ServerDictionary = {
     },
   },
   /** the triggers (server/triggers.ts) and the open-space MCP server (server/mcp.ts) */
+  agents: {
+    tooMany: 'Too many agents in the library.',
+    presets: {
+      developer: {
+        role: 'Developer',
+      },
+      'code-reviewer': {
+        role: 'Code reviewer',
+      },
+      'qa-tester': {
+        role: 'QA tester',
+      },
+      designer: {
+        role: 'Designer',
+      },
+      copywriter: {
+        role: 'Copywriter',
+      },
+      seo: {
+        role: 'Search & discovery',
+      },
+      marketing: {
+        role: 'Marketing',
+      },
+      research: {
+        role: 'Research',
+      },
+    },
+  },
+  teams: {
+    errors: {
+      invalid: 'Unreadable team.', name: 'The team needs a name.', folder: 'Folder not found or outside the allowed folders.', lead: 'The team needs a lead (a first name).',
+      member: 'Each agent has a first name, different from the others.', after: 'An agent waits for someone not in the team.', cycle: 'Two agents wait for each other.',
+      model: 'Unknown model.', effort: 'Unknown effort.', mode: 'Unknown mode.', command: 'Invalid command (e.g. review).', tooMany: 'Too many teams or agents.', unknown: 'Unknown team.',
+    },
+    unknown: 'Unknown team.',
+    theUser: 'the user',
+    startsAtLaunch: 'starts at launch',
+    startsAfterOne: (names: string[], you: string[]) => `starts once any of ${names.join(', ')} is done${you.length ? ` and after ${you[0]}'s go` : ''}`,
+    startsAfter: (names: string[]) => `starts after ${names.join(' and ')}`,
+    memberDone: (name: string, said: string) => `[Team] ${name} finished their part. What they say:\n${said || '(nothing)'}`,
+    memberFailed: (name: string, said: string) => `[Team] ${name} stopped on an error. ${said}`,
+    memberDoneSaid: (name: string) => `[Team] ${name} finished their part. What they said is in the conversation.`,
+    memberInterrupted: (name: string, user: string) => `[Team] ${name}'s session stopped on the way, their part is not finished. ${user || 'The user'} can relaunch them from Open Space.`,
+    resume: '[Team] Your session stopped on the way. Pick up your part where you left it.',
+    tooBig: (needed: number, most: number) => `This pipeline starts ${needed} sessions at once (the lead and the agents who wait for no one), more than the ${most} Open Space runs at once. Remove agents or raise OFFICE_MAX_LIVE.`,
+    cannotReopen: 'This run is not closed or no longer exists.',
+    waitsForUser: (name: string, user: string) => `[Team] ${name} waits for ${user || 'the user'}'s go (button in Open Space, or start_teammate if ${user || 'the user'} tells you).`,
+    allDone: (user: string) => `[Team] All the agents are done, and the conversation already shows it. Write nothing if ${user || 'the user'} already knows everything from their messages. Only if a decision is left or a problem nobody mentioned, write it in one sentence with team_say, without repeating what the agents said.`,
+    paused: (count: number, user: string) => `[Team] ${count} messages between you since ${user || 'the user'} last wrote: messages are no longer passed on. Sum up in the room (where you are, what blocks) and ask whether to go on; it resumes as soon as they write.`,
+    readyNotice: (name: string) => `${name} waits for your go to start`,
+    message: (from: string, text: string) => `[Message from ${from}] ${text}`,
+    leadPrompt: ({ team, lead, user, brief, roster, task }: { team: string; lead: string; user: string; brief: string; roster: string; task: string }) =>
+      `You are ${lead}, lead of the team "${team}". ${user || 'The user'} starts you on the task below.${brief ? `\nYour role: ${brief}` : ''}\n\n` +
+      `Your team, each in an Open Space session of their own:\n${roster || '(no agent)'}\n\n` +
+      `Open Space starts each agent on its own at the right time: at launch, or once those it waits for are done (and ${user || 'the user'}'s go when it waits for it). You get a message when an agent starts, finishes or stops, with what it said. ` +
+      `open-space tools: team_say (speak in the team's room, as in a chat: short, @Name to talk to someone), team_status (where each one stands), start_teammate (wake an agent still waiting, only when nothing blocks it any more or ${user || 'the user'} asks). ` +
+      `Do not redo the agents' work nor run commands to check it: trust what they say. Split it, link them, answer ${user || 'the user'}, and at the end sum up what is done and what is left. The team's conversation only shows what you write with team_say, plus the comings and goings Open Space shows itself; what you write at the end of a turn stays in your session. Stay quiet: write in the conversation to answer ${user || 'the user'}, unblock someone, decide, or when an agent stops on an error; never to announce, sum up, confirm what an agent just said or cheer. An agent talking to you without a question expects no answer. Write like a colleague on Slack: one or two short sentences, @Name to address someone, no headings, no lists, no « Done / Left », no full paths, for example « The login test fails on Safari. @Linus can you take it? » or « All good on my side, everything is in the report folder. ». You decide when the goal is reached: then stop the back-and-forth and sum up. If two agents go in circles, decide.\n\nTask:\n${task || '(no detail)'}`,
+    memberPrompt: ({ team, name, job, lead, user, brief, roster, task, before, ways }: { team: string; name: string; job: string; lead: string; user: string; brief: string; roster: string; task: string; before: string[]; ways: { prompt: string; skills: string[] } | null }) =>
+      `You are ${name}${job ? `, ${job}` : ''}, in the team "${team}" led by ${lead}.${brief ? `\nYour part: ${brief}` : ''}\n\nThe team:\n${roster}\n\nShared task:\n${task || '(no detail)'}\n\n` +
+      (before.length ? `What those you waited for did:\n${before.join('\n\n')}\n\n` : '') +
+      (ways?.prompt ? `How you work:\n${ways.prompt}\n\n` : '') + (ways?.skills.length ? `Your skills: ${ways.skills.map((skill) => `/${skill}`).join(', ')}\n\n` : '') +
+      `Do your part, only your part. For a decision of ${user || 'the user'}, ask with AskUserQuestion. Your sub-agents are yours to run. ` +
+      `The team's conversation only shows what you write with team_say of open-space; what you write at the end of a turn stays in your session. Write there like colleagues on Slack: one or two short sentences, @Name to address someone, no headings, no lists, no « Done / Left », no full paths, and do not start with your own name (it is already shown). Examples: « Fixed in session.ts. @Grace can you review? », « Looks good to me, I merged it. », « Mockups are done, they're in design.md. ». No message to thank, approve or say you read. When someone talks to you, answer with team_say. Your part counts as done as soon as your turn ends: end it only once it is, right after a last team_say saying what you did and tagging whoever takes over, if anyone. A review is two rounds at most, then decide or ask ${lead}.`,
+    mcp: {
+      paused: 'Not passed on: the team has talked a lot since the user last wrote. The lead is summing up, wait for their answer.',
+      notInTeam: 'This session is part of no team launched.',
+      noTeammate: (names: string[]) => `Nobody of that name in the team. Members: ${names.join(', ')}`,
+      leadOnly: 'Only the team lead wakes an agent.',
+      cannotStart: (name: string) => `${name} already started or finished.`,
+      ended: 'This group is closed: your message was not passed on.',
+      notFromTeam: 'A pipeline session or an automaton run does not create, change or launch pipelines, nor create agents.',
+      locked: 'A mission\'s folder and permission mode are changed in Open Space (Missions), not from a session.',
+    },
+  },
   triggers: {
     unknown: 'This trigger no longer exists.',
     stillBusy: 'Skipped: the previous run is still working.',
@@ -253,6 +328,7 @@ export const en: ServerDictionary = {
     ends: { succeeded: 'finished', errored: 'failed', limited: 'was cut by the usage limit', capped: 'was cut by its cap', unfinished: 'stopped without finishing (finish_run not called)' },
     endNotice: (name: string, end: string, detail: string) => `Automaton "${name}": it ${end}.${detail ? `\n${detail}` : ''}`,
     missedNotice: (name: string, at: string, caughtUp: boolean) => `Automaton "${name}": run of ${at} missed (Mac asleep or Open Space closed).${caughtUp ? ' Started now to catch up.' : ''}`,
+    noTest: 'A pipeline cannot be simulated: start it for real.',
     keysElsewhere: 'This trigger’s keys are in the Open Space app’s vault, which this server started outside the app cannot read: start Open Space from its app for this run.',
     trustNeeded: (folder: string) => `The folder ${folder} runs code of its own (hooks, MCP servers) and was never approved: open a session in it once from Open Space to approve it.`,
     errors: {
@@ -262,6 +338,7 @@ export const en: ServerDictionary = {
       restrict: 'A restriction does not fit: plugins as name@marketplace or *, server names, CLAUDE.md as absolute paths or globs, skill names, 50 of each at most.',
       ownServer: 'This MCP server is one Open Space gives its sessions: its runs need it.',
       mayStart: 'The triggers it may start are not a list of trigger ids (50 at most).',
+      team: 'This pipeline no longer exists.',
     },
     mcp: {
       settingRefused: (key: string) => `The setting "${key}" cannot be changed from here.`,

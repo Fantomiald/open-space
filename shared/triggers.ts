@@ -4,6 +4,7 @@
 import { CHROME_SERVER, PLAYWRIGHT_SERVER, SHARED_SERVER } from './browser.ts';
 import { isCron } from './cron.ts';
 import { parseMessengerIds, type Messenger } from './messengers.ts';
+import { TEAM_ID } from './teams.ts';
 import { ACCOUNT_ID, ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, type AccountsBrowser, type Effort, type PermissionMode } from './protocol.ts';
 
 export const TRIGGER_KINDS = ['cron', 'webhook'] as const;
@@ -48,6 +49,7 @@ export interface TriggerInput {
    * never by a session (it would let a run start what the user did not chain).
    */
   mayStart: string[];
+  team: string;
   /** the bots (shared/messengers.ts) told what its runs wait for, the files they send, and with `notifyDone` when they finish */
   messengers: string[];
   notifyDone: boolean;
@@ -220,7 +222,7 @@ export function parseRestrict(raw: unknown, base: TriggerRestrict = NO_RESTRICT)
 }
 
 export const DEFAULT_TRIGGER: TriggerInput = {
-  name: '', cwd: '', prompt: '', kind: 'cron', cron: '0 8 * * 1-5', enabled: true, role: '', model: '', effort: '', permissionMode: 'auto', remote: true, browser: '', account: '', allowedTools: [], mayStart: [], messengers: [], notifyDone: true, maxCost: 0, maxMinutes: 0, catchUp: false, restrict: NO_RESTRICT,
+  name: '', cwd: '', prompt: '', kind: 'cron', cron: '0 8 * * 1-5', enabled: true, role: '', model: '', effort: '', permissionMode: 'auto', remote: true, browser: '', account: '', allowedTools: [], mayStart: [], team: '', messengers: [], notifyDone: true, maxCost: 0, maxMinutes: 0, catchUp: false, restrict: NO_RESTRICT,
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -252,6 +254,8 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
   // a trigger saved before mayStart starts none
   const mayStart = raw.mayStart === undefined ? base.mayStart ?? [] : parseTriggerIds(raw.mayStart);
   if (!mayStart) return { error: 'mayStart' };
+  const team = raw.team === undefined ? base.team ?? '' : typeof raw.team === 'string' ? raw.team : null;
+  if (team === null || (team !== '' && !TEAM_ID.test(team))) return { error: 'team' };
   const messengers = raw.messengers === undefined ? base.messengers : parseMessengerIds(raw.messengers);
   if (!messengers) return { error: 'invalid' };
   // a trigger saved before efforts runs at the settings' one
@@ -276,6 +280,7 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
     account: typeof raw.account === 'string' && (raw.account === 'main' || ACCOUNT_ID.test(raw.account)) ? raw.account : base.account ?? '',
     allowedTools,
     mayStart,
+    team,
     messengers,
     notifyDone: flag('notifyDone', base.notifyDone),
     maxCost: cap('maxCost', base.maxCost, MAX_RUN_COST, 0.01),
@@ -284,7 +289,7 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
     restrict,
   };
   if (!input.name) return { error: 'name' };
-  if (!input.cwd) return { error: 'folder' };
+  if (!input.cwd && !input.team) return { error: 'folder' };
   if (!input.prompt.trim()) return { error: 'prompt' };
   if (input.kind === 'cron' && !isCron(input.cron)) return { error: 'cron' };
   if (input.role && !ROLE_NAME.test(input.role)) return { error: 'role' };
@@ -307,7 +312,7 @@ export function parseRunTune(raw: { model?: unknown; effort?: unknown }): RunTun
   return { ...(model ? { model } : {}), ...(effort ? { effort: effort as Effort } : {}) };
 }
 
-export type TriggerError = 'invalid' | 'name' | 'folder' | 'prompt' | 'cron' | 'role' | 'model' | 'effort' | 'mode' | 'rules' | 'mayStart' | 'restrict' | 'ownServer' | 'unknown' | 'tooMany';
+export type TriggerError = 'invalid' | 'name' | 'folder' | 'prompt' | 'cron' | 'role' | 'model' | 'effort' | 'mode' | 'rules' | 'mayStart' | 'team' | 'restrict' | 'ownServer' | 'unknown' | 'tooMany';
 
 /** The input part of a trigger (to edit it). */
 export const inputOf = ({ id: _id, token: _token, createdAt: _createdAt, ...input }: Trigger): TriggerInput => input;

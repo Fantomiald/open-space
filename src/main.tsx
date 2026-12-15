@@ -6,6 +6,7 @@ import '@fontsource-variable/plus-jakarta-sans';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/geist';
 import '@fontsource-variable/jetbrains-mono';
+import '@xyflow/react/dist/base.css';
 import './design/tokens.css';
 import './design/components.css';
 import './room/room.css';

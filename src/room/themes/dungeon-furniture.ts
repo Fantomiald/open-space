@@ -4,7 +4,7 @@
 // tavern bar. Their flames, bubbles and glows are drawn every frame (dungeon-effects.ts), from the spots given here.
 import { DUNGEON_PALETTE as D } from '../../design/theme-dungeon.ts';
 import type { FurniturePiece, PieceKind } from '../../../shared/room-layout.ts';
-import { standing, writeOnBoard, type Design, type Painter } from '../pixel-furniture.ts';
+import { standing, writeOnBoard, type Design, type Painter, joinTableRun, paintTableRun, placeOf, type TableLook } from '../pixel-furniture.ts';
 import { tones } from '../pixel-art.ts';
 import { pick } from '../sky.ts';
 
@@ -91,8 +91,23 @@ function questBoard(p: Painter) {
   p.box(0.06, 0.24, 3.88, 0.12, 52, 1, D.roof);
 }
 
+const TABLE: TableLook = { top: D.oak, legHeight: 8, slab: 3, paintLeg: (p, x, y) => p.box(x - 0.09, y - 0.09, 0.18, 0.18, 0, 8, D.oakDark) };
+
 export const DUNGEON_FURNITURE: Partial<Record<PieceKind, Design>> = {
   // an oak table: thick legs, a stretcher, a chest underneath; a grimoire on its rest, a candle, ink and a scroll
+  meetingTable: { height: 24, paint(p, piece) {
+    paintTableRun(p, piece, TABLE);
+    const x = placeOf(piece);
+    grimoire(p, x + 0.25, x + 0.95, 0.2, D.leather[pick(`book${piece.x},${piece.y}`, D.leather.length)]);
+    p.box(x + 1.15, 0.4, 0.44, 0.3, 11, 0.5, D.parchment);
+    candle(p, x - 0.3, 0.3, 11, 4);
+  }, fine(p, piece) {
+    joinTableRun(p, piece, TABLE);
+    const x = placeOf(piece);
+    for (const y of [0.66, 1.33]) along(p, 0, piece.width, y, 11, tones(D.oak).shade);
+    along(p, 0, piece.width, piece.depth, 9.5, D.oakDark);
+    gildCover(p, x + 0.25, x + 0.95, D.gold);
+  } },
   desk: { height: 24, paint(p, piece) {
     for (const [x, y] of [[0.04, 0.06], [1.78, 0.06], [0.04, 0.76], [1.78, 0.76]]) p.box(x, y, 0.18, 0.18, 0, 8, D.oakDark);
     p.box(0.2, 0.44, 1.6, 0.08, 2, 1.5, D.oakDark);

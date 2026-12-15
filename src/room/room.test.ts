@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { SessionInfo, SessionState } from '../../shared/protocol.ts';
+import type { TeamRun } from '../../shared/teams.ts';
 import { earlySpeech, pauseSpeech, speechOf, USER_SPEAKER } from '../state/speech.ts';
 import { VISIBLE_ROWS, bubbleText, earlyBubbleText, pruneBubbles, pushBubble, type Bubble } from './bubbles.ts';
 import type { SeenSequences } from '../state/queue.ts';
-import { decorOf, planRoom, roleTitle, roomSessions } from './cast.ts';
-import { OFFICE_PORTAL, SERVER_PORTAL, LOUNGE, METRICS_KINDS, METRICS_OBJECT, METRICS_PIECES, OFFICE, ORB, ROOM, SERVER_ROOM, blockedTiles, isMetricsPiece, podFacing, layoutOn, type MetricsKind } from '../../shared/room-layout.ts';
+import { decorOf, liveTeamRooms, planRoom, roleTitle, roomSessions, stateGroups } from './cast.ts';
+import { OFFICE_PORTAL, SERVER_PORTAL, LOUNGE, MEETING, METRICS_KINDS, METRICS_OBJECT, METRICS_PIECES, OFFICE, ORB, ROOM, SERVER_ROOM, blockedTiles, isMetricsPiece, podFacing, layoutOn, type MetricsKind } from '../../shared/room-layout.ts';
 import { FESTIVALS, easterSunday, festivalDay, festivalOn } from '../../shared/festivals.ts';
 import { outfitFor } from './outfits.ts';
 import { Floor } from './floor.ts';
@@ -1250,5 +1251,57 @@ describe('the frost behind the glass panes', () => {
     const snow = shown.map((level, index) => (index % 4 === 3 ? level : level + (index % 2 ? 3 : -3)));
     assert.equal(frostChanged(shown, snow), false, 'the snow falling over the sky');
     assert.equal(frostChanged(shown, frame(160, 90, 108)), true, 'the light of the hour changed');
+  });
+});
+
+describe('a team\'s meeting room', () => {
+  const tag = (runId: string, member: string) => ({ team: { runId, teamId: `team-${runId}`, name: 'Mobile', member } });
+  const sessions = [
+    session('solo', 'work'),
+    session('agent', 'work', { createdAt: 1, ...tag('run1', 'm1') }),
+    session('lead', 'wait', { createdAt: 2, ...tag('run1', 'lead') }),
+    session('gone', 'closed', { createdAt: 3, ...tag('run1', 'm2') }),
+    session('other', 'work', tag('run2', 'lead')),
+  ];
+  const run = (id: string, extra: Partial<TeamRun> = {}): TeamRun => ({ id, teamId: `team-${id}`, teamName: `Team ${id}`, at: 0, task: '', members: [], ...extra });
+
+  it('keeps the sessions of a team out of the office and the break room', () => {
+    assert.deepEqual(roomSessions(sessions, {}, 'office').flat().map(({ id }) => id), ['solo']);
+    assert.deepEqual(roomSessions(sessions, {}, 'lounge').flat().map(({ id }) => id), []);
+    assert.deepEqual(stateGroups(sessions, {}, 'office').flat().map(({ id }) => id).sort(), ['agent', 'lead', 'other', 'solo'], 'the lists by state still count them');
+  });
+
+  it('holds the sessions of its run that are not closed, the lead first', () => {
+    assert.deepEqual(roomSessions(sessions, {}, 'team', 'run1').flat().map(({ id }) => id), ['lead', 'agent']);
+    assert.deepEqual(roomSessions(sessions, {}, 'team', 'run2').flat().map(({ id }) => id), ['other']);
+    const plan = planRoom(sessions, {}, NOBODY, MEETING.seats.length, 'team', new Set(), [], 'run1');
+    assert.deepEqual(plan.people.map(({ id }) => id), ['lead', 'agent']);
+    assert.equal(plan.hiddenSessions, 0);
+  });
+
+  it('lists the live runs with someone in their room, and what they do', () => {
+    const read = Object.fromEntries(sessions.map(({ id }) => [id, 5]));
+    const rooms = liveTeamRooms([run('run1'), run('run2', { ended: true }), run('run3')], sessions, read);
+    assert.deepEqual(rooms, [{ runId: 'run1', name: 'Team run1', status: 'working' }]);
+    const asking = [...sessions, session('asks', 'perm', { permissions: [{ id: 'p' }] as unknown as SessionInfo['permissions'], ...tag('run3', 'lead') })];
+    assert.equal(liveTeamRooms([run('run3')], asking, read)[0].status, 'waiting');
+  });
+
+  it('seats everyone behind the long table, facing the viewer, each reached from the door', () => {
+    const floor = new Floor(MEETING);
+    assert.ok(MEETING.seats.length >= 6);
+    assert.equal(layoutOn(MEETING, 'christmas'), MEETING);
+    assert.equal(decorOf('team'), 'office');
+    const tables = MEETING.furniture.filter((piece) => piece.kind === 'meetingTable');
+    assert.deepEqual(tables.map((piece) => piece.run), ['first', ...tables.slice(2).map(() => 'middle'), 'last']);
+    MEETING.seats.forEach((seat, index) => {
+      assert.equal(seat.facing, 4);
+      const end = floor.pathToSeat(floor.door, index).at(-1)!;
+      assert.ok(close(end, floor.seatPosition(index)), `seat ${index} reached`);
+      assert.ok(tables.some((table) => end.x > table.x && end.x < table.x + table.width && end.y < table.y), `seat ${index} behind the table`);
+    });
+    assert.ok(floor.layout.playerSpots.length > 0);
+    assert.equal(floor.portal, null);
+    assert.equal(floor.metrics, null);
   });
 });

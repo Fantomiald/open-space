@@ -39,6 +39,7 @@ function setup(now = new Date(2026, 10, 9, 8, 0, 5).getTime()) {
     onRunEnd: (_trigger, run) => told.push({ ...run }),
     onMissed: (trigger, at, caughtUp) => missed.push({ name: trigger.name, at, caughtUp }),
     allowedFolder: (cwd) => (cwd.startsWith('/work/') ? cwd : null),
+    hasTeam: (id) => id === 'pipeline1',
     onChange: () => {},
     log: () => {},
     now: () => now,
@@ -56,6 +57,22 @@ describe('the webhooks\' public address', () => {
 });
 
 describe('the triggers', () => {
+  it('starts a pipeline without a folder, only one that exists, and never as a test', async () => {
+    assert.ok('input' in parseTriggerInput(input({ cwd: '', team: 'pipeline1' })));
+    assert.deepEqual(parseTriggerInput(input({ team: 'Bad id!' })), { error: 'team' });
+    assert.deepEqual(parseTriggerInput(input({ cwd: '' })), { error: 'folder' });
+    const { triggers, started } = setup();
+    assert.deepEqual(await triggers.save(undefined, input({ cwd: '', team: 'pipeline2' })), { error: 'team' });
+    const saved = await triggers.save(undefined, input({ cwd: '', team: 'pipeline1' }));
+    assert.ok('trigger' in saved);
+    assert.equal(saved.trigger.cwd, '');
+    assert.equal((await triggers.fire(saved.trigger.id, 'test')).outcome, 'failed');
+    assert.equal((await triggers.fire(saved.trigger.id, 'manual')).outcome, 'started');
+    assert.equal(started.at(-1)?.trigger.team, 'pipeline1');
+    await triggers.pauseLaunchesOf('pipeline1');
+    assert.equal(triggers.get(saved.trigger.id)?.enabled, false);
+    assert.equal((await triggers.fire(saved.trigger.id, 'manual')).outcome, 'started', 'the lead still at work does not hold the next launch');
+  });
   it('checks what a trigger says: a name, a folder, a prompt, a valid schedule, no unsafe mode', () => {
     assert.ok('input' in parseTriggerInput(input()));
     assert.deepEqual(parseTriggerInput(input({ name: ' ' })), { error: 'name' });

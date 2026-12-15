@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { isAbsolutePath } from '../../shared/paths.ts';
-import { folderName, formatClock, homeRelative, setClockFormat, splitPath, withoutTrailingSeparator } from './format.ts';
+import { folderName, formatClock, homeRelative, plainText, setClockFormat, splitPath, withoutTrailingSeparator } from './format.ts';
 import { setLanguage } from '../i18n/index.ts';
 import { matchFolders } from '../state/folders.ts';
 
@@ -38,4 +38,10 @@ it('writes a time of day as the user chose, also after the language or the time 
   setLanguage('fr');
   setClockFormat('auto');
   assert.equal(formatClock(at), new Date(at).toLocaleTimeString('fr', { hour: '2-digit', minute: '2-digit' }));
+});
+
+it('shows a message preview without its markdown marks', () => {
+  assert.equal(plainText('Fait : `leo.txt` contient **BONJOUR**'), 'Fait : leo.txt contient BONJOUR');
+  assert.equal(plainText('## Bilan\n- [la PR](https://example.com) est ~~fermée~~ ouverte'), 'Bilan la PR est fermée ouverte');
+  assert.equal(plainText('2 * 3 = 6'), '2 * 3 = 6');
 });

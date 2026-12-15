@@ -9,7 +9,7 @@ import type { Agent, Status } from './cast.ts';
 import { drawHearts, drawPet, isSpeaking, petBeam, petHeight, petHere, petWords } from './pet.ts';
 import type { PetChoice } from '../../shared/pets.ts';
 import type { Festival } from '../../shared/festivals.ts';
-import { ROOM, isMetricsPiece, type FurniturePiece, type Layout } from '../../shared/room-layout.ts';
+import { ROOM, isMetricsPiece, meetingSeatX, type FurniturePiece, type Layout } from '../../shared/room-layout.ts';
 import { metricsBadgeAt } from './metrics.ts';
 import { BOT_GLYPH, BOT_GLYPH_SIZE, BRANCH_GLYPH, BRANCH_GLYPH_HEIGHT, BRANCH_GLYPH_WIDTH, STATUS_GLYPHS, WORKING_DOTS, WORKING_STEP_MS, type Glyph } from './status-glyphs.ts';
 import { festivalGlows, paintFestivalEffects, windowsOf, type Room } from './festivals.ts';
@@ -215,7 +215,8 @@ function paintSunlight(context: Context, lighting: Lighting, glasses: readonly G
 interface Light { at: Point; radius: number; colour: string; strength: number }
 
 /** The chair behind a desk (whoever works at it), or -1. */
-const seatAt = (layout: Layout, piece: FurniturePiece) => layout.seats.findIndex((seat) => seat.y === piece.y - 1 && seat.x === piece.x);
+const seatXOf = (piece: FurniturePiece) => (piece.kind === 'meetingTable' ? meetingSeatX(piece) : piece.x);
+const seatAt = (layout: Layout, piece: FurniturePiece) => layout.seats.findIndex((seat) => seat.y === piece.y - 1 && seat.x === seatXOf(piece));
 
 function lightsOf(layout: Layout, occupied: ReadonlySet<number>, bossAtDesk: boolean, lighting: Lighting, options: FrameOptions): Light[] {
   const glasses = glassesOf(layout);
@@ -235,10 +236,10 @@ function lightsOf(layout: Layout, occupied: ReadonlySet<number>, bossAtDesk: boo
     if (piece.kind === 'metricsTv') lights.push({ at: above(x + 0.4, y + piece.depth / 2, 60), radius: 80, colour: P.light.screen, strength: 0.7 });
     if (piece.kind === 'ticker') lights.push({ at: above(x + 0.4, y + piece.depth / 2, 78), radius: 70, colour: P.light.screenIdle, strength: 0.5 });
     if (piece.kind === 'cooler' && lamps) lights.push({ at: above(x + 0.5, y + 0.8, 30), radius: 50, colour: P.light.screenIdle, strength: 0.6 });
-    if (piece.kind === 'desk') {
+    if (piece.kind === 'desk' || piece.kind === 'meetingTable') {
       // the screen of whoever sits at a desk is on and lights their face, at work or not (their hands and their status
       // already tell which)
-      if (occupied.has(seatAt(layout, piece))) lights.push({ at: above(x + 0.6, y + 0.2, 30), radius: 90, colour: screen, strength: 1 });
+      if (occupied.has(seatAt(layout, piece))) lights.push({ at: above(seatXOf(piece) + 0.6, y + 0.2, 30), radius: 90, colour: screen, strength: 1 });
     }
   }
   const door = themeKit()?.doorLight ?? P.light.corridor;
@@ -848,13 +849,13 @@ export function paintFrame(context: Context, backdrop: HTMLCanvasElement, scene:
   }
   // the keys of a desk's laptop that show, right of its lid, where the visible hand of whoever types there rests
   for (const piece of layout.furniture) {
-    if (piece.kind !== 'desk') continue;
+    if (piece.kind !== 'desk' && piece.kind !== 'meetingTable') continue;
     const typist = seated.find((character) => character.seat === seatAt(layout, piece));
     if (!typist) continue;
     const pose = characterPose(typist, options);
     if (pose.gesture !== 'typing' || pose.direction !== 'down-left') continue;
     const feet = raise(toScreen(typist.position), scene.floor.seatLift(typist.seat));
-    const hand = raise(toScreen({ x: piece.x + 0.96, y: piece.y + 0.22 }), 12 * ART_SCALE);
+    const hand = raise(toScreen({ x: seatXOf(piece) + 0.96, y: piece.y + 0.22 }), 12 * ART_SCALE);
     layers.push({ depth: furnitureDepth(piece) + 0.01, paint: ghostly(typist, (on, ghost) => sprites.drawTypingHand(on, typist.person.id, feet, hand, pose.step, ghost)) });
   }
   // those still outside, behind the first of two, are not in the room yet

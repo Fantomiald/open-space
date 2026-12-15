@@ -4,10 +4,9 @@ const every = (seconds: number) => (seconds === 60 ? 'Chaque minute' : seconds =
 export const mods = {
   /** the button of the header and the dialog it opens (ModsPanel.tsx) */
   title: 'Mods',
-  buttonTitle: 'Tes mods : des petites fenêtres faites par tes agents',
+  buttonTitle: 'Mods: tes petites fenêtres faites par tes agents',
   news: 'Du nouveau dans un mod',
   heading: 'Tes mods',
-  none: 'Aucun mod pour l’instant. Décris-en un ci-dessous : un agent le fabrique et il s’ouvre ici.',
   /** on a linked phone, in place of what invites to make one */
   fromComputer: 'Les mods se créent depuis l’ordinateur ; ceux que tu as apparaissent ici.',
   open: 'ouvert',
@@ -88,6 +87,7 @@ export const mods = {
     removeQuestion: (name: string) => `Supprimer « ${name} » ?`,
     removeText: 'Ses mods restent dans tes mods, seule leur disposition ici s’en va.',
     more: 'Actions du dashboard',
+    manage: 'Gérer',
     add: 'Ajouter un mod',
     addTitle: 'Mettre un de tes mods sur ce dashboard',
     allPlaced: 'Tous tes mods sont déjà ici',

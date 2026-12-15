@@ -73,6 +73,13 @@ export { plural } from '../i18n/index.ts';
 /** "7 days" for Claude Code's "seven_day" usage window; an unknown window keeps its own name, made readable. */
 export const quotaWindowName = (name: string) => t.common.quota.windows[name] ?? name.replace(/_/g, ' ');
 
+export const plainText = (text = '') => text
+  .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+  .replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/gm, '')
+  .replace(/`+|\*\*|__|~~/g, '')
+  .replace(/\s+/g, ' ')
+  .trim();
+
 /** A local time of day, as "19:05". */
 export const clockTime = (date: Date) => `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 
@@ -135,3 +142,5 @@ export function liveQuota(quota: Quota, now: number): Quota {
 
 /** "medium" -> "Medium", in the page's language */
 export const capitalized = (text: string) => text.charAt(0).toLocaleUpperCase() + text.slice(1);
+
+export const formatDay = (at: number) => new Date(at).toLocaleDateString(locale(), { day: '2-digit', month: '2-digit' });

@@ -8,6 +8,8 @@ export const composer = {
     placeholder: 'Écris à cette session, ou / pour une commande (Entrée envoie, Maj+Entrée saute une ligne)',
     /** with several sessions open, one line */
     placeholderShort: 'Message, ou / commande',
+    groupPlaceholder: 'Écris au groupe, @ pour viser un agent',
+    groupEnded: 'Le groupe est terminé',
     queueLabel: 'Messages en attente',
     queued: (count: number) => plural(count, 'message en attente', 'messages en attente'),
     leaveAtTurnEnd: ', partent à la fin du tour',
