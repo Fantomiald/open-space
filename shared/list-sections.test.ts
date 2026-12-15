@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { addSection, moveSection, NO_SECTIONS, parseListSections, placeSession, removeSection, renameSection } from './list-sections.ts';
+import { addSection, keepOpenSessions, moveSection, NO_SECTIONS, parseListSections, placeSession, removeSection, renameSection } from './list-sections.ts';
 
 describe('the user\'s sections of the list', () => {
   it('reads back only what is valid', () => {
@@ -21,5 +21,11 @@ describe('the user\'s sections of the list', () => {
     assert.deepEqual(placeSession(current, 's1', null).placed, { s2: 'b' });
     current = removeSection(current, 'a');
     assert.deepEqual(current, { sections: [{ id: 'b', name: 'MEP' }], placed: { s2: 'b' } });
+  });
+
+  it('forgets the sessions that are no longer open', () => {
+    const current = placeSession(placeSession(addSection(NO_SECTIONS, 'a', 'MEP'), 's1', 'a'), 's2', 'a');
+    assert.equal(keepOpenSessions(current, new Set(['s1', 's2', 's3'])), current, 'nothing gone, nothing changed');
+    assert.deepEqual(keepOpenSessions(current, new Set(['s2'])), { sections: [{ id: 'a', name: 'MEP' }], placed: { s2: 'a' } });
   });
 });
