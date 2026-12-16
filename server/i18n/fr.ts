@@ -162,6 +162,7 @@ export const fr = {
     stoppingNoStart: 'Le serveur s’arrête : aucune session ne peut démarrer.',
     stoppingNoCreate: 'Le serveur s’arrête : aucune session ne peut être créée.',
     claudeMissing: 'Claude Code n’est pas installé sur cet ordinateur.',
+    providerMissing: (provider: string) => `${provider === 'codex' ? 'Codex' : 'Gemini'} n’est pas installé sur cet ordinateur.`,
     notFound: 'Cette session n’existe pas.',
     alreadyOpen: 'Cette conversation est déjà ouverte ici.',
     emptyName: 'Le nom ne peut pas être vide.',

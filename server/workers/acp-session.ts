@@ -1,0 +1,247 @@
+import { randomUUID } from 'node:crypto';
+import type { ContentBlock, McpServer, RequestPermissionRequest, RequestPermissionResponse, ToolCallUpdate } from '@agentclientprotocol/sdk';
+import type { ImageUpload, PermissionMode, WorkerCli } from '../../shared/protocol.ts';
+import type { ElicitationAnswer, LaunchOptions, PermissionAnswer, ProcessHandle, ProcessHandlers } from '../claude-process.ts';
+import { st } from '../i18n/index.ts';
+import type { Json } from '../json.ts';
+import { AcpAgent, type AcpActivity, type AcpTransport, callPaths, currentMode, spawnTransport, TOOLS, unwrapShell } from './acp.ts';
+import type { AgentLaunch } from './run.ts';
+
+/**
+ * The agent's mode for each mode of a session, as relevé with codex-acp 2.16.1 and agy 1.5.30: never one without the
+ * folder's sandbox (codex-acp "agent-full-access").
+ */
+export const ACP_MODES: Record<WorkerCli, Record<PermissionMode, string>> = {
+  codex: { auto: 'workspace-write', acceptEdits: 'workspace-write', manual: 'read-only', plan: 'read-only' },
+  gemini: { auto: 'auto', acceptEdits: 'accept-edits', manual: 'default', plan: 'plan' },
+};
+
+export const OPEN_SPACE_MCP = 'open-space';
+
+export interface AcpLaunch extends LaunchOptions {
+  provider: WorkerCli;
+  /** the agent's own conversation to go on with (session/load) */
+  conversation?: string;
+  /** the agent's conversation, once opened: kept by the session for its next launch */
+  onConversation: (id: string) => void;
+  systemPrompt: string;
+  openSpaceMcpUrl?: string;
+}
+
+export interface AcpProcessDeps {
+  launches: Partial<Record<WorkerCli, AgentLaunch>>;
+  client: { name: string; version: string };
+  transport?: (cwd: string, launch: AgentLaunch) => AcpTransport;
+}
+
+export type AcpProcessFactory = (launch: AcpLaunch, handlers: ProcessHandlers) => ProcessHandle;
+
+const TOOL_INPUT: Record<string, string> = { Bash: 'command', Read: 'file_path', Edit: 'file_path', Grep: 'pattern', WebFetch: 'url' };
+
+export function createAcpProcessFactory(deps: AcpProcessDeps): AcpProcessFactory {
+  return (launch, handlers) => new AcpProcess(deps, launch, handlers);
+}
+
+interface Asked { resolve: (response: RequestPermissionResponse) => void; options: RequestPermissionRequest['options'] }
+
+/**
+ * A session's process on an ACP agent: what the agent does comes out as the lines of `claude -p` (init, partial text,
+ * assistant messages with tool_use, tool_result, can_use_tool, result), so the session reads it like Claude Code's.
+ */
+class AcpProcess implements ProcessHandle {
+  private readonly agent: AcpAgent;
+  private readonly launch: AcpLaunch;
+  private readonly handlers: ProcessHandlers;
+  private opening: Promise<boolean> | null = null;
+  private firstPrefix = '';
+  private exitedOnce = false;
+  private turn: { started: number; content: ContentBlock[] } | null = null;
+  private queue: ContentBlock[][] = [];
+  private asked = new Map<string, Asked>();
+  private messageId = randomUUID();
+  private stopping = false;
+  private lastPartial = '';
+  private cancelNext = false;
+
+  constructor(deps: AcpProcessDeps, launch: AcpLaunch, handlers: ProcessHandlers) {
+    this.launch = launch;
+    this.handlers = handlers;
+    const agentLaunch = deps.launches[launch.provider];
+    if (!agentLaunch) throw new Error(st.sessions.providerMissing(launch.provider));
+    const env = { ...agentLaunch.env, ...launch.env };
+    const transport = deps.transport ? deps.transport(launch.cwd, agentLaunch) : spawnTransport(agentLaunch.file, agentLaunch.args, launch.cwd, env);
+    this.agent = new AcpAgent(transport, {
+      cwd: launch.cwd,
+      client: deps.client,
+      allow: () => false,
+      onActivity: (event) => this.activity(event),
+      onPartial: (text) => this.partial(text),
+      onPermission: (request, call) => this.ask(request, call),
+    });
+    void transport.exited.then((why) => this.gone(why));
+  }
+
+  get alive() { return !this.exitedOnce; }
+
+  send(text: string, images: readonly ImageUpload[] = []) {
+    if (this.exitedOnce || this.stopping) return false;
+    const content: ContentBlock[] = [
+      ...(text ? [{ type: 'text' as const, text }] : []),
+      ...images.map(({ mediaType, data }) => ({ type: 'image' as const, mimeType: mediaType, data })),
+    ];
+    this.queue.push(content);
+    void this.next();
+    return true;
+  }
+
+  answerPermission(requestId: string, answer: PermissionAnswer) {
+    const asked = this.asked.get(requestId);
+    if (!asked) return;
+    this.asked.delete(requestId);
+    const wanted = !answer.allow ? ['reject_once', 'reject_always'] : answer.updates.length ? ['allow_always', 'allow_once'] : ['allow_once', 'allow_always'];
+    const option = wanted.map((kind) => asked.options.find((each) => each.kind === kind)).find(Boolean);
+    asked.resolve(option ? { outcome: { outcome: 'selected', optionId: option.optionId } } : { outcome: { outcome: 'cancelled' } });
+  }
+
+  answerElicitation(_requestId: string, _answer: ElicitationAnswer) {}
+
+  refuseControl(_requestId: string) {}
+
+  interrupt() {
+    for (const [id, asked] of this.asked) {
+      asked.resolve({ outcome: { outcome: 'cancelled' } });
+      this.asked.delete(id);
+    }
+    if (this.turn) this.agent.cancel();
+    else if (this.queue.length) this.cancelNext = true;
+  }
+
+  control(_request: Json): Promise<Json> {
+    return Promise.reject(new Error(st.process.refused));
+  }
+
+  async stop(_graceMs: number): Promise<void> {
+    if (this.exitedOnce) return;
+    this.stopping = true;
+    this.interrupt();
+    await this.agent.shut();
+    await this.agent.exited;
+  }
+
+  private async open(): Promise<boolean> {
+    const mcpServers: McpServer[] = this.launch.openSpaceMcpUrl ? [{ type: 'http', name: OPEN_SPACE_MCP, url: this.launch.openSpaceMcpUrl, headers: [] }] : [];
+    try {
+      const session = await this.agent.open({ mcpServers, systemPrompt: this.launch.systemPrompt, checkAuth: false, ...(this.launch.conversation ? { load: this.launch.conversation } : {}) });
+      if (!session.systemPromptTaken && !session.loaded) this.firstPrefix = this.launch.systemPrompt;
+      this.launch.onConversation(session.sessionId);
+      const mode = ACP_MODES[this.launch.provider][this.launch.permissionMode];
+      if (!session.loaded || currentMode(session) !== mode) await this.agent.setMode(session, mode);
+      if (this.launch.model) await this.agent.setModel(session, this.launch.model).catch(() => false);
+      this.handlers.onMessage({ type: 'system', subtype: 'init', session_id: this.launch.sessionId, model: this.launch.model || this.launch.provider, slash_commands: [] });
+      return true;
+    } catch (error) {
+      this.fail(error instanceof Error ? error.message : String(error));
+      return false;
+    }
+  }
+
+  private async next() {
+    if (this.turn || this.exitedOnce) return;
+    this.opening ??= this.open();
+    if (!(await this.opening)) return;
+    const content = this.queue.shift();
+    if (!content || this.turn) return;
+    const prompt = this.firstPrefix ? [{ type: 'text' as const, text: this.firstPrefix }, ...content] : content;
+    this.firstPrefix = '';
+    this.turn = { started: Date.now(), content: prompt };
+    this.messageId = randomUUID();
+    try {
+      const turn = this.agent.prompt(prompt, { keepOpenCalls: true });
+      if (this.cancelNext) {
+        this.cancelNext = false;
+        this.agent.cancel();
+      }
+      const stopReason = await turn;
+      this.endTurn(stopReason === 'end_turn' || stopReason === 'max_tokens' ? null : stopReason);
+    } catch (error) {
+      this.agent.failOpenCalls();
+      this.endTurn(error instanceof Error ? error.message : String(error));
+    }
+    void this.next();
+  }
+
+  private endTurn(problem: string | null) {
+    if (!this.turn) return;
+    const ms = Date.now() - this.turn.started;
+    this.turn = null;
+    this.handlers.onMessage({
+      type: 'result', subtype: problem ? 'error_during_execution' : 'success', is_error: !!problem, result: problem ? problem : this.agent.report, duration_ms: ms, session_id: this.launch.sessionId,
+    });
+  }
+
+  private partial(text: string) {
+    const fresh = !this.lastPartial || !text.startsWith(this.lastPartial);
+    if (fresh) this.stream({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
+    this.stream({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: fresh ? text : text.slice(this.lastPartial.length) } });
+    this.lastPartial = text;
+  }
+
+  private stream(event: Json) {
+    this.handlers.onMessage({ type: 'stream_event', parent_tool_use_id: null, event });
+  }
+
+  private activity(event: AcpActivity) {
+    if (event.t === 'say') {
+      this.lastPartial = '';
+      this.assistant([{ type: 'text', text: event.text }]);
+    } else if (event.t === 'act') {
+      this.lastPartial = '';
+      const key = TOOL_INPUT[event.tool] ?? 'description';
+      this.assistant([{ type: 'tool_use', id: event.id, name: event.tool, input: { [key]: event.detail } }]);
+    } else {
+      const text = event.output?.lines.join('\n') ?? '';
+      this.handlers.onMessage({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: event.id, content: text, is_error: !event.ok }] } });
+    }
+  }
+
+  private assistant(content: Json[]) {
+    this.handlers.onMessage({ type: 'assistant', parent_tool_use_id: null, message: { id: this.messageId, role: 'assistant', model: this.launch.model || this.launch.provider, content } });
+  }
+
+  private ask(request: RequestPermissionRequest, call: ToolCallUpdate): Promise<RequestPermissionResponse> {
+    const requestId = randomUUID();
+    return new Promise((resolve) => {
+      this.asked.set(requestId, { resolve, options: request.options });
+      this.handlers.onMessage({ type: 'control_request', request_id: requestId, request: { subtype: 'can_use_tool', tool_name: toolNameOf(call), input: inputOf(call), tool_use_id: call.toolCallId } });
+    });
+  }
+
+  private fail(why: string) {
+    if (!this.turn) this.turn = { started: Date.now(), content: [] };
+    this.endTurn(why || st.process.stopped);
+  }
+
+  private gone(why: string) {
+    if (this.exitedOnce) return;
+    for (const asked of this.asked.values()) asked.resolve({ outcome: { outcome: 'cancelled' } });
+    this.asked.clear();
+    if (this.turn) {
+      this.agent.failOpenCalls();
+      this.endTurn(this.stopping ? st.process.stopped : why || st.process.stopped);
+    }
+    this.exitedOnce = true;
+    this.handlers.onExit({ code: this.stopping ? 0 : 1, signal: null, stderr: this.stopping ? '' : why });
+  }
+}
+
+function toolNameOf(call: ToolCallUpdate): string {
+  return (call.kind && TOOLS[call.kind]) || call.title || 'Tool';
+}
+
+function inputOf(call: ToolCallUpdate): Record<string, unknown> {
+  const raw = (call.rawInput ?? {}) as Record<string, unknown>;
+  const command = Array.isArray(raw.command) ? raw.command.join(' ') : typeof raw.command === 'string' ? raw.command : typeof raw.CommandLine === 'string' ? raw.CommandLine : '';
+  if (call.kind === 'execute') return { command: unwrapShell(command || call.title || '') };
+  const file = callPaths(call)[0];
+  return file ? { file_path: file } : { description: call.title ?? '' };
+}

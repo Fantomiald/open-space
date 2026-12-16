@@ -4,6 +4,7 @@ import { Readable, Writable } from 'node:stream';
 import {
   client, type ClientConnection, type Cost, type InitializeRequest, type InitializeResponse, ndJsonStream, PROTOCOL_VERSION, RequestError, type RequestPermissionRequest, type RequestPermissionResponse,
   type SessionConfigOption, type NewSessionResponse, type SessionUpdate, type StopReason, type Stream, type ToolCallUpdate, type ToolKind,
+  type ContentBlock, type McpServer, type NewSessionRequest,
 } from '@agentclientprotocol/sdk';
 import { toolOutput } from '../actions.ts';
 import { asArray, asJson, asString } from '../json.ts';
@@ -29,7 +30,23 @@ export interface AcpAgentOptions {
   client: { name: string; version: string };
   allow: (call: ToolCallUpdate) => boolean;
   onActivity: (event: AcpActivity) => void;
+  /** A session's agent: the user answers its permission requests, instead of `allow`. */
+  onPermission?: (request: RequestPermissionRequest, call: ToolCallUpdate) => Promise<RequestPermissionResponse>;
+  /** The message being written, whole so far, before its `say`. */
+  onPartial?: (text: string) => void;
 }
+
+export interface AcpOpenOptions {
+  mcpServers?: McpServer[];
+  /** appended to the agent's own instructions when it can take them (codex-acp), else returned for the first message */
+  systemPrompt?: string;
+  /** the agent's conversation to go on with (session/load); a new one when it cannot be loaded */
+  load?: string;
+  /** asks auth/status first (a worker); a session learns it from session/new instead */
+  checkAuth?: boolean;
+}
+
+export type AcpOpened = NewSessionResponse & { loaded: boolean; systemPromptTaken: boolean };
 
 interface Call { kind?: ToolKind | null; title?: string | null; name?: string | null; rawInput?: unknown; locations?: ToolCallUpdate['locations']; content?: ToolCallUpdate['content']; done: boolean }
 
@@ -62,7 +79,13 @@ const optionValues = (option: SessionConfigOption): string[] =>
 
 const findOption = (options: readonly SessionConfigOption[], category: string) => options.find((option) => option.category === category || option.id === category);
 
-const TOOLS: Partial<Record<ToolKind, string>> = { execute: 'Bash', read: 'Read', edit: 'Edit', delete: 'Edit', move: 'Edit', search: 'Grep', fetch: 'WebFetch' };
+/** The mode a session is in now, as the agent said when it was opened or loaded. */
+export function currentMode(session: NewSessionResponse): string | null {
+  const option = findOption(session.configOptions ?? [], 'mode');
+  return (option ? asString(asJson(option).currentValue) : session.modes?.currentModeId) || null;
+}
+
+export const TOOLS: Partial<Record<ToolKind, string>> ={ execute: 'Bash', read: 'Read', edit: 'Edit', delete: 'Edit', move: 'Edit', search: 'Grep', fetch: 'WebFetch' };
 export const WRITES: readonly ToolKind[] = ['edit', 'delete', 'move'];
 
 const SHELL = /^\/bin\/(?:zsh|bash|sh) -lc (['"])([\s\S]*)\1$/;
@@ -107,6 +130,8 @@ export class AcpAgent {
   private message: { id: string | null; text: string } = { id: null, text: '' };
   private signIn: SignIn | 'unknown' = 'unknown';
   private signInChanged: (() => void) | null = null;
+  private canLoad = false;
+  private takesSystemPrompt = false;
 
   constructor(transport: AcpTransport, options: AcpAgentOptions) {
     this.transport = transport;
@@ -124,6 +149,9 @@ export class AcpAgent {
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
       clientInfo: this.options.client,
     }));
+    const capabilities = asJson(init.agentCapabilities);
+    this.canLoad = capabilities.loadSession === true;
+    this.takesSystemPrompt = !!asJson(capabilities.sessionCapabilities).systemPrompt;
     return { authMethods: init.authMethods?.length ?? 0, status: !!init.agentCapabilities?.auth?.status };
   }
 
@@ -136,19 +164,41 @@ export class AcpAgent {
     return this.signIn === 'signedOut' ? 'signedOut' : 'ready';
   }
 
-  async open(): Promise<NewSessionResponse> {
+  async open(options: AcpOpenOptions = {}): Promise<AcpOpened> {
     const { status } = await this.start();
-    if (status) {
+    if (status && options.checkAuth !== false) {
       const answer = await this.request(() => this.connection.agent.request('auth/status', {}));
       if (answer.state === 'unauthenticated') throw new AcpSignedOut();
     }
+    const systemPrompt = this.takesSystemPrompt ? options.systemPrompt ?? '' : '';
+    const systemPromptTaken = systemPrompt !== '';
+    const params: NewSessionRequest = {
+      cwd: this.options.cwd,
+      mcpServers: options.mcpServers ?? [],
+      ...(systemPromptTaken ? { systemPrompt: { mode: 'append', content: [{ type: 'text', text: systemPrompt }] } } : {}),
+    };
     try {
-      const session = await this.request(() => this.connection.agent.request('session/new', { cwd: this.options.cwd, mcpServers: [] }));
+      if (options.load && this.canLoad) {
+        const loaded = await this.loadSession(options.load, params);
+        if (loaded) return { ...loaded, systemPromptTaken };
+      }
+      const session = await this.request(() => this.connection.agent.request<NewSessionResponse, NewSessionRequest>('session/new', params));
       this.sessionId = session.sessionId;
-      return session;
+      return { ...session, loaded: false, systemPromptTaken };
     } catch (error) {
       if (error instanceof RequestError && error.code === AUTH_REQUIRED) throw new AcpSignedOut();
       throw error;
+    }
+  }
+
+  private async loadSession(sessionId: string, params: { cwd: string; mcpServers: McpServer[] }): Promise<(NewSessionResponse & { loaded: true }) | null> {
+    try {
+      const session = await this.request(() => this.connection.agent.request('session/load', { ...params, sessionId }));
+      this.sessionId = sessionId;
+      return { ...session, sessionId, loaded: true };
+    } catch (error) {
+      if (!(error instanceof RequestError) || error.code === AUTH_REQUIRED) throw error;
+      return null;
     }
   }
 
@@ -173,14 +223,35 @@ export class AcpAgent {
     return true;
   }
 
-  async prompt(text: string): Promise<StopReason> {
+  /** One turn. `keepOpenCalls`: a call still open at its end stays open (a session: its last update may come after). */
+  async prompt(content: string | ContentBlock[], options: { keepOpenCalls?: boolean } = {}): Promise<StopReason> {
     const sessionId = this.sessionId;
     if (!sessionId) throw new Error('no session');
-    const { stopReason } = await this.request(() => this.connection.agent.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] }));
-    this.flushMessage();
-    for (const [id, call] of this.calls) if (!call.done) this.finishCall(id, call, false);
-    return stopReason;
+    this.report = '';
+    this.denied = 0;
+    this.files.clear();
+    const prompt = typeof content === 'string' ? [{ type: 'text' as const, text: content }] : content;
+    try {
+      const { stopReason } = await this.request(() => this.connection.agent.request('session/prompt', { sessionId, prompt }));
+      return stopReason;
+    } finally {
+      this.flushMessage();
+      if (!options.keepOpenCalls) for (const [id, call] of this.calls) if (!call.done) this.finishCall(id, call, false);
+    }
   }
+
+  /** The calls of a turn still open, failed: the turn ended without them (stopped, or the agent gone). */
+  failOpenCalls() {
+    for (const [id, call] of this.calls) if (!call.done) this.finishCall(id, call, false);
+  }
+
+  /** session/close when the agent has it, then the process. */
+  async shut() {
+    if (this.sessionId) await Promise.race([this.connection.agent.request('session/close', { sessionId: this.sessionId }).catch(() => {}), new Promise((resolve) => setTimeout(resolve, EXIT_WAIT_MS).unref())]);
+    this.close();
+  }
+
+  get exited(): Promise<string> { return this.transport.exited; }
 
   cancel() {
     if (this.sessionId) this.connection.agent.notify('session/cancel', { sessionId: this.sessionId }).catch(() => {});
@@ -207,9 +278,14 @@ export class AcpAgent {
     if (this.signIn !== 'unknown') this.signInChanged?.();
   }
 
-  private answerPermission(params: RequestPermissionRequest): RequestPermissionResponse {
+  private answerPermission(params: RequestPermissionRequest): RequestPermissionResponse | Promise<RequestPermissionResponse> {
     const known = this.calls.get(params.toolCall.toolCallId);
     const call = { ...params.toolCall, kind: params.toolCall.kind ?? known?.kind, locations: params.toolCall.locations ?? known?.locations, content: params.toolCall.content ?? known?.content };
+    if (this.options.onPermission) {
+      this.flushMessage();
+      if (!known) this.toolCall({ ...call, status: 'pending' });
+      return this.options.onPermission(params, call);
+    }
     const allowed = this.options.allow(call);
     const wanted = allowed ? ['allow_once'] : ['reject_once', 'reject_always'];
     const option = wanted.map((kind) => params.options.find((each) => each.kind === kind)).find(Boolean);
@@ -223,6 +299,7 @@ export class AcpAgent {
       const id = update.messageId ?? null;
       if (id !== this.message.id) this.flushMessage();
       this.message = { id, text: this.message.text + update.content.text };
+      this.options.onPartial?.(this.message.text);
       return;
     }
     if (update.sessionUpdate === 'agent_thought_chunk' || update.sessionUpdate === 'usage_update' || update.sessionUpdate === 'session_info_update') {
