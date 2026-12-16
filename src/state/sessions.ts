@@ -153,9 +153,8 @@ export interface CommandPostState {
   teamError: string | null;
   /** the Teams page (focus) or dialog (pixel art) is open, on this team ('new' for a new one, null for none picked) */
   teamsOpen: boolean;
+  launching: string | null;
   teamId: string | null;
-  /** the team run whose meeting room the pixel office shows instead of the Open Space; null: the Open Space */
-  teamRoom: string | null;
   /** per team run: its window shows the team's feed (salon, the default) or one agent's conversation */
   teamView: Record<string, 'salon' | 'agent'>;
   /** the linked devices and the pairing under way (Settings > Devices), told to the browsers of this computer only */
@@ -430,12 +429,13 @@ export interface CommandPostState {
   openTeams: (open: boolean, teamId?: string | null) => void;
   saveTeam: (id: string | null, team: TeamInput) => boolean;
   deleteTeam: (id: string) => void;
-  launchTeam: (id: string, task: string) => void;
+  launchTeam: (id: string, task: string, account?: string) => void;
   approveTeamMember: (runId: string, memberId: string) => void;
   stopTeamRun: (runId: string) => void;
+  haltTeamRun: (runId: string) => void;
+  continueTeamRun: (runId: string) => void;
   reopenTeamRun: (runId: string) => void;
   relaunchTeamMember: (runId: string, memberId: string) => void;
-  showTeamRoom: (runId: string | null) => void;
   /** the team's window goes to the feed (`to` null) or to one of its sessions, in the place of `from` */
   teamTab: (runId: string, from: string, to: string | null, lead: string) => void;
   deleteTrigger: (id: string) => void;
@@ -543,8 +543,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   agents: [],
   teamError: null,
   teamsOpen: false,
+  launching: null,
   teamId: null,
-  teamRoom: null,
   teamView: {},
   devices: NO_DEVICES,
   device: null,
@@ -808,8 +808,20 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'noteMatches': set({ noteMatches: { query: message.query, matches: message.matches } }); break;
       case 'automata': set({ automata: message.state }); break;
       case 'triggers': set({ triggers: message.state }); break;
-      case 'teams': set((state) => ({ teams: message.state, teamRoom: state.teamRoom && message.state.runs.some((run) => run.id === state.teamRoom && !run.ended) ? state.teamRoom : null })); break;
-      case 'teamError': set({ teamError: message.error }); break;
+      case 'teams': {
+        const before = new Set(get().teams.runs.map((run) => run.id));
+        set({ teams: message.state });
+        const launching = get().launching;
+        const launched = launching ? message.state.runs.find((run) => run.teamId === launching && !before.has(run.id)) : undefined;
+        if (launched) { set({ launching: null }); if (launched.leadSessionId && !launched.ended) get().select(launched.leadSessionId); }
+        break;
+      }
+      case 'teamError': {
+        const launching = get().launching;
+        if (launching) { set({ launching: null }); get().openTeams(true, launching); }
+        set({ teamError: message.error });
+        break;
+      }
       case 'devices': set({ devices: message.state }); break;
       case 'deviceScope': set({ scope: message.scope }); break;
       case 'push': if (s.push) set({ push: { ...s.push, on: message.on } }); break;
@@ -863,6 +875,9 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     const s = get();
     if (s.outKeys.includes(outKey({ kind: 'session', sessionId }))) { s.popOut({ kind: 'session', sessionId }); return; }
     set({ uiHidden: false });
+    const runId = s.sessions[sessionId]?.team?.runId;
+    const salon = runId && (s.teamView[runId] ?? 'salon') === 'salon' ? s.openIds.find((id) => s.sessions[id]?.team?.runId === runId) : undefined;
+    if (salon) sessionId = salon;
     if (s.openIds.includes(sessionId)) { if (s.zoomedId && s.zoomedId !== sessionId) s.zoom(null); s.focus(sessionId); return; }
     const beside = s.selectedId && addTo(s.columns, sessionId, maxColumnsIn(s.view), tilingOf(s.view));
     if (beside) { set({ zoomedId: null }); s.arrange(beside); s.focus(sessionId); return; }
@@ -1228,12 +1243,16 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     return get().send({ t: 'saveTeam', ...(id ? { id } : {}), team });
   },
   deleteTeam: (id) => get().send({ t: 'deleteTeam', id }),
-  launchTeam: (id, task) => {
+  launchTeam: (id, task, account) => {
     set({ teamError: null });
-    return get().send({ t: 'launchTeam', id, task });
+    const sent = get().send({ t: 'launchTeam', id, task, ...(account !== undefined ? { account } : {}) });
+    if (sent) { set({ launching: id }); get().openTeams(false); }
+    return sent;
   },
   approveTeamMember: (runId, memberId) => get().send({ t: 'approveTeamMember', runId, memberId }),
   stopTeamRun: (runId) => get().send({ t: 'stopTeamRun', runId }),
+  haltTeamRun: (runId) => get().send({ t: 'haltTeamRun', runId }),
+  continueTeamRun: (runId) => get().send({ t: 'continueTeamRun', runId }),
   reopenTeamRun: (runId) => get().send({ t: 'reopenTeamRun', runId }),
   relaunchTeamMember: (runId, memberId) => get().send({ t: 'relaunchTeamMember', runId, memberId }),
   teamTab: (runId, from, to, lead) => {
@@ -1242,10 +1261,6 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     if (target === from && get().openIds.includes(target)) { get().focus(target); return; }
     get().show(target);
     if (from !== target && get().openIds.includes(from)) get().closeOpen(from);
-  },
-  showTeamRoom: (runId) => {
-    if (get().view !== 'salle') get().setView('salle');
-    set({ teamRoom: runId, enteredThroughDoor: true, arrivedByPortal: false });
   },
   saveTrigger: (id, trigger) => {
     set({ triggerError: null });

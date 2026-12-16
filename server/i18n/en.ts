@@ -288,6 +288,9 @@ export const en: ServerDictionary = {
     memberDoneSaid: (name: string) => `[Pipeline] ${name} finished their part. What they said is in the conversation.`,
     memberInterrupted: (name: string, user: string) => `[Pipeline] ${name}'s session stopped on the way, their part is not finished. ${user || 'The user'} can relaunch them from Open Space.`,
     resume: '[Pipeline] Your session stopped on the way. Pick up your part where you left it.',
+    goOn: '[Pipeline] The pipeline goes on after a stop. Pick up your part where you left it.',
+    continued: (user: string) => `[Pipeline] ${user || 'The user'} started the pipeline again after stopping it. The agents that were cut go on by themselves; check pipeline_status if needed, write only if something needs deciding.`,
+    memberBlocked: (name: string, lines: string[], user: string) => `[Pipeline] ${name} is blocked, their part is not done and those waiting for them do not start:\n${lines.map((line) => `- ${line}`).join('\n')}\nIf you can unblock them, do; otherwise ${user || 'the user'} answers them in their session.`,
     tooBig: (needed: number, most: number) => `This pipeline starts ${needed} sessions at once (the lead and the agents who wait for no one), more than the ${most} Open Space runs at once. Remove agents or raise OFFICE_MAX_LIVE.`,
     cannotReopen: 'This run is not closed or no longer exists.',
     waitsForUser: (name: string, user: string) => `[Pipeline] ${name} waits for ${user || 'the user'}'s go (button in Open Space, or start_pipeline_agent if ${user || 'the user'} tells you).`,
@@ -306,7 +309,7 @@ export const en: ServerDictionary = {
       (before.length ? `What those you waited for did:\n${before.join('\n\n')}\n\n` : '') +
       (ways?.prompt ? `How you work:\n${ways.prompt}\n\n` : '') + (ways?.skills.length ? `Your skills: ${ways.skills.map((skill) => `/${skill}`).join(', ')}\n\n` : '') +
       `Do your part, only your part. For a decision of ${user || 'the user'}, ask with AskUserQuestion. Your sub-agents are yours to run. ` +
-      `The pipeline's conversation only shows what you write with pipeline_say of open-space; what you write at the end of a turn stays in your session. Write there like colleagues on Slack: one or two short sentences, @Name to address someone, no headings, no lists, no « Done / Left », no full paths, and do not start with your own name (it is already shown). Examples: « Fixed in session.ts. @Grace can you review? », « Looks good to me, I merged it. », « Mockups are done, they're in design.md. ». No message to thank, approve or say you read. When someone talks to you, answer with pipeline_say. Your part counts as done as soon as your turn ends: end it only once it is, right after a last pipeline_say saying what you did and tagging whoever takes over, if anyone. A review is two rounds at most, then decide or ask ${lead}.`,
+      `The pipeline's conversation only shows what you write with pipeline_say of open-space; what you write at the end of a turn stays in your session. Write there like colleagues on Slack: one or two short sentences, @Name to address someone, no headings, no lists, no « Done / Left », no full paths, and do not start with your own name (it is already shown). Examples: « Fixed in session.ts. @Grace can you review? », « Looks good to me, I merged it. », « Mockups are done, they're in design.md. ». No message to thank, approve or say you read. When someone talks to you, answer with pipeline_say. Your part counts as done as soon as your turn ends, unless you are blocked: end it only once it is, right after a last pipeline_say saying what you did and tagging whoever takes over, if anyone. If you cannot finish (an access, a key or a decision you lack), call open-space's set_pending with what blocks you, one short line each, then end your turn: you show as blocked, those waiting for you do not start, and you get an answer in your session. Once it is sorted, call set_pending with an empty list before ending your turn. A review is two rounds at most, then decide or ask ${lead}.`,
     mcp: {
       paused: 'Not passed on: the pipeline has talked a lot since the user last wrote. The lead is summing up, wait for their answer.',
       notInTeam: 'This session is part of no pipeline launched.',
@@ -314,6 +317,8 @@ export const en: ServerDictionary = {
       leadOnly: 'Only the pipeline lead wakes an agent.',
       cannotStart: (name: string) => `${name} already started or finished.`,
       ended: 'This group is closed: your message was not passed on.',
+      halted: 'The user stopped the pipeline: your message is shown but not passed on. End your turn.',
+      haltedStart: 'The user stopped the pipeline: no agent starts until they continue it.',
       notFromTeam: 'A pipeline session or an automaton run does not create, change or launch pipelines, nor create agents.',
       locked: 'A mission\'s folder and permission mode are changed in Open Space (Missions), not from a session.',
     },

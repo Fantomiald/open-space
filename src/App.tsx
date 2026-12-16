@@ -18,7 +18,6 @@ import { AttentionAnnouncer, Notices } from './command/Notices.tsx';
 import { activeProject, projectsOf } from './state/projects.ts';
 import { RoomView } from './room/RoomView.tsx';
 import { ServerRoomEmpty } from './command/ServerRoomEmpty.tsx';
-import { RoomStrip } from './command/RoomStrip.tsx';
 import { SessionList } from './command/SessionList.tsx';
 import { Sky, refreshFrost } from './room/Sky.tsx';
 import { chibiBust, chibiIcon } from './room/chibi.ts';
@@ -36,6 +35,7 @@ import { WhatsNew } from './command/WhatsNewDialog.tsx';
 import { useAltKey } from './lib/drag.ts';
 import { defaultFolder } from './lib/format.ts';
 import { runningShells } from './state/feed.ts';
+import { runSessions } from './state/teams.ts';
 import { can, isLimited } from './state/scope.ts';
 import { isRunning } from './state/labels.ts';
 import { selectAttentionCount, useSessions } from './state/sessions.ts';
@@ -65,8 +65,7 @@ export function App() {
     if ((phone && view !== 'focus' && view !== 'dashboards') || (noMods && view === 'dashboards')) useSessions.getState().setView('focus');
   }, [phone, view, noMods]);
   // the server room is always there to go to; it fills up once there is a trigger or the external runs' folder
-  const teamRoom = useSessions((s) => s.teamRoom);
-  const room = view === 'repos' ? 'lounge' : view === 'automates' ? 'automata' : teamRoom ? 'team' : 'office';
+  const room = view === 'repos' ? 'lounge' : view === 'automates' ? 'automata' : 'office';
   const day = useFestival();
   // the room and the sky read the theme as they paint: set before they mount again for it (their keys)
   const theme = useSessions((s) => s.preferences.theme);
@@ -227,6 +226,12 @@ export function App() {
         if (session && state.asides[session.id]) { e.preventDefault(); state.send({ t: 'asideClose', sessionId: session.id }); return; }
         // in the files, Escape belongs to the editor (its search) and the tree's fields
         if (session && state.panelView !== 'thread' && !(e.target instanceof Element && e.target.closest('.cp-files'))) { e.preventDefault(); state.showPanel('thread'); return; }
+        const group = session?.team && (state.teamView[session.team.runId] ?? 'salon') === 'salon' ? state.teams.runs.find((run) => run.id === session.team!.runId) : undefined;
+        if (group && !group.ended && !group.halted && runSessions(group, state.sessions).some((each) => isRunning(each) && each.state !== 'starting')) {
+          e.preventDefault();
+          state.haltTeamRun(group.id);
+          return;
+        }
         const shells = session ? runningShells(state.logs[session.id] ?? []) : [];
         const working = session && isRunning(session) && session.state !== 'starting';
         if (session && (working || shells.length)) {
@@ -277,8 +282,7 @@ export function App() {
       {/* the dashboards show no session: one still selected must not take their place on a narrow screen */}
       <main className="cp-main" data-detail={view !== 'dashboards' && !automataPage && !teamsPage && selectedId !== null} data-view={view} data-page={automataPage || teamsPage ? 'automata' : undefined}>
         <div className="cp-main__content">
-          {teamsPage ? <TeamsPage /> : automataPage ? <AutomataPage /> : view === 'focus' ? <SessionList /> : view === 'dashboards' ? <Dashboards /> : <RoomView key={`${room}:${teamRoom}:${theme}:${day.festival}:${day.guests.join()}`} room={room} day={day} teamRun={teamRoom ?? undefined}/>}
-          {mode === 'pixel' && view === 'salle' && <RoomStrip />}
+          {teamsPage ? <TeamsPage /> : automataPage ? <AutomataPage /> : view === 'focus' ? <SessionList /> : view === 'dashboards' ? <Dashboards /> : <RoomView key={`${room}:${theme}:${day.festival}:${day.guests.join()}`} room={room} day={day} />}
           {room === 'automata' && view !== 'focus' && <ServerRoomEmpty />}
         </div>
         {/* docked mods keep their place in the grid, the launcher beside them; the dashboards are the mods alone */}

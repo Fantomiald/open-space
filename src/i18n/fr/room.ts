@@ -26,7 +26,6 @@ export const room = {
     automata: (count: number, waiting = 0) => `Salle des automates : ${plural(count, 'automate', 'automates')} au travail${waiting ? `, ${plural(waiting, 'autre attend', 'autres attendent')} une capsule` : ''}.`,
     team: (count: number) => `Salle de réunion: ${plural(count, 'session', 'sessions')} autour de la table.`,
   },
-  strip: { label: 'Salles', office: 'Open Space', working: 'au travail', waiting: 't’attend', show: (name: string) => `Afficher ${name}` },
   hidden: {
     more: (count: number) => `${plural(count, 'autre session', 'autres sessions')} sans place`,
     list: 'Sessions sans place',

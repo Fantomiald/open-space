@@ -21,7 +21,6 @@ export const room: Dictionary['room'] = {
     automata: (count, waiting = 0) => `Automatons' room: ${plural(count, 'automaton', 'automatons')} at work${waiting ? `, ${plural(waiting, 'more waits', 'more wait')} for a capsule` : ''}.`,
     team: (count) => `Meeting room: ${plural(count, 'session', 'sessions')} around the table.`,
   },
-  strip: { label: 'Rooms', office: 'Open Space', working: 'at work', waiting: 'waiting for you', show: (name) => `Show ${name}` },
   hidden: {
     more: (count) => `${plural(count, 'more session', 'more sessions')} without a seat`,
     list: 'Sessions without a seat',

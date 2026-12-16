@@ -4,7 +4,7 @@
 import { findMentions } from './mentions.ts';
 import type { Language } from './i18n.ts';
 import type { Look } from './look.ts';
-import { EFFORTS, isPermissionMode, type Effort, type PermissionMode } from './protocol.ts';
+import { ACCOUNT_ID, EFFORTS, isPermissionMode, type Effort, type PermissionMode } from './protocol.ts';
 
 export const MAX_TEAMS = 30;
 export const MAX_MEMBERS = 12;
@@ -54,6 +54,8 @@ export interface TeamInput {
   lead: TeamLead;
   members: TeamMember[];
   start?: TeamSpot;
+  /** the Claude account its runs use by default (AccountInfo.id, 'main' for the main one); absent: the default account */
+  account?: string;
 }
 
 export interface Team extends TeamInput {
@@ -61,7 +63,7 @@ export interface Team extends TeamInput {
   createdAt: number;
 }
 
-export const MEMBER_STEPS = ['waiting', 'ready', 'started', 'done', 'failed', 'interrupted'] as const;
+export const MEMBER_STEPS = ['waiting', 'ready', 'started', 'blocked', 'done', 'failed', 'interrupted'] as const;
 export type MemberStep = (typeof MEMBER_STEPS)[number];
 
 export interface TeamRunMember {
@@ -71,9 +73,11 @@ export interface TeamRunMember {
   sessionId?: string;
   approved?: boolean;
   error?: string;
+  /** what blocks it: the pending lines its last turn left (set_pending) */
+  blocked?: string[];
 }
 
-export const POST_KINDS = ['user', 'say', 'message', 'unlock', 'waits', 'go', 'done', 'failed', 'interrupted', 'resumed', 'reopened'] as const;
+export const POST_KINDS = ['user', 'say', 'message', 'unlock', 'waits', 'go', 'done', 'failed', 'interrupted', 'resumed', 'reopened', 'blocked', 'cut', 'halted', 'continued'] as const;
 export type PostKind = (typeof POST_KINDS)[number];
 
 export interface TeamPost {
@@ -123,6 +127,10 @@ export interface TeamRun {
   error?: string;
   ended?: boolean;
   reopened?: boolean;
+  /** stopped by the user: nothing starts or unlocks until they continue it */
+  halted?: boolean;
+  /** LEAD and the members whose turn the stop cut: they are told to go on when it continues */
+  cut?: string[];
   crew?: TeamRunCrew;
   feed?: TeamPost[];
   /** the agents written to since their last turn: their next words go to the feed */
@@ -213,6 +221,8 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
   const input: TeamInput = { name: textOf(raw.name, MAX_TEAM_NAME), note: textOf(raw.note, 120), cwd: textOf(raw.cwd, 1000), permissionMode, lead, members };
   const start = spotOf(raw.start);
   if (start) input.start = start;
+  const account = textOf(raw.account, 24);
+  if (account && (account === 'main' || ACCOUNT_ID.test(account))) input.account = account;
   if (!input.name) return { error: 'name' };
   if (!input.cwd) return { error: 'folder' };
   if (!lead.name) return { error: 'lead' };
@@ -258,6 +268,7 @@ export const runIsLive = (run: TeamRun) => !run.ended;
 
 export const MEMBER_ENDS: readonly MemberStep[] = ['done', 'failed'];
 export const canRelaunch = (member: TeamRunMember) => !!member.sessionId && (member.step === 'interrupted' || member.step === 'failed');
+export const STUCK_STEPS: readonly MemberStep[] = ['blocked', 'interrupted', 'failed'];
 
 export function agentCopy(members: readonly Pick<TeamMember, 'name' | 'agent'>[], name: string): number {
   const own = members.find((member) => member.name === name);

@@ -314,6 +314,9 @@ export const fr = {
     memberDoneSaid: (name: string) => `[Pipeline] ${name} a fini sa part. Ce qu’il a dit est dans la conversation.`,
     memberInterrupted: (name: string, user: string) => `[Pipeline] La session de ${name} s’est arrêtée en route, sa part n’est pas finie. ${user || 'L’utilisateur'} peut le relancer depuis Open Space.`,
     resume: '[Pipeline] Ta session s’est arrêtée en route. Reprends ta part là où tu en étais.',
+    goOn: '[Pipeline] Le pipeline repart après un arrêt. Reprends ta part là où tu en étais.',
+    continued: (user: string) => `[Pipeline] ${user || 'L’utilisateur'} a relancé le pipeline après l’avoir arrêté. Les agents coupés reprennent seuls; regarde pipeline_status si besoin, n’écris que s’il faut décider quelque chose.`,
+    memberBlocked: (name: string, lines: string[], user: string) => `[Pipeline] ${name} est bloqué, sa part n’est pas finie et ceux qui l’attendent ne démarrent pas:\n${lines.map((line) => `- ${line}`).join('\n')}\nSi tu peux le débloquer, fais-le; sinon c’est à ${user || 'l’utilisateur'} de lui répondre dans sa session.`,
     tooBig: (needed: number, most: number) => `Ce pipeline démarre ${needed} sessions d’un coup (le chef et les agents qui n’attendent personne), plus que les ${most} qu’Open Space fait tourner en même temps. Retire des agents ou monte OFFICE_MAX_LIVE.`,
     cannotReopen: 'Ce lancement n’est pas clos ou n’existe plus.',
     waitsForUser: (name: string, user: string) => `[Pipeline] ${name} attend le go de ${user || 'l’utilisateur'} (bouton dans Open Space, ou start_pipeline_agent si ${user || 'l’utilisateur'} te le dit).`,
@@ -332,7 +335,7 @@ export const fr = {
       (before.length ? `Ce qu’ont fait ceux que tu attendais:\n${before.join('\n\n')}\n\n`: '') +
       (ways?.prompt ? `Comment tu travailles:\n${ways.prompt}\n\n`: '') + (ways?.skills.length ? `Tes skills: ${ways.skills.map((skill) => `/${skill}`).join(', ')}\n\n`: '') +
       `Fais ta part, rien que ta part. Pour une décision de ${user || 'l’utilisateur'}, pose la question avec AskUserQuestion. Tes sous-agents, tu les gères toi-même. ` +
-      `La conversation du pipeline ne montre que ce que tu écris avec pipeline_say d’open-space; ce que tu écris en fin de tour reste dans ta session. Écris-y comme sur Slack entre collègues: une ou deux phrases courtes, @Prénom pour t’adresser à quelqu’un, sans titres, sans listes, sans « Fait / Reste », sans chemins complets, sans commencer par ton prénom (il est déjà affiché). Exemples: « Corrigé dans session.ts. @Grace tu peux relire ? », « Ça me va, je l’ai fusionné. », « J’ai fini les maquettes, elles sont dans design.md. ». Pas de message pour remercier, approuver ou dire que tu as lu. Quand on te parle, réponds avec pipeline_say. Ta part compte comme finie dès que ton tour se termine: finis-le seulement quand elle l’est, juste après un dernier pipeline_say qui dit ce que tu as fait et tague qui prend la suite s’il y en a un. Une relecture, c’est deux allers-retours au plus, ensuite tranche ou demande à ${lead}.`,
+      `La conversation du pipeline ne montre que ce que tu écris avec pipeline_say d’open-space; ce que tu écris en fin de tour reste dans ta session. Écris-y comme sur Slack entre collègues: une ou deux phrases courtes, @Prénom pour t’adresser à quelqu’un, sans titres, sans listes, sans « Fait / Reste », sans chemins complets, sans commencer par ton prénom (il est déjà affiché). Exemples: « Corrigé dans session.ts. @Grace tu peux relire ? », « Ça me va, je l’ai fusionné. », « J’ai fini les maquettes, elles sont dans design.md. ». Pas de message pour remercier, approuver ou dire que tu as lu. Quand on te parle, réponds avec pipeline_say. Ta part compte comme finie dès que ton tour se termine, sauf si tu es bloqué: finis-le seulement quand elle l’est, juste après un dernier pipeline_say qui dit ce que tu as fait et tague qui prend la suite s’il y en a un. Si tu ne peux pas finir (un accès, une clé, une décision qui te manque), appelle set_pending d’open-space avec ce qui te bloque, une ligne courte par point, puis termine ton tour: tu passes « bloqué », ceux qui t’attendent ne démarrent pas, et on te répond dans ta session. Dès que c’est réglé, appelle set_pending avec une liste vide avant de finir ton tour. Une relecture, c’est deux allers-retours au plus, ensuite tranche ou demande à ${lead}.`,
     mcp: {
       paused: 'Pas transmis: le pipeline a beaucoup échangé depuis le dernier mot de l’utilisateur. Le chef fait le point, attends sa réponse.',
       notInTeam: 'Cette session ne fait partie d’aucun pipeline lancé.',
@@ -340,6 +343,8 @@ export const fr = {
       leadOnly: 'Seul le chef du pipeline réveille un agent.',
       cannotStart: (name: string) => `${name} a déjà démarré ou fini.`,
       ended: 'Ce groupe est clos: ton message n’est pas transmis.',
+      halted: 'Le pipeline est arrêté par l’utilisateur: ton message est affiché mais pas transmis. Termine ton tour.',
+      haltedStart: 'Le pipeline est arrêté par l’utilisateur: aucun agent ne démarre avant qu’il le reprenne.',
       notFromTeam: 'Une session de pipeline ou un run d’automate ne crée, ne change ni ne lance de pipeline, et ne crée pas d’agent.',
       locked: 'Le dossier et le mode de permission d’une mission se changent dans Open Space (Missions), pas depuis une session.',
     },
