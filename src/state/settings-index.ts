@@ -16,7 +16,7 @@ export const ROWS: Readonly<Record<SettingRow, SettingsSection>> = {
   timestamps: 'general', turnDuration: 'general', detailedActions: 'general', copyOnSelect: 'general',
   model: 'sessions', effort: 'sessions', permissions: 'sessions', agentNote: 'sessions', autoTag: 'sessions', autoTagRule: 'sessions', remoteByDefault: 'sessions', isolate: 'sessions', accountsBrowser: 'sessions', keptSites: 'sessions', autoPip: 'sessions', agentCursor: 'sessions',
   cacheTimer: 'sessions', cacheTtl: 'sessions', cacheLead: 'sessions', cacheCostLimit: 'sessions', cacheCostStyle: 'sessions',
-  codexWorker: 'sessions', codexModel: 'sessions', geminiWorker: 'sessions', geminiModel: 'sessions',
+  codexWorker: 'external', codexModel: 'external', geminiWorker: 'external', geminiModel: 'external',
   thinking: 'claude', outputStyle: 'claude', responseLanguage: 'claude', promptSuggestions: 'claude', autoCompact: 'claude', idleCompact: 'claude', autoContinue: 'claude', autoModeInPlan: 'claude',
   workflows: 'claude', ultracodeKeyword: 'claude', workflowSize: 'claude', inbound: 'claude', artifacts: 'claude',
   roots: 'folders', defaultFolder: 'folders',

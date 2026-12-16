@@ -1,0 +1,157 @@
+import { useState } from 'react';
+import { createPortal } from 'react-dom';
+import { API_PROVIDERS, MODEL_ALIASES, PRESETS, parseAccountApi, runsClaude, type ApiModels, type ApiProvider } from '../../shared/api-accounts.ts';
+import type { AccountInfo } from '../../shared/protocol.ts';
+import { t } from '../i18n/index.ts';
+import { useSessions } from '../state/sessions.ts';
+import { ChevronDownIcon, GlobeIcon, KeyIcon, SparklesIcon } from './Icons.tsx';
+import { Modal } from './Modal.tsx';
+
+const MARKS: Record<Exclude<ApiProvider, 'custom'>, string> = { anthropic: 'A', deepseek: 'D', openrouter: 'O', bedrock: 'B' };
+
+function ProviderMark({ provider }: { provider: ApiProvider }) {
+  return <span className="cp-accounts__monogram" data-provider={provider} aria-hidden="true">{provider === 'custom' ? <GlobeIcon /> : MARKS[provider]}</span>;
+}
+
+type Step = { kind: null } | { kind: 'subscription' } | { kind: 'api'; provider: ApiProvider | null };
+
+export function AccountDialog({ account, onClose }: { account?: AccountInfo; onClose: () => void }) {
+  const words = t.common.accounts;
+  const [step, setStep] = useState<Step>(account?.api ? { kind: 'api', provider: account.api.provider } : { kind: null });
+  const title = account ? words.editTitle(account.name || words.main) : words.addTitle;
+  const back = account ? undefined : () => setStep(step.kind === 'api' && step.provider ? { kind: 'api', provider: null } : { kind: null });
+  return createPortal(
+    <Modal title={title} onClose={onClose}>
+      {step.kind === null && (
+        <div className="cp-choices">
+          <button type="button" className="cp-choice" data-autofocus onClick={() => setStep({ kind: 'subscription' })}>
+            <SparklesIcon /><strong>{words.kinds.subscription}</strong><span>{words.kindsText.subscription}</span>
+          </button>
+          <button type="button" className="cp-choice" onClick={() => setStep({ kind: 'api', provider: null })}>
+            <KeyIcon /><strong>{words.kinds.api}</strong><span>{words.kindsText.api}</span>
+          </button>
+        </div>
+      )}
+      {step.kind === 'subscription' && <SubscriptionForm onBack={back} onDone={onClose} />}
+      {step.kind === 'api' && !step.provider && (
+        <div className="cp-choices cp-accounts__providers">
+          {API_PROVIDERS.map((provider) => (
+            <button key={provider} type="button" className="cp-choice" onClick={() => setStep({ kind: 'api', provider })}>
+              <ProviderMark provider={provider} />
+              <strong>{words.providers[provider]}</strong><span>{words.providersText[provider]}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {step.kind === 'api' && step.provider && <ApiForm provider={step.provider} account={account} onBack={back} onDone={onClose} />}
+      {(step.kind === null || (step.kind === 'api' && !step.provider)) && (
+        <div className="cp-form__actions">
+          {step.kind === 'api' && <button type="button" className="cp-button" data-variant="quiet" onClick={back}>{words.back}</button>}
+          <button type="button" className="cp-button" data-variant="quiet" onClick={onClose}>{words.cancel}</button>
+        </div>
+      )}
+    </Modal>,
+    document.body,
+  );
+}
+
+function SubscriptionForm({ onBack, onDone }: { onBack?: () => void; onDone: () => void }) {
+  const words = t.common.accounts;
+  const [name, setName] = useState('');
+  const submit = () => {
+    if (!name.trim()) return;
+    useSessions.getState().addAccount(name.trim());
+    onDone();
+  };
+  return (
+    <form className="cp-form" onSubmit={(event) => { event.preventDefault(); submit(); }}>
+      <label>
+        {words.name}
+        <input value={name} maxLength={40} placeholder={words.namePlaceholder} onChange={(event) => setName(event.target.value)} autoFocus />
+      </label>
+      <p className="cp-muted cp-accounts__note">{words.addHint}</p>
+      <div className="cp-form__actions">
+        {onBack && <button type="button" className="cp-button" data-variant="quiet" onClick={onBack}>{words.back}</button>}
+        <button type="submit" className="cp-button" data-variant="primary" disabled={!name.trim()}>{words.login}</button>
+      </div>
+    </form>
+  );
+}
+
+function ApiForm({ provider, account, onBack, onDone }: { provider: ApiProvider; account?: AccountInfo; onBack?: () => void; onDone: () => void }) {
+  const words = t.common.accounts;
+  const own = account?.api;
+  const [name, setName] = useState(account?.name ?? '');
+  const [key, setKey] = useState('');
+  const [url, setUrl] = useState(own?.url ?? '');
+  const [region, setRegion] = useState(own?.region || 'us-east-1');
+  const [models, setModels] = useState<ApiModels>(own?.models ?? PRESETS[provider].models);
+  const [budget, setBudget] = useState(own?.budget ? String(own.budget) : '');
+  const api = parseAccountApi({ provider, url, region, models, budget });
+  const ready = !('error' in api) && (!!account || !!key.trim());
+  const ownModels = !runsClaude({ provider, url, region, models, budget: 0 });
+  const submit = () => {
+    if (!ready || 'error' in api) return;
+    const store = useSessions.getState();
+    if (account) store.updateApiAccount(account.id, api, key.trim());
+    else store.addApiAccount(name.trim() || words.providers[provider], api, key.trim());
+    onDone();
+  };
+  return (
+    <form className="cp-form cp-accounts__form" onSubmit={(event) => { event.preventDefault(); submit(); }}>
+      {!account && (
+        <div className="cp-accounts__chosen">
+          <ProviderMark provider={provider} />
+          <span><strong>{words.providers[provider]}</strong><span className="cp-muted">{words.providersText[provider]}</span></span>
+        </div>
+      )}
+      {!account && (
+        <label>
+          {words.name}
+          <input value={name} maxLength={40} placeholder={words.providers[provider]} onChange={(event) => setName(event.target.value)} />
+        </label>
+      )}
+      <label>
+        {provider === 'bedrock' ? words.keyBedrock : words.key}
+        <input type="password" autoComplete="off" value={key} maxLength={400} placeholder={account ? words.keyKept : words.keyWhere[provider]} onChange={(event) => setKey(event.target.value)} autoFocus={!account} />
+      </label>
+      {provider === 'custom' && (
+        <label>
+          {words.url}
+          <input type="url" value={url} placeholder="https://" onChange={(event) => setUrl(event.target.value)} />
+        </label>
+      )}
+      <label>
+        {words.budget}
+        <span className="cp-accounts__money">
+          <input type="number" min={0} step="any" inputMode="decimal" value={budget} placeholder={words.budgetNone} onChange={(event) => setBudget(event.target.value)} />
+          <span aria-hidden="true">$</span>
+        </span>
+        <span className="cp-muted cp-accounts__note">{words.budgetHint}</span>
+      </label>
+      <details className="cp-accounts__more" open={provider === 'custom' || undefined}>
+        <summary><ChevronDownIcon />{ownModels ? words.models : words.modelsOptional}</summary>
+        <div className="cp-accounts__models">
+          {MODEL_ALIASES.map((alias) => (
+            <label key={alias}>
+              {alias[0]!.toUpperCase() + alias.slice(1)}
+              <input value={models[alias]} placeholder={words.modelDefault} spellCheck={false} onChange={(event) => setModels({ ...models, [alias]: event.target.value })} />
+            </label>
+          ))}
+        </div>
+        <span className="cp-muted cp-accounts__note">{words.modelsHint}</span>
+        {provider === 'bedrock' && (
+          <label>
+            {words.region}
+            <input value={region} spellCheck={false} onChange={(event) => setRegion(event.target.value)} />
+          </label>
+        )}
+      </details>
+      <p className="cp-muted cp-accounts__note">{words.apiHint}</p>
+      <div className="cp-form__actions">
+        {onBack && <button type="button" className="cp-button" data-variant="quiet" onClick={onBack}>{words.back}</button>}
+        <button type="submit" className="cp-button" data-variant="primary" disabled={!ready}>{account ? words.save : words.addApi}</button>
+      </div>
+    </form>
+  );
+}
