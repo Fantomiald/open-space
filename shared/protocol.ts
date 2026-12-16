@@ -47,7 +47,7 @@ export type OfficeEvent =
   | { k: 'say'; who: string; text: string }
   | { k: 'plan'; items: PlanItem[] }
   /** `workflow`: the workflow it works in, by its description (Claude Code's Workflow tool), absent for an Agent call */
-  | { k: 'hire'; id: string; type: string; name: string; task: string; prompt: string; workflow?: string }
+  | { k: 'hire'; id: string; type: string; name: string; task: string; prompt: string; workflow?: string; worker?: WorkerCli }
   | { k: 'act'; who: string; id: string; tool: string; detail: string }
   /** `output`: what it gave back, kept short (server/actions.ts); absent in logs of older versions */
   | { k: 'act_done'; who: string; id: string; ok: boolean; output?: ToolOutput }
@@ -180,6 +180,13 @@ export const isPermissionMode = (value: unknown): value is PermissionMode => PER
 
 /** A sub-agent at work: `id` is the id of the Agent/Task call that started it (the `who` of its events). */
 export interface SubagentInfo { id: string; name: string; type: string; task?: string }
+/** The command-line agent a session's Claude hands work to (the MCP's delegate tool). */
+export type WorkerCli = 'codex' | 'gemini';
+/** A review reads and answers; a task may change files. */
+export type WorkerKind = 'review' | 'task';
+export type WorkerSignIn = 'ready' | 'signedOut';
+/** A helper another CLI runs for a session (server/workers/registry.ts); `since`: when it started, in ms. */
+export interface WorkerInfo { id: string; name: string; worker: WorkerCli; kind: WorkerKind; since: number }
 /**
  * A command Claude Code runs in the background (Bash with run_in_background, Monitor…): it wakes the session up when it ends.
  * `kind`: a Bash command (Claude Code also counts a Monitor call as one), or a monitor of an MCP server or a web socket; left
@@ -387,6 +394,8 @@ export interface SessionInfo {
   spawned?: true;
   /** sub-agents currently working, oldest first */
   subagents: SubagentInfo[];
+  /** helpers its Claude delegated to (Codex, Gemini) still working, oldest first; absent when none; not saved */
+  workers?: WorkerInfo[];
   /** commands it left running in the background, oldest first; absent when none */
   background?: BackgroundTask[];
   /** wake-ups it planned on its own (a /loop, cron jobs), still to come; absent when none */
@@ -439,6 +448,8 @@ export interface SessionInfo {
   toldChrome?: true;
   /** its conversation knows os-secret (server/secrets.ts): in the system prompt of a new one, else told once in a message */
   toldSecrets?: true;
+  /** its conversation knows the workers it may delegate to (server/workers): in the system prompt of a new one, else told once in a message */
+  toldWorkers?: true;
   /** started by a trigger (shared/triggers.ts): it stands in the server room as a robot, instead of the office */
   trigger?: TriggerTag;
   /** one of a team's run (shared/teams.ts): its lead or one of its agents, in the team's meeting room */
@@ -698,6 +709,14 @@ export interface Preferences {
   listSections?: ListSections;
   automataPaused: boolean;
   runPermissionMinutes: number;
+  /** a session may delegate to Codex, when its CLI is found (server/workers) */
+  codexWorker: boolean;
+  /** the model Codex runs on when the delegation names none; '' for the CLI's own */
+  codexModel: string;
+  /** a session may delegate to Gemini, through the Antigravity CLI, when it is found */
+  geminiWorker: boolean;
+  /** the model Gemini runs on when the delegation names none; '' for the CLI's own */
+  geminiModel: string;
   /** the keyboard shortcuts the user changed, by action (shared/shortcuts.ts); absent or left out: the defaults */
   shortcuts?: Partial<Record<ShortcutAction, string>>;
   /** each session shows when the prompt cache of its conversation expires and what its next message costs (shared/cache.ts); off by default */
@@ -1080,7 +1099,8 @@ export type ClientMessage =
   | { t: 'terminalClose'; terminalId: string };
 
 export type ServerMessage =
-  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; browserAvailable: boolean; /** none from a server older than the mods */ mods?: ModInfo[]; /** the code editors found on this computer (Open in…) */ editors?: EditorChoice[]; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope; /** its notifications: the key its subscription is for (VAPID, public), and whether the server holds one */ push?: { key: string; on: boolean } } }
+  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; workerStatus?: Partial<Record<WorkerCli, WorkerSignIn>>; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; browserAvailable: boolean; /** none from a server older than the mods */ mods?: ModInfo[]; /** the code editors found on this computer (Open in…) */ editors?: EditorChoice[]; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope; /** its notifications: the key its subscription is for (VAPID, public), and whether the server holds one */ push?: { key: string; on: boolean } } }
+  | { t: 'workerStatus'; workers: Partial<Record<WorkerCli, WorkerSignIn>> }
   /** a linked device's scope changed (the desktop's Settings > Devices): to that device only */
   | { t: 'deviceScope'; scope: DeviceScope }
   /** whether the server holds this device's subscription now: to that device only */

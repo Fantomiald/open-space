@@ -195,7 +195,7 @@ export const settings: Dictionary['settings'] = {
     },
     groups: {
       appearance: 'Display', alerts: 'Alerts', text: 'Threads', reasoning: 'Thinking and answers', autonomy: 'Autonomy', workflows: 'Workflows', together: 'Between sessions',
-      defaults: 'Defaults', agents: 'Agents', branches: 'Branches', browser: 'Browser', places: 'Work folders', system: 'System', life: 'Ambience', crew: 'Crew', automata: 'Automatons', phone: 'Phone', files: 'Files', cache: 'Cache',
+      defaults: 'Defaults', agents: 'Agents', branches: 'Branches', browser: 'Browser', places: 'Work folders', system: 'System', life: 'Ambience', crew: 'Crew', automata: 'Automatons', phone: 'Phone', files: 'Files', cache: 'Cache', workers: 'External agents',
     },
     inherit: (value: string) => `As in Claude Code (${value})`,
     inheritAction: 'As in Claude Code',
@@ -283,6 +283,10 @@ export const settings: Dictionary['settings'] = {
       remoteByDefault: { title: 'Remote Control by default', hint: 'Each new conversation can be reached from your phone and claude.ai. It keeps its process running, so when active sessions near the limit, the next ones start without it (their button still turns it on).' },
       autoTag: { title: 'Automatic tag', hint: 'A new session gets a tag of one or two words from its first message (Haiku, less than a cent).' },
       autoTagRule: { title: 'Rule for the tag', hint: 'What the tag should be when it applies. Otherwise it still names the subject.', placeholder: 'For a ticket, use its key (PROJ-1576).' },
+      codexWorker: { title: 'Codex', hint: 'A session can hand it a task or a review.', missing: 'Codex was not found: it needs the codex CLI (and Node.js for the app) on this computer.', signedOut: 'Not signed in: run `codex login` in a terminal.' },
+      codexModel: { title: 'Codex model', hint: 'When the session picks none. Empty: the CLI’s own.', placeholder: 'the CLI’s own' },
+      geminiWorker: { title: 'Gemini', hint: 'A session can hand it a task or a review, through the Antigravity CLI (agy).', missing: 'The agy CLI was not found on this computer.', signedOut: 'Not signed in: run `agy acp --login` in a terminal.' },
+      geminiModel: { title: 'Gemini model', hint: 'When the session picks none. Empty: the CLI’s own.', placeholder: 'the CLI’s own' },
       isolate: {
         title: 'Isolate sessions',
         hint: 'A new session on a branch and in a folder of its own (a git worktree), away from the others’ files. Open Space merges when you ask.',

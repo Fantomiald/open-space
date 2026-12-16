@@ -32,6 +32,8 @@ import { MAX_PENDING } from '../shared/pending.ts';
 import { MAX_TAG, MAX_TAGS, withoutTag, withTags } from '../shared/tags.ts';
 import { FOLLOW_MODES, MESSENGER_MODELS, type FollowMode } from '../shared/messengers.ts';
 import { asArray, asBoolean, asJson, asString, isJson, type Json } from './json.ts';
+import type { WorkerCli, WorkerInfo } from '../shared/protocol.ts';
+import { CLI_LABEL, parseDelegate, type DelegateRequest } from './workers/registry.ts';
 
 /** The protocol versions known; another asked for gets the newest. */
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -152,6 +154,14 @@ export interface OpenSpaceApi {
   linkPullRequest: (sessionId: string, asked: { url: string } | { number: number }, watch: boolean) => Promise<PullRequestLink>;
   /** watches a pull request linked to the session, or stops; null when it is not linked */
   watchPullRequest: (sessionId: string, url: string, watched: boolean) => PullRequestLink | null;
+  /** the Codex and Gemini workers a session delegates to (server/workers/registry.ts) */
+  workers: {
+    available(): WorkerCli[];
+    delegate(sessionId: string, request: DelegateRequest): { id: string; name: string } | { error: string };
+    list(sessionId: string): WorkerInfo[];
+    /** false when the session has no such worker */
+    stop(sessionId: string, id: string): boolean;
+  };
   teams: () => Team[];
   teamRuns: () => TeamRun[];
   saveTeam: (id: string | undefined, raw: Json) => Promise<{ team: Team } | { error: TeamError }>;
@@ -165,10 +175,11 @@ export interface OpenSpaceApi {
   teamSendBack: (runId: string, memberId: string, note: string, from: string) => Promise<{ ok: true } | { error: 'unknown' | 'ended' | 'self' | 'notDone' | 'tooMany' }>;
 }
 
-/** `for`: who is given it (everyone when absent). */
-interface Tool { name: string; description: string; inputSchema: Json; annotations: Json; for?: readonly Audience[] }
+/** `for`: who is given it (everyone when absent); `needs: 'workers'`: only while a worker's CLI is there. */
+interface Tool { name: string; description: string; inputSchema: Json; annotations: Json; for?: readonly Audience[]; needs?: 'workers' }
 
 const FOLLOWERS: readonly Audience[] = ['external', 'messenger'];
+const DELEGATE = 'delegate';
 const MESSENGER_TOOLS = new Set(['list_sessions', 'send_message', 'stop_session', 'rest_session', 'set_remote', 'create_session', 'list_accounts', 'switch_account', 'list_triggers', 'run_trigger', 'send_file', 'set_model', 'follow_session']);
 
 const restrictField: Json = {
@@ -337,6 +348,27 @@ export const TOOLS: Tool[] = [
     annotations: write,
   },
   {
+    name: DELEGATE, for: ['session'], needs: 'workers',
+    description: 'Hands a code review or a task to an external agent, another AI agent run in your folder in the background. review: reads the changes of scope (the uncommitted ones by default) and reports, changes nothing. task: changes the files of your folder, one task at a time; check its work before you build on it. Up to 3 external agents at once. Its report comes to you as a message once it is done: end your turn rather than wait in a loop.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        worker: { type: 'string', enum: ['codex', 'gemini'] },
+        kind: { type: 'string', enum: ['review', 'task'] },
+        task: { type: 'string', description: 'What to do or what to look at, in full: the external agent knows nothing of your conversation' },
+        model: { type: 'string', description: 'The external agent\'s model (optional; default: the one of the settings, else its own)' },
+        scope: {
+          type: 'object', description: 'For a review: { "uncommitted": true } (the default), { "base": "<branch>" } (the changes since it) or { "commit": "<sha>" }',
+          properties: { uncommitted: { type: 'boolean' }, base: { type: 'string' }, commit: { type: 'string' } },
+        },
+      },
+      required: ['worker', 'kind', 'task'],
+    },
+    annotations: write,
+  },
+  { name: 'list_workers', for: ['session'], needs: 'workers', description: 'Lists the external agents of your session still at work: id, name, agent, review or task, since when.', inputSchema: { type: 'object', properties: {} }, annotations: read },
+  { name: 'stop_worker', for: ['session'], needs: 'workers', description: 'Stops one of your session\'s external agents (list_workers); its report then never comes.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: write },
+  {
     name: 'follow_session', for: ['messenger'],
     description: 'How the chat hears of a session: follow (everything, its ends included), mute (only what it waits for), unfollow (nothing).',
     inputSchema: { type: 'object', properties: { sessionId: { type: 'string' }, mode: { type: 'string', enum: [...FOLLOW_MODES] } }, required: ['sessionId', 'mode'] },
@@ -487,13 +519,18 @@ function chosenBot(api: OpenSpaceApi, name: unknown): { id: string } | { error: 
   return 'unknown' in found ? { error: st.triggers.mcp.unknownBot(found.unknown, known) } : { id: (found.ids as string[])[0] };
 }
 
-const givenTo = (tool: Tool, caller: Caller) => {
+const givenTo = (tool: Tool, caller: Caller, workers: readonly WorkerCli[] = []) => {
   const audience = audienceOf(caller);
-  return (!tool.for || tool.for.includes(audience)) && (audience !== 'messenger' || MESSENGER_TOOLS.has(tool.name));
+  return (!tool.for || tool.for.includes(audience)) && (audience !== 'messenger' || MESSENGER_TOOLS.has(tool.name)) && (tool.needs !== 'workers' || workers.length > 0);
 };
 
-/** The tools a caller is given: a session never gets those that follow or answer the sessions. */
-export const toolsFor = (caller: Caller) => TOOLS.filter((each) => givenTo(each, caller)).map(({ for: _for, ...each }) => each);
+/** delegate names the workers there are, and only those. */
+const describedFor = (tool: Tool, workers: readonly WorkerCli[]) => (tool.name === DELEGATE ? `${tool.description} External agents available: ${workers.map((cli) => `${CLI_LABEL[cli]} (${cli})`).join(', ')}.` : tool.description);
+
+/** The tools a caller is given: a session never gets those that follow or answer the sessions, nor the worker tools without a worker. */
+export const toolsFor = (caller: Caller, workers: readonly WorkerCli[] = []) => TOOLS
+  .filter((each) => givenTo(each, caller, workers))
+  .map(({ for: _for, needs: _needs, ...each }) => ({ ...each, description: describedFor(each, workers) }));
 
 /** A wait as the external program sees it; a request for keys only says so, it is answered from the page. */
 const shownWait = ({ requestId, tool, detail, canAlways, questions, secrets }: PermissionPrompt) => (secrets
@@ -519,7 +556,7 @@ function runMayStart(api: OpenSpaceApi, sessionId: string, id: string): boolean 
 export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, args: Json): Promise<Json> {
   const folder = () => asString(args.cwd) || api.callerFolder(caller) || '';
   const tool = TOOLS.find((each) => each.name === name);
-  if (!tool || !givenTo(tool, caller)) return failure(st.triggers.mcp.unknownTool(name));
+  if (!tool || !givenTo(tool, caller, api.workers.available())) return failure(st.triggers.mcp.unknownTool(name));
   const sessionId = asString(args.sessionId);
   const calling = 'session' in caller ? api.sessions().find((each) => each.id === caller.session) : undefined;
   const fromRun = !!calling?.trigger;
@@ -563,6 +600,15 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if (enabled === null) return failure(st.triggers.mcp.noEnabled);
       api.remote(session().id, enabled);
       return text(enabled ? 'on' : 'off');
+    }
+    case DELEGATE: case 'list_workers': case 'stop_worker': {
+      if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));
+      if (name === 'list_workers') return text(api.workers.list(caller.session));
+      if (name === 'stop_worker') return api.workers.stop(caller.session, asString(args.id)) ? text('stopped') : failure(st.workers.refuse.noWorker(asString(args.id)));
+      const request = parseDelegate(args);
+      if ('error' in request) return failure(request.error);
+      const given = api.workers.delegate(caller.session, request);
+      return 'error' in given ? failure(given.error) : text(given);
     }
     case 'rename_session': case 'tag_session': case 'finish_run': case 'set_pending': {
       if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));
@@ -890,7 +936,7 @@ async function answer(api: OpenSpaceApi, caller: Caller, message: unknown, versi
       });
     }
     case 'ping': return result(message.id, {});
-    case 'tools/list': return result(message.id, { tools: toolsFor(caller) });
+    case 'tools/list': return result(message.id, { tools: toolsFor(caller, api.workers.available()) });
     case 'tools/call': {
       try {
         return result(message.id, await callTool(api, caller, asString(params.name), asJson(params.arguments)));

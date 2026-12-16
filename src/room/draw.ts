@@ -506,7 +506,7 @@ function paintTagIcon(context: Context, status: Exclude<Status, null>, left: num
   for (const [dx, dy] of STATUS_GLYPHS[status]) rect(context, glyphLeft + dx, glyphTop + dy, 1, 1, P.statusInk);
 }
 
-/** The sub-agents' faces, round, each bobbing at its own pace: they are at work. Three at most, then "+n". */
+/** The sub-agents' and workers' faces, round, each bobbing at its own pace: they are at work. A worker's ring is its CLI's colour. Three at most, both counted, then "+n". */
 function paintTagAgents(context: Context, sprites: SpriteSource, tag: NameTag, left: number, top: number, time: number, reducedMotion: boolean) {
   const shown = tag.agents.slice(0, SHOWN_AGENTS);
   shown.forEach((agent, index) => {
@@ -521,8 +521,8 @@ function paintTagAgents(context: Context, sprites: SpriteSource, tag: NameTag, l
     // the face sits low in the head's square: raised so the eyes are near the middle of the circle
     sprites.drawHead(context, `${tag.sessionId}/${agent.id}`, x - 6, y - 8, 12);
     context.restore();
-    context.strokeStyle = P.statusInk;
-    context.lineWidth = 1;
+    context.strokeStyle = agent.worker ? P.workerRing[agent.worker] : P.statusInk;
+    context.lineWidth = agent.worker ? 1.5 : 1;
     context.beginPath();
     context.arc(x, y, HEAD_SIZE / 2, 0, Math.PI * 2);
     context.stroke();

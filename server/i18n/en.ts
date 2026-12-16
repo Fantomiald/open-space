@@ -1,6 +1,10 @@
 import type { AsideExchange, Forge } from '../../shared/protocol.ts';
 import type { ServerDictionary } from './index.ts';
 
+/** how a worker answers a review, whatever it reads the changes from */
+const REVIEW_ANSWER =
+  'Answer with a list of findings, most serious first, each with its file and line, what is wrong and how to fix it. If there is nothing to report, say so in one line.';
+
 /** where an isolated session works (see WorktreeInfo) */
 type Place = { branch: string; base: string; root: string; mainRoot: string };
 
@@ -24,6 +28,7 @@ export const en: ServerDictionary = {
     sharedBrowser: (who: string) => `The shared-browser tools drive a second browser, shared by every session, where ${who} signed in to their own accounts (Google Tag Manager, Google Analytics...). Use it only for those accounts, never to test your app or to sign in as a test user: that goes in your own browser. Read and preview only: never publish, save, submit, delete or change anything there unless ${who} asked for that change in this session. If it shows a sign-in page or asks for a password or a code, stop and ask ${who} to sign in from the shared browser in Open Space's browser panel; never type a password. Do not let other sub-agents use it, except browser-tester-1 to -4.`,
     chrome: (who: string) => `The claude-in-chrome tools (Claude in Chrome) drive ${who}'s own Chrome, signed in to all their accounts: their mail, their tools, their clients. If they say Chrome or the extension is not connected, wait ten seconds or so and try again: Open Space opens Chrome when the session starts; if it still does not answer, run \`open -g -a "Google Chrome"\` (Bash), wait, then try again. Use them only for those accounts, never to test your app or to sign in as a test user: that goes in your own browser. Read and preview only: never publish, save, submit, delete or change anything there unless ${who} asked for that change in this session. If it shows a sign-in page or asks for a password or a code, stop and ask ${who} to sign in in their Chrome; never type a password. When you are done, close the tabs you opened, the empty tab of your group included: the group goes with its last tab. Do not let your sub-agents use it.`,
     secrets: (who: string) => `Keys and tokens: when you need an API key, a token or an app password, never ask for it in the conversation and never read a .env to find it. Run \`os-secret ask NAME --why "what it is for"\` (Bash, with a 600000 timeout): you get the key ${who} already saved (for this project or for every session), otherwise ${who} pastes it in a small Open Space box and chooses to keep it for this session, this project or everywhere; you only know its name, and the answer says whether it was saved or pasted. When a key you got does not work (refused, expired), \`os-secret ask NAME --again --why "what failed"\` asks ${who} to replace it. Then \`os-secret env NAME [file] [--as VAR]\` writes it into a .env (never into the code: the code reads the environment variable, and the .env must be in .gitignore); \`os-secret run NAME -- sh -c 'command using "$NAME"'\` runs a command with the key as an environment variable (single quotes, so that the command reads $NAME); \`os-secret file NAME -- command\` writes the key in a temporary file (600) whose path is in $NAME_FILE, for a tool that wants a file (a .p8 key), and deletes it after; \`os-secret cookie NAME https://site --as cookie_name\` sets it as a cookie in your browser; \`os-secret auth NAME https://site [--user USER]\` signs your browser in to a site behind a password prompt (basic auth, a staging site), the key being user:password, or the password alone with --user; \`os-secret type NAME https://site/page\` types it into the password field you clicked in, as a paste would, in your tab on that site (the address may be left out when you have one tab only), and with \`--any-field\` into another field (an API key field) whose page does not show it back; cookie and type take \`--shared\` for your tabs of the shared browser; \`os-secret list\` gives the names of the keys already there, then those saved that \`os-secret ask\` hands you: look there before asking for a key; \`os-secret forget NAME\` forgets one for this session only. Never print nor read their value. While an \`os-secret run\` is going, do not list processes with their arguments (\`ps aux\`, \`pgrep -fl\`): on macOS they show the environment too, so the key; read the output or the log instead, or use \`pgrep -l\`.`,
+    workers: (names: string, gemini: boolean) => `External agents can work for you: ${names}, other AI agents Open Space runs in your folder. Hand them work with the open-space delegate tool: kind "task" for an external agent to change files (one task at a time), "review" for it to read without changing anything. delegate returns at once and the report reaches you as a message: do not loop waiting for it, go on or end your turn. Hand them mechanical, well-bounded tasks; ask for a review after a significant change, two reviews by two different external agents for a risky one. While a task is handed out, do not touch the files it covers.${gemini ? ' Gemini runs no command: run the tests yourself after it.' : ''} When it reports, read the diff and sort its remarks before applying any; list_workers says who is working, stop_worker stops one.`,
     identity: (name: string, user: string, note: string, browser: boolean, shared = false, chrome = false) => {
       const who = user || 'the user';
       return `In ${user ? `${user}'s` : "the user's"} Open Space, you are the agent "${name}". If you are asked your name or who you are, answer "${name}" ` +
@@ -48,6 +53,7 @@ export const en: ServerDictionary = {
     chromeNote: (user: string) => `(Note from Open Space: the shared browser is gone, you now have ${user ? `${user}'s` : "the user's"} Chrome. ${en.prompt.chrome(user || 'the user')})\n\n`,
     browserSwitched: (browser: 'chrome' | 'shared') => `(Open Space note: your session was relaunched on ${browser === 'chrome' ? 'the user\'s own Chrome (the claude-in-chrome tools)' : 'the shared browser'}, as asked. Go on with your task where you left it.)`,
     secretsNote: (user: string) => `(Note from Open Space: ${en.prompt.secrets(user || 'the user')})\n\n`,
+    workersNote: (names: string, gemini: boolean) => `(Note from Open Space: ${en.prompt.workers(names, gemini)})\n\n`,
     aside: 'Side question (/btw), asked while you are working: answer briefly, from what is already ' +
       'in the conversation, without using any tool. Your answer does not enter the main conversation.',
     asideReply: (earlier: readonly AsideExchange[], reply: string) =>
@@ -218,6 +224,7 @@ export const en: ServerDictionary = {
   },
   trust: {
     entry: (name: string, what: string) => `${name}: ${what}`,
+    unreadable: 'unreadable',
   },
   files: {
     missing: (name: string) => `${name || 'This folder'} is not there any more.`,
@@ -541,5 +548,46 @@ export const en: ServerDictionary = {
     data: (folder: string) => `  Data: ${folder}`,
     claudeMissing: '  Claude Code not found: sessions can’t be started.',
     stopHint: '  To stop: Ctrl + C. Open tabs reconnect on their own at the next launch.',
+  },
+  workers: {
+    reviewPrompt: (task: string, scope: string, diff: string) =>
+      `Review these changes without modifying anything. What you are asked: ${task}\n\nThe review covers ${scope}. The diff:\n\n\`\`\`diff\n${diff}\n\`\`\`\n\n${REVIEW_ANSWER}`,
+    scope: {
+      uncommitted: 'the work not committed yet, new files included',
+      base: (base: string) => `the branch compared with ${base}`,
+      commit: (commit: string) => `commit ${commit}`,
+    },
+    diffCut: (shown: number, total: number) => `[diff cut: ${shown} of ${total} characters shown]`,
+    failed: 'the external agent stopped without a report',
+    stopped: 'external agent stopped',
+    timeout: (minutes: number) => `timeout: the external agent was stopped after ${minutes} min`,
+    signedOut: (cli: string, login: string) => `${cli} is not signed in. Ask the user to run \`${login}\` in a terminal, then try again.`,
+    noReadOnly: (cli: string, mode: string) => `${cli} does not offer its read-only mode ("${mode}"): no review without it`,
+    noModelChoice: (cli: string) => `${cli} does not let Open Space choose its model: try again without model`,
+    stopReason: (reason: string) => (reason === 'cancelled' ? 'the external agent stopped its turn (often after a refused action)' : `the external agent stopped: ${reason}`),
+    kind: { review: 'review', task: 'task' },
+    reportTitle: (name: string, cli: string, kind: string) => `Report from ${name} (${cli}, ${kind}):`,
+    reportFailed: (error: string) => `Failed: ${error}`,
+    noReport: '(no text returned)',
+    reportCut: (max: number) => `[report cut at ${max} characters]`,
+    moved: 'Warning: the folder changed during the review. The external agent was not meant to write anything; if it was not you, check the diff.',
+    controlFiles: (files: string[]) => `Warning: the external agent touched files that run code (git, agent settings): ${files.join(', ')}. Check them before your next commit or your next session in this folder.`,
+    changedFiles: (files: string[], more: number) => `Files changed: ${files.join(', ')}${more ? ` and ${more} more` : ''}`,
+    denied: (count: number) => `${count} action${count > 1 ? 's' : ''} refused (a write outside the folder, or a command asking for more rights): check yourself what ${count > 1 ? 'they were' : 'it was'} meant to do.`,
+    cost: (amount: number, currency: string) => `Cost: ${amount.toFixed(2)} ${currency}`,
+    refuse: {
+      gone: 'session not found',
+      untrusted: 'this session runs without its folder’s settings: no external agents until the folder is approved',
+      unavailable: (cli: string) => `${cli} is not available (not found, or turned off in the settings)`,
+      tooMany: (max: number) => `already ${max} external agents at work in this session: wait for a report or stop one`,
+      oneTask: 'a writing task already runs in this session: one at a time, reviews can run alongside',
+      worker: 'worker must be "codex" or "gemini"',
+      kind: 'kind must be "review" or "task"',
+      task: 'task is empty',
+      model: 'model must be a model name: letters, digits, . _ : / -, no space, not starting with a dash',
+      scope: 'scope must be { uncommitted: true }, { base: "<branch>" } or { commit: "<sha>" }',
+      ref: (ref: string) => `“${ref}” is not a valid branch or commit name`,
+      noWorker: (id: string) => `No external agent “${id}” works for this session (list_workers).`,
+    },
   },
 };

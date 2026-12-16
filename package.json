@@ -40,6 +40,8 @@
     "app:win:arm64": "npm run app:build && electron-builder --win --arm64"
   },
   "dependencies": {
+    "@agentclientprotocol/codex-acp": "2.16.1",
+    "@agentclientprotocol/sdk": "2.15.0",
     "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/commands": "^6.11.1",
     "@codemirror/language": "^6.13.1",
@@ -64,6 +66,7 @@
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "ws": "^8.22.0",
+    "zod": "4.6.7",
     "zustand": "^5.0.15"
   },
   "devDependencies": {

@@ -5,8 +5,9 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { type LibraryAgent, monsterLook } from '../shared/agents.ts';
 import type { ModInfo } from '../shared/mods.ts';
-import type { Preferences, PullRequestLink, SessionInfo } from '../shared/protocol.ts';
+import type { Preferences, PullRequestLink, SessionInfo, WorkerCli } from '../shared/protocol.ts';
 import type { TeamRun } from '../shared/teams.ts';
+import type { DelegateRequest } from './workers/registry.ts';
 import { parseTriggerInput, type RunTune, type Trigger } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
 import { ExternalKey, handleMcp, MCP_SETTINGS, openSpaceMcpConfig, sessionMcpKey, TOOLS, toolsFor, type Caller, type OpenSpaceApi } from './mcp.ts';
@@ -31,6 +32,8 @@ function fakeApi() {
     ],
   }] as unknown as SessionInfo[];
   const runs: { id: string; tune?: RunTune }[] = [];
+  const delegated: { sessionId: string; request: DelegateRequest }[] = [];
+  let available: WorkerCli[] = [];
   const api: OpenSpaceApi = {
     triggers: () => triggers,
     lastRuns: () => [],
@@ -109,10 +112,19 @@ function fakeApi() {
     linkPullRequest: async (id, asked, watch) => { done.push(`link ${id} ${JSON.stringify(asked)} ${watch}`); return { url: 'url' in asked ? asked.url : '', watched: watch } as PullRequestLink; },
     // only #12 is linked
     watchPullRequest: (id, url, watched) => { done.push(`watch ${id} ${url} ${watched}`); return url.endsWith('/pull/12') ? { url, watched } as PullRequestLink : null; },
+    workers: {
+      available: () => available,
+      delegate: (sessionId, request) => {
+        delegated.push({ sessionId, request });
+        return request.task === 'refused' ? { error: 'Too many workers.' } : { id: 'w1', name: 'Bob' };
+      },
+      list: () => [{ id: 'w1', name: 'Bob', worker: 'codex', kind: 'review', since: 1 }],
+      stop: (_sessionId, id) => id === 'w1',
+    },
     teams: () => [], teamRuns: () => [], saveTeam: async () => ({ error: 'unknown' as const }), launchTeam: async () => ({ error: 'unknown' }),
     teamOf: () => null, teamStatus: () => null, startTeammate: async () => false, teamSay: async () => ({ error: 'notInTeam' as const }), teamSendBack: async () => ({ error: 'unknown' as const }),
   };
-  return { api, triggers, sessions, agents, done, runs, preferences: () => preferences };
+  return { api, triggers, sessions, agents, done, runs, delegated, preferences: () => preferences, hire: (clis: WorkerCli[]) => { available = clis; } };
 }
 
 const S1: Caller = { session: 's1' };
@@ -133,7 +145,7 @@ describe('the open-space MCP server', () => {
   it('lets the external program alone follow the sessions and answer them, never a request for keys', async () => {
     const { api, done } = fakeApi();
     const external = (await call(api, 'tools/list', {}, EXTERNAL)).result!.tools as { name: string }[];
-    assert.equal(external.length, TOOLS.length - 17, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, notify, its pull requests and its team included');
+    assert.equal(external.length, TOOLS.length - 20, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, notify, its pull requests and its team and its workers included');
     assert.ok(external.every((each) => !('for' in each)));
     assert.ok(!toolsFor(S1).some((each) => ['list_sessions', 'send_message', 'answer_permission', 'stop_session'].includes(each.name)));
     assert.equal((await tool(api, 'answer_permission', { sessionId: 's5', requestId: 'r1', decision: 'allow' })).isError, true, 'a session cannot approve');
@@ -704,5 +716,52 @@ describe('the Claude accounts over MCP', () => {
     const { api } = fakeApi();
     const ended: OpenSpaceApi = { ...api, teamOf: () => ({ run: { id: 'abcdefgh34' } as TeamRun, member: 'm1' }), teamSay: async () => ({ error: 'ended' as const }) };
     assert.equal((await tool(ended, 'pipeline_say', { text: 'hello' })).text, st.teams.mcp.ended);
+  });
+});
+
+describe('the workers a session delegates to over MCP', () => {
+  const WORKER_TOOLS = ['delegate', 'list_workers', 'stop_worker'];
+  const names = (tools: { name: string }[]) => tools.map((each) => each.name).filter((name) => WORKER_TOOLS.includes(name));
+
+  it('gives the worker tools to a session only, and only when a worker is there', () => {
+    assert.deepEqual(names(toolsFor(S1)), []);
+    assert.deepEqual(names(toolsFor(S1, ['codex'])), WORKER_TOOLS);
+    const delegate = toolsFor(S1, ['codex']).find((each) => each.name === 'delegate');
+    assert.match(delegate!.description, /Codex/);
+    assert.doesNotMatch(delegate!.description, /Gemini/);
+    const hints = Object.fromEntries(toolsFor(S1, ['codex']).filter((each) => WORKER_TOOLS.includes(each.name)).map((each) => [each.name, each.annotations.readOnlyHint]));
+    assert.deepEqual(hints, { delegate: false, list_workers: true, stop_worker: false }, 'stopping one kills a process');
+    assert.deepEqual(names(toolsFor(EXTERNAL, ['codex'])), []);
+    assert.deepEqual(names(toolsFor(BOT, ['codex', 'gemini'])), []);
+  });
+
+  it('lists the worker tools over MCP from what is available', async () => {
+    const { api, hire } = fakeApi();
+    assert.deepEqual(names((await call(api, 'tools/list')).result!.tools as { name: string }[]), []);
+    hire(['gemini']);
+    assert.deepEqual(names((await call(api, 'tools/list')).result!.tools as { name: string }[]), WORKER_TOOLS);
+    assert.equal((await tool(api, 'list_workers', {}, EXTERNAL)).isError, true);
+  });
+
+  it('delegates for the calling session, a review of the uncommitted changes by default', async () => {
+    const { api, hire, delegated } = fakeApi();
+    assert.equal((await tool(api, 'delegate', { worker: 'codex', kind: 'review', task: 'x' })).isError, true, 'no worker, no tool');
+    hire(['codex']);
+    const given = await tool(api, 'delegate', { worker: 'codex', kind: 'review', task: 'x' });
+    assert.equal(given.isError, false);
+    assert.deepEqual(JSON.parse(given.text), { id: 'w1', name: 'Bob' });
+    assert.deepEqual(delegated, [{ sessionId: 's1', request: { worker: 'codex', kind: 'review', task: 'x', scope: { uncommitted: true } } }]);
+    const refused = await tool(api, 'delegate', { worker: 'codex', kind: 'review', task: 'refused' });
+    assert.deepEqual(refused, { text: 'Too many workers.', isError: true });
+    assert.equal((await tool(api, 'delegate', { worker: 'codex', kind: 'deploy', task: 'x' })).isError, true);
+    assert.equal(delegated.length, 2);
+  });
+
+  it('lists and stops the session workers, an unknown one an error', async () => {
+    const { api, hire } = fakeApi();
+    hire(['codex']);
+    assert.equal(JSON.parse((await tool(api, 'list_workers')).text)[0].name, 'Bob');
+    assert.equal((await tool(api, 'stop_worker', { id: 'w1' })).isError, false);
+    assert.equal((await tool(api, 'stop_worker', { id: 'nope' })).isError, true);
   });
 });

@@ -1,5 +1,9 @@
 import type { AsideExchange, Forge } from '../../shared/protocol.ts';
 
+/** how a worker answers a review, whatever it reads the changes from */
+const REVIEW_ANSWER =
+  "Réponds par une liste de remarques classées de la plus grave à la moins grave, chacune avec le fichier et la ligne, ce qui ne va pas et comment le corriger. S'il n'y a rien à redire, dis-le en une ligne.";
+
 /** where an isolated session works (see WorktreeInfo) */
 type Place = { branch: string; base: string; root: string; mainRoot: string };
 
@@ -31,6 +35,8 @@ export const fr = {
     /** what a session with the user's own Chrome may do with it (claude --chrome, Preferences.accountsBrowser) */
     chrome: (who: string) => `Les outils claude-in-chrome (Claude in Chrome) pilotent le vrai Chrome de ${who}, connecté à tous ses comptes : sa messagerie, ses outils, ses clients. Ne t’en sers que pour ces comptes, jamais pour tester ton app ni pour te connecter avec un utilisateur de test : ça se fait dans ton propre navigateur. Lecture et aperçu seulement : ne publie, n’enregistre, n’envoie, ne supprime ni ne modifie rien là-bas, sauf si ${who} t’a demandé ce changement dans cette session. Si une page de connexion s’affiche ou qu’on te demande un mot de passe ou un code, arrête-toi et demande à ${who} de se connecter dans son Chrome ; ne tape jamais de mot de passe. Quand tu as fini, ferme les onglets que tu as ouverts, l’onglet vide de ton groupe compris : le groupe part avec son dernier onglet. Ne le laisse pas à tes sous-agents.`,
     secrets: (who: string) => `Clés et tokens : quand il te faut une clé d’API, un token ou un mot de passe d’app, ne le demande jamais dans la conversation et ne lis jamais un .env pour le trouver. Lance \`os-secret ask NOM --why "à quoi elle sert"\` (Bash, avec un timeout de 600000) : tu reçois la clé que ${who} a déjà enregistrée (pour ce projet ou pour toutes les sessions), sinon ${who} la colle dans une petite fenêtre d’Open Space et choisit de la garder pour cette session, ce projet ou partout ; toi tu n’en connais que le nom, et la réponse dit si elle était enregistrée ou collée. Si une clé reçue ne marche pas (refusée, expirée), \`os-secret ask NOM --again --why "ce qui a échoué"\` demande à ${who} de la remplacer. Ensuite, \`os-secret env NOM [fichier] [--as VAR]\` l’écrit dans un .env (jamais dans le code : le code lit la variable d’environnement, et le .env doit être dans .gitignore) ; \`os-secret run NOM -- sh -c 'commande qui utilise "$NOM"'\` lance une commande avec la clé en variable d’environnement (des guillemets simples, pour que ce soit la commande qui lise $NOM) ; \`os-secret file NOM -- commande\` écrit la clé dans un fichier temporaire (600) dont le chemin est dans $NOM_FILE, pour un outil qui veut un fichier (une clé .p8), et l’efface après ; \`os-secret cookie NOM https://site --as nom_du_cookie\` la pose comme cookie dans ton navigateur ; \`os-secret auth NOM https://site [--user USER]\` connecte ton navigateur à un site protégé par un mot de passe (basic auth, un site de staging), la clé étant user:password, ou le mot de passe seul avec --user ; \`os-secret type NOM https://site/page\` la tape dans le champ de mot de passe où tu as cliqué, comme un collage, dans ton onglet sur ce site (l’adresse peut manquer quand tu n’as qu’un onglet), et avec \`--any-field\` dans un autre champ (un champ de clé d'API) dont la page ne la réaffiche pas ; cookie et type prennent \`--shared\` pour tes onglets du navigateur partagé ; \`os-secret list\` donne les noms des clés déjà là, puis celles enregistrées que \`os-secret ask\` te donne : regarde-la avant de demander une clé ; \`os-secret forget NOM\` l’oublie pour cette session seulement. N’affiche et ne lis jamais leur valeur. Pendant un \`os-secret run\`, ne liste pas les processus avec leurs arguments (\`ps aux\`, \`pgrep -fl\`) : sur macOS ils montrent aussi l’environnement, donc la clé ; lis plutôt la sortie ou le log, ou utilise \`pgrep -l\`.`,
+    /** told to a session with the open-space tools when Codex or Gemini is there to delegate to (server/workers) */
+    workers: (names: string, gemini: boolean) => `Des agents externes peuvent travailler pour toi: ${names}, d’autres agents d’IA qu’Open Space lance dans ton dossier. Confie-leur un travail avec l’outil delegate d’open-space: kind « task » pour qu’un agent externe modifie les fichiers (une tâche à la fois), « review » pour qu’il relise sans rien changer. delegate rend la main tout de suite et son rapport t’arrive comme un message: ne boucle pas pour l’attendre, continue ou termine ton tour. Confie-leur les tâches mécaniques et bien délimitées; demande une relecture après un changement important, deux relectures par deux agents externes différents pour un changement risqué. Pendant une tâche confiée, ne touche pas aux fichiers qu’elle couvre.${gemini ? ' Gemini ne lance aucune commande: lance toi-même les tests après lui.' : ''} À son retour, lis le diff et trie ses remarques avant d’en appliquer une; list_workers dit qui travaille, stop_worker en arrête un.`,
     identity: (name: string, user: string, note: string, browser: boolean, shared = false, chrome = false) => {
       const who = user || 'l’utilisateur';
       return `Dans l'Open Space de ${who}, tu es l'agent « ${name} ». Si on te demande ton nom ou qui tu es, réponds « ${name} » ` +
@@ -61,6 +67,8 @@ export const fr = {
     browserSwitched: (browser: 'chrome' | 'shared') => `(Note d'Open Space : ta session a été relancée sur ${browser === 'chrome' ? 'Mon Chrome (les outils claude-in-chrome)' : 'le navigateur partagé'}, comme demandé. Reprends ta tâche là où tu en étais.)`,
     /** told once to a conversation started before os-secret */
     secretsNote: (user: string) => `(Note d'Open Space : ${fr.prompt.secrets(user || 'l’utilisateur')})\n\n`,
+    /** told once to a conversation started before it had workers to delegate to */
+    workersNote: (names: string, gemini: boolean) => `(Note d'Open Space : ${fr.prompt.workers(names, gemini)})\n\n`,
     aside: 'Question à côté (/btw), posée pendant que tu travailles : réponds brièvement, à partir de ce qui est déjà ' +
       'dans la conversation, sans utiliser d’outil. Ta réponse n’entre pas dans la conversation principale.',
     /** a reply to a side question: the exchange so far, then the reply */
@@ -244,6 +252,8 @@ export const fr = {
   /** a hook or an MCP server a folder would run */
   trust: {
     entry: (name: string, what: string) => `${name} : ${what}`,
+    /** a worker settings file Open Space cannot read whole (a linked folder, too many files): never counted as the same */
+    unreadable: 'illisible',
   },
   files: {
     missing: (name: string) => `${name || 'Ce dossier'} n’est plus là.`,
@@ -572,5 +582,47 @@ export const fr = {
     data: (folder: string) => `  Données : ${folder}`,
     claudeMissing: '  Claude Code introuvable : impossible de lancer des sessions.',
     stopHint: '  Pour arrêter : Ctrl + C. Les onglets ouverts se reconnectent seuls au prochain lancement.',
+  },
+  /** the helpers a session's Claude hands work to (server/workers/) */
+  workers: {
+    reviewPrompt: (task: string, scope: string, diff: string) =>
+      `Relis ces changements, sans rien modifier. Ce qu'on te demande: ${task}\n\nLa relecture porte sur ${scope}. Le diff:\n\n\`\`\`diff\n${diff}\n\`\`\`\n\n${REVIEW_ANSWER}`,
+    scope: {
+      uncommitted: 'le travail pas encore commité, fichiers nouveaux compris',
+      base: (base: string) => `la branche comparée à ${base}`,
+      commit: (commit: string) => `le commit ${commit}`,
+    },
+    diffCut: (shown: number, total: number) => `[diff coupé: ${shown} caractères montrés sur ${total}]`,
+    failed: 'l’agent externe s’est arrêté sans rapport',
+    stopped: 'agent externe arrêté',
+    timeout: (minutes: number) => `délai dépassé: l’agent externe a été arrêté au bout de ${minutes} min`,
+    signedOut: (cli: string, login: string) => `${cli} n’est pas connecté. Demande à l’utilisateur de lancer \`${login}\` dans un terminal, puis relance.`,
+    noReadOnly: (cli: string, mode: string) => `${cli} ne propose pas son mode lecture seule (« ${mode} »): pas de relecture sans lui`,
+    noModelChoice: (cli: string) => `${cli} ne laisse pas choisir son modèle: relance sans model`,
+    stopReason: (reason: string) => (reason === 'cancelled' ? 'l’agent externe a arrêté son tour (souvent après une action refusée)' : `l’agent externe s’est arrêté: ${reason}`),
+    kind: { review: 'relecture', task: 'tâche' },
+    reportTitle: (name: string, cli: string, kind: string) => `Rapport de ${name} (${cli}, ${kind}):`,
+    reportFailed: (error: string) => `Échec: ${error}`,
+    noReport: '(aucun texte rendu)',
+    reportCut: (max: number) => `[rapport coupé à ${max} caractères]`,
+    moved: 'Attention: le dossier a changé pendant la relecture. L’agent externe ne devait rien écrire; si ce n’est pas toi, vérifie le diff.',
+    controlFiles: (files: string[]) => `Attention: l’agent externe a touché des fichiers qui font tourner du code (git, réglages d’agent): ${files.join(', ')}. Vérifie-les avant ton prochain commit ou ta prochaine session dans ce dossier.`,
+    changedFiles: (files: string[], more: number) => `Fichiers changés: ${files.join(', ')}${more ? ` et ${more} autres` : ''}`,
+    denied: (count: number) => `${count} action${count > 1 ? 's' : ''} refusée${count > 1 ? 's' : ''} (écriture hors du dossier ou commande qui demandait plus de droits): vérifie toi-même ce qu’elle${count > 1 ? 's' : ''} devai${count > 1 ? 'ent' : 't'} faire.`,
+    cost: (amount: number, currency: string) => `Coût: ${amount.toFixed(2)} ${currency}`,
+    refuse: {
+      gone: 'session introuvable',
+      untrusted: 'cette session tourne sans les réglages de son dossier: pas d’agent externe tant que le dossier n’est pas approuvé',
+      unavailable: (cli: string) => `${cli} n’est pas disponible (introuvable ou désactivé dans les réglages)`,
+      tooMany: (max: number) => `déjà ${max} agents externes au travail dans cette session: attends un rapport ou arrête-en un`,
+      oneTask: 'une tâche d’écriture tourne déjà dans cette session: une seule à la fois, les relectures peuvent tourner en parallèle',
+      worker: 'worker doit valoir "codex" ou "gemini"',
+      kind: 'kind doit valoir "review" ou "task"',
+      task: 'task est vide',
+      model: 'model doit être un nom de modèle: lettres, chiffres, . _ : / -, sans espace, et ne commence pas par un tiret',
+      scope: 'scope doit être { uncommitted: true }, { base: "<branche>" } ou { commit: "<sha>" }',
+      ref: (ref: string) => `« ${ref} » n’est pas un nom de branche ou de commit valide`,
+      noWorker: (id: string) => `Aucun agent externe « ${id} » ne travaille pour cette session (list_workers).`,
+    },
   },
 };

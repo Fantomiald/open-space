@@ -29,7 +29,11 @@ import { Crew } from './crew.ts';
 import { Agents } from './agents.ts';
 import { changedSettings } from '../shared/claude-settings.ts';
 import { readClaudeDefaults } from './claude-settings.ts';
-import { buildClaudeEnvironment } from './environment.ts';
+import { buildClaudeEnvironment, withoutClaudeOnly } from './environment.ts';
+import { Workers } from './workers/registry.ts';
+import { AGENTS, type AgentLaunch, agyLaunch, codexAcpScript, codexLaunch, createAcpDriver, findCli, signInState } from './workers/run.ts';
+import type { WorkerCli, WorkerSignIn } from '../shared/protocol.ts';
+import type { WorkerDriver } from './workers/types.ts';
 import { createWebServer } from './http.ts';
 import { parseClientMessage } from './messages.ts';
 import { allowPhone, forgetPhone, loopbackPolicy, readOrCreateSecret, type Principal } from './security.ts';
@@ -79,6 +83,7 @@ import { maskKnown, redact } from '../shared/redact.ts';
 import { ServerLog } from './server-log.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const VERSION = (() => { try { return String(JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version); } catch { return '0'; } })();
 const DIST = path.join(ROOT, 'dist');
 const HOST = '127.0.0.1';
 const DEV_PORT = 5174;
@@ -92,6 +97,7 @@ const OPEN_IF_ALONE_AFTER_MS = 3000;
 /** how often the installed Claude Code is asked its version */
 const CLAUDE_CHECK_MS = 10 * 60_000;
 const CONNECTION_CHECK_MS = 30_000;
+const WORKER_CHECK_MS = 5 * 60_000;
 
 /** Each place a key of Open Space lives, set as soon as it is made: Settings > Logs masks their values from the first line on. */
 const keyStores: { secret?: string; vault?: Vault | null; secretStore?: SecretStore; externalKey?: ExternalKey; triggerKeys?: KeyShelf; modKeys?: KeyShelf; accountKeys?: KeyShelf; messengers?: Messengers } = {};
@@ -405,6 +411,38 @@ const sessions = new SessionManager({
   },
 });
 await sessions.init();
+const workerEnv = withoutClaudeOnly(buildClaudeEnvironment(process.env, config.passthrough));
+const workerClient = { name: 'Open Space', version: VERSION };
+const [codexCli, agyCli, nodeRuntime] = await Promise.all([findCli('codex', workerEnv), findCli('agy', workerEnv), process.versions.electron ? findCli('node', workerEnv) : Promise.resolve(process.execPath)]);
+const codexScript = codexAcpScript(ROOT);
+const workerLaunches: Partial<Record<WorkerCli, AgentLaunch>> = {
+  ...(codexCli && nodeRuntime && codexScript ? { codex: codexLaunch(nodeRuntime, codexScript, codexCli, workerEnv) } : {}),
+  ...(agyCli ? { gemini: agyLaunch(agyCli, workerEnv) } : {}),
+};
+const workerStatus: Partial<Record<WorkerCli, WorkerSignIn>> = Object.fromEntries(Object.keys(workerLaunches).map((cli) => [cli, 'ready']));
+const setWorkerStatus = (cli: WorkerCli, state: WorkerSignIn) => {
+  if (workerStatus[cli] === state) return;
+  workerStatus[cli] = state;
+  broadcast({ t: 'workerStatus', workers: { ...workerStatus } });
+};
+const workerDrivers: Partial<Record<WorkerCli, WorkerDriver>> = Object.fromEntries(Object.entries(workerLaunches).map(([cli, launch]) => [cli, createAcpDriver({ spec: AGENTS[cli as WorkerCli], launch, client: workerClient, onSignIn: (state) => setWorkerStatus(cli as WorkerCli, state) })]));
+const workersFound = Object.keys(workerDrivers) as WorkerCli[];
+const checkWorkersSignIn = async () => {
+  await Promise.all(Object.entries(workerLaunches).map(async ([cli, launch]) => {
+    const state = await signInState({ launch, client: workerClient });
+    if (state) setWorkerStatus(cli as WorkerCli, state);
+  }));
+};
+const workerChosen: Record<WorkerCli, () => { on: boolean; model: string }> = {
+  codex: () => ({ on: settings.preferences.codexWorker, model: settings.preferences.codexModel }),
+  gemini: () => ({ on: settings.preferences.geminiWorker, model: settings.preferences.geminiModel }),
+};
+const workers = new Workers({
+  host: (sessionId) => sessions.workerHost(sessionId),
+  drivers: () => Object.fromEntries(workersFound.filter((cli) => workerChosen[cli]().on).map((cli) => [cli, workerDrivers[cli]])),
+  model: (cli) => workerChosen[cli]().model,
+});
+sessions.attachWorkers(workers);
 browsers.sweepProfiles(new Set(sessions.list().map((session) => session.id))).catch((error: unknown) => log('cannot sweep the browser profiles', error));
 const usage = new UsageLedger({ home: os.homedir(), cacheFile: path.join(config.dataDir, 'usage-cache.json'), log });
 
@@ -780,7 +818,6 @@ async function applyPreferences(changes: Partial<typeof settings.preferences>) {
   await automata.poll();
 }
 
-const VERSION = (() => { try { return String(JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version); } catch { return '0'; } })();
 /** What the open-space MCP server reaches (server/mcp.ts). */
 /** A new mod's folder, and the session that writes it in there. */
 async function makeMod(request: string) {
@@ -890,6 +927,7 @@ const mcpApi: OpenSpaceApi = {
   follow: (botId, sessionId, mode) => messengers.setFollow(botId, sessionId, mode),
   linkPullRequest: (sessionId, asked, watch) => pullRequests.link(sessionId, asked, watch),
   watchPullRequest: (sessionId, url, watched) => pullRequests.setWatched(sessionId, url, watched),
+  workers,
   teams: () => teams.list(),
   teamRuns: () => teams.state().runs,
   saveTeam: (id, raw) => teams.save(id, raw),
@@ -957,6 +995,7 @@ const versionOnConnection = atMostEvery(checkClaudeVersion, CONNECTION_CHECK_MS)
 const accountOnConnection = atMostEvery(() => checkAccount(), CONNECTION_CHECK_MS);
 const accountsOnConnection = atMostEvery(checkAccounts, CONNECTION_CHECK_MS);
 const defaultsOnConnection = atMostEvery(checkClaudeDefaults, CONNECTION_CHECK_MS);
+const workersOnConnection = atMostEvery(checkWorkersSignIn, WORKER_CHECK_MS);
 const preferencesMessage = (): ServerMessage => ({ t: 'preferences', preferences: settings.preferences, roots: config.roots, onboarded: settings.onboarded, claudeDefaults });
 prepareSounds(config.dataDir, log);
 /** the kit the mods load, and the guide their sessions read: beside the page once built, in public/ while developing */
@@ -1079,12 +1118,13 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
   send({
     t: 'hello', claude: claudeInfo(), roots: config.roots,
     sessions: sessions.list(), commands: sessions.getCommands(), folderCommands: sessions.getFolderCommands(), models: sessions.getModels(), quota: sessions.getQuota(), build: BUILD, crew: crew.list(),
-    preferences: settings.preferences, onboarded: settings.onboarded, rootsLocked: config.rootsLocked, claudeDefaults, appUpdate,
+    preferences: settings.preferences, onboarded: settings.onboarded, rootsLocked: config.rootsLocked, claudeDefaults, appUpdate, workerStatus: { ...workerStatus },
     browsers: browsers.states(), browserAvailable: browsers.available, mods: mods.list(), editors: installedEditors().map(({ id, name }) => ({ id, name })),
     ...(device ? { device: { id: device.id, name: device.name, scope: deviceScope(devicePermissions()), ...(keys ? { push: { key: keys.publicKey, on: devices.pushOn(device.id) } } : {}) } } : {}),
   });
   if (caller.kind === 'master' || devicePermissions().full) send(devicesMessage());
   versionOnConnection().catch((error: unknown) => log('cannot read the Claude Code version', error));
+  if (workersFound.length) workersOnConnection().catch((error: unknown) => log('cannot read the external agents sign-in', error));
   if (account) send({ t: 'claudeAccount', account });
   if (process.platform === 'win32') send({ t: 'terminals', choices: findTerminals() });
   send(terminals.message());
