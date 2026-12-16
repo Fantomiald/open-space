@@ -46,6 +46,9 @@ export function runPrompt(prompt: string, payload: string | null, fence = random
   return `${prompt}\n\n${st.prompt.webhookData(tag)}\n<${tag}>\n${body}\n</${tag}>`;
 }
 
+/** A run's first message, once its session has a name: that name first, as the identity only gives the trigger's. */
+export const runFirstMessage = (name: string, text: string) => `${st.prompt.runName(name)}\n\n${text}`;
+
 /** Whether a session of a previous run is still busy (`state`: its state, or null when it is gone). */
 export const stillBusy = (state: SessionInfo['state'] | null) => state !== null && BUSY.has(state);
 
