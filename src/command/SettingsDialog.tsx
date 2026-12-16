@@ -62,7 +62,7 @@ type Group = keyof typeof t.settings.prefs.groups;
 const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group, readonly SettingRow[]])[]>>> = {
   general: [['appearance', ['language', 'timeFormat']], ['system', IS_WINDOWS ? ['terminalMode', 'terminal'] : ['terminalMode']], ['text', ['timestamps', 'turnDuration', 'detailedActions', 'copyOnSelect']], ['alerts', ['sound', 'notifications', 'pushPhone']]],
   sessions: [['defaults', ['model', 'effort', 'permissions', 'remoteByDefault']], ['agents', ['agentNote', 'autoTag', 'autoTagRule', 'pipelineNews']], ['branches', ['isolate']], ['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']]],
-  external: [['workers', ['codexWorker', 'codexModel', 'geminiWorker', 'geminiModel']]],
+  external: [['workers', ['codexWorker', 'codexModel', 'geminiWorker', 'geminiModel']], ['limit', ['providerFallback', 'providerFallbackOrder']]],
   claude: [
     ['reasoning', ['thinking', 'outputStyle', 'responseLanguage', 'promptSuggestions']], ['autonomy', ['autoCompact', 'idleCompact', 'autoContinue', 'autoModeInPlan']],
     ['workflows', ['workflows', 'ultracodeKeyword', 'workflowSize']], ['together', ['inbound', 'artifacts']],
@@ -460,6 +460,19 @@ function SettingsEditor() {
       case 'pipelineNews': return (
         <Row key={id} id={id} flash={flash} icon={<PipelineIcon />} title={rows.pipelineNews.title} hint={rows.pipelineNews.hint}>
           <Switch checked={draft.pipelineNews} onChange={(pipelineNews) => change({ pipelineNews })} label={rows.pipelineNews.title} />
+        </Row>
+      );
+      case 'providerFallback': return (
+        <Row key={id} id={id} flash={flash} icon={<AgentIcon />} title={rows.providerFallback.title} hint={rows.providerFallback.hint}>
+          <Switch checked={draft.providerFallback} onChange={(providerFallback) => change({ providerFallback })} label={rows.providerFallback.title} />
+        </Row>
+      );
+      case 'providerFallbackOrder': return !draft.providerFallback || !workerStatus.codex || !workerStatus.gemini ? null : (
+        <Row key={id} id={id} flash={flash} icon={<AgentIcon />} title={rows.providerFallbackOrder.title} hint={rows.providerFallbackOrder.hint}>
+          <select aria-labelledby={`setting-${id}-title`} value={draft.providerFallbackOrder[0] ?? 'codex'} onChange={(e) => change({ providerFallbackOrder: e.target.value === 'gemini' ? ['gemini', 'codex'] : ['codex', 'gemini'] })}>
+            <option value="codex">{rows.providerFallbackOrder.codexFirst}</option>
+            <option value="gemini">{rows.providerFallbackOrder.geminiFirst}</option>
+          </select>
         </Row>
       );
       case 'autoTag': return (

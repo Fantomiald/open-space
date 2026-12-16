@@ -450,6 +450,13 @@ export const session = {
   },
   /** where the sessions are at, in the corner of the screen */
   status: {
+    limitAway: (count: number) => `Claude a atteint sa limite : ${count > 1 ? `${count} sessions arrêtées` : '1 session arrêtée'}. Continuer avec…`,
+    limitBack: (count: number) => `La limite de Claude est repartie à zéro : ${count > 1 ? `${count} sessions sont` : '1 session est'} sur un autre agent. Revenir sur Claude ?`,
+    limitWait: (when: string) => `Attendre ${when}`,
+    limitWaitPlain: 'Attendre',
+    limitBackYes: 'Revenir sur Claude',
+    limitStay: 'Rester',
+    limitSignIn: (command: string) => `Pas connecté : lance ${command}`,
     title: 'État',
     resize: 'Tirer pour agrandir, double-clic pour revenir à la taille de départ',
     waiting: 'À toi',

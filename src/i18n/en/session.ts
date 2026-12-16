@@ -435,6 +435,13 @@ export const session: Dictionary['session'] = {
     emptyBelow: 'No session yet: start the first one below.',
   },
   status: {
+    limitAway: (count: number) => `Claude hit its limit: ${count > 1 ? `${count} sessions stopped` : '1 session stopped'}. Go on with…`,
+    limitBack: (count: number) => `Claude’s limit has reset: ${count > 1 ? `${count} sessions are` : '1 session is'} on another agent. Back to Claude?`,
+    limitWait: (when: string) => `Wait until ${when}`,
+    limitWaitPlain: 'Wait',
+    limitBackYes: 'Back to Claude',
+    limitStay: 'Stay',
+    limitSignIn: (command: string) => `Not signed in: run ${command}`,
     title: 'Status',
     resize: 'Drag to resize, double-click to go back to the starting size',
     waiting: 'For you',

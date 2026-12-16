@@ -13,7 +13,8 @@ import { useNow } from '../lib/useNow.ts';
 import { stateGroups } from '../room/cast.ts';
 import { teamFronts } from '../state/list-groups.ts';
 import { backgroundLabel, pauseLabel, todoLabel } from '../state/labels.ts';
-import { ATTENTION_RANK, attentionQueue, byLatest, isPaused, otherSessions } from '../state/queue.ts';
+import { ATTENTION_RANK, attentionQueue, byLatest, isPaused, limitQuestionLines, otherSessions } from '../state/queue.ts';
+import { LimitQuestionCard } from './LimitQuestion.tsx';
 import { inProject } from '../state/projects.ts';
 import { ProjectMenu } from './ProjectMenu.tsx';
 import { useSessions } from '../state/sessions.ts';
@@ -165,6 +166,8 @@ export function StatusPanel() {
     return [all.filter((session) => !session.trigger), all.filter((session) => session.trigger)];
   }, [shown, seen]);
   const automata = toRead.length + atWork.length;
+  const questions = useSessions((s) => s.limitQuestions);
+  const limits = useMemo(() => limitQuestionLines(questions, Object.values(sessions)), [questions, sessions]);
   // the office's idle ones (not the resting ones, in the break room), the most recently ready first
   const idle = useMemo(() => [...stateGroups(shown, seen, 'office')[2]].sort((a, b) => b.stateSince - a.stateSince), [shown, seen]);
   // a read session that left something to do (its own lines, or files git says are not committed or pushed) waits for
@@ -223,7 +226,7 @@ export function StatusPanel() {
         <span className="cp-status__chevron">{folded ? <ChevronUpIcon /> : <ChevronDownIcon />}</span>
         <span className="cp-status__title">{words.title}</span>
         {working.length > 0 && <span className="cp-status__count" data-kind="working" title={words.working}>{working.length}</span>}
-        {waiting.length > 0 && <span className="cp-status__count" data-kind="waiting" title={words.waiting}>{waiting.length}</span>}
+        {waiting.length + limits.length > 0 && <span className="cp-status__count" data-kind="waiting" title={words.waiting}>{waiting.length + limits.length}</span>}
         {toFinish.length > 0 && <span className="cp-status__count" data-kind="finish" title={words.finish}>{toFinish.length}</span>}
         {ready.length > 0 && <span className="cp-status__count" data-kind="ready" title={words.ready}>{ready.length}</span>}
         {automata > 0 && <span className="cp-status__count" data-kind="automata" title={words.automata}><AutomatonIcon />{automata}</span>}
@@ -237,8 +240,9 @@ export function StatusPanel() {
                 {working.map(workingRow)}
             </StatusGroup>
           )}
-          {waiting.length > 0 && (
-            <StatusGroup {...groupProps('waiting', waiting.length)}>
+          {waiting.length + limits.length > 0 && (
+            <StatusGroup {...groupProps('waiting', waiting.length + limits.length)}>
+                {limits.map((line) => <LimitQuestionCard key={line.question.id} line={line} />)}
                 {waiting.map((entry) => waitingRow(entry, true))}
             </StatusGroup>
           )}

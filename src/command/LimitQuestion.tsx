@@ -1,0 +1,52 @@
+import { PROVIDER_NAMES, WORKER_CLIS, type LimitChoice, type WorkerCli } from '../../shared/protocol.ts';
+import { t } from '../i18n/index.ts';
+import { clockTime } from '../lib/format.ts';
+import type { LimitQuestionLine } from '../state/queue.ts';
+import { useSessions } from '../state/sessions.ts';
+import { PauseIcon } from './Icons.tsx';
+
+const SIGN_IN: Record<WorkerCli, string> = { codex: 'codex login', gemini: 'agy acp --login' };
+
+/**
+ * One question for every session Claude's usage limit stopped: go on with Codex or Gemini, or wait; once the limit
+ * resets, go back to Claude or stay. The answer moves all of them (server/limit-question.ts).
+ */
+export function LimitQuestionCard({ line }: { line: LimitQuestionLine }) {
+  const send = useSessions((s) => s.send);
+  const workerStatus = useSessions((s) => s.workerStatus);
+  const words = t.session.status;
+  const { question, sessions } = line;
+  const answer = (choice: LimitChoice) => send({ t: 'limitAnswer', questionId: question.id, choice });
+  const found = WORKER_CLIS.filter((cli) => workerStatus[cli]);
+  return (
+    <li className="cp-status__limit" data-kind="waiting">
+      <p className="cp-status__label">
+        <PauseIcon />
+        <span>{question.direction === 'away' ? words.limitAway(sessions.length) : words.limitBack(sessions.length)}</span>
+      </p>
+      <div className="cp-status__actions">
+        {question.direction === 'away' ? (
+          <>
+            {found.map((cli) => (
+              <button
+                key={cli} type="button" className="cp-button" data-size="small" data-variant={workerStatus[cli] === 'ready' ? 'primary' : undefined}
+                disabled={workerStatus[cli] !== 'ready'} title={workerStatus[cli] === 'ready' ? undefined : words.limitSignIn(SIGN_IN[cli])}
+                onClick={() => answer(cli)}
+              >
+                {PROVIDER_NAMES[cli]}
+              </button>
+            ))}
+            <button type="button" className="cp-button" data-size="small" onClick={() => answer('wait')}>
+              {question.resetsAt ? words.limitWait(clockTime(new Date(question.resetsAt))) : words.limitWaitPlain}
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="cp-button" data-size="small" data-variant="primary" onClick={() => answer('claude')}>{words.limitBackYes}</button>
+            <button type="button" className="cp-button" data-size="small" onClick={() => answer('stay')}>{words.limitStay}</button>
+          </>
+        )}
+      </div>
+    </li>
+  );
+}

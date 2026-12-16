@@ -196,7 +196,7 @@ export const settings: Dictionary['settings'] = {
     },
     groups: {
       appearance: 'Display', alerts: 'Alerts', text: 'Threads', reasoning: 'Thinking and answers', autonomy: 'Autonomy', workflows: 'Workflows', together: 'Between sessions',
-      defaults: 'Defaults', agents: 'Agents', branches: 'Branches', browser: 'Browser', places: 'Work folders', system: 'System', life: 'Ambience', crew: 'Crew', automata: 'Automatons', phone: 'Phone', files: 'Files', cache: 'Cache', workers: 'External agents',
+      defaults: 'Defaults', agents: 'Agents', branches: 'Branches', browser: 'Browser', places: 'Work folders', system: 'System', life: 'Ambience', crew: 'Crew', automata: 'Automatons', phone: 'Phone', files: 'Files', cache: 'Cache', workers: 'External agents', limit: 'When Claude hits its limit',
     },
     inherit: (value: string) => `As in Claude Code (${value})`,
     inheritAction: 'As in Claude Code',
@@ -289,6 +289,8 @@ export const settings: Dictionary['settings'] = {
       codexModel: { title: 'Codex model', hint: 'The one of tasks handed to Codex, when the session asks for no other.', placeholder: 'Codex’s own' },
       geminiWorker: { title: 'Gemini', hint: 'Ready: your sessions can hand it a task or a review, on your Google account.', missing: 'Not installed: install Antigravity (the agy CLI), then run agy acp --login in a terminal.', signedOut: 'Not signed in: run agy acp --login in a terminal.' },
       geminiModel: { title: 'Gemini model', hint: 'When the session picks none.', placeholder: 'Gemini’s own' },
+      providerFallback: { title: 'Go on automatically', hint: 'When Claude hits its limit, the stopped sessions move to another agent, then back to Claude when it resets, without asking you. Off: Open Space asks you.' },
+      providerFallbackOrder: { title: 'Agent tried first', hint: 'When both are ready.', codexFirst: 'Codex, then Gemini', geminiFirst: 'Gemini, then Codex' },
       isolate: {
         title: 'Isolate sessions',
         hint: 'A new session on a branch and in a folder of its own (a git worktree), away from the others’ files. Open Space merges when you ask.',

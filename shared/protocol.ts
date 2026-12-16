@@ -189,6 +189,8 @@ export interface SubagentInfo { id: string; name: string; type: string; task?: s
 export const WORKER_CLIS = ['codex', 'gemini'] as const;
 export type WorkerCli = (typeof WORKER_CLIS)[number];
 export const isWorkerCli = (value: unknown): value is WorkerCli => WORKER_CLIS.some((cli) => cli === value);
+/** The name of each provider a session may run on, shown as is in every language. */
+export const PROVIDER_NAMES: Record<WorkerCli | 'claude', string> = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini' };
 /** A review reads and answers; a task may change files. */
 export type WorkerKind = 'review' | 'task';
 export type WorkerSignIn = 'ready' | 'signedOut';
