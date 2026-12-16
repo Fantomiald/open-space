@@ -27,7 +27,7 @@ import { Row } from './PrefsRow.tsx';
 import { SaveNote } from './SaveNote.tsx';
 import { ScheduleField } from './ScheduleField.tsx';
 import { Switch } from './Switch.tsx';
-import { accountName } from './Accounts.tsx';
+import { AccountMenu } from './Accounts.tsx';
 import { useAutosave } from './useAutosave.ts';
 
 /** What the panel shows: a trigger (null: a new one), or the external runs. */
@@ -371,10 +371,7 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
             </Row>
             {accounts.length > 1 && (
               <Row id="trigger-account" icon={<ItsMeIcon />} title={t.common.accounts.session} hint={fields.accountHint}>
-                <select value={draft.account} aria-label={t.common.accounts.session} onChange={(e) => change({ account: e.target.value })}>
-                  <option value="">{fields.accountDefault}</option>
-                  {accounts.map((each) => <option key={each.id} value={each.id || 'main'}>{accountName(each)}</option>)}
-                </select>
+                <AccountMenu field value={draft.account} inherit={fields.accountDefault} heading={t.common.accounts.session} label={(name) => `${t.common.accounts.session}: ${name}`} onChange={(account) => change({ account })} />
               </Row>
             )}
             <Row id="trigger-max-cost" icon={<CostIcon />} title={fields.maxCost} hint={fields.maxCostHint}>

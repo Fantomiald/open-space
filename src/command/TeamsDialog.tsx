@@ -14,7 +14,7 @@ import { liveRunOf, newTeamInput, runState, type RunState } from '../state/teams
 import { blankAgent, freeAgentName } from '../state/agents.ts';
 import { useTeamFace } from './SessionFace.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
-import { accountName } from './Accounts.tsx';
+import { AccountMenu } from './Accounts.tsx';
 import { HaltButton } from './TeamBar.tsx';
 import { Row } from './PrefsRow.tsx';
 import { TeamFlow } from './TeamFlow.tsx';
@@ -343,7 +343,7 @@ function TeamDetail({ team, close, onDescribed, onAgent }: { team: Team | null; 
               </Row>
               {accounts.length > 1 && (
                 <Row id="team-account" icon={<ItsMeIcon />} title={words.account} hint={words.accountHint}>
-                  <AccountSelect value={draft.account ?? ''} label={words.account} onChange={(account) => change({ ...draft, account })} />
+                  <AccountSelect field value={draft.account ?? ''} label={words.account} onChange={(account) => change({ ...draft, account })} />
                 </Row>
               )}
             </div>
@@ -371,15 +371,10 @@ function TeamDetail({ team, close, onDescribed, onAgent }: { team: Team | null; 
   );
 }
 
-function AccountSelect({ value, label, onChange }: { value: string; label: string; onChange: (account: string) => void }) {
+function AccountSelect({ value, label, field = false, onChange }: { value: string; label: string; field?: boolean; onChange: (account: string) => void }) {
   const accounts = useSessions((s) => s.accounts);
   const known = value === '' || accounts.some((each) => (each.id || 'main') === value);
-  return (
-    <select className="cp-teams__account" value={known ? value : ''} aria-label={label} title={label} onChange={(e) => onChange(e.target.value)}>
-      <option value="">{t.teams.accountDefault}</option>
-      {accounts.map((each) => <option key={each.id} value={each.id || 'main'}>{accountName(each)}</option>)}
-    </select>
-  );
+  return <AccountMenu field={field} value={known ? value : ''} inherit={t.teams.accountDefault} heading={label} label={(name) => `${label}: ${name}`} onChange={onChange} />;
 }
 
 function TeamRuns({ runs }: { runs: readonly TeamRun[] }) {
