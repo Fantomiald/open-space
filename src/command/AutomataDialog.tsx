@@ -152,7 +152,7 @@ function Automata({ page: asPage = false }: { page?: boolean }) {
 }
 
 /** A list typed one name per line, sent as its lines that are not blank (a line being written stays as typed). */
-function LinesField({ value, label, placeholder, onChange }: { value: readonly string[]; label: string; placeholder: string; onChange: (lines: string[]) => void }) {
+export function LinesField({ value, label, placeholder, onChange }: { value: readonly string[]; label: string; placeholder: string; onChange: (lines: string[]) => void }) {
   const [text, setText] = useState(value.join('\n'));
   const type = (typed: string) => { setText(typed); onChange(typed.split('\n').map((line) => line.trim()).filter(Boolean)); };
   return <textarea className="cp-trigger__body" rows={Math.min(Math.max(text.split('\n').length, 2), 12)} spellCheck={false} value={text} placeholder={placeholder} aria-label={label} onChange={(e) => type(e.target.value)} />;
