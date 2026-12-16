@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { SUBAGENT_NAMES } from '../../shared/activity.ts';
 import type { OfficeEvent, WorkerCli, WorkerInfo, WorkerKind } from '../../shared/protocol.ts';
 import { st } from '../i18n/index.ts';
-import { isGitRef } from './codex.ts';
+import { isGitRef } from './git.ts';
 import { changedControlFiles, controlFiles, folderFingerprint, isControlFile } from './guard.ts';
 import type { WorkerDriver, WorkerEvent, WorkerRun, WorkerRunOptions, WorkerScope } from './types.ts';
 
@@ -33,7 +33,7 @@ export interface WorkersDeps {
 
 export interface DelegateRequest { worker: WorkerCli; kind: WorkerKind; task: string; model?: string; scope: WorkerScope }
 
-interface Entry { sessionId: string; info: WorkerInfo; run?: WorkerRun; stopped: boolean }
+interface Entry { sessionId: string; info: WorkerInfo; run?: WorkerRun; stopped: boolean; reported?: boolean }
 
 const MODEL_NAME = /^[A-Za-z0-9][\w.:/-]{0,99}$/;
 
@@ -65,7 +65,7 @@ export function parseDelegate(args: Record<string, unknown>): DelegateRequest | 
 }
 
 /** The message a worker's session receives when it is done. */
-export function workerReport(input: { name: string; cli: WorkerCli; kind: WorkerKind; ok: boolean; text: string; error?: string; files: string[]; denied: number; moved: boolean; control?: string[] }): string {
+export function workerReport(input: { name: string; cli: WorkerCli; kind: WorkerKind; ok: boolean; text: string; error?: string; files: string[]; denied: number; moved: boolean; control?: string[]; cost?: { amount: number; currency: string } }): string {
   const body = input.text.trim();
   const sections = [
     st.workers.reportTitle(input.name, CLI_LABEL[input.cli], st.workers.kind[input.kind]),
@@ -75,6 +75,7 @@ export function workerReport(input: { name: string; cli: WorkerCli; kind: Worker
     body ? (body.length > REPORT_MAX ? `${body.slice(0, REPORT_MAX)}\n${st.workers.reportCut(REPORT_MAX)}` : body) : input.ok ? st.workers.noReport : '',
     input.files.length ? st.workers.changedFiles(input.files.slice(0, FILES_SHOWN), Math.max(0, input.files.length - FILES_SHOWN)) : '',
     input.denied ? st.workers.denied(input.denied) : '',
+    input.cost ? st.workers.cost(input.cost.amount, input.cost.currency) : '',
   ];
   return sections.filter(Boolean).join('\n\n');
 }
@@ -89,7 +90,7 @@ function startRun(driver: WorkerDriver, options: WorkerRunOptions): WorkerRun {
   try {
     return driver.run(options);
   } catch (error) {
-    const end: WorkerEvent = { t: 'end', ok: false, text: '', error: error instanceof Error ? error.message : String(error), tokens: 0 };
+    const end: WorkerEvent = { t: 'end', ok: false, text: '', error: error instanceof Error ? error.message : String(error), files: [], denied: 0 };
     const events = async function* () {
       yield end;
     };
@@ -131,7 +132,7 @@ export class Workers {
     this.entries.set(id, entry);
     this.publish(sessionId);
     this.recordTo(sessionId, { k: 'hire', id, type: request.kind, name, task: request.task, prompt: request.task, worker: request.worker });
-    this.drive(entry, driver, info.cwd, request).catch(() => this.finish(entry));
+    this.drive(entry, driver, info.cwd, request).catch((error: unknown) => this.fail(entry, error));
     return { id, name };
   }
 
@@ -184,10 +185,8 @@ export class Workers {
     const model = request.model || (isModelName(settingsModel) ? settingsModel : undefined);
     entry.run = startRun(driver, { cwd, kind: request.kind, task: request.task, scope: request.scope, ...(model ? { model } : {}) });
 
-    const files = new Set<string>();
-    let denied = 0;
     let tools = 0;
-    let end: Extract<WorkerEvent, { t: 'end' }> = { t: 'end', ok: false, text: '', error: st.workers.failed, tokens: 0 };
+    let end: Extract<WorkerEvent, { t: 'end' }> = { t: 'end', ok: false, text: '', error: st.workers.failed, files: [], denied: 0 };
     const who = entry.info.id;
     for await (const event of entry.run.events) {
       if (event.t === 'act') {
@@ -197,24 +196,31 @@ export class Workers {
         this.recordTo(entry.sessionId, { k: 'act_done', who, id: `${who}:${event.id}`, ok: event.ok, ...(event.output ? { output: event.output } : {}) });
       } else if (event.t === 'say') {
         this.recordTo(entry.sessionId, { k: 'say', who, text: event.text });
-      } else if (event.t === 'files') {
-        for (const file of event.paths) files.add(file);
-      } else if (event.t === 'denied') {
-        denied += event.count;
       } else {
         end = event;
       }
     }
 
     const after = review && before !== '' ? await this.fingerprint(cwd) : before;
-    const control = [...new Set([...changedControlFiles(controlBefore, await this.controlFiles(cwd)), ...[...files].filter(isControlFile)])].sort();
+    const control = [...new Set([...changedControlFiles(controlBefore, await this.controlFiles(cwd)), ...end.files.filter(isControlFile)])].sort();
     const ok = end.ok && !entry.stopped;
-    if (!entry.stopped) {
-      const text = workerReport({ name: entry.info.name, cli: entry.info.worker, kind: entry.info.kind, ok: end.ok, text: end.text, error: end.error, files: [...files], denied, moved: after !== before, control });
-      this.recordTo(entry.sessionId, { k: 'report', who, text });
-      this.sendTo(entry.sessionId, text);
+    if (!entry.stopped) this.report(entry, workerReport({ name: entry.info.name, cli: entry.info.worker, kind: entry.info.kind, ok: end.ok, text: end.text, error: end.error, files: end.files, denied: end.denied, moved: after !== before, control, ...(end.cost ? { cost: end.cost } : {}) }));
+    this.finish(entry, { ok, tokens: 0, tools });
+  }
+
+  private fail(entry: Entry, error: unknown) {
+    entry.run?.stop();
+    if (!entry.stopped && !entry.reported && this.entries.has(entry.info.id)) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.report(entry, workerReport({ name: entry.info.name, cli: entry.info.worker, kind: entry.info.kind, ok: false, text: '', error: message || st.workers.failed, files: [], denied: 0, moved: false }));
     }
-    this.finish(entry, { ok, tokens: end.tokens, tools });
+    this.finish(entry);
+  }
+
+  private report(entry: Entry, text: string) {
+    entry.reported = true;
+    this.recordTo(entry.sessionId, { k: 'report', who: entry.info.id, text });
+    this.sendTo(entry.sessionId, text);
   }
 
   private finish(entry: Entry, result = { ok: false, tokens: 0, tools: 0 }) {

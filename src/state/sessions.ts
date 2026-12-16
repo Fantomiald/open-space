@@ -30,7 +30,7 @@ import { DEFAULT_PET } from '../../shared/pets.ts';
 import { startTrip, type PetTrip } from '../room/pet-trip.ts';
 import type { Look } from '../../shared/look.ts';
 import { MAX_SERVER_LOG } from '../../shared/protocol.ts';
-import type { AccountInfo, AppUpdate, Aside, BranchRow, WorkerCli, FolderRepo, LogEntry, ClaudeAccount, ClaudeInfo, ClaudeUpdate, ClientMessage, ForgeStatus, Note, NoteFile, NoteMatch, Preferences, RootSuggestion, Conversation, CrewMember, FolderCode, ImageUpload, ContextUsage, InspectView, LoggedEvent, McpServer, UsageReport, PermissionDecision, SearchHit, Quota, ServerMessage, SessionChanges, SessionInfo, SessionOptions, SlashCommand, ModelChoice } from '../../shared/protocol.ts';
+import type { AccountInfo, AppUpdate, Aside, BranchRow, WorkerCli, WorkerSignIn, FolderRepo, LogEntry, ClaudeAccount, ClaudeInfo, ClaudeUpdate, ClientMessage, ForgeStatus, Note, NoteFile, NoteMatch, Preferences, RootSuggestion, Conversation, CrewMember, FolderCode, ImageUpload, ContextUsage, InspectView, LoggedEvent, McpServer, UsageReport, PermissionDecision, SearchHit, Quota, ServerMessage, SessionChanges, SessionInfo, SessionOptions, SlashCommand, ModelChoice } from '../../shared/protocol.ts';
 import type { CostReport } from '../../shared/usage.ts';
 import { chime, errorChime, sampleChime } from '../lib/chime.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
@@ -265,8 +265,7 @@ export interface CommandPostState {
   onboarded: boolean;
   /** the folders are set by OFFICE_ROOTS: the page cannot change them */
   rootsLocked: boolean;
-  /** the workers' CLIs the server found (Codex, Gemini): a setting of one not found only says so */
-  workersFound: WorkerCli[];
+  workerStatus: Partial<Record<WorkerCli, WorkerSignIn>>;
   /** what Claude Code runs with where Open Space sets nothing, and its output styles */
   claudeDefaults: ClaudeDefaults;
   /** where the last `claude update` asked from the page is (null: none since the page opened) */
@@ -610,7 +609,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   onboarded: true,
   language: initialLanguage,
   rootsLocked: false,
-  workersFound: [],
+  workerStatus: {},
   claudeDefaults: { current: {}, outputStyles: [] },
   claudeUpdate: null,
   claudeAccount: null,
@@ -663,7 +662,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
           ...languageState(message.preferences),
           claude: message.claude, roots: message.roots, crew: message.crew, sessions, commands: message.commands, // a server started before these existed does not send them
           folderCommands: message.folderCommands ?? {}, models: message.models ?? [], quota: message.quota,
-          preferences: message.preferences, onboarded: message.onboarded, rootsLocked: message.rootsLocked, workersFound: message.workersFound ?? [], claudeDefaults: message.claudeDefaults, appUpdate: message.appUpdate,
+          preferences: message.preferences, onboarded: message.onboarded, rootsLocked: message.rootsLocked, workerStatus: message.workerStatus ?? {}, claudeDefaults: message.claudeDefaults, appUpdate: message.appUpdate,
           browsers: message.browsers ?? {}, browserAvailable: message.browserAvailable ?? false, mods: message.mods ?? null, editors: message.editors ?? [],
         });
         // after a reconnection the windows stay; after a reload they come back as they were
@@ -712,6 +711,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         if (s.sound && previous[message.session.id] && previous[message.session.id].state !== 'error' && message.session.state === 'error') errorChime();
         break;
       }
+      case 'workerStatus': set({ workerStatus: message.workers }); break;
       case 'preferences': set({ ...languageState(message.preferences), preferences: message.preferences, roots: message.roots, onboarded: message.onboarded, claudeDefaults: message.claudeDefaults }); break;
       case 'rootSuggestions': set({ rootSuggestions: message.suggestions }); break;
       case 'terminals': set({ terminals: message.choices }); break;

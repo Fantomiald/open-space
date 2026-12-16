@@ -348,14 +348,14 @@ export const TOOLS: Tool[] = [
   },
   {
     name: DELEGATE, for: ['session'], needs: 'workers',
-    description: 'Hands a code review or a task to a worker, another AI\'s CLI run in your folder in the background. review: reads the changes of scope (the uncommitted ones by default) and reports, changes nothing. task: changes the files of your folder, one task at a time; check its work before you build on it. Up to 3 workers at once. Its report comes to you as a message once it is done: end your turn rather than wait in a loop.',
+    description: 'Hands a code review or a task to an external agent, another AI agent run in your folder in the background. review: reads the changes of scope (the uncommitted ones by default) and reports, changes nothing. task: changes the files of your folder, one task at a time; check its work before you build on it. Up to 3 external agents at once. Its report comes to you as a message once it is done: end your turn rather than wait in a loop.',
     inputSchema: {
       type: 'object',
       properties: {
         worker: { type: 'string', enum: ['codex', 'gemini'] },
         kind: { type: 'string', enum: ['review', 'task'] },
-        task: { type: 'string', description: 'What to do or what to look at, in full: the worker knows nothing of your conversation' },
-        model: { type: 'string', description: 'The worker\'s model (optional; default: the one of the settings, else its CLI\'s own)' },
+        task: { type: 'string', description: 'What to do or what to look at, in full: the external agent knows nothing of your conversation' },
+        model: { type: 'string', description: 'The external agent\'s model (optional; default: the one of the settings, else its own)' },
         scope: {
           type: 'object', description: 'For a review: { "uncommitted": true } (the default), { "base": "<branch>" } (the changes since it) or { "commit": "<sha>" }',
           properties: { uncommitted: { type: 'boolean' }, base: { type: 'string' }, commit: { type: 'string' } },
@@ -365,8 +365,8 @@ export const TOOLS: Tool[] = [
     },
     annotations: write,
   },
-  { name: 'list_workers', for: ['session'], needs: 'workers', description: 'Lists the workers of your session still at work: id, name, CLI, review or task, since when.', inputSchema: { type: 'object', properties: {} }, annotations: read },
-  { name: 'stop_worker', for: ['session'], needs: 'workers', description: 'Stops one of your session\'s workers (list_workers); its report then never comes.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: read },
+  { name: 'list_workers', for: ['session'], needs: 'workers', description: 'Lists the external agents of your session still at work: id, name, agent, review or task, since when.', inputSchema: { type: 'object', properties: {} }, annotations: read },
+  { name: 'stop_worker', for: ['session'], needs: 'workers', description: 'Stops one of your session\'s external agents (list_workers); its report then never comes.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: write },
   {
     name: 'follow_session', for: ['messenger'],
     description: 'How the chat hears of a session: follow (everything, its ends included), mute (only what it waits for), unfollow (nothing).',
@@ -524,7 +524,7 @@ const givenTo = (tool: Tool, caller: Caller, workers: readonly WorkerCli[] = [])
 };
 
 /** delegate names the workers there are, and only those. */
-const describedFor = (tool: Tool, workers: readonly WorkerCli[]) => (tool.name === DELEGATE ? `${tool.description} Workers available: ${workers.map((cli) => `${CLI_LABEL[cli]} (${cli})`).join(', ')}.` : tool.description);
+const describedFor = (tool: Tool, workers: readonly WorkerCli[]) => (tool.name === DELEGATE ? `${tool.description} External agents available: ${workers.map((cli) => `${CLI_LABEL[cli]} (${cli})`).join(', ')}.` : tool.description);
 
 /** The tools a caller is given: a session never gets those that follow or answer the sessions, nor the worker tools without a worker. */
 export const toolsFor = (caller: Caller, workers: readonly WorkerCli[] = []) => TOOLS

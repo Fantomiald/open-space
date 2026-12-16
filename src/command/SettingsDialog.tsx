@@ -131,7 +131,7 @@ function withSetting<K extends keyof ClaudeSettings>(settings: ClaudeSettings, k
 function SettingsEditor() {
   const preferences = useSessions((s) => s.preferences);
   const rootsLocked = useSessions((s) => s.rootsLocked);
-  const workersFound = useSessions((s) => s.workersFound);
+  const workerStatus = useSessions((s) => s.workerStatus);
   const roots = useSessions((s) => s.roots);
   const suggestions = useSessions((s) => s.rootSuggestions);
   const claude = useSessions((s) => s.claude);
@@ -421,17 +421,17 @@ function SettingsEditor() {
       case 'codexWorker':
       case 'geminiWorker': {
         const cli = id === 'codexWorker' ? 'codex' : 'gemini';
-        const found = workersFound.includes(cli);
+        const status = workerStatus[cli];
         return (
-          <Row key={id} id={id} flash={flash} icon={<AgentIcon />} title={rows[id].title} hint={found ? rows[id].hint : rows[id].missing}>
-            {found && <Switch checked={draft[id]} onChange={(on) => change({ [id]: on })} label={rows[id].title} />}
+          <Row key={id} id={id} flash={flash} icon={<AgentIcon />} title={rows[id].title} hint={!status ? rows[id].missing : status === 'signedOut' ? rows[id].signedOut : rows[id].hint}>
+            {status && <Switch checked={draft[id]} onChange={(on) => change({ [id]: on })} label={rows[id].title} />}
           </Row>
         );
       }
       case 'codexModel':
       case 'geminiModel': {
         const worker = id === 'codexModel' ? 'codexWorker' : 'geminiWorker';
-        return !draft[worker] || !workersFound.includes(id === 'codexModel' ? 'codex' : 'gemini') ? null : (
+        return !draft[worker] || !workerStatus[id === 'codexModel' ? 'codex' : 'gemini'] ? null : (
           <Row key={id} id={id} flash={flash} icon={<ThinkingIcon />} title={rows[id].title} hint={rows[id].hint}>
             <input aria-labelledby={`setting-${id}-title`} maxLength={100} value={draft[id]} onChange={(e) => change({ [id]: e.target.value })} placeholder={rows[id].placeholder} spellCheck={false} />
           </Row>

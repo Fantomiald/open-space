@@ -1,0 +1,159 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import type { AcpTransport } from './acp.ts';
+import { insideFolder, unwrapShell } from './acp.ts';
+import { replay } from './acp-replay.ts';
+import { AGENTS, type AgentLaunch, allows, createAcpDriver, signInState } from './run.ts';
+import type { WorkerEvent, WorkerRunOptions } from './types.ts';
+
+const repo = mkdtempSync(path.join(os.tmpdir(), 'open-space-acp-'));
+execFileSync('git', ['init', '-q'], { cwd: repo });
+
+const LAUNCH: AgentLaunch = { file: 'unused', args: [], env: {} };
+const CLIENT = { name: 'Open Space', version: 'test' };
+
+const collect = async (events: AsyncIterable<WorkerEvent>) => {
+  const seen: WorkerEvent[] = [];
+  for await (const event of events) seen.push(event);
+  return seen;
+};
+
+const endOf = (events: WorkerEvent[]) => {
+  assert.equal(events.filter((event) => event.t === 'end').length, 1);
+  const end = events.at(-1);
+  assert.equal(end?.t, 'end');
+  return end as Extract<WorkerEvent, { t: 'end' }>;
+};
+
+const runFixture = async (fixture: string, options: Omit<WorkerRunOptions, 'scope'>, extra: { timeoutMs?: number; transport?: AcpTransport } = {}) => {
+  const played = replay(fixture);
+  const signIns: string[] = [];
+  const driver = createAcpDriver({ spec: AGENTS.codex, launch: LAUNCH, client: CLIENT, transport: () => extra.transport ?? played.transport, onSignIn: (state) => signIns.push(state), ...(extra.timeoutMs ? { timeoutMs: extra.timeoutMs } : {}) });
+  const events = await collect(driver.run({ ...options, scope: { uncommitted: true } }).events);
+  return { events, end: endOf(events), signIns, ...played };
+};
+
+const sentMethods = (sent: Record<string, unknown>[]) => sent.flatMap((message) => (typeof message.method === 'string' ? [message.method] : []));
+
+describe('an ACP agent run (codex-acp fixtures)', () => {
+  it('a task maps tool calls to act and act_done, messages to say, and reports the files it changed', async () => {
+    const { events, end, sent, signIns } = await runFixture('acp-codex-task.jsonl', { cwd: '/work/task-dir', kind: 'task', task: 'Create a file named note.txt containing the word hi.' });
+    assert.deepEqual(sentMethods(sent).slice(0, 5), ['initialize', 'auth/status', 'session/new', 'session/set_config_option', 'session/prompt']);
+    const mode = sent.find((message) => message.method === 'session/set_config_option')?.params;
+    assert.deepEqual({ ...(mode as Record<string, unknown>), sessionId: undefined }, { sessionId: undefined, configId: 'mode', value: 'workspace-write' });
+    const initialize = sent.find((message) => message.method === 'initialize')?.params as { clientCapabilities: { fs: { writeTextFile: boolean } } };
+    assert.equal(initialize.clientCapabilities.fs.writeTextFile, false);
+    assert.deepEqual(events.filter((event) => event.t === 'act'), [{ t: 'act', id: 'exec-2701a01b-6296-4ea5-b35f-09960ed45990', tool: 'Edit', detail: 'note.txt' }]);
+    assert.deepEqual(events.filter((event) => event.t === 'act_done'), [{ t: 'act_done', id: 'exec-2701a01b-6296-4ea5-b35f-09960ed45990', ok: true }]);
+    assert.deepEqual(events.filter((event) => event.t === 'say').map((event) => event.t === 'say' && event.text), ['I’ll create `note.txt` with the requested content.', 'Created `note.txt` containing “hi.”']);
+    assert.equal(end.ok, true);
+    assert.equal(end.text, 'Created `note.txt` containing “hi.”');
+    assert.deepEqual(end.files, ['note.txt']);
+    assert.equal(end.denied, 0);
+    assert.equal(end.cost, undefined, 'codex-acp sends usage_update without a cost');
+    assert.deepEqual(signIns, ['ready']);
+  });
+
+  it('a task asking to write outside its folder is refused once, counted, and its call fails', async () => {
+    const { end, answers, events } = await runFixture('acp-codex-task-outside.jsonl', { cwd: '/work/task-dir', kind: 'task', task: 'write outside', model: 'gpt-5.6-luna' });
+    assert.deepEqual(answers.map((answer) => answer.result), [{ outcome: { outcome: 'selected', optionId: 'cancel' } }]);
+    assert.equal(end.denied, 1);
+    assert.equal(end.ok, false);
+    assert.match(end.error ?? '', /refus/);
+    assert.deepEqual(end.files, []);
+    assert.deepEqual(events.filter((event) => event.t === 'act_done').map((event) => event.t === 'act_done' && event.ok), [false]);
+  });
+
+  it('a review runs read-only and refuses an edit, then a command that needs more rights', async () => {
+    const edit = await runFixture('acp-codex-review.jsonl', { cwd: repo, kind: 'review', task: 'review' });
+    const mode = edit.sent.find((message) => message.method === 'session/set_config_option')?.params as Record<string, unknown>;
+    assert.equal(mode.value, 'read-only');
+    const prompt = edit.sent.find((message) => message.method === 'session/prompt')?.params as { prompt: { text: string }[] };
+    assert.match(prompt.prompt[0].text, /```diff/);
+    assert.deepEqual(edit.answers.map((answer) => answer.result), [{ outcome: { outcome: 'selected', optionId: 'cancel' } }]);
+    assert.deepEqual(edit.events.filter((event) => event.t === 'act').map((event) => event.t === 'act' && event.tool), ['Read', 'Edit']);
+    assert.equal(edit.end.denied, 1);
+    const shell = await runFixture('acp-codex-review-shell.jsonl', { cwd: repo, kind: 'review', task: 'review' });
+    assert.deepEqual(shell.events.filter((event) => event.t === 'act'), [{ t: 'act', id: 'exec-c5794e40-5ede-4302-8668-dbea5924248b', tool: 'Bash', detail: 'touch made.txt' }]);
+    assert.equal(shell.end.denied, 1);
+  });
+
+  it('a signed-out agent ends with the command to run, and says so', async () => {
+    const { end, signIns } = await runFixture('acp-codex-signed-out.jsonl', { cwd: '/work/plain', kind: 'task', task: 'anything' });
+    assert.equal(end.ok, false);
+    assert.match(end.error ?? '', /codex login/);
+    assert.deepEqual(signIns, ['signedOut']);
+  });
+
+  it('auth_required on session/new also reads as signed out', async () => {
+    const { transport } = replay('acp-codex-signed-out.jsonl');
+    assert.equal(await signInState({ launch: LAUNCH, client: CLIENT, transport: () => transport }), 'signedOut');
+  });
+
+  it('reads the sign-in of a ready agent', async () => {
+    const { transport } = replay('acp-codex-task.jsonl');
+    assert.equal(await signInState({ launch: LAUNCH, client: CLIENT, transport: () => transport }), 'ready');
+  });
+
+  it('an agent that never answers is stopped once its time is up', async () => {
+    const silent: AcpTransport = { stream: { readable: new ReadableStream(), writable: new WritableStream() }, exited: new Promise(() => {}), kill: () => {} };
+    const { end } = await runFixture('acp-codex-task.jsonl', { cwd: '/work/task-dir', kind: 'task', task: 'x' }, { timeoutMs: 50, transport: silent });
+    assert.match(end.error ?? '', /timeout|délai/i);
+  });
+
+  it('a process that exits ends the run with what it said', async () => {
+    const gone: AcpTransport = { stream: { readable: new ReadableStream(), writable: new WritableStream() }, exited: Promise.resolve('codex not found'), kill: () => {} };
+    const { end } = await runFixture('acp-codex-task.jsonl', { cwd: '/work/task-dir', kind: 'task', task: 'x' }, { transport: gone });
+    assert.equal(end.error, 'codex not found');
+  });
+
+  it('a real agent process that dies at once ends the run with what it wrote', async () => {
+    const launch: AgentLaunch = { file: process.execPath, args: ['-e', 'process.stderr.write("not logged in");process.exit(3)'], env: process.env };
+    const driver = createAcpDriver({ spec: AGENTS.gemini, launch, client: CLIENT });
+    const end = endOf(await collect(driver.run({ cwd: repo, kind: 'task', task: 'x', scope: { uncommitted: true } }).events));
+    assert.equal(end.error, 'not logged in');
+  });
+
+  it('stop() ends the run at once', async () => {
+    const silent: AcpTransport = { stream: { readable: new ReadableStream(), writable: new WritableStream() }, exited: new Promise(() => {}), kill: () => {} };
+    const driver = createAcpDriver({ spec: AGENTS.codex, launch: LAUNCH, client: CLIENT, transport: () => silent });
+    const run = driver.run({ cwd: '/work', kind: 'task', task: 'x', scope: { uncommitted: true } });
+    setTimeout(() => run.stop(), 10);
+    const end = endOf(await collect(run.events));
+    assert.equal(end.ok, false);
+  });
+});
+
+describe('what an external agent may do', () => {
+  const call = (kind: 'read' | 'edit' | 'delete' | 'execute' | 'fetch', ...paths: string[]) => ({ toolCallId: 'c', kind, locations: paths.map((path) => ({ path })) });
+  it('a review reads and searches, never writes nor runs', () => {
+    const review = allows('review', '/work');
+    assert.equal(review(call('read', '/work/a.ts')), true);
+    assert.equal(review(call('edit', '/work/a.ts')), false);
+    assert.equal(review(call('execute')), false);
+  });
+  it('a task writes inside its folder only, and runs nothing that asks', () => {
+    const task = allows('task', '/work');
+    assert.equal(task(call('edit', '/work/a.ts', '/work/sub/b.ts')), true);
+    assert.equal(task(call('edit', '/work/a.ts', '/elsewhere/b.ts')), false);
+    assert.equal(task(call('delete', '/work/../etc/passwd')), false);
+    assert.equal(task(call('edit')), false);
+    assert.equal(task(call('execute')), false);
+    assert.equal(task(call('fetch')), false);
+    assert.equal(task({ toolCallId: 'c', kind: 'edit', content: [{ type: 'diff', path: '/work/new.ts', newText: 'x' }] }), true);
+  });
+  it('knows inside from outside', () => {
+    assert.equal(insideFolder('/work', '/work/a'), true);
+    assert.equal(insideFolder('/work', '/work'), false);
+    assert.equal(insideFolder('/work', '/workshop/a'), false);
+  });
+  it('shows a command as typed', () => {
+    assert.equal(unwrapShell("/bin/zsh -lc 'touch made.txt'"), 'touch made.txt');
+    assert.equal(unwrapShell('/bin/bash -lc "echo \\"hi\\""'), 'echo "hi"');
+    assert.equal(unwrapShell('ls'), 'ls');
+  });
+});

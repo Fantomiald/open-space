@@ -1,7 +1,0 @@
-{"type":"thread.started","thread_id":"01a2750c-cc20-7302-9e37-f4be61d0cdf3"}
-{"type":"item.completed","item":{"id":"item_0","type":"error","message":"Codex is ignoring 2 unrecognized configuration settings. Check for typos or deprecated settings.\n  user (/home/user/.codex/config.toml): `features.rmcp_client` is ignored.\n  user (/home/user/.codex/config.toml): `mcp_servers.context7.type` is ignored."}}
-{"type":"item.completed","item":{"id":"item_1","type":"error","message":"Codex is ignoring 2 unrecognized configuration settings. Check for typos or deprecated settings.\n  user (/home/user/.codex/config.toml): `features.rmcp_client` is ignored.\n  user (/home/user/.codex/config.toml): `mcp_servers.context7.type` is ignored."}}
-{"type":"item.completed","item":{"id":"item_2","type":"error","message":"Model metadata for `no-such-model-xyz` not found. Defaulting to fallback metadata; this can degrade performance and cause issues."}}
-{"type":"turn.started"}
-{"type":"error","message":"The 'no-such-model-xyz' model is not supported when using Codex with a ChatGPT account."}
-{"type":"turn.failed","error":{"message":"The 'no-such-model-xyz' model is not supported when using Codex with a ChatGPT account."}}
