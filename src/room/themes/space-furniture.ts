@@ -117,7 +117,6 @@ const VINES = [[-4, 25, 19], [-1, 24, 17], [3, 26, 21], [5, 27, 23]] as const;
 const budOf = (piece: FurniturePiece) => F.buds[(piece.x + piece.y) % 2];
 
 export const SPACE_FURNITURE: Partial<Record<PieceKind, Design>> = {
-  // a white console on a dark keel, floating on its thrusters; a holographic screen where the laptop was
   desk: { height: 22, paint(p) {
     p.box(0.55, 0.3, 0.9, 0.35, 5, 2, F.keel);
     p.box(0.12, 0.08, 1.76, 0.8, 7, 2, F.hullShade, F.hullTop);

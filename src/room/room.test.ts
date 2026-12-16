@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { SessionInfo, SessionState } from '../../shared/protocol.ts';
+import type { TeamRun } from '../../shared/teams.ts';
 import { earlySpeech, pauseSpeech, speechOf, USER_SPEAKER } from '../state/speech.ts';
 import { VISIBLE_ROWS, bubbleText, earlyBubbleText, pruneBubbles, pushBubble, type Bubble } from './bubbles.ts';
 import type { SeenSequences } from '../state/queue.ts';
-import { decorOf, planRoom, roleTitle, roomSessions } from './cast.ts';
+import { decorOf, planRoom, roleTitle, roomSessions, stateGroups } from './cast.ts';
 import { OFFICE_PORTAL, SERVER_PORTAL, LOUNGE, METRICS_KINDS, METRICS_OBJECT, METRICS_PIECES, OFFICE, ORB, ROOM, SERVER_ROOM, blockedTiles, isMetricsPiece, podFacing, layoutOn, type MetricsKind } from '../../shared/room-layout.ts';
 import { FESTIVALS, easterSunday, festivalDay, festivalOn } from '../../shared/festivals.ts';
 import { outfitFor } from './outfits.ts';
@@ -1261,5 +1262,33 @@ describe('the frost behind the glass panes', () => {
     const snow = shown.map((level, index) => (index % 4 === 3 ? level : level + (index % 2 ? 3 : -3)));
     assert.equal(frostChanged(shown, snow), false, 'the snow falling over the sky');
     assert.equal(frostChanged(shown, frame(160, 90, 108)), true, 'the light of the hour changed');
+  });
+});
+
+describe('the sessions of a team', () => {
+  const tag = (runId: string, member: string) => ({ team: { runId, teamId: `team-${runId}`, name: 'Mobile', member } });
+  const sessions = [
+    session('solo', 'work'),
+    session('agent', 'work', { createdAt: 1, ...tag('run1', 'm1') }),
+    session('lead', 'wait', { createdAt: 2, ...tag('run1', 'lead') }),
+    session('gone', 'closed', { createdAt: 3, ...tag('run1', 'm2') }),
+    session('other', 'work', tag('run2', 'lead')),
+  ];
+
+  it('seats only the lead of a team in the office, and keeps its agents out of the office and the break room', () => {
+    assert.deepEqual(roomSessions(sessions, {}, 'office').flat().map(({ id }) => id).sort(), ['lead', 'other', 'solo']);
+    assert.deepEqual(roomSessions(sessions, {}, 'lounge').flat().map(({ id }) => id), []);
+    assert.deepEqual(stateGroups(sessions, {}, 'office').flat().map(({ id }) => id).sort(), ['agent', 'lead', 'other', 'solo'], 'the lists by state still count them');
+  });
+
+  it('shows the agents of a run on its lead, and the lead works while one of them does', () => {
+    const lead = planRoom(sessions, {}, NOBODY, SEAT_COUNT).people.find(({ id }) => id === 'lead')!;
+    assert.deepEqual(lead.agents.map(({ id }) => id), ['agent']);
+    assert.equal(lead.status, 'working');
+    const asking = planRoom([...sessions.slice(0, 1), { ...sessions[1]!, state: 'perm' as const }, ...sessions.slice(2)], {}, NOBODY, SEAT_COUNT).people.find(({ id }) => id === 'lead')!;
+    assert.equal(asking.status, 'permission');
+    const run = { id: 'run1', members: [{ step: 'ready' }] } as unknown as TeamRun;
+    const waiting = planRoom(sessions, {}, NOBODY, SEAT_COUNT, 'office', new Set(), [], [run]).people.find(({ id }) => id === 'lead')!;
+    assert.equal(waiting.status, 'question', 'an agent waiting for the go of the user');
   });
 });

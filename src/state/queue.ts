@@ -54,7 +54,10 @@ export function otherSessions(sessions: readonly SessionInfo[], seen: SeenSequen
   };
 }
 
+export const concernsUser = ({ session, kind }: AttentionItem) => !(kind === 'finished' && session.team && session.team.member !== 'lead');
+
 /** Sessions that just started needing the user (for browser notifications). */
+
 export function newlyWaiting(before: Readonly<Record<string, SessionInfo>>, after: readonly SessionInfo[], seen: SeenSequences = {}): AttentionItem[] {
   return attentionQueue(after, seen).filter(({ session, kind }) => {
     const previous = before[session.id];

@@ -8,6 +8,8 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/p
 import os from 'node:os';
 import path from 'node:path';
 import { ACCOUNT_ID, DEFAULT_PERMISSION_MODE, EFFORTS, MAIN_ACCOUNT, isPermissionMode, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type TuneChange } from '../shared/protocol.ts';
+import { LEAD, MEMBER_ID, TEAM_ID, type TeamTag } from '../shared/teams.ts';
+import { AGENT_ID } from '../shared/agents.ts';
 import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, RUN_ENDS, TRIGGER_ID, type TriggerRestrict, type TriggerTag } from '../shared/triggers.ts';
 import { ATTACHMENT_PATTERN, attachmentsFolder, bundlePage, copyAttachment, namedInLogs, saveAttachment, sweepAttachments } from './attachments.ts';
 import { sweepUploads, UPLOAD_PATTERN, uploadPath, uploadsFolder } from './uploads.ts';
@@ -82,6 +84,8 @@ export interface SessionManagerDeps {
   /** a session now waits for the user (see Session's deps) */
   onAttention?: SessionDeps['onAttention'];
   onSubagentLeft?: (sessionId: string, type: string) => void;
+  /** a turn ended (after the manager's own work on it) */
+  onTurnEnd?: (sessionId: string, how: TurnEnd) => void;
   /** the session's worktree is about to be removed, its safety checks passed: whatever runs in it (a terminal) must go first */
   beforeWorktreeRemoval?: (sessionId: string) => void;
   /** the user's first name and their note for every agent */
@@ -826,7 +830,7 @@ export class SessionManager {
    * A new session. `started`: what only the server sets, for a session a trigger starts (server/triggers.ts): the
    * trigger it comes from, the role it runs as, and Remote Control turned on whatever the settings say.
    */
-  async create(options: SessionOptions, started: { trigger?: TriggerTag; role?: string; allowedTools?: string[]; restrict?: TriggerRestrict; remote?: boolean; caps?: { cost: number; minutes: number }; accountsBrowser?: AccountsBrowser; spawned?: boolean } = {}): Promise<SessionInfo> {
+  async create(options: SessionOptions, started: { trigger?: TriggerTag; team?: TeamTag; role?: string; allowedTools?: string[]; restrict?: TriggerRestrict; remote?: boolean; caps?: { cost: number; minutes: number }; accountsBrowser?: AccountsBrowser; spawned?: boolean } = {}): Promise<SessionInfo> {
     if (this.stopping) throw new Error(st.sessions.stoppingNoCreate);
     if (!this.deps.spawnProcess) throw new Error(st.sessions.claudeMissing);
     const cwd = resolveAllowedDirectory(options.cwd, this.roots());
@@ -862,6 +866,7 @@ export class SessionManager {
     info.project = projectOf(cwd);
     if (started.spawned) info.spawned = true;
     if (started.trigger) info.trigger = started.trigger;
+    if (started.team) info.team = started.team;
     if (started.role) info.role = started.role;
     if (started.allowedTools?.length) info.allowedTools = [...started.allowedTools];
     if (started.restrict && isRestricted(started.restrict)) info.restrict = started.restrict;
@@ -1052,6 +1057,7 @@ export class SessionManager {
 
   /** A turn of an isolated session is over: the merge it was asked for is checked and done, or its branch looked at again. */
   private onTurnEnd(id: string, how: TurnEnd) {
+    this.deps.onTurnEnd?.(id, how);
     if (how === 'done') this.idleCompactPaused = false;
     if (this.switchingBrowsers.has(id)) this.switchBrowsers(id);
     this.fallBack(id);
@@ -1429,6 +1435,7 @@ export class SessionManager {
   /** the pull requests linked to a session (server/forges.ts); nothing for a session gone meanwhile */
   setPullRequests(id: string, links: readonly PullRequestLink[]) { this.sessions.get(id)?.setPullRequests(links); }
   rest(id: string) { return this.session(id).rest(); }
+  release(id: string) { this.sessions.get(id)?.release(st.sessions.stopped.idle); }
   remoteControl(id: string, enabled: boolean) { return this.session(id).setRemote(enabled); }
   inspect(id: string, view: InspectView) { return this.session(id).inspect(view); }
   shell(id: string, command: string) { return this.session(id).shell(command); }
@@ -1604,6 +1611,7 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     toldSecrets: raw.toldSecrets === true || undefined,
     toldWorkers: raw.toldWorkers === true || undefined,
     trigger: parseTriggerTag(raw.trigger),
+    team: parseTeamTag(raw.team),
     runEnd: RUN_ENDS.find((end) => end === raw.runEnd),
     role: ROLE_NAME.test(asString(raw.role)) ? asString(raw.role) : undefined,
     allowedTools: parseAllowRules(raw.allowedTools)?.length ? parseAllowRules(raw.allowedTools)! : undefined,
@@ -1639,6 +1647,15 @@ function parseTriggerTag(raw: unknown): TriggerTag | undefined {
   if (!isJson(raw) || !TRIGGER_ID.test(asString(raw.id))) return undefined;
   const role = asString(raw.role);
   return { id: asString(raw.id), name: asString(raw.name).slice(0, 60), ...(ROLE_NAME.test(role) ? { role } : {}) };
+}
+
+function parseTeamTag(raw: unknown): TeamTag | undefined {
+  if (!isJson(raw) || !TEAM_ID.test(asString(raw.runId)) || !TEAM_ID.test(asString(raw.teamId))) return undefined;
+  const member = asString(raw.member);
+  if (member !== LEAD && !MEMBER_ID.test(member)) return undefined;
+  const agent = asString(raw.agent);
+  const copy = asNumber(raw.copy);
+  return { runId: asString(raw.runId), teamId: asString(raw.teamId), name: asString(raw.name).slice(0, 60), member, ...(AGENT_ID.test(agent) ? { agent } : {}), ...(copy && copy > 0 ? { copy: Math.min(99, Math.floor(copy)) } : {}) };
 }
 
 const MERGE_PROBLEMS: ReadonlySet<string> = new Set(['dirty', 'behind', 'overlap', 'elsewhere', 'git', 'stopped']);

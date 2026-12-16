@@ -59,7 +59,6 @@ function paintLightBox(p: Painter) {
 }
 
 export const TOKYO_FURNITURE: Partial<Record<PieceKind, Design>> = {
-  // black lacquer on two side panels and a drawer, a neon tube under the front edge; a dark laptop, a cup of noodles, a can
   desk: { height: 22, paint(p, piece) {
     const neon = deskNeon(piece.x);
     for (const x of [0.05, 1.83]) p.box(x, 0.1, 0.12, 0.8, 0, 9, T.lacquer);

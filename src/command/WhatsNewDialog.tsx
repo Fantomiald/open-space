@@ -3,7 +3,7 @@ import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useSessions } from '../state/sessions.ts';
 import { releaseToShow, type Release } from '../state/whats-new.ts';
-import { CloseIcon, ColumnsIcon, CrewIcon, ExternalLinkIcon, KeyIcon, LinkIcon, SparklesIcon } from './Icons.tsx';
+import { AlertIcon, CloseIcon, DeskIcon, ExternalLinkIcon, ItsMeIcon, PauseIcon, SparklesIcon, WorkflowIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
 import { type Art, ShowcaseArt } from './ShowcaseArt.tsx';
@@ -13,16 +13,16 @@ import { SLIDES, Tour } from './Tour.tsx';
 export const SEEN_KEY = 'whats-new';
 export const markNewsSeen = () => writePreference(SEEN_KEY, __APP_VERSION__);
 
-type Action = 'automata' | 'mods' | 'settings' | 'tour' | 'dashboards' | 'keys' | 'accounts' | 'devices' | 'shortcuts' | 'look';
+type Action = 'automata' | 'mods' | 'settings' | 'tour' | 'dashboards' | 'keys' | 'accounts' | 'devices' | 'shortcuts' | 'look' | 'pipelines';
 interface Item { id: string; icon: ComponentType; action?: Action }
 
 /** Each release's drawing and its points, in the order told; their words are in i18n (`showcase.whatsNew.releases`). */
 const LOOKS: Record<Release, { art: Art; items: readonly Item[] }> = {
-  '1.46': {
-    art: 'browser',
+  '1.48': {
+    art: 'halt',
     items: [
-      { id: 'pages', icon: ColumnsIcon }, { id: 'auto', icon: LinkIcon },
-      { id: 'accounts', icon: CrewIcon, action: 'accounts' }, { id: 'signin', icon: KeyIcon },
+      { id: 'blocked', icon: AlertIcon }, { id: 'stop', icon: PauseIcon }, { id: 'account', icon: ItsMeIcon, action: 'pipelines' },
+      { id: 'office', icon: DeskIcon }, { id: 'launch', icon: WorkflowIcon, action: 'pipelines' },
     ],
   },
 };
@@ -38,6 +38,7 @@ function act(action: Action) {
   else if (action === 'devices') store.openSettings(true, 'devices');
   else if (action === 'shortcuts') store.openSettings(true, 'shortcuts');
   else if (action === 'look') store.openSettings(true, 'office', 'windowStyle');
+  else if (action === 'pipelines') store.openTeams(true);
   else store.openSettings(true, 'sessions', 'autoTag');
 }
 

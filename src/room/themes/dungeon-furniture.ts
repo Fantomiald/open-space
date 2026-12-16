@@ -92,7 +92,6 @@ function questBoard(p: Painter) {
 }
 
 export const DUNGEON_FURNITURE: Partial<Record<PieceKind, Design>> = {
-  // an oak table: thick legs, a stretcher, a chest underneath; a grimoire on its rest, a candle, ink and a scroll
   desk: { height: 24, paint(p, piece) {
     for (const [x, y] of [[0.04, 0.06], [1.78, 0.06], [0.04, 0.76], [1.78, 0.76]]) p.box(x, y, 0.18, 0.18, 0, 8, D.oakDark);
     p.box(0.2, 0.44, 1.6, 0.08, 2, 1.5, D.oakDark);

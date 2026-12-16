@@ -8,7 +8,8 @@ import { t } from '../i18n/index.ts';
 import { folderName, formatAgo, homeRelative } from '../lib/format.ts';
 import { isStale, projectChoices, sortKeys } from '../state/keys.ts';
 import { useSessions } from '../state/sessions.ts';
-import { AlertIcon, CloseIcon, LockIcon, PencilIcon, PlusIcon } from './Icons.tsx';
+import { AlertIcon, CloseIcon, KeyIcon, LockIcon, PencilIcon, PlusIcon } from './Icons.tsx';
+import { EmptyCard } from './PrefsRow.tsx';
 import { SecretRows } from './SecretPrompt.tsx';
 
 const MAX_PROJECTS_NAMED = 3;
@@ -24,9 +25,11 @@ export function KeysPanel() {
   const shown = sortKeys(keys);
   return (
     <section className="cp-prefs__group cp-keys" aria-label={t.settings.prefs.sections.keys}>
-      <div className="cp-keys__tools">
-        {storage !== 'memory' && !editing && <button type="button" className="cp-button" data-variant="primary" data-size="small" onClick={() => setEditing({ kind: 'add' })}><PlusIcon />{words.add}</button>}
-      </div>
+      {shown.length > 0 && storage !== 'memory' && !editing && (
+        <div className="cp-keys__tools">
+          <button type="button" className="cp-button" data-size="small" onClick={() => setEditing({ kind: 'add' })}><PlusIcon />{words.add}</button>
+        </div>
+      )}
       {unreachable && <p className="cp-keys__warning" role="status"><AlertIcon />{words.unreachable}</p>}
       {editing && <KeyForm editing={editing} here={here} done={() => setEditing(null)} />}
       {shown.length ? (
@@ -39,7 +42,11 @@ export function KeysPanel() {
           </table>
         </div>
       ) : (
-        storage !== 'memory' && <p className="cp-prefs__empty">{words.empty}</p>
+        !editing && (
+          <EmptyCard icon={<KeyIcon />} text={storage === 'memory' ? words.emptyMemory : words.empty}>
+            {storage !== 'memory' && <button type="button" className="cp-button" onClick={() => setEditing({ kind: 'add' })}><PlusIcon />{words.add}</button>}
+          </EmptyCard>
+        )
       )}
       <p className="cp-keys__storage" data-storage={storage}><LockIcon />{words.storage[storage]}</p>
     </section>

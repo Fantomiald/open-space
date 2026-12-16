@@ -54,7 +54,7 @@ export function FolderPicker({ directories, value, placeholder, onChange, field 
         ref={input} title={value || placeholder}
         aria-label={t.composer.folderPicker.label} role="combobox" aria-expanded={shown} aria-controls="folder-picker" aria-autocomplete="list" autoComplete="off" spellCheck={false}
         aria-activedescendant={shown && active >= 0 ? `folder-option-${active}` : undefined}
-        value={focused || field ? value : folderName(value)} placeholder={focused || field ? placeholder : folderName(placeholder)}
+        value={focused ? value : field ? homeRelative(value) : folderName(value)} placeholder={focused || field ? placeholder : folderName(placeholder)}
         onFocus={() => { setFocused(true); setOpen(true); requestAnimationFrame(() => { if (document.activeElement === input.current) input.current?.select(); }); }} onBlur={() => { setFocused(false); close(); }} onKeyDown={onKeyDown}
         onChange={(e) => { onChange(e.target.value); setTyped(true); setOpen(true); setActive(-1); }}
       />
