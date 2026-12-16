@@ -5,6 +5,7 @@ import { findMentions } from './mentions.ts';
 import type { Language } from './i18n.ts';
 import type { Look } from './look.ts';
 import { EFFORTS, isPermissionMode, type Effort, type PermissionMode } from './protocol.ts';
+import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, type TriggerRestrict } from './triggers.ts';
 
 export const MAX_TEAMS = 30;
 export const MAX_MEMBERS = 12;
@@ -44,6 +45,14 @@ export interface TeamMember {
   afterAny?: boolean;
   afterYou: boolean;
   spot?: TeamSpot;
+  /** a Claude Code role (.claude/agents/<role>.md), run with --agent, as a trigger's */
+  role?: string;
+  /** its own project folder, for a member on another provider or repository; absent: the team's */
+  cwd?: string;
+  /** permission rules it uses without asking, as a trigger's allowedTools: set from the page or the external program, never by a session */
+  allowedTools?: string[];
+  /** what it starts without, as a trigger's */
+  restrict?: TriggerRestrict;
 }
 
 export interface TeamInput {
@@ -71,9 +80,13 @@ export interface TeamRunMember {
   sessionId?: string;
   approved?: boolean;
   error?: string;
+  /** how many times it was sent back to work (MAX_SEND_BACKS) */
+  sentBack?: number;
+  /** who sent it back (LEAD or a member id): their work comes back to them once it is done again */
+  returnTo?: string;
 }
 
-export const POST_KINDS = ['user', 'say', 'message', 'unlock', 'waits', 'go', 'done', 'failed', 'interrupted', 'resumed', 'reopened'] as const;
+export const POST_KINDS = ['user', 'say', 'message', 'unlock', 'waits', 'go', 'done', 'failed', 'interrupted', 'resumed', 'reopened', 'sentBack', 'returned', 'declined'] as const;
 export type PostKind = (typeof POST_KINDS)[number];
 
 export interface TeamPost {
@@ -91,6 +104,11 @@ export const KEPT_POSTS = 300;
 export const KEPT_ENDED_POSTS = 100;
 export const MAX_POST = 6000;
 export const MAX_CHATTER = 30;
+/** How many times one member can be sent back to work in a run, apart from the room's chatter: a loop between two stops there. */
+export const MAX_SEND_BACKS = 10;
+
+/** A launch's own model and effort for the lead or a member (by first name), over the team's: the run's copy changes, never the team. */
+export interface LaunchChoice { name: string; model?: string; effort?: Effort | '' }
 
 export interface TeamRunAgent {
   role: string;
@@ -147,7 +165,7 @@ export interface TeamsState {
 
 export const NO_TEAMS: TeamsState = { teams: [], runs: [] };
 
-export type TeamError = 'invalid' | 'name' | 'folder' | 'lead' | 'member' | 'after' | 'cycle' | 'model' | 'effort' | 'mode' | 'command' | 'tooMany' | 'unknown';
+export type TeamError = 'invalid' | 'name' | 'folder' | 'lead' | 'member' | 'after' | 'cycle' | 'model' | 'effort' | 'mode' | 'command' | 'tooMany' | 'unknown' | 'role' | 'rules' | 'restrict';
 
 export const DEFAULT_LEAD: TeamLead = { name: '', prompt: '', model: '', effort: '' };
 export const DEFAULT_TEAM: TeamInput = { name: '', note: '', cwd: '', permissionMode: 'auto', lead: DEFAULT_LEAD, members: [] };
@@ -187,6 +205,8 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
     const id = MEMBER_ID.test(given) && !members.some((member) => member.id === given) ? given : newMemberId(members.map((member) => member.id));
     const command = textOf(entry.command, 100).replace(/^\//, '');
     if (command && !COMMAND.test(command)) return { error: 'command' };
+    const run = runSettingsOf(entry);
+    if ('error' in run) return run;
     const member: TeamMember = {
       id, name: textOf(entry.name, 40), job: textOf(entry.job, 60), command,
       prompt: typeof entry.prompt === 'string' ? entry.prompt.slice(0, MAX_TEAM_PROMPT) : '',
@@ -195,6 +215,7 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
       afterYou: entry.afterYou === true,
       ...(entry.afterAny === true ? { afterAny: true } : {}),
       ...(textOf(entry.agent, 40) ? { agent: textOf(entry.agent, 40) } : {}),
+      ...run.settings,
     };
     const spot = spotOf(entry.spot);
     if (spot) member.spot = spot;
@@ -218,6 +239,18 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
   if (!lead.name) return { error: 'lead' };
   if (lead.model && !MODEL_NAME.test(lead.model)) return { error: 'model' };
   return { input };
+}
+
+/** A member's own run settings, as a trigger's; each left out when empty. */
+function runSettingsOf(entry: Record<string, unknown>): { settings: Pick<TeamMember, 'role' | 'cwd' | 'allowedTools' | 'restrict'> } | { error: TeamError } {
+  const role = textOf(entry.role, 64);
+  if (role && !ROLE_NAME.test(role)) return { error: 'role' };
+  const allowedTools = entry.allowedTools === undefined ? [] : parseAllowRules(entry.allowedTools);
+  if (!allowedTools) return { error: 'rules' };
+  const restrict = entry.restrict === undefined ? undefined : parseRestrict(entry.restrict);
+  if (typeof restrict === 'string') return { error: 'restrict' };
+  const cwd = textOf(entry.cwd, 1000);
+  return { settings: { ...(role ? { role } : {}), ...(cwd ? { cwd } : {}), ...(allowedTools.length ? { allowedTools } : {}), ...(restrict && isRestricted(restrict) ? { restrict } : {}) } };
 }
 
 function hasCycle(members: readonly TeamMember[]): boolean {
@@ -257,6 +290,7 @@ export function nextSteps(team: Pick<Team, 'members'>, members: readonly TeamRun
 export const runIsLive = (run: TeamRun) => !run.ended;
 
 export const MEMBER_ENDS: readonly MemberStep[] = ['done', 'failed'];
+export const canSendBack = (member: TeamRunMember) => MEMBER_ENDS.includes(member.step) && (member.sentBack ?? 0) < MAX_SEND_BACKS;
 export const canRelaunch = (member: TeamRunMember) => !!member.sessionId && (member.step === 'interrupted' || member.step === 'failed');
 
 export function agentCopy(members: readonly Pick<TeamMember, 'name' | 'agent'>[], name: string): number {

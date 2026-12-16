@@ -463,3 +463,104 @@ describe('teams', () => {
     assert.equal(unsigned('Note: rien à signaler', 'Zoé'), 'Note: rien à signaler');
   });
 });
+
+describe('team members run like triggers', () => {
+  it('starts a member with its own folder, Claude Code role, rules and restrictions, the lead in the team\'s folder', async () => {
+    const restrict = { plugins: ['*'], mcpServers: [], claudeMd: [], skills: [], autoMemoryOff: false };
+    const { started, team } = await launched({ members: [member('m1', 'Zoé', { cwd: '/work/other-provider', role: 'reviewer', allowedTools: ['Bash(gh pr view *)'], restrict }), member('m2', 'Malo')] });
+    assert.deepEqual(team.members[0], member('m1', 'Zoé', { cwd: '/work/other-provider', role: 'reviewer', allowedTools: ['Bash(gh pr view *)'], restrict }));
+    assert.equal(started[0].cwd, '/work/app');
+    assert.deepEqual([started[1].cwd, started[1].role, started[1].allowedTools, started[1].restrict], ['/work/other-provider', 'reviewer', ['Bash(gh pr view *)'], restrict]);
+    assert.deepEqual([started[2].cwd, started[2].role, started[2].allowedTools, started[2].restrict], ['/work/app', undefined, undefined, undefined]);
+  });
+
+  it('refuses a member folder outside the allowed ones, a bad role, a bad rule; drops a folder that is the team\'s', async () => {
+    const { teams } = setup();
+    assert.deepEqual(await teams.save(undefined, input({ members: [member('m1', 'Zoé', { cwd: '/elsewhere' })] })), { error: 'folder' });
+    assert.deepEqual(parseTeamInput(input({ members: [member('m1', 'Zoé', { role: '../x' })] })), { error: 'role' });
+    assert.deepEqual(parseTeamInput(input({ members: [member('m1', 'Zoé', { allowedTools: ['rm -rf /'] })] })), { error: 'rules' });
+    const saved = await teams.save(undefined, input({ members: [member('m1', 'Zoé', { cwd: '/work/app' })] }));
+    assert.ok('team' in saved);
+    assert.equal(saved.team.members[0].cwd, undefined);
+  });
+
+  it('launches with this run\'s own model and effort for some, by first name, without changing the team', async () => {
+    const { teams } = setup();
+    const saved = await teams.save(undefined, input());
+    assert.ok('team' in saved);
+    const run = await teams.launch(saved.team.id, 'Ship it', [{ name: 'malo', model: 'sonnet', effort: 'low' }, { name: 'Nora', model: 'opus' }]);
+    assert.ok('teamId' in run);
+    assert.deepEqual([run.crew!.members[1].model, run.crew!.members[1].effort, run.crew!.lead.model], ['sonnet', 'low', 'opus']);
+    assert.equal(teams.get(saved.team.id)!.members[1].model, '');
+    const unknown = await teams.launch(saved.team.id, 'Ship it', [{ name: 'Nobody', model: 'sonnet' }]);
+    assert.ok('error' in unknown && !('teamId' in unknown));
+  });
+});
+
+describe('sending a member back', () => {
+  it('sends a done member back with a note, apart from the room\'s cap, and gives the work back to the sender once done', async () => {
+    const { teams, run, sent, said, started } = await launched();
+    const [, zoe, malo] = ['s1', 's2', 's3'];
+    said.set(malo, 'API deployed');
+    await teams.turnEnded(malo, 'done');
+    const leo = 's4';
+    assert.equal(started.at(-1)?.name, 'Léo');
+    // Léo, reviewing, finds a defect and sends Malo back
+    assert.deepEqual(await teams.sendBack(run.id, 'm2', 'The login route returns 500', 'm3'), { ok: true });
+    const malo2 = teams.run(run.id)!.members[1];
+    assert.deepEqual([malo2.step, malo2.sentBack, malo2.returnTo], ['started', 1, 'm3']);
+    assert.match(sent.at(-1)!.text, /Léo[\s\S]*The login route returns 500/);
+    assert.equal(sent.at(-1)!.sessionId, malo);
+    said.set(leo, 'Found a 500 on login');
+    await teams.turnEnded(leo, 'done');
+    said.set(malo, 'Fixed the login route');
+    await teams.turnEnded(malo, 'done');
+    // Léo takes the work back, in its own session
+    const back = teams.run(run.id)!;
+    assert.equal(back.members[2].step, 'started');
+    assert.equal(sent.at(-1)!.sessionId, leo);
+    assert.match(sent.at(-1)!.text, /Fixed the login route/);
+    assert.ok(back.feed!.some((post) => post.kind === 'sentBack' && post.from === 'm3' && post.text === 'The login route returns 500'));
+    assert.ok(back.feed!.some((post) => post.kind === 'returned' && post.from === 'm2'));
+    assert.equal(back.chatter ?? 0, 0, 'not counted in the room\'s messages');
+    void zoe;
+  });
+
+  it('refuses one not done, oneself, and past MAX_SEND_BACKS; starts a member again when its session is gone', async () => {
+    const { teams, run, said, states, started } = await launched();
+    const malo = 's3';
+    assert.deepEqual(await teams.sendBack(run.id, 'm2', 'again', 'm1'), { error: 'notDone' });
+    said.set(malo, 'done');
+    await teams.turnEnded(malo, 'done');
+    assert.deepEqual(await teams.sendBack(run.id, 'm2', 'again', 'm2'), { error: 'self' });
+    states.delete(malo);
+    const before = started.length;
+    assert.deepEqual(await teams.sendBack(run.id, 'm2', 'Rework the cache', undefined), { ok: true });
+    assert.equal(started.length, before + 1);
+    assert.match(started.at(-1)!.prompt, /Rework the cache/);
+    for (let count = 1; count < 10; count++) {
+      await teams.turnEnded(teams.run(run.id)!.members[1].sessionId!, 'done');
+      assert.deepEqual(await teams.sendBack(run.id, 'm2', `round ${count}`), { ok: true });
+    }
+    await teams.turnEnded(teams.run(run.id)!.members[1].sessionId!, 'done');
+    assert.deepEqual(await teams.sendBack(run.id, 'm2', 'once more'), { error: 'tooMany' });
+  });
+});
+
+describe('the user\'s go with their words', () => {
+  it('keeps the words of a go and gives them to the member; a no keeps it waiting and tells the lead', async () => {
+    const { teams, run, said, sent, started } = await launched();
+    const zoe = 's2';
+    said.set(zoe, 'Mockups ready');
+    await teams.turnEnded(zoe, 'done');
+    assert.equal(teams.run(run.id)!.members[3].step, 'ready');
+    assert.equal(await teams.decline(run.id, 'm4', 'not before the review'), true);
+    assert.equal(teams.run(run.id)!.members[3].step, 'ready');
+    assert.match(sent.at(-1)!.text, /Julien[\s\S]*Lina[\s\S]*not before the review/);
+    assert.equal(sent.at(-1)!.sessionId, 's1');
+    assert.equal(await teams.approve(run.id, 'm4', 'ok, ship the mockups only'), true);
+    assert.equal(started.at(-1)?.name, 'Lina');
+    assert.match(started.at(-1)!.prompt, /ok, ship the mockups only/);
+    assert.ok(teams.run(run.id)!.feed!.some((post) => post.kind === 'go' && post.text === 'ok, ship the mockups only'));
+  });
+});

@@ -2,6 +2,8 @@ import { BaseEdge, type Connection, type Edge, type FinalConnectionState, type E
 import { type CSSProperties, createContext, type ReactNode, type RefObject, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { LibraryAgent } from '../../shared/agents.ts';
 import { canRelaunch, LEAD, type TeamInput, type TeamMember, type TeamRun } from '../../shared/teams.ts';
+import { NO_RESTRICT, type TriggerRestrict } from '../../shared/triggers.ts';
+import { LinesField } from './AutomataDialog.tsx';
 import { t } from '../i18n/index.ts';
 import { models } from '../state/labels.ts';
 import { useSessions } from '../state/sessions.ts';
@@ -165,6 +167,25 @@ function duplicated(team: TeamInput, source: TeamMember) {
 
 const jobOf = (member: TeamMember, agents: readonly LibraryAgent[]) => agentOf(agents, member.agent)?.role || member.job;
 
+/** A member's own run settings, as a trigger's: its Claude Code role, its folder, its rules and what it starts without. */
+function RunSettings({ member, teamFolder, edit }: { member: TeamMember; teamFolder: string; edit: (changes: Partial<TeamMember>) => void }) {
+  const words = t.teams.flow;
+  const fields = t.automata.triggers.fields;
+  const restrict = member.restrict ?? NO_RESTRICT;
+  const off = (next: Partial<TriggerRestrict>) => edit({ restrict: { ...restrict, ...next } });
+  return (
+    <details className="cp-flow__more" open={!!(member.role || member.cwd || member.allowedTools?.length || member.restrict)}>
+      <summary>{words.runSettings}</summary>
+      <label><span>{fields.role}</span><input value={member.role ?? ''} maxLength={64} placeholder="reviewer" spellCheck={false} onChange={(e) => edit({ role: e.target.value.trim() || undefined })} /></label>
+      <label><span>{words.folder}</span><input value={member.cwd ?? ''} placeholder={teamFolder} spellCheck={false} onChange={(e) => edit({ cwd: e.target.value.trim() || undefined })} /></label>
+      <div className="cp-flow__field"><span>{fields.rules}</span><LinesField value={member.allowedTools ?? []} label={fields.rules} placeholder={fields.rulesPlaceholder} onChange={(rules) => edit({ allowedTools: rules.length ? rules : undefined })} /></div>
+      <div className="cp-flow__field"><span>{fields.pluginsOff}</span><LinesField value={restrict.plugins} label={fields.pluginsOff} placeholder="*" onChange={(plugins) => off({ plugins })} /></div>
+      <div className="cp-flow__field"><span>{fields.serversOff}</span><LinesField value={restrict.mcpServers} label={fields.serversOff} placeholder="github" onChange={(mcpServers) => off({ mcpServers })} /></div>
+      <div className="cp-flow__field"><span>{fields.skillsOff}</span><LinesField value={restrict.skills} label={fields.skillsOff} placeholder="deploy" onChange={(skills) => off({ skills })} /></div>
+    </details>
+  );
+}
+
 function commandHint(member: TeamMember, agents: readonly LibraryAgent[]) {
   const agent = agentOf(agents, member.agent);
   const skill = agent?.skills[0];
@@ -324,6 +345,7 @@ function Inspector() {
           <label><span>{words.agentPrompt}</span><textarea rows={5} value={member.prompt} placeholder={words.agentPromptPlaceholder} onChange={(e) => edit({ prompt: e.target.value })} /></label>
           <label><span>{words.agentCommand}</span><input value={member.command} maxLength={100} placeholder={commandHint(member, agents)} spellCheck={false} onChange={(e) => edit({ command: e.target.value.replace(/^\//, '') })} /></label>
           <div className="cp-flow__field"><span>{words.model}</span><ModelSelect value={member.model} onChange={(model) => edit({ model })} empty={chosen ? words.flow.modelOf(chosen.name) : undefined} /></div>
+          <RunSettings member={member} teamFolder={draft.cwd} edit={edit} />
           <fieldset className="cp-flow__starts">
             <legend>{words.flow.startsWhen}</legend>
             {member.after.length === 0
