@@ -18,7 +18,9 @@ export interface HandoffOptions { since: number | null; from: Provider; to: Prov
  * text, its main agent's words and actions but none of its sub-agents', framed so it goes on from there.
  */
 export function handoffText(events: readonly LoggedEvent[], options: HandoffOptions): string {
-  const lines = events.filter((logged) => options.since === null || logged.seq > options.since).flatMap((logged) => lineOf(logged, options.from));
+  const shown = events.filter((logged) => options.since === null || logged.seq > options.since);
+  const lastAsk = shown.findLast((logged) => logged.ev.k === 'start' && !logged.ev.handoff);
+  const lines = shown.flatMap((logged) => lineOf(logged, options.from, logged === lastAsk));
   if (!lines.length) return '';
   const head = options.since === null ? st.handoff.fresh(PROVIDER_LABEL[options.from]) : st.handoff.since(PROVIDER_LABEL[options.from]);
   const foot = options.since === null ? st.handoff.goOn : st.handoff.goOnSince;
@@ -30,8 +32,8 @@ export function handoffText(events: readonly LoggedEvent[], options: HandoffOpti
   return `${head}\n\n${kept.join('\n')}\n\n${foot}`;
 }
 
-function lineOf({ ev }: LoggedEvent, from: Provider): string[] {
-  if (ev.k === 'start') return ev.handoff ? [] : [`${st.handoff.user} : ${clip(ev.text)}`];
+function lineOf({ ev }: LoggedEvent, from: Provider, whole: boolean): string[] {
+  if (ev.k === 'start') return ev.handoff ? [] : [`${st.handoff.user} : ${whole ? ev.text.trim() : clip(ev.text)}`];
   if ((ev.k === 'say' || ev.k === 'report') && ev.who === 'chef') return [`${PROVIDER_LABEL[ev.provider ?? from]} : ${clip(ev.text)}`];
   if (ev.k === 'peer' && !ev.subagent) return [`${ev.from} : ${clip(ev.text)}`];
   if (ev.k === 'act' && ev.who === 'chef' && ev.tool === 'Bash') return [`  (${st.handoff.ran(clip(ev.detail))})`];

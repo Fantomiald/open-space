@@ -1283,7 +1283,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'sendNow': sessions.sendNow(message.sessionId); break;
     case 'resumeNow': sessions.resumeNow(message.sessionId); break;
     case 'limitAnswer': sessions.limitAnswer(message.questionId, message.choice); break;
-    case 'switchProvider': sessions.switchProvider(message.sessionId, message.to, 'limit'); break;
+    case 'switchProvider': sessions.switchByHand(message.sessionId, message.to); break;
     case 'aside': sessions.aside(message.sessionId, message.question, message.follow); break;
     case 'asideClose': sessions.closeAside(message.sessionId); break;
     case 'preferences': await applyPreferences(message.preferences); break;

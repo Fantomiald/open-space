@@ -260,7 +260,10 @@ export class SessionManager {
     const now = this.now();
     for (const session of this.sessions.values()) {
       const until = session.pausedUntil;
-      if (until !== undefined && until + LIMIT_RESUME_DELAY_MS <= now) session.resumeAfterLimit();
+      if (until !== undefined && until + LIMIT_RESUME_DELAY_MS <= now) {
+        session.resumeAfterLimit();
+        this.leaveLimitQuestion(session.snapshot().id);
+      }
       const back = session.snapshot().claudeBackAt;
       if (back !== undefined && back + LIMIT_RESUME_DELAY_MS <= now) this.claudeIsBack(session.snapshot().id);
     }
@@ -278,7 +281,7 @@ export class SessionManager {
     this.limitQuestions.forget(account, 'away');
     if (this.deps.providerFallback?.()) this.switchProvider(id, 'claude', 'limit');
     else {
-      const answered = this.limitQuestions.answered(account, 'back');
+      const answered = this.limitQuestions.answered(account, 'back', this.now());
       if (answered?.answer === 'claude') this.switchProvider(id, 'claude', 'limit');
       else if (answered?.answer === 'stay') session.stayOnProvider();
       else this.limitQuestions.add(account, 'back', id, null);
@@ -301,7 +304,8 @@ export class SessionManager {
       if (to) this.switchProvider(id, to, 'limit');
       return;
     }
-    const answered = this.limitQuestions.answered(account, 'away');
+    this.limitQuestions.forget(account, 'back');
+    const answered = this.limitQuestions.answered(account, 'away', this.now());
     if (answered) {
       if (isWorkerCli(answered.answer) && ready.includes(answered.answer)) this.switchProvider(id, answered.answer, 'limit');
       const onKey = choiceAccount(answered.answer);
@@ -373,7 +377,17 @@ export class SessionManager {
   }
 
   /** The user would not wait for the usage limit to reset: the session resumes now. */
-  resumeNow(id: string) { this.session(id).resumeAfterLimit(); }
+  resumeNow(id: string) {
+    this.session(id).resumeAfterLimit();
+    this.leaveLimitQuestion(id);
+  }
+
+  /** A session no longer stopped by the limit (resumed, or moved by hand) is no longer one the limit's question moves. */
+  private leaveLimitQuestion(id: string) {
+    if (!this.limitQuestions.open().some((question) => question.sessions.includes(id))) return;
+    this.limitQuestions.drop(id);
+    this.limitQuestionsChanged();
+  }
 
   /** When the five-hour window of an account's last usage known resets, in epoch ms, if it is still ahead. */
   private knownReset(account = MAIN_ACCOUNT): number | null {
@@ -489,6 +503,17 @@ export class SessionManager {
       ...launch, ...acp, model, ...(Object.keys(env).length ? { env } : {}), ...(openSpaceMcpUrl ? { openSpaceMcpUrl } : {}),
       systemPrompt: acpIdentityPrompt(launch.name, acp.provider, launch.user, launch.note, !!openSpaceMcpUrl),
     }, handlers);
+  }
+
+  /**
+   * The user moved a session from its pause banner or its own bar: only to an agent signed in now, and it leaves the
+   * limit's question, whose later answer must not move it again.
+   */
+  switchByHand(id: string, to: Provider): boolean {
+    if (to !== 'claude' && !(this.deps.agentsReady?.() ?? []).includes(to)) return false;
+    const moved = this.switchProvider(id, to, 'limit');
+    if (moved) this.leaveLimitQuestion(id);
+    return moved;
   }
 
   /** The agents found at start (server/index.ts): from now on a session may run on them. */

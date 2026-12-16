@@ -2844,6 +2844,42 @@ describe('a session handed over to another provider (Codex, Gemini)', () => {
     await manager.shutdown();
   });
 
+  it('a session on an agent is never compacted while idle', async () => {
+    let now = 1_790_000_000_000;
+    const { agents, deps } = withAgents();
+    const { manager, processes } = setup({}, undefined, () => now, undefined, undefined, deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: id });
+    processes[0].handlers.onMessage({ type: 'assistant', message: { id: 'a', content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 150_000 } } });
+    processes[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'ok', duration_ms: 5 });
+    manager.switchProvider(id, 'codex', 'user');
+    await until(() => agents.length === 1);
+    agents[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'ok', duration_ms: 5 });
+    now += 3_600_000;
+    manager.compactIdle(30);
+    assert.equal(agents.flatMap((agent) => agent.sent).some((text) => text.startsWith('/compact')), false);
+    assert.equal(processes.flatMap((process) => process.sent).some((text) => text.startsWith('/compact')), false);
+    await manager.shutdown();
+  });
+
+  it('a switch waiting for a sub-agent happens once the sub-agent is gone', async () => {
+    const { agents, deps } = withAgents();
+    const { manager, processes } = setup({}, undefined, undefined, undefined, undefined, deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: id });
+    processes[0].handlers.onMessage({ type: 'assistant', message: { id: 'a', content: [{ type: 'tool_use', id: 'task-1', name: 'Agent', input: { subagent_type: 'general-purpose', description: 'look', prompt: 'p', run_in_background: true } }] } });
+    processes[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'working on it', duration_ms: 5 });
+    assert.equal(manager.list().find((each) => each.id === id)?.subagents.length, 1);
+    manager.switchProvider(id, 'codex', 'user');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(agents.length, 0, 'waits for the sub-agent');
+    processes[0].handlers.onMessage({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'task-1', content: 'done' }] } });
+    await until(() => agents.length === 1);
+    await manager.shutdown();
+  });
+
   it('untrusted is refused', async () => {
     const { agents, deps } = withAgents();
     const { manager, find, dataDir } = setup({}, undefined, undefined, undefined, undefined, deps);

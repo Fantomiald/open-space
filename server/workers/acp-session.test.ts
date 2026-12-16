@@ -102,7 +102,7 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     assert.equal(asked.subtype, 'can_use_tool');
     assert.equal(asked.tool_name, 'Bash');
     assert.equal((asked.input as Json).command, 'echo ok > second.txt');
-    run.handle.answerPermission(String(request.request_id), { allow: true, input: asked.input as Record<string, unknown>, updates: [] });
+    run.handle.answerPermission(String(request.request_id), { allow: true, input: asked.input as Record<string, unknown>, updates: [{ type: 'addRules' }] });
     await run.until(() => run.results().length === 2);
     assert.deepEqual(run.answers.map((answer) => (answer.result as Json).outcome), [{ outcome: 'selected', optionId: 'allow_once' }]);
     const mode = run.sent.find((message) => message.method === 'session/set_config_option')?.params as Json;
@@ -150,10 +150,12 @@ describe('a session on an ACP agent (AcpProcess)', () => {
   });
 
   it('failed load starts anew', async () => {
-    const run = start('acp-codex-session-load-missing.jsonl', { conversation: '00000000-0000-4000-8000-000000000000', resume: true });
+    const run = start('acp-codex-session-load-missing.jsonl', { conversation: '00000000-0000-4000-8000-000000000000', resume: true, history: () => 'THE WHOLE THREAD' });
     run.handle.send('Reply with exactly the word pong and nothing else.');
     await run.until(() => run.results().length === 1);
     assert.deepEqual(methods(run.sent).slice(0, 3), ['initialize', 'session/load', 'session/new']);
+    const prompt = run.sent.find((message) => message.method === 'session/prompt')?.params as { prompt: { text?: string }[] };
+    assert.equal(prompt.prompt[0].text, 'THE WHOLE THREAD', 'its conversation lost, the agent gets the whole thread first');
     assert.deepEqual(run.conversations, ['01a27f99-418d-71d1-be8c-561b59c90b4e']);
     assert.equal(run.results()[0].subtype, 'success');
   });
@@ -186,6 +188,8 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     await run.until(() => run.results().length === 1);
     assert.equal(run.results()[0].is_error, true);
     assert.equal(methods(run.sent).includes('session/prompt'), false);
+    await run.until(() => run.exits.length === 1);
+    assert.equal(run.handle.alive, false, 'gone: the next message starts a new process instead of hanging');
   });
 
   it('control is refused', async () => {

@@ -33,6 +33,7 @@ export class LimitQuestions {
   }
 
   add(account: string, direction: LimitQuestion['direction'], sessionId: string, resetsAt: number | null): LimitQuestion {
+    this.questions = this.questions.filter((each) => !(each.account === account && each.direction === direction && each.answer));
     let question = this.questions.find((each) => each.account === account && each.direction === direction && !each.answer);
     if (!question) {
       question = { id: this.newId(), account, direction, resetsAt, sessions: [] };
@@ -49,8 +50,9 @@ export class LimitQuestions {
     return question;
   }
 
-  answered(account: string, direction: LimitQuestion['direction']): LimitQuestion | undefined {
-    return this.questions.find((each) => each.account === account && each.direction === direction && each.answer);
+  /** The answer still holding for this limit: none once the limit it was given for has reset (`now` past its resetsAt). */
+  answered(account: string, direction: LimitQuestion['direction'], now: number): LimitQuestion | undefined {
+    return this.questions.find((each) => each.account === account && each.direction === direction && each.answer && (each.resetsAt === null || now <= each.resetsAt));
   }
 
   /** The limit reset or hit again later: its answer no longer holds. */

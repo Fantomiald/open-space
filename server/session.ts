@@ -388,6 +388,12 @@ export class Session {
     return 'now';
   }
 
+  /** A switch that waited for sub-agents or background work: done once the session is idle and they are gone. */
+  private retrySwitch() {
+    if (!this.pendingSwitch || this.context.state !== 'wait' || this.busy || !this.canHandOver()) return;
+    this.handOver(this.pendingSwitch.to, this.pendingSwitch.reason);
+  }
+
   private canHandOver(): boolean {
     return !this.requests.size && !this.info.subagents.length && !this.info.background && !this.preparing && !this.stopRequest;
   }
@@ -707,7 +713,7 @@ export class Session {
       now: () => this.now(),
     });
     const provider = this.info.provider;
-    const acp = provider ? { acp: { provider, ...(this.info.providerConversations?.[provider] ? { conversation: this.info.providerConversations[provider] } : {}), onConversation: (id: string) => this.onProviderConversation(provider, id) } } : {};
+    const acp = provider ? { acp: { provider, ...(this.info.providerConversations?.[provider] ? { conversation: this.info.providerConversations[provider] } : {}), onConversation: (id: string) => this.onProviderConversation(provider, id), history: () => handoffText(this.deps.log.inMemory, { since: null, from: 'claude', to: provider }) } } : {};
     const handle: ProcessHandle = this.deps.spawnProcess(
       { ...acp, cwd, sessionId: this.conversationId, resume: this.info.resumable, model: this.info.model, ...(this.info.effort ? { effort: this.info.effort } : {}), ...(this.info.ultracode ? { ultracode: true } : {}), ...(this.info.fastMode ? { fastMode: true } : {}), permissionMode: this.info.permissionMode, name: this.info.name, ...this.deps.identity?.(), ...(this.info.untrusted ? { untrusted: true } : {}), ...(this.deps.claudeSettings ? { settings: this.deps.claudeSettings() } : {}), ...(this.deps.promptSuggestions?.() && !this.info.trigger ? { promptSuggestions: true } : {}), ...(this.info.forkOf ? { forkOf: this.info.forkOf } : {}), ...(this.info.worktree ? { worktree: this.info.worktree } : {}), ...(this.info.role ? { agent: this.info.role } : {}), ...(this.info.trigger ? { run: true, runOf: this.info.trigger.name } : {}), ...(this.info.allowedTools?.length ? { allowedTools: this.info.allowedTools } : {}), ...(this.info.restrict ? { restrict: this.info.restrict } : {}), ...(this.deps.hidden?.length ? { hidden: this.deps.hidden } : {}) },
       {
@@ -945,6 +951,7 @@ export class Session {
     // the last one is done: the idle process may now be released
     if (!tasks.length && this.context.state === 'wait') this.armIdleTimer();
     this.publish();
+    if (!tasks.length) this.retrySwitch();
   }
 
   private onSchedule(change: ScheduleChange) {
@@ -1005,6 +1012,7 @@ export class Session {
     if (ev.k === 'files') this.deps.onFiles?.(ev.caption ?? '', ev.files);
     this.record(ev);
     if (ev.k === 'hire' || ev.k === 'leave' || ev.k === 'say') this.publish();
+    if (ev.k === 'leave') this.retrySwitch();
   }
 
   private onRequest(request: ToolRequest) {
@@ -1148,7 +1156,7 @@ export class Session {
    */
   autoCompact(command: string): boolean {
     const idle = this.context.state === 'wait' || (this.info.resting === true && (this.context.state === 'closed' || this.context.state === 'done'));
-    if (!idle || this.busy || this.preparing || this.stopRequest || this.autoCompaction || !this.info.resumable || this.info.queued?.length || this.info.subagents.length || this.info.background) return false;
+    if (!idle || this.info.provider || this.busy || this.preparing || this.stopRequest || this.autoCompaction || !this.info.resumable || this.info.queued?.length || this.info.subagents.length || this.info.background) return false;
     const hadProcess = !!this.process?.alive;
     if (!hadProcess) this.startProcess();
     this.autoCompaction = { resting: this.info.resting === true, hadProcess, compacted: false };
@@ -1242,18 +1250,17 @@ export class Session {
 
   private endTurn(tell: boolean, how: TurnEnd = 'done') {
     this.turnOutput = false;
-    if (this.pendingSwitch && this.canHandOver()) {
-      const { to, reason } = this.pendingSwitch;
-      this.apply({ type: 'turn_result' });
-      this.handOver(to, reason);
-      return;
-    }
     if (this.info.trigger) this.info.runEnd = this.paused ? 'limited' : how === 'failed' ? 'errored' : how === 'done' && this.finishing ? 'succeeded' : 'unfinished';
     // a /compact that ended without compacting (nothing to compact, refused): it is not under way any more
     this.info.compacting = undefined;
     this.apply({ type: 'turn_result' });
     this.info.providerSeen = { ...this.info.providerSeen, [this.info.provider ?? 'claude']: this.deps.log.lastSeq };
     if (this.context.state !== 'wait') return;
+    if (this.pendingSwitch && this.canHandOver()) {
+      this.handOver(this.pendingSwitch.to, this.pendingSwitch.reason);
+      this.deps.onTurnEnd?.(this.snapshot(), how);
+      return;
+    }
     // a turn that went through during the pause (a wake-up of its own): the limit has reset already
     if (how === 'done' && this.paused) {
       this.deps.onTurnEnd?.(this.snapshot(), how);

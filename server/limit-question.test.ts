@@ -30,7 +30,7 @@ describe('the limit questions (one per account and direction)', () => {
     const answered = questions.answer('q1', 'codex');
     assert.deepEqual(answered?.sessions, ['s1']);
     assert.equal(questions.open().length, 0);
-    assert.equal(questions.answered('main', 'away')?.answer, 'codex');
+    assert.equal(questions.answered('main', 'away', RESET - 1)?.answer, 'codex');
     assert.equal(questions.answer('q1', 'gemini'), null, 'answered once');
     assert.equal(questions.answer('nope', 'codex'), null);
   });
@@ -51,8 +51,17 @@ describe('the limit questions (one per account and direction)', () => {
     questions.add('main', 'away', 's1', RESET);
     questions.answer('q1', 'wait');
     questions.forget('main', 'away');
-    assert.equal(questions.answered('main', 'away'), undefined);
+    assert.equal(questions.answered('main', 'away', RESET - 1), undefined);
     assert.equal(questions.add('main', 'away', 's1', RESET + 1).id, 'q2');
+  });
+
+  it('an answer holds only until its limit resets', () => {
+    const questions = new LimitQuestions(() => 'q1');
+    questions.add('main', 'away', 's1', RESET);
+    questions.answer('q1', 'account:router');
+    assert.equal(questions.answered('main', 'away', RESET - 1)?.answer, 'account:router');
+    assert.equal(questions.answered('main', 'away', RESET + 1), undefined, 'a later limit asks again: no paid account chosen for it');
+    assert.equal(questions.open().length, 0);
   });
 
   it('kept across a restart, invalid entries left out', () => {

@@ -46,6 +46,13 @@ describe('the handoff text', () => {
     assert.ok(text.endsWith(st.handoff.goOnSince));
   });
 
+  it('the last instruction of the user is kept whole, however long', () => {
+    const long = `Here is the log:\n${'x'.repeat(9000)}\nEND`;
+    const text = handoffText(log([{ k: 'start', text: 'old' }, { k: 'say', who: 'chef', text: 'y'.repeat(9000) }, { k: 'start', text: long }]), { since: null, from: 'claude', to: 'codex' });
+    assert.ok(text.includes(long), 'not clipped');
+    assert.ok(text.includes(`${'y'.repeat(4000)}…`), 'an older message is clipped');
+  });
+
   it('nothing new gives an empty text', () => {
     assert.equal(handoffText(conversation, { since: 10, from: 'codex', to: 'claude' }), '');
   });

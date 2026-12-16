@@ -113,7 +113,7 @@ export async function findClaude(env: NodeJS.ProcessEnv = process.env): Promise<
 export interface LaunchOptions {
   cwd: string;
   /** it runs on an ACP agent instead of claude (server/workers/acp-session.ts): which one, and its own conversation */
-  acp?: { provider: WorkerCli; conversation?: string; onConversation: (id: string) => void };
+  acp?: { provider: WorkerCli; conversation?: string; onConversation: (id: string) => void; history?: () => string };
   /** Claude Code session id: created with --session-id, reopened with --resume */
   sessionId: string;
   resume: boolean;

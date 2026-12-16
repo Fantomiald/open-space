@@ -27,6 +27,8 @@ export interface AcpLaunch extends LaunchOptions {
   onConversation: (id: string) => void;
   systemPrompt: string;
   openSpaceMcpUrl?: string;
+  /** the whole thread as a handoff, sent first when the agent lost its conversation (session/load failed) */
+  history?: () => string;
 }
 
 export interface AcpProcessDeps {
@@ -99,7 +101,7 @@ class AcpProcess implements ProcessHandle {
     const asked = this.asked.get(requestId);
     if (!asked) return;
     this.asked.delete(requestId);
-    const wanted = !answer.allow ? ['reject_once', 'reject_always'] : answer.updates.length ? ['allow_always', 'allow_once'] : ['allow_once', 'allow_always'];
+    const wanted = answer.allow ? ['allow_once', 'allow_always'] : ['reject_once', 'reject_always'];
     const option = wanted.map((kind) => asked.options.find((each) => each.kind === kind)).find(Boolean);
     asked.resolve(option ? { outcome: { outcome: 'selected', optionId: option.optionId } } : { outcome: { outcome: 'cancelled' } });
   }
@@ -133,7 +135,8 @@ class AcpProcess implements ProcessHandle {
     const mcpServers: McpServer[] = this.launch.openSpaceMcpUrl ? [{ type: 'http', name: OPEN_SPACE_MCP, url: this.launch.openSpaceMcpUrl, headers: [] }] : [];
     try {
       const session = await this.agent.open({ mcpServers, systemPrompt: this.launch.systemPrompt, checkAuth: false, ...(this.launch.conversation ? { load: this.launch.conversation } : {}) });
-      if (!session.systemPromptTaken && !session.loaded) this.firstPrefix = this.launch.systemPrompt;
+      const lost = !!this.launch.conversation && !session.loaded;
+      this.firstPrefix = [!session.systemPromptTaken && !session.loaded ? this.launch.systemPrompt : '', lost ? this.launch.history?.() ?? '' : ''].filter(Boolean).join('\n\n');
       this.launch.onConversation(session.sessionId);
       const mode = ACP_MODES[this.launch.provider][this.launch.permissionMode];
       if ((!session.loaded || currentMode(session) !== mode) && !(await this.agent.setMode(session, mode))) throw new Error(st.sessions.providerMode(mode));
@@ -142,6 +145,8 @@ class AcpProcess implements ProcessHandle {
       return true;
     } catch (error) {
       this.fail(error instanceof Error ? error.message : String(error));
+      this.stopping = true;
+      this.agent.close();
       return false;
     }
   }
@@ -149,9 +154,9 @@ class AcpProcess implements ProcessHandle {
   private async next() {
     if (this.turn || this.exitedOnce) return;
     this.opening ??= this.open();
-    if (!(await this.opening)) return;
+    if (!(await this.opening) || this.turn) return;
     const content = this.queue.shift();
-    if (!content || this.turn) return;
+    if (!content) return;
     const prompt = this.firstPrefix ? [{ type: 'text' as const, text: this.firstPrefix }, ...content] : content;
     this.firstPrefix = '';
     this.turn = { started: Date.now(), content: prompt };
