@@ -1,5 +1,10 @@
 # Versions
 
+## 1.47.1
+
+- Pipelines: les outils d'open-space pour les agents parlent de pipelines et plus d'équipes (`list_pipelines`, `create_pipeline`, `update_pipeline`, `launch_pipeline`, `pipeline_status`, `pipeline_say`, `start_pipeline_agent`), comme les textes qu'ils lisent.
+- L'onglet Pipelines prend l'icône Workflow.
+
 ## 1.47.0
 
 - Pipelines: un chef d'orchestre et des agents lancés ensemble sur une tâche. Sur un canvas, tu dessines qui attend qui: chaque agent démarre quand ceux qu'il attend ont fini, ou après ton go (cadenas). Annuler et rétablir (⌘Z, ⇧⌘Z), Échap, ⌘D pour dupliquer un agent, positions gardées.
