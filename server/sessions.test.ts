@@ -335,6 +335,21 @@ describe('usage', () => {
     await manager.shutdown();
   });
 
+  it("shows another provider's run at Open Space's own list price, as Claude Code prices every answer as Claude", async () => {
+    const { manager, processes } = setup();
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'ping' });
+    processes[0].usage = { session: { total_cost_usd: 37 } };
+    const answer = (model: string) => processes[0].handlers.onMessage(asJson({ type: 'assistant', message: { id: `msg_${model}`, model, usage: { input_tokens: 1_000_000, output_tokens: 1_000_000 }, content: [{ type: 'text', text: 'Hello' }] } }));
+    answer('claude-opus-5-5');
+    const claudeOnly = await manager.inspect(id, 'usage');
+    assert.equal(claudeOnly.view === 'usage' && claudeOnly.report.session.costUsd, 37, "Claude Code's own total for Claude models");
+    answer('deepseek-flash');
+    const mixed = await manager.inspect(id, 'usage');
+    assert.equal(mixed.view === 'usage' && mixed.report.session.costUsd, 4 + 20 + 0.15 + 0.6);
+    await manager.shutdown();
+  });
+
   it('keeps the last five-hour usage across a restart, as Claude Code only reports it while a session works', async () => {
     const dataDir = path.join(base, `data-quota-${++counter}`);
     // an hour before the reset recorded in the fixture, so the stored usage is still current
