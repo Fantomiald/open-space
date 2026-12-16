@@ -5,7 +5,8 @@
 // checked too). Its CLAUDE.md is still read: that flag does not cover it.
 // Its other settings can run code too: an env with BASH_ENV runs a script before every Bash command, a statusLine or
 // a plugin runs its own (checked: BASH_ENV ran without a word). So any key outside the harmless ones counts.
-import { existsSync, readFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, statSync } from 'node:fs';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -40,8 +41,80 @@ function riskySettings(settings: Record<string, unknown>): string[] {
 }
 
 const readJson = (file: string) => { try { return asJson(JSON.parse(readFileSync(file, 'utf8'))); } catch { return null; } };
+const readText = (file: string) => { try { return readFileSync(file, 'utf8'); } catch { return null; } };
 
-/** What a folder would run of its own with a session: its hooks, its MCP servers, its other settings that run or allow code, and whether it has a CLAUDE.md. */
+/** The files of a folder the Codex and Gemini workers read, and run code from, with the CLIs that read them. */
+const WORKER_FILES: [string, string][] = [['.agents/hooks.json', 'Codex, Gemini'], ['.agents/plugins', 'Codex, Gemini'], ['.gemini/settings.json', 'Gemini']];
+const CODEX_CONFIG = '.codex/config.toml';
+const TOML_TABLE = /^\s*\[([^\]]+)\]\s*$/;
+const TOML_STRING = /^\s*(command|url)\s*=\s*["']([^"']*)["']/;
+
+/** The MCP servers of a Codex config.toml, read from its [mcp_servers.<name>] tables: their command, or their url. */
+function codexMcpServers(toml: string): string[] {
+  const servers: string[] = [];
+  let current: { name: string; what: string } | null = null;
+  for (const line of toml.split(/\r?\n/)) {
+    const table = TOML_TABLE.exec(line);
+    if (table) {
+      if (current) servers.push(st.trust.entry(current.name, current.what));
+      const name = /^mcp_servers\.(.+)$/.exec(table[1].trim())?.[1];
+      current = name && !name.includes('.') ? { name: name.replace(/^["']|["']$/g, ''), what: '' } : null;
+      continue;
+    }
+    const value = current && !current.what ? TOML_STRING.exec(line) : null;
+    if (current && value) current.what = value[2];
+  }
+  if (current) servers.push(st.trust.entry(current.name, current.what));
+  return servers;
+}
+
+const FINGERPRINT_FILES = 2_000;
+
+/**
+ * A short digest of a file, or of a folder's every file (their paths and contents), a link counting as its text and
+ * the file it points to: two folders whose worker settings show the same lines run the same code. Throws on what it
+ * cannot read whole (a linked folder, too many files, an unreadable one).
+ */
+function fingerprint(target: string): string {
+  const hash = createHash('sha256');
+  const add = (relative: string, full: string) => {
+    const link = lstatSync(full).isSymbolicLink();
+    const kind = statSync(full);
+    if (link && kind.isDirectory()) throw new Error(`linked folder: ${full}`);
+    if (!kind.isFile()) return;
+    hash.update(`${relative}\0${link ? `link\0${readlinkSync(full)}` : 'file'}\0`).update(readFileSync(full)).update('\0');
+  };
+  if (!statSync(target).isDirectory()) add('', target);
+  else {
+    const entries = readdirSync(target, { recursive: true, encoding: 'utf8' }).sort();
+    if (entries.length > FINGERPRINT_FILES) throw new Error(`too many files: ${target}`);
+    for (const relative of entries) add(relative, path.join(target, relative));
+  }
+  return hash.digest('hex').slice(0, 12);
+}
+
+/** `what` and the fingerprint of `file`; what cannot be fingerprinted gets a mark of its own each time, never equal to another. */
+const fingerprinted = (file: string, what: string) => {
+  try {
+    return `${what} · ${fingerprint(file)}`;
+  } catch {
+    return `${what} · ${st.trust.unreadable} ${randomUUID().slice(0, 8)}`;
+  }
+};
+
+/** What the Codex and Gemini workers would run of this folder: the MCP servers of its Codex config, and their settings files, each with its fingerprint. */
+function workerCode(cwd: string): { mcpServers: string[]; settings: string[] } {
+  const toml = readText(path.join(cwd, CODEX_CONFIG));
+  const mcpServers = toml === null ? [] : codexMcpServers(toml);
+  const settings = toml === null ? [] : [st.trust.entry(CODEX_CONFIG, fingerprinted(path.join(cwd, CODEX_CONFIG), 'Codex'))];
+  for (const [file, clis] of WORKER_FILES) {
+    const full = path.join(cwd, file);
+    if (existsSync(full)) settings.push(st.trust.entry(file, fingerprinted(full, clis)));
+  }
+  return { mcpServers, settings };
+}
+
+/** What a folder would run of its own with a session or its workers: its hooks, its MCP servers, its other settings that run or allow code, and whether it has a CLAUDE.md. */
 export function folderCode(cwd: string): FolderCode {
   const hooks: string[] = [];
   const settings: string[] = [];
@@ -61,7 +134,8 @@ export function folderCode(cwd: string): FolderCode {
     return st.trust.entry(name, asString(url) || [asString(command), ...asArray(args).map((arg) => asString(arg))].join(' ').trim());
   });
   const instructions = existsSync(path.join(cwd, 'CLAUDE.md')) || existsSync(path.join(cwd, '.claude', 'CLAUDE.md'));
-  return { hooks, mcpServers, settings, instructions };
+  const workers = workerCode(cwd);
+  return { hooks, mcpServers: [...mcpServers, ...workers.mcpServers], settings: [...settings, ...workers.settings], instructions };
 }
 
 export const runsCode = (code: FolderCode) => code.hooks.length > 0 || code.mcpServers.length > 0 || code.settings.length > 0;

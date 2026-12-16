@@ -35,6 +35,11 @@ describe('buildClaudeArgs', () => {
     assert.match(identityPrompt('Iris', '', '', undefined, false, false, false, true), /rename_session[\s\S]*finish_run/, 'a trigger\'s run names itself and says when it is done');
     assert.doesNotMatch(identityPrompt('Iris'), /set_pending/);
     assert.match(identityPrompt('Iris', '', '', undefined, false, false, false, false, true), /set_pending/, 'a session with the open-space tools says what is left pending');
+    const chef = identityPrompt('Iris', '', '', undefined, false, false, false, false, true, ['codex', 'gemini']);
+    assert.match(chef, /delegate/);
+    assert.match(chef, /Codex/);
+    assert.match(chef, /Gemini/);
+    assert.doesNotMatch(identityPrompt('Iris', '', '', undefined, false, false, false, false, true), /delegate/, 'no worker, no word of them');
     const withTools = buildClaudeArgs({ ...base, openSpaceMcp: '{}' });
     assert.match(withTools[withTools.indexOf('--append-system-prompt') + 1], /set_pending/);
     assert.match(identityPrompt('Iris'), /sois concis/);

@@ -71,6 +71,20 @@ describe('settings', () => {
     assert.deepEqual([settings.preferences.cacheTimer, settings.preferences.cacheTtl, settings.preferences.cacheLead, settings.preferences.cacheCostLimit, settings.preferences.cacheCostStyle], [false, 'auto', 0, 0.5, 'usd'], 'the cache timer, off');
   });
 
+  it('a settings file from before the workers has both of them on, on their CLI’s own model', async () => {
+    const file = path.join(folder, 'before-workers.json');
+    writeFileSync(file, JSON.stringify({ onboarded: true, model: 'opus' }));
+    const settings = new Settings(file);
+    await settings.load();
+    const { codexWorker, codexModel, geminiWorker, geminiModel } = settings.preferences;
+    assert.deepEqual({ codexWorker, codexModel, geminiWorker, geminiModel }, { codexWorker: true, codexModel: '', geminiWorker: true, geminiModel: '' });
+  });
+
+  it('keeps a worker turned off, and a model trimmed to 100 characters', () => {
+    assert.deepEqual(parsePreferences({ codexWorker: false, geminiWorker: 'no', codexModel: '  gpt-5.5-codex  ', geminiModel: 42 }), { codexWorker: false, codexModel: 'gpt-5.5-codex' });
+    assert.equal(parsePreferences({ geminiModel: 'g'.repeat(150) }).geminiModel?.length, 100);
+  });
+
   it('a settings file from before the phones’ permissions lets them have the notes, and nothing else', async () => {
     const file = path.join(folder, 'before-permissions.json');
     writeFileSync(file, JSON.stringify({ onboarded: true, phoneAccess: true }));
