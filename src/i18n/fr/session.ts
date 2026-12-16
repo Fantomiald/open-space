@@ -118,6 +118,7 @@ export const session = {
     ],
     working: (word: string, elapsed: string, doing: string) => `${word}… ${elapsed} · ${doing}`,
     unread: (count: number) => (count === 1 ? '1 nouveau message' : `${count} nouveaux messages`),
+    toBottom: 'Descendre en bas de la conversation',
     /** a command run with "!" in the session's folder (like Claude Code's bash mode) */
     shell: {
       running: 'en cours…',

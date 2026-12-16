@@ -1929,6 +1929,9 @@ a.cp-artifact__title:hover { text-decoration: underline; }
   font-size: var(--text-xs); font-weight: var(--weight-medium); box-shadow: var(--shadow-raised); white-space: nowrap;
 }
 .cp-thread__unread:hover { background: linear-gradient(var(--color-accent-soft), var(--color-accent-soft)), var(--glass-solid); }
+/* nothing new below, only more of the thread: a round button, no words */
+.cp-thread__unread[data-bare='true'] { padding: var(--space-2); border-color: var(--color-border-strong); }
+.cp-thread__unread[data-bare='true'] .cp-icon { width: 1rem; height: 1rem; }
 .cp-feed__typing { display: inline-flex; gap: 4px; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--color-surface-sunken); justify-self: start; }
 .cp-feed__typing span { width: 6px; height: 6px; border-radius: 50%; background: var(--color-text-muted); animation: cp-typing 1.2s infinite ease-in-out; }
 .cp-feed__typing span:nth-child(2) { animation-delay: 0.15s; }
