@@ -8,10 +8,11 @@ import { isLanguage, type Language } from '../shared/i18n.ts';
 import { parseLook } from '../shared/look.ts';
 import { isPermissionMode, type ImageUpload, type SessionInfo } from '../shared/protocol.ts';
 import {
-  agentCopy, canRelaunch, effortOf, isRecord, KEPT_ENDED_POSTS, KEPT_POSTS, KEPT_TEAM_RUNS, LEAD, MAX_CHATTER, MAX_POST, MAX_TEAMS, MEMBER_ENDS, MEMBER_STEPS, nextSteps,
+  agentCopy, canRelaunch, canSendBack, effortOf, isRecord, KEPT_ENDED_POSTS, KEPT_POSTS, KEPT_TEAM_RUNS, LEAD, MAX_CHATTER, MAX_POST, MAX_TEAMS, MEMBER_ENDS, MEMBER_STEPS, MODEL_NAME, nextSteps,
   parseTeamInput, POST_KINDS, STUCK_STEPS, TEAM_ID, taggedNames,
-  type Team, type TeamError, type TeamInput, type TeamMember, type TeamPost, type TeamRun, type TeamRunAgent, type TeamRunCrew, type TeamRunMember, type TeamsState,
+  type LaunchChoice, type Team, type TeamError, type TeamInput, type TeamMember, type TeamPost, type TeamRun, type TeamRunAgent, type TeamRunCrew, type TeamRunMember, type TeamsState,
 } from '../shared/teams.ts';
+import type { TriggerRestrict } from '../shared/triggers.ts';
 import { en } from './i18n/en.ts';
 import { fr } from './i18n/fr.ts';
 import { st } from './i18n/index.ts';
@@ -38,6 +39,11 @@ export interface StartAsked {
   prompt: string;
   agent?: string;
   copy?: number;
+  /** the folder it runs in: the member's own, else the team's */
+  cwd: string;
+  role?: string;
+  allowedTools?: string[];
+  restrict?: TriggerRestrict;
 }
 
 export interface TeamsOptions {
@@ -51,7 +57,7 @@ export interface TeamsOptions {
   allowedFolder: (cwd: string) => string | null;
   user: () => string;
   onChange: () => void;
-  onReady?: (run: TeamRun, name: string) => void;
+  onReady?: (run: TeamRun, memberId: string, name: string) => void;
   agent?: (id: string) => TeamRunAgent | undefined;
   release?: (sessionId: string) => void;
   dropped?: (sessionId: string, forgotten: boolean) => void;
@@ -106,6 +112,22 @@ function pruned(runs: readonly TeamRun[]): TeamRun[] {
   });
 }
 
+/** The run's copies of the lead and members, with a launch's own model and effort; an error for a name not in the team or a value that does not fit. */
+function withChoices(team: Team, choices: readonly LaunchChoice[]): Pick<TeamRunCrew, 'lead' | 'members'> | { error: string } {
+  const lead = structuredClone(team.lead);
+  const members = structuredClone(team.members);
+  for (const choice of choices) {
+    const wanted = choice.name.trim().toLowerCase();
+    const own = lead.name.toLowerCase() === wanted ? lead : members.find((member) => member.name.toLowerCase() === wanted);
+    if (!own) return { error: st.teams.mcp.noTeammate([lead.name, ...members.map((member) => member.name)]) };
+    const effort = effortOf(choice.effort);
+    if ((choice.model && !MODEL_NAME.test(choice.model)) || effort === null) return { error: st.teams.errors[choice.model && !MODEL_NAME.test(choice.model) ? 'model' : 'effort'] };
+    if (choice.model) own.model = choice.model;
+    if (effort) own.effort = effort;
+  }
+  return { lead, members };
+}
+
 function parseStored(raw: unknown): TeamsState {
   if (!isJson(raw)) return { teams: [], runs: [] };
   const teams = asArray(raw.teams).flatMap((entry): Team[] => {
@@ -123,6 +145,7 @@ function parseStored(raw: unknown): TeamsState {
       return [{
         memberId: asString(member.memberId), step, ...(sessionId ? { sessionId } : {}), ...(asString(member.name) ? { name: asString(member.name).slice(0, 40) } : {}),
         ...(member.approved === true ? { approved: true } : {}), ...(asString(member.error) ? { error: asString(member.error).slice(0, 300) } : {}),
+        ...(asNumber(member.sentBack) ? { sentBack: Math.max(0, Math.floor(asNumber(member.sentBack)!)) } : {}), ...(asString(member.returnTo) ? { returnTo: asString(member.returnTo) } : {}),
         ...(blockedOf(member.blocked).length ? { blocked: blockedOf(member.blocked) } : {}),
       }];
     });
@@ -203,7 +226,14 @@ export class Teams {
     if ('error' in parsed) return parsed;
     const cwd = this.options.allowedFolder(parsed.input.cwd);
     if (!cwd) return { error: 'folder' };
-    const input = { ...parsed.input, cwd };
+    // a member's own folder is checked like the team's; the team's own is not repeated
+    const members: TeamMember[] = [];
+    for (const { cwd: given, ...member } of parsed.input.members) {
+      const own = given ? this.options.allowedFolder(given) : cwd;
+      if (!own) return { error: 'folder' };
+      members.push(own === cwd ? member : { ...member, cwd: own });
+    }
+    const input = { ...parsed.input, cwd, members };
     let team: Team;
     if (id === undefined) {
       if (this.teams.length >= MAX_TEAMS) return { error: 'tooMany' };
@@ -239,25 +269,28 @@ export class Teams {
     return resting;
   }
 
-  async launch(teamId: string, task: string, account?: string): Promise<TeamRun | { error: string }> {
+  /** Launches a team on a task; `choices`: this run's own model and effort for some of them (the governor's pick), by first name. */
+  async launch(teamId: string, task: string, account?: string, choices: readonly LaunchChoice[] = []): Promise<TeamRun | { error: string }> {
     const team = this.get(teamId);
     if (!team) return { error: st.teams.unknown };
     const capacity = this.options.capacity?.();
     const together = team.members.filter((member) => member.after.length === 0).length + 1;
     if (capacity !== undefined && together > capacity) return { error: st.teams.tooBig(together, capacity) };
+    const chosen = withChoices(team, choices);
+    if ('error' in chosen) return chosen;
     const crew: TeamRunCrew = {
-      cwd: team.cwd, permissionMode: team.permissionMode, language: currentLanguage(), lead: structuredClone(team.lead), members: structuredClone(team.members), agents: this.resolveAgents(team.members),
+      cwd: team.cwd, permissionMode: team.permissionMode, language: currentLanguage(), lead: chosen.lead, members: chosen.members, agents: this.resolveAgents(team.members),
     };
-    const chosen = account ?? team.account ?? '';
+    const runAccount = account ?? team.account ?? '';
     const run: TeamRun = {
-      id: newId(), teamId, teamName: team.name, leadName: team.lead.name, at: this.now(), task: task.trim(), crew, ...(chosen ? { account: chosen === 'main' ? '' : chosen } : {}),
+      id: newId(), teamId, teamName: team.name, leadName: team.lead.name, at: this.now(), task: task.trim(), crew, ...(runAccount ? { account: runAccount === 'main' ? '' : runAccount } : {}),
       members: team.members.map((member) => ({ memberId: member.id, name: member.name, step: 'waiting' })),
     };
     this.runs = [run, ...this.runs];
     if (run.task) this.post(run, { kind: 'user', text: run.task });
     const plan = this.planOf(run)!;
     try {
-      const lead = await this.options.start({ team: plan, run, member: LEAD, name: plan.lead.name, model: plan.lead.model, effort: plan.lead.effort, prompt: this.leadPrompt(plan, run) });
+      const lead = await this.options.start({ team: plan, run, member: LEAD, name: plan.lead.name, model: plan.lead.model, effort: plan.lead.effort, prompt: this.leadPrompt(plan, run), cwd: plan.cwd });
       run.leadSessionId = lead.id;
       if (this.drop(run, lead.id)) return run;
     } catch (error) {
@@ -290,14 +323,64 @@ export class Teams {
 
   private words(run: TeamRun): TeamWords { return wordsOf(run.crew?.language ?? currentLanguage()); }
 
-  async approve(runId: string, memberId: string): Promise<boolean> {
+  /** The user's go for a member that waits for it; `words`: what they said with it (a reply on Telegram), kept in the room and given to the member. */
+  async approve(runId: string, memberId: string, words = ''): Promise<boolean> {
     const run = this.run(runId);
     const member = run?.members.find((each) => each.memberId === memberId);
     if (!run || run.ended || run.halted || !member || (member.step !== 'waiting' && member.step !== 'ready')) return false;
     member.approved = true;
-    this.post(run, { kind: 'go', members: [memberId] });
+    const said = defused(words.trim()).slice(0, MAX_POST);
+    this.post(run, { kind: 'go', members: [memberId], ...(said ? { text: said } : {}) });
     await this.advance(run);
     return true;
+  }
+
+  /** The user's no for a member that waits for their go: it keeps waiting, and the lead hears it with their words. */
+  async decline(runId: string, memberId: string, words = ''): Promise<boolean> {
+    const run = this.run(runId);
+    const plan = run && this.planOf(run);
+    const member = run?.members.find((each) => each.memberId === memberId);
+    if (!run || !plan || run.ended || !member || member.step !== 'ready') return false;
+    const said = defused(words.trim()).slice(0, MAX_POST);
+    this.post(run, { kind: 'declined', members: [memberId], ...(said ? { text: said } : {}) });
+    this.tellLead(run, this.words(run).declined(this.nameOf(plan, memberId), this.options.user(), said), true);
+    await this.store();
+    return true;
+  }
+
+  /**
+   * Sends a done (or failed) member back to work with a note, the room's chatter cap left aside: its session goes on
+   * with the note (or starts again when it is gone), and once done again its work goes back to `from` (LEAD or a
+   * member; none: the user), a member then starting again on it. At most MAX_SEND_BACKS times per member and run.
+   */
+  async sendBack(runId: string, memberId: string, note: string, from?: string): Promise<{ ok: true } | { error: 'unknown' | 'ended' | 'self' | 'notDone' | 'tooMany' }> {
+    const run = this.run(runId);
+    const plan = run && this.planOf(run);
+    const member = run?.members.find((each) => each.memberId === memberId);
+    if (!run || !plan || !member) return { error: 'unknown' };
+    if (run.ended) return { error: 'ended' };
+    if (from === memberId) return { error: 'self' };
+    if (!MEMBER_ENDS.includes(member.step)) return { error: 'notDone' };
+    if (!canSendBack(member)) return { error: 'tooMany' };
+    const text = defused(note.trim()).slice(0, MAX_POST);
+    member.sentBack = (member.sentBack ?? 0) + 1;
+    if (from) member.returnTo = from; else delete member.returnTo;
+    delete member.error;
+    this.post(run, { kind: 'sentBack', members: [memberId], ...(from ? { from } : {}), ...(text ? { text } : {}) });
+    await this.wake(plan, run, member, this.words(run).sentBack(from ? this.nameOf(plan, from) : this.options.user(), text));
+    await this.store();
+    return { ok: true };
+  }
+
+  /** Starts a done member's turn again with a message: in its session when Open Space still has it, else in a new one (memberPrompt reads the room). */
+  private async wake(plan: TeamPlan, run: TeamRun, member: TeamRunMember, text: string) {
+    if (member.sessionId && this.options.sessionState(member.sessionId) !== null) {
+      member.step = 'started';
+      if (run.spoke?.includes(member.memberId)) run.spoke = run.spoke.filter((each) => each !== member.memberId);
+      this.hand(member.sessionId, text);
+      return;
+    }
+    await this.startMember(plan, run, member);
   }
 
   async startNow(runId: string, memberId: string): Promise<boolean> {
@@ -508,11 +591,24 @@ export class Teams {
     this.tellLead(run, spoke ? words.memberDoneSaid(name) : words.memberDone(name, said));
     if (plan) await this.advance(run);
     this.rest(run, member);
+    if (plan) await this.giveBack(plan, run, member, name, said);
     if (run.members.every((each) => MEMBER_ENDS.includes(each.step))) {
       this.post(run, { kind: 'done' });
       if (this.leadHasToDecide(run)) this.tellLead(run, words.allDone(this.options.user()));
     }
     await this.store();
+  }
+
+  /** A member sent back by another is done again: the sender, when it is a member, takes the work back (the lead already heard it). */
+  private async giveBack(plan: TeamPlan, run: TeamRun, member: TeamRunMember, name: string, said: string) {
+    const to = member.returnTo;
+    delete member.returnTo;
+    const sender = to && to !== LEAD ? run.members.find((each) => each.memberId === to) : undefined;
+    if (!sender) return;
+    const text = this.words(run).returned(name, said);
+    this.post(run, { kind: 'returned', from: member.memberId, members: [sender.memberId] });
+    if (sender.step === 'started') { this.deliver(run, sender.memberId, text, false); return; }
+    if (MEMBER_ENDS.includes(sender.step)) await this.wake(plan, run, sender, text);
   }
 
   private rest(run: TeamRun, member: TeamRunMember) {
@@ -634,7 +730,7 @@ export class Teams {
       this.post(run, { kind: 'waits', members: [id] });
       const name = this.nameOf(plan, id);
       this.tellLead(run, this.words(run).waitsForUser(name, this.options.user()));
-      this.options.onReady?.(run, name);
+      this.options.onReady?.(run, id, name);
     }
     const unlocked = start.filter((id) => { const own = plan.members.find((each) => each.id === id); return !!own && own.after.length > 0 && !run.members.find((each) => each.memberId === id)?.approved; });
     if (unlocked.length) this.post(run, { kind: 'unlock', members: unlocked });
@@ -653,6 +749,7 @@ export class Teams {
       const session = await this.options.start({
         team: plan, run, member: own.id, name: own.name, model: own.model || agent?.model || '', effort: own.effort || agent?.effort || '', prompt: this.memberPrompt(plan, run, own),
         ...(agent && own.agent ? { agent: own.agent } : {}), ...(agentCopy(plan.members, own.name) ? { copy: agentCopy(plan.members, own.name) } : {}),
+        cwd: own.cwd || plan.cwd, ...(own.role ? { role: own.role } : {}), ...(own.allowedTools?.length ? { allowedTools: own.allowedTools } : {}), ...(own.restrict ? { restrict: own.restrict } : {}),
       });
       member.sessionId = session.id;
       if (!this.drop(run, session.id) && run.halted) { run.cut = [...new Set([...(run.cut ?? []), own.id])]; this.cutTurn(session.id); }
@@ -706,8 +803,13 @@ export class Teams {
 
   private memberPrompt(plan: TeamPlan, run: TeamRun, member: TeamMember) {
     const words = this.words(run);
-    const mine = (run.feed ?? []).filter((post) => (post.kind === 'message' || post.kind === 'user') && post.members?.includes(member.id));
-    const inbox = mine.map((post) => (post.kind === 'user' ? post.text ?? '' : words.message(this.nameOf(plan, post.from ?? ''), post.text ?? '')));
+    const mine = (run.feed ?? []).filter((post) => (post.kind === 'message' || post.kind === 'user' || post.kind === 'sentBack' || (post.kind === 'go' && post.text)) && post.members?.includes(member.id));
+    const inbox = mine.map((post) => {
+      if (post.kind === 'user') return post.text ?? '';
+      if (post.kind === 'go') return words.goWith(this.options.user(), post.text ?? '');
+      if (post.kind === 'sentBack') return words.sentBack(post.from ? this.nameOf(plan, post.from) : this.options.user(), post.text ?? '');
+      return words.message(this.nameOf(plan, post.from ?? ''), post.text ?? '');
+    });
     const before = member.after.flatMap((id) => {
       const done = run.members.find((each) => each.memberId === id);
       if (!done?.sessionId || mine.some((post) => post.from === id)) return [];

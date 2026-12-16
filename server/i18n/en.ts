@@ -277,6 +277,7 @@ export const en: ServerDictionary = {
       invalid: 'Unreadable pipeline.', name: 'The pipeline needs a name.', folder: 'Folder not found or outside the allowed folders.', lead: 'The pipeline needs a lead (a first name).',
       member: 'Each agent has a first name, different from the others.', after: 'An agent waits for someone not in the pipeline.', cycle: 'Two agents wait for each other.',
       model: 'Unknown model.', effort: 'Unknown effort.', mode: 'Unknown mode.', command: 'Invalid command (e.g. review).', tooMany: 'Too many pipelines or agents.', unknown: 'Unknown pipeline.',
+      role: 'Invalid role (the name of a file of .claude/agents).', rules: 'Invalid permission rule (e.g. Bash(git push *)).', restrict: 'Invalid restriction.',
     },
     unknown: 'Unknown pipeline.',
     theUser: 'the user',
@@ -298,18 +299,22 @@ export const en: ServerDictionary = {
     paused: (count: number, user: string) => `[Pipeline] ${count} messages between you since ${user || 'the user'} last wrote: messages are no longer passed on. Sum up in the room (where you are, what blocks) and ask whether to go on; it resumes as soon as they write.`,
     readyNotice: (name: string) => `${name} waits for your go to start`,
     message: (from: string, text: string) => `[Message from ${from}] ${text}`,
+    sentBack: (from: string, note: string) => `[Pipeline] ${from} sends your part back to you.${note ? ` Their note:\n${note}` : ''}\nRework it, then end your turn as the first time: your work goes back to them.`,
+    returned: (name: string, said: string) => `[Pipeline] ${name} reworked what you sent back. What they say:\n${said || '(nothing)'}\nCheck it and finish your part, or send it back again with pipeline_send_back.`,
+    goWith: (user: string, words: string) => `[${user || 'The user'}'s go] ${words}`,
+    declined: (name: string, user: string, words: string) => `[Pipeline] ${user || 'The user'} does not give ${name} the go, who keeps waiting.${words ? ` Their words: ${words}` : ''}`,
     leadPrompt: ({ team, lead, user, brief, roster, task }: { team: string; lead: string; user: string; brief: string; roster: string; task: string }) =>
       `You are ${lead}, lead of the pipeline "${team}". ${user || 'The user'} starts you on the task below.${brief ? `\nYour role: ${brief}` : ''}\n\n` +
       `Your pipeline, each in an Open Space session of their own:\n${roster || '(no agent)'}\n\n` +
       `Open Space starts each agent on its own at the right time: at launch, or once those it waits for are done (and ${user || 'the user'}'s go when it waits for it). You get a message when an agent starts, finishes or stops, with what it said. ` +
-      `open-space tools: pipeline_say (speak in the pipeline's room, as in a chat: short, @Name to talk to someone), pipeline_status (where each one stands), start_pipeline_agent (wake an agent still waiting, only when nothing blocks it any more or ${user || 'the user'} asks). ` +
+      `open-space tools: pipeline_say (speak in the pipeline's room, as in a chat: short, @Name to talk to someone), pipeline_status (where each one stands), start_pipeline_agent (wake an agent still waiting, only when nothing blocks it any more or ${user || 'the user'} asks), pipeline_send_back (give an agent who is done their part back to rework, with a note). ` +
       `Do not redo the agents' work nor run commands to check it: trust what they say. Split it, link them, answer ${user || 'the user'}, and at the end sum up what is done and what is left. The pipeline's conversation only shows what you write with pipeline_say, plus the comings and goings Open Space shows itself; what you write at the end of a turn stays in your session. Stay quiet: write in the conversation to answer ${user || 'the user'}, unblock someone, decide, or when an agent stops on an error; never to announce, sum up, confirm what an agent just said or cheer. An agent talking to you without a question expects no answer. Write like a colleague on Slack: one or two short sentences, @Name to address someone, no headings, no lists, no « Done / Left », no full paths, for example « The login test fails on Safari. @Linus can you take it? » or « All good on my side, everything is in the report folder. ». You decide when the goal is reached: then stop the back-and-forth and sum up. If two agents go in circles, decide.\n\nTask:\n${task || '(no detail)'}`,
     memberPrompt: ({ team, name, job, lead, user, brief, roster, task, before, ways }: { team: string; name: string; job: string; lead: string; user: string; brief: string; roster: string; task: string; before: string[]; ways: { prompt: string; skills: string[] } | null }) =>
       `You are ${name}${job ? `, ${job}` : ''}, in the pipeline "${team}" led by ${lead}.${brief ? `\nYour part: ${brief}` : ''}\n\nThe pipeline:\n${roster}\n\nShared task:\n${task || '(no detail)'}\n\n` +
       (before.length ? `What those you waited for did:\n${before.join('\n\n')}\n\n` : '') +
       (ways?.prompt ? `How you work:\n${ways.prompt}\n\n` : '') + (ways?.skills.length ? `Your skills: ${ways.skills.map((skill) => `/${skill}`).join(', ')}\n\n` : '') +
       `Do your part, only your part. For a decision of ${user || 'the user'}, ask with AskUserQuestion. Your sub-agents are yours to run. ` +
-      `The pipeline's conversation only shows what you write with pipeline_say of open-space; what you write at the end of a turn stays in your session. Write there like colleagues on Slack: one or two short sentences, @Name to address someone, no headings, no lists, no « Done / Left », no full paths, and do not start with your own name (it is already shown). Examples: « Fixed in session.ts. @Grace can you review? », « Looks good to me, I merged it. », « Mockups are done, they're in design.md. ». No message to thank, approve or say you read. When someone talks to you, answer with pipeline_say. Your part counts as done as soon as your turn ends, unless you are blocked: end it only once it is, right after a last pipeline_say saying what you did and tagging whoever takes over, if anyone. If you cannot finish (an access, a key or a decision you lack), call open-space's set_pending with what blocks you, one short line each, then end your turn: you show as blocked, those waiting for you do not start, and you get an answer in your session. Once it is sorted, call set_pending with an empty list before ending your turn. A review is two rounds at most, then decide or ask ${lead}.`,
+      `The pipeline's conversation only shows what you write with pipeline_say of open-space; what you write at the end of a turn stays in your session. Write there like colleagues on Slack: one or two short sentences, @Name to address someone, no headings, no lists, no « Done / Left », no full paths, and do not start with your own name (it is already shown). Examples: « Fixed in session.ts. @Grace can you review? », « Looks good to me, I merged it. », « Mockups are done, they're in design.md. ». No message to thank, approve or say you read. When someone talks to you, answer with pipeline_say. Your part counts as done as soon as your turn ends, unless you are blocked: end it only once it is, right after a last pipeline_say saying what you did and tagging whoever takes over, if anyone. If you cannot finish (an access, a key or a decision you lack), call open-space's set_pending with what blocks you, one short line each, then end your turn: you show as blocked, those waiting for you do not start, and you get an answer in your session. Once it is sorted, call set_pending with an empty list before ending your turn. A review is two rounds at most, then decide or ask ${lead}. To give a done agent their part back (a defect to fix), pipeline_send_back with what to rework: they start on it again, and their work comes back to you once done.`,
     mcp: {
       paused: 'Not passed on: the pipeline has talked a lot since the user last wrote. The lead is summing up, wait for their answer.',
       notInTeam: 'This session is part of no pipeline launched.',
@@ -321,6 +326,8 @@ export const en: ServerDictionary = {
       haltedStart: 'The user stopped the pipeline: no agent starts until they continue it.',
       notFromTeam: 'A pipeline session or an automaton run does not create, change or launch pipelines, nor create agents.',
       locked: 'A mission\'s folder and permission mode are changed in Open Space (Missions), not from a session.',
+      rulesFromPage: 'An agent\'s permission rules (allowedTools) are set in Open Space or by the external program, never from a session.',
+      sendBack: { unknown: 'Nobody of that name in the pipeline.', ended: 'This group is closed.', self: 'You do not send your own part back.', notDone: 'This agent is not done: talk to them with pipeline_say.', tooMany: 'Sent back too many times in this run: ask the user.' },
     },
   },
   triggers: {
@@ -416,6 +423,14 @@ export const en: ServerDictionary = {
     answered: (answer: string) => `Answered: ${answer}`,
     answeredElsewhere: 'Answered in Open Space.',
     expired: 'Request expired.',
+    go: {
+      ask: (team: string, name: string, task: string) => `${team}: ${name} waits for your go to start.${task ? `\nTask: ${task.slice(0, 300)}` : ''}`,
+      orReply: 'Reply to this message to add your words, they are kept with your answer.',
+      yes: 'Go', no: 'No',
+      noted: 'Noted, they go with your Go or No.',
+      given: (words: string) => `Go given from Telegram.${words ? ` Your words: ${words}` : ''}`,
+      refused: (words: string) => `No, from Telegram: the lead is told.${words ? ` Your words: ${words}` : ''}`,
+    },
     continuedInFile: 'The rest is in the file below.',
     done: (name: string, said: string) => `${name} is done.${said ? `\n\n${said}` : ''}`,
     failed: (name: string) => `${name} stopped on an error. Have a look in Open Space.`,

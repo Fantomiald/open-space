@@ -71,6 +71,10 @@ export function eventText(post: TeamPost, list: (ids: readonly string[]) => stri
     case 'interrupted': return words.interrupted(list(ids));
     case 'resumed': return words.resumed(list(ids));
     case 'reopened': return words.reopened;
+    case 'sentBack': return words.sentBack(list(post.members ?? []), post.text ?? '');
+    case 'returned': return words.returned(list(post.members ?? []));
+    case 'go': return words.goWith(list(ids), post.text ?? '');
+    case 'declined': return words.declined(list(ids), post.text ?? '');
     case 'blocked': return words.blocked(list(ids));
     case 'cut': return words.cut(list(ids));
     case 'halted': return words.halted;
@@ -286,7 +290,7 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
         {posts.length === 0 && !typing.length ? <p className="cp-salon__empty">{words.empty}</p> : (
           <ul className="cp-chat">
             {posts.map((post, index) => {
-              if (post.kind === 'go') return null;
+              if (post.kind === 'go' && !post.text) return null;
               if (post.kind === 'unlock' && post.members?.length) {
                 return (
                   <li key={post.id} className="cp-chat__unlock">
