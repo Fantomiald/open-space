@@ -180,6 +180,14 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     assert.equal(run.exits.length, 1);
   });
 
+  it('an agent without the mode asked never runs the turn', async () => {
+    const run = start('acp-agy-session.jsonl', { provider: 'codex' });
+    run.handle.send('Reply with exactly the word pong and nothing else.');
+    await run.until(() => run.results().length === 1);
+    assert.equal(run.results()[0].is_error, true);
+    assert.equal(methods(run.sent).includes('session/prompt'), false);
+  });
+
   it('control is refused', async () => {
     const run = start('acp-codex-session.jsonl');
     await assert.rejects(run.handle.control({ subtype: 'mcp_status' }));

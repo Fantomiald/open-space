@@ -142,6 +142,7 @@ export const en: ServerDictionary = {
     stoppingNoCreate: 'The server is stopping: no session can be created.',
     claudeMissing: 'Claude Code is not installed on this computer.',
     providerMissing: (provider: string) => `${provider === 'codex' ? 'Codex' : 'Gemini'} is not installed on this computer.`,
+    providerMode: (mode: string) => `The agent has no “${mode}” mode: nothing was run.`,
     notFound: 'This session doesn’t exist.',
     alreadyOpen: 'This conversation is already open here.',
     emptyName: 'The name can’t be empty.',

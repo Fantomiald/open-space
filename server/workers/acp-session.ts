@@ -136,7 +136,7 @@ class AcpProcess implements ProcessHandle {
       if (!session.systemPromptTaken && !session.loaded) this.firstPrefix = this.launch.systemPrompt;
       this.launch.onConversation(session.sessionId);
       const mode = ACP_MODES[this.launch.provider][this.launch.permissionMode];
-      if (!session.loaded || currentMode(session) !== mode) await this.agent.setMode(session, mode);
+      if ((!session.loaded || currentMode(session) !== mode) && !(await this.agent.setMode(session, mode))) throw new Error(st.sessions.providerMode(mode));
       if (this.launch.model) await this.agent.setModel(session, this.launch.model).catch(() => false);
       this.handlers.onMessage({ type: 'system', subtype: 'init', session_id: this.launch.sessionId, model: this.launch.model || this.launch.provider, slash_commands: [] });
       return true;
