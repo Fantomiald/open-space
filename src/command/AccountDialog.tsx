@@ -4,13 +4,12 @@ import { API_PROVIDERS, MODEL_ALIASES, PRESETS, parseAccountApi, runsClaude, typ
 import type { AccountInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
-import { ChevronDownIcon, GlobeIcon, KeyIcon, SparklesIcon } from './Icons.tsx';
+import { ChevronDownIcon, ClaudeIcon, KeyIcon, PROVIDER_ICONS } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 
-const MARKS: Record<Exclude<ApiProvider, 'custom'>, string> = { anthropic: 'A', deepseek: 'D', openrouter: 'O', bedrock: 'B' };
-
 function ProviderMark({ provider }: { provider: ApiProvider }) {
-  return <span className="cp-accounts__monogram" data-provider={provider} aria-hidden="true">{provider === 'custom' ? <GlobeIcon /> : MARKS[provider]}</span>;
+  const Mark = PROVIDER_ICONS[provider];
+  return <span className="cp-accounts__monogram" data-provider={provider} aria-hidden="true"><Mark /></span>;
 }
 
 type Step = { kind: null } | { kind: 'subscription' } | { kind: 'api'; provider: ApiProvider | null };
@@ -25,7 +24,7 @@ export function AccountDialog({ account, onClose }: { account?: AccountInfo; onC
       {step.kind === null && (
         <div className="cp-choices">
           <button type="button" className="cp-choice" data-autofocus onClick={() => setStep({ kind: 'subscription' })}>
-            <SparklesIcon /><strong>{words.kinds.subscription}</strong><span>{words.kindsText.subscription}</span>
+            <span className="cp-accounts__claude"><ClaudeIcon /></span><strong>{words.kinds.subscription}</strong><span>{words.kindsText.subscription}</span>
           </button>
           <button type="button" className="cp-choice" onClick={() => setStep({ kind: 'api', provider: null })}>
             <KeyIcon /><strong>{words.kinds.api}</strong><span>{words.kindsText.api}</span>

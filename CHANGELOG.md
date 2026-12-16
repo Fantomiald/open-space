@@ -1,5 +1,11 @@
 # Versions
 
+## 1.49.1
+
+- Vrais logos des fournisseurs (Anthropic, DeepSeek, OpenRouter, Claude, Gemini) dans l'ajout de compte et sur les comptes à clé API.
+- Le compte par défaut est en premier dans Comptes et dans chaque menu de compte.
+- Agents externes: l'usage de Codex (pourcentage, durée, remise à zéro, plan) avec sa jauge, et le modèle de Codex se choisit dans la liste de ses modèles au lieu d'un champ libre. Un modèle inconnu donne une erreur claire.
+
 ## 1.49.0
 
 - Comptes sur clé API: Anthropic, DeepSeek, OpenRouter, Bedrock ou une adresse compatible, avec la clé dans le coffre et un budget du mois. Les sessions d'un compte s'arrêtent quand son budget est atteint, et la dépense du mois s'affiche dans Comptes. Ajouter un compte ouvre une fenêtre: abonnement Claude ou clé API, puis le fournisseur.

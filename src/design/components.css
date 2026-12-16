@@ -3769,10 +3769,15 @@ a.cp-button { text-decoration: none; }
 .cp-accounts__add:hover { background: var(--glass-tint); }
 .cp-accounts__providers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .cp-accounts__providers .cp-choice { align-content: start; }
-.cp-accounts__monogram .cp-icon { width: 1rem; height: 1rem; color: inherit; }
-.cp-accounts__monogram[data-provider="deepseek"] { background: var(--tone-peer-soft); color: var(--tone-peer); }
-.cp-accounts__monogram[data-provider="openrouter"], .cp-accounts__monogram[data-provider="custom"] { background: var(--color-surface-raised); color: var(--color-text-muted); }
-.cp-accounts__monogram[data-provider="anthropic"], .cp-accounts__monogram[data-provider="bedrock"] { background: var(--color-accent-soft); color: var(--color-accent); }
+.cp-accounts__monogram .cp-icon { width: 1.125rem; height: 1.125rem; color: inherit; }
+.cp-accounts__monogram[data-provider="anthropic"], .cp-account__badge[data-provider="anthropic"] { background: #d97757; color: #1f1e1d; }
+.cp-accounts__monogram[data-provider="deepseek"], .cp-account__badge[data-provider="deepseek"] { background: color-mix(in srgb, #4d6bfe 18%, transparent); color: #6f88ff; }
+.cp-accounts__monogram[data-provider="openrouter"], .cp-account__badge[data-provider="openrouter"] { background: var(--color-surface-raised); color: var(--color-text); }
+.cp-accounts__monogram[data-provider="bedrock"], .cp-account__badge[data-provider="bedrock"] { background: color-mix(in srgb, #ff9900 18%, transparent); color: #ff9900; }
+.cp-accounts__monogram[data-provider="custom"], .cp-account__badge[data-provider="custom"] { background: var(--color-surface-raised); color: var(--color-text-muted); }
+.cp-accounts__claude { display: contents; }
+.cp-choice .cp-accounts__claude .cp-icon { color: #d97757; }
+.cp-account__badge .cp-icon { width: 62%; height: 62%; color: inherit; }
 .cp-accounts__providers .cp-choice:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .cp-accounts__monogram { grid-row: span 2; display: inline-grid; place-items: center; width: 2rem; height: 2rem; border-radius: var(--radius-md); font: var(--weight-bold) var(--text-sm) / 1 var(--font-ui); background: var(--tone-reply-soft); color: var(--tone-reply); }
 .cp-accounts__chosen { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--color-surface-sunken); }

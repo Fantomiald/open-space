@@ -167,6 +167,8 @@ export class AcpAgent {
   async setModel(session: NewSessionResponse, model: string): Promise<boolean> {
     const option = findOption(session.configOptions ?? [], 'model');
     if (!option) return false;
+    const values = optionValues(option);
+    if (values.length && !values.includes(model)) return false;
     await this.request(() => this.connection.agent.request('session/set_config_option', { sessionId: session.sessionId, configId: option.id, value: model }));
     return true;
   }

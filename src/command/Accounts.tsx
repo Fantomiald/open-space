@@ -8,7 +8,7 @@ import { formatDollars, liveQuota } from '../lib/format.ts';
 import { useSessions } from '../state/sessions.ts';
 import { AccountAction } from './AccountAction.tsx';
 import { AccountDialog } from './AccountDialog.tsx';
-import { AutomatonIcon, CheckIcon, ChevronDownIcon, PencilIcon, PlusIcon, RefreshIcon, RemoveIcon } from './Icons.tsx';
+import { AutomatonIcon, CheckIcon, ChevronDownIcon, PencilIcon, PlusIcon, PROVIDER_ICONS, RefreshIcon, RemoveIcon } from './Icons.tsx';
 import { Row } from './PrefsRow.tsx';
 import { Ring } from './QuotaMeter.tsx';
 import { Switch } from './Switch.tsx';
@@ -54,7 +54,16 @@ export function useDefaultAccount(): string {
 }
 
 export function AccountBadge({ account }: { account: AccountInfo }) {
-  return <span className="cp-account__badge" data-main={account.id === MAIN_ACCOUNT || undefined} aria-hidden="true">{(account.name || account.email || accountName(account)).slice(0, 1).toUpperCase()}</span>;
+  const Mark = account.api ? PROVIDER_ICONS[account.api.provider] : null;
+  return (
+    <span className="cp-account__badge" data-main={account.id === MAIN_ACCOUNT || undefined} data-provider={account.api?.provider} aria-hidden="true">
+      {Mark ? <Mark /> : (account.name || account.email || accountName(account)).slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
+
+function defaultFirst(accounts: AccountInfo[], chosen: string): AccountInfo[] {
+  return [...accounts].sort((a, b) => Number(b.id === chosen) - Number(a.id === chosen));
 }
 
 export function AccountSwitcher() {
@@ -70,7 +79,7 @@ export function AccountMenu({ value, onChange, compact = false, field = false, i
   value: string; onChange: (id: string) => void; compact?: boolean; field?: boolean; inherit?: string; allowed?: (account: AccountInfo) => boolean;
   heading?: string; label?: (name: string) => string;
 }) {
-  const accounts = useSessions((s) => s.accounts);
+  const accounts = defaultFirst(useSessions((s) => s.accounts), useDefaultAccount());
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -147,7 +156,7 @@ export function AccountsPanel() {
   return (
     <section className="cp-prefs__group cp-accounts" aria-label={t.settings.prefs.sections.accounts}>
       <div className="cp-prefs__card">
-        {accounts.map((account) => (
+        {defaultFirst(accounts, chosen).map((account) => (
           <div key={account.id} className="cp-prefs__row cp-accounts__row" data-default={account.id === chosen || undefined}>
             <AccountBadge account={account} />
             <div className="cp-prefs__row-text">

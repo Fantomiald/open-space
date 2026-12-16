@@ -31,8 +31,9 @@ import { changedSettings } from '../shared/claude-settings.ts';
 import { readClaudeDefaults } from './claude-settings.ts';
 import { buildClaudeEnvironment, withoutClaudeOnly } from './environment.ts';
 import { Workers } from './workers/registry.ts';
+import { codexHome, readCodexDetails } from './workers/codex-info.ts';
 import { AGENTS, type AgentLaunch, agyLaunch, codexAcpScript, codexLaunch, createAcpDriver, findCli, signInState } from './workers/run.ts';
-import type { WorkerCli, WorkerSignIn } from '../shared/protocol.ts';
+import type { WorkerCli, WorkerDetails, WorkerSignIn } from '../shared/protocol.ts';
 import type { WorkerDriver } from './workers/types.ts';
 import { createWebServer } from './http.ts';
 import { parseClientMessage } from './messages.ts';
@@ -411,6 +412,7 @@ const sessions = new SessionManager({
   },
 });
 await sessions.init();
+const WORKER_DETAILS_EVERY_MS = 60_000;
 const workerEnv = withoutClaudeOnly(buildClaudeEnvironment(process.env, config.passthrough));
 const workerClient = { name: 'Open Space', version: VERSION };
 const [codexCli, agyCli, nodeRuntime] = await Promise.all([findCli('codex', workerEnv), findCli('agy', workerEnv), process.versions.electron ? findCli('node', workerEnv) : Promise.resolve(process.execPath)]);
@@ -420,11 +422,21 @@ const workerLaunches: Partial<Record<WorkerCli, AgentLaunch>> = {
   ...(agyCli ? { gemini: agyLaunch(agyCli, workerEnv) } : {}),
 };
 const workerStatus: Partial<Record<WorkerCli, WorkerSignIn>> = Object.fromEntries(Object.keys(workerLaunches).map((cli) => [cli, 'ready']));
+let workerDetails: Partial<Record<WorkerCli, WorkerDetails>> = {};
 const setWorkerStatus = (cli: WorkerCli, state: WorkerSignIn) => {
   if (workerStatus[cli] === state) return;
   workerStatus[cli] = state;
-  broadcast({ t: 'workerStatus', workers: { ...workerStatus } });
+  broadcast({ t: 'workerStatus', workers: { ...workerStatus }, details: workerDetails });
 };
+const readWorkerDetails = async () => {
+  if (!workerLaunches.codex) return;
+  const details = { codex: await readCodexDetails(codexHome(workerEnv)) };
+  if (JSON.stringify(details) === JSON.stringify(workerDetails)) return;
+  workerDetails = details;
+  broadcast({ t: 'workerStatus', workers: { ...workerStatus }, details });
+};
+await readWorkerDetails().catch(() => {});
+setInterval(() => { readWorkerDetails().catch(() => {}); }, WORKER_DETAILS_EVERY_MS).unref();
 const workerDrivers: Partial<Record<WorkerCli, WorkerDriver>> = Object.fromEntries(Object.entries(workerLaunches).map(([cli, launch]) => [cli, createAcpDriver({ spec: AGENTS[cli as WorkerCli], launch, client: workerClient, onSignIn: (state) => setWorkerStatus(cli as WorkerCli, state) })]));
 const workersFound = Object.keys(workerDrivers) as WorkerCli[];
 const checkWorkersSignIn = async () => {
@@ -1118,7 +1130,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
   send({
     t: 'hello', claude: claudeInfo(), roots: config.roots,
     sessions: sessions.list(), commands: sessions.getCommands(), folderCommands: sessions.getFolderCommands(), models: sessions.getModels(), quota: sessions.getQuota(), build: BUILD, crew: crew.list(),
-    preferences: settings.preferences, onboarded: settings.onboarded, rootsLocked: config.rootsLocked, claudeDefaults, appUpdate, workerStatus: { ...workerStatus },
+    preferences: settings.preferences, onboarded: settings.onboarded, rootsLocked: config.rootsLocked, claudeDefaults, appUpdate, workerStatus: { ...workerStatus }, workerDetails,
     browsers: browsers.states(), browserAvailable: browsers.available, mods: mods.list(), editors: installedEditors().map(({ id, name }) => ({ id, name })),
     ...(device ? { device: { id: device.id, name: device.name, scope: deviceScope(devicePermissions()), ...(keys ? { push: { key: keys.publicKey, on: devices.pushOn(device.id) } } : {}) } } : {}),
   });

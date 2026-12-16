@@ -563,7 +563,7 @@ export const en: ServerDictionary = {
     timeout: (minutes: number) => `timeout: the external agent was stopped after ${minutes} min`,
     signedOut: (cli: string, login: string) => `${cli} is not signed in. Ask the user to run \`${login}\` in a terminal, then try again.`,
     noReadOnly: (cli: string, mode: string) => `${cli} does not offer its read-only mode ("${mode}"): no review without it`,
-    noModelChoice: (cli: string) => `${cli} does not let Open Space choose its model: try again without model`,
+    noModelChoice: (cli: string) => `${cli} does not know this model or does not let Open Space choose it: try again without model`,
     stopReason: (reason: string) => (reason === 'cancelled' ? 'the external agent stopped its turn (often after a refused action)' : `the external agent stopped: ${reason}`),
     kind: { review: 'review', task: 'task' },
     reportTitle: (name: string, cli: string, kind: string) => `Report from ${name} (${cli}, ${kind}):`,
