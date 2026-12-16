@@ -56,6 +56,8 @@ export const session = {
     restQuestion: (name: string) => `Mettre ${name} au repos ?`,
     stopsWith: (work: string) => `Ce qu’elle a lancé s’arrête avec elle : ${work}.`,
     switchOffText: 'Elle quitte Open Space. Tu peux la reprendre depuis « Reprendre » : elle revient avec son nom, et avec tout son fil pendant 30 jours.',
+    switchOffAgent: (agent: string) => `Elle quitte Open Space. « Reprendre » ne retrouve que sa conversation avec Claude : ce qui s’est fait sur ${agent} n’y sera pas.`,
+    switchOffAgentOnly: (agent: string) => `Elle quitte Open Space. Elle n’a tourné que sur ${agent} : « Reprendre » ne pourra pas la retrouver.`,
     cancel: 'Annuler',
     plan: (done: number, total: number) => `Plan (${done}/${total})`,
   },

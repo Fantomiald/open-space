@@ -56,6 +56,8 @@ export const session: Dictionary['session'] = {
     restQuestion: (name) => `Send ${name} to rest?`,
     stopsWith: (work) => `What they started stops with them: ${work}.`,
     switchOffText: 'They leave Open Space. You can pick them up again from “Resume”: they come back with their name, and with their whole thread for 30 days.',
+    switchOffAgent: (agent: string) => `They leave Open Space. “Resume” only finds their conversation with Claude: what was done on ${agent} won’t be in it.`,
+    switchOffAgentOnly: (agent: string) => `They leave Open Space. They only ran on ${agent}: “Resume” won’t be able to find them.`,
     cancel: 'Cancel',
     plan: (done, total) => `Plan (${done}/${total})`,
   },
