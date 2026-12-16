@@ -598,7 +598,7 @@ export const fr = {
     timeout: (minutes: number) => `délai dépassé: l’agent externe a été arrêté au bout de ${minutes} min`,
     signedOut: (cli: string, login: string) => `${cli} n’est pas connecté. Demande à l’utilisateur de lancer \`${login}\` dans un terminal, puis relance.`,
     noReadOnly: (cli: string, mode: string) => `${cli} ne propose pas son mode lecture seule (« ${mode} »): pas de relecture sans lui`,
-    noModelChoice: (cli: string) => `${cli} ne laisse pas choisir son modèle: relance sans model`,
+    noModelChoice: (cli: string) => `${cli} ne connaît pas ce modèle ou ne laisse pas le choisir: relance sans model`,
     stopReason: (reason: string) => (reason === 'cancelled' ? 'l’agent externe a arrêté son tour (souvent après une action refusée)' : `l’agent externe s’est arrêté: ${reason}`),
     kind: { review: 'relecture', task: 'tâche' },
     reportTitle: (name: string, cli: string, kind: string) => `Rapport de ${name} (${cli}, ${kind}):`,
