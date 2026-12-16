@@ -1,5 +1,15 @@
 # Versions
 
+## 1.49.0
+
+- Comptes sur clé API: Anthropic, DeepSeek, OpenRouter, Bedrock ou une adresse compatible, avec la clé dans le coffre et un budget du mois. Les sessions d'un compte s'arrêtent quand son budget est atteint, et la dépense du mois s'affiche dans Comptes. Ajouter un compte ouvre une fenêtre: abonnement Claude ou clé API, puis le fournisseur.
+- Un seul menu de compte partout, avec l'initiale de chaque compte: session, agent de pipeline, pipeline, automate. Un agent de pipeline peut tourner sur son propre compte (« Tourne sur »). Une conversation commencée ne passe pas d'un modèle Claude à un autre fournisseur.
+- Le coût des autres modèles: DeepSeek, et les noms de modèles d'OpenRouter ou de Bedrock, sont comptés à leur prix, heures pleines de DeepSeek comprises.
+- Agents de pipeline réglés comme des automates: rôle, dossier, règles et outils sans accord par agent. `pipeline_send_back` renvoie son travail à un agent avec une note (10 fois au plus), et le modèle de chaque agent se change pour un seul lancement.
+- Le go d'un agent arrive aussi sur Telegram, avec Go et Non; les mots répondus au message vont avec.
+- Agents externes: Codex et Gemini en session, par ACP, réglés dans leur propre section des réglages. Gemini n'est pas encore testé en vrai.
+- Automates: chaque lancement garde le même début de prompt système, donc le cache de l'API sert d'un lancement à l'autre.
+
 ## 1.48.0
 
 - Pipelines: un agent qui finit son tour avec une question en attente (`set_pending`), ou dont le tour est coupé ou échoue, est « bloqué » et plus « fini ». Seuls ceux qui l'attendent restent en attente; le chef et le salon disent pourquoi, avec un bouton pour lui répondre. Il repart dès qu'un tour se termine sans blocage.

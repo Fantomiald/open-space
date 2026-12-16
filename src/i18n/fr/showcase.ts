@@ -59,6 +59,10 @@ export const showcase = {
       pipelineTest: 'Test',
       haltReason: 'Il me faut la clé Jira',
       haltStop: 'Arrêter',
+      accountsMark: 'J',
+      accountsClaude: 'Abonnement Claude',
+      accountsSpent: 'DeepSeek · 4,20 $',
+      accountsCodex: 'Codex, agent externe',
     },
     slide: (index: number, count: number) => `${index} sur ${count}`,
     goTo: (index: number) => `Aller à l’étape ${index}`,
@@ -78,17 +82,17 @@ export const showcase = {
     reopen: 'Voir les nouveautés',
     tour: 'Revoir la visite',
     releases: {
-      '1.48': {
-        title: 'Tes pipelines savent s’arrêter',
+      '1.49': {
+        title: 'Chaque agent sur son compte',
         items: {
-          blocked: { title: 'Bloqué n’est pas fini', text: 'Un agent qui t’attend ou dont le tour est coupé reste bloqué: la suite l’attend, et le salon te dit pourquoi.' },
-          stop: { title: 'Arrêter et Reprendre', text: 'Un bouton, ou Échap dans le salon, coupe tous les tours et fige le lancement jusqu’à ce que tu le reprennes.' },
-          account: { title: 'Un compte par pipeline', text: 'Choisis le compte Claude d’un pipeline, ou un autre au lancement: tous ses agents tournent dessus.' },
-          office: { title: 'Le chef dans l’Open Space', text: 'Plus de salle à part: le chef s’assoit au bureau avec la tête de ses agents sur son étiquette.' },
-          launch: { title: 'Lancé, ouvert', text: 'Lancer un pipeline te ramène au bureau et ouvre sa conversation.' },
+          api: { title: 'Comptes sur clé API', text: 'Ajoute un compte Anthropic, DeepSeek, OpenRouter ou Bedrock avec sa clé et un budget du mois: ses sessions s’arrêtent quand il est atteint.' },
+          pick: { title: 'Un compte par agent', text: 'Une session, un agent de pipeline ou un automate tourne sur le compte choisi dans le menu à l’initiale.' },
+          members: { title: 'Des agents réglés comme des automates', text: 'Un rôle, un dossier et des règles par agent, et un agent peut renvoyer son travail à un autre avec une note.' },
+          go: { title: 'Ton go depuis Telegram', text: 'Quand un agent attend ton go, Telegram t’envoie Go et Non, avec tes mots en plus si tu réponds.' },
+          external: { title: 'Agents externes', text: 'Codex et Gemini peuvent travailler en session, réglés dans leur section.' },
         },
       },
     },
-    actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', settings: 'Ouvrir le réglage', tour: 'Faire la visite', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un téléphone', shortcuts: 'Ouvrir les raccourcis', look: 'Choisir un thème', pipelines: 'Ouvrir les pipelines' },
+    actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', settings: 'Ouvrir le réglage', tour: 'Faire la visite', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un téléphone', shortcuts: 'Ouvrir les raccourcis', look: 'Choisir un thème', pipelines: 'Ouvrir les pipelines', external: 'Régler les agents externes' },
   },
 };

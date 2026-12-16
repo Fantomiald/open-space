@@ -10,7 +10,7 @@ import type { Gesture, Posture } from '../room/sprites.ts';
 import { AlertIcon, CheckIcon, ClockIcon, GlobeIcon, LockIcon, ModsIcon, PauseIcon, PinIcon, PopOutIcon, SendIcon, SparklesIcon, WebhookIcon } from './Icons.tsx';
 
 /** The drawings of the tour and of the news: one per feature, made of the room's own characters and of Open Space's windows. */
-export type Art = 'room' | 'parallel' | 'automata' | 'mods' | 'browser' | 'layout' | 'pipeline' | 'halt';
+export type Art = 'room' | 'parallel' | 'automata' | 'mods' | 'browser' | 'layout' | 'pipeline' | 'halt' | 'accounts';
 
 /** The same strangers on every drawing (a seeded draw), beside the user when their look is known. */
 function seeded(seed: number) {
@@ -238,6 +238,29 @@ function Halt({ look }: { look: Look }) {
   );
 }
 
+function Accounts({ look }: { look: Look }) {
+  const words = t.showcase.tour.art;
+  const agents = [
+    { name: words.pipelineSpec, look: STRANGERS[1], provider: 'claude', mark: words.accountsMark, note: words.accountsClaude },
+    { name: words.pipelineDev, look: STRANGERS[0], provider: 'deepseek', mark: 'D', note: words.accountsSpent },
+    { name: words.pipelineTest, look: STRANGERS[2], provider: 'codex', mark: 'C', note: words.accountsCodex },
+  ] as const;
+  return (
+    <div className="cp-art__halt">
+      <Figure look={look} gesture="typing" />
+      <div className="cp-art__run">
+        {agents.map((agent) => (
+          <div key={agent.name} className="cp-art__node">
+            <img src={chibiHead(agent.look)} alt="" width={22} height={22} />
+            <span><b>{agent.name}</b><small>{agent.note}</small></span>
+            <span className="cp-art__account" data-provider={agent.provider}>{agent.mark}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** A feature's drawing on its stage. `look`: the user's, when known, so they find themself in the room. */
 export function ShowcaseArt({ art, look }: { art: Art; look?: Look }) {
   const self = useMemo(() => look ?? DEFAULT_LOOK, [look]);
@@ -251,6 +274,7 @@ export function ShowcaseArt({ art, look }: { art: Art; look?: Look }) {
       {art === 'layout' && <Layout look={self} />}
       {art === 'pipeline' && <Pipeline look={self} />}
       {art === 'halt' && <Halt look={self} />}
+      {art === 'accounts' && <Accounts look={self} />}
     </div>
   );
 }
