@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { cacheSavingsOf, costOf, costParts, modelName } from './usage.ts';
+import { cacheSavingsOf, costOf, costParts, isClaudeModel, isDeepSeekPeak, modelName } from './usage.ts';
 
 const MILLION = { input: 0, output: 0, cacheWrite5m: 0, cacheWrite1h: 0, cacheRead: 0 };
 
@@ -13,6 +13,30 @@ describe('usage prices', () => {
     assert.equal(costOf('claude-opus-5', { ...MILLION, input: 1_000_000 }), 5, 'longer prefixes win');
     assert.equal(costOf('claude-unknown-9', { ...MILLION, input: 1_000_000 }), 0);
     assert.equal(costOf('deepseek-flash', { ...MILLION, input: 1_000_000, cacheRead: 1_000_000, output: 1_000_000 }), 0.15 + 0.003 + 0.6, 'another provider at its own list price');
+  });
+
+  it('prices a Claude model whatever the endpoint names it, and DeepSeek at its peak hours', () => {
+    for (const model of ['us.anthropic.claude-opus-5-5', 'global.anthropic.claude-opus-5-5-v1:0', 'claude-opus-5-5@20261001', 'anthropic/claude-opus-5.5']) {
+      assert.equal(costOf(model, { ...MILLION, input: 1_000_000 }), 4, model);
+      assert.equal(isClaudeModel(model), true, model);
+    }
+    assert.equal(isClaudeModel('deepseek-v4-pro'), false);
+    assert.equal(costOf('deepseek-v4-pro', { ...MILLION, output: 1_000_000 }, false, Date.UTC(2026, 11, 16, 7)), 3.96);
+    assert.equal(costOf('deepseek-v4-pro', { ...MILLION, output: 1_000_000 }, false, Date.UTC(2026, 11, 19, 7)), 1.98, 'a Saturday');
+    assert.equal(isDeepSeekPeak(Date.UTC(2026, 11, 16, 4)), false);
+  });
+
+  it('prices a Claude model whatever the endpoint names it, and DeepSeek at its peak hours', () => {
+    for (const model of ['us.anthropic.claude-opus-5-5', 'global.anthropic.claude-opus-5-5-v1:0', 'claude-opus-5-5@20261001', 'anthropic/claude-opus-5.5']) {
+      assert.equal(costOf(model, { ...MILLION, input: 1_000_000 }), 4, model);
+      assert.equal(isClaudeModel(model), true, model);
+    }
+    assert.equal(isClaudeModel('deepseek-v4-pro'), false);
+    const peak = Date.UTC(2026, 11, 16, 7);
+    const weekend = Date.UTC(2026, 11, 19, 7);
+    assert.equal(costOf('deepseek-v4-pro', { ...MILLION, output: 1_000_000 }, false, peak), 3.96);
+    assert.equal(costOf('deepseek-v4-pro', { ...MILLION, output: 1_000_000 }, false, weekend), 1.98);
+    assert.equal(isDeepSeekPeak(Date.UTC(2026, 11, 16, 4)), false);
   });
 
   it('splits the cost by kind of tokens, cache writes of both lengths together', () => {
