@@ -2796,3 +2796,95 @@ describe('workers (Codex, Gemini) a session delegated to', () => {
     assert.equal(stored.sessions.some((each: Record<string, unknown>) => 'workers' in each), false);
   });
 });
+
+describe('a session handed over to another provider (Codex, Gemini)', () => {
+  const withAgents = () => {
+    const agents: FakeProcess[] = [];
+    const spawnAcpProcess: ProcessFactory = (launch, handlers) => { const fake = new FakeProcess(launch, handlers); agents.push(fake); return fake; };
+    return { agents, deps: { spawnAcpProcess, openSpaceMcp: () => JSON.stringify({ mcpServers: { 'open-space': { type: 'http', url: 'http://127.0.0.1:1/mcp/x/k' } } }) } as Partial<SessionManagerDeps> };
+  };
+  const turn = (process: { handlers: ProcessHandlers }, conversation: string, text = 'ok') => {
+    process.handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: conversation });
+    process.handlers.onMessage({ type: 'assistant', message: { id: `m-${text}`, content: [{ type: 'text', text }] } });
+    process.handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: text, duration_ms: 5 });
+  };
+
+  it('switch while waiting: Claude stops, Codex starts with the conversation so far', async () => {
+    const { agents, deps } = withAgents();
+    const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'Fix the login form' });
+    turn(processes[0], id, 'I fixed it.');
+    assert.equal(manager.switchProvider(id, 'codex', 'limit'), true);
+    await until(() => agents.length === 1);
+    assert.equal(processes[0].alive, false);
+    assert.equal(find(id).provider, 'codex');
+    assert.equal(find(id).limitHandoff, true);
+    const launch = agents[0].launch as LaunchOptions & { acp?: { provider: string } };
+    assert.equal(launch.acp?.provider, 'codex');
+    assert.match(agents[0].sent[0], /^Tu reprends une session commencée avec Claude/);
+    assert.match(agents[0].sent[0], /Utilisateur : Fix the login form[\s\S]*Claude : I fixed it\./);
+    const notes = manager.logSince(id, 0).events.flatMap((logged) => (logged.ev.k === 'note' ? [logged.ev.text] : []));
+    assert.ok(notes.some((text) => /Codex prend la suite/.test(text)));
+    await manager.shutdown();
+  });
+
+  it('switch during a turn waits for its end', async () => {
+    const { agents, deps } = withAgents();
+    const { manager, processes } = setup({}, undefined, undefined, undefined, undefined, deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: id });
+    assert.equal(manager.switchProvider(id, 'codex', 'user'), true);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(agents.length, 0);
+    assert.equal(processes[0].alive, true);
+    processes[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'done', duration_ms: 5 });
+    await until(() => agents.length === 1);
+    await manager.shutdown();
+  });
+
+  it('untrusted is refused', async () => {
+    const { agents, deps } = withAgents();
+    const { manager, find, dataDir } = setup({}, undefined, undefined, undefined, undefined, deps);
+    mkdirSync(dataDir, { recursive: true });
+    const id = 'untrusted-1';
+    writeFileSync(path.join(dataDir, 'sessions.json'), JSON.stringify({ version: 1, commands: [], sessions: [{ id, name: 'Iris', cwd: projectA(), state: 'wait', model: '', turns: 1, resumable: true, untrusted: true }] }));
+    await manager.init();
+    assert.equal(manager.switchProvider(id, 'codex', 'limit'), false);
+    assert.equal(find(id).provider, undefined);
+    assert.equal(agents.length, 0);
+    await manager.shutdown();
+  });
+
+  it('back to claude resumes its conversation, told only what happened without it; say is signed', async () => {
+    const { agents, deps } = withAgents();
+    const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'first question' });
+    turn(processes[0], id, 'first answer');
+    manager.switchProvider(id, 'codex', 'limit');
+    await until(() => agents.length === 1);
+    const acp = (agents[0].launch as LaunchOptions & { acp?: { onConversation: (conversation: string) => void } }).acp;
+    acp?.onConversation('codex-thread-1');
+    turn(agents[0], id, 'codex did the work');
+    assert.equal(find(id).providerConversations?.codex, 'codex-thread-1');
+    const said = manager.logSince(id, 0).events.flatMap((logged) => (logged.ev.k === 'say' ? [logged.ev] : []));
+    assert.equal(said.at(-1)?.provider, 'codex');
+    assert.equal(find(id).providerSeen?.codex, find(id).lastSeq);
+    manager.switchProvider(id, 'claude', 'limit');
+    await until(() => processes.length === 2);
+    assert.equal(processes[1].launch.resume, true);
+    assert.equal(processes[1].launch.sessionId, id);
+    assert.match(processes[1].sent[0], /^Pendant ton absence, Codex a pris la suite/);
+    assert.match(processes[1].sent[0], /Codex : codex did the work/);
+    assert.doesNotMatch(processes[1].sent[0], /first question/);
+    assert.equal(find(id).provider, undefined);
+    assert.equal(find(id).limitHandoff, undefined);
+    turn(processes[1], id, 'back on it');
+    manager.switchProvider(id, 'codex', 'user');
+    await until(() => agents.length === 2);
+    assert.equal((agents[1].launch as LaunchOptions & { acp?: { conversation?: string } }).acp?.conversation, 'codex-thread-1');
+    await manager.shutdown();
+  });
+});

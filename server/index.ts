@@ -33,6 +33,7 @@ import { buildClaudeEnvironment, withoutClaudeOnly } from './environment.ts';
 import { Workers } from './workers/registry.ts';
 import { codexHome, readCodexDetails } from './workers/codex-info.ts';
 import { AGENTS, type AgentLaunch, agyLaunch, codexAcpScript, codexLaunch, createAcpDriver, findCli, signInState } from './workers/run.ts';
+import { createAcpProcessFactory } from './workers/acp-session.ts';
 import type { WorkerCli, WorkerDetails, WorkerSignIn } from '../shared/protocol.ts';
 import type { WorkerDriver } from './workers/types.ts';
 import { createWebServer } from './http.ts';
@@ -477,6 +478,8 @@ const workers = new Workers({
   model: (cli) => workerChosen[cli]().model,
 });
 sessions.attachWorkers(workers);
+const spawnAgent = createAcpProcessFactory({ launches: workerLaunches, client: workerClient });
+sessions.attachAgents(spawnAgent, (cli) => workerChosen[cli]().model);
 browsers.sweepProfiles(new Set(sessions.list().map((session) => session.id))).catch((error: unknown) => log('cannot sweep the browser profiles', error));
 const usage = new UsageLedger({ home: os.homedir(), cacheFile: path.join(config.dataDir, 'usage-cache.json'), log });
 

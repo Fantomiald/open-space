@@ -21,10 +21,12 @@ import type { KeyConsent, SecretStore } from './secrets.ts';
 import type { KeysCard, SecretEntry } from '../shared/secrets.ts';
 import type { ShellRunner } from './shell.ts';
 import { findMentions, isNamedBy, mentionNames } from '../shared/mentions.ts';
-import type { AccountsBrowser, Aside, SentFile, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
+import type { QueuedMessage, AccountsBrowser, Aside, SentFile, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import type { AsideRunner } from './aside.ts';
 import type { Tagger } from './auto-tag.ts';
-import type { CatalogProbe, LaunchOptions, ProcessFactory } from './claude-process.ts';
+import { acpIdentityPrompt, type CatalogProbe, type LaunchOptions, type ProcessFactory, type ProcessHandle, type ProcessHandlers } from './claude-process.ts';
+import type { Provider } from './handoff.ts';
+import type { AcpLaunch } from './workers/acp-session.ts';
 import { desktopArchived, desktopSourceBranch } from './claude-desktop.ts';
 import type { Config } from './config.ts';
 import { importConversation, lastExchanges, lastUse, lastName, listConversations, searchConversations, worktreeTranscript } from './conversations.ts';
@@ -132,6 +134,10 @@ export interface SessionManagerDeps {
   onAccountQuota?: () => void;
   /** the --mcp-config of the open-space MCP server for a session (server/mcp.ts); nothing for one whose folder was not trusted */
   openSpaceMcp?: (sessionId: string, untrusted: boolean) => string | undefined;
+  /** the process of a session that runs on Codex or Gemini (server/workers/acp-session.ts); none: no session may switch */
+  spawnAcpProcess?: (launch: AcpLaunch, handlers: ProcessHandlers) => ProcessHandle;
+  /** Preferences.codexModel / geminiModel: the model of an agent when the session chose none ('' : the agent's own) */
+  providerModel?: (provider: WorkerCli) => string;
   /** the keys the user gives the sessions, and the variables that let a session's os-secret reach them (server/secrets.ts) */
   secrets?: { store: SecretStore; env: (sessionId: string) => Record<string, string> };
   /** what git says a folder holds that is not committed or not pushed (server/pending-git.ts) */
@@ -360,6 +366,36 @@ export class SessionManager {
     return 'switching';
   }
 
+  /**
+   * A session's process on Codex or Gemini: the environment of the workers plus its os-secret variables, the open-space
+   * MCP server over HTTP, an identity that names its provider, and the model chosen for it.
+   */
+  private spawnOnAgent(id: string, launch: LaunchOptions, acp: NonNullable<LaunchOptions['acp']>, handlers: ProcessHandlers): ProcessHandle {
+    if (!this.deps.spawnAcpProcess) throw new Error(st.sessions.providerMissing(acp.provider));
+    const info = this.sessions.get(id)?.snapshot();
+    const mcp = this.deps.openSpaceMcp?.(id, !!info?.untrusted);
+    const openSpaceMcpUrl = mcp ? asString(asJson(asJson(asJson(JSON.parse(mcp)).mcpServers)['open-space']).url) || undefined : undefined;
+    const model = info?.providerModels?.[acp.provider] ?? this.deps.providerModel?.(acp.provider) ?? '';
+    const env = this.deps.secrets?.env(id) ?? {};
+    return this.deps.spawnAcpProcess({
+      ...launch, ...acp, model, ...(Object.keys(env).length ? { env } : {}), ...(openSpaceMcpUrl ? { openSpaceMcpUrl } : {}),
+      systemPrompt: acpIdentityPrompt(launch.name, acp.provider, launch.user, launch.note, !!openSpaceMcpUrl),
+    }, handlers);
+  }
+
+  /** The agents found at start (server/index.ts): from now on a session may run on them. */
+  attachAgents(spawnAcpProcess: NonNullable<SessionManagerDeps['spawnAcpProcess']>, providerModel: NonNullable<SessionManagerDeps['providerModel']>) {
+    this.deps = { ...this.deps, spawnAcpProcess, providerModel };
+  }
+
+  /** The session goes on with another provider, its thread kept (Session.switchProvider). false: it cannot. */
+  switchProvider(id: string, to: Provider, reason: 'limit' | 'user'): boolean {
+    if (to !== 'claude' && !this.deps.spawnAcpProcess) return false;
+    const answer = this.session(id).switchProvider(to, reason);
+    if (answer !== 'refused') this.save();
+    return answer !== 'refused';
+  }
+
   /** The account a session runs on: its own while that account is still there, else the main one. */
   private accountOf(id: string, stored?: StoredInfo): string {
     const account = this.sessions.get(id)?.snapshot().account ?? stored?.account;
@@ -525,6 +561,7 @@ export class SessionManager {
     return new Session(info, {
       spawnProcess: (launch, handlers) => {
         if (this.stopping) throw new Error(st.sessions.stoppingNoStart);
+        if (launch.acp) return this.spawnOnAgent(info.id, launch, launch.acp, handlers);
         if (!this.deps.spawnProcess) throw new Error(st.sessions.claudeMissing);
         const account = this.accountOf(info.id, info);
         if (this.deps.accounts?.overBudget?.(account)) throw new Error(st.sessions.overBudget(this.deps.accounts.nameOf(account)));
@@ -1717,6 +1754,10 @@ function parseWorktree(raw: unknown): WorktreeInfo | undefined {
 
 function parseQueue(raw: unknown): SessionInfo['queued'] {
   if (!Array.isArray(raw)) return undefined;
-  const queued = raw.flatMap((item) => (isJson(item) && asString(item.id) && asString(item.text) ? [{ id: asString(item.id), text: asString(item.text) }] : []));
+  const queued = raw.flatMap((item): QueuedMessage[] => {
+    if (!isJson(item) || !asString(item.id) || !asString(item.text)) return [];
+    const handoff = item.handoff === 'claude' || isWorkerCli(item.handoff) ? item.handoff : undefined;
+    return [{ id: asString(item.id), text: asString(item.text), ...(handoff ? { handoff } : {}) }];
+  });
   return queued.length ? queued : undefined;
 }

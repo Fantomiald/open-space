@@ -112,6 +112,8 @@ export async function findClaude(env: NodeJS.ProcessEnv = process.env): Promise<
 
 export interface LaunchOptions {
   cwd: string;
+  /** it runs on an ACP agent instead of claude (server/workers/acp-session.ts): which one, and its own conversation */
+  acp?: { provider: WorkerCli; conversation?: string; onConversation: (id: string) => void };
   /** Claude Code session id: created with --session-id, reopened with --resume */
   sessionId: string;
   resume: boolean;
@@ -287,6 +289,11 @@ export function hiddenRules(files: readonly string[]): string[] {
 export function identityPrompt(name: string, user = '', note = '', worktree?: LaunchOptions['worktree'], browser = false, shared = false, chrome = false, run = false, pending = false, workers: readonly WorkerCli[] = []): string {
   const identity = st.prompt.identity(name, user.trim(), note.trim(), browser, shared, chrome);
   return [identity, ...(pending ? [st.prompt.pending(user.trim()), st.prompt.pullRequests] : []), ...(workers.length ? [workersPrompt(workers)] : []), ...(worktree ? [st.prompt.worktree(worktree)] : []), ...(run ? [st.prompt.run] : [])].join('\n\n');
+}
+
+/** The identity of a session that runs on Codex or Gemini: its name, its provider, the keys, set_pending when it has the MCP. */
+export function acpIdentityPrompt(name: string, provider: WorkerCli, user = '', note = '', pending = false): string {
+  return [st.prompt.acpIdentity(name, CLI_LABEL[provider], user.trim(), note.trim()), ...(pending ? [st.prompt.pending(user.trim()), st.prompt.pullRequests] : [])].join('\n\n');
 }
 
 /** What a session is told of the workers it may delegate to (see identityPrompt). */

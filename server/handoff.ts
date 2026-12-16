@@ -31,7 +31,7 @@ export function handoffText(events: readonly LoggedEvent[], options: HandoffOpti
 }
 
 function lineOf({ ev }: LoggedEvent, from: Provider): string[] {
-  if (ev.k === 'start') return [`${st.handoff.user} : ${clip(ev.text)}`];
+  if (ev.k === 'start') return ev.handoff ? [] : [`${st.handoff.user} : ${clip(ev.text)}`];
   if ((ev.k === 'say' || ev.k === 'report') && ev.who === 'chef') return [`${PROVIDER_LABEL[ev.provider ?? from]} : ${clip(ev.text)}`];
   if (ev.k === 'peer' && !ev.subagent) return [`${ev.from} : ${clip(ev.text)}`];
   if (ev.k === 'act' && ev.who === 'chef' && ev.tool === 'Bash') return [`  (${st.handoff.ran(clip(ev.detail))})`];
