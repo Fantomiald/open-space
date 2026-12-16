@@ -9,20 +9,21 @@ import { useTerminals } from '../state/terminals.ts';
 import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { INBOUND_POLICIES, WORKFLOW_SIZES, type ClaudeSettings, type ClaudeSwitch } from '../../shared/claude-settings.ts';
 import { StylePicker } from './StylePicker.tsx';
-import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, THREAD_FONTS, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, type Preferences } from '../../shared/protocol.ts';
+import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, THREAD_FONTS, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, type Preferences, type WorkerDetails, type WorkerLimit } from '../../shared/protocol.ts';
 import { ROOM_THEMES, type RoomTheme } from '../../shared/room-themes.ts';
 import { matchesAll } from '../../shared/search.ts';
 import { t } from '../i18n/index.ts';
-import { capitalized, formatDollars, homeRelative } from '../lib/format.ts';
+import { capitalized, formatDollars, homeRelative, resetLabel } from '../lib/format.ts';
 import { modeLabel, models } from '../state/labels.ts';
 import { outdatedSessions, SETTINGS_SECTIONS, useSessions, type SettingsSection } from '../state/sessions.ts';
 import { CONFIG_LABELS, rowShown, sectionsShown, settingEntries, type SettingRow } from '../state/settings-index.ts';
 import { can, changedSettings, isDevice, isLimited } from '../state/scope.ts';
 import {
-  ActivityIcon, AgentIcon, AutomatonIcon, CacheIcon, CostIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, CalendarIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CoffeeIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FestivalIcon, FolderIcon,
+  ActivityIcon, AgentIcon, AutomatonIcon, CacheIcon, CostIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, CalendarIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CoffeeIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FestivalIcon, FolderIcon, GeminiIcon,
   CompactIcon, FreeWindowsIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon,
   PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, WorkflowIcon,
 } from './Icons.tsx';
+import { Ring } from './QuotaMeter.tsx';
 import { Copyable } from './Copyable.tsx';
 import { AccountsPanel } from './Accounts.tsx';
 import { AppUpdateAction, CheckButton } from './AppUpdateAction.tsx';
@@ -45,6 +46,12 @@ import { Row } from './PrefsRow.tsx';
 export const REPOSITORY = 'https://github.com/Fantomiald/open-space';
 /** The page runs in the Mac app (its window is Electron's), not in a browser. */
 const IN_APP = /Electron/.test(navigator.userAgent);
+
+function workerLimit(details: WorkerDetails | undefined): WorkerLimit | null {
+  const now = Date.now();
+  const live = (details?.limits ?? []).map((limit) => (limit.resetsAt <= now ? { ...limit, percent: 0 } : limit));
+  return live.reduce<WorkerLimit | null>((most, limit) => (!most || limit.percent > most.percent ? limit : most), null);
+}
 
 const SECTION_ICONS: Record<SettingsSection, () => ReactNode> = {
   general: SettingsIcon, sessions: TuneIcon, claude: TerminalIcon, accounts: ItsMeIcon, external: AgentIcon, folders: FolderIcon, office: PaletteIcon, connections: MessageIcon, devices: PhoneIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, logs: LogsIcon, about: InfoIcon,
@@ -133,6 +140,7 @@ function SettingsEditor() {
   const preferences = useSessions((s) => s.preferences);
   const rootsLocked = useSessions((s) => s.rootsLocked);
   const workerStatus = useSessions((s) => s.workerStatus);
+  const workerDetails = useSessions((s) => s.workerDetails);
   const roots = useSessions((s) => s.roots);
   const suggestions = useSessions((s) => s.rootSuggestions);
   const claude = useSessions((s) => s.claude);
@@ -423,8 +431,12 @@ function SettingsEditor() {
       case 'geminiWorker': {
         const cli = id === 'codexWorker' ? 'codex' : 'gemini';
         const status = workerStatus[cli];
+        const limit = status === 'ready' ? workerLimit(workerDetails[cli]) : null;
+        const plan = workerDetails[cli]?.plan;
+        const ready = [rows[id].hint, plan && rows.codexWorker.plan(plan), limit && rows.codexWorker.usage(Math.round(limit.percent), rows.codexWorker.window(limit.windowMinutes), resetLabel(limit.resetsAt, new Date()))].filter(Boolean).join(' ');
         return (
-          <Row key={id} id={id} flash={flash} icon={<AgentIcon />} title={rows[id].title} hint={!status ? rows[id].missing : status === 'signedOut' ? rows[id].signedOut : rows[id].hint}>
+          <Row key={id} id={id} flash={flash} icon={cli === 'gemini' ? <GeminiIcon /> : <AgentIcon />} title={rows[id].title} hint={!status ? rows[id].missing : status === 'signedOut' ? rows[id].signedOut : ready}>
+            {limit && <Ring name={rows[id].title} utilization={limit.percent / 100} />}
             {status && <Switch checked={draft[id]} onChange={(on) => change({ [id]: on })} label={rows[id].title} />}
           </Row>
         );
@@ -432,9 +444,16 @@ function SettingsEditor() {
       case 'codexModel':
       case 'geminiModel': {
         const worker = id === 'codexModel' ? 'codexWorker' : 'geminiWorker';
+        const models = workerDetails[id === 'codexModel' ? 'codex' : 'gemini']?.models ?? [];
         return !draft[worker] || !workerStatus[id === 'codexModel' ? 'codex' : 'gemini'] ? null : (
           <Row key={id} id={id} flash={flash} icon={<ThinkingIcon />} title={rows[id].title} hint={rows[id].hint}>
-            <input aria-labelledby={`setting-${id}-title`} maxLength={100} value={draft[id]} onChange={(e) => change({ [id]: e.target.value })} placeholder={rows[id].placeholder} spellCheck={false} />
+            {models.length ? (
+              <select aria-labelledby={`setting-${id}-title`} value={draft[id]} onChange={(e) => change({ [id]: e.target.value })}>
+                <option value="">{rows[id].placeholder}</option>
+                {models.map((model) => <option key={model.id} value={model.id}>{model.name}</option>)}
+                {draft[id] && !models.some((model) => model.id === draft[id]) && <option value={draft[id]}>{draft[id]}</option>}
+              </select>
+            ) : <input aria-labelledby={`setting-${id}-title`} maxLength={100} value={draft[id]} onChange={(e) => change({ [id]: e.target.value })} placeholder={rows[id].placeholder} spellCheck={false} />}
           </Row>
         );
       }
