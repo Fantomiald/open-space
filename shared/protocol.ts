@@ -210,6 +210,15 @@ export type AttentionKind = 'permission' | 'question' | 'finished' | 'error';
 /** What a folder would run of its own with a session: its hooks and MCP servers ("event : command", "name : command"), and whether it has a CLAUDE.md. */
 export interface FolderCode { hooks: string[]; mcpServers: string[]; settings: string[]; instructions: boolean }
 
+/** What the user chose when Claude hit its usage limit ('away') or when it came back ('back'). */
+export type LimitChoice = WorkerCli | 'claude' | 'wait' | 'stay';
+
+/**
+ * One question for every session the same usage limit stopped (server/limit-question.ts): go on with another agent or
+ * wait ('away'), or, once the limit resets, go back to Claude or stay ('back').
+ */
+export interface LimitQuestion { id: string; account: string; direction: 'away' | 'back'; resetsAt: number | null; sessions: string[]; answer?: LimitChoice }
+
 export interface QueuedMessage { id: string; text: string; /** how many pictures go with it */ images?: number; /** how many other files */ files?: number; /** the thread so far, for a provider taking over (server/handoff.ts): sent alone, shown as one line */ handoff?: WorkerCli | 'claude' }
 
 /** A file of any kind the user sent with a message: `id` as uploaded (POST /upload, see server/uploads.ts) */
@@ -903,6 +912,10 @@ export type ClientMessage =
   | { t: 'sendNow'; sessionId: string }
   /** lifts a pause of the usage limit at once: the session resumes, then sends its queue */
   | { t: 'resumeNow'; sessionId: string }
+  /** the answer to a question of Claude's usage limit, for all its sessions */
+  | { t: 'limitAnswer'; questionId: string; choice: LimitChoice }
+  /** one session goes on with another provider than the one its limit question chose */
+  | { t: 'switchProvider'; sessionId: string; to: WorkerCli | 'claude' }
   /** a side question (/btw): answered from the session's conversation without interrupting it nor entering it */
   | { t: 'aside'; sessionId: string; question: string; /** a reply to the side question shown: it is asked with the exchange so far */ follow?: boolean }
   /** the side question's answer is put away (and the question withdrawn if still asked) */
@@ -1129,8 +1142,10 @@ export type ClientMessage =
   | { t: 'terminalClose'; terminalId: string };
 
 export type ServerMessage =
-  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; workerStatus?: Partial<Record<WorkerCli, WorkerSignIn>>; workerDetails?: Partial<Record<WorkerCli, WorkerDetails>>; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; browserAvailable: boolean; /** none from a server older than the mods */ mods?: ModInfo[]; /** the code editors found on this computer (Open in…) */ editors?: EditorChoice[]; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope; /** its notifications: the key its subscription is for (VAPID, public), and whether the server holds one */ push?: { key: string; on: boolean } } }
+  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; workerStatus?: Partial<Record<WorkerCli, WorkerSignIn>>; workerDetails?: Partial<Record<WorkerCli, WorkerDetails>>; /** the questions of Claude's usage limit still open */ limitQuestions?: LimitQuestion[]; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; browserAvailable: boolean; /** none from a server older than the mods */ mods?: ModInfo[]; /** the code editors found on this computer (Open in…) */ editors?: EditorChoice[]; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope; /** its notifications: the key its subscription is for (VAPID, public), and whether the server holds one */ push?: { key: string; on: boolean } } }
   | { t: 'workerStatus'; workers: Partial<Record<WorkerCli, WorkerSignIn>>; details?: Partial<Record<WorkerCli, WorkerDetails>> }
+  /** the questions Claude's usage limit asks now (server/limit-question.ts), all of them each time */
+  | { t: 'limitQuestions'; questions: LimitQuestion[] }
   /** a linked device's scope changed (the desktop's Settings > Devices): to that device only */
   | { t: 'deviceScope'; scope: DeviceScope }
   /** whether the server holds this device's subscription now: to that device only */

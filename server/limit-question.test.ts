@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { LimitQuestions } from './limit-question.ts';
+
+const RESET = 1_800_000_000_000;
+
+describe('the limit questions (one per account and direction)', () => {
+  it('sessions stopped by the same limit share one question', () => {
+    const questions = new LimitQuestions(() => 'q1');
+    const first = questions.add('main', 'away', 's1', RESET);
+    const second = questions.add('main', 'away', 's2', RESET);
+    assert.equal(first.id, second.id);
+    assert.deepEqual(questions.open().map((question) => question.sessions), [['s1', 's2']]);
+    questions.add('main', 'away', 's2', RESET);
+    assert.deepEqual(questions.open()[0].sessions, ['s1', 's2'], 'no session twice');
+  });
+
+  it('another account or the way back is another question', () => {
+    let count = 0;
+    const questions = new LimitQuestions(() => `q${++count}`);
+    questions.add('main', 'away', 's1', RESET);
+    questions.add('work', 'away', 's2', RESET);
+    questions.add('main', 'back', 's3', null);
+    assert.equal(questions.open().length, 3);
+  });
+
+  it('answered, it is no longer open, and a session stopped later follows the same choice', () => {
+    const questions = new LimitQuestions(() => 'q1');
+    questions.add('main', 'away', 's1', RESET);
+    const answered = questions.answer('q1', 'codex');
+    assert.deepEqual(answered?.sessions, ['s1']);
+    assert.equal(questions.open().length, 0);
+    assert.equal(questions.answered('main', 'away')?.answer, 'codex');
+    assert.equal(questions.answer('q1', 'gemini'), null, 'answered once');
+    assert.equal(questions.answer('nope', 'codex'), null);
+  });
+
+  it('a session gone leaves its question, an empty question goes', () => {
+    const questions = new LimitQuestions(() => 'q1');
+    questions.add('main', 'away', 's1', RESET);
+    questions.add('main', 'away', 's2', RESET);
+    questions.drop('s1');
+    assert.deepEqual(questions.open()[0].sessions, ['s2']);
+    questions.drop('s2');
+    assert.equal(questions.open().length, 0);
+  });
+
+  it('a new limit after the reset asks again', () => {
+    let count = 0;
+    const questions = new LimitQuestions(() => `q${++count}`);
+    questions.add('main', 'away', 's1', RESET);
+    questions.answer('q1', 'wait');
+    questions.forget('main', 'away');
+    assert.equal(questions.answered('main', 'away'), undefined);
+    assert.equal(questions.add('main', 'away', 's1', RESET + 1).id, 'q2');
+  });
+
+  it('kept across a restart, invalid entries left out', () => {
+    const questions = new LimitQuestions(() => 'q1');
+    questions.add('main', 'away', 's1', RESET);
+    const again = LimitQuestions.from([...questions.toJSON(), { id: 'bad', account: 'main', direction: 'sideways', sessions: [] }, 42], () => 'q2');
+    assert.deepEqual(again.open(), questions.open());
+  });
+});

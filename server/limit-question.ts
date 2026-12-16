@@ -1,0 +1,65 @@
+import { randomUUID } from 'node:crypto';
+import { isWorkerCli, type LimitChoice, type LimitQuestion } from '../shared/protocol.ts';
+import { asArray, asNumber, asString, isJson } from './json.ts';
+
+const CHOICES: readonly string[] = ['claude', 'wait', 'stay'];
+export const isLimitChoice = (value: unknown): value is LimitChoice => isWorkerCli(value) || CHOICES.includes(value as string);
+
+/**
+ * The questions the usage limit asks, one per account and direction: the sessions it stopped join the open one, and
+ * once it is answered a session stopped later by the same limit follows that answer (`answered`) until it is forgotten.
+ */
+export class LimitQuestions {
+  private questions: LimitQuestion[];
+  private readonly newId: () => string;
+
+  constructor(newId: () => string = randomUUID, questions: LimitQuestion[] = []) {
+    this.newId = newId;
+    this.questions = questions;
+  }
+
+  static from(raw: unknown, newId?: () => string): LimitQuestions {
+    const questions = asArray(raw).flatMap((item): LimitQuestion[] => {
+      if (!isJson(item) || !asString(item.id) || typeof item.account !== 'string' || (item.direction !== 'away' && item.direction !== 'back')) return [];
+      const sessions = asArray(item.sessions).filter((id): id is string => typeof id === 'string' && /^[\w-]{1,100}$/.test(id));
+      if (!sessions.length) return [];
+      return [{ id: asString(item.id), account: asString(item.account), direction: item.direction, resetsAt: asNumber(item.resetsAt) || null, sessions, ...(isLimitChoice(item.answer) ? { answer: item.answer } : {}) }];
+    });
+    return new LimitQuestions(newId, questions);
+  }
+
+  add(account: string, direction: LimitQuestion['direction'], sessionId: string, resetsAt: number | null): LimitQuestion {
+    let question = this.questions.find((each) => each.account === account && each.direction === direction && !each.answer);
+    if (!question) {
+      question = { id: this.newId(), account, direction, resetsAt, sessions: [] };
+      this.questions.push(question);
+    }
+    if (!question.sessions.includes(sessionId)) question.sessions.push(sessionId);
+    return question;
+  }
+
+  answer(id: string, choice: LimitChoice): LimitQuestion | null {
+    const question = this.questions.find((each) => each.id === id && !each.answer);
+    if (!question) return null;
+    question.answer = choice;
+    return question;
+  }
+
+  answered(account: string, direction: LimitQuestion['direction']): LimitQuestion | undefined {
+    return this.questions.find((each) => each.account === account && each.direction === direction && each.answer);
+  }
+
+  /** The limit reset or hit again later: its answer no longer holds. */
+  forget(account: string, direction: LimitQuestion['direction']) {
+    this.questions = this.questions.filter((each) => !(each.account === account && each.direction === direction));
+  }
+
+  drop(sessionId: string) {
+    for (const question of this.questions) question.sessions = question.sessions.filter((id) => id !== sessionId);
+    this.questions = this.questions.filter((question) => question.sessions.length);
+  }
+
+  open(): LimitQuestion[] { return this.questions.filter((question) => !question.answer).map((question) => ({ ...question, sessions: [...question.sessions] })); }
+
+  toJSON(): LimitQuestion[] { return this.questions.map((question) => ({ ...question, sessions: [...question.sessions] })); }
+}

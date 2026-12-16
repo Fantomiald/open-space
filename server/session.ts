@@ -400,7 +400,10 @@ export class Session {
     this.info.providerSeen = seen;
     this.info.provider = to === 'claude' ? undefined : to;
     if (to === 'claude') { this.info.limitHandoff = undefined; this.info.claudeBackAt = undefined; }
-    else if (reason === 'limit') this.info.limitHandoff = true;
+    else if (reason === 'limit') {
+      this.info.limitHandoff = true;
+      this.info.claudeBackAt = this.info.pausedUntil ?? this.info.claudeBackAt;
+    }
     const note = st.sessions.providerTakes(PROVIDER_LABEL[to]);
     this.record({ k: 'note', text: note });
     if (text) this.info.queued = [{ id: randomUUID(), text, handoff: to }, ...(this.info.queued ?? [])];
@@ -416,6 +419,19 @@ export class Session {
       return;
     }
     go();
+  }
+
+  /** Claude's limit has reset: the time to offer going back is past (SessionManager.claudeIsBack). */
+  claudeBack() {
+    this.info.claudeBackAt = undefined;
+    this.publish();
+  }
+
+  /** The user would rather stay on the agent: no more offer to go back to Claude. */
+  stayOnProvider() {
+    this.info.limitHandoff = undefined;
+    this.info.claudeBackAt = undefined;
+    this.publish();
   }
 
   private onProviderConversation(provider: WorkerCli, id: string) {

@@ -25,6 +25,8 @@ import { asJson, asNumber, isJson } from './json.ts';
 import { DEVICE_VIAS, deviceName, type DeviceVia } from '../shared/devices.ts';
 import { ID as DEVICE_ID, SECRET as DEVICE_SECRET } from './devices.ts';
 import { browserSubscription, parsePushSubscription } from './push.ts';
+import { isLimitChoice } from './limit-question.ts';
+import { isWorkerCli } from '../shared/protocol.ts';
 
 export const MAX_NAME = 40;
 /** The search over every session's threads takes a few words. */
@@ -235,6 +237,11 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     }
     case 'sendNow': return sessionId ? { t: 'sendNow', sessionId } : null;
     case 'resumeNow': return sessionId ? { t: 'resumeNow', sessionId } : null;
+    case 'limitAnswer': {
+      const questionId = boundedString(raw.questionId, 100);
+      return questionId && isLimitChoice(raw.choice) ? { t: 'limitAnswer', questionId, choice: raw.choice } : null;
+    }
+    case 'switchProvider': return sessionId && (raw.to === 'claude' || isWorkerCli(raw.to)) ? { t: 'switchProvider', sessionId, to: raw.to } : null;
     case 'aside': {
       const question = boundedString(raw.question, MAX_TEXT)?.trim();
       return sessionId && question ? { t: 'aside', sessionId, question, ...(raw.follow === true ? { follow: true } : {}) } : null;

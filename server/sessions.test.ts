@@ -2888,3 +2888,131 @@ describe('a session handed over to another provider (Codex, Gemini)', () => {
     await manager.shutdown();
   });
 });
+
+describe('Claude’s usage limit and the other agents', () => {
+  const NOW = 1_790_000_000_000;
+  const agentDeps = (extra: Partial<SessionManagerDeps> = {}) => {
+    const agents: FakeProcess[] = [];
+    const spawnAcpProcess: ProcessFactory = (launch, handlers) => { const fake = new FakeProcess(launch, handlers); agents.push(fake); return fake; };
+    return { agents, deps: { spawnAcpProcess, agentsReady: (): WorkerCli[] => ['codex', 'gemini'], accountFallback: () => false, ...extra } as Partial<SessionManagerDeps> };
+  };
+  const providerOf = (fake: FakeProcess) => (fake.launch as LaunchOptions & { acp?: { provider: string } }).acp?.provider;
+  const questionsOf = (messages: ServerMessage[]) => messages.flatMap((message) => (message.t === 'limitQuestions' ? [message.questions] : [])).at(-1) ?? [];
+
+  it('automatic: the session goes on with the first agent ready, and back once the limit resets', async () => {
+    let now = NOW;
+    const { agents, deps } = agentDeps({ providerFallback: () => true, providerFallbackOrder: () => ['gemini', 'codex'] });
+    const first = setup({}, undefined, () => now, undefined, undefined, deps);
+    await first.manager.init();
+    const { id } = await first.manager.create({ cwd: projectA(), text: 'go' });
+    first.processes[0].feed('rate-limit-hit');
+    await until(() => agents.length === 1);
+    assert.equal(providerOf(agents[0]), 'gemini');
+    const info = first.find(id);
+    assert.equal(info.limitHandoff, true);
+    assert.ok(info.claudeBackAt && info.claudeBackAt > NOW);
+    assert.equal(info.pausedUntil, undefined);
+    assert.deepEqual(questionsOf(first.messages), []);
+    agents[0].handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: id });
+    agents[0].handlers.onMessage({ type: 'assistant', message: { id: 'g1', content: [{ type: 'text', text: 'gemini went on' }] } });
+    agents[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'gemini went on', duration_ms: 5 });
+    const backAt = info.claudeBackAt as number;
+    await first.manager.shutdown();
+    now = backAt + 120_000;
+    const second = setup({}, first.dataDir, () => now, undefined, undefined, deps);
+    await second.manager.init();
+    await until(() => second.processes.length === 1);
+    assert.equal(second.processes[0].launch.resume, true);
+    assert.match(second.processes[0].sent[0], /^Pendant ton absence, Gemini a pris la suite/);
+    assert.equal(second.find(id).provider, undefined);
+    await second.manager.shutdown();
+  });
+
+  it('asked: one question for every session of the limit, the answer moves them all, a later one follows it', async () => {
+    const { agents, deps } = agentDeps();
+    const { manager, processes, messages, find } = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    await manager.init();
+    const one = await manager.create({ cwd: projectA(), text: 'first' });
+    const two = await manager.create({ cwd: projectA(), text: 'second' });
+    processes[0].feed('rate-limit-hit');
+    processes[1].feed('rate-limit-hit');
+    const [question] = questionsOf(messages);
+    assert.equal(question.direction, 'away');
+    assert.deepEqual(question.sessions, [one.id, two.id]);
+    assert.equal(agents.length, 0, 'nothing moves before the answer');
+    assert.equal(manager.limitAnswer(question.id, 'codex'), true);
+    await until(() => agents.length === 2);
+    assert.deepEqual(agents.map(providerOf), ['codex', 'codex']);
+    assert.deepEqual(questionsOf(messages), []);
+    const three = await manager.create({ cwd: projectA(), text: 'third' });
+    processes[2].feed('rate-limit-hit');
+    await until(() => agents.length === 3);
+    assert.equal(find(three.id).provider, 'codex');
+    await manager.shutdown();
+  });
+
+  it('wait keeps the sessions paused', async () => {
+    const { agents, deps } = agentDeps();
+    const { manager, processes, messages, find } = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('rate-limit-hit');
+    const [question] = questionsOf(messages);
+    manager.limitAnswer(question.id, 'wait');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(agents.length, 0);
+    assert.ok(find(id).pausedUntil);
+    await manager.shutdown();
+  });
+
+  it('back asked: stay keeps them on the agent with no more offer', async () => {
+    let now = NOW;
+    const { agents, deps } = agentDeps();
+    const first = setup({}, undefined, () => now, undefined, undefined, deps);
+    await first.manager.init();
+    const { id } = await first.manager.create({ cwd: projectA(), text: 'go' });
+    first.processes[0].feed('rate-limit-hit');
+    first.manager.limitAnswer(questionsOf(first.messages)[0].id, 'codex');
+    await until(() => agents.length === 1);
+    agents[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'ok', duration_ms: 5 });
+    const backAt = first.find(id).claudeBackAt as number;
+    await first.manager.shutdown();
+    now = backAt + 120_000;
+    const second = setup({}, first.dataDir, () => now, undefined, undefined, deps);
+    await second.manager.init();
+    const [back] = questionsOf(second.messages);
+    assert.equal(back.direction, 'back');
+    assert.deepEqual(back.sessions, [id]);
+    second.manager.limitAnswer(back.id, 'stay');
+    assert.equal(second.find(id).provider, 'codex');
+    assert.equal(second.find(id).limitHandoff, undefined);
+    assert.equal(second.find(id).claudeBackAt, undefined);
+    await second.manager.shutdown();
+  });
+
+  it('restart keeps the question', async () => {
+    const { deps } = agentDeps();
+    const first = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    await first.manager.init();
+    await first.manager.create({ cwd: projectA(), text: 'go' });
+    first.processes[0].feed('rate-limit-hit');
+    const [question] = questionsOf(first.messages);
+    await first.manager.shutdown();
+    const second = setup({}, first.dataDir, () => NOW, undefined, undefined, deps);
+    await second.manager.init();
+    assert.deepEqual(second.manager.openLimitQuestions(), [question]);
+    await second.manager.shutdown();
+  });
+
+  it('untrusted sessions never join', async () => {
+    const { deps } = agentDeps();
+    const { manager, messages, dataDir } = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    mkdirSync(dataDir, { recursive: true });
+    writeFileSync(path.join(dataDir, 'sessions.json'), JSON.stringify({ version: 1, commands: [], sessions: [{ id: 'u-1', name: 'Iris', cwd: projectA(), state: 'wait', model: '', turns: 1, resumable: true, untrusted: true }] }));
+    await manager.init();
+    manager.send('u-1', 'go');
+    await until(() => manager.list().length === 1);
+    assert.deepEqual(questionsOf(messages), []);
+    await manager.shutdown();
+  });
+});

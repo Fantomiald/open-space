@@ -21,11 +21,12 @@ import type { KeyConsent, SecretStore } from './secrets.ts';
 import type { KeysCard, SecretEntry } from '../shared/secrets.ts';
 import type { ShellRunner } from './shell.ts';
 import { findMentions, isNamedBy, mentionNames } from '../shared/mentions.ts';
-import type { QueuedMessage, AccountsBrowser, Aside, SentFile, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
+import type { LimitChoice, LimitQuestion, QueuedMessage, AccountsBrowser, Aside, SentFile, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import type { AsideRunner } from './aside.ts';
 import type { Tagger } from './auto-tag.ts';
 import { acpIdentityPrompt, type CatalogProbe, type LaunchOptions, type ProcessFactory, type ProcessHandle, type ProcessHandlers } from './claude-process.ts';
 import type { Provider } from './handoff.ts';
+import { LimitQuestions } from './limit-question.ts';
 import type { AcpLaunch } from './workers/acp-session.ts';
 import { desktopArchived, desktopSourceBranch } from './claude-desktop.ts';
 import type { Config } from './config.ts';
@@ -138,6 +139,12 @@ export interface SessionManagerDeps {
   spawnAcpProcess?: (launch: AcpLaunch, handlers: ProcessHandlers) => ProcessHandle;
   /** Preferences.codexModel / geminiModel: the model of an agent when the session chose none ('' : the agent's own) */
   providerModel?: (provider: WorkerCli) => string;
+  /** Preferences.providerFallback: at Claude's limit, go on with an agent and back without asking */
+  providerFallback?: () => boolean;
+  /** Preferences.providerFallbackOrder */
+  providerFallbackOrder?: () => WorkerCli[];
+  /** the agents found and signed in, that a session may go on with */
+  agentsReady?: () => WorkerCli[];
   /** the keys the user gives the sessions, and the variables that let a session's os-secret reach them (server/secrets.ts) */
   secrets?: { store: SecretStore; env: (sessionId: string) => Record<string, string> };
   /** what git says a folder holds that is not committed or not pushed (server/pending-git.ts) */
@@ -178,6 +185,8 @@ export class SessionManager {
   private sweepAgain = false;
   /** wakes the sessions the usage limit paused, a minute after the nearest reset */
   private limitTimer: NodeJS.Timeout | null = null;
+  /** what the usage limit asks the user: go on with Codex or Gemini, then back to Claude (server/limit-question.ts) */
+  private limitQuestions = new LimitQuestions();
   /** set by shutdown(): no new process may start after it */
   private stopping = false;
   private deps: SessionManagerDeps;
@@ -219,6 +228,7 @@ export class SessionManager {
     this.commands = stored.commands;
     this.quota = stored.quota;
     this.quotas = stored.quotas;
+    this.limitQuestions = LimitQuestions.from(stored.limitQuestions);
     for (const info of stored.sessions) {
       // saved before the vault: its project is read once, then kept (see create)
       info.project ??= projectOf(info.worktree?.home ?? info.cwd);
@@ -251,14 +261,80 @@ export class SessionManager {
     for (const session of this.sessions.values()) {
       const until = session.pausedUntil;
       if (until !== undefined && until + LIMIT_RESUME_DELAY_MS <= now) session.resumeAfterLimit();
+      const back = session.snapshot().claudeBackAt;
+      if (back !== undefined && back + LIMIT_RESUME_DELAY_MS <= now) this.claudeIsBack(session.snapshot().id);
     }
     this.armLimitTimer();
+  }
+
+  /**
+   * Claude's limit has reset for a session that left it for Codex or Gemini: back to Claude at once
+   * (Preferences.providerFallback), or the user is asked, once for every session of that limit.
+   */
+  private claudeIsBack(id: string) {
+    const session = this.session(id);
+    session.claudeBack();
+    const account = this.accountOf(id);
+    this.limitQuestions.forget(account, 'away');
+    if (this.deps.providerFallback?.()) this.switchProvider(id, 'claude', 'limit');
+    else {
+      const answered = this.limitQuestions.answered(account, 'back');
+      if (answered?.answer === 'claude') this.switchProvider(id, 'claude', 'limit');
+      else if (answered?.answer === 'stay') session.stayOnProvider();
+      else this.limitQuestions.add(account, 'back', id, null);
+    }
+    this.limitQuestionsChanged();
+  }
+
+  /**
+   * Claude's limit stopped a session and no other Claude account took it: it goes on with Codex or Gemini at once
+   * (Preferences.providerFallback), follows what the user answered for this limit, or joins the question.
+   */
+  private offerAgents(id: string) {
+    const info = this.session(id).snapshot();
+    if (info.untrusted || info.provider || info.trigger || info.team || !this.deps.spawnAcpProcess) return;
+    const ready = this.deps.agentsReady?.() ?? [];
+    if (!ready.length) return;
+    const account = this.accountOf(id);
+    if (this.deps.providerFallback?.()) {
+      const to = (this.deps.providerFallbackOrder?.() ?? WORKER_CLIS).find((cli) => ready.includes(cli));
+      if (to) this.switchProvider(id, to, 'limit');
+      return;
+    }
+    const answered = this.limitQuestions.answered(account, 'away');
+    if (answered) {
+      if (isWorkerCli(answered.answer) && ready.includes(answered.answer)) this.switchProvider(id, answered.answer, 'limit');
+      return;
+    }
+    this.limitQuestions.add(account, 'away', id, info.pausedUntil ?? null);
+    this.limitQuestionsChanged();
+  }
+
+  /** The user answered a limit question: every session of it goes on with that choice. false: no such open question. */
+  limitAnswer(questionId: string, choice: LimitChoice): boolean {
+    const question = this.limitQuestions.answer(questionId, choice);
+    if (!question) return false;
+    for (const id of question.sessions.filter((each) => this.sessions.has(each))) {
+      if (question.direction === 'away' && isWorkerCli(choice)) this.switchProvider(id, choice, 'limit');
+      else if (question.direction === 'back' && choice === 'claude') this.switchProvider(id, 'claude', 'limit');
+      else if (question.direction === 'back' && choice === 'stay') this.session(id).stayOnProvider();
+    }
+    this.limitQuestionsChanged();
+    return true;
+  }
+
+  /** The questions the usage limit asks now (hello, limitQuestions). */
+  openLimitQuestions(): LimitQuestion[] { return this.limitQuestions.open(); }
+
+  private limitQuestionsChanged() {
+    this.deps.broadcast({ t: 'limitQuestions', questions: this.limitQuestions.open() });
+    this.save();
   }
 
   private armLimitTimer() {
     if (this.limitTimer) clearTimeout(this.limitTimer);
     this.limitTimer = null;
-    const pauses = [...this.sessions.values()].flatMap((session) => session.pausedUntil ?? []);
+    const pauses = [...this.sessions.values()].flatMap((session) => [session.pausedUntil ?? [], session.snapshot().claudeBackAt ?? []].flat());
     if (!pauses.length || this.stopping) return;
     this.limitTimer = setTimeout(() => this.resumeDue(), Math.min(MAX_TIMER_MS, Math.max(0, Math.min(...pauses) + LIMIT_RESUME_DELAY_MS - this.now())));
     this.limitTimer.unref();
@@ -425,12 +501,15 @@ export class SessionManager {
    */
   private fallBack(id: string) {
     const session = this.sessions.get(id);
-    if (!session?.paused || !this.deps.accountFallback?.()) return;
+    if (!session?.paused) return;
     const current = this.accountOf(id);
-    const spare = this.spareAccount(current);
-    if (spare === null) return;
-    session.setAccount(spare || undefined);
-    if (!session.resumeElsewhere(st.sessions.stopped.fallback(this.deps.accounts?.nameOf(spare) ?? ''))) session.setAccount(current || undefined);
+    const spare = this.deps.accountFallback?.() ? this.spareAccount(current) : null;
+    if (spare !== null) {
+      session.setAccount(spare || undefined);
+      if (session.resumeElsewhere(st.sessions.stopped.fallback(this.deps.accounts?.nameOf(spare) ?? ''))) return;
+      session.setAccount(current || undefined);
+    }
+    this.offerAgents(id);
   }
 
   private canMove(id: string, account: string): boolean {
@@ -503,7 +582,7 @@ export class SessionManager {
     }
   }
 
-  private async readStoredState(): Promise<{ sessions: StoredInfo[]; commands: SlashCommand[]; quota: Quota | null; quotas: Map<string, Quota> }> {
+  private async readStoredState(): Promise<{ sessions: StoredInfo[]; commands: SlashCommand[]; quota: Quota | null; quotas: Map<string, Quota>; limitQuestions?: unknown }> {
     let raw: string;
     try {
       raw = await readFile(this.stateFile, 'utf8');
@@ -514,6 +593,7 @@ export class SessionManager {
     try {
       const parsed = asJson(JSON.parse(raw));
       return {
+        limitQuestions: parsed.limitQuestions,
         sessions: asArray(parsed.sessions).map(parseStoredSession).filter((info): info is StoredInfo => info !== null),
         commands: asArray(parsed.commands).map(asJson).filter((c) => asString(c.name)).map((c) => ({ name: asString(c.name), description: asString(c.description) || undefined, argumentHint: asString(c.argumentHint) || undefined })),
         quota: this.storedQuota(parsed.quota),
@@ -1532,6 +1612,7 @@ export class SessionManager {
     }
     this.closeAside(id);
     this.sessions.delete(id);
+    this.limitQuestions.drop(id);
     this.launchedBrowsers.delete(id);
     this.launchedAccounts.delete(id);
     this.switchingBrowsers.delete(id);
@@ -1597,7 +1678,7 @@ export class SessionManager {
     // a unique temporary name: a timer save and the shutdown save may overlap, and each rename must publish a complete file
     const temporary = `${this.stateFile}.${randomUUID()}.tmp`;
     try {
-      await writeFile(temporary, JSON.stringify({ version: 1, sessions: this.list().map(({ workers: _workers, ...stored }) => stored), commands: this.commands, quota: this.quota, quotas: Object.fromEntries(this.quotas) }), { mode: 0o600 });
+      await writeFile(temporary, JSON.stringify({ version: 1, sessions: this.list().map(({ workers: _workers, ...stored }) => stored), commands: this.commands, quota: this.quota, quotas: Object.fromEntries(this.quotas), limitQuestions: this.limitQuestions.toJSON() }), { mode: 0o600 });
       await rename(temporary, this.stateFile);
     } catch (error) {
       this.deps.log('cannot save sessions.json', error);

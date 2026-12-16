@@ -379,6 +379,8 @@ const terminals = new TerminalManager({ environment: buildClaudeEnvironment(proc
 await terminals.init();
 
 let teamsLater: Teams | undefined;
+/** the agents found and signed in, once they are looked for (below) */
+let agentsReady = (): WorkerCli[] => [];
 const sessions = new SessionManager({
   config,
   accounts: {
@@ -389,6 +391,9 @@ const sessions = new SessionManager({
     spend: (id, dollars) => { if (accounts.apiOf(id)) void accounts.spend(id, dollars, Date.now()).then(broadcastAccounts); },
   },
   accountFallback: () => settings.preferences.accountFallback,
+  providerFallback: () => settings.preferences.providerFallback,
+  providerFallbackOrder: () => settings.preferences.providerFallbackOrder,
+  agentsReady: () => agentsReady(),
   defaultAccount,
   onAccountQuota: () => broadcastAccounts(),
   spawnProcess: claude ? createProcessFactory(claude, buildClaudeEnvironment(process.env, config.passthrough)) : null,
@@ -479,6 +484,7 @@ const workers = new Workers({
 });
 sessions.attachWorkers(workers);
 const spawnAgent = createAcpProcessFactory({ launches: workerLaunches, client: workerClient });
+agentsReady = () => workersFound.filter((cli) => workerStatus[cli] === 'ready');
 sessions.attachAgents(spawnAgent, (cli) => workerChosen[cli]().model);
 browsers.sweepProfiles(new Set(sessions.list().map((session) => session.id))).catch((error: unknown) => log('cannot sweep the browser profiles', error));
 const usage = new UsageLedger({ home: os.homedir(), cacheFile: path.join(config.dataDir, 'usage-cache.json'), log });
@@ -1170,7 +1176,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
   send({
     t: 'hello', claude: claudeInfo(), roots: config.roots,
     sessions: sessions.list(), commands: sessions.getCommands(), folderCommands: sessions.getFolderCommands(), models: sessions.getModels(), quota: sessions.getQuota(), build: BUILD, crew: crew.list(),
-    preferences: settings.preferences, onboarded: settings.onboarded, rootsLocked: config.rootsLocked, claudeDefaults, appUpdate, workerStatus: { ...workerStatus }, workerDetails,
+    preferences: settings.preferences, onboarded: settings.onboarded, rootsLocked: config.rootsLocked, claudeDefaults, appUpdate, workerStatus: { ...workerStatus }, workerDetails, limitQuestions: sessions.openLimitQuestions(),
     browsers: browsers.states(), browserAvailable: browsers.available, mods: mods.list(), editors: installedEditors().map(({ id, name }) => ({ id, name })),
     ...(device ? { device: { id: device.id, name: device.name, scope: deviceScope(devicePermissions()), ...(keys ? { push: { key: keys.publicKey, on: devices.pushOn(device.id) } } : {}) } } : {}),
   });
@@ -1273,6 +1279,8 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'unqueue': sessions.unqueue(message.sessionId, message.queueId); break;
     case 'sendNow': sessions.sendNow(message.sessionId); break;
     case 'resumeNow': sessions.resumeNow(message.sessionId); break;
+    case 'limitAnswer': sessions.limitAnswer(message.questionId, message.choice); break;
+    case 'switchProvider': sessions.switchProvider(message.sessionId, message.to, 'limit'); break;
     case 'aside': sessions.aside(message.sessionId, message.question, message.follow); break;
     case 'asideClose': sessions.closeAside(message.sessionId); break;
     case 'preferences': await applyPreferences(message.preferences); break;
