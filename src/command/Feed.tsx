@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { PROVIDER_NAMES, TEXT_EXTENSIONS, type SentFile, type UploadedFile } from '../../shared/protocol.ts';
+import { TEXT_EXTENSIONS, type SentFile, type UploadedFile } from '../../shared/protocol.ts';
 import { previewOf } from '../state/files.ts';
 import { DEFAULT_LOOK } from '../design/people-palette.ts';
 import { t } from '../i18n/index.ts';
@@ -292,7 +292,6 @@ function Item({ item, sessionId, speaker, openAgent, onView }: { item: ThreadEnt
       return (
         <li className="cp-feed__item" data-kind="assistant" data-named={item.author ? 'true' : undefined}>
           <span className="cp-feed__who">{item.author ?? speaker}<Stamp at={item.at} /></span>
-          {item.provider && <span className="cp-tag cp-feed__provider" data-provider={item.provider}>{PROVIDER_NAMES[item.provider]}</span>}
           <Prose className="cp-feed__text" text={item.text} />
         </li>
       );

@@ -1701,9 +1701,6 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-status__limit > .cp-status__label { margin: 0; align-items: flex-start; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--color-text); }
 .cp-status__limit .cp-icon { flex: none; width: 0.875rem; height: 0.875rem; margin-top: 2px; color: var(--tone-permission); }
 .cp-status__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-/* a message of Codex or Gemini, in a session that runs on it while Claude is at its limit */
-/* its own line above the message: every thread style hides or shrinks the speaker, never this */
-.cp-feed__provider { justify-self: start; align-self: start; width: fit-content; font-size: 0.6875rem; }
 .cp-provider { flex: none; }
 .cp-provider[data-provider='codex'] { box-shadow: inset 0 0 0 var(--border-width) var(--color-text); }
 .cp-provider[data-provider='gemini'] { box-shadow: inset 0 0 0 var(--border-width) var(--color-accent); }
