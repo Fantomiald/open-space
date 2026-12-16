@@ -59,7 +59,7 @@ import { TerminalManager, type TerminalListener } from './terminal.ts';
 import { deleteNote, listNotes, readNote, renameNote, searchNotes, writeNote } from './journal.ts';
 import { AutomataWatch } from './automata-watch.ts';
 import { rolesFor } from './agent-roles.ts';
-import { clockOf, Triggers } from './triggers.ts';
+import { clockOf, runFirstMessage, Triggers } from './triggers.ts';
 import { Teams } from './teams.ts';
 import { KeyFile } from './key-file.ts';
 import { migrateShelf, pruneShelf, readVaultOwners, Vault, VaultShelf, writeVaultOwners, type KeyShelf } from './vault.ts';
@@ -424,7 +424,9 @@ async function startSession(options: SessionOptions, started: Parameters<typeof 
   // a name asked for and taken (a second run of the same trigger) gets a number: "Chiffres 2"
   const free = (base: string) => { for (let count = 1; ; count++) { const name = count === 1 ? base : `${base} ${count}`; if (!taken.has(name)) return name; } };
   const name = asked ? free(asked) : crew.freeNameFor(options.text ?? '', taken);
-  const session = await sessions.create({ ...options, name: name || undefined }, started);
+  // a trigger's run: its identity gives the trigger's name (one system prompt for all its runs), its first message its own
+  const text = started.trigger && name && options.text ? runFirstMessage(name, options.text) : options.text;
+  const session = await sessions.create({ ...options, text, name: name || undefined }, started);
   return { session, takenName: asked && taken.has(asked) ? asked : null };
 }
 

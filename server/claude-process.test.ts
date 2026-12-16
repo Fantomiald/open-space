@@ -19,6 +19,14 @@ it('passes npm Claude arguments directly to Node without shell interpretation on
 describe('buildClaudeArgs', () => {
   const base = { sessionId: '11111111-2222-3333-4444-555555555555', resume: false, model: '', permissionMode: 'auto' as const, name: 'Iris' };
 
+  it('gives every run of a trigger the same system prompt: its identity names the trigger, not the numbered run', () => {
+    const prompt = (name: string) => { const args = buildClaudeArgs({ ...base, name, run: true, runOf: 'Chiffres' }); return args[args.indexOf('--append-system-prompt') + 1]; };
+    assert.equal(prompt('Chiffres 12'), prompt('Chiffres 13'), 'two runs share the prompt, so the second reuses the cache of the first');
+    assert.equal(prompt('Chiffres 12'), identityPrompt('Chiffres', '', '', undefined, false, false, false, true));
+    const args = buildClaudeArgs({ ...base, name: 'Chiffres 12', run: true, runOf: 'Chiffres' });
+    assert.equal(args[args.indexOf('--name') + 1], 'Chiffres 12', 'the session keeps its own name');
+  });
+
   it('starts a new session with --session-id, asking for permissions through stdio', () => {
     const args = buildClaudeArgs(base);
     assert.deepEqual(args, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--forward-subagent-text', '--permission-prompt-tool', 'stdio', '--permission-mode', 'auto', '--session-id', base.sessionId, '--name', 'Iris', '--append-system-prompt', identityPrompt('Iris')]);
