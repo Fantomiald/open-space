@@ -1,12 +1,13 @@
 // The Claude accounts: the header's switch of the account new sessions start on, and Settings > Accounts, where they
 // are added (signed in in the browser), made the default, signed in again or removed (server/accounts.ts).
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { API_PROVIDERS, MODEL_ALIASES, PRESETS, parseAccountApi, type AccountApi, type ApiModels, type ApiProvider } from '../../shared/api-accounts.ts';
+import { MODEL_ALIASES, type ApiModels } from '../../shared/api-accounts.ts';
 import { MAIN_ACCOUNT, type AccountInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { formatDollars, liveQuota } from '../lib/format.ts';
 import { useSessions } from '../state/sessions.ts';
 import { AccountAction } from './AccountAction.tsx';
+import { AccountDialog } from './AccountDialog.tsx';
 import { AutomatonIcon, CheckIcon, ChevronDownIcon, PencilIcon, PlusIcon, RefreshIcon, RemoveIcon } from './Icons.tsx';
 import { Row } from './PrefsRow.tsx';
 import { Ring } from './QuotaMeter.tsx';
@@ -115,19 +116,11 @@ export function AccountsPanel() {
   const chosen = useDefaultAccount();
   const fallback = useSessions((s) => s.preferences.accountFallback);
   const automata = useSessions((s) => s.preferences.automataAccount);
-  const [adding, setAdding] = useState<'subscription' | 'api' | null>(null);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [name, setName] = useState('');
+  const [dialog, setDialog] = useState<{ account?: AccountInfo } | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const words = t.common.accounts;
   const store = useSessions.getState;
-  const add = () => {
-    if (!name.trim()) return;
-    store().addAccount(name.trim());
-    setName('');
-    setAdding(null);
-  };
   const rename = () => {
     if (!renaming) return;
     const trimmed = renaming.name.trim();
@@ -151,12 +144,12 @@ export function AccountsPanel() {
                 </form>
               ) : (
                 <span className="cp-prefs__row-title">
-                  {accountName(account)}{account.api ? <span className="cp-accounts__plan">{words.providers[account.api.provider]}</span> : account.plan && <span className="cp-accounts__plan">{account.plan}</span>}
+                  {accountName(account)}{account.api ? accountName(account) !== words.providers[account.api.provider] && <span className="cp-accounts__plan">{words.providers[account.api.provider]}</span> : account.plan && <span className="cp-accounts__plan">{account.plan}</span>}
                   <button type="button" className="cp-icon-button cp-accounts__rename-button" aria-label={`${words.rename} ${accountName(account)}`} title={words.rename} onClick={() => setRenaming({ id: account.id, name: account.name })}><PencilIcon /></button>
                 </span>
               )}
               <span className="cp-prefs__row-hint">
-                {account.api && !account.loggedIn ? words.noKey : account.busy === 'login' ? words.signingIn : account.loggedIn ? [account.email, words.sessions(counts[account.id] ?? 0), usageText(account)].filter(Boolean).join(' · ') : words.signedOut}
+                {account.api ? [account.loggedIn ? words.kinds.api : words.noKey, words.sessions(counts[account.id] ?? 0), spentText(account)].join(' · ') : account.busy === 'login' ? words.signingIn : account.loggedIn ? [account.email, words.sessions(counts[account.id] ?? 0), usageText(account)].filter(Boolean).join(' · ') : words.signedOut}
               </span>
               {account.failed && <span className="cp-accounts__failed" role="status">{account.failed}</span>}
             </div>
@@ -165,7 +158,7 @@ export function AccountsPanel() {
               {account.loggedIn && (account.id === chosen
                 ? <span className="cp-accounts__default"><CheckIcon />{words.isDefault}</span>
                 : <button type="button" className="cp-button" data-size="small" onClick={() => store().setPreferences({ defaultAccount: account.id })}>{words.makeDefault}</button>)}
-              {account.api && <button type="button" className="cp-button" data-size="small" onClick={() => setEditing(editing === account.id ? null : account.id)}>{words.edit}</button>}
+              {account.api && <button type="button" className="cp-button" data-size="small" onClick={() => setDialog({ account })}>{words.edit}</button>}
               {account.id !== MAIN_ACCOUNT && !account.api && !account.loggedIn && (
                 <button type="button" className="cp-button" data-size="small" disabled={!!account.busy} aria-busy={account.busy === 'login' || undefined} onClick={() => store().accountLogin(account.id)}>
                   {account.busy === 'login' && <RefreshIcon />}{words.login}
@@ -177,34 +170,9 @@ export function AccountsPanel() {
             </div>
           </div>
         ))}
-        {editing && accounts.some((account) => account.id === editing && account.api) && (
-          <ApiAccountForm key={editing} account={accounts.find((account) => account.id === editing)} onDone={() => setEditing(null)} />
-        )}
-        {adding && (
-          <div className="cp-accounts__kind">
-            <span id="account-kind">{words.kind}</span>
-            <div className="cp-segmented" role="group" aria-labelledby="account-kind">
-              <button type="button" aria-pressed={adding === 'subscription'} onClick={() => setAdding('subscription')}>{words.kinds.subscription}</button>
-              <button type="button" aria-pressed={adding === 'api'} onClick={() => setAdding('api')}>{words.kinds.api}</button>
-            </div>
-          </div>
-        )}
-        {adding === 'api' ? <ApiAccountForm onDone={() => setAdding(null)} /> : adding ? (
-          <form className="cp-accounts__add-form" onSubmit={(event) => { event.preventDefault(); add(); }}>
-            <label className="cp-popover-field">
-              <span>{words.name}</span>
-              <input id="account-name" value={name} maxLength={40} placeholder={words.namePlaceholder} onChange={(event) => setName(event.target.value)} autoFocus />
-            </label>
-            <p className="cp-prefs__row-hint">{words.addHint}</p>
-            <div className="cp-accounts__form-actions">
-              <button type="button" className="cp-button" data-size="small" onClick={() => setAdding(null)}>{words.cancel}</button>
-              <button type="submit" className="cp-button" data-size="small" data-variant="primary" disabled={!name.trim()}>{words.login}</button>
-            </div>
-          </form>
-        ) : (
-          <button type="button" className="cp-accounts__add" onClick={() => setAdding('subscription')}><PlusIcon />{words.add}</button>
-        )}
+        <button type="button" className="cp-accounts__add" onClick={() => setDialog({})}><PlusIcon />{words.add}</button>
       </div>
+      {dialog && <AccountDialog account={dialog.account} onClose={() => setDialog(null)} />}
       {accounts.length > 1 && (
         <div className="cp-prefs__card">
           <Row id="accountFallback" icon={<RefreshIcon />} title={words.fallback} hint={words.fallbackHint}>
@@ -222,82 +190,3 @@ export function AccountsPanel() {
   );
 }
 
-function ApiAccountForm({ account, onDone }: { account?: AccountInfo; onDone: () => void }) {
-  const words = t.common.accounts;
-  const store = useSessions.getState;
-  const own = account?.api;
-  const [provider, setProvider] = useState<ApiProvider>(own?.provider ?? 'deepseek');
-  const [name, setName] = useState(account?.name ?? '');
-  const [key, setKey] = useState('');
-  const [url, setUrl] = useState(own?.url ?? '');
-  const [region, setRegion] = useState(own?.region || 'us-east-1');
-  const [models, setModels] = useState<ApiModels>(own?.models ?? PRESETS.deepseek.models);
-  const [budget, setBudget] = useState(own?.budget ? String(own.budget) : '');
-  const choose = (next: ApiProvider) => {
-    setProvider(next);
-    setModels(PRESETS[next].models);
-  };
-  const api = parseAccountApi({ provider, url, region, models, budget });
-  const ready = !('error' in api) && (account ? true : !!key.trim());
-  const submit = () => {
-    if (!ready || 'error' in api) return;
-    if (account) store().updateApiAccount(account.id, api as AccountApi, key.trim());
-    else store().addApiAccount(name.trim() || words.providers[provider], api as AccountApi, key.trim());
-    onDone();
-  };
-  return (
-    <form className="cp-accounts__add-form" onSubmit={(event) => { event.preventDefault(); submit(); }}>
-      {!account && (
-        <label className="cp-popover-field">
-          <span>{words.provider}</span>
-          <select value={provider} onChange={(event) => choose(event.target.value as ApiProvider)}>
-            {API_PROVIDERS.map((each) => <option key={each} value={each}>{words.providers[each]}</option>)}
-          </select>
-        </label>
-      )}
-      {!account && (
-        <label className="cp-popover-field">
-          <span>{words.name}</span>
-          <input value={name} maxLength={40} placeholder={words.providers[provider]} onChange={(event) => setName(event.target.value)} autoFocus />
-        </label>
-      )}
-      <label className="cp-popover-field">
-        <span>{words.key}</span>
-        <input type="password" autoComplete="off" value={key} maxLength={400} placeholder={account ? words.keyKept : ''} onChange={(event) => setKey(event.target.value)} />
-      </label>
-      {provider === 'custom' && (
-        <label className="cp-popover-field">
-          <span>{words.url}</span>
-          <input type="url" value={url} placeholder="https://" onChange={(event) => setUrl(event.target.value)} />
-        </label>
-      )}
-      {provider === 'bedrock' && (
-        <label className="cp-popover-field">
-          <span>{words.region}</span>
-          <input value={region} onChange={(event) => setRegion(event.target.value)} />
-        </label>
-      )}
-      <div className="cp-popover-field">
-        <span>{words.models}</span>
-        <div className="cp-accounts__models">
-          {MODEL_ALIASES.map((alias) => (
-            <label key={alias}>
-              <span className="cp-muted">{alias[0]!.toUpperCase() + alias.slice(1)}</span>
-              <input value={models[alias]} placeholder={alias} onChange={(event) => setModels({ ...models, [alias]: event.target.value })} />
-            </label>
-          ))}
-        </div>
-        <p className="cp-prefs__row-hint">{words.modelsHint}</p>
-      </div>
-      <label className="cp-popover-field">
-        <span>{words.budget}</span>
-        <input type="number" min={0} step="any" inputMode="decimal" value={budget} onChange={(event) => setBudget(event.target.value)} />
-      </label>
-      <p className="cp-prefs__row-hint">{words.budgetHint} {words.apiHint}</p>
-      <div className="cp-accounts__form-actions">
-        <button type="button" className="cp-button" data-size="small" onClick={onDone}>{words.cancel}</button>
-        <button type="submit" className="cp-button" data-size="small" data-variant="primary" disabled={!ready}>{account ? words.save : words.addApi}</button>
-      </div>
-    </form>
-  );
-}

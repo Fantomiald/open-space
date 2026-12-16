@@ -180,7 +180,7 @@ export const settings = {
     noMatch: (query: string) => `Aucun réglage pour « ${query} ».`,
     menu: 'Rubriques',
     sections: {
-      general: 'Général', sessions: 'Sessions', claude: 'Claude Code', accounts: 'Comptes', folders: 'Dossiers et notes', office: 'Apparence', connections: 'Automates et connexions', devices: 'Appareils', keys: 'Clés',
+      general: 'Général', sessions: 'Sessions', claude: 'Claude Code', accounts: 'Comptes', external: 'Agents externes', folders: 'Dossiers et notes', office: 'Apparence', connections: 'Automates et connexions', devices: 'Appareils', keys: 'Clés',
       usage: 'Usage et coûts', shortcuts: 'Raccourcis', logs: 'Journaux', about: 'À propos',
     },
     /** more words the search finds a whole section by */
@@ -189,7 +189,8 @@ export const settings = {
       general: 'La langue, l’affichage des fils, les sons et les notifications.',
       sessions: 'Comment démarrent les nouvelles sessions.',
       claude: 'Les réglages du /config de Claude Code, pour les sessions d’Open Space seulement. Ton Claude Code du terminal garde les siens.',
-      accounts: 'Tes comptes Claude, connectés en même temps. Plugins, MCP, hooks, mémoire et conversations sont les mêmes pour tous.',
+      accounts: 'Tes abonnements Claude et tes clés API, utilisables en même temps. Plugins, MCP, hooks, mémoire et conversations sont les mêmes pour tous.',
+      external: 'Codex et Gemini, que tes sessions appellent pour une tâche ou une relecture: demande-le simplement, par exemple « fais relire par Codex ». Ils tournent sur leur propre abonnement.',
       folders: 'Les sessions ne peuvent travailler que dans ces dossiers et leurs sous-dossiers. Plus le dossier des notes du tableau.',
       office: 'Les fenêtres, la salle en pixel art et ses habitants.',
       connections: 'Ce qui lance des sessions tout seul, tes bots de messagerie et les programmes qui pilotent Open Space.',
@@ -289,10 +290,10 @@ export const settings = {
       remoteByDefault: { title: 'Remote Control par défaut', hint: 'Chaque nouvelle conversation est joignable depuis ton téléphone et claude.ai. Elle garde son process actif, donc quand les sessions actives approchent de la limite, les suivantes démarrent sans (leur bouton l’active quand même).' },
       autoTag: { title: 'Tag automatique', hint: 'Une nouvelle session reçoit un tag d’un ou deux mots tiré de son premier message (Haiku, moins d’un centime).' },
       autoTagRule: { title: 'Consigne pour le tag', hint: 'Ce que le tag doit être quand ça s’applique. Sinon, il reste tiré du sujet.', placeholder: 'Si on parle d’un ticket, mets sa clé (PROJ-1576).' },
-      codexWorker: { title: 'Codex', hint: 'Une session peut lui confier une tâche ou une relecture.', missing: 'Codex n’a pas été trouvé: il faut le CLI codex (et Node.js pour l’app) sur cet ordinateur.', signedOut: 'Pas connecté: lance `codex login` dans un terminal.' },
-      codexModel: { title: 'Modèle de Codex', hint: 'Quand la session n’en choisit pas. Vide : celui du CLI.', placeholder: 'celui du CLI' },
-      geminiWorker: { title: 'Gemini', hint: 'Une session peut lui confier une tâche ou une relecture, par le CLI Antigravity (agy).', missing: 'Le CLI agy n’a pas été trouvé sur cet ordinateur.', signedOut: 'Pas connecté: lance `agy acp --login` dans un terminal.' },
-      geminiModel: { title: 'Modèle de Gemini', hint: 'Quand la session n’en choisit pas. Vide : celui du CLI.', placeholder: 'celui du CLI' },
+      codexWorker: { title: 'Codex', hint: 'Prêt: tes sessions peuvent lui confier une tâche ou une relecture, sur ton abonnement ChatGPT.', missing: 'Pas installé: installe le CLI Codex et Node.js, puis lance codex login dans un terminal.', signedOut: 'Pas connecté: lance codex login dans un terminal.' },
+      codexModel: { title: 'Modèle de Codex', hint: 'Quand la session n’en choisit pas.', placeholder: 'Celui de Codex' },
+      geminiWorker: { title: 'Gemini', hint: 'Prêt: tes sessions peuvent lui confier une tâche ou une relecture, sur ton compte Google.', missing: 'Pas installé: installe Antigravity (le CLI agy), puis lance agy acp --login dans un terminal.', signedOut: 'Pas connecté: lance agy acp --login dans un terminal.' },
+      geminiModel: { title: 'Modèle de Gemini', hint: 'Quand la session n’en choisit pas.', placeholder: 'Celui de Gemini' },
       isolate: {
         title: 'Isoler les sessions',
         hint: 'Une nouvelle session sur une branche et dans un dossier à elle (un worktree git), pour ne pas toucher aux fichiers des autres. Open Space fusionne quand tu le demandes.',
