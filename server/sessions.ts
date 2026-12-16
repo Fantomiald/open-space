@@ -511,7 +511,7 @@ export class SessionManager {
    * MCP server over HTTP, an identity that names its provider, and the model chosen for it.
    */
   private spawnOnAgent(id: string, launch: LaunchOptions, acp: NonNullable<LaunchOptions['acp']>, handlers: ProcessHandlers): ProcessHandle {
-    if (!this.deps.spawnAcpProcess) throw new Error(st.sessions.providerMissing(acp.provider));
+    if (!this.deps.spawnAcpProcess) throw new Error(st.sessions.providerMissing(PROVIDER_NAMES[acp.provider]));
     const info = this.sessions.get(id)?.snapshot();
     const mcp = this.deps.openSpaceMcp?.(id, !!info?.untrusted);
     const openSpaceMcpUrl = mcp ? asString(asJson(asJson(asJson(JSON.parse(mcp)).mcpServers)['open-space']).url) || undefined : undefined;

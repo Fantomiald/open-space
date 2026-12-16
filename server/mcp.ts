@@ -18,7 +18,7 @@ import path from 'node:path';
 import type { Job } from '../shared/jobs.ts';
 import { keptSiteOf, MAX_KEPT_SITES } from '../shared/browser.ts';
 import { isKept } from './shared-browser.ts';
-import { ACCOUNTS_BROWSERS, EFFORTS, isWorkerCli, type AccountInfo, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type SessionInfo } from '../shared/protocol.ts';
+import { ACCOUNTS_BROWSERS, EFFORTS, isWorkerCli, WORKER_CLIS, type AccountInfo, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type SessionInfo } from '../shared/protocol.ts';
 import type { AgentRole } from '../shared/automata.ts';
 import { MAX_MOD_REQUEST, type ModInfo } from '../shared/mods.ts';
 import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-grid.ts';
@@ -271,7 +271,7 @@ export const TOOLS: Tool[] = [
       model: triggerFields.model, permissionMode: triggerFields.permissionMode, role: triggerFields.role,
       remote: { type: 'boolean', description: 'Remote Control on, to follow and answer it from the Claude app (default false)' },
       account: { type: 'string', description: 'The Claude account it runs on: its name, email or id (list_accounts); the default account when left out' },
-      provider: { type: 'string', enum: ['codex', 'gemini'], description: 'Start it on Codex or Gemini instead of Claude, when that agent is signed in (else it starts on Claude)' },
+      provider: { type: 'string', enum: [...WORKER_CLIS], description: 'Start it on another agent instead of Claude, when that agent is signed in (else it starts on Claude)' },
     }, required: ['prompt'] },
     annotations: write,
   },
@@ -365,7 +365,7 @@ export const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        worker: { type: 'string', enum: ['codex', 'gemini'] },
+        worker: { type: 'string', enum: [...WORKER_CLIS] },
         kind: { type: 'string', enum: ['review', 'task'] },
         task: { type: 'string', description: 'What to do or what to look at, in full: the external agent knows nothing of your conversation' },
         model: { type: 'string', description: 'The external agent\'s model (optional; default: the one of the settings, else its own)' },

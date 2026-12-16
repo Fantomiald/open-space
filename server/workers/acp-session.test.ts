@@ -3,8 +3,10 @@ import { describe, it } from 'node:test';
 import type { Json } from '../json.ts';
 import type { ExitInfo, ProcessHandle } from '../claude-process.ts';
 import { replay } from './acp-replay.ts';
-import { ACP_MODES, type AcpLaunch, createAcpProcessFactory, isQuotaError, touchesKeyFile } from './acp-session.ts';
-import type { AcpTransport } from './acp.ts';
+import { WORKER_CLIS } from '../../shared/protocol.ts';
+import { type AcpLaunch, createAcpProcessFactory, isQuotaError, touchesKeyFile } from './acp-session.ts';
+import { type AcpTransport, pickMode } from './acp.ts';
+import { AGENTS } from './agents.ts';
 
 const CLIENT = { name: 'Open Space', version: 'test' };
 const LAUNCHES = { codex: { file: 'unused', args: [], env: {} }, gemini: { file: 'unused', args: [], env: {} } };
@@ -50,7 +52,7 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     assert.deepEqual(run.conversations, ['01a27f99-418d-71d1-be8c-561b59c90b4e']);
     assert.deepEqual(methods(run.sent).slice(0, 4), ['initialize', 'session/new', 'session/set_config_option', 'session/prompt']);
     const mode = run.sent.find((message) => message.method === 'session/set_config_option')?.params as Json;
-    assert.equal(mode.value, ACP_MODES.codex.acceptEdits);
+    assert.equal(mode.value, AGENTS.codex.sessionModes.acceptEdits[0]);
     const created = run.sent.find((message) => message.method === 'session/new')?.params as Json;
     assert.deepEqual(created.mcpServers, []);
   });
@@ -106,7 +108,7 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     await run.until(() => run.results().length === 2);
     assert.deepEqual(run.answers.map((answer) => (answer.result as Json).outcome), [{ outcome: 'selected', optionId: 'allow_once' }]);
     const mode = run.sent.find((message) => message.method === 'session/set_config_option')?.params as Json;
-    assert.equal(mode.value, ACP_MODES.codex.manual);
+    assert.equal(mode.value, AGENTS.codex.sessionModes.manual[0]);
   });
 
   it('a refusal picks the reject option', async () => {
@@ -214,9 +216,29 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     await assert.rejects(run.handle.control({ subtype: 'mcp_status' }));
   });
 
-  it('modes never leave the sandbox', () => {
-    for (const modes of Object.values(ACP_MODES)) for (const mode of Object.values(modes)) assert.doesNotMatch(mode, /full/);
-    assert.deepEqual(ACP_MODES.codex, { auto: 'workspace-write', acceptEdits: 'workspace-write', manual: 'read-only', plan: 'read-only' });
-    assert.deepEqual(ACP_MODES.gemini, { auto: 'auto', acceptEdits: 'accept-edits', manual: 'default', plan: 'plan' });
+  it('modes never leave the sandbox nor skip the permission prompts', () => {
+    for (const agent of Object.values(AGENTS)) {
+      for (const mode of [...Object.values(agent.sessionModes), ...Object.values(agent.modes)].flat()) assert.doesNotMatch(mode, /full|yolo|bypass/i);
+    }
+    assert.deepEqual(AGENTS.codex.sessionModes, { auto: ['workspace-write'], acceptEdits: ['workspace-write'], manual: ['read-only'], plan: ['read-only'] });
+    assert.deepEqual(AGENTS.gemini.sessionModes, { auto: ['auto'], acceptEdits: ['accept-edits'], manual: ['default'], plan: ['plan'] });
+  });
+
+  it('every agent of the registry has its launch and modes', () => {
+    for (const cli of WORKER_CLIS) {
+      assert.equal(AGENTS[cli].cli, cli);
+      for (const modes of [...Object.values(AGENTS[cli].sessionModes), ...Object.values(AGENTS[cli].modes)]) assert.ok(modes.length > 0);
+    }
+    assert.deepEqual(AGENTS.kimi.launch('/bin/kimi', { node: null, codexScript: null }, {}), { file: '/bin/kimi', args: ['acp'], env: {} });
+    assert.equal(AGENTS.codex.launch('/bin/codex', { node: null, codexScript: '/x.js' }, {}), null);
+  });
+
+  it('takes the first of the wanted modes the agent offers', () => {
+    const offering = (ids: string[]) => ({ sessionId: 's', modes: { currentModeId: ids[0], availableModes: ids.map((id) => ({ id, name: id })) } });
+    assert.equal(pickMode(offering(['default', 'plan']), ['auto', 'default']), 'default');
+    assert.equal(pickMode(offering(['default', 'auto', 'plan']), ['auto', 'default']), 'auto');
+    assert.equal(pickMode(offering(['default']), ['plan']), null);
+    const option = { sessionId: 's', configOptions: [{ id: 'mode', name: 'Mode', category: 'mode', type: 'select' as const, currentValue: 'read-only', options: [{ value: 'read-only', name: 'r' }, { value: 'workspace-write', name: 'w' }] }] };
+    assert.equal(pickMode(option, ['nope', 'workspace-write']), 'workspace-write');
   });
 });

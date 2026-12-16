@@ -1,22 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { ContentBlock, McpServer, RequestPermissionRequest, RequestPermissionResponse, ToolCallUpdate } from '@agentclientprotocol/sdk';
-import type { ImageUpload, PermissionMode, WorkerCli } from '../../shared/protocol.ts';
+import { type ImageUpload, PROVIDER_NAMES, type WorkerCli } from '../../shared/protocol.ts';
 import type { ElicitationAnswer, LaunchOptions, PermissionAnswer, ProcessHandle, ProcessHandlers } from '../claude-process.ts';
 import { st } from '../i18n/index.ts';
 import { asJson, asString, type Json } from '../json.ts';
 import { RequestError } from '@agentclientprotocol/sdk';
-import { AcpAgent, type AcpActivity, type AcpTransport, callPaths, currentMode, spawnTransport, TOOLS, unwrapShell } from './acp.ts';
-import type { AgentLaunch } from './run.ts';
-
-/**
- * The agent's mode for each mode of a session, as relevé with codex-acp 2.16.1 and agy 1.5.30: never one without the
- * folder's sandbox (codex-acp "agent-full-access").
- */
-export const ACP_MODES: Record<WorkerCli, Record<PermissionMode, string>> = {
-  codex: { auto: 'workspace-write', acceptEdits: 'workspace-write', manual: 'read-only', plan: 'read-only' },
-  gemini: { auto: 'auto', acceptEdits: 'accept-edits', manual: 'default', plan: 'plan' },
-};
+import { AcpAgent, type AcpActivity, type AcpTransport, callPaths, currentMode, pickMode, spawnTransport, TOOLS, unwrapShell } from './acp.ts';
+import { type AgentLaunch, AGENTS } from './agents.ts';
 
 export const OPEN_SPACE_MCP = 'open-space';
 
@@ -89,7 +80,7 @@ class AcpProcess implements ProcessHandle {
     this.launch = launch;
     this.handlers = handlers;
     const agentLaunch = deps.launches[launch.provider];
-    if (!agentLaunch) throw new Error(st.sessions.providerMissing(launch.provider));
+    if (!agentLaunch) throw new Error(st.sessions.providerMissing(PROVIDER_NAMES[launch.provider]));
     const env = { ...agentLaunch.env, ...launch.env };
     const transport = deps.transport ? deps.transport(launch.cwd, agentLaunch) : spawnTransport(agentLaunch.file, agentLaunch.args, launch.cwd, env);
     this.agent = new AcpAgent(transport, {
@@ -157,7 +148,8 @@ class AcpProcess implements ProcessHandle {
       const lost = !!this.launch.conversation && !session.loaded;
       this.firstPrefix = [!session.systemPromptTaken && !session.loaded ? this.launch.systemPrompt : '', lost ? this.launch.history?.() ?? '' : ''].filter(Boolean).join('\n\n');
       this.launch.onConversation(session.sessionId);
-      const mode = ACP_MODES[this.launch.provider][this.launch.permissionMode];
+      const wanted = AGENTS[this.launch.provider].sessionModes[this.launch.permissionMode];
+      const mode = pickMode(session, wanted) ?? wanted[0];
       if ((!session.loaded || currentMode(session) !== mode) && !(await this.agent.setMode(session, mode))) throw new Error(st.sessions.providerMode(mode));
       if (this.launch.model) await this.agent.setModel(session, this.launch.model).catch(() => false);
       this.handlers.onMessage({ type: 'system', subtype: 'init', session_id: this.launch.sessionId, model: this.launch.model || this.launch.provider, slash_commands: [] });

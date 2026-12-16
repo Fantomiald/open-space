@@ -86,12 +86,21 @@ describe('settings', () => {
     const settings = new Settings(file);
     await settings.load();
     const { providerFallback, providerFallbackOrder } = settings.preferences;
-    assert.deepEqual({ providerFallback, providerFallbackOrder }, { providerFallback: false, providerFallbackOrder: ['codex', 'gemini'] });
+    assert.deepEqual({ providerFallback, providerFallbackOrder }, { providerFallback: false, providerFallbackOrder: ['codex', 'gemini', 'kimi'] });
   });
 
-  it('keeps the provider fallback on and its order, without unknown or repeated agents', () => {
-    assert.deepEqual(parsePreferences({ providerFallback: true, providerFallbackOrder: ['gemini', 'codex'] }), { providerFallback: true, providerFallbackOrder: ['gemini', 'codex'] });
-    assert.deepEqual(parsePreferences({ providerFallback: 'yes', providerFallbackOrder: ['gemini', 'gemini', 'claude', 3] }), { providerFallbackOrder: ['gemini'] });
+  it('a settings file from before an agent was added gets it on, last in the order', async () => {
+    const file = path.join(folder, 'before-kimi.json');
+    writeFileSync(file, JSON.stringify({ onboarded: true, geminiWorker: false, geminiModel: 'gemini-3', providerFallbackOrder: ['gemini', 'codex'] }));
+    const settings = new Settings(file);
+    await settings.load();
+    const { geminiWorker, geminiModel, kimiWorker, kimiModel, providerFallbackOrder } = settings.preferences;
+    assert.deepEqual({ geminiWorker, geminiModel, kimiWorker, kimiModel, providerFallbackOrder }, { geminiWorker: false, geminiModel: 'gemini-3', kimiWorker: true, kimiModel: '', providerFallbackOrder: ['gemini', 'codex', 'kimi'] });
+  });
+
+  it('keeps the provider fallback on and its order, without unknown or repeated agents, the missing ones last', () => {
+    assert.deepEqual(parsePreferences({ providerFallback: true, providerFallbackOrder: ['gemini', 'codex'] }), { providerFallback: true, providerFallbackOrder: ['gemini', 'codex', 'kimi'] });
+    assert.deepEqual(parsePreferences({ providerFallback: 'yes', providerFallbackOrder: ['gemini', 'gemini', 'claude', 3] }), { providerFallbackOrder: ['gemini', 'codex', 'kimi'] });
     assert.deepEqual(parsePreferences({ providerFallbackOrder: 'codex' }), {});
   });
 

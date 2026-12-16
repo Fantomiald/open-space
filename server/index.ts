@@ -32,9 +32,9 @@ import { readClaudeDefaults } from './claude-settings.ts';
 import { buildClaudeEnvironment, withoutClaudeOnly } from './environment.ts';
 import { Workers } from './workers/registry.ts';
 import { codexHome, readCodexDetails } from './workers/codex-info.ts';
-import { AGENTS, type AgentLaunch, agyLaunch, codexAcpScript, codexLaunch, createAcpDriver, findCli, signInState } from './workers/run.ts';
+import { AGENTS, codexAcpScript, createAcpDriver, findAgents, findCli, NODE_BINARY, signInState } from './workers/run.ts';
 import { createAcpProcessFactory } from './workers/acp-session.ts';
-import type { WorkerCli, WorkerDetails, WorkerSignIn } from '../shared/protocol.ts';
+import { type WorkerCli, type WorkerDetails, type WorkerSignIn, workerKey, workerModelKey } from '../shared/protocol.ts';
 import type { WorkerDriver } from './workers/types.ts';
 import { createWebServer } from './http.ts';
 import { parseClientMessage } from './messages.ts';
@@ -446,12 +446,8 @@ await sessions.init();
 const WORKER_DETAILS_EVERY_MS = 60_000;
 const workerEnv = withoutClaudeOnly(buildClaudeEnvironment(process.env, config.passthrough));
 const workerClient = { name: 'Open Space', version: VERSION };
-const [codexCli, agyCli, nodeRuntime] = await Promise.all([findCli('codex', workerEnv), findCli('agy', workerEnv), process.versions.electron ? findCli('node', workerEnv) : Promise.resolve(process.execPath)]);
-const codexScript = codexAcpScript(ROOT);
-const workerLaunches: Partial<Record<WorkerCli, AgentLaunch>> = {
-  ...(codexCli && nodeRuntime && codexScript ? { codex: codexLaunch(nodeRuntime, codexScript, codexCli, workerEnv) } : {}),
-  ...(agyCli ? { gemini: agyLaunch(agyCli, workerEnv) } : {}),
-};
+const nodeRuntime = process.versions.electron ? await findCli(NODE_BINARY, workerEnv) : process.execPath;
+const workerLaunches = await findAgents({ node: nodeRuntime, codexScript: codexAcpScript(ROOT) }, workerEnv);
 const workerStatus: Partial<Record<WorkerCli, WorkerSignIn>> = Object.fromEntries(Object.keys(workerLaunches).map((cli) => [cli, 'ready']));
 let workerDetails: Partial<Record<WorkerCli, WorkerDetails>> = {};
 const setWorkerStatus = (cli: WorkerCli, state: WorkerSignIn) => {
@@ -476,19 +472,16 @@ const checkWorkersSignIn = async () => {
     if (state) setWorkerStatus(cli as WorkerCli, state);
   }));
 };
-const workerChosen: Record<WorkerCli, () => { on: boolean; model: string }> = {
-  codex: () => ({ on: settings.preferences.codexWorker, model: settings.preferences.codexModel }),
-  gemini: () => ({ on: settings.preferences.geminiWorker, model: settings.preferences.geminiModel }),
-};
+const workerChosen = (cli: WorkerCli) => ({ on: settings.preferences[workerKey(cli)], model: settings.preferences[workerModelKey(cli)] });
 const workers = new Workers({
   host: (sessionId) => sessions.workerHost(sessionId),
-  drivers: () => Object.fromEntries(workersFound.filter((cli) => workerChosen[cli]().on).map((cli) => [cli, workerDrivers[cli]])),
-  model: (cli) => workerChosen[cli]().model,
+  drivers: () => Object.fromEntries(workersFound.filter((cli) => workerChosen(cli).on).map((cli) => [cli, workerDrivers[cli]])),
+  model: (cli) => workerChosen(cli).model,
 });
 sessions.attachWorkers(workers);
 const spawnAgent = createAcpProcessFactory({ launches: workerLaunches, client: workerClient });
 agentsReady = () => workersFound.filter((cli) => workerStatus[cli] === 'ready');
-sessions.attachAgents(spawnAgent, (cli) => workerChosen[cli]().model);
+sessions.attachAgents(spawnAgent, (cli) => workerChosen(cli).model);
 browsers.sweepProfiles(new Set(sessions.list().map((session) => session.id))).catch((error: unknown) => log('cannot sweep the browser profiles', error));
 const usage = new UsageLedger({ home: os.homedir(), cacheFile: path.join(config.dataDir, 'usage-cache.json'), log });
 

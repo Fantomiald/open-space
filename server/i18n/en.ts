@@ -161,7 +161,7 @@ export const en: ServerDictionary = {
     stoppingNoStart: 'The server is stopping: no session can start.',
     stoppingNoCreate: 'The server is stopping: no session can be created.',
     claudeMissing: 'Claude Code is not installed on this computer.',
-    providerMissing: (provider: string) => `${provider === 'codex' ? 'Codex' : 'Gemini'} is not installed on this computer.`,
+    providerMissing: (provider: string) => `${provider} is not installed on this computer.`,
     providerTakes: (provider: string) => `${provider} takes over.`,
     providerMode: (mode: string) => `The agent has no “${mode}” mode: nothing was run.`,
     notFound: 'This session doesn’t exist.',

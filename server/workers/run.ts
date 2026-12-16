@@ -5,9 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { ToolCallUpdate, ToolKind } from '@agentclientprotocol/sdk';
-import type { WorkerCli, WorkerKind } from '../../shared/protocol.ts';
+import { WORKER_CLIS, type WorkerCli, type WorkerKind } from '../../shared/protocol.ts';
 import { st } from '../i18n/index.ts';
-import { AcpAgent, AcpSignedOut, type AcpTransport, callPaths, insideFolder, type SignIn, spawnTransport, WRITES } from './acp.ts';
+import { AcpAgent, AcpSignedOut, type AcpTransport, callPaths, insideFolder, pickMode, type SignIn, spawnTransport, WRITES } from './acp.ts';
+import { type AgentLaunch, AGENTS, type AgentSpec, type LaunchTools } from './agents.ts';
+
+export { type AgentLaunch, AGENTS, type AgentSpec } from './agents.ts';
 import { isGitRef, PLAIN_DIFF, workerGit as git } from './git.ts';
 import { CLI_LABEL } from './registry.ts';
 import type { WorkerDriver, WorkerEvent, WorkerRun, WorkerRunOptions, WorkerScope } from './types.ts';
@@ -59,11 +62,11 @@ async function answersVersion(file: string): Promise<boolean> {
   }
 }
 
-const WINDOWS_NAMES: Record<'codex' | 'agy' | 'node', string[]> = { codex: ['codex.exe', 'codex.cmd'], agy: ['agy.exe'], node: ['node.exe'] };
+export const NODE_BINARY: AgentSpec['binary'] = { name: 'node', windows: ['node.exe'], homeFolders: [] };
 
-export async function findCli(name: 'codex' | 'agy' | 'node', env: NodeJS.ProcessEnv = process.env): Promise<string | null> {
-  const names = process.platform === 'win32' ? WINDOWS_NAMES[name] : [name];
-  const folders = [...(env.PATH ?? env.Path ?? '').split(path.delimiter), ...(name === 'agy' ? [path.join(os.homedir(), '.local', 'bin')] : []), '/opt/homebrew/bin', '/usr/local/bin'];
+export async function findCli(binary: AgentSpec['binary'], env: NodeJS.ProcessEnv = process.env): Promise<string | null> {
+  const names = process.platform === 'win32' ? binary.windows : [binary.name];
+  const folders = [...(env.PATH ?? env.Path ?? '').split(path.delimiter), ...binary.homeFolders.map((folder) => path.join(os.homedir(), folder)), '/opt/homebrew/bin', '/usr/local/bin'];
   const candidates = folders.filter((folder) => path.isAbsolute(folder)).flatMap((folder) => names.map((file) => path.join(folder, file)));
   for (const candidate of new Set(candidates)) {
     if (existsSync(candidate) && (await answersVersion(candidate))) return candidate;
@@ -71,23 +74,20 @@ export async function findCli(name: 'codex' | 'agy' | 'node', env: NodeJS.Proces
   return null;
 }
 
-export interface AgentSpec { cli: WorkerCli; modes: Record<WorkerKind, string>; login: string }
-
-export const AGENTS: Record<WorkerCli, AgentSpec> = {
-  codex: { cli: 'codex', modes: { review: 'read-only', task: 'workspace-write' }, login: 'codex login' },
-  gemini: { cli: 'gemini', modes: { review: 'plan', task: 'accept-edits' }, login: 'agy acp --login' },
-};
-
-export interface AgentLaunch { file: string; args: string[]; env: NodeJS.ProcessEnv }
+/** Where each agent found on this computer is launched from, by the registry (agents.ts). */
+export async function findAgents(tools: LaunchTools, env: NodeJS.ProcessEnv): Promise<Partial<Record<WorkerCli, AgentLaunch>>> {
+  const found = await Promise.all(WORKER_CLIS.map(async (cli) => {
+    const file = await findCli(AGENTS[cli].binary, env);
+    const launch = file ? AGENTS[cli].launch(file, tools, env) : null;
+    return launch ? [[cli, launch] as const] : [];
+  }));
+  return Object.fromEntries(found.flat());
+}
 
 export function codexAcpScript(root: string): string | null {
   const candidates = [path.join(root, 'codex-acp.mjs'), path.join(root, 'node_modules', '@agentclientprotocol', 'codex-acp', 'dist', 'index.js')];
   return candidates.map((file) => file.replace(/app\.asar([\\/])/, 'app.asar.unpacked$1')).find((file) => existsSync(file)) ?? null;
 }
-
-export const codexLaunch = (node: string, script: string, codex: string, env: NodeJS.ProcessEnv): AgentLaunch => ({ file: node, args: [script], env: { ...env, CODEX_PATH: codex } });
-
-export const agyLaunch = (agy: string, env: NodeJS.ProcessEnv): AgentLaunch => ({ file: agy, args: ['acp'], env });
 
 const READS: readonly ToolKind[] = ['read', 'search', 'think'];
 
@@ -154,7 +154,8 @@ function startAcpRun(driver: AcpDriverOptions, options: WorkerRunOptions): Worke
     const session = await current.open();
     driver.onSignIn?.('ready');
     if (finished) return;
-    const mode = driver.spec.modes[options.kind];
+    const wanted = driver.spec.modes[options.kind];
+    const mode = pickMode(session, wanted) ?? wanted[0];
     if (!(await current.setMode(session, mode)) && options.kind === 'review') return end(false, st.workers.noReadOnly(label, mode));
     if (options.model && !(await current.setModel(session, options.model))) return end(false, st.workers.noModelChoice(label));
     if (finished) return;

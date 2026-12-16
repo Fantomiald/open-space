@@ -8,6 +8,7 @@ import type { ListSections } from './list-sections.ts';
 import type { AgentRole, AutomataState } from './automata.ts';
 import type { RunEnd, TriggerInput, TriggerRestrict, TriggersState, TriggerTag } from './triggers.ts';
 import type { Agent, LibraryAgent } from './agents.ts';
+import { type WorkerCli, WORKER_CLIS as WORKER_CLI_LIST } from './providers.ts';
 import type { TeamInput, TeamsState, TeamTag } from './teams.ts';
 import type { KeysCard, KeysState, SecretEntry, VaultScope } from './secrets.ts';
 import type { MessengerInput } from './messengers.ts';
@@ -185,12 +186,16 @@ export const isPermissionMode = (value: unknown): value is PermissionMode => PER
 
 /** A sub-agent at work: `id` is the id of the Agent/Task call that started it (the `who` of its events). */
 export interface SubagentInfo { id: string; name: string; type: string; task?: string }
-/** The command-line agent a session's Claude hands work to (the MCP's delegate tool). */
-export const WORKER_CLIS = ['codex', 'gemini'] as const;
-export type WorkerCli = (typeof WORKER_CLIS)[number];
-export const isWorkerCli = (value: unknown): value is WorkerCli => WORKER_CLIS.some((cli) => cli === value);
-/** The name of each provider a session may run on, shown as is in every language. */
-export const PROVIDER_NAMES: Record<WorkerCli | 'claude', string> = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini' };
+export { isWorkerCli, PROVIDER_NAMES, WORKER_CLIS, type WorkerCli } from './providers.ts';
+/**
+ * Each agent of shared/providers.ts in the settings: `<cli>Worker`, whether sessions may hand it work or run on it, when its
+ * CLI is found; `<cli>Model`, the model it runs on when the session names none ('' for the CLI's own).
+ */
+export type WorkerPreferences = { [Cli in WorkerCli as `${Cli}Worker`]: boolean } & { [Cli in WorkerCli as `${Cli}Model`]: string };
+export const workerKey = (cli: WorkerCli) => `${cli}Worker` as const;
+export const workerModelKey = (cli: WorkerCli) => `${cli}Model` as const;
+/** Every agent on, on its own model. */
+export const DEFAULT_WORKER_PREFERENCES = Object.fromEntries(WORKER_CLI_LIST.flatMap((cli) => [[workerKey(cli), true], [workerModelKey(cli), '']])) as WorkerPreferences;
 /** A review reads and answers; a task may change files. */
 export type WorkerKind = 'review' | 'task';
 export type WorkerSignIn = 'ready' | 'signedOut';
@@ -644,7 +649,7 @@ export interface Conversation { id: string; title: string; preview: string; upda
 export interface CrewMember { name: string; look: Look | null; self?: boolean; birthday?: string; jobs?: Job[] }
 
 /** The user's settings, chosen at the first start (the onboarding) and changed later in the page. */
-export interface Preferences {
+export interface Preferences extends WorkerPreferences {
   /** Native terminal opened by the room and shortcut; absent in older settings means cmd on Windows. */
   terminal?: TerminalKind;
   /** where the terminal opens: absent in older settings means 'external' (a window of the computer) */
@@ -748,14 +753,6 @@ export interface Preferences {
   listSections?: ListSections;
   automataPaused: boolean;
   runPermissionMinutes: number;
-  /** a session may delegate to Codex, when its CLI is found (server/workers) */
-  codexWorker: boolean;
-  /** the model Codex runs on when the delegation names none; '' for the CLI's own */
-  codexModel: string;
-  /** a session may delegate to Gemini, through the Antigravity CLI, when it is found */
-  geminiWorker: boolean;
-  /** the model Gemini runs on when the delegation names none; '' for the CLI's own */
-  geminiModel: string;
   /** when Claude hits its usage limit, the sessions it stopped go on with another agent, and back, without asking */
   providerFallback: boolean;
   /** the agents tried at Claude's limit, first one first */

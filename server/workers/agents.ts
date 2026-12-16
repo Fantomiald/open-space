@@ -1,0 +1,57 @@
+import type { PermissionMode, WorkerCli, WorkerKind } from '../../shared/protocol.ts';
+import { PROVIDERS } from '../../shared/providers.ts';
+
+export interface AgentLaunch { file: string; args: string[]; env: NodeJS.ProcessEnv }
+
+/** What an agent's ACP launch may need besides its own CLI. */
+export interface LaunchTools { node: string | null; codexScript: string | null }
+
+/**
+ * How Open Space runs one agent of shared/providers.ts. Modes are lists of the agent's own mode ids, the first one it
+ * offers wins: never one without the folder's sandbox or its permission prompts (codex-acp "agent-full-access", Kimi "yolo").
+ */
+export interface AgentSpec {
+  cli: WorkerCli;
+  login: string;
+  /** its command, and the folders under the home it installs to besides PATH */
+  binary: { name: string; windows: readonly string[]; homeFolders: readonly string[] };
+  launch(file: string, tools: LaunchTools, env: NodeJS.ProcessEnv): AgentLaunch | null;
+  /** a delegated review or task */
+  modes: Record<WorkerKind, readonly string[]>;
+  /** a session running on it, by the session's permission mode */
+  sessionModes: Record<PermissionMode, readonly string[]>;
+}
+
+const plainAcp = (file: string, _tools: LaunchTools, env: NodeJS.ProcessEnv): AgentLaunch => ({ file, args: ['acp'], env });
+
+/**
+ * codex-acp 2.16.1 (read-only, workspace-write, agent, agent-full-access) and agy 1.5.30 (default, accept-edits, auto, plan)
+ * as relevé; Kimi Code from its ACP reference (default, auto, yolo, plan), not relevé: its default asks for anything that
+ * changes files, which Open Space puts to the user.
+ */
+export const AGENTS: Record<WorkerCli, AgentSpec> = {
+  codex: {
+    cli: 'codex',
+    login: PROVIDERS.codex.signIn,
+    binary: { name: 'codex', windows: ['codex.exe', 'codex.cmd'], homeFolders: [] },
+    launch: (file, tools, env) => (tools.node && tools.codexScript ? { file: tools.node, args: [tools.codexScript], env: { ...env, CODEX_PATH: file } } : null),
+    modes: { review: ['read-only'], task: ['workspace-write'] },
+    sessionModes: { auto: ['workspace-write'], acceptEdits: ['workspace-write'], manual: ['read-only'], plan: ['read-only'] },
+  },
+  gemini: {
+    cli: 'gemini',
+    login: PROVIDERS.gemini.signIn,
+    binary: { name: 'agy', windows: ['agy.exe'], homeFolders: ['.local/bin'] },
+    launch: plainAcp,
+    modes: { review: ['plan'], task: ['accept-edits'] },
+    sessionModes: { auto: ['auto'], acceptEdits: ['accept-edits'], manual: ['default'], plan: ['plan'] },
+  },
+  kimi: {
+    cli: 'kimi',
+    login: PROVIDERS.kimi.signIn,
+    binary: { name: 'kimi', windows: ['kimi.exe', 'kimi.cmd'], homeFolders: ['.local/bin', '.kimi-code/bin'] },
+    launch: plainAcp,
+    modes: { review: ['plan', 'default'], task: ['default'] },
+    sessionModes: { auto: ['auto', 'default'], acceptEdits: ['default'], manual: ['default'], plan: ['plan', 'default'] },
+  },
+};

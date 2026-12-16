@@ -9,7 +9,7 @@ import { useTerminals } from '../state/terminals.ts';
 import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { INBOUND_POLICIES, WORKFLOW_SIZES, type ClaudeSettings, type ClaudeSwitch } from '../../shared/claude-settings.ts';
 import { StylePicker } from './StylePicker.tsx';
-import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, THREAD_FONTS, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, type Preferences, type WorkerDetails, type WorkerLimit } from '../../shared/protocol.ts';
+import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, THREAD_FONTS, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, PROVIDER_NAMES, WORKER_CLIS, workerKey, workerModelKey, type Preferences, type WorkerCli, type WorkerDetails, type WorkerLimit } from '../../shared/protocol.ts';
 import { ROOM_THEMES, type RoomTheme } from '../../shared/room-themes.ts';
 import { matchesAll } from '../../shared/search.ts';
 import { t } from '../i18n/index.ts';
@@ -47,6 +47,9 @@ export const REPOSITORY = 'https://github.com/Fantomiald/open-space';
 /** The page runs in the Mac app (its window is Electron's), not in a browser. */
 const IN_APP = /Electron/.test(navigator.userAgent);
 
+/** The agents tried at Claude's limit, the chosen one first, the others in the registry's order. */
+const fallbackOrder = (first: string): WorkerCli[] => [...WORKER_CLIS.filter((cli) => cli === first), ...WORKER_CLIS.filter((cli) => cli !== first)];
+
 function workerLimit(details: WorkerDetails | undefined): WorkerLimit | null {
   const now = Date.now();
   const live = (details?.limits ?? []).map((limit) => (limit.resetsAt <= now ? { ...limit, percent: 0 } : limit));
@@ -62,7 +65,7 @@ type Group = keyof typeof t.settings.prefs.groups;
 const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group, readonly SettingRow[]])[]>>> = {
   general: [['appearance', ['language', 'timeFormat']], ['system', IS_WINDOWS ? ['terminalMode', 'terminal'] : ['terminalMode']], ['text', ['timestamps', 'turnDuration', 'detailedActions', 'copyOnSelect']], ['alerts', ['sound', 'notifications', 'pushPhone']]],
   sessions: [['defaults', ['model', 'effort', 'permissions', 'remoteByDefault']], ['agents', ['agentNote', 'autoTag', 'autoTagRule', 'pipelineNews']], ['branches', ['isolate']], ['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']]],
-  external: [['workers', ['codexWorker', 'codexModel', 'geminiWorker', 'geminiModel']], ['limit', ['providerFallback', 'providerFallbackOrder']]],
+  external: [['workers', WORKER_CLIS.flatMap((cli) => [workerKey(cli), workerModelKey(cli)])], ['limit', ['providerFallback', 'providerFallbackOrder']]],
   claude: [
     ['reasoning', ['thinking', 'outputStyle', 'responseLanguage', 'promptSuggestions']], ['autonomy', ['autoCompact', 'idleCompact', 'autoContinue', 'autoModeInPlan']],
     ['workflows', ['workflows', 'ultracodeKeyword', 'workflowSize']], ['together', ['inbound', 'artifacts']],
@@ -223,6 +226,39 @@ function SettingsEditor() {
       return (
         <Row key={id} id={id} flash={flash} icon={<Icon />} title={title} hint={hint} config={config} extra={inheritButton(key, onOff(claudeDefaults[key]))}>
           <Switch checked={value} onChange={(next) => setClaude(key, next)} label={title} />
+        </Row>
+      );
+    }
+    const onOffAgent = WORKER_CLIS.find((cli) => workerKey(cli) === id);
+    if (onOffAgent) {
+      const key = workerKey(onOffAgent);
+      const words = rows[key];
+      const status = workerStatus[onOffAgent];
+      const limit = status === 'ready' ? workerLimit(workerDetails[onOffAgent]) : null;
+      const plan = workerDetails[onOffAgent]?.plan;
+      const ready = [words.hint, plan && rows.codexWorker.plan(plan), limit && rows.codexWorker.usage(Math.round(limit.percent), rows.codexWorker.window(limit.windowMinutes), resetLabel(limit.resetsAt, new Date()))].filter(Boolean).join(' ');
+      return (
+        <Row key={id} id={id} flash={flash} icon={onOffAgent === 'gemini' ? <GeminiIcon /> : <AgentIcon />} title={words.title} hint={!status ? words.missing : status === 'signedOut' ? words.signedOut : ready}>
+          {limit && <Ring name={words.title} utilization={limit.percent / 100} />}
+          {status && <Switch checked={draft[key]} onChange={(on) => change({ [key]: on })} label={words.title} />}
+        </Row>
+      );
+    }
+    const modelAgent = WORKER_CLIS.find((cli) => workerModelKey(cli) === id);
+    if (modelAgent) {
+      const key = workerModelKey(modelAgent);
+      const words = rows[key];
+      const chosen = draft[key];
+      const models = workerDetails[modelAgent]?.models ?? [];
+      return !draft[workerKey(modelAgent)] || !workerStatus[modelAgent] ? null : (
+        <Row key={id} id={id} flash={flash} icon={<ThinkingIcon />} title={words.title} hint={words.hint}>
+          {models.length ? (
+            <select aria-labelledby={`setting-${id}-title`} value={chosen} onChange={(e) => change({ [key]: e.target.value })}>
+              <option value="">{words.placeholder}</option>
+              {models.map((model) => <option key={model.id} value={model.id}>{model.name}</option>)}
+              {chosen && !models.some((model) => model.id === chosen) && <option value={chosen}>{chosen}</option>}
+            </select>
+          ) : <input aria-labelledby={`setting-${id}-title`} maxLength={100} value={chosen} onChange={(e) => change({ [key]: e.target.value })} placeholder={words.placeholder} spellCheck={false} />}
         </Row>
       );
     }
@@ -427,36 +463,6 @@ function SettingsEditor() {
           <Switch checked={draft.remoteByDefault} onChange={(remoteByDefault) => change({ remoteByDefault })} label={rows.remoteByDefault.title} />
         </Row>
       );
-      case 'codexWorker':
-      case 'geminiWorker': {
-        const cli = id === 'codexWorker' ? 'codex' : 'gemini';
-        const status = workerStatus[cli];
-        const limit = status === 'ready' ? workerLimit(workerDetails[cli]) : null;
-        const plan = workerDetails[cli]?.plan;
-        const ready = [rows[id].hint, plan && rows.codexWorker.plan(plan), limit && rows.codexWorker.usage(Math.round(limit.percent), rows.codexWorker.window(limit.windowMinutes), resetLabel(limit.resetsAt, new Date()))].filter(Boolean).join(' ');
-        return (
-          <Row key={id} id={id} flash={flash} icon={cli === 'gemini' ? <GeminiIcon /> : <AgentIcon />} title={rows[id].title} hint={!status ? rows[id].missing : status === 'signedOut' ? rows[id].signedOut : ready}>
-            {limit && <Ring name={rows[id].title} utilization={limit.percent / 100} />}
-            {status && <Switch checked={draft[id]} onChange={(on) => change({ [id]: on })} label={rows[id].title} />}
-          </Row>
-        );
-      }
-      case 'codexModel':
-      case 'geminiModel': {
-        const worker = id === 'codexModel' ? 'codexWorker' : 'geminiWorker';
-        const models = workerDetails[id === 'codexModel' ? 'codex' : 'gemini']?.models ?? [];
-        return !draft[worker] || !workerStatus[id === 'codexModel' ? 'codex' : 'gemini'] ? null : (
-          <Row key={id} id={id} flash={flash} icon={<ThinkingIcon />} title={rows[id].title} hint={rows[id].hint}>
-            {models.length ? (
-              <select aria-labelledby={`setting-${id}-title`} value={draft[id]} onChange={(e) => change({ [id]: e.target.value })}>
-                <option value="">{rows[id].placeholder}</option>
-                {models.map((model) => <option key={model.id} value={model.id}>{model.name}</option>)}
-                {draft[id] && !models.some((model) => model.id === draft[id]) && <option value={draft[id]}>{draft[id]}</option>}
-              </select>
-            ) : <input aria-labelledby={`setting-${id}-title`} maxLength={100} value={draft[id]} onChange={(e) => change({ [id]: e.target.value })} placeholder={rows[id].placeholder} spellCheck={false} />}
-          </Row>
-        );
-      }
       case 'pipelineNews': return (
         <Row key={id} id={id} flash={flash} icon={<PipelineIcon />} title={rows.pipelineNews.title} hint={rows.pipelineNews.hint}>
           <Switch checked={draft.pipelineNews} onChange={(pipelineNews) => change({ pipelineNews })} label={rows.pipelineNews.title} />
@@ -467,14 +473,17 @@ function SettingsEditor() {
           <Switch checked={draft.providerFallback} onChange={(providerFallback) => change({ providerFallback })} label={rows.providerFallback.title} />
         </Row>
       );
-      case 'providerFallbackOrder': return !workerStatus.codex || !workerStatus.gemini ? null : (
-        <Row key={id} id={id} flash={flash} icon={<AgentIcon />} title={rows.providerFallbackOrder.title} hint={rows.providerFallbackOrder.hint}>
-          <select aria-labelledby={`setting-${id}-title`} value={draft.providerFallbackOrder[0] ?? 'codex'} onChange={(e) => change({ providerFallbackOrder: e.target.value === 'gemini' ? ['gemini', 'codex'] : ['codex', 'gemini'] })}>
-            <option value="codex">{rows.providerFallbackOrder.codexFirst}</option>
-            <option value="gemini">{rows.providerFallbackOrder.geminiFirst}</option>
-          </select>
-        </Row>
-      );
+      case 'providerFallbackOrder': {
+        const found = WORKER_CLIS.filter((cli) => workerStatus[cli]);
+        const first = draft.providerFallbackOrder.find((cli) => found.includes(cli)) ?? found[0];
+        return found.length < 2 ? null : (
+          <Row key={id} id={id} flash={flash} icon={<AgentIcon />} title={rows.providerFallbackOrder.title} hint={rows.providerFallbackOrder.hint}>
+            <select aria-labelledby={`setting-${id}-title`} value={first} onChange={(e) => change({ providerFallbackOrder: fallbackOrder(e.target.value) })}>
+              {found.map((cli) => <option key={cli} value={cli}>{PROVIDER_NAMES[cli]}</option>)}
+            </select>
+          </Row>
+        );
+      }
       case 'autoTag': return (
         <Row key={id} id={id} flash={flash} icon={<TagIcon />} title={rows.autoTag.title} hint={rows.autoTag.hint}>
           <Switch checked={draft.autoTag} onChange={(autoTag) => change({ autoTag })} label={rows.autoTag.title} />

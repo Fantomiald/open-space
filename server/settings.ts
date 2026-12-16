@@ -18,7 +18,7 @@ import { CACHE_PREFERENCES } from '../shared/cache.ts';
 import { parseShortcuts } from '../shared/shortcuts.ts';
 import { DEFAULT_DEVICE_PERMISSIONS, parseDevicePermissions } from '../shared/devices.ts';
 import { DEFAULT_PUSH_DETAIL, isPushDetail } from '../shared/push.ts';
-import { ACCOUNT_ID, ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, DEFAULT_PERMISSION_MODE, EFFORTS, FORGES, IDLE_COMPACT_MINUTES, ISOLATE_MODES, isPermissionMode, isWorkerCli, RUN_PERMISSION_MINUTES, THREAD_FONTS, TIME_FORMATS, WINDOW_STYLES, type Preferences } from '../shared/protocol.ts';
+import { ACCOUNT_ID, ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, DEFAULT_PERMISSION_MODE, EFFORTS, FORGES, IDLE_COMPACT_MINUTES, ISOLATE_MODES, isPermissionMode, isWorkerCli, RUN_PERMISSION_MINUTES, THREAD_FONTS, TIME_FORMATS, WINDOW_STYLES, DEFAULT_WORKER_PREFERENCES, WORKER_CLIS, workerKey, workerModelKey, type Preferences } from '../shared/protocol.ts';
 import { asArray, isJson } from './json.ts';
 import { expandHomePath, isFullPath } from '../shared/paths.ts';
 import { TERMINAL_MODES, TERMINALS, type TerminalKind, type TerminalMode } from '../shared/terminal.ts';
@@ -65,12 +65,9 @@ export const DEFAULT_PREFERENCES: Preferences = {
   automataAccount: '',
   automataPaused: false,
   runPermissionMinutes: 10,
-  codexWorker: true,
-  codexModel: '',
-  geminiWorker: true,
-  geminiModel: '',
+  ...DEFAULT_WORKER_PREFERENCES,
   providerFallback: false,
-  providerFallbackOrder: ['codex', 'gemini'],
+  providerFallbackOrder: [...WORKER_CLIS],
   ...CACHE_PREFERENCES,
 };
 
@@ -89,7 +86,7 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (typeof raw.notifications === 'boolean') found.notifications = raw.notifications;
   if (typeof raw.festivals === 'boolean') found.festivals = raw.festivals;
   if (typeof raw.officeLife === 'boolean') found.officeLife = raw.officeLife;
-  for (const key of ['copyOnSelect', 'autoPip', 'agentCursor', 'timestamps', 'turnDuration', 'detailedActions', 'promptSuggestions', 'reduceMotion', 'autoTag', 'pipelineNews', 'remoteByDefault', 'phoneAccess', 'tailscaleTrust', 'tagColors', 'terminalThread', 'hideNames', 'automataPaused', 'accountFallback', 'cacheTimer', 'codexWorker', 'geminiWorker'] as const) if (typeof raw[key] === 'boolean') found[key] = raw[key];
+  for (const key of ['copyOnSelect', 'autoPip', 'agentCursor', 'timestamps', 'turnDuration', 'detailedActions', 'promptSuggestions', 'reduceMotion', 'autoTag', 'pipelineNews', 'remoteByDefault', 'phoneAccess', 'tailscaleTrust', 'tagColors', 'terminalThread', 'hideNames', 'automataPaused', 'accountFallback', 'cacheTimer'] as const) if (typeof raw[key] === 'boolean') found[key] = raw[key];
   if (raw.effort === '' || EFFORTS.some((effort) => effort === raw.effort)) found.effort = raw.effort as Preferences['effort'];
   if (RUN_PERMISSION_MINUTES.some((minutes) => minutes === raw.runPermissionMinutes)) found.runPermissionMinutes = raw.runPermissionMinutes as number;
   if (IDLE_COMPACT_MINUTES.some((minutes) => minutes === raw.idleCompact)) found.idleCompact = raw.idleCompact as number;
@@ -125,9 +122,14 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (isPermissionMode(raw.permissionMode)) found.permissionMode = raw.permissionMode;
   if (typeof raw.agentNote === 'string') found.agentNote = raw.agentNote.trim().slice(0, MAX_AGENT_NOTE);
   if (typeof raw.autoTagRule === 'string') found.autoTagRule = raw.autoTagRule.trim().slice(0, MAX_TAG_RULE);
-  for (const key of ['codexModel', 'geminiModel'] as const) if (typeof raw[key] === 'string') found[key] = raw[key].trim().slice(0, MAX_WORKER_MODEL);
+  for (const cli of WORKER_CLIS) {
+    const on = raw[workerKey(cli)];
+    const model = raw[workerModelKey(cli)];
+    if (typeof on === 'boolean') found[workerKey(cli)] = on;
+    if (typeof model === 'string') found[workerModelKey(cli)] = model.trim().slice(0, MAX_WORKER_MODEL);
+  }
   if (typeof raw.providerFallback === 'boolean') found.providerFallback = raw.providerFallback;
-  if (Array.isArray(raw.providerFallbackOrder)) found.providerFallbackOrder = [...new Set(raw.providerFallbackOrder.filter(isWorkerCli))];
+  if (Array.isArray(raw.providerFallbackOrder)) found.providerFallbackOrder = [...new Set([...raw.providerFallbackOrder.filter(isWorkerCli), ...WORKER_CLIS])];
   if (isRoomTheme(raw.theme)) found.theme = raw.theme;
   const pet = parsePet(raw.pet);
   if (pet) found.pet = pet;

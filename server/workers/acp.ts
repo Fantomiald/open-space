@@ -85,6 +85,13 @@ export function currentMode(session: NewSessionResponse): string | null {
   return (option ? asString(asJson(option).currentValue) : session.modes?.currentModeId) || null;
 }
 
+/** The first of the wanted modes the session offers, or null when it offers none of them. */
+export function pickMode(session: NewSessionResponse, wanted: readonly string[]): string | null {
+  const option = findOption(session.configOptions ?? [], 'mode');
+  const offered = option ? optionValues(option) : (session.modes?.availableModes ?? []).map((each) => each.id);
+  return wanted.find((mode) => offered.includes(mode)) ?? null;
+}
+
 export const TOOLS: Partial<Record<ToolKind, string>> ={ execute: 'Bash', read: 'Read', edit: 'Edit', delete: 'Edit', move: 'Edit', search: 'Grep', fetch: 'WebFetch' };
 export const WRITES: readonly ToolKind[] = ['edit', 'delete', 'move'];
 

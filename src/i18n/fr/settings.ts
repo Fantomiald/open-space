@@ -295,8 +295,10 @@ export const settings = {
       codexModel: { title: 'Modèle de Codex', hint: 'Celui des tâches confiées à Codex, quand la session n’en demande pas un autre.', placeholder: 'Celui de Codex' },
       geminiWorker: { title: 'Gemini', hint: 'Prêt: tes sessions peuvent lui confier une tâche ou une relecture, sur ton compte Google.', missing: 'Pas installé: installe Antigravity (le CLI agy), puis lance agy acp --login dans un terminal.', signedOut: 'Pas connecté: lance agy acp --login dans un terminal.' },
       geminiModel: { title: 'Modèle de Gemini', hint: 'Quand la session n’en choisit pas.', placeholder: 'Celui de Gemini' },
+      kimiWorker: { title: 'Kimi', hint: 'Prêt: tes sessions peuvent lui confier une tâche ou une relecture, sur ton compte Kimi.', missing: 'Pas installé: installe Kimi Code (le CLI kimi), lance kimi puis /login.', signedOut: 'Pas connecté: lance kimi dans un terminal, puis /login.' },
+      kimiModel: { title: 'Modèle de Kimi', hint: 'Quand la session n’en choisit pas.', placeholder: 'Celui de Kimi' },
       providerFallback: { title: 'Continuer automatiquement', hint: 'Quand Claude atteint sa limite, les sessions arrêtées passent sur un autre agent, puis reviennent à Claude à la remise à zéro, sans te demander. Éteint : Open Space te pose la question.' },
-      providerFallbackOrder: { title: 'Agent qui prend le relais', hint: 'Celui qu’on te propose à la limite, ou qui reprend tout seul. L’autre sert seulement s’il n’est pas connecté.', codexFirst: 'Codex, puis Gemini', geminiFirst: 'Gemini, puis Codex' },
+      providerFallbackOrder: { title: 'Agent qui prend le relais', hint: 'Celui qu’on te propose à la limite, ou qui reprend tout seul. Les autres servent seulement s’il n’est pas connecté.' },
       isolate: {
         title: 'Isoler les sessions',
         hint: 'Une nouvelle session sur une branche et dans un dossier à elle (un worktree git), pour ne pas toucher aux fichiers des autres. Open Space fusionne quand tu le demandes.',

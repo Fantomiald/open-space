@@ -1,11 +1,10 @@
-import { PROVIDER_NAMES, type LimitChoice, type WorkerCli } from '../../shared/protocol.ts';
+import { PROVIDER_NAMES, type LimitChoice } from '../../shared/protocol.ts';
+import { PROVIDERS } from '../../shared/providers.ts';
 import { t } from '../i18n/index.ts';
 import { clockTime } from '../lib/format.ts';
 import { preferredAgent, type LimitQuestionLine } from '../state/queue.ts';
 import { useSessions } from '../state/sessions.ts';
 import { PauseIcon } from './Icons.tsx';
-
-const SIGN_IN: Record<WorkerCli, string> = { codex: 'codex login', gemini: 'agy acp --login' };
 
 /**
  * One question for every session Claude's usage limit stopped: go on with Codex or Gemini, or wait; once the limit
@@ -35,7 +34,7 @@ export function LimitQuestionCard({ line }: { line: LimitQuestionLine }) {
             {found.map((cli) => (
               <button
                 key={cli} type="button" className="cp-button" data-size="small" data-variant={workerStatus[cli] === 'ready' ? 'primary' : undefined}
-                disabled={workerStatus[cli] !== 'ready'} title={workerStatus[cli] === 'ready' ? undefined : words.limitSignIn(SIGN_IN[cli])}
+                disabled={workerStatus[cli] !== 'ready'} title={workerStatus[cli] === 'ready' ? undefined : words.limitSignIn(PROVIDERS[cli].signIn)}
                 onClick={() => answer(cli)}
               >
                 {PROVIDER_NAMES[cli]}
