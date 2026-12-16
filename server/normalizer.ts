@@ -101,7 +101,8 @@ export interface NormalizerOptions {
   onCommands: (commands: SlashCommand[]) => void;
   onQuota: (quota: Quota) => void;
   /** what an answer cost, in dollars at list prices, once per answer (sub-agents' too) */
-  onSpend?: (dollars: number) => void;
+  /** what an answer cost at list prices, and the model that gave it */
+  onSpend?: (dollars: number, model: string) => void;
   /**
    * each answer of the session's own agent (sub-agents left out), once: the request it answered, for the prompt cache
    * (shared/cache.ts); `reset` when a compaction came before it
@@ -419,7 +420,8 @@ export class Normalizer {
     if (!this.options.onSpend || !id || !Object.keys(usage).length || this.spent.has(id)) return;
     this.spent.add(id);
     if (this.spent.size > SPENT_KEPT) this.spent.delete(this.spent.values().next().value as string);
-    this.options.onSpend(costOf(asString(answer.model), answerUsage(usage).tokens));
+    const model = asString(answer.model);
+    this.options.onSpend(costOf(model, answerUsage(usage).tokens), model);
   }
 
   /**
