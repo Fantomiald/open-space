@@ -54,7 +54,7 @@ export const common: Dictionary['common'] = {
     cancel: 'Cancel',
     sessions: (count) => (count === 1 ? '1 session' : `${count} sessions`),
     fallback: 'Switch account at the limit',
-    fallbackHint: 'When an account reaches its usage limit, new sessions and the ones it stopped go on on another signed-in account.',
+    fallbackHint: 'When an account reaches its usage limit, new sessions and the ones it stopped go on on another signed-in subscription, never on an API key account.',
     automata: 'Account for automatons',
     automataHint: 'The account their runs use, unless an automaton chose its own.',
     automataDefault: 'The default account',
