@@ -535,7 +535,7 @@ const triggers = new Triggers({
   log,
 });
 
-const TEAM_TOOLS = ['team_status', 'team_say', 'start_teammate'].map((tool) => `mcp__${MCP_SERVER}__${tool}`);
+const TEAM_TOOLS = ['pipeline_status', 'pipeline_say', 'start_pipeline_agent'].map((tool) => `mcp__${MCP_SERVER}__${tool}`);
 /** The teams (server/teams.ts): their lead and agents are sessions started by startSession, tagged with their team's run. */
 const teams = new Teams({
   file: path.join(config.dataDir, 'teams.json'),

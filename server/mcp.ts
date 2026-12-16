@@ -170,7 +170,7 @@ const FOLLOWERS: readonly Audience[] = ['external', 'messenger'];
 const MESSENGER_TOOLS = new Set(['list_sessions', 'send_message', 'stop_session', 'rest_session', 'set_remote', 'create_session', 'list_accounts', 'switch_account', 'list_triggers', 'run_trigger', 'send_file', 'set_model', 'follow_session']);
 
 const teamMemberFields: Json = {
-  name: { type: 'string', description: 'First name, unique in the team' },
+  name: { type: 'string', description: 'First name, unique in the pipeline' },
   agent: { type: 'string', description: 'Id of an agent of the library (list_agents) this one is: their role, how they work, model and skills come with them. Name it like the agent, or otherwise for a second copy' },
   job: { type: 'string', description: 'What they do, a word or two ("Design", "Server")' },
   command: { type: 'string', description: 'Optional slash command or skill they start with, without the slash ("kit:design")' },
@@ -182,7 +182,7 @@ const teamMemberFields: Json = {
   afterAny: { type: 'boolean', description: 'With several in after: starts once any one of them is done, instead of all' },
 };
 const teamFields: Json = {
-  name: { type: 'string', description: 'Short team name' },
+  name: { type: 'string', description: 'Short pipeline name' },
   note: { type: 'string', description: 'A few words under the name ("kit", "back, front, QA")' },
   cwd: { type: 'string', description: 'Absolute project folder, inside the folders Open Space allows (default: the calling session\'s folder)' },
   permissionMode: { type: 'string', enum: ['manual', 'acceptEdits', 'auto', 'plan'] },
@@ -205,7 +205,7 @@ const triggerFields: Json = {
   account: { type: 'string', description: 'The Claude account its runs use: an id from list_accounts ("main" for the main one), or "" for the default account' },
   browser: { type: 'string', enum: ['', ...ACCOUNTS_BROWSERS], description: 'The browser of the user\'s accounts its runs use: "chrome" (their own Chrome), "shared", or "" for the setting\'s. Only the external program sets it, never a session.' },
   allowedTools: { type: 'array', items: { type: 'string' }, description: 'Claude Code permission rules its runs use without asking, e.g. "Bash(git push *)". Only the external program sets them, never a session.' },
-  team: { type: 'string', description: 'Id of a pipeline (list_teams) its runs start instead of a session; its prompt becomes the pipeline\'s task, and cwd, model and the session settings are not used. Empty: a session.' },
+  team: { type: 'string', description: 'Id of a pipeline (list_pipelines) its runs start instead of a session; its prompt becomes the pipeline\'s task, and cwd, model and the session settings are not used. Empty: a session.' },
   mayStart: { type: 'array', items: { type: 'string' }, description: 'Ids of the other triggers its runs may start with run_trigger, e.g. a coordinator\'s workers; an id that is not another trigger\'s is dropped. Only the external program sets them, never a session.' },
   messengers: { type: 'array', items: { type: 'string' }, description: 'Bots told what its runs wait for and the files they send, by name or @username (the user\'s bots, Connections page in Open Space); [] for none' },
   notifyDone: { type: 'boolean', description: 'Its bots are also told when a run finishes (default true)' },
@@ -256,7 +256,7 @@ export const TOOLS: Tool[] = [
   },
   { name: 'list_roles', description: 'Lists the Claude Code roles (.claude/agents) a session of a folder can use.', inputSchema: { type: 'object', properties: { cwd: triggerFields.cwd } }, annotations: read },
   { name: 'list_crew', description: 'Lists the Open Space crew: the names sessions are given, and their jobs.', inputSchema: { type: 'object', properties: {} }, annotations: read },
-  { name: 'list_agents', description: 'Lists the agents of the Open Space library, the ones the pipelines (create_team) use: id, name, role, model and skills; the built-in ones first.', inputSchema: { type: 'object', properties: {} }, annotations: read },
+  { name: 'list_agents', description: 'Lists the agents of the Open Space library, the ones the pipelines (create_pipeline) use: id, name, role, model and skills; the built-in ones first.', inputSchema: { type: 'object', properties: {} }, annotations: read },
   {
     name: 'create_agent', description: 'Adds an agent to the Open Space library (like Agents > New agent), for the pipelines to use: a short name, their role, how they work (a system prompt), their model and skills. Gives back its id.',
     inputSchema: { type: 'object', properties: { name: { type: 'string' }, role: { type: 'string', description: 'Their job in a pipeline, e.g. Designer' }, prompt: { type: 'string', description: 'How they work: their rules and habits, written to them' }, model: { type: 'string' }, skills: { type: 'array', items: { type: 'string' }, description: 'Skills or commands they use, e.g. kit:design' } }, required: ['name'] },
@@ -338,13 +338,13 @@ export const TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: { model: { type: 'string', enum: [...MESSENGER_MODELS] } }, required: ['model'] },
     annotations: write,
   },
-  { name: 'list_teams', description: 'Lists the Open Space teams: a lead and agents prepared ahead, launched together on one task. Each agent starts at launch, or after the agents it waits for (and the user\'s go when afterYou).', inputSchema: { type: 'object', properties: {} }, annotations: read },
-  { name: 'create_team', description: 'Creates an Open Space team: a lead who answers the user and agents, each a session of its own, that start at launch or once the agents they wait for are done. Give each agent a short part; a skill or slash command when one fits. The user launches it from Open Space (or launch_team).', inputSchema: { type: 'object', properties: teamFields, required: ['name', 'lead', 'members'] }, annotations: write },
-  { name: 'update_team', description: 'Changes a team; only the fields given change (members given replace them all).', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...teamFields }, required: ['id'] }, annotations: write },
-  { name: 'launch_team', description: 'Launches a team on a task now: its lead, then each agent at its time.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, task: { type: 'string', description: 'What the team works on' } }, required: ['id', 'task'] }, annotations: write },
-  { name: 'team_status', for: ['session'], description: 'Your team (when your session is one of a team): who is who, and where each agent stands (waiting, ready = waits for the user\'s go, started, done, failed).', inputSchema: { type: 'object', properties: {} }, annotations: read },
-  { name: 'team_say', for: ['session'], description: 'Speaks in your team\'s room, the chat the user and the whole team read. Short, like a chat message. Tag @Name to talk to someone (they get it as a message; one not started yet gets it when it starts); with no tag, it goes to the lead. Use it when it helps another: what is ready for them, what you need from them.', inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] }, annotations: write },
-  { name: 'start_teammate', for: ['session'], description: 'Lead only: starts an agent of your team that still waits, now.', inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'First name' } }, required: ['name'] }, annotations: write },
+  { name: 'list_pipelines', description: 'Lists the Open Space pipelines: a lead and agents prepared ahead, launched together on one task. Each agent starts at launch, or after the agents it waits for (and the user\'s go when afterYou).', inputSchema: { type: 'object', properties: {} }, annotations: read },
+  { name: 'create_pipeline', description: 'Creates an Open Space pipeline: a lead who answers the user and agents, each a session of its own, that start at launch or once the agents they wait for are done. Give each agent a short part; a skill or slash command when one fits. The user launches it from Open Space (or launch_pipeline).', inputSchema: { type: 'object', properties: teamFields, required: ['name', 'lead', 'members'] }, annotations: write },
+  { name: 'update_pipeline', description: 'Changes a pipeline; only the fields given change (members given replace them all).', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...teamFields }, required: ['id'] }, annotations: write },
+  { name: 'launch_pipeline', description: 'Launches a pipeline on a task now: its lead, then each agent at its time.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, task: { type: 'string', description: 'What the pipeline works on' } }, required: ['id', 'task'] }, annotations: write },
+  { name: 'pipeline_status', for: ['session'], description: 'Your pipeline (when your session is one of a pipeline): who is who, and where each agent stands (waiting, ready = waits for the user\'s go, started, done, failed).', inputSchema: { type: 'object', properties: {} }, annotations: read },
+  { name: 'pipeline_say', for: ['session'], description: 'Speaks in your pipeline\'s room, the chat the user and the whole pipeline read. Short, like a chat message. Tag @Name to talk to someone (they get it as a message; one not started yet gets it when it starts); with no tag, it goes to the lead. Use it when it helps another: what is ready for them, what you need from them.', inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] }, annotations: write },
+  { name: 'start_pipeline_agent', for: ['session'], description: 'Lead only: starts an agent of your pipeline that still waits, now.', inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'First name' } }, required: ['name'] }, annotations: write },
   { name: 'list_mods', description: 'Lists the Open Space mods: small windows the user\'s agents make (a page in a folder), with their id, name and folder.', inputSchema: { type: 'object', properties: {} }, annotations: read },
   {
     name: 'create_mod',
@@ -715,27 +715,27 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const made = await api.createAgent(fields);
       return made ? text(shownAgent(made)) : failure(st.agents.tooMany);
     }
-    case 'list_teams': return text(api.teams().map((team) => shownTeam(team, api.teamRuns())));
-    case 'create_team': case 'update_team': {
+    case 'list_pipelines': return text(api.teams().map((team) => shownTeam(team, api.teamRuns())));
+    case 'create_pipeline': case 'update_pipeline': {
       if (fromRun || fromTeam) return failure(st.teams.mcp.notFromTeam);
-      const base = name === 'update_team' ? api.teams().find((team) => team.id === asString(args.id)) : undefined;
-      if (name === 'update_team' && !base) return failure(st.teams.unknown);
+      const base = name === 'update_pipeline' ? api.teams().find((team) => team.id === asString(args.id)) : undefined;
+      if (name === 'update_pipeline' && !base) return failure(st.teams.unknown);
       if ('session' in caller && base && ((args.cwd !== undefined && args.cwd !== base.cwd) || (args.permissionMode !== undefined && args.permissionMode !== base.permissionMode))) return failure(st.teams.mcp.locked);
       const saved = await api.saveTeam(base?.id, teamFromTool(args, folder(), base));
       if ('error' in saved) return failure(st.teams.errors[saved.error]);
       return text(shownTeam(saved.team, api.teamRuns()));
     }
-    case 'launch_team': {
+    case 'launch_pipeline': {
       if (fromTeam) return failure(st.teams.mcp.notFromTeam);
       const run = await api.launchTeam(asString(args.id), asString(args.task));
       if (!('teamId' in run)) return failure(run.error);
       return run.error ? failure(run.error) : text({ runId: run.id, leadSessionId: run.leadSessionId ?? null });
     }
-    case 'team_status': case 'team_say': case 'start_teammate': {
+    case 'pipeline_status': case 'pipeline_say': case 'start_pipeline_agent': {
       const own = 'session' in caller ? api.teamOf(caller.session) : null;
       if (!own) return failure(st.teams.mcp.notInTeam);
-      if (name === 'team_status') return text(api.teamStatus(own.run.id));
-      if (name === 'team_say') {
+      if (name === 'pipeline_status') return text(api.teamStatus(own.run.id));
+      if (name === 'pipeline_say') {
         const words = asString(args.text).trim();
         if (!words) return failure(st.triggers.mcp.noText);
         const said = await api.teamSay((caller as { session: string }).session, words);
