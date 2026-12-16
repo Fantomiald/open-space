@@ -256,6 +256,17 @@ describe('who is in the room', () => {
     assert.deepEqual(plan.people[0].agents, [{ id: 't1', name: 'Bob', type: 'Explore' }, { id: 't2', name: 'Eve', type: 'Sous-agent' }]);
   });
 
+  it('puts a session’s workers beside it after its sub-agents, marked with their CLI', () => {
+    const workers: SessionInfo['workers'] = [{ id: 'w1', name: 'Ada', worker: 'codex', kind: 'task', since: 1 }, { id: 'w2', name: 'Lin', worker: 'gemini', kind: 'review', since: 2 }];
+    const sessions = [session('a', 'work', { subagents: [{ id: 't1', name: 'Bob', type: 'Explore' }], workers })];
+    const plan = planOffice(sessions, {}, NOBODY);
+    assert.deepEqual(plan.people[0].agents, [
+      { id: 't1', name: 'Bob', type: 'Explore' },
+      { id: 'w1', name: 'Ada', type: 'Tâche', worker: 'codex' },
+      { id: 'w2', name: 'Lin', type: 'Relecture', worker: 'gemini' },
+    ]);
+  });
+
   it('shows a finished turn until it is seen', () => {
     const finished = session('a', 'wait', { lastSeq: 9 });
     assert.equal(planOffice([finished], {}, NOBODY).people[0].status, 'finished');

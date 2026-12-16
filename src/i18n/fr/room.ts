@@ -8,6 +8,8 @@ export const room = {
   /** what the crew says at a birthday party (src/room/visitors.ts) */
   birthdayWish: (names: readonly string[]) => `Joyeux anniversaire ${names.join(' et ')} !`,
   subagent: 'Sous-agent',
+  /** a worker beside its session, by what it was handed (server/workers) */
+  workerKind: { task: 'Tâche', review: 'Relecture' },
   /** the card following the pointer over the door, the user's screen, the whiteboard or the numbers */
   /** Tab hid everything but the room: the hint to bring it back */
   bare: { before: 'Appuie sur', after: 'pour tout réafficher' },

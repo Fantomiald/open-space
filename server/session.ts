@@ -8,10 +8,10 @@ import { cut, tail } from '../shared/activity.ts';
 import { addRequest } from '../shared/cache.ts';
 import type { ClaudeSettings } from '../shared/claude-settings.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
-import type { AccountsBrowser, AttentionKind, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionPrompt, PullRequestLink, Quota, RemoteControl, ServerMessage, SessionCache, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorktreeInfo } from '../shared/protocol.ts';
+import type { AccountsBrowser, AttentionKind, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionPrompt, PullRequestLink, Quota, RemoteControl, ServerMessage, SessionCache, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import { isClaudeModel } from '../shared/usage.ts';
 import { VIDEO_EXTENSIONS } from './attachments.ts';
-import { chromeNote, placeNote, renameNote, secretsNote, sharedBrowserNote, type ProcessFactory, type ProcessHandle } from './claude-process.ts';
+import { chromeNote, placeNote, renameNote, secretsNote, sharedBrowserNote, workersNote, type ProcessFactory, type ProcessHandle } from './claude-process.ts';
 import type { KeysCard } from '../shared/secrets.ts';
 import { agentLaunch } from './conversations.ts';
 import { st } from './i18n/index.ts';
@@ -46,6 +46,10 @@ export interface SessionDeps {
   chrome?: () => boolean;
   /** the names of the keys the user gave it (server/secrets.ts); absent without os-secret */
   secretNames?: () => string[];
+  /** the Codex and Gemini workers it may delegate to with the open-space tools (server/workers); empty without them */
+  workers?: () => WorkerCli[];
+  /** stops the workers it delegated to: a run closed by its caps or once done leaves none behind (rest keeps them) */
+  stopWorkers?: () => void;
   /** of those, the ones handed from the vault (server/vault.ts); absent without a vault */
   inheritedSecrets?: () => string[];
   /** stores a picture sent by the user and returns its name (see attachments.ts) */
@@ -410,6 +414,15 @@ export class Session {
   /** A note of Open Space in the thread, or the news of its branch. */
   announce(ev: Extract<OfficeEvent, { k: 'note' } | { k: 'branch' }>) { this.record(ev); }
 
+  /** What a worker it delegated to does (server/workers/registry.ts): in the thread, but neither a sub-agent nor activity of its own. */
+  recordWorker(ev: Extract<OfficeEvent, { k: 'hire' | 'act' | 'act_done' | 'say' | 'report' | 'leave' }>) { this.record(ev); }
+
+  /** The workers at work for it now. */
+  setWorkers(list: WorkerInfo[]) {
+    this.info.workers = list.length ? list : undefined;
+    this.publish();
+  }
+
   /**
    * Something Open Space asks of the session itself (merge its branch, open a pull request): `prompt` goes to Claude,
    * the thread shows `shown`, a short line in the user's name. Only between turns.
@@ -509,6 +522,7 @@ export class Session {
         this.info.introducedAs = this.info.name;
         this.info.toldPlace = this.info.cwd;
         this.info.toldSecrets = this.deps.secretNames ? true : undefined;
+        this.info.toldWorkers = this.deps.workers?.().length ? true : undefined;
       }
       this.startProcess();
       if (fresh) {
@@ -542,6 +556,11 @@ export class Session {
     if (!this.info.toldSecrets && !command && this.deps.secretNames) {
       outgoing = secretsNote(this.deps.identity?.().user) + outgoing;
       this.info.toldSecrets = true;
+    }
+    const workers = command ? [] : (this.deps.workers?.() ?? []);
+    if (!this.info.toldWorkers && workers.length) {
+      outgoing = workersNote(workers) + outgoing;
+      this.info.toldWorkers = true;
     }
     if (this.shellNotes.length && !command) {
       outgoing = `${this.shellNotes.join('\n\n')}\n\n${outgoing}`;
@@ -660,6 +679,7 @@ export class Session {
       this.info.toldSharedBrowser = undefined;
       this.info.toldChrome = undefined;
       this.info.toldSecrets = undefined;
+      this.info.toldWorkers = undefined;
       this.info.tags = undefined;
       this.info.pending = undefined;
       this.info.dismissedPending = undefined;
@@ -1133,7 +1153,15 @@ export class Session {
     if (this.capped || this.context.state === 'closed') return;
     this.capped = true;
     this.info.runEnd = 'capped';
+    this.deps.stopWorkers?.();
     void this.close(note);
+  }
+
+  /** A trigger's run left alone since `turns` closes, with its workers. */
+  private closeLeftRun(turns: number) {
+    if (this.info.turns !== turns || this.context.state !== 'wait' || this.info.queued?.length) return;
+    this.deps.stopWorkers?.();
+    void this.close();
   }
 
   private endTurn(tell: boolean, how: TurnEnd = 'done') {
@@ -1162,7 +1190,7 @@ export class Session {
     const closeIn = this.finishing ? FINISH_DELAY_MS : this.info.trigger ? RUN_LEFT_MS : null;
     if (closeIn !== null) {
       const turns = this.info.turns;
-      const later = setTimeout(() => { if (this.info.turns === turns && this.context.state === 'wait' && !this.info.queued?.length) void this.close(); }, closeIn);
+      const later = setTimeout(() => this.closeLeftRun(turns), closeIn);
       later.unref();
     }
   }

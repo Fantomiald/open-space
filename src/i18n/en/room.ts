@@ -4,6 +4,7 @@ export const room: Dictionary['room'] = {
   you: 'You',
   birthdayWish: (names: readonly string[]) => `Happy birthday ${names.join(' and ')}!`,
   subagent: 'Sub-agent',
+  workerKind: { task: 'Task', review: 'Review' },
   /** Tab hid everything but the room: the hint to bring it back */
   bare: { before: 'Press', after: 'to show everything' },
   stack: {

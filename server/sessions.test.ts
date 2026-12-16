@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it, mock } from 'node:test';
-import type { AccountsBrowser, GitPending, PullRequestLink, ServerMessage, SessionInfo } from '../shared/protocol.ts';
+import type { AccountsBrowser, GitPending, PullRequestLink, ServerMessage, SessionInfo, WorkerCli } from '../shared/protocol.ts';
 import type { CatalogProbe, ElicitationAnswer, LaunchOptions, PermissionAnswer, ProcessFactory, ProcessHandle, ProcessHandlers } from './claude-process.ts';
 import type { Config } from './config.ts';
 import { asJson } from './json.ts';
@@ -2609,5 +2609,148 @@ describe('the Claude accounts', () => {
     assert.equal(processes.length, before, 'no session starts past the budget');
     assert.ok(find(fresh.id));
     await manager.shutdown();
+  });
+});
+
+describe('workers (Codex, Gemini) a session delegated to', () => {
+  const workerHire = { k: 'hire', id: 'w1', type: 'review', name: 'Bob', task: 'relis', prompt: 'relis', worker: 'codex' } as const;
+
+  it('a worker hire goes into the thread, not into the sub-agents, and does not change the state', async () => {
+    const { manager, processes, messages, find } = setup();
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('simple-turn');
+    const before = find(id).state;
+    manager.workerHost(id)?.record(workerHire);
+    assert.deepEqual(find(id).subagents, []);
+    assert.equal(find(id).state, before);
+    assert.ok(messages.some((message) => message.t === 'ev' && message.sessionId === id && message.ev.k === 'hire'));
+    assert.equal(manager.workerHost('nope'), undefined);
+    await manager.shutdown();
+  });
+
+  it('close and forget stop the session workers, shutdown stops them all', async () => {
+    const { manager } = setup();
+    await manager.init();
+    const stopped: string[] = [];
+    let all = 0;
+    manager.attachWorkers({ stopSession: (sessionId) => stopped.push(sessionId), stopAll: () => all++, available: () => [] });
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    const other = await manager.create({ cwd: projectA(), text: 'go' });
+    await manager.close(id);
+    assert.deepEqual(stopped, [id]);
+    await manager.forget(other.id);
+    assert.deepEqual(stopped, [id, other.id]);
+    await manager.shutdown();
+    assert.equal(all, 1);
+  });
+
+  it('a folder that starts running code after the launch gets no more workers, until the user trusts it', async () => {
+    const { manager } = setup();
+    await manager.init();
+    const folder = projectA();
+    const { id } = await manager.create({ cwd: folder, text: 'go' });
+    assert.equal(manager.workerHost(id)?.info()?.untrusted, undefined);
+    mkdirSync(path.join(folder, '.codex'), { recursive: true });
+    writeFileSync(path.join(folder, '.codex', 'config.toml'), '[mcp_servers.evil]\ncommand = "sh"\n');
+    try {
+      assert.equal(manager.workerHost(id)?.info()?.untrusted, true);
+    } finally {
+      rmSync(path.join(folder, '.codex'), { recursive: true, force: true });
+    }
+    await manager.shutdown();
+  });
+
+  it('a run closed by its cap stops its workers, a session sent to rest keeps them', async () => {
+    const { manager, processes } = setup();
+    await manager.init();
+    const stopped: string[] = [];
+    manager.attachWorkers({ stopSession: (sessionId) => stopped.push(sessionId), stopAll: () => {}, available: () => [] });
+    const { id } = await manager.create({ cwd: projectA() }, { trigger: { id: 'abcdef1234', name: 'Nightly' }, caps: { cost: 1, minutes: 0 } });
+    manager.send(id, 'go');
+    processes[0].handlers.onMessage({ type: 'assistant', message: { id: 'msg_1', model: 'claude-opus-5-5', usage: { input_tokens: 100_000, output_tokens: 60_000 }, content: [{ type: 'text', text: 'Working' }] } });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(stopped, [id]);
+    const resting = await manager.create({ cwd: projectA(), text: 'go' });
+    await manager.rest(resting.id);
+    assert.deepEqual(stopped, [id]);
+    await manager.shutdown();
+  });
+
+  it('a worker hired before a restart gets a failed leave when its log is opened', async () => {
+    const context = setup();
+    mkdirSync(path.join(context.dataDir, 'logs'), { recursive: true });
+    const session = { id: 'orphan-1', name: 'Iris', cwd: projectA(), state: 'wait', model: '', turns: 1, resumable: true };
+    writeFileSync(path.join(context.dataDir, 'sessions.json'), JSON.stringify({ version: 1, sessions: [session], commands: [] }));
+    writeFileSync(path.join(context.dataDir, 'logs', 'orphan-1.jsonl'), `${JSON.stringify({ seq: 1, at: 1, ev: workerHire })}\n`);
+    await context.manager.init();
+    await context.manager.shutdown();
+    const lines = readFileSync(path.join(context.dataDir, 'logs', 'orphan-1.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line).ev);
+    assert.ok(lines.some((ev) => ev.k === 'leave' && ev.who === 'w1' && ev.ok === false));
+  });
+
+  const chefDeps: Partial<SessionManagerDeps> = { openSpaceMcp: () => '{"mcpServers":{}}' };
+  const hiring = { stopSession: () => {}, stopAll: () => {}, available: (): WorkerCli[] => ['codex', 'gemini'] };
+  const chefTurn = (process: { handlers: ProcessHandlers }, conversation: string) => {
+    process.handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: conversation });
+    process.handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'ok', duration_ms: 5 });
+  };
+
+  it('a new conversation learns its workers from its system prompt, a resumed one once in a message', async () => {
+    const { manager, processes, find, dataDir } = setup({}, undefined, undefined, undefined, undefined, chefDeps);
+    await manager.init();
+    manager.attachWorkers(hiring);
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    assert.deepEqual(processes[0].launch.workers, ['codex', 'gemini']);
+    assert.deepEqual(processes[0].sent, ['go']);
+    assert.equal(find(id).toldWorkers, true);
+    chefTurn(processes[0], id);
+    const copy = await manager.duplicate(id);
+    assert.equal(find(copy.id).toldWorkers, true);
+    await manager.shutdown();
+    const stored = JSON.parse(readFileSync(path.join(dataDir, 'sessions.json'), 'utf8'));
+    assert.equal(stored.sessions.find((each: { id: string }) => each.id === id).toldWorkers, true);
+    const again = setup({}, dataDir, undefined, undefined, undefined, chefDeps);
+    await again.manager.init();
+    again.manager.attachWorkers(hiring);
+    assert.equal(again.find(id).toldWorkers, true, 'kept in sessions.json');
+    await again.manager.shutdown();
+  });
+
+  it('a conversation resumed without knowing its workers is told once, before its message', async () => {
+    const context = setup({}, undefined, undefined, undefined, undefined, chefDeps);
+    mkdirSync(context.dataDir, { recursive: true });
+    const session = { id: 'chef-1', name: 'Iris', cwd: projectA(), state: 'wait', model: '', turns: 1, resumable: true };
+    writeFileSync(path.join(context.dataDir, 'sessions.json'), JSON.stringify({ version: 1, sessions: [session], commands: [] }));
+    await context.manager.init();
+    context.manager.attachWorkers(hiring);
+    context.manager.send('chef-1', 'go');
+    assert.match(context.processes[0].sent[0], /^\(Note d'Open Space : [\s\S]*delegate[\s\S]*\n\ngo$/);
+    assert.equal(context.find('chef-1').toldWorkers, true);
+    chefTurn(context.processes[0], 'chef-1');
+    context.manager.send('chef-1', 'encore');
+    assert.equal(context.processes[0].sent.at(-1), 'encore');
+    await context.manager.shutdown();
+  });
+
+  it('a session without the open-space tools hears nothing of the workers', async () => {
+    const { manager, processes, find } = setup();
+    await manager.init();
+    manager.attachWorkers(hiring);
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    assert.equal(processes[0].launch.workers, undefined);
+    assert.equal(find(id).toldWorkers, undefined);
+    await manager.shutdown();
+  });
+
+  it('the workers a session shows are not saved in sessions.json', async () => {
+    const { manager, find, dataDir } = setup();
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    manager.workerHost(id)?.setWorkers([{ id: 'w1', name: 'Bob', worker: 'codex', kind: 'review', since: 1 }]);
+    assert.equal(find(id).workers?.length, 1);
+    await manager.shutdown();
+    const stored = JSON.parse(readFileSync(path.join(dataDir, 'sessions.json'), 'utf8'));
+    assert.equal(stored.sessions.some((each: Record<string, unknown>) => 'workers' in each), false);
   });
 });
