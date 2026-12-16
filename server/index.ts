@@ -919,12 +919,12 @@ const mcpApi: OpenSpaceApi = {
   },
   accounts: () => ({ list: accountsList(), defaultId: defaultAccount() }),
   setAccount: (sessionId, account) => sessions.setAccount(sessionId, account),
-  startSession: async ({ cwd, prompt, name, model, permissionMode, role, remote, account }) => {
+  startSession: async ({ cwd, prompt, name, model, permissionMode, role, remote, account, provider }) => {
     const mode = permissionMode === undefined ? settings.preferences.permissionMode : isPermissionMode(permissionMode) ? permissionMode : null;
     if (!mode) throw new Error(st.triggers.errors.mode);
     if (role && !ROLE_NAME.test(role)) throw new Error(st.triggers.errors.role);
     try {
-      const { session } = await startSession({ cwd, text: prompt, permissionMode: mode, ...(account !== undefined ? { account } : {}), ...(name ? { name } : {}), ...(model || settings.preferences.model ? { model: model || settings.preferences.model } : {}) }, { ...(role ? { role } : {}), remote, spawned: true });
+      const { session } = await startSession({ cwd, text: prompt, permissionMode: mode, ...(account !== undefined ? { account } : {}), ...(provider ? { provider } : {}), ...(name ? { name } : {}), ...(model || settings.preferences.model ? { model: model || settings.preferences.model } : {}) }, { ...(role ? { role } : {}), remote, spawned: true });
       return session;
     } catch (error) {
       if (error instanceof TrustNeeded) throw new Error(st.triggers.trustNeeded(error.cwd));

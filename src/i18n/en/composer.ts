@@ -45,6 +45,9 @@ export const composer: Dictionary['composer'] = {
   },
   tune: {
     title: 'Model, effort, permissions, ultracode and fast mode',
+    provider: 'Agent',
+    providerSignedOut: (name: string) => `${name} is not signed in`,
+    providerSwitch: 'Switches at the end of the current turn, the conversation goes with it',
     model: 'Model',
     effort: 'Effort',
     permissions: 'Permissions',

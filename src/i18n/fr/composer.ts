@@ -47,6 +47,9 @@ export const composer = {
   },
   tune: {
     title: 'Modèle, effort, permissions, ultracode et mode rapide',
+    provider: 'Agent',
+    providerSignedOut: (name: string) => `${name} n’est pas connecté`,
+    providerSwitch: 'Passe à la fin du tour en cours, la conversation suit',
     model: 'Modèle',
     effort: 'Effort',
     permissions: 'Permissions',

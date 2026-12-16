@@ -111,7 +111,7 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
       <Tooltip text={words.commands}>
         <button type="button" className="cp-icon-button" data-variant="outlined" aria-label={words.commands} onClick={() => openPalette(true, '/')}><CommandIcon /></button>
       </Tooltip>
-      <TuneMenu tuning={session} cwd={session.cwd} onChange={(change) => send({ t: 'tune', sessionId: session.id, ...change })} compact={stacked} account={{ id: session.account ?? MAIN_ACCOUNT, onChange: (account) => send({ t: 'sessionAccount', sessionId: session.id, account }), started: session.resumable }} />
+      <TuneMenu tuning={session} cwd={session.cwd} onChange={(change) => send({ t: 'tune', sessionId: session.id, ...change })} compact={stacked} account={{ id: session.account ?? MAIN_ACCOUNT, onChange: (account) => send({ t: 'sessionAccount', sessionId: session.id, account }), started: session.resumable }} provider={session.untrusted ? undefined : { value: session.provider ?? 'claude', onChange: (to) => send({ t: 'switchProvider', sessionId: session.id, to }), started: true }} />
       <AttachButton attachments={attachments} />
       {session.background && <BackgroundTasks sessionId={session.id} tasks={session.background} compact={stacked} />}
     </div>

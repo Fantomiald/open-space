@@ -2880,6 +2880,36 @@ describe('a session handed over to another provider (Codex, Gemini)', () => {
     await manager.shutdown();
   });
 
+  it('a session started on Codex runs on it from its first message, and goes to Claude in a new conversation with the whole thread', async () => {
+    const { agents, deps } = withAgents();
+    const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, { ...deps, agentsReady: () => ['codex', 'gemini'] });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'Fix the login form', provider: 'codex' });
+    assert.equal(find(id).provider, 'codex');
+    await until(() => agents.length === 1);
+    assert.equal(processes.length, 0, 'Claude never started');
+    assert.deepEqual(agents[0].sent, ['Fix the login form']);
+    turn(agents[0], id, 'codex fixed it');
+    assert.equal(find(id).resumable, false, 'no Claude conversation yet');
+    assert.equal(manager.switchByHand(id, 'claude'), true);
+    await until(() => processes.length === 1);
+    assert.equal(processes[0].launch.resume, false);
+    assert.match(processes[0].sent[0], /^Tu reprends une session commencée avec Codex/);
+    assert.match(processes[0].sent[0], /Utilisateur : Fix the login form[\s\S]*Codex : codex fixed it/);
+    await manager.shutdown();
+  });
+
+  it('a session asked on an agent that is not ready starts on Claude', async () => {
+    const { agents, deps } = withAgents();
+    const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, { ...deps, agentsReady: () => [] });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go', provider: 'gemini' });
+    assert.equal(find(id).provider, undefined);
+    await until(() => processes.length === 1);
+    assert.equal(agents.length, 0);
+    await manager.shutdown();
+  });
+
   it('untrusted is refused', async () => {
     const { agents, deps } = withAgents();
     const { manager, find, dataDir } = setup({}, undefined, undefined, undefined, undefined, deps);

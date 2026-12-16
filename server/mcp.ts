@@ -18,7 +18,7 @@ import path from 'node:path';
 import type { Job } from '../shared/jobs.ts';
 import { keptSiteOf, MAX_KEPT_SITES } from '../shared/browser.ts';
 import { isKept } from './shared-browser.ts';
-import { ACCOUNTS_BROWSERS, EFFORTS, type AccountInfo, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type SessionInfo } from '../shared/protocol.ts';
+import { ACCOUNTS_BROWSERS, EFFORTS, isWorkerCli, type AccountInfo, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type SessionInfo } from '../shared/protocol.ts';
 import type { AgentRole } from '../shared/automata.ts';
 import { MAX_MOD_REQUEST, type ModInfo } from '../shared/mods.ts';
 import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-grid.ts';
@@ -96,7 +96,7 @@ export interface OpenSpaceApi {
   /** removes the trigger and its keys; false when there is no such trigger */
   deleteTrigger: (id: string) => Promise<boolean>;
   /** starts a session like the page (crew name, trust rules); `remote`: Remote Control on */
-  startSession: (options: { cwd: string; prompt: string; name?: string; model?: string; permissionMode?: string; role?: string; remote: boolean; account?: string }) => Promise<SessionInfo>;
+  startSession: (options: { cwd: string; prompt: string; name?: string; model?: string; permissionMode?: string; role?: string; remote: boolean; account?: string; provider?: WorkerCli }) => Promise<SessionInfo>;
   /** the Claude accounts the sessions can run on, the main one first, and the default one's id */
   accounts: () => { list: AccountInfo[]; defaultId: string };
   /** the session goes on on another account (its next message starts on it); throws when the session is unknown */
@@ -271,6 +271,7 @@ export const TOOLS: Tool[] = [
       model: triggerFields.model, permissionMode: triggerFields.permissionMode, role: triggerFields.role,
       remote: { type: 'boolean', description: 'Remote Control on, to follow and answer it from the Claude app (default false)' },
       account: { type: 'string', description: 'The Claude account it runs on: its name, email or id (list_accounts); the default account when left out' },
+      provider: { type: 'string', enum: ['codex', 'gemini'], description: 'Start it on Codex or Gemini instead of Claude, when that agent is signed in (else it starts on Claude)' },
     }, required: ['prompt'] },
     annotations: write,
   },
@@ -827,8 +828,9 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
     case 'create_session': {
       const chosen = args.account === undefined || args.account === '' ? null : findAccount(api.accounts().list, args.account);
       if (chosen && 'error' in chosen) return failure(chosen.error);
+      const provider = isWorkerCli(args.provider) ? args.provider : undefined;
       const session = await api.startSession({
-        ...(chosen ? { account: chosen.id } : {}),
+        ...(chosen ? { account: chosen.id } : {}), ...(provider ? { provider } : {}),
         cwd: folder(), prompt: relayed(asString(args.prompt)), remote: asBoolean(args.remote) === true,
         ...(asString(args.name) ? { name: asString(args.name) } : {}), ...(asString(args.model) ? { model: asString(args.model) } : {}),
         ...(asString(args.permissionMode) ? { permissionMode: asString(args.permissionMode) } : {}), ...(asString(args.role) ? { role: asString(args.role) } : {}),

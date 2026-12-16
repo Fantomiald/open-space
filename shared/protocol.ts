@@ -629,6 +629,8 @@ export interface SessionOptions {
   isolate?: { base?: string };
   /** the Claude account it runs on; absent: Preferences.defaultAccount */
   account?: string;
+  /** it starts on Codex or Gemini instead of Claude, when that agent is signed in (else on Claude) */
+  provider?: WorkerCli;
 }
 
 /** A Claude Code conversation found on disk for a folder, that a new session can go on with. updatedAt: ms. */

@@ -148,6 +148,10 @@ function parseOptions(raw: unknown): SessionOptions | null {
     if (base !== undefined && !isBranchName(base)) return null;
     result.isolate = base ? { base: base as string } : {};
   }
+  if (options.provider !== undefined) {
+    if (!isWorkerCli(options.provider)) return null;
+    result.provider = options.provider;
+  }
   if (options.account !== undefined) {
     if (typeof options.account !== 'string' || !ACCOUNT_ID.test(options.account)) return null;
     result.account = options.account;

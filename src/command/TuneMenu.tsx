@@ -1,6 +1,6 @@
 import { type CSSProperties, useCallback, useId, useRef, useState } from 'react';
 import { runsClaude } from '../../shared/api-accounts.ts';
-import { EFFORTS, PERMISSION_MODES, type Effort, type PermissionMode, type TuneChange } from '../../shared/protocol.ts';
+import { EFFORTS, PERMISSION_MODES, PROVIDER_NAMES, WORKER_CLIS, type Effort, type PermissionMode, type TuneChange, type WorkerCli } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { modeLabel, models } from '../state/labels.ts';
@@ -26,7 +26,12 @@ export interface Isolation { isolated: boolean; onChange: (isolated: boolean) =>
 /** The Claude account the session runs on (or the new one will), when there are two or more. */
 export interface AccountChoice { id: string; onChange: (id: string) => void; started?: boolean }
 
-export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, account }: { tuning: Tuning; cwd: string; onChange: (change: TuneChange) => void; compact?: boolean; isolation?: Isolation; account?: AccountChoice }) {
+/** Who the session runs on (or the new one will): Claude, or Codex or Gemini when installed; `started`: a switch, not a start. */
+export interface ProviderChoice { value: WorkerCli | 'claude'; onChange: (value: WorkerCli | 'claude') => void; started?: boolean }
+
+export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, account, provider }: { tuning: Tuning; cwd: string; onChange: (change: TuneChange) => void; compact?: boolean; isolation?: Isolation; account?: AccountChoice; provider?: ProviderChoice }) {
+  const workerStatus = useSessions((s) => s.workerStatus);
+  const agents = WORKER_CLIS.filter((cli) => workerStatus[cli]);
   const catalog = useSessions((s) => s.models);
   const accounts = useSessions((s) => s.accounts);
   const accountShown = account && accounts.length > 1 ? accounts.find((each) => each.id === account.id) : undefined;
@@ -98,6 +103,23 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
               {PERMISSION_MODES.map((mode) => <option key={mode} value={mode}>{modeLabel(mode, 'short')}</option>)}
             </select>
           </label>
+          {provider && agents.length > 0 && (
+            <div className="cp-popover-field">
+              <span id={`${panelId}-provider`}>{words.provider}</span>
+              <div className="cp-segmented" role="group" aria-labelledby={`${panelId}-provider`} title={provider.started ? words.providerSwitch : undefined}>
+                {(['claude', ...agents] as const).map((each) => (
+                  <button
+                    key={each} type="button" aria-pressed={provider.value === each}
+                    disabled={each !== 'claude' && workerStatus[each] !== 'ready'}
+                    title={each !== 'claude' && workerStatus[each] !== 'ready' ? words.providerSignedOut(PROVIDER_NAMES[each]) : undefined}
+                    onClick={() => { if (provider.value !== each) provider.onChange(each); }}
+                  >
+                    {PROVIDER_NAMES[each]}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {account && accounts.length > 1 && (
             <div className="cp-popover-field">
               <span>{t.common.accounts.session}</span>

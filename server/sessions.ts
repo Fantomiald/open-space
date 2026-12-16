@@ -511,7 +511,7 @@ export class SessionManager {
    */
   switchByHand(id: string, to: Provider): boolean {
     if (to !== 'claude' && !(this.deps.agentsReady?.() ?? []).includes(to)) return false;
-    const moved = this.switchProvider(id, to, 'limit');
+    const moved = this.switchProvider(id, to, this.session(id).paused ? 'limit' : 'user');
     if (moved) this.leaveLimitQuestion(id);
     return moved;
   }
@@ -1061,6 +1061,7 @@ export class SessionManager {
     if (options.ultracode) info.ultracode = true;
     if (options.fastMode) info.fastMode = true;
     if (!trusted && options.trust === 'restricted') info.untrusted = true;
+    if (options.provider && !info.untrusted && !options.resumeId && !started.trigger && !started.team && this.deps.spawnAcpProcess && (this.deps.agentsReady?.() ?? []).includes(options.provider)) info.provider = options.provider;
     // the project of its keys (server/vault.ts), read now from the folder the user chose and kept: never read again from
     // files its agent could write (one naming another repository); its worktrees are of the same repository
     info.project = projectOf(cwd);
