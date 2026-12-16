@@ -4,8 +4,9 @@ import { Tooltip } from '../design/Tooltip.tsx';
 import { plural, t } from '../i18n/index.ts';
 import { roomSessions, type RoomKind } from '../room/cast.ts';
 import { seatedRuns } from '../state/automata.ts';
+import { runState } from '../state/teams.ts';
 import { selectOutdatedCount, useSessions, type View } from '../state/sessions.ts';
-import { AutomatonIcon, ColumnsIcon, DashboardIcon, DeskIcon, PhoneIcon, PixelArtIcon, SearchIcon, SessionsIcon, SettingsIcon, SofaIcon } from './Icons.tsx';
+import { AutomatonIcon, ColumnsIcon, DashboardIcon, DeskIcon, PhoneIcon, PixelArtIcon, SearchIcon, SessionsIcon, SettingsIcon, SofaIcon, PipelineIcon } from './Icons.tsx';
 import { ModsButton } from './ModsPanel.tsx';
 import { QuotaMeter } from './QuotaMeter.tsx';
 import { AccountSwitcher } from './Accounts.tsx';
@@ -23,6 +24,9 @@ export function Header() {
   const setMode = useSessions((s) => s.setMode);
   const automataOpen = useSessions((s) => s.automataOpen);
   const openAutomata = useSessions((s) => s.openAutomata);
+  const teamsOpen = useSessions((s) => s.teamsOpen);
+  const openTeams = useSessions((s) => s.openTeams);
+  const teamsWorking = useSessions((s) => s.teams.runs.filter((run) => runState(run, s.sessions, s.seen) !== 'resting').length);
   const phone = usePhone();
   const setView = useSessions((s) => s.setView);
   const quota = useSessions((s) => s.quota);
@@ -72,12 +76,14 @@ export function Header() {
         )}
         <nav className="cp-header__tabs" data-icons={phone || undefined} aria-label={words.rooms}>
           {mode === 'focus' ? (
-            <Tab label={words.sessionsTab} pressed={view === 'focus' && !automataOpen} onClick={() => setView('focus')}><SessionsIcon /></Tab>
+            <Tab label={words.sessionsTab} pressed={view === 'focus' && !automataOpen && !teamsOpen} onClick={() => setView('focus')}><SessionsIcon /></Tab>
           ) : VIEWS.map(([id, ViewIcon, room]) => (
             <Tab key={id} label={room === 'automata' ? words.automataTab : words[room]} pressed={view === id} count={counts[room]}
               aria={words.roomSessions(words[room], room === 'automata' ? plural(counts[room], words.automaton, words.automatons) : plural(counts[room], words.session, words.sessions))}
               onClick={() => setView(id)}><ViewIcon /></Tab>
           ))}
+          {mode !== 'focus' && <Tab label={words.teamsTab} pressed={teamsOpen} count={teamsWorking} onClick={() => openTeams(true)}><PipelineIcon /></Tab>}
+          {mode === 'focus' && <Tab label={words.teamsTab} pressed={teamsOpen} count={teamsWorking} onClick={() => openTeams(true)}><PipelineIcon /></Tab>}
           {mode === 'focus' && <Tab label={words.automataTab} pressed={automataOpen} count={counts.automata} onClick={() => openAutomata(true)}><AutomatonIcon /></Tab>}
           {modsShown && (
             <Tab label={words.dashboards} title={dashboardsNews ? words.dashboardsNews : words.dashboardsTitle} pressed={view === 'dashboards'} news={dashboardsNews} onClick={() => setView('dashboards')}><DashboardIcon /></Tab>

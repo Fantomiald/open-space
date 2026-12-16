@@ -221,7 +221,8 @@ function PastePrompt({ sessionId, prompt, who }: { sessionId: string; prompt: Pe
  * The keys a session holds (names only): those given to it alone, forgotten one by one or all at once, and those it
  * was handed from the vault (managed in Settings > Keys); new ones given without being asked, for this session only.
  */
-export function SecretsDialog({ session, name = '', onClose }: { session: SessionInfo; name?: string; onClose: () => void }) {
+export function SecretsDialog({ session, name = '', group, onClose }: { session: SessionInfo; name?: string; group?: { runId: string; name: string; sessionIds: readonly string[] }; onClose: () => void }) {
+  const send = useSessions((s) => s.send);
   const giveSecrets = useSessions((s) => s.giveSecrets);
   const forgetSecrets = useSessions((s) => s.forgetSecrets);
   const openSettings = useSessions((s) => s.openSettings);
@@ -232,8 +233,11 @@ export function SecretsDialog({ session, name = '', onClose }: { session: Sessio
   const given = (session.secrets ?? []).filter((each) => !inherited.includes(each));
   const give = () => {
     if (!valid(rows)) return;
-    if (giveSecrets(session.id, undefined, filled(rows).map((row) => ({ name: row.name.trim(), value: row.value })))) setRows([emptyRow()]);
+    const entries = filled(rows).map((row) => ({ name: row.name.trim(), value: row.value }));
+    const given = group ? send({ t: 'teamSecrets', runId: group.runId, entries }) : giveSecrets(session.id, undefined, entries);
+    if (given) setRows([emptyRow()]);
   };
+  const forget = (names?: string[]) => { for (const id of group?.sessionIds ?? [session.id]) forgetSecrets(id, names); };
   const held = (names: readonly string[], label: string) => (
     <div className="cp-secrets__group">
       <span className="cp-secrets__label">{label}</span>
@@ -241,14 +245,14 @@ export function SecretsDialog({ session, name = '', onClose }: { session: Sessio
         {names.map((each) => (
           <li key={each}>
             <code>{each}</code>
-            <button type="button" className="cp-icon-button" data-size="small" aria-label={words.forget(each)} title={words.forget(each)} onClick={() => forgetSecrets(session.id, [each])}><RemoveIcon /></button>
+            <button type="button" className="cp-icon-button" data-size="small" aria-label={words.forget(each)} title={words.forget(each)} onClick={() => forget([each])}><RemoveIcon /></button>
           </li>
         ))}
       </ul>
     </div>
   );
   return (
-    <Modal title={words.title(session.name)} onClose={onClose}>
+    <Modal title={words.title(group?.name ?? session.name)} onClose={onClose}>
       <div className="cp-secrets">
         {given.length > 0 && held(given, words.given)}
         {inherited.length > 0 && held(inherited, words.inherited)}
@@ -259,7 +263,7 @@ export function SecretsDialog({ session, name = '', onClose }: { session: Sessio
           <SecretRows rows={rows} setRows={setRows} />
           <p className="cp-secrets__note">{words.never} {words.howToUse}</p>
           <div className="cp-form__actions">
-            {given.length + inherited.length > 1 && <button type="button" className="cp-button" data-variant="danger" onClick={() => forgetSecrets(session.id)}>{words.forgetAll}</button>}
+            {given.length + inherited.length > 1 && <button type="button" className="cp-button" data-variant="danger" onClick={() => forget()}>{words.forgetAll}</button>}
             <button type="button" className="cp-button" onClick={onClose}>{words.close}</button>
             <button type="submit" className="cp-button" data-variant="primary" disabled={!valid(rows)}>{words.add}</button>
           </div>

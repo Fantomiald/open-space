@@ -2,11 +2,11 @@
 // who left something to finish, who is done, who rests), or by project with the states in that order inside each.
 // The triggers' runs stay apart, last.
 import { folderName } from '../lib/format.ts';
-import { roomSessions } from '../room/cast.ts';
+import { stateGroups } from '../room/cast.ts';
 import { pendingEntries } from './pending.ts';
 import { isPutOff } from './pending-later.ts';
 import { projectOf } from './projects.ts';
-import { ATTENTION_RANK, attentionKind, byLatest, type SeenSequences } from './queue.ts';
+import { ATTENTION_RANK, attentionKind, byLatest, isWorking, type SeenSequences } from './queue.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { NO_SECTIONS, type ListSections } from '../../shared/list-sections.ts';
 
@@ -26,11 +26,17 @@ const latestFirst = (list: readonly SessionInfo[]) => [...list].sort(byLatest);
 /** `later`: the leftovers the user put off (pending-later.ts), whose sessions go with the done ones. */
 export function listGroups(
   all: readonly SessionInfo[], seen: SeenSequences, grouping: ListGrouping, kept: Kept | null = null, later: Readonly<Record<string, string>> = {},
-  sections: ListSections = NO_SECTIONS,
+  sections: ListSections = NO_SECTIONS, asking: ReadonlySet<string> = new Set(),
 ): ListGroup[] {
-  const [queue, working, idle] = roomSessions(all, seen, 'office');
-  const [resting] = roomSessions(all, seen, 'lounge');
-  const automata = latestFirst(roomSessions(all, seen, 'automata').flat());
+  const shown = new Set([...teamFronts(all, seen).values()].map((session) => session.id));
+  all = all.filter((session) => !session.team || shown.has(session.id));
+  const [stateQueue, stateWorking, stateIdle] = stateGroups(all, seen, 'office');
+  const asks = (session: SessionInfo) => !!session.team && asking.has(session.team.runId);
+  const queue = [...stateQueue, ...stateWorking.filter(asks), ...stateIdle.filter(asks)];
+  const working = stateWorking.filter((session) => !asks(session));
+  const idle = stateIdle.filter((session) => !asks(session));
+  const [resting] = stateGroups(all, seen, 'lounge');
+  const automata = latestFirst(stateGroups(all, seen, 'automata').flat());
   const finishing = new Set(pendingEntries(idle).filter((entry) => !isPutOff(later, entry.session)).map((entry) => entry.session.id));
   // unlike the queue (the longest waiting first), the list shows the latest first, blocked sessions still on top
   const rank = (session: SessionInfo) => ATTENTION_RANK[attentionKind(session, seen) ?? 'finished'];
@@ -80,4 +86,15 @@ export function listGroups(
   // what waits for the user first, then by name
   const groups = [...byKey.values()].sort((a, b) => Number(b.waiting > 0) - Number(a.waiting > 0) || (a.label ?? '').localeCompare(b.label ?? ''));
   return [...groups, ...tail];
+}
+
+export function teamFronts(all: readonly SessionInfo[], seen: SeenSequences): Map<string, SessionInfo> {
+  const byRun = new Map<string, SessionInfo[]>();
+  for (const session of all) {
+    if (!session.team || session.state === 'closed') continue;
+    byRun.set(session.team.runId, [...(byRun.get(session.team.runId) ?? []), session]);
+  }
+  const weight = (session: SessionInfo) => (attentionKind(session, seen) !== null ? 0 : isWorking(session) ? 1 : 2);
+  const lead = (session: SessionInfo) => (session.team?.member === 'lead' ? 0 : 1);
+  return new Map([...byRun].map(([runId, sessions]) => [runId, [...sessions].sort((a, b) => weight(a) - weight(b) || lead(a) - lead(b) || b.stateSince - a.stateSince)[0]]));
 }

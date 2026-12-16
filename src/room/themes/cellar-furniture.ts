@@ -65,7 +65,6 @@ function tape(p: Painter, x: number, y: number, z: number) {
 }
 
 export const CELLAR_FURNITURE: Partial<Record<PieceKind, Design>> = {
-  // a steel table with a plywood top: a tower under it, an old CRT, a can, papers and a mess of cables
   desk: { height: 24, paint(p, piece) {
     for (const [x, y] of [[0.04, 0.06], [1.84, 0.06], [0.04, 0.8], [1.84, 0.8]]) p.box(x, y, 0.1, 0.1, 0, 8, K.steel);
     p.box(0.1, 0.1, 1.8, 0.06, 3, 1, K.steelDark);

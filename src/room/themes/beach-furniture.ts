@@ -160,7 +160,6 @@ function paintShelfThings(p: Painter) {
 const SEAT_TOP = 7;
 
 export const BEACH_FURNITURE: Partial<Record<PieceKind, Design>> = {
-  // a surfboard on two driftwood trestles, a laptop with a sticker, a coconut to drink
   desk: { height: 22, paint(p, piece) {
     for (const x of [0.25, 1.6]) {
       p.box(x, 0.15, 0.12, 0.1, 0, 9, F.driftwoodDark);

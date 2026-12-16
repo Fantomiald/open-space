@@ -171,7 +171,6 @@ const ARCHES = [[0.14, 0.94], [1.06, 1.86]] as const;
 export const LANTERN = { x: 0.62, y: 0.42, low: 20, high: 28 };
 
 export const FOREST_FURNITURE: Partial<Record<PieceKind, Design>> = {
-  // a thick plank with a live edge on two short logs, moss along its back, a mushroom at a foot
   desk: { height: 24, paint(p) {
     for (const x of [0.32, 1.68]) {
       stump(p, { x, y: 0.5 }, 0, 9, 3);

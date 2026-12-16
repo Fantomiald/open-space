@@ -130,7 +130,6 @@ function paintChart(p: Painter) {
 const BOARD_BALLOONS = [[0.15, 56, 0], [0.55, 60, 2], [0.3, 65, 1]] as const;
 
 export const PIRATE_FURNITURE: Partial<Record<PieceKind, Design>> = {
-  // a writing desk in varnished mahogany on turned legs, a drawer, the logbook, a chart weighed by its compass, a quill
   desk: { height: 22, paint(p) {
     for (const [x, y] of [[0.06, 0.08], [1.82, 0.08], [0.06, 0.8], [1.82, 0.8]]) {
       p.box(x, y, 0.12, 0.12, 0, 1, F.gold);

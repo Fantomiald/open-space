@@ -80,6 +80,9 @@ export const PEOPLE_INK = {
   lens: '#bcd6ea',
 };
 
+export const MONSTER_SKINS = ['#7fd36a', '#5fc9b8', '#6aa8ff', '#8f7cff', '#b48cff', '#ff9ccf', '#e8645a', '#ff9a4a', '#ffd84a', '#f1ecfb'] as const;
+export const MONSTER_INK = { horn: '#f1e4c3', fang: '#ffffff', eye: '#1b1530', shine: '#f4f6fa', glow: '#ffe96a', gold: '#ffd24a', goldShade: '#d99a2b', inner: '#ff9ccf', mane: '#8fd8ff' };
+
 /** The see-through dummy the crew editor shows each piece of the wardrobe on: a dotted line, a faint body. */
 export const MANNEQUIN = { line: 'rgb(200 210 255 / 0.75)', body: 'rgb(200 210 255 / 0.13)' };
 

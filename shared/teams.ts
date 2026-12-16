@@ -1,0 +1,323 @@
+// The teams: a lead and agents prepared ahead, started together on one task. Each one is an ordinary Open Space
+// session; an agent starts at launch, or once the agents it waits for are done (and the user's go, when it asks for
+// it). The lead hears when each agent starts and finishes, and answers the user (server/teams.ts).
+import { findMentions } from './mentions.ts';
+import type { Language } from './i18n.ts';
+import type { Look } from './look.ts';
+import { ACCOUNT_ID, EFFORTS, isPermissionMode, type Effort, type PermissionMode } from './protocol.ts';
+import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, type TriggerRestrict } from './triggers.ts';
+
+export const MAX_TEAMS = 30;
+export const MAX_MEMBERS = 12;
+export const MAX_TEAM_NAME = 60;
+export const MAX_TEAM_PROMPT = 8000;
+export const MAX_TEAM_TASK = 20_000;
+export const KEPT_TEAM_RUNS = 20;
+export const TEAM_ID = /^[a-z0-9]{8,32}$/;
+export const MEMBER_ID = /^[a-z0-9]{1,16}$/;
+export const LEAD = 'lead';
+export const COMMAND = /^[\w-]+(?::[\w-]+)?$/;
+export const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._[\]-]{0,79}$/;
+
+export interface TeamSpot {
+  x: number;
+  y: number;
+}
+
+export interface TeamLead {
+  name: string;
+  prompt: string;
+  model: string;
+  effort: Effort | '';
+  spot?: TeamSpot;
+}
+
+export interface TeamMember {
+  id: string;
+  name: string;
+  agent?: string;
+  job: string;
+  command: string;
+  prompt: string;
+  model: string;
+  effort: Effort | '';
+  after: string[];
+  afterAny?: boolean;
+  afterYou: boolean;
+  spot?: TeamSpot;
+  /** a Claude Code role (.claude/agents/<role>.md), run with --agent, as a trigger's */
+  role?: string;
+  /** its own project folder, for a member on another provider or repository; absent: the team's */
+  cwd?: string;
+  /** permission rules it uses without asking, as a trigger's allowedTools: set from the page or the external program, never by a session */
+  allowedTools?: string[];
+  /** what it starts without, as a trigger's */
+  restrict?: TriggerRestrict;
+}
+
+export interface TeamInput {
+  name: string;
+  note: string;
+  cwd: string;
+  permissionMode: PermissionMode;
+  lead: TeamLead;
+  members: TeamMember[];
+  start?: TeamSpot;
+  /** the Claude account its runs use by default (AccountInfo.id, 'main' for the main one); absent: the default account */
+  account?: string;
+}
+
+export interface Team extends TeamInput {
+  id: string;
+  createdAt: number;
+}
+
+export const MEMBER_STEPS = ['waiting', 'ready', 'started', 'blocked', 'done', 'failed', 'interrupted'] as const;
+export type MemberStep = (typeof MEMBER_STEPS)[number];
+
+export interface TeamRunMember {
+  memberId: string;
+  name?: string;
+  step: MemberStep;
+  sessionId?: string;
+  approved?: boolean;
+  error?: string;
+  /** how many times it was sent back to work (MAX_SEND_BACKS) */
+  sentBack?: number;
+  /** who sent it back (LEAD or a member id): their work comes back to them once it is done again */
+  returnTo?: string;
+  /** what blocks it: the pending lines its last turn left (set_pending) */
+  blocked?: string[];
+}
+
+export const POST_KINDS = ['user', 'say', 'message', 'unlock', 'waits', 'go', 'done', 'failed', 'interrupted', 'resumed', 'reopened', 'sentBack', 'returned', 'declined', 'blocked', 'cut', 'halted', 'continued'] as const;
+export type PostKind = (typeof POST_KINDS)[number];
+
+export interface TeamPost {
+  id: number;
+  at: number;
+  kind: PostKind;
+  /** LEAD or a member id; none for the user */
+  from?: string;
+  text?: string;
+  /** the members an unlock started, the one waiting, or those a message was for */
+  members?: string[];
+}
+
+export const KEPT_POSTS = 300;
+export const KEPT_ENDED_POSTS = 100;
+export const MAX_POST = 6000;
+export const MAX_CHATTER = 30;
+/** How many times one member can be sent back to work in a run, apart from the room's chatter: a loop between two stops there. */
+export const MAX_SEND_BACKS = 10;
+
+/** A launch's own model and effort for the lead or a member (by first name), over the team's: the run's copy changes, never the team. */
+export interface LaunchChoice { name: string; model?: string; effort?: Effort | '' }
+
+export interface TeamRunAgent {
+  role: string;
+  prompt: string;
+  skills: string[];
+  model: string;
+  effort: Effort | '';
+  look?: Look;
+}
+
+export interface TeamRunCrew {
+  cwd: string;
+  permissionMode: PermissionMode;
+  language: Language;
+  lead: TeamLead;
+  members: TeamMember[];
+  agents: Record<string, TeamRunAgent>;
+}
+
+export interface TeamRun {
+  id: string;
+  teamId: string;
+  teamName: string;
+  leadName?: string;
+  at: number;
+  task: string;
+  leadSessionId?: string;
+  account?: string;
+  members: TeamRunMember[];
+  error?: string;
+  ended?: boolean;
+  reopened?: boolean;
+  /** stopped by the user: nothing starts or unlocks until they continue it */
+  halted?: boolean;
+  /** LEAD and the members whose turn the stop cut: they are told to go on when it continues */
+  cut?: string[];
+  crew?: TeamRunCrew;
+  feed?: TeamPost[];
+  /** the agents written to since their last turn: their next words go to the feed */
+  replyDue?: string[];
+  spoke?: string[];
+  chatter?: number;
+}
+
+export interface TeamTag {
+  runId: string;
+  teamId: string;
+  name: string;
+  member: string;
+  agent?: string;
+  copy?: number;
+}
+
+export interface TeamsState {
+  teams: Team[];
+  runs: TeamRun[];
+}
+
+export const NO_TEAMS: TeamsState = { teams: [], runs: [] };
+
+export type TeamError = 'invalid' | 'name' | 'folder' | 'lead' | 'member' | 'after' | 'cycle' | 'model' | 'effort' | 'mode' | 'command' | 'tooMany' | 'unknown' | 'role' | 'rules' | 'restrict';
+
+export const DEFAULT_LEAD: TeamLead = { name: '', prompt: '', model: '', effort: '' };
+export const DEFAULT_TEAM: TeamInput = { name: '', note: '', cwd: '', permissionMode: 'auto', lead: DEFAULT_LEAD, members: [] };
+
+export const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+export const textOf = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+export const effortOf = (value: unknown): Effort | '' | null => (value === undefined || value === '' ? '' : (EFFORTS as readonly unknown[]).includes(value) ? value as Effort : null);
+
+const spotOf = (value: unknown): TeamSpot | undefined => {
+  if (!isRecord(value) || typeof value.x !== 'number' || typeof value.y !== 'number' || !Number.isFinite(value.x) || !Number.isFinite(value.y)) return undefined;
+  const clamp = (each: number) => Math.round(Math.max(-20_000, Math.min(20_000, each)));
+  return { x: clamp(value.x), y: clamp(value.y) };
+};
+
+export const newMemberId = (taken: readonly string[]) => {
+  for (let count = 1; ; count++) if (!taken.includes(`m${count}`)) return `m${count}`;
+};
+
+export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: TeamError } {
+  if (!isRecord(raw)) return { error: 'invalid' };
+  const leadRaw = isRecord(raw.lead) ? raw.lead : {};
+  const leadEffort = effortOf(leadRaw.effort);
+  if (leadEffort === null) return { error: 'effort' };
+  const lead: TeamLead = { name: textOf(leadRaw.name, 40), prompt: typeof leadRaw.prompt === 'string' ? leadRaw.prompt.slice(0, MAX_TEAM_PROMPT) : '', model: textOf(leadRaw.model, 80), effort: leadEffort };
+  const leadSpot = spotOf(leadRaw.spot);
+  if (leadSpot) lead.spot = leadSpot;
+  const permissionMode = raw.permissionMode === undefined ? DEFAULT_TEAM.permissionMode : raw.permissionMode;
+  if (!isPermissionMode(permissionMode)) return { error: 'mode' };
+  const list = Array.isArray(raw.members) ? raw.members : [];
+  if (list.length > MAX_MEMBERS) return { error: 'tooMany' };
+  const members: TeamMember[] = [];
+  for (const entry of list) {
+    if (!isRecord(entry)) return { error: 'member' };
+    const effort = effortOf(entry.effort);
+    if (effort === null) return { error: 'effort' };
+    const given = textOf(entry.id, 16);
+    const id = MEMBER_ID.test(given) && !members.some((member) => member.id === given) ? given : newMemberId(members.map((member) => member.id));
+    const command = textOf(entry.command, 100).replace(/^\//, '');
+    if (command && !COMMAND.test(command)) return { error: 'command' };
+    const run = runSettingsOf(entry);
+    if ('error' in run) return run;
+    const member: TeamMember = {
+      id, name: textOf(entry.name, 40), job: textOf(entry.job, 60), command,
+      prompt: typeof entry.prompt === 'string' ? entry.prompt.slice(0, MAX_TEAM_PROMPT) : '',
+      model: textOf(entry.model, 80), effort,
+      after: Array.isArray(entry.after) ? [...new Set(entry.after.filter((each): each is string => typeof each === 'string'))] : [],
+      afterYou: entry.afterYou === true,
+      ...(entry.afterAny === true ? { afterAny: true } : {}),
+      ...(textOf(entry.agent, 40) ? { agent: textOf(entry.agent, 40) } : {}),
+      ...run.settings,
+    };
+    const spot = spotOf(entry.spot);
+    if (spot) member.spot = spot;
+    if (!member.name) return { error: 'member' };
+    if (member.model && !MODEL_NAME.test(member.model)) return { error: 'model' };
+    members.push(member);
+  }
+  const names = new Set<string>();
+  for (const name of [lead.name, ...members.map((member) => member.name)].map((each) => each.toLowerCase())) {
+    if (name && names.has(name)) return { error: 'member' };
+    names.add(name);
+  }
+  const ids = new Set(members.map((member) => member.id));
+  if (members.some((member) => member.after.some((other) => other === member.id || !ids.has(other)))) return { error: 'after' };
+  if (hasCycle(members)) return { error: 'cycle' };
+  const input: TeamInput = { name: textOf(raw.name, MAX_TEAM_NAME), note: textOf(raw.note, 120), cwd: textOf(raw.cwd, 1000), permissionMode, lead, members };
+  const start = spotOf(raw.start);
+  if (start) input.start = start;
+  const account = textOf(raw.account, 24);
+  if (account && (account === 'main' || ACCOUNT_ID.test(account))) input.account = account;
+  if (!input.name) return { error: 'name' };
+  if (!input.cwd) return { error: 'folder' };
+  if (!lead.name) return { error: 'lead' };
+  if (lead.model && !MODEL_NAME.test(lead.model)) return { error: 'model' };
+  return { input };
+}
+
+/** A member's own run settings, as a trigger's; each left out when empty. */
+function runSettingsOf(entry: Record<string, unknown>): { settings: Pick<TeamMember, 'role' | 'cwd' | 'allowedTools' | 'restrict'> } | { error: TeamError } {
+  const role = textOf(entry.role, 64);
+  if (role && !ROLE_NAME.test(role)) return { error: 'role' };
+  const allowedTools = entry.allowedTools === undefined ? [] : parseAllowRules(entry.allowedTools);
+  if (!allowedTools) return { error: 'rules' };
+  const restrict = entry.restrict === undefined ? undefined : parseRestrict(entry.restrict);
+  if (typeof restrict === 'string') return { error: 'restrict' };
+  const cwd = textOf(entry.cwd, 1000);
+  return { settings: { ...(role ? { role } : {}), ...(cwd ? { cwd } : {}), ...(allowedTools.length ? { allowedTools } : {}), ...(restrict && isRestricted(restrict) ? { restrict } : {}) } };
+}
+
+function hasCycle(members: readonly TeamMember[]): boolean {
+  const byId = new Map(members.map((member) => [member.id, member]));
+  const state = new Map<string, 'visiting' | 'done'>();
+  const visit = (id: string): boolean => {
+    if (state.get(id) === 'done') return false;
+    if (state.get(id) === 'visiting') return true;
+    state.set(id, 'visiting');
+    const looped = (byId.get(id)?.after ?? []).some(visit);
+    state.set(id, 'done');
+    return looped;
+  };
+  return members.some((member) => visit(member.id));
+}
+
+export const inputOfTeam = ({ id: _id, createdAt: _createdAt, ...input }: Team): TeamInput => input;
+
+export const startsAtLaunch = (member: TeamMember) => member.after.length === 0 && !member.afterYou;
+
+export function nextSteps(team: Pick<Team, 'members'>, members: readonly TeamRunMember[]): { start: string[]; ready: string[] } {
+  const approved = new Set(members.filter((member) => member.approved).map((member) => member.memberId));
+  const stepOf = new Map(members.map((member) => [member.memberId, member.step]));
+  const start: string[] = [];
+  const ready: string[] = [];
+  for (const member of team.members) {
+    const step = stepOf.get(member.id);
+    if (step !== 'waiting' && step !== 'ready') continue;
+    const finished = (other: string) => stepOf.get(other) === 'done';
+    if (member.afterAny ? member.after.length > 0 && !member.after.some(finished) : !member.after.every(finished)) continue;
+    if (member.afterYou && !approved.has(member.id)) { if (step === 'waiting') ready.push(member.id); continue; }
+    start.push(member.id);
+  }
+  return { start, ready };
+}
+
+export const runIsLive = (run: TeamRun) => !run.ended;
+
+export const MEMBER_ENDS: readonly MemberStep[] = ['done', 'failed'];
+export const canSendBack = (member: TeamRunMember) => MEMBER_ENDS.includes(member.step) && (member.sentBack ?? 0) < MAX_SEND_BACKS;
+export const canRelaunch = (member: TeamRunMember) => !!member.sessionId && (member.step === 'interrupted' || member.step === 'failed');
+export const STUCK_STEPS: readonly MemberStep[] = ['blocked', 'interrupted', 'failed'];
+
+export function agentCopy(members: readonly Pick<TeamMember, 'name' | 'agent'>[], name: string): number {
+  const own = members.find((member) => member.name === name);
+  if (!own?.agent) return 0;
+  return members.filter((member) => member.agent === own.agent).indexOf(own);
+}
+
+export function taggedNames(text: string, names: readonly string[]): string[] {
+  return [...new Set(findMentions(text, names).map((mention) => names.find((name) => name.toLowerCase() === mention.name.toLowerCase()) ?? mention.name))];
+}
+
+export function lastTeamRuns(runs: readonly TeamRun[]): Map<string, TeamRun> {
+  const last = new Map<string, TeamRun>();
+  for (const run of runs) if (!last.has(run.teamId) || last.get(run.teamId)!.at < run.at) last.set(run.teamId, run);
+  return last;
+}
+
+export const teamLookKey = (teamId: string, name: string) => `team:${teamId}:${name}`;

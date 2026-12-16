@@ -25,7 +25,7 @@ export function AccountAction() {
         </button>
       )}
       <button
-        type="button" className="cp-button" data-size="small" data-variant={account.loggedIn ? undefined : 'primary'} disabled={busy}
+        type="button" className="cp-button" data-size="small" disabled={busy}
         aria-busy={account.busy === 'login' || undefined} onClick={() => store().claudeLogin()}
       >
         {account.busy === 'login' ? <><RefreshIcon />{words.waiting}</> : account.loggedIn ? words.switch : words.login}

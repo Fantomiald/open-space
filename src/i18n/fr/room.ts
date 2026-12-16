@@ -20,12 +20,13 @@ export const room = {
     resizeTitle: 'Tirer pour redimensionner, double-clic pour répartir',
   },
   /** the line in the corner of the room until the room or a window was moved by hand */
-  arrange: { title: 'Astuce', move: 'glisser : bouger la salle ou une fenêtre', zoom: 'molette : zoomer', close: 'Compris' },
+  arrange: { title: 'Astuce', move: 'glisser: bouger la salle ou une fenêtre', zoom: 'molette: zoomer', close: 'Compris' },
   hint: { toLounge: 'Salle de repos', toOffice: 'Open space', openTerminal: 'Ouvrir un terminal', openBoard: 'Tableau : tes notes', openMods: 'Tes mods', newMods: 'Mods : du nouveau', openAutomata: 'Ouvrir les automates', toAutomata: 'Salle des automates', portalToOffice: 'Open space', startWith: (name: string) => `Lancer une session avec ${name}` },
   description: {
     lounge: (count: number) => `Salle de repos : ${plural(count, 'session au repos', 'sessions au repos')}.`,
     office: (count: number) => `Bureau : ${plural(count, 'session', 'sessions')} à leur poste.`,
     automata: (count: number, waiting = 0) => `Salle des automates : ${plural(count, 'automate', 'automates')} au travail${waiting ? `, ${plural(waiting, 'autre attend', 'autres attendent')} une capsule` : ''}.`,
+    team: (count: number) => `Salle de réunion: ${plural(count, 'session', 'sessions')} autour de la table.`,
   },
   hidden: {
     more: (count: number) => `${plural(count, 'autre session', 'autres sessions')} sans place`,

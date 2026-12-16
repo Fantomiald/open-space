@@ -19,7 +19,7 @@ import { isDevice } from '../state/scope.ts';
 import { useSessions } from '../state/sessions.ts';
 import { AlertIcon, AutomatonIcon, BellIcon, BranchIcon, FolderIcon, GlobeIcon, KeyIcon, LockIcon, NotesIcon, OffIcon, PaletteIcon, PhoneIcon, PlusIcon, ReadyIcon, RefreshIcon, StartingIcon } from './Icons.tsx';
 import { Copyable } from './Copyable.tsx';
-import { Row } from './PrefsRow.tsx';
+import { EmptyCard, Row } from './PrefsRow.tsx';
 import { QrCode } from './QrCode.tsx';
 import { Switch } from './Switch.tsx';
 
@@ -62,10 +62,12 @@ export function DevicesPanel({ wanted, change }: { wanted: Wanted; change: (chan
       </div>
 
       <h4 className="cp-devices__step"><span className="cp-devices__step-number">2</span>{words.step2}</h4>
-      <div className="cp-keys__tools">
-        {devices.length > 1 && !revokingAll && <button type="button" className="cp-button" data-size="small" data-variant="quiet" onClick={() => setRevokingAll(true)}>{words.revokeAll}</button>}
-        {!pairing && <button type="button" className="cp-button" data-variant="primary" data-size="small" onClick={add}><PlusIcon />{words.add}</button>}
-      </div>
+      {devices.length > 0 && (
+        <div className="cp-keys__tools">
+          {devices.length > 1 && !revokingAll && <button type="button" className="cp-button" data-size="small" data-variant="quiet" onClick={() => setRevokingAll(true)}>{words.revokeAll}</button>}
+          {!pairing && <button type="button" className="cp-button" data-size="small" onClick={add}><PlusIcon />{words.add}</button>}
+        </div>
+      )}
       {notice && !pairing && <p className="cp-keys__warning" role="status"><AlertIcon />{notice === 'full' ? words.full(max) : words.missingStep}</p>}
       {revokingAll && (
         <p className="cp-prefs__card cp-keys__confirm cp-devices__confirm">
@@ -87,7 +89,9 @@ export function DevicesPanel({ wanted, change }: { wanted: Wanted; change: (chan
           </table>
         </div>
       ) : (
-        <p className="cp-prefs__empty">{words.empty}</p>
+        <EmptyCard icon={<PhoneIcon />} text={words.empty}>
+          {!pairing && <button type="button" className="cp-button" onClick={add}><PlusIcon />{words.add}</button>}
+        </EmptyCard>
       )}
       <p className="cp-keys__storage"><PhoneIcon />{words.expiry}</p>
 
@@ -150,7 +154,7 @@ function AccessCard({ state, on, onToggle }: { state: AccessState; on: boolean; 
           <strong id="access-tailscale">{words.tailscale.title}</strong>
           <span>{words.tailscale.hint}</span>
         </div>
-        <button type="button" className="cp-button" data-size="small" data-variant={on ? 'quiet' : 'primary'} onClick={() => onToggle(!on)}>{on ? words.turnOff : words.turnOn}</button>
+        <button type="button" className="cp-button" data-size="small" data-variant={on ? 'quiet' : undefined} onClick={() => onToggle(!on)}>{on ? words.turnOff : words.turnOn}</button>
       </div>
       <AccessStatus state={state} />
     </article>

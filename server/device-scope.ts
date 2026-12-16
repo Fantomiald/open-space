@@ -11,6 +11,7 @@
 // but the permissions, changed at the computer only.
 import { DEVICE_PERMISSIONS, type DevicePermission, type DevicePermissions, type DeviceScope } from '../shared/devices.ts';
 import { FAILED_ON_COMPUTER, type ClaudeInfo, type ClientMessage, type Preferences, type ServerMessage } from '../shared/protocol.ts';
+import type { TeamLead, TeamMember } from '../shared/teams.ts';
 
 type MessageType = ClientMessage['t'];
 
@@ -30,6 +31,7 @@ const ALWAYS: readonly MessageType[] = [
   'modSeen',
   // its own notifications (server/push.ts): its subscription, or none (the detail level stays the computer's)
   'pushSubscribe', 'pushUnsubscribe',
+  'teamSay', 'approveTeamMember', 'stopTeamRun', 'haltTeamRun', 'continueTeamRun', 'reopenTeamRun', 'relaunchTeamMember', 'forgetTeamRun', 'renameTeamRun',
 ];
 
 /** What each permission of Settings > Devices opens: the messages, then what the server answers them with (DEVICE_SEES). */
@@ -87,14 +89,15 @@ export function deviceMay(message: ClientMessage, permissions: DevicePermissions
 const DEVICE_SEES = {
   // the sessions, their threads and what the page needs to show and drive them
   session: 'send', forgotten: 'send', ev: 'send', aside: 'send', partial: 'send', log: 'send', commands: 'send', folderCommands: 'send',
-  models: 'send', directories: 'send', folderInfo: 'send', trustNeeded: 'send', preferences: 'send', crew: 'send', quota: 'send', searchResults: 'send',
+  models: 'send', directories: 'send', folderInfo: 'send', trustNeeded: 'send', preferences: 'send', crew: 'send', agents: 'send', quota: 'send', searchResults: 'send',
   paths: 'send', changes: 'send', branches: 'send', browser: 'send', toast: 'send', mods: 'send', automata: 'send', automatonEvents: 'send',
   appUpdate: 'send', conversations: 'send', costs: 'send',
   deviceScope: 'send',
   // whether its own subscription is held: only ever sent to that device (the desktop sees every device's in `devices`)
   push: 'send',
   // the triggers without their keys; Claude Code without where it is installed on the computer (its version only), and the account's failure without its text (it may name that path)
-  triggers: 'redact', hello: 'redact', claude: 'redact', claudeAccount: 'redact',
+  teamError: 'deny',
+  teams: 'redact', triggers: 'redact', hello: 'redact', claude: 'redact', claudeAccount: 'redact',
   notes: 'notes', note: 'notes', noteMatches: 'notes',
   folder: 'files', file: 'files', inspection: 'files',
   devices: 'deny', keys: 'deny', modEnv: 'deny', modStore: 'deny', modCreated: 'deny', rootSuggestions: 'deny', terminals: 'deny',
@@ -118,6 +121,18 @@ export function forDevice(message: ServerMessage, permissions: DevicePermissions
     case 'triggers': {
       const { state } = message;
       return { t: 'triggers', state: { ...state, externalMcp: null, messengers: state.messengers.map((messenger) => ({ ...messenger, linkCode: null })), triggers: state.triggers.map((trigger) => ({ ...trigger, token: '' })) } };
+    }
+    case 'teams': {
+      const { state } = message;
+      const lead = (lead: TeamLead): TeamLead => ({ ...lead, prompt: '' });
+      const members = (list: readonly TeamMember[]) => list.map((member) => ({ ...member, prompt: '' }));
+      return {
+        t: 'teams',
+        state: {
+          teams: state.teams.map((team) => ({ ...team, cwd: '', lead: lead(team.lead), members: members(team.members) })),
+          runs: state.runs.map(({ crew, ...run }) => (crew ? { ...run, crew: { ...crew, cwd: '', lead: lead(crew.lead), members: members(crew.members), agents: {} } } : run)),
+        },
+      };
     }
     case 'hello': return { ...message, claude: withoutPath(message.claude) };
     case 'claude': return { t: 'claude', claude: withoutPath(message.claude) };

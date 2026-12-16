@@ -147,7 +147,7 @@ export const session = {
     region: 'Fil de la session',
     loading: 'Chargement…',
     empty: 'Rien pour l\'instant. Envoie un premier message.',
-    mission: 'Sa mission',
+    mission: 'Sa tâche',
     report: 'Son rapport',
     /** a message one of the session's sub-agents sent it while working, folded */
     subagentMessage: (name: string) => `Message de ${name}`,

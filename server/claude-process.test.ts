@@ -19,6 +19,14 @@ it('passes npm Claude arguments directly to Node without shell interpretation on
 describe('buildClaudeArgs', () => {
   const base = { sessionId: '11111111-2222-3333-4444-555555555555', resume: false, model: '', permissionMode: 'auto' as const, name: 'Iris' };
 
+  it('gives every run of a trigger the same system prompt: its identity names the trigger, not the numbered run', () => {
+    const prompt = (name: string) => { const args = buildClaudeArgs({ ...base, name, run: true, runOf: 'Chiffres' }); return args[args.indexOf('--append-system-prompt') + 1]; };
+    assert.equal(prompt('Chiffres 12'), prompt('Chiffres 13'), 'two runs share the prompt, so the second reuses the cache of the first');
+    assert.equal(prompt('Chiffres 12'), identityPrompt('Chiffres', '', '', undefined, false, false, false, true));
+    const args = buildClaudeArgs({ ...base, name: 'Chiffres 12', run: true, runOf: 'Chiffres' });
+    assert.equal(args[args.indexOf('--name') + 1], 'Chiffres 12', 'the session keeps its own name');
+  });
+
   it('starts a new session with --session-id, asking for permissions through stdio', () => {
     const args = buildClaudeArgs(base);
     assert.deepEqual(args, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--forward-subagent-text', '--permission-prompt-tool', 'stdio', '--permission-mode', 'auto', '--session-id', base.sessionId, '--name', 'Iris', '--append-system-prompt', identityPrompt('Iris')]);
@@ -48,10 +56,10 @@ describe('buildClaudeArgs', () => {
     assert.equal(args[args.indexOf('--agent') + 1], 'security-reviewer');
     const allowed = buildClaudeArgs({ ...base, allowedTools: ['Edit', 'Bash(git push *)'] });
     assert.equal(allowed[allowed.indexOf('--allowedTools') + 1], 'Edit,Bash(git push *)');
-    assert.equal(args[args.indexOf('--allowedTools') + 1], 'mcp__open-space__set_pending,mcp__open-space__tag_session,mcp__open-space__move_to_section,mcp__open-space__link_pull_request,mcp__open-space__watch_pull_request,mcp__open-space__unwatch_pull_request', 'a session with the open-space server says what is left pending and links its PRs without a prompt');
+    assert.equal(args[args.indexOf('--allowedTools') + 1], 'mcp__open-space__set_pending,mcp__open-space__tag_session,mcp__open-space__move_to_section,mcp__open-space__link_pull_request,mcp__open-space__watch_pull_request,mcp__open-space__unwatch_pull_request,Bash(os-secret ask *),Bash(os-secret list)', 'a session with the open-space server says what is left pending and links its PRs without a prompt');
     assert.ok(!buildClaudeArgs(base).includes('--allowedTools'));
     const run = buildClaudeArgs({ ...base, allowedTools: ['Edit'], run: true });
-    assert.equal(run[run.indexOf('--allowedTools') + 1], 'Edit,mcp__open-space__rename_session,mcp__open-space__finish_run,mcp__open-space__set_pending,mcp__open-space__tag_session,mcp__open-space__move_to_section,mcp__open-space__link_pull_request,mcp__open-space__watch_pull_request,mcp__open-space__unwatch_pull_request');
+    assert.equal(run[run.indexOf('--allowedTools') + 1], 'Edit,mcp__open-space__rename_session,mcp__open-space__finish_run,mcp__open-space__set_pending,mcp__open-space__tag_session,mcp__open-space__move_to_section,mcp__open-space__link_pull_request,mcp__open-space__watch_pull_request,mcp__open-space__unwatch_pull_request,Bash(os-secret ask *),Bash(os-secret list)');
     // the open-space server alone does not tell the session it has a browser
     const alone = buildClaudeArgs({ ...base, openSpaceMcp: openSpace });
     assert.equal(alone[alone.indexOf('--append-system-prompt') + 1], identityPrompt('Iris', '', '', undefined, false, false, false, false, true));

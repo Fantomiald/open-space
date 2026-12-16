@@ -51,6 +51,13 @@ export const showcase: Dictionary['showcase'] = {
       focus: 'focus mode',
       search: 'search',
       newSession: 'new chat',
+      pipelineLead: 'Lou',
+      pipelineConductor: 'Conductor',
+      pipelineSpec: 'Spec',
+      pipelineDev: 'Dev',
+      pipelineTest: 'Test',
+      haltReason: 'I need the Jira key',
+      haltStop: 'Stop',
     },
     slide: (index: number, count: number) => `${index} of ${count}`,
     goTo: (index: number) => `Go to step ${index}`,
@@ -69,16 +76,17 @@ export const showcase: Dictionary['showcase'] = {
     reopen: 'See what’s new',
     tour: 'Take the tour again',
     releases: {
-      '1.46': {
-        title: 'Your artifacts beside the chat',
+      '1.48': {
+        title: 'Your pipelines can stop',
         items: {
-          pages: { title: 'A Pages tab', text: 'claude.ai artifacts open live on half the screen, next to the conversation. Paste a link to add one.' },
-          auto: { title: 'They open on their own', text: 'A page the session publishes, or a claude.ai link in the conversation, opens on the right by itself.' },
-          accounts: { title: 'The right account, by itself', text: 'Each account keeps its sign-in. If one has no access, Open Space tries the others and switches to the right one.' },
-          signin: { title: 'Sign in inside the app', text: 'Sign in to claude.ai with Google or Apple without leaving Open Space.' },
+          blocked: { title: 'Blocked is not done', text: 'An agent waiting for you, or whose turn was cut, stays blocked: what comes after waits, and the room tells you why.' },
+          stop: { title: 'Stop and Resume', text: 'A button, or Escape in the group room, cuts every turn and freezes the run until you resume it.' },
+          account: { title: 'One account per pipeline', text: 'Pick a pipeline’s Claude account, or another one at launch: all its agents run on it.' },
+          office: { title: 'The conductor in the Open Space', text: 'No separate room anymore: the conductor sits in the office with its agents’ faces on its tag.' },
+          launch: { title: 'Launched, opened', text: 'Launching a pipeline takes you back to the office and opens its conversation.' },
         },
       },
     },
-    actions: { automata: 'Open automatons', mods: 'See my mods', settings: 'Open the setting', tour: 'Take the tour', dashboards: 'Open dashboards', keys: 'Open keys', accounts: 'Open accounts', devices: 'Link a phone', shortcuts: 'Open shortcuts', look: 'Pick a theme' },
+    actions: { automata: 'Open automatons', mods: 'See my mods', settings: 'Open the setting', tour: 'Take the tour', dashboards: 'Open dashboards', keys: 'Open keys', accounts: 'Open accounts', devices: 'Link a phone', shortcuts: 'Open shortcuts', look: 'Pick a theme', pipelines: 'Open pipelines' },
   },
 };

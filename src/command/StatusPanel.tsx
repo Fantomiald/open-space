@@ -5,11 +5,13 @@
 // (one asking the user something stays with the others, marked as one). A click opens the session; the title folds
 // the panel down to its counts, a group's title folds that group away (both remembered in this browser).
 import { type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, useMemo, useState } from 'react';
+import { outsideEndedRuns } from '../state/teams.ts';
 import { t } from '../i18n/index.ts';
-import { formatAge } from '../lib/format.ts';
+import { formatAge, plainText } from '../lib/format.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useNow } from '../lib/useNow.ts';
-import { roomSessions } from '../room/cast.ts';
+import { stateGroups } from '../room/cast.ts';
+import { teamFronts } from '../state/list-groups.ts';
 import { backgroundLabel, pauseLabel, todoLabel } from '../state/labels.ts';
 import { ATTENTION_RANK, attentionQueue, byLatest, isPaused, otherSessions } from '../state/queue.ts';
 import { inProject } from '../state/projects.ts';
@@ -144,7 +146,15 @@ export function StatusPanel() {
   };
   const groupProps = (group: Group, count: number) => ({ group, count, folded: foldedGroups.includes(group), onFold: () => foldGroup(group) });
   const { project } = useProjects();
-  const shown = useMemo(() => Object.values(sessions).filter((session) => inProject(session, project)), [sessions, project]);
+  const runs = useSessions((s) => s.teams.runs);
+  const shown = useMemo(() => {
+    const all = outsideEndedRuns(Object.values(sessions), runs).filter((session) => inProject(session, project));
+    const fronts = teamFronts(all, seen);
+    return all.flatMap((session) => {
+      if (!session.team) return [session];
+      return fronts.get(session.team.runId)?.id === session.id ? [{ ...session, name: runs.find((run) => run.id === session.team?.runId)?.teamName || session.team.name }] : [];
+    });
+  }, [sessions, runs, project, seen]);
   const [waiting, toRead] = useMemo(() => {
     const all = attentionQueue(shown, seen).sort((a, b) => ATTENTION_RANK[a.kind] - ATTENTION_RANK[b.kind] || byLatest(a.session, b.session));
     const done = ({ session, kind }: (typeof all)[number]) => !!session.trigger && kind === 'finished';
@@ -156,7 +166,7 @@ export function StatusPanel() {
   }, [shown, seen]);
   const automata = toRead.length + atWork.length;
   // the office's idle ones (not the resting ones, in the break room), the most recently ready first
-  const idle = useMemo(() => [...roomSessions(shown, seen, 'office')[2]].sort((a, b) => b.stateSince - a.stateSince), [shown, seen]);
+  const idle = useMemo(() => [...stateGroups(shown, seen, 'office')[2]].sort((a, b) => b.stateSince - a.stateSince), [shown, seen]);
   // a read session that left something to do (its own lines, or files git says are not committed or pushed) waits for
   // the user, under the rest, until put off for later
   const [toFinish, ready] = useMemo(() => {
@@ -174,7 +184,7 @@ export function StatusPanel() {
     <li key={session.id}>
       <button type="button" className="cp-status__item" data-kind={kind} aria-current={openIds.includes(session.id)} onClick={() => show(session.id)}>
         <span className="cp-status__dot" aria-hidden="true" />
-        <span className="cp-status__label"><RowName session={session} label={todoLabel(session, kind)} marked={marked} />{session.lastMessage && <span className="cp-status__sub">{session.lastMessage}</span>}</span>
+        <span className="cp-status__label"><RowName session={session} label={todoLabel(session, kind)} marked={marked} />{session.lastMessage && <span className="cp-status__sub">{plainText(session.lastMessage)}</span>}</span>
         <span className="cp-status__time">{formatAge(now - session.stateSince)}</span>
       </button>
     </li>
@@ -196,7 +206,7 @@ export function StatusPanel() {
           : <span className="cp-status__dot" aria-hidden="true" />}
         <span className="cp-status__label">
           <RowName session={session} label={session.name} />
-          {session.lastMessage && <span className="cp-status__sub">{session.lastMessage}</span>}
+          {session.lastMessage && <span className="cp-status__sub">{plainText(session.lastMessage)}</span>}
           {notes.length > 0 && <Marquee className="cp-status__notes">{notes.join(' · ')}</Marquee>}
         </span>
         <span className="cp-status__time">{formatAge(now - (session.busySince ?? session.stateSince))}</span>
@@ -245,7 +255,7 @@ export function StatusPanel() {
                       <span className="cp-status__dot" aria-hidden="true" />
                       <span className="cp-status__label">
                         <RowName session={session} label={session.name} />
-                        {pending ? <ReadyNote pending={pending} /> : session.lastMessage && <span className="cp-status__sub">{session.lastMessage}</span>}
+                        {pending ? <ReadyNote pending={pending} /> : session.lastMessage && <span className="cp-status__sub">{plainText(session.lastMessage)}</span>}
                       </span>
                       <span className="cp-status__time">{formatAge(now - session.stateSince)}</span>
                     </button>

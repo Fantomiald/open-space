@@ -6,6 +6,11 @@ import { activeProject, inProject, projectDigit, projectOf, projectsOf } from '.
 const session = (id: string, cwd: string, extra: Partial<SessionInfo> = {}) => ({ id, cwd, state: 'wait', turns: 0, permissions: [], subagents: [], createdAt: 0, ...extra }) as unknown as SessionInfo;
 
 describe('projects', () => {
+  it('leaves out the sessions of a pipeline run that ended', () => {
+    const member = session('m', '/code/tool', { team: { runId: 'r1', member: 'x' } } as unknown as Partial<SessionInfo>);
+    assert.deepEqual(projectsOf([session('a', '/code/app'), member], {}, [{ id: 'r1', ended: true }]).map(({ name }) => name), ['app']);
+    assert.deepEqual(projectsOf([session('a', '/code/app'), member], {}, [{ id: 'r1' }]).map(({ name }) => name), ['app', 'tool']);
+  });
   it('leaves out a trigger run that is in no room', () => {
     const done = session('t', '/code/app', { state: 'done', trigger: 'nightly' } as unknown as Partial<SessionInfo>);
     assert.deepEqual(projectsOf([session('a', '/code/app'), done], {}).map(({ name, count }) => [name, count]), [['app', 1]]);

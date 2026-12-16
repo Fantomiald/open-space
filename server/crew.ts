@@ -6,6 +6,7 @@ import { parseBirthday } from '../shared/festivals.ts';
 import { jobOf, parseJobs, type Job } from '../shared/jobs.ts';
 import { parseLook, type Look } from '../shared/look.ts';
 import type { CrewMember } from '../shared/protocol.ts';
+import type { LegacyAgent } from './agents.ts';
 import { st } from './i18n/index.ts';
 import { asArray, asString, isJson } from './json.ts';
 import { MAX_NAME } from './messages.ts';
@@ -13,6 +14,7 @@ import { MAX_NAME } from './messages.ts';
 
 export class Crew {
   private members: CrewMember[] = [];
+  private legacy: LegacyAgent[] = [];
   private file: string;
 
   constructor(file: string) {
@@ -20,6 +22,7 @@ export class Crew {
   }
 
   async load() {
+    this.legacy = [];
     try {
       const raw: unknown = JSON.parse(await readFile(this.file, 'utf8'));
       this.members = asArray(isJson(raw) ? raw.members : null).flatMap((entry) => {
@@ -28,6 +31,7 @@ export class Crew {
         // members saved before looks existed keep their name and get the default look
         const birthday = parseBirthday(entry.birthday);
         const jobs = parseJobs(entry.jobs);
+        if (name && entry.self !== true && isJson(entry.agent)) this.legacy.push({ name, agent: entry.agent });
         return name ? [{ name, look: parseLook(entry.look), ...(entry.self === true ? { self: true } : {}), ...(birthday ? { birthday } : {}), ...(jobs.length ? { jobs } : {}) }] : [];
       });
     } catch { this.members = []; }
@@ -73,6 +77,14 @@ export class Crew {
       const { birthday: _birthday, jobs: _jobs, ...kept } = this.members[existing];
       this.members[existing] = { ...kept, name: clean, look, ...optional };
     }
+    await this.store();
+  }
+
+  legacyAgents(): LegacyAgent[] { return [...this.legacy]; }
+
+  async dropLegacyAgents() {
+    if (!this.legacy.length) return;
+    this.legacy = [];
     await this.store();
   }
 

@@ -10,7 +10,7 @@ import { useCan, useCanSet, useIsLimited } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { boxVariables } from './boxes.ts';
 import { DASHBOARDS_BAR } from './Header.tsx';
-import { CloseIcon, GripIcon, MOD_ICONS, ModsIcon, PencilIcon, PlusIcon, RefreshIcon, RemoveIcon, SettingsIcon } from './Icons.tsx';
+import { CloseIcon, DashboardIcon, GripIcon, MOD_ICONS, ModsIcon, PencilIcon, PlusIcon, RefreshIcon, RemoveIcon, SettingsIcon } from './Icons.tsx';
 import { ActionMenu } from './ModWindows.tsx';
 import { Modal } from './Modal.tsx';
 import { useModPage } from './useModPage.tsx';
@@ -99,7 +99,7 @@ export function Dashboards() {
         )}
         {edits && shown && (
           <ActionMenu
-            trigger={{ label: words.more, icon: <SettingsIcon /> }}
+            trigger={{ label: words.more, icon: <SettingsIcon />, text: words.manage }}
             items={[
               ...(dashboards.length < MAX_DASHBOARDS ? [{ label: words.create, title: words.create, icon: <PlusIcon />, run: create }] : []),
               { label: words.rename, title: words.renameTitle, icon: <PencilIcon />, run: () => setRenaming(true) },
@@ -108,7 +108,7 @@ export function Dashboards() {
           />
         )}
         {edits && <span className="cp-dashboards__spacer" />}
-        {edits && <AddMod placed={shown?.tiles ?? []} onAdd={change} />}
+        {edits && !!shown?.tiles.length && <AddMod placed={shown.tiles} onAdd={change} />}
       </>, bar)}
       <Grid key={shown?.id ?? 'none'} tiles={shown?.tiles ?? []} onChange={change} />
       {removing && shown && (
@@ -171,6 +171,7 @@ function Grid({ tiles, onChange }: { tiles: DashboardTile[]; onChange: (tiles: D
   const mods = useSessions((s) => s.mods);
   // a linked phone without full access neither makes mods nor lays them out: it is told where that is done
   const onDevice = useIsLimited();
+  const edits = useCanSet('dashboards');
   const grid = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   // the empty grid and the filled one are two elements: the one shown is watched
@@ -241,9 +242,11 @@ function Grid({ tiles, onChange }: { tiles: DashboardTile[]; onChange: (tiles: D
 
   if (!known.length) {
     return (
-      <div className="cp-dashboards__grid cp-dashboards__empty" ref={grid}>
-        <p className="cp-dashboards__empty-title">{words.empty}</p>
+      <div className="cp-dashboards__grid cp-autoboard__empty" ref={grid}>
+        <span className="cp-autoboard__empty-icon"><DashboardIcon /></span>
+        <h3>{words.empty}</h3>
         <p>{onDevice ? (mods?.length ? words.placedFromComputer : t.mods.fromComputer) : mods?.length ? words.emptyText : words.noMods}</p>
+        {edits && <AddMod placed={tiles} onAdd={onChange} />}
       </div>
     );
   }

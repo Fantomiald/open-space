@@ -15,13 +15,15 @@ import { availability } from '../state/availability.ts';
 import { sessionsIn } from '../state/docking.ts';
 import { can } from '../state/scope.ts';
 import { useSessions } from '../state/sessions.ts';
+import { agentLook, strangerMonster, variedLook } from '../state/agents.ts';
 import { openTerminal } from '../state/terminals.ts';
 import { useReducedMotion } from '../lib/motion.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { USER_SPEAKER, onSpeech } from '../state/speech.ts';
 import type { FestivalDay } from '../../shared/festivals.ts';
 import type { Look } from '../../shared/look.ts';
-import { LOUNGE, OFFICE, SERVER_ROOM } from '../../shared/room-layout.ts';
+import { LEAD, teamLookKey } from '../../shared/teams.ts';
+import { LOUNGE, OFFICE, SERVER_ROOM, type Layout } from '../../shared/room-layout.ts';
 import { paintBackdrop } from './backdrop.ts';
 import { BUBBLE_LANE, BUBBLE_ROW_HEIGHT, VISIBLE_ROWS, bubbleText, pruneBubbles, pushBubble, type Bubble } from './bubbles.ts';
 import { decorOf, planRoom, roomSessions, type RoomKind } from './cast.ts';
@@ -46,6 +48,8 @@ import { boardContent } from './whiteboard.ts';
 import { advanceTrip, exitsOf, through } from './pet-trip.ts';
 
 const LOOKS_KEPT = 500;
+
+const LAYOUTS: Readonly<Record<RoomKind, Layout>> = { office: OFFICE, lounge: LOUNGE, automata: SERVER_ROOM };
 
 /** `scale`: CSS pixels per canvas pixel. `offset`: how much of the canvas is cropped on the left (narrow screens zoom in). */
 interface StageLayout { width: number; scale: number; offset: number }
@@ -142,7 +146,7 @@ export function RoomView({ room, day }: { room: RoomKind; day: FestivalDay }) {
     return () => dressRoom(null);
   }, [room]);
   // the office and the break room have the mods object, the office the teleporter to the automatons' room
-  const [floor] = useState(() => new Floor(room === 'lounge' ? LOUNGE : room === 'automata' ? SERVER_ROOM : OFFICE, festival, room !== 'automata', room === 'office'));
+  const [floor] = useState(() => new Floor(LAYOUTS[room], festival, room === 'office' || room === 'lounge', room === 'office'));
   const [scene] = useState(() => {
     const { enteredThroughDoor, arrivedByPortal } = useSessions.getState();
     return new Scene(floor, { withVisitors: room === 'office', atDoor: enteredThroughDoor && !arrivedByPortal, atPortal: arrivedByPortal || room === 'automata' });
@@ -166,16 +170,23 @@ export function RoomView({ room, day }: { room: RoomKind; day: FestivalDay }) {
   const [hintText, setHintText] = useState<string | null>(null);
   // the user wears their own look; a session, sub-agent or visitor named like a crew member wears that member's look
   const lookFor = useMemo(() => {
-    let looks = { crew: crewRef.current, byPerson: new Map<string, { name: string; look: Look }>() };
+    let looks = { crew: crewRef.current, agents: useSessions.getState().agents, byPerson: new Map<string, { name: string; look: Look }>() };
     const find = (personId: string, name: string): Look => {
       if (personId === PLAYER_ID) return crewRef.current.find((member) => member.self)?.look ?? DEFAULT_LOOK;
       // an automaton, and the runs it started (their faces on its tag): never a look of the crew
       if (runOfPerson(personId)) return AUTOMATON_LOOK;
+      const teammate = useSessions.getState().sessions[personId.slice(personId.lastIndexOf('/') + 1)];
+      if (personId.includes('/') && teammate?.team) return find(teammate.id, teammate.name);
       const member = crewRef.current.find((candidate) => !candidate.self && candidate.name === name);
+      const team = useSessions.getState().sessions[personId]?.team;
+      const agent = agentLook(looks.agents, team?.agent);
+      if (agent) return variedLook(agent, team?.copy);
+      if (team) return strangerMonster(teamLookKey(team.teamId, name));
       return member ? member.look ?? DEFAULT_LOOK : lookOfStranger(personId);
     };
     return (personId: string): Look => {
-      if (looks.crew !== crewRef.current || looks.byPerson.size > LOOKS_KEPT) looks = { crew: crewRef.current, byPerson: new Map() };
+      const agents = useSessions.getState().agents;
+      if (looks.crew !== crewRef.current || looks.agents !== agents || looks.byPerson.size > LOOKS_KEPT) looks = { crew: crewRef.current, agents, byPerson: new Map() };
       const name = personId === PLAYER_ID ? '' : scene.nameOf(personId);
       const known = looks.byPerson.get(personId);
       if (known?.name === name) return known.look;
@@ -194,11 +205,12 @@ export function RoomView({ room, day }: { room: RoomKind; day: FestivalDay }) {
   const [furniture] = useState(() => pixelFurniture(boardContent(festival, guests)));
   const [bubbles, setBubbles] = useState<readonly Bubble[]>([]);
   const [layout, setLayout] = useState<StageLayout>({ width: 0, scale: 1, offset: 0 });
+  const runs = useSessions((s) => s.teams.runs);
   const list = useMemo(() => Object.values(sessions), [sessions]);
   const inRoom = useMemo(() => roomSessions(list, seen, room).flat(), [list, seen, room]);
   // the plan reads who sits where now: it changes with the sessions and with a move by hand (`moves`), and the scene follows it below
   const bots = useMemo(() => seatedRuns(automata), [automata]);
-  const plan = useMemo(() => planRoom(list, seen, new Map([...keptSeats.current, ...scene.seats()]), floor.seatCount, room, scene.playerSeats(), bots), [list, seen, scene, floor, room, moves, bots]);
+  const plan = useMemo(() => planRoom(list, seen, new Map([...keptSeats.current, ...scene.seats()]), floor.seatCount, room, scene.playerSeats(), bots, runs), [list, seen, scene, floor, room, moves, bots, runs]);
   const hidden = useMemo(() => inRoom.filter((session) => !plan.seats.has(session.id)), [inRoom, plan]);
   // the automatons without a capsule, shown over the server room's door
   const waiting = useRef(plan.waitingAutomata);
@@ -239,7 +251,10 @@ export function RoomView({ room, day }: { room: RoomKind; day: FestivalDay }) {
       followPet(scene, room, state);
       paintFrame(context, backdrop, scene, sprites, furniture, { time: now, reducedMotion, tagColors: state.preferences.tagColors, hideNames: state.preferences.hideNames === true, openSessionIds: selected.current, ghostIds: ghosts.current, lighting, hour, dozing, hoveredThing: hoveredThing.current, metricsBadge: showsMetricsBadge(modsNews(state), state.modsOpen), hoveredId: hoveredId.current, festival, guests, room: decorOf(room), playerName: selfName(crewRef.current), pet: useSessions.getState().preferences.pet, waitingAutomata: waiting.current });
       // through the door: the other room opens, the user standing at its door
-      if (scene.playerWentOut) { scene.playerWentOut = false; useSessions.getState().setView(room === 'office' ? 'repos' : 'salle'); }
+      if (scene.playerWentOut) {
+        scene.playerWentOut = false;
+        useSessions.getState().setView(room === 'office' ? 'repos' : 'salle');
+      }
       // through the teleporter: the other room opens, the user coming in on its twin
       if (scene.playerTeleported) { scene.playerTeleported = false; useSessions.getState().teleport(room === 'office' ? 'automates' : 'salle'); }
     };
@@ -260,6 +275,8 @@ export function RoomView({ room, day }: { room: RoomKind; day: FestivalDay }) {
   useEffect(() => {
     let lastId = 0;
     return onSpeech(({ sessionId, speaker, text }) => {
+      const team = useSessions.getState().sessions[sessionId]?.team;
+      if (team && team.member !== LEAD) return;
       const personId = speaker === USER_SPEAKER ? PLAYER_ID : sessionId;
       const position = scene.screenPositionOf(personId);
       const words = bubbleText(text);
