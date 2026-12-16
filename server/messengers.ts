@@ -77,6 +77,8 @@ export interface MessengersDeps {
   agent: (bot: { id: string; model: string }, text: string, conversation: string | null) => Promise<{ text: string; conversation: string | null }>;
   /** keeps the keys replied to a request for them (`requestId`, its wait), as the box in Open Space does: the names kept; throws when none is */
   giveSecrets: (sessionId: string, requestId: string, entries: readonly SecretEntry[]) => string[];
+  /** the user's go (or no) for a pipeline member that waits for it, with their words; false when it no longer waits */
+  teamGo?: (runId: string, memberId: string, go: boolean, words: string) => Promise<boolean>;
   onChange: () => void;
   log: (message: string, error?: unknown) => void;
   api?: typeof telegram;
@@ -91,6 +93,8 @@ interface Sent { chatId: number; messageId: number; text: string }
 interface Choice { botId: string; sessionId: string; requestId: string; questions?: PermissionPrompt['questions']; answers: Record<string, string>; picked: string[] }
 /** The keys a wait asks for (`os-secret ask`), in the order their values are replied. */
 interface KeyWait { sessionId: string; requestId: string; names: string[] }
+/** A pipeline member's go asked in a chat (askGo): the words replied to its message go with the answer. */
+interface GoAsk { botId: string; runId: string; memberId: string; chatId: number; messageId: number; text: string; words: string }
 /** What a reply to a request for keys ends with: its wait settled with this outcome, or this said in the chat. */
 type KeysOutcome = { settle: string } | { say: string };
 type Question = NonNullable<PermissionPrompt['questions']>[number];
@@ -147,6 +151,7 @@ export class Messengers {
   private readonly polling = new Map<string, AbortController>();
   private readonly sent = new Map<string, Sent>();
   private readonly choices = new Map<string, Choice>();
+  private readonly goes = new Map<string, GoAsk>();
   /** which session a message is about, by `bot|message`, for replies */
   private readonly about = new Map<string, string>();
   /** the keys a wait asks for, by its `bot|session|request` key like `sent`, until it is settled */
@@ -289,6 +294,43 @@ export class Messengers {
     }
   }
 
+  /** Asks every linked chat for a pipeline member's go: Go and No buttons, and the words replied to the message go with the answer. */
+  async askGo(runId: string, memberId: string, text: string) {
+    if (!this.deps.teamGo) return;
+    const words = st.messengers.go;
+    for (const bot of this.bots) {
+      if (bot.chatId === null) continue;
+      const id = choiceId();
+      const body = telegram.fit(`${text}\n\n${words.orReply}`);
+      try {
+        const message = await this.api.call<TelegramMessage>(bot.token, 'sendMessage', { chat_id: bot.chatId, ...telegram.formatted(body), reply_markup: { inline_keyboard: [[{ text: words.yes, callback_data: `g:${id}:go` }, { text: words.no, callback_data: `g:${id}:no` }]] } });
+        this.goes.set(id, { botId: bot.id, runId, memberId, chatId: bot.chatId, messageId: message.message_id, text: body, words: '' });
+        if (this.goes.size > KEPT_REPLIES) this.goes.delete(this.goes.keys().next().value!);
+      } catch (error) {
+        this.deps.log('messengers: cannot ask for a go', error);
+      }
+    }
+  }
+
+  /** A go asked in a chat, by its message. */
+  private goAt(bot: Stored, messageId: number): GoAsk | undefined {
+    for (const ask of this.goes.values()) if (ask.botId === bot.id && ask.messageId === messageId) return ask;
+    return undefined;
+  }
+
+  /** Gives the go (or the no) a button stands for, with the words replied before; what the button's toast says. */
+  private async answerGo(bot: Stored, button: TelegramCallback, id: string, go: boolean): Promise<string | undefined> {
+    const ask = this.goes.get(id);
+    if (!ask || ask.botId !== bot.id || button.message?.chat.id !== bot.chatId || button.message?.message_id !== ask.messageId) return st.messengers.expired;
+    this.goes.delete(id);
+    const taken = await this.deps.teamGo!(ask.runId, ask.memberId, go, ask.words).catch((error: unknown) => { this.deps.log('messengers: cannot give the go', error); return false; });
+    const words = st.messengers.go;
+    const outcome = !taken ? st.messengers.expired : go ? words.given(ask.words) : words.refused(ask.words);
+    await this.api.call(bot.token, 'editMessageText', { chat_id: ask.chatId, message_id: ask.messageId, ...telegram.formatted(`${ask.text}\n\n${outcome}`) })
+      .catch((error: unknown) => this.deps.log('messengers: cannot update a go', error));
+    return taken ? undefined : st.messengers.expired;
+  }
+
   /** Sends a file to a bot's chat (its agent's send_file). */
   async sendFile(botId: string, file: string, caption: string) {
     const bot = this.bots.find((each) => each.id === botId);
@@ -365,6 +407,11 @@ export class Messengers {
     const files = heard === null ? await this.received(bot, message) : [];
     const replyTo = message.reply_to_message && this.about.get(`${bot.id}|${message.reply_to_message.message_id}`);
     const text = heard ?? (message.text ?? message.caption ?? '').trim();
+    const go = message.reply_to_message && !command && text ? this.goAt(bot, message.reply_to_message.message_id) : undefined;
+    if (go) {
+      go.words = text.slice(0, 2000);
+      return void await this.say(bot, st.messengers.go.noted, message.message_id);
+    }
     const question = message.reply_to_message && !command && text ? this.questionAt(bot, message.reply_to_message.message_id) : null;
     if (question) {
       await this.answerQuestion(bot, question.number, question.choice, text);
@@ -574,6 +621,7 @@ export class Messengers {
     const choice = this.choices.get(number);
     const done = (text?: string) => this.api.call(bot.token, 'answerCallbackQuery', { callback_query_id: button.id, ...(text ? { text } : {}) })
       .catch((error: unknown) => this.deps.log('messengers: cannot answer a button', error));
+    if (kind === 'g') return done(await this.answerGo(bot, button, number, value === 'go'));
     if (!choice || choice.botId !== bot.id || button.message?.chat.id !== bot.chatId) return done(st.messengers.expired);
     const key = `${bot.id}|${choice.sessionId}|${choice.requestId}`;
     const sent = this.sent.get(key);

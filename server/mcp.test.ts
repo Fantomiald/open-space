@@ -110,7 +110,7 @@ function fakeApi() {
     // only #12 is linked
     watchPullRequest: (id, url, watched) => { done.push(`watch ${id} ${url} ${watched}`); return url.endsWith('/pull/12') ? { url, watched } as PullRequestLink : null; },
     teams: () => [], teamRuns: () => [], saveTeam: async () => ({ error: 'unknown' as const }), launchTeam: async () => ({ error: 'unknown' }),
-    teamOf: () => null, teamStatus: () => null, startTeammate: async () => false, teamSay: async () => ({ error: 'notInTeam' as const }),
+    teamOf: () => null, teamStatus: () => null, startTeammate: async () => false, teamSay: async () => ({ error: 'notInTeam' as const }), teamSendBack: async () => ({ error: 'unknown' as const }),
   };
   return { api, triggers, sessions, agents, done, runs, preferences: () => preferences };
 }
@@ -133,7 +133,7 @@ describe('the open-space MCP server', () => {
   it('lets the external program alone follow the sessions and answer them, never a request for keys', async () => {
     const { api, done } = fakeApi();
     const external = (await call(api, 'tools/list', {}, EXTERNAL)).result!.tools as { name: string }[];
-    assert.equal(external.length, TOOLS.length - 16, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, notify, its pull requests and its team included');
+    assert.equal(external.length, TOOLS.length - 17, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, notify, its pull requests and its team included');
     assert.ok(external.every((each) => !('for' in each)));
     assert.ok(!toolsFor(S1).some((each) => ['list_sessions', 'send_message', 'answer_permission', 'stop_session'].includes(each.name)));
     assert.equal((await tool(api, 'answer_permission', { sessionId: 's5', requestId: 'r1', decision: 'allow' })).isError, true, 'a session cannot approve');
@@ -627,6 +627,40 @@ describe('the Claude accounts over MCP', () => {
     await tool(teamsApi, 'update_team', { id: team.id, members: [{ name: 'bo' }, { name: 'Cy', after: ['Bo'] }, { name: 'Dee' }] }, EXTERNAL);
     const members = saved[0]!.members as { id: string; after: string[] }[];
     assert.deepEqual(members.map((each) => [each.id, each.after]), [['m2', []], ['m3', ['m2']], ['m1', []]]);
+  });
+
+  it('keeps an agent\'s permission rules and own folder out of a session\'s reach; left out, they are kept', async () => {
+    const { api } = fakeApi();
+    const ana = { id: 'm1', name: 'Ana', job: '', command: '', prompt: '', model: '', effort: '' as const, after: [], afterYou: false, allowedTools: ['Bash(gh pr view *)'], cwd: '/work/other' };
+    const team = { id: 'abcdefgh12', createdAt: 1, name: 'App', note: '', cwd: '/work/app', permissionMode: 'auto' as const, lead: { name: 'Nora', prompt: '', model: '', effort: '' as const }, members: [ana] };
+    const saved: Record<string, unknown>[] = [];
+    const teamsApi: OpenSpaceApi = { ...api, teams: () => [team], saveTeam: async (_id, raw) => { saved.push(raw); return { team }; } };
+    assert.equal((await tool(teamsApi, 'update_team', { id: team.id, members: [{ name: 'Ana', allowedTools: ['Bash(*)'] }] })).text, st.teams.mcp.rulesFromPage);
+    assert.equal((await tool(teamsApi, 'create_team', { name: 'X', lead: { name: 'A' }, members: [{ name: 'B', allowedTools: ['Bash(*)'] }] })).text, st.teams.mcp.rulesFromPage);
+    assert.equal((await tool(teamsApi, 'update_team', { id: team.id, members: [{ name: 'Ana', cwd: '/work/app' }] })).text, st.teams.mcp.locked);
+    assert.equal(saved.length, 0);
+    assert.equal((await tool(teamsApi, 'update_team', { id: team.id, members: [{ name: 'Ana', prompt: 'Review' }] })).isError, false);
+    const kept = (saved[0]!.members as Record<string, unknown>[])[0];
+    assert.deepEqual([kept.allowedTools, kept.cwd, kept.prompt], [['Bash(gh pr view *)'], '/work/other', 'Review']);
+    assert.equal((await tool(teamsApi, 'update_team', { id: team.id, members: [{ name: 'Ana', allowedTools: ['Bash(*)'] }] }, EXTERNAL)).isError, false);
+  });
+
+  it('launches with this run\'s own models, and sends an agent back from a session of the group', async () => {
+    const { api } = fakeApi();
+    const choices: unknown[] = [];
+    const sentBack: unknown[] = [];
+    const teamsApi: OpenSpaceApi = {
+      ...api,
+      launchTeam: async (_id, _task, given) => { choices.push(...given); return { error: 'none' }; },
+      teamOf: () => ({ run: { id: 'abcdefgh34', crew: { members: [{ id: 'm2', name: 'Bo' }] } } as unknown as TeamRun, member: 'm1' }),
+      teamSendBack: async (...args) => { sentBack.push(args); return { ok: true as const }; },
+    };
+    await tool(teamsApi, 'launch_team', { id: 'abcdefgh12', task: 'go', members: [{ name: 'Bo', model: 'sonnet', effort: 'low' }] }, EXTERNAL);
+    assert.deepEqual(choices, [{ name: 'Bo', model: 'sonnet', effort: 'low' }]);
+    assert.equal((await tool(teamsApi, 'team_send_back', { name: '@bo', note: 'Fix the 500' })).text, 'sent back to Bo');
+    assert.deepEqual(sentBack, [['abcdefgh34', 'm2', 'Fix the 500', 'm1']]);
+    const refused: OpenSpaceApi = { ...teamsApi, teamSendBack: async () => ({ error: 'notDone' as const }) };
+    assert.equal((await tool(refused, 'team_send_back', { name: 'Bo', note: 'again' })).text, st.teams.mcp.sendBack.notDone);
   });
 
   it('keeps a session from pointing a trigger at a pipeline', async () => {
