@@ -41,7 +41,7 @@ export const common: Dictionary['common'] = {
     confirmMoved: 'That’s intended',
     signedOut: 'Not signed in',
     signingIn: 'Signing in in the browser…',
-    usage: (fiveHour, week) => (week === null ? `5 h ${fiveHour} %` : `5 h ${fiveHour} % · week ${week} %`),
+    usage: (fiveHour, week) => [fiveHour !== null && `5 h ${fiveHour} %`, week !== null && `week ${week} %`].filter(Boolean).join(' · '),
     noUsage: 'No usage received yet',
     session: 'Account',
     sessionHint: 'Switching restarts the session on the other account, same conversation.',

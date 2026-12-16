@@ -4,7 +4,7 @@
 import path from 'node:path';
 import { actDetail, isSubagentHandback, permissionDetail, SUBAGENT_NAMES, cut } from '../shared/activity.ts';
 import { cacheRequest } from '../shared/cache.ts';
-import type { BackgroundTask, CacheRequest, ImageType, ImageUpload, OfficeEvent, PlanItem, Question, Quota, SlashCommand } from '../shared/protocol.ts';
+import { type BackgroundTask, type CacheRequest, type ImageType, type ImageUpload, type OfficeEvent, type PlanItem, type Question, type Quota, quotaOf, type SlashCommand } from '../shared/protocol.ts';
 import { ALWAYS_ASKED_TOOLS } from '../shared/triggers.ts';
 import { toolOutput } from './actions.ts';
 import { IMAGE_EXTENSIONS } from './attachments.ts';
@@ -263,8 +263,8 @@ export class Normalizer {
           const window = asJson(raw);
           return { name, utilization: asNumber(window.utilization), resetsAt: asNumber(window.resetsAt) || null };
         });
-        const fiveHour = windows.find((window) => window.name === 'five_hour');
-        if (fiveHour) this.options.onQuota({ fiveHour: fiveHour.utilization, resetsAt: fiveHour.resetsAt, windows });
+        const quota = quotaOf(windows);
+        if (quota) this.options.onQuota(quota);
         break;
       }
       case 'prompt_suggestion': {

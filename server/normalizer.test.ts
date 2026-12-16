@@ -147,6 +147,26 @@ describe('Normalizer on a turn followed by a prompt suggestion (claude -p --prom
     assert.equal(order.at(-1), 'suggestion');
   });
 
+  it('reads the quota of a plan with no five-hour window, only the week (Max Ultra, Claude Code 2.1.347)', () => {
+    const { normalizer, quotas } = createNormalizer();
+    normalizer.handle({
+      type: 'rate_limit_event',
+      rate_limit_info: {
+        status: 'allowed', resetsAt: 1797840000, rateLimitType: 'seven_day', overageStatus: 'rejected', overageDisabledReason: 'out_of_credits', isUsingOverage: false,
+        unifiedWindows: { seven_day: { utilization: 0.04, resetsAt: 1797840000, status: 'allowed' } },
+        usageScopes: { others: { '264d05e766ec': { utilization: 0, resets_at: 1797840000, at_limit: false } } },
+      },
+      uuid: '766f7b95-d7be-428f-a575-475c397d2880', session_id: '854f58d2-44c4-4a18-ad25-47bbe4036876',
+    });
+    assert.deepEqual(quotas, [{ fiveHour: null, resetsAt: null, windows: [{ name: 'seven_day', utilization: 0.04, resetsAt: 1797840000 }] }]);
+  });
+
+  it('ignores a rate limit event without any window', () => {
+    const { normalizer, quotas } = createNormalizer();
+    normalizer.handle({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'seven_day' }, uuid: 'u', session_id: 's' });
+    assert.deepEqual(quotas, []);
+  });
+
   it('ignores a suggestion with no words', () => {
     const { normalizer, suggestions: none } = createNormalizer();
     normalizer.handle({ type: 'prompt_suggestion', suggestion: '   ', uuid: 'u', session_id: 's' });

@@ -1,7 +1,7 @@
 // What the session panel's own views show (/mcp, /context, /usage), from Claude Code's answers to the control requests
 // mcp_status, get_context_usage and get_usage (shapes checked with 2.1.302, fixtures/inspect.json). Only what the page
 // shows is kept, and anything unexpected is left out rather than trusted.
-import type { ContextCategory, ContextUsage, McpServer, McpSource, McpState, Quota, QuotaWindow, UsageLimit, UsageReport, UsageShare } from '../shared/protocol.ts';
+import { type ContextCategory, type ContextUsage, type McpServer, type McpSource, type McpState, type Quota, quotaOf, type QuotaWindow, type UsageLimit, type UsageReport, type UsageShare } from '../shared/protocol.ts';
 import { asArray, asJson, asNumber, asString, type Json } from './json.ts';
 
 const MCP_STATES: ReadonlySet<string> = new Set(['connected', 'pending', 'failed', 'needs-auth', 'disabled']);
@@ -80,6 +80,5 @@ export function quotaFromUsage(report: UsageReport): Quota | null {
     const name = limit.kind === 'weeklyModel' && limit.model ? `seven_day_${limit.model.toLowerCase().replace(/\W+/g, '_')}` : WINDOW_NAMES[limit.kind];
     return name ? [{ name, utilization: limit.percent / 100, resetsAt: limit.resetsAt === null ? null : Math.round(limit.resetsAt / 1000) }] : [];
   });
-  const fiveHour = windows.find((window) => window.name === 'five_hour');
-  return fiveHour ? { fiveHour: fiveHour.utilization, resetsAt: fiveHour.resetsAt, windows } : null;
+  return quotaOf(windows);
 }

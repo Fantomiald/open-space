@@ -368,6 +368,25 @@ describe('usage', () => {
     assert.deepEqual(second.manager.getQuota(), reported);
     await second.manager.shutdown();
   });
+
+  it('a plan with only the week (Max Ultra) replaces the five hours of the plan before, and keeps across a restart', async () => {
+    const dataDir = path.join(base, `data-quota-${++counter}`);
+    const beforeReset = () => 1792149600_000 - 3_600_000;
+    const first = setup({}, dataDir, beforeReset);
+    await first.manager.init();
+    const { id } = await first.manager.create({ cwd: projectA(), text: 'ping' });
+    first.processes[0].feed('simple-turn');
+    assert.equal(first.manager.getQuota()?.fiveHour, 0.02);
+    first.manager.send(id, 'again');
+    first.processes[0].feed('simple-turn-weekly-only');
+    const weekly = { fiveHour: null, resetsAt: null, windows: [{ name: 'seven_day', utilization: 0.04, resetsAt: 1797840000 }] };
+    assert.deepEqual(first.manager.getQuota(), weekly, 'no five hours left over from the plan before');
+    await first.manager.shutdown();
+    const second = setup({}, dataDir, beforeReset);
+    await second.manager.init();
+    assert.deepEqual(second.manager.getQuota(), weekly);
+    await second.manager.shutdown();
+  });
 });
 
 describe('names', () => {
@@ -2563,6 +2582,18 @@ describe('the Claude accounts', () => {
     assert.equal(find((await manager.create({ cwd: projectA(), text: 'go', account: '' })).id).account, undefined, 'an account asked for is kept');
     fallback = false;
     assert.equal(find((await manager.create({ cwd: projectA(), text: 'go' })).id).account, undefined);
+    await manager.shutdown();
+  });
+
+  it('a default account with only the week (Max Ultra) at its limit sends new sessions to another account', async () => {
+    const dataDir = path.join(base, `data-accounts-${++counter}`);
+    mkdirSync(dataDir, { recursive: true });
+    const weekFull = { fiveHour: null, resetsAt: null, windows: [{ name: 'seven_day', utilization: 0.95, resetsAt: RESET / 1000 }] };
+    writeFileSync(path.join(dataDir, 'sessions.json'), JSON.stringify({ version: 1, sessions: [], commands: [], quota: weekFull }));
+    const { manager, find } = setup({}, dataDir, () => RESET - 3_600_000, undefined, undefined, { accounts: accounts(), accountFallback: () => true });
+    await manager.init();
+    assert.deepEqual(manager.getQuota(), weekFull, 'kept until its week resets');
+    assert.equal(find((await manager.create({ cwd: projectA(), text: 'go' })).id).account, 'taf');
     await manager.shutdown();
   });
 

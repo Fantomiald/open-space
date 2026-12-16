@@ -661,6 +661,16 @@ describe('the Claude accounts over MCP', () => {
     const listed = JSON.parse((await tool(api, 'list_accounts', {}, BOT)).text);
     assert.deepEqual(listed.map((each: { id: string; default: boolean; signedIn: boolean }) => [each.id, each.default, each.signedIn]), [['main', true, true], ['perso', false, true], ['pote', false, false]]);
     assert.equal(listed[0].fiveHourUsage, '42 %');
+    assert.equal(listed[0].weekUsage, null, 'no week reported');
+  });
+
+  it('gives the week of a plan without five hours (Max Ultra)', async () => {
+    const { api } = fakeApi();
+    const accounts = api.accounts();
+    api.accounts = () => ({ ...accounts, list: accounts.list.map((each, index) => (index === 0 ? { ...each, quota: { fiveHour: null, resetsAt: null, windows: [{ name: 'seven_day', utilization: 0.04, resetsAt: null }] } } : each)) });
+    const listed = JSON.parse((await tool(api, 'list_accounts', {}, BOT)).text);
+    assert.equal(listed[0].fiveHourUsage, null);
+    assert.equal(listed[0].weekUsage, '4 %');
   });
 
   it('starts a session on the account named by its name or email, and only a signed-in one', async () => {
