@@ -185,7 +185,9 @@ export const isPermissionMode = (value: unknown): value is PermissionMode => PER
 /** A sub-agent at work: `id` is the id of the Agent/Task call that started it (the `who` of its events). */
 export interface SubagentInfo { id: string; name: string; type: string; task?: string }
 /** The command-line agent a session's Claude hands work to (the MCP's delegate tool). */
-export type WorkerCli = 'codex' | 'gemini';
+export const WORKER_CLIS = ['codex', 'gemini'] as const;
+export type WorkerCli = (typeof WORKER_CLIS)[number];
+export const isWorkerCli = (value: unknown): value is WorkerCli => WORKER_CLIS.some((cli) => cli === value);
 /** A review reads and answers; a task may change files. */
 export type WorkerKind = 'review' | 'task';
 export type WorkerSignIn = 'ready' | 'signedOut';
@@ -440,6 +442,18 @@ export interface SessionInfo {
   accountsBrowser?: AccountsBrowser;
   /** the Claude account it runs on (AccountInfo.id); absent: the main one */
   account?: string;
+  /** the agent it runs on instead of Claude, over ACP (server/workers/acp-session.ts); absent: Claude */
+  provider?: WorkerCli;
+  /** each agent's own conversation for this session, to load it again */
+  providerConversations?: Partial<Record<WorkerCli, string>>;
+  /** the last event of the thread each one has seen, so a handoff tells it only what happened without it */
+  providerSeen?: Partial<Record<'claude' | WorkerCli, number>>;
+  /** the model chosen in this session for each agent */
+  providerModels?: Partial<Record<WorkerCli, string>>;
+  /** it left Claude because of the usage limit: it is offered to go back when the limit resets */
+  limitHandoff?: true;
+  /** epoch ms when Claude's limit resets, for a session that left it (limitHandoff) */
+  claudeBackAt?: number;
   /** it works on a branch of its own, in a worktree */
   worktree?: WorktreeInfo;
   /**
@@ -726,6 +740,10 @@ export interface Preferences {
   geminiWorker: boolean;
   /** the model Gemini runs on when the delegation names none; '' for the CLI's own */
   geminiModel: string;
+  /** when Claude hits its usage limit, the sessions it stopped go on with another agent, and back, without asking */
+  providerFallback: boolean;
+  /** the agents tried at Claude's limit, first one first */
+  providerFallbackOrder: WorkerCli[];
   /** the keyboard shortcuts the user changed, by action (shared/shortcuts.ts); absent or left out: the defaults */
   shortcuts?: Partial<Record<ShortcutAction, string>>;
   /** each session shows when the prompt cache of its conversation expires and what its next message costs (shared/cache.ts); off by default */

@@ -2436,6 +2436,35 @@ describe('persistence and resynchronisation', () => {
     await second.manager.shutdown();
   });
 
+  it('keeps a session’s provider, its agents’ conversations and what each has seen, and drops invalid ones', async () => {
+    const context = setup();
+    mkdirSync(context.dataDir, { recursive: true });
+    const base = { cwd: projectA(), state: 'wait', model: '', turns: 1, resumable: true };
+    const kept = {
+      ...base, id: 'acp-1', name: 'Iris', provider: 'codex', providerConversations: { codex: '01a27f99-418d-71d1', gemini: '3b580ac2-86b4' },
+      providerSeen: { claude: 4, codex: 9 }, providerModels: { codex: 'gpt-6.3-astra' }, limitHandoff: true, claudeBackAt: 1_800_000_000_000,
+    };
+    const invalid = {
+      ...base, id: 'acp-2', name: 'Jade', provider: 'claude', providerConversations: { codex: 42, other: 'x' }, providerSeen: { claude: -1, codex: 'nine' },
+      providerModels: { gemini: '--yolo' }, limitHandoff: 'yes', claudeBackAt: -5,
+    };
+    writeFileSync(path.join(context.dataDir, 'sessions.json'), JSON.stringify({ version: 1, sessions: [kept, invalid], commands: [] }));
+    await context.manager.init();
+    const one = context.find('acp-1');
+    assert.deepEqual(
+      { provider: one.provider, providerConversations: one.providerConversations, providerSeen: one.providerSeen, providerModels: one.providerModels, limitHandoff: one.limitHandoff, claudeBackAt: one.claudeBackAt },
+      { provider: 'codex', providerConversations: { codex: '01a27f99-418d-71d1', gemini: '3b580ac2-86b4' }, providerSeen: { claude: 4, codex: 9 }, providerModels: { codex: 'gpt-6.3-astra' }, limitHandoff: true, claudeBackAt: 1_800_000_000_000 },
+    );
+    const two = context.find('acp-2');
+    assert.deepEqual(
+      { provider: two.provider, providerConversations: two.providerConversations, providerSeen: two.providerSeen, providerModels: two.providerModels, limitHandoff: two.limitHandoff, claudeBackAt: two.claudeBackAt },
+      { provider: undefined, providerConversations: undefined, providerSeen: undefined, providerModels: undefined, limitHandoff: undefined, claudeBackAt: undefined },
+    );
+    await context.manager.shutdown();
+    const stored = JSON.parse(readFileSync(path.join(context.dataDir, 'sessions.json'), 'utf8'));
+    assert.equal(stored.sessions.find((each: { id: string }) => each.id === 'acp-1').provider, 'codex');
+  });
+
   it('reads sessions saved by older versions (restricted, permissions, lastSeq fields) without keeping those fields', async () => {
     const context = setup();
     mkdirSync(context.dataDir, { recursive: true });

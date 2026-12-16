@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { ACCOUNT_ID, DEFAULT_PERMISSION_MODE, EFFORTS, MAIN_ACCOUNT, isPermissionMode, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type TuneChange } from '../shared/protocol.ts';
+import { ACCOUNT_ID, DEFAULT_PERMISSION_MODE, EFFORTS, MAIN_ACCOUNT, isPermissionMode, isWorkerCli, WORKER_CLIS, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type TuneChange } from '../shared/protocol.ts';
 import { LEAD, MEMBER_ID, TEAM_ID, type TeamTag } from '../shared/teams.ts';
 import { AGENT_ID } from '../shared/agents.ts';
 import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, RUN_ENDS, TRIGGER_ID, type TriggerRestrict, type TriggerTag } from '../shared/triggers.ts';
@@ -47,7 +47,7 @@ import {
   borrowedPlace, branchStatus, canOpenPullRequest, checkOnBranch, commitWork, copyIncluded, createWorktree, deleteBranch, dropBranch, folderRepo, keptBranchOf, landBranch,
   listBranches, moveConversation, projectOf, recreateWorktree, removeWorktree, setBranchNote,
 } from './worktrees.ts';
-import { orphanWorkerIds, type WorkerHost, type Workers } from './workers/registry.ts';
+import { isModelName, orphanWorkerIds, type WorkerHost, type Workers } from './workers/registry.ts';
 
 const codeOf = (folder: string) => { const { hooks, mcpServers, settings } = folderCode(folder); return JSON.stringify({ hooks, mcpServers, settings }); };
 
@@ -1633,6 +1633,12 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     toldChrome: raw.toldChrome === true || undefined,
     accountsBrowser: raw.accountsBrowser === 'chrome' || raw.accountsBrowser === 'shared' ? raw.accountsBrowser : undefined,
     account: typeof raw.account === 'string' && raw.account && ACCOUNT_ID.test(raw.account) ? raw.account : undefined,
+    provider: isWorkerCli(raw.provider) ? raw.provider : undefined,
+    providerConversations: storedByCli(raw.providerConversations, WORKER_CLIS, (value) => (typeof value === 'string' && /^[\w-]{1,100}$/.test(value) ? value : undefined)),
+    providerSeen: storedByCli(raw.providerSeen, ['claude', ...WORKER_CLIS], (value) => (typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined)),
+    providerModels: storedByCli(raw.providerModels, WORKER_CLIS, (value) => (typeof value === 'string' && isModelName(value) ? value : undefined)),
+    limitHandoff: raw.limitHandoff === true || undefined,
+    claudeBackAt: typeof raw.claudeBackAt === 'number' && raw.claudeBackAt > 0 ? raw.claudeBackAt : undefined,
     toldSecrets: raw.toldSecrets === true || undefined,
     toldWorkers: raw.toldWorkers === true || undefined,
     trigger: parseTriggerTag(raw.trigger),
@@ -1648,6 +1654,12 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
 }
 
 /** The restrictions of a saved session; undefined when none, or when they no longer fit. */
+function storedByCli<K extends string, V>(raw: unknown, keys: readonly K[], valid: (value: unknown) => V | undefined): Partial<Record<K, V>> | undefined {
+  if (!isJson(raw)) return undefined;
+  const kept = Object.fromEntries(keys.flatMap((key) => { const value = valid(raw[key]); return value === undefined ? [] : [[key, value]]; }));
+  return Object.keys(kept).length ? kept as Partial<Record<K, V>> : undefined;
+}
+
 function storedRestrict(raw: unknown): TriggerRestrict | undefined {
   const restrict = raw === undefined ? null : parseRestrict(raw);
   return typeof restrict === 'object' && restrict && isRestricted(restrict) ? restrict : undefined;

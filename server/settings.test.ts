@@ -80,6 +80,21 @@ describe('settings', () => {
     assert.deepEqual({ codexWorker, codexModel, geminiWorker, geminiModel }, { codexWorker: true, codexModel: '', geminiWorker: true, geminiModel: '' });
   });
 
+  it('a settings file from before the provider fallback asks at the limit, Codex first', async () => {
+    const file = path.join(folder, 'before-provider-fallback.json');
+    writeFileSync(file, JSON.stringify({ onboarded: true }));
+    const settings = new Settings(file);
+    await settings.load();
+    const { providerFallback, providerFallbackOrder } = settings.preferences;
+    assert.deepEqual({ providerFallback, providerFallbackOrder }, { providerFallback: false, providerFallbackOrder: ['codex', 'gemini'] });
+  });
+
+  it('keeps the provider fallback on and its order, without unknown or repeated agents', () => {
+    assert.deepEqual(parsePreferences({ providerFallback: true, providerFallbackOrder: ['gemini', 'codex'] }), { providerFallback: true, providerFallbackOrder: ['gemini', 'codex'] });
+    assert.deepEqual(parsePreferences({ providerFallback: 'yes', providerFallbackOrder: ['gemini', 'gemini', 'claude', 3] }), { providerFallbackOrder: ['gemini'] });
+    assert.deepEqual(parsePreferences({ providerFallbackOrder: 'codex' }), {});
+  });
+
   it('keeps a worker turned off, and a model trimmed to 100 characters', () => {
     assert.deepEqual(parsePreferences({ codexWorker: false, geminiWorker: 'no', codexModel: '  gpt-5.5-codex  ', geminiModel: 42 }), { codexWorker: false, codexModel: 'gpt-5.5-codex' });
     assert.equal(parsePreferences({ geminiModel: 'g'.repeat(150) }).geminiModel?.length, 100);
