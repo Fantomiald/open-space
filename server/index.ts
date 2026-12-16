@@ -59,7 +59,7 @@ import { TerminalManager, type TerminalListener } from './terminal.ts';
 import { deleteNote, listNotes, readNote, renameNote, searchNotes, writeNote } from './journal.ts';
 import { AutomataWatch } from './automata-watch.ts';
 import { rolesFor } from './agent-roles.ts';
-import { clockOf, Triggers } from './triggers.ts';
+import { clockOf, runFirstMessage, Triggers } from './triggers.ts';
 import { Teams } from './teams.ts';
 import { KeyFile } from './key-file.ts';
 import { migrateShelf, pruneShelf, readVaultOwners, Vault, VaultShelf, writeVaultOwners, type KeyShelf } from './vault.ts';
@@ -424,7 +424,9 @@ async function startSession(options: SessionOptions, started: Parameters<typeof 
   // a name asked for and taken (a second run of the same trigger) gets a number: "Chiffres 2"
   const free = (base: string) => { for (let count = 1; ; count++) { const name = count === 1 ? base : `${base} ${count}`; if (!taken.has(name)) return name; } };
   const name = asked ? free(asked) : crew.freeNameFor(options.text ?? '', taken);
-  const session = await sessions.create({ ...options, name: name || undefined }, started);
+  // a trigger's run: its identity gives the trigger's name (one system prompt for all its runs), its first message its own
+  const text = started.trigger && name && options.text ? runFirstMessage(name, options.text) : options.text;
+  const session = await sessions.create({ ...options, text, name: name || undefined }, started);
   return { session, takenName: asked && taken.has(asked) ? asked : null };
 }
 
@@ -534,7 +536,7 @@ const triggers = new Triggers({
   log,
 });
 
-const TEAM_TOOLS = ['team_status', 'team_say', 'start_teammate', 'team_send_back'].map((tool) => `mcp__${MCP_SERVER}__${tool}`);
+const TEAM_TOOLS = ['pipeline_status', 'pipeline_say', 'start_pipeline_agent', 'pipeline_send_back'].map((tool) => `mcp__${MCP_SERVER}__${tool}`);
 /** The teams (server/teams.ts): their lead and agents are sessions started by startSession, tagged with their team's run. */
 const teams = new Teams({
   file: path.join(config.dataDir, 'teams.json'),
@@ -555,6 +557,8 @@ const teams = new Teams({
   send: (sessionId, text, attached) => sessions.send(sessionId, text, attached?.images, attached?.files),
   sessionState: (sessionId) => sessions.list().find((session) => session.id === sessionId)?.state ?? null,
   lastWords: (sessionId) => sessions.lastSaid(sessionId),
+  pending: (sessionId) => sessions.list().find((session) => session.id === sessionId)?.pending?.map((item) => item.text) ?? [],
+  interrupt: (sessionId) => sessions.interrupt(sessionId),
   allowedFolder: (cwd) => resolveAllowedDirectory(cwd, config.roots),
   user: () => crew.selfName ?? '',
   onChange: () => broadcast(teamsMessage()),
@@ -879,7 +883,7 @@ const mcpApi: OpenSpaceApi = {
   teams: () => teams.list(),
   teamRuns: () => teams.state().runs,
   saveTeam: (id, raw) => teams.save(id, raw),
-  launchTeam: (id, task, choices) => teams.launch(id, task, choices),
+  launchTeam: (id, task, account, choices) => teams.launch(id, task, account, choices),
   teamOf: (sessionId) => teams.runOf(sessionId),
   teamStatus: (runId) => teams.status(runId),
   startTeammate: (runId, memberId) => teams.startNow(runId, memberId),
@@ -1405,13 +1409,15 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     }
     case 'deleteTeam': await restTeamSessions(await teams.remove(message.id)); await triggers.pauseLaunchesOf(message.id); break;
     case 'launchTeam': {
-      const run = await teams.launch(message.id, message.task);
+      const run = await teams.launch(message.id, message.task, message.account);
       if ('error' in run && typeof run.error === 'string' && !('teamId' in run)) send({ t: 'teamError', error: run.error });
       break;
     }
     case 'teamSay': await teams.userSays(message.runId, message.text, { images: message.images, files: message.files }); break;
     case 'approveTeamMember': await teams.approve(message.runId, message.memberId); break;
     case 'stopTeamRun': await restTeamSessions(await teams.end(message.runId)); break;
+    case 'haltTeamRun': await teams.halt(message.runId); break;
+    case 'continueTeamRun': await teams.continue(message.runId); break;
     case 'forgetTeamRun':
       await forgetTeamSessions(await teams.forget(message.runId));
       teamKeys.delete(message.runId);

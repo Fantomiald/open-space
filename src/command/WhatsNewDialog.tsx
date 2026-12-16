@@ -3,7 +3,7 @@ import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useSessions } from '../state/sessions.ts';
 import { releaseToShow, type Release } from '../state/whats-new.ts';
-import { AutomatonIcon, CloseIcon, ColumnsIcon, CrewIcon, ExternalLinkIcon, MessageIcon, SparklesIcon, WorkflowIcon } from './Icons.tsx';
+import { AlertIcon, CloseIcon, DeskIcon, ExternalLinkIcon, ItsMeIcon, PauseIcon, SparklesIcon, WorkflowIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
 import { type Art, ShowcaseArt } from './ShowcaseArt.tsx';
@@ -18,11 +18,11 @@ interface Item { id: string; icon: ComponentType; action?: Action }
 
 /** Each release's drawing and its points, in the order told; their words are in i18n (`showcase.whatsNew.releases`). */
 const LOOKS: Record<Release, { art: Art; items: readonly Item[] }> = {
-  '1.47': {
-    art: 'pipeline',
+  '1.48': {
+    art: 'halt',
     items: [
-      { id: 'pipelines', icon: WorkflowIcon, action: 'pipelines' }, { id: 'agents', icon: CrewIcon },
-      { id: 'salon', icon: MessageIcon }, { id: 'automata', icon: AutomatonIcon, action: 'automata' }, { id: 'pages', icon: ColumnsIcon },
+      { id: 'blocked', icon: AlertIcon }, { id: 'stop', icon: PauseIcon }, { id: 'account', icon: ItsMeIcon, action: 'pipelines' },
+      { id: 'office', icon: DeskIcon }, { id: 'launch', icon: WorkflowIcon, action: 'pipelines' },
     ],
   },
 };

@@ -6,7 +6,7 @@
 import { CELLAR_PALETTE as K } from '../../design/theme-cellar.ts';
 import type { PieceKind } from '../../../shared/room-layout.ts';
 import { tones } from '../pixel-art.ts';
-import { paintLaptop, writeOnBoard, type Design, type Painter, joinTableRun, paintTableRun, placeOf, type TableLook } from '../pixel-furniture.ts';
+import { paintLaptop, writeOnBoard, type Design, type Painter } from '../pixel-furniture.ts';
 import { pick } from '../sky.ts';
 
 /** A point of a piece, from its corner: x and y in tiles, z in art pixels. */
@@ -64,23 +64,7 @@ function tape(p: Painter, x: number, y: number, z: number) {
   for (let step = 0; step < 3; step++) p.pixel(x + step / 8, y, z, K.tape);
 }
 
-const TABLE: TableLook = { leg: K.steel, top: K.plyDark, topLight: K.plyTop, legHeight: 8, slab: 3 };
-
 export const CELLAR_FURNITURE: Partial<Record<PieceKind, Design>> = {
-  // a steel table with a plywood top: a tower under it, an old CRT, a can, papers and a mess of cables
-  meetingTable: { height: 24, paint(p, piece) {
-    paintTableRun(p, piece, TABLE);
-    const x = placeOf(piece);
-    p.box(x + 0.25, 0.2, 0.7, 0.4, 11, 1, K.casingDark, K.casing);
-    p.box(x + 0.25, 0.55, 0.7, 0.06, 12, 5, K.casing, K.casingLight);
-    p.box(x + 1.15, 0.45, 0.5, 0.32, 11, 0.5, K.paper);
-    can(p, x - 0.3, 0.25, 11, K.sticker[pick(`can${piece.x},${piece.y}`, K.sticker.length)]);
-  }, fine(p, piece) {
-    joinTableRun(p, piece, TABLE);
-    const x = placeOf(piece);
-    along(p, 0, piece.width, piece.depth, 9.5, K.plyTop);
-    p.pixel(x + 0.5 + pick(`sticker${piece.x},${piece.y}`, 3) / 8, 0.61, 15, K.sticker[pick(`stickerc${piece.x},${piece.y}`, K.sticker.length)]);
-  } },
   desk: { height: 24, paint(p, piece) {
     for (const [x, y] of [[0.04, 0.06], [1.84, 0.06], [0.04, 0.8], [1.84, 0.8]]) p.box(x, y, 0.1, 0.1, 0, 8, K.steel);
     p.box(0.1, 0.1, 1.8, 0.06, 3, 1, K.steelDark);

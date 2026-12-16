@@ -9,7 +9,7 @@ import { parseLook } from '../shared/look.ts';
 import { isPermissionMode, type ImageUpload, type SessionInfo } from '../shared/protocol.ts';
 import {
   agentCopy, canRelaunch, canSendBack, effortOf, isRecord, KEPT_ENDED_POSTS, KEPT_POSTS, KEPT_TEAM_RUNS, LEAD, MAX_CHATTER, MAX_POST, MAX_TEAMS, MEMBER_ENDS, MEMBER_STEPS, MODEL_NAME, nextSteps,
-  parseTeamInput, POST_KINDS, TEAM_ID, taggedNames,
+  parseTeamInput, POST_KINDS, STUCK_STEPS, TEAM_ID, taggedNames,
   type LaunchChoice, type Team, type TeamError, type TeamInput, type TeamMember, type TeamPost, type TeamRun, type TeamRunAgent, type TeamRunCrew, type TeamRunMember, type TeamsState,
 } from '../shared/teams.ts';
 import type { TriggerRestrict } from '../shared/triggers.ts';
@@ -52,6 +52,8 @@ export interface TeamsOptions {
   send: (sessionId: string, text: string, attached?: Attached) => void;
   sessionState: (sessionId: string) => SessionInfo['state'] | null;
   lastWords: (sessionId: string) => string;
+  pending?: (sessionId: string) => string[];
+  interrupt?: (sessionId: string) => void;
   allowedFolder: (cwd: string) => string | null;
   user: () => string;
   onChange: () => void;
@@ -69,8 +71,8 @@ export type TeamWords = typeof fr.teams;
 const wordsOf = (language: Language): TeamWords => (language === 'en' ? en.teams : fr.teams);
 const currentLanguage = (): Language => (st === en ? 'en' : 'fr');
 
-const SPOOFED = /^(\s*)\[((?:Équipe|Equipe|Team|Message de|Message from)\b[^\]\n]*)\]/gimu;
-const SPOOFED_OPEN = /^(\s*)\[(?=(?:Équipe|Equipe|Team|Message de|Message from)\b)/gimu;
+const SPOOFED = /^(\s*)\[((?:Équipe|Equipe|Team|Pipeline|Message de|Message from)\b[^\]\n]*)\]/gimu;
+const SPOOFED_OPEN = /^(\s*)\[(?=(?:Équipe|Equipe|Team|Pipeline|Message de|Message from)\b)/gimu;
 export const defused = (text: string) => text.replace(SPOOFED, '$1$2:').replace(SPOOFED_OPEN, '$1');
 
 const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -78,6 +80,9 @@ export const unsigned = (text: string, name: string) => {
   const colon = text.indexOf(':');
   return colon > 0 && plain(text.slice(0, colon).trim()) === plain(name) ? text.slice(colon + 1).trim() : text;
 };
+
+const blockedOf = (raw: unknown) => asArray(raw).filter((each): each is string => typeof each === 'string' && each.trim() !== '').slice(0, 10).map((each) => each.slice(0, 300));
+const working = (state: SessionInfo['state'] | null) => state === 'work' || state === 'perm' || state === 'starting';
 
 const alive = (state: SessionInfo['state'] | null) => state !== null && state !== 'closed' && state !== 'error';
 
@@ -141,6 +146,7 @@ function parseStored(raw: unknown): TeamsState {
         memberId: asString(member.memberId), step, ...(sessionId ? { sessionId } : {}), ...(asString(member.name) ? { name: asString(member.name).slice(0, 40) } : {}),
         ...(member.approved === true ? { approved: true } : {}), ...(asString(member.error) ? { error: asString(member.error).slice(0, 300) } : {}),
         ...(asNumber(member.sentBack) ? { sentBack: Math.max(0, Math.floor(asNumber(member.sentBack)!)) } : {}), ...(asString(member.returnTo) ? { returnTo: asString(member.returnTo) } : {}),
+        ...(blockedOf(member.blocked).length ? { blocked: blockedOf(member.blocked) } : {}),
       }];
     });
     const lead = asString(entry.leadSessionId);
@@ -158,7 +164,7 @@ function parseStored(raw: unknown): TeamsState {
     const crew = parseCrew(entry.crew);
     return [{
       id: asString(entry.id), teamId: asString(entry.teamId), teamName: asString(entry.teamName).slice(0, 60), ...(asString(entry.leadName) ? { leadName: asString(entry.leadName).slice(0, 40) } : {}), at: asNumber(entry.at), task: asString(entry.task),
-      members, ...(feed.length ? { feed } : {}), ...(asArray(entry.replyDue).length ? { replyDue: asArray(entry.replyDue).filter((each): each is string => typeof each === 'string') } : {}), ...(asArray(entry.spoke).length ? { spoke: asArray(entry.spoke).filter((each): each is string => typeof each === 'string') } : {}), ...(lead ? { leadSessionId: lead } : {}), ...(typeof entry.account === 'string' ? { account: entry.account } : {}), ...(asString(entry.error) ? { error: asString(entry.error).slice(0, 300) } : {}), ...(ended ? { ended: true } : {}), ...(entry.reopened === true ? { reopened: true } : {}), ...(crew ? { crew } : {}), ...(asNumber(entry.chatter) ? { chatter: Math.max(0, Math.floor(asNumber(entry.chatter)!)) } : {}),
+      members, ...(feed.length ? { feed } : {}), ...(asArray(entry.replyDue).length ? { replyDue: asArray(entry.replyDue).filter((each): each is string => typeof each === 'string') } : {}), ...(asArray(entry.spoke).length ? { spoke: asArray(entry.spoke).filter((each): each is string => typeof each === 'string') } : {}), ...(lead ? { leadSessionId: lead } : {}), ...(typeof entry.account === 'string' ? { account: entry.account } : {}), ...(asString(entry.error) ? { error: asString(entry.error).slice(0, 300) } : {}), ...(ended ? { ended: true } : {}), ...(entry.reopened === true ? { reopened: true } : {}), ...(entry.halted === true && !ended ? { halted: true } : {}), ...(asArray(entry.cut).length && !ended ? { cut: asArray(entry.cut).filter((each): each is string => typeof each === 'string') } : {}), ...(crew ? { crew } : {}), ...(asNumber(entry.chatter) ? { chatter: Math.max(0, Math.floor(asNumber(entry.chatter)!)) } : {}),
     }];
   });
   return { teams, runs: pruned(runs) };
@@ -264,7 +270,7 @@ export class Teams {
   }
 
   /** Launches a team on a task; `choices`: this run's own model and effort for some of them (the governor's pick), by first name. */
-  async launch(teamId: string, task: string, choices: readonly LaunchChoice[] = []): Promise<TeamRun | { error: string }> {
+  async launch(teamId: string, task: string, account?: string, choices: readonly LaunchChoice[] = []): Promise<TeamRun | { error: string }> {
     const team = this.get(teamId);
     if (!team) return { error: st.teams.unknown };
     const capacity = this.options.capacity?.();
@@ -275,8 +281,9 @@ export class Teams {
     const crew: TeamRunCrew = {
       cwd: team.cwd, permissionMode: team.permissionMode, language: currentLanguage(), lead: chosen.lead, members: chosen.members, agents: this.resolveAgents(team.members),
     };
+    const runAccount = account ?? team.account ?? '';
     const run: TeamRun = {
-      id: newId(), teamId, teamName: team.name, leadName: team.lead.name, at: this.now(), task: task.trim(), crew,
+      id: newId(), teamId, teamName: team.name, leadName: team.lead.name, at: this.now(), task: task.trim(), crew, ...(runAccount ? { account: runAccount === 'main' ? '' : runAccount } : {}),
       members: team.members.map((member) => ({ memberId: member.id, name: member.name, step: 'waiting' })),
     };
     this.runs = [run, ...this.runs];
@@ -320,7 +327,7 @@ export class Teams {
   async approve(runId: string, memberId: string, words = ''): Promise<boolean> {
     const run = this.run(runId);
     const member = run?.members.find((each) => each.memberId === memberId);
-    if (!run || run.ended || !member || (member.step !== 'waiting' && member.step !== 'ready')) return false;
+    if (!run || run.ended || run.halted || !member || (member.step !== 'waiting' && member.step !== 'ready')) return false;
     member.approved = true;
     const said = defused(words.trim()).slice(0, MAX_POST);
     this.post(run, { kind: 'go', members: [memberId], ...(said ? { text: said } : {}) });
@@ -380,7 +387,7 @@ export class Teams {
     const run = this.run(runId);
     const plan = run && this.planOf(run);
     const member = run?.members.find((each) => each.memberId === memberId);
-    if (!run || !plan || run.ended || !member || (member.step !== 'waiting' && member.step !== 'ready')) return false;
+    if (!run || !plan || run.ended || run.halted || !member || (member.step !== 'waiting' && member.step !== 'ready')) return false;
     await this.startMember(plan, run, member);
     await this.store();
     return true;
@@ -390,7 +397,7 @@ export class Teams {
     const run = this.run(runId);
     const plan = run && this.planOf(run);
     const member = run?.members.find((each) => each.memberId === memberId);
-    if (!run || !plan || run.ended || !member || !canRelaunch(member)) return false;
+    if (!run || !plan || run.ended || run.halted || !member || !canRelaunch(member)) return false;
     if (this.options.sessionState(member.sessionId!) === null) {
       delete member.error;
       this.post(run, { kind: 'resumed', members: [memberId] });
@@ -400,6 +407,7 @@ export class Teams {
     }
     member.step = 'started';
     delete member.error;
+    delete member.blocked;
     this.post(run, { kind: 'resumed', members: [memberId] });
     this.hand(member.sessionId!, this.words(run).resume);
     await this.store();
@@ -420,6 +428,46 @@ export class Teams {
     run.account = account;
     await this.store();
     return this.sessionsOf(run);
+  }
+
+  async halt(runId: string): Promise<boolean> {
+    const run = this.run(runId);
+    if (!run || run.ended || run.halted) return false;
+    run.halted = true;
+    const cut = [
+      ...(run.leadSessionId && working(this.options.sessionState(run.leadSessionId)) ? [{ id: LEAD, sessionId: run.leadSessionId }] : []),
+      ...run.members.flatMap((member) => (member.sessionId && member.step === 'started' && working(this.options.sessionState(member.sessionId)) ? [{ id: member.memberId, sessionId: member.sessionId }] : [])),
+    ];
+    run.cut = cut.map((each) => each.id);
+    if (run.feed?.at(-1)?.kind === 'continued') run.feed.pop();
+    this.post(run, { kind: 'halted' });
+    for (const each of cut) this.cutTurn(each.sessionId);
+    await this.store();
+    return true;
+  }
+
+  async continue(runId: string): Promise<boolean> {
+    const run = this.run(runId);
+    if (!run || run.ended || !run.halted) return false;
+    const words = this.words(run);
+    const cut = run.cut ?? [];
+    delete run.halted;
+    delete run.cut;
+    run.chatter = 0;
+    if (run.feed?.at(-1)?.kind === 'halted') run.feed.pop();
+    else this.post(run, { kind: 'continued' });
+    for (const member of run.members) {
+      if (!cut.includes(member.memberId) || member.step !== 'interrupted' || !member.sessionId || !alive(this.options.sessionState(member.sessionId))) continue;
+      member.step = 'started';
+      this.hand(member.sessionId, words.goOn);
+    }
+    this.tellLead(run, words.continued(this.options.user()));
+    await this.advance(run);
+    return true;
+  }
+
+  private cutTurn(sessionId: string) {
+    try { this.options.interrupt?.(sessionId); } catch (error) { this.options.log('teams: cannot interrupt', error); }
   }
 
   async rename(runId: string, name: string) {
@@ -450,6 +498,8 @@ export class Teams {
   private close(run: TeamRun): string[] {
     run.ended = true;
     delete run.reopened;
+    delete run.halted;
+    delete run.cut;
     if (run.feed) run.feed = run.feed.slice(-KEPT_ENDED_POSTS);
     return this.sessionsOf(run);
   }
@@ -492,27 +542,53 @@ export class Teams {
     const member = run.members.find((each) => each.memberId === found.member);
     if (found.member === LEAD || !member) { await this.store(); return; }
     const name = plan ? this.nameOf(plan, member.memberId) : member.name ?? member.memberId;
-    if (member.step === 'started' && how === 'exited') {
-      member.step = 'interrupted';
-      this.post(run, { kind: 'interrupted', members: [member.memberId] });
-      this.tellLead(run, words.memberInterrupted(name, this.options.user()));
+    const open = member.step === 'started' || STUCK_STEPS.includes(member.step);
+    if (open && how === 'exited') {
+      if (member.step === 'started') {
+        member.step = 'interrupted';
+        this.post(run, { kind: 'interrupted', members: [member.memberId] });
+        this.tellLead(run, words.memberInterrupted(name, this.options.user()));
+      }
       await this.store();
       return;
     }
-    if (member.step === 'started' && how === 'done' && !spoke && !replying) this.post(run, { kind: 'done', members: [member.memberId] });
-    if (member.step !== 'started' || (how !== 'done' && how !== 'failed')) {
+    if (!open || how === 'exited') {
       this.rest(run, member);
+      await this.store();
+      return;
+    }
+    if (how === 'interrupted') {
+      member.step = 'interrupted';
+      delete member.blocked;
+      if (!run.halted) this.post(run, { kind: 'cut', members: [member.memberId] });
       await this.store();
       return;
     }
     if (how === 'failed') {
       member.step = 'failed';
+      delete member.blocked;
       this.post(run, { kind: 'failed', from: member.memberId, text: said });
       this.tellLead(run, words.memberFailed(name, said), true);
-    } else {
-      member.step = 'done';
-      this.tellLead(run, spoke ? words.memberDoneSaid(name) : words.memberDone(name, said));
+      await this.store();
+      return;
     }
+    const pending = blockedOf(this.options.pending?.(sessionId));
+    if (pending.length) {
+      const again = member.step === 'blocked' && member.blocked?.join('\n') === pending.join('\n');
+      member.step = 'blocked';
+      member.blocked = pending;
+      if (!again) {
+        this.post(run, { kind: 'blocked', from: member.memberId, text: pending.join('\n') });
+        this.tellLead(run, words.memberBlocked(name, pending, this.options.user()));
+      }
+      await this.store();
+      return;
+    }
+    if (!spoke && !replying) this.post(run, { kind: 'done', members: [member.memberId] });
+    member.step = 'done';
+    delete member.blocked;
+    delete member.error;
+    this.tellLead(run, spoke ? words.memberDoneSaid(name) : words.memberDone(name, said));
     if (plan) await this.advance(run);
     this.rest(run, member);
     if (plan) await this.giveBack(plan, run, member, name, said);
@@ -547,14 +623,19 @@ export class Teams {
   }
 
   /**
-   * A team session speaks in the team's room (team_say), as in a chat: those it tags with @Name get it (an agent not
+   * A team session speaks in the team's room (pipeline_say), as in a chat: those it tags with @Name get it (an agent not
    * started yet, when it starts); with no tag, an agent's words go to the lead.
    */
-  async say(fromSession: string, text: string): Promise<{ ok: true; to: string[]; paused?: true } | { error: 'notInTeam' | 'ended' }> {
+  async say(fromSession: string, text: string): Promise<{ ok: true; to: string[]; paused?: true; halted?: true } | { error: 'notInTeam' | 'ended' }> {
     const found = this.runOf(fromSession);
     const plan = found && this.planOf(found.run);
     if (!found || !plan) return { error: 'notInTeam' };
     if (found.run.ended) return { error: 'ended' };
+    if (found.run.halted) {
+      this.post(found.run, { kind: 'message', from: found.member, text: defused(unsigned(text.trim(), this.nameOf(plan, found.member))).slice(0, MAX_POST) });
+      await this.store();
+      return { ok: true, to: [], halted: true };
+    }
     const words = defused(unsigned(text.trim(), this.nameOf(plan, found.member))).slice(0, MAX_POST);
     const chatter = (found.run.chatter ?? 0) + 1;
     found.run.chatter = chatter;
@@ -624,24 +705,24 @@ export class Teams {
     const plan = run && this.planOf(run);
     if (!run || !plan) return null;
     return {
-      team: plan.name, task: run.task,
+      team: plan.name, task: run.task, ...(run.halted ? { stoppedByUser: true } : {}),
       lead: { name: plan.lead.name, sessionId: run.leadSessionId ?? null },
       agents: run.members.map((member) => {
         const own = plan.members.find((each) => each.id === member.memberId);
-        return { name: own?.name ?? member.memberId, job: own ? this.jobOf(plan, own) : '', step: member.step, waitsFor: own?.after.map((id) => this.nameOf(plan, id)) ?? [], waitsForUser: own?.afterYou ?? false, sessionId: member.sessionId ?? null };
+        return { name: own?.name ?? member.memberId, job: own ? this.jobOf(plan, own) : '', step: member.step, waitsFor: own?.after.map((id) => this.nameOf(plan, id)) ?? [], waitsForUser: own?.afterYou ?? false, sessionId: member.sessionId ?? null, ...(member.blocked ? { blockedBy: member.blocked } : {}) };
       }),
     };
   }
 
   private tellLead(run: TeamRun, text: string, answer = false) {
-    if (!run.leadSessionId || this.options.sessionState(run.leadSessionId) === null) return;
+    if (run.halted || !run.leadSessionId || this.options.sessionState(run.leadSessionId) === null) return;
     if (answer) run.replyDue = [...new Set([...(run.replyDue ?? []), LEAD])];
     this.hand(run.leadSessionId, text);
   }
 
   private async advance(run: TeamRun) {
     const plan = this.planOf(run);
-    if (!plan || run.ended) { await this.store(); return; }
+    if (!plan || run.ended || run.halted) { await this.store(); return; }
     const { start, ready } = nextSteps(plan, run.members);
     for (const id of ready) {
       const member = run.members.find((each) => each.memberId === id)!;
@@ -671,7 +752,7 @@ export class Teams {
         cwd: own.cwd || plan.cwd, ...(own.role ? { role: own.role } : {}), ...(own.allowedTools?.length ? { allowedTools: own.allowedTools } : {}), ...(own.restrict ? { restrict: own.restrict } : {}),
       });
       member.sessionId = session.id;
-      this.drop(run, session.id);
+      if (!this.drop(run, session.id) && run.halted) { run.cut = [...new Set([...(run.cut ?? []), own.id])]; this.cutTurn(session.id); }
     } catch (error) {
       member.step = 'failed';
       member.error = (error instanceof Error ? error.message : String(error)).slice(0, 300);
@@ -746,7 +827,7 @@ export class Teams {
     for (const run of this.runs) {
       if (run.ended || run.reopened) continue;
       const ids = [run.leadSessionId, ...run.members.map((member) => member.sessionId)].filter((id): id is string => !!id);
-      if (!ids.length || this.starting.size || run.members.some((member) => member.step === 'interrupted')) continue;
+      if (!ids.length || this.starting.size || run.members.some((member) => member.step === 'interrupted' || member.step === 'blocked')) continue;
       const waiting = run.members.some((member) => member.step === 'waiting' || member.step === 'ready');
       const gone = ids.every((id) => { const state = this.options.sessionState(id); return state === null || state === 'closed'; });
       if (gone && !(waiting && this.options.sessionState(run.leadSessionId ?? '') !== null)) { this.close(run); changed = true; }

@@ -15,7 +15,7 @@ import { runSessions, runState } from '../state/teams.ts';
 import { AccountMenu, useDefaultAccount } from './Accounts.tsx';
 import { AttachButton, AttachmentStrip } from './Attachments.tsx';
 import { CommandField, type Mentionable } from './CommandField.tsx';
-import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, CommandIcon, KeyIcon, LockOpenIcon, MaximizeIcon, MinimizeIcon, MoreIcon, PencilIcon, PlayIcon, PopOutIcon, PowerIcon, ResetIcon, RestIcon, SearchIcon, StartingIcon, TeamIcon } from './Icons.tsx';
+import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, CommandIcon, KeyIcon, LockOpenIcon, MaximizeIcon, MessageIcon, MinimizeIcon, MoreIcon, PencilIcon, PlayIcon, PopOutIcon, PowerIcon, ResetIcon, RestIcon, SearchIcon, StartingIcon, PipelineIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { PermissionPrompt } from './PermissionPrompt.tsx';
@@ -25,6 +25,7 @@ import { SecretPrompt, SecretsDialog } from './SecretPrompt.tsx';
 import { FeedSearch } from './FeedSearch.tsx';
 import { INTERACTIVE, WindowDragContext } from './useWindowDrag.ts';
 import { SessionHead, useTeamFace } from './SessionFace.tsx';
+import { HaltButton } from './TeamBar.tsx';
 import { useCan } from './useCan.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { useDismiss } from './useDismiss.ts';
@@ -42,6 +43,7 @@ export interface Person {
   part: string;
   agent?: string;
   look?: Look;
+  blocked?: string[];
 }
 
 export function peopleOf(run: TeamRun, team: Team | undefined, agents: readonly LibraryAgent[] = []): Person[] {
@@ -53,7 +55,7 @@ export function peopleOf(run: TeamRun, team: Team | undefined, agents: readonly 
       const frozen = known?.agent ? run.crew?.agents[known.agent] : undefined;
       return {
         id: member.memberId, name: known?.name || member.name || member.memberId, job: agentOf(agents, known?.agent)?.role || frozen?.role || known?.job || '', step: member.step, sessionId: member.sessionId, part: known?.prompt ?? '',
-        ...(known?.agent ? { agent: known.agent } : {}), ...(frozen?.look ? { look: frozen.look } : {}),
+        ...(known?.agent ? { agent: known.agent } : {}), ...(frozen?.look ? { look: frozen.look } : {}), ...(member.blocked ? { blocked: member.blocked } : {}),
       };
     }),
   ];
@@ -73,6 +75,10 @@ export function eventText(post: TeamPost, list: (ids: readonly string[]) => stri
     case 'returned': return words.returned(list(post.members ?? []));
     case 'go': return words.goWith(list(ids), post.text ?? '');
     case 'declined': return words.declined(list(ids), post.text ?? '');
+    case 'blocked': return words.blocked(list(ids));
+    case 'cut': return words.cut(list(ids));
+    case 'halted': return words.halted;
+    case 'continued': return words.continued;
     default: return words.failed(list(ids));
   }
 }
@@ -134,6 +140,7 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
             {run.members.length > 0 && !run.ended && shownState !== 'finished' && <span className="cp-salon__count">{words.done(done, run.members.length)}</span>}
           </p>
         </div>
+        <HaltButton run={run} />
         <MembersMenu run={run} people={people} sessions={sessions} seen={seen} from={sessionId} />
         <GroupMenu
           run={run} team={team} name={name} session={session} onOff={hide} onRename={() => setRenaming(true)} searching={searching} onSearch={() => openSearch(!searching)}
@@ -226,7 +233,7 @@ function GroupMenu({ run, team, name, session, onOff, onRename, searching, onSea
           {popOut && <button type="button" role="menuitem" title={t.common.out.popOutTitle} onClick={pick(popOut)}><PopOutIcon />{t.common.out.popOut}</button>}
           <button type="button" role="menuitem" onClick={pick(onSearch)}><SearchIcon />{searching ? detail.searchClose : detail.search}<kbd className="cp-kbd">{searchKeys}</kbd></button>
           {keys && !run.ended && <button type="button" role="menuitem" title={words.keysTitle} onClick={pick(() => setKeysOpen(true))}><KeyIcon />{detail.keys}</button>}
-          {team && <button type="button" role="menuitem" onClick={pick(() => openTeams(true, team.id))}><TeamIcon />{words.editFlow}</button>}
+          {team && <button type="button" role="menuitem" onClick={pick(() => openTeams(true, team.id))}><PipelineIcon />{words.editFlow}</button>}
           {!run.ended && <button type="button" role="menuitem" title={words.restTitle} onClick={pick(() => { stopTeamRun(run.id); onOff(); })}><RestIcon />{detail.rest}</button>}
           <button type="button" role="menuitem" data-variant="danger" title={words.switchOffTitle} onClick={pick(() => setAsking(true))}><PowerIcon />{detail.switchOff}</button>
         </div>
@@ -300,7 +307,13 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
                   </li>
                 );
               }
-              if (!speaks(post)) return <li key={post.id} className="cp-chat__event" data-kind={post.kind}><span>{eventText(post, list)}<time>{formatClock(post.at)}</time></span></li>;
+              if (!speaks(post)) {
+                return (
+                  <li key={post.id} className="cp-chat__event" data-kind={post.kind}>
+                    <span>{eventText(post, list)}<time>{formatClock(post.at)}</time></span>
+                  </li>
+                );
+              }
               const mine = post.kind === 'user';
               const previous = posts[index - 1];
               const follow = speaks(previous) && previous!.from === post.from && (previous!.kind === 'user') === mine && post.at - previous!.at < FOLLOW_MS;
@@ -349,6 +362,7 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
 
 type Request =
   | { kind: 'go'; id: string; person: Person }
+  | { kind: 'blocked'; id: string; person: Person; own: SessionInfo | undefined }
   | { kind: 'interrupted'; id: string; person: Person }
   | { kind: 'ask'; id: string; person: Person; own: SessionInfo; prompt: SessionInfo['permissions'][number] };
 
@@ -363,14 +377,16 @@ function Requests({ run, people, sessions, from }: { run: TeamRun; people: Perso
       const own = person.sessionId ? sessions[person.sessionId] : undefined;
       return own ? own.permissions.map((prompt) => ({ kind: 'ask' as const, id: prompt.requestId, person, own, prompt })) : [];
     }),
-    ...people.filter((person) => person.step === 'ready').map((person) => ({ kind: 'go' as const, id: `go:${person.id}`, person })),
-    ...(relaunches ? people.filter((person) => person.step === 'interrupted' && person.sessionId).map((person) => ({ kind: 'interrupted' as const, id: `stop:${person.id}`, person })) : []),
+    ...people.filter((person) => person.step === 'blocked').map((person) => ({ kind: 'blocked' as const, id: `blocked:${person.id}`, person, own: person.sessionId ? sessions[person.sessionId] : undefined })),
+    ...(run.halted ? [] : people.filter((person) => person.step === 'ready').map((person) => ({ kind: 'go' as const, id: `go:${person.id}`, person }))),
+    ...(relaunches && !run.halted ? people.filter((person) => person.step === 'interrupted' && person.sessionId).map((person) => ({ kind: 'interrupted' as const, id: `stop:${person.id}`, person })) : []),
   ];
   if (!items.length) return null;
   const index = Math.max(0, items.findIndex((item) => item.id === chosen));
   const item = items[index]!;
   const move = (step: number) => setChosen(items[(index + step + items.length) % items.length]!.id);
   const title = item.kind === 'go' ? words.goTitle(item.person.name)
+    : item.kind === 'blocked' ? words.blockedTitle(item.person.name)
     : item.kind === 'interrupted' ? words.interruptedTitle(item.person.name)
     : item.prompt.secrets ? words.asksKey(item.person.name) : words.asks(item.person.name, !!item.prompt.questions);
   return (
@@ -393,6 +409,14 @@ function Requests({ run, people, sessions, from }: { run: TeamRun; people: Perso
             {item.person.part && <p className="cp-permission__reason cp-salon__go-part">{item.person.part}</p>}
             <div className="cp-permission__actions">
               <button type="button" className="cp-button" data-variant="primary" onClick={() => approveTeamMember(run.id, item.person.id)}><PlayIcon />{words.go(item.person.name)}</button>
+            </div>
+          </div>
+        )}
+        {item.kind === 'blocked' && (
+          <div className="cp-permission cp-salon__go" data-step="blocked" role="group" aria-label={words.blockedTitle(item.person.name)}>
+            {item.person.blocked && <p className="cp-permission__reason">{item.person.blocked.join('\n')}</p>}
+            <div className="cp-permission__actions">
+              <button type="button" className="cp-button" data-variant="primary" disabled={!item.own} onClick={() => { if (item.own) teamTab(run.id, from, item.own.id, run.leadSessionId ?? from); }}><MessageIcon />{words.answer(item.person.name)}</button>
             </div>
           </div>
         )}

@@ -57,6 +57,8 @@ export const showcase = {
       pipelineSpec: 'Spec',
       pipelineDev: 'Dev',
       pipelineTest: 'Test',
+      haltReason: 'Il me faut la clé Jira',
+      haltStop: 'Arrêter',
     },
     slide: (index: number, count: number) => `${index} sur ${count}`,
     goTo: (index: number) => `Aller à l’étape ${index}`,
@@ -76,14 +78,14 @@ export const showcase = {
     reopen: 'Voir les nouveautés',
     tour: 'Revoir la visite',
     releases: {
-      '1.47': {
-        title: 'Tes agents travaillent en équipe',
+      '1.48': {
+        title: 'Tes pipelines savent s’arrêter',
         items: {
-          pipelines: { title: 'Des pipelines d’agents', text: 'Dessine qui fait quoi sur un canvas: chaque agent démarre quand ceux qu’il attend ont fini, et un chef d’orchestre mène le tout.' },
-          agents: { title: 'Ta bibliothèque d’agents', text: 'Crée tes agents une fois (métier, façon de travailler, modèle, skills) et réutilise-les d’un pipeline à l’autre.' },
-          salon: { title: 'Le salon du groupe', text: 'Une conversation de groupe: tu vois les agents se passer le relais, tu réponds à leurs questions une par une et tu tagues qui tu veux.' },
-          automata: { title: 'Lancés par un automate', text: 'Un automate lance un pipeline à heure fixe ou par webhook, et plusieurs lancements peuvent tourner en même temps.' },
-          pages: { title: 'Des pages plus nettes', text: 'Pipelines, Agents et Automates partagent la même mise en page, centrée, et les dashboards gagnent de la place.' },
+          blocked: { title: 'Bloqué n’est pas fini', text: 'Un agent qui t’attend ou dont le tour est coupé reste bloqué: la suite l’attend, et le salon te dit pourquoi.' },
+          stop: { title: 'Arrêter et Reprendre', text: 'Un bouton, ou Échap dans le salon, coupe tous les tours et fige le lancement jusqu’à ce que tu le reprennes.' },
+          account: { title: 'Un compte par pipeline', text: 'Choisis le compte Claude d’un pipeline, ou un autre au lancement: tous ses agents tournent dessus.' },
+          office: { title: 'Le chef dans l’Open Space', text: 'Plus de salle à part: le chef s’assoit au bureau avec la tête de ses agents sur son étiquette.' },
+          launch: { title: 'Lancé, ouvert', text: 'Lancer un pipeline te ramène au bureau et ouvre sa conversation.' },
         },
       },
     },
