@@ -52,7 +52,7 @@ export const common = {
     cancel: 'Annuler',
     sessions: (count: number) => (count === 1 ? '1 session' : `${count} sessions`),
     fallback: 'Passer sur un autre compte à la limite',
-    fallbackHint: 'Quand un compte arrive à sa limite d’usage, les nouvelles sessions et celles qu’elle a arrêtées continuent sur un autre compte connecté.',
+    fallbackHint: 'Quand un compte arrive à sa limite d’usage, les nouvelles sessions et celles qu’elle a arrêtées continuent sur un autre abonnement connecté, jamais sur un compte à clé API.',
     automata: 'Compte des automates',
     automataHint: 'Le compte de leurs runs, sauf pour un automate qui a choisi le sien.',
     automataDefault: 'Le compte par défaut',

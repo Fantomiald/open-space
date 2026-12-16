@@ -238,11 +238,11 @@ function ApiAccountForm({ account, onDone }: { account?: AccountInfo; onDone: ()
     setModels(PRESETS[next].models);
   };
   const api = parseAccountApi({ provider, url, region, models, budget });
-  const ready = !('error' in api) && (account ? true : !!name.trim() && !!key.trim());
+  const ready = !('error' in api) && (account ? true : !!key.trim());
   const submit = () => {
     if (!ready || 'error' in api) return;
     if (account) store().updateApiAccount(account.id, api as AccountApi, key.trim());
-    else store().addApiAccount(name.trim(), api as AccountApi, key.trim());
+    else store().addApiAccount(name.trim() || words.providers[provider], api as AccountApi, key.trim());
     onDone();
   };
   return (
