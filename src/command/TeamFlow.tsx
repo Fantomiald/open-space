@@ -5,7 +5,7 @@ import { LEAD, type TeamInput, type TeamMember } from '../../shared/teams.ts';
 import { NO_RESTRICT, type TriggerRestrict } from '../../shared/triggers.ts';
 import { runsClaude } from '../../shared/api-accounts.ts';
 import { MAIN_ACCOUNT } from '../../shared/protocol.ts';
-import { accountName, keyModels } from './Accounts.tsx';
+import { AccountMenu, keyModels } from './Accounts.tsx';
 import { LinesField } from './AutomataDialog.tsx';
 import { t } from '../i18n/index.ts';
 import { models } from '../state/labels.ts';
@@ -190,10 +190,7 @@ function AccountSelect({ value, onChange }: { value?: string; onChange: (account
   return (
     <div className="cp-flow__field">
       <span>{words.runsOn}</span>
-      <select value={value ?? ''} aria-label={words.runsOn} onChange={(e) => onChange(e.target.value || undefined)}>
-        <option value="">{words.runsOnPipeline}</option>
-        {accounts.map((account) => <option key={account.id} value={account.id || 'main'}>{accountName(account)}</option>)}
-      </select>
+      <AccountMenu field value={value ?? ''} inherit={words.runsOnPipeline} heading={words.runsOn} label={(name) => `${words.runsOn}: ${name}`} onChange={(account) => onChange(account || undefined)} />
     </div>
   );
 }
