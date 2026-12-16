@@ -18,7 +18,7 @@ import { Feed } from './Feed.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
 import {
   AutomatonIcon, BrandIcon, ChevronDownIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PauseIcon, PhoneIcon, PlanIcon, PlayIcon, SkillOffIcon,
-  ItsMeIcon, PluginOffIcon, PlusIcon, PowerIcon, RefreshIcon, RemoveIcon, RulesIcon, ServerOffIcon, SparklesIcon, StopIcon, TagIcon, TeamIcon, TimerIcon, TuneIcon, WebhookIcon, WorkflowIcon,
+  ItsMeIcon, PluginOffIcon, PlusIcon, PowerIcon, RefreshIcon, RemoveIcon, RulesIcon, ServerOffIcon, SparklesIcon, StopIcon, TagIcon, PipelineIcon, TimerIcon, TuneIcon, WebhookIcon, WorkflowIcon,
 } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { PageHead } from './PageHead.tsx';
@@ -272,7 +272,7 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
               <input value={draft.name} maxLength={60} placeholder={fields.namePlaceholder} aria-label={fields.name} onChange={(e) => change({ name: e.target.value })} />
             </Row>
             {(pipelines.length > 0 || !!draft.team) && (
-              <Row id="trigger-launches" icon={<TeamIcon />} title={fields.launches} hint={fields.launchesHint}>
+              <Row id="trigger-launches" icon={<PipelineIcon />} title={fields.launches} hint={fields.launchesHint}>
                 <select value={draft.team} aria-label={fields.launches} onChange={(e) => change({ team: e.target.value, ...(e.target.value || draft.cwd ? {} : { cwd: defaults.defaultFolder || roots[0] || '' }) })}>
                   <option value="">{fields.aSession}</option>
                   {draft.team && !pipelines.some((team) => team.id === draft.team) && <option value={draft.team}>{t.automata.triggers.errors.team}</option>}

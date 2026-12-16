@@ -602,20 +602,20 @@ describe('the Claude accounts over MCP', () => {
       launchTeam: async (id) => { launched.push(id); return { error: 'none' }; },
     };
     for (const caller of [{ session: 's6' }, { session: 's5' }] as Caller[]) {
-      for (const [name, args] of [['create_team', { name: 'X', lead: { name: 'A' }, members: [] }], ['update_team', { id: team.id, name: 'Y' }], ['launch_team', { id: team.id, task: 'go' }], ['create_agent', { name: 'Domo' }]] as const) {
-        if (name === 'launch_team' && 'session' in caller && caller.session === 's5') continue;
+      for (const [name, args] of [['create_pipeline', { name: 'X', lead: { name: 'A' }, members: [] }], ['update_pipeline', { id: team.id, name: 'Y' }], ['launch_pipeline', { id: team.id, task: 'go' }], ['create_agent', { name: 'Domo' }]] as const) {
+        if (name === 'launch_pipeline' && 'session' in caller && caller.session === 's5') continue;
         const refused = await tool(teamsApi, name, args, caller);
         assert.equal(refused.isError, true, `${name} from ${JSON.stringify(caller)}`);
         assert.equal(refused.text, st.teams.mcp.notFromTeam);
       }
     }
     assert.deepEqual([saved, launched, sessions], [[], [], []]);
-    await tool(teamsApi, 'launch_team', { id: team.id, task: 'go' }, { session: 's5' } as Caller);
+    await tool(teamsApi, 'launch_pipeline', { id: team.id, task: 'go' }, { session: 's5' } as Caller);
     assert.deepEqual(launched, [team.id], 'an automaton run may launch a mission');
-    assert.equal((await tool(teamsApi, 'update_team', { id: team.id, permissionMode: 'acceptEdits' })).text, st.teams.mcp.locked);
-    assert.equal((await tool(teamsApi, 'update_team', { id: team.id, cwd: '/work/other' })).text, st.teams.mcp.locked);
-    assert.equal((await tool(teamsApi, 'update_team', { id: team.id, cwd: '/work/app', name: 'Y' })).isError, false);
-    assert.equal((await tool(teamsApi, 'update_team', { id: team.id, permissionMode: 'acceptEdits' }, EXTERNAL)).isError, false);
+    assert.equal((await tool(teamsApi, 'update_pipeline', { id: team.id, permissionMode: 'acceptEdits' })).text, st.teams.mcp.locked);
+    assert.equal((await tool(teamsApi, 'update_pipeline', { id: team.id, cwd: '/work/other' })).text, st.teams.mcp.locked);
+    assert.equal((await tool(teamsApi, 'update_pipeline', { id: team.id, cwd: '/work/app', name: 'Y' })).isError, false);
+    assert.equal((await tool(teamsApi, 'update_pipeline', { id: team.id, permissionMode: 'acceptEdits' }, EXTERNAL)).isError, false);
   });
 
   it('keeps the ids of the agents an update names again, so a running group still knows them', async () => {
@@ -624,7 +624,7 @@ describe('the Claude accounts over MCP', () => {
     const team = { id: 'abcdefgh12', createdAt: 1, name: 'App', note: '', cwd: '/work/app', permissionMode: 'auto' as const, lead: { name: 'Nora', prompt: '', model: '', effort: '' as const }, members: [member('m1', 'Ana'), member('m2', 'Bo'), member('m3', 'Cy', ['m2'])] };
     const saved: Record<string, unknown>[] = [];
     const teamsApi: OpenSpaceApi = { ...api, teams: () => [team], saveTeam: async (_id, raw) => { saved.push(raw); return { team }; } };
-    await tool(teamsApi, 'update_team', { id: team.id, members: [{ name: 'bo' }, { name: 'Cy', after: ['Bo'] }, { name: 'Dee' }] }, EXTERNAL);
+    await tool(teamsApi, 'update_pipeline', { id: team.id, members: [{ name: 'bo' }, { name: 'Cy', after: ['Bo'] }, { name: 'Dee' }] }, EXTERNAL);
     const members = saved[0]!.members as { id: string; after: string[] }[];
     assert.deepEqual(members.map((each) => [each.id, each.after]), [['m2', []], ['m3', ['m2']], ['m1', []]]);
   });
@@ -638,6 +638,6 @@ describe('the Claude accounts over MCP', () => {
   it('tells a session of a closed group that its words were not passed on', async () => {
     const { api } = fakeApi();
     const ended: OpenSpaceApi = { ...api, teamOf: () => ({ run: { id: 'abcdefgh34' } as TeamRun, member: 'm1' }), teamSay: async () => ({ error: 'ended' as const }) };
-    assert.equal((await tool(ended, 'team_say', { text: 'hello' })).text, st.teams.mcp.ended);
+    assert.equal((await tool(ended, 'pipeline_say', { text: 'hello' })).text, st.teams.mcp.ended);
   });
 });

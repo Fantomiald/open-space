@@ -16,7 +16,7 @@ import { useTeamFace } from './SessionFace.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
 import { Row } from './PrefsRow.tsx';
 import { TeamFlow } from './TeamFlow.tsx';
-import { CheckIcon, FolderIcon, MessageIcon, SendIcon, PlayIcon, PlusIcon, RemoveIcon, ResetIcon, SparklesIcon, StartingIcon, StopIcon, TagIcon, TeamIcon, TuneIcon, TypeIcon } from './Icons.tsx';
+import { CheckIcon, FolderIcon, MessageIcon, SendIcon, PlayIcon, PlusIcon, RemoveIcon, ResetIcon, SparklesIcon, StartingIcon, StopIcon, TagIcon, PipelineIcon, TuneIcon, TypeIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { PageHead } from './PageHead.tsx';
 import { SaveNote } from './SaveNote.tsx';
@@ -120,7 +120,7 @@ function Teams({ page = false }: { page?: boolean }) {
               <nav className="cp-prefs__menu" aria-label={words.title}>
                 {state.teams.map((each) => (
                   <button key={each.id} type="button" aria-current={shown === each.id ? 'page' : undefined} onClick={() => setShown(each.id)}>
-                    <TeamIcon /><span>{each.name}</span><TeamDot team={each} />
+                    <PipelineIcon /><span>{each.name}</span><TeamDot team={each} />
                   </button>
                 ))}
               </nav>
@@ -208,7 +208,7 @@ function TeamBoard({ shown, onPick, head }: { shown: Shown; onPick: (id: Shown) 
       {head}
       {state.teams.length === 0 ? (
         <div className="cp-autoboard__empty">
-          <span className="cp-autoboard__empty-icon"><TeamIcon /></span>
+          <span className="cp-autoboard__empty-icon"><PipelineIcon /></span>
           <h3>{words.none}</h3>
           <p>{words.noneIntro}</p>
           {manages && <button type="button" className="cp-button" data-variant="primary" onClick={() => onPick('new')}><PlusIcon />{words.add}</button>}
@@ -303,7 +303,7 @@ function TeamDetail({ team, close, onDescribed, onAgent }: { team: Team | null; 
 
   return (
     <>
-      <PageHead picture={<TeamIcon />} title={draft.name.trim() || words.newTeam} intro={draft.note || (team ? words.agentsCount(draft.members.length) : words.newTeam)} close={close}>
+      <PageHead picture={<PipelineIcon />} title={draft.name.trim() || words.newTeam} intro={draft.note || (team ? words.agentsCount(draft.members.length) : words.newTeam)} close={close}>
         {team && manages && (
           <>
             <SaveNote status={status} />
