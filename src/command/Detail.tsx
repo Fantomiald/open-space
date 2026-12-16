@@ -37,7 +37,7 @@ import { PagesView } from './PagesView.tsx';
 import { QuestionPrompt } from './QuestionPrompt.tsx';
 import { useShortcutText } from './useShortcut.ts';
 import { SecretPrompt, SecretsDialog } from './SecretPrompt.tsx';
-import { StateBadge } from './StateBadge.tsx';
+import { ProviderChip, StateBadge } from './StateBadge.tsx';
 import { Submenu } from './Submenu.tsx';
 import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { SwitchOffDialog } from './SwitchOffDialog.tsx';
@@ -274,6 +274,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
           )}
           {projectChip && <span className="cp-detail__project" title={projectOf(session)}><FolderIcon />{projectChip}</span>}
           <StateBadge session={session} kind={attentionKind(session, seen)} />
+          <ProviderChip session={session} />
           <div className="cp-detail__controls">
             {/* on, Remote Control stays in sight with its state; off, it waits in the menu */}
             {remotes && session.remote && <RemoteButton session={session} />}

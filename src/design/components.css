@@ -1700,6 +1700,11 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-status__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 /* a message of Codex or Gemini, in a session that runs on it while Claude is at its limit */
 .cp-feed__provider { margin-inline-start: var(--space-2); vertical-align: middle; }
+/* the terminal-style thread hides the speaker (font-size 0): the agent's name stays readable */
+.cp-feed__who .cp-feed__provider { font-size: 0.6875rem; letter-spacing: normal; text-transform: none; }
+.cp-provider { flex: none; }
+.cp-provider[data-provider='codex'] { box-shadow: inset 0 0 0 var(--border-width) var(--color-text); }
+.cp-provider[data-provider='gemini'] { box-shadow: inset 0 0 0 var(--border-width) var(--color-accent); }
 .cp-status__git { flex: 1 1 0; min-width: 3rem; display: inline-flex; align-items: center; gap: var(--space-1); color: var(--color-text-muted); }
 .cp-status__git .cp-icon { flex: none; width: 0.75rem; height: 0.75rem; }
 .cp-status__git-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-xs); font-weight: var(--weight-regular); }
