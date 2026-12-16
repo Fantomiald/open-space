@@ -13,6 +13,7 @@ import { Row } from './PrefsRow.tsx';
 import { Ring } from './QuotaMeter.tsx';
 import { Switch } from './Switch.tsx';
 import { useDismiss } from './useDismiss.ts';
+import { useMenuBelow } from './useMenuBelow.ts';
 
 export const accountName = (account: Pick<AccountInfo, 'name'>) => account.name || t.common.accounts.main;
 
@@ -72,8 +73,10 @@ export function AccountMenu({ value, onChange, compact = false, field = false, i
   const accounts = useSessions((s) => s.accounts);
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(open, box, close);
+  useMenuBelow(open && field, box, menu);
   if (accounts.length < 2) return null;
   const inherited = inherit !== undefined && value === '';
   const current = inherited ? null : accounts.find((account) => account.id === (inherit === undefined ? value : idOf(value))) ?? accounts[0]!;
@@ -89,7 +92,7 @@ export function AccountMenu({ value, onChange, compact = false, field = false, i
         <ChevronDownIcon />
       </button>
       {open && (
-        <div className="cp-account__menu" role="menu" aria-label={heading}>
+        <div className="cp-account__menu" role="menu" aria-label={heading} ref={menu} popover={field ? 'manual' : undefined}>
           <p className="cp-account__heading">{heading}</p>
           {inherit !== undefined && (
             <button type="button" role="menuitemradio" aria-checked={inherited} className="cp-account__item" onClick={() => { onChange(''); setOpen(false); }}>
