@@ -213,7 +213,7 @@ export type AttentionKind = 'permission' | 'question' | 'finished' | 'error';
 export interface FolderCode { hooks: string[]; mcpServers: string[]; settings: string[]; instructions: boolean }
 
 /** What the user chose when Claude hit its usage limit ('away') or when it came back ('back'). */
-export type LimitChoice = WorkerCli | 'claude' | 'wait' | 'stay';
+export type LimitChoice = WorkerCli | 'claude' | 'wait' | 'stay' | `account:${string}`;
 
 /**
  * One question for every session the same usage limit stopped (server/limit-question.ts): go on with another agent or

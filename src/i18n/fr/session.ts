@@ -457,6 +457,8 @@ export const session = {
     limitBackYes: 'Revenir sur Claude',
     limitStay: 'Rester',
     limitSignIn: (command: string) => `Pas connecté : lance ${command}`,
+    limitKey: (name: string) => `${name} (payé à l’usage)`,
+    limitKeyTitle: 'Claude Code continue sur ce compte à clé d’API, la conversation gardée telle quelle ; chaque message est facturé',
     title: 'État',
     resize: 'Tirer pour agrandir, double-clic pour revenir à la taille de départ',
     waiting: 'À toi',

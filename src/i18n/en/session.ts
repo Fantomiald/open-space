@@ -442,6 +442,8 @@ export const session: Dictionary['session'] = {
     limitBackYes: 'Back to Claude',
     limitStay: 'Stay',
     limitSignIn: (command: string) => `Not signed in: run ${command}`,
+    limitKey: (name: string) => `${name} (pay per use)`,
+    limitKeyTitle: 'Claude Code goes on on this API-key account, the conversation kept as is; every message is billed',
     title: 'Status',
     resize: 'Drag to resize, double-click to go back to the starting size',
     waiting: 'For you',

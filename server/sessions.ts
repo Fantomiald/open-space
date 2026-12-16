@@ -26,7 +26,7 @@ import type { AsideRunner } from './aside.ts';
 import type { Tagger } from './auto-tag.ts';
 import { acpIdentityPrompt, type CatalogProbe, type LaunchOptions, type ProcessFactory, type ProcessHandle, type ProcessHandlers } from './claude-process.ts';
 import type { Provider } from './handoff.ts';
-import { LimitQuestions } from './limit-question.ts';
+import { choiceAccount, LimitQuestions } from './limit-question.ts';
 import type { AcpLaunch } from './workers/acp-session.ts';
 import { desktopArchived, desktopSourceBranch } from './claude-desktop.ts';
 import type { Config } from './config.ts';
@@ -292,11 +292,11 @@ export class SessionManager {
    */
   private offerAgents(id: string) {
     const info = this.session(id).snapshot();
-    if (info.untrusted || info.provider || info.trigger || info.team || !this.deps.spawnAcpProcess) return;
-    const ready = this.deps.agentsReady?.() ?? [];
-    if (!ready.length) return;
+    if (info.provider || info.trigger || info.team) return;
+    const ready = info.untrusted || !this.deps.spawnAcpProcess ? [] : this.deps.agentsReady?.() ?? [];
+    if (!ready.length && !this.keyAccounts().length) return;
     const account = this.accountOf(id);
-    if (this.deps.providerFallback?.()) {
+    if (this.deps.providerFallback?.() && ready.length) {
       const to = (this.deps.providerFallbackOrder?.() ?? WORKER_CLIS).find((cli) => ready.includes(cli));
       if (to) this.switchProvider(id, to, 'limit');
       return;
@@ -304,6 +304,8 @@ export class SessionManager {
     const answered = this.limitQuestions.answered(account, 'away');
     if (answered) {
       if (isWorkerCli(answered.answer) && ready.includes(answered.answer)) this.switchProvider(id, answered.answer, 'limit');
+      const onKey = choiceAccount(answered.answer);
+      if (onKey !== null) this.goOnAccount(id, onKey);
       return;
     }
     this.limitQuestions.add(account, 'away', id, info.pausedUntil ?? null);
@@ -314,13 +316,29 @@ export class SessionManager {
   limitAnswer(questionId: string, choice: LimitChoice): boolean {
     const question = this.limitQuestions.answer(questionId, choice);
     if (!question) return false;
+    const onKey = choiceAccount(choice);
+    if (onKey !== null && !this.keyAccounts().includes(onKey)) return false;
     for (const id of question.sessions.filter((each) => this.sessions.has(each))) {
-      if (question.direction === 'away' && isWorkerCli(choice)) this.switchProvider(id, choice, 'limit');
+      if (question.direction === 'away' && onKey !== null) this.goOnAccount(id, onKey);
+      else if (question.direction === 'away' && isWorkerCli(choice)) this.switchProvider(id, choice, 'limit');
       else if (question.direction === 'back' && choice === 'claude') this.switchProvider(id, 'claude', 'limit');
       else if (question.direction === 'back' && choice === 'stay') this.session(id).stayOnProvider();
     }
     this.limitQuestionsChanged();
     return true;
+  }
+
+  /** The signed-in accounts on an API key (OpenRouter, DeepSeek…): offered at the limit, paid per use. */
+  private keyAccounts(): string[] {
+    return (this.deps.accounts?.ids() ?? []).filter((id) => this.deps.accounts?.onKey?.(id) && this.deps.accounts.signedIn(id));
+  }
+
+  /** A paused session goes on now on an API-key account, its conversation kept (Claude Code with --resume). */
+  private goOnAccount(id: string, account: string) {
+    const session = this.session(id);
+    const current = this.accountOf(id);
+    session.setAccount(account || undefined);
+    if (!session.resumeElsewhere(st.sessions.stopped.fallback(this.deps.accounts?.nameOf(account) ?? ''))) session.setAccount(current || undefined);
   }
 
   /** The questions the usage limit asks now (hello, limitQuestions). */

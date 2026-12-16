@@ -1,9 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { isWorkerCli, type LimitChoice, type LimitQuestion } from '../shared/protocol.ts';
+import { ACCOUNT_ID, isWorkerCli, type LimitChoice, type LimitQuestion } from '../shared/protocol.ts';
 import { asArray, asNumber, asString, isJson } from './json.ts';
 
 const CHOICES: readonly string[] = ['claude', 'wait', 'stay'];
-export const isLimitChoice = (value: unknown): value is LimitChoice => isWorkerCli(value) || CHOICES.includes(value as string);
+export const isLimitChoice = (value: unknown): value is LimitChoice =>
+  isWorkerCli(value) || CHOICES.includes(value as string) || (typeof value === 'string' && value.startsWith('account:') && ACCOUNT_ID.test(value.slice('account:'.length)));
+
+/** The API-key account a choice names ('account:<id>'), or null. */
+export const choiceAccount = (choice: LimitChoice | undefined): string | null => (choice?.startsWith('account:') ? choice.slice('account:'.length) : null);
 
 /**
  * The questions the usage limit asks, one per account and direction: the sessions it stopped join the open one, and

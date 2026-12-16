@@ -14,10 +14,12 @@ const SIGN_IN: Record<WorkerCli, string> = { codex: 'codex login', gemini: 'agy 
 export function LimitQuestionCard({ line }: { line: LimitQuestionLine }) {
   const send = useSessions((s) => s.send);
   const workerStatus = useSessions((s) => s.workerStatus);
+  const accounts = useSessions((s) => s.accounts);
   const words = t.session.status;
   const { question, sessions } = line;
   const answer = (choice: LimitChoice) => send({ t: 'limitAnswer', questionId: question.id, choice });
   const found = WORKER_CLIS.filter((cli) => workerStatus[cli]);
+  const onKey = accounts.filter((account) => account.api && account.loggedIn);
   return (
     <li className="cp-status__limit" data-kind="waiting">
       <p className="cp-status__label">
@@ -34,6 +36,11 @@ export function LimitQuestionCard({ line }: { line: LimitQuestionLine }) {
                 onClick={() => answer(cli)}
               >
                 {PROVIDER_NAMES[cli]}
+              </button>
+            ))}
+            {onKey.map((account) => (
+              <button key={account.id} type="button" className="cp-button" data-size="small" title={words.limitKeyTitle} onClick={() => answer(`account:${account.id}`)}>
+                {words.limitKey(account.name)}
               </button>
             ))}
             <button type="button" className="cp-button" data-size="small" onClick={() => answer('wait')}>

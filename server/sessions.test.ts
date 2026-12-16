@@ -2951,6 +2951,27 @@ describe('Claude’s usage limit and the other agents', () => {
     await manager.shutdown();
   });
 
+  it('an API-key account (OpenRouter) is offered too: chosen, the session goes on on it in Claude Code, its conversation kept', async () => {
+    const keyAccounts: SessionManagerDeps['accounts'] = {
+      env: (id): Record<string, string> => (id === 'router' ? { ANTHROPIC_BASE_URL: 'https://openrouter.ai/api' } : {}), has: (id) => id === '' || id === 'router', nameOf: (id) => (id === 'router' ? 'OpenRouter' : 'main'),
+      ids: () => ['router'], signedIn: () => true, onKey: (id) => id === 'router',
+    };
+    const { agents, deps } = agentDeps({ agentsReady: () => [], accounts: keyAccounts });
+    const { manager, processes, messages, find } = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('rate-limit-hit');
+    const [question] = questionsOf(messages);
+    assert.ok(question, 'asked although no agent is ready');
+    assert.equal(manager.limitAnswer(question.id, 'account:router'), true);
+    await until(() => processes.length === 2);
+    assert.equal(find(id).account, 'router');
+    assert.equal(processes[1].launch.resume, true);
+    assert.equal(processes[1].launch.env?.ANTHROPIC_BASE_URL, 'https://openrouter.ai/api');
+    assert.equal(agents.length, 0);
+    await manager.shutdown();
+  });
+
   it('wait keeps the sessions paused', async () => {
     const { agents, deps } = agentDeps();
     const { manager, processes, messages, find } = setup({}, undefined, () => NOW, undefined, undefined, deps);
