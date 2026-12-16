@@ -20,14 +20,17 @@ export interface AgentSpec {
   modes: Record<WorkerKind, readonly string[]>;
   /** a session running on it, by the session's permission mode */
   sessionModes: Record<PermissionMode, readonly string[]>;
+  /** its modes that leave the folder's sandbox or skip the permission prompts: never asked for */
+  never: readonly string[];
 }
 
 const plainAcp = (file: string, _tools: LaunchTools, env: NodeJS.ProcessEnv): AgentLaunch => ({ file, args: ['acp'], env });
 
 /**
- * codex-acp 2.16.1 (read-only, workspace-write, agent, agent-full-access) and agy 1.5.30 (default, accept-edits, auto, plan)
- * as relevé; Kimi Code from its ACP reference (default, auto, yolo, plan), not relevé: its default asks for anything that
- * changes files, which Open Space puts to the user.
+ * As relevé on 2026-12-16: codex-acp 2.16.1 (read-only, workspace-write, agent, agent-full-access), agy 1.5.30 (default,
+ * accept-edits, auto, plan), kimi 2.10.1 (default: manual approvals; plan: no tool runs; auto: unattended, sensitive
+ * operations included; yolo: routine operations approved). Kimi has no folder sandbox: its default, whose requests Open
+ * Space puts to the user, serves every mode but plan.
  */
 export const AGENTS: Record<WorkerCli, AgentSpec> = {
   codex: {
@@ -37,6 +40,7 @@ export const AGENTS: Record<WorkerCli, AgentSpec> = {
     launch: (file, tools, env) => (tools.node && tools.codexScript ? { file: tools.node, args: [tools.codexScript], env: { ...env, CODEX_PATH: file } } : null),
     modes: { review: ['read-only'], task: ['workspace-write'] },
     sessionModes: { auto: ['workspace-write'], acceptEdits: ['workspace-write'], manual: ['read-only'], plan: ['read-only'] },
+    never: ['agent-full-access'],
   },
   gemini: {
     cli: 'gemini',
@@ -45,13 +49,15 @@ export const AGENTS: Record<WorkerCli, AgentSpec> = {
     launch: plainAcp,
     modes: { review: ['plan'], task: ['accept-edits'] },
     sessionModes: { auto: ['auto'], acceptEdits: ['accept-edits'], manual: ['default'], plan: ['plan'] },
+    never: [],
   },
   kimi: {
     cli: 'kimi',
     login: PROVIDERS.kimi.signIn,
     binary: { name: 'kimi', windows: ['kimi.exe', 'kimi.cmd'], homeFolders: ['.local/bin', '.kimi-code/bin'] },
     launch: plainAcp,
-    modes: { review: ['plan', 'default'], task: ['default'] },
-    sessionModes: { auto: ['auto', 'default'], acceptEdits: ['default'], manual: ['default'], plan: ['plan', 'default'] },
+    modes: { review: ['plan'], task: ['default'] },
+    sessionModes: { auto: ['default'], acceptEdits: ['default'], manual: ['default'], plan: ['plan'] },
+    never: ['auto', 'yolo'],
   },
 };

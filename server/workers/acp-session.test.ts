@@ -9,7 +9,7 @@ import { type AcpTransport, pickMode } from './acp.ts';
 import { AGENTS } from './agents.ts';
 
 const CLIENT = { name: 'Open Space', version: 'test' };
-const LAUNCHES = { codex: { file: 'unused', args: [], env: {} }, gemini: { file: 'unused', args: [], env: {} } };
+const LAUNCHES = { codex: { file: 'unused', args: [], env: {} }, gemini: { file: 'unused', args: [], env: {} }, kimi: { file: 'unused', args: [], env: {} } };
 
 const baseLaunch = (extra: Partial<AcpLaunch> = {}): AcpLaunch => ({
   cwd: '/work/lab1', sessionId: 'claude-conversation', resume: false, model: '', permissionMode: 'acceptEdits', name: 'Ada',
@@ -205,6 +205,23 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     assert.equal(run.handle.alive, true, 'the agent stays: the limit is not a crash');
   });
 
+  it('Kimi in auto mode runs in its default mode, that asks, never its unattended auto', async () => {
+    const run = start('acp-kimi-no-subscription.jsonl', { provider: 'kimi', permissionMode: 'auto' });
+    run.handle.send('Create a file named first.txt containing ok, with a shell command (echo ok > first.txt).');
+    await run.until(() => run.results().length === 1);
+    const mode = run.sent.find((message) => message.method === 'session/set_config_option')?.params as Json;
+    assert.equal(mode.value, 'default');
+  });
+
+  it('Kimi without the subscription ends the turn with its words, not as a limit', async () => {
+    const run = start('acp-kimi-no-subscription.jsonl', { provider: 'kimi', permissionMode: 'manual' });
+    run.handle.send('Create a file named first.txt containing ok, with a shell command (echo ok > first.txt).');
+    await run.until(() => run.results().length === 1);
+    assert.equal(run.results()[0].is_error, true);
+    assert.notEqual(run.results()[0].limit, true);
+    assert.match(String(run.results()[0].result), /subscription does not have access to Kimi Code/);
+  });
+
   it('a quota said only in words (no -32003) is a limit too', () => {
     assert.equal(isQuotaError(new Error('RESOURCE_EXHAUSTED: Quota exceeded for model')), true);
     assert.equal(isQuotaError(new Error('429 Too Many Requests')), true);
@@ -218,8 +235,12 @@ describe('a session on an ACP agent (AcpProcess)', () => {
 
   it('modes never leave the sandbox nor skip the permission prompts', () => {
     for (const agent of Object.values(AGENTS)) {
-      for (const mode of [...Object.values(agent.sessionModes), ...Object.values(agent.modes)].flat()) assert.doesNotMatch(mode, /full|yolo|bypass/i);
+      for (const mode of [...Object.values(agent.sessionModes), ...Object.values(agent.modes)].flat()) {
+        assert.doesNotMatch(mode, /full|yolo|bypass/i);
+        assert.ok(!agent.never.includes(mode), `${agent.cli} never runs in ${mode}`);
+      }
     }
+    assert.deepEqual(AGENTS.kimi.sessionModes, { auto: ['default'], acceptEdits: ['default'], manual: ['default'], plan: ['plan'] });
     assert.deepEqual(AGENTS.codex.sessionModes, { auto: ['workspace-write'], acceptEdits: ['workspace-write'], manual: ['read-only'], plan: ['read-only'] });
     assert.deepEqual(AGENTS.gemini.sessionModes, { auto: ['auto'], acceptEdits: ['accept-edits'], manual: ['default'], plan: ['plan'] });
   });
