@@ -4,7 +4,7 @@
 // machine for the water cooler, a light box for the whiteboard, and a ramen stall for the coffee counter.
 import { TOKYO_PALETTE as T } from '../../design/theme-tokyo.ts';
 import type { PieceKind } from '../../../shared/room-layout.ts';
-import { paintLaptop, standing, writeOnBoard, type Design, type Painter, joinTableRun, paintTableRun, placeOf, type TableLook } from '../pixel-furniture.ts';
+import { paintLaptop, standing, writeOnBoard, type Design, type Painter } from '../pixel-furniture.ts';
 import { tones } from '../pixel-art.ts';
 import { glyphRows } from '../wall-art.ts';
 
@@ -58,23 +58,7 @@ function paintLightBox(p: Painter) {
   p.onFront(0.34, 0.18, 3.82, 15, 43, T.board);
 }
 
-const TABLE: TableLook = { leg: T.lacquer, top: T.lacquer };
-
 export const TOKYO_FURNITURE: Partial<Record<PieceKind, Design>> = {
-  // black lacquer on two side panels and a drawer, a neon tube under the front edge; a dark laptop, a cup of noodles, a can
-  meetingTable: { height: 22, paint(p, piece) {
-    paintTableRun(p, piece, TABLE);
-    const x = placeOf(piece);
-    p.box(x + 0.25, 0.2, 0.7, 0.4, 11, 1, T.laptop);
-    p.box(x + 0.25, 0.55, 0.7, 0.06, 12, 5, T.laptop);
-    p.onFront(0.61, x + 0.56, x + 0.64, 14, 15, T.laptopLogo);
-    p.box(x + 1.2, 0.32, 0.2, 0.2, 11, 3, T.cupNoodle);
-    p.onFront(0.52, x + 1.2, x + 1.4, 12, 13, T.cupBand);
-    p.box(x - 0.35, 0.25, 0.11, 0.11, 11, 3, T.can[Math.round(piece.x) % T.can.length]);
-  }, fine(p, piece) {
-    joinTableRun(p, piece, TABLE);
-    p.onFront(piece.depth, 0, piece.width, 9, 10, N.pink.colour);
-  } },
   desk: { height: 22, paint(p, piece) {
     const neon = deskNeon(piece.x);
     for (const x of [0.05, 1.83]) p.box(x, 0.1, 0.12, 0.8, 0, 9, T.lacquer);

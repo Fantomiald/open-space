@@ -7,10 +7,10 @@ import { MODIFIER } from '../lib/platform.ts';
 import { HAT_ROWS, chibiHead, chibiSprite } from '../room/chibi.ts';
 import { robotHead, robotLook } from '../room/robot.ts';
 import type { Gesture, Posture } from '../room/sprites.ts';
-import { CheckIcon, ClockIcon, GlobeIcon, LockIcon, ModsIcon, PinIcon, PopOutIcon, SendIcon, SparklesIcon, WebhookIcon } from './Icons.tsx';
+import { AlertIcon, CheckIcon, ClockIcon, GlobeIcon, LockIcon, ModsIcon, PauseIcon, PinIcon, PopOutIcon, SendIcon, SparklesIcon, WebhookIcon } from './Icons.tsx';
 
 /** The drawings of the tour and of the news: one per feature, made of the room's own characters and of Open Space's windows. */
-export type Art = 'room' | 'parallel' | 'automata' | 'mods' | 'browser' | 'layout' | 'pipeline';
+export type Art = 'room' | 'parallel' | 'automata' | 'mods' | 'browser' | 'layout' | 'pipeline' | 'halt';
 
 /** The same strangers on every drawing (a seeded draw), beside the user when their look is known. */
 function seeded(seed: number) {
@@ -211,6 +211,33 @@ function Pipeline({ look }: { look: Look }) {
   );
 }
 
+function Halt({ look }: { look: Look }) {
+  const words = t.showcase.tour.art;
+  return (
+    <div className="cp-art__halt">
+      <Figure look={look} gesture="typing" />
+      <div className="cp-art__run">
+        <div className="cp-art__node" data-state="done">
+          <img src={chibiHead(STRANGERS[1])} alt="" width={22} height={22} />
+          <b>{words.pipelineSpec}</b>
+          <Sign state="done" />
+        </div>
+        <div className="cp-art__node" data-state="blocked">
+          <img src={chibiHead(STRANGERS[0])} alt="" width={22} height={22} />
+          <span><b>{words.pipelineDev}</b><small>{words.haltReason}</small></span>
+          <span className="cp-art__sign" data-state="blocked"><AlertIcon /></span>
+        </div>
+        <div className="cp-art__node" data-state="locked">
+          <img src={chibiHead(STRANGERS[2])} alt="" width={22} height={22} />
+          <b>{words.pipelineTest}</b>
+          <span className="cp-art__lock"><LockIcon /></span>
+        </div>
+        <span className="cp-art__stop"><PauseIcon />{words.haltStop}</span>
+      </div>
+    </div>
+  );
+}
+
 /** A feature's drawing on its stage. `look`: the user's, when known, so they find themself in the room. */
 export function ShowcaseArt({ art, look }: { art: Art; look?: Look }) {
   const self = useMemo(() => look ?? DEFAULT_LOOK, [look]);
@@ -223,6 +250,7 @@ export function ShowcaseArt({ art, look }: { art: Art; look?: Look }) {
       {art === 'browser' && <Browser look={self} />}
       {art === 'layout' && <Layout look={self} />}
       {art === 'pipeline' && <Pipeline look={self} />}
+      {art === 'halt' && <Halt look={self} />}
     </div>
   );
 }
