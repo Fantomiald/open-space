@@ -2972,6 +2972,18 @@ describe('Claude’s usage limit and the other agents', () => {
     await manager.shutdown();
   });
 
+  it('an answer naming an account that is not an API-key one leaves the question open', async () => {
+    const { deps } = agentDeps();
+    const { manager, processes, messages } = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    await manager.init();
+    await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('rate-limit-hit');
+    const [question] = questionsOf(messages);
+    assert.equal(manager.limitAnswer(question.id, 'account:taf'), false);
+    assert.deepEqual(manager.openLimitQuestions().map((each) => each.id), [question.id], 'still open');
+    await manager.shutdown();
+  });
+
   it('wait keeps the sessions paused', async () => {
     const { agents, deps } = agentDeps();
     const { manager, processes, messages, find } = setup({}, undefined, () => NOW, undefined, undefined, deps);

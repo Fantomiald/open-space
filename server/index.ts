@@ -547,6 +547,9 @@ const messengers = new Messengers({
   // the same path as the box in Open Space (the page's `secrets` message)
   giveSecrets: (sessionId, requestId, entries) => sessions.giveSecrets(sessionId, requestId, entries),
   teamGo: (runId, memberId, go, words) => (go ? teams.approve(runId, memberId, words) : teams.decline(runId, memberId, words)),
+  limitQuestions: () => sessions.openLimitQuestions(),
+  limitOptions: (question) => sessions.limitOptions(question, false),
+  limitAnswer: (questionId, choice) => sessions.limitAnswer(questionId, choice),
   onChange: () => broadcast(triggersMessage()),
   log,
 });

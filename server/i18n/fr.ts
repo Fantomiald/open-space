@@ -490,6 +490,13 @@ export const fr = {
     decided: { allow: 'Autorisé depuis Telegram.', deny: 'Refusé depuis Telegram.', always: 'Toujours autorisé, depuis Telegram.' },
     answered: (answer: string) => `Répondu : ${answer}`,
     answeredElsewhere: 'Répondu dans Open Space.',
+    limitAway: (count: number) => `Claude a atteint sa limite : ${count > 1 ? `${count} sessions arrêtées` : '1 session arrêtée'}. Continuer avec…`,
+    limitBack: (count: number) => `La limite de Claude est repartie à zéro : ${count > 1 ? `${count} sessions sont` : '1 session est'} sur un autre agent. Revenir sur Claude ?`,
+    limitDone: 'C’est noté.',
+    limitWait: 'Attendre',
+    limitBackYes: 'Revenir sur Claude',
+    limitStay: 'Rester',
+    limitKey: (name: string) => `${name} (payé à l’usage)`,
     expired: 'Demande expirée.',
     go: {
       ask: (team: string, name: string, last: { from: string; text: string } | null) => `${team} : ${name} attend ton go pour démarrer.${last ? `\n\n${last.from} : ${last.text.slice(0, 600)}` : ''}`,

@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { ACCOUNT_ID, DEFAULT_PERMISSION_MODE, EFFORTS, MAIN_ACCOUNT, isPermissionMode, isWorkerCli, WORKER_CLIS, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type TuneChange } from '../shared/protocol.ts';
+import { ACCOUNT_ID, DEFAULT_PERMISSION_MODE, EFFORTS, MAIN_ACCOUNT, isPermissionMode, isWorkerCli, PROVIDER_NAMES, WORKER_CLIS, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type TuneChange } from '../shared/protocol.ts';
 import { LEAD, MEMBER_ID, TEAM_ID, type TeamTag } from '../shared/teams.ts';
 import { AGENT_ID } from '../shared/agents.ts';
 import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, RUN_ENDS, TRIGGER_ID, type TriggerRestrict, type TriggerTag } from '../shared/triggers.ts';
@@ -314,10 +314,10 @@ export class SessionManager {
 
   /** The user answered a limit question: every session of it goes on with that choice. false: no such open question. */
   limitAnswer(questionId: string, choice: LimitChoice): boolean {
-    const question = this.limitQuestions.answer(questionId, choice);
-    if (!question) return false;
     const onKey = choiceAccount(choice);
     if (onKey !== null && !this.keyAccounts().includes(onKey)) return false;
+    const question = this.limitQuestions.answer(questionId, choice);
+    if (!question) return false;
     for (const id of question.sessions.filter((each) => this.sessions.has(each))) {
       if (question.direction === 'away' && onKey !== null) this.goOnAccount(id, onKey);
       else if (question.direction === 'away' && isWorkerCli(choice)) this.switchProvider(id, choice, 'limit');
@@ -335,10 +335,23 @@ export class SessionManager {
 
   /** A paused session goes on now on an API-key account, its conversation kept (Claude Code with --resume). */
   private goOnAccount(id: string, account: string) {
+    if (!this.keyAccounts().includes(account)) return;
     const session = this.session(id);
     const current = this.accountOf(id);
     session.setAccount(account || undefined);
     if (!session.resumeElsewhere(st.sessions.stopped.fallback(this.deps.accounts?.nameOf(account) ?? ''))) session.setAccount(current || undefined);
+  }
+
+  /** What a limit question offers now, for the messengers: the agents ready and the API-key accounts, or back and stay. */
+  limitOptions(question: LimitQuestion, withAccounts: boolean): { text: string; choice: LimitChoice }[] {
+    const words = st.messengers;
+    if (question.direction === 'back') return [{ text: words.limitBackYes, choice: 'claude' }, { text: words.limitStay, choice: 'stay' }];
+    const agents = this.deps.spawnAcpProcess ? this.deps.agentsReady?.() ?? [] : [];
+    return [
+      ...agents.map((cli) => ({ text: PROVIDER_NAMES[cli], choice: cli })),
+      ...(withAccounts ? this.keyAccounts() : []).map((id) => ({ text: words.limitKey(this.deps.accounts?.nameOf(id) ?? id), choice: `account:${id}` as const })),
+      { text: words.limitWait, choice: 'wait' as const },
+    ];
   }
 
   /** The questions the usage limit asks now (hello, limitQuestions). */

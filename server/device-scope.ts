@@ -76,6 +76,8 @@ export function deviceMay(message: ClientMessage, permissions: DevicePermissions
     case 'forget': return message.branch === undefined || message.branch === 'keep' || permissions.branches;
     // every setting carried must be one the device may change, or nothing is
     case 'preferences': return Object.keys(message.preferences).every((key) => (scope.preferences as string[]).includes(key));
+    // moving sessions onto an API-key account is paid per use: the desktop's decision, like any change of account
+    case 'limitAnswer': return !message.choice.startsWith('account:');
     default: return true;
   }
 }

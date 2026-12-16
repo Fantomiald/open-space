@@ -461,6 +461,13 @@ export const en: ServerDictionary = {
     decided: { allow: 'Allowed from Telegram.', deny: 'Denied from Telegram.', always: 'Always allowed, from Telegram.' },
     answered: (answer: string) => `Answered: ${answer}`,
     answeredElsewhere: 'Answered in Open Space.',
+    limitAway: (count: number) => `Claude hit its limit: ${count > 1 ? `${count} sessions stopped` : '1 session stopped'}. Go on with…`,
+    limitBack: (count: number) => `Claude’s limit has reset: ${count > 1 ? `${count} sessions are` : '1 session is'} on another agent. Back to Claude?`,
+    limitDone: 'Noted.',
+    limitWait: 'Wait',
+    limitBackYes: 'Back to Claude',
+    limitStay: 'Stay',
+    limitKey: (name: string) => `${name} (pay per use)`,
     expired: 'Request expired.',
     go: {
       ask: (team: string, name: string, last: { from: string; text: string } | null) => `${team}: ${name} waits for your go to start.${last ? `\n\n${last.from}: ${last.text.slice(0, 600)}` : ''}`,

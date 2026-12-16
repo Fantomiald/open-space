@@ -94,6 +94,14 @@ describe('what a linked device may send', () => {
     for (const message of refused) assert.equal(deviceMay(message, ALL), false, JSON.stringify(message));
   });
 
+  it('answers Claude’s limit with an agent or by waiting, but never moves sessions onto a paid API-key account', () => {
+    assert.equal(deviceMay({ t: 'limitAnswer', questionId: 'q1', choice: 'codex' }, NONE), true);
+    assert.equal(deviceMay({ t: 'limitAnswer', questionId: 'q1', choice: 'wait' }, NONE), true);
+    assert.equal(deviceMay({ t: 'switchProvider', sessionId: 's1', to: 'gemini' }, NONE), true);
+    assert.equal(deviceMay({ t: 'limitAnswer', questionId: 'q1', choice: 'account:router' }, ALL), false);
+    assert.equal(deviceMay({ t: 'limitAnswer', questionId: 'q1', choice: 'account:router' }, { ...ALL, full: true }), true);
+  });
+
   it('is refused a message type nobody listed for it', () => {
     assert.equal(deviceMay({ t: 'machineAdd', name: 'nas' } as unknown as ClientMessage, ALL), false);
   });
