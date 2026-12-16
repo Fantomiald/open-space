@@ -142,8 +142,23 @@ export type ClaudeUpdate = { state: 'checking' } | { state: 'upToDate'; version:
 
 /** One usage window of the subscription: "five_hour", "seven_day", or another one Claude Code reports. */
 export interface QuotaWindow { name: string; utilization: number; resetsAt: number | null }
-/** The five-hour window (shown in the header) and every window reported, five-hour included. resetsAt: Unix seconds. */
-export interface Quota { fiveHour: number; resetsAt: number | null; windows: QuotaWindow[] }
+/**
+ * The five-hour window and every window reported, five-hour included. `fiveHour` and `resetsAt` (Unix seconds) are null on
+ * a plan without one (Max Ultra: only the week).
+ */
+export interface Quota { fiveHour: number | null; resetsAt: number | null; windows: QuotaWindow[] }
+
+/** The quota of the windows Claude Code reported, its five hours taken out when there is one; none without a window. */
+export function quotaOf(windows: QuotaWindow[]): Quota | null {
+  if (!windows.length) return null;
+  const fiveHour = windows.find((window) => window.name === 'five_hour');
+  return { fiveHour: fiveHour?.utilization ?? null, resetsAt: fiveHour?.resetsAt ?? null, windows };
+}
+
+/** How full the account is: its fullest window still running, 0 without any. */
+export function quotaPeak(quota: Quota, nowSeconds: number): number {
+  return quota.windows.filter((window) => window.resetsAt === null || window.resetsAt > nowSeconds).reduce((most, window) => Math.max(most, window.utilization), 0);
+}
 
 // ════════════════════════════════════════════════════════════════════════════════════════════
 // Open Space's protocol: N sessions, one WebSocket. Every event carries its sessionId and a

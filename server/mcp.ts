@@ -18,7 +18,7 @@ import path from 'node:path';
 import type { Job } from '../shared/jobs.ts';
 import { keptSiteOf, MAX_KEPT_SITES } from '../shared/browser.ts';
 import { isKept } from './shared-browser.ts';
-import { ACCOUNTS_BROWSERS, EFFORTS, type AccountInfo, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type SessionInfo } from '../shared/protocol.ts';
+import { ACCOUNTS_BROWSERS, EFFORTS, type AccountInfo, type Quota, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type SessionInfo } from '../shared/protocol.ts';
 import type { AgentRole } from '../shared/automata.ts';
 import { MAX_MOD_REQUEST, type ModInfo } from '../shared/mods.ts';
 import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-grid.ts';
@@ -274,7 +274,7 @@ export const TOOLS: Tool[] = [
     }, required: ['prompt'] },
     annotations: write,
   },
-  { name: 'list_accounts', description: 'Lists the Claude accounts Open Space sessions can run on: name, email, plan, whether signed in, which one new sessions use by default, and the last five-hour usage.', inputSchema: { type: 'object', properties: {} }, annotations: read },
+  { name: 'list_accounts', description: 'Lists the Claude accounts Open Space sessions can run on: name, email, plan, whether signed in, which one new sessions use by default, and the last five-hour and weekly usage (no five hours on a plan without them).', inputSchema: { type: 'object', properties: {} }, annotations: read },
   {
     name: 'switch_account', description: 'Moves a session to another Claude account: its process restarts on it at its next message (after the turn under way), the conversation goes on.',
     inputSchema: { type: 'object', properties: { sessionId: { type: 'string', description: 'The session; from a session, your own when left out' }, account: { type: 'string', description: 'Its name, email or id (list_accounts)' } }, required: ['account'] },
@@ -462,6 +462,15 @@ function teamFromTool(args: Json, folder: string, base?: Team): Json {
     ...(base ?? {}), ...args, cwd: asString(args.cwd) || base?.cwd || folder,
     members: given ? members.map((member) => ({ ...member, after: asArray(member.after).map(idOf) })) : members,
   };
+}
+
+const percentText = (utilization: number) => `${Math.round(utilization * 100)} %`;
+
+/** An account's last usage as an agent reads it: its five hours (null on a plan without them) and its fullest week. */
+function usageOf(quota: Quota | null): { fiveHourUsage: string | null; weekUsage: string | null } {
+  const weeks = (quota?.windows ?? []).filter((window) => window.name.startsWith('seven_day'));
+  const week = weeks.length ? Math.max(...weeks.map((window) => window.utilization)) : null;
+  return { fiveHourUsage: quota?.fiveHour == null ? null : percentText(quota.fiveHour), weekUsage: week === null ? null : percentText(week) };
 }
 
 const shownAgent = ({ id, name, role, model, skills, preset }: LibraryAgent) => ({ id, name, role, model, skills, preset });
@@ -812,7 +821,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const { list, defaultId } = api.accounts();
       return text(list.map((each) => ({
         id: each.id || 'main', name: each.name || 'main', email: each.email ?? null, plan: each.plan ?? null, signedIn: each.loggedIn,
-        default: each.id === defaultId, fiveHourUsage: each.quota ? `${Math.round(each.quota.fiveHour * 100)} %` : null,
+        default: each.id === defaultId, ...usageOf(each.quota ?? null),
         ...(each.api ? { provider: each.api.provider, models: each.api.models, spentThisMonth: each.spent ?? 0, monthlyBudget: each.api.budget || null } : {}),
       })));
     }

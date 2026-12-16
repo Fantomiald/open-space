@@ -2,7 +2,7 @@
 // are added (signed in in the browser), made the default, signed in again or removed (server/accounts.ts).
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { MODEL_ALIASES, type ApiModels } from '../../shared/api-accounts.ts';
-import { accountMoved, MAIN_ACCOUNT, type AccountInfo } from '../../shared/protocol.ts';
+import { accountMoved, MAIN_ACCOUNT, type AccountInfo, type Quota } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { formatDollars, liveQuota } from '../lib/format.ts';
 import { useSessions } from '../state/sessions.ts';
@@ -19,12 +19,21 @@ export const accountName = (account: Pick<AccountInfo, 'name'>) => account.name 
 
 const percent = (utilization: number) => Math.min(100, Math.max(0, Math.round(utilization * 100)));
 
-/** Its five hours and fullest longer window, in percent; null before Claude Code sent any. */
-function usageOf(account: AccountInfo): { fiveHour: number; week: number | null } | null {
+/** Its five hours (none on a plan without them) and fullest longer window, in percent; null before Claude Code sent any. */
+function usageOf(account: AccountInfo): { fiveHour: number | null; week: number | null } | null {
   if (!account.quota) return null;
   const quota = liveQuota(account.quota, Date.now());
   const longer = quota.windows.filter((window) => window.name !== 'five_hour').reduce((most, window) => Math.max(most, window.utilization), -1);
-  return { fiveHour: percent(quota.fiveHour), week: longer < 0 ? null : percent(longer) };
+  if (quota.fiveHour === null && longer < 0) return null;
+  return { fiveHour: quota.fiveHour === null ? null : percent(quota.fiveHour), week: longer < 0 ? null : percent(longer) };
+}
+
+/** The account's ring: its five hours, or its fullest window on a plan without them. */
+function MainRing({ quota: reported }: { quota: Quota }) {
+  const quota = liveQuota(reported, Date.now());
+  const fullest = quota.windows.reduce<Quota['windows'][number] | null>((most, window) => (!most || window.utilization > most.utilization ? window : most), null);
+  if (quota.fiveHour !== null) return <Ring name="five_hour" utilization={quota.fiveHour} />;
+  return fullest ? <Ring name={fullest.name} utilization={fullest.utilization} /> : null;
 }
 
 export function keyModels(models: ApiModels): (readonly [string, string])[] {
@@ -119,7 +128,7 @@ export function AccountMenu({ value, onChange, compact = false, field = false, i
                 <span className="cp-account__title">{accountName(account)}</span>
                 <span className="cp-account__meta">{accountMoved(account) ? words.movedShort : account.api ? [accountName(account) !== words.providers[account.api.provider] && words.providers[account.api.provider], spentText(account)].filter(Boolean).join(' · ') : account.loggedIn ? [account.plan, account.email].filter(Boolean).join(' · ') : words.signedOut}</span>
               </span>
-              {account.quota && <Ring name="five_hour" utilization={liveQuota(account.quota, Date.now()).fiveHour} />}
+              {account.quota && <MainRing quota={account.quota} />}
             </button>
           ))}
           <div className="cp-account__separator" />

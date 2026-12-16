@@ -134,7 +134,7 @@ const hasReset = (resetsAt: number | null, now: number) => resetsAt !== null && 
 
 export function liveQuota(quota: Quota, now: number): Quota {
   return {
-    fiveHour: hasReset(quota.resetsAt, now) ? 0 : quota.fiveHour,
+    fiveHour: quota.fiveHour !== null && hasReset(quota.resetsAt, now) ? 0 : quota.fiveHour,
     resetsAt: quota.resetsAt,
     windows: quota.windows.map((window) => (hasReset(window.resetsAt, now) ? { ...window, utilization: 0 } : window)),
   };
