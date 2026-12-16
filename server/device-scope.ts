@@ -91,7 +91,7 @@ const DEVICE_SEES = {
   session: 'send', forgotten: 'send', ev: 'send', aside: 'send', partial: 'send', log: 'send', commands: 'send', folderCommands: 'send',
   models: 'send', directories: 'send', folderInfo: 'send', trustNeeded: 'send', preferences: 'send', crew: 'send', agents: 'send', quota: 'send', searchResults: 'send',
   paths: 'send', changes: 'send', branches: 'send', browser: 'send', toast: 'send', mods: 'send', automata: 'send', automatonEvents: 'send',
-  appUpdate: 'send', conversations: 'send', costs: 'send',
+  appUpdate: 'send', conversations: 'send', costs: 'send', workerStatus: 'send',
   deviceScope: 'send',
   // whether its own subscription is held: only ever sent to that device (the desktop sees every device's in `devices`)
   push: 'send',

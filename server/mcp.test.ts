@@ -729,6 +729,8 @@ describe('the workers a session delegates to over MCP', () => {
     const delegate = toolsFor(S1, ['codex']).find((each) => each.name === 'delegate');
     assert.match(delegate!.description, /Codex/);
     assert.doesNotMatch(delegate!.description, /Gemini/);
+    const hints = Object.fromEntries(toolsFor(S1, ['codex']).filter((each) => WORKER_TOOLS.includes(each.name)).map((each) => [each.name, each.annotations.readOnlyHint]));
+    assert.deepEqual(hints, { delegate: false, list_workers: true, stop_worker: false }, 'stopping one kills a process');
     assert.deepEqual(names(toolsFor(EXTERNAL, ['codex'])), []);
     assert.deepEqual(names(toolsFor(BOT, ['codex', 'gemini'])), []);
   });

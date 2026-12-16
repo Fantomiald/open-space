@@ -49,6 +49,8 @@ import {
 } from './worktrees.ts';
 import { orphanWorkerIds, type WorkerHost, type Workers } from './workers/registry.ts';
 
+const codeOf = (folder: string) => { const { hooks, mcpServers, settings } = folderCode(folder); return JSON.stringify({ hooks, mcpServers, settings }); };
+
 const STATES: ReadonlySet<string> = new Set(['starting', 'work', 'perm', 'wait', 'done', 'closed', 'error']);
 const SAVE_DELAY_MS = 500;
 const GIT_READS_AT_ONCE = 2;
@@ -820,6 +822,12 @@ export class SessionManager {
     return !runsCode(code) || trustedInClaudeCode(cwd, this.deps.home) || this.trusted.has(cwd);
   }
 
+  private sessionTrusted(info: Pick<SessionInfo, 'cwd' | 'worktree'>): boolean {
+    if (this.folderTrusted(info.cwd)) return true;
+    const home = info.worktree?.home;
+    return !!home && this.folderTrusted(home) && codeOf(info.cwd) === codeOf(home);
+  }
+
   /** The folders a session may run in: the user's, and Open Space's own. */
   private roots(): string[] {
     return [...this.deps.config.roots, ...(this.deps.config.ownRoots ?? [])];
@@ -1027,8 +1035,7 @@ export class SessionManager {
     const cwd = existsSync(inside) ? inside : root;
     // the user agreed to what the main folder runs (trust.ts), not to hooks, MCP servers or settings only the branch has
     const info = session.snapshot();
-    const code = (folder: string) => { const { hooks, mcpServers, settings } = folderCode(folder); return JSON.stringify({ hooks, mcpServers, settings }); };
-    if (!info.untrusted && runsCode(folderCode(cwd)) && code(cwd) !== code(home) && !this.trusted.has(cwd) && !trustedInClaudeCode(cwd, this.deps.home)) {
+    if (!info.untrusted && runsCode(folderCode(cwd)) && codeOf(cwd) !== codeOf(home) && !this.trusted.has(cwd) && !trustedInClaudeCode(cwd, this.deps.home)) {
       session.restrict();
       session.announce({ k: 'note', text: st.worktree.restricted(info.name) });
     }
@@ -1409,7 +1416,7 @@ export class SessionManager {
       info: () => {
         if (!this.sessions.has(id)) return undefined;
         const info = session.snapshot();
-        return { cwd: info.cwd, untrusted: info.untrusted || !this.folderTrusted(info.cwd) || undefined, workers: info.workers, names: info.subagents.map((subagent) => subagent.name) };
+        return { cwd: info.cwd, untrusted: info.untrusted || !this.sessionTrusted(info) || undefined, workers: info.workers, names: info.subagents.map((subagent) => subagent.name) };
       },
       record: (ev) => {
         if (ev.k === 'hire' || ev.k === 'act' || ev.k === 'act_done' || ev.k === 'say' || ev.k === 'report' || ev.k === 'leave') session.recordWorker(ev);
