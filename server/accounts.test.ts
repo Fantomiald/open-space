@@ -3,6 +3,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSy
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
+import { parseAccountApi, type AccountApi } from '../shared/api-accounts.ts';
 import { accountGlobal, accountId, Accounts, mainConfig, parseAccounts } from './accounts.ts';
 import { parseClientMessage } from './messages.ts';
 
@@ -132,6 +133,43 @@ describe('account messages', () => {
     assert.equal(parseClientMessage({ t: 'renameAccount', id: '../x', name: 'X' }), null);
     assert.deepEqual(parseClientMessage({ t: 'sessionAccount', sessionId: '0f8fad5b-d9cb-469f-a165-70867728950e', account: '' }), { t: 'sessionAccount', sessionId: '0f8fad5b-d9cb-469f-a165-70867728950e', account: '' });
     assert.equal(parseClientMessage({ t: 'create', options: { cwd: '/x', account: 'Bad Id' } }), null);
+    const added = parseClientMessage({ t: 'addApiAccount', name: ' DeepSeek ', api: { provider: 'deepseek', budget: 20 }, key: ' sk-1 ' });
+    assert.ok(added?.t === 'addApiAccount');
+    assert.deepEqual([added.name, added.key, added.api.budget, added.api.url], ['DeepSeek', 'sk-1', 20, 'https://api.deepseek.com/anthropic']);
+    assert.equal(parseClientMessage({ t: 'addApiAccount', name: 'X', api: { provider: 'deepseek' }, key: '' }), null);
+    assert.equal(parseClientMessage({ t: 'addApiAccount', name: 'X', api: { provider: 'nope' }, key: 'k' }), null);
+    const updated = parseClientMessage({ t: 'updateApiAccount', id: 'deepseek', api: { provider: 'deepseek' } });
+    assert.ok(updated?.t === 'updateApiAccount' && updated.key === undefined);
+  });
+});
+
+describe('accounts on a key', () => {
+  it('runs Claude Code on the provider with the key of the vault, and counts what it spends against its budget', async () => {
+    const home = fakeHome();
+    const dataDir = path.join(base, `data-api-${homes}`);
+    const keys: Record<string, string> = {};
+    const accounts = new Accounts({ dataDir, env: {}, home, keyOf: (id) => keys[id] ?? '' });
+    await accounts.load();
+    const api = parseAccountApi({ provider: 'deepseek', budget: 10 }) as AccountApi;
+    const added = await accounts.add('DeepSeek', api);
+    keys[added.id] = 'sk-1';
+    const env = accounts.env(added.id);
+    assert.deepEqual([env.CLAUDE_CONFIG_DIR, env.ANTHROPIC_BASE_URL, env.ANTHROPIC_AUTH_TOKEN], [accounts.dirOf(added.id), 'https://api.deepseek.com/anthropic', 'sk-1']);
+    const december = Date.UTC(2026, 11, 16);
+    await Promise.all([accounts.spend(added.id, 6, december), accounts.spend(added.id, 3, december)]);
+    assert.equal(accounts.spentOf(added.id, december), 9);
+    assert.equal(accounts.overBudget(added.id, december), false);
+    await accounts.spend(added.id, 1, december);
+    assert.equal(accounts.overBudget(added.id, december), true);
+    assert.equal(accounts.spentOf(added.id, Date.UTC(2027, 0, 1)), 0, 'a new month starts again');
+    const again = new Accounts({ dataDir, env: {}, home });
+    await again.load();
+    assert.deepEqual([again.apiOf(added.id)?.provider, again.spentOf(added.id, december)], ['deepseek', 10]);
+    assert.equal(readFileSync(path.join(dataDir, 'accounts.json'), 'utf8').includes('sk-1'), false, 'the key stays out of the file');
+    const plain = await accounts.add('Perso');
+    assert.equal(accounts.env(plain.id).ANTHROPIC_AUTH_TOKEN, undefined);
+    await accounts.spend(plain.id, 5, december);
+    assert.equal(accounts.spentOf(plain.id, december), 0);
   });
 });
 
