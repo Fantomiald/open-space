@@ -7,7 +7,7 @@ import { modeLabel, models } from '../state/labels.ts';
 import { useSessions } from '../state/sessions.ts';
 import { BranchIcon, FastIcon, TuneIcon, UltracodeIcon } from './Icons.tsx';
 import { useDismiss } from './useDismiss.ts';
-import { AccountBadge, accountName, keyModels } from './Accounts.tsx';
+import { AccountBadge, AccountMenu, accountName, keyModels } from './Accounts.tsx';
 import { usePanelAbove } from './usePanelAbove.ts';
 
 /** What the menu shows: a session's own settings, or those a new session will start with. */
@@ -99,14 +99,13 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
             </select>
           </label>
           {account && accounts.length > 1 && (
-            <label className="cp-popover-field">
+            <div className="cp-popover-field">
               <span>{t.common.accounts.session}</span>
-              <select value={account.id} title={t.common.accounts.sessionHint} onChange={(e) => account.onChange(e.target.value)}>
-                {accounts.map((each) => (
-                  <option key={each.id} value={each.id} disabled={!each.loggedIn || (!!account.started && each.id !== account.id && runsClaude(each.api) !== runsClaude(api))}>{accountName(each)}</option>
-                ))}
-              </select>
-            </label>
+              <AccountMenu
+                field value={account.id} heading={t.common.accounts.session} label={(name) => `${t.common.accounts.session}: ${name}`} onChange={account.onChange}
+                allowed={(each) => !account.started || each.id === account.id || runsClaude(each.api) === runsClaude(api)}
+              />
+            </div>
           )}
           {isolation && (
             <div className="cp-popover-field">

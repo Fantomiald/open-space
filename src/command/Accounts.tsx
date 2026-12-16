@@ -62,36 +62,50 @@ export function AccountSwitcher() {
   return <AccountMenu value={chosen} onChange={(id) => store().setPreferences({ defaultAccount: id })} />;
 }
 
-export function AccountMenu({ value, onChange, compact = false, heading = t.common.accounts.heading, label = t.common.accounts.button }: { value: string; onChange: (id: string) => void; compact?: boolean; heading?: string; label?: (name: string) => string }) {
+const storedOf = (id: string) => (id === MAIN_ACCOUNT ? 'main' : id);
+const idOf = (stored: string) => (stored === 'main' ? MAIN_ACCOUNT : stored);
+
+export function AccountMenu({ value, onChange, compact = false, field = false, inherit, allowed, heading = t.common.accounts.heading, label = t.common.accounts.button }: {
+  value: string; onChange: (id: string) => void; compact?: boolean; field?: boolean; inherit?: string; allowed?: (account: AccountInfo) => boolean;
+  heading?: string; label?: (name: string) => string;
+}) {
   const accounts = useSessions((s) => s.accounts);
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(open, box, close);
   if (accounts.length < 2) return null;
-  const current = accounts.find((account) => account.id === value) ?? accounts[0]!;
+  const inherited = inherit !== undefined && value === '';
+  const current = inherited ? null : accounts.find((account) => account.id === (inherit === undefined ? value : idOf(value))) ?? accounts[0]!;
   const words = t.common.accounts;
   const store = useSessions.getState;
-  const choose = (id: string) => { onChange(id); setOpen(false); };
+  const shown = current ? accountName(current) : inherit!;
+  const choose = (id: string) => { onChange(inherit === undefined ? id : storedOf(id)); setOpen(false); };
   return (
-    <div className="cp-account" data-compact={compact || undefined} ref={box}>
-      <button type="button" className="cp-account__trigger" aria-expanded={open} aria-haspopup="menu" aria-label={label(accountName(current))} title={label(accountName(current))} onClick={() => setOpen(!open)}>
-        <AccountBadge account={current} />
-        {!compact && <span className="cp-account__name">{accountName(current)}</span>}
+    <div className="cp-account" data-compact={compact || undefined} data-field={field || undefined} ref={box}>
+      <button type="button" className="cp-account__trigger" aria-expanded={open} aria-haspopup="menu" aria-label={label(shown)} title={label(shown)} onClick={() => setOpen(!open)}>
+        {current ? <AccountBadge account={current} /> : <span className="cp-account__badge" data-inherit aria-hidden="true" />}
+        {!compact && <span className="cp-account__name">{shown}</span>}
         <ChevronDownIcon />
       </button>
       {open && (
         <div className="cp-account__menu" role="menu" aria-label={heading}>
           <p className="cp-account__heading">{heading}</p>
+          {inherit !== undefined && (
+            <button type="button" role="menuitemradio" aria-checked={inherited} className="cp-account__item" onClick={() => { onChange(''); setOpen(false); }}>
+              <span className="cp-account__badge" data-inherit aria-hidden="true" />
+              <span className="cp-account__text"><span className="cp-account__title">{inherit}</span></span>
+            </button>
+          )}
           {accounts.map((account) => (
             <button
-              key={account.id} type="button" role="menuitemradio" aria-checked={account.id === current.id} className="cp-account__item"
-              disabled={!account.loggedIn} onClick={() => choose(account.id)}
+              key={account.id} type="button" role="menuitemradio" aria-checked={!inherited && account.id === current?.id} className="cp-account__item"
+              disabled={!account.loggedIn || (allowed ? !allowed(account) : false)} onClick={() => choose(account.id)}
             >
               <AccountBadge account={account} />
               <span className="cp-account__text">
                 <span className="cp-account__title">{accountName(account)}</span>
-                <span className="cp-account__meta">{account.api ? [words.providers[account.api.provider], spentText(account)].join(' · ') : account.loggedIn ? [account.plan, account.email].filter(Boolean).join(' · ') : words.signedOut}</span>
+                <span className="cp-account__meta">{account.api ? [accountName(account) !== words.providers[account.api.provider] && words.providers[account.api.provider], spentText(account)].filter(Boolean).join(' · ') : account.loggedIn ? [account.plan, account.email].filter(Boolean).join(' · ') : words.signedOut}</span>
               </span>
               {account.quota && <Ring name="five_hour" utilization={liveQuota(account.quota, Date.now()).fiveHour} />}
             </button>
@@ -179,10 +193,7 @@ export function AccountsPanel() {
             <Switch checked={fallback} label={words.fallback} onChange={(checked) => store().setPreferences({ accountFallback: checked })} />
           </Row>
           <Row id="automataAccount" icon={<AutomatonIcon />} title={words.automata} hint={words.automataHint}>
-            <select value={automata} aria-label={words.automata} onChange={(event) => store().setPreferences({ automataAccount: event.target.value })}>
-              <option value="">{words.automataDefault}</option>
-              {accounts.map((account) => <option key={account.id} value={account.id || 'main'} disabled={!account.loggedIn}>{accountName(account)}</option>)}
-            </select>
+            <AccountMenu field value={automata} inherit={words.automataDefault} heading={words.automata} label={(name) => `${words.automata}: ${name}`} onChange={(id) => store().setPreferences({ automataAccount: id })} />
           </Row>
         </div>
       )}
