@@ -93,6 +93,20 @@ async function isolated(text = 'Ajoute Apple Pay au checkout', repo = repository
 }
 
 describe('an isolated session', () => {
+  it('in a folder the user trusted, its external agents may work in its worktree, which runs the same code', async () => {
+    const repo = repository();
+    commit(repo, '.mcp.json', JSON.stringify({ mcpServers: { tools: { command: 'node', args: ['tools.js'] } } }));
+    const { manager, find } = setup();
+    await manager.init();
+    const created = await manager.create({ cwd: repo, name: 'Lina', text: 'go', isolate: {}, trust: 'folder' });
+    await until(() => find(created.id).worktree?.status !== undefined, 'the worktree');
+    assert.notEqual(find(created.id).cwd, repo);
+    assert.equal(manager.workerHost(created.id)?.info()?.untrusted, undefined);
+    write(path.join(find(created.id).cwd, '.mcp.json'), JSON.stringify({ mcpServers: { other: { command: 'sh' } } }));
+    assert.equal(manager.workerHost(created.id)?.info()?.untrusted, true);
+    await manager.shutdown();
+  });
+
   it('waits as starting while its worktree is made, then works in it with its first message', async () => {
     const { manager, processes, find, events, repo, id, created } = await isolated();
     assert.equal(created.state, 'starting');

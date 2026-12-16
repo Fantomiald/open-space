@@ -19,7 +19,7 @@ const fakeDriver = (cli: WorkerCli) => {
         events: queue,
         stop() {
           run.stopped = true;
-          queue.push({ t: 'end', ok: false, text: '', error: 'stopped', tokens: 0 });
+          queue.push({ t: 'end', ok: false, text: '', error: 'stopped', files: [], denied: 0 });
         },
       };
     },
@@ -144,16 +144,16 @@ describe('Workers.delegate', () => {
     run.push({ t: 'act', id: 'i1', tool: 'Bash', detail: 'ls' });
     run.push({ t: 'act_done', id: 'i1', ok: true });
     run.push({ t: 'say', text: 'je regarde' });
-    run.push({ t: 'files', paths: ['calc.py'] });
-    run.push({ t: 'end', ok: true, text: 'fait', tokens: 42 });
+    run.push({ t: 'end', ok: true, text: 'fait', files: ['calc.py'], denied: 0, cost: { amount: 0.0312, currency: 'USD' } });
     await until(() => host.recorded.some((event) => event.k === 'leave'));
     assert.deepEqual(host.recorded.map((event) => event.k), ['hire', 'act', 'act_done', 'say', 'report', 'leave']);
     assert.equal(host.recorded[0].k === 'hire' && host.recorded[0].worker, 'codex');
     const last = host.recorded.at(-1);
-    assert.deepEqual(last, { k: 'leave', who: id, ok: true, tokens: 42, tools: 1, ms: 0 });
+    assert.deepEqual(last, { k: 'leave', who: id, ok: true, tokens: 0, tools: 1, ms: 0 });
     assert.equal(host.sent.length, 1);
     assert.match(host.sent[0], /calc\.py/);
     assert.match(host.sent[0], /fait/);
+    assert.match(host.sent[0], /0\.03 USD/);
     assert.deepEqual(host.workersNow, []);
   });
 
@@ -184,7 +184,7 @@ describe('Workers.delegate', () => {
     const { workers, host, codex } = setup();
     started(workers.delegate('s1', task()));
     await until(() => codex.runs.length === 1);
-    codex.runs[0].push({ t: 'end', ok: false, text: '', error: 'boom', tokens: 0 });
+    codex.runs[0].push({ t: 'end', ok: false, text: '', error: 'boom', files: [], denied: 0 });
     await until(() => host.sent.length === 1);
     assert.match(host.sent[0], /boom/);
     const last = host.recorded.at(-1);
@@ -203,6 +203,17 @@ describe('Workers.delegate', () => {
     await until(() => host.recorded.some((event) => event.k === 'leave'));
     assert.equal(host.sent.length, 1);
     assert.match(host.sent[0], /spawn ENOENT/);
+    assert.deepEqual(workers.list('s1'), []);
+  });
+
+  it('a run that fails inside the registry is stopped and still reports its failure', async () => {
+    const { workers, host, codex } = setup({ deps: { model: () => { throw new Error('settings unreadable'); } } });
+    started(workers.delegate('s1', task()));
+    await until(() => host.recorded.some((event) => event.k === 'leave'));
+    assert.equal(codex.runs.length, 0);
+    assert.equal(host.sent.length, 1);
+    assert.match(host.sent[0], /settings unreadable/);
+    assert.deepEqual(host.recorded.map((event) => event.k), ['hire', 'report', 'leave']);
     assert.deepEqual(workers.list('s1'), []);
   });
 
@@ -239,7 +250,7 @@ describe('Workers.delegate', () => {
     const before = host.recorded.length;
     forget();
     codex.runs[0].push({ t: 'say', text: 'seul' });
-    codex.runs[0].push({ t: 'end', ok: true, text: 'fini', tokens: 1 });
+    codex.runs[0].push({ t: 'end', ok: true, text: 'fini', files: [], denied: 0 });
     await until(() => workers.list('s1').length === 0);
     assert.equal(host.recorded.length, before);
     assert.deepEqual(host.sent, []);
@@ -253,7 +264,7 @@ describe('Workers.delegate', () => {
     const { workers, codex } = setup({ host });
     started(workers.delegate('s1', task()));
     await until(() => codex.runs.length === 1);
-    codex.runs[0].push({ t: 'end', ok: true, text: 'fini', tokens: 1 });
+    codex.runs[0].push({ t: 'end', ok: true, text: 'fini', files: [], denied: 0 });
     await until(() => host.recorded.some((event) => event.k === 'leave'));
   });
 
@@ -261,7 +272,7 @@ describe('Workers.delegate', () => {
     const { workers, host, codex } = setup({ fingerprints: ['a', 'b'] });
     started(workers.delegate('s1', review()));
     await until(() => codex.runs.length === 1);
-    codex.runs[0].push({ t: 'end', ok: true, text: 'rien à signaler', tokens: 1 });
+    codex.runs[0].push({ t: 'end', ok: true, text: 'rien à signaler', files: [], denied: 0 });
     await until(() => host.sent.length === 1);
     const [, warning] = host.sent[0].split('\n\n');
     assert.ok(warning.length > 0);
@@ -273,7 +284,7 @@ describe('Workers.delegate', () => {
     const { workers, host, codex } = setup({ fingerprints: ['a', 'a'] });
     started(workers.delegate('s1', review()));
     await until(() => codex.runs.length === 1);
-    codex.runs[0].push({ t: 'end', ok: true, text: 'rien à signaler', tokens: 1 });
+    codex.runs[0].push({ t: 'end', ok: true, text: 'rien à signaler', files: [], denied: 0 });
     await until(() => host.sent.length === 1);
     assert.equal(host.sent[0].split('\n\n')[1], 'rien à signaler');
   });
@@ -283,8 +294,7 @@ describe('Workers.delegate', () => {
     const { workers, host, codex } = setup({ deps: { controlFiles: async () => snapshots.shift() ?? new Map() } });
     started(workers.delegate('s1', task()));
     await until(() => codex.runs.length === 1);
-    codex.runs[0].push({ t: 'files', paths: ['calc.py', '.claude/settings.json'] });
-    codex.runs[0].push({ t: 'end', ok: true, text: 'fait', tokens: 1 });
+    codex.runs[0].push({ t: 'end', ok: true, text: 'fait', files: ['calc.py', '.claude/settings.json'], denied: 0 });
     await until(() => host.sent.length === 1);
     const warning = host.sent[0].split('\n\n')[1];
     assert.match(warning, /\.claude\/settings\.json/);
@@ -297,7 +307,7 @@ describe('Workers.delegate', () => {
     const { workers, host, codex } = setup({ deps: { controlFiles: async () => new Map([['.git/config', 'a']]) } });
     started(workers.delegate('s1', task()));
     await until(() => codex.runs.length === 1);
-    codex.runs[0].push({ t: 'end', ok: true, text: 'fait', tokens: 1 });
+    codex.runs[0].push({ t: 'end', ok: true, text: 'fait', files: [], denied: 0 });
     await until(() => host.sent.length === 1);
     assert.equal(host.sent[0].split('\n\n')[1], 'fait');
   });
