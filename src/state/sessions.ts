@@ -1,5 +1,6 @@
 // The browser-side state of Open Space: connection, sessions, the log of the followed session,
 // slash commands and UI selection. Server messages go through `receive`; user actions through the `send` set by net/connection.ts.
+import type { AccountApi } from '../../shared/api-accounts.ts';
 import { NO_AUTOMATA, type AgentRole, type AutomataState } from '../../shared/automata.ts';
 import { NO_TRIGGERS, type TriggerError, type TriggerInput, type TriggersState } from '../../shared/triggers.ts';
 import { NO_TEAMS, type TeamInput, type TeamsState } from '../../shared/teams.ts';
@@ -410,6 +411,8 @@ export interface CommandPostState {
   claudeLogin: () => void;
   claudeLogout: () => void;
   addAccount: (name: string) => void;
+  addApiAccount: (name: string, api: AccountApi, key: string) => void;
+  updateApiAccount: (id: string, api: AccountApi, key: string) => void;
   accountLogin: (id: string) => void;
   renameAccount: (id: string, name: string) => void;
   removeAccount: (id: string) => void;
@@ -1216,6 +1219,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   claudeLogin: () => { get().send({ t: 'claudeLogin' }); },
   claudeLogout: () => { get().send({ t: 'claudeLogout' }); },
   addAccount: (name) => { get().send({ t: 'addAccount', name }); },
+  addApiAccount: (name, api, key) => { get().send({ t: 'addApiAccount', name, api, key }); },
+  updateApiAccount: (id, api, key) => { get().send({ t: 'updateApiAccount', id, api, ...(key ? { key } : {}) }); },
   accountLogin: (id) => { get().send({ t: 'accountLogin', id }); },
   renameAccount: (id, name) => { get().send({ t: 'renameAccount', id, name }); },
   removeAccount: (id) => { get().send({ t: 'removeAccount', id }); },

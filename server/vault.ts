@@ -38,7 +38,7 @@ const MAX_PROJECTS = 50;
 const TOUCH_WRITE_MS = 60_000;
 
 const sameScope = (a: VaultScope, b: VaultScope) =>
-  a.kind === b.kind && (a.kind === 'project' ? a.path === (b as typeof a).path : a.kind === 'trigger' || a.kind === 'mod' ? a.id === (b as typeof a).id : true);
+  a.kind === b.kind && (a.kind === 'project' ? a.path === (b as typeof a).path : a.kind === 'trigger' || a.kind === 'mod' || a.kind === 'account' ? a.id === (b as typeof a).id : true);
 const ownerOf = (scope: VaultScope) => (scope.kind === 'project' ? scope.path : scope.kind === 'all' ? undefined : scope.id);
 const strings = (raw: unknown) => (Array.isArray(raw) ? raw.filter((each): each is string => typeof each === 'string') : []);
 
@@ -46,7 +46,7 @@ function parseScope(raw: unknown): VaultScope | null {
   if (!isJson(raw)) return null;
   if (raw.kind === 'all') return { kind: 'all' };
   if (raw.kind === 'project' && typeof raw.path === 'string' && path.isAbsolute(raw.path)) return { kind: 'project', path: raw.path };
-  if ((raw.kind === 'trigger' || raw.kind === 'mod') && typeof raw.id === 'string' && raw.id) return { kind: raw.kind, id: raw.id };
+  if ((raw.kind === 'trigger' || raw.kind === 'mod' || raw.kind === 'account') && typeof raw.id === 'string' && raw.id) return { kind: raw.kind, id: raw.id };
   return null;
 }
 
@@ -97,7 +97,7 @@ export class Vault {
 
   /** The keys, for the page: never their values. */
   list(): StoredKey[] {
-    return this.entries.map(({ id, name, scope, usedIn, lastUsed }) => ({ id, name, scope: scope.kind, ...(ownerOf(scope) ? { owner: ownerOf(scope) } : {}), usedIn: [...usedIn], ...(lastUsed ? { lastUsed: { ...lastUsed } } : {}) }));
+    return this.entries.filter((entry) => entry.scope.kind !== 'account').map(({ id, name, scope, usedIn, lastUsed }) => ({ id, name, scope: scope.kind, ...(ownerOf(scope) ? { owner: ownerOf(scope) } : {}), usedIn: [...usedIn], ...(lastUsed ? { lastUsed: { ...lastUsed } } : {}) }));
   }
 
   has(id: string) { return this.entries.some((entry) => entry.id === id); }
@@ -134,7 +134,7 @@ export class Vault {
   }
 
   /** The names of a kind of owner's keys, by owner (a trigger's or a mod's, for the page). */
-  namesBy(kind: 'trigger' | 'mod'): Record<string, string[]> {
+  namesBy(kind: 'trigger' | 'mod' | 'account'): Record<string, string[]> {
     const names: Record<string, string[]> = {};
     for (const entry of this.entries) {
       if (entry.scope.kind !== kind || entry.value === null) continue;
@@ -252,9 +252,9 @@ export interface KeyShelf {
 /** A KeyShelf in the vault: the keys of each trigger, or each mod, under a scope of its own. */
 export class VaultShelf implements KeyShelf {
   private readonly vault: Vault;
-  private readonly kind: 'trigger' | 'mod';
+  private readonly kind: 'trigger' | 'mod' | 'account';
 
-  constructor(vault: Vault, kind: 'trigger' | 'mod') {
+  constructor(vault: Vault, kind: 'trigger' | 'mod' | 'account') {
     this.vault = vault;
     this.kind = kind;
   }

@@ -18,6 +18,7 @@ import type { WebSocket } from 'ws';
 import { defaultFolder } from '../shared/folders.ts';
 import { keepOpenSessions } from '../shared/list-sections.ts';
 import { isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
+import { runsClaude } from '../shared/api-accounts.ts';
 import { Accounts } from './accounts.ts';
 import { ACCESS_CHECK_MS, ACCESS_RETRY_MS, accessNews, serveAgain, tailscaleState, type AccessState, type AccessWatch, type TailscaleSeen } from '../shared/access.ts';
 import { createAsideRunner } from './aside.ts';
@@ -93,13 +94,13 @@ const CLAUDE_CHECK_MS = 10 * 60_000;
 const CONNECTION_CHECK_MS = 30_000;
 
 /** Each place a key of Open Space lives, set as soon as it is made: Settings > Logs masks their values from the first line on. */
-const keyStores: { secret?: string; vault?: Vault | null; secretStore?: SecretStore; externalKey?: ExternalKey; triggerKeys?: KeyShelf; modKeys?: KeyShelf; messengers?: Messengers } = {};
+const keyStores: { secret?: string; vault?: Vault | null; secretStore?: SecretStore; externalKey?: ExternalKey; triggerKeys?: KeyShelf; modKeys?: KeyShelf; accountKeys?: KeyShelf; messengers?: Messengers } = {};
 /** The values of a shelf's keys, every owner's. */
 const shelfValues = (shelf?: KeyShelf) => (shelf ? Object.keys(shelf.all()).flatMap((owner) => shelf.entries(owner).map((entry) => entry.value)) : []);
 /** Every key at hand now: the server's own, the MCP's, those given to the sessions, the vault's, the triggers', the mods' and the chat bots'. */
 const knownSecrets = (): string[] => [
   keyStores.secret ?? '', keyStores.externalKey?.current ?? '', ...(keyStores.secretStore?.values() ?? keyStores.vault?.values() ?? []),
-  ...shelfValues(keyStores.triggerKeys), ...shelfValues(keyStores.modKeys), ...(keyStores.messengers?.tokens() ?? []),
+  ...shelfValues(keyStores.triggerKeys), ...shelfValues(keyStores.modKeys), ...shelfValues(keyStores.accountKeys), ...(keyStores.messengers?.tokens() ?? []),
 ];
 /** set while a line goes to the pages: a failure there must not come back as one more line to send */
 let pushingLog = false;
@@ -255,7 +256,7 @@ const secretStore = new SecretStore((sessionId) => sessions.secretsChanged(sessi
 keyStores.secretStore = secretStore;
 setInterval(() => secretStore.sweep(), 60_000).unref();
 /** Where the keys of each trigger or each mod live: the vault, once the file they were in is moved there; else that file. */
-async function keyShelf(kind: 'trigger' | 'mod', file: string): Promise<KeyShelf> {
+async function keyShelf(kind: 'trigger' | 'mod' | 'account', file: string): Promise<KeyShelf> {
   const own = new KeyFile(path.join(config.dataDir, file));
   if (!vault) return own;
   try {
@@ -287,7 +288,7 @@ function secretsEnv(sessionId: string): Record<string, string> {
 }
 
 /** Open Space's keys: no session's file tools reach them (claude-process.ts hiddenRules) */
-const HIDDEN_FILES = [...['secret', 'mcp-key', 'trigger-keys.json', 'mods-env.json', 'messengers.json', 'push-vapid.json', 'devices.json'].map((file) => path.join(config.dataDir, file)), ...(vaultAt ? [vaultAt.file] : [])];
+const HIDDEN_FILES = [...['secret', 'mcp-key', 'trigger-keys.json', 'mods-env.json', 'account-keys.json', 'messengers.json', 'push-vapid.json', 'devices.json'].map((file) => path.join(config.dataDir, file)), ...(vaultAt ? [vaultAt.file] : [])];
 
 const crew = new Crew(path.join(config.dataDir, 'crew.json'));
 await crew.load();
@@ -297,7 +298,11 @@ const adoptedAgents = await agents.adopt(crew.legacyAgents());
 await crew.dropLegacyAgents();
 const agentsMessage = (): ServerMessage => ({ t: 'agents', agents: agents.list() });
 
-const accounts = new Accounts({ dataDir: config.dataDir, env: process.env });
+const accountKeys = await keyShelf('account', 'account-keys.json');
+keyStores.accountKeys = accountKeys;
+const ACCOUNT_KEY = 'API_KEY';
+const accountKey = (id: string) => accountKeys.entries(id).find((entry) => entry.name === ACCOUNT_KEY)?.value ?? '';
+const accounts = new Accounts({ dataDir: config.dataDir, env: process.env, keyOf: accountKey });
 await accounts.load();
 /** what `claude auth status` last said of each added account, and a sign-in under way or failed */
 const accountStates = new Map<string, ClaudeAccount>();
@@ -312,22 +317,24 @@ function runAccount(own: string): { account?: string } {
 }
 const accountsList = (): AccountInfo[] => [
   { ...(account ?? { loggedIn: false }), id: MAIN_ACCOUNT, name: accounts.mainName(), quota: sessions.quotaOf(MAIN_ACCOUNT) },
-  ...accounts.list().map((each) => ({ ...(accountStates.get(each.id) ?? { loggedIn: false }), id: each.id, name: each.name, quota: sessions.quotaOf(each.id) })),
+  ...accounts.list().map((each) => (each.api
+    ? { loggedIn: !!accountKey(each.id), id: each.id, name: each.name, quota: null, api: each.api, spent: accounts.spentOf(each.id, Date.now()) }
+    : { ...(accountStates.get(each.id) ?? { loggedIn: false }), id: each.id, name: each.name, quota: sessions.quotaOf(each.id) })),
 ];
 const broadcastAccounts = () => broadcast({ t: 'accounts', accounts: accountsList() });
 const accountEnv = (id: string) => ({ ...buildClaudeEnvironment(process.env, config.passthrough), ...accounts.env(id) });
 /** Reads again who each added account is signed in as. */
 async function checkAccounts() {
   if (!claude) return;
-  await Promise.all(accounts.list().map(async ({ id }) => {
-    if (accountStates.get(id)?.busy) return;
+  await Promise.all(accounts.list().map(async ({ id, api }) => {
+    if (api || accountStates.get(id)?.busy) return;
     accountStates.set(id, await readAccount(claude.path, accountEnv(id)) ?? { loggedIn: false });
   }));
   broadcastAccounts();
 }
 /** Signs an added account in or out (the browser opens for a sign-in), then reads it again. */
 async function signAccount(id: string, action: 'login' | 'logout') {
-  if (!claude || accountStates.get(id)?.busy) return;
+  if (!claude || accounts.apiOf(id) || accountStates.get(id)?.busy) return;
   accountStates.set(id, { ...(accountStates.get(id) ?? { loggedIn: false }), busy: action, failed: undefined });
   broadcastAccounts();
   let failed: string | undefined;
@@ -349,6 +356,8 @@ const sessions = new SessionManager({
   accounts: {
     env: (id) => accounts.env(id), has: (id) => accounts.has(id), nameOf: (id) => accountName(id) || account?.email || 'main',
     ids: () => accounts.list().map((each) => each.id), signedIn: (id) => (id ? accountStates.get(id)?.loggedIn : account?.loggedIn) === true,
+    onKey: (id) => !!accounts.apiOf(id), runsClaude: (id) => runsClaude(accounts.apiOf(id)), overBudget: (id) => accounts.overBudget(id, Date.now()),
+    spend: (id, dollars) => { if (accounts.apiOf(id)) void accounts.spend(id, dollars, Date.now()).then(broadcastAccounts); },
   },
   accountFallback: () => settings.preferences.accountFallback,
   defaultAccount,
@@ -540,10 +549,11 @@ const TEAM_TOOLS = ['pipeline_status', 'pipeline_say', 'start_pipeline_agent', '
 /** The teams (server/teams.ts): their lead and agents are sessions started by startSession, tagged with their team's run. */
 const teams = new Teams({
   file: path.join(config.dataDir, 'teams.json'),
-  start: async ({ team, run, member, name, model, effort, prompt, agent, copy, cwd, role, allowedTools, restrict }) => {
+  start: async ({ team, run, member, name, model, effort, prompt, agent, copy, cwd, role, allowedTools, restrict, account: own }) => {
+    const chosen = own === undefined ? run.account : own === 'main' ? MAIN_ACCOUNT : own;
     try {
       const { session } = await startSession(
-        { cwd, text: prompt, name, permissionMode: team.permissionMode, ...(model || settings.preferences.model ? { model: model || settings.preferences.model } : {}), ...(effort ? { effort } : {}), ...(run.account !== undefined && accounts.has(run.account) ? { account: run.account } : {}) },
+        { cwd, text: prompt, name, permissionMode: team.permissionMode, ...(model || settings.preferences.model ? { model: model || settings.preferences.model } : {}), ...(effort ? { effort } : {}), ...(chosen !== undefined && accounts.has(chosen) ? { account: chosen } : {}) },
         { team: { runId: run.id, teamId: team.id, name: team.name, member, ...(agent ? { agent } : {}), ...(copy ? { copy } : {}) }, allowedTools: [...TEAM_TOOLS, ...(allowedTools ?? [])], ...(role ? { role } : {}), ...(restrict ? { restrict } : {}) },
       );
       const keys = teamKeys.get(run.id);
@@ -1278,10 +1288,24 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       broadcastAccounts();
       break;
     }
+    case 'addApiAccount': {
+      const added = await accounts.add(message.name, message.api);
+      accountKeys.set(added.id, [{ name: ACCOUNT_KEY, value: message.key }]);
+      broadcastAccounts();
+      break;
+    }
+    case 'updateApiAccount': {
+      if (!accounts.apiOf(message.id)) break;
+      await accounts.setApi(message.id, message.api);
+      if (message.key) accountKeys.set(message.id, [{ name: ACCOUNT_KEY, value: message.key }]);
+      broadcastAccounts();
+      break;
+    }
     case 'accountLogin': if (message.id && accounts.has(message.id)) await signAccount(message.id, 'login'); break;
     case 'removeAccount': {
       if (!message.id || !accounts.has(message.id)) break;
       await signAccount(message.id, 'logout');
+      accountKeys.drop(message.id);
       await accounts.remove(message.id);
       accountStates.delete(message.id);
       sessions.accountRemoved(message.id);

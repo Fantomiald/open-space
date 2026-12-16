@@ -6,7 +6,7 @@ export const STALE_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** The keys in the order of the list: by name, then by scope (every session first). */
 export function sortKeys(keys: readonly StoredKey[]): StoredKey[] {
-  const rank = { all: 0, project: 1, trigger: 2, mod: 3 } as const;
+  const rank = { all: 0, project: 1, trigger: 2, mod: 3, account: 4 } as const;
   return [...keys].sort((a, b) => a.name.localeCompare(b.name) || rank[a.scope] - rank[b.scope] || (a.owner ?? '').localeCompare(b.owner ?? ''));
 }
 

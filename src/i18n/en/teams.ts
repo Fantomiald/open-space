@@ -169,6 +169,8 @@ export const teams: Dictionary['teams'] = {
     noJob: 'No role',
     askFirst: 'Wait for my go before starting',
     runSettings: 'Role, folder, rules and what it starts without',
+    runsOn: 'Runs on',
+    runsOnPipeline: 'The pipeline\'s account',
     folder: 'Its own folder (empty: the pipeline\'s)',
     waitsGo: 'Waits for your go',
     addAgent: 'Agent',

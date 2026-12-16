@@ -167,6 +167,8 @@ export const teams = {
     noJob: 'Sans métier',
     askFirst: 'Attendre mon go avant de démarrer',
     runSettings: 'Rôle, dossier, règles et ce qu’il ne charge pas',
+    runsOn: 'Tourne sur',
+    runsOnPipeline: 'Le compte du pipeline',
     folder: 'Son propre dossier (vide : celui du pipeline)',
     waitsGo: 'Attend ton go',
     addAgent: 'Agent',
