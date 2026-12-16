@@ -109,7 +109,7 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
           {provider && agents.length > 0 && (
             <div className="cp-popover-field">
               <span id={`${panelId}-provider`}>{words.provider}</span>
-              <div className="cp-segmented" role="group" aria-labelledby={`${panelId}-provider`} title={provider.started ? words.providerSwitch : undefined}>
+              <div className="cp-segmented cp-tune__folder" role="group" aria-labelledby={`${panelId}-provider`} title={provider.started ? words.providerSwitch : undefined}>
                 {(['claude', ...agents] as const).map((each) => (
                   <button
                     key={each} type="button" aria-pressed={provider.value === each}
