@@ -412,7 +412,11 @@ export class Session {
     }
     const note = st.sessions.providerTakes(PROVIDER_LABEL[to]);
     this.record({ k: 'note', text: note });
-    if (text) this.info.queued = [{ id: randomUUID(), text, handoff: to }, ...(this.info.queued ?? [])];
+    if (reason === 'user') this.info.pendingHandoff = text ? { from: this.info.pendingHandoff?.from ?? from, since: seen[to] ?? null } : undefined;
+    else if (text) {
+      this.info.pendingHandoff = undefined;
+      this.info.queued = [{ id: randomUUID(), text, handoff: to }, ...(this.info.queued ?? [])];
+    }
     const go = () => {
       this.liftPause();
       if (this.context.state === 'wait' && !this.busy) this.sendQueued();
@@ -645,6 +649,12 @@ export class Session {
     }
     const mentioned = command ? '' : this.deps.mentioned?.(clean);
     if (mentioned) outgoing = `${outgoing}\n\n${mentioned}`;
+    const pending = command ? undefined : this.info.pendingHandoff;
+    if (pending) {
+      const thread = handoffText(this.deps.log.inMemory, { since: pending.since, from: pending.from, to: this.info.provider ?? 'claude' });
+      if (thread) outgoing = `${thread}\n\n${outgoing}`;
+      this.info.pendingHandoff = undefined;
+    }
     const names = images.map((image) => this.deps.saveImage(image));
     // like a file dropped in the terminal: its path in the message, Claude opens it with its tools
     const uploaded = files.flatMap((id) => {

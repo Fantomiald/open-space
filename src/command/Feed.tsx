@@ -291,7 +291,8 @@ function Item({ item, sessionId, speaker, openAgent, onView }: { item: ThreadEnt
     case 'assistant':
       return (
         <li className="cp-feed__item" data-kind="assistant" data-named={item.author ? 'true' : undefined}>
-          <span className="cp-feed__who">{item.author ?? speaker}{item.provider && <span className="cp-tag cp-feed__provider" data-provider={item.provider}>{PROVIDER_NAMES[item.provider]}</span>}<Stamp at={item.at} /></span>
+          <span className="cp-feed__who">{item.author ?? speaker}<Stamp at={item.at} /></span>
+          {item.provider && <span className="cp-tag cp-feed__provider" data-provider={item.provider}>{PROVIDER_NAMES[item.provider]}</span>}
           <Prose className="cp-feed__text" text={item.text} />
         </li>
       );

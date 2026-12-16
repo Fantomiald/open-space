@@ -63,7 +63,8 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
   const steps: (Effort | '')[] = ['', ...model.efforts];
   const effort = tuning.effort && model.efforts.includes(tuning.effort) ? tuning.effort : '';
   const effortName = (value: Effort | '') => (value ? words.efforts[value] : words.defaultEffort);
-  const summary = [shortModelName(model), model.efforts.length > 0 && effortName(effort), modeLabel(tuning.permissionMode, 'short'), tuning.ultracode && words.ultracode, tuning.fastMode && words.fast, accountShown && accountName(accountShown)].filter(Boolean).join(' · ');
+  const onAgent = !!provider && provider.value !== 'claude';
+  const summary = [onAgent ? PROVIDER_NAMES[provider.value] : shortModelName(model), !onAgent && model.efforts.length > 0 && effortName(effort), modeLabel(tuning.permissionMode, 'short'), tuning.ultracode && words.ultracode, tuning.fastMode && words.fast, accountShown && accountName(accountShown)].filter(Boolean).join(' · ');
   // how far the slider is filled, and how hot it glows (data-effort)
   const fill = { '--fill': `${(steps.indexOf(effort) / Math.max(1, steps.length - 1)) * 100}%` } as CSSProperties;
   return (
@@ -80,18 +81,20 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
           {tuning.ultracode && <span className="cp-tune__ultracode"><UltracodeIcon /></span>}
           {tuning.fastMode && <span className="cp-tune__fast"><FastIcon /></span>}
           {accountShown && <AccountBadge account={accountShown} />}
-          <span className="cp-tune__summary">{shortModelName(model)}{model.efforts.length > 0 && <span className="cp-muted"> · <span className="cp-tune__level">{effortName(effort)}</span></span>}</span>
+          <span className="cp-tune__summary">{onAgent ? PROVIDER_NAMES[provider.value] : shortModelName(model)}{!onAgent && model.efforts.length > 0 && <span className="cp-muted"> · <span className="cp-tune__level">{effortName(effort)}</span></span>}</span>
         </button>
       )}
       {open && (
         <div ref={panel} className="cp-tune__panel cp-popup" popover="manual" id={panelId} role="group" aria-label={words.title}>
-          <label className="cp-popover-field">
-            <span>{words.model}</span>
-            <select value={chosen} onChange={(e) => onChange({ model: e.target.value === 'default' ? '' : e.target.value })}>
-              {options.map((choice) => <option key={choice.value} value={choice.value}>{shortModelName(choice)}</option>)}
-            </select>
-          </label>
-          {steps.length > 1 && (
+          {!onAgent && (
+            <label className="cp-popover-field">
+              <span>{words.model}</span>
+              <select value={chosen} onChange={(e) => onChange({ model: e.target.value === 'default' ? '' : e.target.value })}>
+                {options.map((choice) => <option key={choice.value} value={choice.value}>{shortModelName(choice)}</option>)}
+              </select>
+            </label>
+          )}
+          {!onAgent && steps.length > 1 && (
             <label className="cp-popover-field cp-effort" style={fill}>
               <span>{words.effort} <output>{effortName(effort)}</output></span>
               <input type="range" min={0} max={steps.length - 1} step={1} value={steps.indexOf(effort)} onChange={(e) => onChange({ effort: steps[Number(e.target.value)] })} />
@@ -138,13 +141,13 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
               </div>
             </div>
           )}
-          {ultracodeOffered && (
+          {!onAgent && ultracodeOffered && (
             <label className="cp-tune__switch cp-ultracode">
               <span><UltracodeIcon /><strong>{words.ultracode}</strong></span>
               <input type="checkbox" role="switch" checked={!!tuning.ultracode} aria-checked={!!tuning.ultracode} onChange={(e) => onChange({ ultracode: e.target.checked })} />
             </label>
           )}
-          {fastOffered && (
+          {!onAgent && fastOffered && (
             <label className="cp-tune__switch cp-fast">
               <span><FastIcon /><strong>{words.fast}</strong></span>
               <input type="checkbox" role="switch" checked={!!tuning.fastMode} aria-checked={!!tuning.fastMode} aria-describedby={tuning.fastMode && tuning.fastModeBlocked ? `${panelId}-fast` : undefined} onChange={(e) => onChange({ fastMode: e.target.checked })} />

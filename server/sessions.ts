@@ -1814,6 +1814,9 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     providerSeen: storedByCli(raw.providerSeen, ['claude', ...WORKER_CLIS], (value) => (typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined)),
     providerModels: storedByCli(raw.providerModels, WORKER_CLIS, (value) => (typeof value === 'string' && isModelName(value) ? value : undefined)),
     limitHandoff: raw.limitHandoff === true || undefined,
+    pendingHandoff: isJson(raw.pendingHandoff) && (raw.pendingHandoff.from === 'claude' || isWorkerCli(raw.pendingHandoff.from))
+      ? { from: raw.pendingHandoff.from, since: typeof raw.pendingHandoff.since === 'number' && raw.pendingHandoff.since >= 0 ? raw.pendingHandoff.since : null }
+      : undefined,
     claudeBackAt: typeof raw.claudeBackAt === 'number' && raw.claudeBackAt > 0 ? raw.claudeBackAt : undefined,
     toldSecrets: raw.toldSecrets === true || undefined,
     toldWorkers: raw.toldWorkers === true || undefined,

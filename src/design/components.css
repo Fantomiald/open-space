@@ -1342,6 +1342,9 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-compact-hint[data-level='paused'] { background: var(--tone-work-soft); color: var(--tone-work); }
 .cp-compact-hint > .cp-icon { flex: none; }
 .cp-compact-hint > span { flex: 1; min-width: 0; color: var(--color-text); }
+/* a pause or an agent's banner says a whole sentence and has buttons: it wraps in a narrow window */
+.cp-compact-hint:is([data-level='paused'], [data-level='provider']) { flex-wrap: wrap; }
+.cp-compact-hint:is([data-level='paused'], [data-level='provider']) > span { flex-basis: 12rem; }
 .cp-compact-hint > .cp-button { flex: none; white-space: nowrap; }
 /* the prompt cache of the conversation (CacheBand.tsx): what is left of it, then what the next message costs; a click shows its last requests */
 .cp-cache { display: grid; gap: var(--space-1); font-size: var(--text-xs); color: var(--color-text-muted); }
@@ -1699,9 +1702,8 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-status__limit .cp-icon { flex: none; width: 0.875rem; height: 0.875rem; margin-top: 2px; color: var(--tone-permission); }
 .cp-status__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 /* a message of Codex or Gemini, in a session that runs on it while Claude is at its limit */
-.cp-feed__provider { margin-inline-start: var(--space-2); vertical-align: middle; }
-/* the terminal-style thread hides the speaker (font-size 0): the agent's name stays readable */
-.cp-feed__who .cp-feed__provider { font-size: 0.6875rem; letter-spacing: normal; text-transform: none; }
+/* its own line above the message: every thread style hides or shrinks the speaker, never this */
+.cp-feed__provider { justify-self: start; align-self: start; width: fit-content; font-size: 0.6875rem; }
 .cp-provider { flex: none; }
 .cp-provider[data-provider='codex'] { box-shadow: inset 0 0 0 var(--border-width) var(--color-text); }
 .cp-provider[data-provider='gemini'] { box-shadow: inset 0 0 0 var(--border-width) var(--color-accent); }

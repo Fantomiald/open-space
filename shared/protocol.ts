@@ -464,6 +464,8 @@ export interface SessionInfo {
   providerModels?: Partial<Record<WorkerCli, string>>;
   /** it left Claude because of the usage limit: it is offered to go back when the limit resets */
   limitHandoff?: true;
+  /** switched by hand: the thread goes, from `since`, with the next message to the provider now running it */
+  pendingHandoff?: { from: 'claude' | WorkerCli; since: number | null };
   /** epoch ms when Claude's limit resets, for a session that left it (limitHandoff) */
   claudeBackAt?: number;
   /** it works on a branch of its own, in a worktree */

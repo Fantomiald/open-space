@@ -202,7 +202,7 @@ function ProviderBanner({ session }: { session: SessionInfo }) {
   if (!session.provider) return null;
   return (
     <div className="cp-compact-hint" data-level="provider" role="status">
-      <span>{words.onProvider(PROVIDER_NAMES[session.provider])}</span>
+      <span>{session.limitHandoff ? words.onProviderLimit(PROVIDER_NAMES[session.provider]) : words.onProvider(PROVIDER_NAMES[session.provider])}</span>
       {session.limitHandoff && (
         <button type="button" className="cp-button" data-size="small" title={words.backToClaudeTitle} onClick={() => send({ t: 'switchProvider', sessionId: session.id, to: 'claude' })}>
           {words.backToClaude}

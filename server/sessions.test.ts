@@ -2835,7 +2835,7 @@ describe('a session handed over to another provider (Codex, Gemini)', () => {
     await manager.init();
     const { id } = await manager.create({ cwd: projectA(), text: 'go' });
     processes[0].handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: id });
-    assert.equal(manager.switchProvider(id, 'codex', 'user'), true);
+    assert.equal(manager.switchProvider(id, 'codex', 'limit'), true);
     await new Promise((resolve) => setTimeout(resolve, 30));
     assert.equal(agents.length, 0);
     assert.equal(processes[0].alive, true);
@@ -2854,6 +2854,7 @@ describe('a session handed over to another provider (Codex, Gemini)', () => {
     processes[0].handlers.onMessage({ type: 'assistant', message: { id: 'a', content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 150_000 } } });
     processes[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'ok', duration_ms: 5 });
     manager.switchProvider(id, 'codex', 'user');
+    manager.send(id, 'go on');
     await until(() => agents.length === 1);
     agents[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'ok', duration_ms: 5 });
     now += 3_600_000;
@@ -2872,7 +2873,7 @@ describe('a session handed over to another provider (Codex, Gemini)', () => {
     processes[0].handlers.onMessage({ type: 'assistant', message: { id: 'a', content: [{ type: 'tool_use', id: 'task-1', name: 'Agent', input: { subagent_type: 'general-purpose', description: 'look', prompt: 'p', run_in_background: true } }] } });
     processes[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'working on it', duration_ms: 5 });
     assert.equal(manager.list().find((each) => each.id === id)?.subagents.length, 1);
-    manager.switchProvider(id, 'codex', 'user');
+    manager.switchProvider(id, 'codex', 'limit');
     await new Promise((resolve) => setTimeout(resolve, 30));
     assert.equal(agents.length, 0, 'waits for the sub-agent');
     processes[0].handlers.onMessage({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'task-1', content: 'done' }] } });
@@ -2892,10 +2893,31 @@ describe('a session handed over to another provider (Codex, Gemini)', () => {
     turn(agents[0], id, 'codex fixed it');
     assert.equal(find(id).resumable, false, 'no Claude conversation yet');
     assert.equal(manager.switchByHand(id, 'claude'), true);
+    manager.send(id, 'go on');
     await until(() => processes.length === 1);
     assert.equal(processes[0].launch.resume, false);
     assert.match(processes[0].sent[0], /^Tu reprends une session commencée avec Codex/);
     assert.match(processes[0].sent[0], /Utilisateur : Fix the login form[\s\S]*Codex : codex fixed it/);
+    await manager.shutdown();
+  });
+
+  it('a switch by hand waits for the next message, which carries the thread, and shows only the user’s words', async () => {
+    const { agents, deps } = withAgents();
+    const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, { ...deps, agentsReady: () => ['codex'] });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'Fix the login form' });
+    turn(processes[0], id, 'Claude fixed it');
+    assert.equal(manager.switchByHand(id, 'codex'), true);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(agents.length, 0, 'no turn of its own');
+    assert.equal(find(id).provider, 'codex');
+    assert.equal(find(id).queued?.length ?? 0, 0, 'the handoff is not shown in the queue');
+    manager.send(id, 'Now add a test');
+    await until(() => agents.length === 1);
+    assert.equal(agents[0].sent.length, 1);
+    assert.match(agents[0].sent[0], /^Tu reprends une session commencée avec Claude[\s\S]*Claude : Claude fixed it[\s\S]*Now add a test$/);
+    const starts = manager.logSince(id, 0).events.flatMap((logged) => (logged.ev.k === 'start' ? [logged.ev] : []));
+    assert.deepEqual(starts.at(-1), { k: 'start', text: 'Now add a test' });
     await manager.shutdown();
   });
 
@@ -2949,6 +2971,7 @@ describe('a session handed over to another provider (Codex, Gemini)', () => {
     assert.equal(find(id).limitHandoff, undefined);
     turn(processes[1], id, 'back on it');
     manager.switchProvider(id, 'codex', 'user');
+    manager.send(id, 'go on');
     await until(() => agents.length === 2);
     assert.equal((agents[1].launch as LaunchOptions & { acp?: { conversation?: string } }).acp?.conversation, 'codex-thread-1');
     await manager.shutdown();

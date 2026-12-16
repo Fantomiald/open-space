@@ -15,6 +15,7 @@ import { teamFronts } from '../state/list-groups.ts';
 import { backgroundLabel, pauseLabel, todoLabel } from '../state/labels.ts';
 import { ATTENTION_RANK, attentionQueue, byLatest, isPaused, limitQuestionLines, otherSessions } from '../state/queue.ts';
 import { LimitQuestionCard } from './LimitQuestion.tsx';
+import { ProviderChip } from './StateBadge.tsx';
 import { inProject } from '../state/projects.ts';
 import { ProjectMenu } from './ProjectMenu.tsx';
 import { useSessions } from '../state/sessions.ts';
@@ -58,6 +59,7 @@ function RowName({ session, label, marked = false }: { session: SessionInfo; lab
   return (
     <span className="cp-status__title-line">
       <span className="cp-status__name">{label}</span>
+      <ProviderChip session={session} />
       <CacheDot session={session} />
       {session.tags?.length ? <FitTags tags={session.tags} className="cp-status__tags" chipClass="cp-status__tag" /> : null}
       {session.worktree && <BranchMark branch={session.worktree.branch} />}
