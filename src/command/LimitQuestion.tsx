@@ -1,7 +1,7 @@
-import { PROVIDER_NAMES, WORKER_CLIS, type LimitChoice, type WorkerCli } from '../../shared/protocol.ts';
+import { PROVIDER_NAMES, type LimitChoice, type WorkerCli } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { clockTime } from '../lib/format.ts';
-import type { LimitQuestionLine } from '../state/queue.ts';
+import { preferredAgent, type LimitQuestionLine } from '../state/queue.ts';
 import { useSessions } from '../state/sessions.ts';
 import { PauseIcon } from './Icons.tsx';
 
@@ -15,10 +15,12 @@ export function LimitQuestionCard({ line }: { line: LimitQuestionLine }) {
   const send = useSessions((s) => s.send);
   const workerStatus = useSessions((s) => s.workerStatus);
   const accounts = useSessions((s) => s.accounts);
+  const order = useSessions((s) => s.preferences.providerFallbackOrder);
   const words = t.session.status;
   const { question, sessions } = line;
   const answer = (choice: LimitChoice) => send({ t: 'limitAnswer', questionId: question.id, choice });
-  const found = WORKER_CLIS.filter((cli) => workerStatus[cli]);
+  const preferred = preferredAgent(order, workerStatus);
+  const found = preferred ? [preferred] : order.filter((cli) => workerStatus[cli]).slice(0, 1);
   const onKey = accounts.filter((account) => account.api && account.loggedIn);
   return (
     <li className="cp-status__limit" data-kind="waiting">

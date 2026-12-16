@@ -346,9 +346,10 @@ export class SessionManager {
   limitOptions(question: LimitQuestion, withAccounts: boolean): { text: string; choice: LimitChoice }[] {
     const words = st.messengers;
     if (question.direction === 'back') return [{ text: words.limitBackYes, choice: 'claude' }, { text: words.limitStay, choice: 'stay' }];
-    const agents = this.deps.spawnAcpProcess ? this.deps.agentsReady?.() ?? [] : [];
+    const ready = this.deps.spawnAcpProcess ? this.deps.agentsReady?.() ?? [] : [];
+    const agent = (this.deps.providerFallbackOrder?.() ?? WORKER_CLIS).find((cli) => ready.includes(cli));
     return [
-      ...agents.map((cli) => ({ text: PROVIDER_NAMES[cli], choice: cli })),
+      ...(agent ? [{ text: PROVIDER_NAMES[agent], choice: agent }] : []),
       ...(withAccounts ? this.keyAccounts() : []).map((id) => ({ text: words.limitKey(this.deps.accounts?.nameOf(id) ?? id), choice: `account:${id}` as const })),
       { text: words.limitWait, choice: 'wait' as const },
     ];

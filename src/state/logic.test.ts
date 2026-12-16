@@ -9,7 +9,7 @@ import { addTo, fitColumns, FOCUS_TILING, isFull, maxColumns, nextFocus, placeme
 import { answerFromEnd, buildFeed, conversationMarkdown, lastNewPage, publishedPages, threadOf, currentTurn, turnPhase, turnWord, runningShells, type FeedItem } from './feed.ts';
 import { matchFolders } from './folders.ts';
 import { appendLive, CLIENT_LOG_LIMIT, mergeLog } from './log.ts';
-import { attentionKind, attentionQueue, concernsUser, limitQuestionLines, newlyWaiting, otherSessions, tabTitle } from './queue.ts';
+import { attentionKind, attentionQueue, concernsUser, limitQuestionLines, newlyWaiting, otherSessions, preferredAgent, tabTitle } from './queue.ts';
 import { sessionStatus } from '../room/cast.ts';
 import { afterEvent, withPartial } from './partials.ts';
 import { questionAnswers } from './questions.ts';
@@ -153,6 +153,13 @@ describe('the usage limit questions in “your turn”', () => {
   it('an open question is one line with the sessions it still has', () => {
     const lines = limitQuestionLines([question(['a', 'b', 'gone'])], [session('a', 'wait'), session('b', 'wait')]);
     assert.deepEqual(lines.map((line) => ({ id: line.question.id, sessions: line.sessions.map((each) => each.id) })), [{ id: 'q1', sessions: ['a', 'b'] }]);
+  });
+
+  it('the agent offered is the first ready of the settings’ order', () => {
+    assert.equal(preferredAgent(['codex', 'gemini'], { codex: 'ready', gemini: 'ready' }), 'codex');
+    assert.equal(preferredAgent(['gemini', 'codex'], { codex: 'ready', gemini: 'ready' }), 'gemini');
+    assert.equal(preferredAgent(['codex', 'gemini'], { codex: 'signedOut', gemini: 'ready' }), 'gemini');
+    assert.equal(preferredAgent(['codex', 'gemini'], {}), null);
   });
 
   it('answered or without sessions left, it is not there', () => {

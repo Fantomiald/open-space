@@ -1,11 +1,11 @@
 import { use, useState } from 'react';
-import { MAIN_ACCOUNT, PROVIDER_NAMES, WORKER_CLIS, type SessionInfo } from '../../shared/protocol.ts';
+import { MAIN_ACCOUNT, PROVIDER_NAMES, type SessionInfo } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { asideQuestion, nativeView, ownCommand, tuning } from '../state/commands.ts';
 import { readDraft, writeDraft } from '../state/drafts.ts';
 import { contextLevel, isRunning, pauseLabel } from '../state/labels.ts';
-import { isPaused } from '../state/queue.ts';
+import { isPaused, preferredAgent } from '../state/queue.ts';
 import { closeCompact, compactClosed } from '../state/hints.ts';
 import { useSessions } from '../state/sessions.ts';
 import { useNow } from '../lib/useNow.ts';
@@ -175,18 +175,19 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
 function PauseBanner({ session, until }: { session: SessionInfo; until: number }) {
   const send = useSessions((s) => s.send);
   const workerStatus = useSessions((s) => s.workerStatus);
+  const order = useSessions((s) => s.preferences.providerFallbackOrder);
   const words = t.composer.composer;
   const now = useNow(60_000);
-  const agents = session.untrusted ? [] : WORKER_CLIS.filter((cli) => workerStatus[cli] === 'ready');
+  const agent = session.untrusted ? null : preferredAgent(order, workerStatus);
   return (
     <div className="cp-compact-hint" data-level="paused" role="status">
       <PauseIcon />
       <span>{pauseLabel(until, new Date(now), 'sentence')}</span>
-      {agents.map((cli) => (
-        <button key={cli} type="button" className="cp-button" data-size="small" title={words.goOnWithTitle(PROVIDER_NAMES[cli])} onClick={() => send({ t: 'switchProvider', sessionId: session.id, to: cli })}>
-          {words.goOnWith(PROVIDER_NAMES[cli])}
+      {agent && (
+        <button type="button" className="cp-button" data-size="small" title={words.goOnWithTitle(PROVIDER_NAMES[agent])} onClick={() => send({ t: 'switchProvider', sessionId: session.id, to: agent })}>
+          {words.goOnWith(PROVIDER_NAMES[agent])}
         </button>
-      ))}
+      )}
       <button type="button" className="cp-button" data-size="small" title={words.resumeNowTitle} onClick={() => send({ t: 'resumeNow', sessionId: session.id })}>
         {words.resumeNow}
       </button>

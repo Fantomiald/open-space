@@ -290,7 +290,7 @@ export const settings: Dictionary['settings'] = {
       geminiWorker: { title: 'Gemini', hint: 'Ready: your sessions can hand it a task or a review, on your Google account.', missing: 'Not installed: install Antigravity (the agy CLI), then run agy acp --login in a terminal.', signedOut: 'Not signed in: run agy acp --login in a terminal.' },
       geminiModel: { title: 'Gemini model', hint: 'When the session picks none.', placeholder: 'Gemini’s own' },
       providerFallback: { title: 'Go on automatically', hint: 'When Claude hits its limit, the stopped sessions move to another agent, then back to Claude when it resets, without asking you. Off: Open Space asks you.' },
-      providerFallbackOrder: { title: 'Agent tried first', hint: 'When both are ready.', codexFirst: 'Codex, then Gemini', geminiFirst: 'Gemini, then Codex' },
+      providerFallbackOrder: { title: 'Agent taking over', hint: 'The one offered at the limit, or that takes over on its own. The other is used only when it is not signed in.', codexFirst: 'Codex, then Gemini', geminiFirst: 'Gemini, then Codex' },
       isolate: {
         title: 'Isolate sessions',
         hint: 'A new session on a branch and in a folder of its own (a git worktree), away from the others’ files. Open Space merges when you ask.',

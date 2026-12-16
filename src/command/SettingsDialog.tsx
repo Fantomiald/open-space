@@ -467,7 +467,7 @@ function SettingsEditor() {
           <Switch checked={draft.providerFallback} onChange={(providerFallback) => change({ providerFallback })} label={rows.providerFallback.title} />
         </Row>
       );
-      case 'providerFallbackOrder': return !draft.providerFallback || !workerStatus.codex || !workerStatus.gemini ? null : (
+      case 'providerFallbackOrder': return !workerStatus.codex || !workerStatus.gemini ? null : (
         <Row key={id} id={id} flash={flash} icon={<AgentIcon />} title={rows.providerFallbackOrder.title} hint={rows.providerFallbackOrder.hint}>
           <select aria-labelledby={`setting-${id}-title`} value={draft.providerFallbackOrder[0] ?? 'codex'} onChange={(e) => change({ providerFallbackOrder: e.target.value === 'gemini' ? ['gemini', 'codex'] : ['codex', 'gemini'] })}>
             <option value="codex">{rows.providerFallbackOrder.codexFirst}</option>
