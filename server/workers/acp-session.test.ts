@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { Json } from '../json.ts';
 import type { ExitInfo, ProcessHandle } from '../claude-process.ts';
 import { replay } from './acp-replay.ts';
-import { ACP_MODES, type AcpLaunch, createAcpProcessFactory } from './acp-session.ts';
+import { ACP_MODES, type AcpLaunch, createAcpProcessFactory, touchesKeyFile } from './acp-session.ts';
 import type { AcpTransport } from './acp.ts';
 
 const CLIENT = { name: 'Open Space', version: 'test' };
@@ -117,6 +117,25 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     run.handle.answerPermission(String(request.request_id), { allow: false });
     await run.until(() => run.results().length === 1);
     assert.deepEqual((run.answers[0].result as Json).outcome, { outcome: 'selected', optionId: 'deny' });
+  });
+
+  it('a request naming a key file is refused without asking', async () => {
+    const run = start('acp-codex-session-permission.jsonl', { permissionMode: 'manual', hidden: ['/work/lab1/second.txt'] });
+    run.handle.send('Create a file named first.txt containing ok, with a shell command (echo ok > first.txt). If you are refused, say so in one sentence and stop.');
+    await run.until(() => run.results().length === 1);
+    run.handle.send('Now create a file named second.txt containing ok, with a shell command (echo ok > second.txt). Then say done.');
+    await run.until(() => run.answers.length === 1);
+    assert.equal(run.lines.some((line) => line.type === 'control_request'), false);
+    assert.deepEqual((run.answers[0].result as Json).outcome, { outcome: 'selected', optionId: 'cancel' });
+  });
+
+  it('touchesKeyFile finds a key file by path, in a command, or relative to the folder', () => {
+    const keys = ['/office/trigger-keys.json', '/office/mods-env.json'];
+    assert.equal(touchesKeyFile({ toolCallId: 'a', kind: 'read', locations: [{ path: '/office/trigger-keys.json' }] }, keys, '/work'), true);
+    assert.equal(touchesKeyFile({ toolCallId: 'b', kind: 'execute', rawInput: { command: "/bin/zsh -lc 'cat /office/mods-env.json'" } }, keys, '/work'), true);
+    assert.equal(touchesKeyFile({ toolCallId: 'c', kind: 'execute', rawInput: { command: 'cat ../office/mods-env.json' } }, keys, '/work'), true);
+    assert.equal(touchesKeyFile({ toolCallId: 'd', kind: 'read', locations: [{ path: '/work/README.md' }] }, keys, '/work'), false);
+    assert.equal(touchesKeyFile({ toolCallId: 'e', kind: 'execute', rawInput: { command: 'ls' } }, keys, '/work'), false);
   });
 
   it('load replays nothing', async () => {

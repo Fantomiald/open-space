@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import path from 'node:path';
 import type { ContentBlock, McpServer, RequestPermissionRequest, RequestPermissionResponse, ToolCallUpdate } from '@agentclientprotocol/sdk';
 import type { ImageUpload, PermissionMode, WorkerCli } from '../../shared/protocol.ts';
 import type { ElicitationAnswer, LaunchOptions, PermissionAnswer, ProcessHandle, ProcessHandlers } from '../claude-process.ts';
@@ -209,6 +210,10 @@ class AcpProcess implements ProcessHandle {
   }
 
   private ask(request: RequestPermissionRequest, call: ToolCallUpdate): Promise<RequestPermissionResponse> {
+    if (touchesKeyFile(call, this.launch.hidden ?? [], this.launch.cwd)) {
+      const reject = request.options.find((each) => each.kind === 'reject_once') ?? request.options.find((each) => each.kind === 'reject_always');
+      return Promise.resolve(reject ? { outcome: { outcome: 'selected', optionId: reject.optionId } } : { outcome: { outcome: 'cancelled' } });
+    }
     const requestId = randomUUID();
     return new Promise((resolve) => {
       this.asked.set(requestId, { resolve, options: request.options });
@@ -232,6 +237,17 @@ class AcpProcess implements ProcessHandle {
     this.exitedOnce = true;
     this.handlers.onExit({ code: this.stopping ? 0 : 1, signal: null, stderr: this.stopping ? '' : why });
   }
+}
+
+/**
+ * Whether a call names one of Open Space's key files (LaunchOptions.hidden): by its paths, or by a word of its command
+ * that resolves to one from the folder. A call that reads without asking is not seen here: see docs/ARCHITECTURE.md.
+ */
+export function touchesKeyFile(call: ToolCallUpdate, keyFiles: readonly string[], cwd: string): boolean {
+  if (!keyFiles.length) return false;
+  const keys = new Set(keyFiles.map((file) => path.resolve(file)));
+  const words = String(inputOf(call).command ?? '').split(/[\s'"<>|;&()=]+/).filter(Boolean);
+  return [...callPaths(call), ...words].some((word) => keys.has(path.resolve(cwd, word)));
 }
 
 function toolNameOf(call: ToolCallUpdate): string {
