@@ -14,9 +14,11 @@ import { liveRunOf, newTeamInput, runState, type RunState } from '../state/teams
 import { blankAgent, freeAgentName } from '../state/agents.ts';
 import { useTeamFace } from './SessionFace.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
+import { accountName } from './Accounts.tsx';
+import { HaltButton } from './TeamBar.tsx';
 import { Row } from './PrefsRow.tsx';
 import { TeamFlow } from './TeamFlow.tsx';
-import { CheckIcon, FolderIcon, MessageIcon, SendIcon, PlayIcon, PlusIcon, RemoveIcon, ResetIcon, SparklesIcon, StartingIcon, StopIcon, TagIcon, PipelineIcon, TuneIcon, TypeIcon } from './Icons.tsx';
+import { CheckIcon, FolderIcon, MessageIcon, SendIcon, PlayIcon, PlusIcon, RemoveIcon, ResetIcon, SparklesIcon, StartingIcon, TagIcon, PipelineIcon, TuneIcon, TypeIcon, ItsMeIcon, RestIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { PageHead } from './PageHead.tsx';
 import { SaveNote } from './SaveNote.tsx';
@@ -234,7 +236,7 @@ function TeamBoard({ shown, onPick, head }: { shown: Shown; onPick: (id: Shown) 
                 <span role="cell"><StatePill status={status} /></span>
                 <span role="cell" onClick={(e) => e.stopPropagation()}>
                   {live && status !== 'resting'
-                    ? <StopButton run={live} />
+                    ? <HaltButton run={live} iconOnly />
                     : <button type="button" className="cp-icon-button" aria-label={words.launch} title={words.launchTitle} onClick={() => onPick(team.id)}><PlayIcon /></button>}
                 </span>
               </div>
@@ -246,12 +248,6 @@ function TeamBoard({ shown, onPick, head }: { shown: Shown; onPick: (id: Shown) 
   );
 }
 
-function StopButton({ run }: { run: TeamRun }) {
-  const stopTeamRun = useSessions((s) => s.stopTeamRun);
-  const words = t.teams.run;
-  return <button type="button" className="cp-icon-button" aria-label={words.stop} title={words.stopHint} onClick={() => stopTeamRun(run.id)}><StopIcon /></button>;
-}
-
 function TeamDetail({ team, close, onDescribed, onAgent }: { team: Team | null; close: () => void; onDescribed: () => void; onAgent: (name: string | 'new') => void }) {
   const roots = useSessions((s) => s.roots);
   const defaults = useSessions((s) => s.preferences);
@@ -259,6 +255,7 @@ function TeamDetail({ team, close, onDescribed, onAgent }: { team: Team | null; 
   const directories = useSessions((s) => s.directories);
   const serverError = useSessions((s) => s.teamError);
   const runs = useSessions((s) => s.teams.runs);
+  const accounts = useSessions((s) => s.accounts);
   const { saveTeam, deleteTeam, launchTeam, createSession, send } = useSessions.getState();
   const manages = useCan('saveTeam'), launches = useCan('launchTeam');
   const words = t.teams;
@@ -268,10 +265,10 @@ function TeamDetail({ team, close, onDescribed, onAgent }: { team: Team | null; 
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [description, setDescription] = useState('');
   const [task, setTask] = useState('');
+  const [launchAccount, setLaunchAccount] = useState<string | null>(null);
   const face = useTeamFace(team?.id ?? 'new', draft.members);
   useEffect(() => { send({ t: 'directories' }); }, [send]);
   const folders = useMemo(() => [...new Set([...folderChoices(Object.values(sessions), roots), ...directories])], [sessions, roots, directories]);
-  const live = team ? liveRunOf(team.id, runs) : null;
   const launchers = useSessions((s) => (team ? s.triggers.triggers.filter((trigger) => trigger.team === team.id && trigger.enabled).length : 0));
   const history = useUndo(draft, (next: TeamInput) => { setDraft(next); setProblem(null); });
   const change = (next: TeamInput) => {
@@ -296,8 +293,9 @@ function TeamDetail({ team, close, onDescribed, onAgent }: { team: Team | null; 
   };
   const launch = () => {
     if (!team) return;
-    launchTeam(team.id, task);
+    launchTeam(team.id, task, launchAccount ?? draft.account ?? '');
     setTask('');
+    setLaunchAccount(null);
   };
   const shownError = problem ?? (serverError ? (Object.hasOwn(words.errors, serverError) ? words.errors[serverError as TeamError] : serverError) : null);
 
@@ -324,7 +322,7 @@ function TeamDetail({ team, close, onDescribed, onAgent }: { team: Team | null; 
             {description.trim() && <button type="button" className="cp-icon-button cp-teams__send" aria-label={words.describe.send} title={words.describe.send} onClick={describe}><SendIcon /></button>}
           </div>
         )}
-        <TeamFlow draft={draft} change={change} history={history} face={face} manages={manages} open={open} setOpen={setOpen} run={live} onAgent={onAgent} />
+        <TeamFlow draft={draft} change={change} history={history} face={face} manages={manages} open={open} setOpen={setOpen} onAgent={onAgent} />
         {manages && (
           <section className="cp-prefs__group" aria-label={words.settings}>
             <h4 className="cp-prefs__group-title">{words.settings}</h4>
@@ -343,6 +341,11 @@ function TeamDetail({ team, close, onDescribed, onAgent }: { team: Team | null; 
                   {PERMISSION_MODES.map((mode) => <option key={mode} value={mode}>{modeLabel(mode, 'short')}</option>)}
                 </select>
               </Row>
+              {accounts.length > 1 && (
+                <Row id="team-account" icon={<ItsMeIcon />} title={words.account} hint={words.accountHint}>
+                  <AccountSelect value={draft.account ?? ''} label={words.account} onChange={(account) => change({ ...draft, account })} />
+                </Row>
+              )}
             </div>
           </section>
         )}
@@ -353,6 +356,7 @@ function TeamDetail({ team, close, onDescribed, onAgent }: { team: Team | null; 
           <div className="cp-teams__launchbox">
             <textarea rows={1} value={task} placeholder={words.taskPlaceholder} aria-label={words.launchTitle}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); launch(); } }} onChange={(e) => setTask(e.target.value)} />
+            {accounts.length > 1 && <AccountSelect value={launchAccount ?? draft.account ?? ''} label={words.launchAccount} onChange={setLaunchAccount} />}
             <button type="button" className="cp-button" data-variant="primary" onClick={launch}><PlayIcon />{words.launch}</button>
           </div>
         ) : !team && manages ? (
@@ -364,6 +368,17 @@ function TeamDetail({ team, close, onDescribed, onAgent }: { team: Team | null; 
         ) : null}
       </footer>
     </>
+  );
+}
+
+function AccountSelect({ value, label, onChange }: { value: string; label: string; onChange: (account: string) => void }) {
+  const accounts = useSessions((s) => s.accounts);
+  const known = value === '' || accounts.some((each) => (each.id || 'main') === value);
+  return (
+    <select className="cp-teams__account" value={known ? value : ''} aria-label={label} title={label} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{t.teams.accountDefault}</option>
+      {accounts.map((each) => <option key={each.id} value={each.id || 'main'}>{accountName(each)}</option>)}
+    </select>
   );
 }
 
@@ -382,28 +397,29 @@ function TeamRuns({ runs }: { runs: readonly TeamRun[] }) {
 
 function TeamRunRow({ run, reopenable }: { run: TeamRun; reopenable: boolean }) {
   const now = useNow(30_000);
-  const mode = useSessions((s) => s.mode);
   const sessions = useSessions((s) => s.sessions);
   const stopTeamRun = useSessions((s) => s.stopTeamRun);
   const reopens = useCan('reopenTeamRun'), stops = useCan('stopTeamRun');
-  const { showTeamRoom, openTeams, show, reopenTeamRun } = useSessions.getState();
+  const { openTeams, show, reopenTeamRun } = useSessions.getState();
   const words = t.teams.run;
   const status = useRunState(run.ended ? null : run);
   const done = run.members.filter((member) => member.step === 'done').length;
   const finished = !!run.ended || (status === 'resting' && done === run.members.length);
   const outcome = run.error ? words.failed : finished ? words.finished : t.teams.states[status];
-  const task = run.task.split('\n')[0].slice(0, 60);
+  const task = run.task.split('\n')[0].slice(0, 120);
   return (
     <li data-outcome={run.error ? 'failed' : finished ? 'done' : status}>
-      {finished && !run.error ? <CheckIcon /> : <StatePill status={status} />}
       <span className="cp-trigger__run-text">
-        <span className="cp-trigger__outcome">{finished || run.error ? outcome : words.progress(done, run.members.length, formatAgo(now - run.at))}</span>
-        <span className="cp-trigger__run-meta">{[task, finished || run.error ? formatAgo(now - run.at) : '', run.error ?? ''].filter(Boolean).join(' · ')}</span>
+        {finished || run.error ? <span className="cp-teams__state" data-state={run.error ? 'failed' : 'done'}>{run.error ? null : <CheckIcon />}{outcome}</span> : <StatePill status={status} />}
+        <span className="cp-trigger__outcome">{task || words.noTask}</span>
+        <span className="cp-trigger__run-meta">{[finished || run.error ? formatAgo(now - run.at) : words.progress(done, run.members.length, formatAgo(now - run.at)), run.error ?? ''].filter(Boolean).join(' · ')}</span>
       </span>
-      {run.leadSessionId && sessions[run.leadSessionId] && <button type="button" className="cp-button" data-size="small" onClick={() => { openTeams(false); show(run.leadSessionId!); }}><MessageIcon />{words.conversation}</button>}
-      {!run.ended && mode === 'pixel' && <button type="button" className="cp-button" data-size="small" data-variant="quiet" onClick={() => { openTeams(false); showTeamRoom(run.id); }}>{words.room}</button>}
-      {!run.ended && stops && <button type="button" className="cp-button" data-size="small" data-variant="quiet" title={finished ? words.closeHint : words.stopHint} onClick={() => stopTeamRun(run.id)}>{finished ? words.close : words.stopShort}</button>}
-      {run.ended && !run.error && reopenable && reopens && <button type="button" className="cp-button" data-size="small" data-variant="quiet" title={words.reopenHint} onClick={() => reopenTeamRun(run.id)}><ResetIcon />{words.reopen}</button>}
+      <span className="cp-teams__run-actions">
+        {!run.ended && stops && <button type="button" className="cp-icon-button" aria-label={words.close} title={words.closeHint} onClick={() => stopTeamRun(run.id)}><RestIcon /></button>}
+        {run.leadSessionId && sessions[run.leadSessionId] && <button type="button" className="cp-button" data-size="small" onClick={() => { openTeams(false); show(run.leadSessionId!); }}><MessageIcon />{words.conversation}</button>}
+        {!run.ended && !finished && <HaltButton run={run} />}
+        {run.ended && !run.error && reopenable && reopens && <button type="button" className="cp-button" data-size="small" title={words.reopenHint} onClick={() => reopenTeamRun(run.id)}><ResetIcon />{words.reopen}</button>}
+      </span>
     </li>
   );
 }

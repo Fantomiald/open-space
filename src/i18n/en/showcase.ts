@@ -56,6 +56,8 @@ export const showcase: Dictionary['showcase'] = {
       pipelineSpec: 'Spec',
       pipelineDev: 'Dev',
       pipelineTest: 'Test',
+      haltReason: 'I need the Jira key',
+      haltStop: 'Stop',
     },
     slide: (index: number, count: number) => `${index} of ${count}`,
     goTo: (index: number) => `Go to step ${index}`,
@@ -74,14 +76,14 @@ export const showcase: Dictionary['showcase'] = {
     reopen: 'See what’s new',
     tour: 'Take the tour again',
     releases: {
-      '1.47': {
-        title: 'Your agents work as a team',
+      '1.48': {
+        title: 'Your pipelines can stop',
         items: {
-          pipelines: { title: 'Agent pipelines', text: 'Draw who does what on a canvas: each agent starts once those it waits for are done, and a conductor leads the whole run.' },
-          agents: { title: 'Your agent library', text: 'Make your agents once (job, way of working, model, skills) and reuse them from one pipeline to the next.' },
-          salon: { title: 'The group room', text: 'A group chat: watch the agents hand over to each other, answer their questions one by one and tag whoever you want.' },
-          automata: { title: 'Started by an automaton', text: 'An automaton starts a pipeline on a schedule or from a webhook, and several runs can go at the same time.' },
-          pages: { title: 'Cleaner pages', text: 'Pipelines, Agents and Automata share the same centered layout, and dashboards get more room.' },
+          blocked: { title: 'Blocked is not done', text: 'An agent waiting for you, or whose turn was cut, stays blocked: what comes after waits, and the room tells you why.' },
+          stop: { title: 'Stop and Resume', text: 'A button, or Escape in the group room, cuts every turn and freezes the run until you resume it.' },
+          account: { title: 'One account per pipeline', text: 'Pick a pipeline’s Claude account, or another one at launch: all its agents run on it.' },
+          office: { title: 'The conductor in the Open Space', text: 'No separate room anymore: the conductor sits in the office with its agents’ faces on its tag.' },
+          launch: { title: 'Launched, opened', text: 'Launching a pipeline takes you back to the office and opens its conversation.' },
         },
       },
     },

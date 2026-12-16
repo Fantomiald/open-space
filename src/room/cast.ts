@@ -68,14 +68,14 @@ export function sessionStatus(session: SessionInfo, seen: SeenSequences): Status
 }
 
 /** The office, the break room, and the server room (the automatons': the sessions started by a trigger, and the external runs). */
-export type RoomKind = 'office' | 'lounge' | 'automata' | 'team';
+export type RoomKind = 'office' | 'lounge' | 'automata';
 
 /** Which room's festival decorations a room takes (festivals.ts): the automatons' server room never has any, it counts as the office. */
 export const decorOf = (room: RoomKind): 'office' | 'lounge' => (room === 'lounge' ? 'lounge' : 'office');
 
 const STOPPED: ReadonlySet<SessionInfo['state']> = new Set(['closed', 'done', 'error']);
 
-export function stateGroups(all: readonly SessionInfo[], seen: SeenSequences, room: Exclude<RoomKind, 'team'> = 'office'): SessionInfo[][] {
+export function stateGroups(all: readonly SessionInfo[], seen: SeenSequences, room: RoomKind = 'office'): SessionInfo[][] {
   const inLounge = (session: SessionInfo) => session.resting === true || (STOPPED.has(session.state) && attentionKind(session, seen) === null);
   // a trigger's run stands in the server room while it works or has something to show, and is in no room after
   const own = all.filter((session) => (room === 'automata') === !!session.trigger);
@@ -91,27 +91,21 @@ export function stateGroups(all: readonly SessionInfo[], seen: SeenSequences, ro
   ];
 }
 
-export function teamSessions(all: readonly SessionInfo[], teamRun: string | undefined): SessionInfo[] {
-  const rank = (session: SessionInfo) => (session.team?.member === LEAD ? 0 : 1);
-  return all.filter((session) => session.team?.runId === teamRun && session.state !== 'closed' && !session.resting)
-    .sort((a, b) => rank(a) - rank(b) || a.createdAt - b.createdAt);
-}
-
-export interface TeamRoom { runId: string; name: string; status: 'working' | 'waiting' | null }
-
-export function liveTeamRooms(runs: readonly TeamRun[], all: readonly SessionInfo[], seen: SeenSequences): TeamRoom[] {
-  return runs.filter((run) => !run.ended).flatMap((run) => {
-    const sessions = teamSessions(all, run.id);
-    if (sessions.length === 0) return [];
-    const status = sessions.some((session) => attentionKind(session, seen) !== null) ? 'waiting' : sessions.some(isWorking) ? 'working' : null;
-    return [{ runId: run.id, name: run.teamName, status }];
-  });
-}
-
 /** Sessions that belong in a room, by priority (in the office: waiting for the user, then working, then idle; oldest first in each group). */
-export function roomSessions(all: readonly SessionInfo[], seen: SeenSequences, room: RoomKind = 'office', teamRun?: string): SessionInfo[][] {
-  if (room === 'team') return [teamSessions(all, teamRun)];
-  return stateGroups(all.filter((session) => !session.team || (room === 'lounge' && session.resting === true)), seen, room);
+export function roomSessions(all: readonly SessionInfo[], seen: SeenSequences, room: RoomKind = 'office'): SessionInfo[][] {
+  return stateGroups(all.filter((session) => !session.team || session.team.member === LEAD || (room === 'lounge' && session.resting === true)), seen, room);
+}
+
+function crewOf(lead: SessionInfo, all: readonly SessionInfo[], seen: SeenSequences, runs: readonly TeamRun[]): Pick<Person, 'status' | 'agents'> {
+  const members = all.filter((session) => session.team?.runId === lead.team?.runId && session.team?.member !== LEAD && session.state !== 'closed' && !session.resting);
+  const run = [lead, ...members];
+  const kinds = run.map((session) => attentionKind(session, seen));
+  const waiting = runs.find((each) => each.id === lead.team?.runId)?.members.some((member) => member.step === 'ready' || member.step === 'interrupted' || member.step === 'blocked');
+  const asking = kinds.find((kind) => kind !== null && kind !== 'finished') ?? (waiting ? 'question' : undefined);
+  return {
+    status: asking ?? (run.some(isWorking) ? 'working' : kinds.includes('finished') ? 'finished' : lead.compacting ? 'compacting' : null),
+    agents: members.map(({ id, name }) => ({ id, name, type: name })),
+  };
 }
 
 /** Within a priority group, people already seated keep their place before newcomers (no musical chairs). */
@@ -142,18 +136,21 @@ export function automatonPerson({ run, agent }: SeatedAutomaton): Person {
 export function planRoom(
   sessions: readonly SessionInfo[], seen: SeenSequences, previousSeats: ReadonlyMap<string, number>, seatCount: number,
   room: RoomKind = 'office', reserved: ReadonlySet<number> = new Set(),
-  automata: readonly SeatedAutomaton[] = [], teamRun?: string,
+  automata: readonly SeatedAutomaton[] = [], runs: readonly TeamRun[] = [],
 ): RoomPlan {
   const isSeated = (id: string) => previousSeats.has(id);
-  const eligible = roomSessions(sessions, seen, room, teamRun).flatMap((group) => seatedFirst(group, (session) => isSeated(session.id)));
+  const eligible = roomSessions(sessions, seen, room).flatMap((group) => seatedFirst(group, (session) => isSeated(session.id)));
   const admitted = eligible.slice(0, seatCount - reserved.size);
   const left = seatCount - reserved.size - admitted.length;
   const bots = room === 'automata' ? seatedFirst(automata, (bot) => isSeated(automatonPerson(bot).id)).slice(0, Math.max(0, left)) : [];
 
   const people: Person[] = admitted.map((session) => ({
     id: session.id, sessionId: session.id, name: session.name,
-    title: roleTitle(session.command) ?? session.name, status: sessionStatus(session, seen),
-    agents: session.subagents.map(({ id, name, type }) => ({ id, name, type: type || t.room.subagent })),
+    title: roleTitle(session.command) ?? session.name,
+    ...(session.team?.member === LEAD ? crewOf(session, sessions, seen, runs) : {
+      status: sessionStatus(session, seen),
+      agents: session.subagents.map(({ id, name, type }) => ({ id, name, type: type || t.room.subagent })),
+    }),
     tags: session.tags ?? [],
     branch: !!session.worktree,
     // a trigger's run is a robot of its role, else of its trigger (src/room/robot.ts)

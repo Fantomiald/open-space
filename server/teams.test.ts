@@ -457,6 +457,115 @@ describe('teams', () => {
     assert.equal(parseClientMessage({ t: 'relaunchTeamMember', runId: 'abcdef1234567890', memberId: '../' }), null);
   });
 
+  it('keeps an agent that ends its turn blocked from counting as done, lets the others go on, and frees its chain once it ends clear', async () => {
+    const pending = new Map<string, string[]>();
+    const { teams, run, sent, started } = await launched({}, {}, { pending: (id) => pending.get(id) ?? [] });
+    pending.set('s3', ['Pas d’accès à Jira sur ce compte']);
+    await teams.turnEnded('s3', 'done');
+    let now = teams.run(run.id)!;
+    assert.equal(now.members[1].step, 'blocked');
+    assert.deepEqual(now.members[1].blocked, ['Pas d’accès à Jira sur ce compte']);
+    assert.equal(now.feed!.at(-1)?.kind, 'blocked');
+    assert.ok(!started.some((each) => each.name === 'Léo'));
+    assert.ok(sent.some((each) => each.sessionId === 's1' && each.text.includes('Jira')));
+    await teams.turnEnded('s2', 'done');
+    assert.equal(teams.run(run.id)!.members[3].step, 'ready', 'Lina does not wait for Malo');
+    const posts = teams.run(run.id)!.feed!.length;
+    await teams.turnEnded('s3', 'done');
+    assert.equal(teams.run(run.id)!.feed!.length, posts, 'the same block is not said twice');
+    pending.delete('s3');
+    await teams.turnEnded('s3', 'done');
+    now = teams.run(run.id)!;
+    assert.equal(now.members[1].step, 'done');
+    assert.equal(now.members[1].blocked, undefined);
+    assert.equal(started.at(-1)?.name, 'Léo');
+  });
+
+  it('never counts a turn cut with Escape as done, nor starts its chain, and goes on once its next turn ends', async () => {
+    const { teams, run, sent, started } = await launched();
+    const told = sent.length;
+    await teams.turnEnded('s3', 'interrupted');
+    const now = teams.run(run.id)!;
+    assert.equal(now.members[1].step, 'interrupted');
+    assert.equal(now.feed!.at(-1)?.kind, 'cut');
+    assert.equal(sent.length, told, 'the lead gets no turn to wake it again');
+    assert.ok(!started.some((each) => each.name === 'Léo'));
+    await teams.turnEnded('s3', 'done');
+    assert.equal(teams.run(run.id)!.members[1].step, 'done');
+    assert.equal(started.at(-1)?.name, 'Léo');
+  });
+
+  it('marks an agent whose turn failed failed, and done once a later turn ends clear', async () => {
+    const { teams, run, started } = await launched();
+    await teams.turnEnded('s3', 'failed');
+    assert.equal(teams.run(run.id)!.members[1].step, 'failed');
+    assert.ok(!started.some((each) => each.name === 'Léo'));
+    await teams.turnEnded('s3', 'done');
+    assert.equal(teams.run(run.id)!.members[1].step, 'done');
+    assert.equal(started.at(-1)?.name, 'Léo');
+  });
+
+  it('stops a run: cuts the turns under way, starts and unlocks nothing, tells no one, until it goes on', async () => {
+    const cut: string[] = [];
+    const { teams, run, sent, started } = await launched({}, {}, { interrupt: (id) => cut.push(id) });
+    assert.equal(await teams.halt(run.id), true);
+    assert.equal(await teams.halt(run.id), false);
+    assert.deepEqual(cut, ['s1', 's2', 's3']);
+    assert.equal(teams.run(run.id)!.feed!.at(-1)?.kind, 'halted');
+    const told = sent.length;
+    await teams.turnEnded('s1', 'interrupted');
+    await teams.turnEnded('s3', 'interrupted');
+    await teams.turnEnded('s2', 'done');
+    let now = teams.run(run.id)!;
+    assert.equal(now.members[1].step, 'interrupted');
+    assert.equal(now.members[0].step, 'done');
+    assert.equal(now.members[3].step, 'waiting', 'nothing unlocks while stopped');
+    assert.ok(!now.feed!.some((post) => post.kind === 'cut'), 'the cut turns are not told one by one');
+    assert.equal(sent.length, told);
+    assert.equal(await teams.approve(run.id, 'm4'), false);
+    assert.equal(await teams.startNow(run.id, 'm3'), false);
+    assert.equal(await teams.relaunch(run.id, 'm2'), false);
+    assert.deepEqual((await teams.say('s3', '@Léo à toi')), { ok: true, to: [], halted: true });
+    assert.equal(sent.length, told);
+    assert.equal(await teams.continue(run.id), true);
+    now = teams.run(run.id)!;
+    assert.equal(now.halted, undefined);
+    assert.equal(now.members[1].step, 'started');
+    assert.equal(now.members[3].step, 'ready');
+    assert.ok(sent.some((each) => each.sessionId === 's3' && each.text.includes('[Pipeline]')));
+    assert.ok(sent.some((each) => each.sessionId === 's1' && each.text.includes('Julien')));
+    assert.ok(!sent.some((each) => each.sessionId === 's2' && each.text.includes('reprends')), 'one done is not told to go on');
+    assert.equal(started.filter((each) => each.name === 'Léo').length, 0);
+  });
+
+  it('runs on the pipeline\'s account, or the one chosen at launch', async () => {
+    const made = setup();
+    const saved = await made.teams.save(undefined, input({ account: 'work' }));
+    assert.ok('team' in saved);
+    assert.equal(saved.team.account, 'work');
+    const first = await made.teams.launch(saved.team.id, 'Ship it');
+    assert.ok('teamId' in first);
+    assert.equal(first.account, 'work');
+    assert.equal(made.started.at(-1)?.run.account, 'work');
+    await made.teams.end(first.id);
+    const second = await made.teams.launch(saved.team.id, 'Again', 'main');
+    assert.ok('teamId' in second);
+    assert.equal(second.account, '');
+    await made.teams.end(second.id);
+    const third = await made.teams.launch(saved.team.id, 'Again', '');
+    assert.ok('teamId' in third);
+    assert.equal(third.account, undefined);
+    const parsed = parseTeamInput(input({ account: '../x' }));
+    assert.ok('input' in parsed && parsed.input.account === undefined);
+  });
+
+  it('takes the stop, continue and launch account messages from the page', () => {
+    assert.deepEqual(parseClientMessage({ t: 'haltTeamRun', runId: 'abcdef1234567890' }), { t: 'haltTeamRun', runId: 'abcdef1234567890' });
+    assert.deepEqual(parseClientMessage({ t: 'continueTeamRun', runId: 'abcdef1234567890' }), { t: 'continueTeamRun', runId: 'abcdef1234567890' });
+    assert.deepEqual(parseClientMessage({ t: 'launchTeam', id: 'abcdef1234567890', task: 'x', account: 'main' }), { t: 'launchTeam', id: 'abcdef1234567890', task: 'x', account: 'main' });
+    assert.deepEqual(parseClientMessage({ t: 'launchTeam', id: 'abcdef1234567890', task: 'x', account: '../' }), { t: 'launchTeam', id: 'abcdef1234567890', task: 'x' });
+  });
+
   it('drops an agent signing its own message with its name', () => {
     assert.equal(unsigned('zoé: zoe.txt est écrit.', 'Zoé'), 'zoe.txt est écrit.');
     assert.equal(unsigned('Zoe : fini', 'Zoé'), 'fini');
