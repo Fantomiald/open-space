@@ -152,6 +152,8 @@ export class Session {
   /** a trigger's caps (0: none), and what the run spent so far at list prices */
   private caps = { cost: 0, minutes: 0 };
   private spent = 0;
+  /** an answer came from a model that is not Claude (another provider behind ANTHROPIC_BASE_URL), which Claude Code prices as Claude */
+  private otherProvider = false;
   private capped = false;
   /** the time cap's timer, while it runs: stopped during a pause of the usage limit */
   private capTimer: NodeJS.Timeout | null = null;
@@ -569,7 +571,7 @@ export class Session {
       onInit: (init) => this.onInit(init),
       onCommands: (commands) => this.deps.onCommandDetails(commands),
       onQuota: (quota) => { this.deps.onQuota(quota); this.askUsage(); },
-      onSpend: (dollars) => this.onSpend(dollars),
+      onSpend: (dollars, model) => this.onSpend(dollars, model),
       // kept whether the cache timer is shown or not: turned on, it has the session's last answers at once
       onAnswer: (request, reset) => { this.info.cache = addRequest(this.info.cache, request, reset); this.publish(); },
       onCompacting: () => { this.info.compacting ??= 'auto'; this.publish(); },
@@ -787,7 +789,8 @@ export class Session {
       case 'usage': {
         const report = parseUsageReport(await process.control({ subtype: 'get_usage' }));
         this.reportUsage(report);
-        return { view, report };
+        // Claude Code's total_cost_usd prices every answer as a Claude model: another provider's is Open Space's own sum
+        return { view, report: this.otherProvider ? { ...report, session: { ...report.session, costUsd: this.spent } } : report };
       }
     }
   }
@@ -1117,8 +1120,9 @@ export class Session {
     this.capLeft = Math.max(0, this.capDeadline - this.now());
   }
 
-  private onSpend(dollars: number) {
+  private onSpend(dollars: number, model: string) {
     this.spent += dollars;
+    if (model && model !== '<synthetic>' && !model.startsWith('claude-')) this.otherProvider = true;
     if (this.caps.cost && this.spent >= this.caps.cost) this.stopCapped(st.sessions.capped.cost(this.caps.cost));
   }
 
