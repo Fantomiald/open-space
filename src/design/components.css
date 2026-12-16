@@ -4093,6 +4093,8 @@ a.cp-button { text-decoration: none; }
 .cp-detail .cp-composer .cp-composer__actions { gap: 0.3rem; }
 .cp-detail .cp-composer .cp-composer__actions .cp-button[data-variant='primary'] { height: 1.9rem; padding: 0 0.8rem; border-radius: 999px; font-size: var(--text-sm); }
 .cp-detail .cp-composer .cp-composer__tools :is(.cp-chip, .cp-tune__chip:not(.cp-icon-button), button:not(.cp-icon-button)) { border-color: transparent; background: none; }
+/* the tune menu opens from these tools: its segmented choices keep the selected one's fill */
+.cp-detail .cp-composer .cp-composer__tools .cp-segmented button[aria-pressed='true'] { background: var(--selected); color: var(--selected-text); }
 .cp-app[data-view='dashboards']:not([data-device='phone']) .cp-header { flex-wrap: wrap; row-gap: 0; }
 .cp-app[data-view='dashboards']:not([data-device='phone']) .cp-header__dashboards { order: 10; flex: 1 0 100%; display: flex; align-items: center; gap: 0.5rem; min-height: 2.9rem; margin: 0 -0.75rem; padding: 0 0.75rem; border-top: var(--border-width) solid rgb(255 255 255 / 0.06); }
 .cp-app[data-view='dashboards'][data-mode='pixel']:not([data-device='phone']) .cp-header__dashboards { margin: 0 -0.45rem; padding: 0 0.45rem; }
