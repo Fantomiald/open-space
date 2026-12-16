@@ -2587,4 +2587,27 @@ describe('the Claude accounts', () => {
     assert.equal(processes.length, 1);
     await manager.shutdown();
   });
+
+  it('never falls back on an account that runs on a key, keeps a conversation on its models, and counts its spend', async () => {
+    const spent: [string, number][] = [];
+    let over = false;
+    const onKey: SessionManagerDeps['accounts'] = {
+      ...accounts()!, onKey: (id) => id === 'taf', runsClaude: (id) => id !== 'taf', overBudget: () => over, spend: (id, dollars) => { spent.push([id, dollars]); },
+    };
+    const { manager, processes, find } = setup({}, undefined, () => RESET - 3_600_000, undefined, undefined, { accounts: onKey, accountFallback: () => true });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('rate-limit-hit');
+    assert.equal(find(id).pausedUntil, RESET, 'paused rather than moved to a paid account');
+    assert.equal(manager.setAccount(id, 'taf'), false, 'a Claude conversation does not go on on other models');
+    const fresh = await manager.create({ cwd: projectA(), text: 'go', account: 'taf' });
+    processes.at(-1)!.handlers.onMessage(asJson({ type: 'assistant', message: { id: 'msg_1', model: 'deepseek-flash', usage: { input_tokens: 1_000_000, output_tokens: 0 }, content: [{ type: 'text', text: 'Hi' }] } }));
+    assert.equal(spent.filter(([account]) => account === 'taf').length, 1);
+    over = true;
+    const before = processes.length;
+    await manager.create({ cwd: projectA(), text: 'go', account: 'taf' }).catch(() => null);
+    assert.equal(processes.length, before, 'no session starts past the budget');
+    assert.ok(find(fresh.id));
+    await manager.shutdown();
+  });
 });

@@ -86,6 +86,8 @@ export const en: ServerDictionary = {
     withdrawn: 'Question withdrawn.',
   },
   sessions: {
+    overBudget: (name: string) => `${name} reached its monthly budget: raise it in Settings > Accounts, or run this session on another account.`,
+    otherModels: 'This conversation runs on other models than this account\'s: start a new session on it instead.',
     capped: {
       cost: (dollars: number) => `Stopped: the run reached its $${dollars} cap (estimated at list prices).`,
       time: (minutes: number) => `Stopped: the run reached its ${minutes} min cap.`,

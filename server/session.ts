@@ -9,6 +9,7 @@ import { addRequest } from '../shared/cache.ts';
 import type { ClaudeSettings } from '../shared/claude-settings.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
 import type { AccountsBrowser, AttentionKind, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionPrompt, PullRequestLink, Quota, RemoteControl, ServerMessage, SessionCache, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorktreeInfo } from '../shared/protocol.ts';
+import { isClaudeModel } from '../shared/usage.ts';
 import { VIDEO_EXTENSIONS } from './attachments.ts';
 import { chromeNote, placeNote, renameNote, secretsNote, sharedBrowserNote, type ProcessFactory, type ProcessHandle } from './claude-process.ts';
 import type { KeysCard } from '../shared/secrets.ts';
@@ -32,6 +33,7 @@ export interface SessionDeps {
   onInitCommands: (names: string[]) => void;
   onCommandDetails: (commands: SlashCommand[]) => void;
   onQuota: (quota: Quota) => void;
+  onSpend?: (dollars: number) => void;
   /** the real path of the working directory if it is still allowed, otherwise null */
   allowedDirectory: (cwd: string) => string | null;
   /** the session now waits for the user (a turn ended, a permission or a question, an error) */
@@ -1122,7 +1124,8 @@ export class Session {
 
   private onSpend(dollars: number, model: string) {
     this.spent += dollars;
-    if (model && model !== '<synthetic>' && !model.startsWith('claude-')) this.otherProvider = true;
+    this.deps.onSpend?.(dollars);
+    if (model && model !== '<synthetic>' && !isClaudeModel(model)) this.otherProvider = true;
     if (this.caps.cost && this.spent >= this.caps.cost) this.stopCapped(st.sessions.capped.cost(this.caps.cost));
   }
 

@@ -1,4 +1,5 @@
 import { type CSSProperties, useCallback, useId, useRef, useState } from 'react';
+import { runsClaude } from '../../shared/api-accounts.ts';
 import { EFFORTS, PERMISSION_MODES, type Effort, type PermissionMode, type TuneChange } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
@@ -6,7 +7,7 @@ import { modeLabel, models } from '../state/labels.ts';
 import { useSessions } from '../state/sessions.ts';
 import { BranchIcon, FastIcon, TuneIcon, UltracodeIcon } from './Icons.tsx';
 import { useDismiss } from './useDismiss.ts';
-import { AccountBadge, accountName } from './Accounts.tsx';
+import { AccountBadge, accountName, keyModels } from './Accounts.tsx';
 import { usePanelAbove } from './usePanelAbove.ts';
 
 /** What the menu shows: a session's own settings, or those a new session will start with. */
@@ -23,12 +24,14 @@ export interface Tuning { model: string; effort?: Effort; ultracode?: boolean; f
 export interface Isolation { isolated: boolean; onChange: (isolated: boolean) => void }
 
 /** The Claude account the session runs on (or the new one will), when there are two or more. */
-export interface AccountChoice { id: string; onChange: (id: string) => void }
+export interface AccountChoice { id: string; onChange: (id: string) => void; started?: boolean }
 
 export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, account }: { tuning: Tuning; cwd: string; onChange: (change: TuneChange) => void; compact?: boolean; isolation?: Isolation; account?: AccountChoice }) {
   const catalog = useSessions((s) => s.models);
   const accounts = useSessions((s) => s.accounts);
   const accountShown = account && accounts.length > 1 ? accounts.find((each) => each.id === account.id) : undefined;
+  const api = account ? accounts.find((each) => each.id === account.id)?.api : undefined;
+  const ownModels = api && !runsClaude(api) ? keyModels(api.models) : null;
   // Claude Code names ultracode in /effort's hint only when it is offered (dynamic workflows on, in its /config)
   const effortHint = useSessions((s) => (s.folderCommands[cwd] ?? s.commands).find((command) => command.name === 'effort')?.argumentHint);
   const ultracodeOffered = !!tuning.ultracode || effortHint === undefined || effortHint.includes('ultracode');
@@ -41,14 +44,16 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
   const panelId = useId();
   const words = t.composer.tune;
   const chosen = tuning.model || 'default';
-  const choices: { value: string; label: string; description?: string; efforts: readonly Effort[]; fast?: boolean }[] = catalog.length
+  const choices: { value: string; label: string; description?: string; efforts: readonly Effort[]; fast?: boolean }[] = ownModels
+    ? ownModels.map(([value, label]) => ({ value, label, efforts: EFFORTS }))
+    : catalog.length
     ? catalog
     : models().map(([value, label]) => ({ value: value || 'default', label, efforts: EFFORTS }));
   // a model given by its full name, or not offered any more, stays shown as it is
   const options = choices.some((choice) => choice.value === chosen) ? choices : [...choices, { value: chosen, label: chosen, efforts: EFFORTS }];
   const model = options.find((choice) => choice.value === chosen)!;
   // kept in sight while on, so that it can be turned off on a model that does not take it
-  const fastOffered = !!tuning.fastMode || !catalog.length || !!model.fast;
+  const fastOffered = !!tuning.fastMode || (!ownModels && (!catalog.length || !!model.fast));
   // the slider goes from the default effort ('') to the highest the model takes
   const steps: (Effort | '')[] = ['', ...model.efforts];
   const effort = tuning.effort && model.efforts.includes(tuning.effort) ? tuning.effort : '';
@@ -97,7 +102,9 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
             <label className="cp-popover-field">
               <span>{t.common.accounts.session}</span>
               <select value={account.id} title={t.common.accounts.sessionHint} onChange={(e) => account.onChange(e.target.value)}>
-                {accounts.map((each) => <option key={each.id} value={each.id} disabled={!each.loggedIn}>{accountName(each)}</option>)}
+                {accounts.map((each) => (
+                  <option key={each.id} value={each.id} disabled={!each.loggedIn || (!!account.started && each.id !== account.id && runsClaude(each.api) !== runsClaude(api))}>{accountName(each)}</option>
+                ))}
               </select>
             </label>
           )}
