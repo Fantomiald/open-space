@@ -3,6 +3,8 @@
 import { MESSENGER_ID, parseMessengerInput } from '../shared/messengers.ts';
 import { RUN_ID } from '../shared/automata.ts';
 import { MAX_HOOK_BODY, parseTriggerInput, TRIGGER_ID } from '../shared/triggers.ts';
+import { MAX_TEAM_TASK, MEMBER_ID, parseTeamInput, TEAM_ID } from '../shared/teams.ts';
+import { AGENT_ID, parseAgent } from '../shared/agents.ts';
 import { ACCOUNT_ID, ACCOUNTS_BROWSERS, BRANCH_ACTIONS, EFFORTS, isPermissionMode, MAX_SESSION_FILE, MAX_TEXT, type BranchAction, type CleanedBranch, type ClientMessage, type Effort, type FileAction, type ImageUpload, type InspectView, type McpAction, type PermissionDecision, type SessionOptions } from '../shared/protocol.ts';
 import { IMAGE_EXTENSIONS } from './attachments.ts';
 import { MAX_FILES, UPLOAD_ID } from './uploads.ts';
@@ -413,6 +415,12 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const name = boundedString(raw.name, MAX_NAME);
       return name !== null ? { t: 'removeMember', name } : null;
     }
+    case 'saveAgent': {
+      const agent = parseAgent(raw.agent);
+      return agent ? { t: 'saveAgent', agent } : null;
+    }
+    case 'removeAgent': case 'resetAgent':
+      return typeof raw.id === 'string' && AGENT_ID.test(raw.id) ? { t: raw.t === 'removeAgent' ? 'removeAgent' : 'resetAgent', id: raw.id } : null;
     case 'becomeSelf': {
       const name = boundedString(raw.name, MAX_NAME);
       return name !== null ? { t: 'becomeSelf', name } : null;
@@ -449,6 +457,39 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return id !== null && 'input' in parsed ? { t: 'saveTrigger', ...(id ? { id } : {}), trigger: parsed.input } : null;
     }
     case 'deleteTrigger': return typeof raw.id === 'string' && TRIGGER_ID.test(raw.id) ? { t: raw.t, id: raw.id } : null;
+    case 'saveTeam': {
+      const id = raw.id === undefined ? undefined : typeof raw.id === 'string' && TEAM_ID.test(raw.id) ? raw.id : null;
+      const parsed = parseTeamInput(raw.team);
+      return id !== null && 'input' in parsed ? { t: 'saveTeam', ...(id ? { id } : {}), team: parsed.input } : null;
+    }
+    case 'deleteTeam': return typeof raw.id === 'string' && TEAM_ID.test(raw.id) ? { t: raw.t, id: raw.id } : null;
+    case 'launchTeam': {
+      if (typeof raw.id !== 'string' || !TEAM_ID.test(raw.id) || typeof raw.task !== 'string') return null;
+      const account = typeof raw.account === 'string' && (raw.account === 'main' || ACCOUNT_ID.test(raw.account)) ? raw.account : undefined;
+      return { t: 'launchTeam', id: raw.id, task: raw.task.slice(0, MAX_TEAM_TASK), ...(account !== undefined ? { account } : {}) };
+    }
+    case 'approveTeamMember': return typeof raw.runId === 'string' && TEAM_ID.test(raw.runId) && typeof raw.memberId === 'string' && MEMBER_ID.test(raw.memberId) ? { t: 'approveTeamMember', runId: raw.runId, memberId: raw.memberId } : null;
+    case 'teamSay': {
+      const images = parseImages(raw.images);
+      const files = parseFiles(raw.files);
+      if (typeof raw.runId !== 'string' || !TEAM_ID.test(raw.runId) || typeof raw.text !== 'string' || !raw.text.trim() || images === null || files === null) return null;
+      return { t: 'teamSay', runId: raw.runId, text: raw.text.slice(0, MAX_TEAM_TASK), ...(images ? { images } : {}), ...(files ? { files } : {}) };
+    }
+    case 'forgetTeamRun': return typeof raw.runId === 'string' && TEAM_ID.test(raw.runId) ? { t: 'forgetTeamRun', runId: raw.runId } : null;
+    case 'renameTeamRun': {
+      const name = boundedString(raw.name, 60);
+      return typeof raw.runId === 'string' && TEAM_ID.test(raw.runId) && name?.trim() ? { t: 'renameTeamRun', runId: raw.runId, name: name.trim() } : null;
+    }
+    case 'teamSecrets': {
+      const entries = Array.isArray(raw.entries) && raw.entries.length && raw.entries.length <= MAX_SECRETS ? raw.entries.map(parseSecret) : null;
+      if (typeof raw.runId !== 'string' || !TEAM_ID.test(raw.runId) || !entries || entries.some((entry) => !entry)) return null;
+      return { t: 'teamSecrets', runId: raw.runId, entries: entries as SecretEntry[] };
+    }
+    case 'teamAccount': return typeof raw.runId === 'string' && TEAM_ID.test(raw.runId) && typeof raw.account === 'string' && ACCOUNT_ID.test(raw.account) ? { t: 'teamAccount', runId: raw.runId, account: raw.account } : null;
+    case 'stopTeamRun': return typeof raw.runId === 'string' && TEAM_ID.test(raw.runId) ? { t: 'stopTeamRun', runId: raw.runId } : null;
+    case 'haltTeamRun': case 'continueTeamRun': return typeof raw.runId === 'string' && TEAM_ID.test(raw.runId) ? { t: raw.t, runId: raw.runId } : null;
+    case 'reopenTeamRun': return typeof raw.runId === 'string' && TEAM_ID.test(raw.runId) ? { t: 'reopenTeamRun', runId: raw.runId } : null;
+    case 'relaunchTeamMember': return typeof raw.runId === 'string' && TEAM_ID.test(raw.runId) && typeof raw.memberId === 'string' && MEMBER_ID.test(raw.memberId) ? { t: 'relaunchTeamMember', runId: raw.runId, memberId: raw.memberId } : null;
     case 'triggerKeys': {
       if (typeof raw.id !== 'string' || !TRIGGER_ID.test(raw.id)) return null;
       const entries = Array.isArray(raw.entries) && raw.entries.length <= MAX_SECRETS ? raw.entries.map(parseSecret) : null;

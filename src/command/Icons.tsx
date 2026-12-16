@@ -4,8 +4,8 @@ import type { ReactNode } from 'react';
 import type { ModIcon } from '../../shared/mods.ts';
 import {
   AppWindow, Archive, ShieldCheck, Cpu, Eraser, FileDiff, GitBranch, GitMerge, GitPullRequest, GitPullRequestDraft, GitPullRequestClosed, EyeOff, ArrowLeft, Check, ArrowRight, Bell, BellOff, CalendarHeart, ChevronDown, ChevronUp, ChevronsUpDown, CircleAlert, Command, Download, Ellipsis, ExternalLink, File, Link, FileText, Image, Info, LayoutGrid, Maximize2, Minimize2, ListMusic, MessagesSquare, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Paperclip, Pause, Pencil, Palette, Play, Plus, Power, CircleDollarSign, Keyboard, NotebookPen, MessageSquareText, ChartColumn,
-  Clock, Folder, FolderOpen, FolderPlus, FilePlus, Save, FileCode, FileBraces, FileImage, FileCog, FileLock, FileArchive, FilePlay, FileMusic, FileSpreadsheet, Copy, Languages, PartyPopper, Activity, Webhook, TrendingUp, CalendarDays, Bot, CornerDownLeft, ArrowUpDown, ScrollText, Coffee, Gauge, Timer, Hourglass, Sparkles, ChevronLeft, ChevronRight, RotateCw, CopyPlus, Brain, Shrink, ListChecks, Workflow, Inbox, Search, Settings, Shuffle, SkipBack, SlidersHorizontal, SkipForward, Smartphone, Sofa, Square, SquareTerminal, Star, Type, Tag, Trash2, UserCheck, Users, Volume2, PawPrint, RotateCcw, VolumeX, X, Zap, Globe, KeyRound, PictureInPicture2, Pin, PinOff, SquareArrowOutUpRight, SquareArrowDownLeft,CodeXml, Eye, FolderSearch, type LucideIcon, List, Puzzle, Coins, ChartLine, Heart,
-  Focus, Columns2, CircleHelp, CircleX, Wrench, Plug, ListFilter, MousePointer2, LayoutDashboard, GripVertical, FastForward, Unplug, ServerOff, FileX, BookX, LightbulbOff, Lock, Undo2, Logs, LoaderCircle, CircleCheck, CircleOff,
+  Clock, Minus, Folder, FolderOpen, FolderPlus, FilePlus, Save, FileCode, FileBraces, FileImage, FileCog, FileLock, FileArchive, FilePlay, FileMusic, FileSpreadsheet, Copy, Languages, PartyPopper, Activity, Webhook, TrendingUp, CalendarDays, Bot, CornerDownLeft, ArrowUpDown, ScrollText, Coffee, Gauge, Timer, Hourglass, Sparkles, ChevronLeft, ChevronRight, RotateCw, CopyPlus, Brain, Shrink, ListChecks, Workflow, Inbox, Search, Settings, Shuffle, SkipBack, SlidersHorizontal, SkipForward, Smartphone, Sofa, Square, SquareTerminal, Star, Type, Tag, Trash2, UserCheck, Users, Volume2, PawPrint, RotateCcw, VolumeX, X, Zap, Globe, KeyRound, PictureInPicture2, Pin, PinOff, SquareArrowOutUpRight, SquareArrowDownLeft,CodeXml, Eye, FolderSearch, type LucideIcon, List, Puzzle, Coins, ChartLine, Heart,
+  Focus, Columns2, CircleHelp, CircleX, Wrench, Plug, ListFilter, MousePointer2, LayoutDashboard, GripVertical, FastForward, Unplug, ServerOff, FileX, BookX, LightbulbOff, Lock, LockOpen, Undo2, Redo2, Logs, LoaderCircle, CircleCheck, CircleOff,
 } from 'lucide-react';
 
 const icon = (Shape: LucideIcon) => () => <Shape className="cp-icon" size={16} strokeWidth={1.75} aria-hidden="true" />;
@@ -49,6 +49,8 @@ export const FreeWindowsIcon = icon(AppWindow);
 /** The floating windows docked back in the grid. */
 export const TidyIcon = icon(LayoutGrid);
 export const CrewIcon = icon(Users);
+export const PipelineIcon = icon(Workflow);
+export const LockOpenIcon = icon(LockOpen);
 export const PetIcon = icon(PawPrint);
 export const RemoveIcon = icon(Trash2);
 export const ItsMeIcon = icon(UserCheck);
@@ -85,6 +87,7 @@ export const TagIcon = icon(Tag);
 export const KeyIcon = icon(KeyRound);
 export const LockIcon = icon(Lock);
 export const UndoIcon = icon(Undo2);
+export const RedoIcon = icon(Redo2);
 /** Remote Control: the session reached from the phone or claude.ai. */
 export const PhoneIcon = icon(Smartphone);
 /** Settings > Devices: the state of the access (ready, being set up, off) */
@@ -222,3 +225,4 @@ export const BrandIcon = ({ brand }: { brand: Brand }) => (
     <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d={BRAND_PATHS[brand]} /></svg>
   </span>
 );
+export const MinusIcon = icon(Minus);

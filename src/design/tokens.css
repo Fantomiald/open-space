@@ -38,6 +38,7 @@
   --space-4: 1rem;
   --space-5: 1.5rem;
   --space-6: 2.5rem;
+  --page-width: 72rem;
 
   /* Shape and depth */
   --radius-xs: 4px;
@@ -48,6 +49,7 @@
   /* fixed heights: the header's pills, the badges and chips of a line, the little counts */
   --pill-height: 2.5rem;
   --control-height: 2rem;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239aa0b4' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   /* (pill height - control height) / 2: a control's distance to the edge of its pill */
   --pill-inset: 0.25rem;
   --badge-height: 1.5rem;

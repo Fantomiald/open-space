@@ -46,6 +46,9 @@ export function runPrompt(prompt: string, payload: string | null, fence = random
   return `${prompt}\n\n${st.prompt.webhookData(tag)}\n<${tag}>\n${body}\n</${tag}>`;
 }
 
+/** A run's first message, once its session has a name: that name first, as the identity only gives the trigger's. */
+export const runFirstMessage = (name: string, text: string) => `${st.prompt.runName(name)}\n\n${text}`;
+
 /** Whether a session of a previous run is still busy (`state`: its state, or null when it is gone). */
 export const stillBusy = (state: SessionInfo['state'] | null) => state !== null && BUSY.has(state);
 
@@ -105,6 +108,7 @@ export interface TriggersOptions {
   waitsOnAnswer?: (sessionId: string) => boolean;
   /** the real folder when it is inside the allowed roots, else null */
   allowedFolder: (cwd: string) => string | null;
+  hasTeam?: (id: string) => boolean;
   paused?: () => boolean;
   sessionEnds?: () => Map<string, { end?: RunEnd; state: SessionInfo['state'] }>;
   onRunEnd?: (trigger: Trigger, run: TriggerRun) => void;
@@ -159,8 +163,9 @@ export class Triggers {
    * start, only the other ones that exist are kept.
    */
   async save(id: string | undefined, input: TriggerInput): Promise<{ trigger: Trigger } | { error: TriggerError }> {
-    const cwd = this.options.allowedFolder(input.cwd);
-    if (!cwd) return { error: 'folder' };
+    if (input.team && !this.options.hasTeam?.(input.team)) return { error: 'team' };
+    const cwd = input.team ? '' : this.options.allowedFolder(input.cwd);
+    if (cwd === null || (!cwd && !input.team)) return { error: 'folder' };
     const others = new Set(this.triggers.filter((trigger) => trigger.id !== id).map((trigger) => trigger.id));
     const checked = { ...input, cwd, mayStart: input.mayStart.filter((each) => others.has(each)) };
     let trigger: Trigger;
@@ -176,6 +181,16 @@ export class Triggers {
     }
     await this.store();
     return { trigger: { ...trigger } };
+  }
+
+  async pauseLaunchesOf(teamId: string) {
+    let changed = false;
+    this.triggers = this.triggers.map((trigger) => {
+      if (trigger.team !== teamId || !trigger.enabled) return trigger;
+      changed = true;
+      return { ...trigger, enabled: false };
+    });
+    if (changed) await this.store();
   }
 
   async remove(id: string) {
@@ -297,7 +312,7 @@ export class Triggers {
 
   /** How many more runs of this trigger may start now. */
   private room(trigger: Trigger) {
-    const busy = this.runs.filter((run) => run.triggerId === trigger.id && run.outcome === 'started' && run.sessionId && stillBusy(this.options.sessionState(run.sessionId)));
+    const busy = trigger.team ? [] : this.runs.filter((run) => run.triggerId === trigger.id && run.outcome === 'started' && run.sessionId && stillBusy(this.options.sessionState(run.sessionId)));
     // a run that only waits for the user's answer lets the next one start (it may work again beside it once answered);
     // one such run at a time, so unanswered questions never pile up runs
     const answering = busy.filter((run) => this.options.waitsOnAnswer?.(run.sessionId!) ?? false).length;
@@ -312,6 +327,7 @@ export class Triggers {
     const trigger = run.source === 'test' ? { ...tuned, permissionMode: 'plan' as const, allowedTools: [] } : tuned;
     this.firing.set(trigger.id, (this.firing.get(trigger.id) ?? 0) + 1);
     try {
+      if (run.source === 'test' && trigger.team) throw new Error(st.triggers.noTest);
       const session = await this.options.start(trigger, runPrompt(trigger.prompt, payload));
       Object.assign(run, { outcome: 'started', sessionId: session.id });
     } catch (error) {

@@ -2,6 +2,9 @@
 // slash commands and UI selection. Server messages go through `receive`; user actions through the `send` set by net/connection.ts.
 import { NO_AUTOMATA, type AgentRole, type AutomataState } from '../../shared/automata.ts';
 import { NO_TRIGGERS, type TriggerError, type TriggerInput, type TriggersState } from '../../shared/triggers.ts';
+import { NO_TEAMS, type TeamInput, type TeamsState } from '../../shared/teams.ts';
+import { outsideEndedRuns } from './teams.ts';
+import type { Agent, LibraryAgent } from '../../shared/agents.ts';
 import { DEFAULT_DEVICE_PERMISSIONS, NO_DEVICES, type DeviceScope, type DevicesState } from '../../shared/devices.ts';
 import { DEFAULT_PUSH_DETAIL } from '../../shared/push.ts';
 import { appendRunEvents, type RunLog } from './automata.ts';
@@ -39,7 +42,7 @@ import { afterEvent, withPartial, type Partials } from './partials.ts';
 import { keepSizes, sanitizeWindows, withoutWindow, type Arrangement, type FreeLayout, type GridSizes, type WindowsPreference } from './windows.ts';
 import { dock, float, modOfSlot, modSlot, modsIn, modsOnly, openSessions, sessionsIn, switchArrangement, tidyAll, unfloat } from './docking.ts';
 import type { Box } from './room-frame.ts';
-import { attentionQueue, newlyWaiting, type SeenSequences } from './queue.ts';
+import { attentionQueue, concernsUser, newlyWaiting, type SeenSequences } from './queue.ts';
 import { projectOf } from './projects.ts';
 import { CACHE_PREFERENCES } from '../../shared/cache.ts';
 import { openOut } from '../net/out.ts';
@@ -106,6 +109,7 @@ export interface CommandPostState {
   /** the people sessions are named after, with their look; one of them is the user (`self`) */
   crew: CrewMember[];
   crewOpen: boolean;
+  crewPerson: string | null;
   /** the news of the versions not seen yet, or the tour of the features, asked for from the settings (WhatsNewDialog.tsx) */
   showcase: 'whatsNew' | 'tour' | null;
   settingsOpen: boolean;
@@ -144,6 +148,15 @@ export interface CommandPostState {
   automatonLogs: Record<string, RunLog>;
   /** the triggers and their last firings, as the server last told them (shared/triggers.ts) */
   triggers: TriggersState;
+  teams: TeamsState;
+  agents: LibraryAgent[];
+  teamError: string | null;
+  /** the Teams page (focus) or dialog (pixel art) is open, on this team ('new' for a new one, null for none picked) */
+  teamsOpen: boolean;
+  launching: string | null;
+  teamId: string | null;
+  /** per team run: its window shows the team's feed (salon, the default) or one agent's conversation */
+  teamView: Record<string, 'salon' | 'agent'>;
   /** the linked devices and the pairing under way (Settings > Devices), told to the browsers of this computer only */
   devices: DevicesState;
   /** this page is a linked device's (a phone, server/devices.ts): what it may do is limited, Settings > Devices is not for it */
@@ -390,7 +403,7 @@ export interface CommandPostState {
   searchThreads: (query: string) => void;
   /** asks for what Claude Code spent (`fresh`: read its transcripts again now) */
   loadCosts: (fresh?: boolean) => void;
-  openCrew: (open: boolean) => void;
+  openCrew: (open: boolean, person?: string) => void;
   openShowcase: (showcase: 'whatsNew' | 'tour' | null) => void;
   openSettings:(open: boolean, section?: SettingsSection, row?: string) => void;
   /** runs `claude update` on the server */
@@ -415,6 +428,18 @@ export interface CommandPostState {
   openAutomata: (open: boolean, runId?: string | null, agent?: string | null, fresh?: boolean) => void;
   /** adds a trigger (no id) or changes one; false when it could not leave */
   saveTrigger: (id: string | null, trigger: TriggerInput) => boolean;
+  openTeams: (open: boolean, teamId?: string | null) => void;
+  saveTeam: (id: string | null, team: TeamInput) => boolean;
+  deleteTeam: (id: string) => void;
+  launchTeam: (id: string, task: string, account?: string) => void;
+  approveTeamMember: (runId: string, memberId: string) => void;
+  stopTeamRun: (runId: string) => void;
+  haltTeamRun: (runId: string) => void;
+  continueTeamRun: (runId: string) => void;
+  reopenTeamRun: (runId: string) => void;
+  relaunchTeamMember: (runId: string, memberId: string) => void;
+  /** the team's window goes to the feed (`to` null) or to one of its sessions, in the place of `from` */
+  teamTab: (runId: string, from: string, to: string | null, lead: string) => void;
   deleteTrigger: (id: string) => void;
   /** `test`: in plan mode, nothing changed; `body`: posing as a webhook's */
   runTrigger: (id: string, run?: { test?: boolean; body?: string }) => void;
@@ -431,6 +456,9 @@ export interface CommandPostState {
   /** false when the message could not leave (not connected) */
   /** `birthday`: "MM-DD", or undefined for none */
   saveMember: (previousName: string | null, name: string, look: Look, birthday?: string, jobs?: readonly Job[]) => boolean;
+  saveAgent: (agent: Agent) => boolean;
+  removeAgent: (id: string) => boolean;
+  resetAgent: (id: string) => boolean;
   removeMember: (name: string) => boolean;
   /** someone of the crew becomes the user (their perso in the room) */
   becomeSelf: (name: string) => boolean;
@@ -495,6 +523,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   roots: [],
   crew: [],
   crewOpen: false,
+  crewPerson: null,
   showcase: null,
   settingsOpen: false,
   settingsSection: 'general',
@@ -512,6 +541,13 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   automatonAgent: null,
   automatonLogs: {},
   triggers: NO_TRIGGERS,
+  teams: NO_TEAMS,
+  agents: [],
+  teamError: null,
+  teamsOpen: false,
+  launching: null,
+  teamId: null,
+  teamView: {},
   devices: NO_DEVICES,
   device: null,
   push: null,
@@ -672,7 +708,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         // only the window the user is in: another open one that finishes still rings and waits to be seen
         if (s.selectedId === message.session.id && isVisible()) get().markSeen(message.session.id);
         const waiting = newlyWaiting(previous, [message.session], get().seen);
-        if (s.sound) chime(waiting);
+        if (s.sound) chime(waiting.filter(concernsUser));
         if (s.sound && previous[message.session.id] && previous[message.session.id].state !== 'error' && message.session.state === 'error') errorChime();
         break;
       }
@@ -768,12 +804,27 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'folderInfo': set({ folderRepos: { ...s.folderRepos, [message.cwd]: message.repo } }); break;
       case 'branches': set({ branchLists: { ...s.branchLists, [message.cwd]: { root: message.root, rows: message.branches, ...(message.failed ? { failed: message.failed } : {}) } } }); break;
       case 'crew': set({ crew: message.crew }); break;
+      case 'agents': set({ agents: message.agents }); break;
       case 'quota': set({ quota: message.quota }); break;
       case 'notes': set({ notes: { folder: message.folder, files: message.files } }); break;
       case 'note': set({ lastNote: { note: message.note, outcome: message.outcome } }); break;
       case 'noteMatches': set({ noteMatches: { query: message.query, matches: message.matches } }); break;
       case 'automata': set({ automata: message.state }); break;
       case 'triggers': set({ triggers: message.state }); break;
+      case 'teams': {
+        const before = new Set(get().teams.runs.map((run) => run.id));
+        set({ teams: message.state });
+        const launching = get().launching;
+        const launched = launching ? message.state.runs.find((run) => run.teamId === launching && !before.has(run.id)) : undefined;
+        if (launched) { set({ launching: null }); if (launched.leadSessionId && !launched.ended) get().select(launched.leadSessionId); }
+        break;
+      }
+      case 'teamError': {
+        const launching = get().launching;
+        if (launching) { set({ launching: null }); get().openTeams(true, launching); }
+        set({ teamError: message.error });
+        break;
+      }
       case 'devices': set({ devices: message.state }); break;
       case 'deviceScope': set({ scope: message.scope }); break;
       case 'push': if (s.push) set({ push: { ...s.push, on: message.on } }); break;
@@ -827,6 +878,9 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     const s = get();
     if (s.outKeys.includes(outKey({ kind: 'session', sessionId }))) { s.popOut({ kind: 'session', sessionId }); return; }
     set({ uiHidden: false });
+    const runId = s.sessions[sessionId]?.team?.runId;
+    const salon = runId && (s.teamView[runId] ?? 'salon') === 'salon' ? s.openIds.find((id) => s.sessions[id]?.team?.runId === runId) : undefined;
+    if (salon) sessionId = salon;
     if (s.openIds.includes(sessionId)) { if (s.zoomedId && s.zoomedId !== sessionId) s.zoom(null); s.focus(sessionId); return; }
     const beside = s.selectedId && addTo(s.columns, sessionId, maxColumnsIn(s.view), tilingOf(s.view));
     if (beside) { set({ zoomedId: null }); s.arrange(beside); s.focus(sessionId); return; }
@@ -1116,6 +1170,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   setView: (view) => {
     const s = get();
     if (s.automataOpen && s.mode === 'focus') set({ automataOpen: false });
+    if (s.teamsOpen && s.mode === 'focus') set({ teamsOpen: false });
     writePreference('view', view);
     const mode: Mode = view === 'focus' ? 'focus' : isRoom(view) ? 'pixel' : s.mode;
     writePreference('mode', mode);
@@ -1158,7 +1213,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   searchThreads: (query) => { get().send({ t: 'search', id: ++searchId, query }); },
   loadCosts: (fresh) => { get().send({ t: 'costs', ...(fresh ? { fresh } : {}) }); },
   setPreview: (preview) => set({ preview }),
-  openCrew: (open) => set({ crewOpen: open }),
+  openCrew: (open, person) => set({ crewOpen: open, crewPerson: open ? person ?? null : null }),
   openShowcase: (showcase) => set({ showcase }),
   updateClaude: () => { get().send({ t: 'updateClaude' }); },
   claudeLogin: () => { get().send({ t: 'claudeLogin' }); },
@@ -1176,9 +1231,39 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   openBoard: (open) => set({ boardOpen: open, ...(open ? {} : { lastNote: null }) }),
   openAutomata: (open, runId = null, agent = null, fresh = false) => {
     if (open && get().mode === 'focus' && get().view !== 'focus') get().setView('focus');
+    if (open && get().teamsOpen) set({ teamsOpen: false });
     // a thread is read again each time it is shown: what was kept may have missed events while the page was away
     set((state) => ({ automataOpen: open, automataFresh: open && fresh, automatonId: open ? runId : null, automatonAgent: open && runId ? agent : null, automatonLogs: !open ? {} : runId ? Object.fromEntries(Object.entries(state.automatonLogs).filter(([id]) => id !== runId)) : state.automatonLogs }));
     if (open && runId && can(get().scope, 'automatonLog')) get().send({ t: 'automatonLog', runId });
+  },
+  openTeams: (open, teamId = null) => {
+    if (open && get().mode === 'focus' && get().view !== 'focus') get().setView('focus');
+    if (open && get().automataOpen) set({ automataOpen: false });
+    set({ teamsOpen: open, teamId: open ? teamId : null, teamError: null });
+  },
+  saveTeam: (id, team) => {
+    set({ teamError: null });
+    return get().send({ t: 'saveTeam', ...(id ? { id } : {}), team });
+  },
+  deleteTeam: (id) => get().send({ t: 'deleteTeam', id }),
+  launchTeam: (id, task, account) => {
+    set({ teamError: null });
+    const sent = get().send({ t: 'launchTeam', id, task, ...(account !== undefined ? { account } : {}) });
+    if (sent) { set({ launching: id }); get().openTeams(false); }
+    return sent;
+  },
+  approveTeamMember: (runId, memberId) => get().send({ t: 'approveTeamMember', runId, memberId }),
+  stopTeamRun: (runId) => get().send({ t: 'stopTeamRun', runId }),
+  haltTeamRun: (runId) => get().send({ t: 'haltTeamRun', runId }),
+  continueTeamRun: (runId) => get().send({ t: 'continueTeamRun', runId }),
+  reopenTeamRun: (runId) => get().send({ t: 'reopenTeamRun', runId }),
+  relaunchTeamMember: (runId, memberId) => get().send({ t: 'relaunchTeamMember', runId, memberId }),
+  teamTab: (runId, from, to, lead) => {
+    const target = to ?? lead;
+    set((state) => ({ teamView: { ...state.teamView, [runId]: to === null ? 'salon' : 'agent' } }));
+    if (target === from && get().openIds.includes(target)) { get().focus(target); return; }
+    get().show(target);
+    if (from !== target && get().openIds.includes(from)) get().closeOpen(from);
   },
   saveTrigger: (id, trigger) => {
     set({ triggerError: null });
@@ -1193,6 +1278,9 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   forgetTriggerKey: (id, name) => get().send({ t: 'forgetTriggerKey', id, name }),
   askAgentRoles: (cwd) => get().send({ t: 'agentRoles', cwd }),
   setExternalMcp: (enabled) => get().send({ t: 'externalMcp', enabled }),
+  saveAgent: (agent) => get().send({ t: 'saveAgent', agent }),
+  removeAgent: (id) => get().send({ t: 'removeAgent', id }),
+  resetAgent: (id) => get().send({ t: 'resetAgent', id }),
   saveMember: (previousName, name, look, birthday, jobs = []) => get().send({ t: 'saveMember', previousName, name, look, ...(birthday ? { birthday } : {}), ...(jobs.length ? { jobs: [...jobs] } : {}) }),
   removeMember: (name) => get().send({ t: 'removeMember', name }),
   becomeSelf: (name) => get().send({ t: 'becomeSelf', name }),
@@ -1250,7 +1338,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
 })));
 
 /** Sessions waiting for the user and not seen yet, for the tab title. */
-export const selectAttentionCount = (state: CommandPostState) => attentionQueue(Object.values(state.sessions), state.seen).length;
+export const selectAttentionCount = (state: CommandPostState) => attentionQueue(outsideEndedRuns(Object.values(state.sessions), state.teams.runs), state.seen).filter(concernsUser).length;
 
 /** The commands offered in a session folder (the ones of no folder until it was probed), or with no folder. */
 export const commandsIn = (state: Pick<CommandPostState, 'commands' | 'folderCommands'>, cwd?: string): SlashCommand[] => (cwd && state.folderCommands[cwd]) || state.commands;

@@ -52,6 +52,13 @@ export const showcase = {
       focus: 'mode focus',
       search: 'chercher',
       newSession: 'nouvelle conv',
+      pipelineLead: 'Lou',
+      pipelineConductor: 'Chef d’orchestre',
+      pipelineSpec: 'Spec',
+      pipelineDev: 'Dev',
+      pipelineTest: 'Test',
+      haltReason: 'Il me faut la clé Jira',
+      haltStop: 'Arrêter',
     },
     slide: (index: number, count: number) => `${index} sur ${count}`,
     goTo: (index: number) => `Aller à l’étape ${index}`,
@@ -71,16 +78,17 @@ export const showcase = {
     reopen: 'Voir les nouveautés',
     tour: 'Revoir la visite',
     releases: {
-      '1.46': {
-        title: 'Tes artifacts à côté de la conv',
+      '1.48': {
+        title: 'Tes pipelines savent s’arrêter',
         items: {
-          pages: { title: 'Un onglet Pages', text: 'Les artifacts claude.ai s’ouvrent en direct sur la moitié de l’écran, à côté de la conversation. Colle un lien pour en ajouter un.' },
-          auto: { title: 'Ils s’ouvrent seuls', text: 'Une page publiée par la session, ou un lien claude.ai dans la conversation, s’ouvre à droite sans rien faire.' },
-          accounts: { title: 'Le bon compte, tout seul', text: 'Chaque compte garde sa connexion. Si un compte n’a pas accès, Open Space essaie les autres et passe sur le bon.' },
-          signin: { title: 'Connexion dans l’app', text: 'Connecte-toi à claude.ai avec Google ou Apple sans quitter Open Space.' },
+          blocked: { title: 'Bloqué n’est pas fini', text: 'Un agent qui t’attend ou dont le tour est coupé reste bloqué: la suite l’attend, et le salon te dit pourquoi.' },
+          stop: { title: 'Arrêter et Reprendre', text: 'Un bouton, ou Échap dans le salon, coupe tous les tours et fige le lancement jusqu’à ce que tu le reprennes.' },
+          account: { title: 'Un compte par pipeline', text: 'Choisis le compte Claude d’un pipeline, ou un autre au lancement: tous ses agents tournent dessus.' },
+          office: { title: 'Le chef dans l’Open Space', text: 'Plus de salle à part: le chef s’assoit au bureau avec la tête de ses agents sur son étiquette.' },
+          launch: { title: 'Lancé, ouvert', text: 'Lancer un pipeline te ramène au bureau et ouvre sa conversation.' },
         },
       },
     },
-    actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', settings: 'Ouvrir le réglage', tour: 'Faire la visite', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un téléphone', shortcuts: 'Ouvrir les raccourcis', look: 'Choisir un thème' },
+    actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', settings: 'Ouvrir le réglage', tour: 'Faire la visite', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un téléphone', shortcuts: 'Ouvrir les raccourcis', look: 'Choisir un thème', pipelines: 'Ouvrir les pipelines' },
   },
 };

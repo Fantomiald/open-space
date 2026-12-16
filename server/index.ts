@@ -7,6 +7,7 @@
 //   node server/index.ts            Open Space on http://127.0.0.1:4848
 //   node server/index.ts --open     ... and opens it in the browser, unless a tab reconnects within a few seconds
 //   node server/index.ts --dev      only the bridge (the UI is served by Vite, port 5174)
+import type { SecretEntry } from '../shared/secrets.ts';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import os from 'node:os';
@@ -24,6 +25,7 @@ import { createTagger } from './auto-tag.ts';
 import { createCatalogProbe, createProcessFactory, findClaude, readAccount, readVersion, runAuth, runUpdate } from './claude-process.ts';
 import { loadConfig } from './config.ts';
 import { Crew } from './crew.ts';
+import { Agents } from './agents.ts';
 import { changedSettings } from '../shared/claude-settings.ts';
 import { readClaudeDefaults } from './claude-settings.ts';
 import { buildClaudeEnvironment, withoutClaudeOnly } from './environment.ts';
@@ -61,11 +63,12 @@ import { TerminalManager, type TerminalListener } from './terminal.ts';
 import { deleteNote, listNotes, readNote, renameNote, searchNotes, writeNote } from './journal.ts';
 import { AutomataWatch } from './automata-watch.ts';
 import { rolesFor } from './agent-roles.ts';
-import { clockOf, Triggers } from './triggers.ts';
+import { clockOf, runFirstMessage, Triggers } from './triggers.ts';
+import { Teams } from './teams.ts';
 import { KeyFile } from './key-file.ts';
 import { migrateShelf, pruneShelf, readVaultOwners, Vault, VaultShelf, writeVaultOwners, type KeyShelf } from './vault.ts';
 import { projectOf } from './worktrees.ts';
-import { ExternalKey, handleMcp, MCP_SETTINGS, messengerMcpKey, openSpaceMcpConfig, sessionMcpKey, type OpenSpaceApi } from './mcp.ts';
+import { ExternalKey, handleMcp, MCP_SERVER, MCP_SETTINGS, messengerMcpKey, openSpaceMcpConfig, sessionMcpKey, type OpenSpaceApi } from './mcp.ts';
 import { parseTriggerInput, ROLE_NAME, type TriggersState } from '../shared/triggers.ts';
 import { parsePreferences } from './settings.ts';
 import { modKey, Mods, modsFolder } from './mods.ts';
@@ -292,6 +295,11 @@ const HIDDEN_FILES = [...['secret', 'mcp-key', 'trigger-keys.json', 'mods-env.js
 
 const crew = new Crew(path.join(config.dataDir, 'crew.json'));
 await crew.load();
+const agents = new Agents(path.join(config.dataDir, 'agents.json'));
+await agents.load();
+const adoptedAgents = await agents.adopt(crew.legacyAgents());
+await crew.dropLegacyAgents();
+const agentsMessage = (): ServerMessage => ({ t: 'agents', agents: agents.list() });
 
 const accounts = new Accounts({ dataDir: config.dataDir, env: process.env });
 await accounts.load();
@@ -339,6 +347,7 @@ async function signAccount(id: string, action: 'login' | 'logout') {
 const terminals = new TerminalManager({ environment: buildClaudeEnvironment(process.env, config.passthrough), kind: () => settings.preferences.terminal, broadcast, log });
 await terminals.init();
 
+let teamsLater: Teams | undefined;
 const sessions = new SessionManager({
   config,
   accounts: {
@@ -384,6 +393,7 @@ const sessions = new SessionManager({
   openSpaceMcp: (sessionId, untrusted) => (untrusted ? undefined : openSpaceMcpConfig(`http://${HOST}:${config.port}/mcp/${sessionId}/${sessionMcpKey(secret, sessionId)}`)),
   secrets: { store: secretStore, env: secretsEnv },
   // a tester is done (its report given, or stopped): its browser goes with it, rather than staying in the views
+  onTurnEnd: (sessionId, how) => { void teamsLater?.turnEnded(sessionId, how); },
   onSubagentLeft: (sessionId, type) => {
     const lane = testerLane(type);
     if (lane) browsers.stop(browserId(sessionId, lane));
@@ -436,7 +446,9 @@ async function startSession(options: SessionOptions, started: Parameters<typeof 
   // a name asked for and taken (a second run of the same trigger) gets a number: "Chiffres 2"
   const free = (base: string) => { for (let count = 1; ; count++) { const name = count === 1 ? base : `${base} ${count}`; if (!taken.has(name)) return name; } };
   const name = asked ? free(asked) : crew.freeNameFor(options.text ?? '', taken);
-  const session = await sessions.create({ ...options, name: name || undefined }, started);
+  // a trigger's run: its identity gives the trigger's name (one system prompt for all its runs), its first message its own
+  const text = started.trigger && name && options.text ? runFirstMessage(name, options.text) : options.text;
+  const session = await sessions.create({ ...options, text, name: name || undefined }, started);
   return { session, takenName: asked && taken.has(asked) ? asked : null };
 }
 
@@ -466,6 +478,7 @@ const messengers = new Messengers({
     : async (_bot, _text, conversation) => ({ text: st.messengers.agentFailed, conversation }),
   // the same path as the box in Open Space (the page's `secrets` message)
   giveSecrets: (sessionId, requestId, entries) => sessions.giveSecrets(sessionId, requestId, entries),
+  teamGo: (runId, memberId, go, words) => (go ? teams.approve(runId, memberId, words) : teams.decline(runId, memberId, words)),
   onChange: () => broadcast(triggersMessage()),
   log,
 });
@@ -502,6 +515,14 @@ keyStores.triggerKeys = triggerKeys;
 const triggers = new Triggers({
   file: path.join(config.dataDir, 'triggers.json'),
   start: async (trigger, prompt) => {
+    if (trigger.team) {
+      const run = await teams.launch(trigger.team, prompt);
+      if (!('id' in run)) throw new Error(run.error);
+      if (run.error) throw new Error(run.error);
+      const lead = sessions.list().find((session) => session.id === run.leadSessionId);
+      if (!lead) throw new Error(st.teams.unknown);
+      return lead;
+    }
     // its keys are in the app's vault, out of reach: no run without them
     if (vaultElsewhere?.triggers[trigger.id]?.some((name) => !triggerKeys.names(trigger.id).includes(name))) throw new Error(st.triggers.keysElsewhere);
     try {
@@ -524,6 +545,7 @@ const triggers = new Triggers({
     return session?.state === 'perm' && session.permissions.length > 0 && session.permissions.every((prompt) => !!prompt.questions?.length && !prompt.declinable);
   },
   allowedFolder: (cwd) => resolveAllowedDirectory(cwd, config.roots),
+  hasTeam: (id) => teams.get(id) !== undefined,
   paused: () => settings.preferences.automataPaused,
   sessionEnds: () => new Map(sessions.list().flatMap((session) => (session.trigger ? [[session.id, { end: session.runEnd, state: session.state }] as const] : []))),
   onRunEnd: (trigger, run) => {
@@ -535,6 +557,57 @@ const triggers = new Triggers({
   onChange: () => broadcast(triggersMessage()),
   log,
 });
+
+const TEAM_TOOLS = ['pipeline_status', 'pipeline_say', 'start_pipeline_agent', 'pipeline_send_back'].map((tool) => `mcp__${MCP_SERVER}__${tool}`);
+/** The teams (server/teams.ts): their lead and agents are sessions started by startSession, tagged with their team's run. */
+const teams = new Teams({
+  file: path.join(config.dataDir, 'teams.json'),
+  start: async ({ team, run, member, name, model, effort, prompt, agent, copy, cwd, role, allowedTools, restrict }) => {
+    try {
+      const { session } = await startSession(
+        { cwd, text: prompt, name, permissionMode: team.permissionMode, ...(model || settings.preferences.model ? { model: model || settings.preferences.model } : {}), ...(effort ? { effort } : {}), ...(run.account !== undefined && accounts.has(run.account) ? { account: run.account } : {}) },
+        { team: { runId: run.id, teamId: team.id, name: team.name, member, ...(agent ? { agent } : {}), ...(copy ? { copy } : {}) }, allowedTools: [...TEAM_TOOLS, ...(allowedTools ?? [])], ...(role ? { role } : {}), ...(restrict ? { restrict } : {}) },
+      );
+      const keys = teamKeys.get(run.id);
+      if (keys?.length) { try { sessions.giveSecrets(session.id, undefined, keys); } catch (error) { log('teams: cannot give the keys', error); } }
+      return session;
+    } catch (error) {
+      if (error instanceof TrustNeeded) throw new Error(st.triggers.trustNeeded(error.cwd));
+      throw error;
+    }
+  },
+  send: (sessionId, text, attached) => sessions.send(sessionId, text, attached?.images, attached?.files),
+  sessionState: (sessionId) => sessions.list().find((session) => session.id === sessionId)?.state ?? null,
+  lastWords: (sessionId) => sessions.lastSaid(sessionId),
+  pending: (sessionId) => sessions.list().find((session) => session.id === sessionId)?.pending?.map((item) => item.text) ?? [],
+  interrupt: (sessionId) => sessions.interrupt(sessionId),
+  allowedFolder: (cwd) => resolveAllowedDirectory(cwd, config.roots),
+  user: () => crew.selfName ?? '',
+  onChange: () => broadcast(teamsMessage()),
+  agent: (id) => agents.get(id),
+  release: (sessionId) => sessions.release(sessionId),
+  dropped: (sessionId, forgotten) => { void (forgotten ? forgetTeamSessions([sessionId]) : restTeamSessions([sessionId])); },
+  paused: (sessionId) => sessions.list().find((session) => session.id === sessionId)?.pausedUntil !== undefined,
+  capacity: () => config.maxLive,
+  onReady: (run, memberId, name) => {
+    if (settings.notifications) notifyText(run.teamName, st.teams.readyNotice(name), log, run.leadSessionId ?? '');
+    // the go can also be given from Telegram, with the user's words
+    void messengers.askGo(run.id, memberId, st.messengers.go.ask(run.teamName, name, run.task)).catch((error: unknown) => log('cannot ask the bots for a go', error));
+  },
+  log,
+});
+const teamsMessage = (): ServerMessage => ({ t: 'teams', state: teams.state() });
+const teamKeys = new Map<string, SecretEntry[]>();
+async function restTeamSessions(ids: readonly string[]) {
+  for (const id of ids) { await sessions.rest(id).catch(() => {}); await browsers.stopSession(id); }
+}
+async function forgetTeamSessions(ids: readonly string[]) {
+  for (const id of ids) { await sessions.forget(id).catch(() => {}); await browsers.forget(id); }
+}
+await teams.load();
+await teams.relinkAgents(adoptedAgents);
+teams.start();
+teamsLater = teams;
 
 function tellUser(title: string, text: string, sessionId = '') {
   void messengers.broadcast(text, sessionId || undefined).catch((error: unknown) => log('cannot tell the bots', error));
@@ -708,6 +781,7 @@ async function applyPreferences(changes: Partial<typeof settings.preferences>) {
   setServerLanguage(settings.preferences.language ?? 'fr');
   applyRoots();
   broadcast(preferencesMessage());
+  broadcast(agentsMessage());
   broadcast(devicesMessage(), 'master');
   if (devicePermissions().full !== fullBefore) reconnectDevices();
   else if (JSON.stringify(devicePermissions()) !== permissionsBefore) sendDeviceScopes();
@@ -781,11 +855,13 @@ const mcpApi: OpenSpaceApi = {
       throw error;
     }
   },
-  addMember: async (name, jobs) => {
-    await crew.save(null, name, null, undefined, jobs);
-    broadcast({ t: 'crew', crew: crew.list() });
-  },
   crew: () => crew.list().filter((member) => !member.self).map((member) => ({ name: member.name, jobs: member.jobs ?? [] })),
+  agents: () => agents.list(),
+  createAgent: async (fields) => {
+    const made = await agents.create(fields);
+    if (made) broadcast(agentsMessage());
+    return made;
+  },
   roles: async (cwd) => {
     const folder = resolveAllowedDirectory(cwd, config.roots);
     return folder ? rolesFor(folder) : [];
@@ -827,6 +903,15 @@ const mcpApi: OpenSpaceApi = {
   linkPullRequest: (sessionId, asked, watch) => pullRequests.link(sessionId, asked, watch),
   watchPullRequest: (sessionId, url, watched) => pullRequests.setWatched(sessionId, url, watched),
   workers,
+  teams: () => teams.list(),
+  teamRuns: () => teams.state().runs,
+  saveTeam: (id, raw) => teams.save(id, raw),
+  launchTeam: (id, task, account, choices) => teams.launch(id, task, account, choices),
+  teamOf: (sessionId) => teams.runOf(sessionId),
+  teamStatus: (runId) => teams.status(runId),
+  startTeammate: (runId, memberId) => teams.startNow(runId, memberId),
+  teamSay: (sessionId, text) => teams.say(sessionId, text),
+  teamSendBack: (runId, memberId, note, from) => teams.sendBack(runId, memberId, note, from),
 };
 
 
@@ -1022,6 +1107,8 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
   defaultsOnConnection().catch((error: unknown) => log('cannot read the Claude Code settings', error));
   send({ t: 'automata', state: automata.state });
   send(triggersMessage());
+  send(teamsMessage());
+  send(agentsMessage());
   send(keysMessage());
   send(forgesMessage());
   socket.on('message', (data) => {
@@ -1117,6 +1204,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       setServerLanguage(settings.preferences.language ?? 'fr');
       applyRoots();
       broadcast({ t: 'crew', crew: crew.list() });
+      broadcast(agentsMessage());
       broadcast(preferencesMessage());
       break;
     }
@@ -1262,6 +1350,17 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       await crew.save(message.previousName, message.name, message.look, message.birthday, message.jobs);
       broadcast({ t: 'crew', crew: crew.list() });
       break;
+    case 'saveAgent':
+      if (await agents.save(message.agent)) broadcast(agentsMessage());
+      break;
+    case 'removeAgent':
+      await agents.remove(message.id);
+      broadcast(agentsMessage());
+      break;
+    case 'resetAgent':
+      await agents.reset(message.id);
+      broadcast(agentsMessage());
+      break;
     case 'removeMember':
       await crew.remove(message.name);
       broadcast({ t: 'crew', crew: crew.list() });
@@ -1326,6 +1425,43 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       if ('error' in saved) send({ t: 'triggerError', error: saved.error });
       break;
     }
+    case 'saveTeam': {
+      const saved = await teams.save(message.id, message.team);
+      if ('error' in saved) send({ t: 'teamError', error: saved.error });
+      break;
+    }
+    case 'deleteTeam': await restTeamSessions(await teams.remove(message.id)); await triggers.pauseLaunchesOf(message.id); break;
+    case 'launchTeam': {
+      const run = await teams.launch(message.id, message.task, message.account);
+      if ('error' in run && typeof run.error === 'string' && !('teamId' in run)) send({ t: 'teamError', error: run.error });
+      break;
+    }
+    case 'teamSay': await teams.userSays(message.runId, message.text, { images: message.images, files: message.files }); break;
+    case 'approveTeamMember': await teams.approve(message.runId, message.memberId); break;
+    case 'stopTeamRun': await restTeamSessions(await teams.end(message.runId)); break;
+    case 'haltTeamRun': await teams.halt(message.runId); break;
+    case 'continueTeamRun': await teams.continue(message.runId); break;
+    case 'forgetTeamRun':
+      await forgetTeamSessions(await teams.forget(message.runId));
+      teamKeys.delete(message.runId);
+      break;
+    case 'renameTeamRun': await teams.rename(message.runId, message.name); break;
+    case 'teamSecrets': {
+      const ids = teams.sessionsOfRun(message.runId);
+      if (!ids.length) break;
+      teamKeys.set(message.runId, [...(teamKeys.get(message.runId) ?? []).filter((kept) => !message.entries.some((entry) => entry.name === kept.name)), ...message.entries]);
+      for (const id of ids) sessions.giveSecrets(id, undefined, message.entries);
+      break;
+    }
+    case 'teamAccount':
+      if (accounts.has(message.account)) for (const id of await teams.setAccount(message.runId, message.account)) sessions.setAccount(id, message.account);
+      break;
+    case 'reopenTeamRun': {
+      const reopened = await teams.reopen(message.runId);
+      if ('error' in reopened) send({ t: 'toast', kind: 'error', text: reopened.error });
+      break;
+    }
+    case 'relaunchTeamMember': await teams.relaunch(message.runId, message.memberId); break;
     case 'deleteTrigger':
       await triggers.remove(message.id);
       triggerKeys.drop(message.id);

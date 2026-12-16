@@ -143,6 +143,12 @@ export interface LaunchOptions {
   agent?: string;
   /** a trigger's run: told to name itself and to say when it is done (st.prompt.run) */
   run?: boolean;
+  /**
+   * a trigger's run: the trigger's name, which its identity gives instead of the run's numbered session name, so every
+   * run of the trigger starts with the same system prompt and reuses its prompt cache (the run's own name is told in
+   * its first message, see runFirstMessage)
+   */
+  runOf?: string;
   /** permission rules it uses without asking (a trigger's), --allowedTools */
   allowedTools?: readonly string[];
   /** what it starts without (a trigger's), merged into --settings (restrictionSettings) */
@@ -191,11 +197,11 @@ export interface LaunchOptions {
  * pull requests it opens (watching them reads them through gh or gt, for a forge the user turned on): never a permission
  * prompt for that (server/mcp.ts).
  */
-const SESSION_TOOLS = ['set_pending', 'tag_session', 'move_to_section', 'link_pull_request', 'watch_pull_request', 'unwatch_pull_request'].map((tool) => `mcp__${MCP_SERVER_NAME}__${tool}`);
+const SESSION_TOOLS = [...['set_pending', 'tag_session', 'move_to_section', 'link_pull_request', 'watch_pull_request', 'unwatch_pull_request'].map((tool) => `mcp__${MCP_SERVER_NAME}__${tool}`), 'Bash(os-secret ask *)', 'Bash(os-secret list)'];
 /** What a trigger's run does to its own session without asking: name itself, say it is done, and the above. */
 const RUN_TOOLS = [...['rename_session', 'finish_run'].map((tool) => `mcp__${MCP_SERVER_NAME}__${tool}`), ...SESSION_TOOLS];
 
-export function buildClaudeArgs(options: Pick<LaunchOptions, 'sessionId' | 'resume' | 'model' | 'effort' | 'ultracode' | 'fastMode' | 'permissionMode' | 'name' | 'untrusted' | 'user' | 'note' | 'addDirs' | 'settings' | 'forkOf' | 'worktree' | 'mcpConfig' | 'agents' | 'chrome' | 'openSpaceMcp' | 'agent' | 'allowedTools' | 'hidden' | 'run' | 'promptSuggestions' | 'restrict' | 'home' | 'workers'>): string[] {
+export function buildClaudeArgs(options: Pick<LaunchOptions, 'sessionId' | 'resume' | 'model' | 'effort' | 'ultracode' | 'fastMode' | 'permissionMode' | 'name' | 'untrusted' | 'user' | 'note' | 'addDirs' | 'settings' | 'forkOf' | 'worktree' | 'mcpConfig' | 'agents' | 'chrome' | 'openSpaceMcp' | 'agent' | 'allowedTools' | 'hidden' | 'run' | 'runOf' | 'promptSuggestions' | 'restrict' | 'home' | 'workers'>): string[] {
   const args = [
     '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--forward-subagent-text',
     '--permission-prompt-tool', 'stdio', '--permission-mode', options.permissionMode,
@@ -228,7 +234,7 @@ export function buildClaudeArgs(options: Pick<LaunchOptions, 'sessionId' | 'resu
   if (options.promptSuggestions) args.push('--prompt-suggestions');
   // the user's own settings only: none of the folder's hooks nor MCP servers (server/trust.ts)
   if (options.untrusted) args.push('--setting-sources', 'user');
-  if (!options.resume && !options.forkOf) args.push('--append-system-prompt', identityPrompt(options.name, options.user, options.note, options.worktree, !!options.mcpConfig, hasSharedBrowser(options.mcpConfig), !!options.chrome, !!options.run, !!options.openSpaceMcp, options.openSpaceMcp ? options.workers : []));
+  if (!options.resume && !options.forkOf) args.push('--append-system-prompt', identityPrompt(options.runOf ?? options.name, options.user, options.note, options.worktree, !!options.mcpConfig, hasSharedBrowser(options.mcpConfig), !!options.chrome, !!options.run, !!options.openSpaceMcp, options.openSpaceMcp ? options.workers : []));
   return args;
 }
 

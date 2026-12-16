@@ -10,6 +10,7 @@ import { ART_SCALE, artCanvas, outline, shadedBall, tones, type Tones } from './
 import { hash, type Pose, type SpriteSource } from './sprites.ts';
 import { Lru } from '../lib/lru.ts';
 import { ghostColour, ghostOf } from './ghost.ts';
+import { paintSpeciesBack, paintSpeciesBehind, paintSpeciesFace, speciesEars, speciesEyes } from './monsters.ts';
 import { paintWardrobeBehind, paintWardrobeGlow, paintWardrobeLegs, paintWardrobeRaisedSleeve, paintWardrobeTop, underWardrobe, wardrobeSleeve } from './wardrobe.ts';
 import { isWardrobeHat, paintWardrobeEyes, paintWardrobeHair, paintWardrobeHat, paintWardrobeOverHair, type WardrobeHat } from './wardrobe-head.ts';
 
@@ -23,6 +24,7 @@ const ORIGIN = { x: 5, y: 8 + HAT_ROWS };
 const FEET = { x: 13, y: 41 };
 /** The square of the canvas holding the head (hair included). */
 const HEAD = { x: 4, y: 11, size: 18 };
+const MONSTER_HEAD = { x: 2, y: 10, size: 22 };
 /** The highest row of each hairstyle (0 is the top of a bald head): where a hat sits. */
 const HAIR_TOP: Readonly<Record<HairStyle, number>> = {
   none: 0, buzz: 0, short: -1, sidePart: -1, sweep: -1, curly: -2, quiff: -2, spiky: -2, mohawk: -3, afro: -3, pigtails: -1, bob: -1, ponytail: -1, bun: -3, braids: -1, long: -1, bangs: -1,
@@ -284,15 +286,17 @@ function paint(worn: Look, frame: Frame, outfit: Outfit): HTMLCanvasElement {
   if (look.hair === 'afro') { ball(R, 8, 4 + up, 8.6, 6.6, hair); ball(R, 1.5, 2 + up, 2, 2, hair); ball(R, 14.5, 2 + up, 2, 2, hair); }
   // a ponytail hangs at the back of the head: from the front, that is the side away from the face (the left)
   if (look.hair === 'ponytail' && !back) { R(0, 2 + up, 3, 3, hair.base); R(-1, 4 + up, 2, 7, hair.shade); P(-1, 11 + up, hair.dark); }
+  if (look.species) paintSpeciesBehind(R, P, look.species, skin, up, back);
   ball(R, 8, 6.5 + up, 6.4, 6.6, skin);
   const tufts = (bumps: readonly (readonly [number, number])[]) => { for (const [x, y] of bumps) ball(R, x, y + up, 1.7, 1.6, hair); };
   /** a braid down the shoulder, its strands shaded one row in two, tied at the end */
   const braid = (x: number, from: number, to: number) => { for (let y = from; y < to; y++) R(x, y + up, 2, 1, y % 2 ? hair.base : hair.shade); R(x, to + up, 2, 1, INK.band); };
   if (!back) {
-    if (!COVERS_EARS.has(look.hair)) R(1, 6 + up, 2, 3, skin.shade);
+    if (!COVERS_EARS.has(look.hair) && !speciesEars(look.species)) R(1, 6 + up, 2, 3, skin.shade);
     if (look.glasses) {
       R(6, 5 + up, 3, 3, look.glasses); R(10, 5 + up, 3, 3, look.glasses); P(9, 6 + up, look.glasses); R(3, 6 + up, 3, 1, look.glasses);
       P(7, 6 + up, frame.blinking ? look.glasses : INK.pupil); P(11, 6 + up, frame.blinking ? look.glasses : INK.pupil);
+    } else if (speciesEyes(look.species)) {
     } else if (frame.blinking) {
       R(6, 7 + up, 2, 1, INK.pupil); R(10, 7 + up, 2, 1, INK.pupil);
     } else {
@@ -393,8 +397,9 @@ function paint(worn: Look, frame: Frame, outfit: Outfit): HTMLCanvasElement {
         break;
       default: paintWardrobeHair(R, P, look, body);
     }
+    if (look.species) paintSpeciesFace(R, P, look.species, skin, up, frame.blinking);
   } else {
-    if (EARS_FROM_BEHIND.has(look.hair)) R(13, 6 + up, 2, 3, skin.shade);
+    if (EARS_FROM_BEHIND.has(look.hair) && !speciesEars(look.species)) R(13, 6 + up, 2, 3, skin.shade);
     if (look.beard !== 'none' && look.beard !== 'goatee' && look.beard !== 'mustache') { R(12, 9 + up, 3, 3, look.beard === 'stubble' ? beard.shade : beard.base); if (look.beard === 'long') R(12, 12 + up, 2, 4, beard.base); }
     if (look.beard === 'handlebar') { R(14, 8 + up, 3, 1, beard.base); P(17, 7 + up, beard.base); P(17, 6 + up, beard.base); }
     if (look.glasses) R(11, 5 + up, 3, 1, look.glasses);
@@ -415,6 +420,7 @@ function paint(worn: Look, frame: Frame, outfit: Outfit): HTMLCanvasElement {
       case 'long': case 'bangs': ball(R, 8, 5.5 + up, 7.1, 6.6, hair); R(1, 6 + up, 15, 10, hair.base); R(1, 6 + up, 2, 10, hair.light); R(13, 6 + up, 3, 10, hair.shade); break;
       default: paintWardrobeHair(R, P, look, body);
     }
+    if (look.species) paintSpeciesBack(R, P, look.species, skin, up);
   }
   paintAccessory(R, P, dressed, body);
   paintWardrobeOverHair(R, P, dressed, body, look.glasses !== null);
@@ -488,9 +494,11 @@ export function chibiHead(look: Look): string {
   const key = lookKey(look);
   let url = heads.get(key);
   if (!url) {
-    const sprite = chibiSprite(look, { direction: 'down-right', posture: 'stand', step: 0, blinking: false, smiling: true, gesture: 'none' });
-    const { canvas, context } = artCanvas(18 * 2, 18 * 2);
-    context.drawImage(sprite, HEAD.x, HEAD.y, HEAD.size, HEAD.size, 0, 0, 36, 36);
+    const bare: Look = look.species ? { ...look, backGear: 'none', handGear: 'none', shoulderGear: 'none', waistGear: 'none', neckGear: 'none' } : look;
+    const sprite = chibiSprite(bare, { direction: 'down-right', posture: 'stand', step: 0, blinking: false, smiling: true, gesture: 'none' });
+    const frame = look.species ? MONSTER_HEAD : HEAD;
+    const { canvas, context } = artCanvas(frame.size * 2, frame.size * 2);
+    context.drawImage(sprite, frame.x, frame.y, frame.size, frame.size, 0, 0, frame.size * 2, frame.size * 2);
     url = canvas.toDataURL();
     heads.set(key, url);
   }

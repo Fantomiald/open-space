@@ -172,7 +172,7 @@ function BotCard({ bot }: { bot: Messenger }) {
             <p>{words.linkedText}</p>
             <div className="cp-connections__actions">
               <button type="button" className="cp-button" data-size="small" onClick={() => send({ t: 'relinkMessenger', id: bot.id })}>{words.relink}</button>
-              <button type="button" className="cp-button" data-size="small" data-variant="primary" onClick={() => send({ t: 'testMessenger', id: bot.id })}><MessageIcon />{words.test}</button>
+              <button type="button" className="cp-button" data-size="small" onClick={() => send({ t: 'testMessenger', id: bot.id })}><MessageIcon />{words.test}</button>
             </div>
           </div>
         )}

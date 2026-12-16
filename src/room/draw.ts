@@ -238,7 +238,7 @@ function lightsOf(layout: Layout, occupied: ReadonlySet<number>, bossAtDesk: boo
     if (piece.kind === 'desk') {
       // the screen of whoever sits at a desk is on and lights their face, at work or not (their hands and their status
       // already tell which)
-      if (occupied.has(seatAt(layout, piece))) lights.push({ at: above(x + 0.6, y + 0.2, 30), radius: 90, colour: screen, strength: 1 });
+      if (occupied.has(seatAt(layout, piece))) lights.push({ at: above(piece.x + 0.6, y + 0.2, 30), radius: 90, colour: screen, strength: 1 });
     }
   }
   const door = themeKit()?.doorLight ?? P.light.corridor;
