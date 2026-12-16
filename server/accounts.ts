@@ -6,10 +6,11 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSy
 import { lstat, mkdir, readdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { apiEnv, monthOf, parseAccountApi, type AccountApi } from '../shared/api-accounts.ts';
 import { ACCOUNT_ID, MAIN_ACCOUNT } from '../shared/protocol.ts';
 import { asArray, asJson, isJson, type Json } from './json.ts';
 
-export interface StoredAccount { id: string; name: string }
+export interface StoredAccount { id: string; name: string; api?: AccountApi; spent?: { month: string; dollars: number } }
 
 /** What an added account's folder keeps of its own: its sign-in (outside the Keychain, on Linux and Windows) and its .claude.json. */
 const OWN_ENTRIES = new Set(['.credentials' + '.json', '.claude.json']);
@@ -38,10 +39,13 @@ export function accountId(name: string, taken: readonly string[]): string {
 export function parseAccounts(raw: unknown): StoredAccount[] {
   const seen = new Set<string>();
   return asArray(isJson(raw) ? raw.accounts : raw).flatMap((entry) => {
-    const { id, name } = asJson(entry);
+    const { id, name, api, spent } = asJson(entry);
     if (typeof id !== 'string' || !id || !ACCOUNT_ID.test(id) || seen.has(id) || typeof name !== 'string' || !name.trim()) return [];
     seen.add(id);
-    return [{ id, name: name.trim().slice(0, MAX_ACCOUNT_NAME) }];
+    const parsed = api === undefined ? undefined : parseAccountApi(api);
+    const spend = asJson(spent);
+    const kept = typeof spend.month === 'string' && typeof spend.dollars === 'number' && Number.isFinite(spend.dollars) ? { spent: { month: spend.month, dollars: Math.max(0, spend.dollars) } } : {};
+    return [{ id, name: name.trim().slice(0, MAX_ACCOUNT_NAME), ...(parsed && !('error' in parsed) ? { api: parsed, ...kept } : {}) }];
   }).slice(0, MAX_ACCOUNTS);
 }
 
@@ -77,9 +81,9 @@ export class Accounts {
   private main = '';
   private readonly file: string;
   private readonly folder: string;
-  private readonly options: { dataDir: string; env: NodeJS.ProcessEnv; home?: string };
+  private readonly options: { dataDir: string; env: NodeJS.ProcessEnv; home?: string; keyOf?: (id: string) => string };
 
-  constructor(options: { dataDir: string; env: NodeJS.ProcessEnv; home?: string }) {
+  constructor(options: { dataDir: string; env: NodeJS.ProcessEnv; home?: string; keyOf?: (id: string) => string }) {
     this.options = options;
     this.file = path.join(options.dataDir, 'accounts.json');
     this.folder = path.join(options.dataDir, 'accounts');
@@ -109,13 +113,41 @@ export class Accounts {
   env(id: string | undefined): Record<string, string> {
     if (!id || !this.has(id)) return {};
     this.prepare(id);
-    return { CLAUDE_CONFIG_DIR: this.dirOf(id) };
+    const api = this.apiOf(id);
+    return { CLAUDE_CONFIG_DIR: this.dirOf(id), ...(api ? apiEnv(api, this.options.keyOf?.(id) ?? '') : {}) };
+  }
+
+  apiOf(id: string | undefined): AccountApi | undefined {
+    return id ? this.stored.find((account) => account.id === id)?.api : undefined;
+  }
+
+  spentOf(id: string, at: number): number {
+    const spent = this.stored.find((account) => account.id === id)?.spent;
+    return spent?.month === monthOf(at) ? spent.dollars : 0;
+  }
+
+  overBudget(id: string | undefined, at: number): boolean {
+    const api = this.apiOf(id);
+    return !!id && !!api?.budget && this.spentOf(id, at) >= api.budget;
+  }
+
+  async spend(id: string, dollars: number, at: number) {
+    if (!this.apiOf(id) || !(dollars > 0)) return;
+    const month = monthOf(at);
+    this.stored = this.stored.map((account) => (account.id === id ? { ...account, spent: { month, dollars: this.spentOf(id, at) + dollars } } : account));
+    await this.save();
+  }
+
+  async setApi(id: string, api: AccountApi) {
+    if (!this.apiOf(id)) return;
+    this.stored = this.stored.map((account) => (account.id === id ? { ...account, api } : account));
+    await this.save();
   }
 
   /** Remembers a new account; signing it in is runAuth with its env. */
-  async add(name: string): Promise<StoredAccount> {
+  async add(name: string, api?: AccountApi): Promise<StoredAccount> {
     if (this.stored.length >= MAX_ACCOUNTS) throw new Error('too many accounts');
-    const account = { id: accountId(name, this.stored.map((each) => each.id)), name: name.trim().slice(0, MAX_ACCOUNT_NAME) };
+    const account: StoredAccount = { id: accountId(name, this.stored.map((each) => each.id)), name: name.trim().slice(0, MAX_ACCOUNT_NAME), ...(api ? { api } : {}) };
     this.stored = [...this.stored, account];
     await this.save();
     this.prepare(account.id);
@@ -171,7 +203,14 @@ export class Accounts {
     renameSync(temporary, globalFile);
   }
 
-  private async save() {
+  private saving: Promise<void> = Promise.resolve();
+
+  private save(): Promise<void> {
+    this.saving = this.saving.catch(() => {}).then(() => this.write());
+    return this.saving;
+  }
+
+  private async write() {
     await mkdir(this.options.dataDir, { recursive: true });
     const temporary = `${this.file}.tmp`;
     await writeFile(temporary, `${JSON.stringify({ main: this.main, accounts: this.stored }, null, 2)}\n`);

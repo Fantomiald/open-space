@@ -57,7 +57,7 @@ function fakeApi() {
       { id: 'perso', name: 'Perso', email: 'perso@example.com', loggedIn: true, quota: null },
       { id: 'pote', name: 'Pote', loggedIn: false, quota: null },
     ], defaultId: '' }),
-    setAccount: (id, account) => { done.push(`account ${id} ${account}`); },
+    setAccount: (id, account) => { done.push(`account ${id} ${account}`); return true; },
     crew: () => [{ name: 'Lina', jobs: ['tech'] }],
     agents: () => agents,
     createAgent: async (fields) => { const made = { ...fields, id: `a${agents.length + 1}`, look: monsterLook(), preset: false, modified: false }; agents.push(made); return made; },

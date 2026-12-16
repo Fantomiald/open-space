@@ -43,6 +43,7 @@ export interface StartAsked {
   cwd: string;
   role?: string;
   allowedTools?: string[];
+  account?: string;
   restrict?: TriggerRestrict;
 }
 
@@ -427,7 +428,8 @@ export class Teams {
     if (!run || run.ended) return [];
     run.account = account;
     await this.store();
-    return this.sessionsOf(run);
+    const own = new Set((run.crew?.members ?? []).filter((member) => member.account).map((member) => member.id));
+    return [run.leadSessionId, ...run.members.filter((member) => !own.has(member.memberId)).map((member) => member.sessionId)].filter((id): id is string => !!id);
   }
 
   async halt(runId: string): Promise<boolean> {
@@ -749,7 +751,7 @@ export class Teams {
       const session = await this.options.start({
         team: plan, run, member: own.id, name: own.name, model: own.model || agent?.model || '', effort: own.effort || agent?.effort || '', prompt: this.memberPrompt(plan, run, own),
         ...(agent && own.agent ? { agent: own.agent } : {}), ...(agentCopy(plan.members, own.name) ? { copy: agentCopy(plan.members, own.name) } : {}),
-        cwd: own.cwd || plan.cwd, ...(own.role ? { role: own.role } : {}), ...(own.allowedTools?.length ? { allowedTools: own.allowedTools } : {}), ...(own.restrict ? { restrict: own.restrict } : {}),
+        cwd: own.cwd || plan.cwd, ...(own.role ? { role: own.role } : {}), ...(own.allowedTools?.length ? { allowedTools: own.allowedTools } : {}), ...(own.restrict ? { restrict: own.restrict } : {}), ...(own.account ? { account: own.account } : {}),
       });
       member.sessionId = session.id;
       if (!this.drop(run, session.id) && run.halted) { run.cut = [...new Set([...(run.cut ?? []), own.id])]; this.cutTurn(session.id); }

@@ -119,7 +119,10 @@ export interface SessionManagerDeps {
   /** Preferences.accountsBrowser: the browser of the user's accounts of the sessions without a choice of their own */
   accountsBrowser?: () => AccountsBrowser;
   /** the Claude accounts (server/accounts.ts): the variables of the one a session runs on, and its name */
-  accounts?: { env: (id: string | undefined) => Record<string, string>; has: (id: string) => boolean; nameOf: (id: string) => string; ids: () => string[]; signedIn: (id: string) => boolean };
+  accounts?: {
+    env: (id: string | undefined) => Record<string, string>; has: (id: string) => boolean; nameOf: (id: string) => string; ids: () => string[]; signedIn: (id: string) => boolean;
+    onKey?: (id: string) => boolean; runsClaude?: (id: string) => boolean; overBudget?: (id: string) => boolean; spend?: (id: string, dollars: number) => void;
+  };
   /** Preferences.accountFallback */
   accountFallback?: () => boolean;
   /** Preferences.defaultAccount: the account new sessions run on */
@@ -374,7 +377,7 @@ export class SessionManager {
   /** The signed-in account other than `besides` with the most usage left and not at its limit, or null. */
   private spareAccount(besides: string): string | null {
     const ids = [MAIN_ACCOUNT, ...(this.deps.accounts?.ids() ?? [])];
-    const spare = ids.filter((id) => id !== besides && this.deps.accounts?.signedIn(id) && !this.full(id));
+    const spare = ids.filter((id) => id !== besides && this.deps.accounts?.signedIn(id) && !this.deps.accounts?.onKey?.(id) && !this.full(id));
     spare.sort((a, b) => (this.quotaOf(a)?.fiveHour ?? 0) - (this.quotaOf(b)?.fiveHour ?? 0));
     return spare[0] ?? null;
   }
@@ -393,6 +396,13 @@ export class SessionManager {
     if (!session.resumeElsewhere(st.sessions.stopped.fallback(this.deps.accounts?.nameOf(spare) ?? ''))) session.setAccount(current || undefined);
   }
 
+  private canMove(id: string, account: string): boolean {
+    const from = this.accountOf(id);
+    if (from === account || !this.sessions.get(id)?.snapshot().resumable) return true;
+    const claude = (each: string) => this.deps.accounts?.runsClaude?.(each) ?? true;
+    return claude(from) && claude(account);
+  }
+
   /** Whether a session's process was started on another account than the one it now runs on. */
   private accountChanged(id: string): boolean {
     const launched = this.launchedAccounts.get(id);
@@ -400,15 +410,17 @@ export class SessionManager {
   }
 
   /** The session goes on on another account: its process is released, the next message starts on it (--resume). */
-  setAccount(id: string, account: string) {
-    if (account && !this.deps.accounts?.has(account)) return;
+  setAccount(id: string, account: string, forced = false): boolean {
+    if (account && !this.deps.accounts?.has(account)) return false;
+    if (!forced && !this.canMove(id, account)) return false;
     this.session(id).setAccount(account || undefined);
     this.switchBrowsers(id);
+    return true;
   }
 
   /** An account was removed: its sessions go on on the main one. */
   accountRemoved(account: string) {
-    for (const [id, session] of this.sessions) if (session.snapshot().account === account) this.setAccount(id, MAIN_ACCOUNT);
+    for (const [id, session] of this.sessions) if (session.snapshot().account === account) this.setAccount(id, MAIN_ACCOUNT, true);
     this.quotas.delete(account);
     this.save();
   }
@@ -514,7 +526,8 @@ export class SessionManager {
         if (this.stopping) throw new Error(st.sessions.stoppingNoStart);
         if (!this.deps.spawnProcess) throw new Error(st.sessions.claudeMissing);
         const account = this.accountOf(info.id, info);
-        const env = { ...this.deps.accounts?.env(account), ...this.deps.secrets?.env(info.id) };
+        if (this.deps.accounts?.overBudget?.(account)) throw new Error(st.sessions.overBudget(this.deps.accounts.nameOf(account)));
+        const env ={ ...this.deps.accounts?.env(account), ...this.deps.secrets?.env(info.id) };
         this.launchedAccounts.set(info.id, account);
         const browsers = this.browserLaunch(info.id);
         this.launchedBrowsers.set(info.id, browsers);
@@ -533,6 +546,7 @@ export class SessionManager {
       onInitCommands: (names) => (this.deps.probeCatalog ? void this.probeFolder(info.cwd, !!info.untrusted) : this.setCommandNames(names)),
       onCommandDetails: (details) => { if (!this.deps.probeCatalog) this.setCommandDetails(details); },
       onQuota: (quota) => this.setQuota(quota, this.accountOf(info.id)),
+      onSpend: (dollars) => this.deps.accounts?.spend?.(this.accountOf(info.id), dollars),
       knownReset: () => this.knownReset(this.accountOf(info.id)),
       onPauseChanged: () => { this.armLimitTimer(); this.fallBack(info.id); },
       onCleared: () => this.awaitingTag.add(info.id),
