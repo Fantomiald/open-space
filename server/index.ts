@@ -456,6 +456,7 @@ const messengers = new Messengers({
     : async (_bot, _text, conversation) => ({ text: st.messengers.agentFailed, conversation }),
   // the same path as the box in Open Space (the page's `secrets` message)
   giveSecrets: (sessionId, requestId, entries) => sessions.giveSecrets(sessionId, requestId, entries),
+  teamGo: (runId, memberId, go, words) => (go ? teams.approve(runId, memberId, words) : teams.decline(runId, memberId, words)),
   onChange: () => broadcast(triggersMessage()),
   log,
 });
@@ -535,15 +536,15 @@ const triggers = new Triggers({
   log,
 });
 
-const TEAM_TOOLS = ['pipeline_status', 'pipeline_say', 'start_pipeline_agent'].map((tool) => `mcp__${MCP_SERVER}__${tool}`);
+const TEAM_TOOLS = ['pipeline_status', 'pipeline_say', 'start_pipeline_agent', 'pipeline_send_back'].map((tool) => `mcp__${MCP_SERVER}__${tool}`);
 /** The teams (server/teams.ts): their lead and agents are sessions started by startSession, tagged with their team's run. */
 const teams = new Teams({
   file: path.join(config.dataDir, 'teams.json'),
-  start: async ({ team, run, member, name, model, effort, prompt, agent, copy }) => {
+  start: async ({ team, run, member, name, model, effort, prompt, agent, copy, cwd, role, allowedTools, restrict }) => {
     try {
       const { session } = await startSession(
-        { cwd: team.cwd, text: prompt, name, permissionMode: team.permissionMode, ...(model || settings.preferences.model ? { model: model || settings.preferences.model } : {}), ...(effort ? { effort } : {}), ...(run.account !== undefined && accounts.has(run.account) ? { account: run.account } : {}) },
-        { team: { runId: run.id, teamId: team.id, name: team.name, member, ...(agent ? { agent } : {}), ...(copy ? { copy } : {}) }, allowedTools: TEAM_TOOLS },
+        { cwd, text: prompt, name, permissionMode: team.permissionMode, ...(model || settings.preferences.model ? { model: model || settings.preferences.model } : {}), ...(effort ? { effort } : {}), ...(run.account !== undefined && accounts.has(run.account) ? { account: run.account } : {}) },
+        { team: { runId: run.id, teamId: team.id, name: team.name, member, ...(agent ? { agent } : {}), ...(copy ? { copy } : {}) }, allowedTools: [...TEAM_TOOLS, ...(allowedTools ?? [])], ...(role ? { role } : {}), ...(restrict ? { restrict } : {}) },
       );
       const keys = teamKeys.get(run.id);
       if (keys?.length) { try { sessions.giveSecrets(session.id, undefined, keys); } catch (error) { log('teams: cannot give the keys', error); } }
@@ -566,7 +567,11 @@ const teams = new Teams({
   dropped: (sessionId, forgotten) => { void (forgotten ? forgetTeamSessions([sessionId]) : restTeamSessions([sessionId])); },
   paused: (sessionId) => sessions.list().find((session) => session.id === sessionId)?.pausedUntil !== undefined,
   capacity: () => config.maxLive,
-  onReady: (run, name) => { if (settings.notifications) notifyText(run.teamName, st.teams.readyNotice(name), log, run.leadSessionId ?? ''); },
+  onReady: (run, memberId, name) => {
+    if (settings.notifications) notifyText(run.teamName, st.teams.readyNotice(name), log, run.leadSessionId ?? '');
+    // the go can also be given from Telegram, with the user's words
+    void messengers.askGo(run.id, memberId, st.messengers.go.ask(run.teamName, name, run.task)).catch((error: unknown) => log('cannot ask the bots for a go', error));
+  },
   log,
 });
 const teamsMessage = (): ServerMessage => ({ t: 'teams', state: teams.state() });
@@ -878,11 +883,12 @@ const mcpApi: OpenSpaceApi = {
   teams: () => teams.list(),
   teamRuns: () => teams.state().runs,
   saveTeam: (id, raw) => teams.save(id, raw),
-  launchTeam: (id, task, account) => teams.launch(id, task, account),
+  launchTeam: (id, task, account, choices) => teams.launch(id, task, account, choices),
   teamOf: (sessionId) => teams.runOf(sessionId),
   teamStatus: (runId) => teams.status(runId),
   startTeammate: (runId, memberId) => teams.startNow(runId, memberId),
   teamSay: (sessionId, text) => teams.say(sessionId, text),
+  teamSendBack: (runId, memberId, note, from) => teams.sendBack(runId, memberId, note, from),
 };
 
 
