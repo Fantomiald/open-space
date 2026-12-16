@@ -9,6 +9,7 @@ import { addRequest } from '../shared/cache.ts';
 import type { ClaudeSettings } from '../shared/claude-settings.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
 import type { AccountsBrowser, AttentionKind, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionPrompt, PullRequestLink, Quota, RemoteControl, ServerMessage, SessionCache, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
+import { isClaudeModel } from '../shared/usage.ts';
 import { VIDEO_EXTENSIONS } from './attachments.ts';
 import { chromeNote, placeNote, renameNote, secretsNote, sharedBrowserNote, workersNote, type ProcessFactory, type ProcessHandle } from './claude-process.ts';
 import type { KeysCard } from '../shared/secrets.ts';
@@ -32,6 +33,7 @@ export interface SessionDeps {
   onInitCommands: (names: string[]) => void;
   onCommandDetails: (commands: SlashCommand[]) => void;
   onQuota: (quota: Quota) => void;
+  onSpend?: (dollars: number) => void;
   /** the real path of the working directory if it is still allowed, otherwise null */
   allowedDirectory: (cwd: string) => string | null;
   /** the session now waits for the user (a turn ended, a permission or a question, an error) */
@@ -156,6 +158,8 @@ export class Session {
   /** a trigger's caps (0: none), and what the run spent so far at list prices */
   private caps = { cost: 0, minutes: 0 };
   private spent = 0;
+  /** an answer came from a model that is not Claude (another provider behind ANTHROPIC_BASE_URL), which Claude Code prices as Claude */
+  private otherProvider = false;
   private capped = false;
   /** the time cap's timer, while it runs: stopped during a pause of the usage limit */
   private capTimer: NodeJS.Timeout | null = null;
@@ -588,7 +592,7 @@ export class Session {
       onInit: (init) => this.onInit(init),
       onCommands: (commands) => this.deps.onCommandDetails(commands),
       onQuota: (quota) => { this.deps.onQuota(quota); this.askUsage(); },
-      onSpend: (dollars) => this.onSpend(dollars),
+      onSpend: (dollars, model) => this.onSpend(dollars, model),
       // kept whether the cache timer is shown or not: turned on, it has the session's last answers at once
       onAnswer: (request, reset) => { this.info.cache = addRequest(this.info.cache, request, reset); this.publish(); },
       onCompacting: () => { this.info.compacting ??= 'auto'; this.publish(); },
@@ -807,7 +811,8 @@ export class Session {
       case 'usage': {
         const report = parseUsageReport(await process.control({ subtype: 'get_usage' }));
         this.reportUsage(report);
-        return { view, report };
+        // Claude Code's total_cost_usd prices every answer as a Claude model: another provider's is Open Space's own sum
+        return { view, report: this.otherProvider ? { ...report, session: { ...report.session, costUsd: this.spent } } : report };
       }
     }
   }
@@ -1137,8 +1142,10 @@ export class Session {
     this.capLeft = Math.max(0, this.capDeadline - this.now());
   }
 
-  private onSpend(dollars: number) {
+  private onSpend(dollars: number, model: string) {
     this.spent += dollars;
+    this.deps.onSpend?.(dollars);
+    if (model && model !== '<synthetic>' && !isClaudeModel(model)) this.otherProvider = true;
     if (this.caps.cost && this.spent >= this.caps.cost) this.stopCapped(st.sessions.capped.cost(this.caps.cost));
   }
 

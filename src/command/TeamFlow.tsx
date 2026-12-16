@@ -3,6 +3,9 @@ import { type CSSProperties, createContext, type RefObject, useContext, useEffec
 import type { LibraryAgent } from '../../shared/agents.ts';
 import { LEAD, type TeamInput, type TeamMember } from '../../shared/teams.ts';
 import { NO_RESTRICT, type TriggerRestrict } from '../../shared/triggers.ts';
+import { runsClaude } from '../../shared/api-accounts.ts';
+import { MAIN_ACCOUNT } from '../../shared/protocol.ts';
+import { accountName, keyModels } from './Accounts.tsx';
 import { LinesField } from './AutomataDialog.tsx';
 import { t } from '../i18n/index.ts';
 import { models } from '../state/labels.ts';
@@ -180,6 +183,21 @@ function RunSettings({ member, teamFolder, edit }: { member: TeamMember; teamFol
   );
 }
 
+function AccountSelect({ value, onChange }: { value?: string; onChange: (account: string | undefined) => void }) {
+  const accounts = useSessions((s) => s.accounts);
+  if (accounts.length < 2) return null;
+  const words = t.teams.flow;
+  return (
+    <div className="cp-flow__field">
+      <span>{words.runsOn}</span>
+      <select value={value ?? ''} aria-label={words.runsOn} onChange={(e) => onChange(e.target.value || undefined)}>
+        <option value="">{words.runsOnPipeline}</option>
+        {accounts.map((account) => <option key={account.id} value={account.id || 'main'}>{accountName(account)}</option>)}
+      </select>
+    </div>
+  );
+}
+
 function commandHint(member: TeamMember, agents: readonly LibraryAgent[]) {
   const agent = agentOf(agents, member.agent);
   const skill = agent?.skills[0];
@@ -338,7 +356,8 @@ function Inspector() {
           )}
           <label><span>{words.agentPrompt}</span><textarea rows={5} value={member.prompt} placeholder={words.agentPromptPlaceholder} onChange={(e) => edit({ prompt: e.target.value })} /></label>
           <label><span>{words.agentCommand}</span><input value={member.command} maxLength={100} placeholder={commandHint(member, agents)} spellCheck={false} onChange={(e) => edit({ command: e.target.value.replace(/^\//, '') })} /></label>
-          <div className="cp-flow__field"><span>{words.model}</span><ModelSelect value={member.model} onChange={(model) => edit({ model })} empty={chosen ? words.flow.modelOf(chosen.name) : undefined} /></div>
+          <div className="cp-flow__field"><span>{words.model}</span><ModelSelect value={member.model} account={member.account} onChange={(model) => edit({ model })} empty={chosen ? words.flow.modelOf(chosen.name) : undefined} /></div>
+          <AccountSelect value={member.account} onChange={(account) => edit({ account })} />
           <RunSettings member={member} teamFolder={draft.cwd} edit={edit} />
           <fieldset className="cp-flow__starts">
             <legend>{words.flow.startsWhen}</legend>
@@ -472,8 +491,9 @@ function LinkEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targ
   );
 }
 
-export function ModelSelect({ value, onChange, empty }: { value: string; onChange: (model: string) => void; empty?: string }) {
-  const options = models();
+export function ModelSelect({ value, onChange, empty, account }: { value: string; onChange: (model: string) => void; empty?: string; account?: string }) {
+  const api = useSessions((s) => (account ? s.accounts.find((each) => each.id === (account === 'main' ? MAIN_ACCOUNT : account))?.api : undefined));
+  const options = api && !runsClaude(api) ? [...keyModels(api.models), ['', t.session.models.default] as const] : models();
   return (
     <select value={value} aria-label={t.teams.model} onChange={(e) => onChange(e.target.value)}>
       {options.map(([model, label]) => <option key={model} value={model}>{!model && empty ? empty : label}</option>)}
