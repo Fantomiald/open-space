@@ -145,6 +145,8 @@ export interface SessionManagerDeps {
   providerFallbackOrder?: () => WorkerCli[];
   /** the agents found and signed in, that a session may go on with */
   agentsReady?: () => WorkerCli[];
+  /** a limit question was just asked (its first session joined it): the phones are told once */
+  onLimitQuestion?: (question: LimitQuestion) => void;
   /** the keys the user gives the sessions, and the variables that let a session's os-secret reach them (server/secrets.ts) */
   secrets?: { store: SecretStore; env: (sessionId: string) => Record<string, string> };
   /** what git says a folder holds that is not committed or not pushed (server/pending-git.ts) */
@@ -284,7 +286,7 @@ export class SessionManager {
       const answered = this.limitQuestions.answered(account, 'back', this.now());
       if (answered?.answer === 'claude') this.switchProvider(id, 'claude', 'limit');
       else if (answered?.answer === 'stay') session.stayOnProvider();
-      else this.limitQuestions.add(account, 'back', id, null);
+      else this.askLimit(account, 'back', id, null);
     }
     this.limitQuestionsChanged();
   }
@@ -312,7 +314,7 @@ export class SessionManager {
       if (onKey !== null) this.goOnAccount(id, onKey);
       return;
     }
-    this.limitQuestions.add(account, 'away', id, info.pausedUntil ?? null);
+    this.askLimit(account, 'away', id, info.pausedUntil ?? null);
     this.limitQuestionsChanged();
   }
 
@@ -330,6 +332,13 @@ export class SessionManager {
     }
     this.limitQuestionsChanged();
     return true;
+  }
+
+  /** The session joins the limit's question; the first one to join asks it, and the phones are told. */
+  private askLimit(account: string, direction: LimitQuestion['direction'], id: string, resetsAt: number | null) {
+    const asked = this.limitQuestions.open().some((question) => question.account === account && question.direction === direction);
+    const question = this.limitQuestions.add(account, direction, id, resetsAt);
+    if (!asked) this.deps.onLimitQuestion?.({ ...question, sessions: [...question.sessions] });
   }
 
   /** The signed-in accounts on an API key (OpenRouter, DeepSeek…): offered at the limit, paid per use. */

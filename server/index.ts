@@ -17,7 +17,7 @@ import { inspect } from 'node:util';
 import type { WebSocket } from 'ws';
 import { defaultFolder } from '../shared/folders.ts';
 import { keepOpenSessions } from '../shared/list-sections.ts';
-import { isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
+import { isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type LimitQuestion, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
 import { runsClaude } from '../shared/api-accounts.ts';
 import { Accounts } from './accounts.ts';
 import { ACCESS_CHECK_MS, ACCESS_RETRY_MS, accessNews, serveAgain, tailscaleState, type AccessState, type AccessWatch, type TailscaleSeen } from '../shared/access.ts';
@@ -159,6 +159,8 @@ const logReaders = new Set<WebSocket>();
 const presence = new Map<WebSocket, { active: boolean; inputAt: number }>();
 /** the phones' notifications for a session's event (pushSender, set up once the devices are): nothing before */
 let pushAttention: (kind: AttentionKind, session: SessionInfo) => void = () => {};
+/** the phones' notification for a question of Claude's usage limit (pushSender): nothing before */
+let pushLimitQuestion: (question: LimitQuestion) => void = () => {};
 const settings = new Settings(path.join(config.dataDir, 'settings.json'));
 await settings.load();
 setServerLanguage(settings.preferences.language ?? 'fr');
@@ -394,6 +396,7 @@ const sessions = new SessionManager({
   providerFallback: () => settings.preferences.providerFallback,
   providerFallbackOrder: () => settings.preferences.providerFallbackOrder,
   agentsReady: () => agentsReady(),
+  onLimitQuestion: (question) => pushLimitQuestion(question),
   defaultAccount,
   onAccountQuota: () => broadcastAccounts(),
   spawnProcess: claude ? createProcessFactory(claude, buildClaudeEnvironment(process.env, config.passthrough)) : null,
@@ -749,6 +752,7 @@ const pushSender = new PushSender({
   log: (message) => console.log(`  ·  ${message}`),
 });
 pushAttention = (kind, session) => pushSender.attention(kind, session);
+pushLimitQuestion = (question) => pushSender.limitQuestion(question);
 /** A device's subscription came or went: its own pages are told, and the desktop's Settings > Devices. */
 function pushChanged(deviceId: string) {
   const payload = JSON.stringify({ t: 'push', on: devices.pushOn(deviceId) } satisfies ServerMessage);

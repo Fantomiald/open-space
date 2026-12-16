@@ -3073,6 +3073,19 @@ describe('Claude’s usage limit and the other agents', () => {
     await manager.shutdown();
   });
 
+  it('tells the phones once per question, however many sessions join it', async () => {
+    const told: string[] = [];
+    const { deps } = agentDeps({ onLimitQuestion: (question) => told.push(`${question.direction} ${question.sessions.length}`) });
+    const { manager, processes } = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    await manager.init();
+    await manager.create({ cwd: projectA(), text: 'first' });
+    await manager.create({ cwd: projectA(), text: 'second' });
+    processes[0].feed('rate-limit-hit');
+    processes[1].feed('rate-limit-hit');
+    assert.deepEqual(told, ['away 1']);
+    await manager.shutdown();
+  });
+
   it('wait keeps the sessions paused', async () => {
     const { agents, deps } = agentDeps();
     const { manager, processes, messages, find } = setup({}, undefined, () => NOW, undefined, undefined, deps);

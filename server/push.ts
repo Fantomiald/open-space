@@ -9,7 +9,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { cut } from '../shared/activity.ts';
 import type { PushDetail, PushPayload } from '../shared/push.ts';
-import type { AttentionKind, SessionInfo } from '../shared/protocol.ts';
+import type { AttentionKind, LimitQuestion, SessionInfo } from '../shared/protocol.ts';
 import { st } from './i18n/index.ts';
 import { isJson } from './json.ts';
 
@@ -253,17 +253,29 @@ export class PushSender {
     this.waiting.set(session.id, timer);
   }
 
+  /** Claude's usage limit asks what its stopped sessions do: one notification for the whole question, opening its first session. */
+  limitQuestion(question: LimitQuestion) {
+    if (!this.deps.targets().length || !question.sessions.length) return;
+    const words = st.push;
+    const body = this.deps.detail() === 'discreet' ? words.discreet : question.direction === 'away' ? st.messengers.limitAway(question.sessions.length) : st.messengers.limitBack(question.sessions.length);
+    const payload: PushPayload = { title: 'Open Space', body: cut(body, SUMMARY), sessionId: question.sessions[0], kind: 'question', labels: { allow: words.allow, deny: words.deny, denied: words.denied } };
+    this.send(payload, true).catch((error: unknown) => this.deps.log(`push failed: ${error instanceof Error ? error.message : String(error)}`));
+  }
+
   private async flush(sessionId: string, kind: AttentionKind) {
     const session = this.deps.session(sessionId);
     if (!session || ((kind === 'permission' || kind === 'question') && !session.permissions.length)) return;
+    await this.send(pushPayload(session, kind, this.deps.detail()), kind === 'permission' || kind === 'question');
+  }
+
+  private async send(payload: PushPayload, urgent: boolean) {
     const now = (this.deps.now ?? Date.now)();
     const targets = this.deps.targets();
     const to = new Set(pushRecipients(targets.map((target) => target.deviceId), this.deps.pages(), now));
     if (!to.size) return;
-    const payload = pushPayload(session, kind, this.deps.detail());
     const keys = this.deps.keys();
     await Promise.all(targets.filter((target) => to.has(target.deviceId)).map(async ({ deviceId, subscription }) => {
-      const outcome = await sendPush(subscription, payload, keys, { urgent: kind === 'permission' || kind === 'question', now }, this.deps.fetcher);
+      const outcome = await sendPush(subscription, payload, keys, { urgent, now }, this.deps.fetcher);
       // the host only: the rest of the address is the phone's own
       const host = pushEndpoint(subscription.endpoint)?.host ?? '?';
       if (outcome.kind === 'gone') {
