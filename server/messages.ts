@@ -1,5 +1,6 @@
 // Runtime validation of what a WebSocket client sends. Nothing from the network is trusted: unknown or
 // malformed messages are dropped (null), strings are bounded.
+import { MAX_KEY, parseAccountApi } from '../shared/api-accounts.ts';
 import { MESSENGER_ID, parseMessengerInput } from '../shared/messengers.ts';
 import { RUN_ID } from '../shared/automata.ts';
 import { MAX_HOOK_BODY, parseTriggerInput, TRIGGER_ID } from '../shared/triggers.ts';
@@ -324,6 +325,18 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const name = boundedString(raw.name, MAX_NAME)?.trim() ?? '';
       if (typeof raw.id !== 'string' || !ACCOUNT_ID.test(raw.id) || (raw.id && !name)) return null;
       return { t: 'renameAccount', id: raw.id, name };
+    }
+    case 'addApiAccount': {
+      const name = boundedString(raw.name, MAX_NAME)?.trim();
+      const key = boundedString(raw.key, MAX_KEY)?.trim();
+      const api = parseAccountApi(raw.api);
+      return name && key && !('error' in api) ? { t: 'addApiAccount', name, api, key } : null;
+    }
+    case 'updateApiAccount': {
+      const key = raw.key === undefined ? '' : boundedString(raw.key, MAX_KEY)?.trim();
+      const api = parseAccountApi(raw.api);
+      if (typeof raw.id !== 'string' || !raw.id || !ACCOUNT_ID.test(raw.id) || key === undefined || 'error' in api) return null;
+      return { t: 'updateApiAccount', id: raw.id, api, ...(key ? { key } : {}) };
     }
     case 'accountLogin':
     case 'removeAccount':

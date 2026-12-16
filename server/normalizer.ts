@@ -421,7 +421,7 @@ export class Normalizer {
     this.spent.add(id);
     if (this.spent.size > SPENT_KEPT) this.spent.delete(this.spent.values().next().value as string);
     const model = asString(answer.model);
-    this.options.onSpend(costOf(model, answerUsage(usage).tokens), model);
+    this.options.onSpend(costOf(model, answerUsage(usage).tokens, false, Date.now()), model);
   }
 
   /**

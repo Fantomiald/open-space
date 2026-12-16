@@ -104,6 +104,8 @@ export const fr = {
     withdrawn: 'Question retirée.',
   },
   sessions: {
+    overBudget: (name: string) => `${name} a atteint son budget du mois: augmente-le dans Réglages › Comptes, ou lance cette session sur un autre compte.`,
+    otherModels: 'Cette conversation tourne sur d’autres modèles que ceux de ce compte: lance plutôt une nouvelle session dessus.',
     /** why a session stopped, shown in its thread (the releases of an idle process are not shown) */
     capped: {
       cost: (dollars: number) => `Arrêtée : le run a atteint son plafond de ${dollars} $ (estimé au prix public).`,

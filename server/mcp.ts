@@ -98,7 +98,7 @@ export interface OpenSpaceApi {
   /** the Claude accounts the sessions can run on, the main one first, and the default one's id */
   accounts: () => { list: AccountInfo[]; defaultId: string };
   /** the session goes on on another account (its next message starts on it); throws when the session is unknown */
-  setAccount: (sessionId: string, account: string) => void;
+  setAccount: (sessionId: string, account: string) => boolean;
   crew: () => { name: string; jobs: Job[] }[];
   agents: () => LibraryAgent[];
   createAgent: (fields: Omit<Agent, 'id' | 'look'>) => Promise<LibraryAgent | null>;
@@ -198,6 +198,7 @@ const teamMemberFields: Json = {
   cwd: { type: 'string', description: 'Its own absolute project folder, e.g. one whose .claude/settings.json points to another provider; empty: the team\'s. A session does not change an existing agent\'s folder' },
   allowedTools: { type: 'array', items: { type: 'string' }, description: 'Claude Code permission rules its session uses without asking, e.g. "Bash(git push *)", as a trigger\'s. Only the external program sets them, never a session; left out, they are kept' },
   restrict: { ...restrictField, description: 'What its session starts without, as a trigger\'s restrict' },
+  account: { type: 'string', description: 'The account it runs on, whatever the run\'s: its name, email or id (list_accounts), "main" for the main one; empty: the run\'s' },
 };
 const teamFields: Json = {
   name: { type: 'string', description: 'Short pipeline name' },
@@ -716,6 +717,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       return text(list.map((each) => ({
         id: each.id || 'main', name: each.name || 'main', email: each.email ?? null, plan: each.plan ?? null, signedIn: each.loggedIn,
         default: each.id === defaultId, fiveHourUsage: each.quota ? `${Math.round(each.quota.fiveHour * 100)} %` : null,
+        ...(each.api ? { provider: each.api.provider, models: each.api.models, spentThisMonth: each.spent ?? 0, monthlyBudget: each.api.budget || null } : {}),
       })));
     }
     case 'switch_account': {
@@ -723,7 +725,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if ('error' in account) return failure(account.error);
       const id = sessionId || ('session' in caller ? caller.session : '');
       if (!api.sessions().some((each) => each.id === id)) return failure(st.triggers.mcp.noSession(id));
-      api.setAccount(id, account.id);
+      if (!api.setAccount(id, account.id)) return failure(st.sessions.otherModels);
       return text(`switching to ${account.label}: the next message starts on it`);
     }
     case 'create_session': {
@@ -759,7 +761,14 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       }
       const account = toolAccount(api.accounts().list, args.account);
       if (account && 'error' in account) return failure(account.error);
-      const saved = await api.saveTeam(base?.id, { ...teamFromTool(args, folder(), base), ...(account ? { account: account.id } : {}) });
+      const members: Json[] = [];
+      for (const member of Array.isArray(args.members) ? args.members.filter(isJson) : []) {
+        const own = toolAccount(api.accounts().list, member.account);
+        if (own && 'error' in own) return failure(own.error);
+        members.push(own ? { ...member, account: own.id } : member);
+      }
+      const given = Array.isArray(args.members) ? { ...args, members } : args;
+      const saved = await api.saveTeam(base?.id, { ...teamFromTool(given, folder(), base), ...(account ? { account: account.id } : {}) });
       if ('error' in saved) return failure(st.teams.errors[saved.error]);
       return text(shownTeam(saved.team, api.teamRuns()));
     }

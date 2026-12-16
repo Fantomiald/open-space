@@ -43,7 +43,7 @@ export const RECENT_HOURS = 24;
 export const HOUR_MS = 3_600_000;
 
 /** Dollars per million tokens: input, output, cache read. Cache writes are 1.25 x input for 5 min, 2 x for 1 h. */
-interface Price { input: number; output: number; cacheRead: number }
+interface Price { input: number; output: number; cacheRead: number; peak?: 'deepseek' }
 
 /**
  * Anthropic's list prices (claude.com/pricing, as of 2026-10), by model id prefix: the first that matches wins, so
@@ -69,20 +69,37 @@ const PRICES: readonly (readonly [string, Price])[] = [
   ['claude-haiku-4-5', { input: 1, output: 5, cacheRead: 0.1 }],
   ['claude-3-5-haiku', { input: 0.8, output: 4, cacheRead: 0.08 }],
   // DeepSeek (api-docs.deepseek.com/quick_start/pricing, as of 2026-12): no cache writes, a cache miss is plain input.
-  // ponytail: off-peak prices; weekday peak hours (01:00-04:00 and 06:00-10:00 UTC) cost twice, priced per answer time if it matters
-  ['deepseek-v4-pro', { input: 0.66, output: 1.98, cacheRead: 0.022 }],
-  ['deepseek-flash', { input: 0.15, output: 0.6, cacheRead: 0.003 }],
+  ['deepseek-v4-pro', { input: 0.66, output: 1.98, cacheRead: 0.022, peak: 'deepseek' }],
+  ['deepseek-v4-flash', { input: 0.15, output: 0.6, cacheRead: 0.003, peak: 'deepseek' }],
+  ['deepseek-flash', { input: 0.15, output: 0.6, cacheRead: 0.003, peak: 'deepseek' }],
 ];
 
-const priceOf = (model: string) => PRICES.find(([prefix]) => model.startsWith(prefix))?.[1];
+export function modelKey(model: string): string {
+  return model.toLowerCase().replace(/^.*\//, '').replace(/^(?:[a-z]{2,6}\.)?anthropic\./, '').replace(/@.*$/, '').replace(/-v\d+:\d+$/, '').replace(/\./g, '-');
+}
+
+export const isClaudeModel = (model: string) => modelKey(model).startsWith('claude-');
+
+const priceOf = (model: string) => {
+  const key = modelKey(model);
+  return PRICES.find(([prefix]) => key.startsWith(prefix))?.[1];
+};
 
 export const isPriced = (model: string) => priceOf(model) !== undefined;
 
+export function isDeepSeekPeak(at: number): boolean {
+  const date = new Date(at);
+  const day = date.getUTCDay();
+  const hour = date.getUTCHours();
+  return day !== 0 && day !== 6 && ((hour >= 1 && hour < 4) || (hour >= 6 && hour < 10));
+}
+
 /** What each kind of tokens cost in dollars at the model's list price (cache writes of both lengths together), 0 for a model without one. */
-export function costParts(model: string, tokens: Tokens, fast = false): { input: number; cacheWrite: number; cacheRead: number; output: number } {
+export function costParts(model: string, tokens: Tokens, fast = false, at?: number): { input: number; cacheWrite: number; cacheRead: number; output: number } {
   const price = priceOf(model);
   if (!price) return { input: 0, cacheWrite: 0, cacheRead: 0, output: 0 };
-  const dollars = (count: number, perMillion: number) => ((count * perMillion) / 1_000_000) * (fast ? 2 : 1);
+  const times = (fast ? 2 : 1) * (price.peak === 'deepseek' && at !== undefined && isDeepSeekPeak(at) ? 2 : 1);
+  const dollars = (count: number, perMillion: number) => ((count * perMillion) / 1_000_000) * times;
   return {
     input: dollars(tokens.input, price.input),
     cacheWrite: dollars(tokens.cacheWrite5m * 1.25 + tokens.cacheWrite1h * 2, price.input),
@@ -92,8 +109,8 @@ export function costParts(model: string, tokens: Tokens, fast = false): { input:
 }
 
 /** What the tokens cost in dollars at the model's list price, 0 for a model without one. */
-export function costOf(model: string, tokens: Tokens, fast = false): number {
-  const parts = costParts(model, tokens, fast);
+export function costOf(model: string, tokens: Tokens, fast = false, at?: number): number {
+  const parts = costParts(model, tokens, fast, at);
   return parts.input + parts.cacheWrite + parts.cacheRead + parts.output;
 }
 
