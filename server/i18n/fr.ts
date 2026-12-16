@@ -101,6 +101,16 @@ export const fr = {
     /** what Open Space would ask of a paused session (merge, pull request) */
     paused: (name: string) => `${name} est en pause jusqu’à la remise à zéro de la limite : réessaie après, ou reprends-la maintenant.`,
   },
+  handoff: {
+    fresh: (from: string) => `Tu reprends une session commencée avec ${from}. Voici la conversation jusqu’ici :`,
+    since: (from: string) => `Pendant ton absence, ${from} a pris la suite. Voici ce qui s’est passé :`,
+    goOn: 'Reprends où elle en était.',
+    goOnSince: 'Reprends à partir de là.',
+    user: 'Utilisateur',
+    ran: (command: string) => `a lancé ${command}`,
+    changed: (file: string) => `a modifié ${file}`,
+    cut: (count: number) => `(${count} messages plus anciens coupés ; le dossier et git montrent le travail fait)`,
+  },
   process: {
     stopped: 'Claude Code s’est arrêté.',
     refused: 'Claude Code a refusé.',

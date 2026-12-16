@@ -81,6 +81,16 @@ export const en: ServerDictionary = {
       + (crons > 0 ? ` You had ${crons} wake-up${crons > 1 ? 's' : ''} planned (CronCreate, /loop): create again those still useful.` : ''),
     paused: (name: string) => `${name} is paused until the usage limit resets: try again then, or resume it now.`,
   },
+  handoff: {
+    fresh: (from: string) => `You are taking over a session started with ${from}. Here is the conversation so far:`,
+    since: (from: string) => `While you were away, ${from} took over. Here is what happened:`,
+    goOn: 'Go on from where it was.',
+    goOnSince: 'Go on from there.',
+    user: 'User',
+    ran: (command: string) => `ran ${command}`,
+    changed: (file: string) => `changed ${file}`,
+    cut: (count: number) => `(${count} older messages cut; the folder and git show the work done)`,
+  },
   process: {
     stopped: 'Claude Code stopped.',
     refused: 'Claude Code refused.',

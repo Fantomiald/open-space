@@ -44,7 +44,8 @@ export type OfficeEvent =
   | { k: 'start'; text: string; images?: string[]; files?: UploadedFile[] }
   | { k: 'init'; model: string }
   | { k: 'think'; who: string }
-  | { k: 'say'; who: string; text: string }
+  /** `provider`: said by Codex or Gemini, in a session that runs on it (absent: Claude) */
+  | { k: 'say'; who: string; text: string; provider?: WorkerCli }
   | { k: 'plan'; items: PlanItem[] }
   /** `workflow`: the workflow it works in, by its description (Claude Code's Workflow tool), absent for an Agent call */
   | { k: 'hire'; id: string; type: string; name: string; task: string; prompt: string; workflow?: string; worker?: WorkerCli }
@@ -54,7 +55,7 @@ export type OfficeEvent =
   /** what an Edit, MultiEdit or Write call (`id`, its act) changed in its file, as Claude Code made the diff */
   | { k: 'diff'; who: string; id: string; diff: FileDiff }
   /** the report a sub-agent hands back to the main agent */
-  | { k: 'report'; who: string; text: string }
+  | { k: 'report'; who: string; text: string; provider?: WorkerCli }
   /** a sub-agent finished its work */
   | { k: 'leave'; who: string; ok: boolean; tokens: number; tools: number; ms: number }
   /** questions = an AskUserQuestion call, answered with a reply instead of yes/no */
