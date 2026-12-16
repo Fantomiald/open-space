@@ -556,6 +556,8 @@ const teams = new Teams({
   send: (sessionId, text, attached) => sessions.send(sessionId, text, attached?.images, attached?.files),
   sessionState: (sessionId) => sessions.list().find((session) => session.id === sessionId)?.state ?? null,
   lastWords: (sessionId) => sessions.lastSaid(sessionId),
+  pending: (sessionId) => sessions.list().find((session) => session.id === sessionId)?.pending?.map((item) => item.text) ?? [],
+  interrupt: (sessionId) => sessions.interrupt(sessionId),
   allowedFolder: (cwd) => resolveAllowedDirectory(cwd, config.roots),
   user: () => crew.selfName ?? '',
   onChange: () => broadcast(teamsMessage()),
@@ -876,7 +878,7 @@ const mcpApi: OpenSpaceApi = {
   teams: () => teams.list(),
   teamRuns: () => teams.state().runs,
   saveTeam: (id, raw) => teams.save(id, raw),
-  launchTeam: (id, task) => teams.launch(id, task),
+  launchTeam: (id, task, account) => teams.launch(id, task, account),
   teamOf: (sessionId) => teams.runOf(sessionId),
   teamStatus: (runId) => teams.status(runId),
   startTeammate: (runId, memberId) => teams.startNow(runId, memberId),
@@ -1401,13 +1403,15 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     }
     case 'deleteTeam': await restTeamSessions(await teams.remove(message.id)); await triggers.pauseLaunchesOf(message.id); break;
     case 'launchTeam': {
-      const run = await teams.launch(message.id, message.task);
+      const run = await teams.launch(message.id, message.task, message.account);
       if ('error' in run && typeof run.error === 'string' && !('teamId' in run)) send({ t: 'teamError', error: run.error });
       break;
     }
     case 'teamSay': await teams.userSays(message.runId, message.text, { images: message.images, files: message.files }); break;
     case 'approveTeamMember': await teams.approve(message.runId, message.memberId); break;
     case 'stopTeamRun': await restTeamSessions(await teams.end(message.runId)); break;
+    case 'haltTeamRun': await teams.halt(message.runId); break;
+    case 'continueTeamRun': await teams.continue(message.runId); break;
     case 'forgetTeamRun':
       await forgetTeamSessions(await teams.forget(message.runId));
       teamKeys.delete(message.runId);

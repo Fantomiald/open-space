@@ -629,6 +629,35 @@ describe('the Claude accounts over MCP', () => {
     assert.deepEqual(members.map((each) => [each.id, each.after]), [['m2', []], ['m3', ['m2']], ['m1', []]]);
   });
 
+  it('sets a pipeline\'s account and the one of a launch, by name, email or main, and refuses an unknown one', async () => {
+    const { api } = fakeApi();
+    const team = { id: 'abcdefgh12', createdAt: 1, name: 'App', note: '', cwd: '/work/app', permissionMode: 'auto' as const, lead: { name: 'Nora', prompt: '', model: '', effort: '' as const }, members: [] };
+    const saved: Record<string, unknown>[] = [];
+    const launched: (string | undefined)[] = [];
+    const teamsApi: OpenSpaceApi = {
+      ...api, teams: () => [team],
+      saveTeam: async (_id, raw) => { saved.push(raw as Record<string, unknown>); return { team }; },
+      launchTeam: async (_id, _task, account) => { launched.push(account); return { id: 'abcdefgh34', teamId: team.id, teamName: 'App', at: 1, task: 'go', members: [] }; },
+    };
+    await tool(teamsApi, 'update_pipeline', { id: team.id, account: 'Perso' }, EXTERNAL);
+    await tool(teamsApi, 'update_pipeline', { id: team.id, account: 'main' }, EXTERNAL);
+    await tool(teamsApi, 'update_pipeline', { id: team.id, account: '' }, EXTERNAL);
+    await tool(teamsApi, 'update_pipeline', { id: team.id, name: 'B' }, EXTERNAL);
+    assert.deepEqual(saved.map((each) => each.account), ['perso', 'main', '', undefined]);
+    assert.match((await tool(teamsApi, 'create_pipeline', { name: 'X', lead: { name: 'A' }, members: [], account: 'Boulot' }, EXTERNAL)).text, /No such account/);
+    await tool(teamsApi, 'launch_pipeline', { id: team.id, task: 'go', account: 'perso@example.com' }, EXTERNAL);
+    await tool(teamsApi, 'launch_pipeline', { id: team.id, task: 'go' }, EXTERNAL);
+    assert.deepEqual(launched, ['perso', undefined]);
+  });
+
+  it('tells an agent of a stopped pipeline that its words and starts wait', async () => {
+    const { api } = fakeApi();
+    const run = { id: 'abcdefgh34', teamId: 'abcdefgh12', halted: true, crew: { members: [{ id: 'm2', name: 'Léo' }] } } as unknown as TeamRun;
+    const halted: OpenSpaceApi = { ...api, teamOf: () => ({ run, member: 'lead' }), teamSay: async () => ({ ok: true as const, to: [], halted: true as const }) };
+    assert.equal((await tool(halted, 'pipeline_say', { text: '@Léo go' }, { session: 's5' })).text, st.teams.mcp.halted);
+    assert.equal((await tool(halted, 'start_pipeline_agent', { name: 'Léo' }, { session: 's5' })).text, st.teams.mcp.haltedStart);
+  });
+
   it('keeps a session from pointing a trigger at a pipeline', async () => {
     const { api, triggers } = fakeApi();
     assert.equal((await tool(api, 'create_trigger', { name: 'Daily', prompt: 'go', kind: 'cron' }, S1)).isError, false);

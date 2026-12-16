@@ -1,5 +1,14 @@
 # Versions
 
+## 1.48.0
+
+- Pipelines: un agent qui finit son tour avec une question en attente (`set_pending`), ou dont le tour est coupé ou échoue, est « bloqué » et plus « fini ». Seuls ceux qui l'attendent restent en attente; le chef et le salon disent pourquoi, avec un bouton pour lui répondre. Il repart dès qu'un tour se termine sans blocage.
+- Arrêter et Reprendre: un bouton dans la barre, le salon et la page Pipelines coupe les tours en cours et fige le lancement jusqu'à « Reprendre ». Échap dans le salon fait pareil; Échap dans la session d'un agent ne coupe que lui.
+- Un compte Claude par pipeline (réglage, et `account` dans `create_pipeline`, `update_pipeline` et `launch_pipeline`), changeable au lancement: toutes les sessions du lancement tournent dessus.
+- Plus de salle à part par pipeline: le chef s'assoit dans l'Open Space, la tête de ses agents sur son étiquette, et son icône dit si le pipeline travaille ou t'attend.
+- Lancer un pipeline revient au bureau (ou à la liste des sessions) et ouvre sa conversation, seule. Un seul salon ouvert par lancement.
+- Le canvas d'un pipeline n'est plus qu'un éditeur; les lancements se lisent dans leur liste, avec leur état au-dessus de la tâche.
+
 ## 1.47.1
 
 - Pipelines: les outils d'open-space pour les agents parlent de pipelines et plus d'équipes (`list_pipelines`, `create_pipeline`, `update_pipeline`, `launch_pipeline`, `pipeline_status`, `pipeline_say`, `start_pipeline_agent`), comme les textes qu'ils lisent.
