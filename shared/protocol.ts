@@ -1007,9 +1007,13 @@ export type ClientMessage =
   | { t: 'deleteTrigger'; id: string }
   | { t: 'saveTeam'; id?: string; team: TeamInput }
   | { t: 'deleteTeam'; id: string }
-  | { t: 'launchTeam'; id: string; task: string }
+  /** `account`: the Claude account of this run (an id, 'main' for the main one, '' for the default one); absent: the pipeline's */
+  | { t: 'launchTeam'; id: string; task: string; account?: string }
   | { t: 'approveTeamMember'; runId: string; memberId: string }
   | { t: 'stopTeamRun'; runId: string }
+  /** cuts the turns under way of a run's sessions and freezes it: nothing starts or unlocks until continueTeamRun */
+  | { t: 'haltTeamRun'; runId: string }
+  | { t: 'continueTeamRun'; runId: string }
   | { t: 'teamAccount'; runId: string; account: string }
   | { t: 'forgetTeamRun'; runId: string }
   | { t: 'renameTeamRun'; runId: string; name: string }

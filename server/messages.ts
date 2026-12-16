@@ -463,7 +463,11 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return id !== null && 'input' in parsed ? { t: 'saveTeam', ...(id ? { id } : {}), team: parsed.input } : null;
     }
     case 'deleteTeam': return typeof raw.id === 'string' && TEAM_ID.test(raw.id) ? { t: raw.t, id: raw.id } : null;
-    case 'launchTeam': return typeof raw.id === 'string' && TEAM_ID.test(raw.id) && typeof raw.task === 'string' ? { t: 'launchTeam', id: raw.id, task: raw.task.slice(0, MAX_TEAM_TASK) } : null;
+    case 'launchTeam': {
+      if (typeof raw.id !== 'string' || !TEAM_ID.test(raw.id) || typeof raw.task !== 'string') return null;
+      const account = typeof raw.account === 'string' && (raw.account === 'main' || ACCOUNT_ID.test(raw.account)) ? raw.account : undefined;
+      return { t: 'launchTeam', id: raw.id, task: raw.task.slice(0, MAX_TEAM_TASK), ...(account !== undefined ? { account } : {}) };
+    }
     case 'approveTeamMember': return typeof raw.runId === 'string' && TEAM_ID.test(raw.runId) && typeof raw.memberId === 'string' && MEMBER_ID.test(raw.memberId) ? { t: 'approveTeamMember', runId: raw.runId, memberId: raw.memberId } : null;
     case 'teamSay': {
       const images = parseImages(raw.images);
@@ -483,6 +487,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     }
     case 'teamAccount': return typeof raw.runId === 'string' && TEAM_ID.test(raw.runId) && typeof raw.account === 'string' && ACCOUNT_ID.test(raw.account) ? { t: 'teamAccount', runId: raw.runId, account: raw.account } : null;
     case 'stopTeamRun': return typeof raw.runId === 'string' && TEAM_ID.test(raw.runId) ? { t: 'stopTeamRun', runId: raw.runId } : null;
+    case 'haltTeamRun': case 'continueTeamRun': return typeof raw.runId === 'string' && TEAM_ID.test(raw.runId) ? { t: raw.t, runId: raw.runId } : null;
     case 'reopenTeamRun': return typeof raw.runId === 'string' && TEAM_ID.test(raw.runId) ? { t: 'reopenTeamRun', runId: raw.runId } : null;
     case 'relaunchTeamMember': return typeof raw.runId === 'string' && TEAM_ID.test(raw.runId) && typeof raw.memberId === 'string' && MEMBER_ID.test(raw.memberId) ? { t: 'relaunchTeamMember', runId: raw.runId, memberId: raw.memberId } : null;
     case 'triggerKeys': {

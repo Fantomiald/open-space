@@ -2,7 +2,7 @@ import type { SessionInfo } from '../../shared/protocol.ts';
 import { DEFAULT_TEAM, LEAD, newMemberId, type TeamInput, type TeamMember, type TeamRun, type TeamSpot } from '../../shared/teams.ts';
 import { attentionKind, isWorking, type SeenSequences } from './queue.ts';
 
-export type RunState = 'working' | 'asking' | 'resting';
+export type RunState = 'working' | 'asking' | 'resting' | 'halted';
 
 export const liveRunOf = (teamId: string, runs: readonly TeamRun[]): TeamRun | null =>
   runs.find((run) => run.teamId === teamId && !run.ended) ?? null;
@@ -12,8 +12,9 @@ export const runSessions = (run: TeamRun, sessions: Readonly<Record<string, Sess
 
 export function runState(run: TeamRun | null, sessions: Readonly<Record<string, SessionInfo>>, seen: SeenSequences): RunState {
   if (!run || run.ended) return 'resting';
+  if (run.halted) return 'halted';
   const own = runSessions(run, sessions);
-  if (run.members.some((member) => member.step === 'ready' || member.step === 'interrupted') || own.some((session) => attentionKind(session, seen) === 'permission' || attentionKind(session, seen) === 'question')) return 'asking';
+  if (run.members.some((member) => member.step === 'ready' || member.step === 'interrupted' || member.step === 'blocked') || own.some((session) => attentionKind(session, seen) === 'permission' || attentionKind(session, seen) === 'question')) return 'asking';
   return own.some(isWorking) ? 'working' : 'resting';
 }
 

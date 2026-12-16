@@ -31,7 +31,7 @@ const ALWAYS: readonly MessageType[] = [
   'modSeen',
   // its own notifications (server/push.ts): its subscription, or none (the detail level stays the computer's)
   'pushSubscribe', 'pushUnsubscribe',
-  'teamSay', 'approveTeamMember', 'stopTeamRun', 'reopenTeamRun', 'relaunchTeamMember', 'forgetTeamRun', 'renameTeamRun',
+  'teamSay', 'approveTeamMember', 'stopTeamRun', 'haltTeamRun', 'continueTeamRun', 'reopenTeamRun', 'relaunchTeamMember', 'forgetTeamRun', 'renameTeamRun',
 ];
 
 /** What each permission of Settings > Devices opens: the messages, then what the server answers them with (DEVICE_SEES). */

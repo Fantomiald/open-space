@@ -6,7 +6,7 @@ import { after, describe, it } from 'node:test';
 import type { SessionInfo } from '../shared/protocol.ts';
 import { DEFAULT_TRIGGER, hooksAddressOf, NO_RESTRICT, parseAllowRules, parseRestrict, parseTriggerInput, type RunEnd, type Trigger, type TriggerInput, type TriggerRun } from '../shared/triggers.ts';
 import { parseClientMessage } from './messages.ts';
-import { lastMissed, runPrompt, stillBusy, Triggers } from './triggers.ts';
+import { lastMissed, runFirstMessage, runPrompt, stillBusy, Triggers } from './triggers.ts';
 
 const base = mkdtempSync(path.join(os.tmpdir(), 'triggers-'));
 after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
@@ -362,6 +362,9 @@ describe('the triggers', () => {
     assert.ok(prompt.trimEnd().endsWith(`</${fence}>`));
     assert.match(prompt, /"issue": "PROJ-1"/);
     assert.equal(runPrompt('Go.', null), 'Go.');
+    const first = runFirstMessage('Chiffres 12', 'Go.');
+    assert.match(first, /Chiffres 12/, 'a run learns its own name from its first message');
+    assert.ok(first.endsWith('\n\nGo.'), 'then the trigger prompt, unchanged');
     assert.equal(runPrompt('Go.', 'x'.repeat(100_000), 'abc').length < 70_000, true, 'the body is bounded');
   });
 

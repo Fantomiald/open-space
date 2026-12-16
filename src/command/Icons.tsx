@@ -49,7 +49,7 @@ export const FreeWindowsIcon = icon(AppWindow);
 /** The floating windows docked back in the grid. */
 export const TidyIcon = icon(LayoutGrid);
 export const CrewIcon = icon(Users);
-export const TeamIcon = CrewIcon;
+export const PipelineIcon = icon(Workflow);
 export const LockOpenIcon = icon(LockOpen);
 export const PetIcon = icon(PawPrint);
 export const RemoveIcon = icon(Trash2);
