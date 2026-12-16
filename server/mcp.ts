@@ -25,7 +25,7 @@ import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-gr
 import { DASHBOARD_COLUMNS, DASHBOARD_ROW, MAX_DASHBOARD_NAME, MAX_DASHBOARDS, type Dashboard } from '../shared/dashboards.ts';
 import { addSection, MAX_SECTIONS, NO_SECTIONS, placeSession, sectionName, type ListSections } from '../shared/list-sections.ts';
 import { KEEP_SIGNED_IN, MCP_SERVER_NAME, parseRunTune, SWITCH_BROWSER, type RunTune, type Trigger, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
-import { LEAD, newMemberId, type Team, type TeamError, type TeamRun } from '../shared/teams.ts';
+import { LEAD, newMemberId, type LaunchChoice, type Team, type TeamError, type TeamRun } from '../shared/teams.ts';
 import { type Agent, type LibraryAgent, parseAgentFields } from '../shared/agents.ts';
 import { st } from './i18n/index.ts';
 import { MAX_PENDING } from '../shared/pending.ts';
@@ -155,12 +155,14 @@ export interface OpenSpaceApi {
   teams: () => Team[];
   teamRuns: () => TeamRun[];
   saveTeam: (id: string | undefined, raw: Json) => Promise<{ team: Team } | { error: TeamError }>;
-  launchTeam: (id: string, task: string, account?: string) => Promise<TeamRun | { error: string }>;
+  launchTeam: (id: string, task: string, account?: string, choices?: readonly LaunchChoice[]) => Promise<TeamRun | { error: string }>;
   /** the team run a session belongs to, and who it is in it (LEAD or a member id) */
   teamOf: (sessionId: string) => { run: TeamRun; member: string } | null;
   teamStatus: (runId: string) => unknown;
   startTeammate: (runId: string, memberId: string) => Promise<boolean>;
   teamSay: (sessionId: string, text: string) => Promise<{ ok: true; to: string[]; paused?: true; halted?: true } | { error: 'notInTeam' | 'ended' }>;
+  /** sends a done member back to work with a note, from a session of its run (server/teams.ts sendBack) */
+  teamSendBack: (runId: string, memberId: string, note: string, from: string) => Promise<{ ok: true } | { error: 'unknown' | 'ended' | 'self' | 'notDone' | 'tooMany' }>;
 }
 
 /** `for`: who is given it (everyone when absent). */
@@ -168,6 +170,18 @@ interface Tool { name: string; description: string; inputSchema: Json; annotatio
 
 const FOLLOWERS: readonly Audience[] = ['external', 'messenger'];
 const MESSENGER_TOOLS = new Set(['list_sessions', 'send_message', 'stop_session', 'rest_session', 'set_remote', 'create_session', 'list_accounts', 'switch_account', 'list_triggers', 'run_trigger', 'send_file', 'set_model', 'follow_session']);
+
+const restrictField: Json = {
+  type: 'object', additionalProperties: false,
+  description: 'What its runs start without, for a lighter start. Each key only turns something off; the keys left out stay as they were.',
+  properties: {
+    plugins: { type: 'array', items: { type: 'string' }, description: 'Plugins turned off, as "name@marketplace"; "*" for every plugin turned on in the user\'s ~/.claude/settings.json' },
+    mcpServers: { type: 'array', items: { type: 'string' }, description: 'MCP servers turned off, by name; never open-space nor the browser servers Open Space adds' },
+    claudeMd: { type: 'array', items: { type: 'string' }, description: 'CLAUDE.md files not loaded at start: absolute paths or globs, e.g. "/path/to/repo/CLAUDE.md", "/path/to/notes/**", "**/legacy/CLAUDE.md". From a session: project files by absolute path only, never the user\'s ~/.claude ones nor a glob' },
+    skills: { type: 'array', items: { type: 'string' }, description: 'Skills its runs are not shown, by name as Claude Code lists them: personal, project, bundled or claude.ai skills, e.g. "deploy", "anthropic-skills:pdf". A plugin\'s skills go with its plugin (plugins). Leave "workflow-authoring" on: off, Claude Code puts its reference in the Workflow tool, a heavier start' },
+    autoMemoryOff: { type: 'boolean', description: 'true: auto memory off' },
+  },
+};
 
 const teamMemberFields: Json = {
   name: { type: 'string', description: 'First name, unique in the pipeline' },
@@ -180,6 +194,10 @@ const teamMemberFields: Json = {
   after: { type: 'array', items: { type: 'string' }, description: 'First names of the agents they wait for; empty: starts at launch' },
   afterYou: { type: 'boolean', description: 'Also waits for the user\'s go' },
   afterAny: { type: 'boolean', description: 'With several in after: starts once any one of them is done, instead of all' },
+  role: { type: 'string', description: 'Claude Code role (.claude/agents/<role>.md) its session uses as --agent, as a trigger\'s (optional)' },
+  cwd: { type: 'string', description: 'Its own absolute project folder, e.g. one whose .claude/settings.json points to another provider; empty: the team\'s. A session does not change an existing agent\'s folder' },
+  allowedTools: { type: 'array', items: { type: 'string' }, description: 'Claude Code permission rules its session uses without asking, e.g. "Bash(git push *)", as a trigger\'s. Only the external program sets them, never a session; left out, they are kept' },
+  restrict: { ...restrictField, description: 'What its session starts without, as a trigger\'s restrict' },
 };
 const teamFields: Json = {
   name: { type: 'string', description: 'Short pipeline name' },
@@ -212,17 +230,7 @@ const triggerFields: Json = {
   notifyDone: { type: 'boolean', description: 'Its bots are also told when a run finishes (default true)' },
   maxCost: { type: 'number', description: 'A run is stopped once it has spent this many dollars, estimated at list prices (0: no cap, the default)' },
   maxMinutes: { type: 'number', description: 'A run is stopped after this many minutes (0: no cap, the default)' },
-  restrict: {
-    type: 'object', additionalProperties: false,
-    description: 'What its runs start without, for a lighter start. Each key only turns something off; the keys left out stay as they were.',
-    properties: {
-      plugins: { type: 'array', items: { type: 'string' }, description: 'Plugins turned off, as "name@marketplace"; "*" for every plugin turned on in the user\'s ~/.claude/settings.json' },
-      mcpServers: { type: 'array', items: { type: 'string' }, description: 'MCP servers turned off, by name; never open-space nor the browser servers Open Space adds' },
-      claudeMd: { type: 'array', items: { type: 'string' }, description: 'CLAUDE.md files not loaded at start: absolute paths or globs, e.g. "/path/to/repo/CLAUDE.md", "/path/to/notes/**", "**/legacy/CLAUDE.md". From a session: project files by absolute path only, never the user\'s ~/.claude ones nor a glob' },
-      skills: { type: 'array', items: { type: 'string' }, description: 'Skills its runs are not shown, by name as Claude Code lists them: personal, project, bundled or claude.ai skills, e.g. "deploy", "anthropic-skills:pdf". A plugin\'s skills go with its plugin (plugins). Leave "workflow-authoring" on: off, Claude Code puts its reference in the Workflow tool, a heavier start' },
-      autoMemoryOff: { type: 'boolean', description: 'true: auto memory off' },
-    },
-  },
+  restrict: restrictField,
 };
 
 const LOCKED_FIELDS = ['prompt', 'cwd', 'permissionMode', 'team'] as const;
@@ -344,11 +352,21 @@ export const TOOLS: Tool[] = [
   { name: 'update_pipeline', description: 'Changes a pipeline; only the fields given change (members given replace them all).', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...teamFields }, required: ['id'] }, annotations: write },
   {
     name: 'launch_pipeline', description: 'Launches a pipeline on a task now: its lead, then each agent at its time, all on one Claude account.',
-    inputSchema: { type: 'object', properties: { id: { type: 'string' }, task: { type: 'string', description: 'What the pipeline works on' }, account: { type: 'string', description: 'The Claude account of this run: its name, email or id (list_accounts), "main" for the main one; the pipeline\'s own when left out' } }, required: ['id', 'task'] }, annotations: write,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' }, task: { type: 'string', description: 'What the pipeline works on' },
+        account: { type: 'string', description: 'The Claude account of this run: its name, email or id (list_accounts), "main" for the main one; the pipeline\'s own when left out' },
+        members: { type: 'array', description: 'This run\'s own model or effort for some of them, by first name (the pipeline stays as it is)', items: { type: 'object', properties: { name: { type: 'string', description: 'First name of the lead or an agent' }, model: { type: 'string' }, effort: { type: 'string', enum: ['', ...EFFORTS] } }, required: ['name'] } },
+      },
+      required: ['id', 'task'],
+    },
+    annotations: write,
   },
   { name: 'pipeline_status', for: ['session'], description: 'Your pipeline (when your session is one of a pipeline): who is who, and where each agent stands (waiting, ready = waits for the user\'s go, started, blocked = left pending lines, done, failed, interrupted), and whether the user stopped it.', inputSchema: { type: 'object', properties: {} }, annotations: read },
   { name: 'pipeline_say', for: ['session'], description: 'Speaks in your pipeline\'s room, the chat the user and the whole pipeline read. Short, like a chat message. Tag @Name to talk to someone (they get it as a message; one not started yet gets it when it starts); with no tag, it goes to the lead. Use it when it helps another: what is ready for them, what you need from them.', inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] }, annotations: write },
   { name: 'start_pipeline_agent', for: ['session'], description: 'Lead only: starts an agent of your pipeline that still waits, now.', inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'First name' } }, required: ['name'] }, annotations: write },
+  { name: 'pipeline_send_back', for: ['session'], description: 'Gives an agent of your pipeline who is done (or failed) their part back to rework, with a note: they start on it again, and once done their work comes back to you (an agent who sent it starts again on it). Not counted in the room\'s messages; at most 10 times per agent and run.', inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'First name' }, note: { type: 'string', description: 'What to rework, and why' } }, required: ['name', 'note'] }, annotations: write },
   { name: 'list_mods', description: 'Lists the Open Space mods: small windows the user\'s agents make (a page in a folder), with their id, name and folder.', inputSchema: { type: 'object', properties: {} }, annotations: read },
   {
     name: 'create_mod',
@@ -386,7 +404,9 @@ function teamFromTool(args: Json, folder: string, base?: Team): Json {
   const members: Json[] = given ? given.map((member) => {
     const id = kept(member) ?? newMemberId(taken);
     if (!taken.includes(id)) taken.push(id);
-    return { ...member, id };
+    // what a session may not change is kept when left out: the rules, and the folder of an agent that has its own
+    const own = base?.members.find((each) => each.id === id);
+    return { ...(own?.allowedTools ? { allowedTools: own.allowedTools } : {}), ...(own?.cwd ? { cwd: own.cwd } : {}), ...member, id };
   }) : base?.members.map((member) => ({ ...member })) ?? [];
   const idOf = (name: unknown) => {
     const wanted = asString(name).trim().toLowerCase();
@@ -733,6 +753,10 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const base = name === 'update_pipeline' ? api.teams().find((team) => team.id === asString(args.id)) : undefined;
       if (name === 'update_pipeline' && !base) return failure(st.teams.unknown);
       if ('session' in caller && base && ((args.cwd !== undefined && args.cwd !== base.cwd) || (args.permissionMode !== undefined && args.permissionMode !== base.permissionMode))) return failure(st.teams.mcp.locked);
+      if (!('external' in caller)) {
+        const locked = memberLock(args, base);
+        if (locked) return failure(locked === 'rules' ? st.teams.mcp.rulesFromPage : locked === 'claudeMd' ? st.triggers.mcp.claudeMdFromPage : st.teams.mcp.locked);
+      }
       const account = toolAccount(api.accounts().list, args.account);
       if (account && 'error' in account) return failure(account.error);
       const saved = await api.saveTeam(base?.id, { ...teamFromTool(args, folder(), base), ...(account ? { account: account.id } : {}) });
@@ -743,9 +767,20 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if (fromTeam) return failure(st.teams.mcp.notFromTeam);
       const account = toolAccount(api.accounts().list, args.account);
       if (account && 'error' in account) return failure(account.error);
-      const run = await api.launchTeam(asString(args.id), asString(args.task), account && account.id !== '' ? account.id : undefined);
+      const choices: LaunchChoice[] = asArray(args.members).filter(isJson).map((each) => ({ name: asString(each.name), ...(each.model !== undefined ? { model: asString(each.model) } : {}), ...(each.effort !== undefined ? { effort: asString(each.effort) as LaunchChoice['effort'] } : {}) }));
+      const run = await api.launchTeam(asString(args.id), asString(args.task), account && account.id !== '' ? account.id : undefined, choices);
       if (!('teamId' in run)) return failure(run.error);
       return run.error ? failure(run.error) : text({ runId: run.id, leadSessionId: run.leadSessionId ?? null });
+    }
+    case 'pipeline_send_back': {
+      const own = 'session' in caller ? api.teamOf(caller.session) : null;
+      if (!own) return failure(st.teams.mcp.notInTeam);
+      const roster = own.run.crew?.members ?? api.teams().find((each) => each.id === own.run.teamId)?.members ?? [];
+      const wanted = asString(args.name).trim().replace(/^@/, '').toLowerCase();
+      const member = roster.find((each) => each.name.toLowerCase() === wanted);
+      if (!member) return failure(st.teams.mcp.noTeammate(roster.map((each) => each.name)));
+      const sent = await api.teamSendBack(own.run.id, member.id, asString(args.note), own.member);
+      return 'ok' in sent ? text(`sent back to ${member.name}`) : failure(st.teams.mcp.sendBack[sent.error]);
     }
     case 'pipeline_status': case 'pipeline_say': case 'start_pipeline_agent': {
       const own = 'session' in caller ? api.teamOf(caller.session) : null;
@@ -874,6 +909,22 @@ export async function handleMcp(api: OpenSpaceApi, caller: Caller, body: string,
  * Whether restrictions a session gives would leave out a CLAUDE.md of the user's ~/.claude, or any file through a glob
  * (a glob may match those too). The page and the external program may still; a session names project files one by one.
  */
+/**
+ * What a session may not do to a team's agents: give permission rules other than those kept (only the page or the
+ * external program sets them), move an existing agent to another folder, or leave out the user's own CLAUDE.md.
+ */
+function memberLock(args: Json, base?: Team): 'rules' | 'folder' | 'claudeMd' | null {
+  if (!Array.isArray(args.members)) return null;
+  for (const member of args.members.filter(isJson)) {
+    const own = base?.members.find((each) => each.name.toLowerCase() === asString(member.name).trim().toLowerCase());
+    const given = member.allowedTools;
+    if (given !== undefined && JSON.stringify(asArray(given)) !== JSON.stringify(own?.allowedTools ?? [])) return 'rules';
+    if (member.cwd !== undefined && (asString(member.cwd) || undefined) !== own?.cwd) return 'folder';
+    if (dropsUserRules(member.restrict)) return 'claudeMd';
+  }
+  return null;
+}
+
 function dropsUserRules(restrict: unknown): boolean {
   const claudeMd = restrict && typeof restrict === 'object' && 'claudeMd' in restrict ? restrict.claudeMd : undefined;
   if (!Array.isArray(claudeMd)) return false;

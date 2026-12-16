@@ -908,3 +908,38 @@ describe('voice messages sent to the bot', () => {
     }
   });
 });
+
+describe('a pipeline member\'s go from the chat', () => {
+  it('asks with Go and No buttons, keeps the words replied to it, and gives them with the answer once', async () => {
+    const fake = fakeTelegram();
+    const given: string[] = [];
+    const messengers = new Messengers({
+      file: path.join(base, 'messengers-go.json'), api: fake.api,
+      sessions: () => [], events: () => [], lastWords: () => '', triggers: () => [],
+      answer: () => {}, reply: () => {}, send: () => {}, interrupt: () => {}, remote: () => {},
+      fire: async () => { throw new Error('none'); }, startSession: async () => { throw new Error('none'); }, folders: () => [], saveUpload: (name) => name, attachment: () => null,
+      agent: async (_bot, text) => ({ text, conversation: null }), giveSecrets: () => [], onChange: () => {}, log: () => {},
+      teamGo: async (runId, memberId, go, words) => { given.push(`${runId} ${memberId} ${go} ${words}`); return true; },
+    });
+    try {
+      messengers.save(undefined, { name: 'Phone', token: TOKEN, allSessions: true, model: '' });
+      fake.message(`/start ${messengers.list()[0]!.linkCode}`);
+      await until(() => messengers.list()[0]!.linked);
+      await messengers.askGo('run1', 'm4', 'App: Lina waits for your go to start.');
+      const ask = fake.sent('sendMessage').find((each) => String(each.body.text).includes('Lina'))!;
+      const buttons = (ask.body.reply_markup as { inline_keyboard: telegram.Button[][] }).inline_keyboard[0]!;
+      assert.equal(buttons.length, 2);
+      fake.message('ok, the mockups only', { reply_to_message: { message_id: ask.id! } });
+      await until(() => fake.sent('sendMessage').some((each) => each.body.text === telegram.formatted(st.messengers.go.noted).text));
+      fake.push({ callback_query: { id: 'cb1', data: buttons[0]!.callback_data, message: { message_id: ask.id!, chat: { id: 42 } } } });
+      await until(() => fake.sent('editMessageText').length === 1);
+      assert.deepEqual(given, ['run1 m4 true ok, the mockups only']);
+      // a second press, Go or No, is too late
+      fake.push({ callback_query: { id: 'cb2', data: buttons[1]!.callback_data, message: { message_id: ask.id!, chat: { id: 42 } } } });
+      await until(() => fake.sent('answerCallbackQuery').length === 2);
+      assert.equal(given.length, 1);
+    } finally {
+      messengers.stop();
+    }
+  });
+});
