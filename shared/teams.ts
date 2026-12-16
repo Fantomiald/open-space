@@ -53,6 +53,7 @@ export interface TeamMember {
   allowedTools?: string[];
   /** what it starts without, as a trigger's */
   restrict?: TriggerRestrict;
+  account?: string;
 }
 
 export interface TeamInput {
@@ -252,7 +253,7 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
 }
 
 /** A member's own run settings, as a trigger's; each left out when empty. */
-function runSettingsOf(entry: Record<string, unknown>): { settings: Pick<TeamMember, 'role' | 'cwd' | 'allowedTools' | 'restrict'> } | { error: TeamError } {
+function runSettingsOf(entry: Record<string, unknown>): { settings: Pick<TeamMember, 'role' | 'cwd' | 'allowedTools' | 'restrict' | 'account'> } | { error: TeamError } {
   const role = textOf(entry.role, 64);
   if (role && !ROLE_NAME.test(role)) return { error: 'role' };
   const allowedTools = entry.allowedTools === undefined ? [] : parseAllowRules(entry.allowedTools);
@@ -260,7 +261,9 @@ function runSettingsOf(entry: Record<string, unknown>): { settings: Pick<TeamMem
   const restrict = entry.restrict === undefined ? undefined : parseRestrict(entry.restrict);
   if (typeof restrict === 'string') return { error: 'restrict' };
   const cwd = textOf(entry.cwd, 1000);
-  return { settings: { ...(role ? { role } : {}), ...(cwd ? { cwd } : {}), ...(allowedTools.length ? { allowedTools } : {}), ...(restrict && isRestricted(restrict) ? { restrict } : {}) } };
+  const account = textOf(entry.account, 24);
+  const own = account && (account === 'main' || ACCOUNT_ID.test(account)) ? { account } : {};
+  return { settings: { ...(role ? { role } : {}), ...(cwd ? { cwd } : {}), ...(allowedTools.length ? { allowedTools } : {}), ...(restrict && isRestricted(restrict) ? { restrict } : {}), ...own } };
 }
 
 function hasCycle(members: readonly TeamMember[]): boolean {

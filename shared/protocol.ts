@@ -2,6 +2,7 @@
 // Everything goes through one JSON WebSocket. Erasable syntax only: Node reads this file as is
 // (no compilation step), and so does Vite.
 import type { CustomStyle, SavedStyle } from './custom-style.ts';
+import type { AccountApi } from './api-accounts.ts';
 import type { Dashboard } from './dashboards.ts';
 import type { ListSections } from './list-sections.ts';
 import type { AgentRole, AutomataState } from './automata.ts';
@@ -123,7 +124,7 @@ export const ACCOUNT_ID = /^[a-z0-9-]{0,24}$/;
  * A Claude account the sessions can run on: the main one (id MAIN_ACCOUNT), or one added in Open Space, signed in in a
  * Claude Code config folder of its own whose other files are the main one's (server/accounts.ts). `quota`: its last usage.
  */
-export interface AccountInfo extends ClaudeAccount { id: string; name: string; quota: Quota | null }
+export interface AccountInfo extends ClaudeAccount { id: string; name: string; quota: Quota | null; api?: AccountApi; spent?: number }
 
 /**
  * Where the Mac app is with a new Open Space: looking for one when asked (`checking`, then `upToDate` or `failed`),
@@ -942,6 +943,8 @@ export type ClientMessage =
   | { t: 'renameAccount'; id: string; name: string }
   /** signs an added account in again */
   | { t: 'accountLogin'; id: string }
+  | { t: 'addApiAccount'; name: string; api: AccountApi; key: string }
+  | { t: 'updateApiAccount'; id: string; api: AccountApi; key?: string }
   /** signs an added account out and forgets it; its sessions go back to the main one */
   | { t: 'removeAccount'; id: string }
   /** the session goes on on another account: its process restarts with it, the conversation goes on */

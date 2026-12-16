@@ -335,6 +335,21 @@ describe('usage', () => {
     await manager.shutdown();
   });
 
+  it("shows another provider's run at Open Space's own list price, as Claude Code prices every answer as Claude", async () => {
+    const { manager, processes } = setup();
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'ping' });
+    processes[0].usage = { session: { total_cost_usd: 37 } };
+    const answer = (model: string) => processes[0].handlers.onMessage(asJson({ type: 'assistant', message: { id: `msg_${model}`, model, usage: { input_tokens: 1_000_000, output_tokens: 1_000_000 }, content: [{ type: 'text', text: 'Hello' }] } }));
+    answer('claude-opus-5-5');
+    const claudeOnly = await manager.inspect(id, 'usage');
+    assert.equal(claudeOnly.view === 'usage' && claudeOnly.report.session.costUsd, 37, "Claude Code's own total for Claude models");
+    answer('deepseek-flash');
+    const mixed = await manager.inspect(id, 'usage');
+    assert.equal(mixed.view === 'usage' && mixed.report.session.costUsd, 4 + 20 + 0.15 + 0.6);
+    await manager.shutdown();
+  });
+
   it('keeps the last five-hour usage across a restart, as Claude Code only reports it while a session works', async () => {
     const dataDir = path.join(base, `data-quota-${++counter}`);
     // an hour before the reset recorded in the fixture, so the stored usage is still current
@@ -2570,6 +2585,29 @@ describe('the Claude accounts', () => {
     assert.equal(find(id).pausedUntil, RESET);
     assert.equal(find(id).account, undefined);
     assert.equal(processes.length, 1);
+    await manager.shutdown();
+  });
+
+  it('never falls back on an account that runs on a key, keeps a conversation on its models, and counts its spend', async () => {
+    const spent: [string, number][] = [];
+    let over = false;
+    const onKey: SessionManagerDeps['accounts'] = {
+      ...accounts()!, onKey: (id) => id === 'taf', runsClaude: (id) => id !== 'taf', overBudget: () => over, spend: (id, dollars) => { spent.push([id, dollars]); },
+    };
+    const { manager, processes, find } = setup({}, undefined, () => RESET - 3_600_000, undefined, undefined, { accounts: onKey, accountFallback: () => true });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('rate-limit-hit');
+    assert.equal(find(id).pausedUntil, RESET, 'paused rather than moved to a paid account');
+    assert.equal(manager.setAccount(id, 'taf'), false, 'a Claude conversation does not go on on other models');
+    const fresh = await manager.create({ cwd: projectA(), text: 'go', account: 'taf' });
+    processes.at(-1)!.handlers.onMessage(asJson({ type: 'assistant', message: { id: 'msg_1', model: 'deepseek-flash', usage: { input_tokens: 1_000_000, output_tokens: 0 }, content: [{ type: 'text', text: 'Hi' }] } }));
+    assert.equal(spent.filter(([account]) => account === 'taf').length, 1);
+    over = true;
+    const before = processes.length;
+    await manager.create({ cwd: projectA(), text: 'go', account: 'taf' }).catch(() => null);
+    assert.equal(processes.length, before, 'no session starts past the budget');
+    assert.ok(find(fresh.id));
     await manager.shutdown();
   });
 });

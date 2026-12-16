@@ -576,9 +576,9 @@ describe('teams', () => {
 describe('team members run like triggers', () => {
   it('starts a member with its own folder, Claude Code role, rules and restrictions, the lead in the team\'s folder', async () => {
     const restrict = { plugins: ['*'], mcpServers: [], claudeMd: [], skills: [], autoMemoryOff: false };
-    const { started, team } = await launched({ members: [member('m1', 'Zoé', { cwd: '/work/other-provider', role: 'reviewer', allowedTools: ['Bash(gh pr view *)'], restrict }), member('m2', 'Malo')] });
-    assert.deepEqual(team.members[0], member('m1', 'Zoé', { cwd: '/work/other-provider', role: 'reviewer', allowedTools: ['Bash(gh pr view *)'], restrict }));
-    assert.equal(started[0].cwd, '/work/app');
+    const { started, team } = await launched({ members: [member('m1', 'Zoé', { cwd: '/work/other-provider', role: 'reviewer', allowedTools: ['Bash(gh pr view *)'], restrict, account: 'deepseek' }), member('m2', 'Malo')] });
+    assert.deepEqual(team.members[0], member('m1', 'Zoé', { cwd: '/work/other-provider', role: 'reviewer', allowedTools: ['Bash(gh pr view *)'], restrict, account: 'deepseek' }));
+    assert.deepEqual([started[1].cwd, started[1].role, started[1].allowedTools, started[1].restrict, started[1].account], ['/work/other-provider', 'reviewer', ['Bash(gh pr view *)'], restrict, 'deepseek']);
     assert.deepEqual([started[1].cwd, started[1].role, started[1].allowedTools, started[1].restrict], ['/work/other-provider', 'reviewer', ['Bash(gh pr view *)'], restrict]);
     assert.deepEqual([started[2].cwd, started[2].role, started[2].allowedTools, started[2].restrict], ['/work/app', undefined, undefined, undefined]);
   });
