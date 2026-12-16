@@ -48,6 +48,7 @@ interface Price { input: number; output: number; cacheRead: number }
 /**
  * Anthropic's list prices (claude.com/pricing, as of 2026-10), by model id prefix: the first that matches wins, so
  * longer prefixes come first. Unknown models are left unpriced rather than guessed.
+ * Other providers that Claude Code can reach through an Anthropic-compatible endpoint (ANTHROPIC_BASE_URL) follow.
  */
 const PRICES: readonly (readonly [string, Price])[] = [
   ['claude-fable-5-1', { input: 10, output: 50, cacheRead: 0.25 }],
@@ -67,6 +68,10 @@ const PRICES: readonly (readonly [string, Price])[] = [
   ['claude-haiku-5-5', { input: 0.1, output: 0.5, cacheRead: 0.01 }],
   ['claude-haiku-4-5', { input: 1, output: 5, cacheRead: 0.1 }],
   ['claude-3-5-haiku', { input: 0.8, output: 4, cacheRead: 0.08 }],
+  // DeepSeek (api-docs.deepseek.com/quick_start/pricing, as of 2026-12): no cache writes, a cache miss is plain input.
+  // ponytail: off-peak prices; weekday peak hours (01:00-04:00 and 06:00-10:00 UTC) cost twice, priced per answer time if it matters
+  ['deepseek-v4-pro', { input: 0.66, output: 1.98, cacheRead: 0.022 }],
+  ['deepseek-flash', { input: 0.15, output: 0.6, cacheRead: 0.003 }],
 ];
 
 const priceOf = (model: string) => PRICES.find(([prefix]) => model.startsWith(prefix))?.[1];
