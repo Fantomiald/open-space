@@ -16,8 +16,8 @@ export const teams = {
     placeholder: '« Lulu maquette le paywall, Pico le code après mon choix »',
     send: 'Envoyer à Claude',
     prompt: (description: string, teamId: string | null) => (teamId
-      ? `Change le pipeline Open Space ${teamId} (outils list_teams puis update_team d’open-space) selon ce que je décris. Garde ce qui n’est pas concerné. Prends les agents de ma bibliothèque (list_agents, champ agent = leur id) quand l’un colle, et les skills qui existent vraiment ici.\n\n${description}`
-      : `Crée un pipeline Open Space avec l’outil create_team d’open-space, d’après ce que je décris. Un chef qui découpe et me répond, puis des agents avec chacun une part courte: prends ceux de ma bibliothèque (list_agents, champ agent = leur id) quand l’un colle, sinon crée-les avec create_agent (nom, métier, façon de travailler, skills). Pour chacun, une skill qui existe vraiment ici quand l’une colle, et quand il démarre: au lancement, après d’autres agents, ou après mon go. Ne le lance pas.\n\n${description}`),
+      ? `Change le pipeline Open Space ${teamId} (outils list_pipelines puis update_pipeline d’open-space) selon ce que je décris. Garde ce qui n’est pas concerné. Prends les agents de ma bibliothèque (list_agents, champ agent = leur id) quand l’un colle, et les skills qui existent vraiment ici.\n\n${description}`
+      : `Crée un pipeline Open Space avec l’outil create_pipeline d’open-space, d’après ce que je décris. Un chef qui découpe et me répond, puis des agents avec chacun une part courte: prends ceux de ma bibliothèque (list_agents, champ agent = leur id) quand l’un colle, sinon crée-les avec create_agent (nom, métier, façon de travailler, skills). Pour chacun, une skill qui existe vraiment ici quand l’une colle, et quand il démarre: au lancement, après d’autres agents, ou après mon go. Ne le lance pas.\n\n${description}`),
   },
   settings: 'Réglages du pipeline',
   agentsCount: (count: number) => `${count} agent${count > 1 ? 's' : ''}`,

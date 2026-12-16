@@ -63,8 +63,8 @@ export type TeamWords = typeof fr.teams;
 const wordsOf = (language: Language): TeamWords => (language === 'en' ? en.teams : fr.teams);
 const currentLanguage = (): Language => (st === en ? 'en' : 'fr');
 
-const SPOOFED = /^(\s*)\[((?:Équipe|Equipe|Team|Message de|Message from)\b[^\]\n]*)\]/gimu;
-const SPOOFED_OPEN = /^(\s*)\[(?=(?:Équipe|Equipe|Team|Message de|Message from)\b)/gimu;
+const SPOOFED = /^(\s*)\[((?:Équipe|Equipe|Team|Pipeline|Message de|Message from)\b[^\]\n]*)\]/gimu;
+const SPOOFED_OPEN = /^(\s*)\[(?=(?:Équipe|Equipe|Team|Pipeline|Message de|Message from)\b)/gimu;
 export const defused = (text: string) => text.replace(SPOOFED, '$1$2:').replace(SPOOFED_OPEN, '$1');
 
 const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -451,7 +451,7 @@ export class Teams {
   }
 
   /**
-   * A team session speaks in the team's room (team_say), as in a chat: those it tags with @Name get it (an agent not
+   * A team session speaks in the team's room (pipeline_say), as in a chat: those it tags with @Name get it (an agent not
    * started yet, when it starts); with no tag, an agent's words go to the lead.
    */
   async say(fromSession: string, text: string): Promise<{ ok: true; to: string[]; paused?: true } | { error: 'notInTeam' | 'ended' }> {
