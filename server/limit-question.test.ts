@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { LimitQuestions } from './limit-question.ts';
+import { limitQuestionText, LimitQuestions } from './limit-question.ts';
 
 const RESET = 1_800_000_000_000;
 
@@ -62,6 +62,14 @@ describe('the limit questions (one per account and direction)', () => {
     assert.equal(questions.answered('main', 'away', RESET - 1)?.answer, 'account:router');
     assert.equal(questions.answered('main', 'away', RESET + 1), undefined, 'a later limit asks again: no paid account chosen for it');
     assert.equal(questions.open().length, 0);
+  });
+
+  it('says who is at its limit: Claude, or the agent', () => {
+    assert.match(limitQuestionText({ id: 'q', account: '', direction: 'away', resetsAt: null, sessions: ['a', 'b'] }), /^Claude a atteint sa limite : 2 sessions/);
+    assert.match(limitQuestionText({ id: 'q', account: 'agent:codex', direction: 'away', resetsAt: null, sessions: ['a'], agent: 'codex' }), /^Codex a atteint sa limite : 1 session/);
+    const questions = new LimitQuestions(() => 'q9');
+    questions.add('agent:gemini', 'away', 's1', null, 'gemini');
+    assert.equal(LimitQuestions.from(questions.toJSON()).open()[0].agent, 'gemini', 'kept across a restart');
   });
 
   it('kept across a restart, invalid entries left out', () => {

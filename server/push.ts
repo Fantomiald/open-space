@@ -11,6 +11,7 @@ import { cut } from '../shared/activity.ts';
 import type { PushDetail, PushPayload } from '../shared/push.ts';
 import type { AttentionKind, LimitQuestion, SessionInfo } from '../shared/protocol.ts';
 import { st } from './i18n/index.ts';
+import { limitQuestionText } from './limit-question.ts';
 import { isJson } from './json.ts';
 
 /** A device's subscription as kept: the push service's address, the phone's public key and its auth secret (base64url). */
@@ -257,7 +258,7 @@ export class PushSender {
   limitQuestion(question: LimitQuestion) {
     if (!this.deps.targets().length || !question.sessions.length) return;
     const words = st.push;
-    const body = this.deps.detail() === 'discreet' ? words.discreet : question.direction === 'away' ? st.messengers.limitAway(question.sessions.length) : st.messengers.limitBack(question.sessions.length);
+    const body = this.deps.detail() === 'discreet' ? words.discreet : limitQuestionText(question);
     const payload: PushPayload = { title: 'Open Space', body: cut(body, SUMMARY), sessionId: question.sessions[0], kind: 'question', labels: { allow: words.allow, deny: words.deny, denied: words.denied } };
     this.send(payload, true).catch((error: unknown) => this.deps.log(`push failed: ${error instanceof Error ? error.message : String(error)}`));
   }

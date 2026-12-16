@@ -19,14 +19,15 @@ export function LimitQuestionCard({ line }: { line: LimitQuestionLine }) {
   const words = t.session.status;
   const { question, sessions } = line;
   const answer = (choice: LimitChoice) => send({ t: 'limitAnswer', questionId: question.id, choice });
-  const preferred = preferredAgent(order, workerStatus);
-  const found = preferred ? [preferred] : order.filter((cli) => workerStatus[cli]).slice(0, 1);
-  const onKey = accounts.filter((account) => account.api && account.loggedIn);
+  const others = order.filter((cli) => cli !== question.agent);
+  const preferred = preferredAgent(others, workerStatus);
+  const found = preferred ? [preferred] : others.filter((cli) => workerStatus[cli]).slice(0, 1);
+  const onKey = question.agent ? [] : accounts.filter((account) => account.api && account.loggedIn);
   return (
     <li className="cp-status__limit" data-kind="waiting">
       <p className="cp-status__label">
         <PauseIcon />
-        <span>{question.direction === 'away' ? words.limitAway(sessions.length) : words.limitBack(sessions.length)}</span>
+        <span>{question.direction === 'back' ? words.limitBack(sessions.length) : question.agent ? words.limitAgent(PROVIDER_NAMES[question.agent], sessions.length) : words.limitAway(sessions.length)}</span>
       </p>
       <div className="cp-status__actions">
         {question.direction === 'away' ? (
@@ -40,6 +41,9 @@ export function LimitQuestionCard({ line }: { line: LimitQuestionLine }) {
                 {PROVIDER_NAMES[cli]}
               </button>
             ))}
+            {question.agent && (
+              <button type="button" className="cp-button" data-size="small" data-variant="primary" onClick={() => answer('claude')}>{PROVIDER_NAMES.claude}</button>
+            )}
             {onKey.map((account) => (
               <button key={account.id} type="button" className="cp-button" data-size="small" title={words.limitKeyTitle} onClick={() => answer(`account:${account.id}`)}>
                 {words.limitKey(account.name)}

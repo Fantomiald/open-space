@@ -297,25 +297,33 @@ export class SessionManager {
    */
   private offerAgents(id: string) {
     const info = this.session(id).snapshot();
-    if (info.provider || info.trigger || info.team) return;
-    const ready = info.untrusted || !this.deps.spawnAcpProcess ? [] : this.deps.agentsReady?.() ?? [];
-    if (!ready.length && !this.keyAccounts().length) return;
-    const account = this.accountOf(id);
-    if (this.deps.providerFallback?.() && ready.length) {
-      const to = (this.deps.providerFallbackOrder?.() ?? WORKER_CLIS).find((cli) => ready.includes(cli));
-      if (to) this.switchProvider(id, to, 'limit');
-      return;
+    if (info.trigger || info.team) return;
+    const limited = info.provider;
+    const ready = (info.untrusted || !this.deps.spawnAcpProcess ? [] : this.deps.agentsReady?.() ?? []).filter((cli) => cli !== limited);
+    const claude = !!limited && !this.claudeLimited(info);
+    const keys = limited ? [] : this.keyAccounts();
+    if (!ready.length && !claude && !keys.length) return;
+    const account = limited ? `agent:${limited}` : this.accountOf(id);
+    if (this.deps.providerFallback?.()) {
+      const to = (this.deps.providerFallbackOrder?.() ?? WORKER_CLIS).find((cli) => ready.includes(cli)) ?? (claude ? 'claude' : undefined);
+      if (to) { this.switchProvider(id, to, 'limit'); return; }
     }
     this.limitQuestions.forget(account, 'back');
     const answered = this.limitQuestions.answered(account, 'away', this.now());
     if (answered) {
       if (isWorkerCli(answered.answer) && ready.includes(answered.answer)) this.switchProvider(id, answered.answer, 'limit');
+      if (answered.answer === 'claude' && claude) this.switchProvider(id, 'claude', 'limit');
       const onKey = choiceAccount(answered.answer);
       if (onKey !== null) this.goOnAccount(id, onKey);
       return;
     }
-    this.askLimit(account, 'away', id, info.pausedUntil ?? null);
+    this.askLimit(account, 'away', id, info.pausedUntil ?? null, limited);
     this.limitQuestionsChanged();
+  }
+
+  /** Whether Claude is at its own limit for this session: it left Claude for it and the limit has not reset yet. */
+  private claudeLimited(info: SessionInfo): boolean {
+    return info.claudeBackAt !== undefined && info.claudeBackAt > this.now();
   }
 
   /** The user answered a limit question: every session of it goes on with that choice. false: no such open question. */
@@ -327,7 +335,7 @@ export class SessionManager {
     for (const id of question.sessions.filter((each) => this.sessions.has(each))) {
       if (question.direction === 'away' && onKey !== null) this.goOnAccount(id, onKey);
       else if (question.direction === 'away' && isWorkerCli(choice)) this.switchProvider(id, choice, 'limit');
-      else if (question.direction === 'back' && choice === 'claude') this.switchProvider(id, 'claude', 'limit');
+      else if (choice === 'claude') this.switchProvider(id, 'claude', 'limit');
       else if (question.direction === 'back' && choice === 'stay') this.session(id).stayOnProvider();
     }
     this.limitQuestionsChanged();
@@ -335,9 +343,9 @@ export class SessionManager {
   }
 
   /** The session joins the limit's question; the first one to join asks it, and the phones are told. */
-  private askLimit(account: string, direction: LimitQuestion['direction'], id: string, resetsAt: number | null) {
+  private askLimit(account: string, direction: LimitQuestion['direction'], id: string, resetsAt: number | null, agent?: WorkerCli) {
     const asked = this.limitQuestions.open().some((question) => question.account === account && question.direction === direction);
-    const question = this.limitQuestions.add(account, direction, id, resetsAt);
+    const question = this.limitQuestions.add(account, direction, id, resetsAt, agent);
     if (!asked) this.deps.onLimitQuestion?.({ ...question, sessions: [...question.sessions] });
   }
 
@@ -359,11 +367,12 @@ export class SessionManager {
   limitOptions(question: LimitQuestion, withAccounts: boolean): { text: string; choice: LimitChoice }[] {
     const words = st.messengers;
     if (question.direction === 'back') return [{ text: words.limitBackYes, choice: 'claude' }, { text: words.limitStay, choice: 'stay' }];
-    const ready = this.deps.spawnAcpProcess ? this.deps.agentsReady?.() ?? [] : [];
+    const ready = (this.deps.spawnAcpProcess ? this.deps.agentsReady?.() ?? [] : []).filter((cli) => cli !== question.agent);
     const agent = (this.deps.providerFallbackOrder?.() ?? WORKER_CLIS).find((cli) => ready.includes(cli));
     return [
       ...(agent ? [{ text: PROVIDER_NAMES[agent], choice: agent }] : []),
-      ...(withAccounts ? this.keyAccounts() : []).map((id) => ({ text: words.limitKey(this.deps.accounts?.nameOf(id) ?? id), choice: `account:${id}` as const })),
+      ...(question.agent ? [{ text: PROVIDER_NAMES.claude, choice: 'claude' as const }] : []),
+      ...(withAccounts && !question.agent ? this.keyAccounts() : []).map((id) => ({ text: words.limitKey(this.deps.accounts?.nameOf(id) ?? id), choice: `account:${id}` as const })),
       { text: words.limitWait, choice: 'wait' as const },
     ];
   }
@@ -569,7 +578,7 @@ export class SessionManager {
     const session = this.sessions.get(id);
     if (!session?.paused) return;
     const current = this.accountOf(id);
-    const spare = this.deps.accountFallback?.() ? this.spareAccount(current) : null;
+    const spare = this.deps.accountFallback?.() && !session.snapshot().provider ? this.spareAccount(current) : null;
     if (spare !== null) {
       session.setAccount(spare || undefined);
       if (session.resumeElsewhere(st.sessions.stopped.fallback(this.deps.accounts?.nameOf(spare) ?? ''))) return;

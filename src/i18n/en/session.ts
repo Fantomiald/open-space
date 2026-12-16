@@ -440,6 +440,7 @@ export const session: Dictionary['session'] = {
   status: {
     limitAway: (count: number) => `Claude hit its limit: ${count > 1 ? `${count} sessions stopped` : '1 session stopped'}. Go on with…`,
     limitBack: (count: number) => `Claude’s limit has reset: ${count > 1 ? `${count} sessions are` : '1 session is'} on another agent. Back to Claude?`,
+    limitAgent: (agent: string, count: number) => `${agent} hit its limit: ${count > 1 ? `${count} sessions stopped` : '1 session stopped'}. Go on with…`,
     limitWait: (when: string) => `Wait until ${when}`,
     limitWaitPlain: 'Wait',
     limitBackYes: 'Back to Claude',

@@ -4,7 +4,8 @@ import type { ContentBlock, McpServer, RequestPermissionRequest, RequestPermissi
 import type { ImageUpload, PermissionMode, WorkerCli } from '../../shared/protocol.ts';
 import type { ElicitationAnswer, LaunchOptions, PermissionAnswer, ProcessHandle, ProcessHandlers } from '../claude-process.ts';
 import { st } from '../i18n/index.ts';
-import type { Json } from '../json.ts';
+import { asJson, asString, type Json } from '../json.ts';
+import { RequestError } from '@agentclientprotocol/sdk';
 import { AcpAgent, type AcpActivity, type AcpTransport, callPaths, currentMode, spawnTransport, TOOLS, unwrapShell } from './acp.ts';
 import type { AgentLaunch } from './run.ts';
 
@@ -18,6 +19,24 @@ export const ACP_MODES: Record<WorkerCli, Record<PermissionMode, string>> = {
 };
 
 export const OPEN_SPACE_MCP = 'open-space';
+
+/** ACP's "quota exceeded" error (codex-acp's QuotaExceededError), its data maybe with the meter's `resetsAt` */
+const QUOTA_EXCEEDED = -32003;
+/** how an agent that does not send it words its quota (agy: Google's RESOURCE_EXHAUSTED, a 429) */
+const QUOTA_WORDS = /quota|usage limit|rate.?limit|resource.?exhausted|\b429\b/i;
+
+/** Whether a failed turn is the agent at its usage limit, not a crash. */
+export function isQuotaError(error: unknown): boolean {
+  if (error instanceof RequestError && error.code === QUOTA_EXCEEDED) return true;
+  return error instanceof Error && QUOTA_WORDS.test(error.message);
+}
+
+/** When the agent's quota resets, in epoch seconds as Claude Code says it, when its error tells. */
+function quotaReset(error: unknown): number | null {
+  if (!(error instanceof RequestError)) return null;
+  const resetsAt = Date.parse(asString(asJson(error.data).resetsAt));
+  return Number.isNaN(resetsAt) ? null : resetsAt / 1000;
+}
 
 export interface AcpLaunch extends LaunchOptions {
   provider: WorkerCli;
@@ -171,17 +190,23 @@ class AcpProcess implements ProcessHandle {
       this.endTurn(stopReason === 'end_turn' || stopReason === 'max_tokens' ? null : stopReason);
     } catch (error) {
       this.agent.failOpenCalls();
-      this.endTurn(error instanceof Error ? error.message : String(error));
+      const limited = isQuotaError(error);
+      if (limited) {
+        const resetsAt = quotaReset(error);
+        this.handlers.onMessage({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', ...(resetsAt !== null ? { resetsAt } : {}), rateLimitType: 'five_hour' } });
+      }
+      this.endTurn(error instanceof Error ? error.message : String(error), limited);
     }
     void this.next();
   }
 
-  private endTurn(problem: string | null) {
+  private endTurn(problem: string | null, limit = false) {
     if (!this.turn) return;
     const ms = Date.now() - this.turn.started;
     this.turn = null;
     this.handlers.onMessage({
       type: 'result', subtype: problem ? 'error_during_execution' : 'success', is_error: !!problem, result: problem ? problem : this.agent.report, duration_ms: ms, session_id: this.launch.sessionId,
+      ...(limit ? { limit: true } : {}),
     });
   }
 

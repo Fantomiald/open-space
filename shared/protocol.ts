@@ -219,7 +219,7 @@ export type LimitChoice = WorkerCli | 'claude' | 'wait' | 'stay' | `account:${st
  * One question for every session the same usage limit stopped (server/limit-question.ts): go on with another agent or
  * wait ('away'), or, once the limit resets, go back to Claude or stay ('back').
  */
-export interface LimitQuestion { id: string; account: string; direction: 'away' | 'back'; resetsAt: number | null; sessions: string[]; answer?: LimitChoice }
+export interface LimitQuestion { id: string; account: string; direction: 'away' | 'back'; resetsAt: number | null; sessions: string[]; answer?: LimitChoice; /** the agent at its quota, not Claude: go on with Claude or the other agent */ agent?: WorkerCli }
 
 export interface QueuedMessage { id: string; text: string; /** how many pictures go with it */ images?: number; /** how many other files */ files?: number; /** the thread so far, for a provider taking over (server/handoff.ts): sent alone, shown as one line */ handoff?: WorkerCli | 'claude' }
 

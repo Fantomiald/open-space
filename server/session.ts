@@ -406,7 +406,7 @@ export class Session {
     this.info.providerSeen = seen;
     this.info.provider = to === 'claude' ? undefined : to;
     if (to === 'claude') { this.info.limitHandoff = undefined; this.info.claudeBackAt = undefined; }
-    else if (reason === 'limit') {
+    else if (reason === 'limit' && from === 'claude') {
       this.info.limitHandoff = true;
       this.info.claudeBackAt = this.info.pausedUntil ?? this.info.claudeBackAt;
     }

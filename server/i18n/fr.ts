@@ -492,6 +492,7 @@ export const fr = {
     answeredElsewhere: 'Répondu dans Open Space.',
     limitAway: (count: number) => `Claude a atteint sa limite : ${count > 1 ? `${count} sessions arrêtées` : '1 session arrêtée'}. Continuer avec…`,
     limitBack: (count: number) => `La limite de Claude est repartie à zéro : ${count > 1 ? `${count} sessions sont` : '1 session est'} sur un autre agent. Revenir sur Claude ?`,
+    limitAgent: (agent: string, count: number) => `${agent} a atteint sa limite : ${count > 1 ? `${count} sessions arrêtées` : '1 session arrêtée'}. Continuer avec…`,
     limitDone: 'C’est noté.',
     limitWait: 'Attendre',
     limitBackYes: 'Revenir sur Claude',

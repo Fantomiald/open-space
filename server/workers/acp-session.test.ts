@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { Json } from '../json.ts';
 import type { ExitInfo, ProcessHandle } from '../claude-process.ts';
 import { replay } from './acp-replay.ts';
-import { ACP_MODES, type AcpLaunch, createAcpProcessFactory, touchesKeyFile } from './acp-session.ts';
+import { ACP_MODES, type AcpLaunch, createAcpProcessFactory, isQuotaError, touchesKeyFile } from './acp-session.ts';
 import type { AcpTransport } from './acp.ts';
 
 const CLIENT = { name: 'Open Space', version: 'test' };
@@ -190,6 +190,23 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     assert.equal(methods(run.sent).includes('session/prompt'), false);
     await run.until(() => run.exits.length === 1);
     assert.equal(run.handle.alive, false, 'gone: the next message starts a new process instead of hanging');
+  });
+
+  it('the agent at its quota ends the turn as a usage limit, with its reset', async () => {
+    const run = start('acp-codex-session-quota.jsonl');
+    run.handle.send('Reply with exactly the word pong and nothing else.');
+    await run.until(() => run.results().length === 1);
+    const limit = run.lines.find((line) => line.type === 'rate_limit_event') as Json;
+    assert.deepEqual(limit.rate_limit_info, { status: 'rejected', resetsAt: Date.parse('2026-12-17T03:00:00Z') / 1000, rateLimitType: 'five_hour' });
+    assert.equal(run.results()[0].is_error, true);
+    assert.equal(run.results()[0].limit, true);
+    assert.equal(run.handle.alive, true, 'the agent stays: the limit is not a crash');
+  });
+
+  it('a quota said only in words (no -32003) is a limit too', () => {
+    assert.equal(isQuotaError(new Error('RESOURCE_EXHAUSTED: Quota exceeded for model')), true);
+    assert.equal(isQuotaError(new Error('429 Too Many Requests')), true);
+    assert.equal(isQuotaError(new Error('ENOENT: no such file')), false);
   });
 
   it('control is refused', async () => {

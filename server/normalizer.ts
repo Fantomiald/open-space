@@ -241,7 +241,8 @@ export class Normalizer {
         // the window of the model that answered (Claude Code tells it per model at a turn's end)
         const windows = Object.values(asJson(message.modelUsage)).map((usage) => asNumber(asJson(usage).contextWindow)).filter(Boolean);
         if (windows.length) this.options.onContext?.({ max: Math.max(...windows) });
-        if (message.is_error && LIMIT_TEXT.test(asString(message.result))) this.tellLimit();
+        // `limit`: an ACP agent at its own quota (server/workers/acp-session.ts), whatever its words
+        if (message.is_error && (LIMIT_TEXT.test(asString(message.result)) || message.limit === true)) this.tellLimit();
         this.limitTold = false;
         // what was given to answer was answered (or was a command with no request): a turn Claude Code starts next is its own.
         // After an answer, what is still asked was sent once the turn's last answer: it keeps its time.

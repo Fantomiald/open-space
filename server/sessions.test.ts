@@ -3086,6 +3086,44 @@ describe('Claude’s usage limit and the other agents', () => {
     await manager.shutdown();
   });
 
+  const agentLimit = (fake: FakeProcess, id: string) => {
+    fake.handlers.onMessage({ type: 'system', subtype: 'init', model: 'codex', slash_commands: [], session_id: id });
+    fake.handlers.onMessage({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: NOW / 1000 + 3600, rateLimitType: 'five_hour' } });
+    fake.handlers.onMessage({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'You have hit your usage limit.', duration_ms: 5, limit: true });
+  };
+
+  it('an agent at its own quota asks too: Claude or the other agent, saying which agent is out', async () => {
+    const { agents, deps } = agentDeps();
+    const { manager, processes, messages, find } = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go', provider: 'codex' });
+    await until(() => agents.length === 1);
+    agentLimit(agents[0], id);
+    assert.ok(find(id).pausedUntil);
+    const [question] = questionsOf(messages);
+    assert.equal(question.agent, 'codex');
+    assert.deepEqual(manager.limitOptions(question, false).map((option) => option.choice), ['gemini', 'claude', 'wait']);
+    assert.equal(manager.limitAnswer(question.id, 'claude'), true);
+    await until(() => processes.length === 1);
+    assert.equal(find(id).provider, undefined);
+    assert.equal(find(id).pausedUntil, undefined);
+    await manager.shutdown();
+  });
+
+  it('an agent at its own quota, automatic: the next agent of the order takes over, never itself', async () => {
+    const { agents, deps } = agentDeps({ providerFallback: () => true, providerFallbackOrder: () => ['codex', 'gemini'] });
+    const { manager, find } = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go', provider: 'codex' });
+    await until(() => agents.length === 1);
+    agentLimit(agents[0], id);
+    await until(() => agents.length === 2);
+    assert.equal(providerOf(agents[1]), 'gemini');
+    assert.equal(find(id).provider, 'gemini');
+    assert.equal(find(id).claudeBackAt, undefined, 'Claude was not the one at its limit');
+    await manager.shutdown();
+  });
+
   it('wait keeps the sessions paused', async () => {
     const { agents, deps } = agentDeps();
     const { manager, processes, messages, find } = setup({}, undefined, () => NOW, undefined, undefined, deps);

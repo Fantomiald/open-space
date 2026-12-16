@@ -19,6 +19,7 @@ import type { LimitChoice, LimitQuestion, LoggedEvent, PermissionDecision, Permi
 import type { SecretEntry } from '../shared/secrets.ts';
 import { KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL, type Trigger, type TriggerRun } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
+import { limitQuestionText } from './limit-question.ts';
 import * as telegram from './telegram.ts';
 import { createTranscriber, type Transcriber, VoiceUnavailable } from './voice.ts';
 import type { Button, TelegramCallback, TelegramMessage, TelegramUpdate } from './telegram.ts';
@@ -801,7 +802,7 @@ export class Messengers {
     const options = this.deps.limitOptions?.(question) ?? [];
     if (!options.length) return;
     this.limitChoices.set(key, options.map((option) => option.choice));
-    const text = question.direction === 'away' ? st.messengers.limitAway(question.sessions.length) : st.messengers.limitBack(question.sessions.length);
+    const text = limitQuestionText(question);
     const buttons = options.map((option, index) => [{ text: option.text.slice(0, 60), callback_data: `l:${question.id}:${index}` }]);
     this.sent.set(key, { chatId: bot.chatId!, messageId: 0, text });
     try {
