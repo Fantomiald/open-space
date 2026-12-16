@@ -168,6 +168,18 @@ describe('the usage limit questions in “your turn”', () => {
   });
 });
 
+describe('a handoff to another provider in the thread', () => {
+  it('shows the note, not the handed-over conversation as a message of the user', () => {
+    const events: OfficeEvent[] = [
+      { k: 'note', text: 'Codex prend la suite.' }, { k: 'start', text: '(Conversation transmise à Codex)', handoff: true },
+      { k: 'say', who: 'chef', text: 'ok', provider: 'codex' }, { k: 'end', ok: true, text: 'ok', ms: 5 },
+    ];
+    const items = buildFeed(events.map((ev, index) => logged(index + 1, ev))).items;
+    assert.equal(items.some((item) => item.kind === 'user'), false);
+    assert.ok(items.some((item) => item.kind === 'assistant'));
+  });
+});
+
 describe('runningShells', () => {
   it('lists the "!" commands started and not ended yet', () => {
     const events = [logged(1, { k: 'shell', id: 'a', command: 'ls' }), logged(2, { k: 'shell', id: 'b', command: 'npm run dev' }), logged(3, { k: 'shell_done', id: 'a', code: 0, output: '', ms: 5 })];
