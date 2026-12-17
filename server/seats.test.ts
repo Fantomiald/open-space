@@ -91,6 +91,22 @@ describe('the places of the live processes', () => {
     assert.ok(asked.every((wanted) => wanted === 1));
   });
 
+  it('takes out of the line one no longer wanted, before handing it a place', async () => {
+    const { seats, live } = setup();
+    let gone: string | null = null;
+    const failed = seats.take(undefined, () => gone).then(() => null, (error: unknown) => error);
+    let second = false;
+    void seats.take().then(() => { second = true; });
+    gone = 'pipeline closed';
+    live.count = 11;
+    seats.check();
+    const error = await failed;
+    assert.ok(error instanceof Error && !(error instanceof SeatTimeout));
+    assert.equal(error.message, 'pipeline closed');
+    await settled();
+    assert.equal(second, true, 'the place went to the next one');
+  });
+
   it('fails a wait past the limit, with the reason', async () => {
     const { seats, clock } = setup(12, 120);
     const failed = seats.take().then(() => null, (error: unknown) => error);

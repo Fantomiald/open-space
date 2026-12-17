@@ -28,7 +28,7 @@ export interface SeatsOptions {
   everyMs?: number;
 }
 
-interface Waiter { since: number; take: (release: () => void) => void; fail: (error: SeatTimeout) => void }
+interface Waiter { since: number; take: (release: () => void) => void; fail: (error: Error) => void; refused?: () => string | null }
 
 export class Seats {
   private readonly options: SeatsOptions;
@@ -48,13 +48,14 @@ export class Seats {
   /**
    * A place for one process: at once when one is free and nobody waits before, else once one frees. `onWait` is called
    * once, when it has to wait. Resolves with the function to call once the process started, or failed to; rejects with
-   * SeatTimeout past the limit.
+   * SeatTimeout past the limit. `refused`, asked while it waits: why it is not wanted any more (its trigger deleted, its
+   * pipeline closed), which takes it out of the line with that reason, before it makes any process let go.
    */
-  take(onWait?: () => void): Promise<() => void> {
+  take(onWait?: () => void, refused?: () => string | null): Promise<() => void> {
     if (!this.waiters.length && this.available() > 0) return Promise.resolve(this.grant());
     onWait?.();
     return new Promise((resolve, reject) => {
-      this.waiters.push({ since: this.now(), take: resolve, fail: reject });
+      this.waiters.push({ since: this.now(), take: resolve, fail: reject, ...(refused ? { refused } : {}) });
       this.arm();
     });
   }
@@ -64,10 +65,11 @@ export class Seats {
     const now = this.now();
     for (let index = this.waiters.length - 1; index >= 0; index--) {
       const waiter = this.waiters[index]!;
-      if (now - waiter.since < this.options.limitMs) continue;
+      const reason = waiter.refused?.() ?? null;
+      if (reason === null && now - waiter.since < this.options.limitMs) continue;
       this.waiters.splice(index, 1);
       const minutes = Math.round(this.options.limitMs / 60_000);
-      waiter.fail(new SeatTimeout(minutes, this.options.places, this.options.timedOut(minutes, this.options.places)));
+      waiter.fail(reason !== null ? new Error(reason) : new SeatTimeout(minutes, this.options.places, this.options.timedOut(minutes, this.options.places)));
     }
     while (this.waiters.length && this.available() > 0) this.waiters.shift()!.take(this.grant());
     if (!this.waiters.length) this.disarm();
