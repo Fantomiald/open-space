@@ -146,6 +146,8 @@ export interface TeamRun {
   error?: string;
   ended?: boolean;
   reopened?: boolean;
+  /** started by an automaton, with nobody following it: it closes by itself once every agent is done (server/teams.ts) */
+  auto?: boolean;
   /** stopped by the user: nothing starts or unlocks until they continue it */
   halted?: boolean;
   /** LEAD and the members whose turn the stop cut: they are told to go on when it continues */
