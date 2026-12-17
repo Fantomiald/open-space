@@ -22,6 +22,7 @@ let server: ReturnType<typeof createWebServer>['server'];
 let hooksServer: ReturnType<typeof createWebServer>['hooksServer'];
 let port: number;
 let hooksPort: number;
+let updatesDir: string;
 let modsServer: ReturnType<typeof createWebServer>['modsServer'];
 let modsPort: number;
 let connections = 0;
@@ -107,6 +108,14 @@ before(async () => {
   mkdirSync(path.join(modDir, 'data'), { recursive: true });
   writeFileSync(path.join(modDir, 'index.html'), '<!doctype html><p>ventes</p>');
   writeFileSync(path.join(modDir, 'data', 'today.json'), '[]');
+  updatesDir = path.join(base, 'mobile-updates');
+  mkdirSync(path.join(updatesDir, 'updates', 'u-1'), { recursive: true });
+  writeFileSync(path.join(updatesDir, 'updates', 'u-1', 'manifest.json'), '{"id":"u-1"}');
+  writeFileSync(path.join(updatesDir, 'updates', 'u-1', 'signature.txt'), 'c2ln');
+  mkdirSync(path.join(updatesDir, 'runtimes', 'rt-1'), { recursive: true });
+  writeFileSync(path.join(updatesDir, 'runtimes', 'rt-1', 'latest.json'), '{"id":"u-1"}');
+  mkdirSync(path.join(updatesDir, 'assets'));
+  writeFileSync(path.join(updatesDir, 'assets', 'f'.repeat(64)), 'var bundle;');
   port = await freePort();
   hooksPort = await freePort();
   modsPort = await freePort();
@@ -125,6 +134,7 @@ before(async () => {
       handle: async (caller, body) => ({ status: 200, json: { caller, body } }),
     },
     mods: { kitDir, port: modsPort, key: (id) => `key-of-${id}`, file: (id, relative) => (id === 'ventes' ? resolveInside(modDir, relative || 'index.html') : null) },
+    mobileUpdatesDir: updatesDir,
   });
   ({ server, hooksServer, modsServer } = created);
   await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve));
@@ -160,6 +170,23 @@ describe('HTTP requests', () => {
     const { status } = await rawRequest('/%E0%A4%A');
     assert.equal(status, 400);
     assert.equal((await fetch(`http://127.0.0.1:${port}/`)).status, 200);
+  });
+
+  it('serves the mobile app\'s updates without a cookie: its signed manifest and its assets, under our names only', async () => {
+    const asked = { 'expo-platform': 'ios', 'expo-runtime-version': 'rt-1', 'expo-protocol-version': '1', 'expo-expect-signature': 'sig, keyid="main", alg="rsa-v1_5-sha256"' };
+    const manifest = await fetch(`http://127.0.0.1:${port}/mobile-updates/manifest`, { headers: asked });
+    assert.equal(manifest.status, 200);
+    assert.match(manifest.headers.get('content-type') ?? '', /^multipart\/mixed; boundary=/);
+    assert.match(await manifest.text(), /expo-signature: sig="c2ln", keyid="main"/);
+    assert.equal((await fetch(`http://127.0.0.1:${port}/mobile-updates/manifest`, { headers: { ...asked, 'expo-current-update-id': 'u-1' } })).status, 204);
+    assert.equal((await fetch(`http://127.0.0.1:${port}/mobile-updates/manifest`, { headers: { ...asked, 'expo-runtime-version': 'other' } })).status, 204);
+    assert.equal((await fetch(`http://127.0.0.1:${port}/mobile-updates/manifest`, { headers: { ...asked, 'expo-platform': 'android' } })).status, 204);
+    const asset = await fetch(`http://127.0.0.1:${port}/mobile-updates/assets/${'f'.repeat(64)}`);
+    assert.equal(asset.status, 200);
+    assert.equal(await asset.text(), 'var bundle;');
+    assert.equal((await fetch(`http://127.0.0.1:${port}/mobile-updates/assets/${'0'.repeat(64)}`)).status, 404);
+    assert.equal((await fetch(`http://127.0.0.1:${port}/mobile-updates/other`)).status, 404);
+    assert.equal((await rawRequest('/mobile-updates/manifest', 'rebind.attacker.example')).status, 403);
   });
 
   it('refuses a foreign Host header (DNS rebinding)', async () => {

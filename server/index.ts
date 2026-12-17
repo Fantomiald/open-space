@@ -37,6 +37,7 @@ import { AGENTS, type AgentLaunch, agyLaunch, codexAcpScript, codexLaunch, creat
 import type { WorkerCli, WorkerDetails, WorkerSignIn } from '../shared/protocol.ts';
 import type { WorkerDriver } from './workers/types.ts';
 import { createWebServer } from './http.ts';
+import { mobileUpdatesFolder } from './mobile-updates.ts';
 import { parseClientMessage } from './messages.ts';
 import { allowPhone, forgetPhone, loopbackPolicy, readOrCreateSecret, type Principal } from './security.ts';
 import { Devices } from './devices.ts';
@@ -1111,7 +1112,7 @@ function browserOf(sessionId: string, shared: boolean) {
   if (shared && !sessions.hasSharedBrowser(sessionId)) throw new Error('this session has no shared browser');
 }
 
-const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: DIST, soundsDir: soundsFolder(config.dataDir), attachmentsDir: attachmentsFolder(config.dataDir), uploadsDir: uploadsFolder(config.dataDir), dev: DEV, devPort: DEV_PORT, log, onConnection,
+const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: DIST, soundsDir: soundsFolder(config.dataDir), attachmentsDir: attachmentsFolder(config.dataDir), uploadsDir: uploadsFolder(config.dataDir), mobileUpdatesDir: mobileUpdatesFolder(config.dataDir), dev: DEV, devPort: DEV_PORT, log, onConnection,
   devices: {
     authenticate: (cookie, via) => devices.authenticate(cookie, via)?.id ?? null,
     challenge: (deviceId) => devices.challenge(deviceId),
