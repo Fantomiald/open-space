@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
-import type { SessionInfo } from '../shared/protocol.ts';
+import type { PullRequestLink, SessionInfo } from '../shared/protocol.ts';
 import type { LibraryAgent } from '../shared/agents.ts';
 import { DEFAULT_TEAM, heldByKo, KEPT_ENDED_POSTS, KEPT_TEAM_RUNS, MAX_CHATTER, nextSteps, parseTeamInput, taggedNames, type TeamInput, type TeamMember } from '../shared/teams.ts';
 import { parseClientMessage } from './messages.ts';
@@ -12,14 +12,14 @@ import { defused, Teams, unsigned, type StartAsked, type TeamsOptions } from './
 const base = mkdtempSync(path.join(os.tmpdir(), 'teams-'));
 after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
 
-const member = (id: string, name: string, fields: Partial<TeamMember> = {}): TeamMember => ({ id, name, job: '', command: '', prompt: '', model: '', effort: '', after: [], afterYou: false, ...fields });
+const member = (id: string, name: string, fields: Partial<TeamMember> = {}): TeamMember => ({ id, name, job: '', command: '', prompt: '', model: '', effort: '', after: [], ...fields });
 const input = (fields: Partial<TeamInput> = {}): TeamInput => ({
   ...DEFAULT_TEAM, name: 'Mobile app', cwd: '/work/app', lead: { name: 'Nora', prompt: 'Split the work.', model: '', effort: '' },
   members: [
     member('m1', 'Zoé', { command: 'kit:design' }),
     member('m2', 'Malo'),
     member('m3', 'Léo', { after: ['m2'] }),
-    member('m4', 'Lina', { after: ['m1'], afterYou: true }),
+    member('m4', 'Lina', { after: ['m1'], wait: { kind: 'you' } }),
   ],
   ...fields,
 });
@@ -582,7 +582,7 @@ describe('teams', () => {
   });
 
   it('holds the go after a review while the work goes back and forth, and has the reviewer check the rework first', async () => {
-    const pia = member('m5', 'Pia', { after: ['m3'], afterYou: true });
+    const pia = member('m5', 'Pia', { after: ['m3'], wait: { kind: 'you' } });
     const { teams, run, sent, said, started } = await launched({ members: [...input().members, pia] });
     said.set('s3', 'Fix codé.');
     await teams.turnEnded('s3', 'done');
@@ -938,5 +938,159 @@ describe('an automaton\'s run', () => {
     for (const id of ['s1', 's2', 's3']) again.states.set(id, 'wait');
     await again.teams.load();
     assert.equal(again.teams.run(run.id)!.auto, true);
+  });
+});
+
+describe('pipeline waits, KO outputs and limits', () => {
+  const sweep = (teams: Teams) => (teams as unknown as { sweep: () => void }).sweep();
+  const settle = () => new Promise((done) => setImmediate(done));
+  const link = (fields: Partial<PullRequestLink>): PullRequestLink => ({ forge: 'github', host: 'github.com', repo: 'acme/back', number: 12, url: 'https://github.com/acme/back/pull/12', title: 'MEP', state: 'open', checks: 'pending', review: 'none', watched: true, checkedAt: 0, ...fields });
+  const release = (fields: Partial<TeamMember>[] = []) => input({
+    members: [
+      member('m1', 'Pia', { finish: 'verdict', ...fields[0] }),
+      member('m2', 'Dan', { after: ['m1'], wait: { kind: 'pullRequest', event: 'merged', from: 'm1', repo: 'back', label: 'PR back' }, ...fields[1] }),
+    ],
+  });
+
+  it('starts an agent once the pull request it waits for is merged, and watches it', async () => {
+    const links = new Map<string, PullRequestLink[]>();
+    const watched: string[] = [];
+    const { teams, run, started, said } = await launched(release(), {}, { pullRequests: (id) => links.get(id) ?? [], watchPullRequests: (id, repo) => watched.push(`${id}:${repo}`) });
+    links.set('s2', [link({}), link({ repo: 'acme/front', url: 'https://github.com/acme/front/pull/3', number: 3, state: 'merged' })]);
+    said.set('s2', 'PR ouverte');
+    await teams.verdict('s2', true, '');
+    await teams.turnEnded('s2', 'done');
+    assert.equal(teams.run(run.id)!.members[1].step, 'ready');
+    assert.deepEqual(watched, ['s2:back']);
+    sweep(teams);
+    await settle();
+    assert.ok(!started.some((each) => each.name === 'Dan'), 'the front pull request is not the one it waits for');
+    links.set('s2', [link({ state: 'merged' })]);
+    sweep(teams);
+    await settle();
+    assert.equal(started.at(-1)?.name, 'Dan');
+    assert.match(teams.run(run.id)!.feed!.findLast((post) => post.kind === 'event')!.text!, /acme\/back#12/);
+  });
+
+  it('waits for every pull request of the agent when it asks for all of them', async () => {
+    const links = new Map<string, PullRequestLink[]>();
+    const { teams, started } = await launched(release([{}, { wait: { kind: 'pullRequest', event: 'merged', from: 'm1', all: true } }]), {}, { pullRequests: (id) => links.get(id) ?? [] });
+    const front = link({ repo: 'acme/front', url: 'https://github.com/acme/front/pull/3', number: 3 });
+    links.set('s2', [link({ state: 'merged' }), front]);
+    await teams.verdict('s2', true, '');
+    await teams.turnEnded('s2', 'done');
+    sweep(teams);
+    await settle();
+    assert.ok(!started.some((each) => each.name === 'Dan'));
+    links.set('s2', [link({ state: 'merged' }), { ...front, state: 'merged' }]);
+    sweep(teams);
+    await settle();
+    assert.equal(started.at(-1)?.name, 'Dan');
+  });
+
+  it('keeps an agent that finishes on its verdict at work when its turn ends without one', async () => {
+    const { teams, run, sent } = await launched(release());
+    await teams.turnEnded('s2', 'done');
+    assert.equal(teams.run(run.id)!.members[0].step, 'started');
+    assert.ok(sent.some((each) => each.sessionId === 's1' && each.text.includes('sans verdict')));
+    await teams.verdict('s2', true, '');
+    await teams.turnEnded('s2', 'done');
+    assert.equal(teams.run(run.id)!.members[0].step, 'done');
+  });
+
+  it('starts an agent after a delay once the others are done', async () => {
+    let now = 1_000_000;
+    const { teams, run, started } = await launched(input({ members: [member('m1', 'A'), member('m2', 'B', { after: ['m1'], wait: { kind: 'delay', minutes: 60 } })] }), {}, { now: () => now });
+    await teams.turnEnded('s2', 'done');
+    assert.equal(teams.run(run.id)!.members[1].step, 'ready');
+    now += 59 * 60_000;
+    sweep(teams);
+    await settle();
+    assert.ok(!started.some((each) => each.name === 'B'));
+    now += 60_000;
+    sweep(teams);
+    await settle();
+    assert.equal(started.at(-1)?.name, 'B');
+  });
+
+  it('does not start an agent waiting for the lead until the lead starts it', async () => {
+    const { teams, run, started } = await launched(input({ members: [member('m1', 'A'), member('m2', 'B', { after: ['m1'], wait: { kind: 'lead' } })] }));
+    await teams.turnEnded('s2', 'done');
+    sweep(teams);
+    await settle();
+    assert.equal(teams.run(run.id)!.members[1].step, 'ready');
+    assert.ok(await teams.startNow(run.id, 'm2'));
+    assert.equal(started.at(-1)?.name, 'B');
+  });
+
+  it('sends a KO back along its KO output, then lets the work go on once it passes', async () => {
+    const { teams, run, started, sent } = await launched(input({ members: [member('m1', 'Dev'), member('m2', 'QA', { after: ['m1'], afterKo: [] }), member('m3', 'Ship', { after: ['m2'] })].map((each) => (each.id === 'm1' ? { ...each, afterKo: ['m2'] } : each)) }));
+    await teams.turnEnded('s2', 'done');
+    assert.equal(started.at(-1)?.name, 'QA');
+    await teams.verdict('s3', false, 'bouton cassé');
+    await teams.turnEnded('s3', 'done');
+    assert.equal(teams.run(run.id)!.halted, undefined);
+    assert.equal(teams.run(run.id)!.members[0].step, 'started');
+    assert.ok(sent.some((each) => each.sessionId === 's2' && each.text.includes('bouton cassé')));
+    await teams.turnEnded('s2', 'done');
+    assert.equal(teams.run(run.id)!.members[1].step, 'started');
+    await teams.verdict('s3', true, '');
+    await teams.turnEnded('s3', 'done');
+    assert.equal(started.at(-1)?.name, 'Ship');
+  });
+
+  it('falls back to the KO policy when the agent on the KO output cannot take it back', async () => {
+    const { teams, run } = await launched(input({ members: [member('m1', 'Dev', { afterKo: ['m2'] }), member('m2', 'QA', { after: ['m1'] })] }));
+    await teams.turnEnded('s2', 'done');
+    teams.run(run.id)!.members[0].sentBack = 10;
+    await teams.verdict('s3', false, 'toujours cassé');
+    await teams.turnEnded('s3', 'done');
+    assert.equal(teams.run(run.id)!.halted, true);
+    await new Promise((done) => setTimeout(done, 50));
+  });
+
+  it('ignores a closed pull request when it waits for all of them', async () => {
+    const links = new Map<string, PullRequestLink[]>();
+    const { teams, started } = await launched(release([{}, { wait: { kind: 'pullRequest', event: 'merged', from: 'm1', all: true } }]), {}, { pullRequests: (id) => links.get(id) ?? [] });
+    links.set('s2', [link({ state: 'merged' }), link({ repo: 'acme/front', url: 'https://github.com/acme/front/pull/3', number: 3, state: 'closed' })]);
+    await teams.verdict('s2', true, '');
+    await teams.turnEnded('s2', 'done');
+    sweep(teams);
+    await settle();
+    assert.equal(started.at(-1)?.name, 'Dan');
+  });
+
+  it('keeps a pull request wait on an agent before it', () => {
+    const parsed = parseTeamInput(input({ members: [member('m1', 'A'), member('m2', 'B', { after: ['m1'], wait: { kind: 'pullRequest', event: 'merged', from: 'm3' } }), member('m3', 'C', { after: ['m2'] })] }));
+    assert.ok('input' in parsed);
+    assert.deepEqual(parsed.input.members[1].wait, { kind: 'pullRequest', event: 'merged', from: 'm1' });
+  });
+
+  it('starts an agent linked to a KO output only on a KO', async () => {
+    const { teams, run, started } = await launched(input({ members: [member('m1', 'QA'), member('m2', 'Fix', { afterKo: ['m1'] })] }));
+    assert.deepEqual(started.map((each) => each.name), ['Nora', 'QA']);
+    await teams.verdict('s2', false, 'KO');
+    await teams.turnEnded('s2', 'done');
+    assert.equal(started.at(-1)?.name, 'Fix');
+    assert.equal(teams.run(run.id)!.halted, undefined);
+  });
+
+  it('tells once about an agent past its limit, and stops the run when asked to', async () => {
+    let now = 1_000_000;
+    const late: string[] = [];
+    const { teams, run } = await launched(input({ members: [member('m1', 'A', { limit: { minutes: 30, action: 'halt' } })] }), {}, { now: () => now, onLate: (_, name) => late.push(name) });
+    now += 31 * 60_000;
+    sweep(teams);
+    sweep(teams);
+    await settle();
+    assert.deepEqual(late, ['A']);
+    assert.equal(teams.run(run.id)!.halted, true);
+    await new Promise((done) => setTimeout(done, 50));
+  });
+
+  it('reads the older afterYou as a wait for the user', () => {
+    const parsed = parseTeamInput({ ...input(), members: [{ id: 'm1', name: 'A', after: [], afterYou: true, pause: 'go MEP' }] });
+    assert.ok('input' in parsed);
+    assert.deepEqual(parsed.input.members[0].wait, { kind: 'you', label: 'go MEP' });
   });
 });
