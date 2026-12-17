@@ -21,6 +21,8 @@ import type { TurnEnd } from './session.ts';
 
 const newId = () => randomBytes(8).toString('hex');
 const SWEEP_MS = 5_000;
+/** how long an automaton's finished run stays quiet before it closes by itself: the lead's last turn comes first */
+const AUTO_CLOSE_MS = 60_000;
 const LAST_WORDS = 4000;
 const RETRY_MS = 3_000;
 
@@ -61,6 +63,8 @@ export interface TeamsOptions {
   onReady?: (run: TeamRun, memberId: string, name: string) => void;
   agent?: (id: string) => TeamRunAgent | undefined;
   release?: (sessionId: string) => void;
+  /** puts the sessions of a run that closed by itself to rest, as "Close" does */
+  rest?: (sessionIds: string[]) => void;
   dropped?: (sessionId: string, forgotten: boolean) => void;
   paused?: (sessionId: string) => boolean;
   capacity?: () => number;
@@ -165,7 +169,7 @@ function parseStored(raw: unknown): TeamsState {
     const crew = parseCrew(entry.crew);
     return [{
       id: asString(entry.id), teamId: asString(entry.teamId), teamName: asString(entry.teamName).slice(0, 60), ...(asString(entry.leadName) ? { leadName: asString(entry.leadName).slice(0, 40) } : {}), at: asNumber(entry.at), task: asString(entry.task),
-      members, ...(feed.length ? { feed } : {}), ...(asArray(entry.replyDue).length ? { replyDue: asArray(entry.replyDue).filter((each): each is string => typeof each === 'string') } : {}), ...(asArray(entry.spoke).length ? { spoke: asArray(entry.spoke).filter((each): each is string => typeof each === 'string') } : {}), ...(lead ? { leadSessionId: lead } : {}), ...(typeof entry.account === 'string' ? { account: entry.account } : {}), ...(asString(entry.error) ? { error: asString(entry.error).slice(0, 300) } : {}), ...(ended ? { ended: true } : {}), ...(entry.reopened === true ? { reopened: true } : {}), ...(entry.halted === true && !ended ? { halted: true } : {}), ...(asArray(entry.cut).length && !ended ? { cut: asArray(entry.cut).filter((each): each is string => typeof each === 'string') } : {}), ...(crew ? { crew } : {}), ...(asNumber(entry.chatter) ? { chatter: Math.max(0, Math.floor(asNumber(entry.chatter)!)) } : {}),
+      members, ...(feed.length ? { feed } : {}), ...(asArray(entry.replyDue).length ? { replyDue: asArray(entry.replyDue).filter((each): each is string => typeof each === 'string') } : {}), ...(asArray(entry.spoke).length ? { spoke: asArray(entry.spoke).filter((each): each is string => typeof each === 'string') } : {}), ...(lead ? { leadSessionId: lead } : {}), ...(typeof entry.account === 'string' ? { account: entry.account } : {}), ...(asString(entry.error) ? { error: asString(entry.error).slice(0, 300) } : {}), ...(ended ? { ended: true } : {}), ...(entry.reopened === true ? { reopened: true } : {}), ...(entry.auto === true && !ended ? { auto: true } : {}), ...(entry.halted === true && !ended ? { halted: true } : {}), ...(asArray(entry.cut).length && !ended ? { cut: asArray(entry.cut).filter((each): each is string => typeof each === 'string') } : {}), ...(crew ? { crew } : {}), ...(asNumber(entry.chatter) ? { chatter: Math.max(0, Math.floor(asNumber(entry.chatter)!)) } : {}),
     }];
   });
   return { teams, runs: pruned(runs) };
@@ -270,8 +274,11 @@ export class Teams {
     return resting;
   }
 
-  /** Launches a team on a task; `choices`: this run's own model and effort for some of them (the governor's pick), by first name. */
-  async launch(teamId: string, task: string, account?: string, choices: readonly LaunchChoice[] = []): Promise<TeamRun | { error: string }> {
+  /**
+   * Launches a team on a task; `choices`: this run's own model and effort for some of them (the governor's pick), by first
+   * name; `auto`: an automaton launches it, so it closes by itself once done.
+   */
+  async launch(teamId: string, task: string, account?: string, choices: readonly LaunchChoice[] = [], auto = false): Promise<TeamRun | { error: string }> {
     const team = this.get(teamId);
     if (!team) return { error: st.teams.unknown };
     const capacity = this.options.capacity?.();
@@ -284,7 +291,7 @@ export class Teams {
     };
     const runAccount = account ?? team.account ?? '';
     const run: TeamRun = {
-      id: newId(), teamId, teamName: team.name, leadName: team.lead.name, at: this.now(), task: task.trim(), crew, ...(runAccount ? { account: runAccount === 'main' ? '' : runAccount } : {}),
+      id: newId(), teamId, teamName: team.name, leadName: team.lead.name, at: this.now(), task: task.trim(), crew, ...(auto ? { auto: true } : {}), ...(runAccount ? { account: runAccount === 'main' ? '' : runAccount } : {}),
       members: team.members.map((member) => ({ memberId: member.id, name: member.name, step: 'waiting' })),
     };
     this.runs = [run, ...this.runs];
@@ -500,6 +507,7 @@ export class Teams {
   private close(run: TeamRun): string[] {
     run.ended = true;
     delete run.reopened;
+    delete run.auto;
     delete run.halted;
     delete run.cut;
     if (run.feed) run.feed = run.feed.slice(-KEPT_ENDED_POSTS);
@@ -665,6 +673,7 @@ export class Teams {
     const tagged = this.tagged(plan, text);
     const to = tagged.length ? tagged : [LEAD];
     run.chatter = 0;
+    delete run.auto; // the user follows it now: they close it
     this.post(run, { kind: 'user', text, members: to });
     for (const id of to) this.deliver(run, id, text, true, attached);
     await this.store();
@@ -823,11 +832,30 @@ export class Teams {
     return member.command ? `/${member.command} ${text}` : text;
   }
 
-  /** A run whose sessions are all gone or closed is over. */
+  /**
+   * An automaton's run with nothing left to do: every agent done, nobody at work, nothing asked of the user, and quiet for
+   * a minute. A failed or blocked agent keeps it open, as does a user who wrote in its room (userSays).
+   */
+  private finishedAlone(run: TeamRun): boolean {
+    if (!run.auto || run.halted || !run.members.length || run.members.some((member) => member.step !== 'done') || run.replyDue?.length) return false;
+    if (this.now() - (run.feed?.at(-1)?.at ?? run.at) < AUTO_CLOSE_MS) return false;
+    return this.sessionsOf(run).every((id) => {
+      const state = this.options.sessionState(id);
+      return !working(state) && state !== 'error' && !(this.options.pending?.(id).length);
+    });
+  }
+
+  /** A run whose sessions are all gone or closed is over, and an automaton's that has nothing left to do. */
   private sweep() {
     let changed = false;
     for (const run of this.runs) {
       if (run.ended || run.reopened) continue;
+      if (this.finishedAlone(run)) {
+        const resting = this.close(run);
+        try { this.options.rest?.(resting); } catch (error) { this.options.log('teams: cannot rest', error); }
+        changed = true;
+        continue;
+      }
       const ids = [run.leadSessionId, ...run.members.map((member) => member.sessionId)].filter((id): id is string => !!id);
       if (!ids.length || this.starting.size || run.members.some((member) => member.step === 'interrupted' || member.step === 'blocked')) continue;
       const waiting = run.members.some((member) => member.step === 'waiting' || member.step === 'ready');
