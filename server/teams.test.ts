@@ -940,3 +940,63 @@ describe('an automaton\'s run', () => {
     assert.equal(again.teams.run(run.id)!.auto, true);
   });
 });
+
+describe('agents waiting for a place among the live sessions', () => {
+  function gated() {
+    const gates: { name: string; open: () => void }[] = [];
+    const more: Partial<TeamsOptions> = {};
+    let count = 0;
+    more.start = async (asked, onWait) => {
+      if (asked.name !== 'Nora' && asked.name !== 'Malo') {
+        onWait(12);
+        await new Promise<void>((open) => gates.push({ name: asked.name, open }));
+      }
+      return { id: `w${++count}` } as SessionInfo;
+    };
+    return { gates, more };
+  }
+
+  it('says in the room who waits, without holding the launch, and starts them once a place frees', async () => {
+    const { gates, more } = gated();
+    const { teams, run } = await launched({}, {}, more);
+    const live = teams.run(run.id)!;
+    assert.ok(live.leadSessionId, 'the lead found a place');
+    const zoe = live.members.find((each) => each.memberId === 'm1')!;
+    assert.equal(zoe.step, 'started');
+    assert.equal(zoe.sessionId, undefined, 'still waiting');
+    assert.ok(live.members.find((each) => each.memberId === 'm2')!.sessionId, 'the next agent was not held by the one waiting');
+    const seat = live.feed?.find((post) => post.kind === 'seat');
+    assert.deepEqual([seat?.from, seat?.text], ['m1', '12']);
+    gates.find((gate) => gate.name === 'Zoé')!.open();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(teams.run(run.id)!.members.find((each) => each.memberId === 'm1')!.sessionId);
+  });
+
+  it('gives a launch back while its lead waits, unless the caller waits for it, told', async () => {
+    const waits: number[] = [];
+    let open: (() => void) | undefined;
+    const { teams } = setup({}, {
+      start: async (asked, onWait) => {
+        if (asked.member === 'lead') { onWait(12); await new Promise<void>((resolve) => { open = resolve; }); }
+        return { id: `x-${asked.name}` } as SessionInfo;
+      },
+    });
+    const saved = await teams.save(undefined, input());
+    assert.ok('team' in saved);
+    const early = await teams.launch(saved.team.id, 'Ship it');
+    assert.ok('teamId' in early);
+    assert.equal(early.leadSessionId, undefined);
+    assert.equal(early.feed?.at(-1)?.kind, 'seat');
+    open!();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(teams.run(early.id)!.leadSessionId, 'x-Nora', 'the lead started later, and the agents after it');
+    let given = false;
+    const told = teams.launch(saved.team.id, 'Again', undefined, [], true, (places) => waits.push(places)).then(() => { given = true; });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(waits, [12]);
+    assert.equal(given, false, 'a trigger\'s launch waits for its lead');
+    open!();
+    await told;
+    assert.equal(given, true);
+  });
+});

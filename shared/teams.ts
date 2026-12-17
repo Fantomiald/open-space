@@ -100,7 +100,7 @@ export interface TeamRunMember {
   reason?: string;
 }
 
-export const POST_KINDS = ['user', 'say', 'message', 'unlock', 'waits', 'go', 'done', 'failed', 'interrupted', 'resumed', 'reopened', 'sentBack', 'returned', 'declined', 'blocked', 'cut', 'halted', 'continued', 'ko'] as const;
+export const POST_KINDS = ['user', 'say', 'message', 'unlock', 'waits', 'go', 'done', 'failed', 'interrupted', 'resumed', 'reopened', 'sentBack', 'returned', 'declined', 'blocked', 'cut', 'halted', 'continued', 'ko', 'seat'] as const;
 export type PostKind = (typeof POST_KINDS)[number];
 
 export interface TeamPost {

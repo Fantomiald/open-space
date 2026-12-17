@@ -477,7 +477,7 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
                   <li key={run.id} data-outcome={status}>
                     <RunDot status={status} />
                     <span className="cp-trigger__run-text">
-                      <span className="cp-trigger__outcome">{words.outcome[status]}</span>
+                      <span className="cp-trigger__outcome">{words.outcome[status]}{status === 'seat' && run.places ? ` (${run.places}/${run.places})` : ''}</span>
                       <span className="cp-trigger__run-meta">{words.source[run.source]} · {formatAgo(now - run.at)}{run.error ? ` · ${run.error}` : ''}</span>
                     </span>
                     {cancels && run.outcome === 'queued' && (
