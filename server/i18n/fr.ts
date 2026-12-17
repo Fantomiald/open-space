@@ -319,6 +319,7 @@ export const fr = {
       role: 'Rôle invalide (le nom d’un fichier de .claude/agents).', rules: 'Règle de permission invalide (ex. Bash(git push *)).', restrict: 'Restriction invalide.',
     },
     unknown: 'Pipeline inconnu.',
+    closedWhileWaiting: 'Pas lancé : le pipeline a été clos pendant qu’il attendait une place.',
     theUser: 'l’utilisateur',
     startsAtLaunch: 'démarre au lancement',
     startsAfterOne: (names: string[], you: string[]) => `démarre dès que l’un de ${names.join(', ')} a fini${you.length ? ` et après le feu vert de ${you[0]}` : ''}`,

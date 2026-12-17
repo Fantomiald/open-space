@@ -999,4 +999,27 @@ describe('agents waiting for a place among the live sessions', () => {
     await told;
     assert.equal(given, true);
   });
+
+  it('a lead that found its place after the pipeline was stopped has its turn cut, to go on when it continues', async () => {
+    let open: (() => void) | undefined;
+    const cut: string[] = [];
+    const { teams } = setup({}, {
+      start: async (asked, onWait) => {
+        if (asked.member === 'lead') { onWait(12); await new Promise<void>((resolve) => { open = resolve; }); }
+        return { id: `y-${asked.name}` } as SessionInfo;
+      },
+      interrupt: (id) => cut.push(id),
+    });
+    const saved = await teams.save(undefined, input());
+    assert.ok('team' in saved);
+    const run = await teams.launch(saved.team.id, 'Ship it');
+    assert.ok('teamId' in run);
+    await teams.halt(run.id);
+    open!();
+    await new Promise((resolve) => setImmediate(resolve));
+    const live = teams.run(run.id)!;
+    assert.equal(live.leadSessionId, 'y-Nora');
+    assert.deepEqual(live.cut, ['lead']);
+    assert.ok(live.members.every((member) => !member.sessionId), 'nobody else starts while it is stopped');
+  });
 });

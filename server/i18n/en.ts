@@ -290,6 +290,7 @@ export const en: ServerDictionary = {
       role: 'Invalid role (the name of a file of .claude/agents).', rules: 'Invalid permission rule (e.g. Bash(git push *)).', restrict: 'Invalid restriction.',
     },
     unknown: 'Unknown pipeline.',
+    closedWhileWaiting: 'Not started: the pipeline was closed while it waited for a place.',
     theUser: 'the user',
     startsAtLaunch: 'starts at launch',
     startsAfterOne: (names: string[], you: string[]) => `starts once any of ${names.join(', ')} is done${you.length ? ` and after ${you[0]}'s go` : ''}`,

@@ -574,8 +574,12 @@ keyStores.triggerKeys = triggerKeys;
 /** The places among the live processes for the automatons' runs and the pipelines' agents: they wait for one rather than fail (server/seats.ts). */
 const seats = new Seats({ free: (wanted) => sessions.roomFor(wanted), places: config.maxLive, limitMs: config.seatWaitMs, timedOut: (minutes, places) => st.triggers.noSeat(minutes, places) });
 
-/** Starts what nobody is there to retry once a place is free; the user hears it when none came in time. */
-async function seated<T>(title: string, onWait: (places: number) => void, start: () => Promise<T>): Promise<T> {
+/**
+ * Starts what nobody is there to retry once a place is free; the user hears it when none came in time. `refused`: asked
+ * again once the place is there, after a wait that may have lasted hours: why it must not start any more (its trigger
+ * deleted, the automatons paused, its pipeline closed), or null.
+ */
+async function seated<T>(title: string, onWait: (places: number) => void, refused: () => string | null, start: () => Promise<T>): Promise<T> {
   let release: () => void;
   try {
     release = await seats.take(() => onWait(config.maxLive));
@@ -584,11 +588,15 @@ async function seated<T>(title: string, onWait: (places: number) => void, start:
     throw error;
   }
   try {
+    const reason = refused();
+    if (reason) throw new Error(reason);
     return await start();
   } finally {
     release();
   }
 }
+
+const runRefused = (triggerId: string) => (!triggers.get(triggerId) ? st.triggers.unknown : settings.preferences.automataPaused ? st.triggers.paused : null);
 
 /** The triggers (server/triggers.ts): their runs are sessions started by startSession, in Remote Control when they say so, with their trigger's keys. */
 const triggers = new Triggers({
@@ -605,7 +613,7 @@ const triggers = new Triggers({
     // its keys are in the app's vault, out of reach: no run without them
     if (vaultElsewhere?.triggers[trigger.id]?.some((name) => !triggerKeys.names(trigger.id).includes(name))) throw new Error(st.triggers.keysElsewhere);
     try {
-      const { session } = await seated(trigger.name, onWait, () => startSession(
+      const { session } = await seated(trigger.name, onWait, () => runRefused(trigger.id), () => startSession(
         { cwd: trigger.cwd, text: prompt, name: trigger.name, ...(trigger.model ? { model: trigger.model } : {}), ...(trigger.effort ? { effort: trigger.effort } : {}), permissionMode: trigger.permissionMode, ...runAccount(trigger.account) },
         { trigger: { id: trigger.id, name: trigger.name, ...(trigger.role ? { role: trigger.role } : {}) }, ...(trigger.role ? { role: trigger.role } : {}), allowedTools: trigger.allowedTools, restrict: trigger.restrict, remote: trigger.remote, caps: { cost: trigger.maxCost, minutes: trigger.maxMinutes }, ...(trigger.browser ? { accountsBrowser: trigger.browser } : {}) },
       ));
@@ -644,7 +652,7 @@ const teams = new Teams({
   start: async ({ team, run, member, name, model, effort, prompt, agent, copy, cwd, role, allowedTools, restrict, account: own }, onWait) => {
     const chosen = own === undefined ? run.account : own === 'main' ? MAIN_ACCOUNT : own;
     try {
-      const { session } = await seated(`${team.name} · ${name}`, onWait, () => startSession(
+      const { session } = await seated(`${team.name} · ${name}`, onWait, () => (teams.run(run.id)?.ended ? st.teams.closedWhileWaiting : null), () => startSession(
         { cwd, text: prompt, name, permissionMode: team.permissionMode, ...(model || settings.preferences.model ? { model: model || settings.preferences.model } : {}), ...(effort ? { effort } : {}), ...(chosen !== undefined && accounts.has(chosen) ? { account: chosen } : {}) },
         { team: { runId: run.id, teamId: team.id, name: team.name, member, ...(agent ? { agent } : {}), ...(copy ? { copy } : {}) }, allowedTools: [...TEAM_TOOLS, ...(allowedTools ?? [])], ...(role ? { role } : {}), ...(restrict ? { restrict } : {}) },
       ));
