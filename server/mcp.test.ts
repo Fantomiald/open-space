@@ -6,7 +6,7 @@ import { after, describe, it } from 'node:test';
 import { type LibraryAgent, monsterLook } from '../shared/agents.ts';
 import type { ModInfo } from '../shared/mods.ts';
 import type { Preferences, PullRequestLink, SessionInfo, WorkerCli } from '../shared/protocol.ts';
-import type { TeamRun } from '../shared/teams.ts';
+import type { Team, TeamRun } from '../shared/teams.ts';
 import type { DelegateRequest } from './workers/registry.ts';
 import { DEFAULT_TRIGGER, parseTriggerInput, type RunTune, type Trigger, type TriggerAuthor } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
@@ -595,6 +595,21 @@ describe('the open-space MCP server', () => {
     }
     assert.ok(triggers.every((each) => each.cwd === '/work/app' && each.team === '' && each.permissionMode === 'auto'));
     assert.equal(history.filter((each) => each.by.kind !== 'external').length, 5, 'only the renames went through');
+  });
+
+  it('keeps a session from raising a trigger\'s mode or rights through the pipeline it starts', async () => {
+    const { api, triggers } = fakeApi();
+    const team = (id: string, permissionMode: Team['permissionMode'], allowedTools?: string[]) => ({ id, name: id, note: '', cwd: '/work/app', permissionMode, lead: { name: 'Lead', prompt: '', model: '', effort: '' }, members: allowedTools ? [{ id: 'm1', name: 'Ana', job: '', command: '', prompt: '', model: '', effort: '', after: [], allowedTools }] : [], createdAt: 1 }) as Team;
+    const piped: OpenSpaceApi = { ...api, teams: () => [team('calmteam01', 'plan'), team('freeteam01', 'auto'), team('ruleteam01', 'plan', ['Bash(git push *)'])] };
+    await tool(piped, 'create_trigger', { name: 'Nightly', prompt: 'Check the house.', kind: 'cron', permissionMode: 'manual' });
+    const id = triggers[0].id;
+    assert.equal((await tool(piped, 'update_trigger', { id, team: 'freeteam01' })).text, st.triggers.mcp.modeUpFromApp, 'a pipeline in a freer mode');
+    assert.equal((await tool(piped, 'update_trigger', { id, team: 'ruleteam01' })).text, st.triggers.mcp.widenedFromApp, 'a pipeline whose agents were given rules');
+    assert.equal(triggers[0].team, '');
+    assert.equal((await tool(piped, 'update_trigger', { id, team: 'calmteam01' })).isError, false, 'a pipeline no freer');
+    assert.equal((await tool(piped, 'update_trigger', { id, team: '' })).text, st.triggers.mcp.modeUpFromApp, 'nor back to its own mode, freer than the pipeline\'s');
+    assert.equal((await tool(piped, 'update_trigger', { id, team: '', permissionMode: 'plan' })).isError, false, 'back to a session no freer');
+    assert.equal((await tool(piped, 'update_trigger', { id, team: 'freeteam01' }, EXTERNAL)).isError, false, 'the external program is the user');
   });
 
   it('lets a session lower a trigger\'s permission mode, never raise it', async () => {

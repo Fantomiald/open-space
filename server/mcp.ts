@@ -530,8 +530,18 @@ function rewriteRefusal(api: OpenSpaceApi, before: Trigger, fields: Record<strin
   const rewrites = REWRITTEN_FIELDS.some((key) => fields[key] !== undefined && fields[key] !== before[key]);
   if (rewrites && hasWidenedRights(api, before)) return st.triggers.mcp.widenedFromApp;
   if (isPermissionMode(fields.permissionMode) && MODE_RANK[fields.permissionMode] > MODE_RANK[before.permissionMode]) return st.triggers.mcp.modeUpFromApp;
-  return null;
+  const teamOf = (id: string) => (id ? api.teams().find((team) => team.id === id) : undefined);
+  const nextTeamId = typeof fields.team === 'string' ? fields.team : before.team;
+  const nextTeam = teamOf(nextTeamId);
+  if (nextTeamId !== before.team && nextTeam && hasWidenedTeam(nextTeam)) return st.triggers.mcp.widenedFromApp;
+  const ownMode = isPermissionMode(fields.permissionMode) ? fields.permissionMode : before.permissionMode;
+  const modeNow = teamOf(before.team)?.permissionMode ?? before.permissionMode;
+  const modeNext = nextTeam?.permissionMode ?? ownMode;
+  return MODE_RANK[modeNext] > MODE_RANK[modeNow] ? st.triggers.mcp.modeUpFromApp : null;
 }
+
+/** Whether the user gave a pipeline's agents rights beyond its mode: rules, or their CLAUDE.md left out. */
+const hasWidenedTeam = (team: Team) => team.members.some((member) => (member.allowedTools?.length ?? 0) > 0 || dropsUserRules(member.restrict));
 
 /** Who changes a trigger through the MCP server, as the user's notification and the trigger's history name them. */
 function authorOf(api: OpenSpaceApi, caller: Caller, calling: SessionInfo | undefined): TriggerAuthor {
