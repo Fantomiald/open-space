@@ -15,6 +15,7 @@ import { saveUpload } from './uploads.ts';
 import { SecretStore } from './secrets.ts';
 import { SessionManager, type SessionManagerDeps } from './sessions.ts';
 import { browserMcpConfig } from './browser.ts';
+import { isDeepSeekPeak } from '../shared/usage.ts';
 
 /** A scripted stand-in for the claude process: the tests feed it captured lines and watch what the session writes back. */
 class FakeProcess implements ProcessHandle {
@@ -346,7 +347,8 @@ describe('usage', () => {
     assert.equal(claudeOnly.view === 'usage' && claudeOnly.report.session.costUsd, 37, "Claude Code's own total for Claude models");
     answer('deepseek-flash');
     const mixed = await manager.inspect(id, 'usage');
-    assert.equal(mixed.view === 'usage' && mixed.report.session.costUsd, 4 + 20 + 0.15 + 0.6);
+    // DeepSeek charges twice as much at its peak hours, whenever this test runs
+    assert.equal(mixed.view === 'usage' && mixed.report.session.costUsd, 4 + 20 + (0.15 + 0.6) * (isDeepSeekPeak(Date.now()) ? 2 : 1));
     await manager.shutdown();
   });
 
