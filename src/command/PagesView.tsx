@@ -9,7 +9,7 @@ import { AccountBadge, accountName } from './Accounts.tsx';
 import { ChevronDownIcon, CloseIcon, ExternalLinkIcon, PlusIcon, RefreshIcon } from './Icons.tsx';
 
 /** `away`: on a sign-in page; `home`: elsewhere on claude.ai (where a sign-in may end); `unknown`: never told, shown as it is */
-type PageState = 'loading' | 'shown' | 'away' | 'home' | 'signedOut' | 'denied' | 'unknown';
+type PageState = 'loading' | 'shown' | 'away' | 'home' | 'signedOut' | 'denied' | 'otherAccount' | 'unknown';
 
 interface WebviewElement extends HTMLElement {
   executeJavaScript: (code: string) => Promise<unknown>;
@@ -21,16 +21,23 @@ const PROBE_MS = 500;
 const PROBES_BEFORE_UNKNOWN = 20;
 
 const PROBE = `(() => {
-  if (location.hostname !== 'claude.ai') return 'away';
-  if (!location.pathname.includes('artifact')) return ['/login', '/magic-link', '/sso', '/oauth'].some((start) => location.pathname.startsWith(start)) ? 'away' : 'home';
-  if (document.querySelector('#frame-slot iframe')) return 'shown';
-  const error = document.getElementById('err');
-  if (error && error.getClientRects().length) return error.querySelector('[data-sign-in]') ? 'signedOut' : 'denied';
-  return 'loading';
+  const org = (document.cookie.match(/(?:^|; )lastActiveOrg=([^;]*)/) || [])[1] || '';
+  const state = (() => {
+    if (location.hostname !== 'claude.ai') return 'away';
+    if (!location.pathname.includes('artifact')) return ['/login', '/magic-link', '/sso', '/oauth'].some((start) => location.pathname.startsWith(start)) ? 'away' : 'home';
+    if (document.querySelector('#frame-slot iframe')) return 'shown';
+    const error = document.getElementById('err');
+    if (error && error.getClientRects().length) return error.querySelector('[data-sign-in]') || !org ? 'signedOut' : 'denied';
+    return 'loading';
+  })();
+  return { state, org };
 })()`;
 
-const partitionOf = (accountId: string) => `persist:claude-${(accountId || 'main').replace(/[^\w-]/g, '_')}`;
-const isBlocked = (state: PageState | undefined) => state === 'signedOut' || state === 'denied';
+type Account = Pick<AccountInfo, 'id' | 'name' | 'email' | 'pinnedEmail' | 'orgId'>;
+
+export const partitionOf = (account: Pick<Account, 'id' | 'email' | 'pinnedEmail'>) =>
+  `persist:claude-${(account.pinnedEmail || account.email || account.id || 'main').toLowerCase().replace(/[^\w-]/g, '_')}`;
+const isBlocked = (state: PageState | undefined) => state === 'signedOut' || state === 'denied' || state === 'otherAccount';
 const isSettled = (state: PageState | undefined) => isBlocked(state) || state === 'unknown';
 
 let knownTitles: Record<string, string> | null = null;
@@ -131,7 +138,7 @@ export function PagesView({ session, pages }: { session: SessionInfo; pages: rea
 function LivePage({ page, preferred, accountSlot, onTitle }: { page: PublishedPage; preferred: string | undefined; accountSlot: HTMLElement | null; onTitle: (title: string) => void }) {
   const words = t.session.pages;
   const known = useSessions((s) => s.accounts);
-  const accounts: Pick<AccountInfo, 'id' | 'name'>[] = known.length ? known : [{ id: preferred ?? '', name: '' }];
+  const accounts: Account[] = known.length ? known : [{ id: preferred ?? '', name: '' }];
   const [current, setCurrent] = useState(() => {
     const remembered = readPreference<Record<string, string>>('pageAccounts', {})[page.url];
     const listed = (id: string | undefined) => id !== undefined && (!known.length || known.some((account) => account.id === id));
@@ -166,13 +173,21 @@ function LivePage({ page, preferred, accountSlot, onTitle }: { page: PublishedPa
   const allBlocked = isBlocked(mine) && (chosen || others.every((account) => isBlocked(states[account.id])));
   const anyDenied = mine === 'denied' || others.some((account) => states[account.id] === 'denied');
   const covered = mine === 'loading' && !!page.copy;
+  const currentAccount = accounts.find((account) => account.id === current) ?? accounts[0];
+  const signOut = () => { void window.openSpaceDesktop?.signOutClaude?.(partitionOf(currentAccount)).then(() => setStates(({ [current]: _gone, ...rest }) => rest)); };
 
   return (
     <>
       {covered && page.copy && <iframe className="cp-pages-view__frame" src={page.copy} title={pageTitle(page)} sandbox="allow-scripts" />}
-      <Webview url={page.url} partition={partitionOf(current)} hidden={covered} onState={(state) => report(current, state)} onTitle={setTitle} key={current} />
-      {probing.map((account) => <Webview key={account.id} url={page.url} partition={partitionOf(account.id)} hidden onState={(state) => report(account.id, state)} />)}
-      {allBlocked && <p className="cp-pages-view__account">{anyDenied ? words.denied : words.signedOut(nameOf(current))}</p>}
+      <Webview url={page.url} partition={partitionOf(currentAccount)} org={currentAccount.orgId} hidden={covered || mine === 'otherAccount'} onState={(state) => report(current, state)} onTitle={setTitle} key={`${current}#${mine === 'otherAccount' ? 'out' : 'in'}`} />
+      {probing.map((account) => <Webview key={account.id} url={page.url} partition={partitionOf(account)} org={account.orgId} hidden onState={(state) => report(account.id, state)} />)}
+      {mine === 'otherAccount' && (chosen || allBlocked) && (
+        <div className="cp-pages-view__account">
+          <p>{words.otherAccount(nameOf(current), currentAccount.pinnedEmail || currentAccount.email || '')}</p>
+          {window.openSpaceDesktop?.signOutClaude && <button type="button" className="cp-button" data-size="small" onClick={signOut}>{words.signOut}</button>}
+        </div>
+      )}
+      {allBlocked && mine !== 'otherAccount' && <p className="cp-pages-view__account">{anyDenied ? words.denied : words.signedOut(nameOf(current))}</p>}
       {accounts.length > 1 && accountSlot && createPortal(
         <Picker
           kind="account" label={nameOf(current)} title={words.account} value={current} aria={words.account}
@@ -191,7 +206,7 @@ function LivePage({ page, preferred, accountSlot, onTitle }: { page: PublishedPa
  * partitions), telling what it shows. Back on claude.ai after a sign-in, it goes to the page again, once. A page that
  * never says what it shows (claude.ai changed it) is shown as it is.
  */
-function Webview({ url, partition, hidden, onState, onTitle }: { url: string; partition: string; hidden: boolean; onState: (state: PageState) => void; onTitle?: (title: string) => void }) {
+function Webview({ url, partition, org, hidden, onState, onTitle }: { url: string; partition: string; org?: string; hidden: boolean; onState: (state: PageState) => void; onTitle?: (title: string) => void }) {
   const ref = useRef<WebviewElement>(null);
   const handlers = useRef({ onState, onTitle });
   handlers.current = { onState, onTitle };
@@ -204,7 +219,9 @@ function Webview({ url, partition, hidden, onState, onTitle }: { url: string; pa
     let returned = false;
     const look = async () => {
       try {
-        let state = (await view.executeJavaScript(PROBE)) as PageState;
+        const found = (await view.executeJavaScript(PROBE)) as { state: PageState; org: string };
+        let state = found.state;
+        if ((state === 'shown' || state === 'denied') && org && found.org && found.org !== org) state = 'otherAccount';
         if (state === 'away' || state === 'signedOut') signingIn = true;
         if (state === 'home' && signingIn && !returned) { returned = true; clearInterval(timer); void view.loadURL(url); return; }
         if (state === 'loading' && ++probes >= PROBES_BEFORE_UNKNOWN) state = 'unknown';
@@ -228,7 +245,7 @@ function Webview({ url, partition, hidden, onState, onTitle }: { url: string; pa
       view.removeEventListener('did-navigate-in-page', start);
       view.removeEventListener('page-title-updated', titled);
     };
-  }, [url]);
+  }, [url, org]);
   return createElement('webview', { ref, src: url, partition, allowpopups: 'true', className: 'cp-pages-view__live', 'data-hidden': hidden || undefined });
 }
 

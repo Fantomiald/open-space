@@ -9,5 +9,7 @@ interface Window {
     putBack: () => Promise<void>;
     /** keeps that window over the other apps or not; without `on`, only says whether it is */
     keepOnTop: (on?: boolean) => Promise<boolean>;
+    /** forgets the claude.ai sign-in of a partition of the Pages tab (persist:claude-…) */
+    signOutClaude?: (partition: string) => Promise<void>;
   };
 }

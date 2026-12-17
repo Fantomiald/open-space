@@ -2,7 +2,7 @@
 // are added (signed in in the browser), made the default, signed in again or removed (server/accounts.ts).
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { MODEL_ALIASES, type ApiModels } from '../../shared/api-accounts.ts';
-import { MAIN_ACCOUNT, type AccountInfo } from '../../shared/protocol.ts';
+import { accountMoved, MAIN_ACCOUNT, type AccountInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { formatDollars, liveQuota } from '../lib/format.ts';
 import { useSessions } from '../state/sessions.ts';
@@ -117,7 +117,7 @@ export function AccountMenu({ value, onChange, compact = false, field = false, i
               <AccountBadge account={account} />
               <span className="cp-account__text">
                 <span className="cp-account__title">{accountName(account)}</span>
-                <span className="cp-account__meta">{account.api ? [accountName(account) !== words.providers[account.api.provider] && words.providers[account.api.provider], spentText(account)].filter(Boolean).join(' · ') : account.loggedIn ? [account.plan, account.email].filter(Boolean).join(' · ') : words.signedOut}</span>
+                <span className="cp-account__meta">{accountMoved(account) ? words.movedShort : account.api ? [accountName(account) !== words.providers[account.api.provider] && words.providers[account.api.provider], spentText(account)].filter(Boolean).join(' · ') : account.loggedIn ? [account.plan, account.email].filter(Boolean).join(' · ') : words.signedOut}</span>
               </span>
               {account.quota && <Ring name="five_hour" utilization={liveQuota(account.quota, Date.now()).fiveHour} />}
             </button>
@@ -194,6 +194,12 @@ export function AccountsPanel() {
                 ? <button type="button" className="cp-button" data-size="small" data-variant="danger" onClick={() => { setRemoving(null); store().removeAccount(account.id); }}>{words.confirmRemove}</button>
                 : <button type="button" className="cp-icon-button" aria-label={`${words.remove} ${accountName(account)}`} title={words.remove} disabled={!!account.busy} onClick={() => setRemoving(account.id)}><RemoveIcon /></button>)}
             </div>
+            {accountMoved(account) && (
+              <div className="cp-accounts__moved" role="alert">
+                <span>{words.moved(account.pinnedEmail ?? '', account.email ?? '')}</span>
+                <button type="button" className="cp-button" data-size="small" onClick={() => store().confirmAccount(account.id)}>{words.confirmMoved}</button>
+              </div>
+            )}
           </div>
         ))}
         <button type="button" className="cp-accounts__add" onClick={() => setDialog({})}><PlusIcon />{words.add}</button>

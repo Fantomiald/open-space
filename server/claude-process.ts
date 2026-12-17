@@ -91,7 +91,7 @@ export function parseAccount(status: unknown): ClaudeAccount | null {
   // how it reaches Claude: the sign-in (claude.ai, an API key…), or the cloud it goes through when not Anthropic's own
   const provider = asString(status.apiProvider);
   const via = provider && provider !== 'firstParty' ? provider : asString(status.authMethod);
-  return { loggedIn: true, email: asString(status.email), org: asString(status.orgName), plan: asString(status.subscriptionType), ...(via ? { via } : {}) };
+  return { loggedIn: true, email: asString(status.email), org: asString(status.orgName), orgId: asString(status.orgId), plan: asString(status.subscriptionType), ...(via ? { via } : {}) };
 }
 
 /** Finds the `claude` executable without going through terminal aliases. Relative PATH entries are ignored. */

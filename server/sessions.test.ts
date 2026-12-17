@@ -2612,6 +2612,17 @@ describe('the Claude accounts', () => {
     assert.ok(find(fresh.id));
     await manager.shutdown();
   });
+  it('starts nothing on it, and is never the one a session falls back on', async () => {
+    const moved: SessionManagerDeps['accounts'] = { ...accounts()!, moved: (id) => (id === 'taf' ? { was: 'me@example.com', now: 'work@example.com' } : undefined) };
+    const { manager, processes } = setup({}, undefined, undefined, undefined, undefined, { accounts: moved });
+    await manager.init();
+    const failed = await manager.create({ cwd: projectA(), text: 'go', account: 'taf' }).then(() => null, (error: unknown) => error);
+    assert.equal(processes.length, 0, 'no process on the moved account');
+    assert.ok(failed === null || failed instanceof Error);
+    await manager.create({ cwd: projectA(), text: 'go' });
+    assert.equal(processes.length, 1, 'the other accounts still start');
+    await manager.shutdown();
+  });
 });
 
 describe('workers (Codex, Gemini) a session delegated to', () => {

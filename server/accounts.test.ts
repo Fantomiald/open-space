@@ -100,6 +100,26 @@ describe('Accounts', () => {
   });
 });
 
+describe('the email each account was first seen with', () => {
+  it('keeps it until the user confirms another, and forgets it with the account', async () => {
+    const home = fakeHome();
+    const dataDir = path.join(base, 'data-emails');
+    const accounts = new Accounts({ dataDir, env: {}, home });
+    await accounts.load();
+    await accounts.add('Perso');
+    await accounts.pin('', 'work@example.com');
+    await accounts.pin('perso', 'me@example.com');
+    await accounts.pin('gone', 'x@example.com');
+    const again = new Accounts({ dataDir, env: {}, home });
+    await again.load();
+    assert.equal(again.pinnedEmail(''), 'work@example.com');
+    assert.equal(again.pinnedEmail('perso'), 'me@example.com');
+    assert.equal(again.pinnedEmail('gone'), undefined);
+    await again.remove('perso');
+    assert.equal(again.pinnedEmail('perso'), undefined);
+  });
+});
+
 describe('renaming', () => {
   it('renames the main account and an added one, and keeps the names', async () => {
     const home = fakeHome();

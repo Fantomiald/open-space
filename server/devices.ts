@@ -68,6 +68,14 @@ export function parseLinkInput(raw: unknown): LinkInput | null {
   return { id, code, nonce, name, publicKey };
 }
 
+/** POST /link/tailscale: the name and key of a device of the computer's own Tailscale account. */
+export function parseTrustedInput(raw: unknown): { name: string; publicKey: DeviceKey } | null {
+  if (!isJson(raw) || Object.keys(raw).length !== 2) return null;
+  const name = deviceName(raw.name);
+  const publicKey = parseDeviceKey(raw.publicKey);
+  return name && publicKey ? { name, publicKey } : null;
+}
+
 /** POST /link/claim: the request the phone made, and the offer's code again. */
 export function parseClaimInput(raw: unknown): { requestId: string; code: string } | null {
   if (!isJson(raw) || Object.keys(raw).length !== 2) return null;
@@ -211,6 +219,18 @@ export class Devices {
     const token = newSecret();
     const at = this.now();
     const device: Device = { id: newId(), name: request.name, via, tokenHash: digest(token).toString('hex'), publicKey: request.publicKey, createdAt: at, lastSeenAt: at, lastAddress: '', scope: 'mobile' };
+    this.devices.push(device);
+    this.save();
+    return { kind: 'linked', cookie: `${device.id}.${token}`, device };
+  }
+
+  /** A device of the computer's own Tailscale account, linked without an offer (Preferences.tailscaleTrust). */
+  linkTrusted(name: string, publicKey: DeviceKey, via: DeviceVia): ClaimOutcome {
+    this.forgetIdle();
+    if (this.devices.length >= MAX_DEVICES) return { kind: 'full' };
+    const token = newSecret();
+    const at = this.now();
+    const device: Device = { id: newId(), name, via, tokenHash: digest(token).toString('hex'), publicKey, createdAt: at, lastSeenAt: at, lastAddress: '', scope: 'mobile' };
     this.devices.push(device);
     this.save();
     return { kind: 'linked', cookie: `${device.id}.${token}`, device };

@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SessionInfo } from '../../shared/protocol.ts';
-import { MAX_TAG, MAX_TAGS, parseTags, withoutTag } from '../../shared/tags.ts';
+import { MAX_TAG, MAX_TAGS, parseTags } from '../../shared/tags.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { drivesBrowser } from '../state/browser.ts';
@@ -28,7 +28,7 @@ import { SessionTabs } from './SessionTabs.tsx';
 import { TeamBar } from './TeamBar.tsx';
 import { RunFlowView, TeamSalon } from './TeamSalon.tsx';
 import { useRoomy, useSplitShare } from './useRoomy.ts';
-import { BranchIcon, CloseIcon, CodeIcon, DuplicateIcon, FolderIcon, FolderOpenIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PencilIcon, PlanIcon, PhoneIcon, PlusIcon, PopOutIcon, PowerIcon, RestIcon, SearchIcon, TagIcon, TerminalIcon } from './Icons.tsx';
+import { BranchIcon, CloseIcon, CodeIcon, DuplicateIcon, FolderIcon, FolderOpenIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PencilIcon, PlanIcon, PhoneIcon, PopOutIcon, PowerIcon, RestIcon, SearchIcon, TagIcon, TerminalIcon } from './Icons.tsx';
 import { PullRequestPill } from './PullRequestBadge.tsx';
 import { OutControls } from './OutControls.tsx';
 import { Modal } from './Modal.tsx';
@@ -47,6 +47,7 @@ import { useCan } from './useCan.ts';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
 import { sessionTagHues } from '../design/tag-colors.ts';
+import { TagEditor } from './TagEditor.tsx';
 
 const NO_EVENTS: never[] = [];
 
@@ -192,7 +193,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const folder = session ? projectOf(session) : '';
   const projectChip = !project && projects.length > 1 && folder !== usual ? projects.find((each) => each.folder === folder)?.name : undefined;
   // the name; all the tags at once (the head's single pill, in a small window); or one tag (`tag`: null for a new one)
-  const [editing, setEditing] = useState<'name' | 'tags' | { tag: string | null } | null>(null);
+  const [editing, setEditing] = useState<'name' | 'tags' | null>(null);
   const [switchingOff, setSwitchingOff] = useState(false);
   const [restAsked, setRestAsked] = useState(false);
   const secretsOpen = useSessions((s) => (s.secretsOpen?.sessionId === session.id ? s.secretsOpen : null));
@@ -214,30 +215,24 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
    * The name, all the tags (separated by commas), or one tag, edited in place: Enter saves, Escape or leaving the field
    * cancels. One tag left empty is taken off; a new one joins the others.
    */
-  const field = (kind: 'name' | 'tags' | 'tag', tag: string | null = null) => (
+  const field = (kind: 'name' | 'tags') => (
     <form className="cp-detail__edit" data-kind={kind} onSubmit={(e) => {
       e.preventDefault();
       const value = String(new FormData(e.currentTarget).get('value') ?? '').trim();
       if (kind === 'name' && value) send({ t: 'rename', sessionId: session.id, name: value });
       if (kind === 'tags') setTags(parseTags(value));
-      if (kind === 'tag') {
-        const typed = parseTags(value);
-        setTags(tag === null ? parseTags([...tags, ...typed].join(',')) : tags.flatMap((each) => (each === tag ? typed : [each])));
-      }
       setEditing(null);
     }}>
       <label className="cp-sr-only" htmlFor={`${kind}-field`}>{kind === 'name' ? t.session.detail.newName : t.session.detail.tag}</label>
       <input
         id={`${kind}-field`} name="value" autoFocus
-        defaultValue={kind === 'name' ? session.name : kind === 'tags' ? (tags.length ? `${tags.join(', ')}, ` : '') : (tag ?? '')}
-        maxLength={kind === 'name' ? 40 : kind === 'tag' ? MAX_TAG : (MAX_TAG + 2) * MAX_TAGS}
-        size={kind === 'tag' ? Math.max(6, (tag ?? '').length + 2) : undefined}
-        placeholder={kind === 'name' ? undefined : kind === 'tag' && tag === null ? t.session.detail.newTag : t.session.detail.tagPlaceholder}
+        defaultValue={kind === 'name' ? session.name : tags.length ? `${tags.join(', ')}, ` : ''}
+        maxLength={kind === 'name' ? 40 : (MAX_TAG + 2) * MAX_TAGS}
+        placeholder={kind === 'name' ? undefined : t.session.detail.tagPlaceholder}
         onBlur={() => setEditing(null)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setEditing(null); } }}
       />
     </form>
   );
-  const editedTag = editing !== null && typeof editing === 'object' ? editing.tag : undefined;
 
   const planLabel = t.session.detail.plan(feed.plan.filter((item) => item.status === 'completed').length, feed.plan.length);
   const bottom = (
@@ -294,19 +289,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
           </div>
         </div>
         <div className="cp-detail__line">
-          {editing === 'tags' ? field('tags') : (
-            <>
-              {tags.map((tag, index) => (editedTag === tag ? <span key={tag}>{field('tag', tag)}</span> : (
-                <span key={tag} className="cp-tag" data-hue={hues[index]} data-removable="true">
-                  <button type="button" className="cp-tag__text" title={t.session.detail.changeTag} onClick={() => setEditing({ tag })}><TagIcon />{tag}</button>
-                  <button type="button" className="cp-tag__remove" aria-label={t.session.detail.removeTag(tag)} title={t.session.detail.removeTag(tag)} onClick={() => setTags(withoutTag(tags, tag))}><CloseIcon /></button>
-                </span>
-              )))}
-              {tags.length < MAX_TAGS && (editedTag === null ? field('tag') : (
-                <button type="button" className="cp-tag" data-empty="true" title={t.session.detail.addTag} onClick={() => setEditing({ tag: null })}>{tags.length ? <PlusIcon /> : <TagIcon />}{tags.length ? t.session.detail.tagShort : t.session.detail.addTag}</button>
-              ))}
-            </>
-          )}
+          {editing === 'tags' ? field('tags') : <TagEditor tags={tags} onChange={setTags} id={session.id} />}
           {session.worktree && (
             <button type="button" className="cp-branch-pill" title={t.branches.pill(session.worktree.branch, session.worktree.base)} onClick={() => openBranches(session.worktree?.home ?? session.cwd)}>
               <BranchIcon /><span className="cp-branch-pill__name">{session.worktree.branch}</span>

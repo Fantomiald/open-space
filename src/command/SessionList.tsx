@@ -430,6 +430,8 @@ function TeamEntry({ front, slim, elapsed, selectedId, openIds, onOpen }: {
   const own = all.filter((session) => session.state !== 'closed');
   const lead = run?.leadSessionId ? sessions[run.leadSessionId] : undefined;
   const target = lead && lead.state !== 'closed' ? lead : front;
+  const tags = run?.tags ?? [];
+  const pullRequests = [...new Map(all.flatMap((session) => session.pullRequests ?? []).map((pull) => [pull.url, pull])).values()];
   const ready = run && !run.ended ? run.members.filter((member) => member.step === 'ready') : [];
   const spoken = [...(run?.feed ?? [])].reverse().find((post) => post.text && (post.kind === 'say' || post.kind === 'message' || post.kind === 'user'));
   const last = ready.length ? words.list.waitsForYou(ready.map((member) => nameOf(member.memberId)).join(', '))
@@ -448,6 +450,8 @@ function TeamEntry({ front, slim, elapsed, selectedId, openIds, onOpen }: {
       <span className="cp-list__text">
         <span className="cp-list__line">
           <span className="cp-list__name">{name}</span>
+          {tags.length ? <FitTags tags={tags} className="cp-list__tags" chipClass="cp-list__tag" /> : null}
+          <PullRequestMark pullRequests={pullRequests} />
           <span className="cp-list__time">{formatAge(elapsed)}</span>
         </span>
         <span className="cp-list__line" title={last}>

@@ -43,7 +43,7 @@ import { deviceMay, deviceScope, forDevice } from './device-scope.ts';
 import { deniable, parsePushSubscription, PushSender, readOrCreateVapidKeys, type VapidKeys } from './push.ts';
 import { isJson } from './json.ts';
 import { MAX_DEVICES, type DeviceVia } from '../shared/devices.ts';
-import { bridgeServed, findTailscale, readTailscaleName, serveBridge, serveMods, stopServing } from './tailscale.ts';
+import { bridgeServed, findTailscale, readTailscale, serveBridge, serveMods, stopServing } from './tailscale.ts';
 import { listProjectDirectories, resolveAllowedDirectory, resolveInside, suggestRoots } from './paths.ts';
 import { changeFiles, fileAt, listFolder, readSessionFile, revealFile, writeSessionFile } from './files.ts';
 import { pathFinder } from './file-mentions.ts';
@@ -322,11 +322,29 @@ function runAccount(own: string): { account?: string } {
   const id = chosen === 'main' ? MAIN_ACCOUNT : chosen;
   return chosen && accounts.has(id) ? { account: id } : {};
 }
+const foundEmail = (id: string) => {
+  const state = id ? accountStates.get(id) : account;
+  return state?.loggedIn ? state.email || undefined : undefined;
+};
+/** Signed in now as another email than the one it was first seen with: nothing starts on it until the user confirms. */
+function movedAccount(id: string): { was: string; now: string } | undefined {
+  const now = foundEmail(id);
+  const was = accounts.pinnedEmail(id);
+  return now && was && now.toLowerCase() !== was.toLowerCase() ? { was, now } : undefined;
+}
+async function pinFirstEmail(id: string) {
+  const email = foundEmail(id);
+  if (email && !accounts.pinnedEmail(id)) await accounts.pin(id, email);
+}
+const pinned = (id: string) => {
+  const email = accounts.pinnedEmail(id);
+  return email ? { pinnedEmail: email } : {};
+};
 const accountsList = (): AccountInfo[] => [
-  { ...(account ?? { loggedIn: false }), id: MAIN_ACCOUNT, name: accounts.mainName(), quota: sessions.quotaOf(MAIN_ACCOUNT) },
+  { ...(account ?? { loggedIn: false }), id: MAIN_ACCOUNT, name: accounts.mainName(), quota: sessions.quotaOf(MAIN_ACCOUNT), ...pinned(MAIN_ACCOUNT) },
   ...accounts.list().map((each) => (each.api
     ? { loggedIn: !!accountKey(each.id), id: each.id, name: each.name, quota: null, api: each.api, spent: accounts.spentOf(each.id, Date.now()) }
-    : { ...(accountStates.get(each.id) ?? { loggedIn: false }), id: each.id, name: each.name, quota: sessions.quotaOf(each.id) })),
+    : { ...(accountStates.get(each.id) ?? { loggedIn: false }), id: each.id, name: each.name, quota: sessions.quotaOf(each.id), ...pinned(each.id) })),
 ];
 const broadcastAccounts = () => broadcast({ t: 'accounts', accounts: accountsList() });
 const accountEnv = (id: string) => ({ ...buildClaudeEnvironment(process.env, config.passthrough), ...accounts.env(id) });
@@ -336,6 +354,7 @@ async function checkAccounts() {
   await Promise.all(accounts.list().map(async ({ id, api }) => {
     if (api || accountStates.get(id)?.busy) return;
     accountStates.set(id, await readAccount(claude.path, accountEnv(id)) ?? { loggedIn: false });
+    await pinFirstEmail(id);
   }));
   broadcastAccounts();
 }
@@ -351,6 +370,7 @@ async function signAccount(id: string, action: 'login' | 'logout') {
     failed = error instanceof Error ? error.message : String(error);
   }
   accountStates.set(id, { ...(await readAccount(claude.path, accountEnv(id)) ?? { loggedIn: false }), ...(failed ? { failed } : {}) });
+  await pinFirstEmail(id);
   broadcastAccounts();
 }
 /** the integrated terminal's shells (server/terminal.ts): the environment Claude Code gets, so no key of the shell that started the bridge */
@@ -361,8 +381,9 @@ let teamsLater: Teams | undefined;
 const sessions = new SessionManager({
   config,
   accounts: {
-    env: (id) => accounts.env(id), has: (id) => accounts.has(id), nameOf: (id) => accountName(id) || account?.email || 'main',
-    ids: () => accounts.list().map((each) => each.id), signedIn: (id) => (id ? accountStates.get(id)?.loggedIn : account?.loggedIn) === true,
+    env: (id) => accounts.env(id), has: (id) => accounts.has(id), nameOf: (id) => (id ? accountName(id) : accounts.mainName()) || account?.email || 'main',
+    ids: () => accounts.list().map((each) => each.id), signedIn: (id) => (id ? accountStates.get(id)?.loggedIn : account?.loggedIn) === true && !movedAccount(id),
+    moved: movedAccount,
     onKey: (id) => !!accounts.apiOf(id), runsClaude: (id) => runsClaude(accounts.apiOf(id)), overBudget: (id) => accounts.overBudget(id, Date.now()),
     spend: (id, dollars) => { if (accounts.apiOf(id)) void accounts.spend(id, dollars, Date.now()).then(broadcastAccounts); },
   },
@@ -395,6 +416,7 @@ const sessions = new SessionManager({
   // ...and before its worktree is removed, once that is safe: a shell standing in the folder would keep Windows from removing it
   beforeWorktreeRemoval: (sessionId) => terminals.closeSession(sessionId),
   log,
+  onFiles: (sessionId, caption, files) => { void teams.filesSent(sessionId, caption, files); },
   onAttention: (kind, session) => {
     if (settings.notifications && ![...presence.values()].some((page) => page.active)) notify(session, kind, log);
     pushAttention(kind, session);
@@ -595,7 +617,7 @@ const triggers = new Triggers({
   log,
 });
 
-const TEAM_TOOLS = ['pipeline_status', 'pipeline_say', 'start_pipeline_agent', 'pipeline_send_back'].map((tool) => `mcp__${MCP_SERVER}__${tool}`);
+const TEAM_TOOLS = ['pipeline_status', 'pipeline_say', 'start_pipeline_agent', 'pipeline_send_back', 'pipeline_tag'].map((tool) => `mcp__${MCP_SERVER}__${tool}`);
 /** The teams (server/teams.ts): their lead and agents are sessions started by startSession, tagged with their team's run. */
 const teams = new Teams({
   file: path.join(config.dataDir, 'teams.json'),
@@ -621,6 +643,7 @@ const teams = new Teams({
   interrupt: (sessionId) => sessions.interrupt(sessionId),
   allowedFolder: (cwd) => resolveAllowedDirectory(cwd, config.roots),
   user: () => crew.selfName ?? '',
+  news: () => settings.preferences.pipelineNews,
   onChange: () => broadcast(teamsMessage()),
   agent: (id) => agents.get(id),
   release: (sessionId) => sessions.release(sessionId),
@@ -665,6 +688,7 @@ keyStores.externalKey = externalKey;
 let hooksPort: number | null = null;
 /** this computer's Tailscale name the bridge is served under, for the phone (applyPhoneAccess); null while that access is off */
 let phoneName: string | null = null;
+let phoneOwner: string | null = null;
 /** what applyPhoneAccess last saw of Tailscale: its CLI, this computer's name on the tailnet, what `tailscale serve` answered */
 const tailscale: TailscaleSeen = { checked: false, installed: false, name: null, serve: null };
 /** when the phone's address was last served again after another program took it (serveAgain) */
@@ -951,9 +975,10 @@ const mcpApi: OpenSpaceApi = {
   teamOf: (sessionId) => teams.runOf(sessionId),
   teamStatus: (runId) => teams.status(runId),
   startTeammate: (runId, memberId) => teams.startNow(runId, memberId),
-  teamSay: (sessionId, text) => teams.say(sessionId, text),
+  teamSay: (sessionId, text, news) => teams.say(sessionId, text, news),
   teamSendBack: (runId, memberId, note, from) => teams.sendBack(runId, memberId, note, from),
   teamVerdict: (sessionId, ok, reason) => teams.verdict(sessionId, ok, reason),
+  tagTeamRun: (runId, tags) => teams.setTags(runId, tags),
 };
 
 
@@ -979,6 +1004,7 @@ async function checkAccount(after?: { failed?: string }) {
   const next = found ?? account ?? { loggedIn: false };
   const changed = JSON.stringify(next) !== JSON.stringify(account);
   account = next;
+  await pinFirstEmail(MAIN_ACCOUNT);
   if (changed || after) broadcast({ t: 'claudeAccount', account: after?.failed ? { ...next, failed: after.failed } : next });
   if (changed) broadcastAccounts();
 }
@@ -1051,6 +1077,12 @@ const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: D
         broadcast({ t: 'toast', kind: 'error', text: st.devices.twice }, 'master');
       }
       if (outcome.kind === 'requested' || outcome.kind === 'cancelled') pairingChanged();
+      return outcome;
+    },
+    trusted: (login) => settings.preferences.tailscaleTrust && phoneOwner !== null && login.trim().toLowerCase() === phoneOwner,
+    linkTrusted: (name, publicKey, via) => {
+      const outcome = devices.linkTrusted(name, publicKey, via);
+      if (outcome.kind === 'linked') { deviceNews(st.devices.linked(outcome.device.name)); pairingChanged(); }
       return outcome;
     },
     claim: (requestId, code, via) => {
@@ -1359,6 +1391,13 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       break;
     }
     case 'accountLogin': if (message.id && accounts.has(message.id)) await signAccount(message.id, 'login'); break;
+    case 'confirmAccount': {
+      const email = foundEmail(message.id);
+      if (!accounts.has(message.id) || !email) break;
+      await accounts.pin(message.id, email);
+      broadcastAccounts();
+      break;
+    }
     case 'removeAccount': {
       if (!message.id || !accounts.has(message.id)) break;
       await signAccount(message.id, 'logout');
@@ -1505,6 +1544,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       await dropClosedFromSections();
       break;
     case 'renameTeamRun': await teams.rename(message.runId, message.name); break;
+    case 'tagTeamRun': await teams.setTags(message.runId, message.tags); break;
     case 'teamSecrets': {
       const ids = teams.sessionsOfRun(message.runId);
       if (!ids.length) break;
@@ -1650,7 +1690,9 @@ function applyPhoneAccess(): Promise<void> {
   phoneChange = phoneChange.then(async () => {
     const enabled = settings.preferences.phoneAccess;
     const cli = enabled ? findTailscale() : null;
-    const wanted = cli ? await readTailscaleName(cli) : null;
+    const read = cli ? await readTailscale(cli) : { name: null, owner: null };
+    const wanted = read.name;
+    phoneOwner = read.owner;
     const before = JSON.stringify(tailscale);
     tailscale.installed = !!cli;
     tailscale.name = wanted;

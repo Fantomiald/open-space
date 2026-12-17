@@ -290,6 +290,8 @@ export const session = {
     onClaude: 'Ouvrir sur claude.ai, dans ton navigateur',
     account: 'Compte claude.ai utilisé',
     signedOut: (name: string) => `Connecte « ${name} » à claude.ai une fois ici, la connexion reste.`,
+    otherAccount: (name: string, email: string) => `Cette page est connectée à claude.ai avec un autre compte que « ${name} »${email ? ` (${email})` : ''}: elle reste cachée.`,
+    signOut: 'Se déconnecter de claude.ai ici',
     denied: 'Aucun de tes comptes connectés n’a accès à cette page.',
     empty: 'Les pages que la session publie sur claude.ai s’affichent ici. Tu peux aussi coller le lien d’une page qu’on t’a partagée.',
     noCopy: 'Open Space n’a pas de copie de cette page. Elle s’affiche en direct dans l’app Mac.',

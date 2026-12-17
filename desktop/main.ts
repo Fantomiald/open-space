@@ -545,6 +545,12 @@ async function start() {
       return result.canceled ? null : result.filePaths[0] ?? null;
     } finally { pickingFolder = false; }
   });
+  ipcMain.handle('open-space:claude-sign-out', async (event, partition: unknown) => {
+    const page = event.senderFrame?.url ?? '';
+    if (event.senderFrame !== event.sender.mainFrame || !page.startsWith(`${address}/`) || page.startsWith(`${address}/attachments/`)) return;
+    if (typeof partition !== 'string' || !CLAUDE_PARTITION.test(partition)) return;
+    await session.fromPartition(partition).clearStorageData();
+  });
   // a window taken out goes back into Open Space's window (its key gives the link, see openLink)
   ipcMain.handle('open-space:out-back', (event) => {
     const found = outOf(event);

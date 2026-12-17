@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { agentCopy, DEFAULT_TEAM, LEAD, parseTeamInput, type TeamInput, type TeamMember, type TeamRun } from '../../shared/teams.ts';
-import { FLOW_START, flowSpots, lastSentence, NODE_SIZE, runViewport, spotsBounds, uprightSpots, linkAfter, memberSpan, outsideEndedRuns, placeMember, runState, withAgent } from './teams.ts';
+import { FLOW_START, flowSpots, lastSentence, NODE_SIZE, runViewport, spotsBounds, uprightSpots, linkAfter, memberSpan, outsideEndedRuns, placeMember, runState, withAgent, addAfter, insertBetween, withPause } from './teams.ts';
 import { blankAgent, copyOfAgent, freeAgentName, variedLook } from './agents.ts';
 import { AGENT_ID } from '../../shared/agents.ts';
 
@@ -138,4 +138,26 @@ test('runViewport keeps a run between 0.85 and 1, centred, from the top when it 
   assert.equal(narrow.y, 64);
   assert.equal(Math.round(narrow.x + (bounds.left + bounds.width / 2) * narrow.zoom), 210);
   assert.equal(runViewport(bounds, { width: 1200, height: 1400 }).zoom, 1);
+});
+
+test('adds an agent after one, inserts one on a link, and sets a pause that keeps its name only while on', () => {
+  const blank = (id: string, after: string[] = []): TeamMember => ({ id, name: id, job: '', command: '', prompt: '', model: '', effort: '', after, afterYou: false });
+  const team: TeamInput = { ...DEFAULT_TEAM, members: [blank('m1'), blank('m2', ['m1'])] };
+  assert.deepEqual(addAfter(team, 'm2', blank('m3')).members.at(-1)!.after, ['m2']);
+  assert.deepEqual(addAfter(team, FLOW_START, blank('m3')).members.at(-1)!.after, []);
+  const between = insertBetween(team, 'm1', 'm2', blank('m3'));
+  assert.deepEqual(between.members.find((each) => each.id === 'm2')!.after, ['m3']);
+  assert.deepEqual(between.members.find((each) => each.id === 'm3')!.after, ['m1']);
+  const pinned = placeMember(team, 'm1', { x: 0, y: 0 });
+  const moved = insertBetween(pinned, 'm1', 'm2', blank('m3'));
+  const at = flowSpots(pinned).get('m2')!;
+  assert.deepEqual(moved.members.find((each) => each.id === 'm3')!.spot, at);
+  assert.ok(moved.members.find((each) => each.id === 'm2')!.spot!.x > at.x);
+  const paused = withPause(team, 'm2', true);
+  assert.equal(paused.members[1].afterYou, true);
+  const named = { ...paused, members: paused.members.map((each) => (each.id === 'm2' ? { ...each, pause: 'Review' } : each)) };
+  assert.equal(parseTeamInput({ ...named, name: 'Team', cwd: '/work', lead: { ...named.lead, name: 'Nora' } }).input?.members[1].pause, 'Review');
+  const off = withPause(named, 'm2', false).members[1];
+  assert.equal(off.afterYou, false);
+  assert.equal(off.pause, undefined);
 });

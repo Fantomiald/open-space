@@ -341,6 +341,8 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'accountLogin':
     case 'removeAccount':
       return typeof raw.id === 'string' && raw.id && ACCOUNT_ID.test(raw.id) ? { t: raw.t, id: raw.id } : null;
+    case 'confirmAccount':
+      return typeof raw.id === 'string' && ACCOUNT_ID.test(raw.id) ? { t: 'confirmAccount', id: raw.id } : null;
     case 'sessionAccount':
       return sessionId && typeof raw.account === 'string' && ACCOUNT_ID.test(raw.account) ? { t: 'sessionAccount', sessionId, account: raw.account } : null;
     case 'duplicate': return sessionId ? { t: 'duplicate', sessionId } : null;
@@ -489,6 +491,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return { t: 'teamSay', runId: raw.runId, text: raw.text.slice(0, MAX_TEAM_TASK), ...(images ? { images } : {}), ...(files ? { files } : {}) };
     }
     case 'forgetTeamRun': return typeof raw.runId === 'string' && TEAM_ID.test(raw.runId) ? { t: 'forgetTeamRun', runId: raw.runId } : null;
+    case 'tagTeamRun': return typeof raw.runId === 'string' && TEAM_ID.test(raw.runId) && Array.isArray(raw.tags) ? { t: 'tagTeamRun', runId: raw.runId, tags: storedTags({ tags: raw.tags }) } : null;
     case 'renameTeamRun': {
       const name = boundedString(raw.name, 60);
       return typeof raw.runId === 'string' && TEAM_ID.test(raw.runId) && name?.trim() ? { t: 'renameTeamRun', runId: raw.runId, name: name.trim() } : null;

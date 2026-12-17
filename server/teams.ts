@@ -6,7 +6,8 @@ import { randomBytes } from 'node:crypto';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { isLanguage, type Language } from '../shared/i18n.ts';
 import { parseLook } from '../shared/look.ts';
-import { isPermissionMode, type ImageUpload, type SessionInfo } from '../shared/protocol.ts';
+import { storedTags } from '../shared/tags.ts';
+import { isPermissionMode, type ImageUpload, type SentFile, type SessionInfo } from '../shared/protocol.ts';
 import {
   agentCopy, canRelaunch, canSendBack, effortOf, heldByKo, isRecord, koPolicyOf, KEPT_ENDED_POSTS, KEPT_POSTS, KEPT_TEAM_RUNS, LEAD, MAX_CHATTER, MAX_POST, MAX_TEAMS, MAX_VERDICT, MEMBER_ENDS, MEMBER_STEPS, MODEL_NAME, nextSteps,
   parseTeamInput, POST_KINDS, STUCK_STEPS, TEAM_ID, taggedNames,
@@ -49,6 +50,15 @@ export interface StartAsked {
   restrict?: TriggerRestrict;
 }
 
+const MAX_POST_FILES = 10;
+const STORED_FILE = /^[0-9a-f]{64}\.[a-z0-9]{1,8}$/;
+
+function sentFileOf(raw: unknown): SentFile[] {
+  if (!isJson(raw) || typeof raw.title !== 'string' || typeof raw.size !== 'number' || typeof raw.image !== 'boolean') return [];
+  const stored = typeof raw.stored === 'string' && STORED_FILE.test(raw.stored) ? raw.stored : null;
+  return [{ title: raw.title.slice(0, 200), stored, image: raw.image, size: raw.size, ...(raw.page === true ? { page: true as const } : {}), ...(raw.video === true ? { video: true as const } : {}) }];
+}
+
 export interface TeamsOptions {
   file: string;
   start: (asked: StartAsked) => Promise<SessionInfo>;
@@ -59,6 +69,7 @@ export interface TeamsOptions {
   interrupt?: (sessionId: string) => void;
   allowedFolder: (cwd: string) => string | null;
   user: () => string;
+  news?: () => boolean;
   onChange: () => void;
   onReady?: (run: TeamRun, memberId: string, name: string) => void;
   onKo?: (run: TeamRun, name: string, reason: string, halted: boolean) => void;
@@ -165,15 +176,16 @@ function parseStored(raw: unknown): TeamsState {
       const kind = POST_KINDS.find((known) => known === post.kind);
       if (!kind) return [];
       const members = asArray(post.members).filter((each): each is string => typeof each === 'string');
+      const files = asArray(post.files).flatMap(sentFileOf).slice(0, MAX_POST_FILES);
       return [{
         id: asNumber(post.id), at: asNumber(post.at), kind, ...(asString(post.from) ? { from: asString(post.from) } : {}),
-        ...(asString(post.text) ? { text: asString(post.text).slice(0, MAX_POST) } : {}), ...(members.length ? { members } : {}),
+        ...(asString(post.text) ? { text: asString(post.text).slice(0, MAX_POST) } : {}), ...(members.length ? { members } : {}), ...(files.length ? { files } : {}),
       }];
     }).slice(ended ? -KEPT_ENDED_POSTS : -KEPT_POSTS);
     const crew = parseCrew(entry.crew);
     return [{
       id: asString(entry.id), teamId: asString(entry.teamId), teamName: asString(entry.teamName).slice(0, 60), ...(asString(entry.leadName) ? { leadName: asString(entry.leadName).slice(0, 40) } : {}), at: asNumber(entry.at), task: asString(entry.task),
-      members, ...(feed.length ? { feed } : {}), ...(asArray(entry.replyDue).length ? { replyDue: asArray(entry.replyDue).filter((each): each is string => typeof each === 'string') } : {}), ...(asArray(entry.spoke).length ? { spoke: asArray(entry.spoke).filter((each): each is string => typeof each === 'string') } : {}), ...(lead ? { leadSessionId: lead } : {}), ...(typeof entry.account === 'string' ? { account: entry.account } : {}), ...(asString(entry.error) ? { error: asString(entry.error).slice(0, 300) } : {}), ...(ended ? { ended: true } : {}), ...(entry.reopened === true ? { reopened: true } : {}), ...(entry.auto === true && !ended ? { auto: true } : {}), ...(entry.halted === true && !ended ? { halted: true } : {}), ...(asArray(entry.cut).length && !ended ? { cut: asArray(entry.cut).filter((each): each is string => typeof each === 'string') } : {}), ...(crew ? { crew } : {}), ...(asNumber(entry.chatter) ? { chatter: Math.max(0, Math.floor(asNumber(entry.chatter)!)) } : {}),
+      members, ...(feed.length ? { feed } : {}), ...(asArray(entry.replyDue).length ? { replyDue: asArray(entry.replyDue).filter((each): each is string => typeof each === 'string') } : {}), ...(asArray(entry.spoke).length ? { spoke: asArray(entry.spoke).filter((each): each is string => typeof each === 'string') } : {}), ...(lead ? { leadSessionId: lead } : {}), ...(typeof entry.account === 'string' ? { account: entry.account } : {}), ...(asString(entry.error) ? { error: asString(entry.error).slice(0, 300) } : {}), ...(ended ? { ended: true } : {}), ...(entry.reopened === true ? { reopened: true } : {}), ...(entry.auto === true && !ended ? { auto: true } : {}), ...(entry.halted === true && !ended ? { halted: true } : {}), ...(asArray(entry.cut).length && !ended ? { cut: asArray(entry.cut).filter((each): each is string => typeof each === 'string') } : {}), ...(crew ? { crew } : {}), ...(asNumber(entry.chatter) ? { chatter: Math.max(0, Math.floor(asNumber(entry.chatter)!)) } : {}), ...(storedTags({ tags: entry.tags }).length ? { tags: storedTags({ tags: entry.tags }) } : {}),
     }];
   });
   return { teams, runs: pruned(runs) };
@@ -518,6 +530,22 @@ export class Teams {
     await this.store();
   }
 
+  /** What a member sent the user (its SendUserFile): shown in the room too, under its name, sent to nobody. */
+  async filesSent(sessionId: string, caption: string, files: SentFile[]) {
+    const found = this.runOf(sessionId);
+    if (!found || found.run.ended || !files.length) return;
+    this.post(found.run, { kind: 'message', from: found.member, ...(caption.trim() ? { text: defused(caption.trim()).slice(0, MAX_POST) } : {}), files: files.slice(0, MAX_POST_FILES) });
+    await this.store();
+  }
+
+  async setTags(runId: string, tags: string[]) {
+    const run = this.run(runId);
+    if (!run) return;
+    const kept = storedTags({ tags });
+    if (kept.length) run.tags = kept; else delete run.tags;
+    await this.store();
+  }
+
   async forget(runId: string): Promise<string[]> {
     const run = this.run(runId);
     if (!run) return [];
@@ -580,7 +608,8 @@ export class Teams {
     if (replying) run.replyDue = run.replyDue!.filter((each) => each !== found.member);
     const spoke = run.spoke?.includes(found.member) ?? false;
     if (spoke) run.spoke = run.spoke!.filter((each) => each !== found.member);
-    if (how === 'done' && said && replying && !spoke) this.post(run, { kind: 'say', from: found.member, text: said });
+    const answered = how === 'done' && !!said && replying && !spoke;
+    if (answered) this.post(run, { kind: 'say', from: found.member, text: said });
     const member = run.members.find((each) => each.memberId === found.member);
     if (found.member === LEAD || !member) { await this.store(); return; }
     const name = plan ? this.nameOf(plan, member.memberId) : member.name ?? member.memberId;
@@ -629,8 +658,13 @@ export class Teams {
     const ko = member.verdict === 'ko';
     const policy = koPolicyOf(plan?.members.find((each) => each.id === member.memberId)?.onKo);
     const reason = member.reason ?? '';
+    const reworking = run.members.some((each) => each.returnTo === member.memberId);
+    const last = run.feed?.findLast((post) => post.kind === 'say' || post.kind === 'message' || post.kind === 'user');
+    const justSaid = spoke && last?.kind === 'message' && last.from === member.memberId;
+    const report = !!said && !answered && !reworking && !justSaid;
+    if (report) this.post(run, { kind: 'say', from: member.memberId, text: said });
     if (ko) this.post(run, { kind: 'ko', from: member.memberId, ...(reason ? { text: reason } : {}) });
-    else if (!spoke && !replying) this.post(run, { kind: 'done', members: [member.memberId] });
+    else if (!report && !reworking && !spoke && !replying) this.post(run, { kind: 'done', members: [member.memberId] });
     member.step = 'done';
     delete member.blocked;
     delete member.error;
@@ -681,11 +715,16 @@ export class Teams {
    * A team session speaks in the team's room (pipeline_say), as in a chat: those it tags with @Name get it (an agent not
    * started yet, when it starts); with no tag, an agent's words go to the lead.
    */
-  async say(fromSession: string, text: string): Promise<{ ok: true; to: string[]; paused?: true; halted?: true } | { error: 'notInTeam' | 'ended' }> {
+  async say(fromSession: string, text: string, news = false): Promise<{ ok: true; to: string[]; paused?: true; halted?: true } | { error: 'notInTeam' | 'ended' }> {
     const found = this.runOf(fromSession);
     const plan = found && this.planOf(found.run);
     if (!found || !plan) return { error: 'notInTeam' };
     if (found.run.ended) return { error: 'ended' };
+    if (news && found.member !== LEAD && !this.tagged(plan, text).length) {
+      this.post(found.run, { kind: 'message', from: found.member, text: defused(unsigned(text.trim(), this.nameOf(plan, found.member))).slice(0, MAX_POST) });
+      await this.store();
+      return { ok: true, to: [], ...(found.run.halted ? { halted: true as const } : {}) };
+    }
     if (found.run.halted) {
       this.post(found.run, { kind: 'message', from: found.member, text: defused(unsigned(text.trim(), this.nameOf(plan, found.member))).slice(0, MAX_POST) });
       await this.store();
@@ -878,7 +917,7 @@ export class Teams {
     });
     const agent = member.agent ? plan.agents[member.agent] : undefined;
     const ways = agent ? { prompt: agent.prompt, skills: agent.skills } : null;
-    const text = words.memberPrompt({ team: plan.name, name: member.name, job: this.jobOf(plan, member), lead: plan.lead.name, user: this.options.user(), brief: member.prompt, roster: this.roster(plan, words), task: run.task, before: [...before, ...inbox], ways });
+    const text = words.memberPrompt({ team: plan.name, name: member.name, job: this.jobOf(plan, member), lead: plan.lead.name, user: this.options.user(), brief: member.prompt, roster: this.roster(plan, words), task: run.task, before: [...before, ...inbox], ways, news: this.options.news?.() ?? true, gate: plan.members.filter((each) => each.afterYou && each.after.includes(member.id)).map((each) => each.name) });
     return member.command ? `/${member.command} ${text}` : text;
   }
 

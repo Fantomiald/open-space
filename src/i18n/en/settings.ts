@@ -283,6 +283,7 @@ export const settings: Dictionary['settings'] = {
       agentNote: { title: 'A note for all your agents', hint: 'Added to the instructions of every new conversation.' },
       remoteByDefault: { title: 'Remote Control by default', hint: 'Each new conversation can be reached from your phone and claude.ai. It keeps its process running, so when active sessions near the limit, the next ones start without it (their button still turns it on).' },
       autoTag: { title: 'Automatic tag', hint: 'A new session gets a tag of one or two words from its first message (Haiku, less than a cent).' },
+      pipelineNews: { title: 'Chatty pipelines', hint: 'The agents of a pipeline tell the group chat what they are tackling and each step, like colleagues. Off, they only speak to hand over (fewer tokens).' },
       autoTagRule: { title: 'Rule for the tag', hint: 'What the tag should be when it applies. Otherwise it still names the subject.', placeholder: 'For a ticket, use its key (PROJ-1576).' },
       codexWorker: { title: 'Codex', hint: 'Ready: your sessions can hand it a task or a review, on your ChatGPT subscription.', missing: 'Not installed: install the Codex CLI and Node.js, then run codex login in a terminal.', signedOut: 'Not signed in: run codex login in a terminal.', usage: (percent: number, window: string, reset: string) => `${percent}% used over ${window}, frees up ${reset}.`, window: (minutes: number) => (minutes >= 1440 ? `${Math.round(minutes / 1440)} days` : `${Math.round(minutes / 60)} h`), plan: (plan: string) => `${plan} plan.` },
       codexModel: { title: 'Codex model', hint: 'The one of tasks handed to Codex, when the session asks for no other.', placeholder: 'Codex’s own' },
@@ -320,6 +321,7 @@ export const settings: Dictionary['settings'] = {
         quick: 'to try it, no account, the address changes on every start',
         closed: 'The webhooks port could not open (already taken?): restart Open Space, or pick another one with OFFICE_HOOKS_PORT.',
       },
+      tailscaleTrust: { title: 'Trust my Tailscale account', hint: 'Your devices signed in to your own Tailscale account come in without a code or QR, the home screen app included. Those of another account shared on your network are still refused. Whoever signs in to your Tailscale account controls your sessions.' },
       phoneAccess: {
         title: 'Phone',
         hint: 'Tailscale and the linked phones are in Settings > Devices.',

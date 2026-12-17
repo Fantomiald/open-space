@@ -10,7 +10,7 @@ import { useNow } from '../lib/useNow.ts';
 import { modeLabel } from '../state/labels.ts';
 import { useSessions } from '../state/sessions.ts';
 import { folderChoices } from '../state/triggers.ts';
-import { liveRunOf, newTeamInput, runState, type RunState } from '../state/teams.ts';
+import { liveCounts, liveRunOf, newTeamInput, runState, type RunState } from '../state/teams.ts';
 import { blankAgent, freeAgentName } from '../state/agents.ts';
 import { useTeamFace } from './SessionFace.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
@@ -154,8 +154,21 @@ function useRunState(run: TeamRun | null): RunState {
 
 function TeamDot({ team }: { team: Team }) {
   const runs = useSessions((s) => s.teams.runs);
-  const status = useRunState(liveRunOf(team.id, runs));
-  return status === 'resting' ? null : <span className="cp-teams__dot" data-state={status} aria-hidden="true" />;
+  const sessions = useSessions((s) => s.sessions);
+  const seen = useSessions((s) => s.seen);
+  const counts = liveCounts(team.id, runs, sessions, seen);
+  return counts.live ? <span className="cp-teams__dot" data-state={counts.asking ? 'asking' : 'working'} aria-hidden="true" /> : null;
+}
+
+function LivePill({ counts }: { counts: Record<'live' | 'asking', number> }) {
+  const words = t.teams;
+  if (!counts.live) return <span className="cp-autoboard__none">{words.noLive}</span>;
+  return (
+    <span className="cp-teams__state" data-state={counts.asking ? 'asking' : 'working'}>
+      {counts.asking ? <span className="cp-teams__dot" data-state="asking" aria-hidden="true" /> : <StartingIcon />}
+      {counts.asking ? words.liveAsking(counts.live, counts.asking) : words.liveRuns(counts.live)}
+    </span>
+  );
 }
 
 function StatePill({ status }: { status: RunState }) {
@@ -223,8 +236,7 @@ function TeamBoard({ shown, onPick, head }: { shown: Shown; onPick: (id: Shown) 
           </div>
           {state.teams.map((team) => {
             const run = last.get(team.id);
-            const live = run && !run.ended ? run : null;
-            const status = runState(live, sessions, seen);
+            const counts = liveCounts(team.id, state.runs, sessions, seen);
             return (
               <div key={team.id} className="cp-autoboard__row" role="row" aria-current={shown === team.id || undefined} onClick={() => onPick(team.id)}>
                 <span className="cp-autoboard__name" role="cell">
@@ -232,12 +244,10 @@ function TeamBoard({ shown, onPick, head }: { shown: Shown; onPick: (id: Shown) 
                   {team.note && <small>{team.note}</small>}
                 </span>
                 <span role="cell"><Heads team={team} /></span>
-                <span role="cell" className="cp-teams__last">{run ? words.ago(run.task.split('\n')[0].slice(0, 40), formatAgo(now - run.at)) : <span className="cp-autoboard__none">{words.never}</span>}</span>
-                <span role="cell"><StatePill status={status} /></span>
+                <span role="cell" className="cp-teams__last">{run ? formatAgo(now - run.at) : <span className="cp-autoboard__none">{words.never}</span>}</span>
+                <span role="cell"><LivePill counts={counts} /></span>
                 <span role="cell" onClick={(e) => e.stopPropagation()}>
-                  {live && status !== 'resting'
-                    ? <HaltButton run={live} iconOnly />
-                    : <button type="button" className="cp-icon-button" aria-label={words.launch} title={words.launchTitle} onClick={() => onPick(team.id)}><PlayIcon /></button>}
+                  <button type="button" className="cp-icon-button" aria-label={words.launch} title={words.launchTitle} onClick={() => onPick(team.id)}><PlayIcon /></button>
                 </span>
               </div>
             );
