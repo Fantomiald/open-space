@@ -13,7 +13,7 @@ import { useSessions } from '../state/sessions.ts';
 import { type Bounds, FLOW_ADD, FLOW_START, fitZoom, RUN_ZOOM, runViewport, START_DROP, spotsBounds, uprightSpots, flowSpots, lastSentence, memberSpan, freeName, linkAfter, newMember, placeMember, withoutMember, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, PAUSE_PREFIX } from '../state/teams.ts';
 import { agentOf, blankAgent, freeAgentName } from '../state/agents.ts';
 import { chibiHead } from '../room/chibi.ts';
-import { AlertIcon, CheckIcon, ClockIcon, CloseIcon, CrewIcon, DuplicateIcon, FailedIcon, HandIcon, LeadIcon, LockIcon, MaximizeIcon, MergeIcon, MinusIcon, NextIcon, PauseIcon, PlayIcon, PlusIcon, RedoIcon, RemoveIcon, SearchIcon, ReadyIcon, StartingIcon, UndoIcon } from './Icons.tsx';
+import { AlertIcon, CheckIcon, ClockIcon, CloseIcon, CrewIcon, DuplicateIcon, FailedIcon, HandIcon, LeadIcon, LockIcon, MaximizeIcon, MergeIcon, MinusIcon, NextIcon, PauseIcon, PlayIcon, PlusIcon, RedoIcon, RemoveIcon, SearchIcon, ReadyIcon, StartingIcon, TurnLeftIcon, UndoIcon } from './Icons.tsx';
 import { useNow } from '../lib/useNow.ts';
 import { formatDuration, since } from '../lib/format.ts';
 import { shortcut } from '../lib/platform.ts';
@@ -147,9 +147,9 @@ export function TeamFlow(props: Flow) {
     const from = member.after.length ? member.after : koStarts(draft.members, member).length ? [] : [FLOW_START];
     const ok = from.map((source) => {
       const id = `${source}>${member.id}`;
-      return { id, source, ...(source === FLOW_START ? {} : { sourceHandle: 'ok' }), target: member.id, type: 'link', selected: picked === id, deletable: manages && source !== FLOW_START, selectable: manages && source !== FLOW_START, animated: stepIn(run, member.id) === 'started', data: { start: source === FLOW_START, ko: !!run && heldByKo(run.crew ?? draft, run.members, member.id).includes(source) } };
+      return { id, source, ...(source === FLOW_START ? {} : { sourceHandle: 'ok' }), target: member.id, type: 'link', selected: picked === id, deletable: manages && source !== FLOW_START, selectable: manages && source !== FLOW_START, animated: stepIn(run, member.id) === 'started', data: { start: source === FLOW_START, ko: !!run && heldByKo(run.crew ?? draft, run.members, member.id).includes(source), gate: gateOnLink(draft.members, member) ? member.id : undefined } };
     });
-    const ko = (member.afterKo ?? []).map((source) => {
+    const ko = (member.afterKo ?? []).filter((source) => !isDownstream(draft.members, member.id, source)).map((source) => {
       const id = `${KO_EDGE}${source}>${member.id}`;
       return { id, source, sourceHandle: 'ko', target: member.id, type: 'link', selected: picked === id, deletable: manages, selectable: manages, data: { route: true } };
     });
@@ -713,7 +713,24 @@ function GrowButton({ from }: { from: string }) {
   );
 }
 
-function Gate({ member, wait, live }: { member: TeamMember; wait: TeamWait; live?: TeamRunMember }) {
+const gateOnLink = (members: readonly TeamMember[], member: TeamMember) => !!member.wait && member.after.length <= 1 && koStarts(members, member).length === 0;
+
+function linkPoint(from: { x: number; y: number; side: Position }, to: { x: number; y: number; side: Position }, at: number) {
+  const reach = (distance: number) => (distance >= 0 ? 0.5 * distance : 0.25 * 25 * Math.sqrt(-distance));
+  const control = (end: typeof from, other: typeof from) => {
+    if (end.side === Position.Right) return { x: end.x + reach(other.x - end.x), y: end.y };
+    if (end.side === Position.Left) return { x: end.x - reach(end.x - other.x), y: end.y };
+    if (end.side === Position.Bottom) return { x: end.x, y: end.y + reach(other.y - end.y) };
+    return { x: end.x, y: end.y - reach(end.y - other.y) };
+  };
+  const one = control(from, to);
+  const two = control(to, from);
+  const rest = 1 - at;
+  const blend = (a: number, b: number, c: number, d: number) => rest ** 3 * a + 3 * rest ** 2 * at * b + 3 * rest * at ** 2 * c + at ** 3 * d;
+  return { x: blend(from.x, one.x, two.x, to.x), y: blend(from.y, one.y, two.y, to.y) };
+}
+
+function Gate({ member, wait, live, linked }: { member: TeamMember; wait: TeamWait; live?: TeamRunMember; linked?: boolean }) {
   const { manages, run, vertical, setOpen, open } = useFlow();
   const words = t.teams.flow;
   const state = !live ? undefined : live.step === 'ready' ? (wait.kind === 'you' ? 'ask' : 'on') : live.approved || (live.step !== 'waiting') ? 'ok' : 'wait';
@@ -721,7 +738,7 @@ function Gate({ member, wait, live }: { member: TeamMember; wait: TeamWait; live
   const Shape = WAIT_ICONS[wait.kind];
   return (
     <div className="cp-flow__gate" data-kind={wait.kind} data-state={state} data-open={open === `${PAUSE_PREFIX}${member.id}` || undefined}>
-      <Handle type="target" position={vertical ? Position.Top : Position.Left} className="cp-flow__handle" title={manages ? words.linkTo : undefined} />
+      {!linked && <Handle type="target" position={vertical ? Position.Top : Position.Left} className="cp-flow__handle" title={manages ? words.linkTo : undefined} />}
       <button type="button" className="cp-flow__gate-dot nodrag" aria-label={words.pauseOf(name)} title={run ? name : words.pauseEdit}
         onClick={(e) => { if (run || !manages) return; e.stopPropagation(); setOpen(`${PAUSE_PREFIX}${member.id}`); }}>
         {state === 'ok' ? <ReadyIcon /> : <Shape />}
@@ -758,14 +775,16 @@ function AgentNode({ id, selected }: NodeProps) {
   const live = run?.members.find((each) => each.memberId === id);
   const held = run && live ? heldByKo(run.crew ?? draft, run.members, id) : [];
   const ko = live?.step === 'done' && live.verdict === 'ko';
-  const routes = draft.members.some((each) => each.afterKo?.includes(id));
+  const forwardKo = draft.members.some((each) => each.afterKo?.includes(id) && !isDownstream(draft.members, each.id, id));
+  const sendsBack = draft.members.filter((each) => each.afterKo?.includes(id) && isDownstream(draft.members, each.id, id)).map((each) => each.name).join(', ');
   return (
-    <div className="cp-flow__node" data-outs={manages || routes ? 2 : 1} data-selected={selected || undefined} data-open={expanded || undefined} data-step={live?.step} data-ko={ko || undefined} data-held={held.length > 0 || undefined} title={run ? words.flow.openOf(member.name) : manages && !expanded ? words.flow.nodeHint : undefined}>
-      {member.wait ? <Gate member={member} wait={member.wait} live={live} /> : <Handle type="target" position={vertical ? Position.Top : Position.Left} className="cp-flow__handle" title={manages ? words.flow.linkTo : undefined} />}
-      {(anyMark || (policy !== DEFAULT_KO && !run)) && (
+    <div className="cp-flow__node" data-outs={forwardKo ? 2 : 1} data-selected={selected || undefined} data-open={expanded || undefined} data-step={live?.step} data-ko={ko || undefined} data-held={held.length > 0 || undefined} title={run ? words.flow.openOf(member.name) : manages && !expanded ? words.flow.nodeHint : undefined}>
+      {member.wait && !gateOnLink(draft.members, member) ? <Gate member={member} wait={member.wait} live={live} /> : <Handle type="target" position={vertical ? Position.Top : Position.Left} className="cp-flow__handle" title={manages ? words.flow.linkTo : undefined} />}
+      {(anyMark || ((policy !== DEFAULT_KO || sendsBack) && !run)) && (
         <span className="cp-flow__marks">
           {anyMark && <span className="cp-flow__any-mark" title={words.flow.any}>{words.flow.anyMark}</span>}
-          {policy !== 'halt' && !run && <span className="cp-flow__ko-mark" title={words.flow.koMarks[policy]}>{policy === 'lead' ? <CrewIcon /> : <NextIcon />}{words.flow.koShort[policy]}</span>}
+          {sendsBack && !run && <span className="cp-flow__ko-mark" title={words.flow.koBack(sendsBack)}><TurnLeftIcon />{words.flow.koBackShort(sendsBack)}</span>}
+          {!sendsBack && policy !== 'halt' && !run && <span className="cp-flow__ko-mark" title={words.flow.koMarks[policy]}>{policy === 'lead' ? <CrewIcon /> : <NextIcon />}{words.flow.koShort[policy]}</span>}
         </span>
       )}
       {live && <RunStatus member={live} own={member} held={held.map((other) => draft.members.find((each) => each.id === other)?.name ?? other)} />}
@@ -779,7 +798,7 @@ function AgentNode({ id, selected }: NodeProps) {
       </div>
       {ko && live.reason && <p className="cp-flow__reason" title={live.reason}>{live.reason}</p>}
       <Handle type="source" id="ok" position={vertical ? Position.Bottom : Position.Right} className="cp-flow__handle" data-out="ok" title={manages ? words.flow.okHandle : undefined} />
-      {(manages || routes) && <Handle type="source" id="ko" position={vertical ? Position.Bottom : Position.Right} className="cp-flow__handle" data-out="ko" title={manages ? words.flow.koHandle : undefined} />}
+      {(manages || forwardKo) && <Handle type="source" id="ko" position={vertical ? Position.Bottom : Position.Right} className="cp-flow__handle" data-out="ko" title={manages ? words.flow.koHandle : undefined} />}
       <GrowButton from={id} />
     </div>
   );
@@ -833,11 +852,23 @@ function RunPanel({ run, draft }: { run: TeamRun; draft: TeamInput }) {
 }
 
 function LinkEdge({ id, source, target, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data }: EdgeProps) {
-  const { manages, run, hovered, setHovered, setAdding } = useFlow();
-  const [path, labelX, labelY] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
+  const { manages, run, hovered, setHovered, setAdding, draft } = useFlow();
+  const [path] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
+  const gated = data?.gate ? draft.members.find((each) => each.id === data.gate) : undefined;
+  const from = { x: sourceX, y: sourceY, side: sourcePosition };
+  const to = { x: targetX, y: targetY, side: targetPosition };
+  const gate = gated ? linkPoint(from, to, 0.55) : null;
+  const { x: labelX, y: labelY } = linkPoint(from, to, gated ? 0.2 : 0.5);
   return (
     <>
       <BaseEdge id={id} path={path} className={['cp-flow__edge', data?.start && 'cp-flow__edge--start', data?.ko && 'cp-flow__edge--ko', data?.route && 'cp-flow__edge--route'].filter(Boolean).join(' ')} />
+      {gated?.wait && gate && (
+        <EdgeLabelRenderer>
+          <div className="cp-flow__link-gate nodrag nopan" style={{ '--edge-x': `${gate.x}px`, '--edge-y': `${gate.y}px` } as CSSProperties}>
+            <Gate member={gated} wait={gated.wait} live={run?.members.find((each) => each.memberId === gated.id)} linked />
+          </div>
+        </EdgeLabelRenderer>
+      )}
       {manages && !run && hovered === id && (
         <EdgeLabelRenderer>
           <button type="button" className="cp-icon-button cp-flow__unlink cp-flow__insert nodrag nopan" aria-label={t.teams.flow.insert} title={t.teams.flow.insert}

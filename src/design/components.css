@@ -5057,6 +5057,9 @@ select:disabled { cursor: default; opacity: 0.6; }
 .cp-flow__gate { position: absolute; top: calc(50% - 0.875rem); left: calc(-2.875rem - 0.875rem); z-index: 2; width: 1.75rem; height: 1.75rem; }
 .cp-flow__gate::before { content: ""; position: absolute; top: calc(50% - 0.75px); left: 50%; width: 2.875rem; height: 1.5px; background: var(--color-text-faint); pointer-events: none; }
 .cp-flow__gate .cp-flow__gate-dot { position: relative; z-index: 1; }
+.cp-flow__link-gate { position: absolute; transform: translate(-50%, -50%) translate(var(--edge-x), var(--edge-y)); pointer-events: all; }
+.cp-flow__link-gate .cp-flow__gate { position: relative; top: auto; left: auto; }
+.cp-flow__link-gate .cp-flow__gate::before { content: none; }
 .cp-flow__gate .cp-flow__handle.react-flow__handle { opacity: 0; }
 .cp-flow__gate .cp-flow__handle.react-flow__handle-left { left: 50%; }
 .cp-flow__gate .cp-flow__handle.react-flow__handle-top { top: 50%; }
@@ -5094,6 +5097,9 @@ button.cp-flow__gate-dot:hover { transform: scale(1.08); }
 .cp-flow__node:hover .cp-flow__handle.react-flow__handle[data-out='ok'] { background: var(--tone-reply); border-color: var(--tone-reply); }
 .cp-flow__node:hover .cp-flow__handle.react-flow__handle[data-out='ko'] { background: var(--tone-error); border-color: var(--tone-error); }
 .cp-flow .react-flow__edge-path.cp-flow__edge--route { stroke: color-mix(in srgb, var(--tone-error) 80%, transparent); stroke-dasharray: 6 4; }
+.cp-flow__node[data-outs='1'] .cp-flow__handle.react-flow__handle-right[data-out='ko'] { top: 82%; }
+.cp-flow__node[data-outs='1'] .cp-flow__handle.react-flow__handle-bottom[data-out='ko'] { left: 82%; }
+.cp-flow__node[data-outs='1']:not(:hover, [data-selected]) .cp-flow__handle.react-flow__handle[data-out='ko'] { opacity: 0; }
 .cp-flow__status[data-tone='wait'] { --status: var(--tone-peer); --status-soft: color-mix(in srgb, var(--tone-peer) 16%, transparent); }
 .cp-flow__waits[data-ko] li span { color: var(--tone-error); }
 @media (prefers-reduced-motion: reduce) { .cp-flow__gate[data-state='ask'] .cp-flow__gate-dot { animation: none; } }

@@ -258,6 +258,8 @@ export const teams = {
     koIn: 'Démarre aussi sur un KO de',
     okHandle: 'Sortie OK: tire vers l’agent qui démarre quand il a fini',
     koHandle: 'Sortie KO: tire vers l’agent qui prend la suite en cas de KO',
+    koBack: (names: string) => `Un KO renvoie ${names} au travail`,
+    koBackShort: (names: string) => `si KO, ${names}`,
     paused: 'En pause',
     pausedHint: 'Son tour est fini mais pas sa part: il attend quelque chose',
     waitsOn: (what: string) => `Attend: ${what}`,

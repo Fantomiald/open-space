@@ -75,7 +75,7 @@ export function waitsOn(team: Pick<TeamInput, 'members'>, id: string, other: str
 
 export const FLOW_START = 'start';
 export const FLOW_ADD = 'add';
-const COLUMN = 340;
+const COLUMN = 380;
 const ROW = 110;
 export const START_DROP = 16;
 
@@ -174,6 +174,15 @@ export function flowSpots(team: Pick<TeamInput, 'lead' | 'members' | 'start'>): 
     taken.set(column, used);
     rowOf.set(member.id, row);
     spots.set(member.id, member.spot ?? { x: column * COLUMN, y: row * ROW });
+  }
+  for (const member of team.members) {
+    if (member.spot || member.after.length) continue;
+    const fed = team.members.filter((each) => each.after.includes(member.id)).map((each) => spots.get(each.id)!.y);
+    if (fed.length < 2) continue;
+    const own = spots.get(member.id)!;
+    const y = (Math.min(...fed) + Math.max(...fed)) / 2;
+    const clear = team.members.every((each) => each.id === member.id || spots.get(each.id)!.x !== own.x || Math.abs(spots.get(each.id)!.y - y) >= ROW);
+    if (clear) spots.set(member.id, { x: own.x, y });
   }
   const placed = [...spots.values()];
   const top = placed.length ? Math.min(...placed.map((spot) => spot.y)) : 0;
