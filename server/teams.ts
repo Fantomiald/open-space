@@ -325,6 +325,12 @@ export class Teams {
       const lead = await this.options.start({ team: plan, run, member: LEAD, name: plan.lead.name, model: plan.lead.model, effort: plan.lead.effort, prompt: this.leadPrompt(plan, run), cwd: plan.cwd }, onWait);
       run.leadSessionId = lead.id;
       if (this.drop(run, lead.id)) return;
+      if (run.halted) {
+        run.cut = [...new Set([...(run.cut ?? []), LEAD])];
+        this.cutTurn(lead.id);
+        await this.store();
+        return;
+      }
     } catch (error) {
       run.error = (error instanceof Error ? error.message : String(error)).slice(0, 300);
       run.ended = true;
