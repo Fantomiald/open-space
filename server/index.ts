@@ -553,7 +553,7 @@ const triggers = new Triggers({
   file: path.join(config.dataDir, 'triggers.json'),
   start: async (trigger, prompt) => {
     if (trigger.team) {
-      const run = await teams.launch(trigger.team, prompt);
+      const run = await teams.launch(trigger.team, prompt, undefined, [], true);
       if (!('id' in run)) throw new Error(run.error);
       if (run.error) throw new Error(run.error);
       const lead = sessions.list().find((session) => session.id === run.leadSessionId);
@@ -624,6 +624,7 @@ const teams = new Teams({
   onChange: () => broadcast(teamsMessage()),
   agent: (id) => agents.get(id),
   release: (sessionId) => sessions.release(sessionId),
+  rest: (ids) => { restTeamSessions(ids).catch((error: unknown) => log('teams: cannot rest the sessions', error)); },
   dropped: (sessionId, forgotten) => { void (forgotten ? forgetTeamSessions([sessionId]) : restTeamSessions([sessionId])); },
   paused: (sessionId) => sessions.list().find((session) => session.id === sessionId)?.pausedUntil !== undefined,
   capacity: () => config.maxLive,
@@ -944,7 +945,7 @@ const mcpApi: OpenSpaceApi = {
   teams: () => teams.list(),
   teamRuns: () => teams.state().runs,
   saveTeam: (id, raw) => teams.save(id, raw),
-  launchTeam: (id, task, account, choices) => teams.launch(id, task, account, choices),
+  launchTeam: (id, task, account, choices, auto) => teams.launch(id, task, account, choices, auto),
   teamOf: (sessionId) => teams.runOf(sessionId),
   teamStatus: (runId) => teams.status(runId),
   startTeammate: (runId, memberId) => teams.startNow(runId, memberId),

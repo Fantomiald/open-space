@@ -687,6 +687,20 @@ describe('the Claude accounts over MCP', () => {
     assert.equal((await tool(refused, 'pipeline_send_back', { name: 'Bo', note: 'again' })).text, st.teams.mcp.sendBack.notDone);
   });
 
+  it('tells a launch made by an automaton\'s run from one made by a session the user follows', async () => {
+    const { api } = fakeApi();
+    const autos: unknown[] = [];
+    const [first, ...others] = api.sessions();
+    const launching = (trigger?: { id: string; name: string }): OpenSpaceApi => ({
+      ...api, sessions: () => [{ ...first!, trigger }, ...others],
+      launchTeam: async (_id, _task, _account, _choices, auto) => { autos.push(auto); return { error: 'none' }; },
+    });
+    await tool(launching({ id: 'abcdefgh12', name: 'nightly' }), 'launch_pipeline', { id: 'abcdefgh34', task: 'go' }, { session: first!.id });
+    await tool(launching(), 'launch_pipeline', { id: 'abcdefgh34', task: 'go' }, { session: first!.id });
+    await tool(launching(), 'launch_pipeline', { id: 'abcdefgh34', task: 'go' }, EXTERNAL);
+    assert.deepEqual(autos, [true, false, false]);
+  });
+
   it('sets a pipeline\'s account and the one of a launch, by name, email or main, and refuses an unknown one', async () => {
     const { api } = fakeApi();
     const team = { id: 'abcdefgh12', createdAt: 1, name: 'App', note: '', cwd: '/work/app', permissionMode: 'auto' as const, lead: { name: 'Nora', prompt: '', model: '', effort: '' as const }, members: [] };
