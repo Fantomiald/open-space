@@ -442,6 +442,8 @@ export interface SessionInfo {
   resumable: boolean;
   /** highest event sequence number recorded for this session */
   lastSeq: number;
+  /** the furthest event the user has seen, on any of their screens (the computer, a phone): what comes after is new; absent: nothing seen yet */
+  seenSeq?: number;
   /**
    * the Claude Code conversation the session goes on with: its own id at first, a new one after /clear (Claude Code
    * starts another conversation then); absent = `id`
@@ -933,6 +935,8 @@ export type ClientMessage =
   | { t: 'rename'; sessionId: string; name: string }
   /** the session's tags, all of them (an empty list takes them all off) */
   | { t: 'tags'; sessionId: string; tags: string[] }
+  /** the user saw the session up to this event, on this screen: every other one counts it as seen too */
+  | { t: 'seen'; sessionId: string; seq: number }
   | { t: 'dismissPending'; sessionId: string; id: string }
   /** the browser of the user's accounts this session uses, whatever the setting (the setting's own: it follows the setting again) */
   | { t: 'accountsBrowser'; sessionId: string; browser: AccountsBrowser }

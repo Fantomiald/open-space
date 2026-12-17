@@ -1339,6 +1339,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'tune': await sessions.tune(message.sessionId, { model: message.model, effort: message.effort, ultracode: message.ultracode, fastMode: message.fastMode, permissionMode: message.permissionMode }); break;
     case 'rename': sessions.rename(message.sessionId, message.name); break;
     case 'tags': sessions.setTags(message.sessionId, message.tags); break;
+    case 'seen': sessions.markSeen(message.sessionId, message.seq); break;
     case 'dismissPending': sessions.dismissPending(message.sessionId, message.id); break;
     case 'forges': await detectForges(); break;
     case 'pullRequest': pullRequests.setWatched(message.sessionId, message.url, message.watched, message.unlink === true); break;
