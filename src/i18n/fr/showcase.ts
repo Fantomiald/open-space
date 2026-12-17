@@ -67,6 +67,11 @@ export const showcase = {
       verdictFlow: 'Suivi',
       verdictReason: '2 tests échouent',
       verdictHeld: 'Bloqué par KO',
+      waitsPull: 'PR',
+      waitsMerged: 'PR mergée',
+      waitsDeploy: 'Déploiement',
+      waitsDelay: '+30 min',
+      waitsHealth: 'Santé',
     },
     slide: (index: number, count: number) => `${index} sur ${count}`,
     goTo: (index: number) => `Aller à l’étape ${index}`,
@@ -86,14 +91,14 @@ export const showcase = {
     reopen: 'Voir les nouveautés',
     tour: 'Revoir la visite',
     releases: {
-      '1.52': {
-        title: 'Des pipelines qui vérifient avant d’avancer',
+      '1.53': {
+        title: 'Des pipelines qui attendent le bon moment',
         items: {
-          verdict: { title: 'Un OK avant la suite', text: 'Chaque agent rend un verdict OK ou KO sur sa part. Ceux qui l’attendent ne démarrent qu’après un OK.' },
-          onKo: { title: 'Tu choisis quoi faire d’un KO', text: 'Sur le canvas, pour chaque agent: arrêter le pipeline, laisser le chef décider, ou continuer quand même.' },
-          flow: { title: 'L’onglet Suivi', text: 'À côté de la conversation d’un lancement, une colonne qui montre où en est chaque agent, ses OK et ses KO, et qui est bloqué.' },
-          telegram: { title: 'Lancer un pipeline depuis Telegram', text: 'Demande à ton bot la liste de tes pipelines et lance celui que tu veux, avec sa tâche.' },
-          code: { title: 'Des blocs de code plus pratiques', text: 'Copier et Lancer apparaissent dans le bloc au survol, le gras se lit mieux, et le curseur de l’aperçu du navigateur est plus net.' },
+          wait: { title: 'Attendre autre chose que ton go', text: 'Sur un lien du canvas: une PR ouverte, verte, approuvée ou mergée (la première ou toutes), un délai en minutes, ou le signal du chef. L’agent suivant démarre seul.' },
+          ko: { title: 'Une sortie KO', text: 'Relie la sortie KO d’un agent à celui qui doit reprendre: une relecture KO renvoie Dev au travail, sans passer par le chef.' },
+          finish: { title: 'Fini quand il rend son verdict', text: 'Un agent qui attend un merge ou une CI reste en cours: la suite ne part plus à la fin de son premier tour.' },
+          limit: { title: 'Un délai max par agent', text: 'Au-delà, tu es prévenu ou le pipeline s’arrête, au choix.' },
+          layout: { title: 'Un canvas mieux rangé', text: 'Les agents qui démarrent au lancement se placent près de celui qu’ils nourrissent, et les liens ne passent plus sous les nœuds.' },
         },
       },
     },

@@ -3,6 +3,7 @@
 // look, as in the room), its state as a sign on the face, how long it has been so, and its tags (else its last words). A click opens it beside the open ones (or goes to it when open); a
 // group folds away, and the whole list down to the faces (remembered in this browser). A project's + (on hover, or
 // Alt+its digit, App.tsx) opens a new session in its folder.
+import { asksUser } from '../../shared/teams.ts';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FocusEvent, type MouseEvent } from 'react';
 import { t } from '../i18n/index.ts';
 import { formatAge, plainText } from '../lib/format.ts';
@@ -114,7 +115,7 @@ export function SessionList() {
   const [over, setOver] = useState<string | null>(null);
   const sorting = grouping === 'sections';
   const runs = useSessions((s) => s.teams.runs);
-  const asking = useMemo(() => new Set(runs.filter((run) => !run.ended && run.members.some((member) => member.step === 'ready')).map((run) => run.id)), [runs]);
+  const asking = useMemo(() => new Set(runs.filter((run) => !run.ended && run.members.some((member) => asksUser(run, member))).map((run) => run.id)), [runs]);
   const listed = useMemo(
     () => {
       const filed = sorting ? filedRuns(sections) : new Set<string>();
@@ -432,7 +433,7 @@ function TeamEntry({ front, slim, elapsed, selectedId, openIds, onOpen }: {
   const target = lead && lead.state !== 'closed' ? lead : front;
   const tags = run?.tags ?? [];
   const pullRequests = [...new Map(all.flatMap((session) => session.pullRequests ?? []).map((pull) => [pull.url, pull])).values()];
-  const ready = run && !run.ended ? run.members.filter((member) => member.step === 'ready') : [];
+  const ready = run && !run.ended ? run.members.filter((member) => asksUser(run, member)) : [];
   const spoken = [...(run?.feed ?? [])].reverse().find((post) => post.text && (post.kind === 'say' || post.kind === 'message' || post.kind === 'user'));
   const last = ready.length ? words.list.waitsForYou(ready.map((member) => nameOf(member.memberId)).join(', '))
     : spoken ? (spoken.kind === 'user' ? `${words.list.you}: ${plainText(spoken.text)}` : `${nameOf(spoken.from)}: ${plainText(spoken.text)}`)
