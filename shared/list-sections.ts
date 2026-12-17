@@ -2,7 +2,10 @@
 // order, each session placed in one by hand; the others wait in "to sort". Kept in the settings
 // (Preferences.listSections), so every browser and the phone see the same ones.
 
-export interface ListSection { id: string; name: string }
+import { foldTag, storedTags } from './tags.ts';
+
+/** `tags`: the tags whose sessions it takes; absent, the tag of its name; empty, none (filed by hand only). */
+export interface ListSection { id: string; name: string; tags?: string[] }
 export interface ListSections { sections: ListSection[]; placed: Record<string, string> }
 
 export const MAX_SECTIONS = 30;
@@ -29,7 +32,7 @@ export function parseListSections(raw: unknown): ListSections | null {
     const name = typeof section.name === 'string' ? sectionName(section.name) : '';
     if (!name) return [];
     seen.add(section.id);
-    return [{ id: section.id, name }];
+    return [Array.isArray(section.tags) ? { id: section.id, name, tags: storedTags({ tags: section.tags }) } : { id: section.id, name }];
   }).slice(0, MAX_SECTIONS);
   const ids = new Set(sections.map((section) => section.id));
   const placedRaw = given.placed && typeof given.placed === 'object' && !Array.isArray(given.placed) ? (given.placed as Record<string, unknown>) : {};
@@ -71,8 +74,25 @@ export function moveSection(current: ListSections, id: string, before: string | 
   return { ...current, sections: [...rest.slice(0, at < 0 ? rest.length : at), moving, ...rest.slice(at < 0 ? rest.length : at)] };
 }
 
-export function placementOf(current: ListSections, session: { id: string; team?: { runId: string } }): string | undefined {
-  return (session.team && current.placed[runKey(session.team.runId)]) || current.placed[session.id];
+/** The tags whose sessions a section takes. */
+export const sectionTags = (section: ListSection): string[] => section.tags ?? [section.name];
+
+/** Every section's tags, the first of each spelling: the ones the automatic tag picks from. */
+export function allSectionTags(current: ListSections): string[] {
+  const seen = new Set<string>();
+  return current.sections.flatMap(sectionTags).filter((tag) => !seen.has(foldTag(tag)) && seen.add(foldTag(tag)));
+}
+
+export function setSectionTags(current: ListSections, id: string, tags: readonly string[]): ListSections {
+  const kept = storedTags({ tags: [...tags] });
+  return { ...current, sections: current.sections.map((section) => (section.id === id ? { ...section, tags: kept } : section)) };
+}
+
+/** The section of the first of a session's tags a section takes; otherwise where it was put by hand. */
+export function placementOf(current: ListSections, session: { id: string; team?: { runId: string }; tags?: readonly string[] }): string | undefined {
+  const own = new Set((session.tags ?? []).map(foldTag));
+  const tagged = own.size ? current.sections.find((section) => sectionTags(section).some((tag) => own.has(foldTag(tag)))) : undefined;
+  return tagged?.id ?? ((session.team && current.placed[runKey(session.team.runId)]) || current.placed[session.id]);
 }
 
 export function filedRuns(current: ListSections): Set<string> {

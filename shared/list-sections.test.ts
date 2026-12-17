@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { addSection, filedRuns, keepOpenSessions, moveSection, NO_SECTIONS, parseListSections, placementOf, placeRun, placeSession, removeSection, renameSection, runKey } from './list-sections.ts';
+import { addSection, allSectionTags, filedRuns, keepOpenSessions, moveSection, NO_SECTIONS, parseListSections, placementOf, placeRun, placeSession, removeSection, renameSection, runKey, sectionTags, setSectionTags } from './list-sections.ts';
 
 describe('the user\'s sections of the list', () => {
   it('reads back only what is valid', () => {
@@ -55,6 +55,31 @@ describe('the user\'s sections of the list', () => {
     assert.equal(keepOpenSessions(placed, new Set(), new Map([['abcdefgh12', ['lead1', 'm1']]])), placed, 'no session open, the run still in the teams');
     assert.deepEqual([...filedRuns(placed)], ['abcdefgh12']);
     assert.deepEqual([...filedRuns(removeSection(placed, 'a'))], [], 'its section removed');
+  });
+
+  it('files a session under the section of its tag, before where it was put by hand', () => {
+    const base = addSection(addSection(NO_SECTIONS, 'a', 'Pro'), 'b', 'Perso');
+    assert.equal(placementOf(base, { id: 's1', tags: ['pro'] }), 'a', 'a section takes the tag of its name, whatever its case');
+    assert.equal(placementOf(base, { id: 's1', tags: ['PÉRSO'] }), 'b', 'accents left aside');
+    assert.equal(placementOf(placeSession(base, 's1', 'b'), { id: 's1', tags: ['Pro'] }), 'a', 'the tag wins over the hand');
+    assert.equal(placementOf(placeSession(base, 's1', 'b'), { id: 's1', tags: ['autre'] }), 'b', 'no section\'s tag: the hand');
+    assert.equal(placementOf(base, { id: 's1', tags: ['autre'] }), undefined);
+    assert.equal(placementOf(base, { id: 'lead1', team: { runId: 'abcdefgh12' }, tags: ['Perso'] }), 'b', 'a run, by its front\'s tags');
+  });
+
+  it('lets a section take other tags than its name, or none', () => {
+    let current = addSection(addSection(NO_SECTIONS, 'a', 'Pro'), 'b', 'Clients');
+    assert.deepEqual(sectionTags(current.sections[0]), ['Pro']);
+    current = setSectionTags(current, 'b', ['acme', 'Acme', ' acme ', '']);
+    assert.deepEqual(sectionTags(current.sections[1]), ['acme', 'acme']);
+    assert.equal(placementOf(current, { id: 's1', tags: ['Acme'] }), 'b');
+    assert.equal(placementOf(current, { id: 's1', tags: ['Clients'] }), undefined, 'its name no longer counts once it has its own tags');
+    current = setSectionTags(current, 'a', []);
+    assert.equal(placementOf(current, { id: 's1', tags: ['Pro'] }), undefined, 'no tags: filed by hand only');
+    assert.deepEqual(renameSection(addSection(NO_SECTIONS, 'c', 'MEP'), 'c', 'Prod').sections[0], { id: 'c', name: 'Prod' }, 'renamed, its default tag follows');
+    const read = parseListSections({ sections: [{ id: 'a', name: 'Pro', tags: ['x', 7, 'x'] }, { id: 'b', name: 'Perso', tags: [] }, { id: 'c', name: 'MEP', tags: 'x' }], placed: {} });
+    assert.deepEqual(read?.sections, [{ id: 'a', name: 'Pro', tags: ['x'] }, { id: 'b', name: 'Perso', tags: [] }, { id: 'c', name: 'MEP' }]);
+    assert.deepEqual(allSectionTags(read!), ['x', 'MEP']);
   });
 });
 
