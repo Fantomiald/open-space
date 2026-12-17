@@ -30,7 +30,7 @@ const ALWAYS: readonly MessageType[] = [
   // a mod's page shown on the phone: its news seen (the mods themselves are made and changed from the computer)
   'modSeen',
   // its own notifications (server/push.ts): its subscription, or none (the detail level stays the computer's)
-  'pushSubscribe', 'pushUnsubscribe',
+  'pushSubscribe', 'pushUnsubscribe', 'apnsRegister', 'apnsUnregister',
   'teamSay', 'approveTeamMember', 'stopTeamRun', 'haltTeamRun', 'continueTeamRun', 'reopenTeamRun', 'relaunchTeamMember', 'forgetTeamRun', 'renameTeamRun', 'tagTeamRun',
 ];
 

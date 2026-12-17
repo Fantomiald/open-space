@@ -24,6 +24,7 @@ import { CONVERSATION_ID } from './conversations.ts';
 import { asJson, asNumber, isJson } from './json.ts';
 import { DEVICE_VIAS, deviceName, type DeviceVia } from '../shared/devices.ts';
 import { ID as DEVICE_ID, SECRET as DEVICE_SECRET } from './devices.ts';
+import { parseApnsRegistration } from './apns.ts';
 import { browserSubscription, parsePushSubscription } from './push.ts';
 
 export const MAX_NAME = 40;
@@ -247,6 +248,11 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return subscription ? { t: 'pushSubscribe', subscription: browserSubscription(subscription) } : null;
     }
     case 'pushUnsubscribe': return { t: 'pushUnsubscribe' };
+    case 'apnsRegister': {
+      const registration = parseApnsRegistration(raw);
+      return registration ? { t: 'apnsRegister', ...registration } : null;
+    }
+    case 'apnsUnregister': return { t: 'apnsUnregister' };
     case 'preferences': return { t: 'preferences', preferences: parsePreferences(raw.preferences) };
     case 'suggestRoots': return { t: 'suggestRoots' };
     case 'forges': return { t: 'forges' };

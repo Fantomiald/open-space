@@ -42,6 +42,7 @@ import { parseClientMessage } from './messages.ts';
 import { allowPhone, forgetPhone, loopbackPolicy, readOrCreateSecret, type Principal } from './security.ts';
 import { Devices } from './devices.ts';
 import { deviceMay, deviceScope, forDevice } from './device-scope.ts';
+import { http2Transport, readApnsConfig } from './apns.ts';
 import { deniable, parsePushSubscription, PushSender, readOrCreateVapidKeys, type VapidKeys } from './push.ts';
 import { isJson } from './json.ts';
 import { MAX_DEVICES, type DeviceVia } from '../shared/devices.ts';
@@ -772,8 +773,20 @@ const vapidKeys = () => { vapid ??= readOrCreateVapidKeys(path.join(config.dataD
 function vapidOrNull(): VapidKeys | null {
   try { return vapidKeys(); } catch (error) { log('cannot make the notification keys', error); return null; }
 }
+/**
+ * The native app's APNs settings (OFFICE_DIR/apns.json, server/apns.ts), read at start and again when a device
+ * registers: without them, nothing goes to Apple.
+ */
+const apnsFile = path.join(config.dataDir, 'apns.json');
+let apnsConfig = readApnsConfig(apnsFile);
 /** The notifications to the subscribed phones (server/push.ts): outgoing calls to the push services of the allowlist only. */
 const pushSender = new PushSender({
+  apns: {
+    config: () => apnsConfig,
+    targets: () => devices.apnsTargets(),
+    drop: (deviceId, token) => { devices.dropApns(deviceId, token); pushChanged(deviceId); },
+    transport: http2Transport(),
+  },
   keys: vapidKeys,
   targets: () => devices.pushTargets(),
   pages: () => [...presence].map(([socket, page]) => {
@@ -1268,6 +1281,13 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
       pushChanged(caller.deviceId);
       return;
     }
+    if (message.t === 'apnsRegister' || message.t === 'apnsUnregister') {
+      if (caller.kind !== 'device') { send({ t: 'toast', kind: 'error', text: st.push.onlyDevice }); return; }
+      if (message.t === 'apnsRegister') apnsConfig = readApnsConfig(apnsFile);
+      devices.setApns(caller.deviceId, message.t === 'apnsRegister' ? { token: message.token, sandbox: message.sandbox } : null);
+      pushChanged(caller.deviceId);
+      return;
+    }
     handle(message, send, terminalListener, caller.kind === 'device' && !devicePermissions().full).catch((error: unknown) => send({ t: 'toast', kind: 'error', text: error instanceof Error ? error.message : String(error) }));
   });
 }
@@ -1335,7 +1355,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     }
     case 'suggestRoots': send({ t: 'rootSuggestions', suggestions: suggestRoots(os.homedir(), process.platform === 'win32' ? await windowsKnownFolders(os.homedir(), process.env.OPEN_SPACE_KNOWN_FOLDERS) : undefined) }); break;
     case 'avatar': await saveAvatar(path.join(config.dataDir, 'avatar.png'), Buffer.from(message.png, 'base64')); break;
-    case 'presence': case 'pushSubscribe': case 'pushUnsubscribe': break;
+    case 'presence': case 'pushSubscribe': case 'pushUnsubscribe': case 'apnsRegister': case 'apnsUnregister': break;
     case 'close': await sessions.close(message.sessionId); break;
     case 'tune': await sessions.tune(message.sessionId, { model: message.model, effort: message.effort, ultracode: message.ultracode, fastMode: message.fastMode, permissionMode: message.permissionMode }); break;
     case 'rename': sessions.rename(message.sessionId, message.name); break;
