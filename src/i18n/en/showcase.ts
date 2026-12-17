@@ -66,6 +66,11 @@ export const showcase: Dictionary['showcase'] = {
       verdictFlow: 'Progress',
       verdictReason: '2 tests fail',
       verdictHeld: 'Held by KO',
+      waitsPull: 'PR',
+      waitsMerged: 'PR merged',
+      waitsDeploy: 'Deploy',
+      waitsDelay: '+30 min',
+      waitsHealth: 'Health',
     },
     slide: (index: number, count: number) => `${index} of ${count}`,
     goTo: (index: number) => `Go to step ${index}`,
@@ -84,14 +89,14 @@ export const showcase: Dictionary['showcase'] = {
     reopen: 'See what’s new',
     tour: 'Take the tour again',
     releases: {
-      '1.52': {
-        title: 'Pipelines that check before moving on',
+      '1.53': {
+        title: 'Pipelines that wait for the right moment',
         items: {
-          verdict: { title: 'An OK before the next step', text: 'Each agent gives an OK or KO verdict on its part. The agents waiting on it start only after an OK.' },
-          onKo: { title: 'You choose what a KO does', text: 'On the canvas, for each agent: stop the pipeline, let the conductor decide, or go on anyway.' },
-          flow: { title: 'The Progress tab', text: 'Next to a run’s chat, a column showing where each agent stands, its OKs and KOs, and who is held.' },
-          telegram: { title: 'Launch a pipeline from Telegram', text: 'Ask your bot for your pipelines and launch the one you want, with its task.' },
-          code: { title: 'Handier code blocks', text: 'Copy and Run show inside the block on hover, bold text reads better, and the browser preview’s cursor is sharper.' },
+          wait: { title: 'Wait for more than your go', text: 'On a canvas link: a pull request opened, green, approved or merged (the first one or all), a delay in minutes, or the conductor’s signal. The next agent starts on its own.' },
+          ko: { title: 'A KO output', text: 'Link an agent’s KO output to the one who must take over: a KO review sends Dev back to work, without going through the conductor.' },
+          finish: { title: 'Done when it gives its verdict', text: 'An agent waiting on a merge or a CI stays at work: the next step no longer starts at the end of its first turn.' },
+          limit: { title: 'A time limit per agent', text: 'Past it, you are told or the pipeline stops, your choice.' },
+          layout: { title: 'A tidier canvas', text: 'Agents that start at launch sit next to the one they feed, and links no longer run under the nodes.' },
         },
       },
     },
