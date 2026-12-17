@@ -445,6 +445,8 @@ export interface CommandPostState {
   /** the team's window goes to the feed (`to` null) or to one of its sessions, in the place of `from` */
   teamTab: (runId: string, from: string, to: string | null, lead: string) => void;
   deleteTrigger: (id: string) => void;
+  /** puts back a version of a trigger's history, or a deleted trigger (`at`: when it was replaced or deleted) */
+  restoreTrigger: (id: string, at: number) => void;
   /** `test`: in plan mode, nothing changed; `body`: posing as a webhook's */
   runTrigger: (id: string, run?: { test?: boolean; body?: string }) => void;
   cancelTriggerRun: (id: string) => void;
@@ -1279,6 +1281,10 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     return get().send({ t: 'saveTrigger', ...(id ? { id } : {}), trigger });
   },
   deleteTrigger: (id) => get().send({ t: 'deleteTrigger', id }),
+  restoreTrigger: (id, at) => {
+    set({ triggerError: null });
+    get().send({ t: 'restoreTrigger', id, at });
+  },
   runTrigger: (id, run) => get().send({ t: 'runTrigger', id, ...run }),
   cancelTriggerRun: (id) => get().send({ t: 'cancelTriggerRun', id }),
   saveMessenger: (id, messenger) => get().send({ t: 'saveMessenger', ...(id ? { id } : {}), messenger }),
