@@ -82,10 +82,10 @@ export const showcase = {
     reopen: 'Voir les nouveautés',
     tour: 'Revoir la visite',
     releases: {
-      '1.50': {
-        title: 'Tes mots, tels que tu les as écrits',
+      '1.51': {
+        title: 'Les pipelines automatiques se rangent',
         items: {
-          relayed: { title: 'Marquer ce que Telegram reformule', text: 'Un interrupteur par bot: ce que son agent transmet à une session sans recopier tes mots arrive marqué « relayé ».' },
+          autoclose: { title: 'Des lancements qui se ferment seuls', text: 'Un lancement de pipeline parti d’un automate se ferme une minute après que son dernier agent a fini, sauf si quelque chose t’attend. Il reste dans les lancements, prêt à rouvrir.' },
         },
       },
     },

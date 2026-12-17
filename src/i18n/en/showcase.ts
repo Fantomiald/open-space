@@ -80,10 +80,10 @@ export const showcase: Dictionary['showcase'] = {
     reopen: 'See what’s new',
     tour: 'Take the tour again',
     releases: {
-      '1.50': {
-        title: 'Your words, as you wrote them',
+      '1.51': {
+        title: 'Automated pipelines tidy up',
         items: {
-          relayed: { title: 'Mark what Telegram rewords', text: 'A switch per bot: what its agent passes on to a session without copying your words arrives marked as relayed.' },
+          autoclose: { title: 'Runs that close themselves', text: 'A pipeline run started by an automaton closes a minute after its last agent is done, unless something needs you. It stays in Runs, ready to reopen.' },
         },
       },
     },

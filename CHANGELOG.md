@@ -1,5 +1,9 @@
 # Versions
 
+## 1.51.0
+
+- Pipelines: un lancement parti d’un automate (déclencheur qui lance un pipeline, ou `launch_pipeline` depuis un automate) se ferme seul une minute après que son dernier agent a fini, comme « Fermer »: ses sessions se reposent et il passe dans les lancements, où il se rouvre. Il reste ouvert si un agent a échoué ou est bloqué, si quelqu’un travaille ou attend une réponse, s’il reste un point en attente, si tu as écrit dans son salon, si tu l’as rouvert ou arrêté. Merci à JB (#101).
+
 ## 1.50.0
 
 - Telegram: un réglage par bot, « Marquer ce qu’il reformule », dans Réglages > Connexions (coupé par défaut). Activé, ce que l'agent de messagerie transmet à une session (`send_message`, `create_session`) sans recopier les mots exacts de ton dernier message arrive suivi de « [Relayé par l'agent de messagerie : …] ».
