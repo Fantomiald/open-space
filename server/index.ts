@@ -73,7 +73,7 @@ import { KeyFile } from './key-file.ts';
 import { migrateShelf, pruneShelf, readVaultOwners, Vault, VaultShelf, writeVaultOwners, type KeyShelf } from './vault.ts';
 import { projectOf } from './worktrees.ts';
 import { ExternalKey, handleMcp, MCP_SERVER, MCP_SETTINGS, messengerMcpKey, openSpaceMcpConfig, sessionMcpKey, type OpenSpaceApi } from './mcp.ts';
-import { parseTriggerInput, ROLE_NAME, type Trigger, type TriggersState } from '../shared/triggers.ts';
+import { changedFields, inputOf, parseTriggerInput, ROLE_NAME, type Trigger, type TriggersState } from '../shared/triggers.ts';
 import { parsePreferences } from './settings.ts';
 import { modKey, Mods, modsFolder } from './mods.ts';
 import { saveAvatar } from './crew.ts';
@@ -748,6 +748,7 @@ const triggersMessage = (): ServerMessage => {
   const state: TriggersState = {
     triggers: triggers.list(), runs: triggers.recentRuns(), messengers: messengers.list(), keys: triggerKeys.all(), hookBase: `http://${HOST}:${config.port}/hooks`, hooksPort,
     externalMcp: externalKey.current ? `http://${HOST}:${config.port}/mcp/external/${externalKey.current}` : null,
+    history: triggers.versions(), deleted: triggers.removed(),
   };
   return { t: 'triggers', state };
 };
@@ -938,21 +939,26 @@ const mcpApi: OpenSpaceApi = {
   },
   bots: () => messengers.list().map(({ id, name, username }) => ({ id, name, username })),
   lastRuns: () => triggers.recentRuns(),
-  saveTrigger: async (id, raw) => {
+  saveTrigger: async (id, raw, by) => {
     const base = id ? triggers.get(id) : undefined;
     if (id && !base) return { error: 'unknown' };
     const parsed = parseTriggerInput(raw, base);
     if ('error' in parsed) return parsed;
     // an agent never sets bypassPermissions or dontAsk: parseTriggerInput only knows the modes Open Space offers
-    return triggers.save(id, parsed.input);
+    const saved = await triggers.save(id, parsed.input, by);
+    if (by && base && 'trigger' in saved && changedFields(inputOf(base), inputOf(saved.trigger)).length) tellUser(base.name, st.triggers.changedNotice(base.name, st.triggers.author(by)));
+    return saved;
   },
   runTrigger: (id, tune) => triggers.fire(id, 'agent', null, tune),
-  deleteTrigger: async (id) => {
-    if (!triggers.get(id)) return false;
-    await triggers.remove(id);
+  deleteTrigger: async (id, by) => {
+    const gone = triggers.get(id);
+    if (!gone) return false;
+    await triggers.remove(id, by);
     triggerKeys.drop(id);
+    tellUser(gone.name, st.triggers.deletedNotice(gone.name, st.triggers.author(by)));
     return true;
   },
+  triggerHasKeys: (id) => triggerKeys.names(id).length > 0 || (vaultElsewhere?.triggers[id]?.length ?? 0) > 0,
   accounts: () => ({ list: accountsList(), defaultId: defaultAccount() }),
   setAccount: (sessionId, account) => sessions.setAccount(sessionId, account),
   startSession: async ({ cwd, prompt, name, model, permissionMode, role, remote, account, spawnedBy, afterwards }) => {
@@ -1613,6 +1619,11 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       await triggers.remove(message.id);
       triggerKeys.drop(message.id);
       break;
+    case 'restoreTrigger': {
+      const restored = await triggers.restore(message.id, message.at);
+      if ('error' in restored) send({ t: 'triggerError', error: restored.error });
+      break;
+    }
     case 'triggerKeys':
       if (!triggers.list().some((trigger) => trigger.id === message.id)) break;
       triggerKeys.set(message.id, message.entries);
