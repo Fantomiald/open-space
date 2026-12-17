@@ -12,7 +12,9 @@ const MAX_PLACED = 2000;
 export const NO_SECTIONS: ListSections = { sections: [], placed: {} };
 
 const isSectionId = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{1,40}$/.test(value);
-const isSessionId = (value: string) => /^[\w-]{1,80}$/.test(value);
+const isPlacedKey = (value: string) => /^(run:)?[\w-]{1,80}$/.test(value);
+
+export const runKey = (runId: string) => `run:${runId}`;
 
 export const sectionName = (raw: string) => raw.replace(/\s+/g, ' ').trim().slice(0, MAX_SECTION_NAME);
 
@@ -32,7 +34,7 @@ export function parseListSections(raw: unknown): ListSections | null {
   const ids = new Set(sections.map((section) => section.id));
   const placedRaw = given.placed && typeof given.placed === 'object' && !Array.isArray(given.placed) ? (given.placed as Record<string, unknown>) : {};
   const placed = Object.fromEntries(
-    Object.entries(placedRaw).filter((entry): entry is [string, string] => isSessionId(entry[0]) && typeof entry[1] === 'string' && ids.has(entry[1])).slice(-MAX_PLACED),
+    Object.entries(placedRaw).filter((entry): entry is [string, string] => isPlacedKey(entry[0]) && typeof entry[1] === 'string' && ids.has(entry[1])).slice(-MAX_PLACED),
   );
   return { sections, placed };
 }
@@ -69,7 +71,29 @@ export function moveSection(current: ListSections, id: string, before: string | 
   return { ...current, sections: [...rest.slice(0, at < 0 ? rest.length : at), moving, ...rest.slice(at < 0 ? rest.length : at)] };
 }
 
-export function keepOpenSessions(current: ListSections, open: ReadonlySet<string>): ListSections {
-  const placed = Object.entries(current.placed).filter(([session]) => open.has(session));
-  return placed.length === Object.keys(current.placed).length ? current : { ...current, placed: Object.fromEntries(placed) };
+export function placementOf(current: ListSections, session: { id: string; team?: { runId: string } }): string | undefined {
+  return (session.team && current.placed[runKey(session.team.runId)]) || current.placed[session.id];
+}
+
+export function filedRuns(current: ListSections): Set<string> {
+  const known = new Set(current.sections.map((section) => section.id));
+  return new Set(Object.entries(current.placed).filter(([key, section]) => key.startsWith('run:') && known.has(section)).map(([key]) => key.slice(4)));
+}
+
+export function placeRun(current: ListSections, runId: string, memberIds: readonly string[], section: string | null): ListSections {
+  const members = new Set(memberIds);
+  const placed = Object.fromEntries(Object.entries(current.placed).filter(([key]) => !members.has(key) && key !== runKey(runId)));
+  return { ...current, placed: section ? { ...placed, [runKey(runId)]: section } : placed };
+}
+
+export function keepOpenSessions(current: ListSections, open: ReadonlySet<string>, runs: ReadonlyMap<string, readonly string[]> = new Map()): ListSections {
+  const runOf = new Map([...runs].flatMap(([runId, members]) => members.map((member) => [member, runId] as const)));
+  const placed: Record<string, string> = {};
+  for (const [key, section] of Object.entries(current.placed)) {
+    const runId = runOf.get(key);
+    if (runId) placed[runKey(runId)] ??= current.placed[runKey(runId)] ?? section;
+    else if (key.startsWith('run:') ? runs.has(key.slice(4)) : open.has(key)) placed[key] = section;
+  }
+  const same = Object.keys(placed).length === Object.keys(current.placed).length && Object.entries(placed).every(([key, section]) => current.placed[key] === section);
+  return same ? current : { ...current, placed };
 }

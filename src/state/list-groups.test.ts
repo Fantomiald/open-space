@@ -57,4 +57,25 @@ describe('the list in groups', () => {
     const asking = session('p', '/code/app', { state: 'perm', permissions: [{}], stateSince: 0 } as unknown as Partial<SessionInfo>);
     assert.deepEqual(keys(listGroups([old, recent, asking], {}, 'state')), [['waiting', ['p', 'r', 'o']]]);
   });
+
+  it('keeps a pipeline run in its section whoever fronts it', () => {
+    const team = (member: string) => ({ team: { runId: 'abcdefgh12', teamId: 'team1234', name: 'Ship', member } });
+    const lead = session('lead1', '/code/app', { ...team('lead'), stateSince: 9 } as Partial<SessionInfo>);
+    const quiet = session('m1', '/code/app', team('m1') as Partial<SessionInfo>);
+    const asking = session('m1', '/code/app', { ...team('m1'), state: 'perm', permissions: [{ requestId: 'r1', who: 'm1', tool: 'AskUserQuestion', detail: '', canAlways: false }] } as Partial<SessionInfo>);
+    const sections = { sections: [{ id: 'mep', name: 'À MEP' }], placed: { 'run:abcdefgh12': 'mep', lead1: 'gone' } };
+    const all = { lead1: 1, m1: 1 };
+    assert.deepEqual(keys(listGroups([lead, quiet], all, 'sections', null, {}, sections)), [['section:mep', ['lead1']]]);
+    assert.deepEqual(keys(listGroups([lead, asking], all, 'sections', null, {}, sections)), [['section:mep', ['m1']]], 'a member asks: it fronts the run, still there');
+  });
+
+  it('shows an ended run filed in a section, its sessions closed, only when given as filed', () => {
+    const team = (member: string) => ({ team: { runId: 'abcdefgh12', teamId: 'team1234', name: 'Ship', member } });
+    const lead = session('lead1', '/code/app', { ...team('lead'), state: 'closed' } as Partial<SessionInfo>);
+    const member = session('m1', '/code/app', { ...team('m1'), state: 'closed' } as Partial<SessionInfo>);
+    const sections = { sections: [{ id: 'prod', name: 'À déployer' }], placed: { 'run:abcdefgh12': 'prod' } };
+    assert.deepEqual(keys(listGroups([lead, member], {}, 'sections', null, {}, sections)), [['section:prod', []]], 'not filed: gone as before');
+    assert.deepEqual(keys(listGroups([lead, member], {}, 'sections', null, {}, sections, new Set(), new Set(['abcdefgh12']))), [['section:prod', ['lead1']]]);
+  });
 });
+

@@ -20,7 +20,7 @@ import { inProject, projectDigit, projectsOf } from '../state/projects.ts';
 import { useSessions } from '../state/sessions.ts';
 import { useProjects } from '../state/useProjects.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
-import { addSection, moveSection, NO_SECTIONS, placeSession, removeSection, renameSection, type ListSections } from '../../shared/list-sections.ts';
+import { addSection, filedRuns, moveSection, NO_SECTIONS, placeRun, placeSession, removeSection, renameSection, type ListSections } from '../../shared/list-sections.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { BranchMark } from './BranchCard.tsx';
 import { PullRequestMark } from './PullRequestBadge.tsx';
@@ -38,7 +38,7 @@ const AGENTS_SHOWN = 3;
 const LIST_WIDTH = { min: 220, max: 480, collapse: 160 };
 const UNSORTED: ListGroup = { key: 'section:', section: null, sessions: [], waiting: 0 };
 
-type Carried = { kind: 'session' | 'section'; id: string };
+type Carried = { kind: 'session' | 'section'; id: string; runId?: string };
 
 export function SessionList() {
   const sessions = useSessions((s) => s.sessions);
@@ -116,8 +116,11 @@ export function SessionList() {
   const runs = useSessions((s) => s.teams.runs);
   const asking = useMemo(() => new Set(runs.filter((run) => !run.ended && run.members.some((member) => member.step === 'ready')).map((run) => run.id)), [runs]);
   const listed = useMemo(
-    () => listGroups(outsideEndedRuns(Object.values(sessions), runs).filter((session) => inProject(session, project)), seen, grouping, keptNow, later, sections, asking),
-    [sessions, runs, seen, project, grouping, keptNow, later, sections, asking],
+    () => {
+      const filed = sorting ? filedRuns(sections) : new Set<string>();
+      return listGroups(outsideEndedRuns(Object.values(sessions), runs, filed).filter((session) => inProject(session, project)), seen, grouping, keptNow, later, sections, asking, filed);
+    },
+    [sessions, runs, seen, project, grouping, keptNow, later, sections, asking, sorting],
   );
   const groups = carried?.kind === 'session' && !listed.some((group) => group.section === null) ? [UNSORTED, ...listed] : listed;
   const newSection = () => {
@@ -126,12 +129,13 @@ export function SessionList() {
     setRenaming(id);
   };
   const endCarry = () => { setCarried(null); setOver(null); };
-  const carry = (kind: Carried['kind'], id: string) => (event: DragEvent<HTMLElement>) => {
+  const carry = (kind: Carried['kind'], id: string, runId?: string) => (event: DragEvent<HTMLElement>) => {
     event.stopPropagation();
     event.dataTransfer.effectAllowed = 'move';
     event.dataTransfer.setData('text/plain', id);
-    setCarried({ kind, id });
+    setCarried({ kind, id, ...(runId ? { runId } : {}) });
   };
+  const membersOf = (runId: string) => Object.values(sessions).filter((session) => session.team?.runId === runId).map((session) => session.id);
   const accepts = (group: ListGroup) => carried !== null && group.section !== undefined && (carried.kind === 'session' || group.section !== null);
   const dropTarget = (group: ListGroup) => ({
     onDragOver: (event: DragEvent<HTMLElement>) => {
@@ -145,7 +149,8 @@ export function SessionList() {
     onDrop: (event: DragEvent<HTMLElement>) => {
       if (!carried || !accepts(group)) return;
       event.preventDefault();
-      if (carried.kind === 'session') saveSections(placeSession(sections, carried.id, group.section ?? null));
+      if (carried.runId) saveSections(placeRun(sections, carried.runId, membersOf(carried.runId), group.section ?? null));
+      else if (carried.kind === 'session') saveSections(placeSession(sections, carried.id, group.section ?? null));
       else saveSections(moveSection(sections, carried.id, group.section ?? null));
       endCarry();
     },
@@ -218,8 +223,12 @@ export function SessionList() {
                 const working = isWorking(session);
                 const elapsed = now - (working ? session.busySince ?? session.stateSince : session.stateSince);
                 if (session.team) {
+                  const runId = session.team.runId;
                   return (
-                    <li key={session.id} className="cp-list__entry">
+                    <li
+                      key={session.id} className="cp-list__entry" draggable={sorting} data-carried={carried?.runId === runId || undefined}
+                      onDragStart={sorting ? carry('session', session.id, runId) : undefined} onDragEnd={sorting ? endCarry : undefined}
+                    >
                       <TeamEntry front={session} slim={slim} elapsed={elapsed} selectedId={selectedId} openIds={openIds} onOpen={open} />
                     </li>
                   );

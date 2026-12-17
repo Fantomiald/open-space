@@ -179,8 +179,8 @@ export function placeMember(team: TeamInput, id: string, spot: TeamSpot): TeamIn
   return { ...pinned, members: pinned.members.map((member) => (member.id === id ? { ...member, spot } : member)) };
 }
 
-export function outsideEndedRuns<T extends Pick<SessionInfo, 'team' | 'state'>>(sessions: readonly T[], runs: readonly Pick<TeamRun, 'id' | 'ended'>[]): T[] {
-  const ended = new Set(runs.filter((run) => run.ended).map((run) => run.id));
+export function outsideEndedRuns<T extends Pick<SessionInfo, 'team' | 'state'>>(sessions: readonly T[], runs: readonly Pick<TeamRun, 'id' | 'ended'>[], kept: ReadonlySet<string> = new Set()): T[] {
+  const ended = new Set(runs.filter((run) => run.ended && !kept.has(run.id)).map((run) => run.id));
   const known = new Set(runs.map((run) => run.id));
   return sessions.filter((session) => !session.team || (known.has(session.team.runId) ? !ended.has(session.team.runId) : session.state !== 'closed'));
 }

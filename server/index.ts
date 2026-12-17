@@ -797,8 +797,9 @@ function sendDeviceScopes() {
 
 async function dropClosedFromSections() {
   const current = settings.preferences.listSections;
-  if (!current) return;
-  const kept = keepOpenSessions(current, new Set(sessions.list().map((session) => session.id)));
+  if (!current || !teamsLater) return;
+  const runs = new Map(teamsLater.state().runs.map((run) => [run.id, [run.leadSessionId, ...run.members.map((member) => member.sessionId)].filter((id): id is string => !!id)]));
+  const kept = keepOpenSessions(current, new Set(sessions.list().map((session) => session.id)), runs);
   if (kept !== current) await applyPreferences({ listSections: kept });
 }
 
@@ -1501,6 +1502,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'forgetTeamRun':
       await forgetTeamSessions(await teams.forget(message.runId));
       teamKeys.delete(message.runId);
+      await dropClosedFromSections();
       break;
     case 'renameTeamRun': await teams.rename(message.runId, message.name); break;
     case 'teamSecrets': {

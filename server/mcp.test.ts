@@ -384,6 +384,50 @@ describe('the open-space MCP server', () => {
     assert.equal(preferences().listSections!.placed.s5, undefined, 'back to To sort');
   });
 
+  it('moves a pipeline run as one, and lists what a section holds', async () => {
+    const { api, preferences } = fakeApi();
+    const team = (member: string) => ({ runId: 'abcdefgh12', teamId: 'team1234', name: 'Ship', member });
+    const live = [
+      { id: 'lead1', name: 'Lea', state: 'wait', team: team('lead'), permissions: [] },
+      { id: 'm1', name: 'Bo', state: 'perm', team: team('m1'), permissions: [{ requestId: 'r1' }] },
+      { id: 's7', name: 'PROJ-12', state: 'work', tags: ['lyrics'], permissions: [] },
+    ] as unknown as SessionInfo[];
+    const run = { id: 'abcdefgh12', teamId: 'team1234', teamName: 'Ship', task: 'Ship the release', leadSessionId: 'lead1', members: [{ memberId: 'm1', step: 'started', sessionId: 'm1' }] } as unknown as TeamRun;
+    const withRun: OpenSpaceApi = { ...api, sessions: () => live, teamRuns: () => [run] };
+    const LEAD: Caller = { session: 'lead1' };
+    await tool(withRun, 'move_to_section', { section: 'Review', create: true }, { session: 'm1' });
+    const review = preferences().listSections!.sections[0].id;
+    assert.deepEqual(preferences().listSections!.placed, { 'run:abcdefgh12': review }, 'a member moves its whole run');
+    await tool(withRun, 'move_to_section', { section: 'À MEP', create: true, sessionId: 's7' }, LEAD);
+    await tool(withRun, 'move_to_section', { section: 'À MEP' }, LEAD);
+    const mep = preferences().listSections!.sections[1].id;
+    assert.deepEqual(preferences().listSections!.placed, { 'run:abcdefgh12': mep, s7: mep });
+    const listed = JSON.parse((await tool(withRun, 'list_section', { section: 'a mep' }, LEAD)).text);
+    assert.deepEqual(listed, { section: 'À MEP', entries: [
+      { id: 'abcdefgh12', kind: 'run', name: 'Ship', state: 'perm', task: 'Ship the release', sessions: [{ id: 'lead1', name: 'Lea', state: 'wait' }, { id: 'm1', name: 'Bo', state: 'perm' }] },
+      { id: 's7', kind: 'session', name: 'PROJ-12', state: 'work', tags: ['lyrics'] },
+    ] });
+    assert.doesNotMatch(JSON.stringify(listed), /r1/, 'no permission requestIds');
+    assert.equal((await tool(withRun, 'list_section', { section: 'Nope' }, LEAD)).isError, true);
+    await tool(withRun, 'move_to_section', { section: 'Review', runId: 'abcdefgh12' }, EXTERNAL);
+    assert.equal(preferences().listSections!.placed['run:abcdefgh12'], review, 'by its runId');
+    assert.equal((await tool(withRun, 'move_to_section', { section: 'Review', runId: 'zzzzzzzz99' }, EXTERNAL)).isError, true);
+    assert.deepEqual(JSON.parse((await tool(withRun, 'list_section', { section: '' }, LEAD)).text).entries, [], 'nothing left to sort');
+  });
+
+  it('lists an ended run filed in a section, until it is sent back to To sort', async () => {
+    const { api, preferences } = fakeApi();
+    const live = [{ id: 'lead1', name: 'Lea', state: 'closed', team: { runId: 'abcdefgh12', teamId: 'team1234', name: 'Ticket', member: 'lead' }, permissions: [] }] as unknown as SessionInfo[];
+    const run = { id: 'abcdefgh12', teamId: 'team1234', teamName: 'Ticket', task: 'PROJ-1 fix', leadSessionId: 'lead1', members: [], ended: true } as unknown as TeamRun;
+    const ended: OpenSpaceApi = { ...api, sessions: () => live, teamRuns: () => [run] };
+    await tool(ended, 'move_to_section', { section: 'À déployer en prod', create: true, runId: 'abcdefgh12' }, EXTERNAL);
+    const listed = JSON.parse((await tool(ended, 'list_section', { section: 'a deployer en prod' }, EXTERNAL)).text);
+    assert.deepEqual(listed.entries, [{ id: 'abcdefgh12', kind: 'run', name: 'Ticket', state: 'ended', task: 'PROJ-1 fix', sessions: [{ id: 'lead1', name: 'Lea', state: 'closed' }] }]);
+    await tool(ended, 'move_to_section', { section: '', sessionId: 'lead1' }, EXTERNAL);
+    assert.deepEqual(preferences().listSections!.placed, {});
+    assert.deepEqual(JSON.parse((await tool(ended, 'list_section', { section: '' }, EXTERNAL)).text).entries, [], 'an ended run in To sort is gone, as before');
+  });
+
   it('lets a run finish quietly, with nothing for the user, only when it says so', async () => {
     const { api, done } = fakeApi();
     const RUN: Caller = { session: 's5' };
