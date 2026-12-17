@@ -64,7 +64,8 @@ export const PERMISSION_CATEGORY = 'permission';
 /**
  * What Apple delivers to the phone: the alert of the payload (pushPayload, at the detail level of the settings), grouped
  * by session, time-sensitive when a session waits for a yes or an answer; the session and the request ride along for
- * the app (opening the thread, the "Refuser" action).
+ * the app (opening the thread, the "Refuser" action), under `body`, where expo-notifications reads a remote
+ * notification's data.
  */
 export function apnsBody(payload: PushPayload) {
   const urgent = payload.kind === 'permission' || payload.kind === 'question';
@@ -76,9 +77,7 @@ export function apnsBody(payload: PushPayload) {
       ...(payload.requestId ? { category: PERMISSION_CATEGORY } : {}),
       'interruption-level': urgent ? 'time-sensitive' : 'active',
     },
-    sessionId: payload.sessionId,
-    kind: payload.kind,
-    ...(payload.requestId ? { requestId: payload.requestId } : {}),
+    body: { sessionId: payload.sessionId, kind: payload.kind, ...(payload.requestId ? { requestId: payload.requestId } : {}) },
   };
 }
 

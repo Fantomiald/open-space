@@ -96,6 +96,7 @@ describe('one notification to Apple', () => {
     assert.deepEqual(JSON.parse(calls[0]!.body), apnsBody(payload));
     assert.deepEqual(apnsBody(payload).aps, { alert: { title: payload.title, body: payload.body }, sound: 'default', 'thread-id': 's1', category: 'permission', 'interruption-level': 'time-sensitive' });
     assert.equal(JSON.parse(calls[1]!.body).aps.category, undefined);
+    assert.deepEqual(apnsBody(payload).body, { sessionId: 's1', kind: 'permission', requestId: 'r1' });
   });
 
   it('tells a token Apple no longer knows from any other failure', async () => {
