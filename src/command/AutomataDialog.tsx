@@ -24,6 +24,7 @@ import { Modal } from './Modal.tsx';
 import { PageHead } from './PageHead.tsx';
 import { TriggerKeys } from './SecretPrompt.tsx';
 import { Row } from './PrefsRow.tsx';
+import { SpawnedRow } from './SpawnedRow.tsx';
 import { SaveNote } from './SaveNote.tsx';
 import { ScheduleField } from './ScheduleField.tsx';
 import { Switch } from './Switch.tsx';
@@ -309,6 +310,7 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
                 <Switch checked={draft.catchUp} label={fields.catchUp} onChange={(catchUp) => change({ catchUp })} />
               </Row>
             )}
+            {!draft.team && <SpawnedRow value={draft.spawned} onChange={(spawned) => change({ spawned })} />}
             {/* its address comes with its key, made by the server once the trigger is saved as a webhook */}
             {draft.kind === 'webhook' && trigger?.kind !== 'webhook' && (
               <Row id="trigger-hook" wide icon={<LinkIcon />} title={words.hookUrl}>

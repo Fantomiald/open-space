@@ -2,6 +2,13 @@ export const automata = {
   /** the Automates panel: the triggers, the external runs, the open-space MCP access */
   title: 'Automates',
   tabs: { triggers: 'Déclencheurs', runs: 'Runs externes', connections: 'Connexions', access: 'Accès externe' },
+  /** what becomes of the sessions a run or a pipeline's agents start (create_session), for triggers and pipelines alike */
+  spawned: {
+    title: 'Sessions lancées',
+    hint: 'Les sessions que ses agents lancent eux-mêmes (create_session). Fermées, elles passent au repos dès que leur travail est fini, libèrent leur place, et se réveillent si on leur écrit.',
+    options: { close: 'Fermer à la fin', hide: 'Masquer', keep: 'Garder' },
+    hideHint: 'Masquées, elles n’apparaissent ni dans la liste ni dans la salle, sauf quand elles te demandent quelque chose.',
+  },
   /** in the room's hint card, over a robot */
   hint: (role: string) => `Run externe · ${role}`,
   triggerHint: (name: string) => `Lancé par un déclencheur · ${name}`,

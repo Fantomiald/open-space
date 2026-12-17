@@ -24,7 +24,7 @@ import { MAX_MOD_REQUEST, type ModInfo } from '../shared/mods.ts';
 import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-grid.ts';
 import { DASHBOARD_COLUMNS, DASHBOARD_ROW, MAX_DASHBOARD_NAME, MAX_DASHBOARDS, type Dashboard } from '../shared/dashboards.ts';
 import { addSection, MAX_SECTIONS, NO_SECTIONS, placementOf, placeRun, placeSession, runKey, sectionName, type ListSections } from '../shared/list-sections.ts';
-import { KEEP_SIGNED_IN, MCP_SERVER_NAME, parseRunTune, SWITCH_BROWSER, type RunTune, type Trigger, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
+import { KEEP_SIGNED_IN, UNSET_SPAWNED, MCP_SERVER_NAME, parseRunTune, SPAWNED_POLICIES, SWITCH_BROWSER, type RunTune, type SpawnedPolicy, type Trigger, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
 import { asksUser, FINISHES, KO_POLICIES, LATE_ACTIONS, LEAD, PULL_REQUEST_EVENTS, WAIT_KINDS, newMemberId, type LaunchChoice, type Team, type TeamError, type TeamRun } from '../shared/teams.ts';
 import { type Agent, type LibraryAgent, parseAgentFields } from '../shared/agents.ts';
 import { st } from './i18n/index.ts';
@@ -32,6 +32,7 @@ import { MAX_PENDING } from '../shared/pending.ts';
 import { MAX_TAG, MAX_TAGS, withoutTag, withTags } from '../shared/tags.ts';
 import { FOLLOW_MODES, MESSENGER_MODELS, type FollowMode } from '../shared/messengers.ts';
 import { asArray, asBoolean, asJson, asString, isJson, type Json } from './json.ts';
+import { restRefusal, spawnedPolicy } from './spawned.ts';
 import type { WorkerCli, WorkerInfo } from '../shared/protocol.ts';
 import { CLI_LABEL, parseDelegate, type DelegateRequest } from './workers/registry.ts';
 
@@ -96,7 +97,8 @@ export interface OpenSpaceApi {
   /** removes the trigger and its keys; false when there is no such trigger */
   deleteTrigger: (id: string) => Promise<boolean>;
   /** starts a session like the page (crew name, trust rules); `remote`: Remote Control on */
-  startSession: (options: { cwd: string; prompt: string; name?: string; model?: string; permissionMode?: string; role?: string; remote: boolean; account?: string }) => Promise<SessionInfo>;
+  /** `spawnedBy`: the session that asks; `afterwards`: what becomes of the new session once done (server/spawned.ts) */
+  startSession: (options: { cwd: string; prompt: string; name?: string; model?: string; permissionMode?: string; role?: string; remote: boolean; account?: string; spawnedBy?: string; afterwards?: SpawnedPolicy }) => Promise<SessionInfo>;
   /** the Claude accounts the sessions can run on, the main one first, and the default one's id */
   accounts: () => { list: AccountInfo[]; defaultId: string };
   /** the session goes on on another account (its next message starts on it); throws when the session is unknown */
@@ -198,6 +200,11 @@ const restrictField: Json = {
   },
 };
 
+const spawnedField: Json = {
+  type: 'string', enum: [...SPAWNED_POLICIES],
+  description: 'What becomes of the sessions its runs or agents start with create_session: "close" (default) puts them to rest once a turn ends with nothing left for the user, freeing their place (a message wakes them); "hide" does the same and keeps them out of the list unless they ask something; "keep" leaves them as any session. Only the external program sets it, never a session',
+};
+
 const teamMemberFields: Json = {
   name: { type: 'string', description: 'First name, unique in the pipeline' },
   agent: { type: 'string', description: 'Id of an agent of the library (list_agents) this one is: their role, how they work, model and skills come with them. Name it like the agent, or otherwise for a second copy' },
@@ -231,6 +238,7 @@ const teamFields: Json = {
   lead: { type: 'object', properties: { name: { type: 'string' }, prompt: { type: 'string', description: 'The lead\'s role' }, model: { type: 'string' }, effort: { type: 'string', enum: ['', ...EFFORTS] } }, required: ['name'] },
   members: { type: 'array', items: { type: 'object', properties: teamMemberFields, required: ['name'] } },
   account: { type: 'string', description: 'The Claude account its runs use by default, lead and agents alike: its name, email or id (list_accounts), "main" for the main one, "" for the default account' },
+  spawned: spawnedField,
 };
 
 const triggerFields: Json = {
@@ -254,6 +262,7 @@ const triggerFields: Json = {
   notifyDone: { type: 'boolean', description: 'Its bots are also told when a run finishes (default true)' },
   maxCost: { type: 'number', description: 'A run is stopped once it has spent this many dollars, estimated at list prices (0: no cap, the default)' },
   maxMinutes: { type: 'number', description: 'A run is stopped after this many minutes (0: no cap, the default)' },
+  spawned: spawnedField,
   restrict: restrictField,
 };
 
@@ -304,7 +313,7 @@ export const TOOLS: Tool[] = [
     annotations: write,
   },
   { name: 'stop_session', for: FOLLOWERS, description: 'Interrupts what a session is doing (like Stop in Open Space); it stays open and keeps its process, so its place among the live sessions too (rest_session frees it).', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' } }, required: ['sessionId'] }, annotations: write },
-  { name: 'rest_session', for: FOLLOWERS, description: 'Puts a session to rest (like Rest in Open Space): its process and browser stop, which frees its place among the live sessions; a turn under way is cut short. Its conversation stays, and its next message wakes it up.', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' } }, required: ['sessionId'] }, annotations: write },
+  { name: 'rest_session', description: 'Puts a session to rest (like Rest in Open Space): its process and browser stop, freeing its place; a turn under way is cut short. Its conversation stays, and its next message wakes it up. From a session, only one it started with create_session, once done with your task.', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' } }, required: ['sessionId'] }, annotations: write },
   { name: 'set_remote', for: FOLLOWERS, description: 'Turns Remote Control on or off for a session, to follow and answer it from the Claude app of the phone.', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' }, enabled: { type: 'boolean' } }, required: ['sessionId', 'enabled'] }, annotations: write },
   // what a session does to itself only, nothing of the user's: read-only to Claude Code, so that a run in plan mode may too
   { name: 'rename_session', for: ['session'], description: 'Renames your own session in Open Space: a short name for what you work on, e.g. a ticket\'s key.', inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] }, annotations: read },
@@ -487,7 +496,7 @@ function shownTeam(team: Team, runs: TeamRun[]) {
   const nameOf = (id: string) => team.members.find((member) => member.id === id)?.name ?? id;
   const last = runs.find((run) => run.teamId === team.id);
   return {
-    id: team.id, name: team.name, note: team.note, cwd: team.cwd, permissionMode: team.permissionMode, account: team.account ?? '', lead: team.lead,
+    id: team.id, name: team.name, note: team.note, cwd: team.cwd, permissionMode: team.permissionMode, account: team.account ?? '', spawned: team.spawned ?? UNSET_SPAWNED, lead: team.lead,
     members: team.members.map(({ id: _id, after, afterKo, wait, ...member }) => ({ ...member, after: after.map(nameOf), ...(afterKo ? { afterKo: afterKo.map(nameOf) } : {}), ...(wait ? { wait: wait.kind === 'pullRequest' ? { ...wait, from: nameOf(wait.from) } : wait } : {}) })),
     lastRun: last ? { at: new Date(last.at).toISOString(), task: last.task.slice(0, 200), ended: !!last.ended } : null,
   };
@@ -627,7 +636,14 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       return text(decision);
     }
     case 'stop_session': api.interrupt(session().id); return text('stopped: the session keeps its place among the live ones (rest_session frees it)');
-    case 'rest_session': await api.rest(session().id); return text('resting');
+    case 'rest_session': {
+      if ('session' in caller) {
+        const refusal = restRefusal(caller.session, api.sessions().find((each) => each.id === sessionId));
+        if (refusal) return failure(refusal === 'unknown' ? st.triggers.mcp.noSession(sessionId) : st.triggers.mcp.notYourSession);
+      }
+      await api.rest(session().id);
+      return text('resting');
+    }
     case 'set_remote': {
       const enabled = asBoolean(args.enabled);
       if (enabled === null) return failure(st.triggers.mcp.noEnabled);
@@ -801,6 +817,8 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if (!('external' in caller) && fields.browser !== undefined) return failure(st.triggers.mcp.browserFromPage);
       // nor let runs start triggers the user did not chain
       if (!('external' in caller) && fields.mayStart !== undefined) return failure(st.triggers.mcp.mayStartFromPage);
+      // nor hide from the user, or keep alive, the sessions its runs start
+      if (!('external' in caller) && fields.spawned !== undefined) return failure(st.triggers.mcp.spawnedFromPage);
       // and the user's own CLAUDE.md files stay loaded: a run would otherwise drop the rules they set for every session
       if (!('external' in caller) && dropsUserRules(fields.restrict)) return failure(st.triggers.mcp.claudeMdFromPage);
       if (fields.messengers !== undefined) {
@@ -846,10 +864,11 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const session = await api.startSession({
         ...(chosen ? { account: chosen.id } : {}),
         cwd: folder(), prompt: relayed(asString(args.prompt)), remote: asBoolean(args.remote) === true,
+        ...(calling ? { spawnedBy: calling.id, afterwards: spawnedPolicy(calling, { trigger: (id) => api.triggers().find((each) => each.id === id)?.spawned, run: (id) => api.teamRuns().find((each) => each.id === id)?.spawned }) } : {}),
         ...(asString(args.name) ? { name: asString(args.name) } : {}), ...(asString(args.model) ? { model: asString(args.model) } : {}),
         ...(asString(args.permissionMode) ? { permissionMode: asString(args.permissionMode) } : {}), ...(asString(args.role) ? { role: asString(args.role) } : {}),
       });
-      return text({ id: session.id, name: session.name, cwd: session.cwd, permissionMode: session.permissionMode, account: session.account || 'main' });
+      return text({ id: session.id, name: session.name, cwd: session.cwd, permissionMode: session.permissionMode, account: session.account || 'main', ...(session.restWhenDone ? { restsWhenDone: true } : {}), ...(session.hidden ? { hidden: true } : {}) });
     }
     case 'list_roles': return text(await api.roles(folder()));
     case 'list_crew': return text(api.crew());
@@ -864,6 +883,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
     case 'list_pipelines': return text(api.teams().map((team) => shownTeam(team, api.teamRuns())));
     case 'create_pipeline': case 'update_pipeline': {
       if (fromRun || fromTeam) return failure(st.teams.mcp.notFromTeam);
+      if (!('external' in caller) && args.spawned !== undefined) return failure(st.triggers.mcp.spawnedFromPage);
       const base = name === 'update_pipeline' ? api.teams().find((team) => team.id === asString(args.id)) : undefined;
       if (name === 'update_pipeline' && !base) return failure(st.teams.unknown);
       if ('session' in caller && base && ((args.cwd !== undefined && args.cwd !== base.cwd) || (args.permissionMode !== undefined && args.permissionMode !== base.permissionMode))) return failure(st.teams.mcp.locked);

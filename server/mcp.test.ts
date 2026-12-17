@@ -8,7 +8,7 @@ import type { ModInfo } from '../shared/mods.ts';
 import type { Preferences, PullRequestLink, SessionInfo, WorkerCli } from '../shared/protocol.ts';
 import type { TeamRun } from '../shared/teams.ts';
 import type { DelegateRequest } from './workers/registry.ts';
-import { parseTriggerInput, type RunTune, type Trigger } from '../shared/triggers.ts';
+import { DEFAULT_TRIGGER, parseTriggerInput, type RunTune, type Trigger } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
 import { ExternalKey, handleMcp, MCP_SETTINGS, openSpaceMcpConfig, sessionMcpKey, TOOLS, toolsFor, type Caller, type OpenSpaceApi } from './mcp.ts';
 import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
@@ -20,7 +20,7 @@ function fakeApi() {
   const triggers: Trigger[] = [];
   let preferences: Preferences = { ...DEFAULT_PREFERENCES };
   const agents: LibraryAgent[] = [];
-  const sessions: { cwd: string; prompt: string; remote: boolean; account?: string }[] = [];
+  const sessions: Parameters<OpenSpaceApi["startSession"]>[0][] = [];
   const done: string[] = [];
   const mods: ModInfo[] = [];
   const live = [{
@@ -171,10 +171,52 @@ describe('the open-space MCP server', () => {
     assert.deepEqual(done, ['answer s5 r1 allow', 'reply s5 r2 {"Which?":"A"}', 'send s5 Go', 'stop s5', 'rest s5']);
   });
 
-  it('gives rest_session to those who follow the sessions, never to a session', () => {
+  it('gives rest_session to those who follow the sessions, and to a session for those it started itself only', async () => {
     assert.ok(toolsFor(EXTERNAL).some((each) => each.name === 'rest_session'));
     assert.ok(toolsFor(BOT).some((each) => each.name === 'rest_session'));
-    assert.ok(!toolsFor(S1).some((each) => each.name === 'rest_session'));
+    assert.ok(toolsFor(S1).some((each) => each.name === 'rest_session'));
+    const { api, done } = fakeApi();
+    const family = [
+      { id: 's1', name: 'Ada', cwd: '/work/app', state: 'wait', permissions: [] },
+      { id: 'child', name: 'Bob', cwd: '/work/app', state: 'wait', permissions: [], spawnedBy: 's1' },
+      { id: 'stranger', name: 'Cy', cwd: '/work/app', state: 'wait', permissions: [], spawnedBy: 's7' },
+    ] as unknown as SessionInfo[];
+    const withFamily: OpenSpaceApi = { ...api, sessions: () => family };
+    assert.equal((await tool(withFamily, 'rest_session', { sessionId: 'child' })).isError, false);
+    const refused = await tool(withFamily, 'rest_session', { sessionId: 'stranger' });
+    assert.equal(refused.isError, true);
+    assert.match(refused.text, /create_session/);
+    assert.equal((await tool(withFamily, 'rest_session', { sessionId: 's1' })).isError, true, 'not itself either');
+    assert.equal((await tool(withFamily, 'rest_session', { sessionId: 'nope' })).isError, true);
+    assert.equal((await tool(withFamily, 'rest_session', { sessionId: 'stranger' }, EXTERNAL)).isError, false, 'the external program rests any');
+    assert.deepEqual(done, ['rest child', 'rest stranger']);
+  });
+
+  it('starts a session that closes when done from an automaton\'s run, hidden if its trigger says so, and kept from another session', async () => {
+    const { api, sessions } = fakeApi();
+    const callers = [
+      { id: 'run1', name: 'Run', cwd: '/work/app', state: 'work', permissions: [], trigger: { id: 'abcdef1234', name: 'Night' } },
+      { id: 'agent1', name: 'Zoé', cwd: '/work/app', state: 'work', permissions: [], team: { runId: 'teamrun1', teamId: 't1', name: 'P', member: 'm1' } },
+      { id: 'mine', name: 'Max', cwd: '/work/app', state: 'work', permissions: [] },
+    ] as unknown as SessionInfo[];
+    const triggers = [{ ...DEFAULT_TRIGGER, id: 'abcdef1234', name: 'Night', cwd: '/work/app', prompt: 'go', token: 'x', createdAt: 1, spawned: 'hide' as const }];
+    const runs = [{ id: 'teamrun1', teamId: 't1', teamName: 'P', at: 0, task: '', members: [], spawned: 'keep' as const }];
+    const wired: OpenSpaceApi = { ...api, sessions: () => callers, triggers: () => triggers, teamRuns: () => runs };
+    await tool(wired, 'create_session', { prompt: 'Make the tasks' }, { session: 'run1' });
+    await tool(wired, 'create_session', { prompt: 'Look it up' }, { session: 'agent1' });
+    await tool(wired, 'create_session', { prompt: 'Side task' }, { session: 'mine' });
+    await tool(wired, 'create_session', { prompt: 'From the bot', cwd: '/work/app' }, EXTERNAL);
+    assert.deepEqual(sessions.map((each) => [each.spawnedBy, each.afterwards]), [['run1', 'hide'], ['agent1', 'keep'], ['mine', 'keep'], [undefined, undefined]]);
+  });
+
+  it('lets only the external program choose what becomes of the sessions a trigger or a pipeline starts', async () => {
+    const { api } = fakeApi();
+    const hiding = { name: 'Night', prompt: 'Go', kind: 'cron', cwd: '/work/app', spawned: 'hide' };
+    const refused = await tool(api, 'create_trigger', hiding);
+    assert.equal(refused.isError, true, 'a session would hide from the user what its runs start');
+    assert.match(refused.text, /Open Space/);
+    assert.equal((await tool(api, 'create_pipeline', { name: 'P', lead: { name: 'Nora' }, spawned: 'keep' })).isError, true);
+    assert.equal((await tool(api, 'create_trigger', hiding, EXTERNAL)).isError, false);
   });
 
   it('lets a messenger\'s agent follow, write to and stop the sessions, send files, but never answer them; a session send files too', async () => {

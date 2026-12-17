@@ -10,7 +10,7 @@ import path from 'node:path';
 import { ACCOUNT_ID, DEFAULT_PERMISSION_MODE, EFFORTS, MAIN_ACCOUNT, isPermissionMode, quotaPeak, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type TuneChange } from '../shared/protocol.ts';
 import { LEAD, MEMBER_ID, TEAM_ID, type TeamTag } from '../shared/teams.ts';
 import { AGENT_ID } from '../shared/agents.ts';
-import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, RUN_ENDS, TRIGGER_ID, type TriggerRestrict, type TriggerTag } from '../shared/triggers.ts';
+import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, RUN_ENDS, TRIGGER_ID, type SpawnedPolicy, type TriggerRestrict, type TriggerTag } from '../shared/triggers.ts';
 import { ATTACHMENT_PATTERN, attachmentsFolder, bundlePage, copyAttachment, namedInLogs, saveAttachment, sweepAttachments } from './attachments.ts';
 import { sweepUploads, UPLOAD_PATTERN, uploadPath, uploadsFolder } from './uploads.ts';
 import { modsFolder } from './mods.ts';
@@ -30,6 +30,7 @@ import type { Config } from './config.ts';
 import { importConversation, lastExchanges, lastUse, lastName, listConversations, searchConversations, worktreeTranscript } from './conversations.ts';
 import { st } from './i18n/index.ts';
 import { asArray, asJson, asNumber, asString, isJson } from './json.ts';
+import { mayRestWhenDone } from './spawned.ts';
 import { MAX_NAME } from './messages.ts';
 import { storedTags } from '../shared/tags.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
@@ -58,6 +59,8 @@ const LOG_RELEASE_EVERY_MS = 60_000;
 const LOG_IDLE_MS = 10 * 60_000;
 /** A session paused by the usage limit resumes this long after the reset, for claude.ai to have reset it too. */
 const LIMIT_RESUME_DELAY_MS = 60_000;
+/** How long a session launched by an automaton or a pipeline waits after a turn done before resting (the bots look every 2 s). */
+const REST_WHEN_DONE_MS = 5_000;
 /** The longest delay setTimeout keeps (2^31 - 1 ms): a later reset is looked at again after it. */
 const MAX_TIMER_MS = 2_147_483_647;
 /** A session in Remote Control keeps its process: those on by default leave this many live slots for the others to work in. */
@@ -89,6 +92,8 @@ export interface SessionManagerDeps {
   onSubagentLeft?: (sessionId: string, type: string) => void;
   /** a turn ended (after the manager's own work on it) */
   onTurnEnd?: (sessionId: string, how: TurnEnd) => void;
+  /** a session launched by an automaton or a pipeline rested on its own once done (its browser goes with it) */
+  onRestedAlone?: (sessionId: string) => void;
   /** the session's worktree is about to be removed, its safety checks passed: whatever runs in it (a terminal) must go first */
   beforeWorktreeRemoval?: (sessionId: string) => void;
   /** the user's first name and their note for every agent */
@@ -863,7 +868,7 @@ export class SessionManager {
    * A new session. `started`: what only the server sets, for a session a trigger starts (server/triggers.ts): the
    * trigger it comes from, the role it runs as, and Remote Control turned on whatever the settings say.
    */
-  async create(options: SessionOptions, started: { trigger?: TriggerTag; team?: TeamTag; role?: string; allowedTools?: string[]; restrict?: TriggerRestrict; remote?: boolean; caps?: { cost: number; minutes: number }; accountsBrowser?: AccountsBrowser; spawned?: boolean } = {}): Promise<SessionInfo> {
+  async create(options: SessionOptions, started: { trigger?: TriggerTag; team?: TeamTag; role?: string; allowedTools?: string[]; restrict?: TriggerRestrict; remote?: boolean; caps?: { cost: number; minutes: number }; accountsBrowser?: AccountsBrowser; spawned?: boolean; spawnedBy?: string; afterwards?: SpawnedPolicy } = {}): Promise<SessionInfo> {
     if (this.stopping) throw new Error(st.sessions.stoppingNoCreate);
     if (!this.deps.spawnProcess) throw new Error(st.sessions.claudeMissing);
     const cwd = resolveAllowedDirectory(options.cwd, this.roots());
@@ -898,6 +903,9 @@ export class SessionManager {
     // files its agent could write (one naming another repository); its worktrees are of the same repository
     info.project = projectOf(cwd);
     if (started.spawned) info.spawned = true;
+    if (started.spawnedBy) info.spawnedBy = started.spawnedBy;
+    if (started.afterwards === 'close' || started.afterwards === 'hide') info.restWhenDone = true;
+    if (started.afterwards === 'hide') info.hidden = true;
     if (started.trigger) info.trigger = started.trigger;
     if (started.team) info.team = started.team;
     if (started.role) info.role = started.role;
@@ -1105,6 +1113,7 @@ export class SessionManager {
   /** A turn of an isolated session is over: the merge it was asked for is checked and done, or its branch looked at again. */
   private onTurnEnd(id: string, how: TurnEnd) {
     this.deps.onTurnEnd?.(id, how);
+    if (how === 'done') this.restWhenDone(id);
     if (how === 'done') this.idleCompactPaused = false;
     if (this.switchingBrowsers.has(id)) this.switchBrowsers(id);
     this.fallBack(id);
@@ -1118,6 +1127,26 @@ export class SessionManager {
       session.setWorktree({ ...worktree, merge: how === 'interrupted' ? undefined : { step: 'failed', problem: { kind: 'stopped' }, ...(worktree.merge.thenOff ? { thenOff: true } : {}) } });
     }
     void this.refreshBranch(id);
+  }
+
+  /**
+   * A session an automaton or a pipeline started rests a moment after a turn done (the bots tell it finished first), so
+   * that it frees its place; a turn since, or anything left for the user, keeps it. A message wakes it up.
+   */
+  private restWhenDone(id: string) {
+    const turns = this.sessions.get(id)?.snapshot().turns;
+    if (turns === undefined || !this.sessions.get(id)?.snapshot().restWhenDone) return;
+    const later = setTimeout(() => {
+      const info = this.sessions.get(id)?.snapshot();
+      if (!info || info.turns !== turns || !mayRestWhenDone(info)) return;
+      this.rest(id).then(() => this.deps.onRestedAlone?.(id)).catch((error: unknown) => this.deps.log(`cannot rest ${info.name}`, error));
+    }, REST_WHEN_DONE_MS);
+    later.unref();
+  }
+
+  /** The user writes to the session from the page: it is followed now, shown again and no longer rests on its own. */
+  takeOver(id: string) {
+    this.sessions.get(id)?.takeOver();
   }
 
   /** Looks again at what git says the session's folder holds that is not committed or not pushed; never in a folder not trusted, whose git config could run code. */
@@ -1646,6 +1675,9 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     untrusted: raw.untrusted === true || undefined,
     project: typeof raw.project === 'string' && path.isAbsolute(raw.project) ? raw.project : undefined,
     spawned: raw.spawned === true || undefined,
+    spawnedBy: /^[\w-]{1,100}$/.test(asString(raw.spawnedBy)) ? asString(raw.spawnedBy) : undefined,
+    restWhenDone: raw.restWhenDone === true || undefined,
+    hidden: raw.hidden === true || undefined,
     queued: parseQueue(raw.queued),
     pausedUntil: typeof raw.pausedUntil === 'number' && raw.pausedUntil > 0 ? raw.pausedUntil : undefined,
     pausedCrons: typeof raw.pausedCrons === 'number' && Number.isInteger(raw.pausedCrons) && raw.pausedCrons > 0 ? raw.pausedCrons : undefined,

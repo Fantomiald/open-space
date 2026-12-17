@@ -37,7 +37,7 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 | `create_trigger` | All | Creates a cron or webhook trigger. `name`, `prompt` and `kind` are required. The folder defaults to the caller's. |
 | `update_trigger` | All | Changes a trigger. Only the fields given change. |
 | `run_trigger` | All | Starts a trigger now. A webhook trigger that already runs 3 times queues it. A cron trigger whose previous run still works skips it (a run that only waits for the answer to its question does not count); only **Run now** and `/run` on Telegram start beside it. From a trigger's run, only a trigger listed in its trigger's `mayStart` (never in plan mode). |
-| `create_session` | All | Starts a session with a first message. `prompt` is required. Optional: `cwd`, `name`, `model`, `permissionMode`, `role`, `remote` (default `false`). |
+| `create_session` | All | Starts a session with a first message. `prompt` is required. Optional: `cwd`, `name`, `model`, `permissionMode`, `role`, `remote` (default `false`). Started by an automaton's run or a pipeline agent, the session follows the "Sessions it starts" setting of its trigger or pipeline: by default it goes to rest as soon as a turn of its ends with nothing left for you (`restsWhenDone` in the answer); hidden (`hidden`), it shows neither in the list nor in the room while it asks nothing. |
 | `list_roles` | All | Lists the Claude Code roles (`.claude/agents`) a folder can use. |
 | `list_crew` | All | Lists the crew: the names sessions are given, and their jobs. |
 | `create_agent` | All | Adds someone to the crew, with optional jobs among `cyber`, `devops`, `tech`, `product`, `design`, `data`, `marketing`, `hr`. |
@@ -53,7 +53,7 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 | `list_sessions` | External, bot | Lists the sessions: state, what they wait for, what they said last. |
 | `send_message` | External, bot | Sends a message to a session, as if typed in Open Space. It waits for the end of a turn under way. |
 | `stop_session` | External, bot | Interrupts what a session is doing, like Interrupt in Open Space. The session stays open and keeps its place. |
-| `rest_session` | External, bot | Puts a session to rest, like Rest in Open Space: its process and browser stop, which frees its place. A turn under way is cut short, without asking. Its next message wakes it up. |
+| `rest_session` | All | Puts a session to rest, like Rest in Open Space: its process and browser stop, which frees its place. A turn under way is cut short, without asking. Its next message wakes it up. A session may only rest the ones it started itself with `create_session`; any other is refused. |
 | `set_remote` | External, bot | Turns Remote Control on or off for a session. |
 | `answer_permission` | External | Answers what a session waits for: a permission with `allow`, `deny` or `always` (when offered), or a question with its answers. A request for keys can only be answered in Open Space. |
 | `send_file` | Session, bot | Sends a file to your Telegram chat by its absolute path, with an optional caption. The bot is optional when you have only one. |

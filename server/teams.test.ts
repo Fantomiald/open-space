@@ -1024,6 +1024,19 @@ describe('agents waiting for a place among the live sessions', () => {
   });
 });
 
+describe('the sessions a pipeline\'s agents start', () => {
+  it('follow the choice the pipeline had at launch, kept across a restart', async () => {
+    const { teams, run, file } = await launched({ spawned: 'hide' });
+    assert.equal(run.spawned, 'hide');
+    const again = setup({}, {}, file);
+    await again.teams.load();
+    assert.equal(again.teams.run(run.id)!.spawned, 'hide');
+    const plain = await launched();
+    assert.equal(plain.run.spawned, 'close', 'a new pipeline closes them');
+    assert.ok(teams);
+  });
+});
+
 describe('pipeline waits, KO outputs and limits', () => {
   const sweep = (teams: Teams) => (teams as unknown as { sweep: () => void }).sweep();
   const settle = () => new Promise((done) => setImmediate(done));

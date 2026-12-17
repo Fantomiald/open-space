@@ -46,6 +46,7 @@ import { useRoomFrame } from './useRoomFrame.ts';
 import { ArrangeHint } from './ArrangeHint.tsx';
 import { boardContent } from './whiteboard.ts';
 import { advanceTrip, exitsOf, through } from './pet-trip.ts';
+import { notHidden } from '../state/teams.ts';
 
 const LOOKS_KEPT = 500;
 
@@ -206,7 +207,7 @@ export function RoomView({ room, day }: { room: RoomKind; day: FestivalDay }) {
   const [bubbles, setBubbles] = useState<readonly Bubble[]>([]);
   const [layout, setLayout] = useState<StageLayout>({ width: 0, scale: 1, offset: 0 });
   const runs = useSessions((s) => s.teams.runs);
-  const list = useMemo(() => Object.values(sessions), [sessions]);
+  const list = useMemo(() => Object.values(sessions).filter(notHidden), [sessions]);
   const inRoom = useMemo(() => roomSessions(list, seen, room).flat(), [list, seen, room]);
   // the plan reads who sits where now: it changes with the sessions and with a move by hand (`moves`), and the scene follows it below
   const bots = useMemo(() => seatedRuns(automata), [automata]);

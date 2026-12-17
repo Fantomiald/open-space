@@ -13,6 +13,7 @@ import { readFile, rename, writeFile } from 'node:fs/promises';
 import { cronMatches, minuteOf, nextCronRun, parseCron } from '../shared/cron.ts';
 import type { SessionInfo } from '../shared/protocol.ts';
 import {
+  DEFAULT_TRIGGER, UNSET_SPAWNED,
   isBadEnd, KEPT_RUNS, MAX_HOOK_BODY, MAX_QUEUED, MAX_TRIGGERS, PARALLEL_HOOK_RUNS, parseTriggerInput, RUN_ENDS, RUN_OUTCOMES, RUN_SOURCES, TRIGGER_ID,
   type RunEnd, type RunTune, type Trigger, type TriggerError, type TriggerInput, type TriggerRun, type TriggerRunSource,
 } from '../shared/triggers.ts';
@@ -75,7 +76,7 @@ function parseStored(raw: unknown): { triggers: Trigger[]; runs: TriggerRun[]; c
   if (!isJson(raw)) return { triggers: [], runs: [], checkedAt: 0 };
   const triggers = asArray(raw.triggers).flatMap((entry): Trigger[] => {
     if (!isJson(entry) || !TRIGGER_ID.test(asString(entry.id))) return [];
-    const parsed = parseTriggerInput(entry);
+    const parsed = parseTriggerInput(entry, { ...DEFAULT_TRIGGER, spawned: UNSET_SPAWNED });
     const token = asString(entry.token);
     return 'input' in parsed ? [{ ...parsed.input, id: asString(entry.id), token: token.length >= 32 ? token : newToken(), createdAt: asNumber(entry.createdAt) }] : [];
   }).slice(0, MAX_TRIGGERS);

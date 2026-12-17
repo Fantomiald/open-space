@@ -5,7 +5,7 @@ import { findMentions } from './mentions.ts';
 import type { Language } from './i18n.ts';
 import type { Look } from './look.ts';
 import { ACCOUNT_ID, EFFORTS, isPermissionMode, type Effort, type PermissionMode, type SentFile } from './protocol.ts';
-import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, type TriggerRestrict } from './triggers.ts';
+import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, spawnedPolicyOf, type SpawnedPolicy, type TriggerRestrict } from './triggers.ts';
 
 export const MAX_TEAMS = 30;
 export const MAX_MEMBERS = 12;
@@ -96,6 +96,7 @@ export interface TeamInput {
   start?: TeamSpot;
   /** the Claude account its runs use by default (AccountInfo.id, 'main' for the main one); absent: the default account */
   account?: string;
+  spawned?: SpawnedPolicy;
 }
 
 export interface Team extends TeamInput {
@@ -179,6 +180,7 @@ export interface TeamRun {
   task: string;
   leadSessionId?: string;
   account?: string;
+  spawned?: SpawnedPolicy;
   members: TeamRunMember[];
   error?: string;
   ended?: boolean;
@@ -217,7 +219,7 @@ export const NO_TEAMS: TeamsState = { teams: [], runs: [] };
 export type TeamError = 'invalid' | 'name' | 'folder' | 'lead' | 'member' | 'after' | 'cycle' | 'model' | 'effort' | 'mode' | 'command' | 'tooMany' | 'unknown' | 'role' | 'rules' | 'restrict';
 
 export const DEFAULT_LEAD: TeamLead = { name: '', prompt: '', model: '', effort: '' };
-export const DEFAULT_TEAM: TeamInput = { name: '', note: '', cwd: '', permissionMode: 'auto', lead: DEFAULT_LEAD, members: [] };
+export const DEFAULT_TEAM: TeamInput = { name: '', note: '', cwd: '', permissionMode: 'auto', spawned: 'close', lead: DEFAULT_LEAD, members: [] };
 
 export const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 export const textOf = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
@@ -332,6 +334,8 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
   if (start) input.start = start;
   const account = textOf(raw.account, 24);
   if (account && (account === 'main' || ACCOUNT_ID.test(account))) input.account = account;
+  const spawned = spawnedPolicyOf(raw.spawned);
+  if (spawned) input.spawned = spawned;
   if (!input.name) return { error: 'name' };
   if (!input.cwd) return { error: 'folder' };
   if (!lead.name) return { error: 'lead' };
