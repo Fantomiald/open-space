@@ -6,6 +6,9 @@
 *, *::before, *::after { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
 @media not ((hover: none) and (pointer: coarse)) { html, body { overflow: hidden; } }
+/* a touch screen keeps the page scrollable for the keyboard (src/lib/viewport.ts), but a swipe that reaches the end of
+   a list stops there: carried on to the page, iOS bounced it, resized Safari's bars and fought viewport.ts */
+@media (hover: none) and (pointer: coarse) { html, body { overscroll-behavior: none; } }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   background: var(--color-bg);
