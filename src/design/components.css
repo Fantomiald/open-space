@@ -2188,6 +2188,16 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-list__title:is(:hover, :focus-within) .cp-list__add { opacity: 1; }
 .cp-list__title > .cp-list__add:hover { background: var(--color-surface); color: var(--color-text); }
 .cp-list__add .cp-kbd { font-weight: var(--weight-regular); }
+/* in a section's menu, the tags whose sessions it takes (TagEditor) */
+.cp-list__section-tags {
+  display: grid; gap: var(--space-2); margin-block: var(--space-1); padding: var(--space-2); border-block: var(--border-width) solid var(--color-border);
+  font-weight: var(--weight-regular); text-transform: none; letter-spacing: normal; white-space: normal;
+}
+.cp-list__section-tags p { margin: 0; color: var(--color-text-muted); font-size: var(--text-xs); }
+.cp-list__section-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.cp-list__section-chips button.cp-tag { padding: 0 var(--space-2); font-size: var(--text-xs); }
+.cp-list__section-chips .cp-tag__text, .cp-list__section-chips .cp-tag__remove { padding: 0; }
+.cp-list__section-chips .cp-tag[data-removable='true'] { padding-inline-end: 2px; }
 .cp-list__title .cp-list__add .cp-icon { width: 0.875rem; height: 0.875rem; color: inherit; }
 .cp-list__group[data-drop='session'] { border-radius: var(--radius-md); background: var(--color-accent-soft); }
 .cp-list__group[data-drop='section'], .cp-list__add-section[data-drop='section'] { box-shadow: inset 0 2px 0 var(--color-accent); }
