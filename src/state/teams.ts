@@ -1,5 +1,6 @@
 import type { SessionInfo } from '../../shared/protocol.ts';
-import { DEFAULT_TEAM, LEAD, newMemberId, type TeamInput, type TeamMember, type TeamRun, type TeamSpot } from '../../shared/teams.ts';
+import { DEFAULT_TEAM, LEAD, newMemberId, type TeamInput, type TeamMember, type TeamPost, type TeamRun, type TeamRunMember, type TeamSpot } from '../../shared/teams.ts';
+import { plainText } from '../lib/format.ts';
 import { attentionKind, isWorking, type SeenSequences } from './queue.ts';
 
 export type RunState = 'working' | 'asking' | 'resting' | 'halted';
@@ -71,9 +72,10 @@ export const FLOW_START = 'start';
 export const FLOW_ADD = 'add';
 const COLUMN = 340;
 const ROW = 110;
+export const START_DROP = 16;
 
-export function flowSpots(team: Pick<TeamInput, 'lead' | 'members' | 'start'>): Map<string, TeamSpot> {
-  const byId = new Map(team.members.map((member) => [member.id, member]));
+function depthsOf(members: readonly TeamMember[]): (id: string) => number {
+  const byId = new Map(members.map((member) => [member.id, member]));
   const depth = new Map<string, number>();
   const depthOf = (id: string, trail: Set<string>): number => {
     const known = depth.get(id);
@@ -85,10 +87,63 @@ export function flowSpots(team: Pick<TeamInput, 'lead' | 'members' | 'start'>): 
     depth.set(id, value);
     return value;
   };
+  return (id) => depthOf(id, new Set());
+}
+
+export const NODE_SIZE = { width: 248, height: 100, lead: 78, start: 46 };
+const UPRIGHT_GAP = { x: 24, lead: 24, start: 36, row: 88 };
+
+export function uprightSpots(team: Pick<TeamInput, 'members'>): Map<string, TeamSpot> {
+  const depthOf = depthsOf(team.members);
+  const rows = new Map<number, string[]>();
+  for (const member of team.members) {
+    const depth = depthOf(member.id);
+    rows.set(depth, [...(rows.get(depth) ?? []), member.id]);
+  }
+  const half = NODE_SIZE.width / 2;
+  const start = NODE_SIZE.lead + UPRIGHT_GAP.lead;
+  const first = start + NODE_SIZE.start + UPRIGHT_GAP.start;
+  const spots = new Map<string, TeamSpot>([[LEAD, { x: -half, y: 0 }], [FLOW_START, { x: -half, y: start }]]);
+  [...rows.keys()].sort((a, b) => a - b).forEach((depth, index) => {
+    const ids = rows.get(depth)!;
+    ids.forEach((id, place) => { spots.set(id, { x: Math.round((place - (ids.length - 1) / 2) * (NODE_SIZE.width + UPRIGHT_GAP.x) - half), y: first + index * (NODE_SIZE.height + UPRIGHT_GAP.row) }); });
+  });
+  return spots;
+}
+
+export interface Bounds { left: number; top: number; width: number; height: number }
+
+export function spotsBounds(spots: ReadonlyMap<string, TeamSpot>): Bounds {
+  const placed = [...spots.entries()].filter(([id]) => id !== FLOW_ADD).map(([, spot]) => spot);
+  const left = Math.min(...placed.map((spot) => spot.x)), top = Math.min(...placed.map((spot) => spot.y));
+  const right = Math.max(...placed.map((spot) => spot.x + NODE_SIZE.width)), bottom = Math.max(...placed.map((spot) => spot.y + NODE_SIZE.height));
+  return { left, top, width: right - left, height: bottom - top };
+}
+
+export const RUN_ZOOM = { least: 0.85, most: 1 };
+const RUN_PADDING = { x: 32, top: 64, bottom: 64 };
+
+export const fitZoom = (bounds: Bounds, size: { width: number; height: number }) =>
+  Math.min((size.width - RUN_PADDING.x * 2) / bounds.width, (size.height - RUN_PADDING.top - RUN_PADDING.bottom) / bounds.height);
+
+export function runViewport(bounds: Bounds, size: { width: number; height: number }): { x: number; y: number; zoom: number } {
+  const across = (size.width - RUN_PADDING.x * 2) / bounds.width;
+  const down = (size.height - RUN_PADDING.top - RUN_PADDING.bottom) / bounds.height;
+  const zoom = Math.min(RUN_ZOOM.most, across, Math.max(down, RUN_ZOOM.least));
+  const tall = bounds.height * zoom > size.height - RUN_PADDING.top - RUN_PADDING.bottom;
+  return {
+    zoom,
+    x: Math.round((size.width - bounds.width * zoom) / 2 - bounds.left * zoom),
+    y: Math.round((tall ? RUN_PADDING.top : (size.height - bounds.height * zoom) / 2) - bounds.top * zoom),
+  };
+}
+
+export function flowSpots(team: Pick<TeamInput, 'lead' | 'members' | 'start'>): Map<string, TeamSpot> {
+  const depthOf = depthsOf(team.members);
   const rows = new Map<number, number>();
   const spots = new Map<string, TeamSpot>();
   for (const member of team.members) {
-    const column = depthOf(member.id, new Set());
+    const column = depthOf(member.id);
     const row = rows.get(column) ?? 0;
     rows.set(column, row + 1);
     spots.set(member.id, member.spot ?? { x: column * COLUMN, y: row * ROW });
@@ -97,7 +152,7 @@ export function flowSpots(team: Pick<TeamInput, 'lead' | 'members' | 'start'>): 
   const top = placed.length ? Math.min(...placed.map((spot) => spot.y)) : 0;
   const bottom = placed.length ? Math.max(...placed.map((spot) => spot.y)) : 0;
   const left = placed.length ? Math.min(...placed.map((spot) => spot.x)) : COLUMN;
-  spots.set(FLOW_START, team.start ?? { x: left - COLUMN, y: Math.round((top + bottom) / 2) + 16 });
+  spots.set(FLOW_START, team.start ?? { x: left - COLUMN, y: Math.round((top + bottom) / 2) + START_DROP });
   spots.set(LEAD, team.lead.spot ?? { x: left - COLUMN, y: top - ROW * 1.4 });
   spots.set(FLOW_ADD, { x: left, y: top });
   return spots;
@@ -128,4 +183,24 @@ export function outsideEndedRuns<T extends Pick<SessionInfo, 'team' | 'state'>>(
   const ended = new Set(runs.filter((run) => run.ended).map((run) => run.id));
   const known = new Set(runs.map((run) => run.id));
   return sessions.filter((session) => !session.team || (known.has(session.team.runId) ? !ended.has(session.team.runId) : session.state !== 'closed'));
+}
+
+const STARTS: readonly TeamPost['kind'][] = ['unlock', 'go', 'sentBack', 'resumed'];
+
+export function memberSpan(run: TeamRun, member: TeamRunMember, session?: Pick<SessionInfo, 'state' | 'stateSince'>): { from?: number; to?: number } {
+  if (member.step === 'waiting' || member.step === 'ready') return {};
+  const posts = run.feed ?? [];
+  const from = posts.findLast((post) => STARTS.includes(post.kind) && post.members?.includes(member.memberId))?.at ?? run.at;
+  if (member.step === 'started') return { from };
+  const ended = posts.findLast((post) => post.at >= from && ((post.kind === 'ko' && post.from === member.memberId) || (post.kind === 'done' && post.members?.includes(member.memberId))))?.at;
+  const quiet = session && !['work', 'starting', 'perm'].includes(session.state) ? session.stateSince : undefined;
+  return { from, to: ended ?? quiet };
+}
+
+export function lastSentence(text: string, most = 140): string {
+  const flat = plainText(text).replace(/\s+/g, ' ').trim();
+  if (!flat) return '';
+  const sentences = flat.split(/(?<=[.!?])\s+/).filter((each) => each.length > 1);
+  const last = sentences.at(-1) ?? flat;
+  return last.length > most ? `${last.slice(0, most - 1).trimEnd()}…` : last;
 }

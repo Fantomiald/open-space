@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { agentCopy, DEFAULT_TEAM, LEAD, parseTeamInput, type TeamInput, type TeamMember } from '../../shared/teams.ts';
-import { FLOW_START, flowSpots, linkAfter, outsideEndedRuns, placeMember, runState, withAgent } from './teams.ts';
+import { agentCopy, DEFAULT_TEAM, LEAD, parseTeamInput, type TeamInput, type TeamMember, type TeamRun } from '../../shared/teams.ts';
+import { FLOW_START, flowSpots, lastSentence, NODE_SIZE, runViewport, spotsBounds, uprightSpots, linkAfter, memberSpan, outsideEndedRuns, placeMember, runState, withAgent } from './teams.ts';
 import { blankAgent, copyOfAgent, freeAgentName, variedLook } from './agents.ts';
 import { AGENT_ID } from '../../shared/agents.ts';
 
@@ -96,4 +96,46 @@ test('moving one card keeps the lead, the launch and the other agents where they
   for (const id of [LEAD, FLOW_START, 'm2', 'm3']) assert.deepEqual(after.get(id), before.get(id), id);
   const parsed = parseTeamInput(moved);
   assert.ok('input' in parsed && parsed.input.start);
+});
+
+test('memberSpan times a step of a run from the room: from its start to its end, or since its start while it works', () => {
+  const run: TeamRun = {
+    id: 'run00001', teamId: 'team0001', teamName: 'T', at: 1_000, task: '', members: [
+      { memberId: 'a', step: 'done' }, { memberId: 'b', step: 'done', verdict: 'ko' }, { memberId: 'c', step: 'started' }, { memberId: 'd', step: 'waiting' },
+    ],
+    feed: [
+      { id: 1, at: 61_000, kind: 'done', members: ['a'] }, { id: 2, at: 61_000, kind: 'unlock', members: ['b'] },
+      { id: 3, at: 301_000, kind: 'ko', from: 'b', text: 'red' }, { id: 4, at: 400_000, kind: 'unlock', members: ['c'] },
+    ],
+  };
+  assert.deepEqual(memberSpan(run, run.members[0]), { from: 1_000, to: 61_000 });
+  assert.deepEqual(memberSpan(run, run.members[1]), { from: 61_000, to: 301_000 });
+  assert.deepEqual(memberSpan(run, run.members[2]), { from: 400_000 });
+  assert.deepEqual(memberSpan(run, run.members[3]), {});
+  assert.deepEqual(memberSpan({ ...run, feed: [] }, run.members[0], { state: 'wait', stateSince: 90_000 }), { from: 1_000, to: 90_000 }, 'one who spoke has no done post: its session says');
+});
+
+test('lastSentence keeps the last plain sentence of what an agent said, cut short', () => {
+  assert.equal(lastSentence('Tests run. **All green**, merged in `main`.'), 'All green, merged in main.');
+  assert.equal(lastSentence(''), '');
+  assert.equal(lastSentence('a'.repeat(200), 20).length, 20);
+});
+
+test('uprightSpots stacks the lead, the launch and each step in one centred column, parallel steps side by side', () => {
+  const spots = uprightSpots(team([member('a'), member('b', ['a']), member('c', ['a']), member('d', ['b', 'c'])]));
+  const centre = (id: string) => spots.get(id)!.x + NODE_SIZE.width / 2;
+  for (const id of [LEAD, FLOW_START, 'a', 'd']) assert.equal(centre(id), 0, id);
+  assert.equal(centre('b'), -centre('c'));
+  assert.equal(spots.get('b')!.y, spots.get('c')!.y);
+  const order = [LEAD, FLOW_START, 'a', 'b', 'd'].map((id) => spots.get(id)!.y);
+  assert.deepEqual([...order].sort((x, y) => x - y), order);
+});
+
+test('runViewport keeps a run between 0.85 and 1, centred, from the top when it is taller than the panel', () => {
+  const bounds = spotsBounds(uprightSpots(team([member('a'), member('b', ['a']), member('c', ['b'])])));
+  const narrow = runViewport(bounds, { width: 420, height: 500 });
+  assert.equal(narrow.zoom, 0.85);
+  assert.equal(narrow.y, 64);
+  assert.equal(Math.round(narrow.x + (bounds.left + bounds.width / 2) * narrow.zoom), 210);
+  assert.equal(runViewport(bounds, { width: 1200, height: 1400 }).zoom, 1);
 });

@@ -10,7 +10,7 @@ import type { Gesture, Posture } from '../room/sprites.ts';
 import { AlertIcon, CheckIcon, ClockIcon, GlobeIcon, LockIcon, ModsIcon, PauseIcon, PinIcon, PopOutIcon, SendIcon, SparklesIcon, WebhookIcon } from './Icons.tsx';
 
 /** The drawings of the tour and of the news: one per feature, made of the room's own characters and of Open Space's windows. */
-export type Art = 'room' | 'parallel' | 'automata' | 'mods' | 'browser' | 'layout' | 'pipeline' | 'halt' | 'accounts';
+export type Art = 'room' | 'parallel' | 'automata' | 'mods' | 'browser' | 'layout' | 'pipeline' | 'halt' | 'accounts' | 'verdict';
 
 /** The same strangers on every drawing (a seeded draw), beside the user when their look is known. */
 function seeded(seed: number) {
@@ -261,6 +261,39 @@ function Accounts({ look }: { look: Look }) {
   );
 }
 
+function Verdict({ look }: { look: Look }) {
+  const words = t.showcase.tour.art;
+  return (
+    <div className="cp-art__verdict">
+      <div className="cp-art__window" data-flow="true">
+        <div className="cp-art__tabs">
+          <span>{words.verdictChat}</span>
+          <span data-active="true">{words.verdictFlow}</span>
+        </div>
+        <div className="cp-art__column">
+          <div className="cp-art__node">
+            <img src={chibiHead(STRANGERS[1])} alt="" width={22} height={22} />
+            <b>{words.pipelineSpec}</b>
+            <span className="cp-art__verdict-mark" data-verdict="ok">OK</span>
+          </div>
+          <span className="cp-art__step" data-verdict="ok" />
+          <div className="cp-art__node" data-verdict="ko">
+            <img src={chibiHead(look)} alt="" width={22} height={22} />
+            <span><b>{words.pipelineDev}</b><small>{words.verdictReason}</small></span>
+            <span className="cp-art__verdict-mark" data-verdict="ko">KO</span>
+          </div>
+          <span className="cp-art__step" />
+          <div className="cp-art__node" data-state="locked">
+            <img src={chibiHead(STRANGERS[2])} alt="" width={22} height={22} />
+            <span><b>{words.pipelineTest}</b><small>{words.verdictHeld}</small></span>
+            <span className="cp-art__lock"><LockIcon /></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** A feature's drawing on its stage. `look`: the user's, when known, so they find themself in the room. */
 export function ShowcaseArt({ art, look }: { art: Art; look?: Look }) {
   const self = useMemo(() => look ?? DEFAULT_LOOK, [look]);
@@ -275,6 +308,7 @@ export function ShowcaseArt({ art, look }: { art: Art; look?: Look }) {
       {art === 'pipeline' && <Pipeline look={self} />}
       {art === 'halt' && <Halt look={self} />}
       {art === 'accounts' && <Accounts look={self} />}
+      {art === 'verdict' && <Verdict look={self} />}
     </div>
   );
 }

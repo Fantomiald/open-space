@@ -19,6 +19,11 @@ export const LEAD = 'lead';
 export const COMMAND = /^[\w-]+(?::[\w-]+)?$/;
 export const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._[\]-]{0,79}$/;
 
+export const KO_POLICIES = ['halt', 'lead', 'continue'] as const;
+export type KoPolicy = (typeof KO_POLICIES)[number];
+export const DEFAULT_KO: KoPolicy = 'halt';
+export const MAX_VERDICT = 300;
+
 export interface TeamSpot {
   x: number;
   y: number;
@@ -44,6 +49,7 @@ export interface TeamMember {
   after: string[];
   afterAny?: boolean;
   afterYou: boolean;
+  onKo?: KoPolicy;
   spot?: TeamSpot;
   /** a Claude Code role (.claude/agents/<role>.md), run with --agent, as a trigger's */
   role?: string;
@@ -89,9 +95,11 @@ export interface TeamRunMember {
   returnTo?: string;
   /** what blocks it: the pending lines its last turn left (set_pending) */
   blocked?: string[];
+  verdict?: 'ok' | 'ko';
+  reason?: string;
 }
 
-export const POST_KINDS = ['user', 'say', 'message', 'unlock', 'waits', 'go', 'done', 'failed', 'interrupted', 'resumed', 'reopened', 'sentBack', 'returned', 'declined', 'blocked', 'cut', 'halted', 'continued'] as const;
+export const POST_KINDS = ['user', 'say', 'message', 'unlock', 'waits', 'go', 'done', 'failed', 'interrupted', 'resumed', 'reopened', 'sentBack', 'returned', 'declined', 'blocked', 'cut', 'halted', 'continued', 'ko'] as const;
 export type PostKind = (typeof POST_KINDS)[number];
 
 export interface TeamPost {
@@ -185,6 +193,8 @@ export const isRecord = (value: unknown): value is Record<string, unknown> => ty
 export const textOf = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 export const effortOf = (value: unknown): Effort | '' | null => (value === undefined || value === '' ? '' : (EFFORTS as readonly unknown[]).includes(value) ? value as Effort : null);
 
+export const koPolicyOf = (value: unknown): KoPolicy => (KO_POLICIES as readonly unknown[]).includes(value) ? value as KoPolicy : DEFAULT_KO;
+
 const spotOf = (value: unknown): TeamSpot | undefined => {
   if (!isRecord(value) || typeof value.x !== 'number' || typeof value.y !== 'number' || !Number.isFinite(value.x) || !Number.isFinite(value.y)) return undefined;
   const clamp = (each: number) => Math.round(Math.max(-20_000, Math.min(20_000, each)));
@@ -225,6 +235,7 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
       after: Array.isArray(entry.after) ? [...new Set(entry.after.filter((each): each is string => typeof each === 'string'))] : [],
       afterYou: entry.afterYou === true,
       ...(entry.afterAny === true ? { afterAny: true } : {}),
+      ...(koPolicyOf(entry.onKo) !== DEFAULT_KO ? { onKo: koPolicyOf(entry.onKo) } : {}),
       ...(textOf(entry.agent, 40) ? { agent: textOf(entry.agent, 40) } : {}),
       ...run.settings,
     };
@@ -291,15 +302,29 @@ export function nextSteps(team: Pick<Team, 'members'>, members: readonly TeamRun
   const stepOf = new Map(members.map((member) => [member.memberId, member.step]));
   const start: string[] = [];
   const ready: string[] = [];
+  const passed = new Set(team.members.filter((member) => stepOf.get(member.id) === 'done' && !koBlocks(member, members)).map((member) => member.id));
   for (const member of team.members) {
     const step = stepOf.get(member.id);
     if (step !== 'waiting' && step !== 'ready') continue;
-    const finished = (other: string) => stepOf.get(other) === 'done';
+    const finished = (other: string) => passed.has(other);
     if (member.afterAny ? member.after.length > 0 && !member.after.some(finished) : !member.after.every(finished)) continue;
     if (member.afterYou && !approved.has(member.id)) { if (step === 'waiting') ready.push(member.id); continue; }
     start.push(member.id);
   }
   return { start, ready };
+}
+
+const koBlocks = (member: TeamMember, members: readonly TeamRunMember[]) =>
+  koPolicyOf(member.onKo) !== 'continue' && members.some((each) => each.memberId === member.id && each.verdict === 'ko');
+
+export function heldByKo(team: Pick<Team, 'members'>, members: readonly TeamRunMember[], id: string): string[] {
+  const own = team.members.find((member) => member.id === id);
+  const step = members.find((member) => member.memberId === id)?.step;
+  if (!own || (step !== 'waiting' && step !== 'ready')) return [];
+  return own.after.filter((other) => {
+    const waited = team.members.find((member) => member.id === other);
+    return !!waited && members.some((each) => each.memberId === other && each.step === 'done') && koBlocks(waited, members);
+  });
 }
 
 export const runIsLive = (run: TeamRun) => !run.ended;

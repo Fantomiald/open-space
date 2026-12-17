@@ -10,7 +10,7 @@ import { accountsBrowserOfLane, accountsLanes, browserActionOf, browserLanes, br
 import { formatClock } from '../lib/format.ts';
 import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
-import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, DeskIcon, PhoneIcon, PipIcon, PowerIcon, RefreshIcon } from './Icons.tsx';
+import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, CursorIcon, DeskIcon, PhoneIcon, PipIcon, PowerIcon, RefreshIcon } from './Icons.tsx';
 
 const BUTTONS = ['left', 'middle', 'right'] as const;
 /** pointer moves sent at most this often: enough for hovers, without flooding the socket */
@@ -418,7 +418,7 @@ function DriverOverlay({ driver, browser }: { driver: Driver; browser: BrowserSt
         {pointer && (
           <div className="cp-browser__cursor" style={{ left: `${pointer.x * 100}%`, top: `${pointer.y * 100}%` }}>
             {pointer.clicks > 0 && <span key={pointer.clicks} className="cp-browser__ripple" />}
-            <svg viewBox="0 0 16 18" width="18" height="20" aria-hidden="true"><path d="M1.5 1.5 L14 8.2 L8.3 9.6 L5.6 15.6 Z" /></svg>
+            <CursorIcon />
             <span className="cp-browser__action">{words.actions[browserActionOf(driver.tool)] ?? words.acting}</span>
           </div>
         )}

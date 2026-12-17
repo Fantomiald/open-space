@@ -2,7 +2,7 @@ import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState
 import type { SessionInfo } from '../../shared/protocol.ts';
 import type { LibraryAgent } from '../../shared/agents.ts';
 import type { Look } from '../../shared/look.ts';
-import { LEAD, type MemberStep, type Team, type TeamPost, type TeamRun } from '../../shared/teams.ts';
+import { heldByKo, LEAD, type MemberStep, type Team, type TeamPost, type TeamRun } from '../../shared/teams.ts';
 import { DEFAULT_LOOK } from '../design/people-palette.ts';
 import { chibiHead } from '../room/chibi.ts';
 import { agentOf } from '../state/agents.ts';
@@ -15,7 +15,7 @@ import { runSessions, runState } from '../state/teams.ts';
 import { AccountMenu, useDefaultAccount } from './Accounts.tsx';
 import { AttachButton, AttachmentStrip } from './Attachments.tsx';
 import { CommandField, type Mentionable } from './CommandField.tsx';
-import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, CommandIcon, KeyIcon, LockOpenIcon, MaximizeIcon, MessageIcon, MinimizeIcon, MoreIcon, PencilIcon, PlayIcon, PopOutIcon, PowerIcon, ResetIcon, RestIcon, SearchIcon, StartingIcon, PipelineIcon } from './Icons.tsx';
+import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, CommandIcon, KeyIcon, LockOpenIcon, MaximizeIcon, MessageIcon, MinimizeIcon, MoreIcon, PencilIcon, PlayIcon, PopOutIcon, PowerIcon, ResetIcon, RestIcon, SearchIcon, StartingIcon, PipelineIcon, WorkflowIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { PermissionPrompt } from './PermissionPrompt.tsx';
@@ -26,6 +26,9 @@ import { FeedSearch } from './FeedSearch.tsx';
 import { INTERACTIVE, WindowDragContext } from './useWindowDrag.ts';
 import { SessionHead, useTeamFace } from './SessionFace.tsx';
 import { HaltButton } from './TeamBar.tsx';
+import { RunFlow } from './TeamFlow.tsx';
+import { ResizeHandle } from './ResizeHandle.tsx';
+import { useRoomy, useSplitShare } from './useRoomy.ts';
 import { useCan } from './useCan.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { useDismiss } from './useDismiss.ts';
@@ -44,6 +47,8 @@ export interface Person {
   agent?: string;
   look?: Look;
   blocked?: string[];
+  ko?: string;
+  holds?: string[];
 }
 
 export function peopleOf(run: TeamRun, team: Team | undefined, agents: readonly LibraryAgent[] = []): Person[] {
@@ -56,6 +61,7 @@ export function peopleOf(run: TeamRun, team: Team | undefined, agents: readonly 
       return {
         id: member.memberId, name: known?.name || member.name || member.memberId, job: agentOf(agents, known?.agent)?.role || frozen?.role || known?.job || '', step: member.step, sessionId: member.sessionId, part: known?.prompt ?? '',
         ...(known?.agent ? { agent: known.agent } : {}), ...(frozen?.look ? { look: frozen.look } : {}), ...(member.blocked ? { blocked: member.blocked } : {}),
+        ...(member.step === 'done' && member.verdict === 'ko' ? { ko: member.reason ?? '', holds: plan ? run.members.filter((other) => heldByKo(plan, run.members, other.memberId).includes(member.memberId)).map((other) => plan.members.find((each) => each.id === other.memberId)?.name ?? other.memberId) : [] } : {}),
       };
     }),
   ];
@@ -79,6 +85,7 @@ export function eventText(post: TeamPost, list: (ids: readonly string[]) => stri
     case 'cut': return words.cut(list(ids));
     case 'halted': return words.halted;
     case 'continued': return words.continued;
+    case 'ko': return words.ko(list(ids), post.text ?? '');
     default: return words.failed(list(ids));
   }
 }
@@ -103,6 +110,11 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
   const searching = useSessions((s) => s.searchOpen) && active;
   const carry = use(WindowDragContext);
   const [renaming, setRenaming] = useState(false);
+  const panel = useRef<HTMLElement>(null);
+  const focusMode = useSessions((s) => s.mode === 'focus');
+  const roomy = useRoomy(panel, focusMode, !!session && !!run);
+  const view = useSessions((s) => (active ? s.panelView : (s.keptViews[sessionId] ?? 'thread')));
+  const splitter = useSplitShare();
   if (!session || !run) return null;
   const { zoom, popOut, openSearch, send } = useSessions.getState();
   const toggleZoom = () => zoom(zoomed ? null : sessionId);
@@ -115,8 +127,17 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
   const finished = run.members.length > 0 && run.members.every((member) => member.step === 'done' || member.step === 'failed');
   const hide = () => (detached ? window.close() : closeOpen(sessionId));
   const shownState = run.ended ? 'resting' : status === 'resting' && finished ? 'finished' : status;
+  const flow = view === 'flow';
+  const split = flow && focusMode && roomy;
+  const thread = <Thread run={run} people={people} names={names} sessions={sessions} from={sessionId} searching={searching} />;
+  const bottom = (
+    <>
+      <Requests run={run} people={people} sessions={sessions} from={sessionId} />
+      <GroupComposer run={run} people={people} sessions={sessions} />
+    </>
+  );
   return (
-    <aside className="cp-detail cp-salon" data-active={active} aria-label={words.label(name)} onPointerDownCapture={() => focus(sessionId)}>
+    <aside ref={panel} className="cp-detail cp-salon" data-active={active} aria-label={words.label(name)} onPointerDownCapture={() => focus(sessionId)}>
       <header
         className="cp-salon__head" onPointerDown={(e) => { if (carry && !(e.target as Element).closest(INTERACTIVE)) carry(sessionId, e); }}
         onDoubleClick={(e) => { if (several && !(e.target as Element).closest('button, input, form')) toggleZoom(); }}>
@@ -148,9 +169,22 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
         />
         <button type="button" className="cp-icon-button" aria-label={t.session.detail.hide} title={t.session.detail.hide} onClick={hide}><CloseIcon /></button>
       </header>
-      <Thread run={run} people={people} names={names} sessions={sessions} from={sessionId} searching={searching} />
-      <Requests run={run} people={people} sessions={sessions} from={sessionId} />
-      <GroupComposer run={run} people={people} sessions={sessions} />
+      <SalonTabs flow={flow} />
+      {split ? (
+        <div ref={splitter.box} className="cp-detail__split" style={splitter.style}>
+          <div className="cp-detail__thread">
+            {thread}
+            {bottom}
+          </div>
+          <RunFlowView sessionId={sessionId} />
+          <ResizeHandle className="cp-detail__splitter" label={t.session.detail.resizeSplit} onMove={splitter.onMove} onEnd={splitter.onEnd} onReset={splitter.onReset} />
+        </div>
+      ) : (
+        <>
+          {flow ? <RunFlowView sessionId={sessionId} /> : thread}
+          {bottom}
+        </>
+      )}
     </aside>
   );
 }
@@ -169,6 +203,7 @@ type Seen = ReturnType<typeof useSessions.getState>['seen'];
 
 function stepText(person: Person, own: SessionInfo | undefined, seen: Seen) {
   if (person.step === 'ready') return t.teams.run.steps.ready;
+  if (person.ko !== undefined) return t.teams.flow.ko;
   if (own && (person.step === 'lead' || person.step === 'started')) return stateLabel(own, attentionKind(own, seen));
   return person.step === 'lead' ? '' : t.teams.run.steps[person.step];
 }
@@ -250,6 +285,35 @@ function GroupMenu({ run, team, name, session, onOff, onRename, searching, onSea
       )}
     </div>
   );
+}
+
+function SalonTabs({ flow }: { flow: boolean }) {
+  const showPanel = useSessions((s) => s.showPanel);
+  const words = t.session.feed;
+  return (
+    <div className="cp-tabs">
+      <div className="cp-tabs__list" role="tablist" aria-label={words.tabs}>
+        <button type="button" role="tab" aria-selected={!flow} aria-label={words.conversation} title={words.conversation} onClick={() => showPanel('thread')}><MessageIcon /><span>{words.conversation}</span></button>
+        <button type="button" role="tab" aria-selected={flow} aria-label={words.flowTab} title={words.flowTab} onClick={() => showPanel('flow')}><WorkflowIcon /><span>{words.flowTab}</span></button>
+      </div>
+    </div>
+  );
+}
+
+export function RunFlowView({ sessionId }: { sessionId: string }) {
+  const tag = useSessions((s) => s.sessions[sessionId]?.team);
+  const run = useSessions((s) => s.teams.runs.find((each) => each.id === tag?.runId));
+  const team = useSessions((s) => s.teams.teams.find((each) => each.id === tag?.teamId));
+  const agents = useSessions((s) => s.agents);
+  const sessions = useSessions((s) => s.sessions);
+  const people = useMemo(() => (run ? peopleOf(run, team, agents) : []), [run, team, agents]);
+  const face = useTeamFace(run?.teamId ?? '', people);
+  if (!run) return null;
+  const open = (id: string) => {
+    const own = people.find((person) => person.id === id)?.sessionId;
+    if (own && sessions[own]) useSessions.getState().teamTab(run.id, sessionId, own, run.leadSessionId ?? sessionId);
+  };
+  return <section className="cp-salon__flow" aria-label={t.teams.salon.flowLabel(run.teamName)}><RunFlow run={run} team={team} face={face} onOpen={open} /></section>;
 }
 
 const FOLLOW_MS = 5 * 60_000;
@@ -363,6 +427,7 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
 type Request =
   | { kind: 'go'; id: string; person: Person }
   | { kind: 'blocked'; id: string; person: Person; own: SessionInfo | undefined }
+  | { kind: 'ko'; id: string; person: Person; own: SessionInfo | undefined }
   | { kind: 'interrupted'; id: string; person: Person }
   | { kind: 'ask'; id: string; person: Person; own: SessionInfo; prompt: SessionInfo['permissions'][number] };
 
@@ -378,6 +443,7 @@ function Requests({ run, people, sessions, from }: { run: TeamRun; people: Perso
       return own ? own.permissions.map((prompt) => ({ kind: 'ask' as const, id: prompt.requestId, person, own, prompt })) : [];
     }),
     ...people.filter((person) => person.step === 'blocked').map((person) => ({ kind: 'blocked' as const, id: `blocked:${person.id}`, person, own: person.sessionId ? sessions[person.sessionId] : undefined })),
+    ...people.filter((person) => person.holds?.length).map((person) => ({ kind: 'ko' as const, id: `ko:${person.id}`, person, own: person.sessionId ? sessions[person.sessionId] : undefined })),
     ...(run.halted ? [] : people.filter((person) => person.step === 'ready').map((person) => ({ kind: 'go' as const, id: `go:${person.id}`, person }))),
     ...(relaunches && !run.halted ? people.filter((person) => person.step === 'interrupted' && person.sessionId).map((person) => ({ kind: 'interrupted' as const, id: `stop:${person.id}`, person })) : []),
   ];
@@ -387,6 +453,7 @@ function Requests({ run, people, sessions, from }: { run: TeamRun; people: Perso
   const move = (step: number) => setChosen(items[(index + step + items.length) % items.length]!.id);
   const title = item.kind === 'go' ? words.goTitle(item.person.name)
     : item.kind === 'blocked' ? words.blockedTitle(item.person.name)
+    : item.kind === 'ko' ? words.koTitle(item.person.name)
     : item.kind === 'interrupted' ? words.interruptedTitle(item.person.name)
     : item.prompt.secrets ? words.asksKey(item.person.name) : words.asks(item.person.name, !!item.prompt.questions);
   return (
@@ -417,6 +484,15 @@ function Requests({ run, people, sessions, from }: { run: TeamRun; people: Perso
             {item.person.blocked && <p className="cp-permission__reason">{item.person.blocked.join('\n')}</p>}
             <div className="cp-permission__actions">
               <button type="button" className="cp-button" data-variant="primary" disabled={!item.own} onClick={() => { if (item.own) teamTab(run.id, from, item.own.id, run.leadSessionId ?? from); }}><MessageIcon />{words.answer(item.person.name)}</button>
+            </div>
+          </div>
+        )}
+        {item.kind === 'ko' && (
+          <div className="cp-permission cp-salon__go" data-step="ko" role="group" aria-label={words.koTitle(item.person.name)}>
+            {item.person.ko && <p className="cp-permission__reason">{item.person.ko}</p>}
+            <p className="cp-salon__ko-holds">{words.koHolds(item.person.holds!.join(', '))}</p>
+            <div className="cp-permission__actions">
+              <button type="button" className="cp-button" data-variant="primary" disabled={!item.own} onClick={() => { if (item.own) teamTab(run.id, from, item.own.id, run.leadSessionId ?? from); }}><MessageIcon />{t.teams.flow.openOf(item.person.name)}</button>
             </div>
           </div>
         )}

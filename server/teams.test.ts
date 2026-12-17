@@ -5,7 +5,7 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import type { SessionInfo } from '../shared/protocol.ts';
 import type { LibraryAgent } from '../shared/agents.ts';
-import { DEFAULT_TEAM, KEPT_ENDED_POSTS, KEPT_TEAM_RUNS, MAX_CHATTER, nextSteps, parseTeamInput, taggedNames, type TeamInput, type TeamMember } from '../shared/teams.ts';
+import { DEFAULT_TEAM, heldByKo, KEPT_ENDED_POSTS, KEPT_TEAM_RUNS, MAX_CHATTER, nextSteps, parseTeamInput, taggedNames, type TeamInput, type TeamMember } from '../shared/teams.ts';
 import { parseClientMessage } from './messages.ts';
 import { defused, Teams, unsigned, type StartAsked, type TeamsOptions } from './teams.ts';
 
@@ -503,6 +503,79 @@ describe('teams', () => {
     await teams.turnEnded('s3', 'done');
     assert.equal(teams.run(run.id)!.members[1].step, 'done');
     assert.equal(started.at(-1)?.name, 'Léo');
+  });
+
+  it('keeps the agents after a KO from starting, unless it is set to go on', () => {
+    const team = { ...input(), id: 'abcdefgh12', createdAt: 0 };
+    const steps = (verdict: 'ok' | 'ko') => [{ memberId: 'm1', step: 'started' as const }, { memberId: 'm2', step: 'done' as const, verdict }, { memberId: 'm3', step: 'waiting' as const }, { memberId: 'm4', step: 'waiting' as const }];
+    assert.deepEqual(nextSteps(team, steps('ok')), { start: ['m3'], ready: [] });
+    assert.deepEqual(nextSteps(team, steps('ko')), { start: [], ready: [] });
+    assert.deepEqual(heldByKo(team, steps('ko'), 'm3'), ['m2']);
+    assert.deepEqual(heldByKo(team, steps('ok'), 'm3'), []);
+    const going = { ...team, members: team.members.map((each) => (each.id === 'm2' ? { ...each, onKo: 'continue' as const } : each)) };
+    assert.deepEqual(nextSteps(going, steps('ko')), { start: ['m3'], ready: [] });
+    assert.deepEqual(heldByKo(going, steps('ko'), 'm3'), []);
+  });
+
+  it('reads the KO setting of an agent, the stop by default', () => {
+    const parsed = parseTeamInput(input({ members: [member('m1', 'A', { onKo: 'lead' }), member('m2', 'B', { onKo: 'halt' }), { ...member('m3', 'C'), onKo: 'later' } as unknown as TeamMember] }));
+    assert.ok('input' in parsed);
+    assert.deepEqual(parsed.input.members.map((each) => each.onKo), ['lead', undefined, undefined]);
+  });
+
+  it('stops the pipeline on a KO and tells the user, holds the next ones after it goes on, until the agent ends OK', async () => {
+    const told: string[] = [];
+    const { teams, run, sent, started, said } = await launched({}, {}, { onKo: (_run, name, reason, halted) => told.push(`${name} ${reason} ${halted}`) });
+    said.set('s3', 'Tests are red.');
+    assert.deepEqual(await teams.verdict('s3', false, 'tests red'), { ok: true });
+    await teams.turnEnded('s3', 'done');
+    let now = teams.run(run.id)!;
+    assert.equal(now.halted, true);
+    assert.deepEqual(now.members[1], { ...now.members[1], step: 'done', verdict: 'ko', reason: 'tests red' });
+    assert.deepEqual(now.feed!.slice(-2).map((post) => post.kind), ['ko', 'halted']);
+    assert.equal(now.feed!.at(-2)!.text, 'tests red');
+    assert.deepEqual(told, ['Malo tests red true']);
+    assert.ok(!started.some((each) => each.name === 'Léo'));
+    assert.equal(await teams.continue(run.id), true);
+    assert.ok(sent.some((each) => each.sessionId === 's1' && each.text.includes('KO') && each.text.includes('tests red')), 'the lead decides once it goes on');
+    assert.ok(!started.some((each) => each.name === 'Léo'));
+    assert.deepEqual((teams.status(run.id)!.agents[2] as { heldByKo?: string[] }).heldByKo, ['Malo']);
+    assert.deepEqual(await teams.sendBack(run.id, 'm2', 'fix the tests', 'lead'), { ok: true });
+    now = teams.run(run.id)!;
+    assert.equal(now.members[1].verdict, undefined, 'a send back clears the verdict');
+    await teams.turnEnded('s3', 'done');
+    assert.equal(started.at(-1)?.name, 'Léo');
+  });
+
+  it('holds the next ones on a KO for the lead to decide, or starts them anyway when set so', async () => {
+    const told: boolean[] = [];
+    const held = await launched({ members: [member('m2', 'Malo', { onKo: 'lead' }), member('m3', 'Léo', { after: ['m2'] })] }, {}, { onKo: (_run, _name, _reason, halted) => told.push(halted) });
+    await held.teams.verdict('s2', false, 'QA KO');
+    await held.teams.turnEnded('s2', 'done');
+    assert.equal(held.teams.run(held.run.id)!.halted, undefined);
+    assert.deepEqual(told, [false]);
+    assert.ok(held.sent.some((each) => each.sessionId === 's1' && each.text.includes('QA KO') && each.text.includes('start_pipeline_agent')));
+    assert.ok(!held.started.some((each) => each.name === 'Léo'));
+    assert.equal(await held.teams.startNow(held.run.id, 'm3'), true, 'the lead can start them anyway');
+    assert.equal(held.started.at(-1)?.name, 'Léo');
+
+    const going = await launched({ members: [member('m2', 'Malo', { onKo: 'continue' }), member('m3', 'Léo', { after: ['m2'] })] });
+    await going.teams.verdict('s2', false, 'lint warnings');
+    await going.teams.turnEnded('s2', 'done');
+    assert.equal(going.started.at(-1)?.name, 'Léo');
+    assert.equal(going.teams.run(going.run.id)!.feed!.find((post) => post.kind === 'ko')?.text, 'lint warnings');
+  });
+
+  it('counts an agent ending without a verdict OK, refuses one from the lead, and frees the chain once a KO turns OK', async () => {
+    const { teams, started } = await launched({ members: [member('m2', 'Malo', { onKo: 'lead' }), member('m3', 'Léo', { after: ['m2'] }), member('m5', 'Iris', { after: ['m3'] })] });
+    assert.deepEqual(await teams.verdict('s1', true, 'fine'), { error: 'lead' });
+    await teams.verdict('s2', false, 'build broken');
+    await teams.turnEnded('s2', 'done');
+    assert.ok(!started.some((each) => each.name === 'Léo'));
+    await teams.verdict('s2', true, 'fixed');
+    assert.equal(started.at(-1)?.name, 'Léo');
+    await teams.turnEnded('s3', 'done');
+    assert.equal(started.at(-1)?.name, 'Iris', 'no verdict counts as OK');
   });
 
   it('stops a run: cuts the turns under way, starts and unlocks nothing, tells no one, until it goes on', async () => {

@@ -123,6 +123,7 @@ function fakeApi() {
     },
     teams: () => [], teamRuns: () => [], saveTeam: async () => ({ error: 'unknown' as const }), launchTeam: async () => ({ error: 'unknown' }),
     teamOf: () => null, teamStatus: () => null, startTeammate: async () => false, teamSay: async () => ({ error: 'notInTeam' as const }), teamSendBack: async () => ({ error: 'unknown' as const }),
+    teamVerdict: async () => ({ error: 'notInTeam' as const }),
   };
   return { api, triggers, sessions, agents, done, runs, delegated, preferences: () => preferences, hire: (clis: WorkerCli[]) => { available = clis; } };
 }
@@ -145,7 +146,7 @@ describe('the open-space MCP server', () => {
   it('lets the external program alone follow the sessions and answer them, never a request for keys', async () => {
     const { api, done } = fakeApi();
     const external = (await call(api, 'tools/list', {}, EXTERNAL)).result!.tools as { name: string }[];
-    assert.equal(external.length, TOOLS.length - 20, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, notify, its pull requests and its team and its workers included');
+    assert.equal(external.length, TOOLS.length - 21, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, notify, its pull requests and its team and its workers included');
     assert.ok(external.every((each) => !('for' in each)));
     assert.ok(!toolsFor(S1).some((each) => ['list_sessions', 'send_message', 'answer_permission', 'stop_session'].includes(each.name)));
     assert.equal((await tool(api, 'answer_permission', { sessionId: 's5', requestId: 'r1', decision: 'allow' })).isError, true, 'a session cannot approve');
@@ -219,8 +220,35 @@ describe('the open-space MCP server', () => {
   });
 
   it('gives a messenger\'s agent only the tools it needs', () => {
-    assert.deepEqual(toolsFor(BOT).map((each) => each.name).sort(), ['create_session', 'follow_session', 'list_accounts', 'list_sessions', 'list_triggers', 'rest_session', 'run_trigger', 'send_file', 'send_message', 'set_model', 'set_remote', 'stop_session', 'switch_account']);
+    assert.deepEqual(toolsFor(BOT).map((each) => each.name).sort(), ['create_session', 'follow_session', 'launch_pipeline', 'list_accounts', 'list_pipelines', 'list_sessions', 'list_triggers', 'rest_session', 'run_trigger', 'send_file', 'send_message', 'set_model', 'set_remote', 'stop_session', 'switch_account']);
     assert.ok(JSON.stringify(toolsFor(BOT)).length < 8000, 'a few thousand tokens at most');
+  });
+
+  it('lets a messenger\'s agent launch a pipeline, its words relayed as the task', async () => {
+    const { api } = fakeApi();
+    const launched: { id: string; task: string; auto?: boolean }[] = [];
+    api.relay = (_bot, words) => `${words} [relayed]`;
+    api.launchTeam = async (id, task, _account, _choices, auto) => {
+      launched.push({ id, task, auto });
+      return { id: 'run00001', teamId: id, teamName: 'Ship', at: 0, task, members: [], leadSessionId: 's7' };
+    };
+    const reply = await tool(api, 'launch_pipeline', { id: 'team0001', task: 'ship the fix' }, BOT);
+    assert.equal(reply.isError, false);
+    assert.deepEqual(JSON.parse(reply.text), { runId: 'run00001', leadSessionId: 's7' });
+    assert.deepEqual(launched, [{ id: 'team0001', task: 'ship the fix [relayed]', auto: false }]);
+  });
+
+  it('takes a pipeline agent\'s verdict from its own session only, never from the lead', async () => {
+    const { api } = fakeApi();
+    const given: string[] = [];
+    api.teamVerdict = async (sessionId, ok, reason) => {
+      given.push(`${sessionId} ${ok} ${reason}`);
+      return sessionId === 's1' ? { ok: true } : { error: 'lead' };
+    };
+    assert.equal((await tool(api, 'pipeline_verdict', { ok: false, reason: 'tests red' })).text, 'ko');
+    assert.equal((await tool(api, 'pipeline_verdict', { ok: true, reason: '' }, { session: 's2' })).isError, true);
+    assert.equal((await tool(api, 'pipeline_verdict', { ok: true, reason: '' }, BOT)).isError, true, 'not a messenger\'s tool');
+    assert.deepEqual(given, ['s1 false tests red', 's2 true ']);
   });
 
   it('lets a messenger\'s agent follow, mute or unfollow a session, and nothing else', async () => {

@@ -1,5 +1,14 @@
 # Versions
 
+## 1.52.0
+
+- Pipelines: chaque agent rend un verdict OK ou KO sur sa part (outil `pipeline_verdict` d'open-space, avec une raison). Un agent qui en attend d'autres ne démarre qu'après leur OK.
+- Pour chaque agent, le canvas règle ce que fait un KO: arrêter le pipeline (tu es prévenu), laisser le chef décider (renvoyer le travail, lancer la suite quand même ou te demander), ou continuer quand même.
+- Onglet « Suivi » d'un lancement, à côté de sa conversation, comme Pages et Navigateur: une colonne en lecture seule qui montre où en est chaque agent, ses OK et ses KO, et qui est bloqué par un KO.
+- Telegram: l'agent de messagerie liste tes pipelines (`list_pipelines`) et en lance un avec sa tâche (`launch_pipeline`).
+- Fil: les boutons Copier et Lancer sont dans le bloc de code, centrés, et n'apparaissent qu'au survol sans couvrir le texte. Le gras se lit mieux.
+- Aperçu du navigateur: le curseur est celui de Lucide (MousePointer2).
+
 ## 1.51.0
 
 - Pipelines: un lancement parti d’un automate (déclencheur qui lance un pipeline, ou `launch_pipeline` depuis un automate) se ferme seul une minute après que son dernier agent a fini, comme « Fermer »: ses sessions se reposent et il passe dans les lancements, où il se rouvre. Il reste ouvert si un agent a échoué ou est bloqué, si quelqu’un travaille ou attend une réponse, s’il reste un point en attente, si tu as écrit dans son salon, si tu l’as rouvert ou arrêté. Merci à JB (#101).

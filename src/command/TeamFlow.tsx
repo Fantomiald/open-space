@@ -1,7 +1,7 @@
-import { BaseEdge, type Connection, type Edge, type FinalConnectionState, type EdgeChangeset, type EdgeProps, EdgeLabelRenderer, getBezierPath, Handle, type Node, type NodeChangeset, type NodeProps, Panel, Position, ReactFlow, useReactFlow } from '@xyflow/react';
+import { BaseEdge, type Connection, type Edge, type FinalConnectionState, type EdgeChangeset, type EdgeProps, EdgeLabelRenderer, getBezierPath, Handle, type Node, type NodeChangeset, type NodeProps, Panel, Position, ReactFlow, useReactFlow, useUpdateNodeInternals } from '@xyflow/react';
 import { type CSSProperties, createContext, type RefObject, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { LibraryAgent } from '../../shared/agents.ts';
-import { LEAD, type TeamInput, type TeamMember } from '../../shared/teams.ts';
+import { DEFAULT_KO, DEFAULT_TEAM, heldByKo, KO_POLICIES, koPolicyOf, LEAD, type Team, type TeamInput, type TeamMember, type TeamRun, type TeamRunMember } from '../../shared/teams.ts';
 import { NO_RESTRICT, type TriggerRestrict } from '../../shared/triggers.ts';
 import { runsClaude } from '../../shared/api-accounts.ts';
 import { MAIN_ACCOUNT } from '../../shared/protocol.ts';
@@ -10,10 +10,12 @@ import { LinesField } from './AutomataDialog.tsx';
 import { t } from '../i18n/index.ts';
 import { models } from '../state/labels.ts';
 import { useSessions } from '../state/sessions.ts';
-import { FLOW_ADD, FLOW_START, flowSpots, freeName, linkAfter, newMember, placeMember, withAgent, withoutMember } from '../state/teams.ts';
+import { type Bounds, FLOW_ADD, FLOW_START, fitZoom, RUN_ZOOM, runViewport, START_DROP, spotsBounds, uprightSpots, flowSpots, lastSentence, memberSpan, freeName, linkAfter, newMember, placeMember, withAgent, withoutMember } from '../state/teams.ts';
 import { agentOf, blankAgent, freeAgentName } from '../state/agents.ts';
 import { chibiHead } from '../room/chibi.ts';
-import { CloseIcon, DuplicateIcon, LockIcon, MaximizeIcon, MinusIcon, PlayIcon, PlusIcon, RedoIcon, RemoveIcon, UndoIcon } from './Icons.tsx';
+import { AlertIcon, CheckIcon, CloseIcon, CrewIcon, DuplicateIcon, FailedIcon, LockIcon, MaximizeIcon, MinusIcon, NextIcon, PauseIcon, PlayIcon, PlusIcon, RedoIcon, RemoveIcon, StartingIcon, UndoIcon } from './Icons.tsx';
+import { useNow } from '../lib/useNow.ts';
+import { formatDuration, since } from '../lib/format.ts';
 import { shortcut } from '../lib/platform.ts';
 import { Switch } from './Switch.tsx';
 
@@ -26,9 +28,13 @@ interface Flow {
   setOpen: (id: string | null) => void;
   onAgent: (id: string) => void;
   history: { undo: () => void; redo: () => void; canUndo: boolean; canRedo: boolean };
+  run?: TeamRun | null;
+  onOpen?: (id: string) => void;
 }
 
 interface FlowState extends Flow {
+  vertical: boolean;
+  frame: { bounds: Bounds; size: { width: number; height: number } } | null;
   picking: boolean;
   setPicking: (next: boolean | ((current: boolean) => boolean)) => void;
 }
@@ -37,22 +43,41 @@ const FlowContext = createContext<FlowState | null>(null);
 const useFlow = () => useContext(FlowContext)!;
 
 const FIT_PADDING = { top: 32, right: 32, bottom: 64, left: 32 };
+const HANDLE_SETTLE_MS = 200;
 
 const nodeTypes = { agent: AgentNode, lead: LeadNode, start: StartNode, add: AddNode };
 const edgeTypes = { link: LinkEdge };
 
 export function TeamFlow(props: Flow) {
-  const { draft, change, manages } = props;
+  const { draft, change, manages, run } = props;
   const words = t.teams.flow;
+  const canvas = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  useEffect(() => {
+    const element = canvas.current;
+    if (!element || !run) return;
+    const observer = new ResizeObserver(([entry]) => { if (entry.contentRect.width > 0 && entry.contentRect.height > 0) setSize({ width: entry.contentRect.width, height: entry.contentRect.height }); });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [run]);
+  const layout = useMemo(() => {
+    const flat = flowSpots(draft);
+    const start = flat.get(FLOW_START)!;
+    const level = run ? new Map(flat).set(FLOW_START, { ...start, y: start.y - START_DROP }) : flat;
+    if (!run || !size || fitZoom(spotsBounds(level), size) >= RUN_ZOOM.least) return { upright: false, spots: level };
+    return { upright: true, spots: uprightSpots(draft) };
+  }, [draft, run, size]);
+  const upright = layout.upright;
+  const frame = useMemo(() => (run && size ? { bounds: spotsBounds(layout.spots), size } : null), [run, size, layout]);
   const built = useMemo(() => {
-    const spots = flowSpots(draft);
+    const spots = layout.spots;
     return [
       { id: FLOW_START, type: 'start', position: spots.get(FLOW_START)!, data: {}, draggable: manages, deletable: false, selectable: false },
       { id: LEAD, type: 'lead', position: spots.get(LEAD)!, data: {}, deletable: false, draggable: manages },
-      ...draft.members.map((member) => ({ id: member.id, type: 'agent', position: spots.get(member.id)!, data: {}, deletable: manages, draggable: manages })),
+      ...draft.members.map((member) => ({ id: member.id, type: 'agent', position: spots.get(member.id)!, data: {}, deletable: manages, draggable: manages, zIndex: run?.members.some((each) => each.memberId === member.id && each.verdict === 'ko') ? 5 : 0 })),
       ...(manages && draft.members.length === 0 ? [{ id: FLOW_ADD, type: 'add', position: spots.get(FLOW_ADD)!, data: {}, draggable: false, deletable: false, selectable: false }] : []),
     ] satisfies Node[];
-  }, [draft, manages]);
+  }, [draft, manages, run, layout]);
   const [nodes, setNodes] = useState<Node[]>(built);
   useEffect(() => {
     setNodes((previous) => built.map((node) => {
@@ -63,7 +88,6 @@ export function TeamFlow(props: Flow) {
 
   const [picked, setPicked] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
-  const canvas = useRef<HTMLDivElement>(null);
   const keys = useRef({ props, picking, picked, nodes });
   keys.current = { props, picking, picked, nodes };
   useEffect(() => {
@@ -107,9 +131,9 @@ export function TeamFlow(props: Flow) {
     const from = member.after.length ? member.after : [FLOW_START];
     return from.map((source) => {
       const id = `${source}>${member.id}`;
-      return { id, source, target: member.id, type: 'link', selected: picked === id, deletable: manages && source !== FLOW_START, selectable: manages && source !== FLOW_START, data: { start: source === FLOW_START } };
+      return { id, source, target: member.id, type: 'link', selected: picked === id, deletable: manages && source !== FLOW_START, selectable: manages && source !== FLOW_START, animated: stepIn(run, member.id) === 'started', data: { start: source === FLOW_START, ko: !!run && heldByKo(run.crew ?? draft, run.members, member.id).includes(source) } };
     });
-  })), [draft, picked, manages]);
+  })), [draft, picked, manages, run]);
 
   const onNodesChange = (changes: NodeChangeset<Node>) => {
     const removed = changes.getByType('remove').map((each) => each.id).filter((id) => id !== LEAD && id !== FLOW_START);
@@ -128,8 +152,8 @@ export function TeamFlow(props: Flow) {
   };
 
   return (
-    <FlowContext.Provider value={{ ...props, picking, setPicking }}>
-      <section className="cp-flow" aria-label={words.label}>
+    <FlowContext.Provider value={{ ...props, vertical: upright, frame, picking, setPicking }}>
+      <section className="cp-flow" aria-label={words.label} data-run={run ? true : undefined} data-vertical={upright || undefined}>
         <div className="cp-flow__canvas" ref={canvas} onKeyDown={(event) => {
           const id = event.key === 'Enter' && event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('.react-flow__node')?.dataset.id : undefined;
           if (manages && id && id !== FLOW_START) props.setOpen(id);
@@ -143,10 +167,11 @@ export function TeamFlow(props: Flow) {
             fitView fitViewOptions={{ padding: FIT_PADDING, maxZoom: 1 }} minZoom={0.3} maxZoom={1.5} panOnScroll zoomOnScroll={false} zoomOnPinch zoomOnDoubleClick={false}
             proOptions={{ hideAttribution: true }} connectionRadius={28}
             onConnectEnd={(event, state) => dropped(canvas.current, event, state)}
-            onNodeClick={(_, node) => { if (manages && node.id !== FLOW_START) props.setOpen(node.id); }}
+            onNodeClick={(_, node) => { if (node.id === FLOW_START) return; if (run) props.onOpen?.(node.id); else if (manages) props.setOpen(node.id); }}
             onPaneClick={() => props.setOpen(null)}
           >
             <FlowTools canvas={canvas} />
+            {run && <RunPanel run={run} draft={draft} />}
           </ReactFlow>
         </div>
         {manages && <Inspector />}
@@ -154,6 +179,22 @@ export function TeamFlow(props: Flow) {
     </FlowContext.Provider>
   );
 }
+
+const NOOP = () => {};
+const FROZEN = { undo: NOOP, redo: NOOP, canUndo: false, canRedo: false };
+
+export function RunFlow({ run, team, face, onOpen }: { run: TeamRun; team?: Team; face: Flow['face']; onOpen: (id: string) => void }) {
+  const draft = useMemo<TeamInput>(() => {
+    const plan = run.crew ?? team;
+    return {
+      ...DEFAULT_TEAM, name: run.teamName, cwd: plan?.cwd ?? '', permissionMode: plan?.permissionMode ?? DEFAULT_TEAM.permissionMode,
+      lead: plan?.lead ?? { ...DEFAULT_TEAM.lead, name: run.leadName ?? '' }, members: plan?.members ?? [], ...(team?.start ? { start: team.start } : {}),
+    };
+  }, [run.crew, run.teamName, run.leadName, team]);
+  return <TeamFlow draft={draft} change={NOOP} history={FROZEN} face={face} manages={false} open={null} setOpen={NOOP} onAgent={NOOP} run={run} onOpen={onOpen} />;
+}
+
+const stepIn = (run: TeamRun | null | undefined, id: string) => run?.members.find((member) => member.memberId === id)?.step;
 
 const isTyping = (target: HTMLElement | null) => !!target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 
@@ -213,8 +254,8 @@ function unlink(team: TeamInput, ids: readonly string[]): TeamInput {
 }
 
 function FlowTools({ canvas }: { canvas: RefObject<HTMLDivElement | null> }) {
-  const { draft, change, manages, setOpen, history, picking, setPicking } = useFlow();
-  const { fitView, zoomIn, zoomOut, screenToFlowPosition } = useReactFlow();
+  const { draft, change, manages, setOpen, history, picking, setPicking, run, vertical, frame } = useFlow();
+  const { fitView, zoomIn, zoomOut, screenToFlowPosition, setViewport } = useReactFlow();
   const words = t.teams.flow;
   useEffect(() => {
     const element = canvas.current;
@@ -236,13 +277,26 @@ function FlowTools({ canvas }: { canvas: RefObject<HTMLDivElement | null> }) {
     let frame = 0;
     let fitted = false;
     const observer = new ResizeObserver(([entry]) => {
-      if (fitted || entry.contentRect.width < 1 || entry.contentRect.height < 1) return;
+      if (fitted || run || entry.contentRect.width < 1 || entry.contentRect.height < 1) return;
       fitted = true;
       frame = requestAnimationFrame(() => fitView({ padding: FIT_PADDING, maxZoom: 1 }));
     });
     observer.observe(element);
     return () => { observer.disconnect(); cancelAnimationFrame(frame); };
-  }, [canvas, fitView]);
+  }, [canvas, fitView, run]);
+  const placeRun = () => { if (frame) void setViewport(runViewport(frame.bounds, frame.size)); };
+  useEffect(() => {
+    if (!frame) return;
+    const shown = requestAnimationFrame(() => { void setViewport(runViewport(frame.bounds, frame.size)); });
+    return () => cancelAnimationFrame(shown);
+  }, [frame, setViewport]);
+  const updateNodeInternals = useUpdateNodeInternals();
+  const ids = [FLOW_START, LEAD, ...draft.members.map((member) => member.id)].join(' ');
+  useEffect(() => {
+    if (!run) return;
+    const timer = setTimeout(() => updateNodeInternals(ids.split(' ')), HANDLE_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [run, vertical, ids, updateNodeInternals]);
   const linked = draft.members.some((member) => member.after.length > 0);
   const add = () => setPicking((current) => !current);
   const menu = picking && <AgentMenu close={() => setPicking(false)} />;
@@ -262,7 +316,7 @@ function FlowTools({ canvas }: { canvas: RefObject<HTMLDivElement | null> }) {
         )}
         <button type="button" className="cp-icon-button" aria-label={words.zoomOut} title={words.zoomOut} onClick={() => zoomOut({ duration: 150 })}><MinusIcon /></button>
         <button type="button" className="cp-icon-button" aria-label={words.zoomIn} title={words.zoomIn} onClick={() => zoomIn({ duration: 150 })}><PlusIcon /></button>
-        <button type="button" className="cp-icon-button" aria-label={words.fit} title={words.fit} onClick={() => fitView({ padding: FIT_PADDING, maxZoom: 1, duration: 200 })}><MaximizeIcon /></button>
+        <button type="button" className="cp-icon-button" aria-label={words.fit} title={words.fit} onClick={() => (frame ? placeRun() : fitView({ padding: FIT_PADDING, maxZoom: 1, duration: 200 }))}><MaximizeIcon /></button>
       </Panel>
       {manages && !linked && draft.members.length > 1 && <Panel position="bottom-left" className="cp-flow__hint">{words.hint}</Panel>}
     </>
@@ -382,6 +436,15 @@ function Inspector() {
             )}
             <div className="cp-flow__switch"><span>{words.flow.askFirst}</span><Switch checked={member.afterYou} label={words.flow.askFirst} onChange={(afterYou) => edit({ afterYou })} /></div>
           </fieldset>
+          <fieldset className="cp-flow__starts">
+            <legend>{words.flow.onKo}</legend>
+            <div className="cp-segmented cp-flow__any cp-flow__ko" role="group" aria-label={words.flow.onKo}>
+              {KO_POLICIES.map((policy) => (
+                <button key={policy} type="button" aria-pressed={koPolicyOf(member.onKo) === policy} onClick={() => edit({ onKo: policy === DEFAULT_KO ? undefined : policy })}>{words.flow.koChoices[policy]}</button>
+              ))}
+            </div>
+            <p className="cp-flow__note">{words.flow.koNotes[koPolicyOf(member.onKo)]}</p>
+          </fieldset>
         </div>
         <div className="cp-flow__actions">
             <button type="button" className="cp-button" data-variant="quiet" onClick={() => duplicate(member)}><DuplicateIcon />{words.flow.duplicate}<kbd className="cp-kbd">{shortcut('D')}</kbd></button>
@@ -415,23 +478,24 @@ function AddNode() {
 }
 
 function StartNode() {
+  const { vertical } = useFlow();
   const words = t.teams.flow;
   return (
     <div className="cp-flow__start">
       <PlayIcon />
       <span><b>{words.start}</b><small>{words.startHint}</small></span>
-      <Handle type="source" position={Position.Right} className="cp-flow__handle" />
+      <Handle type="source" position={vertical ? Position.Bottom : Position.Right} className="cp-flow__handle" />
     </div>
   );
 }
 
 function LeadNode({ selected }: NodeProps) {
-  const { draft, face, open, manages } = useFlow();
+  const { draft, face, open, manages, run } = useFlow();
   const words = t.teams;
   const lead = draft.lead;
   const expanded = open === LEAD;
   return (
-    <div className="cp-flow__node" data-lead="true" data-selected={selected || undefined} data-open={expanded || undefined} title={manages && !expanded ? words.flow.nodeHint : undefined}>
+    <div className="cp-flow__node" data-lead="true" data-selected={selected || undefined} data-open={expanded || undefined} title={run ? words.flow.openOf(lead.name) : manages && !expanded ? words.flow.nodeHint : undefined}>
       <div className="cp-flow__card">
         <img src={face(lead.name)} alt="" width={36} height={36} />
         <span className="cp-flow__text"><b>{lead.name || words.flow.lead}</b><small>{lead.name ? words.flow.lead : words.flow.unnamed}</small></span>
@@ -441,32 +505,81 @@ function LeadNode({ selected }: NodeProps) {
 }
 
 function AgentNode({ id, selected }: NodeProps) {
-  const { draft, face, open, manages } = useFlow();
+  const { draft, face, open, manages, run, vertical } = useFlow();
   const agents = useSessions((s) => s.agents);
   const words = t.teams;
   const member = draft.members.find((each) => each.id === id);
   if (!member) return null;
   const expanded = open === id;
   const anyMark = member.afterAny && member.after.length > 1;
+  const policy = koPolicyOf(member.onKo);
+  const live = run?.members.find((each) => each.memberId === id);
+  const held = run && live ? heldByKo(run.crew ?? draft, run.members, id) : [];
+  const ko = live?.step === 'done' && live.verdict === 'ko';
   return (
-    <div className="cp-flow__node" data-selected={selected || undefined} data-open={expanded || undefined} title={manages && !expanded ? words.flow.nodeHint : undefined}>
-      <Handle type="target" position={Position.Left} className="cp-flow__handle" title={manages ? words.flow.linkTo : undefined} />
-      {(member.afterYou || anyMark) && (
+    <div className="cp-flow__node" data-selected={selected || undefined} data-open={expanded || undefined} data-step={live?.step} data-ko={ko || undefined} data-held={held.length > 0 || undefined} title={run ? words.flow.openOf(member.name) : manages && !expanded ? words.flow.nodeHint : undefined}>
+      <Handle type="target" position={vertical ? Position.Top : Position.Left} className="cp-flow__handle" title={manages ? words.flow.linkTo : undefined} />
+      {(member.afterYou || anyMark || (policy !== DEFAULT_KO && !run)) && (
         <span className="cp-flow__marks">
           {anyMark && <span className="cp-flow__any-mark" title={words.flow.any}>{words.flow.anyMark}</span>}
           {member.afterYou && <span className="cp-flow__lock" title={words.flow.waitsGo}><LockIcon /></span>}
+          {policy !== 'halt' && !run && <span className="cp-flow__ko-mark" title={words.flow.koMarks[policy]}>{policy === 'lead' ? <CrewIcon /> : <NextIcon />}{words.flow.koShort[policy]}</span>}
         </span>
       )}
+      {live && <RunStatus member={live} held={held.map((other) => draft.members.find((each) => each.id === other)?.name ?? other)} />}
       <div className="cp-flow__card">
         <img src={face(member.name, member.agent)} alt="" width={36} height={36} />
         <span className="cp-flow__text">
           <span className="cp-flow__title"><b>{member.name}</b></span>
           <small>{jobOf(member, agents) || words.flow.noJob}</small>
-          {member.command && <code title={`/${member.command}`}>/{member.command}</code>}
+          {run && live ? <RunDetail run={run} member={live} /> : member.command && <code title={`/${member.command}`}>/{member.command}</code>}
         </span>
       </div>
-      <Handle type="source" position={Position.Right} className="cp-flow__handle" title={manages ? words.flow.linkFrom : undefined} />
+      {ko && live.reason && <p className="cp-flow__reason" title={live.reason}>{live.reason}</p>}
+      <Handle type="source" position={vertical ? Position.Bottom : Position.Right} className="cp-flow__handle" title={manages ? words.flow.linkFrom : undefined} />
     </div>
+  );
+}
+
+function RunStatus({ member, held }: { member: TeamRunMember; held: string[] }) {
+  const words = t.teams;
+  const steps = words.run.steps;
+  const shown = held.length ? { tone: 'held', icon: <LockIcon />, label: words.flow.held, title: words.flow.heldBy(held.join(', ')) }
+    : member.step === 'done' ? (member.verdict === 'ko' ? { tone: 'ko', icon: <FailedIcon />, label: words.flow.ko } : { tone: 'ok', icon: <CheckIcon />, label: words.flow.ok })
+    : member.step === 'started' ? { tone: 'work', icon: <StartingIcon />, label: steps.started }
+    : member.step === 'ready' || member.step === 'blocked' ? { tone: 'ask', icon: <AlertIcon />, label: steps[member.step] }
+    : member.step === 'failed' ? { tone: 'ko', icon: <AlertIcon />, label: steps.failed }
+    : member.step === 'interrupted' ? { tone: 'ko', icon: <PauseIcon />, label: steps.interrupted }
+    : null;
+  if (!shown) return null;
+  return <span className="cp-flow__status" data-tone={shown.tone} title={'title' in shown ? shown.title : undefined}>{shown.icon}{shown.label}</span>;
+}
+
+function RunDetail({ run, member }: { run: TeamRun; member: TeamRunMember }) {
+  const now = useNow(30_000);
+  const session = useSessions((s) => (member.sessionId ? s.sessions[member.sessionId] : undefined));
+  const { from, to } = memberSpan(run, member, session);
+  const said = member.step === 'done' && member.verdict === 'ko' ? '' : lastSentence(session?.lastMessage ?? '');
+  const time = from === undefined ? '' : member.step === 'started' ? since(from, now) : to !== undefined && to > from ? formatDuration(to - from) : '';
+  return (
+    <>
+      {time && <small className="cp-flow__time">{time}</small>}
+      {said && <small className="cp-flow__said" title={said}>{said}</small>}
+    </>
+  );
+}
+
+function RunPanel({ run, draft }: { run: TeamRun; draft: TeamInput }) {
+  const words = t.teams.flow;
+  const ko = run.feed?.findLast((post) => post.kind === 'ko');
+  const holding = !!ko?.from && run.members.some((member) => member.memberId === ko.from && member.verdict === 'ko');
+  const finished = run.members.length > 0 && run.members.every((member) => member.step === 'done' || member.step === 'failed');
+  const state = run.ended ? 'ended' : run.halted ? 'halted' : finished ? 'done' : 'live';
+  return (
+    <Panel position="top-left" className="cp-flow__live">
+      <span className="cp-flow__live-state" data-state={state}>{state === 'live' ? <StartingIcon /> : state === 'halted' ? <PauseIcon /> : <CheckIcon />}{words.liveStates[state]}</span>
+      {holding && <span className="cp-flow__live-ko"><FailedIcon />{words.liveKo(draft.members.find((each) => each.id === ko.from)?.name ?? ko.from!)}</span>}
+    </Panel>
   );
 }
 
@@ -475,7 +588,7 @@ function LinkEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targ
   const [path, labelX, labelY] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
   return (
     <>
-      <BaseEdge id={id} path={path} className={data?.start ? 'cp-flow__edge cp-flow__edge--start' : 'cp-flow__edge'} />
+      <BaseEdge id={id} path={path} className={['cp-flow__edge', data?.start && 'cp-flow__edge--start', data?.ko && 'cp-flow__edge--ko'].filter(Boolean).join(' ')} />
       {selected && manages && (
         <EdgeLabelRenderer>
           <button type="button" className="cp-icon-button cp-flow__unlink nodrag nopan" aria-label={t.teams.flow.unlink} title={t.teams.flow.unlink}

@@ -3,7 +3,7 @@ import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useSessions } from '../state/sessions.ts';
 import { releaseToShow, type Release } from '../state/whats-new.ts';
-import { CloseIcon, ExternalLinkIcon, SparklesIcon, WorkflowIcon } from './Icons.tsx';
+import { AlertIcon, CheckIcon, CloseIcon, CodeIcon, ExternalLinkIcon, SendIcon, SparklesIcon, WorkflowIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
 import { type Art, ShowcaseArt } from './ShowcaseArt.tsx';
@@ -18,9 +18,15 @@ interface Item { id: string; icon: ComponentType; action?: Action }
 
 /** Each release's drawing and its points, in the order told; their words are in i18n (`showcase.whatsNew.releases`). */
 const LOOKS: Record<Release, { art: Art; items: readonly Item[] }> = {
-  '1.51': {
-    art: 'pipeline',
-    items: [{ id: 'autoclose', icon: WorkflowIcon, action: 'pipelines' }],
+  '1.52': {
+    art: 'verdict',
+    items: [
+      { id: 'verdict', icon: CheckIcon, action: 'pipelines' },
+      { id: 'onKo', icon: AlertIcon },
+      { id: 'flow', icon: WorkflowIcon },
+      { id: 'telegram', icon: SendIcon, action: 'connections' },
+      { id: 'code', icon: CodeIcon },
+    ],
   },
 };
 

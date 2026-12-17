@@ -633,6 +633,7 @@ const teams = new Teams({
     // the go can also be given from Telegram, with the user's words
     void messengers.askGo(run.id, memberId, st.messengers.go.ask(run.teamName, name, run.task)).catch((error: unknown) => log('cannot ask the bots for a go', error));
   },
+  onKo: (run, name, reason, halted) => tellUser(run.teamName, st.teams.koNotice(name, reason, halted), run.leadSessionId),
   log,
 });
 const teamsMessage = (): ServerMessage => ({ t: 'teams', state: teams.state() });
@@ -951,6 +952,7 @@ const mcpApi: OpenSpaceApi = {
   startTeammate: (runId, memberId) => teams.startNow(runId, memberId),
   teamSay: (sessionId, text) => teams.say(sessionId, text),
   teamSendBack: (runId, memberId, note, from) => teams.sendBack(runId, memberId, note, from),
+  teamVerdict: (sessionId, ok, reason) => teams.verdict(sessionId, ok, reason),
 };
 
 
