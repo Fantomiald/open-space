@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { addSection, keepOpenSessions, moveSection, NO_SECTIONS, parseListSections, placeSession, removeSection, renameSection } from './list-sections.ts';
+import { addSection, filedRuns, keepOpenSessions, moveSection, NO_SECTIONS, parseListSections, placementOf, placeRun, placeSession, removeSection, renameSection, runKey } from './list-sections.ts';
 
 describe('the user\'s sections of the list', () => {
   it('reads back only what is valid', () => {
@@ -28,4 +28,33 @@ describe('the user\'s sections of the list', () => {
     assert.equal(keepOpenSessions(current, new Set(['s1', 's2', 's3'])), current, 'nothing gone, nothing changed');
     assert.deepEqual(keepOpenSessions(current, new Set(['s2'])), { sections: [{ id: 'a', name: 'MEP' }], placed: { s2: 'a' } });
   });
+
+  it('places a pipeline run as one, whoever fronts it', () => {
+    const base = addSection(addSection(NO_SECTIONS, 'a', 'MEP'), 'b', 'Review');
+    assert.deepEqual(parseListSections({ ...base, placed: { 'run:abcdefgh12': 'a' } })!.placed, { 'run:abcdefgh12': 'a' });
+    const current = placeRun(placeSession(base, 'lead1', 'b'), 'abcdefgh12', ['lead1', 'm1'], 'a');
+    assert.deepEqual(current.placed, { [runKey('abcdefgh12')]: 'a' }, 'a member\'s own placement goes');
+    assert.equal(placementOf(current, { id: 'm1', team: { runId: 'abcdefgh12' } }), 'a');
+    assert.equal(placementOf(current, { id: 'lead1', team: { runId: 'abcdefgh12' } }), 'a');
+    assert.equal(placementOf(current, { id: 's9' }), undefined);
+    assert.deepEqual(placeRun(current, 'abcdefgh12', ['lead1', 'm1'], null).placed, {}, 'back to To sort');
+  });
+
+  it('keeps a run\'s place while the run exists, and moves a member\'s old place to its run', () => {
+    const base = addSection(NO_SECTIONS, 'a', 'MEP');
+    const runs = new Map([['abcdefgh12', ['lead1', 'm1']]]);
+    const old = placeSession(placeSession(base, 'lead1', 'a'), 's2', 'a');
+    assert.deepEqual(keepOpenSessions(old, new Set(['lead1', 'm1', 's2']), runs).placed, { s2: 'a', 'run:abcdefgh12': 'a' }, 'migrated');
+    const placed = placeRun(base, 'abcdefgh12', [], 'a');
+    assert.equal(keepOpenSessions(placed, new Set(['m1']), runs), placed, 'the lead closed, the run keeps its place');
+    assert.deepEqual(keepOpenSessions(placed, new Set(['m1']), new Map()).placed, {}, 'the run forgotten');
+  });
+
+  it('keeps an ended run\'s place while its sessions are all closed, until the run is forgotten', () => {
+    const placed = placeRun(addSection(NO_SECTIONS, 'a', 'À déployer'), 'abcdefgh12', ['lead1', 'm1'], 'a');
+    assert.equal(keepOpenSessions(placed, new Set(), new Map([['abcdefgh12', ['lead1', 'm1']]])), placed, 'no session open, the run still in the teams');
+    assert.deepEqual([...filedRuns(placed)], ['abcdefgh12']);
+    assert.deepEqual([...filedRuns(removeSection(placed, 'a'))], [], 'its section removed');
+  });
 });
+

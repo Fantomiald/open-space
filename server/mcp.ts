@@ -23,7 +23,7 @@ import type { AgentRole } from '../shared/automata.ts';
 import { MAX_MOD_REQUEST, type ModInfo } from '../shared/mods.ts';
 import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-grid.ts';
 import { DASHBOARD_COLUMNS, DASHBOARD_ROW, MAX_DASHBOARD_NAME, MAX_DASHBOARDS, type Dashboard } from '../shared/dashboards.ts';
-import { addSection, MAX_SECTIONS, NO_SECTIONS, placeSession, sectionName, type ListSections } from '../shared/list-sections.ts';
+import { addSection, MAX_SECTIONS, NO_SECTIONS, placementOf, placeRun, placeSession, runKey, sectionName, type ListSections } from '../shared/list-sections.ts';
 import { KEEP_SIGNED_IN, MCP_SERVER_NAME, parseRunTune, SWITCH_BROWSER, type RunTune, type Trigger, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
 import { KO_POLICIES, LEAD, newMemberId, type LaunchChoice, type Team, type TeamError, type TeamRun } from '../shared/teams.ts';
 import { type Agent, type LibraryAgent, parseAgentFields } from '../shared/agents.ts';
@@ -303,8 +303,14 @@ export const TOOLS: Tool[] = [
   { name: 'tag_session', for: ['session'], description: `Puts a tag on your own session in Open Space, as the user does by hand: one or two words naming what it is about, e.g. "lyrics" for a ticket on a lyrics option. Added to its tags (${MAX_TAGS} at most, ${MAX_TAG} characters each), or taken off with remove: true; the answer lists them.`, inputSchema: { type: 'object', properties: { tag: { type: 'string' }, remove: { type: 'boolean', description: 'Takes this tag off instead (default false)' } }, required: ['tag'] }, annotations: read },
   {
     name: 'move_to_section',
-    description: 'Moves a session into one of the user\'s own sections of Open Space\'s session list ("My sections" grouping), e.g. "move it to À MEP". The section is matched by name, case and accents aside; with no match nothing moves and the answer lists the sections there are: pick the one the user meant (a typo, another wording) and call again, or ask them. Make a new section (create: true) only when the user asks for a new one in so many words. section "" sends it back to "To sort". From a session, sessionId left out moves your own.',
-    inputSchema: { type: 'object', properties: { section: { type: 'string', description: 'The section\'s name, as the user\'s list has it; "" for To sort' }, create: { type: 'boolean', description: 'Make the section when none has that name: only when the user asked for a new section' }, sessionId: { type: 'string', description: 'The session to move (list_sessions); left out, your own' } }, required: ['section'] },
+    description: 'Moves a session into one of the user\'s own sections of Open Space\'s session list ("My sections" grouping), e.g. "move it to À MEP". The section is matched by name, case and accents aside; with no match nothing moves and the answer lists the sections there are: pick the one the user meant (a typo, another wording) and call again, or ask them. Make a new section (create: true) only when the user asks for a new one in so many words. section "" sends it back to "To sort". From a session, sessionId left out moves your own. A pipeline run moves as one: a session of a run, or its runId, moves the whole run.',
+    inputSchema: { type: 'object', properties: { section: { type: 'string', description: 'The section\'s name, as the user\'s list has it; "" for To sort' }, create: { type: 'boolean', description: 'Make the section when none has that name: only when the user asked for a new section' }, sessionId: { type: 'string', description: 'The session to move (list_sessions, list_section); left out, your own' }, runId: { type: 'string', description: 'A pipeline run to move (list_section), instead of a session' } }, required: ['section'] },
+    annotations: read,
+  },
+  {
+    name: 'list_section',
+    description: 'Lists what is placed in one of the user\'s own sections of Open Space\'s session list ("My sections" grouping), matched by name like move_to_section; "" for To sort. Each entry: id, kind (session or run: a pipeline run, placed as one), name, state, and its task (a run\'s task, a session\'s tags and branch). Give an id back to move_to_section (sessionId or runId).',
+    inputSchema: { type: 'object', properties: { section: { type: 'string', description: 'The section\'s name, as the user\'s list has it; "" for To sort' } }, required: ['section'] },
     annotations: read,
   },
   {
@@ -557,6 +563,9 @@ function runMayStart(api: OpenSpaceApi, sessionId: string, id: string): boolean 
   return api.triggers().find((trigger) => trigger.id === own)?.mayStart.includes(id) ?? false;
 }
 
+const foldName = (name: string) => name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const findSection = (current: ListSections, wanted: string) => (wanted ? current.sections.find((each) => foldName(each.name) === foldName(wanted)) : undefined);
+
 /** Runs a tool. Errors a tool meets are answered as a tool result with isError, as MCP wants. */
 export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, args: Json): Promise<Json> {
   const folder = () => asString(args.cwd) || api.callerFolder(caller) || '';
@@ -646,22 +655,55 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       return text(quiet ? st.triggers.mcp.finishingQuietly : st.triggers.mcp.finishing);
     }
     case 'move_to_section': {
-      const target = sessionId || ('session' in caller ? caller.session : '');
-      if (!target || !api.sessions().some((each) => each.id === target)) return failure(st.triggers.mcp.noSession(target));
+      const runId = asString(args.runId);
+      const target = sessionId || (runId ? '' : 'session' in caller ? caller.session : '');
+      const run = runId ? api.teamRuns().find((each) => each.id === runId) : undefined;
+      if (runId && !run) return failure(st.teams.mcp.noRun(runId));
+      const moved = target ? api.sessions().find((each) => each.id === target) : undefined;
+      if (!run && !moved) return failure(st.triggers.mcp.noSession(target));
       if (typeof args.section !== 'string') return failure(st.triggers.mcp.noSection);
       const current = api.settings().listSections ?? NO_SECTIONS;
       const wanted = sectionName(args.section);
-      const fold = (name: string) => name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
       let sections = current;
-      let section = wanted ? current.sections.find((each) => fold(each.name) === fold(wanted)) : undefined;
+      let section = findSection(current, wanted);
       if (wanted && !section) {
         if (args.create !== true) return failure(st.triggers.mcp.noSuchSection(wanted, current.sections.map((each) => each.name)));
         if (current.sections.length >= MAX_SECTIONS) return failure(st.triggers.mcp.tooManySections(MAX_SECTIONS));
         sections = addSection(current, randomBytes(4).toString('hex'), wanted);
         section = sections.sections.at(-1);
       }
-      await api.saveListSections(placeSession(sections, target, section?.id ?? null));
-      return text({ movedTo: section?.name ?? 'To sort', sections: sections.sections.map((each) => each.name) });
+      const runOfMoved = run?.id ?? moved?.team?.runId;
+      const placed = runOfMoved
+        ? placeRun(sections, runOfMoved, api.sessions().filter((each) => each.team?.runId === runOfMoved).map((each) => each.id), section?.id ?? null)
+        : placeSession(sections, target, section?.id ?? null);
+      await api.saveListSections(placed);
+      return text({ movedTo: section?.name ?? 'To sort', ...(runOfMoved ? { run: runOfMoved } : {}), sections: sections.sections.map((each) => each.name) });
+    }
+    case 'list_section': {
+      if (typeof args.section !== 'string') return failure(st.triggers.mcp.noSection);
+      const current = api.settings().listSections ?? NO_SECTIONS;
+      const wanted = sectionName(args.section);
+      const section = findSection(current, wanted);
+      if (wanted && !section) return failure(st.triggers.mcp.noSuchSection(wanted, current.sections.map((each) => each.name)));
+      const known = new Set(current.sections.map((each) => each.id));
+      const inSection = (placed: string | undefined) => (section ? placed === section.id : !placed || !known.has(placed));
+      const all = api.sessions();
+      const runs = api.teamRuns();
+      const runIds = new Set(runs.map((each) => each.id));
+      const entries: Json[] = [];
+      for (const run of runs) {
+        const members = all.filter((each) => each.team?.runId === run.id);
+        const open = members.filter((each) => each.state !== 'closed');
+        const placed = current.placed[runKey(run.id)] ?? members.map((each) => current.placed[each.id]).find(Boolean);
+        if (!inSection(placed) || (run.ended ? !section : !open.length)) continue;
+        const state = run.ended ? 'ended' : run.halted ? 'halted' : open.some((each) => each.state === 'perm') || run.members.some((member) => member.step === 'ready' || member.step === 'blocked') ? 'perm' : open.some((each) => each.state === 'work' || each.state === 'starting') ? 'work' : 'wait';
+        entries.push({ id: run.id, kind: 'run', name: run.teamName, state, task: run.task.slice(0, 300), sessions: members.map((each) => ({ id: each.id, name: each.name, state: each.state })) });
+      }
+      for (const each of all) {
+        if (each.state === 'closed' || (each.team && runIds.has(each.team.runId)) || !inSection(placementOf(current, each))) continue;
+        entries.push({ id: each.id, kind: 'session', name: each.name, state: each.state, ...(each.tags?.length ? { tags: each.tags } : {}), ...(each.worktree ? { branch: each.worktree.branch } : {}) });
+      }
+      return text({ section: section?.name ?? 'To sort', entries });
     }
     case SWITCH_BROWSER: {
       if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));

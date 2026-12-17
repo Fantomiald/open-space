@@ -8,7 +8,7 @@ import { isPutOff } from './pending-later.ts';
 import { projectOf } from './projects.ts';
 import { ATTENTION_RANK, attentionKind, byLatest, isWorking, type SeenSequences } from './queue.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
-import { NO_SECTIONS, type ListSections } from '../../shared/list-sections.ts';
+import { NO_SECTIONS, placementOf, type ListSections } from '../../shared/list-sections.ts';
 
 export const LIST_GROUPINGS = ['state', 'project', 'sections'] as const;
 export type ListGrouping = (typeof LIST_GROUPINGS)[number];
@@ -26,9 +26,9 @@ const latestFirst = (list: readonly SessionInfo[]) => [...list].sort(byLatest);
 /** `later`: the leftovers the user put off (pending-later.ts), whose sessions go with the done ones. */
 export function listGroups(
   all: readonly SessionInfo[], seen: SeenSequences, grouping: ListGrouping, kept: Kept | null = null, later: Readonly<Record<string, string>> = {},
-  sections: ListSections = NO_SECTIONS, asking: ReadonlySet<string> = new Set(),
+  sections: ListSections = NO_SECTIONS, asking: ReadonlySet<string> = new Set(), filed: ReadonlySet<string> = new Set(),
 ): ListGroup[] {
-  const shown = new Set([...teamFronts(all, seen).values()].map((session) => session.id));
+  const shown = new Set([...teamFronts(all, seen, filed).values()].map((session) => session.id));
   all = all.filter((session) => !session.team || shown.has(session.id));
   const [stateQueue, stateWorking, stateIdle] = stateGroups(all, seen, 'office');
   const asks = (session: SessionInfo) => !!session.team && asking.has(session.team.runId);
@@ -64,7 +64,7 @@ export function listGroups(
     const byId = new Map(own.map((group) => [group.section, group]));
     for (const [, list] of states) {
       for (const session of list) {
-        const placed = sections.placed[session.id];
+        const placed = placementOf(sections, session);
         const group = (placed && known.has(placed) ? byId.get(placed) : undefined) ?? unsorted;
         group.sessions.push(session);
         if (attentionKind(session, seen) !== null) group.waiting += 1;
@@ -88,13 +88,13 @@ export function listGroups(
   return [...groups, ...tail];
 }
 
-export function teamFronts(all: readonly SessionInfo[], seen: SeenSequences): Map<string, SessionInfo> {
+export function teamFronts(all: readonly SessionInfo[], seen: SeenSequences, filed: ReadonlySet<string> = new Set()): Map<string, SessionInfo> {
   const byRun = new Map<string, SessionInfo[]>();
   for (const session of all) {
-    if (!session.team || session.state === 'closed') continue;
+    if (!session.team || (session.state === 'closed' && !filed.has(session.team.runId))) continue;
     byRun.set(session.team.runId, [...(byRun.get(session.team.runId) ?? []), session]);
   }
-  const weight = (session: SessionInfo) => (attentionKind(session, seen) !== null ? 0 : isWorking(session) ? 1 : 2);
+  const weight = (session: SessionInfo) => (session.state === 'closed' ? 3 : attentionKind(session, seen) !== null ? 0 : isWorking(session) ? 1 : 2);
   const lead = (session: SessionInfo) => (session.team?.member === 'lead' ? 0 : 1);
   return new Map([...byRun].map(([runId, sessions]) => [runId, [...sessions].sort((a, b) => weight(a) - weight(b) || lead(a) - lead(b) || b.stateSince - a.stateSince)[0]]));
 }

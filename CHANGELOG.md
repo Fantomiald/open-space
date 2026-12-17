@@ -1,5 +1,10 @@
 # Versions
 
+## 1.52.1
+
+- Sections de la liste: un pipeline se range en entier. Qu'un agent appelle `move_to_section` ou que tu glisses le lancement, tout le groupe change de section, et il y reste quel que soit l'agent affiché en tête. Un lancement terminé rangé dans une de tes sections y reste visible jusqu'à ce que tu le sortes.
+- Nouvel outil `list_section` d'open-space, en lecture seule: ce qu'il y a dans une section (sessions et lancements, avec leur état et leur tâche), pour qu'une session ou un pipeline puisse ranger ou vider une section.
+
 ## 1.52.0
 
 - Pipelines: chaque agent rend un verdict OK ou KO sur sa part (outil `pipeline_verdict` d'open-space, avec une raison). Un agent qui en attend d'autres ne démarre qu'après leur OK.
