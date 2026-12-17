@@ -61,7 +61,8 @@ function sentFileOf(raw: unknown): SentFile[] {
 
 export interface TeamsOptions {
   file: string;
-  start: (asked: StartAsked) => Promise<SessionInfo>;
+  /** `onWait`: called when the session waits for a place among the live ones (server/seats.ts), before it starts or gives up */
+  start: (asked: StartAsked, onWait: (places: number) => void) => Promise<SessionInfo>;
   send: (sessionId: string, text: string, attached?: Attached) => void;
   sessionState: (sessionId: string) => SessionInfo['state'] | null;
   lastWords: (sessionId: string) => string;
@@ -296,9 +297,11 @@ export class Teams {
 
   /**
    * Launches a team on a task; `choices`: this run's own model and effort for some of them (the governor's pick), by first
-   * name; `auto`: an automaton launches it, so it closes by itself once done.
+   * name; `auto`: an automaton launches it, so it closes by itself once done. When its lead has to wait for a place among
+   * the live sessions, it gives the run back at once and the lead starts later, unless `onWait` is given: then it is told
+   * and the launch waits for the lead (a trigger's run, shown as waiting).
    */
-  async launch(teamId: string, task: string, account?: string, choices: readonly LaunchChoice[] = [], auto = false): Promise<TeamRun | { error: string }> {
+  async launch(teamId: string, task: string, account?: string, choices: readonly LaunchChoice[] = [], auto = false, onWait?: (places: number) => void): Promise<TeamRun | { error: string }> {
     const team = this.get(teamId);
     if (!team) return { error: st.teams.unknown };
     const capacity = this.options.capacity?.();
@@ -317,19 +320,46 @@ export class Teams {
     this.runs = [run, ...this.runs];
     if (run.task) this.post(run, { kind: 'user', text: run.task });
     const plan = this.planOf(run)!;
+    await this.untilWaiting(run, LEAD, onWait, (waits) => this.startLead(plan, run, waits));
+    return run;
+  }
+
+  private async startLead(plan: TeamPlan, run: TeamRun, onWait: (places: number) => void) {
     try {
-      const lead = await this.options.start({ team: plan, run, member: LEAD, name: plan.lead.name, model: plan.lead.model, effort: plan.lead.effort, prompt: this.leadPrompt(plan, run), cwd: plan.cwd });
+      const lead = await this.options.start({ team: plan, run, member: LEAD, name: plan.lead.name, model: plan.lead.model, effort: plan.lead.effort, prompt: this.leadPrompt(plan, run), cwd: plan.cwd }, onWait);
       run.leadSessionId = lead.id;
-      if (this.drop(run, lead.id)) return run;
+      if (this.drop(run, lead.id)) return;
+      if (run.halted) {
+        run.cut = [...new Set([...(run.cut ?? []), LEAD])];
+        this.cutTurn(lead.id);
+        await this.store();
+        return;
+      }
     } catch (error) {
       run.error = (error instanceof Error ? error.message : String(error)).slice(0, 300);
       run.ended = true;
-      this.options.log(`team ${team.name}`, error);
+      this.options.log(`team ${plan.name}`, error);
       await this.store();
-      return run;
+      return;
     }
     await this.advance(run);
-    return run;
+  }
+
+  /**
+   * Runs the start of `who` (LEAD or a member id) and waits for it, or only until its session waits for a place among the
+   * live ones, said in the room: the rest goes on by itself, so that a launch or the next agents are not held for hours.
+   * With `told`, it is told of the wait and the whole start is waited for.
+   */
+  private untilWaiting(run: TeamRun, who: string, told: ((places: number) => void) | undefined, start: (onWait: (places: number) => void) => Promise<void>): Promise<void> {
+    return new Promise((resolve) => {
+      const onWait = (places: number) => {
+        this.post(run, { kind: 'seat', from: who, text: String(places) });
+        void this.store();
+        if (told) told(places);
+        else resolve();
+      };
+      start(onWait).catch((error: unknown) => this.options.log('teams: cannot start', error)).finally(resolve);
+    });
   }
 
   private resolveAgents(members: readonly TeamMember[]): Record<string, TeamRunAgent> {
@@ -880,7 +910,16 @@ export class Teams {
     await this.store();
   }
 
-  private async startMember(plan: TeamPlan, run: TeamRun, member: TeamRunMember) {
+  /** Starts an agent; one that had to wait for a place started after its caller went on, so its start is saved here. */
+  private startMember(plan: TeamPlan, run: TeamRun, member: TeamRunMember) {
+    let waited = false;
+    return this.untilWaiting(run, member.memberId, undefined, async (onWait) => {
+      await this.launchMember(plan, run, member, (places) => { waited = true; onWait(places); });
+      if (waited) await this.store();
+    });
+  }
+
+  private async launchMember(plan: TeamPlan, run: TeamRun, member: TeamRunMember, onWait: (places: number) => void) {
     const key = `${run.id}:${member.memberId}`;
     const own = plan.members.find((each) => each.id === member.memberId);
     if (!own || this.starting.has(key)) return;
@@ -897,7 +936,7 @@ export class Teams {
         team: plan, run, member: own.id, name: own.name, model: own.model || agent?.model || '', effort: own.effort || agent?.effort || '', prompt: this.memberPrompt(plan, run, own),
         ...(agent && own.agent ? { agent: own.agent } : {}), ...(agentCopy(plan.members, own.name) ? { copy: agentCopy(plan.members, own.name) } : {}),
         cwd: own.cwd || plan.cwd, ...(own.role ? { role: own.role } : {}), ...(own.allowedTools?.length ? { allowedTools: own.allowedTools } : {}), ...(own.restrict ? { restrict: own.restrict } : {}), ...(own.account ? { account: own.account } : {}),
-      });
+      }, onWait);
       member.sessionId = session.id;
       if (!this.drop(run, session.id) && run.halted) { run.cut = [...new Set([...(run.cut ?? []), own.id])]; this.cutTurn(session.id); }
     } catch (error) {
@@ -1075,7 +1114,7 @@ export class Teams {
         continue;
       }
       const ids = [run.leadSessionId, ...run.members.map((member) => member.sessionId)].filter((id): id is string => !!id);
-      if (!ids.length || this.starting.size || run.members.some((member) => member.step === 'interrupted' || member.step === 'blocked')) continue;
+      if (!ids.length || [...this.starting].some((key) => key.startsWith(`${run.id}:`)) || run.members.some((member) => member.step === 'interrupted' || member.step === 'blocked')) continue;
       const waiting = run.members.some((member) => member.step === 'waiting' || member.step === 'ready');
       const gone = ids.every((id) => { const state = this.options.sessionState(id); return state === null || state === 'closed'; });
       if (gone && !(waiting && this.options.sessionState(run.leadSessionId ?? '') !== null)) { this.close(run); changed = true; }

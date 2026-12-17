@@ -110,6 +110,7 @@ export const teams = {
     halted: 'Pipeline arrêté',
     continued: 'Pipeline repris',
     ko: (names: string, reason: string) => `${names}: KO${reason ? ` · ${reason}` : ''}`,
+    seat: (names: string, places: string) => `${names} : en attente d’une place${places ? ` (${places}/${places})` : ''}`,
     koTitle: (name: string) => `${name} a rendu KO`,
     flowLabel: (team: string) => `Suivi de ${team}`,
     koHolds: (names: string) => `${names} ne démarre pas tant que ce n’est pas réglé.`,

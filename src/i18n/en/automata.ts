@@ -118,7 +118,7 @@ export const automata: Dictionary['automata'] = {
     noRuns: 'Not started yet.',
     openSession: 'Open the session',
     outcome: {
-      working: 'running', asking: 'waiting for you', done: 'done', queued: 'waiting', cancelled: 'cancelled', skipped: 'skipped', failed: 'never started', missed: 'missed',
+      working: 'running', asking: 'waiting for you', done: 'done', queued: 'waiting', seat: 'waiting for a place', cancelled: 'cancelled', skipped: 'skipped', failed: 'never started', missed: 'missed',
       succeeded: 'succeeded', errored: 'failed', limited: 'cut by the usage limit', capped: 'cut by its cap', unfinished: 'not finished',
     },
     cancelQueued: 'Cancel',

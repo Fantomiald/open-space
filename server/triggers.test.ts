@@ -6,6 +6,7 @@ import { after, describe, it } from 'node:test';
 import type { SessionInfo } from '../shared/protocol.ts';
 import { DEFAULT_TRIGGER, hooksAddressOf, NO_RESTRICT, parseAllowRules, parseRestrict, parseTriggerInput, type RunEnd, type Trigger, type TriggerInput, type TriggerRun } from '../shared/triggers.ts';
 import { parseClientMessage } from './messages.ts';
+import { Seats, SeatTimeout } from './seats.ts';
 import { lastMissed, runFirstMessage, runPrompt, stillBusy, Triggers } from './triggers.ts';
 
 const base = mkdtempSync(path.join(os.tmpdir(), 'triggers-'));
@@ -496,6 +497,91 @@ describe('runs missed while the Mac slept', () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
     await triggers.catchUp(new Date(2026, 10, 9, 7, 58).getTime(), new Date(2026, 10, 9, 9, 0).getTime());
     assert.equal(missed.length, 0);
+  });
+});
+
+describe('a run when every live place is taken', () => {
+  const MAX_LIVE = 12;
+
+  function seatedSetup() {
+    const clock = { now: new Date(2026, 11, 17, 9, 0, 5).getTime() };
+    const live = { count: MAX_LIVE };
+    const told: string[] = [];
+    const seats = new Seats({ free: () => MAX_LIVE - live.count, places: MAX_LIVE, limitMs: 120 * 60_000, timedOut: (minutes, places) => `no place in ${minutes} min (${places}/${places})`, now: () => clock.now, everyMs: 0 });
+    let count = 0;
+    const file = path.join(mkdtempSync(path.join(base, 'office-')), 'triggers.json');
+    const triggers = new Triggers({
+      file,
+      start: async (_trigger, _prompt, onWait) => {
+        let release: () => void;
+        try {
+          release = await seats.take(() => onWait(MAX_LIVE));
+        } catch (error) {
+          if (error instanceof SeatTimeout) told.push(error.message);
+          throw error;
+        }
+        try {
+          live.count++;
+          return { id: `session-${++count}` } as SessionInfo;
+        } finally {
+          release();
+        }
+      },
+      sessionState: () => 'work',
+      allowedFolder: (cwd) => cwd,
+      onChange: () => {},
+      log: () => {},
+      now: () => clock.now,
+    });
+    return { triggers, seats, clock, live, told, file };
+  }
+
+  const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+  it('waits for a place instead of failing, shown as such, and starts once one frees', async () => {
+    const { triggers, seats, live } = seatedSetup();
+    const saved = await triggers.save(undefined, input({ cron: '0 9 * * *' }));
+    assert.ok('trigger' in saved);
+    const fired = triggers.fire(saved.trigger.id, 'cron');
+    await settled();
+    const waiting = triggers.recentRuns()[0];
+    assert.equal(waiting?.outcome, 'seat');
+    assert.equal(waiting?.places, MAX_LIVE);
+    assert.equal((await triggers.fire(saved.trigger.id, 'cron')).outcome, 'skipped', 'a waiting run holds its trigger like one at work');
+    live.count = MAX_LIVE - 1;
+    seats.check();
+    const run = await fired;
+    assert.equal(run.outcome, 'started');
+    assert.equal(run.sessionId, 'session-1');
+    assert.equal(run.places, undefined);
+    assert.equal(triggers.recentRuns().filter((each) => each.id === run.id).length, 1, 'one line for the run, updated in place');
+  });
+
+  it('fails past the wait limit, with the reason, and the user is told', async () => {
+    const { triggers, seats, clock, told } = seatedSetup();
+    const saved = await triggers.save(undefined, input());
+    assert.ok('trigger' in saved);
+    const fired = triggers.fire(saved.trigger.id, 'cron');
+    await settled();
+    clock.now += 120 * 60_000;
+    seats.check();
+    const run = await fired;
+    assert.equal(run.outcome, 'failed');
+    assert.equal(run.error, `no place in 120 min (${MAX_LIVE}/${MAX_LIVE})`);
+    assert.deepEqual(told, [run.error]);
+  });
+
+  it('a run still waiting when Open Space stopped is read back as lost', async () => {
+    const { triggers, file } = seatedSetup();
+    const saved = await triggers.save(undefined, input());
+    assert.ok('trigger' in saved);
+    void triggers.fire(saved.trigger.id, 'cron');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(triggers.recentRuns()[0]?.outcome, 'seat');
+    const again = new Triggers({ file, start: async () => ({}) as SessionInfo, sessionState: () => null, allowedFolder: (cwd) => cwd, onChange: () => {}, log: () => {} });
+    await again.load();
+    assert.equal(again.recentRuns()[0]?.outcome, 'failed');
+    assert.match(again.recentRuns()[0]?.error ?? '', /./);
   });
 });
 
