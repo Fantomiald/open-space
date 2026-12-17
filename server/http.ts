@@ -24,6 +24,7 @@ import { TESTERS } from './browser.ts';
 import { MAX_HOOK_BODY, type TriggerRunOutcome } from '../shared/triggers.ts';
 import { MAX_MCP_BODY, type Caller } from './mcp.ts';
 import { MANIFEST, SERVICE_WORKER } from '../shared/pwa.ts';
+import { assetFile, latestUpdate, manifestAnswer } from './mobile-updates.ts';
 
 /** The file types served: the compiled UI's, and what sessions send or publish. */
 const TYPES: Record<string, string> = {
@@ -73,6 +74,11 @@ export interface WebServerOptions {
   log: (message: string, error?: unknown) => void;
   /** the sessions' browsers (see browser.ts) */
   /** what a session's os-secret asks for (server/secrets.ts), behind its key */
+  /**
+   * the updates of the mobile app (server/mobile-updates.ts), signed by its publisher: served without a cookie, under
+   * this computer's own names only (the Host check), as expo-updates makes its own requests
+   */
+  mobileUpdatesDir?: string;
   /** the user's mods: the folder the kit is served from, the port they are served on, each mod's key and its files (server/mods.ts) */
   mods?: { kitDir: string; port: number; key: (id: string) => string; file: (id: string, relative: string) => string | null };
   secrets?: {
@@ -532,6 +538,23 @@ export function createWebServer(options: WebServerOptions) {
     else sendJson(res, 403, { reason: outcome.kind }, headers);
   }
 
+  /** GET /mobile-updates/manifest (Expo Updates protocol v1, iOS) and /mobile-updates/assets/<sha-256 hex>. */
+  async function serveMobileUpdates(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
+    req.resume();
+    const dir = options.mobileUpdatesDir;
+    if (!dir || (req.method !== 'GET' && req.method !== 'HEAD')) { res.writeHead(404).end(); return; }
+    if (url.pathname === '/mobile-updates/manifest') {
+      const header = (name: string) => (typeof req.headers[name] === 'string' ? req.headers[name] : '');
+      const update = header('expo-platform') === 'ios' ? latestUpdate(dir, header('expo-runtime-version')) : null;
+      const answer = manifestAnswer(update, { expectSignature: header('expo-expect-signature') !== '', currentUpdateId: header('expo-current-update-id') || null });
+      res.writeHead(answer.status, answer.headers).end(answer.body);
+      return;
+    }
+    const file = url.pathname.startsWith('/mobile-updates/assets/') ? assetFile(dir, url.pathname.slice('/mobile-updates/assets/'.length)) : null;
+    if (!file) { res.writeHead(404).end(); return; }
+    await serveFile(file, res, { 'Cache-Control': 'public, max-age=31536000, immutable' });
+  }
+
   async function route(req: http.IncomingMessage, res: http.ServerResponse) {
     const url = parseRequestUrl(req.url);
     // a webhook comes through the user's tunnel, under another Host (see serveHook)
@@ -540,6 +563,7 @@ export function createWebServer(options: WebServerOptions) {
     if (!url) { res.writeHead(400).end('Bad request.'); return; }
     if (url.pathname.startsWith('/mcp/')) { await serveMcp(req, res, url); return; }
     if (url.pathname === '/pair') { pair(req, res, url); return; }
+    if (url.pathname.startsWith('/mobile-updates/')) { await serveMobileUpdates(req, res, url); return; }
     if (url.pathname === '/link' || url.pathname === '/link/claim' || url.pathname === '/link/tailscale' || url.pathname.startsWith('/device/')) { await serveLink(req, res, url); return; }
     if (url.pathname === '/upload') { await upload(req, res, url); return; }
     if (url.pathname.startsWith('/attachments/')) {
