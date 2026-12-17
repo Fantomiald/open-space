@@ -161,6 +161,7 @@ export const automata: Dictionary['automata'] = {
       elsewhere: 'Another program already uses this bot. Stop it, or make a bot just for Open Space.',
       network: 'Telegram does not answer. Check your connection, it picks up on its own.',
     },
+    markRelayed: 'Mark what it rewords', markRelayedHint: 'What its agent passes on without copying your words reaches the session marked as relayed.',
     allSessions: 'Every session', allSessionsHint: 'Otherwise, only the triggers that pick it and the sessions started from Telegram.',
     model: 'Agent model', modelHint: 'It understands your plain words. Haiku is enough and cheap.',
     remove: 'Delete this bot',

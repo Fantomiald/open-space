@@ -161,6 +161,7 @@ export const automata = {
       elsewhere: 'Un autre programme utilise déjà ce bot. Arrête-le, ou crée un bot rien que pour Open Space.',
       network: 'Telegram ne répond pas. Vérifie ta connexion, ça reprend tout seul.',
     },
+    markRelayed: 'Marquer ce qu’il reformule', markRelayedHint: 'Ce que son agent transmet sans recopier tes mots arrive dans la session marqué « relayé ».',
     allSessions: 'Toutes les sessions', allSessionsHint: 'Sinon, seulement les déclencheurs qui le choisissent et les sessions lancées depuis Telegram.',
     model: 'Modèle de l’agent', modelHint: 'Il comprend tes messages en langage normal. Haiku suffit et coûte peu.',
     remove: 'Supprimer ce bot',

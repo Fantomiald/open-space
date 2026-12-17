@@ -114,6 +114,7 @@ export interface OpenSpaceApi {
   lastWords: (sessionId: string) => string;
   /** these throw when the session is unknown */
   send: (sessionId: string, text: string, caller: Caller) => void;
+  relay?: (botId: string, words: string) => string;
   answer: (sessionId: string, requestId: string, decision: PermissionDecision) => void;
   reply: (sessionId: string, requestId: string, answers: Record<string, string>) => void;
   interrupt: (sessionId: string) => void;
@@ -555,6 +556,7 @@ function runMayStart(api: OpenSpaceApi, sessionId: string, id: string): boolean 
 /** Runs a tool. Errors a tool meets are answered as a tool result with isError, as MCP wants. */
 export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, args: Json): Promise<Json> {
   const folder = () => asString(args.cwd) || api.callerFolder(caller) || '';
+  const relayed = (words: string) => ('messenger' in caller && api.relay ? api.relay(caller.messenger, words) : words);
   const tool = TOOLS.find((each) => each.name === name);
   if (!tool || !givenTo(tool, caller, api.workers.available())) return failure(st.triggers.mcp.unknownTool(name));
   const sessionId = asString(args.sessionId);
@@ -575,7 +577,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
     case 'send_message': {
       const words = asString(args.text).trim();
       if (!words) return failure(st.triggers.mcp.noText);
-      api.send(session().id, words, caller);
+      api.send(session().id, relayed(words), caller);
       return text('sent');
     }
     case 'answer_permission': {
@@ -779,7 +781,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if (chosen && 'error' in chosen) return failure(chosen.error);
       const session = await api.startSession({
         ...(chosen ? { account: chosen.id } : {}),
-        cwd: folder(), prompt: asString(args.prompt), remote: asBoolean(args.remote) === true,
+        cwd: folder(), prompt: relayed(asString(args.prompt)), remote: asBoolean(args.remote) === true,
         ...(asString(args.name) ? { name: asString(args.name) } : {}), ...(asString(args.model) ? { model: asString(args.model) } : {}),
         ...(asString(args.permissionMode) ? { permissionMode: asString(args.permissionMode) } : {}), ...(asString(args.role) ? { role: asString(args.role) } : {}),
       });

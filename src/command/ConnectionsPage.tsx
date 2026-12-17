@@ -156,7 +156,7 @@ function BotCard({ bot }: { bot: Messenger }) {
   const [confirming, setConfirming] = useState(false);
   const [name, setName] = useState(bot.name);
   const words = t.automata.connections;
-  const change = (next: Partial<Pick<Messenger, 'name' | 'allSessions' | 'model'>> & { token?: string }) => saveMessenger(bot.id, { name: bot.name, allSessions: bot.allSessions, model: bot.model, ...next });
+  const change = (next: Partial<Pick<Messenger, 'name' | 'allSessions' | 'markRelayed' | 'model'>> & { token?: string }) => saveMessenger(bot.id, { name: bot.name, allSessions: bot.allSessions, markRelayed: bot.markRelayed, model: bot.model, ...next });
   return (
     <div className="cp-prefs__card cp-connections__bot">
       <div className="cp-connections__bot-head">
@@ -181,6 +181,9 @@ function BotCard({ bot }: { bot: Messenger }) {
       </Row>
       <Row id={`bot-${bot.id}-all`} icon={<CrewIcon />} title={words.allSessions} hint={words.allSessionsHint}>
         <Switch checked={bot.allSessions} label={words.allSessions} onChange={(allSessions) => change({ allSessions })} />
+      </Row>
+      <Row id={`bot-${bot.id}-relayed`} icon={<MessageIcon />} title={words.markRelayed} hint={words.markRelayedHint}>
+        <Switch checked={bot.markRelayed} label={words.markRelayed} onChange={(markRelayed) => change({ markRelayed })} />
       </Row>
       <Row id={`bot-${bot.id}-model`} icon={<AgentIcon />} title={words.model} hint={words.modelHint}>
         <select value={bot.model || MESSENGER_MODEL} aria-label={words.model} onChange={(e) => change({ model: e.target.value })}>

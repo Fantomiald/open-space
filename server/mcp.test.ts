@@ -208,6 +208,16 @@ describe('the open-space MCP server', () => {
     assert.deepEqual(callers, [BOT]);
   });
 
+  it('passes a bot\'s words through its relay, and no one else\'s', async () => {
+    const { api } = fakeApi();
+    const texts: string[] = [];
+    api.send = (_id, text) => { texts.push(text); };
+    api.relay = (_bot, words) => `${words} [relayed]`;
+    await tool(api, 'send_message', { sessionId: 's5', text: 'go push' }, BOT);
+    await tool(api, 'send_message', { sessionId: 's5', text: 'go push' }, EXTERNAL);
+    assert.deepEqual(texts, ['go push [relayed]', 'go push']);
+  });
+
   it('gives a messenger\'s agent only the tools it needs', () => {
     assert.deepEqual(toolsFor(BOT).map((each) => each.name).sort(), ['create_session', 'follow_session', 'list_accounts', 'list_sessions', 'list_triggers', 'rest_session', 'run_trigger', 'send_file', 'send_message', 'set_model', 'set_remote', 'stop_session', 'switch_account']);
     assert.ok(JSON.stringify(toolsFor(BOT)).length < 8000, 'a few thousand tokens at most');
