@@ -71,7 +71,7 @@ export interface TeamsOptions {
   user: () => string;
   news?: () => boolean;
   onChange: () => void;
-  onReady?: (run: TeamRun, memberId: string, name: string) => void;
+  onReady?: (run: TeamRun, memberId: string, name: string, last: { from: string; text: string } | null) => void;
   onKo?: (run: TeamRun, name: string, reason: string, halted: boolean) => void;
   agent?: (id: string) => TeamRunAgent | undefined;
   release?: (sessionId: string) => void;
@@ -392,7 +392,7 @@ export class Teams {
     delete member.error;
     this.post(run, { kind: 'sentBack', members: [memberId], ...(from ? { from } : {}), ...(text ? { text } : {}) });
     await this.wake(plan, run, member, this.words(run).sentBack(from ? this.nameOf(plan, from) : this.options.user(), text));
-    await this.store();
+    await this.advance(run);
     return { ok: true };
   }
 
@@ -645,7 +645,7 @@ export class Teams {
     }
     const pending = blockedOf(this.options.pending?.(sessionId));
     if (pending.length) {
-      const again = member.step === 'blocked' && member.blocked?.join('\n') === pending.join('\n');
+      const again = member.blocked?.join('\n') === pending.join('\n');
       member.step = 'blocked';
       member.blocked = pending;
       if (!again) {
@@ -662,7 +662,11 @@ export class Teams {
     const last = run.feed?.findLast((post) => post.kind === 'say' || post.kind === 'message' || post.kind === 'user');
     const justSaid = spoke && last?.kind === 'message' && last.from === member.memberId;
     const report = !!said && !answered && !reworking && !justSaid;
-    if (report) this.post(run, { kind: 'say', from: member.memberId, text: said });
+    const back = member.returnTo ? run.members.find((each) => each.memberId === member.returnTo) : undefined;
+    const recheck = plan && member.sentBack && !back && !ko ? run.members.filter((each) => each.step === 'done' && plan.members.find((own) => own.id === each.memberId)?.after.includes(member.memberId)) : [];
+    const asked = report && plan ? this.tagged(plan, said).filter((id) => id !== member.memberId && id !== LEAD && !recheck.some((each) => each.memberId === id)) : [];
+    if (report) this.post(run, { kind: 'say', from: member.memberId, text: said, ...(asked.length ? { members: asked } : {}) });
+    for (const id of asked) this.deliver(run, id, words.message(name, said), true);
     if (ko) this.post(run, { kind: 'ko', from: member.memberId, ...(reason ? { text: reason } : {}) });
     else if (!report && !reworking && !spoke && !replying) this.post(run, { kind: 'done', members: [member.memberId] });
     member.step = 'done';
@@ -678,6 +682,7 @@ export class Teams {
       this.tellLead(run, words.memberKo(name, reason, this.options.user()), true);
       this.options.onKo?.(run, name, reason, false);
     } else this.tellLead(run, ko ? words.memberKoGoesOn(name, reason) : spoke ? words.memberDoneSaid(name) : words.memberDone(name, said));
+    for (const each of recheck) await this.wake(plan!, run, each, words.returned(name, said));
     if (plan) await this.advance(run);
     this.rest(run, member);
     if (plan) await this.giveBack(plan, run, member, name, said);
@@ -768,6 +773,8 @@ export class Teams {
   private deliver(run: TeamRun, id: string, text: string, answer: boolean, attached?: Attached) {
     const sessionId = id === LEAD ? run.leadSessionId : run.members.find((each) => each.memberId === id)?.sessionId;
     if (!sessionId) return;
+    const member = run.members.find((each) => each.memberId === id);
+    if (member?.step === 'blocked') member.step = 'started';
     if (answer) run.replyDue = [...new Set([...(run.replyDue ?? []), id])];
     if (run.spoke?.includes(id)) run.spoke = run.spoke.filter((each) => each !== id);
     this.hand(sessionId, text, attached);
@@ -807,7 +814,7 @@ export class Teams {
         const held = heldByKo(plan, run.members, member.memberId).map((id) => this.nameOf(plan, id));
         return {
           name: own?.name ?? member.memberId, job: own ? this.jobOf(plan, own) : '', step: member.step, waitsFor: own?.after.map((id) => this.nameOf(plan, id)) ?? [], waitsForUser: own?.afterYou ?? false, onKo: koPolicyOf(own?.onKo), sessionId: member.sessionId ?? null,
-          ...(member.blocked ? { blockedBy: member.blocked } : {}), ...(member.verdict ? { verdict: member.verdict, ...(member.reason ? { reason: member.reason } : {}) } : {}), ...(held.length ? { heldByKo: held } : {}),
+          ...(member.step === 'blocked' && member.blocked ? { blockedBy: member.blocked } : {}), ...(member.verdict ? { verdict: member.verdict, ...(member.reason ? { reason: member.reason } : {}) } : {}), ...(held.length ? { heldByKo: held } : {}),
         };
       }),
     };
@@ -822,14 +829,16 @@ export class Teams {
   private async advance(run: TeamRun) {
     const plan = this.planOf(run);
     if (!plan || run.ended || run.halted) { await this.store(); return; }
-    const { start, ready } = nextSteps(plan, run.members);
+    const { start, ready, unready } = nextSteps(plan, run.members);
+    for (const id of unready) run.members.find((each) => each.memberId === id)!.step = 'waiting';
     for (const id of ready) {
       const member = run.members.find((each) => each.memberId === id)!;
       member.step = 'ready';
       this.post(run, { kind: 'waits', members: [id] });
       const name = this.nameOf(plan, id);
       this.tellLead(run, this.words(run).waitsForUser(name, this.options.user()));
-      this.options.onReady?.(run, id, name);
+      const last = run.feed?.findLast((post) => post.kind === 'say' && post.from && post.from !== LEAD && post.text);
+      this.options.onReady?.(run, id, name, last ? { from: this.nameOf(plan, last.from!), text: last.text! } : null);
     }
     const unlocked = start.filter((id) => { const own = plan.members.find((each) => each.id === id); return !!own && own.after.length > 0 && !run.members.find((each) => each.memberId === id)?.approved; });
     if (unlocked.length) this.post(run, { kind: 'unlock', members: unlocked });
@@ -903,7 +912,7 @@ export class Teams {
 
   private memberPrompt(plan: TeamPlan, run: TeamRun, member: TeamMember) {
     const words = this.words(run);
-    const mine = (run.feed ?? []).filter((post) => (post.kind === 'message' || post.kind === 'user' || post.kind === 'sentBack' || (post.kind === 'go' && post.text)) && post.members?.includes(member.id));
+    const mine = (run.feed ?? []).filter((post) => (post.kind === 'message' || post.kind === 'say' || post.kind === 'user' || post.kind === 'sentBack' || (post.kind === 'go' && post.text)) && post.members?.includes(member.id));
     const inbox = mine.map((post) => {
       if (post.kind === 'user') return post.text ?? '';
       if (post.kind === 'go') return words.goWith(this.options.user(), post.text ?? '');

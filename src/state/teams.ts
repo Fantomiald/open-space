@@ -96,7 +96,8 @@ function depthsOf(members: readonly TeamMember[]): (id: string) => number {
 }
 
 export const NODE_SIZE = { width: 248, height: 100, lead: 78, start: 46 };
-const UPRIGHT_GAP = { x: 24, lead: 24, start: 36, row: 88 };
+const UPRIGHT_SIZE = { height: 66, lead: 52 };
+const UPRIGHT_GAP = { x: 24, lead: 20, start: 28, row: 76 };
 
 export function uprightSpots(team: Pick<TeamInput, 'members'>): Map<string, TeamSpot> {
   const depthOf = depthsOf(team.members);
@@ -106,12 +107,12 @@ export function uprightSpots(team: Pick<TeamInput, 'members'>): Map<string, Team
     rows.set(depth, [...(rows.get(depth) ?? []), member.id]);
   }
   const half = NODE_SIZE.width / 2;
-  const start = NODE_SIZE.lead + UPRIGHT_GAP.lead;
+  const start = UPRIGHT_SIZE.lead + UPRIGHT_GAP.lead;
   const first = start + NODE_SIZE.start + UPRIGHT_GAP.start;
   const spots = new Map<string, TeamSpot>([[LEAD, { x: -half, y: 0 }], [FLOW_START, { x: -half, y: start }]]);
   [...rows.keys()].sort((a, b) => a - b).forEach((depth, index) => {
     const ids = rows.get(depth)!;
-    ids.forEach((id, place) => { spots.set(id, { x: Math.round((place - (ids.length - 1) / 2) * (NODE_SIZE.width + UPRIGHT_GAP.x) - half), y: first + index * (NODE_SIZE.height + UPRIGHT_GAP.row) }); });
+    ids.forEach((id, place) => { spots.set(id, { x: Math.round((place - (ids.length - 1) / 2) * (NODE_SIZE.width + UPRIGHT_GAP.x) - half), y: first + index * (UPRIGHT_SIZE.height + UPRIGHT_GAP.row) }); });
   });
   return spots;
 }

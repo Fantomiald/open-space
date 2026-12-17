@@ -651,10 +651,10 @@ const teams = new Teams({
   dropped: (sessionId, forgotten) => { void (forgotten ? forgetTeamSessions([sessionId]) : restTeamSessions([sessionId])); },
   paused: (sessionId) => sessions.list().find((session) => session.id === sessionId)?.pausedUntil !== undefined,
   capacity: () => config.maxLive,
-  onReady: (run, memberId, name) => {
+  onReady: (run, memberId, name, last) => {
     if (settings.notifications) notifyText(run.teamName, st.teams.readyNotice(name), log, run.leadSessionId ?? '');
     // the go can also be given from Telegram, with the user's words
-    void messengers.askGo(run.id, memberId, st.messengers.go.ask(run.teamName, name, run.task)).catch((error: unknown) => log('cannot ask the bots for a go', error));
+    void messengers.askGo(run.id, memberId, st.messengers.go.ask(run.tags?.length ? `${run.teamName} ${run.tags.join(' ')}` : run.teamName, name, last)).catch((error: unknown) => log('cannot ask the bots for a go', error));
   },
   onKo: (run, name, reason, halted) => tellUser(run.teamName, st.teams.koNotice(name, reason, halted), run.leadSessionId),
   log,
