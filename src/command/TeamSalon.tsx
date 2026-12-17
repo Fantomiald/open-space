@@ -92,6 +92,7 @@ export function eventText(post: TeamPost, list: (ids: readonly string[]) => stri
     case 'halted': return words.halted;
     case 'continued': return words.continued;
     case 'ko': return words.ko(list(ids), post.text ?? '');
+    case 'seat': return words.seat(list(ids), post.text ?? '');
     default: return words.failed(list(ids));
   }
 }

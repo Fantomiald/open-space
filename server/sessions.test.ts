@@ -98,7 +98,7 @@ function setup(overrides: Partial<Config> = {}, dataDir = path.join(base, `data-
     processes.push(fake);
     return fake;
   };
-  const config: Config = { port: 0, hooksPort: 0, modsPort: 0, roots: [root], rootsLocked: false, dataDir, maxLive: 8, idleMs: 60_000, passthrough: [], ...overrides };
+  const config: Config = { port: 0, hooksPort: 0, modsPort: 0, roots: [root], rootsLocked: false, dataDir, maxLive: 8, seatWaitMs: 60_000, idleMs: 60_000, passthrough: [], ...overrides };
   const attention: [string, string][] = [];
   const manager = new SessionManager({ config, spawnProcess, broadcast: (message) => messages.push(message), log: () => {}, now, home, probeCatalog, graceMs: 40, runShell: (command, cwd, signal) => new Promise((resolve) => {
     const result = { code: command.startsWith('false') ? 1 : 0, stdout: `ran ${command} in ${path.basename(cwd)}`, stderr: '', ms: 5, timedOut: false, stopped: false };
@@ -2341,6 +2341,27 @@ describe('process life cycle', () => {
     assert.equal(find(first.id).state, 'wait');
     manager.send(second.id, 'more');
     await assert.rejects(manager.create({ cwd: projectA(), text: 'four' }), /Trop de sessions au travail/, 'the other two work');
+    await manager.shutdown();
+  });
+
+  it('counts the places left for the waiting runs, letting go as many idle processes as they ask for', async () => {
+    let clock = 1_000;
+    const { manager, processes } = setup({ maxLive: 3 }, undefined, () => clock);
+    await manager.init();
+    const done = (process: FakeProcess) => {
+      process.handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: `c${processes.indexOf(process)}` });
+      process.handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: '', duration_ms: 5 });
+    };
+    for (const text of ['one', 'two', 'three']) await manager.create({ cwd: projectA(), text });
+    assert.equal(manager.roomFor(1), 0, 'all three at work: nothing to let go');
+    done(processes[0]);
+    clock += 1_000;
+    done(processes[1]);
+    assert.equal(manager.roomFor(1), 1);
+    assert.deepEqual(processes.map((process) => process.alive), [false, true, true], 'one asked for: only the longest waiting goes');
+    assert.equal(manager.roomFor(2), 2);
+    assert.deepEqual(processes.map((process) => process.alive), [false, false, true], 'the one at work stays');
+    assert.equal(manager.roomFor(3), 2);
     await manager.shutdown();
   });
 

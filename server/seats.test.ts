@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { Seats, SeatTimeout } from './seats.ts';
+
+const MINUTE = 60_000;
+
+function setup(places = 12, limitMinutes = 120) {
+  const clock = { now: 0 };
+  const live = { count: places };
+  const seats = new Seats({
+    free: () => places - live.count,
+    places,
+    limitMs: limitMinutes * MINUTE,
+    timedOut: (minutes, max) => `no place in ${minutes} min (${max}/${max})`,
+    now: () => clock.now,
+    everyMs: 0,
+  });
+  return { seats, clock, live };
+}
+
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+describe('the places of the live processes', () => {
+  it('gives one at once when a place is free and nobody waits', async () => {
+    const { seats, live } = setup();
+    live.count = 11;
+    let waited = false;
+    const release = await seats.take(() => { waited = true; });
+    assert.equal(waited, false);
+    assert.equal(seats.waiting, 0);
+    release();
+  });
+
+  it('makes a run wait while every place is taken, then starts it when one frees', async () => {
+    const { seats, live } = setup();
+    let waited = 0;
+    let started = false;
+    void seats.take(() => { waited++; }).then(() => { started = true; });
+    seats.check();
+    await settled();
+    assert.equal(waited, 1, 'told once that it waits');
+    assert.equal(started, false);
+    assert.equal(seats.waiting, 1);
+    live.count = 11;
+    seats.check();
+    await settled();
+    assert.equal(started, true);
+    assert.equal(seats.waiting, 0);
+  });
+
+  it('hands one freed place to the oldest waiting, and the next only once that one has started', async () => {
+    const { seats, live } = setup();
+    const order: string[] = [];
+    const releases: (() => void)[] = [];
+    for (const name of ['first', 'second']) void seats.take().then((release) => { order.push(name); releases.push(release); });
+    live.count = 11;
+    seats.check();
+    seats.check();
+    await settled();
+    assert.deepEqual(order, ['first'], 'a place handed out counts until its process is up');
+    live.count = 12;
+    releases[0]!();
+    await settled();
+    assert.deepEqual(order, ['first'], 'its process took the place');
+    live.count = 11;
+    seats.check();
+    await settled();
+    assert.deepEqual(order, ['first', 'second']);
+  });
+
+  it('a place handed back unused goes to the next one waiting', async () => {
+    const { seats, live } = setup();
+    const order: string[] = [];
+    let first: (() => void) | undefined;
+    void seats.take().then((release) => { order.push('first'); first = release; });
+    void seats.take().then(() => { order.push('second'); });
+    live.count = 11;
+    seats.check();
+    await settled();
+    first!();
+    first!();
+    await settled();
+    assert.deepEqual(order, ['first', 'second'], 'its start failed: the place is free again, once');
+  });
+
+  it('asks for as many places as it hands out, so that idle processes can be let go for each', async () => {
+    const asked: number[] = [];
+    const seats = new Seats({ free: (wanted) => { asked.push(wanted); return 0; }, places: 2, limitMs: MINUTE, timedOut: () => '', everyMs: 0 });
+    void seats.take();
+    seats.check();
+    assert.ok(asked.every((wanted) => wanted === 1));
+  });
+
+  it('fails a wait past the limit, with the reason', async () => {
+    const { seats, clock } = setup(12, 120);
+    const failed = seats.take().then(() => null, (error: unknown) => error);
+    clock.now = 119 * MINUTE;
+    seats.check();
+    assert.equal(seats.waiting, 1);
+    clock.now = 120 * MINUTE;
+    seats.check();
+    const error = await failed;
+    assert.ok(error instanceof SeatTimeout);
+    assert.equal(error.minutes, 120);
+    assert.equal(error.places, 12);
+    assert.equal(error.message, 'no place in 120 min (12/12)');
+    assert.equal(seats.waiting, 0);
+  });
+});

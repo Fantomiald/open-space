@@ -108,6 +108,7 @@ export const teams: Dictionary['teams'] = {
     cut: (names: string) => `${names} interrupted`,
     halted: 'Pipeline stopped',
     ko: (names: string, reason: string) => `${names}: KO${reason ? ` · ${reason}` : ''}`,
+    seat: (names: string, places: string) => `${names}: waiting for a place${places ? ` (${places}/${places})` : ''}`,
     koTitle: (name: string) => `${name} gave a KO`,
     flowLabel: (team: string) => `Flow of ${team}`,
     koHolds: (names: string) => `${names} does not start until it is sorted.`,

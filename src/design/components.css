@@ -3114,7 +3114,7 @@ dl.cp-keys { gap: 0; }
 .cp-automata__dot[data-outcome='asking'] { background: var(--tone-permission); }
 .cp-automata__dot[data-outcome='done'] { background: var(--tone-reply); }
 .cp-automata__dot[data-outcome='skipped'] { background: var(--tone-permission); }
-.cp-automata__dot[data-outcome='queued'] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--tone-work); }
+.cp-automata__dot[data-outcome='queued'], .cp-automata__dot[data-outcome='seat'] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--tone-work); }
 .cp-automata__dot[data-outcome='cancelled'] { background: var(--color-text-muted); }
 .cp-automata__dot[data-outcome='failed'] { background: var(--tone-error); }
 .cp-automata__dot[data-outcome='succeeded'] { background: var(--tone-reply); }
