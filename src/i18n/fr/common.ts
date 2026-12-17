@@ -39,7 +39,7 @@ export const common = {
     confirmMoved: 'C’est voulu',
     signedOut: 'Pas connecté',
     signingIn: 'Connexion dans le navigateur…',
-    usage: (fiveHour: number, week: number | null) => (week === null ? `5 h ${fiveHour} %` : `5 h ${fiveHour} % · semaine ${week} %`),
+    usage: (fiveHour: number | null, week: number | null) => [fiveHour !== null && `5 h ${fiveHour} %`, week !== null && `semaine ${week} %`].filter(Boolean).join(' · '),
     noUsage: 'Pas encore d’usage reçu',
     session: 'Compte',
     sessionHint: 'Changer relance la session sur l’autre compte, même conversation.',

@@ -48,5 +48,7 @@ describe('inspect', () => {
     assert.equal(quota?.fiveHour, 0.33);
     assert.equal(quota?.resetsAt, Math.round(Date.parse('2026-10-17T18:20:00.210222+00:00') / 1000), 'in seconds, like rate_limit_event');
     assert.equal(quotaFromUsage(parseUsageReport({})), null, 'no limits (an API key): nothing to show');
+    const weekOnly = quotaFromUsage({ ...parseUsageReport({}), limits: [{ kind: 'weekly', percent: 4, resetsAt: 1797840000_000 }] });
+    assert.deepEqual(weekOnly, { fiveHour: null, resetsAt: null, windows: [{ name: 'seven_day', utilization: 0.04, resetsAt: 1797840000 }] }, 'a plan with only the week');
   });
 });

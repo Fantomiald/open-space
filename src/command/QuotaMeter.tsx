@@ -1,4 +1,4 @@
-import type { Quota } from '../../shared/protocol.ts';
+import type { Quota, QuotaWindow } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { liveQuota, quotaWindowName, resetLabel, usageLevel } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
@@ -6,13 +6,13 @@ import { useNow } from '../lib/useNow.ts';
 const percent = (utilization: number) => Math.min(100, Math.max(0, Math.round(utilization * 100)));
 
 /**
- * The usage in the header, as two rings that fill up: the five hours, then the fullest longer window (the week); hovering
- * or focusing them shows every usage window and when each frees up.
+ * The usage in the header, as rings that fill up: the five hours when the plan has them, then the fullest longer window
+ * (the week); hovering or focusing them shows every usage window and when each frees up.
  */
 export function QuotaMeter({ quota: reported }: { quota: Quota }) {
   const quota = liveQuota(reported, useNow(60_000));
-  const windows = quota.windows.length ? quota.windows : [{ name: 'five_hour', utilization: quota.fiveHour, resetsAt: quota.resetsAt }];
-  const five = windows.find((window) => window.name === 'five_hour') ?? { name: 'five_hour', utilization: quota.fiveHour, resetsAt: quota.resetsAt };
+  const windows: QuotaWindow[] = quota.windows.length || quota.fiveHour === null ? quota.windows : [{ name: 'five_hour', utilization: quota.fiveHour, resetsAt: quota.resetsAt }];
+  const five = windows.find((window) => window.name === 'five_hour');
   const longer = windows.filter((window) => window.name !== 'five_hour').reduce<(typeof windows)[number] | null>((most, window) => (!most || window.utilization > most.utilization ? window : most), null);
   const now = new Date();
   const words = t.common.quota;
@@ -23,7 +23,7 @@ export function QuotaMeter({ quota: reported }: { quota: Quota }) {
         type="button" className="cp-quota__trigger" aria-describedby="quota-details"
         onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); e.currentTarget.blur(); } }}
       >
-        <Ring name={five.name} utilization={five.utilization} />
+        {five && <Ring name={five.name} utilization={five.utilization} />}
         {longer && <Ring name={longer.name} utilization={longer.utilization} />}
       </button>
       <div className="cp-quota__details" id="quota-details" role="tooltip">

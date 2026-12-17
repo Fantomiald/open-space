@@ -98,7 +98,7 @@ Les composants sont des balises `os-*`. Les données passent en attribut JSON (`
 - `OpenSpace.json('data/sales.json')` : lit un fichier du mod, à jour.
 - `OpenSpace.watch(nom, (valeur) => …)` : ce qu'Open Space sait, maintenant puis à chaque changement. Renvoie de quoi arrêter.
   - `sessions` : `[{ id, name, state ('starting' | 'work' | 'perm' | 'wait' | 'done' | 'closed' | 'error'), resting, folder, tags, model, turns, createdAt, stateSince, busySince, subagents, context: { used, max } | null }]`.
-  - `quota` : `{ fiveHour (0 à 1), resetsAt, windows: [{ name, utilization, resetsAt }] }` ou `null`.
+  - `quota` : `{ fiveHour (0 à 1), resetsAt, windows: [{ name, utilization, resetsAt }] }` ou `null`. `fiveHour` et `resetsAt` sont `null` sur un plan sans fenêtre de 5 heures (Max Ultra : seulement la semaine, dans `windows`).
   - `costs` : `{ scanning, today, total, days: [{ day, usd, turns }] (30 jours), models: [{ name, usd }], projects: [{ name, usd }] }` en dollars au prix de l'API, ou `null` au premier chargement.
 - `OpenSpace.data(nom)` : la même chose une seule fois (une promesse).
 - `OpenSpace.env()` : les variables que l'utilisateur a remplies dans les réglages du mod, `{ NOM: valeur }` (une promesse, relue à chaque appel ; `{}` hors d'Open Space). Une variable vide n'y est pas.

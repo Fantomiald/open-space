@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { ACCOUNT_ID, DEFAULT_PERMISSION_MODE, EFFORTS, MAIN_ACCOUNT, isPermissionMode, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type TuneChange } from '../shared/protocol.ts';
+import { ACCOUNT_ID, DEFAULT_PERMISSION_MODE, EFFORTS, MAIN_ACCOUNT, isPermissionMode, quotaPeak, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type TuneChange } from '../shared/protocol.ts';
 import { LEAD, MEMBER_ID, TEAM_ID, type TeamTag } from '../shared/teams.ts';
 import { AGENT_ID } from '../shared/agents.ts';
 import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, RUN_ENDS, TRIGGER_ID, type TriggerRestrict, type TriggerTag } from '../shared/triggers.ts';
@@ -144,6 +144,7 @@ const ASIDE_EVERY_MS = 80;
 
 /** "Overage included": a weekly bucket Claude Code reports beside the model's own, with the same figures and no clear meaning to the user. */
 const HIDDEN_WINDOW = 'seven_day_overage_included';
+const FIVE_HOUR = 'five_hour';
 /** an account's usage from which it is taken as at its limit (Preferences.accountFallback) */
 const FULL_ACCOUNT = 0.9;
 export class SessionManager {
@@ -372,14 +373,18 @@ export class SessionManager {
     if (!quota) return false;
     const now = this.now();
     const ahead = (resetsAt: number | null) => resetsAt === null || (resetsAt < 1e12 ? resetsAt * 1000 : resetsAt) > now;
-    return (quota.fiveHour >= FULL_ACCOUNT && ahead(quota.resetsAt)) || quota.windows.some((window) => window.utilization >= FULL_ACCOUNT && ahead(window.resetsAt));
+    return (quota.fiveHour !== null && quota.fiveHour >= FULL_ACCOUNT && ahead(quota.resetsAt)) || quota.windows.some((window) => window.utilization >= FULL_ACCOUNT && ahead(window.resetsAt));
   }
 
   /** The signed-in account other than `besides` with the most usage left and not at its limit, or null. */
   private spareAccount(besides: string): string | null {
     const ids = [MAIN_ACCOUNT, ...(this.deps.accounts?.ids() ?? [])];
     const spare = ids.filter((id) => id !== besides && this.deps.accounts?.signedIn(id) && !this.deps.accounts?.onKey?.(id) && !this.full(id));
-    spare.sort((a, b) => (this.quotaOf(a)?.fiveHour ?? 0) - (this.quotaOf(b)?.fiveHour ?? 0));
+    const used = (id: string) => {
+      const quota = this.quotaOf(id);
+      return quota ? quota.fiveHour ?? quotaPeak(quota, this.now() / 1000) : 0;
+    };
+    spare.sort((a, b) => used(a) - used(b));
     return spare[0] ?? null;
   }
 
@@ -650,12 +655,14 @@ export class SessionManager {
 
   /**
    * A report replaces the windows it carries and keeps the others until they reset: rate_limit_event has no model's
-   * own weekly limit (Fable), only get_usage answers have it.
+   * own weekly limit (Fable), only get_usage answers have it. A report without five hours is a plan without them (Max
+   * Ultra): the five hours of the plan before go.
    */
   private setQuota(quota: Quota, account = MAIN_ACCOUNT) {
     const now = this.now();
     const windows = quota.windows.filter((window) => window.name !== HIDDEN_WINDOW);
     const kept = (this.quotaOf(account)?.windows ?? []).filter((window) => window.name !== HIDDEN_WINDOW && !windows.some((fresh) => fresh.name === window.name)
+      && (quota.fiveHour !== null || window.name !== FIVE_HOUR)
       && (window.resetsAt === null || (window.resetsAt < 1e12 ? window.resetsAt * 1000 : window.resetsAt) > now));
     const merged = { ...quota, windows: [...windows, ...kept] };
     if (account) this.quotas.set(account, merged);
@@ -667,15 +674,15 @@ export class SessionManager {
 
   /**
    * The last usage Claude Code reported, kept across restarts (it is only sent while a session works), unless its
-   * five-hour window has reset since. resetsAt may be in seconds or milliseconds.
+   * five-hour window has reset since, or, on a plan without one, all its windows. resetsAt may be in seconds or milliseconds.
    */
   private storedQuota(raw: unknown): Quota | null {
-    if (!isJson(raw) || typeof raw.fiveHour !== 'number') return null;
+    if (!isJson(raw) || (typeof raw.fiveHour !== 'number' && raw.fiveHour !== null)) return null;
+    const passed = (at: number | null) => at !== null && (at < 1e12 ? at * 1000 : at) <= this.now();
     const resetsAt = typeof raw.resetsAt === 'number' ? raw.resetsAt : null;
-    const resetsAtMs = resetsAt === null ? null : resetsAt < 1e12 ? resetsAt * 1000 : resetsAt;
-    if (resetsAtMs !== null && resetsAtMs <= this.now()) return null;
     const windows = asArray(raw.windows).flatMap((entry) => (isJson(entry) && typeof entry.name === 'string' && typeof entry.utilization === 'number'
       ? [{ name: entry.name, utilization: entry.utilization, resetsAt: typeof entry.resetsAt === 'number' ? entry.resetsAt : null }] : []));
+    if (raw.fiveHour === null ? windows.every((window) => passed(window.resetsAt)) : passed(resetsAt)) return null;
     return { fiveHour: raw.fiveHour, resetsAt, windows };
   }
   /** The folder a session works in, or null when there is no such session. */
