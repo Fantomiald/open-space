@@ -2,6 +2,8 @@
 // tokens: the room is pixel art with a single look of its own, so it does not follow the light/dark theme. Change the
 // room's colours here only (src/room/room.css reads the bubble colours from this file through CSS variables).
 
+import type { WorkerCli } from '../../shared/providers.ts';
+
 export const ROOM_PALETTE = {
   /** around the room: clear, the page's backdrop shows through */
   backdrop: 'transparent',
@@ -197,7 +199,7 @@ export const ROOM_PALETTE = {
   /** the glyph in that icon */
   statusInk: '#141826',
   /** the ring around a worker's face on its session's tag, by its CLI (server/workers), so none passes for a sub-agent */
-  workerRing: { codex: '#e8e8e8', gemini: '#7ea6ff' },
+  workerRing: { codex: '#e8e8e8', gemini: '#7ea6ff', kimi: '#5ed1c4' } satisfies Record<WorkerCli, string>,
   /** a name tag that waits for the user: amber through the glass, an amber edge and a soft halo */
   askingTag: 'rgba(78, 58, 38, 0.9)',
   askingTagEdge: 'rgba(255, 184, 102, 0.7)',

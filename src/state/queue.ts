@@ -1,9 +1,24 @@
 // The "your turn" queue: which sessions wait for the user, in which order, and why. Pure functions.
 // A finished turn (or an error) only waits for the user until they have seen it: `seen` holds, per session,
 // the last event sequence number shown to the user.
-import type { AttentionKind, SessionInfo } from '../../shared/protocol.ts';
+import type { AttentionKind, LimitQuestion, SessionInfo, WorkerCli, WorkerSignIn } from '../../shared/protocol.ts';
 
 export type { AttentionKind };
+
+export interface LimitQuestionLine { question: LimitQuestion; sessions: SessionInfo[] }
+
+/** The agent offered at Claude's limit: the first of the settings' order that is signed in, or null. */
+export function preferredAgent(order: readonly WorkerCli[], status: Partial<Record<WorkerCli, WorkerSignIn>>): WorkerCli | null {
+  return order.find((cli) => status[cli] === 'ready') ?? null;
+}
+
+/** The open questions of Claude's usage limit, each one line of "your turn" with the sessions it still holds. */
+export function limitQuestionLines(questions: readonly LimitQuestion[], sessions: readonly SessionInfo[]): LimitQuestionLine[] {
+  return questions.filter((question) => !question.answer).flatMap((question) => {
+    const held = sessions.filter((session) => question.sessions.includes(session.id));
+    return held.length ? [{ question, sessions: held }] : [];
+  });
+}
 
 export interface AttentionItem { session: SessionInfo; kind: AttentionKind }
 

@@ -20,7 +20,7 @@ const ALWAYS: readonly MessageType[] = [
   // the sessions and their threads (log: what a reconnecting page missed), and the search over them
   'log', 'search', 'presence',
   // answering and writing to a session
-  'answer', 'reply', 'send', 'interrupt', 'unqueue', 'sendNow', 'resumeNow', 'aside', 'asideClose', 'stopTask', 'dismissPending',
+  'answer', 'reply', 'send', 'interrupt', 'unqueue', 'sendNow', 'resumeNow', 'limitAnswer', 'switchProvider', 'aside', 'asideClose', 'stopTask', 'dismissPending',
   // a session's name, tags, model and mode (one Open Space offers, messages.ts), its rest, its end (a branch's fate: `branches`), a copy of it
   'rename', 'tags', 'tune', 'rest', 'close', 'forget', 'duplicate',
   // a new session in an allowed folder, or one going on from a past conversation (sessions.create checks the roots and the trust)
@@ -76,6 +76,8 @@ export function deviceMay(message: ClientMessage, permissions: DevicePermissions
     case 'forget': return message.branch === undefined || message.branch === 'keep' || permissions.branches;
     // every setting carried must be one the device may change, or nothing is
     case 'preferences': return Object.keys(message.preferences).every((key) => (scope.preferences as string[]).includes(key));
+    // moving sessions onto an API-key account is paid per use: the desktop's decision, like any change of account
+    case 'limitAnswer': return !message.choice.startsWith('account:');
     default: return true;
   }
 }
@@ -91,7 +93,7 @@ const DEVICE_SEES = {
   session: 'send', forgotten: 'send', ev: 'send', aside: 'send', partial: 'send', log: 'send', commands: 'send', folderCommands: 'send',
   models: 'send', directories: 'send', folderInfo: 'send', trustNeeded: 'send', preferences: 'send', crew: 'send', agents: 'send', quota: 'send', searchResults: 'send',
   paths: 'send', changes: 'send', branches: 'send', browser: 'send', toast: 'send', mods: 'send', automata: 'send', automatonEvents: 'send',
-  appUpdate: 'send', conversations: 'send', costs: 'send', workerStatus: 'send',
+  appUpdate: 'send', conversations: 'send', costs: 'send', workerStatus: 'send', limitQuestions: 'send',
   deviceScope: 'send',
   // whether its own subscription is held: only ever sent to that device (the desktop sees every device's in `devices`)
   push: 'send',

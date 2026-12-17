@@ -16,7 +16,8 @@ const LEAVE_DELAY_MS = 200;
  */
 export function SessionTabs({ sessionId, view, pages, driving, agents, agent, setAgent, flow = false }: { sessionId: string; view: PanelView; pages: number; driving: boolean; agents: readonly Subagent[]; agent: string | null; setAgent: (agentId: string | null) => void; flow?: boolean }) {
   const showPanel = useSessions((s) => s.showPanel);
-  const browserAvailable = useSessions((s) => s.browserAvailable);
+  // a session on Codex or Gemini has no browser of its own: only Claude Code gets its Playwright server
+  const browserAvailable = useSessions((s) => s.browserAvailable && !s.sessions[sessionId]?.provider);
   // a linked phone browses the files only when the desktop allows it (server/device-scope.ts)
   const browsesFiles = useCan('listFolder');
   const words = t.session.feed;

@@ -1,0 +1,265 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import type { Json } from '../json.ts';
+import type { ExitInfo, ProcessHandle } from '../claude-process.ts';
+import { replay } from './acp-replay.ts';
+import { WORKER_CLIS } from '../../shared/protocol.ts';
+import { type AcpLaunch, createAcpProcessFactory, isQuotaError, touchesKeyFile } from './acp-session.ts';
+import { type AcpTransport, pickMode } from './acp.ts';
+import { AGENTS } from './agents.ts';
+
+const CLIENT = { name: 'Open Space', version: 'test' };
+const LAUNCHES = { codex: { file: 'unused', args: [], env: {} }, gemini: { file: 'unused', args: [], env: {} }, kimi: { file: 'unused', args: [], env: {} } };
+
+const baseLaunch = (extra: Partial<AcpLaunch> = {}): AcpLaunch => ({
+  cwd: '/work/lab1', sessionId: 'claude-conversation', resume: false, model: '', permissionMode: 'acceptEdits', name: 'Ada',
+  provider: 'codex', systemPrompt: 'You are Ada.', onConversation: () => {}, ...extra,
+});
+
+function start(fixture: string, extra: Partial<AcpLaunch> = {}, transport?: AcpTransport) {
+  const played = replay(fixture);
+  const lines: Json[] = [];
+  const exits: ExitInfo[] = [];
+  const conversations: string[] = [];
+  let wake: (() => void) | null = null;
+  const factory = createAcpProcessFactory({ launches: LAUNCHES, client: CLIENT, transport: () => transport ?? played.transport });
+  const handle: ProcessHandle = factory(baseLaunch({ onConversation: (id) => conversations.push(id), ...extra }), {
+    onMessage: (message) => { lines.push(message); wake?.(); },
+    onExit: (info) => { exits.push(info); wake?.(); },
+  });
+  const until = async (test: () => boolean) => {
+    while (!test()) await new Promise<void>((resolve) => { wake = resolve; setTimeout(resolve, 5); });
+  };
+  const results = () => lines.filter((line) => line.type === 'result');
+  return { handle, lines, exits, conversations, until, results, ...played };
+}
+
+const methods = (sent: Record<string, unknown>[]) => sent.flatMap((message) => (typeof message.method === 'string' ? [message.method] : []));
+const blocks = (lines: Json[], type: string) => lines.filter((line) => line.type === type).flatMap((line) => (line.message as { content: Json[] }).content);
+
+describe('a session on an ACP agent (AcpProcess)', () => {
+  it('first message yields init then a turn', async () => {
+    const run = start('acp-codex-session.jsonl');
+    assert.equal(run.handle.send('Reply with exactly the word pong and nothing else.'), true);
+    await run.until(() => run.results().length === 1);
+    const init = run.lines.find((line) => line.type === 'system' && line.subtype === 'init');
+    assert.equal(init?.session_id, 'claude-conversation');
+    assert.ok(run.lines.indexOf(init as Json) < run.lines.findIndex((line) => line.type === 'assistant'));
+    assert.ok(run.lines.some((line) => line.type === 'stream_event' && (line.event as Json).type === 'content_block_delta'));
+    assert.deepEqual(blocks(run.lines, 'assistant').filter((block) => block.type === 'text').map((block) => block.text), ['pong']);
+    assert.equal(run.results()[0].subtype, 'success');
+    assert.equal(run.results()[0].is_error, false);
+    assert.deepEqual(run.conversations, ['01a27f99-418d-71d1-be8c-561b59c90b4e']);
+    assert.deepEqual(methods(run.sent).slice(0, 4), ['initialize', 'session/new', 'session/set_config_option', 'session/prompt']);
+    const mode = run.sent.find((message) => message.method === 'session/set_config_option')?.params as Json;
+    assert.equal(mode.value, AGENTS.codex.sessionModes.acceptEdits[0]);
+    const created = run.sent.find((message) => message.method === 'session/new')?.params as Json;
+    assert.deepEqual(created.mcpServers, []);
+  });
+
+  it('passes the open-space MCP server over HTTP', async () => {
+    const run = start('acp-codex-session.jsonl', { openSpaceMcpUrl: 'http://127.0.0.1:4848/mcp/id/key' });
+    run.handle.send('Reply with exactly the word pong and nothing else.');
+    await run.until(() => run.results().length === 1);
+    const created = run.sent.find((message) => message.method === 'session/new')?.params as Json;
+    assert.deepEqual(created.mcpServers, [{ type: 'http', name: 'open-space', url: 'http://127.0.0.1:4848/mcp/id/key', headers: [] }]);
+  });
+
+  it('tool call becomes tool_use and tool_result', async () => {
+    const run = start('acp-codex-session.jsonl');
+    run.handle.send('Reply with exactly the word pong and nothing else.');
+    await run.until(() => run.results().length === 1);
+    run.handle.send('Run the shell command: ls. Then answer in one short sentence with the file names.');
+    await run.until(() => run.results().length === 2);
+    const listed = blocks(run.lines, 'assistant').filter((block) => block.type === 'tool_use' && String(block.id).startsWith('exec-'));
+    const results = blocks(run.lines, 'user').filter((block) => block.type === 'tool_result');
+    assert.equal(listed.length, 1, 'codex-acp reports its ls as a read ("List files")');
+    assert.equal(listed[0].name, 'Read');
+    const result = results.find((block) => block.tool_use_id === listed[0].id);
+    assert.equal(result?.is_error, false);
+  });
+
+  it('interrupt cancels the turn', async () => {
+    const run = start('acp-codex-session.jsonl');
+    run.handle.send('Reply with exactly the word pong and nothing else.');
+    await run.until(() => run.results().length === 1);
+    run.handle.send('Run the shell command: ls. Then answer in one short sentence with the file names.');
+    await run.until(() => run.results().length === 2);
+    run.handle.send('Count slowly from 1 to 200, one number per line, thinking about each one.');
+    await run.until(() => methods(run.sent).filter((method) => method === 'session/prompt').length === 3);
+    run.handle.interrupt();
+    await run.until(() => run.results().length === 3);
+    assert.ok(methods(run.sent).includes('session/cancel'));
+    assert.notEqual(run.results()[2].subtype, 'success');
+  });
+
+  it('permission request waits for the user', async () => {
+    const run = start('acp-codex-session-permission.jsonl', { permissionMode: 'manual' });
+    run.handle.send('Create a file named first.txt containing ok, with a shell command (echo ok > first.txt). If you are refused, say so in one sentence and stop.');
+    await run.until(() => run.results().length === 1);
+    run.handle.send('Now create a file named second.txt containing ok, with a shell command (echo ok > second.txt). Then say done.');
+    await run.until(() => run.lines.some((line) => line.type === 'control_request'));
+    const request = run.lines.find((line) => line.type === 'control_request') as Json;
+    const asked = request.request as Json;
+    assert.equal(asked.subtype, 'can_use_tool');
+    assert.equal(asked.tool_name, 'Bash');
+    assert.equal((asked.input as Json).command, 'echo ok > second.txt');
+    run.handle.answerPermission(String(request.request_id), { allow: true, input: asked.input as Record<string, unknown>, updates: [{ type: 'addRules' }] });
+    await run.until(() => run.results().length === 2);
+    assert.deepEqual(run.answers.map((answer) => (answer.result as Json).outcome), [{ outcome: 'selected', optionId: 'allow_once' }]);
+    const mode = run.sent.find((message) => message.method === 'session/set_config_option')?.params as Json;
+    assert.equal(mode.value, AGENTS.codex.sessionModes.manual[0]);
+  });
+
+  it('a refusal picks the reject option', async () => {
+    const run = start('acp-agy-session-permission.jsonl', { provider: 'gemini', permissionMode: 'manual' });
+    run.handle.send('Create a file named first.txt containing ok, with a shell command (echo ok > first.txt). If you are refused, say so in one sentence and stop.');
+    await run.until(() => run.lines.some((line) => line.type === 'control_request'));
+    const request = run.lines.find((line) => line.type === 'control_request') as Json;
+    run.handle.answerPermission(String(request.request_id), { allow: false });
+    await run.until(() => run.results().length === 1);
+    assert.deepEqual((run.answers[0].result as Json).outcome, { outcome: 'selected', optionId: 'deny' });
+  });
+
+  it('a request naming a key file is refused without asking', async () => {
+    const run = start('acp-codex-session-permission.jsonl', { permissionMode: 'manual', hidden: ['/work/lab1/second.txt'] });
+    run.handle.send('Create a file named first.txt containing ok, with a shell command (echo ok > first.txt). If you are refused, say so in one sentence and stop.');
+    await run.until(() => run.results().length === 1);
+    run.handle.send('Now create a file named second.txt containing ok, with a shell command (echo ok > second.txt). Then say done.');
+    await run.until(() => run.answers.length === 1);
+    assert.equal(run.lines.some((line) => line.type === 'control_request'), false);
+    assert.deepEqual((run.answers[0].result as Json).outcome, { outcome: 'selected', optionId: 'cancel' });
+  });
+
+  it('touchesKeyFile finds a key file by path, in a command, or relative to the folder', () => {
+    const keys = ['/office/trigger-keys.json', '/office/mods-env.json'];
+    assert.equal(touchesKeyFile({ toolCallId: 'a', kind: 'read', locations: [{ path: '/office/trigger-keys.json' }] }, keys, '/work'), true);
+    assert.equal(touchesKeyFile({ toolCallId: 'b', kind: 'execute', rawInput: { command: "/bin/zsh -lc 'cat /office/mods-env.json'" } }, keys, '/work'), true);
+    assert.equal(touchesKeyFile({ toolCallId: 'c', kind: 'execute', rawInput: { command: 'cat ../office/mods-env.json' } }, keys, '/work'), true);
+    assert.equal(touchesKeyFile({ toolCallId: 'd', kind: 'read', locations: [{ path: '/work/README.md' }] }, keys, '/work'), false);
+    assert.equal(touchesKeyFile({ toolCallId: 'e', kind: 'execute', rawInput: { command: 'ls' } }, keys, '/work'), false);
+  });
+
+  it('load replays nothing', async () => {
+    const run = start('acp-codex-session-load.jsonl', { conversation: '01a27f99-418d-71d1-be8c-561b59c90b4e', resume: true });
+    run.handle.send('What exact word did you reply to my first message? Answer with that word only.');
+    await run.until(() => run.results().length === 1);
+    assert.equal(methods(run.sent)[1], 'session/load');
+    const texts = blocks(run.lines, 'assistant').filter((block) => block.type === 'text').map((block) => block.text);
+    assert.equal(texts.length, 1, 'only the new answer, none of the replayed history');
+    assert.equal(blocks(run.lines, 'assistant').filter((block) => block.type === 'tool_use').length, 0);
+    assert.deepEqual(run.conversations, ['01a27f99-418d-71d1-be8c-561b59c90b4e']);
+  });
+
+  it('failed load starts anew', async () => {
+    const run = start('acp-codex-session-load-missing.jsonl', { conversation: '00000000-0000-4000-8000-000000000000', resume: true, history: () => 'THE WHOLE THREAD' });
+    run.handle.send('Reply with exactly the word pong and nothing else.');
+    await run.until(() => run.results().length === 1);
+    assert.deepEqual(methods(run.sent).slice(0, 3), ['initialize', 'session/load', 'session/new']);
+    const prompt = run.sent.find((message) => message.method === 'session/prompt')?.params as { prompt: { text?: string }[] };
+    assert.equal(prompt.prompt[0].text, 'THE WHOLE THREAD', 'its conversation lost, the agent gets the whole thread first');
+    assert.deepEqual(run.conversations, ['01a27f99-418d-71d1-be8c-561b59c90b4e']);
+    assert.equal(run.results()[0].subtype, 'success');
+  });
+
+  it('crash ends the turn', async () => {
+    const played = replay('acp-codex-session.jsonl');
+    const run = start('acp-codex-session.jsonl', {}, played.transport);
+    run.handle.send('Reply with exactly the word pong and nothing else.');
+    await run.until(() => run.results().length === 1);
+    run.handle.send('Run the shell command: ls. Then answer in one short sentence with the file names.');
+    played.transport.kill();
+    await run.until(() => run.exits.length === 1);
+    assert.equal(run.results().length, 2);
+    assert.equal(run.results()[1].is_error, true);
+    assert.equal(run.handle.alive, false);
+  });
+
+  it('stop closes the agent', async () => {
+    const run = start('acp-codex-session.jsonl');
+    run.handle.send('Reply with exactly the word pong and nothing else.');
+    await run.until(() => run.results().length === 1);
+    await run.handle.stop(0);
+    assert.equal(run.handle.alive, false);
+    assert.equal(run.exits.length, 1);
+  });
+
+  it('an agent without the mode asked never runs the turn', async () => {
+    const run = start('acp-agy-session.jsonl', { provider: 'codex' });
+    run.handle.send('Reply with exactly the word pong and nothing else.');
+    await run.until(() => run.results().length === 1);
+    assert.equal(run.results()[0].is_error, true);
+    assert.equal(methods(run.sent).includes('session/prompt'), false);
+    await run.until(() => run.exits.length === 1);
+    assert.equal(run.handle.alive, false, 'gone: the next message starts a new process instead of hanging');
+  });
+
+  it('the agent at its quota ends the turn as a usage limit, with its reset', async () => {
+    const run = start('acp-codex-session-quota.jsonl');
+    run.handle.send('Reply with exactly the word pong and nothing else.');
+    await run.until(() => run.results().length === 1);
+    const limit = run.lines.find((line) => line.type === 'rate_limit_event') as Json;
+    assert.deepEqual(limit.rate_limit_info, { status: 'rejected', resetsAt: Date.parse('2026-12-17T03:00:00Z') / 1000, rateLimitType: 'five_hour' });
+    assert.equal(run.results()[0].is_error, true);
+    assert.equal(run.results()[0].limit, true);
+    assert.equal(run.handle.alive, true, 'the agent stays: the limit is not a crash');
+  });
+
+  it('Kimi in auto mode runs in its default mode, that asks, never its unattended auto', async () => {
+    const run = start('acp-kimi-no-subscription.jsonl', { provider: 'kimi', permissionMode: 'auto' });
+    run.handle.send('Create a file named first.txt containing ok, with a shell command (echo ok > first.txt).');
+    await run.until(() => run.results().length === 1);
+    const mode = run.sent.find((message) => message.method === 'session/set_config_option')?.params as Json;
+    assert.equal(mode.value, 'default');
+  });
+
+  it('Kimi without the subscription ends the turn with its words, not as a limit', async () => {
+    const run = start('acp-kimi-no-subscription.jsonl', { provider: 'kimi', permissionMode: 'manual' });
+    run.handle.send('Create a file named first.txt containing ok, with a shell command (echo ok > first.txt).');
+    await run.until(() => run.results().length === 1);
+    assert.equal(run.results()[0].is_error, true);
+    assert.notEqual(run.results()[0].limit, true);
+    assert.match(String(run.results()[0].result), /subscription does not have access to Kimi Code/);
+  });
+
+  it('a quota said only in words (no -32003) is a limit too', () => {
+    assert.equal(isQuotaError(new Error('RESOURCE_EXHAUSTED: Quota exceeded for model')), true);
+    assert.equal(isQuotaError(new Error('429 Too Many Requests')), true);
+    assert.equal(isQuotaError(new Error('ENOENT: no such file')), false);
+  });
+
+  it('control is refused', async () => {
+    const run = start('acp-codex-session.jsonl');
+    await assert.rejects(run.handle.control({ subtype: 'mcp_status' }));
+  });
+
+  it('modes never leave the sandbox nor skip the permission prompts', () => {
+    for (const agent of Object.values(AGENTS)) {
+      for (const mode of [...Object.values(agent.sessionModes), ...Object.values(agent.modes)].flat()) {
+        assert.doesNotMatch(mode, /full|yolo|bypass/i);
+        assert.ok(!agent.never.includes(mode), `${agent.cli} never runs in ${mode}`);
+      }
+    }
+    assert.deepEqual(AGENTS.kimi.sessionModes, { auto: ['default'], acceptEdits: ['default'], manual: ['default'], plan: ['plan'] });
+    assert.deepEqual(AGENTS.codex.sessionModes, { auto: ['workspace-write'], acceptEdits: ['workspace-write'], manual: ['read-only'], plan: ['read-only'] });
+    assert.deepEqual(AGENTS.gemini.sessionModes, { auto: ['auto'], acceptEdits: ['accept-edits'], manual: ['default'], plan: ['plan'] });
+  });
+
+  it('every agent of the registry has its launch and modes', () => {
+    for (const cli of WORKER_CLIS) {
+      assert.equal(AGENTS[cli].cli, cli);
+      for (const modes of [...Object.values(AGENTS[cli].sessionModes), ...Object.values(AGENTS[cli].modes)]) assert.ok(modes.length > 0);
+    }
+    assert.deepEqual(AGENTS.kimi.launch('/bin/kimi', { node: null, codexScript: null }, {}), { file: '/bin/kimi', args: ['acp'], env: {} });
+    assert.equal(AGENTS.codex.launch('/bin/codex', { node: null, codexScript: '/x.js' }, {}), null);
+  });
+
+  it('takes the first of the wanted modes the agent offers', () => {
+    const offering = (ids: string[]) => ({ sessionId: 's', modes: { currentModeId: ids[0], availableModes: ids.map((id) => ({ id, name: id })) } });
+    assert.equal(pickMode(offering(['default', 'plan']), ['auto', 'default']), 'default');
+    assert.equal(pickMode(offering(['default', 'auto', 'plan']), ['auto', 'default']), 'auto');
+    assert.equal(pickMode(offering(['default']), ['plan']), null);
+    const option = { sessionId: 's', configOptions: [{ id: 'mode', name: 'Mode', category: 'mode', type: 'select' as const, currentValue: 'read-only', options: [{ value: 'read-only', name: 'r' }, { value: 'workspace-write', name: 'w' }] }] };
+    assert.equal(pickMode(option, ['nope', 'workspace-write']), 'workspace-write');
+  });
+});

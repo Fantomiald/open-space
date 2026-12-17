@@ -1,5 +1,5 @@
 import { lazy, memo, Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { SessionInfo } from '../../shared/protocol.ts';
+import { PROVIDER_NAMES, type SessionInfo } from '../../shared/protocol.ts';
 import { MAX_TAG, MAX_TAGS, parseTags } from '../../shared/tags.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
@@ -37,7 +37,7 @@ import { PagesView } from './PagesView.tsx';
 import { QuestionPrompt } from './QuestionPrompt.tsx';
 import { useShortcutText } from './useShortcut.ts';
 import { SecretPrompt, SecretsDialog } from './SecretPrompt.tsx';
-import { StateBadge } from './StateBadge.tsx';
+import { ProviderChip, StateBadge } from './StateBadge.tsx';
 import { Submenu } from './Submenu.tsx';
 import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { SwitchOffDialog } from './SwitchOffDialog.tsx';
@@ -89,10 +89,10 @@ function SessionMenu({ session, searchOpen, onSearch, onKeys, onRest, onSwitchOf
           {zoom && <button type="button" role="menuitem" title={zoom.zoomed ? t.session.detail.unzoomTitle : t.session.detail.zoomTitle} onClick={pick(zoom.toggle)}>{zoom.zoomed ? <MinimizeIcon /> : <MaximizeIcon />}{zoom.zoomed ? t.session.detail.unzoom : t.session.detail.zoom}</button>}
           {popOut && <button type="button" role="menuitem" title={t.common.out.popOutTitle} onClick={pick(popOut)}><PopOutIcon />{t.common.out.popOut}</button>}
           <button type="button" role="menuitem" onClick={pick(onSearch)}><SearchIcon />{searchOpen ? words.searchClose : words.search}<kbd className="cp-kbd">{searchKeys}</kbd></button>
-          {remotes && !session.remote && (
+          {remotes && !session.remote && !session.provider && (
             <button type="button" role="menuitem" title={t.session.remote.off} onClick={pick(() => send({ t: 'remoteControl', sessionId: session.id, enabled: true }))}><PhoneIcon />{words.remote}</button>
           )}
-          {session.resumable && (
+          {session.resumable && !session.provider && (
             <button type="button" role="menuitem" title={words.duplicateTitle} onClick={pick(() => useSessions.getState().duplicateSession(session.id))}><DuplicateIcon />{words.duplicate}</button>
           )}
           {keys && <button type="button" role="menuitem" title={words.keysTitle} onClick={pick(onKeys)}><KeyIcon />{words.keys}</button>}
@@ -274,6 +274,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
           )}
           {projectChip && <span className="cp-detail__project" title={projectOf(session)}><FolderIcon />{projectChip}</span>}
           <StateBadge session={session} kind={attentionKind(session, seen)} />
+          <ProviderChip session={session} />
           <div className="cp-detail__controls">
             {/* on, Remote Control stays in sight with its state; off, it waits in the menu */}
             {remotes && session.remote && <RemoteButton session={session} />}
@@ -320,7 +321,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
         {switchingOff && asksBeforeSwitchingOff(session) && <SwitchOffDialog session={session} onClose={() => setSwitchingOff(false)} />}
         {switchingOff && !asksBeforeSwitchingOff(session) && (
           <Modal title={t.session.detail.switchOffQuestion(session.name)} onClose={() => setSwitchingOff(false)}>
-            <p className="cp-muted">{t.session.detail.switchOffText}</p>
+            <p className="cp-muted">{!session.provider ? t.session.detail.switchOffText : session.resumable ? t.session.detail.switchOffAgent(PROVIDER_NAMES[session.provider]) : t.session.detail.switchOffAgentOnly(PROVIDER_NAMES[session.provider])}</p>
             {backgroundWork(session).length > 0 && <p className="cp-muted">{t.session.detail.stopsWith(backgroundWork(session).join(', '))}</p>}
             {session.worktree?.borrowed && <p className="cp-muted">{t.branches.switchOff.desktop}</p>}
             <div className="cp-form__actions">

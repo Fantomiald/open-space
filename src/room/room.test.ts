@@ -267,6 +267,12 @@ describe('who is in the room', () => {
     ]);
   });
 
+  it('marks a session that runs on Codex or Gemini with its agent, none on Claude', () => {
+    const plan = planOffice([session('a', 'work', { provider: 'codex' }), session('b', 'work')], {}, NOBODY);
+    assert.equal(plan.people.find((person) => person.id === 'a')?.provider, 'codex');
+    assert.equal(plan.people.find((person) => person.id === 'b')?.provider, undefined);
+  });
+
   it('shows a finished turn until it is seen', () => {
     const finished = session('a', 'wait', { lastSeq: 9 });
     assert.equal(planOffice([finished], {}, NOBODY).people[0].status, 'finished');

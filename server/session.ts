@@ -14,6 +14,7 @@ import { VIDEO_EXTENSIONS } from './attachments.ts';
 import { chromeNote, placeNote, renameNote, secretsNote, sharedBrowserNote, workersNote, type ProcessFactory, type ProcessHandle } from './claude-process.ts';
 import type { KeysCard } from '../shared/secrets.ts';
 import { agentLaunch } from './conversations.ts';
+import { handoffText, PROVIDER_LABEL, type Provider } from './handoff.ts';
 import { st } from './i18n/index.ts';
 import { asString, type Json } from './json.ts';
 import { parseContextUsage, parseMcpServers, parseUsageReport, quotaFromUsage } from './inspect.ts';
@@ -152,6 +153,8 @@ export class Session {
   /** wake-ups and cron jobs the process holds (they die with it) */
   private schedules: Schedules = noSchedules();
   private stopRequest: StopRequest = null;
+  /** a switch of provider asked during a turn: done at its end */
+  private pendingSwitch: { to: Provider; reason: 'limit' | 'user' } | null = null;
   private interrupted = false;
   /** the pictures of the queued messages, by queue id: kept in memory only (a restart keeps the texts, not them) */
   private finishing = false;
@@ -371,6 +374,81 @@ export class Session {
     return true;
   }
 
+  /**
+   * The session goes on with another provider (Claude, Codex, Gemini), its thread kept: between two turns only, so a
+   * switch asked during one waits for its end. 'refused': untrusted folder, closed, or already on it.
+   */
+  switchProvider(to: Provider, reason: 'limit' | 'user'): 'now' | 'afterTurn' | 'refused' {
+    if (to === (this.info.provider ?? 'claude') || this.info.untrusted || this.context.state === 'closed') return 'refused';
+    if (this.busy || !this.canHandOver()) {
+      this.pendingSwitch = { to, reason };
+      return 'afterTurn';
+    }
+    this.handOver(to, reason);
+    return 'now';
+  }
+
+  /** A switch that waited for sub-agents or background work: done once the session is idle and they are gone. */
+  private retrySwitch() {
+    if (!this.pendingSwitch || this.context.state !== 'wait' || this.busy || !this.canHandOver()) return;
+    this.handOver(this.pendingSwitch.to, this.pendingSwitch.reason);
+  }
+
+  private canHandOver(): boolean {
+    return !this.requests.size && !this.info.subagents.length && !this.info.background && !this.preparing && !this.stopRequest;
+  }
+
+  private handOver(to: Provider, reason: 'limit' | 'user') {
+    this.pendingSwitch = null;
+    const from = this.info.provider ?? 'claude';
+    const seen = { ...this.info.providerSeen, [from]: this.deps.log.lastSeq };
+    const text = handoffText(this.deps.log.inMemory, { since: seen[to] ?? null, from, to });
+    this.info.providerSeen = seen;
+    this.info.provider = to === 'claude' ? undefined : to;
+    if (to === 'claude') { this.info.limitHandoff = undefined; this.info.claudeBackAt = undefined; }
+    else if (reason === 'limit' && from === 'claude') {
+      this.info.limitHandoff = true;
+      this.info.claudeBackAt = this.info.pausedUntil ?? this.info.claudeBackAt;
+    }
+    const note = st.sessions.providerTakes(PROVIDER_LABEL[to]);
+    this.record({ k: 'note', text: note });
+    if (reason === 'user') this.info.pendingHandoff = text ? { from: this.info.pendingHandoff?.from ?? from, since: seen[to] ?? null } : undefined;
+    else if (text) {
+      this.info.pendingHandoff = undefined;
+      this.info.queued = [{ id: randomUUID(), text, handoff: to }, ...(this.info.queued ?? [])];
+    }
+    const go = () => {
+      this.liftPause();
+      if (this.context.state === 'wait' && !this.busy) this.sendQueued();
+      this.publish();
+    };
+    if (this.process?.alive) {
+      this.clearIdleTimer();
+      this.stopRequest = { reason: 'idle', note, after: go };
+      void this.process.stop(2000);
+      return;
+    }
+    go();
+  }
+
+  /** Claude's limit has reset: the time to offer going back is past (SessionManager.claudeIsBack). */
+  claudeBack() {
+    this.info.claudeBackAt = undefined;
+    this.publish();
+  }
+
+  /** The user would rather stay on the agent: no more offer to go back to Claude. */
+  stayOnProvider() {
+    this.info.limitHandoff = undefined;
+    this.info.claudeBackAt = undefined;
+    this.publish();
+  }
+
+  private onProviderConversation(provider: WorkerCli, id: string) {
+    this.info.providerConversations = { ...this.info.providerConversations, [provider]: id };
+    this.publish();
+  }
+
   private onLimitHit(hit: LimitHit) {
     const until = hit.resetsAt ?? this.deps.knownReset?.() ?? this.now() + UNKNOWN_RESET_PAUSE_MS;
     this.pause(until > this.now() ? until : this.now() + PAST_RESET_PAUSE_MS);
@@ -491,19 +569,20 @@ export class Session {
   private sendQueued() {
     const queued = this.info.queued ?? [];
     if (!queued.length || this.paused) return;
-    const isCommand = (message: { text: string }) => message.text.startsWith('/');
-    const firstCommand = queued.findIndex(isCommand);
-    const count = firstCommand === 0 ? 1 : firstCommand === -1 ? queued.length : firstCommand;
+    const isAlone = (message: { text: string; handoff?: unknown }) => message.text.startsWith('/') || !!message.handoff;
+    const firstAlone = queued.findIndex(isAlone);
+    const count = firstAlone === 0 ? 1 : firstAlone === -1 ? queued.length : firstAlone;
     const batch = queued.slice(0, count);
+    const handoff = batch[0].handoff;
     // the queue only shrinks once the message has left: a refusal (too many live sessions) keeps it
-    this.deliver(batch.map((message) => message.text).filter(Boolean).join('\n\n'), batch.flatMap((message) => this.queuedImages.get(message.id) ?? []), batch.flatMap((message) => this.queuedFiles.get(message.id) ?? []));
+    this.deliver(batch.map((message) => message.text).filter(Boolean).join('\n\n'), batch.flatMap((message) => this.queuedImages.get(message.id) ?? []), batch.flatMap((message) => this.queuedFiles.get(message.id) ?? []), handoff ? st.handoff.shown(PROVIDER_LABEL[handoff]) : undefined, !!handoff);
     for (const message of batch) { this.queuedImages.delete(message.id); this.queuedFiles.delete(message.id); }
     this.info.queued = queued.length > count ? queued.slice(count) : undefined;
     this.publish();
   }
 
   /** `shown`: what the thread shows instead of the text. */
-  private deliver(clean: string, images: readonly ImageUpload[], files: readonly string[] = [], shown?: string) {
+  private deliver(clean: string, images: readonly ImageUpload[], files: readonly string[] = [], shown?: string, handoff = false) {
     this.clearIdleTimer();
     this.suggestion = undefined;
     this.turnOutput = false;
@@ -570,6 +649,12 @@ export class Session {
     }
     const mentioned = command ? '' : this.deps.mentioned?.(clean);
     if (mentioned) outgoing = `${outgoing}\n\n${mentioned}`;
+    const pending = command ? undefined : this.info.pendingHandoff;
+    if (pending) {
+      const thread = handoffText(this.deps.log.inMemory, { since: pending.since, from: pending.from, to: this.info.provider ?? 'claude' });
+      if (thread) outgoing = `${thread}\n\n${outgoing}`;
+      this.info.pendingHandoff = undefined;
+    }
     const names = images.map((image) => this.deps.saveImage(image));
     // like a file dropped in the terminal: its path in the message, Claude opens it with its tools
     const uploaded = files.flatMap((id) => {
@@ -577,7 +662,7 @@ export class Session {
       return file ? [{ id, name: path.basename(file), size: statSync(file).size, file }] : [];
     });
     if (uploaded.length) outgoing = [outgoing, st.prompt.attached(uploaded.map((upload) => upload.file))].filter(Boolean).join('\n\n');
-    this.record({ k: 'start', text: shown ?? clean, ...(names.length ? { images: names } : {}), ...(uploaded.length ? { files: uploaded.map(({ id, name, size }) => ({ id, name, size })) } : {}) });
+    this.record({ k: 'start', text: shown ?? clean, ...(handoff ? { handoff: true as const } : {}), ...(names.length ? { images: names } : {}), ...(uploaded.length ? { files: uploaded.map(({ id, name, size }) => ({ id, name, size })) } : {}) });
     if (uploaded.length < files.length) this.record({ k: 'note', text: st.sessions.uploadsGone(files.length - uploaded.length) });
     this.apply({ type: spawning ? 'spawn' : 'send' });
     this.normalizer?.prompted();
@@ -637,8 +722,10 @@ export class Session {
       cwd,
       now: () => this.now(),
     });
+    const provider = this.info.provider;
+    const acp = provider ? { acp: { provider, ...(this.info.providerConversations?.[provider] ? { conversation: this.info.providerConversations[provider] } : {}), onConversation: (id: string) => this.onProviderConversation(provider, id), history: () => handoffText(this.deps.log.inMemory, { since: null, from: 'claude', to: provider }) } } : {};
     const handle: ProcessHandle = this.deps.spawnProcess(
-      { cwd, sessionId: this.conversationId, resume: this.info.resumable, model: this.info.model, ...(this.info.effort ? { effort: this.info.effort } : {}), ...(this.info.ultracode ? { ultracode: true } : {}), ...(this.info.fastMode ? { fastMode: true } : {}), permissionMode: this.info.permissionMode, name: this.info.name, ...this.deps.identity?.(), ...(this.info.untrusted ? { untrusted: true } : {}), ...(this.deps.claudeSettings ? { settings: this.deps.claudeSettings() } : {}), ...(this.deps.promptSuggestions?.() && !this.info.trigger ? { promptSuggestions: true } : {}), ...(this.info.forkOf ? { forkOf: this.info.forkOf } : {}), ...(this.info.worktree ? { worktree: this.info.worktree } : {}), ...(this.info.role ? { agent: this.info.role } : {}), ...(this.info.trigger ? { run: true, runOf: this.info.trigger.name } : {}), ...(this.info.allowedTools?.length ? { allowedTools: this.info.allowedTools } : {}), ...(this.info.restrict ? { restrict: this.info.restrict } : {}), ...(this.deps.hidden?.length ? { hidden: this.deps.hidden } : {}) },
+      { ...acp, cwd, sessionId: this.conversationId, resume: this.info.resumable, model: this.info.model, ...(this.info.effort ? { effort: this.info.effort } : {}), ...(this.info.ultracode ? { ultracode: true } : {}), ...(this.info.fastMode ? { fastMode: true } : {}), permissionMode: this.info.permissionMode, name: this.info.name, ...this.deps.identity?.(), ...(this.info.untrusted ? { untrusted: true } : {}), ...(this.deps.claudeSettings ? { settings: this.deps.claudeSettings() } : {}), ...(this.deps.promptSuggestions?.() && !this.info.trigger ? { promptSuggestions: true } : {}), ...(this.info.forkOf ? { forkOf: this.info.forkOf } : {}), ...(this.info.worktree ? { worktree: this.info.worktree } : {}), ...(this.info.role ? { agent: this.info.role } : {}), ...(this.info.trigger ? { run: true, runOf: this.info.trigger.name } : {}), ...(this.info.allowedTools?.length ? { allowedTools: this.info.allowedTools } : {}), ...(this.info.restrict ? { restrict: this.info.restrict } : {}), ...(this.deps.hidden?.length ? { hidden: this.deps.hidden } : {}) },
       {
         onMessage: (message) => {
           if (this.process !== handle) return; // a previous process still talking
@@ -693,8 +780,8 @@ export class Session {
     this.info.activeModel = init.model;
     this.info.claudeVersion = init.version || undefined;
     this.info.forkOf = undefined;
-    this.info.resumable = true;
-    this.deps.onInitCommands(init.commands);
+    if (!this.info.provider) this.info.resumable = true;
+    if (!this.info.provider) this.deps.onInitCommands(init.commands);
     this.apply({ type: 'init' });
   }
 
@@ -874,6 +961,7 @@ export class Session {
     // the last one is done: the idle process may now be released
     if (!tasks.length && this.context.state === 'wait') this.armIdleTimer();
     this.publish();
+    if (!tasks.length) this.retrySwitch();
   }
 
   private onSchedule(change: ScheduleChange) {
@@ -904,7 +992,8 @@ export class Session {
   private onEvent(event: OfficeEvent) {
     // what Claude says while Open Space compacts on its own (an error, the session limit) is not shown
     if (event.k === 'say' && this.autoCompaction) return;
-    const ev: OfficeEvent = event.k === 'compact' && this.autoCompaction ? { ...event, idle: true } : event;
+    const signed: OfficeEvent = (event.k === 'say' || event.k === 'report') && event.who === 'chef' && this.info.provider ? { ...event, provider: this.info.provider } : event;
+    const ev: OfficeEvent = signed.k === 'compact' && this.autoCompaction ? { ...signed, idle: true } : signed;
     if (ev.k === 'compact') { this.info.compacting = undefined; if (this.autoCompaction) this.autoCompaction.compacted = true; this.publish(); }
     // the whole message is here: what was left of it to send is not needed any more
     if (ev.k === 'say') this.partials.delete(ev.who);
@@ -933,6 +1022,7 @@ export class Session {
     if (ev.k === 'files') this.deps.onFiles?.(ev.caption ?? '', ev.files);
     this.record(ev);
     if (ev.k === 'hire' || ev.k === 'leave' || ev.k === 'say') this.publish();
+    if (ev.k === 'leave') this.retrySwitch();
   }
 
   private onRequest(request: ToolRequest) {
@@ -1076,7 +1166,7 @@ export class Session {
    */
   autoCompact(command: string): boolean {
     const idle = this.context.state === 'wait' || (this.info.resting === true && (this.context.state === 'closed' || this.context.state === 'done'));
-    if (!idle || this.busy || this.preparing || this.stopRequest || this.autoCompaction || !this.info.resumable || this.info.queued?.length || this.info.subagents.length || this.info.background) return false;
+    if (!idle || this.info.provider || this.busy || this.preparing || this.stopRequest || this.autoCompaction || !this.info.resumable || this.info.queued?.length || this.info.subagents.length || this.info.background) return false;
     const hadProcess = !!this.process?.alive;
     if (!hadProcess) this.startProcess();
     this.autoCompaction = { resting: this.info.resting === true, hadProcess, compacted: false };
@@ -1174,7 +1264,13 @@ export class Session {
     // a /compact that ended without compacting (nothing to compact, refused): it is not under way any more
     this.info.compacting = undefined;
     this.apply({ type: 'turn_result' });
+    this.info.providerSeen = { ...this.info.providerSeen, [this.info.provider ?? 'claude']: this.deps.log.lastSeq };
     if (this.context.state !== 'wait') return;
+    if (this.pendingSwitch && this.canHandOver()) {
+      this.handOver(this.pendingSwitch.to, this.pendingSwitch.reason);
+      this.deps.onTurnEnd?.(this.snapshot(), how);
+      return;
+    }
     // a turn that went through during the pause (a wake-up of its own): the limit has reset already
     if (how === 'done' && this.paused) {
       this.deps.onTurnEnd?.(this.snapshot(), how);

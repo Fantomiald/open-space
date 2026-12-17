@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { TEXT_EXTENSIONS, type SentFile, type UploadedFile } from '../../shared/protocol.ts';
 import { previewOf } from '../state/files.ts';
 import { DEFAULT_LOOK } from '../design/people-palette.ts';
@@ -394,7 +394,9 @@ function PeerMessage({ item, speaker }: { item: FeedItem & { kind: 'peer' }; spe
 }
 
 /** What the pill counts as new while the user reads higher up: what was said or asked, not the tool calls. */
-const UNREAD_KINDS: ReadonlySet<ThreadEntry['kind']> = new Set(['assistant', 'peer', 'permission', 'subagent', 'notice', 'files', 'artifact', 'branch']);
+/** this much of the thread hidden below, and the button to go down shows */
+const BELOW_PX = 120;
+const UNREAD_KINDS: ReadonlySet<ThreadEntry['kind']> =new Set(['assistant', 'peer', 'permission', 'subagent', 'notice', 'files', 'artifact', 'branch']);
 
 /** "Brewed for 10 s · done 22:53": how long the turn took and when it ended, like Claude Code's own line. */
 function turnLine(item: FeedItem & { kind: 'turn' }) {
@@ -478,7 +480,10 @@ export function Feed({ feed, sessionId, loading, speaker, working, drafts, agent
     setAwayFrom(count.current + 1);
   }, [writing]);
   useEffect(() => { setAwayFrom(null); stuck.current = true; }, [agent]);
-  const unread = awayFrom === null || stuck.current ? 0 : entries.slice(awayFrom).filter((entry) => UNREAD_KINDS.has(entry.kind)).length;
+  // the thread has more below what is shown: a button brings the user down, with what came since when there is any
+  const [below, setBelow] = useState(false);
+  const measureBelow = useCallback((el: HTMLDivElement) => setBelow(el.scrollHeight - el.scrollTop - el.clientHeight > BELOW_PX), []);
+  const unread = !below || awayFrom === null || stuck.current ? 0 : entries.slice(awayFrom).filter((entry) => UNREAD_KINDS.has(entry.kind)).length;
   // only the user's own scrolling counts: the thread's height changing (a message replacing its draft) scrolls it too
   const gesture = useRef(0);
   const onGesture = () => { gesture.current = Date.now(); };
@@ -489,14 +494,15 @@ export function Feed({ feed, sessionId, loading, speaker, working, drafts, agent
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    const follow = () => { if (stuck.current) el.scrollTop = el.scrollHeight; };
+    const follow = () => { if (stuck.current) el.scrollTop = el.scrollHeight; measureBelow(el); };
     const box = new ResizeObserver(follow);
     box.observe(el);
     const content = new ResizeObserver(() => { if (Date.now() - gesture.current > 1000) follow(); });
     if (list.current) content.observe(list.current);
     return () => { box.disconnect(); content.disconnect(); };
-  }, [listShown]);
+  }, [listShown, measureBelow]);
   const onScroll = (el: HTMLDivElement) => {
+    measureBelow(el);
     if (Date.now() - gesture.current > 1000) return;
     stuck.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
     if (stuck.current) setAwayFrom(null);
@@ -536,9 +542,13 @@ export function Feed({ feed, sessionId, loading, speaker, working, drafts, agent
         )}
       </div>
       {viewing && <Viewer viewed={viewing} onClose={() => setViewing(null)} />}
-      {unread > 0 && (
+      {unread > 0 ? (
         <button type="button" className="cp-thread__unread" onClick={toBottom}>
           {t.session.feed.unread(unread)}<ChevronDownIcon />
+        </button>
+      ) : below && (
+        <button type="button" className="cp-thread__unread" data-bare="true" aria-label={t.session.feed.toBottom} title={t.session.feed.toBottom} onClick={toBottom}>
+          <ChevronDownIcon />
         </button>
       )}
     </div>

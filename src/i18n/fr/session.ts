@@ -56,6 +56,8 @@ export const session = {
     restQuestion: (name: string) => `Mettre ${name} au repos ?`,
     stopsWith: (work: string) => `Ce qu’elle a lancé s’arrête avec elle : ${work}.`,
     switchOffText: 'Elle quitte Open Space. Tu peux la reprendre depuis « Reprendre » : elle revient avec son nom, et avec tout son fil pendant 30 jours.',
+    switchOffAgent: (agent: string) => `Elle quitte Open Space. « Reprendre » ne retrouve que sa conversation avec Claude : ce qui s’est fait sur ${agent} n’y sera pas.`,
+    switchOffAgentOnly: (agent: string) => `Elle quitte Open Space. Elle n’a tourné que sur ${agent} : « Reprendre » ne pourra pas la retrouver.`,
     cancel: 'Annuler',
     plan: (done: number, total: number) => `Plan (${done}/${total})`,
   },
@@ -116,6 +118,7 @@ export const session = {
     ],
     working: (word: string, elapsed: string, doing: string) => `${word}… ${elapsed} · ${doing}`,
     unread: (count: number) => (count === 1 ? '1 nouveau message' : `${count} nouveaux messages`),
+    toBottom: 'Descendre en bas de la conversation',
     /** a command run with "!" in the session's folder (like Claude Code's bash mode) */
     shell: {
       running: 'en cours…',
@@ -450,6 +453,16 @@ export const session = {
   },
   /** where the sessions are at, in the corner of the screen */
   status: {
+    limitAway: (count: number) => `Claude a atteint sa limite : ${count > 1 ? `${count} sessions arrêtées` : '1 session arrêtée'}. Continuer avec…`,
+    limitBack: (count: number) => `La limite de Claude est repartie à zéro : ${count > 1 ? `${count} sessions sont` : '1 session est'} sur un autre agent. Revenir sur Claude ?`,
+    limitAgent: (agent: string, count: number) => `${agent} a atteint sa limite : ${count > 1 ? `${count} sessions arrêtées` : '1 session arrêtée'}. Continuer avec…`,
+    limitWait: (when: string) => `Attendre ${when}`,
+    limitWaitPlain: 'Attendre',
+    limitBackYes: 'Revenir sur Claude',
+    limitStay: 'Rester',
+    limitSignIn: (command: string) => `Pas connecté : lance ${command}`,
+    limitKey: (name: string) => `${name} (payé à l’usage)`,
+    limitKeyTitle: 'Claude Code continue sur ce compte à clé d’API, la conversation gardée telle quelle ; chaque message est facturé',
     title: 'État',
     resize: 'Tirer pour agrandir, double-clic pour revenir à la taille de départ',
     waiting: 'À toi',
