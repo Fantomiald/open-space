@@ -272,20 +272,20 @@ describe('teams', () => {
     const team = { ...input(), id: 'abcdefgh12', createdAt: 0 };
     assert.deepEqual(nextSteps(team, [
       { memberId: 'm1', step: 'done' }, { memberId: 'm2', step: 'started' }, { memberId: 'm3', step: 'waiting' }, { memberId: 'm4', step: 'waiting', approved: true },
-    ]), { start: ['m4'], ready: [] });
+    ]), { start: ['m4'], ready: [], unready: [] });
   });
 
   it('holds those after a reviewer while the work it sent back is being reworked', () => {
     const team = { ...input({ members: [member('m1', 'Dev'), member('m2', 'Rémi', { after: ['m1'] }), member('m3', 'Pia', { after: ['m2'] })] }), id: 'abcdefgh12', createdAt: 0 };
-    assert.deepEqual(nextSteps(team, [{ memberId: 'm1', step: 'started', returnTo: 'm2' }, { memberId: 'm2', step: 'done' }, { memberId: 'm3', step: 'waiting' }]), { start: [], ready: [] });
-    assert.deepEqual(nextSteps(team, [{ memberId: 'm1', step: 'done' }, { memberId: 'm2', step: 'done' }, { memberId: 'm3', step: 'waiting' }]), { start: ['m3'], ready: [] });
-    assert.deepEqual(nextSteps(team, [{ memberId: 'm1', step: 'started', sentBack: 1 }, { memberId: 'm2', step: 'done' }, { memberId: 'm3', step: 'waiting' }]), { start: [], ready: [] });
+    assert.deepEqual(nextSteps(team, [{ memberId: 'm1', step: 'started', returnTo: 'm2' }, { memberId: 'm2', step: 'done' }, { memberId: 'm3', step: 'waiting' }]), { start: [], ready: [], unready: [] });
+    assert.deepEqual(nextSteps(team, [{ memberId: 'm1', step: 'done' }, { memberId: 'm2', step: 'done' }, { memberId: 'm3', step: 'waiting' }]), { start: ['m3'], ready: [], unready: [] });
+    assert.deepEqual(nextSteps(team, [{ memberId: 'm1', step: 'started', sentBack: 1 }, { memberId: 'm2', step: 'done' }, { memberId: 'm3', step: 'waiting' }]), { start: [], ready: [], unready: [] });
   });
 
   it('starts an agent waiting for any of several once the first is done', () => {
     const team = { ...input({ members: [member('m1', 'Zoé'), member('m2', 'Malo'), member('m3', 'Léo', { after: ['m1', 'm2'], afterAny: true })] }), id: 'abcdefgh12', createdAt: 0 };
-    assert.deepEqual(nextSteps(team, [{ memberId: 'm1', step: 'started' }, { memberId: 'm2', step: 'started' }, { memberId: 'm3', step: 'waiting' }]), { start: [], ready: [] });
-    assert.deepEqual(nextSteps(team, [{ memberId: 'm1', step: 'started' }, { memberId: 'm2', step: 'done' }, { memberId: 'm3', step: 'waiting' }]), { start: ['m3'], ready: [] });
+    assert.deepEqual(nextSteps(team, [{ memberId: 'm1', step: 'started' }, { memberId: 'm2', step: 'started' }, { memberId: 'm3', step: 'waiting' }]), { start: [], ready: [], unready: [] });
+    assert.deepEqual(nextSteps(team, [{ memberId: 'm1', step: 'started' }, { memberId: 'm2', step: 'done' }, { memberId: 'm3', step: 'waiting' }]), { start: ['m3'], ready: [], unready: [] });
   });
 
   it('keeps the names of a run even once the team changes', async () => {
@@ -555,6 +555,55 @@ describe('teams', () => {
     assert.equal(started.at(-1)?.name, 'Léo');
   });
 
+  it('shows a blocked agent at work again once someone answers it, and blocked again without a second notice if nothing changed', async () => {
+    const pending = new Map<string, string[]>();
+    const { teams, run } = await launched({}, {}, { pending: (id) => pending.get(id) ?? [] });
+    pending.set('s3', ['Docker est planté']);
+    await teams.turnEnded('s3', 'done');
+    await teams.userSays(run.id, '@Malo relance-le toi-même');
+    assert.equal(teams.run(run.id)!.members[1].step, 'started');
+    assert.equal(teams.status(run.id)!.agents[1].blockedBy, undefined);
+    const posts = teams.run(run.id)!.feed!.length;
+    await teams.turnEnded('s3', 'done');
+    assert.equal(teams.run(run.id)!.members[1].step, 'blocked');
+    assert.equal(teams.run(run.id)!.feed!.length, posts);
+  });
+
+  it('hands an end-of-part report to the teammate it tags, who answers in the thread', async () => {
+    const { teams, run, sent, said } = await launched();
+    said.set('s2', 'Maquettes prêtes.');
+    await teams.turnEnded('s2', 'done');
+    said.set('s3', 'J’ai corrigé les retours. @Zoé tu peux relire ?');
+    await teams.turnEnded('s3', 'done');
+    assert.ok(sent.some((each) => each.sessionId === 's2' && each.text.includes('tu peux relire')));
+    said.set('s2', 'Relu, tout tient.');
+    await teams.turnEnded('s2', 'done');
+    assert.equal(teams.run(run.id)!.feed!.at(-1)?.text, 'Relu, tout tient.');
+  });
+
+  it('holds the go after a review while the work goes back and forth, and has the reviewer check the rework first', async () => {
+    const pia = member('m5', 'Pia', { after: ['m3'], afterYou: true });
+    const { teams, run, sent, said, started } = await launched({ members: [...input().members, pia] });
+    said.set('s3', 'Fix codé.');
+    await teams.turnEnded('s3', 'done');
+    const leo = started.find((each) => each.name === 'Léo')!;
+    const review = `s${started.indexOf(leo) + 1}`;
+    said.set(review, 'Deux retours sécu.');
+    await teams.turnEnded(review, 'done');
+    const step = (id: string) => teams.run(run.id)!.members.find((each) => each.memberId === id)!.step;
+    assert.equal(step('m5'), 'ready');
+    assert.ok('ok' in await teams.sendBack(run.id, 'm2', 'Corrige les deux retours.', 'lead'));
+    assert.equal(step('m5'), 'waiting');
+    said.set('s3', 'Corrigé. @Léo tu peux relire ?');
+    await teams.turnEnded('s3', 'done');
+    assert.equal(step('m3'), 'started');
+    assert.equal(step('m5'), 'waiting');
+    assert.equal(sent.filter((each) => each.sessionId === review).length, 1, 'one message for the reviewer, not two');
+    said.set(review, 'Tout tient.');
+    await teams.turnEnded(review, 'done');
+    assert.equal(step('m5'), 'ready');
+  });
+
   it('never counts a turn cut with Escape as done, nor starts its chain, and goes on once its next turn ends', async () => {
     const { teams, run, sent, started } = await launched();
     const told = sent.length;
@@ -582,12 +631,12 @@ describe('teams', () => {
   it('keeps the agents after a KO from starting, unless it is set to go on', () => {
     const team = { ...input(), id: 'abcdefgh12', createdAt: 0 };
     const steps = (verdict: 'ok' | 'ko') => [{ memberId: 'm1', step: 'started' as const }, { memberId: 'm2', step: 'done' as const, verdict }, { memberId: 'm3', step: 'waiting' as const }, { memberId: 'm4', step: 'waiting' as const }];
-    assert.deepEqual(nextSteps(team, steps('ok')), { start: ['m3'], ready: [] });
-    assert.deepEqual(nextSteps(team, steps('ko')), { start: [], ready: [] });
+    assert.deepEqual(nextSteps(team, steps('ok')), { start: ['m3'], ready: [], unready: [] });
+    assert.deepEqual(nextSteps(team, steps('ko')), { start: [], ready: [], unready: [] });
     assert.deepEqual(heldByKo(team, steps('ko'), 'm3'), ['m2']);
     assert.deepEqual(heldByKo(team, steps('ok'), 'm3'), []);
     const going = { ...team, members: team.members.map((each) => (each.id === 'm2' ? { ...each, onKo: 'continue' as const } : each)) };
-    assert.deepEqual(nextSteps(going, steps('ko')), { start: ['m3'], ready: [] });
+    assert.deepEqual(nextSteps(going, steps('ko')), { start: ['m3'], ready: [], unready: [] });
     assert.deepEqual(heldByKo(going, steps('ko'), 'm3'), []);
   });
 

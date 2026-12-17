@@ -301,11 +301,12 @@ export const inputOfTeam = ({ id: _id, createdAt: _createdAt, ...input }: Team):
 
 export const startsAtLaunch = (member: TeamMember) => member.after.length === 0 && !member.afterYou;
 
-export function nextSteps(team: Pick<Team, 'members'>, members: readonly TeamRunMember[]): { start: string[]; ready: string[] } {
+export function nextSteps(team: Pick<Team, 'members'>, members: readonly TeamRunMember[]): { start: string[]; ready: string[]; unready: string[] } {
   const approved = new Set(members.filter((member) => member.approved).map((member) => member.memberId));
   const stepOf = new Map(members.map((member) => [member.memberId, member.step]));
   const start: string[] = [];
   const ready: string[] = [];
+  const unready: string[] = [];
   const reworked = new Set(members.flatMap((member) => (member.returnTo ? [member.returnTo] : [])));
   const redoing = new Set(members.filter((member) => member.sentBack && (member.step === 'started' || member.step === 'blocked')).map((member) => member.memberId));
   const behind = (id: string, seen = new Set<string>()): boolean => {
@@ -318,11 +319,11 @@ export function nextSteps(team: Pick<Team, 'members'>, members: readonly TeamRun
     const step = stepOf.get(member.id);
     if (step !== 'waiting' && step !== 'ready') continue;
     const finished = (other: string) => passed.has(other);
-    if (member.afterAny ? member.after.length > 0 && !member.after.some(finished) : !member.after.every(finished)) continue;
+    if (member.afterAny ? member.after.length > 0 && !member.after.some(finished) : !member.after.every(finished)) { if (step === 'ready') unready.push(member.id); continue; }
     if (member.afterYou && !approved.has(member.id)) { if (step === 'waiting') ready.push(member.id); continue; }
     start.push(member.id);
   }
-  return { start, ready };
+  return { start, ready, unready };
 }
 
 const koBlocks = (member: TeamMember, members: readonly TeamRunMember[]) =>

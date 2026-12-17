@@ -1,5 +1,14 @@
 # Versions
 
+## 1.52.3
+
+- Pipelines: quand une étape est renvoyée en reprise, ceux qui viennent après repassent en attente. Une fois la reprise finie, l'étape juste après (une relecture par exemple) repart toute seule sur la nouvelle version, et une pause ne demande ton go qu'après elle.
+- Un agent qui tague quelqu'un avec @ dans son compte rendu de fin lui transmet vraiment le message, et la réponse arrive dans la conversation.
+- Un agent bloqué repasse « au travail » dès qu'on lui répond: la bannière « bloqué » ne reste plus affichée pendant qu'il reprend.
+- Le chef ne retransmet plus aux agents une consigne ou un retour déjà écrits dans la conversation, et les agents ne redisent plus la tâche en démarrant.
+- Telegram: le message qui demande ton go donne le tag du lancement et le dernier compte rendu, au lieu de recopier la tâche.
+- Onglet Suivi sur téléphone: cartes compactes, liens qui touchent les cartes, rond de pause plein sans trait au travers.
+
 ## 1.52.2
 
 - Pipelines: les agents parlent dans la conversation du groupe comme des collègues, avec des phrases courtes, en se taguant avec @, sans étiquette du genre « Validé: ». Réglage « Pipelines bavards » pour couper leurs nouvelles en cours de route.

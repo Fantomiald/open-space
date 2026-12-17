@@ -4811,11 +4811,15 @@ select:disabled { cursor: default; opacity: 0.6; }
 .cp-flow__live.react-flow__panel { margin: 0.75rem; padding: 0.4rem 0.75rem; gap: 0.75rem; }
 .cp-flow__live-state[data-state='live'] .cp-icon { animation: cp-spin 1s linear infinite; color: var(--tone-work); }
 .cp-flow__live-state[data-state='halted'] .cp-icon { color: var(--tone-error); }
-.cp-flow[data-run] .cp-flow__handle.react-flow__handle { opacity: 0; pointer-events: none; }
+.cp-flow[data-run] .cp-flow__handle.react-flow__handle { opacity: 0; pointer-events: none; width: 0; height: 0; min-width: 0; min-height: 0; border: 0; }
 .cp-flow[data-run] .react-flow__node { cursor: pointer; }
 .cp-flow[data-run] .react-flow__node-agent .cp-flow__card { min-height: 6.25rem; }
 .cp-flow[data-run] .react-flow__node-start { cursor: default; display: flex; align-items: center; min-height: 6.25rem; }
 .cp-flow[data-vertical] .react-flow__node-start { width: 15.5rem; min-height: 0; justify-content: center; }
+.cp-flow[data-vertical] .cp-flow__card, .cp-flow[data-vertical][data-run] .react-flow__node-agent .cp-flow__card { min-height: 0; gap: 0.55rem; padding: 0.45rem 0.6rem; }
+.cp-flow[data-vertical] .cp-flow__card > img { width: 1.75rem; height: 1.75rem; }
+.cp-flow[data-vertical] .cp-flow__text { gap: 0; }
+.cp-flow[data-vertical] .cp-flow__text .cp-flow__said { margin-top: 0.1rem; }
 .cp-flow__text .cp-flow__time { color: var(--color-text-faint); font-variant-numeric: tabular-nums; }
 .cp-flow__text .cp-flow__said { margin-top: 0.15rem; color: var(--color-text-secondary); font-style: italic; }
 .cp-salon__flow { flex: 1 1 0; min-height: 0; min-width: 0; display: flex; padding: 0.5rem; }
@@ -5052,7 +5056,7 @@ select:disabled { cursor: default; opacity: 0.6; }
 button.cp-flow__gate-dot:hover { transform: scale(1.08); }
 .cp-flow__gate[data-open] .cp-flow__gate-dot { box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 55%, transparent); }
 .cp-flow__gate-name { position: absolute; top: calc(100% + 0.3rem); left: 50%; translate: -50% 0; width: 5.5rem; text-align: center; font-size: 0.65rem; font-weight: 600; line-height: 1.25; color: var(--tone-permission); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; pointer-events: none; }
-.cp-flow__gate[data-state='wait'] { opacity: 0.6; }
+.cp-flow__gate[data-state='wait'] :is(.cp-flow__gate-dot .cp-icon, .cp-flow__gate-name) { opacity: 0.6; }
 .cp-flow__gate[data-state='ask'] .cp-flow__gate-dot { animation: cp-gate 1.6s var(--easing) infinite; }
 .cp-flow__gate[data-state='ok'] .cp-flow__gate-dot { color: var(--tone-reply); }
 .cp-flow__gate[data-state='ok'] .cp-flow__gate-name { color: var(--color-text-muted); }
