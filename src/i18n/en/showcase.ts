@@ -62,6 +62,10 @@ export const showcase: Dictionary['showcase'] = {
       accountsClaude: 'Claude subscription',
       accountsSpent: 'DeepSeek · $4.20',
       accountsCodex: 'Codex, external agent',
+      verdictChat: 'Chat',
+      verdictFlow: 'Progress',
+      verdictReason: '2 tests fail',
+      verdictHeld: 'Held by KO',
     },
     slide: (index: number, count: number) => `${index} of ${count}`,
     goTo: (index: number) => `Go to step ${index}`,
@@ -80,10 +84,14 @@ export const showcase: Dictionary['showcase'] = {
     reopen: 'See what’s new',
     tour: 'Take the tour again',
     releases: {
-      '1.51': {
-        title: 'Automated pipelines tidy up',
+      '1.52': {
+        title: 'Pipelines that check before moving on',
         items: {
-          autoclose: { title: 'Runs that close themselves', text: 'A pipeline run started by an automaton closes a minute after its last agent is done, unless something needs you. It stays in Runs, ready to reopen.' },
+          verdict: { title: 'An OK before the next step', text: 'Each agent gives an OK or KO verdict on its part. The agents waiting on it start only after an OK.' },
+          onKo: { title: 'You choose what a KO does', text: 'On the canvas, for each agent: stop the pipeline, let the conductor decide, or go on anyway.' },
+          flow: { title: 'The Progress tab', text: 'Next to a run’s chat, a column showing where each agent stands, its OKs and KOs, and who is held.' },
+          telegram: { title: 'Launch a pipeline from Telegram', text: 'Ask your bot for your pipelines and launch the one you want, with its task.' },
+          code: { title: 'Handier code blocks', text: 'Copy and Run show inside the block on hover, bold text reads better, and the browser preview’s cursor is sharper.' },
         },
       },
     },

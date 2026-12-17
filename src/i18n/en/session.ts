@@ -139,6 +139,7 @@ export const session: Dictionary['session'] = {
     filesTab: 'Files',
     browserTab: 'Browser',
     pagesTab: 'Pages',
+    flowTab: 'Progress',
     browserLive: 'Browser: its agent is at work in it',
     region: 'Session thread',
     loading: 'Loading…',

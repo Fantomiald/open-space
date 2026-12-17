@@ -25,7 +25,7 @@ import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-gr
 import { DASHBOARD_COLUMNS, DASHBOARD_ROW, MAX_DASHBOARD_NAME, MAX_DASHBOARDS, type Dashboard } from '../shared/dashboards.ts';
 import { addSection, MAX_SECTIONS, NO_SECTIONS, placeSession, sectionName, type ListSections } from '../shared/list-sections.ts';
 import { KEEP_SIGNED_IN, MCP_SERVER_NAME, parseRunTune, SWITCH_BROWSER, type RunTune, type Trigger, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
-import { LEAD, newMemberId, type LaunchChoice, type Team, type TeamError, type TeamRun } from '../shared/teams.ts';
+import { KO_POLICIES, LEAD, newMemberId, type LaunchChoice, type Team, type TeamError, type TeamRun } from '../shared/teams.ts';
 import { type Agent, type LibraryAgent, parseAgentFields } from '../shared/agents.ts';
 import { st } from './i18n/index.ts';
 import { MAX_PENDING } from '../shared/pending.ts';
@@ -175,6 +175,7 @@ export interface OpenSpaceApi {
   teamSay: (sessionId: string, text: string) => Promise<{ ok: true; to: string[]; paused?: true; halted?: true } | { error: 'notInTeam' | 'ended' }>;
   /** sends a done member back to work with a note, from a session of its run (server/teams.ts sendBack) */
   teamSendBack: (runId: string, memberId: string, note: string, from: string) => Promise<{ ok: true } | { error: 'unknown' | 'ended' | 'self' | 'notDone' | 'tooMany' }>;
+  teamVerdict: (sessionId: string, ok: boolean, reason: string) => Promise<{ ok: true } | { error: 'notInTeam' | 'ended' | 'lead' }>;
 }
 
 /** `for`: who is given it (everyone when absent); `needs: 'workers'`: only while a worker's CLI is there. */
@@ -182,7 +183,7 @@ interface Tool { name: string; description: string; inputSchema: Json; annotatio
 
 const FOLLOWERS: readonly Audience[] = ['external', 'messenger'];
 const DELEGATE = 'delegate';
-const MESSENGER_TOOLS = new Set(['list_sessions', 'send_message', 'stop_session', 'rest_session', 'set_remote', 'create_session', 'list_accounts', 'switch_account', 'list_triggers', 'run_trigger', 'send_file', 'set_model', 'follow_session']);
+const MESSENGER_TOOLS = new Set(['list_sessions', 'send_message', 'stop_session', 'rest_session', 'set_remote', 'create_session', 'list_accounts', 'switch_account', 'list_triggers', 'run_trigger', 'send_file', 'set_model', 'follow_session', 'list_pipelines', 'launch_pipeline']);
 
 const restrictField: Json = {
   type: 'object', additionalProperties: false,
@@ -207,6 +208,7 @@ const teamMemberFields: Json = {
   after: { type: 'array', items: { type: 'string' }, description: 'First names of the agents they wait for; empty: starts at launch' },
   afterYou: { type: 'boolean', description: 'Also waits for the user\'s go' },
   afterAny: { type: 'boolean', description: 'With several in after: starts once any one of them is done, instead of all' },
+  onKo: { type: 'string', enum: [...KO_POLICIES], description: 'When its verdict is KO (pipeline_verdict): "halt" stops the pipeline and tells the user (default), "lead" holds those waiting for it until the lead decides, "continue" starts them anyway' },
   role: { type: 'string', description: 'Claude Code role (.claude/agents/<role>.md) its session uses as --agent, as a trigger\'s (optional)' },
   cwd: { type: 'string', description: 'Its own absolute project folder, e.g. one whose .claude/settings.json points to another provider; empty: the team\'s. A session does not change an existing agent\'s folder' },
   allowedTools: { type: 'array', items: { type: 'string' }, description: 'Claude Code permission rules its session uses without asking, e.g. "Bash(git push *)", as a trigger\'s. Only the external program sets them, never a session; left out, they are kept' },
@@ -398,8 +400,9 @@ export const TOOLS: Tool[] = [
     },
     annotations: write,
   },
-  { name: 'pipeline_status', for: ['session'], description: 'Your pipeline (when your session is one of a pipeline): who is who, and where each agent stands (waiting, ready = waits for the user\'s go, started, blocked = left pending lines, done, failed, interrupted), and whether the user stopped it.', inputSchema: { type: 'object', properties: {} }, annotations: read },
+  { name: 'pipeline_status', for: ['session'], description: 'Your pipeline (when your session is one of a pipeline): who is who, and where each agent stands (waiting, ready = waits for the user\'s go, started, blocked = left pending lines, done, failed, interrupted), their verdict (ok or ko) and who a KO holds, and whether the user stopped it.', inputSchema: { type: 'object', properties: {} }, annotations: read },
   { name: 'pipeline_say', for: ['session'], description: 'Speaks in your pipeline\'s room, the chat the user and the whole pipeline read. Short, like a chat message. Tag @Name to talk to someone (they get it as a message; one not started yet gets it when it starts); with no tag, it goes to the lead. Use it when it helps another: what is ready for them, what you need from them.', inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] }, annotations: write },
+  { name: 'pipeline_verdict', for: ['session'], description: 'Agents of a pipeline: your step\'s outcome, given right before ending your part. ok=false when it fails (red tests, QA KO, red CI, a check KO): those waiting for you then wait as your "if KO" setting says; ok=true otherwise. Without it, your part counts as OK.', inputSchema: { type: 'object', properties: { ok: { type: 'boolean' }, reason: { type: 'string', description: 'Why, in one short line' } }, required: ['ok', 'reason'] }, annotations: write },
   { name: 'start_pipeline_agent', for: ['session'], description: 'Lead only: starts an agent of your pipeline that still waits, now.', inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'First name' } }, required: ['name'] }, annotations: write },
   { name: 'pipeline_send_back', for: ['session'], description: 'Gives an agent of your pipeline who is done (or failed) their part back to rework, with a note: they start on it again, and once done their work comes back to you (an agent who sent it starts again on it). Not counted in the room\'s messages; at most 10 times per agent and run.', inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'First name' }, note: { type: 'string', description: 'What to rework, and why' } }, required: ['name', 'note'] }, annotations: write },
   { name: 'list_mods', description: 'Lists the Open Space mods: small windows the user\'s agents make (a page in a folder), with their id, name and folder.', inputSchema: { type: 'object', properties: {} }, annotations: read },
@@ -826,9 +829,16 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const account = toolAccount(api.accounts().list, args.account);
       if (account && 'error' in account) return failure(account.error);
       const choices: LaunchChoice[] = asArray(args.members).filter(isJson).map((each) => ({ name: asString(each.name), ...(each.model !== undefined ? { model: asString(each.model) } : {}), ...(each.effort !== undefined ? { effort: asString(each.effort) as LaunchChoice['effort'] } : {}) }));
-      const run = await api.launchTeam(asString(args.id), asString(args.task), account && account.id !== '' ? account.id : undefined, choices, fromRun);
+      const run = await api.launchTeam(asString(args.id), asString(args.task) && relayed(asString(args.task)), account && account.id !== '' ? account.id : undefined, choices, fromRun);
       if (!('teamId' in run)) return failure(run.error);
       return run.error ? failure(run.error) : text({ runId: run.id, leadSessionId: run.leadSessionId ?? null });
+    }
+    case 'pipeline_verdict': {
+      if (!('session' in caller)) return failure(st.teams.mcp.notInTeam);
+      const ok = args.ok === true;
+      const given = await api.teamVerdict(caller.session, ok, asString(args.reason));
+      if ('ok' in given) return text(ok ? 'ok' : 'ko');
+      return failure(given.error === 'lead' ? st.teams.mcp.verdictLead : given.error === 'ended' ? st.teams.mcp.ended : st.teams.mcp.notInTeam);
     }
     case 'pipeline_send_back': {
       const own = 'session' in caller ? api.teamOf(caller.session) : null;

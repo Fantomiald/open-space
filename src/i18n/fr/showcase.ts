@@ -63,6 +63,10 @@ export const showcase = {
       accountsClaude: 'Abonnement Claude',
       accountsSpent: 'DeepSeek · 4,20 $',
       accountsCodex: 'Codex, agent externe',
+      verdictChat: 'Conversation',
+      verdictFlow: 'Suivi',
+      verdictReason: '2 tests échouent',
+      verdictHeld: 'Bloqué par KO',
     },
     slide: (index: number, count: number) => `${index} sur ${count}`,
     goTo: (index: number) => `Aller à l’étape ${index}`,
@@ -82,10 +86,14 @@ export const showcase = {
     reopen: 'Voir les nouveautés',
     tour: 'Revoir la visite',
     releases: {
-      '1.51': {
-        title: 'Les pipelines automatiques se rangent',
+      '1.52': {
+        title: 'Des pipelines qui vérifient avant d’avancer',
         items: {
-          autoclose: { title: 'Des lancements qui se ferment seuls', text: 'Un lancement de pipeline parti d’un automate se ferme une minute après que son dernier agent a fini, sauf si quelque chose t’attend. Il reste dans les lancements, prêt à rouvrir.' },
+          verdict: { title: 'Un OK avant la suite', text: 'Chaque agent rend un verdict OK ou KO sur sa part. Ceux qui l’attendent ne démarrent qu’après un OK.' },
+          onKo: { title: 'Tu choisis quoi faire d’un KO', text: 'Sur le canvas, pour chaque agent: arrêter le pipeline, laisser le chef décider, ou continuer quand même.' },
+          flow: { title: 'L’onglet Suivi', text: 'À côté de la conversation d’un lancement, une colonne qui montre où en est chaque agent, ses OK et ses KO, et qui est bloqué.' },
+          telegram: { title: 'Lancer un pipeline depuis Telegram', text: 'Demande à ton bot la liste de tes pipelines et lance celui que tu veux, avec sa tâche.' },
+          code: { title: 'Des blocs de code plus pratiques', text: 'Copier et Lancer apparaissent dans le bloc au survol, le gras se lit mieux, et le curseur de l’aperçu du navigateur est plus net.' },
         },
       },
     },

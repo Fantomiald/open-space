@@ -12,9 +12,9 @@ export const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&
 
 /** A clipboard, then a tick once copied (components.css swaps them). */
 const copyButton = () => `<button type="button" class="cp-code__copy" data-copy aria-label="${escapeHtml(t.common.code.copy)}" title="${escapeHtml(t.common.code.copyTitle)}">`
-  + '<svg class="cp-icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
-  + '<g class="cp-code__clipboard"><rect x="4.5" y="3" width="8" height="10.5" rx="1.5"/><path d="M6.5 3V2h4v1"/></g>'
-  + '<path class="cp-code__done" d="M3.5 8.5l3 3 6-7"/></svg></button>';
+  + '<svg class="cp-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+  + '<g class="cp-code__clipboard"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></g>'
+  + '<path class="cp-code__done" d="M20 6 9 17l-5-5"/></svg></button>';
 
 /** Pastes the block into the session's terminal (Shift: and runs it); `icon`: its markup, from Icons.tsx. */
 const runButton = (icon: string) => `<button type="button" class="cp-code__run" data-run aria-label="${escapeHtml(t.common.code.run)}" title="${escapeHtml(t.common.code.runTitle)}">${icon}</button>`;

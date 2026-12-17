@@ -143,6 +143,7 @@ export const session = {
     filesTab: 'Fichiers',
     browserTab: 'Navigateur',
     pagesTab: 'Pages',
+    flowTab: 'Suivi',
     browserLive: 'Navigateur : son agent y travaille en ce moment',
     region: 'Fil de la session',
     loading: 'Chargement…',

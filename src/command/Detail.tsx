@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, use, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { lazy, memo, Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { MAX_TAG, MAX_TAGS, parseTags, withoutTag } from '../../shared/tags.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
@@ -16,7 +16,6 @@ import { DropOverlay } from './Attachments.tsx';
 import { AsidePanel } from './AsidePanel.tsx';
 import { BrowserView } from './BrowserView.tsx';
 import { SessionHead } from './SessionFace.tsx';
-import { readPreference, writePreference } from '../lib/preferences.ts';
 import { ResizeHandle } from './ResizeHandle.tsx';
 import { ChangesView, LineCounts } from './Changes.tsx';
 import { ContextChip, ContextView, McpView, UsageView } from './ClaudeViews.tsx';
@@ -27,7 +26,8 @@ import { Feed, type Subagent } from './Feed.tsx';
 import { FilesView } from './FilesView.tsx';
 import { SessionTabs } from './SessionTabs.tsx';
 import { TeamBar } from './TeamBar.tsx';
-import { TeamSalon } from './TeamSalon.tsx';
+import { RunFlowView, TeamSalon } from './TeamSalon.tsx';
+import { useRoomy, useSplitShare } from './useRoomy.ts';
 import { BranchIcon, CloseIcon, CodeIcon, DuplicateIcon, FolderIcon, FolderOpenIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PencilIcon, PlanIcon, PhoneIcon, PlusIcon, PopOutIcon, PowerIcon, RestIcon, SearchIcon, TagIcon, TerminalIcon } from './Icons.tsx';
 import { PullRequestPill } from './PullRequestBadge.tsx';
 import { OutControls } from './OutControls.tsx';
@@ -110,8 +110,6 @@ function SessionMenu({ session, searchOpen, onSearch, onKeys, onRest, onSwitchOf
   );
 }
 const NO_DRAFTS: Readonly<Record<string, string>> = {};
-const SPLIT_WIDTH = 840;
-const SPLIT_MIN = { thread: 380, browser: 360 };
 
 /**
  * One open session over the room. Several can be open side by side (see Stack): the one the user is in
@@ -162,16 +160,9 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const showPanel = useSessions((s) => s.showPanel);
   const focusMode = useSessions((s) => s.mode === 'focus');
   const panel = useRef<HTMLElement>(null);
-  const [roomy, setRoomy] = useState(false);
-  const known = Boolean(session);
-  useEffect(() => {
-    const el = panel.current;
-    if (!el || !focusMode) return;
-    const observer = new ResizeObserver(() => setRoomy(el.clientWidth >= SPLIT_WIDTH));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [focusMode, known]);
-  const split = focusMode && roomy && (panelView === 'browser' || panelView === 'pages');
+  const roomy = useRoomy(panel, focusMode, Boolean(session));
+  const team = useSessions((s) => (session?.team ? s.teams.runs.some((run) => run.id === session.team!.runId) : false));
+  const split = focusMode && roomy && (panelView === 'browser' || panelView === 'pages' || (panelView === 'flow' && team));
   const showPage = useSessions((s) => s.showPage);
   // a page the session publishes, or a claude.ai link the user sends, opens beside the conversation when the window has
   // room for both; those already there when it loads stay listed
@@ -185,17 +176,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
     sharedSeen.current = id;
     if (shared && beside) showPage(sessionId, shared.url);
   }, [shared, loaded, beside, sessionId, showPage]);
-  const splitBox = useRef<HTMLDivElement>(null);
-  const [share, setShare] = useState(() => readPreference<number | null>('splitShare', null));
-  const splitDrag = useRef(share);
-  const dragSplit = (x: number) => {
-    const box = splitBox.current?.getBoundingClientRect();
-    if (!box) return;
-    const lowest = SPLIT_MIN.thread / box.width, highest = 1 - SPLIT_MIN.browser / box.width;
-    const next = Math.min(Math.max((x - box.left) / box.width, lowest), highest);
-    splitDrag.current = next;
-    setShare(next);
-  };
+  const splitter = useSplitShare();
   // what it changed, asked again at the end of each of its turns and when a sub-agent comes or goes
   const turns = session?.turns, helpers = session?.subagents.length, isolated = !!session?.worktree;
   const branches = useCan('branch'), remotes = useCan('remoteControl'), keys = useCan('secrets');
@@ -378,19 +359,20 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
         {session.error && <p className="cp-detail__error" role="alert">{session.error}</p>}
       </header>
       {session.team && <TeamBar session={session} />}
-      <SessionTabs sessionId={session.id} view={panelView} pages={pages.length} driving={driving} agents={agents} agent={agent} setAgent={setAgent} />
+      <SessionTabs sessionId={session.id} view={panelView} pages={pages.length} driving={driving} agents={agents} agent={agent} setAgent={setAgent} flow={team} />
       {split ? (
-        <div ref={splitBox} className="cp-detail__split" style={share ? ({ '--thread-share': `${share * 100}%` } as CSSProperties) : undefined}>
+        <div ref={splitter.box} className="cp-detail__split" style={splitter.style}>
           <div className="cp-detail__thread">
             <CodeRunContext value={session.id}>
               <Feed feed={feed} sessionId={session.id} loading={!loaded} speaker={session.name} working={isRunning(session) && session.state !== 'perm'} drafts={drafts} agent={agent} setAgent={setAgent} />
             </CodeRunContext>
             {bottom}
           </div>
-          {panelView === 'pages' ? <PagesView session={session} pages={pages} /> : <BrowserView session={session} />}
-          <ResizeHandle className="cp-detail__splitter" label={t.session.detail.resizeSplit} onMove={dragSplit} onEnd={() => writePreference('splitShare', splitDrag.current)} onReset={() => { writePreference('splitShare', null); splitDrag.current = null; setShare(null); }} />
+          {panelView === 'flow' ? <RunFlowView sessionId={session.id} /> : panelView === 'pages' ? <PagesView session={session} pages={pages} /> : <BrowserView session={session} />}
+          <ResizeHandle className="cp-detail__splitter" label={t.session.detail.resizeSplit} onMove={splitter.onMove} onEnd={splitter.onEnd} onReset={splitter.onReset} />
         </div>
-      ) : panelView === 'browser' ? <BrowserView session={session} />
+      ) : panelView === 'flow' && team ? <RunFlowView sessionId={session.id} />
+        : panelView === 'browser' ? <BrowserView session={session} />
         : panelView === 'pages' ? <PagesView session={session} pages={pages} />
         : panelView === 'files' ? <FilesView session={session} />
         : panelView === 'changes' ? <ChangesView cwd={session.cwd} changes={changes} onBack={back} onRefresh={() => send({ t: 'changes', sessionId: session.id })} />

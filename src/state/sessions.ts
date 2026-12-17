@@ -90,7 +90,7 @@ export interface Toast { id: number; kind: 'info' | 'error'; text: string }
 export interface NewSessionDraft { command?: string; person?: string; resumeIn?: string; folder?: string }
 
 /** What the session panel shows under its header: the conversation, what the session changed, its browser, or one of the views of Claude Code. */
-export type PanelView = 'thread' | 'changes' | 'browser' | 'files' | 'pages' | InspectView;
+export type PanelView = 'thread' | 'changes' | 'browser' | 'files' | 'pages' | 'flow' | InspectView;
 /** The views a window keeps when another one takes the focus; the others go back to its conversation. */
 export type KeptView = 'files' | 'browser' | 'pages';
 const isKept = (view: PanelView): view is KeptView => view === 'files' || view === 'browser' || view === 'pages';
@@ -1037,7 +1037,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   showPanel: (view) => {
     const s = get();
     set({ panelView: view });
-    if (s.selectedId && view !== 'thread' && view !== 'changes' && view !== 'browser' && view !== 'files' && view !== 'pages') s.send({ t: 'inspect', sessionId: s.selectedId, view });
+    if (s.selectedId && view !== 'thread' && view !== 'changes' && view !== 'browser' && view !== 'files' && view !== 'pages' && view !== 'flow') s.send({ t: 'inspect', sessionId: s.selectedId, view });
   },
 
   openSecrets: (sessionId, name = '') => set({ secretsOpen: sessionId ? { sessionId, name } : null }),
