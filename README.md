@@ -15,7 +15,7 @@ A pixel-art office to run several Claude Code sessions at once.
 
 Each session is a character at a desk. They type while they work, raise a hand when they need you, and smile when they're done. Click one to open its thread and answer without switching windows. No more juggling six terminals to find out who is waiting on what.
 
-It also runs sessions on its own: on a schedule or a webhook, they work in a server room as little robots. And any session can build you a **mod**, a small window with the numbers you care about, to keep open or pin on a dashboard.
+It also runs sessions on its own: on a schedule or a webhook, they work in a server room as little robots. A **pipeline** chains several agents on one task, each starting when the previous one is done or when you give the go. And any session can build you a **mod**, a small window with the numbers you care about, to keep open or pin on a dashboard.
 
 Open Space runs the `claude` installed on your machine, so your skills, plugins, `CLAUDE.md` and settings apply just as they do in your terminal.
 
@@ -27,17 +27,21 @@ Open Space runs the `claude` installed on your machine, so your skills, plugins,
 - **Get past the 5-hour limit without thinking about it.** A session stopped by the usage limit pauses and picks up again on its own when the limit resets, with what you sent it meanwhile. "Resume now" if you'd rather not wait.
 - **Open up to six conversations** side by side. Tab slides them aside to see the room, Tab brings them back.
 - **Focus mode** (Cmd+. on Mac, Ctrl+. on Windows) swaps the room for the list of your sessions, grouped by what they need. The list folds down to faces when you want more room.
+- **Sort your sessions your way**: by state, by project or in your own sections, with a tag on each one (set by you, by the session itself, or automatically from its first message).
 - **Search everything** with Cmd+K on Mac or Ctrl+K on Windows: sessions, messages, commands and settings.
 - **A terminal in the session's window**: with **Settings > General > Terminal** on "In Open Space", Ctrl+Alt+T (Cmd+Alt+T on Mac) opens shell tabs at the bottom, in the session's folder. A Run button on Claude's shell code blocks pastes the command there. See [Sessions](docs/guide/sessions.md).
 - **Get notified** by a sound and a native macOS or Windows app notification when a session is done or waiting, even with the window closed.
-- **Continue on your phone** with Remote Control: one button, and the session shows up in claude.ai/code and the Claude app.
+- **Continue on your phone**: Open Space on your phone through Tailscale (Settings > Devices, a QR code to link it), or Remote Control for one session in claude.ai/code and the Claude app.
+- **Several accounts**: add your other Claude subscriptions, or a pay-as-you-go API key (Anthropic, DeepSeek, OpenRouter, Amazon Bedrock) with a monthly budget. Switch in two clicks at the top, per session, or automatically when an account hits its limit.
 - **Pop a window out**: a conversation, a mod or a browser leaves Open Space for a window of its own, kept above your other apps (even full screen) or not, and comes back in one click.
 
 ### Arrange it your way
 
 ![Free windows: three conversations placed by hand over the room, Lina's in front](docs/images/free-windows.png)
 
-Drag a window by its title bar to reorder the grid, or switch the top bar to free windows and put each one wherever you like. Windows snap to each other (hold Cmd on Mac or Ctrl on Windows to turn that off); drop one on a screen edge for half the screen, in a corner for a quarter, at the top for all of it. Back to the grid, everything tidies itself.
+Drag a window by its title bar: drop it in the grid to dock it, or leave it floating wherever you like. Windows snap to each other (hold Cmd on Mac or Ctrl on Windows to turn that off); drop one on a screen edge for half the screen, in a corner for a quarter, at the top for all of it.
+
+Pick a window style in **Settings > Appearance** (Catppuccin, Dracula, Tokyo Night, Nord…), or make your own from any of them with six colours.
 
 Alt (Option on Mac) + drag moves the room; Alt + scroll or pinch zooms it. Sizes and positions are kept between visits.
 
@@ -51,12 +55,13 @@ Alt (Option on Mac) + drag moves the room; Alt + scroll or pinch zooms it. Sizes
 - **Follow sub-agents**: their faces on the session's label, a tab for each one, then its report.
 - **See what changed**: `+X −Y` in the header, then each file with its diff.
 - **Watch the context**: a gauge fills up and the field offers to compact. `/context`, `/mcp` and `/usage` open as views in the page.
-- **See what Claude sends you**: pictures, diagrams, videos, Markdown and HTML pages show in the thread. A page published on claude.ai shows as a live preview.
+- **See what Claude sends you**: pictures, diagrams, videos, Markdown and HTML pages show in the thread. A page published on claude.ai opens live in the **Pages** tab, next to the conversation.
 - **Give a key without showing it.** When a session needs an API key, a box opens in the thread: you paste the value, the agent only gets its name. With `os-secret` it writes it to a `.env`, runs a command with it or sets it as a browser cookie, never reads it. A key can be kept for the session only (in memory, 12 h at most), for a project or for every session: the last two are encrypted by your system's keychain in the app's vault, and a session only gets them with your go.
 
 ![Lina asks for a Stripe test key: the box in her thread, where the value is pasted, and the agent only ever sees the name](docs/images/secret-box.png)
 
 - **Let sessions talk to each other** by first name ("ask Margot where things stand").
+- **Hand a task to Codex or Gemini**: "have Codex review it", and the session passes the work or a review to the other agent, on its own subscription (Settings > External agents).
 - **Send a session to the break room**: it lets go of its process and comes back with your next message. **Duplicate** one to try another direction while the original carries on.
 
 ## A branch per session
@@ -72,7 +77,7 @@ Several sessions in one project no longer step on each other. When another sessi
 
 ![The server room: robots in their pods around a floating orb, one per scheduled session](docs/images/servers-room.png)
 
-A **trigger** starts a session on its own: at a fixed time (a 5-field cron, in your local time) or when another program calls its webhook (a Jira ticket assigned to you, a button in a mod). It has a name, a project folder, a first message, and if you like an agent of your crew or a Claude Code role (`.claude/agents/<role>.md`), a model, a permission mode and Remote Control.
+A **trigger** starts a session, or a pipeline, on its own: at a fixed time (a 5-field cron, in your local time) or when another program calls its webhook (a Jira ticket assigned to you, a button in a mod). It has a name, a project folder, a first message, and if you like an agent of your crew or a Claude Code role (`.claude/agents/<role>.md`), a model, a permission mode and Remote Control.
 
 - **Real sessions.** A run is a normal Open Space session, so you answer, approve and resume it like the others. While it works, it stands as a robot in the server room; the portal in the office takes you there.
 - **Within limits you set**: the permission rules it gets without asking (read the code, edit files, npm scripts, commit, push, open a PR…), a ceiling in dollars and in minutes, and the keys it may use through `os-secret` without seeing them.
@@ -81,6 +86,15 @@ A **trigger** starts a session on its own: at a fixed time (a 5-field cron, in y
 - **From a session or another program**: the `open-space` MCP server lets a session create triggers, sessions, crew members and mods. Another program on your computer can use it too, once you turn on external access in the Automations panel.
 
 ![The Automations panel: three triggers, two on a schedule and one on a webhook, with their latest runs](docs/images/automations.png)
+
+## Pipelines
+
+A **pipeline** is a chef and up to 12 agents launched together on one task: a dev, a reviewer, a QA tester… Each one is a real session. On a canvas, you draw who waits for whom.
+
+- **Each agent starts at the right moment**: when the ones before it give their OK, after your go, or when a pull request is opened, green, approved or merged. A pause can stop the chain until you check.
+- **OK or KO**: each agent gives a verdict on its part. A KO sends the work back to the right agent with a note, or stops everything and tells you.
+- **One group conversation**: the agents talk to each other there, tag each other with @, and their questions, keys and reports come to you in one place. The Progress tab shows where each one stands.
+- Reusable agents (job, model, skills, face) live in a library. A pipeline can run several times at once, on the account of your choice, and a trigger or Telegram can launch it.
 
 ## Mods and dashboards
 
@@ -115,7 +129,7 @@ Pick a pet among 25: a cat, a dog (7 breeds), a fox, an owl, a dragon, a slime, 
 
 ![The six themes in turn: space shuttle, neon Tokyo, dungeon, beach bar, pirate ship and treehouse](docs/images/themes.gif)
 
-Seven themes under **Settings > Office**: a space shuttle, a neon Tokyo street, a dungeon, a beach bar, a pirate ship, a treehouse and a hacker cellar. Walls, floor, furniture, sky and lights all change, in the office and in the break room.
+Seven themes under **Settings > Appearance**: a space shuttle, a neon Tokyo street, a dungeon, a beach bar, a pirate ship, a treehouse and a hacker cellar. Walls, floor, furniture, sky and lights all change, in the office and in the break room.
 
 ![The sky over the office from dawn to night: clouds by day, then stars, the moon and the lamps on](docs/images/sky.gif)
 
