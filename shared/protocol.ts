@@ -919,6 +919,9 @@ export type ClientMessage =
   /** a linked device's notifications (server/push.ts): its browser's subscription (PushSubscription.toJSON()), or none any more */
   | { t: 'pushSubscribe'; subscription: { endpoint: string; keys: { p256dh: string; auth: string } } }
   | { t: 'pushUnsubscribe' }
+  /** the native app's token for Apple's push service (server/apns.ts); `sandbox`: a development build */
+  | { t: 'apnsRegister'; token: string; sandbox: boolean }
+  | { t: 'apnsUnregister' }
   /** changes some of the settings */
   | { t: 'preferences'; preferences: Partial<Preferences> }
   /** the end of the onboarding: who the user is, and their settings */

@@ -11,6 +11,7 @@ import { cut } from '../shared/activity.ts';
 import type { PushDetail, PushPayload } from '../shared/push.ts';
 import type { AttentionKind, SessionInfo } from '../shared/protocol.ts';
 import { st } from './i18n/index.ts';
+import { ApnsTokens, sendApns, type ApnsConfig, type ApnsRegistration, type ApnsTransport } from './apns.ts';
 import { isJson } from './json.ts';
 
 /** A device's subscription as kept: the push service's address, the phone's public key and its auth secret (base64url). */
@@ -227,6 +228,18 @@ interface PushSenderDeps {
   log: (message: string) => void;
   now?: () => number;
   fetcher?: Fetcher;
+  /** the native app's notifications (server/apns.ts): absent, or a null config, and none goes to Apple */
+  apns?: ApnsDeps;
+}
+
+export interface ApnsTarget { deviceId: string; registration: ApnsRegistration }
+
+interface ApnsDeps {
+  config: () => ApnsConfig | null;
+  targets: () => ApnsTarget[];
+  /** Apple no longer knows this token: it goes, unless the device registered anew meanwhile */
+  drop: (deviceId: string, token: string) => void;
+  transport: ApnsTransport;
 }
 
 /**
@@ -242,8 +255,14 @@ export class PushSender {
     this.deps = deps;
   }
 
+  private readonly apnsTokens = new ApnsTokens();
+
+  private apnsTargets(): ApnsTarget[] {
+    return this.deps.apns?.config() ? this.deps.apns.targets() : [];
+  }
+
   attention(kind: AttentionKind, session: SessionInfo) {
-    if (!this.deps.targets().length) return;
+    if (!this.deps.targets().length && !this.apnsTargets().length) return;
     clearTimeout(this.waiting.get(session.id));
     const timer = setTimeout(() => {
       this.waiting.delete(session.id);
@@ -258,11 +277,34 @@ export class PushSender {
     if (!session || ((kind === 'permission' || kind === 'question') && !session.permissions.length)) return;
     const now = (this.deps.now ?? Date.now)();
     const targets = this.deps.targets();
-    const to = new Set(pushRecipients(targets.map((target) => target.deviceId), this.deps.pages(), now));
+    const apnsTargets = this.apnsTargets();
+    const to = new Set(pushRecipients([...targets, ...apnsTargets].map((target) => target.deviceId), this.deps.pages(), now));
     if (!to.size) return;
     const payload = pushPayload(session, kind, this.deps.detail());
+    await Promise.all([
+      this.sendWeb(targets.filter((target) => to.has(target.deviceId)), payload, kind, now),
+      this.sendApns(apnsTargets.filter((target) => to.has(target.deviceId)), payload, now),
+    ]);
+  }
+
+  private async sendApns(targets: ApnsTarget[], payload: PushPayload, now: number) {
+    const apns = this.deps.apns;
+    const config = apns?.config();
+    if (!apns || !config || !targets.length) return;
+    const jwt = this.apnsTokens.token(config, now);
+    await Promise.all(targets.map(async ({ deviceId, registration }) => {
+      const outcome = await sendApns(registration, payload, config, jwt, now, apns.transport);
+      if (outcome.kind === 'gone') {
+        apns.drop(deviceId, registration.token);
+        this.deps.log(`push: Apple no longer knows a device's token (${outcome.status}${outcome.reason ? ` ${outcome.reason}` : ''}), dropped`);
+      } else if (outcome.kind !== 'sent') this.deps.log(`push to Apple ${outcome.kind}${outcome.status ? ` (${outcome.status}${outcome.reason ? ` ${outcome.reason}` : ''})` : ''}`);
+    }));
+  }
+
+  private async sendWeb(targets: PushTarget[], payload: PushPayload, kind: AttentionKind, now: number) {
+    if (!targets.length) return;
     const keys = this.deps.keys();
-    await Promise.all(targets.filter((target) => to.has(target.deviceId)).map(async ({ deviceId, subscription }) => {
+    await Promise.all(targets.map(async ({ deviceId, subscription }) => {
       const outcome = await sendPush(subscription, payload, keys, { urgent: kind === 'permission' || kind === 'question', now }, this.deps.fetcher);
       // the host only: the rest of the address is the phone's own
       const host = pushEndpoint(subscription.endpoint)?.host ?? '?';
