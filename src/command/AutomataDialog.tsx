@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { automatonPersonId, roleLabel, type AutomatonRun } from '../../shared/automata.ts';
 import { ACCOUNTS_BROWSERS, EFFORTS, PERMISSION_MODES, type PermissionMode } from '../../shared/protocol.ts';
-import { ALL_PLUGINS, ALLOW_PRESETS, DEFAULT_TRIGGER, hookUrl, inputOf, lastRuns, MAX_RUN_COST, MAX_RUN_MINUTES, parseTriggerInput, type AllowPreset, type Trigger, type TriggerInput, type TriggerRestrict } from '../../shared/triggers.ts';
+import { ALL_PLUGINS, ALLOW_PRESETS, DEFAULT_TRIGGER, hookUrl, inputOf, lastRuns, MAX_RUN_COST, MAX_RUN_MINUTES, parseTriggerInput, type AllowPreset, type Trigger, type TriggerAuthor, type TriggerInput, type TriggerRestrict } from '../../shared/triggers.ts';
 import { locale, t } from '../i18n/index.ts';
 import { capitalized, formatAgo, formatClock, formatDuration, homeRelative } from '../lib/format.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
@@ -12,12 +12,12 @@ import { modeLabel, models } from '../state/labels.ts';
 import { isWorking } from '../state/queue.ts';
 import { canNow, useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
-import { folderChoices, nextStart, runStatus, runsOf, scheduleOf, type RunStatus } from '../state/triggers.ts';
+import { folderChoices, nextStart, runStatus, runsOf, scheduleOf, versionChanges, type RunStatus } from '../state/triggers.ts';
 import { Copyable } from './Copyable.tsx';
 import { Feed } from './Feed.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
 import {
-  AutomatonIcon, BrandIcon, ChevronDownIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PauseIcon, PhoneIcon, PlanIcon, PlayIcon, SkillOffIcon,
+  AutomatonIcon, BrandIcon, ChevronDownIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, OnceIcon, RestoreIcon, UndoIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PauseIcon, PhoneIcon, PlanIcon, PlayIcon, SkillOffIcon,
   ItsMeIcon, PluginOffIcon, PlusIcon, PowerIcon, RefreshIcon, RemoveIcon, RulesIcon, ServerOffIcon, SparklesIcon, StopIcon, TagIcon, PipelineIcon, TimerIcon, TuneIcon, WebhookIcon, WorkflowIcon,
 } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
@@ -68,6 +68,8 @@ function Automata({ page: asPage = false }: { page?: boolean }) {
   const last = useMemo(() => lastRuns(state.runs), [state.runs]);
   const shown = typeof page === 'string' ? undefined : page.trigger;
   const trigger = shown ? state.triggers.find((each) => each.id === shown) ?? null : null;
+  // a change from outside the page (a session, a restore) gives the trigger's page a fresh draft, never one the page saves
+  const changedAt = trigger ? state.history[trigger.id]?.[0]?.at ?? 0 : 0;
   // the groups folded in this browser
   const [folded, setFolded] = useState<Trigger['kind'][]>(() => readPreference<Trigger['kind'][]>('automataFolded', []));
   const fold = (kind: Trigger['kind']) => {
@@ -124,6 +126,7 @@ function Automata({ page: asPage = false }: { page?: boolean }) {
               );
             })}
           </nav>
+          <DeletedTriggers />
           <nav className="cp-prefs__menu cp-team__pet" aria-label={words.title}>
             {external && readsRuns && <button type="button" aria-current={page === 'runs' ? 'page' : undefined} onClick={() => setPage('runs')}><AutomatonIcon /><span>{words.tabs.runs}</span></button>}
             {/* they live in the settings, with the webhooks' address and the external runs' folder */}
@@ -133,7 +136,7 @@ function Automata({ page: asPage = false }: { page?: boolean }) {
         <div className="cp-prefs__main">
           {page === 'runs' ? <RunsPage close={close} />
             : !manages && !trigger ? <p className="cp-prefs__empty">{words.triggers.none}</p>
-            : <TriggerPage key={trigger?.id ?? 'new'} trigger={trigger} close={close} />}
+            : <TriggerPage key={`${trigger?.id ?? 'new'}:${changedAt}`} trigger={trigger} close={close} />}
         </div>
       </div>
   );
@@ -143,7 +146,7 @@ function Automata({ page: asPage = false }: { page?: boolean }) {
         <TriggerBoard shown={page === 'board' ? undefined : shown} runsShown={page === 'runs'} external={external && readsRuns} onPick={(id) => setPage({ trigger: id })} onRuns={() => setPage('runs')} />
         {page !== 'board' && (
           <aside className="cp-automata-page__side">
-            {page === 'runs' ? <RunsPage close={close} /> : <TriggerPage key={`${trigger?.id ?? 'new'}:${trigger?.enabled}`} trigger={trigger} close={close} />}
+            {page === 'runs' ? <RunsPage close={close} /> : <TriggerPage key={`${trigger?.id ?? 'new'}:${trigger?.enabled}:${changedAt}`} trigger={trigger} close={close} />}
           </aside>
         )}
       </section>
@@ -310,6 +313,9 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
                 <Switch checked={draft.catchUp} label={fields.catchUp} onChange={(catchUp) => change({ catchUp })} />
               </Row>
             )}
+            <Row id="trigger-once" icon={<OnceIcon />} title={fields.once} hint={fields.onceHint}>
+              <Switch checked={draft.once} label={fields.once} onChange={(once) => change({ once })} />
+            </Row>
             {!draft.team && <SpawnedRow value={draft.spawned} onChange={(spawned) => change({ spawned })} />}
             {/* its address comes with its key, made by the server once the trigger is saved as a webhook */}
             {draft.kind === 'webhook' && trigger?.kind !== 'webhook' && (
@@ -496,6 +502,7 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
             <p className="cp-trigger__note">{words.busyRule(draft.kind === 'webhook')}</p>
           </section>
         )}
+        {trigger && manages && <TriggerHistory trigger={trigger} />}
       </div>
     </>
   );
@@ -605,6 +612,7 @@ function TriggerBoard({ shown, runsShown, external, onPick, onRuns }: { shown: s
           })}
         </div>
       )}
+      <DeletedTriggers />
     </div>
   );
 }
@@ -612,6 +620,80 @@ function TriggerBoard({ shown, runsShown, external, onPick, onRuns }: { shown: s
 /** A run's state as a coloured dot, its name in its title. */
 function RunDot({ status }: { status: RunStatus }) {
   return <span className="cp-automata__dot" data-outcome={status} title={t.automata.triggers.outcome[status]} />;
+}
+
+/** Who changed or deleted a trigger, as the page names them. */
+function authorName(by: TriggerAuthor): string {
+  const authors = t.automata.triggers.authors;
+  return by.kind === 'session' || by.kind === 'messenger' ? authors[by.kind](by.name) : authors[by.kind];
+}
+
+/** The versions of a trigger replaced from outside the page, newest first, each put back in one click. */
+function TriggerHistory({ trigger }: { trigger: Trigger }) {
+  const versions = useSessions((s) => s.triggers.history[trigger.id]);
+  const restoreTrigger = useSessions((s) => s.restoreTrigger);
+  const now = useNow(30_000);
+  const words = t.automata.triggers.history;
+  const names = t.automata.triggers.fieldNames;
+  if (!versions?.length) return null;
+  const current = inputOf(trigger);
+  return (
+    <section className="cp-prefs__group cp-trigger__history" aria-label={words.title}>
+      <h4 className="cp-prefs__group-title">{words.title}</h4>
+      <ul className="cp-prefs__card cp-trigger__runs cp-trigger__versions">
+        {versions.map((version) => {
+          const changes = versionChanges(version.input, current);
+          return (
+            <li key={version.at}>
+              <span className="cp-trigger__run-text">
+                <span className="cp-trigger__outcome">{words.replacedBy(authorName(version.by), formatAgo(now - version.at))}</span>
+                {changes.length > 0 && <span className="cp-trigger__run-meta">{words.changed(changes.map((field) => names[field]).join(', '))}</span>}
+                {changes.includes('prompt') && (
+                  <details className="cp-trigger__previous">
+                    <summary>{words.previousPrompt}</summary>
+                    <p>{version.input.prompt}</p>
+                  </details>
+                )}
+              </span>
+              <button type="button" className="cp-button" data-size="small" title={words.restoreHint} disabled={changes.length === 0} onClick={() => restoreTrigger(trigger.id, version.at)}>
+                <UndoIcon />{words.restore}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="cp-trigger__note">{words.hint}</p>
+    </section>
+  );
+}
+
+/** The triggers deleted lately, newest first, each put back in one click (same id, same webhook address). */
+function DeletedTriggers() {
+  const deleted = useSessions((s) => s.triggers.deleted);
+  const restoreTrigger = useSessions((s) => s.restoreTrigger);
+  const manages = useCan('saveTrigger');
+  const now = useNow(30_000);
+  const words = t.automata.triggers.deleted;
+  if (!manages || !deleted.length) return null;
+  return (
+    <section className="cp-automata__deleted" aria-label={words.title}>
+      <h3>{words.title}</h3>
+      <ul>
+        {deleted.map(({ at, by, trigger }) => (
+          <li key={`${trigger.id}:${at}`}>
+            <KindIcon trigger={trigger} />
+            <span className="cp-automata__deleted-text">
+              <span>{trigger.name}</span>
+              <small title={words.by(authorName(by), formatAgo(now - at))}>{words.by(authorName(by), formatAgo(now - at))}</small>
+            </span>
+            <button type="button" className="cp-icon-button" aria-label={`${words.restore} ${trigger.name}`} title={words.restoreHint(trigger.name)} onClick={() => restoreTrigger(trigger.id, at)}>
+              <RestoreIcon />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 /** A run's role, as people read it. */
