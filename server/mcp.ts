@@ -25,7 +25,7 @@ import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-gr
 import { DASHBOARD_COLUMNS, DASHBOARD_ROW, MAX_DASHBOARD_NAME, MAX_DASHBOARDS, type Dashboard } from '../shared/dashboards.ts';
 import { addSection, MAX_SECTIONS, NO_SECTIONS, placementOf, placeRun, placeSession, runKey, sectionName, type ListSections } from '../shared/list-sections.ts';
 import { DEFAULT_SPAWNED, KEEP_SIGNED_IN, MCP_SERVER_NAME, parseRunTune, SPAWNED_POLICIES, SWITCH_BROWSER, type RunTune, type SpawnedPolicy, type Trigger, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
-import { KO_POLICIES, LEAD, newMemberId, type LaunchChoice, type Team, type TeamError, type TeamRun } from '../shared/teams.ts';
+import { asksUser, FINISHES, KO_POLICIES, LATE_ACTIONS, LEAD, PULL_REQUEST_EVENTS, WAIT_KINDS, newMemberId, type LaunchChoice, type Team, type TeamError, type TeamRun } from '../shared/teams.ts';
 import { type Agent, type LibraryAgent, parseAgentFields } from '../shared/agents.ts';
 import { st } from './i18n/index.ts';
 import { MAX_PENDING } from '../shared/pending.ts';
@@ -214,7 +214,14 @@ const teamMemberFields: Json = {
   model: { type: 'string', description: 'Model alias or name (optional)' },
   effort: { type: 'string', enum: ['', ...EFFORTS] },
   after: { type: 'array', items: { type: 'string' }, description: 'First names of the agents they wait for; empty: starts at launch' },
-  afterYou: { type: 'boolean', description: 'Also waits for the user\'s go' },
+  afterYou: { type: 'boolean', description: 'Shortcut for wait {kind: "you"}: also waits for the user\'s go' },
+  wait: {
+    type: 'object', description: 'What it waits for once the agents in after are done, before it starts. kind "you": the user\'s go (a button); "pullRequest": an event of the pull requests an agent linked (link_pull_request), with event (opened, checksPassed, approved, merged; a merge counts for all), from (that agent\'s first name) and repo (optional: repository names or OWNER/REPO, separated by commas, to pick its pull requests in those, e.g. "web, api"); "delay": minutes; "lead": the lead\'s start_pipeline_agent. label: a short name shown on the canvas ("go MEP")',
+    properties: { kind: { type: 'string', enum: [...WAIT_KINDS] }, event: { type: 'string', enum: [...PULL_REQUEST_EVENTS] }, from: { type: 'string' }, all: { type: 'boolean', description: 'true: every pull request of that agent (in repo) must reach the event; default: the first one does' }, repo: { type: 'string' }, minutes: { type: 'number' }, label: { type: 'string' } }, required: ['kind'],
+  },
+  afterKo: { type: 'array', items: { type: 'string' }, description: 'First names of the agents whose KO verdict starts it (its KO output): it starts when one ends KO, or is sent back to work with the reason when it is done already (a QA linked back to its Dev)' },
+  finish: { type: 'string', enum: [...FINISHES], description: '"turn" (default): done when its turn ends; "verdict": done only once it called pipeline_verdict, so it can end turns to wait (a watched pull request, a background task) without its part being done' },
+  limit: { type: 'object', description: 'How long it may work: past minutes, action "notify" tells the lead and the user, "halt" stops the pipeline', properties: { minutes: { type: 'number' }, action: { type: 'string', enum: [...LATE_ACTIONS] } }, required: ['minutes'] },
   afterAny: { type: 'boolean', description: 'With several in after: starts once any one of them is done, instead of all' },
   onKo: { type: 'string', enum: [...KO_POLICIES], description: 'When its verdict is KO (pipeline_verdict): "halt" stops the pipeline and tells the user (default), "lead" holds those waiting for it until the lead decides, "continue" starts them anyway' },
   role: { type: 'string', description: 'Claude Code role (.claude/agents/<role>.md) its session uses as --agent, as a trigger\'s (optional)' },
@@ -400,7 +407,7 @@ export const TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: { model: { type: 'string', enum: [...MESSENGER_MODELS] } }, required: ['model'] },
     annotations: write,
   },
-  { name: 'list_pipelines', description: 'Lists the Open Space pipelines: a lead and agents prepared ahead, launched together on one task. Each agent starts at launch, or after the agents it waits for (and the user\'s go when afterYou).', inputSchema: { type: 'object', properties: {} }, annotations: read },
+  { name: 'list_pipelines', description: 'Lists the Open Space pipelines: a lead and agents prepared ahead, launched together on one task. Each agent starts at launch, after the agents it waits for (all or any), on a KO of another (afterKo), and after its wait (the user\'s go, a pull request event, a delay, the lead).', inputSchema: { type: 'object', properties: {} }, annotations: read },
   { name: 'create_pipeline', description: 'Creates an Open Space pipeline: a lead who answers the user and agents, each a session of its own, that start at launch or once the agents they wait for are done. Give each agent a short part; a skill or slash command when one fits. The user launches it from Open Space (or launch_pipeline).', inputSchema: { type: 'object', properties: teamFields, required: ['name', 'lead', 'members'] }, annotations: write },
   { name: 'update_pipeline', description: 'Changes a pipeline; only the fields given change (members given replace them all).', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...teamFields }, required: ['id'] }, annotations: write },
   {
@@ -469,7 +476,7 @@ function teamFromTool(args: Json, folder: string, base?: Team): Json {
   };
   return {
     ...(base ?? {}), ...args, cwd: asString(args.cwd) || base?.cwd || folder,
-    members: given ? members.map((member) => ({ ...member, after: asArray(member.after).map(idOf) })) : members,
+    members: given ? members.map((member) => ({ ...member, after: asArray(member.after).map(idOf), ...(member.afterKo !== undefined ? { afterKo: asArray(member.afterKo).map(idOf) } : {}), ...(isJson(member.wait) && member.wait.kind === 'pullRequest' ? { wait: { ...member.wait, from: member.wait.from ? idOf(member.wait.from) : '' } } : {}) })) : members,
   };
 }
 
@@ -481,7 +488,7 @@ function shownTeam(team: Team, runs: TeamRun[]) {
   const last = runs.find((run) => run.teamId === team.id);
   return {
     id: team.id, name: team.name, note: team.note, cwd: team.cwd, permissionMode: team.permissionMode, account: team.account ?? '', spawned: team.spawned ?? DEFAULT_SPAWNED, lead: team.lead,
-    members: team.members.map(({ id: _id, after, ...member }) => ({ ...member, after: after.map(nameOf) })),
+    members: team.members.map(({ id: _id, after, afterKo, wait, ...member }) => ({ ...member, after: after.map(nameOf), ...(afterKo ? { afterKo: afterKo.map(nameOf) } : {}), ...(wait ? { wait: wait.kind === 'pullRequest' ? { ...wait, from: nameOf(wait.from) } : wait } : {}) })),
     lastRun: last ? { at: new Date(last.at).toISOString(), task: last.task.slice(0, 200), ended: !!last.ended } : null,
   };
 }
@@ -714,7 +721,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
         const open = members.filter((each) => each.state !== 'closed');
         const placed = current.placed[runKey(run.id)] ?? members.map((each) => current.placed[each.id]).find(Boolean);
         if (!inSection(placed) || (run.ended ? !section : !open.length)) continue;
-        const state = run.ended ? 'ended' : run.halted ? 'halted' : open.some((each) => each.state === 'perm') || run.members.some((member) => member.step === 'ready' || member.step === 'blocked') ? 'perm' : open.some((each) => each.state === 'work' || each.state === 'starting') ? 'work' : 'wait';
+        const state = run.ended ? 'ended' : run.halted ? 'halted' : open.some((each) => each.state === 'perm') || run.members.some((member) => asksUser(run, member) || member.step === 'blocked') ? 'perm' : open.some((each) => each.state === 'work' || each.state === 'starting') ? 'work' : 'wait';
         entries.push({ id: run.id, kind: 'run', name: run.teamName, state, task: run.task.slice(0, 300), sessions: members.map((each) => ({ id: each.id, name: each.name, state: each.state })) });
       }
       for (const each of all) {
