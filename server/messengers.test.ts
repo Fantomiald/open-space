@@ -336,6 +336,40 @@ describe('the agent changing its model', () => {
   });
 });
 
+describe('the words its agent passes on', () => {
+  it('reach a session unchanged when they are the user\'s own, marked as relayed otherwise when the bot asks for it', async () => {
+    const fake = fakeTelegram();
+    const relayed: string[] = [];
+    let messengers: Messengers;
+    messengers = new Messengers({
+      file: path.join(base, 'messengers-relay.json'), api: fake.api,
+      sessions: () => [], events: () => [], lastWords: () => '', triggers: () => [],
+      answer: () => {}, reply: () => {}, send: () => {}, interrupt: () => {}, remote: () => {}, fire: async () => { throw new Error('unused'); },
+      startSession: async () => { throw new Error('unused'); }, folders: () => [], saveUpload: (name) => name, attachment: () => null,
+      agent: async (bot) => {
+        relayed.push(messengers.relay(bot.id, 'go  push EX-12'), messengers.relay(bot.id, 'ok. go push EX-12'));
+        return { text: 'ok', conversation: null };
+      },
+      giveSecrets: () => [], onChange: () => {}, log: () => {},
+    });
+    try {
+      messengers.save(undefined, { name: 'Phone', token: TOKEN, allSessions: false, markRelayed: true, model: '' });
+      const id = messengers.list()[0]!.id;
+      assert.match(messengers.relay(id, 'go push'), /\[Relay/, 'nothing heard yet');
+      fake.message(`/start ${messengers.list()[0]!.linkCode}`);
+      await until(() => messengers.list()[0]!.linked);
+      fake.message('Parfait, go push EX-12');
+      await until(() => relayed.length === 2);
+      assert.equal(relayed[0], 'go  push EX-12');
+      assert.match(relayed[1]!, /^ok\. go push EX-12\n\n\[Relay/);
+      messengers.save(id, { name: 'Phone', allSessions: false, markRelayed: false, model: '' });
+      assert.equal(messengers.relay(id, 'ok. go push EX-12'), 'ok. go push EX-12', 'off by default, as it was');
+    } finally {
+      messengers.stop();
+    }
+  });
+});
+
 describe('keys given by replying to the bot', () => {
   const WHY = 'to deploy the preview';
   const VALUE = 'made-up-value-7f3a';

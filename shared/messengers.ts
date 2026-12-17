@@ -21,6 +21,8 @@ export interface Messenger {
   linkCode: string | null;
   /** it hears of every session, not only the runs of the triggers that name it */
   allSessions: boolean;
+  /** what its agent passes on that is not a copy of the user's words reaches a session marked as relayed */
+  markRelayed: boolean;
   /** the model of the agent answering plain words ('' : Haiku) */
   model: string;
   /** why it cannot reach Telegram now: its token refused, another program reading the same bot, or no network */
@@ -28,7 +30,7 @@ export interface Messenger {
 }
 
 /** What the user gives to add a bot, or to change one (the token only when adding or replacing it). */
-export interface MessengerInput { name: string; token?: string; allSessions: boolean; model: string }
+export interface MessengerInput { name: string; token?: string; allSessions: boolean; markRelayed?: boolean; model: string }
 
 export type MessengerProblem = 'token' | 'elsewhere' | 'network';
 
@@ -59,7 +61,7 @@ export function parseMessengerInput(raw: unknown, adding: boolean): { input: Mes
   if ((adding || token) && !TELEGRAM_TOKEN.test(token ?? '')) return { error: 'token' };
   const model = typeof raw.model === 'string' ? raw.model.trim() : '';
   if (!MODEL_NAME.test(model)) return { error: 'model' };
-  return { input: { name, ...(token ? { token } : {}), allSessions: raw.allSessions === true, model } };
+  return { input: { name, ...(token ? { token } : {}), allSessions: raw.allSessions === true, markRelayed: raw.markRelayed === true, model } };
 }
 
 /** The bots a trigger names, as given: known ids only, without doubles. */

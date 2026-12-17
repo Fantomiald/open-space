@@ -82,17 +82,13 @@ export const showcase = {
     reopen: 'Voir les nouveautés',
     tour: 'Revoir la visite',
     releases: {
-      '1.49': {
-        title: 'Chaque agent sur son compte',
+      '1.50': {
+        title: 'Tes mots, tels que tu les as écrits',
         items: {
-          api: { title: 'Comptes sur clé API', text: 'Ajoute un compte Anthropic, DeepSeek, OpenRouter ou Bedrock avec sa clé et un budget du mois: ses sessions s’arrêtent quand il est atteint.' },
-          pick: { title: 'Un compte par agent', text: 'Une session, un agent de pipeline ou un automate tourne sur le compte choisi dans le menu à l’initiale.' },
-          members: { title: 'Des agents réglés comme des automates', text: 'Un rôle, un dossier et des règles par agent, et un agent peut renvoyer son travail à un autre avec une note.' },
-          go: { title: 'Ton go depuis Telegram', text: 'Quand un agent attend ton go, Telegram t’envoie Go et Non, avec tes mots en plus si tu réponds.' },
-          external: { title: 'Agents externes', text: 'Codex et Gemini peuvent travailler en session, réglés dans leur section.' },
+          relayed: { title: 'Marquer ce que Telegram reformule', text: 'Un interrupteur par bot: ce que son agent transmet à une session sans recopier tes mots arrive marqué « relayé ».' },
         },
       },
     },
-    actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', settings: 'Ouvrir le réglage', tour: 'Faire la visite', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un téléphone', shortcuts: 'Ouvrir les raccourcis', look: 'Choisir un thème', pipelines: 'Ouvrir les pipelines', external: 'Régler les agents externes' },
+    actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', settings: 'Ouvrir le réglage', tour: 'Faire la visite', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un téléphone', shortcuts: 'Ouvrir les raccourcis', look: 'Choisir un thème', pipelines: 'Ouvrir les pipelines', external: 'Régler les agents externes', connections: 'Ouvrir les connexions' },
   },
 };

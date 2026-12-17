@@ -444,6 +444,7 @@ export const en: ServerDictionary = {
     done: (name: string, said: string) => `${name} is done.${said ? `\n\n${said}` : ''}`,
     failed: (name: string) => `${name} stopped on an error. Have a look in Open Space.`,
     linked: (name: string) => `Linked: ${name} will tell you here. Write to me in plain words, or /help for the commands.`,
+    relayed: '[Relayed by the messenger agent: not the user\'s own words]',
     passed: (name: string) => `Sent to ${name}.`,
     sessionGone: 'This session no longer exists.',
     filesSent: (files: readonly string[]) => `Files sent (in Open Space): ${files.join(', ')}`,

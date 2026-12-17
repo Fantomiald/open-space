@@ -1,5 +1,9 @@
 # Versions
 
+## 1.50.0
+
+- Telegram: un réglage par bot, « Marquer ce qu’il reformule », dans Réglages > Connexions (coupé par défaut). Activé, ce que l'agent de messagerie transmet à une session (`send_message`, `create_session`) sans recopier les mots exacts de ton dernier message arrive suivi de « [Relayé par l'agent de messagerie : …] ».
+
 ## 1.49.1
 
 - Vrais logos des fournisseurs (Anthropic, DeepSeek, OpenRouter, Claude, Gemini) dans l'ajout de compte et sur les comptes à clé API.

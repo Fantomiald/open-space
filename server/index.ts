@@ -913,6 +913,7 @@ const mcpApi: OpenSpaceApi = {
   callerFolder: (caller) => ('session' in caller ? sessions.folderOf(caller.session) ?? null : null),
   sessions: () => sessions.list(),
   lastWords: (sessionId) => sessions.lastSaid(sessionId),
+  relay: (botId, words) => messengers.relay(botId, words),
   send: (sessionId, text, caller) => {
     if ('messenger' in caller) messengers.awaitReply(caller.messenger, sessionId);
     sessions.send(sessionId, text);

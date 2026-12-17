@@ -44,6 +44,7 @@ interface Stored {
   username: string | null;
   linkCode: string | null;
   allSessions: boolean;
+  markRelayed?: boolean;
   model: string;
   /** the agent's conversation, resumed from one message to the next */
   conversation: string | null;
@@ -171,6 +172,8 @@ export class Messengers {
   private ticking = false;
   /** the plain words of each bot, answered one after the other (they resume the same conversation) */
   private readonly asking = new Map<string, Promise<unknown>>();
+  /** the user's last plain words to each bot: what its agent passes on unchanged reaches a session as theirs */
+  private readonly heard = new Map<string, string>();
 
   constructor(deps: MessengersDeps) {
     this.deps = deps;
@@ -186,7 +189,7 @@ export class Messengers {
   list(): Messenger[] {
     return this.bots.map((bot) => ({
       id: bot.id, kind: bot.kind, name: bot.name, username: bot.username, linked: bot.chatId !== null,
-      linkCode: bot.chatId === null ? bot.linkCode : null, allSessions: bot.allSessions, model: bot.model, problem: this.problems.get(bot.id) ?? null,
+      linkCode: bot.chatId === null ? bot.linkCode : null, allSessions: bot.allSessions, markRelayed: bot.markRelayed === true, model: bot.model, problem: this.problems.get(bot.id) ?? null,
     }));
   }
 
@@ -218,7 +221,7 @@ export class Messengers {
       id: before?.id ?? randomBytes(8).toString('hex'), kind: 'telegram', name: input.name, token: input.token ?? before!.token,
       // a new token is another bot: its chat is linked again
       chatId: tokenChanged ? null : before?.chatId ?? null, username: tokenChanged ? null : before?.username ?? null,
-      linkCode: tokenChanged || !before ? linkCode() : before.linkCode, allSessions: input.allSessions, model: input.model,
+      linkCode: tokenChanged || !before ? linkCode() : before.linkCode, allSessions: input.allSessions, markRelayed: input.markRelayed === true, model: input.model,
       conversation: tokenChanged ? null : before?.conversation ?? null,
       ...(!tokenChanged && before?.keyRequests ? { keyRequests: before.keyRequests } : {}),
     };
@@ -433,6 +436,14 @@ export class Messengers {
     this.asking.set(bot.id, turn.catch((error: unknown) => this.deps.log('messengers: cannot answer plain words', error)));
   }
 
+  relay(botId: string, words: string): string {
+    const flat = (value: string) => value.replace(/\s+/g, ' ').trim().toLowerCase();
+    const said = flat(words);
+    const heard = flat(this.heard.get(botId) ?? '');
+    const marked = this.bots.find((bot) => bot.id === botId)?.markRelayed === true;
+    return !marked || (said && heard.includes(said)) ? words : `${words}\n\n${st.messengers.relayed}`;
+  }
+
   awaitReply(botId: string, sessionId: string) {
     const key = `${botId}|${sessionId}`;
     if (this.forced.get(key) === 'unfollow') return;
@@ -449,6 +460,7 @@ export class Messengers {
       const now = this.deps.now?.() ?? Date.now();
       if (bot.conversation && now - (bot.lastAsked ?? now) > IDLE_RESET_MS) bot.conversation = null;
       bot.lastAsked = now;
+      this.heard.set(bot.id, text);
       this.write();
       const words = files.length ? `${text}\n\n${st.messengers.filesSent(files)}` : text;
       const asked = `${this.context(now, quote)}\n\n${words}`;
