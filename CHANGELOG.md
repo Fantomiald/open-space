@@ -1,5 +1,11 @@
 # Versions
 
+## 1.53.2
+
+- Automates et pipelines: quand les 12 places de sessions sont prises, un run ou un agent de pipeline attend son tour au lieu d'échouer (jusqu'à 2 h, réglable avec `OFFICE_SEAT_WAIT_MINUTES`). Le panneau Automates et la conversation du pipeline disent qui attend une place. Merci à Guillaume (#105).
+- Sessions lancées par un automate ou un pipeline (`create_session`): nouvelle option « Sessions lancées », Fermer à la fin, Masquer ou Garder. Fermer met la session au repos une fois son travail fini et libère sa place. C'est le choix par défaut des nouveaux automates et pipelines, ceux d'avant gardent leurs sessions. Merci à Guillaume (#106).
+- Quota: sur un plan sans fenêtre de 5 heures (Max Ultra), l'en-tête et les comptes montrent la semaine au lieu de rester sur les 5 heures du plan d'avant. Merci à Guillaume (#100).
+
 ## 1.53.1
 
 - Canvas des pipelines: un retour sur KO vers un agent en amont n'est plus un fil qui traverse le canvas. Une pastille « si KO, Dev » en haut de la carte, comme « si KO, chef », le remplace.
