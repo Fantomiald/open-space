@@ -234,6 +234,9 @@ interface PushSenderDeps {
 
 export interface ApnsTarget { deviceId: string; registration: ApnsRegistration }
 
+/** What the native app is told of: what waits for an answer, or broke. The end of a turn shows in its list and its Live Activity, not as a notification. */
+const APNS_KINDS: ReadonlySet<AttentionKind> = new Set(['permission', 'question', 'error']);
+
 interface ApnsDeps {
   config: () => ApnsConfig | null;
   targets: () => ApnsTarget[];
@@ -283,7 +286,7 @@ export class PushSender {
     const payload = pushPayload(session, kind, this.deps.detail());
     await Promise.all([
       this.sendWeb(targets.filter((target) => to.has(target.deviceId)), payload, kind, now),
-      this.sendApns(apnsTargets.filter((target) => to.has(target.deviceId)), payload, now),
+      this.sendApns(APNS_KINDS.has(kind) ? apnsTargets.filter((target) => to.has(target.deviceId)) : [], payload, now),
     ]);
   }
 

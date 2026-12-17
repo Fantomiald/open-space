@@ -145,6 +145,14 @@ describe('the notifier to the native app', () => {
     assert.equal(inFront.calls(), 0);
   });
 
+  it('tells the native app nothing of a finished turn', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { push, calls } = notifier(config);
+    push.attention('finished', { ...session, state: 'wait', permissions: [] } as SessionInfo);
+    t.mock.timers.tick(PUSH_DEBOUNCE_MS);
+    assert.equal(calls(), 0);
+  });
+
   it('sends to the registered phone and drops a token Apple no longer knows', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const { push, calls, dropped, sent } = notifier(config);
