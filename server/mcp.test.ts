@@ -209,6 +209,16 @@ describe('the open-space MCP server', () => {
     assert.deepEqual(sessions.map((each) => [each.spawnedBy, each.afterwards]), [['run1', 'hide'], ['agent1', 'keep'], ['mine', 'keep'], [undefined, undefined]]);
   });
 
+  it('lets only the external program choose what becomes of the sessions a trigger or a pipeline starts', async () => {
+    const { api } = fakeApi();
+    const hiding = { name: 'Night', prompt: 'Go', kind: 'cron', cwd: '/work/app', spawned: 'hide' };
+    const refused = await tool(api, 'create_trigger', hiding);
+    assert.equal(refused.isError, true, 'a session would hide from the user what its runs start');
+    assert.match(refused.text, /Open Space/);
+    assert.equal((await tool(api, 'create_pipeline', { name: 'P', lead: { name: 'Nora' }, spawned: 'keep' })).isError, true);
+    assert.equal((await tool(api, 'create_trigger', hiding, EXTERNAL)).isError, false);
+  });
+
   it('lets a messenger\'s agent follow, write to and stop the sessions, send files, but never answer them; a session send files too', async () => {
     const { api, done } = fakeApi();
     const names = toolsFor(BOT).map((each) => each.name);
