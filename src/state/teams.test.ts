@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { agentCopy, DEFAULT_TEAM, LEAD, parseTeamInput, type TeamInput, type TeamMember, type TeamRun } from '../../shared/teams.ts';
-import { FLOW_START, flowSpots, lastSentence, NODE_SIZE, runViewport, spotsBounds, uprightSpots, linkAfter, memberSpan, outsideEndedRuns, placeMember, runState, withAgent, addAfter, insertBetween, withPause } from './teams.ts';
+import { FLOW_START, flowSpots, lastSentence, NODE_SIZE, runViewport, spotsBounds, uprightSpots, linkAfter, memberSpan, notHidden, outsideEndedRuns, placeMember, runState, withAgent, addAfter, insertBetween, withPause } from './teams.ts';
 import { blankAgent, copyOfAgent, freeAgentName, variedLook } from './agents.ts';
 import { AGENT_ID } from '../../shared/agents.ts';
 
@@ -84,6 +84,18 @@ test('a resting session of a run no longer kept leaves the list, a live one stay
   const team = { runId: 'gone', teamId: 't', name: 'Team', member: 'm1' };
   const sessions = [{ id: 'a', team, state: 'closed' as const }, { id: 'b', team, state: 'work' as const }];
   assert.deepEqual(outsideEndedRuns(sessions, []).map((session) => session.id), ['b']);
+});
+
+test('a session its automaton hides stays out of the list, unless it asks something or failed', () => {
+  const sessions = [
+    { id: 'shown', state: 'wait' as const },
+    { id: 'quiet', state: 'work' as const, hidden: true as const },
+    { id: 'resting', state: 'wait' as const, hidden: true as const },
+    { id: 'asks', state: 'perm' as const, hidden: true as const },
+    { id: 'failed', state: 'error' as const, hidden: true as const },
+  ];
+  assert.deepEqual(outsideEndedRuns(sessions, []).map((session) => session.id), ['shown', 'asks', 'failed']);
+  assert.deepEqual(sessions.filter(notHidden).map((session) => session.id), ['shown', 'asks', 'failed']);
 });
 
 test('moving one card keeps the lead, the launch and the other agents where they were', () => {

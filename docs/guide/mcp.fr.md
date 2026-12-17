@@ -37,7 +37,7 @@ La clé est gardée dans `mcp-key` sous `OFFICE_DIR`.
 | `create_trigger` | Tous | Crée un déclencheur cron ou webhook. `name`, `prompt` et `kind` sont obligatoires. Le dossier est par défaut celui de l'appelant. |
 | `update_trigger` | Tous | Modifie un déclencheur. Seuls les champs donnés changent. |
 | `run_trigger` | Tous | Lance un déclencheur tout de suite. Un déclencheur webhook qui tourne déjà 3 fois le met en file. Un déclencheur cron dont le run précédent travaille encore l'ignore (un run qui attend seulement la réponse à sa question ne compte pas) ; seuls **Lancer maintenant** et `/run` sur Telegram partent à côté. Depuis un run, seulement un déclencheur que le sien liste dans `mayStart` (jamais en mode plan). |
-| `create_session` | Tous | Lance une session avec un premier message. `prompt` est obligatoire. Facultatifs : `cwd`, `name`, `model`, `permissionMode`, `role`, `remote` (par défaut `false`). |
+| `create_session` | Tous | Lance une session avec un premier message. `prompt` est obligatoire. Facultatifs : `cwd`, `name`, `model`, `permissionMode`, `role`, `remote` (par défaut `false`). Lancée par un run d'automate ou un agent de pipeline, la session suit le réglage « Sessions lancées » de son déclencheur ou de son pipeline : par défaut, elle passe au repos dès qu'un de ses tours finit sans rien laisser pour toi (`restsWhenDone` dans la réponse) ; masquée (`hidden`), elle n'apparaît ni dans la liste ni dans la salle tant qu'elle ne demande rien. |
 | `list_roles` | Tous | Liste les rôles Claude Code (`.claude/agents`) qu'un dossier peut utiliser. |
 | `list_crew` | Tous | Liste l'équipe : les noms donnés aux sessions, et leurs métiers. |
 | `create_agent` | Tous | Ajoute quelqu'un à l'équipe, avec des métiers facultatifs parmi `cyber`, `devops`, `tech`, `product`, `design`, `data`, `marketing`, `hr`. |
@@ -53,7 +53,7 @@ La clé est gardée dans `mcp-key` sous `OFFICE_DIR`.
 | `list_sessions` | Externe, bot | Liste les sessions : état, ce qu'elles attendent, ce qu'elles ont dit en dernier. |
 | `send_message` | Externe, bot | Envoie un message à une session, comme tapé dans Open Space. Il attend la fin d'un tour en cours. |
 | `stop_session` | Externe, bot | Interrompt ce que fait une session, comme Interrompre dans Open Space. La session reste ouverte et garde sa place. |
-| `rest_session` | Externe, bot | Met une session au repos, comme Repos dans Open Space : son processus et son navigateur s'arrêtent, ce qui libère sa place. Un tour en cours est coupé, sans demander. Son prochain message la réveille. |
+| `rest_session` | Tous | Met une session au repos, comme Repos dans Open Space : son processus et son navigateur s'arrêtent, ce qui libère sa place. Un tour en cours est coupé, sans demander. Son prochain message la réveille. Une session ne peut y mettre que celles qu'elle a lancées elle-même avec `create_session` ; toute autre est refusée. |
 | `set_remote` | Externe, bot | Active ou coupe Remote Control pour une session. |
 | `answer_permission` | Externe | Répond à ce qu'une session attend : une permission avec `allow`, `deny` ou `always` (quand c'est proposé), ou une question avec ses réponses. Une demande de clés ne se répond que dans Open Space. |
 | `send_file` | Session, bot | Envoie un fichier dans ta conversation Telegram par son chemin absolu, avec une légende facultative. Le bot est facultatif quand tu n'en as qu'un. |

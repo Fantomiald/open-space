@@ -5,7 +5,7 @@ import { findMentions } from './mentions.ts';
 import type { Language } from './i18n.ts';
 import type { Look } from './look.ts';
 import { ACCOUNT_ID, EFFORTS, isPermissionMode, type Effort, type PermissionMode, type SentFile } from './protocol.ts';
-import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, type TriggerRestrict } from './triggers.ts';
+import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, spawnedPolicyOf, type SpawnedPolicy, type TriggerRestrict } from './triggers.ts';
 
 export const MAX_TEAMS = 30;
 export const MAX_MEMBERS = 12;
@@ -73,6 +73,8 @@ export interface TeamInput {
   start?: TeamSpot;
   /** the Claude account its runs use by default (AccountInfo.id, 'main' for the main one); absent: the default account */
   account?: string;
+  /** what becomes of the sessions its agents start with create_session; absent: DEFAULT_SPAWNED (close) */
+  spawned?: SpawnedPolicy;
 }
 
 export interface Team extends TeamInput {
@@ -152,6 +154,8 @@ export interface TeamRun {
   task: string;
   leadSessionId?: string;
   account?: string;
+  /** its team's choice for the sessions its agents start, copied at launch; absent: DEFAULT_SPAWNED */
+  spawned?: SpawnedPolicy;
   members: TeamRunMember[];
   error?: string;
   ended?: boolean;
@@ -262,6 +266,8 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
   if (start) input.start = start;
   const account = textOf(raw.account, 24);
   if (account && (account === 'main' || ACCOUNT_ID.test(account))) input.account = account;
+  const spawned = spawnedPolicyOf(raw.spawned);
+  if (spawned) input.spawned = spawned;
   if (!input.name) return { error: 'name' };
   if (!input.cwd) return { error: 'folder' };
   if (!lead.name) return { error: 'lead' };

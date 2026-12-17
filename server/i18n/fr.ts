@@ -403,6 +403,7 @@ export const fr = {
       noMember: 'Donne un prénom.',
       unknownTool: (name: string) => `Outil inconnu : ${name}`,
       noSession: (id: string) => `Pas de session ${id}.`,
+      notYourSession: 'Une session ne met au repos que celles qu’elle a lancées elle-même avec create_session.',
       noText: 'Le message est vide.',
       noEnabled: 'enabled doit valoir true ou false.',
       noMode: 'mode doit valoir follow, unfollow ou mute.',

@@ -2344,6 +2344,72 @@ describe('process life cycle', () => {
     await manager.shutdown();
   });
 
+  it('puts a session an automaton started to rest once its turn is done, frees its place, and wakes it on a message', async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const rested: string[] = [];
+      const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, { onRestedAlone: (id) => rested.push(id) });
+      await manager.init();
+      const done = (process: FakeProcess) => {
+        process.handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: `c${processes.indexOf(process)}` });
+        process.handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'Tasks made.', duration_ms: 5 });
+      };
+      const spawned = await manager.create({ cwd: projectA(), text: 'make the tasks' }, { spawned: true, spawnedBy: 'run1', afterwards: 'hide' });
+      assert.deepEqual([find(spawned.id).spawnedBy, find(spawned.id).restWhenDone, find(spawned.id).hidden], ['run1', true, true]);
+      const kept = await manager.create({ cwd: projectA(), text: 'side task' }, { spawned: true, spawnedBy: 'me', afterwards: 'keep' });
+      done(processes[0]);
+      done(processes[1]);
+      mock.timers.tick(4_000);
+      assert.equal(find(spawned.id).resting, undefined, 'a moment first, for the bots to tell it finished');
+      mock.timers.tick(1_000);
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(find(spawned.id).resting, true);
+      mock.timers.tick(5_000);
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(processes[0].alive, false, 'its place is free');
+      assert.deepEqual(rested, [spawned.id]);
+      assert.notEqual(find(kept.id).resting, true, 'one kept stays as any session');
+      manager.takeOver(spawned.id);
+      assert.deepEqual([find(spawned.id).restWhenDone, find(spawned.id).hidden], [undefined, undefined], 'written to from the page: shown, and followed');
+      manager.send(spawned.id, 'one more thing');
+      assert.equal(processes.length, 3, 'a message wakes it up');
+      done(processes[2]);
+      mock.timers.tick(5_000);
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.notEqual(find(spawned.id).resting, true, 'the user follows it now');
+      await manager.shutdown();
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  it('keeps a session that closes when done awake while a new turn came, or something is left for the user', async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const { manager, processes, find } = setup();
+      await manager.init();
+      const done = (process: FakeProcess) => {
+        process.handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: 'c0' });
+        process.handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: '', duration_ms: 5 });
+      };
+      const { id } = await manager.create({ cwd: projectA(), text: 'go' }, { spawned: true, spawnedBy: 'run1', afterwards: 'close' });
+      done(processes[0]);
+      manager.setPending(id, ['A key to give']);
+      mock.timers.tick(5_000);
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.notEqual(find(id).resting, true, 'a pending line keeps it');
+      manager.setPending(id, []);
+      done(processes[0]);
+      manager.send(id, 'again');
+      mock.timers.tick(5_000);
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.notEqual(find(id).resting, true, 'a turn since keeps it');
+      await manager.shutdown();
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
   it('interrupt() reaches the process only while a turn is running', async () => {
     const { manager, processes } = setup();
     await manager.init();

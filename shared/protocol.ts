@@ -399,6 +399,12 @@ export interface SessionInfo {
   project?: string;
   /** started by an agent or another program through the MCP (create_session): handed no saved key without asking */
   spawned?: true;
+  /** the session that started it with create_session: the only one that may put it to rest (rest_session) */
+  spawnedBy?: string;
+  /** put to rest once a turn ends done with nothing left for the user (an automaton's or a pipeline's, SpawnedPolicy) */
+  restWhenDone?: true;
+  /** kept out of the list and the room unless it asks something (SpawnedPolicy `hide`); writing to it shows it again */
+  hidden?: true;
   /** sub-agents currently working, oldest first */
   subagents: SubagentInfo[];
   /** helpers its Claude delegated to (Codex, Gemini) still working, oldest first; absent when none; not saved */

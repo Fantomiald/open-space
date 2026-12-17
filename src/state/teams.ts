@@ -216,10 +216,17 @@ export function placeMember(team: TeamInput, id: string, spot: TeamSpot): TeamIn
   return { ...pinned, members: pinned.members.map((member) => (member.id === id ? { ...member, spot } : member)) };
 }
 
-export function outsideEndedRuns<T extends Pick<SessionInfo, 'team' | 'state'>>(sessions: readonly T[], runs: readonly Pick<TeamRun, 'id' | 'ended'>[], kept: ReadonlySet<string> = new Set()): T[] {
+/**
+ * A session hidden by its automaton or pipeline (SpawnedPolicy `hide`) is shown only while it asks something or has
+ * failed: then the user has to see it.
+ */
+export const notHidden = (session: Pick<SessionInfo, 'hidden' | 'state'>) => !session.hidden || session.state === 'perm' || session.state === 'error';
+
+/** The sessions the list, the status panel and the "for you" count show: not those of a closed pipeline run, nor the hidden ones. */
+export function outsideEndedRuns<T extends Pick<SessionInfo, 'team' | 'state' | 'hidden'>>(sessions: readonly T[], runs: readonly Pick<TeamRun, 'id' | 'ended'>[], kept: ReadonlySet<string> = new Set()): T[] {
   const ended = new Set(runs.filter((run) => run.ended && !kept.has(run.id)).map((run) => run.id));
   const known = new Set(runs.map((run) => run.id));
-  return sessions.filter((session) => !session.team || (known.has(session.team.runId) ? !ended.has(session.team.runId) : session.state !== 'closed'));
+  return sessions.filter((session) => notHidden(session) && (!session.team || (known.has(session.team.runId) ? !ended.has(session.team.runId) : session.state !== 'closed')));
 }
 
 const STARTS: readonly TeamPost['kind'][] = ['unlock', 'go', 'sentBack', 'resumed'];

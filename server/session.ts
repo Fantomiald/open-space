@@ -1312,6 +1312,14 @@ export class Session {
     this.publish();
   }
 
+  /** The user follows it now: shown in the list again, and it no longer rests on its own after a turn. */
+  takeOver() {
+    if (!this.info.restWhenDone && !this.info.hidden) return;
+    this.info.restWhenDone = undefined;
+    this.info.hidden = undefined;
+    this.publish();
+  }
+
   /** Off to the break room: the process is released (the conversation can be resumed), and a message calls it back. */
   async rest() {
     this.info.resting = true;

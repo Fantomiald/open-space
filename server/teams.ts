@@ -13,7 +13,7 @@ import {
   parseTeamInput, POST_KINDS, STUCK_STEPS, TEAM_ID, taggedNames,
   type LaunchChoice, type Team, type TeamError, type TeamInput, type TeamMember, type TeamPost, type TeamRun, type TeamRunAgent, type TeamRunCrew, type TeamRunMember, type TeamsState,
 } from '../shared/teams.ts';
-import type { TriggerRestrict } from '../shared/triggers.ts';
+import { spawnedPolicyOf, type TriggerRestrict } from '../shared/triggers.ts';
 import { en } from './i18n/en.ts';
 import { fr } from './i18n/fr.ts';
 import { st } from './i18n/index.ts';
@@ -185,7 +185,7 @@ function parseStored(raw: unknown): TeamsState {
     const crew = parseCrew(entry.crew);
     return [{
       id: asString(entry.id), teamId: asString(entry.teamId), teamName: asString(entry.teamName).slice(0, 60), ...(asString(entry.leadName) ? { leadName: asString(entry.leadName).slice(0, 40) } : {}), at: asNumber(entry.at), task: asString(entry.task),
-      members, ...(feed.length ? { feed } : {}), ...(asArray(entry.replyDue).length ? { replyDue: asArray(entry.replyDue).filter((each): each is string => typeof each === 'string') } : {}), ...(asArray(entry.spoke).length ? { spoke: asArray(entry.spoke).filter((each): each is string => typeof each === 'string') } : {}), ...(lead ? { leadSessionId: lead } : {}), ...(typeof entry.account === 'string' ? { account: entry.account } : {}), ...(asString(entry.error) ? { error: asString(entry.error).slice(0, 300) } : {}), ...(ended ? { ended: true } : {}), ...(entry.reopened === true ? { reopened: true } : {}), ...(entry.auto === true && !ended ? { auto: true } : {}), ...(entry.halted === true && !ended ? { halted: true } : {}), ...(asArray(entry.cut).length && !ended ? { cut: asArray(entry.cut).filter((each): each is string => typeof each === 'string') } : {}), ...(crew ? { crew } : {}), ...(asNumber(entry.chatter) ? { chatter: Math.max(0, Math.floor(asNumber(entry.chatter)!)) } : {}), ...(storedTags({ tags: entry.tags }).length ? { tags: storedTags({ tags: entry.tags }) } : {}),
+      members, ...(feed.length ? { feed } : {}), ...(asArray(entry.replyDue).length ? { replyDue: asArray(entry.replyDue).filter((each): each is string => typeof each === 'string') } : {}), ...(asArray(entry.spoke).length ? { spoke: asArray(entry.spoke).filter((each): each is string => typeof each === 'string') } : {}), ...(lead ? { leadSessionId: lead } : {}), ...(typeof entry.account === 'string' ? { account: entry.account } : {}), ...(spawnedPolicyOf(entry.spawned) ? { spawned: spawnedPolicyOf(entry.spawned)! } : {}), ...(asString(entry.error) ? { error: asString(entry.error).slice(0, 300) } : {}), ...(ended ? { ended: true } : {}), ...(entry.reopened === true ? { reopened: true } : {}), ...(entry.auto === true && !ended ? { auto: true } : {}), ...(entry.halted === true && !ended ? { halted: true } : {}), ...(asArray(entry.cut).length && !ended ? { cut: asArray(entry.cut).filter((each): each is string => typeof each === 'string') } : {}), ...(crew ? { crew } : {}), ...(asNumber(entry.chatter) ? { chatter: Math.max(0, Math.floor(asNumber(entry.chatter)!)) } : {}), ...(storedTags({ tags: entry.tags }).length ? { tags: storedTags({ tags: entry.tags }) } : {}),
     }];
   });
   return { teams, runs: pruned(runs) };
@@ -307,7 +307,7 @@ export class Teams {
     };
     const runAccount = account ?? team.account ?? '';
     const run: TeamRun = {
-      id: newId(), teamId, teamName: team.name, leadName: team.lead.name, at: this.now(), task: task.trim(), crew, ...(auto ? { auto: true } : {}), ...(runAccount ? { account: runAccount === 'main' ? '' : runAccount } : {}),
+      id: newId(), teamId, teamName: team.name, leadName: team.lead.name, at: this.now(), task: task.trim(), crew, ...(auto ? { auto: true } : {}), ...(runAccount ? { account: runAccount === 'main' ? '' : runAccount } : {}), ...(team.spawned ? { spawned: team.spawned } : {}),
       members: team.members.map((member) => ({ memberId: member.id, name: member.name, step: 'waiting' })),
     };
     this.runs = [run, ...this.runs];

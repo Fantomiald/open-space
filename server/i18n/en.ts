@@ -374,6 +374,7 @@ export const en: ServerDictionary = {
       noMember: 'Give a first name.',
       unknownTool: (name: string) => `Unknown tool: ${name}`,
       noSession: (id: string) => `No session ${id}.`,
+      notYourSession: 'A session only puts to rest those it started itself with create_session.',
       noText: 'The message is empty.',
       noEnabled: 'enabled must be true or false.',
       noMode: 'mode must be follow, unfollow or mute.',

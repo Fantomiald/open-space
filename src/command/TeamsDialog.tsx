@@ -17,6 +17,8 @@ import { FolderPicker } from './FolderPicker.tsx';
 import { AccountMenu } from './Accounts.tsx';
 import { HaltButton } from './TeamBar.tsx';
 import { Row } from './PrefsRow.tsx';
+import { SpawnedRow } from './SpawnedRow.tsx';
+import { DEFAULT_SPAWNED } from '../../shared/triggers.ts';
 import { TeamFlow } from './TeamFlow.tsx';
 import { CheckIcon, FolderIcon, MessageIcon, SendIcon, PlayIcon, PlusIcon, RemoveIcon, ResetIcon, SparklesIcon, StartingIcon, TagIcon, PipelineIcon, TuneIcon, TypeIcon, ItsMeIcon, RestIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
@@ -356,6 +358,7 @@ function TeamDetail({ team, close, onDescribed, onAgent }: { team: Team | null; 
                   <AccountSelect field value={draft.account ?? ''} label={words.account} onChange={(account) => change({ ...draft, account })} />
                 </Row>
               )}
+              <SpawnedRow value={draft.spawned ?? DEFAULT_SPAWNED} onChange={(spawned) => change({ ...draft, spawned })} />
             </div>
           </section>
         )}

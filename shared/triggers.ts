@@ -10,6 +10,16 @@ import { ACCOUNT_ID, ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, type Accounts
 export const TRIGGER_KINDS = ['cron', 'webhook'] as const;
 export type TriggerKind = (typeof TRIGGER_KINDS)[number];
 
+/**
+ * What becomes of the sessions an automaton's run or a pipeline's agent starts with create_session: `close`, put to
+ * rest once a turn of theirs ends with nothing left for the user (their place freed, a message wakes them); `hide`, the
+ * same and kept out of the list and the room unless they ask something; `keep`, left as any session.
+ */
+export const SPAWNED_POLICIES = ['close', 'hide', 'keep'] as const;
+export type SpawnedPolicy = (typeof SPAWNED_POLICIES)[number];
+export const DEFAULT_SPAWNED: SpawnedPolicy = 'close';
+export const spawnedPolicyOf = (value: unknown): SpawnedPolicy | null => SPAWNED_POLICIES.find((known) => known === value) ?? null;
+
 /** What the user (or an agent, through the MCP server) says of a trigger. */
 export interface TriggerInput {
   name: string;
@@ -58,6 +68,8 @@ export interface TriggerInput {
   /** a run is stopped after this many minutes (0: no cap) */
   maxMinutes: number;
   catchUp: boolean;
+  /** what becomes of the sessions its runs start with create_session (a trigger saved before: close) */
+  spawned: SpawnedPolicy;
   /**
    * what its runs start without, to start lighter. It only turns things off, so it needs no folder trust and a session
    * may set it through the MCP server, unlike allowedTools and browser.
@@ -222,7 +234,7 @@ export function parseRestrict(raw: unknown, base: TriggerRestrict = NO_RESTRICT)
 }
 
 export const DEFAULT_TRIGGER: TriggerInput = {
-  name: '', cwd: '', prompt: '', kind: 'cron', cron: '0 8 * * 1-5', enabled: true, role: '', model: '', effort: '', permissionMode: 'auto', remote: true, browser: '', account: '', allowedTools: [], mayStart: [], team: '', messengers: [], notifyDone: true, maxCost: 0, maxMinutes: 0, catchUp: false, restrict: NO_RESTRICT,
+  name: '', cwd: '', prompt: '', kind: 'cron', cron: '0 8 * * 1-5', enabled: true, role: '', model: '', effort: '', permissionMode: 'auto', remote: true, browser: '', account: '', allowedTools: [], mayStart: [], team: '', messengers: [], notifyDone: true, maxCost: 0, maxMinutes: 0, catchUp: false, spawned: DEFAULT_SPAWNED, restrict: NO_RESTRICT,
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -286,6 +298,7 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
     maxCost: cap('maxCost', base.maxCost, MAX_RUN_COST, 0.01),
     maxMinutes: cap('maxMinutes', base.maxMinutes, MAX_RUN_MINUTES, 1),
     catchUp: flag('catchUp', base.catchUp ?? false),
+    spawned: spawnedPolicyOf(raw.spawned) ?? base.spawned ?? DEFAULT_SPAWNED,
     restrict,
   };
   if (!input.name) return { error: 'name' };
