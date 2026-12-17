@@ -445,6 +445,8 @@ describe('a phone linked under the Tailscale name', () => {
           return true;
         },
         resubscribe: () => {},
+        trusted: (login) => login.toLowerCase() === 'me@example.com',
+        linkTrusted: (name, publicKey, via) => devices.linkTrusted(name, publicKey, via),
       },
     }).server;
     await new Promise<void>((resolve) => phoneServer.listen(phonePort, '127.0.0.1', resolve));
@@ -454,6 +456,18 @@ describe('a phone linked under the Tailscale name', () => {
     phoneServer.close();
     phoneServer.closeAllConnections();
     rmSync(phoneBase, { recursive: true, force: true, maxRetries: 10 });
+  });
+
+  it('links a device of the computer\'s own Tailscale account at once, and nobody else\'s', async () => {
+    const pair = await subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+    const { kty, crv, x, y } = await subtle.exportKey('jwk', pair.publicKey);
+    const body = JSON.stringify({ name: 'iPhone', publicKey: { kty, crv, x, y } });
+    const asking = (login?: string) => request('POST', '/link/tailscale', { Origin: ORIGIN, 'Content-Type': 'application/json', ...(login ? { 'Tailscale-User-Login': login } : {}) }, body);
+    assert.equal((await asking()).status, 403);
+    assert.equal((await asking('friend@example.com')).status, 403);
+    const linked = await asking('Me@example.com');
+    assert.equal(linked.status, 200);
+    assert.ok(linked.cookies.some((each) => each.startsWith('os_device=')));
   });
 
   it('links through /link once the desktop says yes, and lets its WebSocket in with a fresh proof only', async () => {

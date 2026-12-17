@@ -118,6 +118,21 @@ function start() {
   linkForm(offer);
 }
 
+async function linkByTailscale(): Promise<boolean> {
+  if (!globalThis.crypto?.subtle || !('indexedDB' in globalThis)) return false;
+  try {
+    const key = await newDeviceKey();
+    const name = guessedDeviceName(navigator.userAgent, navigator.maxTouchPoints, words.fallbackName).slice(0, MAX_DEVICE_NAME);
+    const answer = await post('/link/tailscale', { name, publicKey: key.publicKey });
+    if (answer.status !== 200) return false;
+    await saveDeviceKey(key.pair);
+    location.replace('/');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Set for the tab once the page sent a linked device back to Open Space: never twice in a row (no loop). */
 const BACK_ONCE = 'open-space:link-back';
 
@@ -138,6 +153,7 @@ async function notLinked(reason: string | null) {
       return;
     }
   }
+  if (!reason && await linkByTailscale()) return;
   void forgetOffline();
   const installed = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
   show(

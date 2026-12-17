@@ -19,7 +19,7 @@ import { outdatedSessions, SETTINGS_SECTIONS, useSessions, type SettingsSection 
 import { CONFIG_LABELS, rowShown, sectionsShown, settingEntries, type SettingRow } from '../state/settings-index.ts';
 import { can, changedSettings, isDevice, isLimited } from '../state/scope.ts';
 import {
-  ActivityIcon, AgentIcon, AutomatonIcon, CacheIcon, CostIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, CalendarIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CoffeeIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FestivalIcon, FolderIcon, GeminiIcon,
+  ActivityIcon, AgentIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, CalendarIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CoffeeIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FestivalIcon, FolderIcon, GeminiIcon,
   CompactIcon, FreeWindowsIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon,
   PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, WorkflowIcon,
 } from './Icons.tsx';
@@ -61,7 +61,7 @@ type Group = keyof typeof t.settings.prefs.groups;
 /** The rows of each section, by group, in the order shown. */
 const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group, readonly SettingRow[]])[]>>> = {
   general: [['appearance', ['language', 'timeFormat']], ['system', IS_WINDOWS ? ['terminalMode', 'terminal'] : ['terminalMode']], ['text', ['timestamps', 'turnDuration', 'detailedActions', 'copyOnSelect']], ['alerts', ['sound', 'notifications', 'pushPhone']]],
-  sessions: [['defaults', ['model', 'effort', 'permissions', 'remoteByDefault']], ['agents', ['agentNote', 'autoTag', 'autoTagRule']], ['branches', ['isolate']], ['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']]],
+  sessions: [['defaults', ['model', 'effort', 'permissions', 'remoteByDefault']], ['agents', ['agentNote', 'autoTag', 'autoTagRule', 'pipelineNews']], ['branches', ['isolate']], ['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']]],
   external: [['workers', ['codexWorker', 'codexModel', 'geminiWorker', 'geminiModel']]],
   claude: [
     ['reasoning', ['thinking', 'outputStyle', 'responseLanguage', 'promptSuggestions']], ['autonomy', ['autoCompact', 'idleCompact', 'autoContinue', 'autoModeInPlan']],
@@ -71,7 +71,7 @@ const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group
   // what Open Space looks like: the windows, then the room and its people
   office: [['appearance', ['windowStyle', 'threadFont', 'terminalThread', 'tagColors', 'reduceMotion']], ['life', ['theme', 'festivals', 'officeLife', 'hideNames', 'previewFestival', 'previewHour']], ['crew', ['crew']]],
   // what starts sessions without the user at the keyboard, and the chat bots and programs that reach Open Space (body())
-  connections: [['automata', ['automata', 'automataPaused', 'runPermissionMinutes', 'hooksAddress', 'automataFolder']], ['phone', ['phoneAccess']]],
+  connections: [['automata', ['automata', 'automataPaused', 'runPermissionMinutes', 'hooksAddress', 'automataFolder']], ['phone', ['phoneAccess', 'tailscaleTrust']]],
   about: [['appearance', ['version', 'claude', 'links', 'dockApp']]],
 };
 
@@ -457,6 +457,11 @@ function SettingsEditor() {
           </Row>
         );
       }
+      case 'pipelineNews': return (
+        <Row key={id} id={id} flash={flash} icon={<PipelineIcon />} title={rows.pipelineNews.title} hint={rows.pipelineNews.hint}>
+          <Switch checked={draft.pipelineNews} onChange={(pipelineNews) => change({ pipelineNews })} label={rows.pipelineNews.title} />
+        </Row>
+      );
       case 'autoTag': return (
         <Row key={id} id={id} flash={flash} icon={<TagIcon />} title={rows.autoTag.title} hint={rows.autoTag.hint}>
           <Switch checked={draft.autoTag} onChange={(autoTag) => change({ autoTag })} label={rows.autoTag.title} />
@@ -597,6 +602,11 @@ function SettingsEditor() {
       case 'phoneAccess': return (
         <Row key={id} id={id} flash={flash} icon={<PhoneIcon />} title={rows.phoneAccess.title} hint={rows.phoneAccess.hint}>
           {!limited && <button type="button" className="cp-button" onClick={() => goTo('devices')}>{rows.phoneAccess.open}</button>}
+        </Row>
+      );
+      case 'tailscaleTrust': return (
+        <Row key={id} id={id} flash={flash} icon={<PhoneIcon />} title={rows.tailscaleTrust.title} hint={rows.tailscaleTrust.hint}>
+          <Switch checked={draft.tailscaleTrust} onChange={(tailscaleTrust) => change({ tailscaleTrust })} label={rows.tailscaleTrust.title} />
         </Row>
       );
       case 'journalFolder': return (

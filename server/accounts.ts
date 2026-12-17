@@ -79,6 +79,7 @@ const exists = (file: string) => { try { lstatSync(file); return true; } catch {
 export class Accounts {
   private stored: StoredAccount[] = [];
   private main = '';
+  private emails: Record<string, string> = {};
   private readonly file: string;
   private readonly folder: string;
   private readonly options: { dataDir: string; env: NodeJS.ProcessEnv; home?: string; keyOf?: (id: string) => string };
@@ -93,6 +94,16 @@ export class Accounts {
     const raw = await readJson(this.file);
     this.stored = parseAccounts(raw);
     this.main = isJson(raw) && typeof raw.main === 'string' ? raw.main.trim().slice(0, MAX_ACCOUNT_NAME) : '';
+    this.emails = Object.fromEntries(Object.entries(asJson(isJson(raw) ? raw.emails : undefined))
+      .filter((entry): entry is [string, string] => typeof entry[1] === 'string' && !!entry[1] && this.has(entry[0])));
+  }
+
+  pinnedEmail(id: string): string | undefined { return this.emails[id]; }
+
+  async pin(id: string, email: string) {
+    if (!email || !this.has(id) || this.emails[id] === email) return;
+    this.emails = { ...this.emails, [id]: email };
+    await this.save();
   }
 
   mainName(): string { return this.main; }
@@ -158,6 +169,8 @@ export class Accounts {
   async remove(id: string) {
     if (id === MAIN_ACCOUNT || !this.has(id)) return;
     this.stored = this.stored.filter((account) => account.id !== id);
+    const { [id]: _gone, ...emails } = this.emails;
+    this.emails = emails;
     await this.save();
     const dir = this.dirOf(id);
     if (path.dirname(dir) !== this.folder) return;
@@ -213,7 +226,7 @@ export class Accounts {
   private async write() {
     await mkdir(this.options.dataDir, { recursive: true });
     const temporary = `${this.file}.tmp`;
-    await writeFile(temporary, `${JSON.stringify({ main: this.main, accounts: this.stored }, null, 2)}\n`);
+    await writeFile(temporary, `${JSON.stringify({ main: this.main, accounts: this.stored, emails: this.emails }, null, 2)}\n`);
     await rename(temporary, this.file);
   }
 }

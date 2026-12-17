@@ -8,7 +8,7 @@ import { cut, tail } from '../shared/activity.ts';
 import { addRequest } from '../shared/cache.ts';
 import type { ClaudeSettings } from '../shared/claude-settings.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
-import type { AccountsBrowser, AttentionKind, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionPrompt, PullRequestLink, Quota, RemoteControl, ServerMessage, SessionCache, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
+import type { AccountsBrowser, AttentionKind, SentFile, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionPrompt, PullRequestLink, Quota, RemoteControl, ServerMessage, SessionCache, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import { isClaudeModel } from '../shared/usage.ts';
 import { VIDEO_EXTENSIONS } from './attachments.ts';
 import { chromeNote, placeNote, renameNote, secretsNote, sharedBrowserNote, workersNote, type ProcessFactory, type ProcessHandle } from './claude-process.ts';
@@ -40,6 +40,8 @@ export interface SessionDeps {
   onAttention?: (kind: AttentionKind, session: SessionInfo) => void;
   /** a sub-agent is done, its task finished or stopped (`type`: its subagent_type) */
   onSubagentLeft?: (type: string) => void;
+  /** files Claude sent the user (its SendUserFile), once stored */
+  onFiles?: (caption: string, files: SentFile[]) => void;
   /** whether the session's process was launched with the shared browser (server/shared-browser.ts) */
   sharedBrowser?: () => boolean;
   /** whether the session's process was launched with the user's own Chrome (claude --chrome) */
@@ -928,6 +930,7 @@ export class Session {
       // the last sub-agent working in the background is done: the idle process may now be released
       if (!this.info.subagents.length && this.context.state === 'wait') this.armIdleTimer();
     }
+    if (ev.k === 'files') this.deps.onFiles?.(ev.caption ?? '', ev.files);
     this.record(ev);
     if (ev.k === 'hire' || ev.k === 'leave' || ev.k === 'say') this.publish();
   }
@@ -935,7 +938,8 @@ export class Session {
   private onRequest(request: ToolRequest) {
     const said = this.lastSay.get(request.who);
     const reason = said && said.acts <= 1 ? cut(said.text.trim(), REASON_LENGTH) : '';
-    const ask: AskEvent = { ...describeRequest(request, this.folder), ...(reason ? { reason } : {}) };
+    const described = describeRequest(request, this.folder);
+    const ask: AskEvent = { ...described, ...(reason || described.reason ? { reason: reason || described.reason } : {}) };
     const prompt: PermissionPrompt = { requestId: ask.requestId, who: ask.who, tool: ask.tool, detail: ask.detail, canAlways: ask.canAlways, ...(ask.always ? { always: ask.always } : {}), ...(ask.questions ? { questions: ask.questions } : {}), ...(ask.diff ? { diff: ask.diff } : {}), ...(ask.reason ? { reason: ask.reason } : {}) };
     this.requests.set(request.requestId, { input: request.input, suggestions: request.suggestions, prompt });
     this.expireUnanswered(request.requestId);

@@ -416,6 +416,7 @@ export interface CommandPostState {
   addApiAccount: (name: string, api: AccountApi, key: string) => void;
   updateApiAccount: (id: string, api: AccountApi, key: string) => void;
   accountLogin: (id: string) => void;
+  confirmAccount: (id: string) => void;
   renameAccount: (id: string, name: string) => void;
   removeAccount: (id: string) => void;
   setSessionAccount: (sessionId: string, account: string) => void;
@@ -609,7 +610,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   petTrip: startTrip(Date.now()),
   // the server's setting, given with its hello
   // the server's settings, given with its hello
-  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', festivals: true, officeLife: true, theme: 'office', pet: DEFAULT_PET, journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, tagColors: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', remoteByDefault: false, phoneAccess: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, automataPaused: false, runPermissionMinutes: 10, codexWorker: true, codexModel: '', geminiWorker: true, geminiModel: '', ...CACHE_PREFERENCES },
+  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', festivals: true, officeLife: true, theme: 'office', pet: DEFAULT_PET, journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, tagColors: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', pipelineNews: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, automataPaused: false, runPermissionMinutes: 10, codexWorker: true, codexModel: '', geminiWorker: true, geminiModel: '', ...CACHE_PREFERENCES },
   onboarded: true,
   language: initialLanguage,
   rootsLocked: false,
@@ -1227,6 +1228,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   addApiAccount: (name, api, key) => { get().send({ t: 'addApiAccount', name, api, key }); },
   updateApiAccount: (id, api, key) => { get().send({ t: 'updateApiAccount', id, api, ...(key ? { key } : {}) }); },
   accountLogin: (id) => { get().send({ t: 'accountLogin', id }); },
+  confirmAccount: (id) => { get().send({ t: 'confirmAccount', id }); },
   renameAccount: (id, name) => { get().send({ t: 'renameAccount', id, name }); },
   removeAccount: (id) => { get().send({ t: 'removeAccount', id }); },
   setSessionAccount: (sessionId, account) => { get().send({ t: 'sessionAccount', sessionId, account }); },

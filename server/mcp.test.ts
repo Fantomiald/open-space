@@ -123,6 +123,7 @@ function fakeApi() {
     },
     teams: () => [], teamRuns: () => [], saveTeam: async () => ({ error: 'unknown' as const }), launchTeam: async () => ({ error: 'unknown' }),
     teamOf: () => null, teamStatus: () => null, startTeammate: async () => false, teamSay: async () => ({ error: 'notInTeam' as const }), teamSendBack: async () => ({ error: 'unknown' as const }),
+    tagTeamRun: async () => {},
     teamVerdict: async () => ({ error: 'notInTeam' as const }),
   };
   return { api, triggers, sessions, agents, done, runs, delegated, preferences: () => preferences, hire: (clis: WorkerCli[]) => { available = clis; } };
@@ -146,7 +147,7 @@ describe('the open-space MCP server', () => {
   it('lets the external program alone follow the sessions and answer them, never a request for keys', async () => {
     const { api, done } = fakeApi();
     const external = (await call(api, 'tools/list', {}, EXTERNAL)).result!.tools as { name: string }[];
-    assert.equal(external.length, TOOLS.length - 21, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, notify, its pull requests and its team and its workers included');
+    assert.equal(external.length, TOOLS.length - 22, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, notify, its pull requests and its team and its workers included');
     assert.ok(external.every((each) => !('for' in each)));
     assert.ok(!toolsFor(S1).some((each) => ['list_sessions', 'send_message', 'answer_permission', 'stop_session'].includes(each.name)));
     assert.equal((await tool(api, 'answer_permission', { sessionId: 's5', requestId: 'r1', decision: 'allow' })).isError, true, 'a session cannot approve');

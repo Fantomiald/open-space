@@ -24,16 +24,25 @@ export function tailscaleName(status: unknown): string | null {
   return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(name) ? name : null;
 }
 
+/** The login of this computer's owner on the tailnet (Self.UserID in User), lowercased; null when Tailscale does not say. */
+export function tailscaleOwner(status: unknown): string | null {
+  if (typeof status !== 'object' || status === null) return null;
+  const { Self, User } = status as { Self?: { UserID?: unknown }; User?: Record<string, { LoginName?: unknown }> };
+  const login = User?.[String(Self?.UserID)]?.LoginName;
+  return typeof login === 'string' && login.trim() ? login.trim().toLowerCase() : null;
+}
+
 // the Mac app's binary only acts as the CLI when it sees a terminal (TERM): launched from the Dock, Open Space has none
 const run = (cli: string, args: string[]) => new Promise<string>((resolve, reject) => {
   execFile(cli, args, { timeout: TIMEOUT_MS, env: { ...process.env, TERM: process.env.TERM || 'dumb' } }, (error, stdout, stderr) => (error ? reject(new Error(stderr.trim() || error.message)) : resolve(stdout)));
 });
 
-export async function readTailscaleName(cli: string): Promise<string | null> {
+export async function readTailscale(cli: string): Promise<{ name: string | null; owner: string | null }> {
   try {
-    return tailscaleName(JSON.parse(await run(cli, ['status', '--json'])));
+    const status: unknown = JSON.parse(await run(cli, ['status', '--json']));
+    return { name: tailscaleName(status), owner: tailscaleOwner(status) };
   } catch {
-    return null;
+    return { name: null, owner: null };
   }
 }
 

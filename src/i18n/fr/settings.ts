@@ -289,6 +289,7 @@ export const settings = {
       agentNote: { title: 'Un mot pour tous tes agents', hint: 'Ajouté aux consignes de chaque nouvelle conversation.' },
       remoteByDefault: { title: 'Remote Control par défaut', hint: 'Chaque nouvelle conversation est joignable depuis ton téléphone et claude.ai. Elle garde son process actif, donc quand les sessions actives approchent de la limite, les suivantes démarrent sans (leur bouton l’active quand même).' },
       autoTag: { title: 'Tag automatique', hint: 'Une nouvelle session reçoit un tag d’un ou deux mots tiré de son premier message (Haiku, moins d’un centime).' },
+      pipelineNews: { title: 'Pipelines bavards', hint: 'Les agents d’un pipeline racontent dans la conversation de groupe ce qu’ils attaquent et chaque étape, comme des collègues. Éteint, ils ne parlent que pour passer la main (moins de tokens).' },
       autoTagRule: { title: 'Consigne pour le tag', hint: 'Ce que le tag doit être quand ça s’applique. Sinon, il reste tiré du sujet.', placeholder: 'Si on parle d’un ticket, mets sa clé (PROJ-1576).' },
       codexWorker: { title: 'Codex', hint: 'Prêt: tes sessions peuvent lui confier une tâche ou une relecture, sur ton abonnement ChatGPT.', missing: 'Pas installé: installe le CLI Codex et Node.js, puis lance codex login dans un terminal.', signedOut: 'Pas connecté: lance codex login dans un terminal.', usage: (percent: number, window: string, reset: string) => `${percent} % utilisé sur ${window}, repart ${reset}.`, window: (minutes: number) => (minutes >= 1440 ? `${Math.round(minutes / 1440)} jours` : `${Math.round(minutes / 60)} h`), plan: (plan: string) => `Plan ${plan}.` },
       codexModel: { title: 'Modèle de Codex', hint: 'Celui des tâches confiées à Codex, quand la session n’en demande pas un autre.', placeholder: 'Celui de Codex' },
@@ -326,6 +327,7 @@ export const settings = {
         quick: 'pour essayer, sans compte, l’adresse change à chaque lancement',
         closed: 'Le port des webhooks n’a pas pu s’ouvrir (déjà pris ?) : relance Open Space, ou choisis-en un autre avec OFFICE_HOOKS_PORT.',
       },
+      tailscaleTrust: { title: 'Faire confiance à mon compte Tailscale', hint: 'Tes appareils connectés à ton propre compte Tailscale entrent sans code ni QR, y compris l’app de l’écran d’accueil. Ceux d’un autre compte partagé sur ton réseau restent refusés. Qui se connecte à ton compte Tailscale a la main sur tes sessions.' },
       phoneAccess: {
         title: 'Téléphone',
         hint: 'Tailscale et les téléphones liés sont dans Réglages > Appareils.',

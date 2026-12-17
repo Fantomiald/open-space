@@ -21,7 +21,7 @@ import type { KeyConsent, SecretStore } from './secrets.ts';
 import type { KeysCard, SecretEntry } from '../shared/secrets.ts';
 import type { ShellRunner } from './shell.ts';
 import { findMentions, isNamedBy, mentionNames } from '../shared/mentions.ts';
-import type { AccountsBrowser, Aside, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
+import type { AccountsBrowser, Aside, SentFile, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import type { AsideRunner } from './aside.ts';
 import type { Tagger } from './auto-tag.ts';
 import type { CatalogProbe, LaunchOptions, ProcessFactory } from './claude-process.ts';
@@ -85,6 +85,7 @@ export interface SessionManagerDeps {
   home?: string;
   /** a session now waits for the user (see Session's deps) */
   onAttention?: SessionDeps['onAttention'];
+  onFiles?: (sessionId: string, caption: string, files: SentFile[]) => void;
   onSubagentLeft?: (sessionId: string, type: string) => void;
   /** a turn ended (after the manager's own work on it) */
   onTurnEnd?: (sessionId: string, how: TurnEnd) => void;
@@ -121,7 +122,7 @@ export interface SessionManagerDeps {
   /** the Claude accounts (server/accounts.ts): the variables of the one a session runs on, and its name */
   accounts?: {
     env: (id: string | undefined) => Record<string, string>; has: (id: string) => boolean; nameOf: (id: string) => string; ids: () => string[]; signedIn: (id: string) => boolean;
-    onKey?: (id: string) => boolean; runsClaude?: (id: string) => boolean; overBudget?: (id: string) => boolean; spend?: (id: string, dollars: number) => void;
+    onKey?: (id: string) => boolean; runsClaude?: (id: string) => boolean; overBudget?: (id: string) => boolean; moved?: (id: string) => { was: string; now: string } | undefined; spend?: (id: string, dollars: number) => void;
   };
   /** Preferences.accountFallback */
   accountFallback?: () => boolean;
@@ -527,6 +528,8 @@ export class SessionManager {
         if (!this.deps.spawnProcess) throw new Error(st.sessions.claudeMissing);
         const account = this.accountOf(info.id, info);
         if (this.deps.accounts?.overBudget?.(account)) throw new Error(st.sessions.overBudget(this.deps.accounts.nameOf(account)));
+        const moved = this.deps.accounts?.moved?.(account);
+        if (moved) throw new Error(st.sessions.accountMoved(this.deps.accounts?.nameOf(account) ?? '', moved.was, moved.now));
         const env ={ ...this.deps.accounts?.env(account), ...this.deps.secrets?.env(info.id) };
         this.launchedAccounts.set(info.id, account);
         const browsers = this.browserLaunch(info.id);
@@ -557,6 +560,7 @@ export class SessionManager {
       bundlePage: (page, files) => bundlePage(attachmentsFolder(this.deps.config.dataDir), page, files),
       onAttention: (kind, session) => this.deps.onAttention?.(kind, session),
       onSubagentLeft: (type) => this.deps.onSubagentLeft?.(info.id, type),
+      onFiles: (caption, files) => this.deps.onFiles?.(info.id, caption, files),
       sharedBrowser: () => this.hasSharedBrowser(info.id),
       chrome: () => !!this.launchedBrowsers.get(info.id)?.chrome,
       ...(this.deps.secrets ? { secretNames: () => this.deps.secrets?.store.names(info.id) ?? [] } : {}),

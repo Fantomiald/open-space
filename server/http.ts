@@ -14,7 +14,7 @@ import { resolveInside } from './paths.ts';
 import { MAX_UPLOAD_BYTES, saveUpload, uploadPath } from './uploads.ts';
 import { principalOf, checkUpgrade, clearedSessionCookie, clientAddress, deviceCookie, hasSessionCookie, hostAllowed, hostKind, originAllowed, parseRequestUrl, phoneModsHost, secretsMatch, sessionCookie, viaOf, type AccessPolicy, type DeviceOf, type Principal } from './security.ts';
 import type { DevicePermissions, DeviceVia } from '../shared/devices.ts';
-import { parseClaimInput, parseLinkInput, type ClaimOutcome, type LinkInput, type LinkOutcome } from './devices.ts';
+import { parseClaimInput, parseLinkInput, parseTrustedInput, type ClaimOutcome, type DeviceKey, type LinkInput, type LinkOutcome } from './devices.ts';
 import { ID_PATTERN } from '../shared/push.ts';
 import { parsePushSubscription, type PushSubscription } from './push.ts';
 import { isJson } from './json.ts';
@@ -58,6 +58,9 @@ export interface WebServerOptions {
     /** a request on the open offer, through that access; null: a body that is not one, counted as a wrong try */
     link: (input: LinkInput | null, via: DeviceVia) => Promise<LinkOutcome>;
     claim: (requestId: string, code: string, via: DeviceVia) => ClaimOutcome;
+    /** whether `tailscale serve` names the computer's own Tailscale account (its Tailscale-User-Login) while the user trusts it */
+    trusted: (login: string) => boolean;
+    linkTrusted: (name: string, publicKey: DeviceKey, via: DeviceVia) => ClaimOutcome;
     /** "Refuser" on a notification: denies that request if it still waits and is a permission; false otherwise (never allows anything) */
     deny: (deviceId: string, sessionId: string, requestId: string, address: string) => boolean;
     /** the device's service worker got a new subscription from its push service (pushsubscriptionchange), or none */
@@ -494,6 +497,18 @@ export function createWebServer(options: WebServerOptions) {
       res.writeHead(devices.deny(caller.deviceId, sessionId, requestId, clientAddress(policy, req)) ? 204 : 409, headers).end();
       return;
     }
+    if (url.pathname === '/link/tailscale') {
+      const login = req.headers['tailscale-user-login'];
+      if (typeof login !== 'string' || !devices.trusted(login)) { res.writeHead(403, headers).end(); req.resume(); return; }
+      const raw = await readJson(req, res);
+      if (raw === undefined) return;
+      const input = parseTrustedInput(raw);
+      if (!input) { res.writeHead(400, headers).end(); return; }
+      const outcome = devices.linkTrusted(input.name, input.publicKey, via);
+      if (outcome.kind === 'linked') sendJson(res, 200, { linked: true }, { ...headers, 'Set-Cookie': [deviceCookie(outcome.cookie), clearedSessionCookie] });
+      else sendJson(res, 403, { reason: outcome.kind }, headers);
+      return;
+    }
     if (url.pathname !== '/link' && url.pathname !== '/link/claim') { res.writeHead(404).end(); req.resume(); return; }
     // no offer open: nothing to try, nothing counted (the tries are counted per offer, devices.ts link)
     if (url.pathname === '/link' && !devices.offerOpen(via)) { res.writeHead(404, headers).end(); req.resume(); return; }
@@ -525,7 +540,7 @@ export function createWebServer(options: WebServerOptions) {
     if (!url) { res.writeHead(400).end('Bad request.'); return; }
     if (url.pathname.startsWith('/mcp/')) { await serveMcp(req, res, url); return; }
     if (url.pathname === '/pair') { pair(req, res, url); return; }
-    if (url.pathname === '/link' || url.pathname === '/link/claim' || url.pathname.startsWith('/device/')) { await serveLink(req, res, url); return; }
+    if (url.pathname === '/link' || url.pathname === '/link/claim' || url.pathname === '/link/tailscale' || url.pathname.startsWith('/device/')) { await serveLink(req, res, url); return; }
     if (url.pathname === '/upload') { await upload(req, res, url); return; }
     if (url.pathname.startsWith('/attachments/')) {
       // the user's screenshots: only for a browser holding the session cookie, named by content so cached for good

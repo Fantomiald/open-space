@@ -740,5 +740,6 @@ export function describeRequest(request: ToolRequest, folder: string): AskEvent 
   // "always" would add an allow rule, which the ask rule on switch_browser or keep_signed_in outweighs: it would ask again anyway
   if (ALWAYS_ASKED_TOOLS.includes(tool)) return { k: 'ask', who, requestId, tool, detail: permissionDetail(tool, input, folder), canAlways: false };
   const diff = requestDiff(tool, input, folder);
-  return { k: 'ask', who, requestId, tool, detail: permissionDetail(tool, input, folder), canAlways: suggestions.length > 0, ...(always.length ? { always } : {}), ...(diff ? { diff } : {}) };
+  const description = typeof input.description === 'string' ? input.description.trim() : '';
+  return { k: 'ask', who, requestId, tool, detail: permissionDetail(tool, input, folder), canAlways: suggestions.length > 0, ...(always.length ? { always } : {}), ...(diff ? { diff } : {}), ...(description ? { reason: description } : {}) };
 }

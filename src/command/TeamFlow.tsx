@@ -1,5 +1,5 @@
 import { BaseEdge, type Connection, type Edge, type FinalConnectionState, type EdgeChangeset, type EdgeProps, EdgeLabelRenderer, getBezierPath, Handle, type Node, type NodeChangeset, type NodeProps, Panel, Position, ReactFlow, useReactFlow, useUpdateNodeInternals } from '@xyflow/react';
-import { type CSSProperties, createContext, type RefObject, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, createContext, type RefObject, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { LibraryAgent } from '../../shared/agents.ts';
 import { DEFAULT_KO, DEFAULT_TEAM, heldByKo, KO_POLICIES, koPolicyOf, LEAD, type Team, type TeamInput, type TeamMember, type TeamRun, type TeamRunMember } from '../../shared/teams.ts';
 import { NO_RESTRICT, type TriggerRestrict } from '../../shared/triggers.ts';
@@ -10,14 +10,15 @@ import { LinesField } from './AutomataDialog.tsx';
 import { t } from '../i18n/index.ts';
 import { models } from '../state/labels.ts';
 import { useSessions } from '../state/sessions.ts';
-import { type Bounds, FLOW_ADD, FLOW_START, fitZoom, RUN_ZOOM, runViewport, START_DROP, spotsBounds, uprightSpots, flowSpots, lastSentence, memberSpan, freeName, linkAfter, newMember, placeMember, withAgent, withoutMember } from '../state/teams.ts';
+import { type Bounds, FLOW_ADD, FLOW_START, fitZoom, RUN_ZOOM, runViewport, START_DROP, spotsBounds, uprightSpots, flowSpots, lastSentence, memberSpan, freeName, linkAfter, newMember, placeMember, withoutMember, addAfter, insertBetween, withPause, PAUSE_PREFIX } from '../state/teams.ts';
 import { agentOf, blankAgent, freeAgentName } from '../state/agents.ts';
 import { chibiHead } from '../room/chibi.ts';
-import { AlertIcon, CheckIcon, CloseIcon, CrewIcon, DuplicateIcon, FailedIcon, LockIcon, MaximizeIcon, MinusIcon, NextIcon, PauseIcon, PlayIcon, PlusIcon, RedoIcon, RemoveIcon, StartingIcon, UndoIcon } from './Icons.tsx';
+import { AlertIcon, CheckIcon, CloseIcon, CrewIcon, DuplicateIcon, FailedIcon, LockIcon, MaximizeIcon, MinusIcon, NextIcon, PauseIcon, PlayIcon, PlusIcon, RedoIcon, RemoveIcon, SearchIcon, GateIcon, ReadyIcon, StartingIcon, UndoIcon } from './Icons.tsx';
 import { useNow } from '../lib/useNow.ts';
 import { formatDuration, since } from '../lib/format.ts';
 import { shortcut } from '../lib/platform.ts';
 import { Switch } from './Switch.tsx';
+import { useDismiss } from './useDismiss.ts';
 
 interface Flow {
   draft: TeamInput;
@@ -37,13 +38,21 @@ interface FlowState extends Flow {
   frame: { bounds: Bounds; size: { width: number; height: number } } | null;
   picking: boolean;
   setPicking: (next: boolean | ((current: boolean) => boolean)) => void;
+  adding: AddAt | null;
+  setAdding: (next: AddAt | null) => void;
+  hovered: string | null;
+  setHovered: (id: string | null) => void;
 }
+
+interface AddAt { x: number; y: number; from?: string; to?: string }
 
 const FlowContext = createContext<FlowState | null>(null);
 const useFlow = () => useContext(FlowContext)!;
 
 const FIT_PADDING = { top: 32, right: 32, bottom: 64, left: 32 };
 const HANDLE_SETTLE_MS = 200;
+const EDGE_LEAVE_MS = 160;
+const MENU_MARGIN = 8;
 
 const nodeTypes = { agent: AgentNode, lead: LeadNode, start: StartNode, add: AddNode };
 const edgeTypes = { link: LinkEdge };
@@ -88,6 +97,13 @@ export function TeamFlow(props: Flow) {
 
   const [picked, setPicked] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
+  const [adding, setAdding] = useState<AddAt | null>(null);
+  const [hovered, hover] = useState<string | null>(null);
+  const leaving = useRef(0);
+  const setHovered = (id: string | null) => {
+    clearTimeout(leaving.current);
+    if (id) hover(id); else leaving.current = window.setTimeout(() => hover(null), EDGE_LEAVE_MS);
+  };
   const keys = useRef({ props, picking, picked, nodes });
   keys.current = { props, picking, picked, nodes };
   useEffect(() => {
@@ -120,6 +136,7 @@ export function TeamFlow(props: Flow) {
         return;
       }
       if (menuOpen) { done(); setPicking(false); return; }
+      if (flow.open?.startsWith(PAUSE_PREFIX)) { done(); flow.setOpen(null); return; }
       if (edge) { done(); setPicked(null); return; }
       if (flow.open) { done(); flow.setOpen(null); return; }
       if (shown.some((node) => node.selected)) { done(); setNodes((current) => current.map((node) => (node.selected ? { ...node, selected: false } : node))); }
@@ -152,7 +169,7 @@ export function TeamFlow(props: Flow) {
   };
 
   return (
-    <FlowContext.Provider value={{ ...props, vertical: upright, frame, picking, setPicking }}>
+    <FlowContext.Provider value={{ ...props, vertical: upright, frame, picking, setPicking, adding, setAdding, hovered, setHovered }}>
       <section className="cp-flow" aria-label={words.label} data-run={run ? true : undefined} data-vertical={upright || undefined}>
         <div className="cp-flow__canvas" ref={canvas} onKeyDown={(event) => {
           const id = event.key === 'Enter' && event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('.react-flow__node')?.dataset.id : undefined;
@@ -169,8 +186,12 @@ export function TeamFlow(props: Flow) {
             onConnectEnd={(event, state) => dropped(canvas.current, event, state)}
             onNodeClick={(_, node) => { if (node.id === FLOW_START) return; if (run) props.onOpen?.(node.id); else if (manages) props.setOpen(node.id); }}
             onPaneClick={() => props.setOpen(null)}
+            onPaneContextMenu={(event) => { if (!manages) return; event.preventDefault(); setAdding({ x: event.clientX, y: event.clientY }); }}
+            onEdgeMouseEnter={(_, edge) => { if (manages) setHovered(edge.id); }}
+            onEdgeMouseLeave={() => setHovered(null)}
           >
             <FlowTools canvas={canvas} />
+            {manages && <PlacedMenu canvas={canvas} />}
             {run && <RunPanel run={run} draft={draft} />}
           </ReactFlow>
         </div>
@@ -323,38 +344,81 @@ function FlowTools({ canvas }: { canvas: RefObject<HTMLDivElement | null> }) {
   );
 }
 
-function AgentMenu({ close }: { close: () => void }) {
-  const { draft, change, setOpen } = useFlow();
+type Picked = { id: string; name: string } | null;
+
+function AddMenu({ close, pick, pause, style }: { close: () => void; pick: (agent: Picked) => void; pause?: () => void; style?: CSSProperties }) {
   const agents = useSessions((s) => s.agents);
   const words = t.teams.flow;
-  const add = (agent: { id: string; name: string } | null) => {
-    if (agent) {
-      const { team, id } = withAgent(draft, agent);
-      change(team);
-      setOpen(id);
-    } else {
-      const member = newMember(draft, freeName(draft, t.teams.newAgent(draft.members.length + 1)));
-      change({ ...draft, members: [...draft.members, member] });
-      setOpen(member.id);
-    }
-    close();
-  };
+  const box = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState('');
+  useDismiss(!!style, box, close);
+  useLayoutEffect(() => {
+    const element = box.current;
+    const frame = element?.offsetParent;
+    if (!style || !element || !(frame instanceof HTMLElement)) return;
+    const room = { x: frame.clientWidth - element.offsetWidth - MENU_MARGIN, y: frame.clientHeight - element.offsetHeight - MENU_MARGIN };
+    element.style.left = `${Math.max(MENU_MARGIN, Math.min(element.offsetLeft, room.x))}px`;
+    element.style.top = `${Math.max(MENU_MARGIN, Math.min(element.offsetTop, room.y))}px`;
+  }, [style]);
+  const wanted = query.trim().toLowerCase();
+  const shown = agents.filter((agent) => !wanted || agent.name.toLowerCase().includes(wanted) || agent.role?.toLowerCase().includes(wanted));
+  const choose = (agent: Picked) => { pick(agent); close(); };
   const create = () => {
     const made = blankAgent(freeAgentName(agents, t.teams.agents.newName));
-    if (useSessions.getState().saveAgent(made)) add(made);
+    if (useSessions.getState().saveAgent(made)) choose(made);
   };
   return (
-    <div className="cp-flow__menu nodrag nopan" role="menu" aria-label={words.pick}>
-      {agents.map((agent) => (
-        <button key={agent.id} type="button" role="menuitem" onClick={() => add(agent)}>
+    <div ref={box} className="cp-flow__menu nodrag nopan nowheel" data-at={style ? true : undefined} style={style} role="menu" aria-label={words.pick}>
+      <label className="cp-flow__menu-search">
+        <SearchIcon />
+        <input autoFocus value={query} placeholder={words.searchAdd} aria-label={words.searchAdd} onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && shown[0]) { e.preventDefault(); choose(shown[0]); } }} />
+      </label>
+      {pause && !wanted && (
+        <button type="button" role="menuitem" className="cp-flow__menu-pause" onClick={() => { pause(); close(); }}>
+          <GateIcon /><span><b>{words.pause}</b><small>{words.pauseHint}</small></span>
+        </button>
+      )}
+      {shown.map((agent) => (
+        <button key={agent.id} type="button" role="menuitem" onClick={() => choose(agent)}>
           <img src={chibiHead(agent.look)} alt="" width={24} height={24} />
           <span><b>{agent.name}</b>{agent.role && <small>{agent.role}</small>}</span>
         </button>
       ))}
-      <button type="button" role="menuitem" className="cp-flow__menu-plain" onClick={create}><PlusIcon /><span><b>{words.newAgent}</b><small>{words.newAgentHint}</small></span></button>
-      <button type="button" role="menuitem" className="cp-flow__menu-plain" onClick={() => add(null)}><PlusIcon /><span><b>{words.noAgent}</b><small>{words.noAgentHint}</small></span></button>
+      {!wanted && <button type="button" role="menuitem" className="cp-flow__menu-plain" onClick={create}><PlusIcon /><span><b>{words.newAgent}</b><small>{words.newAgentHint}</small></span></button>}
+      {!wanted && <button type="button" role="menuitem" className="cp-flow__menu-plain" onClick={() => choose(null)}><PlusIcon /><span><b>{words.noAgent}</b><small>{words.noAgentHint}</small></span></button>}
     </div>
   );
+}
+
+function memberOf(team: TeamInput, agent: Picked): TeamMember {
+  return agent ? { ...newMember(team, freeName(team, agent.name)), agent: agent.id } : newMember(team, freeName(team, t.teams.newAgent(team.members.length + 1)));
+}
+
+function AgentMenu({ close }: { close: () => void }) {
+  const { draft, change, setOpen } = useFlow();
+  return <AddMenu close={close} pick={(agent) => { const member = memberOf(draft, agent); change({ ...draft, members: [...draft.members, member] }); setOpen(member.id); }} />;
+}
+
+function PlacedMenu({ canvas }: { canvas: RefObject<HTMLDivElement | null> }) {
+  const { draft, change, setOpen, adding, setAdding } = useFlow();
+  const { screenToFlowPosition } = useReactFlow();
+  if (!adding) return null;
+  const box = canvas.current?.getBoundingClientRect();
+  const style = { left: `${adding.x - (box?.left ?? 0)}px`, top: `${adding.y - (box?.top ?? 0)}px` } as CSSProperties;
+  const target = adding.to ? draft.members.find((each) => each.id === adding.to) : undefined;
+  const pick = (agent: Picked) => {
+    const member = memberOf(draft, agent);
+    if (adding.from && adding.to) change(insertBetween(draft, adding.from, adding.to, member));
+    else if (adding.from) change(addAfter(draft, adding.from, member));
+    else {
+      const spot = screenToFlowPosition({ x: adding.x, y: adding.y });
+      change({ ...draft, members: [...draft.members, { ...member, spot: { x: Math.round(spot.x), y: Math.round(spot.y) } }] });
+    }
+    setOpen(member.id);
+  };
+  const pause = target && !target.afterYou ? () => { change(withPause(draft, target.id, true)); setOpen(`${PAUSE_PREFIX}${target.id}`); } : undefined;
+  return <AddMenu key={`${adding.x}:${adding.y}`} close={() => setAdding(null)} pick={pick} pause={pause} style={style} />;
 }
 
 function Inspector() {
@@ -362,6 +426,7 @@ function Inspector() {
   const agents = useSessions((s) => s.agents);
   const words = t.teams;
   if (!open) return null;
+  if (open.startsWith(PAUSE_PREFIX)) return <PauseInspector id={open.slice(PAUSE_PREFIX.length)} />;
   const lead = draft.lead;
   const member = draft.members.find((each) => each.id === open);
   if (open !== LEAD && !member) return null;
@@ -462,6 +527,31 @@ function Inspector() {
   );
 }
 
+function PauseInspector({ id }: { id: string }) {
+  const { draft, change, setOpen, face } = useFlow();
+  const words = t.teams.flow;
+  const member = draft.members.find((each) => each.id === id);
+  if (!member?.afterYou) return null;
+  const edit = (pause: string) => change({ ...draft, members: draft.members.map((each) => (each.id !== id ? each : pause ? { ...each, pause } : (({ pause: _pause, ...rest }) => rest)(each))) });
+  return (
+    <aside className="cp-flow__inspector">
+      <header>
+        <GateIcon />
+        <span><b>{words.pause}</b><small>{words.pauseBefore(member.name)}</small></span>
+        <button type="button" className="cp-icon-button" aria-label={t.mods.close} title={t.mods.close} onClick={() => setOpen(null)}><CloseIcon /></button>
+      </header>
+      <div className="cp-flow__edit">
+        <label><span>{words.pauseName}</span><input autoFocus value={member.pause ?? ''} maxLength={60} placeholder={words.pauseDefault} onChange={(e) => edit(e.target.value)} /></label>
+        <p className="cp-flow__note">{words.pauseNote(member.name)}</p>
+        <p className="cp-flow__pause-next"><img src={face(member.name, member.agent)} alt="" width={18} height={18} />{words.pauseThen(member.name)}</p>
+      </div>
+      <div className="cp-flow__actions">
+        <button type="button" className="cp-button cp-flow__remove-member" data-variant="quiet" onClick={() => { change(withPause(draft, id, false)); setOpen(null); }}><RemoveIcon />{words.pauseRemove}</button>
+      </div>
+    </aside>
+  );
+}
+
 function AddNode() {
   const { picking, setPicking } = useFlow();
   const words = t.teams.flow;
@@ -485,6 +575,37 @@ function StartNode() {
       <PlayIcon />
       <span><b>{words.start}</b><small>{words.startHint}</small></span>
       <Handle type="source" position={vertical ? Position.Bottom : Position.Right} className="cp-flow__handle" />
+      <GrowButton from={FLOW_START} />
+    </div>
+  );
+}
+
+function GrowButton({ from }: { from: string }) {
+  const { draft, manages, run, setAdding } = useFlow();
+  const followed = draft.members.some((member) => (from === FLOW_START ? member.after.length === 0 : member.after.includes(from)));
+  if (!manages || run || followed) return null;
+  const words = t.teams.flow;
+  return (
+    <button type="button" className="cp-flow__grow nodrag nopan" aria-label={words.addAfter} title={words.addAfter}
+      onClick={(e) => { e.stopPropagation(); const box = e.currentTarget.getBoundingClientRect(); setAdding({ x: box.right + 8, y: box.top, from }); }}>
+      <PlusIcon />
+    </button>
+  );
+}
+
+function Gate({ member, live }: { member: TeamMember; live?: TeamRunMember }) {
+  const { manages, run, vertical, setOpen, open } = useFlow();
+  const words = t.teams.flow;
+  const state = !live ? undefined : live.step === 'ready' ? 'ask' : live.approved || (live.step !== 'waiting') ? 'ok' : 'wait';
+  const name = member.pause || words.pauseDefault;
+  return (
+    <div className="cp-flow__gate" data-state={state} data-open={open === `${PAUSE_PREFIX}${member.id}` || undefined}>
+      <Handle type="target" position={vertical ? Position.Top : Position.Left} className="cp-flow__handle" title={manages ? words.linkTo : undefined} />
+      <button type="button" className="cp-flow__gate-dot nodrag" aria-label={words.pauseOf(name)} title={run ? name : words.pauseEdit}
+        onClick={(e) => { if (run || !manages) return; e.stopPropagation(); setOpen(`${PAUSE_PREFIX}${member.id}`); }}>
+        {state === 'ok' ? <ReadyIcon /> : <GateIcon />}
+      </button>
+      <span className="cp-flow__gate-name">{name}</span>
     </div>
   );
 }
@@ -518,11 +639,10 @@ function AgentNode({ id, selected }: NodeProps) {
   const ko = live?.step === 'done' && live.verdict === 'ko';
   return (
     <div className="cp-flow__node" data-selected={selected || undefined} data-open={expanded || undefined} data-step={live?.step} data-ko={ko || undefined} data-held={held.length > 0 || undefined} title={run ? words.flow.openOf(member.name) : manages && !expanded ? words.flow.nodeHint : undefined}>
-      <Handle type="target" position={vertical ? Position.Top : Position.Left} className="cp-flow__handle" title={manages ? words.flow.linkTo : undefined} />
-      {(member.afterYou || anyMark || (policy !== DEFAULT_KO && !run)) && (
+      {member.afterYou ? <Gate member={member} live={live} /> : <Handle type="target" position={vertical ? Position.Top : Position.Left} className="cp-flow__handle" title={manages ? words.flow.linkTo : undefined} />}
+      {(anyMark || (policy !== DEFAULT_KO && !run)) && (
         <span className="cp-flow__marks">
           {anyMark && <span className="cp-flow__any-mark" title={words.flow.any}>{words.flow.anyMark}</span>}
-          {member.afterYou && <span className="cp-flow__lock" title={words.flow.waitsGo}><LockIcon /></span>}
           {policy !== 'halt' && !run && <span className="cp-flow__ko-mark" title={words.flow.koMarks[policy]}>{policy === 'lead' ? <CrewIcon /> : <NextIcon />}{words.flow.koShort[policy]}</span>}
         </span>
       )}
@@ -537,6 +657,7 @@ function AgentNode({ id, selected }: NodeProps) {
       </div>
       {ko && live.reason && <p className="cp-flow__reason" title={live.reason}>{live.reason}</p>}
       <Handle type="source" position={vertical ? Position.Bottom : Position.Right} className="cp-flow__handle" title={manages ? words.flow.linkFrom : undefined} />
+      <GrowButton from={id} />
     </div>
   );
 }
@@ -583,17 +704,19 @@ function RunPanel({ run, draft }: { run: TeamRun; draft: TeamInput }) {
   );
 }
 
-function LinkEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, selected, data }: EdgeProps) {
-  const { draft, change, manages } = useFlow();
+function LinkEdge({ id, source, target, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data }: EdgeProps) {
+  const { manages, run, hovered, setHovered, setAdding } = useFlow();
   const [path, labelX, labelY] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
   return (
     <>
       <BaseEdge id={id} path={path} className={['cp-flow__edge', data?.start && 'cp-flow__edge--start', data?.ko && 'cp-flow__edge--ko'].filter(Boolean).join(' ')} />
-      {selected && manages && (
+      {manages && !run && hovered === id && (
         <EdgeLabelRenderer>
-          <button type="button" className="cp-icon-button cp-flow__unlink nodrag nopan" aria-label={t.teams.flow.unlink} title={t.teams.flow.unlink}
-            style={{ '--edge-x': `${labelX}px`, '--edge-y': `${labelY}px` } as CSSProperties} onClick={() => change(unlink(draft, [id]))}>
-            <CloseIcon />
+          <button type="button" className="cp-icon-button cp-flow__unlink cp-flow__insert nodrag nopan" aria-label={t.teams.flow.insert} title={t.teams.flow.insert}
+            style={{ '--edge-x': `${labelX}px`, '--edge-y': `${labelY}px` } as CSSProperties}
+            onMouseEnter={() => setHovered(id)} onMouseLeave={() => setHovered(null)}
+            onClick={(e) => { const box = e.currentTarget.getBoundingClientRect(); setAdding({ x: box.left, y: box.bottom + 6, from: source, to: target }); setHovered(null); }}>
+            <PlusIcon />
           </button>
         </EdgeLabelRenderer>
       )}

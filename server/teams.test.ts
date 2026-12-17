@@ -108,6 +108,32 @@ describe('teams', () => {
     assert.equal(started.filter((each) => each.name === 'Lina').length, 1);
   });
 
+  it('keeps the tags of a run, tidied', async () => {
+    const { teams } = setup();
+    const saved = await teams.save(undefined, input());
+    assert.ok('team' in saved);
+    const run = await teams.launch(saved.team.id, 'Ship it');
+    assert.ok('teamId' in run);
+    await teams.setTags(run.id, [' PROJ-1371 ', 'proj-1371', 'Acme']);
+    assert.deepEqual(teams.run(run.id)!.tags, ['PROJ-1371', 'Acme']);
+    await teams.setTags(run.id, []);
+    assert.equal(teams.run(run.id)!.tags, undefined);
+  });
+
+  it('shows a progress update in the room without waking anyone, and still delivers one that tags someone', async () => {
+    const { teams, sent } = setup();
+    const saved = await teams.save(undefined, input());
+    assert.ok('team' in saved);
+    const run = await teams.launch(saved.team.id, 'Ship it');
+    assert.ok('teamId' in run);
+    const before = sent.length;
+    assert.deepEqual(await teams.say('s3', 'Diving into the API', true), { ok: true, to: [] });
+    assert.equal(sent.length, before);
+    assert.equal(teams.run(run.id)!.feed!.at(-1)?.text, 'Diving into the API');
+    assert.equal(teams.run(run.id)!.chatter ?? 0, 0);
+    assert.deepEqual(await teams.say('s3', '@Léo it is up', true), { ok: true, to: ['Léo'] });
+  });
+
   it('keeps the team\'s feed: the task, what each says, unlocks, messages between them, the user\'s words', async () => {
     const { teams, sent, said } = setup();
     const saved = await teams.save(undefined, input());
@@ -120,7 +146,7 @@ describe('teams', () => {
     assert.deepEqual(await teams.say('s3', 'done here'), { ok: true, to: ['Nora'] });
     assert.equal(await teams.userSays(run.id, '@Malo faster'), true);
     const feed = teams.run(run.id)!.feed!;
-    assert.deepEqual(feed.map((post) => post.kind), ['user', 'done', 'unlock', 'message', 'message', 'user']);
+    assert.deepEqual(feed.map((post) => post.kind), ['user', 'say', 'unlock', 'message', 'message', 'user']);
     assert.deepEqual(feed[2].members, ['m3']);
     assert.deepEqual(feed[3].members, ['m3', 'm4']);
     assert.ok(sent.some((each) => each.sessionId === 's4' && each.text.includes('terms please')));
@@ -151,30 +177,71 @@ describe('teams', () => {
     assert.deepEqual(await teams.say('s2', '@Malo back'), { ok: true, to: ['Malo'] });
   });
 
-  it('does not repeat an agent that already spoke in the thread when its part ends', async () => {
+  it('posts an agent\'s end-of-part report in the thread, after what it said on the way', async () => {
     const { teams, said } = setup();
     const saved = await teams.save(undefined, input());
     assert.ok('team' in saved);
     const run = await teams.launch(saved.team.id, '');
     assert.ok('teamId' in run);
     await teams.say('s3', '@Léo the server is up, can you check?');
-    said.set('s3', 'My part is done, I told Léo.');
+    await teams.userSays(run.id, '@Malo nice');
+    said.set('s3', 'Server written and deployed, Léo is checking it.');
     await teams.turnEnded('s3', 'done');
-    assert.deepEqual(teams.run(run.id)!.feed!.filter((post) => post.from === 'm2').map((post) => post.kind), ['message']);
+    const mine = teams.run(run.id)!.feed!.filter((post) => post.from === 'm2');
+    assert.deepEqual(mine.map((post) => post.kind), ['message', 'say']);
+    assert.equal(mine[1].text, 'Server written and deployed, Léo is checking it.');
   });
 
-  it('keeps an agent\'s end-of-part report in its own session, the thread only says it finished', async () => {
+  it('posts no report right after what the agent just said in the room: it would say it twice', async () => {
     const { teams, said } = setup();
     const saved = await teams.save(undefined, input());
     assert.ok('team' in saved);
     const run = await teams.launch(saved.team.id, '');
     assert.ok('teamId' in run);
-    said.set('s3', 'Done: server.ts written. Left: nothing.');
+    await teams.say('s3', '@Léo it is done already, can you check?');
+    said.set('s3', 'Done already, I told Léo.');
+    await teams.turnEnded('s3', 'done');
+    assert.deepEqual(teams.run(run.id)!.feed!.filter((post) => post.from === 'm2').map((post) => post.kind), ['message']);
+  });
+
+  it('posts no report from a reviewer whose work sent back is being reworked: its note said it', async () => {
+    const { teams, said } = setup();
+    const saved = await teams.save(undefined, input({ members: [member('m1', 'Dev'), member('m2', 'Rémi', { after: ['m1'] })] }));
+    assert.ok('team' in saved);
+    const run = await teams.launch(saved.team.id, '');
+    assert.ok('teamId' in run);
+    said.set('s2', 'Page done.');
+    await teams.turnEnded('s2', 'done');
+    assert.deepEqual(await teams.sendBack(run.id, 'm1', 'The button does nothing.', 'm2'), { ok: true });
+    said.set('s3', 'Sent back to Dev.');
+    await teams.turnEnded('s3', 'done');
+    assert.ok(!teams.run(run.id)!.feed!.some((post) => post.text === 'Sent back to Dev.'));
+  });
+
+  it('says an agent finished when it ends its part without a word', async () => {
+    const { teams, said } = setup();
+    const saved = await teams.save(undefined, input());
+    assert.ok('team' in saved);
+    const run = await teams.launch(saved.team.id, '');
+    assert.ok('teamId' in run);
+    said.set('s3', '');
     await teams.turnEnded('s3', 'done');
     const feed = teams.run(run.id)!.feed!;
-    assert.ok(!feed.some((post) => post.text?.includes('Left: nothing')));
     assert.deepEqual(feed[0].members, ['m2']);
     assert.equal(feed[0].kind, 'done');
+  });
+
+  it('shows the files an agent sent the user in the thread, under its name', async () => {
+    const { teams } = setup();
+    const saved = await teams.save(undefined, input());
+    assert.ok('team' in saved);
+    const run = await teams.launch(saved.team.id, '');
+    assert.ok('teamId' in run);
+    await teams.filesSent('s3', 'The new banner', [{ title: 'banner.png', stored: `${'a'.repeat(64)}.png`, image: true, size: 1200 }]);
+    const post = teams.run(run.id)!.feed!.at(-1)!;
+    assert.equal(post.from, 'm2');
+    assert.equal(post.text, 'The new banner');
+    assert.equal(post.files?.[0]?.title, 'banner.png');
   });
 
   it('keeps the lead quiet unless it answers the user or sums up', async () => {
@@ -206,6 +273,13 @@ describe('teams', () => {
     assert.deepEqual(nextSteps(team, [
       { memberId: 'm1', step: 'done' }, { memberId: 'm2', step: 'started' }, { memberId: 'm3', step: 'waiting' }, { memberId: 'm4', step: 'waiting', approved: true },
     ]), { start: ['m4'], ready: [] });
+  });
+
+  it('holds those after a reviewer while the work it sent back is being reworked', () => {
+    const team = { ...input({ members: [member('m1', 'Dev'), member('m2', 'Rémi', { after: ['m1'] }), member('m3', 'Pia', { after: ['m2'] })] }), id: 'abcdefgh12', createdAt: 0 };
+    assert.deepEqual(nextSteps(team, [{ memberId: 'm1', step: 'started', returnTo: 'm2' }, { memberId: 'm2', step: 'done' }, { memberId: 'm3', step: 'waiting' }]), { start: [], ready: [] });
+    assert.deepEqual(nextSteps(team, [{ memberId: 'm1', step: 'done' }, { memberId: 'm2', step: 'done' }, { memberId: 'm3', step: 'waiting' }]), { start: ['m3'], ready: [] });
+    assert.deepEqual(nextSteps(team, [{ memberId: 'm1', step: 'started', sentBack: 1 }, { memberId: 'm2', step: 'done' }, { memberId: 'm3', step: 'waiting' }]), { start: [], ready: [] });
   });
 
   it('starts an agent waiting for any of several once the first is done', () => {

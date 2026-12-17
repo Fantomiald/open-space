@@ -111,7 +111,7 @@ export interface ClaudeInfo { found: boolean; version?: string; path?: string }
  * Who Claude Code is signed in as (`claude auth status`): the account every session uses. `busy` while a login or a
  * logout asked from the settings runs, `failed` why the last one did not work.
  */
-export interface ClaudeAccount { loggedIn: boolean; email?: string; org?: string; plan?: string; via?: string; busy?: 'login' | 'logout'; failed?: string }
+export interface ClaudeAccount { loggedIn: boolean; email?: string; org?: string; orgId?: string; plan?: string; via?: string; busy?: 'login' | 'logout'; failed?: string }
 /** `ClaudeAccount.failed` as a phone gets it: the reason can name paths of the computer, so it stays there (server/device-scope.ts) */
 export const FAILED_ON_COMPUTER = '\u0000computer';
 
@@ -124,7 +124,11 @@ export const ACCOUNT_ID = /^[a-z0-9-]{0,24}$/;
  * A Claude account the sessions can run on: the main one (id MAIN_ACCOUNT), or one added in Open Space, signed in in a
  * Claude Code config folder of its own whose other files are the main one's (server/accounts.ts). `quota`: its last usage.
  */
-export interface AccountInfo extends ClaudeAccount { id: string; name: string; quota: Quota | null; api?: AccountApi; spent?: number }
+export interface AccountInfo extends ClaudeAccount { id: string; name: string; quota: Quota | null; api?: AccountApi; spent?: number; pinnedEmail?: string }
+
+export function accountMoved(account: Pick<AccountInfo, 'loggedIn' | 'email' | 'pinnedEmail'>): boolean {
+  return account.loggedIn && !!account.email && !!account.pinnedEmail && account.email.toLowerCase() !== account.pinnedEmail.toLowerCase();
+}
 
 /**
  * Where the Mac app is with a new Open Space: looking for one when asked (`checking`, then `upToDate` or `failed`),
@@ -636,10 +640,12 @@ export interface Preferences {
   autoTag: boolean;
   /** the user's own rule for that tag ("the ticket key when there is one"), given to the model ('' : none) */
   autoTagRule: string;
+  pipelineNews: boolean;
   /** Remote Control turned on for each new session, as long as live slots are left (server/sessions.ts) */
   remoteByDefault: boolean;
   /** the bridge also answers on this computer's Tailscale address, for the phone (server/index.ts applyPhoneAccess); never changed by a session */
   phoneAccess: boolean;
+  tailscaleTrust: boolean;
   /** what the linked phones may do beyond following and driving the sessions (shared/devices.ts); never a device's to change */
   devicePermissions: DevicePermissions;
   /** how much a notification on a linked phone says on its locked screen (shared/push.ts); never a device's to change */
@@ -946,6 +952,7 @@ export type ClientMessage =
   | { t: 'renameAccount'; id: string; name: string }
   /** signs an added account in again */
   | { t: 'accountLogin'; id: string }
+  | { t: 'confirmAccount'; id: string }
   | { t: 'addApiAccount'; name: string; api: AccountApi; key: string }
   | { t: 'updateApiAccount'; id: string; api: AccountApi; key?: string }
   /** signs an added account out and forgets it; its sessions go back to the main one */
@@ -1042,6 +1049,7 @@ export type ClientMessage =
   | { t: 'teamAccount'; runId: string; account: string }
   | { t: 'forgetTeamRun'; runId: string }
   | { t: 'renameTeamRun'; runId: string; name: string }
+  | { t: 'tagTeamRun'; runId: string; tags: string[] }
   | { t: 'teamSecrets'; runId: string; entries: SecretEntry[] }
   | { t: 'reopenTeamRun'; runId: string }
   | { t: 'relaunchTeamMember'; runId: string; memberId: string }

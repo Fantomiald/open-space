@@ -44,7 +44,7 @@ export const MCP_SERVER = MCP_SERVER_NAME;
 
 /** The settings the MCP server reads and changes: how the office looks and behaves, nothing about access or safety. */
 export const MCP_SETTINGS = [
-  'language', 'theme', 'pet', 'festivals', 'officeLife', 'notifications', 'autoTag', 'autoTagRule', 'remoteByDefault', 'model', 'effort',
+  'language', 'theme', 'pet', 'festivals', 'officeLife', 'notifications', 'autoTag', 'autoTagRule', 'pipelineNews', 'remoteByDefault', 'model', 'effort',
   'idleCompact', 'timeFormat', 'timestamps', 'turnDuration', 'detailedActions', 'reduceMotion', 'windowStyle', 'threadFont', 'terminalThread', 'tagColors',
   'copyOnSelect', 'autoPip', 'agentCursor', 'defaultAccount', 'accountFallback', 'automataAccount',
 ] as const satisfies readonly (keyof Preferences)[];
@@ -172,9 +172,10 @@ export interface OpenSpaceApi {
   teamOf: (sessionId: string) => { run: TeamRun; member: string } | null;
   teamStatus: (runId: string) => unknown;
   startTeammate: (runId: string, memberId: string) => Promise<boolean>;
-  teamSay: (sessionId: string, text: string) => Promise<{ ok: true; to: string[]; paused?: true; halted?: true } | { error: 'notInTeam' | 'ended' }>;
+  teamSay: (sessionId: string, text: string, news?: boolean) => Promise<{ ok: true; to: string[]; paused?: true; halted?: true } | { error: 'notInTeam' | 'ended' }>;
   /** sends a done member back to work with a note, from a session of its run (server/teams.ts sendBack) */
   teamSendBack: (runId: string, memberId: string, note: string, from: string) => Promise<{ ok: true } | { error: 'unknown' | 'ended' | 'self' | 'notDone' | 'tooMany' }>;
+  tagTeamRun: (runId: string, tags: string[]) => Promise<void>;
   teamVerdict: (sessionId: string, ok: boolean, reason: string) => Promise<{ ok: true } | { error: 'notInTeam' | 'ended' | 'lead' }>;
 }
 
@@ -407,10 +408,11 @@ export const TOOLS: Tool[] = [
     annotations: write,
   },
   { name: 'pipeline_status', for: ['session'], description: 'Your pipeline (when your session is one of a pipeline): who is who, and where each agent stands (waiting, ready = waits for the user\'s go, started, blocked = left pending lines, done, failed, interrupted), their verdict (ok or ko) and who a KO holds, and whether the user stopped it.', inputSchema: { type: 'object', properties: {} }, annotations: read },
-  { name: 'pipeline_say', for: ['session'], description: 'Speaks in your pipeline\'s room, the chat the user and the whole pipeline read. Short, like a chat message. Tag @Name to talk to someone (they get it as a message; one not started yet gets it when it starts); with no tag, it goes to the lead. Use it when it helps another: what is ready for them, what you need from them.', inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] }, annotations: write },
+  { name: 'pipeline_say', for: ['session'], description: 'Speaks in your pipeline\'s room, the chat the user and the whole pipeline read. Short, like a chat message. Tag @Name to talk to someone (they get it as a message; one not started yet gets it when it starts); with no tag, it goes to the lead. Use it when it helps another: what is ready for them, what you need from them. With news: true and no tag, it is a progress update for the room: shown, sent to nobody, the lead is not woken.', inputSchema: { type: 'object', properties: { text: { type: 'string' }, news: { type: 'boolean', description: 'A progress update (what you are tackling, a step reached): shown in the room, sent to nobody' } }, required: ['text'] }, annotations: write },
+  { name: 'pipeline_tag', for: ['session'], description: `Puts a tag on your pipeline's run, as the user does by hand: what it is about, such as a ticket key or a project ("PROJ-1371", "Acme"). Added to its tags (${MAX_TAGS} at most, ${MAX_TAG} characters each), or taken off with remove: true; the answer lists them.`, inputSchema: { type: 'object', properties: { tag: { type: 'string' }, remove: { type: 'boolean', description: 'Takes this tag off instead (default false)' } }, required: ['tag'] }, annotations: write },
   { name: 'pipeline_verdict', for: ['session'], description: 'Agents of a pipeline: your step\'s outcome, given right before ending your part. ok=false when it fails (red tests, QA KO, red CI, a check KO): those waiting for you then wait as your "if KO" setting says; ok=true otherwise. Without it, your part counts as OK.', inputSchema: { type: 'object', properties: { ok: { type: 'boolean' }, reason: { type: 'string', description: 'Why, in one short line' } }, required: ['ok', 'reason'] }, annotations: write },
   { name: 'start_pipeline_agent', for: ['session'], description: 'Lead only: starts an agent of your pipeline that still waits, now.', inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'First name' } }, required: ['name'] }, annotations: write },
-  { name: 'pipeline_send_back', for: ['session'], description: 'Gives an agent of your pipeline who is done (or failed) their part back to rework, with a note: they start on it again, and once done their work comes back to you (an agent who sent it starts again on it). Not counted in the room\'s messages; at most 10 times per agent and run.', inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'First name' }, note: { type: 'string', description: 'What to rework, and why' } }, required: ['name', 'note'] }, annotations: write },
+  { name: 'pipeline_send_back', for: ['session'], description: 'Gives an agent of your pipeline who is done (or failed) their part back to rework, with a note: they start on it again, and once done their work comes back to you (an agent who sent it starts again on it). Not counted in the room\'s messages; at most 10 times per agent and run.', inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'First name' }, note: { type: 'string', description: 'What to rework, and why, said to them as a colleague in the chat: short plain sentences, the main points first, no numbered list nor code dump (they read the details in your session)' } }, required: ['name', 'note'] }, annotations: write },
   { name: 'list_mods', description: 'Lists the Open Space mods: small windows the user\'s agents make (a page in a folder), with their id, name and folder.', inputSchema: { type: 'object', properties: {} }, annotations: read },
   {
     name: 'create_mod',
@@ -882,6 +884,17 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if ('ok' in given) return text(ok ? 'ok' : 'ko');
       return failure(given.error === 'lead' ? st.teams.mcp.verdictLead : given.error === 'ended' ? st.teams.mcp.ended : st.teams.mcp.notInTeam);
     }
+    case 'pipeline_tag': {
+      const own = 'session' in caller ? api.teamOf(caller.session) : null;
+      if (!own) return failure(st.teams.mcp.notInTeam);
+      const current = own.run.tags ?? [];
+      const tag = asString(args.tag).replace(/\s*,\s*/g, ' ').trim();
+      const tags = args.remove === true ? withoutTag(current, tag) : withTags(current, tag);
+      if (args.remove === true && tags.length === current.length) return failure(st.triggers.mcp.noSuchTag(current));
+      if (tags.length === current.length) return failure(tags.length >= MAX_TAGS ? st.triggers.mcp.tooManyTags(MAX_TAGS) : st.triggers.mcp.noTag);
+      await api.tagTeamRun(own.run.id, tags);
+      return text({ tags });
+    }
     case 'pipeline_send_back': {
       const own = 'session' in caller ? api.teamOf(caller.session) : null;
       if (!own) return failure(st.teams.mcp.notInTeam);
@@ -899,7 +912,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if (name === 'pipeline_say') {
         const words = asString(args.text).trim();
         if (!words) return failure(st.triggers.mcp.noText);
-        const said = await api.teamSay((caller as { session: string }).session, words);
+        const said = await api.teamSay((caller as { session: string }).session, words, args.news === true);
         if (!('ok' in said)) return failure(said.error === 'ended' ? st.teams.mcp.ended : st.teams.mcp.notInTeam);
         return text(said.halted ? st.teams.mcp.halted : said.paused ? st.teams.mcp.paused : said.to.length ? `sent to ${said.to.join(', ')}` : 'posted');
       }

@@ -278,6 +278,8 @@ export const session: Dictionary['session'] = {
     onClaude: 'Open on claude.ai, in your browser',
     account: 'claude.ai account used',
     signedOut: (name: string) => `Sign “${name}” in to claude.ai once here, it stays signed in.`,
+    otherAccount: (name: string, email: string) => `This page is signed in to claude.ai with another account than “${name}”${email ? ` (${email})` : ''}: it stays hidden.`,
+    signOut: 'Sign out of claude.ai here',
     denied: 'None of your signed-in accounts can open this page.',
     empty: 'The pages the session publishes on claude.ai show here. You can also paste the link of a page shared with you.',
     noCopy: 'Open Space has no copy of this page. It shows live in the Mac app.',

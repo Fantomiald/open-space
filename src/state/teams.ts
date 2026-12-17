@@ -8,6 +8,11 @@ export type RunState = 'working' | 'asking' | 'resting' | 'halted';
 export const liveRunOf = (teamId: string, runs: readonly TeamRun[]): TeamRun | null =>
   runs.find((run) => run.teamId === teamId && !run.ended) ?? null;
 
+export function liveCounts(teamId: string, runs: readonly TeamRun[], sessions: Readonly<Record<string, SessionInfo>>, seen: SeenSequences): Record<'live' | 'asking', number> {
+  const live = runs.filter((run) => run.teamId === teamId && !run.ended);
+  return { live: live.length, asking: live.filter((run) => runState(run, sessions, seen) === 'asking').length };
+}
+
 export const runSessions = (run: TeamRun, sessions: Readonly<Record<string, SessionInfo>>): SessionInfo[] =>
   [run.leadSessionId, ...run.members.map((member) => member.sessionId)].flatMap((id) => (id && sessions[id] ? [sessions[id]] : []));
 
@@ -164,6 +169,37 @@ export function linkAfter(team: TeamInput, from: string, to: string): TeamInput 
   if (!team.members.some((member) => member.id === from) || waitsOn(team, from, to)) return null;
   const target = team.members.find((member) => member.id === to)!;
   return target.after.includes(from) ? null : toggleAfter(team, to, from);
+}
+
+export const PAUSE_PREFIX = 'pause:';
+
+export function addAfter(team: TeamInput, from: string, member: TeamMember): TeamInput {
+  const next = { ...member, after: from === FLOW_START ? [] : [from] };
+  if (!team.members.some((each) => each.spot)) return { ...team, members: [...team.members, next] };
+  const spots = flowSpots(team);
+  const source = spots.get(from) ?? { x: 0, y: 0 };
+  const taken = team.members.map((each) => spots.get(each.id)!);
+  let spot = { x: source.x + COLUMN, y: source.y };
+  while (taken.some((each) => Math.abs(each.x - spot.x) < NODE_SIZE.width && Math.abs(each.y - spot.y) < ROW)) spot = { x: spot.x, y: spot.y + ROW };
+  return { ...team, members: [...team.members, { ...next, spot }] };
+}
+
+export function insertBetween(team: TeamInput, from: string, to: string, member: TeamMember): TeamInput {
+  if (!team.members.some((each) => each.id === to)) return team;
+  const next = { ...member, after: from === FLOW_START ? [] : [from] };
+  const members = team.members.map((each) => (each.id !== to ? each : { ...each, after: from === FLOW_START ? [next.id] : each.after.map((other) => (other === from ? next.id : other)) }));
+  if (!team.members.some((each) => each.spot)) return { ...team, members: [...members, next] };
+  const spots = flowSpots(team);
+  const at = spots.get(to)!;
+  const moved = members.map((each) => {
+    const spot = spots.get(each.id)!;
+    return { ...each, spot: spot.x >= at.x ? { x: spot.x + COLUMN, y: spot.y } : spot };
+  });
+  return { ...team, start: team.start ?? spots.get(FLOW_START)!, lead: { ...team.lead, spot: team.lead.spot ?? spots.get(LEAD)! }, members: [...moved, { ...next, spot: at }] };
+}
+
+export function withPause(team: TeamInput, id: string, on: boolean): TeamInput {
+  return { ...team, members: team.members.map((each) => (each.id !== id ? each : on ? { ...each, afterYou: true } : (({ pause: _pause, ...rest }) => ({ ...rest, afterYou: false }))(each))) };
 }
 
 export function placeMember(team: TeamInput, id: string, spot: TeamSpot): TeamInput {

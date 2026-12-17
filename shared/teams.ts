@@ -4,7 +4,7 @@
 import { findMentions } from './mentions.ts';
 import type { Language } from './i18n.ts';
 import type { Look } from './look.ts';
-import { ACCOUNT_ID, EFFORTS, isPermissionMode, type Effort, type PermissionMode } from './protocol.ts';
+import { ACCOUNT_ID, EFFORTS, isPermissionMode, type Effort, type PermissionMode, type SentFile } from './protocol.ts';
 import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, type TriggerRestrict } from './triggers.ts';
 
 export const MAX_TEAMS = 30;
@@ -49,6 +49,7 @@ export interface TeamMember {
   after: string[];
   afterAny?: boolean;
   afterYou: boolean;
+  pause?: string;
   onKo?: KoPolicy;
   spot?: TeamSpot;
   /** a Claude Code role (.claude/agents/<role>.md), run with --agent, as a trigger's */
@@ -111,6 +112,7 @@ export interface TeamPost {
   text?: string;
   /** the members an unlock started, the one waiting, or those a message was for */
   members?: string[];
+  files?: SentFile[];
 }
 
 export const KEPT_POSTS = 300;
@@ -166,6 +168,7 @@ export interface TeamRun {
   replyDue?: string[];
   spoke?: string[];
   chatter?: number;
+  tags?: string[];
 }
 
 export interface TeamTag {
@@ -234,6 +237,7 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
       model: textOf(entry.model, 80), effort,
       after: Array.isArray(entry.after) ? [...new Set(entry.after.filter((each): each is string => typeof each === 'string'))] : [],
       afterYou: entry.afterYou === true,
+      ...(entry.afterYou === true && textOf(entry.pause, 60) ? { pause: textOf(entry.pause, 60) } : {}),
       ...(entry.afterAny === true ? { afterAny: true } : {}),
       ...(koPolicyOf(entry.onKo) !== DEFAULT_KO ? { onKo: koPolicyOf(entry.onKo) } : {}),
       ...(textOf(entry.agent, 40) ? { agent: textOf(entry.agent, 40) } : {}),
@@ -302,7 +306,14 @@ export function nextSteps(team: Pick<Team, 'members'>, members: readonly TeamRun
   const stepOf = new Map(members.map((member) => [member.memberId, member.step]));
   const start: string[] = [];
   const ready: string[] = [];
-  const passed = new Set(team.members.filter((member) => stepOf.get(member.id) === 'done' && !koBlocks(member, members)).map((member) => member.id));
+  const reworked = new Set(members.flatMap((member) => (member.returnTo ? [member.returnTo] : [])));
+  const redoing = new Set(members.filter((member) => member.sentBack && (member.step === 'started' || member.step === 'blocked')).map((member) => member.memberId));
+  const behind = (id: string, seen = new Set<string>()): boolean => {
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return (team.members.find((member) => member.id === id)?.after ?? []).some((other) => redoing.has(other) || behind(other, seen));
+  };
+  const passed = new Set(team.members.filter((member) => stepOf.get(member.id) === 'done' && !koBlocks(member, members) && !reworked.has(member.id) && !behind(member.id)).map((member) => member.id));
   for (const member of team.members) {
     const step = stepOf.get(member.id);
     if (step !== 'waiting' && step !== 'ready') continue;

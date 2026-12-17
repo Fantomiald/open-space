@@ -1,5 +1,17 @@
 # Versions
 
+## 1.52.2
+
+- Pipelines: les agents parlent dans la conversation du groupe comme des collègues, avec des phrases courtes, en se taguant avec @, sans étiquette du genre « Validé: ». Réglage « Pipelines bavards » pour couper leurs nouvelles en cours de route.
+- Le compte rendu de fin de chaque agent, ses captures et ses fichiers arrivent dans la conversation du groupe. Un renvoi de travail s'y lit comme un message de l'agent qui renvoie.
+- Pause dans le canvas: un point d'arrêt nommé (« Review des captures ») devant un agent. La conversation affiche la pause avec « C'est bon, on continue ». Celui qui passe juste avant t'adresse son compte rendu.
+- Canvas: un + au survol d'un lien insère un agent ou une pause, un + au bout du dernier nœud ajoute la suite, et le clic droit ouvre le même menu, avec une recherche. Un lien sélectionné s'efface avec la touche Effacer.
+- Tags sur un lancement de pipeline (le chef pose la clé du ticket ou le projet avec `pipeline_tag`), et les PR de ses agents affichées sur le lancement.
+- Liste des pipelines: la colonne « En cours » compte les lancements actifs au lieu d'un seul état.
+- Demandes d'autorisation: une courte description de la commande au-dessus de chaque demande.
+- Téléphone: en-tête de la conversation d'un pipeline compacté. Réglage « Faire confiance à mon compte Tailscale » (éteint par défaut): un appareil connecté à ton compte Tailscale se lie sans code.
+- Comptes: Open Space retient l'email de chaque compte Claude et bloque un compte dont l'email change jusqu'à ce que tu confirmes. Les connexions de l'onglet Pages sont rangées par email, et une page connectée au mauvais compte est cachée avec un bouton pour se déconnecter.
+
 ## 1.52.1
 
 - Sections de la liste: un pipeline se range en entier. Qu'un agent appelle `move_to_section` ou que tu glisses le lancement, tout le groupe change de section, et il y reste quel que soit l'agent affiché en tête. Un lancement terminé rangé dans une de tes sections y reste visible jusqu'à ce que tu le sortes.

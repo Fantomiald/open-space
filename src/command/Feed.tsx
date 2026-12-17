@@ -108,7 +108,7 @@ function Tools({ run }: { run: ToolRun }) {
 const MAX_READ_BYTES = 5_000_000;
 
 /** A file a session sent: a picture or a text to open in large, any other file to download (its own name kept). */
-function SentFileView({ file, onView, caption }: { file: SentFile; onView: (image: Viewed) => void; caption: string }) {
+export function SentFileView({ file, onView, caption }: { file: SentFile; onView: (image: Viewed) => void; caption: string }) {
   const words = t.session.feed.files;
   if (!file.stored) return <span className="cp-file" data-missing="true" title={words.missing}><FileCard name={file.title} meta={words.missing} icon={<FileIcon />} /></span>;
   const src = `/attachments/${file.stored}`;
