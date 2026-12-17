@@ -422,8 +422,6 @@ export const session: Dictionary['session'] = {
     sectionMenu: (section: string) => `${section} options`,
     renameSection: 'Rename',
     removeSection: 'Delete section',
-    sectionTags: 'Always file sessions tagged',
-    sectionNoTags: 'No tag: sessions filed by hand',
     dropHere: 'Drop a session here',
     heldByTag: (section: string) => `This session stays in “${section}”: its tag files it there. Remove the tag to move it.`,
     showAgents: 'Show sub-agents',

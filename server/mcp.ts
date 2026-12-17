@@ -45,7 +45,7 @@ export const MCP_SERVER = MCP_SERVER_NAME;
 
 /** The settings the MCP server reads and changes: how the office looks and behaves, nothing about access or safety. */
 export const MCP_SETTINGS = [
-  'language', 'theme', 'pet', 'festivals', 'officeLife', 'notifications', 'autoTag', 'autoTagRule', 'pipelineNews', 'remoteByDefault', 'model', 'effort',
+  'language', 'theme', 'pet', 'festivals', 'officeLife', 'notifications', 'autoTag', 'autoTagRule', 'sectionsByTag', 'pipelineNews', 'remoteByDefault', 'model', 'effort',
   'idleCompact', 'timeFormat', 'timestamps', 'turnDuration', 'detailedActions', 'reduceMotion', 'windowStyle', 'threadFont', 'terminalThread', 'tagColors',
   'copyOnSelect', 'autoPip', 'agentCursor', 'defaultAccount', 'accountFallback', 'automataAccount',
 ] as const satisfies readonly (keyof Preferences)[];
@@ -320,7 +320,7 @@ export const TOOLS: Tool[] = [
   { name: 'tag_session', for: ['session'], description: `Puts a tag on your own session in Open Space, as the user does by hand: one or two words naming what it is about, e.g. "lyrics" for a ticket on a lyrics option. Added to its tags (${MAX_TAGS} at most, ${MAX_TAG} characters each), or taken off with remove: true; the answer lists them.`, inputSchema: { type: 'object', properties: { tag: { type: 'string' }, remove: { type: 'boolean', description: 'Takes this tag off instead (default false)' } }, required: ['tag'] }, annotations: read },
   {
     name: 'move_to_section',
-    description: 'Moves a session into one of the user\'s own sections of Open Space\'s session list ("My sections" grouping), e.g. "move it to À MEP". The section is matched by name, case and accents aside; with no match nothing moves and the answer lists the sections there are: pick the one the user meant (a typo, another wording) and call again, or ask them. Make a new section (create: true) only when the user asks for a new one in so many words. section "" sends it back to "To sort". From a session, sessionId left out moves your own. A pipeline run moves as one: a session of a run, or its runId, moves the whole run. A section also takes the sessions tagged with its name (or its own tags), and the tag wins: the answer says heldByTag when a tag keeps the session elsewhere.',
+    description: 'Moves a session into one of the user\'s own sections of Open Space\'s session list ("My sections" grouping), e.g. "move it to À MEP". The section is matched by name, case and accents aside; with no match nothing moves and the answer lists the sections there are: pick the one the user meant (a typo, another wording) and call again, or ask them. Make a new section (create: true) only when the user asks for a new one in so many words. section "" sends it back to "To sort". From a session, sessionId left out moves your own. A pipeline run moves as one: a session of a run, or its runId, moves the whole run. With the user\'s "file by tag" setting on, a section also takes the sessions tagged with its name, and the tag wins: the answer says heldByTag when a tag keeps the session elsewhere.',
     inputSchema: { type: 'object', properties: { section: { type: 'string', description: 'The section\'s name, as the user\'s list has it; "" for To sort' }, create: { type: 'boolean', description: 'Make the section when none has that name: only when the user asked for a new section' }, sessionId: { type: 'string', description: 'The session to move (list_sessions, list_section); left out, your own' }, runId: { type: 'string', description: 'A pipeline run to move (list_section), instead of a session' } }, required: ['section'] },
     annotations: read,
   },
@@ -711,7 +711,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
         ? placeRun(sections, runOfMoved, api.sessions().filter((each) => each.team?.runId === runOfMoved).map((each) => each.id), section?.id ?? null)
         : placeSession(sections, target, section?.id ?? null);
       await api.saveListSections(placed);
-      const shownIn = moved ? placed.sections.find((each) => each.id === placementOf(placed, moved)) : undefined;
+      const shownIn = moved ? placed.sections.find((each) => each.id === placementOf(placed, moved, api.settings().sectionsByTag)) : undefined;
       const heldByTag = shownIn && shownIn.id !== section?.id ? { heldByTag: `${shownIn.name}: a tag of the session files it there, the tag wins; take the tag off (tag_session remove) to move it` } : {};
       return text({ movedTo: section?.name ?? 'To sort', ...(runOfMoved ? { run: runOfMoved } : {}), ...heldByTag, sections: sections.sections.map((each) => each.name) });
     }
@@ -736,7 +736,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
         entries.push({ id: run.id, kind: 'run', name: run.teamName, state, task: run.task.slice(0, 300), sessions: members.map((each) => ({ id: each.id, name: each.name, state: each.state })) });
       }
       for (const each of all) {
-        if (each.state === 'closed' || (each.team && runIds.has(each.team.runId)) || !inSection(placementOf(current, each))) continue;
+        if (each.state === 'closed' || (each.team && runIds.has(each.team.runId)) || !inSection(placementOf(current, each, api.settings().sectionsByTag))) continue;
         entries.push({ id: each.id, kind: 'session', name: each.name, state: each.state, ...(each.tags?.length ? { tags: each.tags } : {}), ...(each.worktree ? { branch: each.worktree.branch } : {}) });
       }
       return text({ section: section?.name ?? 'To sort', entries });

@@ -21,8 +21,7 @@ import { inProject, projectDigit, projectsOf } from '../state/projects.ts';
 import { useSessions } from '../state/sessions.ts';
 import { useProjects } from '../state/useProjects.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
-import { addSection, filedRuns, moveSection, NO_SECTIONS, placementOf, placeRun, placeSession, removeSection, renameSection, sectionTags, setSectionTags, type ListSections } from '../../shared/list-sections.ts';
-import { TagEditor } from './TagEditor.tsx';
+import { addSection, filedRuns, moveSection, NO_SECTIONS, placementOf, placeRun, placeSession, removeSection, renameSection, type ListSections } from '../../shared/list-sections.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { BranchMark } from './BranchCard.tsx';
 import { PullRequestMark } from './PullRequestBadge.tsx';
@@ -112,10 +111,7 @@ export function SessionList() {
   const setPreferences = useSessions((s) => s.setPreferences);
   const toast = useSessions((s) => s.toast);
   const saveSections = (next: ListSections) => { if (next !== sections) setPreferences({ listSections: next }); };
-  const sectionTagsOf = (id: string) => {
-    const section = sections.sections.find((each) => each.id === id);
-    return section ? sectionTags(section) : [];
-  };
+  const byTag = useSessions((s) => s.preferences.sectionsByTag ?? true);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [carried, setCarried] = useState<Carried | null>(null);
   const [over, setOver] = useState<string | null>(null);
@@ -125,9 +121,9 @@ export function SessionList() {
   const listed = useMemo(
     () => {
       const filed = sorting ? filedRuns(sections) : new Set<string>();
-      return listGroups(outsideEndedRuns(Object.values(sessions), runs, filed).filter((session) => inProject(session, project)), seen, grouping, keptNow, later, sections, asking, filed);
+      return listGroups(outsideEndedRuns(Object.values(sessions), runs, filed).filter((session) => inProject(session, project)), seen, grouping, keptNow, later, sections, asking, filed, byTag);
     },
-    [sessions, runs, seen, project, grouping, keptNow, later, sections, asking, sorting],
+    [sessions, runs, seen, project, grouping, keptNow, later, sections, asking, sorting, byTag],
   );
   const groups = carried?.kind === 'session' && !listed.some((group) => group.section === null) ? [UNSORTED, ...listed] : listed;
   const newSection = () => {
@@ -161,7 +157,7 @@ export function SessionList() {
         const next = placeSession(sections, carried.id, group.section ?? null);
         saveSections(next);
         const moved = sessions[carried.id];
-        const holder = moved && next.sections.find((section) => section.id === placementOf(next, moved));
+        const holder = moved && next.sections.find((section) => section.id === placementOf(next, moved, byTag));
         if (holder && holder.id !== group.section) toast('info', words.heldByTag(holder.name));
       }
       else saveSections(moveSection(sections, carried.id, group.section ?? null));
@@ -216,7 +212,6 @@ export function SessionList() {
                 renaming={renaming === group.section} onStartRename={() => setRenaming(group.section ?? null)}
                 onRename={(name) => { saveSections(renameSection(sections, group.section ?? '', name)); setRenaming(null); }} onCancelRename={() => setRenaming(null)}
                 onRemove={() => saveSections(removeSection(sections, group.section ?? ''))}
-                tags={sectionTagsOf(group.section)} onTags={(tags) => saveSections(setSectionTags(sections, group.section ?? '', tags))}
                 onCarry={carry('section', group.section)} onCarryEnd={endCarry} carried={carried?.kind === 'section' && carried.id === group.section}
               />
             ) : (
@@ -383,10 +378,9 @@ function GroupingMenu({ grouping, onPick, agentsShown, onToggleAgents }: { group
   );
 }
 
-function SectionTitle({ group, title, hint, folded, onFold, renaming, onStartRename, onRename, onCancelRename, onRemove, tags, onTags, onCarry, onCarryEnd, carried }: {
+function SectionTitle({ group, title, hint, folded, onFold, renaming, onStartRename, onRename, onCancelRename, onRemove, onCarry, onCarryEnd, carried }: {
   group: ListGroup; title: string; hint: string | number; folded: boolean; onFold: () => void; renaming: boolean; onStartRename: () => void;
-  onRename: (name: string) => void; onCancelRename: () => void; onRemove: () => void; tags: string[]; onTags: (tags: string[]) => void;
-  onCarry: (event: DragEvent<HTMLElement>) => void; onCarryEnd: () => void; carried: boolean;
+  onRename: (name: string) => void; onCancelRename: () => void; onRemove: () => void; onCarry: (event: DragEvent<HTMLElement>) => void; onCarryEnd: () => void; carried: boolean;
 }) {
   const words = t.session.list;
   const box = useRef<HTMLHeadingElement>(null);
@@ -423,10 +417,6 @@ function SectionTitle({ group, title, hint, folded, onFold, renaming, onStartRen
       {open && (
         <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={words.sectionMenu(title)}>
           <button type="button" role="menuitem" onClick={() => { close(); onStartRename(); }}>{words.renameSection}</button>
-          <div className="cp-list__section-tags" role="group" aria-label={words.sectionTags}>
-            <p>{tags.length ? words.sectionTags : words.sectionNoTags}</p>
-            <div className="cp-list__section-chips"><TagEditor tags={tags} onChange={onTags} id={`section-${group.section}`} /></div>
-          </div>
           <button type="button" role="menuitem" data-variant="danger" onClick={() => { close(); onRemove(); }}>{words.removeSection}</button>
         </div>
       )}

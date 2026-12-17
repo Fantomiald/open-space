@@ -436,8 +436,6 @@ export const session = {
     sectionMenu: (section: string) => `Options de ${section}`,
     renameSection: 'Renommer',
     removeSection: 'Supprimer la section',
-    sectionTags: 'Y ranger d’office les sessions taguées',
-    sectionNoTags: 'Aucun tag : sessions rangées à la main',
     dropHere: 'Glisse une session ici',
     heldByTag: (section: string) => `Cette session reste dans « ${section} » : son tag l’y range. Retire ce tag pour la déplacer.`,
     showAgents: 'Afficher les sous-agents',

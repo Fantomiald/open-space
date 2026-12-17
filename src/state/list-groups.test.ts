@@ -34,9 +34,10 @@ describe('the list in groups', () => {
     assert.deepEqual(keys(listGroups([read], seen, 'sections', null, {}, { sections: [{ id: 'review', name: 'En review' }], placed: { b: 'review' } })), [['section:review', ['b']]]);
   });
 
-  it('by the user\'s sections: a session goes where its tag is, wherever it was put', () => {
-    const sections = { sections: [{ id: 'blog', name: 'Blog' }, { id: 'app', name: 'App', tags: ['pipou'] }], placed: { a: 'blog', d: 'blog' } };
-    assert.deepEqual(keys(listGroups([unseen, read, other, resting], seen, 'sections', null, {}, sections)), [['section:blog', ['c', 'd']], ['section:app', ['a', 'b']]]);
+  it('by the user\'s sections, filed by tag: a session goes where its tag is, wherever it was put', () => {
+    const sections = { sections: [{ id: 'blog', name: 'Blog' }, { id: 'app', name: 'Pipou' }], placed: { a: 'blog', d: 'blog' } };
+    assert.deepEqual(keys(listGroups([unseen, read, other, resting], seen, 'sections', null, {}, sections, new Set(), new Set(), true)), [['section:blog', ['c', 'd']], ['section:app', ['a', 'b']]]);
+    assert.deepEqual(keys(listGroups([unseen, read, other, resting], seen, 'sections', null, {}, sections)), [['section:', ['b', 'c']], ['section:blog', ['a', 'd']], ['section:app', []]], 'the setting off: by hand only');
   });
 
   it('by state: who works first, and a read session that left something to do goes to finish until put off', () => {
