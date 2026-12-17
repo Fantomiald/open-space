@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
 import type { WebSocket } from 'ws';
 import { defaultFolder } from '../shared/folders.ts';
+import { CAPABILITIES } from '../shared/capabilities.ts';
 import { repoMatches } from '../shared/teams.ts';
 import { keepOpenSessions } from '../shared/list-sections.ts';
 import { isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
@@ -1228,7 +1229,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
   const keys = device ? vapidOrNull() : null;
   send({
     t: 'hello', claude: claudeInfo(), roots: config.roots,
-    sessions: sessions.list(), commands: sessions.getCommands(), folderCommands: sessions.getFolderCommands(), models: sessions.getModels(), quota: sessions.getQuota(), build: BUILD, crew: crew.list(),
+    sessions: sessions.list(), commands: sessions.getCommands(), folderCommands: sessions.getFolderCommands(), models: sessions.getModels(), quota: sessions.getQuota(), build: BUILD, capabilities: [...CAPABILITIES], crew: crew.list(),
     preferences: settings.preferences, onboarded: settings.onboarded, rootsLocked: config.rootsLocked, claudeDefaults, appUpdate, workerStatus: { ...workerStatus }, workerDetails,
     browsers: browsers.states(), browserAvailable: browsers.available, mods: mods.list(), editors: installedEditors().map(({ id, name }) => ({ id, name })),
     ...(device ? { device: { id: device.id, name: device.name, scope: deviceScope(devicePermissions()), ...(keys ? { push: { key: keys.publicKey, on: devices.pushOn(device.id) } } : {}) } } : {}),
