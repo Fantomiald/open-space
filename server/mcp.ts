@@ -165,7 +165,8 @@ export interface OpenSpaceApi {
   teams: () => Team[];
   teamRuns: () => TeamRun[];
   saveTeam: (id: string | undefined, raw: Json) => Promise<{ team: Team } | { error: TeamError }>;
-  launchTeam: (id: string, task: string, account?: string, choices?: readonly LaunchChoice[]) => Promise<TeamRun | { error: string }>;
+  /** `auto`: an automaton's run launches it, it closes by itself once done */
+  launchTeam: (id: string, task: string, account?: string, choices?: readonly LaunchChoice[], auto?: boolean) => Promise<TeamRun | { error: string }>;
   /** the team run a session belongs to, and who it is in it (LEAD or a member id) */
   teamOf: (sessionId: string) => { run: TeamRun; member: string } | null;
   teamStatus: (runId: string) => unknown;
@@ -823,7 +824,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const account = toolAccount(api.accounts().list, args.account);
       if (account && 'error' in account) return failure(account.error);
       const choices: LaunchChoice[] = asArray(args.members).filter(isJson).map((each) => ({ name: asString(each.name), ...(each.model !== undefined ? { model: asString(each.model) } : {}), ...(each.effort !== undefined ? { effort: asString(each.effort) as LaunchChoice['effort'] } : {}) }));
-      const run = await api.launchTeam(asString(args.id), asString(args.task), account && account.id !== '' ? account.id : undefined, choices);
+      const run = await api.launchTeam(asString(args.id), asString(args.task), account && account.id !== '' ? account.id : undefined, choices, fromRun);
       if (!('teamId' in run)) return failure(run.error);
       return run.error ? failure(run.error) : text({ runId: run.id, leadSessionId: run.leadSessionId ?? null });
     }

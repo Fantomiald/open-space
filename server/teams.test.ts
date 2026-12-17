@@ -673,3 +673,74 @@ describe('the user\'s go with their words', () => {
     assert.ok(teams.run(run.id)!.feed!.some((post) => post.kind === 'go' && post.text === 'ok, ship the mockups only'));
   });
 });
+
+describe('an automaton\'s run', () => {
+  const chain = { members: [member('m1', 'Zoé'), member('m2', 'Malo', { after: ['m1'] })] };
+  async function automated(auto = true) {
+    let now = 1_000_000;
+    const rested: string[][] = [];
+    const pending = new Map<string, string[]>();
+    const made = setup({}, { now: () => now, rest: (ids) => rested.push(ids), pending: (id) => pending.get(id) ?? [] });
+    const saved = await made.teams.save(undefined, input(chain));
+    assert.ok('team' in saved);
+    const run = await made.teams.launch(saved.team.id, 'Ship it', undefined, [], auto);
+    assert.ok('teamId' in run);
+    const rest = (...ids: string[]) => { for (const id of ids) made.states.set(id, 'wait'); };
+    /** what the timer does, `seconds` later */
+    const later = (seconds: number) => { now += seconds * 1000; (made.teams as unknown as { sweep(): void }).sweep(); return made.teams.run(run.id)!.ended === true; };
+    const finish = async () => { await made.teams.turnEnded('s2', 'done'); await made.teams.turnEnded('s3', 'done'); rest('s1', 's2', 's3'); };
+    return { ...made, run, rested, pending, rest, later, finish };
+  }
+
+  it('closes by itself a minute after its last agent is done, its sessions put to rest, and can be reopened', async () => {
+    const { teams, run, rested, later, finish } = await automated();
+    await teams.turnEnded('s2', 'done');
+    assert.equal(later(600), false, 'an agent is still to finish');
+    await finish();
+    assert.equal(later(30), false, 'the lead may still have a word');
+    assert.equal(later(40), true);
+    assert.deepEqual(rested, [['s1', 's2', 's3']]);
+    assert.deepEqual(await teams.reopen(run.id), { ok: true });
+    assert.equal(later(600), false, 'reopened by the user: they close it');
+  });
+
+  it('stays open while somebody works, an agent failed, or the user is needed or wrote in the room', async () => {
+    const atWork = await automated();
+    await atWork.finish();
+    atWork.states.set('s1', 'work');
+    assert.equal(atWork.later(600), false, 'the lead is at work');
+    atWork.states.set('s1', 'perm');
+    assert.equal(atWork.later(600), false, 'it waits for an answer');
+    atWork.states.set('s1', 'wait');
+    atWork.pending.set('s1', ['a key to give']);
+    assert.equal(atWork.later(600), false, 'something is left to the user');
+    atWork.pending.clear();
+    assert.equal(atWork.later(600), true);
+
+    const failed = await automated();
+    await failed.teams.turnEnded('s2', 'done');
+    await failed.teams.turnEnded('s3', 'failed');
+    failed.rest('s1', 's2', 's3');
+    assert.equal(failed.later(600), false);
+
+    const followed = await automated();
+    await followed.finish();
+    assert.equal(await followed.teams.userSays(followed.run.id, 'and the docs?'), true);
+    await followed.teams.turnEnded('s1', 'done');
+    assert.equal(followed.later(600), false);
+  });
+
+  it('is told from one the user launched, also after a restart', async () => {
+    const byHand = await automated(false);
+    await byHand.finish();
+    assert.equal(byHand.later(600), false);
+
+    const { teams, run, file, finish } = await automated();
+    await finish();
+    await teams.rename(run.id, 'Nightly');
+    const again = setup({}, {}, file);
+    for (const id of ['s1', 's2', 's3']) again.states.set(id, 'wait');
+    await again.teams.load();
+    assert.equal(again.teams.run(run.id)!.auto, true);
+  });
+});
