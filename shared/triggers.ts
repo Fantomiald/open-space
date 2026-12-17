@@ -95,8 +95,9 @@ export type TriggerRunSource = (typeof RUN_SOURCES)[number];
 /**
  * Whether a firing started a session, waits its turn (a webhook trigger's runs all busy), was cancelled while waiting,
  * was skipped (a cron trigger's previous run still works, or the queue is full), or failed (the reason in `error`).
+ * `seat`: it waits for a place among the live sessions, all taken (server/seats.ts).
  */
-export const RUN_OUTCOMES = ['started', 'queued', 'cancelled', 'skipped', 'failed', 'missed'] as const;
+export const RUN_OUTCOMES = ['started', 'queued', 'seat', 'cancelled', 'skipped', 'failed', 'missed'] as const;
 export type TriggerRunOutcome = (typeof RUN_OUTCOMES)[number];
 
 export const RUN_ENDS = ['succeeded', 'errored', 'limited', 'capped', 'unfinished'] as const;
@@ -114,6 +115,8 @@ export interface TriggerRun {
   error?: string;
   end?: RunEnd;
   told?: boolean;
+  /** while it waits for a place (`seat`): how many live sessions there may be, all taken */
+  places?: number;
 }
 
 /** What a session started by a trigger keeps of it (SessionInfo.trigger): its robot's colour and its link back. */

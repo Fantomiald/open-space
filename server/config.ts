@@ -24,6 +24,8 @@ export interface Config {
   ownRoots?: string[];
   dataDir: string;
   maxLive: number;
+  /** how long an automaton's run or a pipeline's agent waits for a place among the maxLive ones before it fails (server/seats.ts) */
+  seatWaitMs: number;
   idleMs: number;
   passthrough: string[];
 }
@@ -44,6 +46,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, home: string, exists: (folder
     rootsLocked: roots.length > 0,
     dataDir: path.resolve(expandHomePath(env.OFFICE_DIR ?? '~/.open-space', home)),
     maxLive: positiveInteger(env.OFFICE_MAX_LIVE, 12),
+    seatWaitMs: positiveInteger(env.OFFICE_SEAT_WAIT_MINUTES, 120) * 60_000,
     idleMs: positiveInteger(env.OFFICE_IDLE_MINUTES, 30) * 60_000,
     passthrough: parsePassthrough(env.OFFICE_ENV_PASSTHROUGH),
   };

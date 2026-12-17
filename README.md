@@ -180,6 +180,7 @@ The first launch asks your first name and character, the folders sessions may wo
 | `OFFICE_DIR` | Where your data lives (crew, sessions, logs) | `~/.open-space` on macOS; `%USERPROFILE%\.open-space` on Windows |
 | `PORT` | Server port | `4848` |
 | `OFFICE_MAX_LIVE` | Claude Code sessions running at the same time | `12` |
+| `OFFICE_SEAT_WAIT_MINUTES` | How long an automaton's run or a pipeline agent waits for a place when they are all taken, before it fails | `120` |
 | `OFFICE_IDLE_MINUTES` | After this long, an idle session releases its process (it resumes with the next message) | `30` |
 | `OFFICE_ENV_PASSTHROUGH` | Extra variables from your shell to pass to sessions | none |
 

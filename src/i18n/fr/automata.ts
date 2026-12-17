@@ -118,7 +118,7 @@ export const automata = {
     noRuns: 'Pas encore lancé.',
     openSession: 'Ouvrir la session',
     outcome: {
-      working: 'en cours', asking: 'attend ta réponse', done: 'fini', queued: 'en attente', cancelled: 'annulé', skipped: 'ignoré', failed: 'jamais lancé', missed: 'manqué',
+      working: 'en cours', asking: 'attend ta réponse', done: 'fini', queued: 'en attente', seat: 'en attente d’une place', cancelled: 'annulé', skipped: 'ignoré', failed: 'jamais lancé', missed: 'manqué',
       succeeded: 'réussi', errored: 'échoué', limited: 'coupé par la limite d’usage', capped: 'coupé par son plafond', unfinished: 'pas fini',
     },
     cancelQueued: 'Annuler',

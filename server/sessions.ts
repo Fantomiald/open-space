@@ -577,7 +577,7 @@ export class SessionManager {
       hidden: this.deps.hidden,
       promptSuggestions: this.deps.promptSuggestions,
       peerName: (address) => this.peerName(address),
-      liveCount: () => [...this.sessions.values()].filter((session) => session.alive && !session.leaving).length,
+      liveCount: () => this.liveCount(),
       makeRoom: () => this.makeRoom(info.id),
       maxLive: this.deps.config.maxLive,
       idleMs: this.deps.config.idleMs,
@@ -966,10 +966,25 @@ export class SessionManager {
    * Room for one more process, at the limit: the session waiting the longest for a message lets its process go (it
    * resumes its conversation on the next one). One at work, asking something or keeping its process is left alone.
    */
-  private makeRoom(starting: string) {
+  private makeRoom(starting: string): boolean {
     const waiting = [...this.sessions.values()].filter((session) => session.alive && !session.leaving && session.snapshot().id !== starting);
     waiting.sort((a, b) => a.snapshot().stateSince - b.snapshot().stateSince);
-    for (const session of waiting) if (session.release(st.sessions.stopped.forRoom)) return;
+    return waiting.some((session) => session.release(st.sessions.stopped.forRoom));
+  }
+
+  private liveCount() {
+    return [...this.sessions.values()].filter((session) => session.alive && !session.leaving).length;
+  }
+
+  /**
+   * How many more processes may start now (server/seats.ts): when fewer than `wanted`, the sessions waiting the longest
+   * for a message let theirs go first, as makeRoom does for one.
+   */
+  roomFor(wanted: number): number {
+    const max = this.deps.config.maxLive;
+    let freed = true;
+    while (freed && max - this.liveCount() < wanted) freed = this.makeRoom('');
+    return max - this.liveCount();
   }
 
   /** A new session in Remote Control when the settings say so; past the slots it keeps free, it stays off (its button still turns it on). */

@@ -32,6 +32,8 @@ If the session started background work (sub-agents, background tasks, scheduled 
 
 When a new session needs a process and the limit is reached, Open Space releases the live session that has been waiting the longest. It never releases a session that is working, asking you something, or keeping its process (see below). If none can be released, the new session does not start: "Too many sessions at work (12 at most): none is waiting, to make room. Stop one."
 
+An automaton's run or a pipeline agent, which nobody is there to start again, waits its turn instead: the Automata panel shows the run "waiting for a place (12/12)", and the pipeline's room says which agent waits. It starts as soon as a place frees up (a session that ends its turn and can be released, a session put to rest, a run that ends), oldest first. After `OFFICE_SEAT_WAIT_MINUTES` (default `120`), it fails and a notification gives the reason.
+
 A released session keeps its place and its conversation. Its next message starts a new process.
 
 ## Idle release

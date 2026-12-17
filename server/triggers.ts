@@ -87,7 +87,7 @@ function parseStored(raw: unknown): { triggers: Trigger[]; runs: TriggerRun[]; c
     const sessionId = asString(entry.sessionId);
     const id = asString(entry.id);
     // the queue lived in memory: a call still waiting when Open Space stopped is lost, and said so
-    const lost = outcome === 'queued';
+    const lost = outcome === 'queued' || outcome === 'seat';
     const error = lost ? st.triggers.lostInQueue : asString(entry.error).slice(0, 300);
     const end = RUN_ENDS.find((known) => known === entry.end);
     return [{
@@ -100,8 +100,11 @@ function parseStored(raw: unknown): { triggers: Trigger[]; runs: TriggerRun[]; c
 
 export interface TriggersOptions {
   file: string;
-  /** starts the run's session the way the page does (index.ts); throws when it cannot (folder not trusted, outside the roots) */
-  start: (trigger: Trigger, prompt: string) => Promise<SessionInfo>;
+  /**
+   * starts the run's session the way the page does (index.ts); throws when it cannot (folder not trusted, outside the
+   * roots, no place among the live sessions within the wait limit). `onWait`: called when it waits for such a place.
+   */
+  start: (trigger: Trigger, prompt: string, onWait: (places: number) => void) => Promise<SessionInfo>;
   /** the state of a session, null when it is gone */
   sessionState: (sessionId: string) => SessionInfo['state'] | null;
   /** the session waits only for the user's answer to a question of its own (AskUserQuestion): no permission prompt, no key */
@@ -328,17 +331,24 @@ export class Triggers {
     this.firing.set(trigger.id, (this.firing.get(trigger.id) ?? 0) + 1);
     try {
       if (run.source === 'test' && trigger.team) throw new Error(st.triggers.noTest);
-      const session = await this.options.start(trigger, runPrompt(trigger.prompt, payload));
+      const session = await this.options.start(trigger, runPrompt(trigger.prompt, payload), (places) => this.waitsForSeat(run, places));
       Object.assign(run, { outcome: 'started', sessionId: session.id });
     } catch (error) {
       this.options.log(`trigger ${trigger.name}`, error);
       Object.assign(run, { outcome: 'failed', error: (error instanceof Error ? error.message : String(error)).slice(0, 300) });
     } finally {
+      delete run.places;
       this.firing.set(trigger.id, (this.firing.get(trigger.id) ?? 1) - 1);
     }
     if (this.runs.includes(run)) await this.store();
     else await this.record(run);
     return run;
+  }
+
+  /** A run whose session waits for a place among the live ones: shown as such until it starts or gives up. */
+  private waitsForSeat(run: TriggerRun, places: number) {
+    Object.assign(run, { outcome: 'seat', places });
+    void (this.runs.includes(run) ? this.store() : this.record(run));
   }
 
   private async record(run: TriggerRun): Promise<TriggerRun> {
