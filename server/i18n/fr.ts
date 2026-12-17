@@ -414,6 +414,7 @@ export const fr = {
       rulesFromPage: 'Ce qu’un déclencheur fait sans demander se règle dans Open Space, pas depuis une session.',
       browserFromPage: 'Le navigateur d’un déclencheur se règle dans Open Space, pas depuis une session.',
       mayStartFromPage: 'Les déclencheurs que les runs d’un déclencheur peuvent lancer se règlent dans Open Space, pas depuis une session.',
+      spawnedFromPage: 'Ce que deviennent les sessions lancées par un déclencheur ou un pipeline (fermer, masquer, garder) se règle dans Open Space, pas depuis une session.',
       claudeMdFromPage: 'Une session peut écarter des CLAUDE.md de projet par leur chemin, pas ceux de ~/.claude de l’utilisateur ni un motif : ceux-là se règlent dans Open Space.',
       noBot: 'Pas encore de bot : ajoute-en un dans Open Space, page Connexions.',
       whichBot: (known: string[]) => `Quel bot ? Tes bots : ${known.join(', ')}.`,

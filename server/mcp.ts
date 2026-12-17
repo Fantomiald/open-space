@@ -202,7 +202,7 @@ const restrictField: Json = {
 
 const spawnedField: Json = {
   type: 'string', enum: [...SPAWNED_POLICIES],
-  description: 'What becomes of the sessions its runs or agents start with create_session: "close" (default) puts them to rest once a turn ends with nothing left for the user, freeing their place (a message wakes them); "hide" does the same and keeps them out of the list unless they ask something; "keep" leaves them as any session',
+  description: 'What becomes of the sessions its runs or agents start with create_session: "close" (default) puts them to rest once a turn ends with nothing left for the user, freeing their place (a message wakes them); "hide" does the same and keeps them out of the list unless they ask something; "keep" leaves them as any session. Only the external program sets it, never a session',
 };
 
 const teamMemberFields: Json = {
@@ -801,6 +801,8 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if (!('external' in caller) && fields.browser !== undefined) return failure(st.triggers.mcp.browserFromPage);
       // nor let runs start triggers the user did not chain
       if (!('external' in caller) && fields.mayStart !== undefined) return failure(st.triggers.mcp.mayStartFromPage);
+      // nor hide from the user, or keep alive, the sessions its runs start
+      if (!('external' in caller) && fields.spawned !== undefined) return failure(st.triggers.mcp.spawnedFromPage);
       // and the user's own CLAUDE.md files stay loaded: a run would otherwise drop the rules they set for every session
       if (!('external' in caller) && dropsUserRules(fields.restrict)) return failure(st.triggers.mcp.claudeMdFromPage);
       if (fields.messengers !== undefined) {
@@ -865,6 +867,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
     case 'list_pipelines': return text(api.teams().map((team) => shownTeam(team, api.teamRuns())));
     case 'create_pipeline': case 'update_pipeline': {
       if (fromRun || fromTeam) return failure(st.teams.mcp.notFromTeam);
+      if (!('external' in caller) && args.spawned !== undefined) return failure(st.triggers.mcp.spawnedFromPage);
       const base = name === 'update_pipeline' ? api.teams().find((team) => team.id === asString(args.id)) : undefined;
       if (name === 'update_pipeline' && !base) return failure(st.teams.unknown);
       if ('session' in caller && base && ((args.cwd !== undefined && args.cwd !== base.cwd) || (args.permissionMode !== undefined && args.permissionMode !== base.permissionMode))) return failure(st.teams.mcp.locked);
