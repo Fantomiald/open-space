@@ -8,6 +8,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProper
 import { t } from '../i18n/index.ts';
 import { formatAge, plainText } from '../lib/format.ts';
 import { useMedia, WIDE_LAYOUT } from '../lib/media.ts';
+import { usePhone } from '../lib/phone.ts';
 import { CacheDot } from './CacheDot.tsx';
 import { OPTION } from '../lib/platform.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
@@ -108,6 +109,7 @@ export function SessionList() {
   const keptNow = kept?.id === selectedId ? kept : null;
   const later = usePendingLater((s) => s.later);
   const sections = useSessions((s) => s.preferences.listSections ?? NO_SECTIONS);
+  const phone = usePhone();
   const setPreferences = useSessions((s) => s.setPreferences);
   const saveSections = (next: ListSections) => { if (next !== sections) setPreferences({ listSections: next }); };
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -216,7 +218,7 @@ export function SessionList() {
                 {group.folder && <NewInProject folder={group.folder} label={titleOf(group)} digit={projectDigit(projects, group.folder)} onOpen={openNewSession} />}
               </h2>
             )}
-            {group.section !== undefined && group.sessions.length === 0 && !folded.includes(group.key) && !slim && <p className="cp-list__drop">{words.dropHere}</p>}
+            {group.section !== undefined && group.sessions.length === 0 && !folded.includes(group.key) && !slim && <p className="cp-list__drop">{phone ? words.dropHerePhone : words.dropHere}</p>}
             <ul className="cp-list__items" id={`list-${group.key}`} hidden={folded.includes(group.key)}>
               {group.sessions.map((session) => {
                 const status = sessionStatus(session, seen);

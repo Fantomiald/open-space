@@ -28,7 +28,7 @@ import { SessionTabs } from './SessionTabs.tsx';
 import { TeamBar } from './TeamBar.tsx';
 import { RunFlowView, TeamSalon } from './TeamSalon.tsx';
 import { useRoomy, useSplitShare } from './useRoomy.ts';
-import { BranchIcon, CloseIcon, CodeIcon, DuplicateIcon, FolderIcon, FolderOpenIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PencilIcon, PlanIcon, PhoneIcon, PopOutIcon, PowerIcon, RestIcon, SearchIcon, TagIcon, TerminalIcon } from './Icons.tsx';
+import { BackIcon, BranchIcon, CheckIcon, CloseIcon, CodeIcon, DuplicateIcon, FolderIcon, FolderOpenIcon, InboxIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PencilIcon, PlanIcon, PhoneIcon, PopOutIcon, PowerIcon, RestIcon, SearchIcon, TagIcon, TerminalIcon } from './Icons.tsx';
 import { PullRequestPill } from './PullRequestBadge.tsx';
 import { OutControls } from './OutControls.tsx';
 import { Modal } from './Modal.tsx';
@@ -43,7 +43,9 @@ import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { SwitchOffDialog } from './SwitchOffDialog.tsx';
 import { asksBeforeSwitchingOff } from '../state/worktrees.ts';
 import { useAttachments } from './useAttachments.ts';
-import { useCan } from './useCan.ts';
+import { useCan, useCanSet } from './useCan.ts';
+import { usePhone } from '../lib/phone.ts';
+import { NO_SECTIONS, placementOf, placeRun, placeSession } from '../../shared/list-sections.ts';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
 import { sessionTagHues } from '../design/tag-colors.ts';
@@ -78,6 +80,15 @@ function SessionMenu({ session, searchOpen, onSearch, onKeys, onRest, onSwitchOf
   const remotes = useCan('remoteControl'), keys = useCan('secrets'), terminal = useCan('openTerminal'), opens = useCan('openIn');
   const editors = useSessions((s) => s.editors);
   const fileManager = IS_MAC ? 'Finder' : IS_WINDOWS ? words.explorer : words.files;
+  const phone = usePhone();
+  const sections = useSessions((s) => s.preferences.listSections ?? NO_SECTIONS);
+  const filing = useCanSet('listSections');
+  const fileIn = (section: string | null) => {
+    const { sessions, setPreferences } = useSessions.getState();
+    const runId = session.team?.runId;
+    const members = runId ? Object.values(sessions).filter((each) => each.team?.runId === runId).map((each) => each.id) : [];
+    setPreferences({ listSections: runId ? placeRun(sections, runId, members, section) : placeSession(sections, session.id, section) });
+  };
   return (
     <div className="cp-detail__more" ref={box}>
       <Tooltip text={words.more}>
@@ -96,7 +107,16 @@ function SessionMenu({ session, searchOpen, onSearch, onKeys, onRest, onSwitchOf
             <button type="button" role="menuitem" title={words.duplicateTitle} onClick={pick(() => useSessions.getState().duplicateSession(session.id))}><DuplicateIcon />{words.duplicate}</button>
           )}
           {keys && <button type="button" role="menuitem" title={words.keysTitle} onClick={pick(onKeys)}><KeyIcon />{words.keys}</button>}
-          {(opens || terminal) && (
+          {sections.sections.length > 0 && filing && (
+            <Submenu icon={<InboxIcon />} label={words.fileIn} title={words.fileInTitle}>
+              {[{ id: null, name: t.session.list.unsorted }, ...sections.sections].map((section) => (
+                <button key={section.id ?? ''} type="button" role="menuitemradio" aria-checked={placementOf(sections, session) === (section.id ?? undefined)} onClick={pick(() => fileIn(section.id))}>
+                  {section.name}{placementOf(sections, session) === (section.id ?? undefined) && <span className="cp-detail__menu-check"><CheckIcon /></span>}
+                </button>
+              ))}
+            </Submenu>
+          )}
+          {(opens || terminal) && !phone && (
             <Submenu icon={<FolderOpenIcon />} label={words.openIn} title={words.openInTitle}>
               {opens && <button type="button" role="menuitem" onClick={pick(() => send({ t: 'openIn', sessionId: session.id, target: 'folder' }))}><FolderIcon />{fileManager}</button>}
               {terminal && <button type="button" role="menuitem" title={words.terminalHereTitle} onClick={pick(() => openTerminal(session.id))}><TerminalIcon />{words.terminal}</button>}
@@ -128,6 +148,7 @@ export const Detail = memo(function Detail({ sessionId, detached = false }: { se
 
 const SessionDetail = memo(function SessionDetail({ sessionId, detached = false }: { sessionId: string; detached?: boolean }) {
   const active = useSessions((s) => s.selectedId === sessionId);
+  const phone = usePhone();
   const session = useSessions((s) => s.sessions[sessionId]);
   const events = useSessions((s) => s.logs[sessionId]) ?? NO_EVENTS;
   const loaded = useSessions((s) => s.logLoaded[sessionId] === true);
@@ -261,6 +282,9 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
         className="cp-detail__head" onPointerDown={(e) => { if (carry && !(e.target as Element).closest(INTERACTIVE)) carry(session.id, e); }}
         onDoubleClick={(e) => { if (several && !(e.target as Element).closest('button, input, form')) toggleZoom(); }}>
         <div className="cp-detail__title">
+          {phone && !detached && (
+            <button type="button" className="cp-icon-button cp-detail__back" aria-label={t.session.detail.back} title={t.session.detail.back} onClick={hide}><BackIcon /></button>
+          )}
           {editing === 'name' ? field('name') : (
             <h2>
               {/* a double click on the name renames it (also in the menu) */}
@@ -278,10 +302,10 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
             {/* on, Remote Control stays in sight with its state; off, it waits in the menu */}
             {remotes && session.remote && <RemoteButton session={session} />}
             <SessionMenu session={session} searchOpen={searchOpen} onSearch={() => openSearch(!searchOpen)} onKeys={() => openSecrets(session.id)} onRest={() => (backgroundWork(session).length ? setRestAsked(true) : rest())} onSwitchOff={() => setSwitchingOff(true)} onRename={() => setEditing('name')}
-              zoom={several ? { zoomed, toggle: toggleZoom } : undefined} popOut={detached ? undefined : () => popOut({ kind: 'session', sessionId: session.id })}
+              zoom={several ? { zoomed, toggle: toggleZoom } : undefined} popOut={detached || phone ? undefined : () => popOut({ kind: 'session', sessionId: session.id })}
             />
             {detached ? <OutControls target={{ kind: 'session', sessionId: session.id }} variant="outlined" />
-              : (
+              : !phone && (
                 <Tooltip text={t.session.detail.hideTitle}>
                   <button type="button" className="cp-icon-button" data-variant="outlined" aria-label={t.session.detail.hide} onClick={hide}><CloseIcon /></button>
                 </Tooltip>

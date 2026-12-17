@@ -12,6 +12,7 @@ import { QuotaMeter } from './QuotaMeter.tsx';
 import { AccountSwitcher } from './Accounts.tsx';
 import { useShortcutText } from './useShortcut.ts';
 import { usePhone } from '../lib/phone.ts';
+import { useMedia } from '../lib/media.ts';
 import { isDevice, isLimited } from '../state/scope.ts';
 
 /** The rooms; the server room is always there, as the triggers are made from it (ServerRoomEmpty when it is empty, its orb after). */
@@ -28,6 +29,7 @@ export function Header() {
   const openTeams = useSessions((s) => s.openTeams);
   const teamsWorking = useSessions((s) => s.teams.runs.filter((run) => runState(run, s.sessions, s.seen) !== 'resting').length);
   const phone = usePhone();
+  const narrow = useMedia('(max-width: 40rem)');
   const setView = useSessions((s) => s.setView);
   const quota = useSessions((s) => s.quota);
   const connection = useSessions((s) => s.connection);
@@ -74,9 +76,9 @@ export function Header() {
             </Tooltip>
           </div>
         )}
-        <nav className="cp-header__tabs" data-icons={phone || undefined} aria-label={words.rooms}>
+        <nav className="cp-header__tabs" data-icons={phone || narrow || undefined} aria-label={words.rooms}>
           {mode === 'focus' ? (
-            <Tab label={words.sessionsTab} pressed={view === 'focus' && !automataOpen && !teamsOpen} onClick={() => setView('focus')}><SessionsIcon /></Tab>
+            <Tab label={words.sessionsTab} pressed={view === 'focus' && !automataOpen && !teamsOpen} onClick={() => { const { selectedId, closeOpen } = useSessions.getState(); if (phone && view === 'focus' && selectedId) closeOpen(selectedId); setView('focus'); }}><SessionsIcon /></Tab>
           ) : VIEWS.map(([id, ViewIcon, room]) => (
             <Tab key={id} label={room === 'automata' ? words.automataTab : words[room]} pressed={view === id} count={counts[room]}
               aria={words.roomSessions(words[room], room === 'automata' ? plural(counts[room], words.automaton, words.automatons) : plural(counts[room], words.session, words.sessions))}
