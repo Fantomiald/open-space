@@ -2,6 +2,12 @@ import type { Dictionary } from '../index.ts';
 
 export const automata: Dictionary['automata'] = {
   title: 'Automata',
+  spawned: {
+    title: 'Sessions it starts',
+    hint: 'The sessions its agents start themselves (create_session). Closed, they go to rest as soon as their work is done, free their place, and wake up when written to.',
+    options: { close: 'Close when done', hide: 'Hide', keep: 'Keep' },
+    hideHint: 'Hidden, they show neither in the list nor in the room, unless they ask you something.',
+  },
   tabs: { triggers: 'Triggers', runs: 'External runs', connections: 'Connections', access: 'External access' },
   hint: (role: string) => `External run · ${role}`,
   triggerHint: (name: string) => `Started by a trigger · ${name}`,
