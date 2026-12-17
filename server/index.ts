@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
 import type { WebSocket } from 'ws';
 import { defaultFolder } from '../shared/folders.ts';
+import { repoMatches } from '../shared/teams.ts';
 import { keepOpenSessions } from '../shared/list-sections.ts';
 import { isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
 import { runsClaude } from '../shared/api-accounts.ts';
@@ -656,7 +657,7 @@ const triggers = new Triggers({
   log,
 });
 
-const TEAM_TOOLS = ['pipeline_status', 'pipeline_say', 'start_pipeline_agent', 'pipeline_send_back', 'pipeline_tag'].map((tool) => `mcp__${MCP_SERVER}__${tool}`);
+const TEAM_TOOLS = ['pipeline_status', 'pipeline_say', 'pipeline_verdict', 'start_pipeline_agent', 'pipeline_send_back', 'pipeline_tag'].map((tool) => `mcp__${MCP_SERVER}__${tool}`);
 /** The teams (server/teams.ts): their lead and agents are sessions started by startSession, tagged with their team's run. */
 const teams = new Teams({
   file: path.join(config.dataDir, 'teams.json'),
@@ -679,6 +680,12 @@ const teams = new Teams({
   sessionState: (sessionId) => sessions.list().find((session) => session.id === sessionId)?.state ?? null,
   lastWords: (sessionId) => sessions.lastSaid(sessionId),
   pending: (sessionId) => sessions.list().find((session) => session.id === sessionId)?.pending?.map((item) => item.text) ?? [],
+  pullRequests: (sessionId) => sessions.list().find((session) => session.id === sessionId)?.pullRequests ?? [],
+  watchPullRequests: (sessionId, repo) => {
+    for (const link of sessions.list().find((session) => session.id === sessionId)?.pullRequests ?? []) {
+      if (!link.watched && repoMatches(link.repo, repo)) pullRequests.setWatched(sessionId, link.url, true);
+    }
+  },
   interrupt: (sessionId) => sessions.interrupt(sessionId),
   allowedFolder: (cwd) => resolveAllowedDirectory(cwd, config.roots),
   user: () => crew.selfName ?? '',
@@ -696,6 +703,7 @@ const teams = new Teams({
     void messengers.askGo(run.id, memberId, st.messengers.go.ask(run.tags?.length ? `${run.teamName} ${run.tags.join(' ')}` : run.teamName, name, last)).catch((error: unknown) => log('cannot ask the bots for a go', error));
   },
   onKo: (run, name, reason, halted) => tellUser(run.teamName, st.teams.koNotice(name, reason, halted), run.leadSessionId),
+  onLate: (run, name, minutes, halted) => tellUser(run.teamName, st.teams.lateNotice(name, minutes, halted), run.leadSessionId),
   log,
 });
 const teamsMessage = (): ServerMessage => ({ t: 'teams', state: teams.state() });

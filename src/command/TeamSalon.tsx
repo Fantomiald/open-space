@@ -2,7 +2,7 @@ import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState
 import type { SessionInfo } from '../../shared/protocol.ts';
 import type { LibraryAgent } from '../../shared/agents.ts';
 import type { Look } from '../../shared/look.ts';
-import { heldByKo, LEAD, type MemberStep, type Team, type TeamPost, type TeamRun } from '../../shared/teams.ts';
+import { asksUser, heldByKo, LEAD, type MemberStep, type Team, type TeamPost, type TeamRun } from '../../shared/teams.ts';
 import { DEFAULT_LOOK } from '../design/people-palette.ts';
 import { chibiHead } from '../room/chibi.ts';
 import { agentOf } from '../state/agents.ts';
@@ -30,7 +30,7 @@ import { SessionHead, useTeamFace } from './SessionFace.tsx';
 import { HaltButton } from './TeamBar.tsx';
 import { TagEditor } from './TagEditor.tsx';
 import { PullRequestPill } from './PullRequestBadge.tsx';
-import { RunFlow } from './TeamFlow.tsx';
+import { RunFlow, waitName } from './TeamFlow.tsx';
 import { ResizeHandle } from './ResizeHandle.tsx';
 import { useRoomy, useSplitShare } from './useRoomy.ts';
 import { useCan } from './useCan.ts';
@@ -65,7 +65,7 @@ export function peopleOf(run: TeamRun, team: Team | undefined, agents: readonly 
       const known = plan?.members.find((each) => each.id === member.memberId);
       const frozen = known?.agent ? run.crew?.agents[known.agent] : undefined;
       return {
-        id: member.memberId, name: known?.name || member.name || member.memberId, job: agentOf(agents, known?.agent)?.role || frozen?.role || known?.job || '', step: member.step, sessionId: member.sessionId, part: known?.prompt ?? '', after: known?.after ?? [], ...(known?.afterYou ? { pause: known.pause || t.teams.flow.pauseDefault } : {}),
+        id: member.memberId, name: known?.name || member.name || member.memberId, job: agentOf(agents, known?.agent)?.role || frozen?.role || known?.job || '', step: member.step, sessionId: member.sessionId, part: known?.prompt ?? '', after: known?.after ?? [], ...(known?.wait ? { pause: waitName(known.wait) } : {}),
         ...(known?.agent ? { agent: known.agent } : {}), ...(frozen?.look ? { look: frozen.look } : {}), ...(member.blocked ? { blocked: member.blocked } : {}),
         ...(member.step === 'done' && member.verdict === 'ko' ? { ko: member.reason ?? '', holds: plan ? run.members.filter((other) => heldByKo(plan, run.members, other.memberId).includes(member.memberId)).map((other) => plan.members.find((each) => each.id === other.memberId)?.name ?? other.memberId) : [] } : {}),
       };
@@ -78,7 +78,9 @@ export function eventText(post: TeamPost, list: (ids: readonly string[]) => stri
   const ids = post.members ?? (post.from ? [post.from] : []);
   switch (post.kind) {
     case 'unlock': return words.starts(list(ids), ids.length);
-    case 'waits': return words.waitsGo(list(ids));
+    case 'waits': return post.text ? words.waitsFor(list(ids), post.text) : words.waitsGo(list(ids));
+    case 'event': return words.met(list(ids), (post.text ?? '').split('\n')[0]);
+    case 'late': return words.late(list(ids), post.text ?? '');
     case 'done': return ids.length ? words.partDone(list(ids), ids.length) : words.allDone;
     case 'interrupted': return words.interrupted(list(ids));
     case 'resumed': return words.resumed(list(ids));
@@ -382,7 +384,7 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
           <ul className="cp-chat">
             {posts.map((post, index) => {
               if ((post.kind === 'go' && !post.text) || post.kind === 'returned') return null;
-              if (post.kind === 'waits' && post.members?.every((id) => personOf(id)?.step === 'ready')) return null;
+              if (post.kind === 'waits' && !post.text && post.members?.every((id) => personOf(id)?.step === 'ready')) return null;
               if (post.kind === 'unlock' && post.members?.length) {
                 return (
                   <li key={post.id} className="cp-chat__unlock">
@@ -401,7 +403,7 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
               }
               if (!speaks(post)) {
                 return (
-                  <li key={post.id} className="cp-chat__event" data-kind={post.kind}>
+                  <li key={post.id} className="cp-chat__event" data-kind={post.kind === 'waits' && post.text ? 'waitsFor' : post.kind}>
                     <span>{eventText(post, list)}<time>{formatClock(post.at)}</time></span>
                   </li>
                 );
@@ -474,7 +476,7 @@ function Requests({ run, people, sessions, from }: { run: TeamRun; people: Perso
     }),
     ...people.filter((person) => person.step === 'blocked').map((person) => ({ kind: 'blocked' as const, id: `blocked:${person.id}`, person, own: person.sessionId ? sessions[person.sessionId] : undefined })),
     ...people.filter((person) => person.holds?.length).map((person) => ({ kind: 'ko' as const, id: `ko:${person.id}`, person, own: person.sessionId ? sessions[person.sessionId] : undefined })),
-    ...(run.halted ? [] : people.filter((person) => person.step === 'ready').map((person) => ({ kind: 'go' as const, id: `go:${person.id}`, person }))),
+    ...(run.halted ? [] : people.filter((person) => person.step === 'ready' && asksUser(run, { memberId: person.id, step: 'ready' })).map((person) => ({ kind: 'go' as const, id: `go:${person.id}`, person }))),
     ...(relaunches && !run.halted ? people.filter((person) => person.step === 'interrupted' && person.sessionId).map((person) => ({ kind: 'interrupted' as const, id: `stop:${person.id}`, person })) : []),
   ];
   if (!items.length) return null;

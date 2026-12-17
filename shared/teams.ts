@@ -24,6 +24,27 @@ export type KoPolicy = (typeof KO_POLICIES)[number];
 export const DEFAULT_KO: KoPolicy = 'halt';
 export const MAX_VERDICT = 300;
 
+export const WAIT_KINDS = ['you', 'pullRequest', 'delay', 'lead'] as const;
+export type WaitKind = (typeof WAIT_KINDS)[number];
+export const PULL_REQUEST_EVENTS = ['opened', 'checksPassed', 'approved', 'merged'] as const;
+export type PullRequestEvent = (typeof PULL_REQUEST_EVENTS)[number];
+export const MAX_WAIT_MINUTES = 7 * 24 * 60;
+export const FINISHES = ['turn', 'verdict'] as const;
+export type Finish = (typeof FINISHES)[number];
+export const LATE_ACTIONS = ['notify', 'halt'] as const;
+export type LateAction = (typeof LATE_ACTIONS)[number];
+
+export type TeamWait =
+  | { kind: 'you'; label?: string }
+  | { kind: 'lead'; label?: string }
+  | { kind: 'delay'; minutes: number; label?: string }
+  | { kind: 'pullRequest'; event: PullRequestEvent; from: string; all?: boolean; repo?: string; label?: string };
+
+export interface TeamLimit {
+  minutes: number;
+  action: LateAction;
+}
+
 export interface TeamSpot {
   x: number;
   y: number;
@@ -48,9 +69,11 @@ export interface TeamMember {
   effort: Effort | '';
   after: string[];
   afterAny?: boolean;
-  afterYou: boolean;
-  pause?: string;
+  wait?: TeamWait;
+  afterKo?: string[];
   onKo?: KoPolicy;
+  finish?: Finish;
+  limit?: TeamLimit;
   spot?: TeamSpot;
   /** a Claude Code role (.claude/agents/<role>.md), run with --agent, as a trigger's */
   role?: string;
@@ -98,9 +121,13 @@ export interface TeamRunMember {
   blocked?: string[];
   verdict?: 'ok' | 'ko';
   reason?: string;
+  readyAt?: number;
+  startedAt?: number;
+  late?: boolean;
+  nudged?: boolean;
 }
 
-export const POST_KINDS = ['user', 'say', 'message', 'unlock', 'waits', 'go', 'done', 'failed', 'interrupted', 'resumed', 'reopened', 'sentBack', 'returned', 'declined', 'blocked', 'cut', 'halted', 'continued', 'ko', 'seat'] as const;
+export const POST_KINDS = ['user', 'say', 'message', 'unlock', 'waits', 'go', 'done', 'failed', 'interrupted', 'resumed', 'reopened', 'sentBack', 'returned', 'declined', 'blocked', 'cut', 'halted', 'continued', 'ko', 'event', 'late', 'seat'] as const;
 export type PostKind = (typeof POST_KINDS)[number];
 
 export interface TeamPost {
@@ -204,6 +231,45 @@ const spotOf = (value: unknown): TeamSpot | undefined => {
   return { x: clamp(value.x), y: clamp(value.y) };
 };
 
+const ids = (value: unknown) => (Array.isArray(value) ? [...new Set(value.filter((each): each is string => typeof each === 'string'))] : []);
+const minutesOf = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? Math.max(1, Math.min(MAX_WAIT_MINUTES, Math.round(value))) : 0);
+
+export function waitOf(entry: Record<string, unknown>): TeamWait | undefined {
+  const raw = isRecord(entry.wait) ? entry.wait : entry.afterYou === true ? { kind: 'you', label: entry.pause } : null;
+  if (!raw) return undefined;
+  const label = textOf(raw.label, 60);
+  const named = label ? { label } : {};
+  if (raw.kind === 'you' || raw.kind === 'lead') return { kind: raw.kind, ...named };
+  if (raw.kind === 'delay') { const minutes = minutesOf(raw.minutes); return minutes ? { kind: 'delay', minutes, ...named } : undefined; }
+  if (raw.kind === 'pullRequest') {
+    const event = (PULL_REQUEST_EVENTS as readonly unknown[]).includes(raw.event) ? raw.event as PullRequestEvent : 'merged';
+    const from = textOf(raw.from, 16);
+    const repo = textOf(raw.repo, 200);
+    return { kind: 'pullRequest', event, from, ...(raw.all === true ? { all: true } : {}), ...(repo ? { repo } : {}), ...named };
+  }
+  return undefined;
+}
+
+const limitOf = (value: unknown): TeamLimit | undefined => {
+  if (!isRecord(value)) return undefined;
+  const minutes = minutesOf(value.minutes);
+  return minutes ? { minutes, action: (LATE_ACTIONS as readonly unknown[]).includes(value.action) ? value.action as LateAction : 'notify' } : undefined;
+};
+
+export function repoMatches(repo: string, wanted = ''): boolean {
+  const names = wanted.toLowerCase().split(/[\s,]+/).filter(Boolean);
+  const own = repo.toLowerCase();
+  return !names.length || names.some((name) => own === name || own.endsWith(`/${name}`));
+}
+
+export const waitsForUser = (member: Pick<TeamMember, 'wait'>) => member.wait?.kind === 'you';
+
+export function asksUser(run: Pick<TeamRun, 'crew'>, member: Pick<TeamRunMember, 'memberId' | 'step'>, team?: Pick<Team, 'members'>): boolean {
+  if (member.step !== 'ready') return false;
+  const wait = (run.crew ?? team)?.members.find((each) => each.id === member.memberId)?.wait;
+  return !wait || wait.kind === 'you';
+}
+
 export const newMemberId = (taken: readonly string[]) => {
   for (let count = 1; ; count++) if (!taken.includes(`m${count}`)) return `m${count}`;
 };
@@ -235,11 +301,13 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
       id, name: textOf(entry.name, 40), job: textOf(entry.job, 60), command,
       prompt: typeof entry.prompt === 'string' ? entry.prompt.slice(0, MAX_TEAM_PROMPT) : '',
       model: textOf(entry.model, 80), effort,
-      after: Array.isArray(entry.after) ? [...new Set(entry.after.filter((each): each is string => typeof each === 'string'))] : [],
-      afterYou: entry.afterYou === true,
-      ...(entry.afterYou === true && textOf(entry.pause, 60) ? { pause: textOf(entry.pause, 60) } : {}),
+      after: ids(entry.after),
+      ...(waitOf(entry) ? { wait: waitOf(entry) } : {}),
+      ...(ids(entry.afterKo).length ? { afterKo: ids(entry.afterKo) } : {}),
       ...(entry.afterAny === true ? { afterAny: true } : {}),
       ...(koPolicyOf(entry.onKo) !== DEFAULT_KO ? { onKo: koPolicyOf(entry.onKo) } : {}),
+      ...(entry.finish === 'verdict' ? { finish: 'verdict' as const } : {}),
+      ...(limitOf(entry.limit) ? { limit: limitOf(entry.limit) } : {}),
       ...(textOf(entry.agent, 40) ? { agent: textOf(entry.agent, 40) } : {}),
       ...run.settings,
     };
@@ -254,8 +322,10 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
     if (name && names.has(name)) return { error: 'member' };
     names.add(name);
   }
-  const ids = new Set(members.map((member) => member.id));
-  if (members.some((member) => member.after.some((other) => other === member.id || !ids.has(other)))) return { error: 'after' };
+  const known = new Set(members.map((member) => member.id));
+  if (members.some((member) => [...member.after, ...(member.afterKo ?? [])].some((other) => other === member.id || !known.has(other)))) return { error: 'after' };
+  for (const member of members) if (member.wait?.kind === 'pullRequest' && !isDownstream(members, member.wait.from, member.id)) member.wait = { ...member.wait, from: member.after[0] ?? '' };
+  if (members.some((member) => member.wait?.kind === 'pullRequest' && !member.wait.from)) return { error: 'after' };
   if (hasCycle(members)) return { error: 'cycle' };
   const input: TeamInput = { name: textOf(raw.name, MAX_TEAM_NAME), note: textOf(raw.note, 120), cwd: textOf(raw.cwd, 1000), permissionMode, lead, members };
   const start = spotOf(raw.start);
@@ -299,7 +369,26 @@ function hasCycle(members: readonly TeamMember[]): boolean {
 
 export const inputOfTeam = ({ id: _id, createdAt: _createdAt, ...input }: Team): TeamInput => input;
 
-export const startsAtLaunch = (member: TeamMember) => member.after.length === 0 && !member.afterYou;
+export function isDownstream(members: readonly Pick<TeamMember, 'id' | 'after'>[], id: string, other: string, seen = new Set<string>()): boolean {
+  if (seen.has(other)) return false;
+  seen.add(other);
+  const own = members.find((member) => member.id === other);
+  return !!own && own.after.some((each) => each === id || isDownstream(members, id, each, seen));
+}
+
+export const koStarts = (members: readonly Pick<TeamMember, 'id' | 'after'>[], member: Pick<TeamMember, 'id' | 'afterKo'>) => (member.afterKo ?? []).filter((other) => !isDownstream(members, member.id, other));
+
+export function membersWithout(members: readonly TeamMember[], gone: ReadonlySet<string>): TeamMember[] {
+  return members.filter((member) => !gone.has(member.id)).map((member) => {
+    const { afterKo, wait, ...rest } = member;
+    const after = member.after.filter((other) => !gone.has(other));
+    const ko = afterKo?.filter((other) => !gone.has(other)) ?? [];
+    const kept: TeamWait | undefined = wait?.kind === 'pullRequest' && gone.has(wait.from) ? (after[0] ? { ...wait, from: after[0] } : { kind: 'you', ...(wait.label ? { label: wait.label } : {}) }) : wait;
+    return { ...rest, after, ...(ko.length ? { afterKo: ko } : {}), ...(kept ? { wait: kept } : {}) };
+  });
+}
+
+export const startsAtLaunch = (member: TeamMember, members: readonly TeamMember[] = [member]) => member.after.length === 0 && !member.wait && !koStarts(members, member).length;
 
 export function nextSteps(team: Pick<Team, 'members'>, members: readonly TeamRunMember[]): { start: string[]; ready: string[]; unready: string[] } {
   const approved = new Set(members.filter((member) => member.approved).map((member) => member.memberId));
@@ -319,8 +408,12 @@ export function nextSteps(team: Pick<Team, 'members'>, members: readonly TeamRun
     const step = stepOf.get(member.id);
     if (step !== 'waiting' && step !== 'ready') continue;
     const finished = (other: string) => passed.has(other);
-    if (member.afterAny ? member.after.length > 0 && !member.after.some(finished) : !member.after.every(finished)) { if (step === 'ready') unready.push(member.id); continue; }
-    if (member.afterYou && !approved.has(member.id)) { if (step === 'waiting') ready.push(member.id); continue; }
+    const failed = (other: string) => stepOf.get(other) === 'done' && members.some((each) => each.memberId === other && each.verdict === 'ko');
+    const starters = koStarts(team.members, member);
+    const onKo = starters.some(failed);
+    const onOk = starters.length && !member.after.length ? false : member.afterAny ? member.after.length > 0 && member.after.some(finished) : member.after.every(finished);
+    if (!onOk && !onKo) { if (step === 'ready') unready.push(member.id); continue; }
+    if (member.wait && !approved.has(member.id)) { if (step === 'waiting') ready.push(member.id); continue; }
     start.push(member.id);
   }
   return { start, ready, unready };

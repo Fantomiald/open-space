@@ -1,5 +1,14 @@
 # Versions
 
+## 1.53.0
+
+- Pipelines: un lien du canvas peut attendre autre chose que ton go. Une PR ouverte par un agent en amont (ouverte, CI verte, approuvée ou mergée, la première ou toutes, sur un dépôt précis si besoin), un délai en minutes, ou le signal du chef. L'agent suivant démarre seul quand c'est rempli, et la conversation dit ce qu'il attend.
+- Sortie KO: chaque agent a une sortie KO à relier à celui qui doit reprendre. Une relecture KO renvoie Dev au travail directement, et un agent peut aussi démarrer sur le KO d'un autre.
+- « Fini quand »: un agent peut finir à la fin de son tour ou seulement quand il rend son verdict (par défaut pour les nouveaux). Un agent qui attend un merge ou une CI reste en cours, et le chef est prévenu une fois s'il s'arrête sans verdict.
+- Délai max par agent: au-delà, tu es prévenu ou le pipeline s'arrête.
+- Canvas: les agents qui démarrent au lancement se placent juste avant celui qu'ils nourrissent et les liens ne passent plus sous les nœuds. Pendant un lancement, ce qui n'est pas encore atteint est estompé.
+- L'icône du terminal de la barre de saisie a la même taille que les autres.
+
 ## 1.52.3
 
 - Pipelines: quand une étape est renvoyée en reprise, ceux qui viennent après repassent en attente. Une fois la reprise finie, l'étape juste après (une relecture par exemple) repart toute seule sur la nouvelle version, et une pause ne demande ton go qu'après elle.
