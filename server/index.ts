@@ -72,7 +72,7 @@ import { KeyFile } from './key-file.ts';
 import { migrateShelf, pruneShelf, readVaultOwners, Vault, VaultShelf, writeVaultOwners, type KeyShelf } from './vault.ts';
 import { projectOf } from './worktrees.ts';
 import { ExternalKey, handleMcp, MCP_SERVER, MCP_SETTINGS, messengerMcpKey, openSpaceMcpConfig, sessionMcpKey, type OpenSpaceApi } from './mcp.ts';
-import { parseTriggerInput, ROLE_NAME, type TriggersState } from '../shared/triggers.ts';
+import { parseTriggerInput, ROLE_NAME, type Trigger, type TriggersState } from '../shared/triggers.ts';
 import { parsePreferences } from './settings.ts';
 import { modKey, Mods, modsFolder } from './mods.ts';
 import { saveAvatar } from './crew.ts';
@@ -582,7 +582,7 @@ const seats = new Seats({ free: (wanted) => sessions.roomFor(wanted), places: co
 async function seated<T>(title: string, onWait: (places: number) => void, refused: () => string | null, start: () => Promise<T>): Promise<T> {
   let release: () => void;
   try {
-    release = await seats.take(() => onWait(config.maxLive));
+    release = await seats.take(() => onWait(config.maxLive), refused);
   } catch (error) {
     if (error instanceof SeatTimeout) tellUser(title, error.message);
     throw error;
@@ -596,7 +596,18 @@ async function seated<T>(title: string, onWait: (places: number) => void, refuse
   }
 }
 
-const runRefused = (triggerId: string) => (!triggers.get(triggerId) ? st.triggers.unknown : settings.preferences.automataPaused ? st.triggers.paused : null);
+/**
+ * Why a run that waited for a place must not start: its trigger gone, the automatons paused, or what it may do changed
+ * since it fired (it would run with rights the user took back). A test run keeps its own mode and no rules.
+ */
+function runRefused(fired: Trigger): string | null {
+  const current = triggers.get(fired.id);
+  if (!current) return st.triggers.unknown;
+  if (settings.preferences.automataPaused) return st.triggers.paused;
+  const test = fired.permissionMode === 'plan' && fired.allowedTools.length === 0;
+  const same = (keys: readonly (keyof Trigger)[]) => keys.every((key) => JSON.stringify(current[key]) === JSON.stringify(fired[key]));
+  return same(['cwd', 'team', 'account', 'browser', 'remote', 'restrict']) && (test || same(['permissionMode', 'allowedTools'])) ? null : st.triggers.changedWhileWaiting;
+}
 
 /** The triggers (server/triggers.ts): their runs are sessions started by startSession, in Remote Control when they say so, with their trigger's keys. */
 const triggers = new Triggers({
@@ -613,7 +624,7 @@ const triggers = new Triggers({
     // its keys are in the app's vault, out of reach: no run without them
     if (vaultElsewhere?.triggers[trigger.id]?.some((name) => !triggerKeys.names(trigger.id).includes(name))) throw new Error(st.triggers.keysElsewhere);
     try {
-      const { session } = await seated(trigger.name, onWait, () => runRefused(trigger.id), () => startSession(
+      const { session } = await seated(trigger.name, onWait, () => runRefused(trigger), () => startSession(
         { cwd: trigger.cwd, text: prompt, name: trigger.name, ...(trigger.model ? { model: trigger.model } : {}), ...(trigger.effort ? { effort: trigger.effort } : {}), permissionMode: trigger.permissionMode, ...runAccount(trigger.account) },
         { trigger: { id: trigger.id, name: trigger.name, ...(trigger.role ? { role: trigger.role } : {}) }, ...(trigger.role ? { role: trigger.role } : {}), allowedTools: trigger.allowedTools, restrict: trigger.restrict, remote: trigger.remote, caps: { cost: trigger.maxCost, minutes: trigger.maxMinutes }, ...(trigger.browser ? { accountsBrowser: trigger.browser } : {}) },
       ));

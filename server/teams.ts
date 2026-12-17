@@ -996,7 +996,7 @@ export class Teams {
         continue;
       }
       const ids = [run.leadSessionId, ...run.members.map((member) => member.sessionId)].filter((id): id is string => !!id);
-      if (!ids.length || this.starting.size || run.members.some((member) => member.step === 'interrupted' || member.step === 'blocked')) continue;
+      if (!ids.length || [...this.starting].some((key) => key.startsWith(`${run.id}:`)) || run.members.some((member) => member.step === 'interrupted' || member.step === 'blocked')) continue;
       const waiting = run.members.some((member) => member.step === 'waiting' || member.step === 'ready');
       const gone = ids.every((id) => { const state = this.options.sessionState(id); return state === null || state === 'closed'; });
       if (gone && !(waiting && this.options.sessionState(run.leadSessionId ?? '') !== null)) { this.close(run); changed = true; }
