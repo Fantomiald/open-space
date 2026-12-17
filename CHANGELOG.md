@@ -1,5 +1,11 @@
 # Versions
 
+## 1.53.1
+
+- Canvas des pipelines: un retour sur KO vers un agent en amont n'est plus un fil qui traverse le canvas. Une pastille « si KO, Dev » en haut de la carte, comme « si KO, chef », le remplace.
+- La sortie KO d'un agent n'apparaît qu'au survol ou quand la carte est sélectionnée, sauf si elle a un lien vers l'avant.
+- Une attente (PR, délai, chef, ton go) se place sur le fil, plus loin de la carte, et le + du fil passe au premier tiers. Les colonnes sont un peu plus espacées.
+
 ## 1.53.0
 
 - Pipelines: un lien du canvas peut attendre autre chose que ton go. Une PR ouverte par un agent en amont (ouverte, CI verte, approuvée ou mergée, la première ou toutes, sur un dépôt précis si besoin), un délai en minutes, ou le signal du chef. L'agent suivant démarre seul quand c'est rempli, et la conversation dit ce qu'il attend.

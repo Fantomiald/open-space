@@ -260,6 +260,8 @@ export const teams: Dictionary['teams'] = {
     koIn: 'Also starts on a KO of',
     okHandle: 'OK output: drag to the agent that starts once it is done',
     koHandle: 'KO output: drag to the agent that takes over on a KO',
+    koBack: (names: string) => `A KO sends ${names} back to work`,
+    koBackShort: (names: string) => `if KO, ${names}`,
     paused: 'Paused',
     pausedHint: 'Its turn ended but not its part: it waits for something',
     waitsOn: (what: string) => `Waits: ${what}`,
