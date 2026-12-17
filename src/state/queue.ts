@@ -10,6 +10,12 @@ export interface AttentionItem { session: SessionInfo; kind: AttentionKind }
 /** Last event sequence number the user has seen, by session id. */
 export type SeenSequences = Readonly<Record<string, number>>;
 
+/** What this page saw, raised to what the user saw on another screen (SessionInfo.seenSeq); the same object when nothing moves. */
+export function adoptSeen(seen: SeenSequences, sessions: readonly Pick<SessionInfo, 'id' | 'seenSeq'>[]): SeenSequences {
+  const raised = sessions.filter((session) => (session.seenSeq ?? 0) > (seen[session.id] ?? 0));
+  return raised.length ? { ...seen, ...Object.fromEntries(raised.map((session) => [session.id, session.seenSeq as number])) } : seen;
+}
+
 /** What came after `quietFrom` was Open Space compacting the conversation on its own: nothing new to read. */
 const unseen = (session: SessionInfo, seen: SeenSequences) => (session.quietFrom ?? session.lastSeq) > (seen[session.id] ?? 0);
 
