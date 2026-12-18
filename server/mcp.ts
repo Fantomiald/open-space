@@ -24,7 +24,7 @@ import { MAX_MOD_REQUEST, type ModInfo } from '../shared/mods.ts';
 import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-grid.ts';
 import { DASHBOARD_COLUMNS, DASHBOARD_ROW, MAX_DASHBOARD_NAME, MAX_DASHBOARDS, type Dashboard } from '../shared/dashboards.ts';
 import { addSection, MAX_SECTIONS, NO_SECTIONS, placementOf, placeRun, placeSession, runKey, sectionName, type ListSections } from '../shared/list-sections.ts';
-import { KEEP_SIGNED_IN, UNSET_SPAWNED, MCP_SERVER_NAME, parseRunTune, SPAWNED_POLICIES, SWITCH_BROWSER, type RunTune, type SpawnedPolicy, type Trigger, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
+import { KEEP_SIGNED_IN, UNSET_SPAWNED, MCP_SERVER_NAME, parseRunTune, providerOf, SPAWNED_POLICIES, SWITCH_BROWSER, type RunTune, type SpawnedPolicy, type Trigger, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
 import { asksUser, FINISHES, KO_POLICIES, LATE_ACTIONS, LEAD, PULL_REQUEST_EVENTS, WAIT_KINDS, newMemberId, type LaunchChoice, type Team, type TeamError, type TeamRun } from '../shared/teams.ts';
 import { type Agent, type LibraryAgent, parseAgentFields } from '../shared/agents.ts';
 import { st } from './i18n/index.ts';
@@ -209,7 +209,7 @@ const spawnedField: Json = {
 const PROVIDER_CHOICES = ['', 'claude', ...WORKER_CLIS];
 const providerField: Json = {
   type: 'string', enum: PROVIDER_CHOICES,
-  description: 'The agent it works on: "" or "claude" for Claude Code (default), else another agent, installed and signed in or the start fails. There the role is read as text; effort, restrict, remote and the user\'s Chrome do not apply',
+  description: 'The agent it works on: "" or "claude" for Claude Code (default), else another agent, installed and signed in or the start fails. There the role is read as text; effort, restrict, remote and the user\'s Chrome do not apply. Only the external program sets it, never a session; left out, it is kept',
 };
 
 const teamMemberFields: Json = {
@@ -291,7 +291,7 @@ export const TOOLS: Tool[] = [
   { name: 'create_trigger', description: 'Creates a trigger that starts an Open Space session on a schedule (cron) or from a webhook: for a task that comes back, never for a one-off one (to send the user a file now, send_file).', inputSchema: { type: 'object', properties: triggerFields, required: ['name', 'prompt', 'kind'] }, annotations: write },
   { name: 'update_trigger', description: 'Changes an existing trigger; only the fields given change. From a session, its prompt, folder and permission mode are changed in Open Space only; never from an automaton\'s run.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...triggerFields }, required: ['id'] }, annotations: write },
   { name: 'delete_trigger', description: 'Deletes a trigger for good (its past runs stay in their sessions). Not from a session: the user deletes it in Open Space.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: { ...write, destructiveHint: true } },
-  { name: 'run_trigger', description: 'Starts a trigger\'s run now (a new session); never a trigger turned off. From an automaton\'s run, only a trigger its own trigger lists in mayStart (list_triggers), set by the user. A webhook trigger already running 3 queues it; a cron trigger whose previous run still works skips it. model, effort and provider change this run only, never the trigger.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, model: { type: 'string', description: 'Model alias or name for this run only (optional; the trigger\'s otherwise)' }, effort: { type: 'string', enum: ['', ...EFFORTS], description: 'Effort for this run only (optional; the trigger\'s otherwise)' }, provider: { type: 'string', enum: PROVIDER_CHOICES, description: 'Agent for this run only ("claude": Claude Code)' } }, required: ['id'] }, annotations: write },
+  { name: 'run_trigger', description: 'Starts a trigger\'s run now (a new session); never a trigger turned off. From an automaton\'s run, only a trigger its own trigger lists in mayStart (list_triggers), set by the user. A webhook trigger already running 3 queues it; a cron trigger whose previous run still works skips it. model, effort and provider change this run only, never the trigger.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, model: { type: 'string', description: 'Model alias or name for this run only (optional; the trigger\'s otherwise)' }, effort: { type: 'string', enum: ['', ...EFFORTS], description: 'Effort for this run only (optional; the trigger\'s otherwise)' }, provider: { type: 'string', enum: PROVIDER_CHOICES, description: 'Agent for this run only ("claude": Claude Code). Only the external program sets it, never a session' } }, required: ['id'] }, annotations: write },
   {
     name: 'create_session', description: 'Starts a new Open Space session in a project folder with a first message.',
     inputSchema: { type: 'object', properties: {
@@ -479,9 +479,9 @@ function teamFromTool(args: Json, folder: string, base?: Team): Json {
   const members: Json[] = given ? given.map((member) => {
     const id = kept(member) ?? newMemberId(taken);
     if (!taken.includes(id)) taken.push(id);
-    // what a session may not change is kept when left out: the rules, and the folder of an agent that has its own
+    // what a session may not change is kept when left out: the rules, the agent it works on, and the folder of an agent that has its own
     const own = base?.members.find((each) => each.id === id);
-    const inherited = own ? Object.fromEntries((['allowedTools', 'cwd', 'permissionMode', 'fastMode', 'ultracode', 'uprightSpot'] as const).filter((key) => own[key] !== undefined).map((key) => [key, own[key]])) : {};
+    const inherited = own ? Object.fromEntries((['allowedTools', 'cwd', 'permissionMode', 'fastMode', 'ultracode', 'uprightSpot', 'provider'] as const).filter((key) => own[key] !== undefined).map((key) => [key, own[key]])) : {};
     return { ...inherited, ...member, id };
   }) : base?.members.map((member) => ({ ...member })) ?? [];
   const idOf = (name: unknown) => {
@@ -839,6 +839,8 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if (!('external' in caller) && fields.allowedTools !== undefined) return failure(st.triggers.mcp.rulesFromPage);
       // nor reach the user's Chrome without the yes switch_browser asks for; its restrictions only take away, so a session may set them
       if (!('external' in caller) && fields.browser !== undefined) return failure(st.triggers.mcp.browserFromPage);
+      // nor move it to another agent, which reaches the folder's key files without asking
+      if (!('external' in caller) && fields.provider !== undefined) return failure(st.triggers.mcp.providerFromPage);
       // nor let runs start triggers the user did not chain
       if (!('external' in caller) && fields.mayStart !== undefined) return failure(st.triggers.mcp.mayStartFromPage);
       // nor hide from the user, or keep alive, the sessions its runs start
@@ -863,6 +865,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if (fromRun && !('session' in caller && runMayStart(api, caller.session, id))) return failure(st.triggers.mcp.notFromRun);
       const tune = parseRunTune(args);
       if (typeof tune === 'string') return failure(st.triggers.errors[tune]);
+      if (!('external' in caller) && tune.provider !== undefined) return failure(st.triggers.mcp.providerFromPage);
       const run = await api.runTrigger(id, tune);
       return run.outcome === 'started' || run.outcome === 'queued' ? text(run) : failure(run.error ?? run.outcome);
     }
@@ -914,7 +917,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if ('session' in caller && base && ((args.cwd !== undefined && args.cwd !== base.cwd) || (args.permissionMode !== undefined && args.permissionMode !== base.permissionMode))) return failure(st.teams.mcp.locked);
       if (!('external' in caller)) {
         const locked = memberLock(args, base, 'session' in caller);
-        if (locked) return failure(locked === 'rules' ? st.teams.mcp.rulesFromPage : locked === 'claudeMd' ? st.triggers.mcp.claudeMdFromPage : st.teams.mcp.locked);
+        if (locked) return failure(locked === 'rules' ? st.teams.mcp.rulesFromPage : locked === 'claudeMd' ? st.triggers.mcp.claudeMdFromPage : locked === 'provider' ? st.triggers.mcp.providerFromPage : st.teams.mcp.locked);
       }
       const account = toolAccount(api.accounts().list, args.account);
       if (account && 'error' in account) return failure(account.error);
@@ -1097,7 +1100,7 @@ export async function handleMcp(api: OpenSpaceApi, caller: Caller, body: string,
  * What a session may not do to a team's agents: give permission rules other than those kept (only the page or the
  * external program sets them), move an existing agent to another folder, or leave out the user's own CLAUDE.md.
  */
-function memberLock(args: Json, base: Team | undefined, session: boolean): 'rules' | 'folder' | 'claudeMd' | null {
+function memberLock(args: Json, base: Team | undefined, session: boolean): 'rules' | 'folder' | 'claudeMd' | 'provider' | null {
   if (!Array.isArray(args.members)) return null;
   for (const member of args.members.filter(isJson)) {
     const own = base?.members.find((each) => each.name.toLowerCase() === asString(member.name).trim().toLowerCase());
@@ -1106,6 +1109,7 @@ function memberLock(args: Json, base: Team | undefined, session: boolean): 'rule
     if (member.cwd !== undefined && (asString(member.cwd) || undefined) !== own?.cwd) return 'folder';
     if (session && base && member.permissionMode !== undefined && member.permissionMode !== (own?.permissionMode ?? base.permissionMode)) return 'folder';
     if (dropsUserRules(member.restrict)) return 'claudeMd';
+    if (member.provider !== undefined && providerOf(member.provider) !== own?.provider) return 'provider';
   }
   return null;
 }

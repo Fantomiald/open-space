@@ -437,6 +437,7 @@ export const en: ServerDictionary = {
       keysInPage: 'A request for keys is only answered in Open Space.',
       rulesFromPage: 'What a trigger does without asking is set in Open Space, not from a session.',
       browserFromPage: 'A trigger\'s browser is set in Open Space, not from a session.',
+      providerFromPage: 'The agent a trigger, one of its runs or a pipeline agent works on is set in Open Space or by the external program, not from a session.',
       mayStartFromPage: 'Which triggers a trigger\'s runs may start is set in Open Space, not from a session.',
       spawnedFromPage: 'What becomes of the sessions a trigger or a pipeline starts (close, hide, keep) is set in Open Space, not from a session.',
       claudeMdFromPage: 'A session may leave out project CLAUDE.md files by their path, not the user\'s ~/.claude ones nor a glob: set those in Open Space.',

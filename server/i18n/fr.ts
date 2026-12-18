@@ -466,6 +466,7 @@ export const fr = {
       keysInPage: 'Une demande de clés ne se répond que dans Open Space.',
       rulesFromPage: 'Ce qu’un déclencheur fait sans demander se règle dans Open Space, pas depuis une session.',
       browserFromPage: 'Le navigateur d’un déclencheur se règle dans Open Space, pas depuis une session.',
+      providerFromPage: 'L’agent sur lequel travaille un déclencheur, un de ses runs ou un agent de pipeline se règle dans Open Space ou par le programme externe, pas depuis une session.',
       mayStartFromPage: 'Les déclencheurs que les runs d’un déclencheur peuvent lancer se règlent dans Open Space, pas depuis une session.',
       spawnedFromPage: 'Ce que deviennent les sessions lancées par un déclencheur ou un pipeline (fermer, masquer, garder) se règle dans Open Space, pas depuis une session.',
       claudeMdFromPage: 'Une session peut écarter des CLAUDE.md de projet par leur chemin, pas ceux de ~/.claude de l’utilisateur ni un motif : ceux-là se règlent dans Open Space.',
