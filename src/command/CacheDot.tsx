@@ -1,6 +1,6 @@
 // A session's prompt cache at a glance in the lists (Preferences.cacheTimer): green while it lasts, amber once gone and
 // costly to write again, nothing otherwise.
-import type { SessionInfo } from '../../shared/protocol.ts';
+import { providerCan, type SessionInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { formatDuration } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
@@ -9,7 +9,7 @@ import { useSessions } from '../state/sessions.ts';
 
 export function CacheDot({ session }: { session: SessionInfo }) {
   const on = useSessions((s) => s.preferences.cacheTimer);
-  return on && session.cache ? <Dot session={session} /> : null;
+  return on && session.cache && providerCan(session.provider, 'cacheTimer') ? <Dot session={session} /> : null;
 }
 
 function Dot({ session }: { session: SessionInfo }) {

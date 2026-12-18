@@ -1,5 +1,5 @@
 import { lazy, memo, Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PROVIDER_NAMES, type SessionInfo } from '../../shared/protocol.ts';
+import { PROVIDER_NAMES, providerCan, type SessionInfo } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { drivesBrowser } from '../state/browser.ts';
@@ -88,13 +88,13 @@ function SessionMenu({ session, searchOpen, onSearch, onKeys, onRest, onSwitchOf
         <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={words.more}>
           <button type="button" role="menuitem" title={t.session.detail.renameHint} onClick={pick(onRename)}><PencilIcon />{t.session.detail.rename}</button>
           <button type="button" role="menuitem" onClick={pick(onSearch)}><SearchIcon />{searchOpen ? words.searchClose : words.search}<kbd className="cp-kbd">{searchKeys}</kbd></button>
-          {session.resumable && !session.provider && (
+          {session.resumable && providerCan(session.provider, 'duplicate') && (
             <button type="button" role="menuitem" title={words.duplicateTitle} onClick={pick(() => useSessions.getState().duplicateSession(session.id))}><DuplicateIcon />{words.duplicate}</button>
           )}
           {zoom && <button type="button" role="menuitem" title={zoom.zoomed ? t.session.detail.unzoomTitle : t.session.detail.zoomTitle} onClick={pick(zoom.toggle)}>{zoom.zoomed ? <MinimizeIcon /> : <MaximizeIcon />}{zoom.zoomed ? t.session.detail.unzoom : t.session.detail.zoom}</button>}
           {popOut && <button type="button" role="menuitem" title={t.common.out.popOutTitle} onClick={pick(popOut)}><PopOutIcon />{t.common.out.popOut}</button>}
-          {((remotes && (!session.provider || session.remote)) || keys || opens || terminal) && <hr className="cp-list__menu-line" />}
-          {remotes && (!session.provider || session.remote) && (
+          {((remotes && (providerCan(session.provider, 'remote') || session.remote)) || keys || opens || terminal) && <hr className="cp-list__menu-line" />}
+          {remotes && (providerCan(session.provider, 'remote') || session.remote) && (
             <button type="button" role="menuitemcheckbox" aria-checked={!!session.remote} title={session.remote ? t.session.remote.on(t.session.remote.states[session.remote.state]) : t.session.remote.off} onClick={pick(() => send({ t: 'remoteControl', sessionId: session.id, enabled: !session.remote }))}>
               <PhoneIcon />{t.focus.remoteOn}<span className="cp-switch cp-detail__menu-switch" aria-hidden="true"><span className="cp-switch__thumb" /></span>
             </button>
@@ -161,7 +161,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const live = useSessions((s) => s.connection === 'live');
   const askedView = useSessions((s) => (active ? s.panelView : (s.keptViews[sessionId] ?? 'thread')));
   // a view a linked phone may no longer open (the desktop took the files back) gives way to the thread
-  const browsesFiles = useCan('listFolder'), inspects = useCan('inspect');
+  const browsesFiles = useCan('listFolder'), inspects = useCan('inspect') && providerCan(session?.provider, 'views');
   const chosenView = (askedView === 'files' && !browsesFiles) || ((askedView === 'mcp' || askedView === 'context' || askedView === 'usage') && !inspects) ? 'thread' : askedView;
   const showPanel = useSessions((s) => s.showPanel);
   const focusMode = useSessions((s) => s.mode === 'focus');

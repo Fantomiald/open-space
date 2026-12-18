@@ -52,6 +52,7 @@ export const composer = {
     run: 'Exécuter',
     /** what /copy and /export say, in the field, for a moment */
     copied: 'Réponse copiée',
+    claudeOnly: 'Seulement avec Claude Code',
     nothingToCopy: 'Pas encore de réponse à copier',
     you: 'Toi',
     /** a session offered after "@", in the break room (a message wakes it up) */
@@ -62,6 +63,9 @@ export const composer = {
     provider: 'Agent',
     providerSignedOut: (name: string) => `${name} n’est pas connecté`,
     providerSwitch: 'Passe à la fin du tour en cours, la conversation suit',
+    agentDefault: 'Par défaut de l’agent',
+    agentModelFree: 'Nom du modèle',
+    agentModelNext: 'Prend effet au prochain message',
     model: 'Modèle',
     effort: 'Effort',
     permissions: 'Permissions',

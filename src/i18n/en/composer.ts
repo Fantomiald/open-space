@@ -50,6 +50,7 @@ export const composer: Dictionary['composer'] = {
     run: 'Run',
     /** what /copy and /export say, in the field, for a moment */
     copied: 'Answer copied',
+    claudeOnly: 'Only with Claude Code',
     nothingToCopy: 'No answer to copy yet',
     you: 'You',
     /** a session offered after "@", in the break room (a message wakes it up) */
@@ -60,6 +61,9 @@ export const composer: Dictionary['composer'] = {
     provider: 'Agent',
     providerSignedOut: (name: string) => `${name} is not signed in`,
     providerSwitch: 'Switches at the end of the current turn, the conversation goes with it',
+    agentDefault: 'The agent’s default',
+    agentModelFree: 'Model name',
+    agentModelNext: 'Takes effect from the next message',
     model: 'Model',
     effort: 'Effort',
     permissions: 'Permissions',

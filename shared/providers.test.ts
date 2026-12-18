@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { PROVIDERS, providerCan, type ProviderCapability } from './providers.ts';
 
-const ALL: ProviderCapability[] = ['effort', 'fastMode', 'ultracode', 'account', 'remote', 'duplicate', 'aside', 'views', 'suggestions', 'cacheTimer', 'compact', 'chrome', 'testers', 'resumeList', 'roles', 'restrict'];
+const ALL: ProviderCapability[] = ['effort', 'fastMode', 'ultracode', 'account', 'remote', 'duplicate', 'aside', 'views', 'suggestions', 'cacheTimer', 'compact', 'chrome', 'testers', 'resumeList', 'roles', 'restrict', 'slashCommands'];
 
 describe('providerCan', () => {
   it('gives Claude Code every capability, with or without a provider named', () => {
