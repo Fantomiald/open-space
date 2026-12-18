@@ -44,7 +44,7 @@ import { allowPhone, forgetPhone, loopbackPolicy, readOrCreateSecret, type Princ
 import { Devices } from './devices.ts';
 import { deviceMay, deviceScope, forDevice } from './device-scope.ts';
 import { http2Transport, readApnsConfig } from './apns.ts';
-import { deniable, parsePushSubscription, PushSender, readOrCreateVapidKeys, type VapidKeys } from './push.ts';
+import { allowable, deniable, parsePushSubscription, PushSender, readOrCreateVapidKeys, type VapidKeys } from './push.ts';
 import { isJson } from './json.ts';
 import { MAX_DEVICES, type DeviceVia } from '../shared/devices.ts';
 import { bridgeServed, findTailscale, readTailscale, serveBridge, serveMods, stopServing } from './tailscale.ts';
@@ -821,6 +821,22 @@ function denyFromDevice(deviceId: string, sessionId: string, requestId: string, 
   devices.touch(deviceId, address);
   return true;
 }
+/**
+ * "Autoriser" on the native app's Live Activity (POST /device/allow, already checked: its cookie, its proof, which the
+ * app can only sign while the phone is unlocked): the request must still wait, be a permission that asks for no keys,
+ * and the device must be allowed to answer; it is allowed this once, never always.
+ */
+function allowFromDevice(deviceId: string, sessionId: string, requestId: string, address: string): boolean {
+  if (!deviceMay({ t: 'answer', sessionId, requestId, decision: 'allow' }, devicePermissions())) return false;
+  if (!allowable(sessions.list().find((session) => session.id === sessionId), requestId)) return false;
+  try {
+    sessions.answer(sessionId, requestId, 'allow');
+  } catch {
+    return false;
+  }
+  devices.touch(deviceId, address);
+  return true;
+}
 /** Each access as it is (shared/access.ts), and the address its pairing's QR code leads to: none while it is not ready. */
 const accessStates = () => ({ tailscale: tailscaleState({ enabled: settings.preferences.phoneAccess, ...tailscale }) });
 const accessAddress = (via: DeviceVia): string | null => {
@@ -1155,6 +1171,7 @@ const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: D
       return outcome;
     },
     deny: denyFromDevice,
+    allow: allowFromDevice,
     resubscribe: (deviceId, subscription) => { devices.setPush(deviceId, subscription); pushChanged(deviceId); },
   },
   devicePermissions,

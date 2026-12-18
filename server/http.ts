@@ -64,6 +64,8 @@ export interface WebServerOptions {
     linkTrusted: (name: string, publicKey: DeviceKey, via: DeviceVia) => ClaimOutcome;
     /** "Refuser" on a notification: denies that request if it still waits and is a permission; false otherwise (never allows anything) */
     deny: (deviceId: string, sessionId: string, requestId: string, address: string) => boolean;
+    /** "Autoriser" on the native app's Live Activity: allows that request, once, if it still waits, is a permission and asks for no keys; false otherwise */
+    allow: (deviceId: string, sessionId: string, requestId: string, address: string) => boolean;
     /** the device's service worker got a new subscription from its push service (pushsubscriptionchange), or none */
     resubscribe: (deviceId: string, subscription: PushSubscription | null) => void;
   };
@@ -157,8 +159,8 @@ const SVG_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src
 const LINK_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 /** What the /link endpoints take: a few short fields. */
 const MAX_LINK_BODY = 4096;
-/** POST /device/deny: the proof, a session and its request, nothing else (never a decision: it can only deny). */
-const DENY_KEYS = ['proof', 'requestId', 'sessionId'];
+/** POST /device/deny and /device/allow: the proof, a session and its request, nothing else (the path is the decision, never "always"). */
+const ANSWER_KEYS = ['proof', 'requestId', 'sessionId'];
 /** POST /link: a few tries a minute, every phone together; /link/claim is asked every 1.5 s while the desktop decides. */
 /** What claude.ai wraps a published page in (the page starts with its own <title> and <style>, without <html> nor <head>). */
 const PAGE_SKELETON = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -482,7 +484,7 @@ export function createWebServer(options: WebServerOptions) {
       sendJson(res, 200, { nonce: devices.challenge(caller.deviceId) }, headers);
       return;
     }
-    if (url.pathname === '/device/deny' || url.pathname === '/device/push') {
+    if (url.pathname === '/device/deny' || url.pathname === '/device/allow' || url.pathname === '/device/push') {
       // a linked device's service worker, which has no WebSocket: its cookie first (a stranger learns nothing more), then
       // a nonce it was just given, signed by its key, as before a WebSocket
       const caller = principalOfRequest(req);
@@ -498,9 +500,10 @@ export function createWebServer(options: WebServerOptions) {
         return;
       }
       const { sessionId, requestId } = raw;
-      const shaped = Object.keys(raw).sort().join() === DENY_KEYS.join() && typeof sessionId === 'string' && ID_PATTERN.test(sessionId) && typeof requestId === 'string' && ID_PATTERN.test(requestId);
+      const shaped = Object.keys(raw).sort().join() === ANSWER_KEYS.join() && typeof sessionId === 'string' && ID_PATTERN.test(sessionId) && typeof requestId === 'string' && ID_PATTERN.test(requestId);
       if (!shaped) { res.writeHead(400, headers).end(); return; }
-      res.writeHead(devices.deny(caller.deviceId, sessionId, requestId, clientAddress(policy, req)) ? 204 : 409, headers).end();
+      const decide = url.pathname === '/device/allow' ? devices.allow : devices.deny;
+      res.writeHead(decide(caller.deviceId, sessionId, requestId, clientAddress(policy, req)) ? 204 : 409, headers).end();
       return;
     }
     if (url.pathname === '/link/tailscale') {

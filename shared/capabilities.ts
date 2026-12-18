@@ -7,7 +7,8 @@
  * - `seen-1`: how far the user read each session, shared between screens (`SessionInfo.seenSeq`, `{ t: 'seen' }`).
  * - `apns-1`: the native app's notifications (`apnsRegister`, `apnsUnregister`, `POST /device/deny`, server/apns.ts).
  * - `mobile-updates-1`: the native app's updates, served from this computer (server/mobile-updates.ts).
+ * - `device-allow-1`: "Autoriser" from the native app's Live Activity (`POST /device/allow`, once, never always).
  */
-export const CAPABILITIES = ['protocol-1', 'seen-1', 'apns-1', 'mobile-updates-1'] as const;
+export const CAPABILITIES = ['protocol-1', 'seen-1', 'apns-1', 'mobile-updates-1', 'device-allow-1'] as const;
 
 export type Capability = (typeof CAPABILITIES)[number];
