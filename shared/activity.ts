@@ -15,6 +15,12 @@ export const tail = (s: unknown, n = 60) => {
   return t.length > n ? `…${t.slice(t.length - n + 1)}` : t;
 };
 
+export const fromSentence = (text: string) => {
+  if (!text.startsWith('…')) return text;
+  const boundary = /[.!?:]\s+(?=\S)/.exec(text);
+  return boundary ? text.slice(boundary.index + boundary[0].length) : text;
+};
+
 /** The action part of an MCP tool name: mcp__claude_ai_Gmail__search_threads -> "search threads" */
 const mcpAction = (tool: string) => (tool.split('__')[2] ?? '').replace(/[_-]+/g, ' ');
 

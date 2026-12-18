@@ -32,7 +32,7 @@ export function TagEditor({ tags, onChange, id }: { tags: readonly string[]; onC
         </span>
       )))}
       {tags.length < MAX_TAGS && (edited === null ? field(null) : (
-        <button type="button" className="cp-tag" data-empty="true" title={words.addTag} onClick={() => setEdited(null)}>{tags.length ? <PlusIcon /> : <TagIcon />}{tags.length ? words.tagShort : words.addTag}</button>
+        <button type="button" className="cp-tag" data-empty="true" title={words.addTag} onClick={() => setEdited(null)}><PlusIcon />{words.tagShort}</button>
       ))}
     </>
   );

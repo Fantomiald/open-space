@@ -6,7 +6,7 @@ import type { ModIcon } from '../../shared/mods.ts';
 import {
   AppWindow, Crown, Hand, Archive, ShieldCheck, Cpu, Eraser, FileDiff, GitBranch, GitMerge, GitPullRequest, GitPullRequestDraft, GitPullRequestClosed, EyeOff, ArrowLeft, Check, ArrowRight, Bell, BellOff, CalendarHeart, ChevronDown, ChevronUp, ChevronsUpDown, CircleAlert, CircleStop, Command, Download, Ellipsis, ExternalLink, File, Link, FileText, Image, Info, LayoutGrid, Maximize2, Minimize2, ListMusic, MessagesSquare, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Paperclip, Pause, CirclePause, Pencil, Palette, Play, Plus, Power, CircleDollarSign, Keyboard, NotebookPen, MessageSquareText, ChartColumn,
   Clock, Calendar1, Repeat, Minus, Folder, FolderOpen, FolderPlus, FilePlus, Save, FileCode, FileBraces, FileImage, FileCog, FileLock, FileArchive, FilePlay, FileMusic, FileSpreadsheet, Copy, Languages, PartyPopper, Activity, Webhook, TrendingUp, CalendarDays, Bot, CornerDownLeft, ArrowUpDown, ScrollText, Coffee, Gauge, Timer, Hourglass, Sparkles, ChevronLeft, ChevronRight, RotateCw, CopyPlus, Brain, Shrink, ListChecks, Workflow, Inbox, Search, Settings, Shuffle, SkipBack, SlidersHorizontal, SkipForward, Smartphone, Sofa, SquareTerminal, Star, Type, Tag, Trash2, User, UserCheck, Users, Volume2, PawPrint, RotateCcw, VolumeX, X, Zap, Globe, KeyRound, PictureInPicture2, Pin, PinOff, SquareArrowOutUpRight, SquareArrowDownLeft,CodeXml, Eye, FolderSearch, type LucideIcon, List, Puzzle, Coins, ChartLine, Heart,
-  Focus, Columns2, CircleHelp, CircleX, Wrench, Plug, ListFilter, MousePointer2, LayoutDashboard, GripVertical, FastForward, Unplug, ServerOff, FileX, BookX, LightbulbOff, Lock, LockOpen, Undo2, Redo2, Logs, LoaderCircle, CircleCheck, CircleOff, Cloud, PanelRight, Trophy, MessageCircle, SquareSlash,
+  Focus, Columns2, AtSign, ArrowUp, Square, CircleHelp, CircleX, Wrench, Plug, ListFilter, MousePointer2, LayoutDashboard, GripVertical, FastForward, Unplug, ServerOff, FileX, BookX, LightbulbOff, Lock, LockOpen, Undo2, Redo2, Logs, LoaderCircle, CircleCheck, CircleOff, Cloud, PanelRight, Trophy, MessageCircle, SquareSlash,
 } from 'lucide-react';
 
 const icon = (Shape: LucideIcon) => () => <Shape className="cp-icon" size={16} strokeWidth={1.75} aria-hidden="true" />;
@@ -130,6 +130,9 @@ export const NextIcon = icon(SkipForward);
 export const PreviousIcon = icon(SkipBack);
 export const LibraryIcon = icon(ListMusic);
 export const SendIcon = icon(ArrowRight);
+export const SendUpIcon = icon(ArrowUp);
+export const SquareStopIcon = icon(Square);
+export const AtIcon = icon(AtSign);
 export const MaximizeIcon = icon(Maximize2);
 export const MinimizeIcon = icon(Minimize2);
 export const TuneIcon = icon(SlidersHorizontal);

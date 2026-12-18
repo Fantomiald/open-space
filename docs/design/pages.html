@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Open Space, pages du mode Focus</title>
+<style>
+@font-face { font-family: Jakarta; src: url(jakarta.woff2) format('woff2'); font-weight: 200 800; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #08080a; width: 1600px; padding: 40px; font-family: Jakarta; color: #e4e4e4; -webkit-font-smoothing: antialiased; }
+h1 { font-size: 20px; font-weight: 650; }
+.sub { color: #8f9198; font-size: 13px; margin: 4px 0 20px; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+figure { background: #17181b; border: 1px solid rgb(255 255 255/.08); border-radius: 10px; overflow: hidden; }
+figure img { display: block; width: 100%; border-bottom: 1px solid rgb(255 255 255/.06); }
+figcaption { padding: 12px 16px 14px; }
+figcaption b { font-size: 13px; font-weight: 600; }
+figcaption p { color: #8f9198; font-size: 12px; line-height: 1.5; margin-top: 3px; }
+</style></head><body>
+<h1>Open Space, les pages du mode Focus</h1>
+<p class="sub">État au 18/12/2026, serveur de test, style de fenêtre « terminal ». Règles: docs/DESIGN.md.</p>
+<div class="grid">
+<figure><img src="pages/01-sessions.png"><figcaption><b>Session</b><p>Rail, liste, carte de session et panneau de droite en cartes séparées. En-tête sur 2 lignes, cartes du fil (autre session, fichiers, artefact, shell, branche), champ en bas.</p></figcaption></figure>
+<figure><img src="pages/02-panneau.png"><figcaption><b>Panneau de droite, Changements</b><p>Onglets segmentés, une ligne par fichier (pastille M/A/D, chemin en mono, +/−), « À finir » en dessous.</p></figcaption></figure>
+<figure><img src="pages/07-question.png"><figcaption><b>Question et permission dans le champ</b><p>Accrochées au champ en un seul bloc. Touches 1 à 9. Autoriser à gauche, Refuser, « Toujours » discret. Carte active marquée par son contour.</p></figcaption></figure>
+<figure><img src="pages/03-pipelines.png"><figcaption><b>Pipelines</b><p>Liste à gauche, en-tête collé au canvas, panneau de réglages permanent à droite en carte séparée (Réglages | Lancements, ou l'agent choisi avec ← Retour).</p></figcaption></figure>
+<figure><img src="pages/04-automates.png"><figcaption><b>Automates</b><p>En-tête, bandeau, tuiles de chiffres, frise, filtres et table en cartes séparées. Détail de l'automate courant à droite, ligne marquée d'un liseré accent.</p></figcaption></figure>
+<figure><img src="pages/05-dashboards.png"><figcaption><b>Dashboards</b><p>Même structure que Pipelines. Chaque mod est une tuile carte avec son en-tête (actualiser, ⋯).</p></figcaption></figure>
+<figure><img src="pages/06-reglages.png"><figcaption><b>Réglages</b><p>Rubriques à gauche (pas collées au rail), en-tête de rubrique en carte, groupes en cartes sur deux colonnes. Icône Réglages en surbrillance dans le rail.</p></figcaption></figure>
+<figure><img src="pages/08-modale.png"><figcaption><b>Fenêtre de dialogue</b><p>En-tête de titre, choix en tuiles avec icône, description et chevron, pied d'actions. Fond flouté derrière.</p></figcaption></figure>
+</div></body></html>

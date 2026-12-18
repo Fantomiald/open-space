@@ -1,9 +1,11 @@
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import type { Attachments } from './useAttachments.ts';
 import { previewOf } from '../state/files.ts';
-import { CloseIcon, FileIcon, FileTextIcon, PaperclipIcon, PlayIcon } from './Icons.tsx';
+import { AtIcon, CloseIcon, FileIcon, FileTextIcon, PaperclipIcon, PlayIcon, PlusIcon, SlashCommandIcon } from './Icons.tsx';
+import { useDismiss } from './useDismiss.ts';
+import { useMenuBelow } from './useMenuBelow.ts';
 import { Viewer, type Viewed } from './Viewer.tsx';
 
 /** The files waiting to go with the message, pictures as thumbnails (a click shows them in large) and others by name, each with a button to take it off. */
@@ -70,4 +72,36 @@ export function AttachButton({ attachments, className }: { attachments: Attachme
 export function DropOverlay({ attachments }: { attachments: Attachments }) {
   if (!attachments.dragging) return null;
   return <div className="cp-drop" aria-hidden="true"><span>{t.composer.attachments.drop}</span></div>;
+}
+
+export function AddMenu({ attachments, onCommands, onMention }: { attachments?: Attachments; onCommands?: () => void; onMention?: () => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(open, box, close);
+  useMenuBelow(open, button, menu, 'start');
+  const words = t.composer.attachments;
+  const pick = (action?: () => void) => { setOpen(false); action?.(); };
+  return (
+    <div className="cp-add" ref={box}>
+      <Tooltip text={words.add}>
+        <button ref={button} type="button" className="cp-icon-button cp-add__button" aria-label={words.add} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <PlusIcon />
+        </button>
+      </Tooltip>
+      {open && (
+        <div ref={menu} className="cp-detail__menu cp-add__menu" role="menu" popover="manual">
+          {attachments && <button type="button" role="menuitem" onClick={() => pick(() => input.current?.click())}><PaperclipIcon />{words.attach}</button>}
+          {onCommands && <button type="button" role="menuitem" onClick={() => pick(onCommands)}><SlashCommandIcon />{words.commands}<kbd className="cp-kbd">/</kbd></button>}
+          {onMention && <button type="button" role="menuitem" onClick={() => pick(onMention)}><AtIcon />{words.mention}<kbd className="cp-kbd">@</kbd></button>}
+        </div>
+      )}
+      {attachments && (
+        <input ref={input} type="file" multiple hidden onChange={(event) => { attachments.add([...(event.target.files ?? [])]); event.target.value = ''; }} />
+      )}
+    </div>
+  );
 }

@@ -4,14 +4,12 @@ import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { drivesBrowser } from '../state/browser.ts';
 import { buildFeed, claudePageLinks, lastNewPage, publishedPages } from '../state/feed.ts';
-import { backgroundWork, contextLevel, isRunning } from '../state/labels.ts';
-import { folderName } from '../lib/format.ts';
+import { backgroundWork, isRunning } from '../state/labels.ts';
 import { useMedia } from '../lib/media.ts';
 import { usePhone } from '../lib/phone.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { BackgroundTasks } from './BackgroundTasks.tsx';
 import { attentionKind } from '../state/queue.ts';
-import { projectOf } from '../state/projects.ts';
 import { type PanelView, useSessions } from '../state/sessions.ts';
 import { openTerminal, useTerminals } from '../state/terminals.ts';
 import { DropOverlay } from './Attachments.tsx';
@@ -20,8 +18,8 @@ import { BrowserView } from './BrowserView.tsx';
 import { SessionHead } from './SessionFace.tsx';
 import { ResizeHandle } from './ResizeHandle.tsx';
 import { ChangesView, LineCounts } from './Changes.tsx';
-import { ContextChip, ContextView, McpView, UsageView } from './ClaudeViews.tsx';
-import { Composer, RemoteButton } from './Composer.tsx';
+import { ContextView, McpView, UsageView } from './ClaudeViews.tsx';
+import { Composer } from './Composer.tsx';
 import { CodeRunContext } from './copyCode.ts';
 import { INTERACTIVE, WindowDragContext } from './useWindowDrag.ts';
 import { Feed, type Subagent } from './Feed.tsx';
@@ -197,7 +195,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const splitter = useSplitShare();
   // what it changed, asked again at the end of each of its turns and when a sub-agent comes or goes
   const turns = session?.turns, helpers = session?.subagents.length, isolated = !!session?.worktree;
-  const branches = useCan('branch'), remotes = useCan('remoteControl'), keys = useCan('secrets');
+  const branches = useCan('branch'), keys = useCan('secrets');
   useEffect(() => {
     if (live && turns !== undefined) send({ t: 'changes', sessionId });
     // a branch may change outside its turns too (a commit from the terminal): looked at again when the window opens
@@ -246,11 +244,12 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const bottom = (
     <>
       {first && (first.secrets ? <SecretPrompt key={first.requestId} sessionId={session.id} prompt={first} />
-        : first.questions ? <QuestionPrompt key={first.requestId} sessionId={session.id} prompt={first} />
-        : <PermissionPrompt key={first.requestId} sessionId={session.id} prompt={first} more={others.length} />)}
+        : first.questions ? <QuestionPrompt key={first.requestId} sessionId={session.id} prompt={first} session={session} />
+        : <PermissionPrompt key={first.requestId} sessionId={session.id} prompt={first} more={others.length} session={session} />)}
       <Composer key={session.id} session={session} attachments={attachments} />
     </>
   );
+  const tabs = <SessionTabs sessionId={session.id} view={panelView} pages={pages.length} driving={driving} agents={agents} agent={agent} setAgent={setAgent} flow={team} changes={changes?.files.length ?? 0} />;
   return (
     <aside
       ref={panel} className="cp-detail" data-active={active} data-view={panelView} data-split={split || undefined} data-attention={attentionKind(session, seen) ?? undefined} aria-label={t.session.detail.label(session.name)} {...attachments.dropTarget}
@@ -279,19 +278,16 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
             </h2>
           )}
           <StateBadge session={session} kind={attentionKind(session, seen)} />
-          {!phone && <button type="button" className="cp-detail__folder" title={t.focus.folderTitle(session.cwd)} onClick={() => showPanel('files')}><FolderIcon />{folderName(projectOf(session))}</button>}
           {!phone && <span className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={session.id} /></span>}
           <ChipLine compact={several || narrowScreen || phone}>
             {[
               phone ? <span key="tags" className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={session.id} /></span> : null,
-              phone ? <button key="folder" type="button" className="cp-tag cp-detail__chip" title={t.focus.folderTitle(session.cwd)} onClick={() => showPanel('files')}><FolderIcon />{folderName(projectOf(session))}</button> : null,
               session.worktree ? (
                 <button key="branch" type="button" className="cp-branch-pill" title={t.branches.pill(session.worktree.branch, session.worktree.base)} onClick={() => openBranches(session.worktree?.home ?? session.cwd)}>
                   <BranchIcon /><span className="cp-branch-pill__name">{session.worktree.branch}</span>
                 </button>
               ) : null,
               session.pullRequests?.length ? <PullRequestPill key="pr" session={session} /> : null,
-              inspects && session.context && contextLevel(session.context) ? <ContextChip key="context" context={session.context} onOpen={() => showPanel('context')} /> : null,
               changes && changes.files.length > 0 ? (
                 <button
                   key="changes" type="button" className="cp-changes-chip" aria-pressed={panelView === 'changes'} title={t.session.detail.changesTitle}
@@ -312,8 +308,8 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
               session.background?.length ? <BackgroundTasks key="background" sessionId={session.id} tasks={session.background} /> : null,
             ]}
           </ChipLine>
+          {!split && !phone && tabs}
           <div className="cp-detail__controls">
-            {remotes && <RemoteButton session={session} />}
             {beside && !split && (
               <Tooltip text={t.focus.panelOpen}>
                 <button type="button" className="cp-icon-button" aria-label={t.focus.panelOpen} onClick={() => { keepPanelClosed(false); showPanel(sideView); }}><PanelRightIcon /></button>
@@ -356,7 +352,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
         {session.error && <p className="cp-detail__error" role="alert">{session.error}</p>}
       </header>
       {session.team && <TeamBar session={session} />}
-      {!split && <SessionTabs sessionId={session.id} view={panelView} pages={pages.length} driving={driving} agents={agents} agent={agent} setAgent={setAgent} flow={team} changes={changes?.files.length ?? 0} />}
+      {!split && phone && tabs}
       {split ? (
         <div ref={splitter.box} className="cp-detail__split" style={splitter.style}>
           <div className="cp-detail__thread">

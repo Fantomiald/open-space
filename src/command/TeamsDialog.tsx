@@ -84,7 +84,7 @@ function Teams({ page = false }: { page?: boolean }) {
   );
   const shownAgent = agent && (agents.some((each) => each.id === agent) || fresh?.id === agent) ? agent : null;
   const agentPage = shownAgent === null ? null : (
-    <AgentPage key={`${visit}:${shownAgent}`} id={shownAgent} fresh={fresh?.id === shownAgent ? fresh : null} onPick={(id, made) => openAgent(id ?? agents.find((each) => each.id !== shownAgent)?.id ?? null, made)} onMission={pickMission} close={page ? () => setAgent(null) : close} />
+    <AgentPage key={`${visit}:${shownAgent}`} id={shownAgent} fresh={fresh?.id === shownAgent ? fresh : null} onPick={(id, made) => openAgent(id ?? agents.find((each) => each.id !== shownAgent)?.id ?? null, made)} onMission={pickMission} close={page ? undefined : close} />
   );
   const detail = shown === null ? null : <TeamDetail key={shown} team={team} close={close} onDescribed={() => openTeams(false)} onAgent={pickAgent} />;
   if (page) {
@@ -236,6 +236,7 @@ function TeamDetail({ team, page = false, close, onDescribed, onAgent }: { team:
   const [description, setDescription] = useState('');
   const [task, setTask] = useState('');
   const [view, setView] = useState<'flow' | 'runs' | 'settings'>('flow');
+  const [side, setSide] = useState<'settings' | 'runs'>('settings');
   const [launching, setLaunching] = useState(false);
   const [launchAccount, setLaunchAccount] = useState<string | null>(null);
   const launchBox = useRef<HTMLDivElement>(null);
@@ -310,6 +311,14 @@ function TeamDetail({ team, page = false, close, onDescribed, onAgent }: { team:
       </div>
     </section>
   );
+  const describer = manages && (
+    <div className="cp-teams__describe">
+      <SparklesIcon />
+      <input value={description} placeholder={words.describe.title} aria-label={words.describe.title}
+        onChange={(e) => setDescription(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); describe(); } }} />
+      {description.trim() && <button type="button" className="cp-icon-button cp-teams__send" aria-label={words.describe.send} title={words.describe.send} onClick={describe}><SendIcon /></button>}
+    </div>
+  );
   return (
     <div className="cp-pipes__detail" data-view={view}>
       <header className="cp-pipes__head">
@@ -352,17 +361,25 @@ function TeamDetail({ team, page = false, close, onDescribed, onAgent }: { team:
           </div>
         </Modal>
       )}
-      {view === 'flow' && <TeamFlow draft={draft} change={change} history={history} face={face} manages={manages} open={open} setOpen={setOpen} onAgent={onAgent} />}
+      {view === 'flow' && <TeamFlow draft={draft} change={change} history={history} face={face} manages={manages} open={open} setOpen={setOpen} onAgent={onAgent} side={(
+        <aside className="cp-flow__inspector cp-pipes__panel" aria-label={draft.name.trim() || words.newTeam}>
+          {team && (
+            <header>
+              <div className="cp-segmented" role="group" aria-label={words.title}>
+                {(['settings', 'runs'] as const).map((each) => <button key={each} type="button" aria-pressed={side === each} onClick={() => setSide(each)}>{words.pipes.views[each]}</button>)}
+              </div>
+            </header>
+          )}
+          <div className="cp-pipes__panel-body">
+            {side === 'settings' && describer}
+            {side === 'settings' && settings}
+            {side === 'runs' && team && <TeamRuns runs={runs.filter((run) => run.teamId === team.id)} />}
+          </div>
+        </aside>
+      )} />}
       {view !== 'flow' && (
         <div className="cp-prefs__content cp-teams__content">
-          {view === 'settings' && manages && (
-            <div className="cp-teams__describe">
-              <SparklesIcon />
-              <input value={description} placeholder={words.describe.title} aria-label={words.describe.title}
-                onChange={(e) => setDescription(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); describe(); } }} />
-              {description.trim() && <button type="button" className="cp-icon-button cp-teams__send" aria-label={words.describe.send} title={words.describe.send} onClick={describe}><SendIcon /></button>}
-            </div>
-          )}
+          {view === 'settings' && describer}
           {view === 'settings' && settings}
           {view === 'runs' && team && <TeamRuns runs={runs.filter((run) => run.teamId === team.id)} />}
         </div>

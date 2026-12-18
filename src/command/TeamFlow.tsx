@@ -13,7 +13,7 @@ import { useSessions } from '../state/sessions.ts';
 import { type Bounds, EDIT_SIZE, editViewport, FLOW_ADD, FLOW_START, fitZoom, NODE_SIZE, RUN_ZOOM, runViewport, START_DROP, spotsBounds, spreadRows, uprightSpots, flowSpots, lastSentence, memberSpan, failedMember, runState, freeName, linkAfter, newMember, placeUpright, withoutMember, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, PAUSE_PREFIX } from '../state/teams.ts';
 import { agentOf, blankAgent, freeAgentName } from '../state/agents.ts';
 import { chibiHead } from '../room/chibi.ts';
-import { AlertIcon, CheckIcon, ChevronRightIcon, FastIcon, InfoIcon, MessageIcon, UltracodeIcon, ClockIcon, CloseIcon, CrewIcon, DuplicateIcon, FailedIcon, HandIcon, LeadIcon, LockIcon, MaximizeIcon, MergeIcon, MinusIcon, NextIcon, PauseIcon, PlayIcon, PlusIcon, RedoIcon, RemoveIcon, SearchIcon, ReadyIcon, StartingIcon, StopIcon, TurnLeftIcon, UndoIcon } from './Icons.tsx';
+import { AlertIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, FastIcon, InfoIcon, MessageIcon, UltracodeIcon, ClockIcon, CloseIcon, CrewIcon, DuplicateIcon, FailedIcon, HandIcon, LeadIcon, LockIcon, MaximizeIcon, MergeIcon, MinusIcon, NextIcon, PauseIcon, PlayIcon, PlusIcon, RedoIcon, RemoveIcon, SearchIcon, ReadyIcon, StartingIcon, StopIcon, TurnLeftIcon, UndoIcon } from './Icons.tsx';
 import { useNow } from '../lib/useNow.ts';
 import { formatDuration, since } from '../lib/format.ts';
 import { shortcut } from '../lib/platform.ts';
@@ -25,6 +25,7 @@ interface Flow {
   face: (name: string, agent?: string) => string;
   manages: boolean;
   open: string | null;
+  side?: React.ReactNode;
   setOpen: (id: string | null) => void;
   onAgent: (id: string) => void;
   history: { undo: () => void; redo: () => void; canUndo: boolean; canRedo: boolean };
@@ -55,10 +56,8 @@ const FIT_PADDING = { top: 32, right: 32, bottom: 64, left: 32 };
 const HANDLE_SETTLE_MS = 200;
 const EDGE_LEAVE_MS = 160;
 const FLOW_GHOST = 'ghost';
-const FLOW_MORE = 'more';
-const MORE = { size: 32, gap: 48 };
 
-const nodeTypes = { agent: AgentNode, lead: LeadNode, start: StartNode, add: AddNode, ghost: GhostNode, more: MoreNode };
+const nodeTypes = { agent: AgentNode, lead: LeadNode, start: StartNode, add: AddNode, ghost: GhostNode };
 const edgeTypes = { link: LinkEdge };
 
 export function TeamFlow(props: Flow) {
@@ -86,7 +85,7 @@ export function TeamFlow(props: Flow) {
     return { upright: true, spots: spreadRows(uprightSpots(draft), heights) };
   }, [draft, run, size, props.upright, heights]);
   const editBounds = spotsBounds(layout.spots);
-  const editFrame = !run && size ? { bounds: manages && draft.members.length > 0 ? { ...editBounds, height: editBounds.height + MORE.gap + MORE.size } : editBounds, size } : null;
+  const editFrame = !run && size ? { bounds: editBounds, size } : null;
   const upright = layout.upright;
   const frame = useMemo(() => (run && size ? { bounds: spotsBounds(layout.spots), size } : null), [run, size, layout]);
   const built = useMemo(() => {
@@ -96,7 +95,6 @@ export function TeamFlow(props: Flow) {
       { id: LEAD, type: 'lead', position: spots.get(LEAD)!, data: {}, deletable: false, draggable: manages },
       ...draft.members.map((member) => ({ id: member.id, type: 'agent', position: spots.get(member.id)!, data: {}, deletable: manages, draggable: manages, zIndex: run?.members.some((each) => each.memberId === member.id && each.verdict === 'ko') ? 5 : 0 })),
       ...(manages && draft.members.length === 0 && !adding ? [{ id: FLOW_ADD, type: 'add', position: spots.get(FLOW_ADD)!, data: {}, draggable: false, deletable: false, selectable: false }] : []),
-      ...(manages && !run && !adding && draft.members.length > 0 ? [{ id: FLOW_MORE, type: 'more', position: moreSpot(draft.members, spots), data: {}, draggable: false, deletable: false, selectable: false }] : []),
       ...(manages && adding ? [{ id: FLOW_GHOST, type: 'ghost', position: ghostSpot(draft, adding), data: {}, draggable: false, deletable: false, selectable: false }] : []),
     ] satisfies Node[];
   }, [draft, manages, run, layout, adding]);
@@ -200,7 +198,7 @@ export function TeamFlow(props: Flow) {
       <section className="cp-flow" aria-label={words.label} data-run={run ? true : undefined} data-vertical={upright || undefined}>
         <div className="cp-flow__canvas" ref={canvas} onKeyDown={(event) => {
           const id = event.key === 'Enter' && event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('.react-flow__node')?.dataset.id : undefined;
-          if (manages && id && id !== FLOW_START && id !== FLOW_GHOST && id !== FLOW_MORE) setOpen(id);
+          if (manages && id && id !== FLOW_START && id !== FLOW_GHOST) setOpen(id);
         }}>
           <ReactFlow
             nodes={nodes} edges={shownEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
@@ -211,7 +209,7 @@ export function TeamFlow(props: Flow) {
             onInit={() => setReady(true)} fitView={!!run} fitViewOptions={{ padding: FIT_PADDING, maxZoom: 1 }} minZoom={0.3} maxZoom={1.5} panOnScroll zoomOnScroll={false} zoomOnPinch zoomOnDoubleClick={false}
             proOptions={{ hideAttribution: true }} connectionRadius={28} elevateEdgesOnSelect={false}
             onConnectEnd={(event, state) => dropped(canvas.current, event, state)}
-            onNodeClick={(_, node) => { if (node.id === FLOW_START || node.id === FLOW_GHOST || node.id === FLOW_MORE) return; if (run) props.onOpen?.(node.id); else if (manages) setOpen(node.id); }}
+            onNodeClick={(_, node) => { if (node.id === FLOW_START || node.id === FLOW_GHOST) return; if (run) props.onOpen?.(node.id); else if (manages) setOpen(node.id); }}
             onPaneClick={() => { setOpen(null); setAdding(null); }}
             onPaneContextMenu={(event) => { if (!manages) return; event.preventDefault(); const spot = toFlow.current({ x: event.clientX, y: event.clientY }); startAdding({ spot: { x: Math.round(spot.x), y: Math.round(spot.y) } }); }}
             onEdgeMouseEnter={(_, edge) => { if (manages) setHovered(edge.id); }}
@@ -221,7 +219,7 @@ export function TeamFlow(props: Flow) {
             {run && <RunPanel run={run} draft={draft} />}
           </ReactFlow>
         </div>
-        {manages && (adding ? <AddPanel /> : <Inspector key={props.open ?? ''} />)}
+        {manages && adding ? <AddPanel /> : manages && props.open ? <Inspector key={props.open} /> : props.side}
       </section>
     </FlowContext.Provider>
   );
@@ -468,11 +466,6 @@ function ghostSpot(team: TeamInput, adding: AddAt): TeamSpot {
   return editSpots(placed).get(probe.id) ?? { x: 0, y: 0 };
 }
 
-function moreSpot(members: readonly TeamMember[], spots: Map<string, TeamSpot>): TeamSpot {
-  const last = members.map((member) => spots.get(member.id) ?? { x: 0, y: 0 }).reduce((low, spot) => (spot.y > low.y ? spot : low));
-  return { x: last.x + NODE_SIZE.width / 2 - MORE.size / 2, y: last.y + EDIT_SIZE.height + MORE.gap };
-}
-
 function editSpots(team: TeamInput): Map<string, TeamSpot> {
   const spots = uprightSpots(team, EDIT_SIZE);
   if (team.uprightStart) spots.set(FLOW_START, team.uprightStart);
@@ -533,9 +526,9 @@ function AddPanel() {
   return (
     <aside className="cp-flow__inspector cp-pipes__add" aria-label={own.title}>
       <header>
+        <button type="button" className="cp-icon-button cp-flow__back" aria-label={words.back} title={words.back} onClick={() => setAdding(null)}><ChevronLeftIcon /></button>
         <span className="cp-flow__wait-icon"><CrewIcon /></span>
         <span><b>{own.title}</b><small>{where}</small></span>
-        <button type="button" className="cp-icon-button" aria-label={t.mods.close} title={t.mods.close} onClick={() => setAdding(null)}><CloseIcon /></button>
       </header>
       <div className="cp-flow__edit" role="menu" aria-label={words.pick}>
         <label className="cp-flow__menu-search">
@@ -564,16 +557,6 @@ function AddPanel() {
         <button type="button" className="cp-button cp-pipes__create" onClick={create}><PlusIcon />{own.create}</button>
       </div>
     </aside>
-  );
-}
-
-function MoreNode() {
-  const { adding, setAdding } = useFlow();
-  const title = t.teams.pipes.add.title;
-  return (
-    <Tooltip text={title}>
-      <button type="button" className="cp-pipes__more nodrag nopan" aria-label={title} aria-expanded={!!adding} onClick={() => setAdding({})}><PlusIcon /></button>
-    </Tooltip>
   );
 }
 
@@ -611,9 +594,15 @@ function Inspector() {
   return (
     <aside className="cp-flow__inspector">
       <header>
+        <button type="button" className="cp-icon-button cp-flow__back" aria-label={t.teams.flow.back} title={t.teams.flow.back} onClick={() => setOpen(null)}><ChevronLeftIcon /></button>
         <img src={member ? face(member.name, member.agent) : face(lead.name)} alt="" width={28} height={28} />
         <span><b>{name}</b><small>{member ? jobOf(member, agents) || words.flow.noJob : words.flow.lead}</small></span>
-        <button type="button" className="cp-icon-button" aria-label={t.mods.close} title={t.mods.close} onClick={() => setOpen(null)}><CloseIcon /></button>
+        {member && (
+          <>
+            <button type="button" className="cp-button" data-size="small" title={shortcut('D')} onClick={() => duplicate(member)}><DuplicateIcon />{words.flow.duplicate}</button>
+            <button type="button" className="cp-button cp-flow__remove-member" data-size="small" data-variant="danger" aria-label={words.flow.remove} title={words.flow.remove} onClick={() => { change(withoutMember(draft, member.id)); setOpen(null); }}><RemoveIcon /></button>
+          </>
+        )}
       </header>
       <div className="cp-pipes__tabs" role="tablist" aria-label={name}>
         {(['step', 'run'] as const).map((each) => <button key={each} type="button" role="tab" aria-selected={tab === each} onClick={() => setTab(each)}>{words.pipes.tabs[each]}</button>)}
@@ -738,10 +727,6 @@ function Inspector() {
             )}
           </fieldset>
         </div>
-        <div className="cp-flow__actions">
-            <button type="button" className="cp-button" data-variant="quiet" onClick={() => duplicate(member)}><DuplicateIcon />{words.flow.duplicate}<kbd className="cp-kbd">{shortcut('D')}</kbd></button>
-            <button type="button" className="cp-button cp-flow__remove-member" data-variant="quiet" onClick={() => { change(withoutMember(draft, member.id)); setOpen(null); }}><RemoveIcon />{words.flow.remove}</button>
-        </div>
         </>
       ) : (
         <div className="cp-flow__edit">
@@ -765,9 +750,10 @@ function WaitInspector({ id }: { id: string }) {
   return (
     <aside className="cp-flow__inspector">
       <header>
+        <button type="button" className="cp-icon-button cp-flow__back" aria-label={words.back} title={words.back} onClick={() => setOpen(null)}><ChevronLeftIcon /></button>
         <span className="cp-flow__wait-icon" data-kind={wait.kind}><Shape /></span>
         <span><b>{words.waitTitle}</b><small>{words.pauseBefore(member.name)}</small></span>
-        <button type="button" className="cp-icon-button" aria-label={t.mods.close} title={t.mods.close} onClick={() => setOpen(null)}><CloseIcon /></button>
+        <button type="button" className="cp-button cp-flow__remove-member" data-size="small" data-variant="danger" aria-label={words.waitRemove} title={words.waitRemove} onClick={() => { change(withWait(draft, id, undefined)); setOpen(null); }}><RemoveIcon /></button>
       </header>
       <div className="cp-flow__edit">
         <div className="cp-segmented cp-flow__any cp-flow__kinds" role="group" aria-label={words.waitTitle}>
@@ -808,9 +794,6 @@ function WaitInspector({ id }: { id: string }) {
         <label><span>{wait.kind === 'you' ? words.pauseName : words.waitLabel}</span><input value={wait.label ?? ''} maxLength={60} placeholder={waitName(labelled(wait, ''))} onChange={(e) => set(labelled(wait, e.target.value))} /></label>
         <p className="cp-flow__note">{words.waitNotes[wait.kind](member.name)}</p>
         <p className="cp-flow__pause-next"><img src={face(member.name, member.agent)} alt="" width={18} height={18} />{words.pauseThen(member.name)}</p>
-      </div>
-      <div className="cp-flow__actions">
-        <button type="button" className="cp-button cp-flow__remove-member" data-variant="quiet" onClick={() => { change(withWait(draft, id, undefined)); setOpen(null); }}><RemoveIcon />{words.waitRemove}</button>
       </div>
     </aside>
   );

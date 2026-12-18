@@ -10,6 +10,7 @@ import { AutomatonIcon, ColumnsIcon, DashboardIcon, DeskIcon, PhoneIcon, PixelAr
 import { ModsButton } from './ModsPanel.tsx';
 import { QuotaMeter } from './QuotaMeter.tsx';
 import { AccountSwitcher } from './Accounts.tsx';
+import { attentionQueue } from '../state/queue.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { usePhone } from '../lib/phone.ts';
 import { isDevice, isLimited } from '../state/scope.ts';
@@ -43,15 +44,16 @@ export function Header() {
   const counts = useMemo(() => {
     const list = Object.values(sessions);
     // the server room: the triggers' runs, and every external run at work, with or without a capsule
-    return { office: roomSessions(list, seen, 'office').flat().length, lounge: roomSessions(list, seen, 'lounge').flat().length, automata: roomSessions(list, seen, 'automata').flat().length + seatedRuns(automata).length };
+    return { waiting: attentionQueue(list, seen).length, office: roomSessions(list, seen, 'office').flat().length, lounge: roomSessions(list, seen, 'lounge').flat().length, automata: roomSessions(list, seen, 'automata').flat().length + seatedRuns(automata).length };
   }, [sessions, seen, automata]);
 
   // the user's own shortcuts (Settings > Shortcuts), as App.tsx listens to them
   const focusKeys = useShortcutText('focus');
 
   const words = t.common.header;
+  const rail = mode === 'focus' && !phone;
   return (
-    <header className="cp-header">
+    <header className="cp-header" data-rail={rail || undefined} data-tooltip-side={rail ? 'right' : undefined}>
       <div className="cp-header__where">
         {/* only when something is wrong: a live connection is the normal state */}
         {connection !== 'live' && <span className="cp-header__signal" data-connection={connection} title={words.disconnected} />}
@@ -68,7 +70,7 @@ export function Header() {
         )}
         <nav className="cp-header__tabs" data-icons={phone || undefined} aria-label={words.rooms}>
           {mode === 'focus' ? (
-            <Tab label={words.sessionsTab} pressed={view === 'focus' && !automataOpen && !teamsOpen} count={counts.office} onClick={() => setView('focus')}><SessionsIcon /></Tab>
+            <Tab label={words.sessionsTab} pressed={view === 'focus' && !automataOpen && !teamsOpen} count={counts.waiting || counts.office} hot={counts.waiting > 0} onClick={() => setView('focus')}><SessionsIcon /></Tab>
           ) : VIEWS.map(([id, ViewIcon, room]) => (
             <Tab key={id} label={room === 'automata' ? words.automataTab : words[room]} pressed={view === id} count={counts[room]}
               aria={words.roomSessions(words[room], room === 'automata' ? plural(counts[room], words.automaton, words.automatons) : plural(counts[room], words.session, words.sessions))}
@@ -127,15 +129,16 @@ export function HeaderTools({ part }: { part: 'all' | 'main' | 'extra' }) {
   );
 }
 
-function Tab({ label, title, aria, pressed, count = 0, news, onClick, children }: { label: string; title?: string; aria?: string; pressed: boolean; count?: number; news?: boolean; onClick: () => void; children: ReactNode }) {
+function Tab({ label, title, aria, pressed, count = 0, hot, news, onClick, children }: { label: string; title?: string; aria?: string; pressed: boolean; count?: number; hot?: boolean; news?: boolean; onClick: () => void; children: ReactNode }) {
   const phone = usePhone();
+  const rail = useSessions((s) => s.mode === 'focus') && !phone;
   const settingsOpen = useSessions((s) => s.settingsOpen);
   const button = (
     <button type="button" className="cp-header__tab" aria-pressed={pressed && !settingsOpen} aria-label={aria ?? label} data-news={news || undefined} onClick={onClick}>
-      {children}<span className="cp-header__tab-label">{label}</span>{count > 0 && <span className="cp-header__room-count" aria-hidden="true">{count}</span>}
+      {children}<span className="cp-header__tab-label">{label}</span>{count > 0 && <span className="cp-header__room-count" data-hot={hot || undefined} aria-hidden="true">{count}</span>}
     </button>
   );
-  return title && !phone ? <Tooltip text={title}>{button}</Tooltip> : button;
+  return rail || (title && !phone) ? <Tooltip text={title ?? label}>{button}</Tooltip> : button;
 }
 
 /**

@@ -9,11 +9,11 @@ import { isPaused } from '../state/queue.ts';
 import { closeCompact, compactClosed } from '../state/hints.ts';
 import { useSessions } from '../state/sessions.ts';
 import { useNow } from '../lib/useNow.ts';
-import { AttachButton, AttachmentStrip } from './Attachments.tsx';
-import { BackgroundTasks } from './BackgroundTasks.tsx';
+import { AddMenu, AttachmentStrip } from './Attachments.tsx';
 import { CacheBand } from './CacheBand.tsx';
+import { ContextMeter } from './ClaudeViews.tsx';
 import { CommandField, useMentionable } from './CommandField.tsx';
-import { AlertIcon, CloseIcon, FileIcon, ImageIcon, PauseIcon, EnterIcon, PencilIcon, PhoneIcon, SlashCommandIcon } from './Icons.tsx';
+import { AlertIcon, CloseIcon, FileIcon, ImageIcon, PauseIcon, PencilIcon, SendUpIcon, SquareStopIcon } from './Icons.tsx';
 import { PendingStrip } from './PendingStrip.tsx';
 import { useCan } from './useCan.ts';
 import { runOwnCommand } from './ownCommands.ts';
@@ -59,6 +59,7 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
   // "!command": run in the session's folder at once, without Claude, like Claude Code's bash mode
   // a linked phone has no shell of the computer's (server/device-scope.ts): "!" is then only text
   const shells = useCan('shell');
+  const inspects = useCan('inspect');
   const shellCommand = shells && text.startsWith('!') ? text.slice(1).trim() : null;
   const ready = shellCommand !== null ? shellCommand !== '' : (text.trim() !== '' || attachments.items.length > 0) && !attachments.preparing;
   const submit = () => {
@@ -99,21 +100,23 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
         : stacked || phone ? words.placeholderShort : words.placeholder);
 
   const sendLabel = shellCommand !== null ? words.run : asideQuestion(text) !== null ? words.askAside : stopped ? words.resumeAndSend : waits ? words.queue : words.send;
+  const fieldId = `composer-field-${session.id}`;
   const field = (
     <CommandField
-      id={`composer-field-${session.id}`} label={words.fieldLabel(session.name)} value={text} onChange={setText} onSubmit={submit} placeholder={placeholder}
+      id={fieldId} label={words.fieldLabel(session.name)} value={text} onChange={setText} onSubmit={submit} placeholder={placeholder}
       onPaste={attachments.onPaste} shell={shells} cwd={session.cwd} own people={people} paths={{ sessionId: session.id }}
       suggestion={suggesting && !busy && !stopped && !note && !attachments.items.length ? session.suggestion : undefined}
     />
   );
+  const mention = () => {
+    setText((current) => (current === '' || /\s$/.test(current) ? `${current}@` : `${current} @`));
+    requestAnimationFrame(() => document.getElementById(fieldId)?.focus());
+  };
   const tools = (
     <div className="cp-composer__tools">
-      <AttachButton attachments={attachments} />
-      <Tooltip text={words.commands}>
-        <button type="button" className="cp-icon-button" aria-label={words.commands} onClick={() => openPalette(true, '/')}><SlashCommandIcon /></button>
-      </Tooltip>
-      <TuneMenu tuning={session} cwd={session.cwd} onChange={(change) => send({ t: 'tune', sessionId: session.id, ...change })} compact={stacked} title={t.composer.tune.sheet(session.name)} account={{ id: session.account ?? MAIN_ACCOUNT, onChange: (account) => send({ t: 'sessionAccount', sessionId: session.id, account }), started: session.resumable }} />
-      {session.background && <BackgroundTasks sessionId={session.id} tasks={session.background} compact={stacked} />}
+      <AddMenu attachments={attachments} onCommands={() => openPalette(true, '/')} onMention={mention} />
+      <TuneMenu tuning={session} cwd={session.cwd} onChange={(change) => send({ t: 'tune', sessionId: session.id, ...change })} title={t.composer.tune.sheet(session.name)} account={{ id: session.account ?? MAIN_ACCOUNT, onChange: (account) => send({ t: 'sessionAccount', sessionId: session.id, account }), started: session.resumable }} />
+      {inspects && session.context?.max ? <ContextMeter sessionId={session.id} context={session.context} /> : null}
     </div>
   );
   return (
@@ -160,11 +163,15 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
         {interruptible && !ready ? (
           <Tooltip text={t.session.detail.interruptTitle}>
             <button
-              type="button" className={stacked ? 'cp-icon-button' : 'cp-button'} data-variant="outlined" aria-label={t.session.detail.interrupt}
+              type="button" className="cp-composer__send" data-stop aria-label={t.session.detail.interrupt}
               disabled={session.state === 'starting'} onClick={() => send({ t: 'interrupt', sessionId: session.id })}
-            ><PauseIcon />{!stacked && t.session.detail.interrupt}</button>
+            ><SquareStopIcon /></button>
           </Tooltip>
-        ) : !stacked && <button type="submit" className="cp-button cp-composer__send" data-variant="primary" disabled={!ready}>{sendLabel}<span className="cp-enter-key"><EnterIcon /></span></button>}
+        ) : (
+          <Tooltip text={sendLabel}>
+            <button type="submit" className="cp-composer__send" aria-label={sendLabel} disabled={!ready}><SendUpIcon /></button>
+          </Tooltip>
+        )}
       </div>
     </form>
   );
@@ -215,18 +222,3 @@ function CompactHint({ session }: { session: SessionInfo }) {
 }
 
 /** Remote Control: the phone, with a dot that says whether it is on; what it does and where it is at in its tooltip. */
-export function RemoteButton({ session }: { session: SessionInfo }) {
-  const send = useSessions((s) => s.send);
-  const words = t.session.remote;
-  const state = session.remote?.state ?? 'off';
-  return (
-    <Tooltip text={session.remote ? words.on(words.states[session.remote.state]) : words.off}>
-      <button
-        type="button" className="cp-icon-button cp-remote-button" data-variant="outlined" data-state={state} aria-label="Remote Control" aria-pressed={!!session.remote}
-        onClick={() => send({ t: 'remoteControl', sessionId: session.id, enabled: !session.remote })}
-      >
-        <PhoneIcon /><span className="cp-remote-button__dot" aria-hidden="true" />
-      </button>
-    </Tooltip>
-  );
-}

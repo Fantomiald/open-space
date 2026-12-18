@@ -437,7 +437,6 @@ export const session = {
     sectionMenu: (section: string) => `Options de ${section}`,
     renameSection: 'Renommer',
     removeSection: 'Supprimer la section',
-    dropHere: 'Glisse une session ici',
     showAgents: 'Afficher les sous-agents',
     resize: 'Tirer pour élargir ou réduire la liste, double-clic pour revenir à la largeur de départ',
     waitingCount: (count: number) => (count > 1 ? `${count} sessions t’attendent` : 'Une session t’attend'),

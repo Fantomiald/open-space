@@ -1,6 +1,8 @@
 export const CUSTOM_STYLE_KEYS = ['bg', 'surface', 'border', 'text', 'muted', 'accent'] as const;
 export type CustomStyleKey = (typeof CUSTOM_STYLE_KEYS)[number];
-export type CustomStyle = Record<CustomStyleKey, string>;
+export const MORE_STYLE_KEYS = ['floor', 'nav', 'work', 'head', 'field', 'canvas', 'node', 'secondary', 'accentText', 'focus', 'permission', 'reply', 'working', 'error', 'idle', 'peer'] as const;
+export type MoreStyleKey = (typeof MORE_STYLE_KEYS)[number];
+export type CustomStyle = Record<CustomStyleKey, string> & { more?: Partial<Record<MoreStyleKey, string>> };
 export interface SavedStyle { id: string; name: string; colors: CustomStyle }
 
 export const MAX_SAVED_STYLES = 24;
@@ -11,6 +13,17 @@ const ID = /^[\w-]{1,40}$/;
 
 export const styleName = (raw: string) => raw.replace(/\s+/g, ' ').trim().slice(0, MAX_STYLE_NAME);
 
+function parseMore(raw: unknown): CustomStyle['more'] | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const given = raw as Record<string, unknown>;
+  const more: NonNullable<CustomStyle['more']> = {};
+  for (const key of MORE_STYLE_KEYS) {
+    const value = given[key];
+    if (typeof value === 'string' && HEX.test(value)) more[key] = value.toLowerCase();
+  }
+  return Object.keys(more).length ? more : undefined;
+}
+
 export function parseCustomStyle(raw: unknown): CustomStyle | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const given = raw as Record<string, unknown>;
@@ -20,7 +33,8 @@ export function parseCustomStyle(raw: unknown): CustomStyle | null {
     if (typeof value !== 'string' || !HEX.test(value)) return null;
     style[key] = value.toLowerCase();
   }
-  return style as CustomStyle;
+  const more = parseMore(given.more);
+  return more ? { ...(style as CustomStyle), more } : (style as CustomStyle);
 }
 
 export function parseSavedStyles(raw: unknown): SavedStyle[] | null {

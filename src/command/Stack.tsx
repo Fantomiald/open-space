@@ -7,7 +7,7 @@ import { outKey } from '../state/out.ts';
 import type { Box } from '../state/room-frame.ts';
 import { arrangementOf, maxColumnsIn, tilingOf, useSessions } from '../state/sessions.ts';
 import { addTo, dropAt, moveIn, placement, type Columns, type DropSlot } from '../state/stack.ts';
-import { clampBox, GAP, gridBoxes, resizeBox, snapMove, snapResize, zoneAt, zoneBox, type Edge, type Guide } from '../state/windows.ts';
+import { clampBox, FOCUS_GAP, GAP, gridBoxes, resizeBox, snapMove, snapResize, zoneAt, zoneBox, type Edge, type Guide } from '../state/windows.ts';
 import { Detail } from './Detail.tsx';
 import { noteModPlaced, publishSlots, useDock } from './dock.ts';
 import { FreeHandles } from './FreeHandles.tsx';
@@ -111,7 +111,7 @@ export function Stack() {
     const width = Math.min(stackWidth === null ? natural : Math.min(Math.max(stackWidth * window.innerWidth, range.min), range.max), area.width);
     return { left: area.width - width, top: 0, width, height: area.height };
   };
-  const gap = view === 'focus' ? 1 : GAP;
+  const gap = view === 'focus' ? FOCUS_GAP : GAP;
   const gridAt = (grid: Columns) => {
     const box = gridArea(grid.length);
     return box ? offset(gridBoxes(grid, sizes, box, tiling, gap), box) : null;

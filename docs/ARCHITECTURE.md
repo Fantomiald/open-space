@@ -172,6 +172,7 @@ Elles sont disponibles en `-p` avec `--permission-prompt-tool stdio` (vérifié 
 
 ## Changer le design
 
+- **Design system du mode Focus** : règles, décisions, familles de composants et pièges dans `docs/DESIGN.md` (valeurs exactes dans `docs/design/reference.md`, planches dans `docs/design/`). À lire avant toute retouche d'interface.
 - **Icônes** : Lucide (`lucide-react`, version épinglée), toutes passées par `src/command/Icons.tsx` (même taille, même trait).
 - **Panneaux** : les couleurs, typographies et espacements sont dans `src/design/tokens.css` (un seul thème, sombre ; le tableau garde une surface claire, comme un vrai), la mise en forme dans `src/design/components.css`. Les composants `src/command/*.tsx` ne portent que des `className` et des `data-*`. Un nouvel habillage se fait donc entièrement en CSS.
 - **Refonte de structure** : la disposition, les textes et les sections vivent dans les composants. Changer la structure demande de réécrire `src/command/*.tsx`. La frontière propre est `src/state/` + `src/net/`.

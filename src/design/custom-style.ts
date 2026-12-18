@@ -1,4 +1,25 @@
-import type { CustomStyle } from '../../shared/custom-style.ts';
+import { CUSTOM_STYLE_KEYS, MORE_STYLE_KEYS, type CustomStyle, type CustomStyleKey, type MoreStyleKey } from '../../shared/custom-style.ts';
+
+export const MORE_VARIABLES: Record<MoreStyleKey, string> = {
+  floor: '--theme-floor',
+  nav: '--theme-nav',
+  work: '--theme-work',
+  head: '--theme-head',
+  field: '--theme-field',
+  canvas: '--theme-canvas',
+  node: '--theme-node',
+  secondary: '--color-text-secondary',
+  accentText: '--color-accent-text',
+  focus: '--color-focus',
+  permission: '--tone-permission',
+  reply: '--tone-reply',
+  working: '--tone-work',
+  error: '--tone-error',
+  idle: '--tone-idle',
+  peer: '--tone-peer',
+};
+
+const SHOWN_ON: Partial<Record<MoreStyleKey, string>> = { floor: '--float-floor', nav: '--float-nav', work: '--float-work', head: '--float-head', field: '--float-field', canvas: '--float-canvas', node: '--float-node' };
 
 export const DEFAULT_CUSTOM_STYLE: CustomStyle = {
   bg: '#0d0f13',
@@ -56,20 +77,22 @@ export function customStyleVariables(style: CustomStyle): Record<string, string>
     '--bubble-mine-edge': alpha(style.accent, 0.32),
     '--mark': alpha(style.accent, 0.26),
     '--mark-text': style.accent,
+    ...Object.fromEntries(MORE_STYLE_KEYS.flatMap((key) => (style.more?.[key] ? [[MORE_VARIABLES[key], style.more[key]]] : []))),
   };
 }
 
-const NAMES = Object.keys(customStyleVariables(DEFAULT_CUSTOM_STYLE));
+const NAMES = [...Object.keys(customStyleVariables(DEFAULT_CUSTOM_STYLE)), ...Object.values(MORE_VARIABLES)];
 
 export function applyCustomStyle(style: CustomStyle | null, target: HTMLElement = document.documentElement) {
   if (!style) {
     for (const name of NAMES) target.style.removeProperty(name);
     return;
   }
+  for (const name of Object.values(MORE_VARIABLES)) target.style.removeProperty(name);
   for (const [name, value] of Object.entries(customStyleVariables(style))) target.style.setProperty(name, value);
 }
 
-const SOURCES: Record<keyof CustomStyle, string> = {
+const SOURCES: Record<CustomStyleKey, string> = {
   bg: '--color-bg',
   surface: '--color-surface',
   border: '--color-border',
@@ -89,7 +112,7 @@ const normalize = (value: string, fallback: string) => {
 export function readCustomStyle(element: Element): CustomStyle {
   const computed = getComputedStyle(element);
   const style = { ...DEFAULT_CUSTOM_STYLE };
-  for (const key of Object.keys(SOURCES) as (keyof CustomStyle)[]) style[key] = normalize(computed.getPropertyValue(SOURCES[key]).trim(), DEFAULT_CUSTOM_STYLE[key]);
+  for (const key of CUSTOM_STYLE_KEYS) style[key] = normalize(computed.getPropertyValue(SOURCES[key]).trim(), DEFAULT_CUSTOM_STYLE[key]);
   return style;
 }
 
@@ -111,5 +134,25 @@ export function builtInColors(style: string): CustomStyle {
   const colors = readCustomStyle(probe);
   probe.remove();
   baseColors.set(style, colors);
+  return colors;
+}
+
+const hexOfComputed = (color: string) => {
+  const srgb = /color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)/.exec(color);
+  if (srgb) return hexOf([srgb[1], srgb[2], srgb[3]].map((part) => Number(part) * 255) as Rgb);
+  const rgb = /rgba?\((\d+),? (\d+),? (\d+)/.exec(color);
+  return rgb ? hexOf([rgb[1], rgb[2], rgb[3]].map(Number) as Rgb) : '#000000';
+};
+
+export function readMoreColors(): Record<MoreStyleKey, string> {
+  const app = document.querySelector('.cp-app') ?? document.body;
+  const probe = document.createElement('span');
+  probe.hidden = true;
+  app.append(probe);
+  const colors = Object.fromEntries(MORE_STYLE_KEYS.map((key) => {
+    probe.style.color = `var(${SHOWN_ON[key] ?? MORE_VARIABLES[key]})`;
+    return [key, hexOfComputed(getComputedStyle(probe).color)];
+  })) as Record<MoreStyleKey, string>;
+  probe.remove();
   return colors;
 }
