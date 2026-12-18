@@ -358,7 +358,7 @@
 
 .cp-app:not([data-device='phone']) .cp-pipes__detail .cp-pipes__switch-view { display: none; }
 .cp-app[data-device='phone'] .cp-pipes__panel { display: none; }
-.cp-app[data-mode='focus']:not([data-device='phone']) .cp-pipes__detail .cp-flow__inspector { width: 22.5rem; border-left: var(--border-width) solid rgb(255 255 255 / 0.06); background: var(--float-work); }
+.cp-app[data-mode='focus']:not([data-device='phone']) .cp-pipes__detail .cp-flow__inspector { width: 16.75rem; border-left: var(--border-width) solid rgb(255 255 255 / 0.06); background: var(--float-work); }
 .cp-app[data-mode='focus']:not([data-device='phone']) .cp-pipes__detail .cp-flow__inspector > header { min-height: 2.75rem; gap: 0.5rem; padding: 0.375rem 0.5rem; border-bottom-color: rgb(255 255 255 / 0.06); }
 .cp-app[data-mode='focus']:not([data-device='phone']) .cp-pipes__detail .cp-flow__inspector > header img { width: 1.5rem; height: 1.5rem; border-radius: 5px; }
 .cp-app[data-mode='focus']:not([data-device='phone']) .cp-pipes__detail .cp-flow__inspector > header b { font-size: 0.8125rem; }
@@ -386,7 +386,7 @@
 .cp-app[data-mode='focus']:not([data-device='phone']) .cp-pipes__panel-body .cp-trigger__runs .cp-teams__run-actions { margin-left: 0; }
 
 .cp-app[data-mode='focus']:not([data-device='phone']) .cp-main .cp-pipes > .cp-pipes__main:has(> .cp-pipes__detail[data-view='flow']) { border: 0; border-radius: 0; background: none; box-shadow: none; overflow: hidden; }
-.cp-app[data-mode='focus']:not([data-device='phone']) .cp-pipes__main > .cp-pipes__detail[data-view='flow'] { display: grid; grid-template-columns: minmax(0, 1fr) 22.5rem; grid-template-rows: auto minmax(0, 1fr); column-gap: var(--float-gap); row-gap: 0; }
+.cp-app[data-mode='focus']:not([data-device='phone']) .cp-pipes__main > .cp-pipes__detail[data-view='flow'] { display: grid; grid-template-columns: minmax(0, 1fr) 16.75rem; grid-template-rows: auto minmax(0, 1fr); column-gap: var(--float-gap); row-gap: 0; }
 .cp-app[data-mode='focus']:not([data-device='phone']) .cp-pipes__detail[data-view='flow'] > :not(.cp-flow) { grid-column: 1; }
 .cp-app[data-mode='focus']:not([data-device='phone']) .cp-pipes__detail[data-view='flow'] > .cp-pipes__head.cp-pipes__head { grid-row: 1; border: var(--border-width) solid var(--float-edge); border-bottom-color: rgb(255 255 255 / 0.065); border-radius: var(--float-radius) var(--float-radius) 0 0; }
 .cp-app[data-mode='focus']:not([data-device='phone']) .cp-pipes__detail[data-view='flow'] > .cp-flow { display: contents; }
@@ -400,3 +400,5 @@
 .cp-app[data-mode='focus']:not([data-device='phone']) .cp-pipes__detail .cp-pipes__add .cp-flow__menu-search > .cp-icon { width: 0.875rem; height: 0.875rem; color: var(--color-text-muted); }
 .cp-app[data-mode='focus']:not([data-device='phone']) .cp-pipes__detail .cp-pipes__add > header > .cp-flow__wait-icon { display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; border-radius: 0.4375rem; background: var(--float-node); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08); color: var(--color-text-secondary); }
 .cp-app[data-mode='focus']:not([data-device='phone']) .cp-pipes__detail .cp-pipes__add > header > .cp-flow__wait-icon .cp-icon { display: block; width: 1rem; height: 1rem; }
+.cp-app[data-mode='focus']:not([data-device='phone']) .cp-pipes__detail .cp-flow__inspector > header .cp-flow__duplicate-member { width: 1.5rem; padding: 0; }
+.cp-app[data-mode='focus']:not([data-device='phone']) .cp-pipes__detail .cp-flow__inspector :is(.cp-segmented, .cp-pipes__tabs) button { white-space: nowrap; padding-inline: 0.375rem; }
