@@ -2,7 +2,7 @@
 
 [English](README.md) · **Français**
 
-Un bureau en pixel art pour piloter plusieurs sessions Claude Code en même temps.
+Un bureau en pixel art pour piloter plusieurs sessions d’agents de code en même temps, Claude Code d’abord.
 
 [![Dernière version](https://img.shields.io/github/v/release/Fantomiald/open-space)](https://github.com/Fantomiald/open-space/releases/latest)
 ![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-lightgrey)
@@ -74,6 +74,30 @@ Plusieurs sessions dans le même projet ne se marchent plus dessus. Quand une au
 - **Rien ne se perd sans que tu le saches.** Éteindre une session dont la branche a du travail demande quoi en faire: fusionner puis éteindre, garder la branche (son travail est commité, elle revient si tu reprends la conversation), ou tout jeter.
 - **Le ménage**: la pastille de branche, Cmd+K sur Mac ou Ctrl+K sur Windows, puis « Branches », ou un rappel dans le lanceur ouvrent les branches du projet, avec qui, depuis quand, fusionnée ou non. Les fusionnées sont cochées, le reste attend ton accord.
 - Le réglage **Isoler les sessions** (Réglages > Sessions): quand le dossier est déjà pris, toujours, ou jamais. Le panneau des réglages de la session (Dossier: Partagé / Isolé) force le choix pour une session.
+
+## Agents et modèles
+
+Claude Code passe en premier : c'est lui qui fait tourner toute session, sauf si tu en choisis un autre. Open Space pilote aussi d'autres agents de code par l'[Agent Client Protocol](https://agentclientprotocol.com) (ACP) : dans le champ Agent du lanceur, dans le menu de réglage d'une session, ou comme agent d'un déclencheur ou d'une étape de pipeline. Leurs réflexions, plans, diffs, commandes, modèles et coût apparaissent dans le fil comme ceux de Claude. Ce que seul Claude Code fait (effort, Remote Control, comptes, /btw, rôles…) est caché pour les autres.
+
+| Agent | Ce qu'Open Space lance | Se connecter |
+|---|---|---|
+| Codex | l'adaptateur `codex-acp` au-dessus de ton `codex` | `codex login` |
+| Gemini | `agy acp` | `agy acp --login` |
+| Kimi | `kimi acp` | `kimi`, puis `/login` |
+| OpenCode | `opencode acp` | `opencode auth login` (ses modèles gratuits n'en demandent pas) |
+| Perso | la commande écrite dans Réglages > Agents externes | ce que cette commande demande |
+
+**Un autre agent** : écris sa commande ACP dans l'emplacement Perso et donne-lui un nom (c'est ce nom qui s'affiche partout). Quelques agents qui parlent ACP :
+
+- `goose acp`
+- `copilot --acp --stdio`
+- `qwen --acp`
+- `cline --acp`
+- `gemini --acp`
+
+Des mots `NOM=valeur` au début sont des variables d'environnement pour cette commande. Rien n'est développé et aucun shell ne tourne : un tube ou un `;` est refusé. Un agent a besoin de sa propre clé (`OPENAI_API_KEY`, `GEMINI_API_KEY`…), et Open Space ne passe pas par défaut les variables de ton shell : liste leurs noms dans `OFFICE_ENV_PASSTHROUGH` (voir [Bon à savoir](#bon-à-savoir)). Réglages > Agents externes règle aussi l'agent par défaut, et Open Space démarre sans Claude Code dès qu'un agent est prêt.
+
+**Modèles locaux** : ajoute un compte Ollama ou LM Studio (Réglages > Comptes) pour faire tourner Claude Code sur un modèle de ton ordinateur : sans clé, sans budget, et la session ne coûte rien. Ou prends un agent qui les pilote lui-même : OpenCode avec sa propre config, ou l'emplacement Perso.
 
 ## Automates
 
