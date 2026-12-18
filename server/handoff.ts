@@ -1,4 +1,4 @@
-import { type LoggedEvent, type WorkerCli } from '../shared/protocol.ts';
+import type { LoggedEvent, WorkerCli } from '../shared/protocol.ts';
 import { st } from './i18n/index.ts';
 import { CLI_LABEL } from './workers/registry.ts';
 
