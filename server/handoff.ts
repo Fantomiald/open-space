@@ -1,5 +1,6 @@
-import { type LoggedEvent, PROVIDER_NAMES, type WorkerCli } from '../shared/protocol.ts';
+import { type LoggedEvent, type WorkerCli } from '../shared/protocol.ts';
 import { st } from './i18n/index.ts';
+import { CLI_LABEL } from './workers/registry.ts';
 
 /** The most a handoff message carries, in characters: the oldest exchanges go first. */
 export const HANDOFF_MAX = 60_000;
@@ -9,7 +10,7 @@ const EDITS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 
 export type Provider = 'claude' | WorkerCli;
 
-export const PROVIDER_LABEL: Record<Provider, string> = PROVIDER_NAMES;
+export const PROVIDER_LABEL: Record<Provider, string> = CLI_LABEL;
 
 export interface HandoffOptions { since: number | null; from: Provider; to: Provider; max?: number }
 

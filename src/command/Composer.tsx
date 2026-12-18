@@ -1,5 +1,5 @@
 import { use, useState } from 'react';
-import { MAIN_ACCOUNT, PROVIDER_NAMES, providerCan, type SessionInfo, type SlashCommand } from '../../shared/protocol.ts';
+import { MAIN_ACCOUNT, providerCan, providerName, type SessionInfo, type SlashCommand } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { asideQuestion, nativeView, ownCommand, tuning } from '../state/commands.ts';
@@ -192,7 +192,8 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
 function PauseBanner({ session, until }: { session: SessionInfo; until: number }) {
   const send = useSessions((s) => s.send);
   const workerStatus = useSessions((s) => s.workerStatus);
-  const order = useSessions((s) => s.preferences.providerFallbackOrder);
+  const preferences = useSessions((s) => s.preferences);
+  const order = preferences.providerFallbackOrder;
   const words = t.composer.composer;
   const now = useNow(60_000);
   const agent = session.untrusted ? null : preferredAgent(order, workerStatus);
@@ -201,8 +202,8 @@ function PauseBanner({ session, until }: { session: SessionInfo; until: number }
       <PauseIcon />
       <span>{pauseLabel(until, new Date(now), 'sentence')}</span>
       {agent && (
-        <button type="button" className="cp-button" data-size="small" title={words.goOnWithTitle(PROVIDER_NAMES[agent])} onClick={() => send({ t: 'switchProvider', sessionId: session.id, to: agent })}>
-          {words.goOnWith(PROVIDER_NAMES[agent])}
+        <button type="button" className="cp-button" data-size="small" title={words.goOnWithTitle(providerName(agent, preferences))} onClick={() => send({ t: 'switchProvider', sessionId: session.id, to: agent })}>
+          {words.goOnWith(providerName(agent, preferences))}
         </button>
       )}
       <button type="button" className="cp-button" data-size="small" title={words.resumeNowTitle} onClick={() => send({ t: 'resumeNow', sessionId: session.id })}>
@@ -215,11 +216,12 @@ function PauseBanner({ session, until }: { session: SessionInfo; until: number }
 /** The session runs on Codex or Gemini: says so, and, when Claude's limit sent it there, offers to go back. */
 function ProviderBanner({ session }: { session: SessionInfo }) {
   const send = useSessions((s) => s.send);
+  const preferences = useSessions((s) => s.preferences);
   const words = t.composer.composer;
   if (!session.provider) return null;
   return (
     <div className="cp-compact-hint" data-level="provider" role="status">
-      <span>{words.onProviderLimit(PROVIDER_NAMES[session.provider])}</span>
+      <span>{words.onProviderLimit(providerName(session.provider, preferences))}</span>
       <button type="button" className="cp-button" data-size="small" title={words.backToClaudeTitle} onClick={() => send({ t: 'switchProvider', sessionId: session.id, to: 'claude' })}>
         {words.backToClaude}
       </button>

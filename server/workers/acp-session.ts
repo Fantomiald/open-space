@@ -4,12 +4,13 @@ import {
   type ContentBlock, type CreateElicitationRequest, type CreateElicitationResponse, type McpServer, type NewSessionResponse, type RequestPermissionRequest,
   type RequestPermissionResponse, RequestError, type SessionConfigOption, type SessionUpdate, type ToolCallUpdate, type UsageUpdate,
 } from '@agentclientprotocol/sdk';
-import { type ImageUpload, isPermissionMode, type PermissionMode, PROVIDER_NAMES, type WorkerCli, type WorkerModel } from '../../shared/protocol.ts';
+import { type ImageUpload, isPermissionMode, type PermissionMode, type WorkerCli, type WorkerModel } from '../../shared/protocol.ts';
 import { ALWAYS_ASKED_TOOLS } from '../../shared/triggers.ts';
 import { type ElicitationAnswer, type LaunchOptions, type PermissionAnswer, type ProcessHandle, type ProcessHandlers, RUN_TOOLS, SESSION_TOOLS } from '../claude-process.ts';
 import { DIFF_TOOLS } from '../diffs.ts';
 import { st } from '../i18n/index.ts';
 import { asJson, asNumber, asString, type Json } from '../json.ts';
+import { CLI_LABEL } from './registry.ts';
 import { AcpAgent, type AcpActivity, type AcpTransport, callPaths, currentMode, currentModel, modelChoices, pickMode, spawnTransport, WRITES } from './acp.ts';
 import { acpMcpServers, askedTool, changesOf, choose, commandsOf, editResult, inputOf, planInput } from './acp-lines.ts';
 import { allowedByRules } from './acp-rules.ts';
@@ -116,7 +117,7 @@ class AcpProcess implements ProcessHandle {
     this.launch = launch;
     this.handlers = handlers;
     const agentLaunch = deps.launches[launch.provider];
-    if (!agentLaunch) throw new Error(st.sessions.providerMissing(PROVIDER_NAMES[launch.provider]));
+    if (!agentLaunch) throw new Error(st.sessions.providerMissing(CLI_LABEL[launch.provider]));
     const modeEnv = AGENTS[launch.provider].modeEnv?.(launch.permissionMode) ?? {};
     this.modeEnv = JSON.stringify(modeEnv);
     const env = { ...agentLaunch.env, ...modeEnv, ...launch.env };
@@ -295,7 +296,7 @@ class AcpProcess implements ProcessHandle {
     this.turn = { started: Date.now(), content };
     this.messageId = randomUUID();
     if (!this.agent.takesImages && content.some((block) => block.type === 'image')) {
-      this.endTurn(st.sessions.agentNoImages(PROVIDER_NAMES[this.launch.provider]));
+      this.endTurn(st.sessions.agentNoImages(CLI_LABEL[this.launch.provider]));
       void this.next();
       return;
     }
@@ -462,7 +463,7 @@ class AcpProcess implements ProcessHandle {
     const requestId = randomUUID();
     return new Promise((resolve) => {
       this.elicited.set(requestId, resolve);
-      this.handlers.onMessage({ type: 'control_request', request_id: requestId, request: { subtype: 'elicitation', mcp_server_name: PROVIDER_NAMES[this.launch.provider], message: request.message, requested_schema: request.requestedSchema, title: asString(asJson(request.requestedSchema).title) } });
+      this.handlers.onMessage({ type: 'control_request', request_id: requestId, request: { subtype: 'elicitation', mcp_server_name: CLI_LABEL[this.launch.provider], message: request.message, requested_schema: request.requestedSchema, title: asString(asJson(request.requestedSchema).title) } });
     });
   }
 

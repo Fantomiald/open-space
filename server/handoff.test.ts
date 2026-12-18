@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import type { LoggedEvent, OfficeEvent } from '../shared/protocol.ts';
 import { HANDOFF_MAX, handoffText } from './handoff.ts';
 import { st } from './i18n/index.ts';
+import { setCustomName } from './workers/registry.ts';
 
 const log = (events: OfficeEvent[], from = 1): LoggedEvent[] => events.map((ev, index) => ({ seq: from + index, at: 1000 + index, ev }));
 
@@ -68,5 +69,16 @@ describe('the handoff text', () => {
     for (const line of text.split('\n').filter((each) => each.startsWith('Claude : answer'))) assert.ok(line.endsWith('y'), 'no line cut in the middle');
     assert.equal(text.includes('�'), false);
     assert.equal(HANDOFF_MAX, 60_000);
+  });
+});
+
+describe('the handoff of the custom agent', () => {
+  it('names it as its owner did, not Custom', () => {
+    setCustomName('Fake agent');
+    try {
+      const text = handoffText(conversation, { since: null, from: 'custom', to: 'claude' });
+      assert.ok(text.startsWith(st.handoff.fresh('Fake agent')));
+      assert.match(text, /Fake agent : I will look at the form\./);
+    } finally { setCustomName(''); }
   });
 });

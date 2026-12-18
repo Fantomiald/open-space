@@ -1,6 +1,6 @@
 import { type CSSProperties, type RefObject, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { runsClaude } from '../../shared/api-accounts.ts';
-import { accountMoved, EFFORTS, PERMISSION_MODES, PROVIDER_NAMES, providerCan, WORKER_CLIS, workerModelKey, type AccountInfo, type Effort, type PermissionMode, type TuneChange, type WorkerCli } from '../../shared/protocol.ts';
+import { accountMoved, EFFORTS, PERMISSION_MODES, providerCan, providerName, WORKER_CLIS, workerModelKey, type AccountInfo, type Effort, type PermissionMode, type TuneChange, type WorkerCli } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { usageLevel } from '../lib/format.ts';
@@ -28,6 +28,7 @@ const NO_MODELS: readonly { id: string; name: string }[] = [];
 
 export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, account, provider, title }: { tuning: Tuning; cwd: string; onChange: (change: TuneChange) => void; compact?: boolean; isolation?: Isolation; account?: AccountChoice; provider?: ProviderChoice; title?: string }) {
   const workerStatus = useSessions((s) => s.workerStatus);
+  const preferences = useSessions((s) => s.preferences);
   const agents = WORKER_CLIS.filter((cli) => workerStatus[cli]);
   const catalog = useSessions((s) => s.models);
   const accounts = useSessions((s) => s.accounts);
@@ -93,7 +94,7 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
   const stepName = (value: Effort | '') => (value ? words.effortSteps[value] : words.defaultEffort);
   const mode = words.modes[tuning.permissionMode].toLowerCase();
   const efforts = providerCan(who, 'effort'), fastModes = providerCan(who, 'fastMode'), ultracodes = providerCan(who, 'ultracode');
-  const agentLabel = agent ? [PROVIDER_NAMES[agent], agentChosen && (agentModels.find((each) => each.id === agentChosen)?.name ?? agentChosen)].filter(Boolean).join(' · ') : '';
+  const agentLabel = agent ? [providerName(agent, preferences), agentChosen && (agentModels.find((each) => each.id === agentChosen)?.name ?? agentChosen)].filter(Boolean).join(' · ') : '';
   const summary = [accountShown && accountName(accountShown), agent ? agentLabel : shortModelName(model), efforts && model.efforts.length > 0 && effortName(effort), mode, ultracodes && tuning.ultracode && words.ultracode, fastModes && tuning.fastMode && words.fast].filter(Boolean).join(' · ');
   // how far the slider is filled, and how hot it glows (data-effort)
   const fill = { '--fill': `${(steps.indexOf(effort) / Math.max(1, steps.length - 1)) * 100}%` } as CSSProperties;
@@ -179,10 +180,10 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
               <button
                 key={each} type="button" role="radio" aria-checked={provider.value === each}
                 disabled={each !== 'claude' && workerStatus[each] !== 'ready'}
-                title={each !== 'claude' && workerStatus[each] !== 'ready' ? words.providerSignedOut(PROVIDER_NAMES[each]) : undefined}
+                title={each !== 'claude' && workerStatus[each] !== 'ready' ? words.providerSignedOut(providerName(each, preferences)) : undefined}
                 onClick={() => { if (provider.value !== each) provider.onChange(each); }}
               >
-                {PROVIDER_NAMES[each]}
+                {providerName(each, preferences)}
               </button>
             ))}
           </div>

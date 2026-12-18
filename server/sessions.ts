@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { ACCOUNT_ID, DEFAULT_PERMISSION_MODE, EFFORTS, MAIN_ACCOUNT, isPermissionMode, isWorkerCli, PROVIDER_NAMES, providerCan, quotaPeak, WORKER_CLIS, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type ProviderCapability, type TuneChange } from '../shared/protocol.ts';
+import { ACCOUNT_ID, DEFAULT_PERMISSION_MODE, EFFORTS, MAIN_ACCOUNT, isPermissionMode, isWorkerCli, providerCan, quotaPeak, WORKER_CLIS, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type ProviderCapability, type TuneChange } from '../shared/protocol.ts';
 import { LEAD, MEMBER_ID, TEAM_ID, type TeamTag } from '../shared/teams.ts';
 import { AGENT_ID } from '../shared/agents.ts';
 import { PROVIDERS } from '../shared/providers.ts';
@@ -53,7 +53,7 @@ import {
   borrowedPlace, branchStatus, canOpenPullRequest, checkOnBranch, commitWork, copyIncluded, createWorktree, deleteBranch, dropBranch, folderRepo, keptBranchOf, landBranch,
   listBranches, moveConversation, projectOf, recreateWorktree, removeWorktree, setBranchNote,
 } from './worktrees.ts';
-import { isModelName, orphanWorkerIds, type WorkerHost, type Workers } from './workers/registry.ts';
+import { CLI_LABEL, isModelName, orphanWorkerIds, type WorkerHost, type Workers } from './workers/registry.ts';
 
 const codeOf = (folder: string) => { const { hooks, mcpServers, settings } = folderCode(folder); return JSON.stringify({ hooks, mcpServers, settings }); };
 
@@ -381,8 +381,8 @@ export class SessionManager {
     const ready = (this.deps.spawnAcpProcess ? this.deps.agentsReady?.() ?? [] : []).filter((cli) => cli !== question.agent);
     const agent = (this.deps.providerFallbackOrder?.() ?? WORKER_CLIS).find((cli) => ready.includes(cli));
     return [
-      ...(agent ? [{ text: PROVIDER_NAMES[agent], choice: agent }] : []),
-      ...(question.agent ? [{ text: PROVIDER_NAMES.claude, choice: 'claude' as const }] : []),
+      ...(agent ? [{ text: CLI_LABEL[agent], choice: agent }] : []),
+      ...(question.agent ? [{ text: CLI_LABEL.claude, choice: 'claude' as const }] : []),
       ...(withAccounts && !question.agent ? this.keyAccounts() : []).map((id) => ({ text: words.limitKey(this.deps.accounts?.nameOf(id) ?? id), choice: `account:${id}` as const })),
       { text: words.limitWait, choice: 'wait' as const },
     ];
@@ -522,7 +522,7 @@ export class SessionManager {
    * MCP server over HTTP, an identity that names its provider, and the model chosen for it.
    */
   private spawnOnAgent(id: string, launch: LaunchOptions, acp: NonNullable<LaunchOptions['acp']>, handlers: ProcessHandlers): ProcessHandle {
-    if (!this.deps.spawnAcpProcess) throw new Error(st.sessions.providerMissing(PROVIDER_NAMES[acp.provider]));
+    if (!this.deps.spawnAcpProcess) throw new Error(st.sessions.providerMissing(CLI_LABEL[acp.provider]));
     const info = this.sessions.get(id)?.snapshot();
     const mcp = this.deps.openSpaceMcp?.(id, !!info?.untrusted);
     const openSpaceMcpUrl = mcp ? asString(asJson(asJson(asJson(JSON.parse(mcp)).mcpServers)['open-space']).url) || undefined : undefined;
@@ -559,7 +559,7 @@ export class SessionManager {
   private agentRefused(provider: WorkerCli): string | null {
     if (this.deps.spawnAcpProcess && (this.deps.agentsReady?.() ?? []).includes(provider)) return null;
     const found = this.deps.spawnAcpProcess && (this.deps.agentsFound?.() ?? []).includes(provider);
-    return found ? st.sessions.providerSignedOut(PROVIDER_NAMES[provider], PROVIDERS[provider].signIn) : st.sessions.providerMissing(PROVIDER_NAMES[provider]);
+    return found ? st.sessions.providerSignedOut(CLI_LABEL[provider], PROVIDERS[provider].signIn) : st.sessions.providerMissing(CLI_LABEL[provider]);
   }
 
   /** The agents found at start (server/index.ts): from now on a session may run on them. */
@@ -1131,7 +1131,7 @@ export class SessionManager {
     if (provider) info.provider = provider;
     // a run or a pipeline's agent named on an agent works there or not at all: never on Claude instead, without a word
     if (started.provider) {
-      const refused = info.untrusted ? st.sessions.agentUntrusted(PROVIDER_NAMES[started.provider]) : this.agentRefused(started.provider);
+      const refused = info.untrusted ? st.sessions.agentUntrusted(CLI_LABEL[started.provider]) : this.agentRefused(started.provider);
       if (refused) throw new Error(refused);
       info.provider = started.provider;
     }
@@ -1776,7 +1776,7 @@ export class SessionManager {
   /** What only Claude Code does is refused for a session on an agent (providerCan): a toast says so. */
   private requireCan(id: string, capability: ProviderCapability) {
     const provider = this.session(id).snapshot().provider;
-    if (!providerCan(provider, capability)) throw new Error(st.sessions.claudeOnly(PROVIDER_NAMES[provider!]));
+    if (!providerCan(provider, capability)) throw new Error(st.sessions.claudeOnly(CLI_LABEL[provider!]));
   }
 
   /**

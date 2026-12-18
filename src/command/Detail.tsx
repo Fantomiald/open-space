@@ -1,5 +1,5 @@
 import { lazy, memo, Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PROVIDER_NAMES, providerCan, type SessionInfo } from '../../shared/protocol.ts';
+import { providerCan, providerName, type SessionInfo } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { drivesBrowser } from '../state/browser.ts';
@@ -207,6 +207,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const [restAsked, setRestAsked] = useState(false);
   const secretsOpen = useSessions((s) => (s.secretsOpen?.sessionId === session.id ? s.secretsOpen : null));
   const openSecrets = useSessions((s) => s.openSecrets);
+  const preferences = useSessions((s) => s.preferences);
   const rest = () => { send({ t: 'rest', sessionId }); hide(); };
   // the sub-agent whose thread is shown, null for the conversation
   const [agent, setAgent] = useState<string | null>(null);
@@ -331,7 +332,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
         {switchingOff && asksBeforeSwitchingOff(session) && <SwitchOffDialog session={session} onClose={() => setSwitchingOff(false)} />}
         {switchingOff && !asksBeforeSwitchingOff(session) && (
           <Modal title={t.session.detail.switchOffQuestion(session.name)} onClose={() => setSwitchingOff(false)}>
-            <p className="cp-muted">{!session.provider ? t.session.detail.switchOffText : session.resumable ? t.session.detail.switchOffAgent(PROVIDER_NAMES[session.provider]) : t.session.detail.switchOffAgentOnly(PROVIDER_NAMES[session.provider])}</p>
+            <p className="cp-muted">{!session.provider ? t.session.detail.switchOffText : session.resumable ? t.session.detail.switchOffAgent(providerName(session.provider, preferences)) : t.session.detail.switchOffAgentOnly(providerName(session.provider, preferences))}</p>
             {backgroundWork(session).length > 0 && <p className="cp-muted">{t.session.detail.stopsWith(backgroundWork(session).join(', '))}</p>}
             {session.worktree?.borrowed && <p className="cp-muted">{t.branches.switchOff.desktop}</p>}
             <div className="cp-form__actions">
