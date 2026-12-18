@@ -124,6 +124,7 @@ export type StoredInfo = Omit<SessionInfo, 'permissions' | 'lastSeq' | 'remote' 
 const FINISH_DELAY_MS = 5000;
 const RUN_LEFT_MS = 60 * 60_000;
 const LAST_MESSAGE_LENGTH = 400;
+const LAST_WORDS_LENGTH = 240;
 const REASON_LENGTH = 600;
 const GRACE_MS = 3000;
 /** The text being written is sent at most this often: one message per chunk would flood the clients. */
@@ -919,7 +920,7 @@ export class Session {
     // waits for the user)
     const own = (ev.k === 'say' || ev.k === 'act' || ev.k === 'think') ? ev.who === 'chef' : ev.k === 'hire' && ev.workflow === undefined;
     if (this.context.state === 'wait' && own) this.apply({ type: 'activity' });
-    if (ev.k === 'say' && ev.who === 'chef') this.info.lastMessage = tail(ev.text, LAST_MESSAGE_LENGTH);
+    if (ev.k === 'say' && ev.who === 'chef') { this.info.lastMessage = cut(ev.text, LAST_MESSAGE_LENGTH); this.info.lastWords = tail(ev.text, LAST_WORDS_LENGTH); }
     if (ev.k === 'say') this.lastSay.set(ev.who, { text: ev.text, acts: 0 });
     if (ev.k === 'act') { const said = this.lastSay.get(ev.who); if (said) said.acts++; }
     if (ev.k === 'start') this.lastSay.clear();

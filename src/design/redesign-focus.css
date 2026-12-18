@@ -743,7 +743,6 @@
 .cp-app[data-mode='focus']:not([data-device='phone']) .cp-main .cp-detail .cp-detail__title > :is(.cp-tabs, .cp-detail__controls) { margin-left: auto; }
 .cp-app[data-mode='focus']:not([data-device='phone']) .cp-main .cp-detail .cp-detail__title > .cp-tabs + .cp-detail__controls { margin-left: 0; }
 .cp-app[data-mode='focus']:not([data-device='phone']) .cp-account__badge { box-sizing: border-box; padding-bottom: 2px; line-height: 1; }
-.cp-app[data-mode='focus']:not([data-device='phone']) :is(.cp-tune__chip, .cp-pick__trigger) .cp-account__badge { translate: 0 -1px; }
 
 .cp-app[data-mode='focus']:not([data-device='phone']) > .cp-settings > .cp-settings__main.cp-settings__main { border: 0; border-radius: 0; background: none; box-shadow: none; }
 .cp-app[data-mode='focus']:not([data-device='phone']) .cp-settings .cp-settings__page { max-width: none; margin: 0; padding: 0; gap: var(--float-gap); }

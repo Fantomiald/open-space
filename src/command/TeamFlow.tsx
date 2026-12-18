@@ -599,7 +599,7 @@ function Inspector() {
         <span><b>{name}</b><small>{member ? jobOf(member, agents) || words.flow.noJob : words.flow.lead}</small></span>
         {member && (
           <>
-            <button type="button" className="cp-button" data-size="small" title={shortcut('D')} onClick={() => duplicate(member)}><DuplicateIcon />{words.flow.duplicate}</button>
+            <button type="button" className="cp-button cp-flow__duplicate-member" data-size="small" aria-label={words.flow.duplicate} title={`${words.flow.duplicate} (${shortcut('D')})`} onClick={() => duplicate(member)}><DuplicateIcon /></button>
             <button type="button" className="cp-button cp-flow__remove-member" data-size="small" data-variant="danger" aria-label={words.flow.remove} title={words.flow.remove} onClick={() => { change(withoutMember(draft, member.id)); setOpen(null); }}><RemoveIcon /></button>
           </>
         )}
@@ -973,7 +973,7 @@ function RunDetail({ run, member }: { run: TeamRun; member: TeamRunMember }) {
   const now = useNow(30_000);
   const session = useSessions((s) => (member.sessionId ? s.sessions[member.sessionId] : undefined));
   const { from, to } = memberSpan(run, member, session);
-  const said = member.step === 'done' && member.verdict === 'ko' ? '' : lastSentence(session?.lastMessage ?? '');
+  const said = member.step === 'done' && member.verdict === 'ko' ? '' : lastSentence(session?.lastWords ?? session?.lastMessage ?? '');
   const time = from === undefined ? '' : member.step === 'started' ? since(from, now) : to !== undefined && to > from ? formatDuration(to - from) : '';
   return (
     <>

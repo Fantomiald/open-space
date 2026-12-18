@@ -1700,7 +1700,7 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     restrict: storedRestrict(raw.restrict),
     // fields of older versions (restricted, permissions, lastSeq) are ignored: they are not stored any more, or recomputed
     stateSince: asNumber(raw.stateSince), createdAt: asNumber(raw.createdAt), turns: asNumber(raw.turns),
-    subagents: [], command: asString(raw.command), lastMessage: asString(raw.lastMessage), error: asString(raw.error) || undefined, resumable: raw.resumable === true,
+    subagents: [], command: asString(raw.command), lastMessage: asString(raw.lastMessage), lastWords: asString(raw.lastWords) || undefined, error: asString(raw.error) || undefined, resumable: raw.resumable === true,
   };
 }
 

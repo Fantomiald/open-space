@@ -434,8 +434,10 @@ export interface SessionInfo {
   pausedCrons?: number;
   /** the last slash command sent to the session, without the slash (e.g. "kit:design"); '' if none */
   command: string;
-  /** last text said by the assistant, shortened */
+  /** last text said by the assistant, its start (what it is about) */
   lastMessage: string;
+  /** the same text, its end (the conclusion a pipeline hands on) */
+  lastWords?: string;
   /** why the session is in the error state, when it is */
   error?: string;
   turnFailed?: true;

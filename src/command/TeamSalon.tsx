@@ -638,7 +638,7 @@ function GoCard({ run, person, people, face }: { run: TeamRun; person: Person; p
   const own = t.teams.pipes;
   const previous = (person.after ?? []).map((id) => people.find((each) => each.id === id)).filter((each): each is Person => each?.step === 'done').at(-1);
   const back = previous && run.members.find((member) => member.memberId === previous.id);
-  const handed = useSessions((s) => (previous?.sessionId ? s.sessions[previous.sessionId]?.lastMessage : undefined));
+  const handed = useSessions((s) => (previous?.sessionId ? (s.sessions[previous.sessionId]?.lastWords ?? s.sessions[previous.sessionId]?.lastMessage) : undefined));
   const go = () => approveTeamMember(run.id, person.id, word);
   return (
     <div className="cp-pipes__gocard" role="group" aria-label={words.goLabel(person.name)}>

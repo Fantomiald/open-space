@@ -1153,6 +1153,7 @@ describe('a normal turn', () => {
     const session = find(id);
     assert.equal(session.turns, 1);
     assert.equal(session.lastMessage, 'pong');
+    assert.equal(session.lastWords, 'pong');
     assert.equal(session.activeModel, 'claude-haiku-5-5');
     assert.equal(session.resumable, true);
     const seqs = messages.flatMap((m) => (m.t === 'ev' && m.sessionId === id ? [m.seq] : []));
