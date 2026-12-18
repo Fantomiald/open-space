@@ -336,6 +336,19 @@ describe('the open-space MCP server', () => {
     assert.deepEqual(done, ['keep notion.so']);
   });
 
+  it('offers neither switch_browser nor keep_signed_in to a session on another agent, and refuses them', async () => {
+    const { api, done } = fakeApi();
+    const onCodex: OpenSpaceApi = { ...api, sessions: () => [{ id: 's1', name: 'Ada', cwd: '/work/app', provider: 'codex' } as SessionInfo] };
+    assert.ok(!toolsFor(S1, [], true).some((each) => ['switch_browser', 'keep_signed_in'].includes(each.name)));
+    assert.ok(toolsFor(S1, [], true).some((each) => each.name === 'set_pending'));
+    const list = await handleMcp(onCodex, S1, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }), '1');
+    const names = ((list.json as { result: { tools: { name: string }[] } }).result.tools).map((each) => each.name);
+    assert.ok(!names.includes('switch_browser') && !names.includes('keep_signed_in'));
+    assert.equal((await tool(onCodex, 'switch_browser', { browser: 'shared' }, S1)).isError, true);
+    assert.equal((await tool(onCodex, 'keep_signed_in', { site: 'example.org' }, S1)).isError, true);
+    assert.deepEqual(done, []);
+  });
+
   it('lets a session switch its own browser, never a trigger\'s', async () => {
     const { api, done } = fakeApi();
     assert.ok(toolsFor(S1).some((each) => each.name === 'switch_browser'));

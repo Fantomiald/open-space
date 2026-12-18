@@ -103,6 +103,42 @@ export function unwrapShell(command: string): string {
   return match[1] === '"' ? match[2].replace(/\\(["\\$`])/g, '$1') : match[2];
 }
 
+const MCP_NAME = /^mcp__[\w.-]+__[\w.-]+$/;
+const MCP_TOOL = /^[\w.-]+$/;
+const SEPARATORS = [': ', ':', '.', '__', '/'];
+
+/**
+ * The MCP tool a call runs, named as under Claude (mcp__<server>__<tool>), or null. codex-acp gives it in its raw input
+ * ({server, tool, arguments}, fixtures/acp-codex-key-files.jsonl) and titles it "<server>: <tool>"; a title already in
+ * Claude's form is kept; else a title or name that starts with one of the session's servers ("<server>: <tool>",
+ * "<server>.<tool>", "<server>__<tool>", "mcp_<server>_<tool>"), its dashes maybe turned into underscores.
+ */
+export function mcpToolName(call: { title?: string | null; name?: string | null; rawInput?: unknown }, servers: readonly string[]): string | null {
+  const raw = asJson(call.rawInput);
+  if (asString(raw.server) && MCP_TOOL.test(asString(raw.tool))) return `mcp__${asString(raw.server)}__${asString(raw.tool)}`;
+  const labels = [call.title, call.name].map((label) => (label ?? '').trim()).filter(Boolean);
+  const named = labels.find((label) => MCP_NAME.test(label));
+  if (named) return named;
+  const byLength = [...servers].sort((a, b) => b.length - a.length);
+  for (const label of labels) {
+    for (const server of byLength) {
+      for (const spelled of new Set([server, server.replace(/-/g, '_')])) {
+        const starts = [...SEPARATORS.map((separator) => `${spelled}${separator}`), `mcp_${spelled}_`];
+        const start = starts.find((each) => label.startsWith(each));
+        const tool = start ? label.slice(start.length).trim() : '';
+        if (tool && MCP_TOOL.test(tool)) return `mcp__${server}__${tool}`;
+      }
+    }
+  }
+  return null;
+}
+
+/** What an MCP call was given: codex-acp's `arguments`, else the raw input as it is. */
+export function mcpArguments(rawInput: unknown): Record<string, unknown> {
+  const raw = asJson(rawInput);
+  return asString(raw.server) && 'arguments' in raw ? asJson(raw.arguments) : raw;
+}
+
 export function callPaths(call: Pick<ToolCallUpdate, 'locations' | 'content'>): string[] {
   const located = (call.locations ?? []).map((location) => location.path);
   const diffs = (call.content ?? []).flatMap((each) => (each.type === 'diff' ? [each.path] : []));
@@ -139,6 +175,8 @@ export class AcpAgent {
   private signInChanged: (() => void) | null = null;
   private canLoad = false;
   private takesSystemPrompt = false;
+  /** the MCP servers the session was given, by name: how its MCP calls are recognized (mcpToolName) */
+  private servers: string[] = [];
 
   constructor(transport: AcpTransport, options: AcpAgentOptions) {
     this.transport = transport;
@@ -177,6 +215,7 @@ export class AcpAgent {
       const answer = await this.request(() => this.connection.agent.request('auth/status', {}));
       if (answer.state === 'unauthenticated') throw new AcpSignedOut();
     }
+    this.servers = (options.mcpServers ?? []).map((server) => server.name);
     const systemPrompt = this.takesSystemPrompt ? options.systemPrompt ?? '' : '';
     const systemPromptTaken = systemPrompt !== '';
     const params: NewSessionRequest = {
@@ -331,7 +370,7 @@ export class AcpAgent {
     if (!call) {
       call = { kind: update.kind, title: update.title, name: update.name, rawInput: update.rawInput, locations: update.locations, content: update.content, done: false };
       this.calls.set(id, call);
-      this.options.onActivity({ t: 'act', id, tool: (call.kind && TOOLS[call.kind]) || call.name || call.title || 'Tool', detail: this.detail(call) });
+      this.options.onActivity({ t: 'act', id, tool: this.toolName(call), detail: this.detail(call) });
     } else {
       Object.assign(call, Object.fromEntries(Object.entries({ kind: update.kind, title: update.title, rawInput: update.rawInput, locations: update.locations, content: update.content }).filter(([, value]) => value !== undefined && value !== null)));
     }
@@ -345,6 +384,11 @@ export class AcpAgent {
     }
     const output = toolOutput('Bash', outputOf(call), {});
     this.options.onActivity({ t: 'act_done', id, ok, ...(output ? { output } : {}) });
+  }
+
+  /** Claude's name for the call's tool: an MCP tool's, else by its kind, else what the agent calls it. */
+  toolName(call: Pick<Call, 'kind' | 'title' | 'name' | 'rawInput'>): string {
+    return mcpToolName(call, this.servers) ?? ((call.kind && TOOLS[call.kind]) || call.name || call.title || 'Tool');
   }
 
   private detail(call: Call): string {

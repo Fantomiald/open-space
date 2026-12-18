@@ -2,11 +2,13 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { ContentBlock, McpServer, RequestPermissionRequest, RequestPermissionResponse, ToolCallUpdate } from '@agentclientprotocol/sdk';
 import { type ImageUpload, PROVIDER_NAMES, type WorkerCli } from '../../shared/protocol.ts';
-import type { ElicitationAnswer, LaunchOptions, PermissionAnswer, ProcessHandle, ProcessHandlers } from '../claude-process.ts';
+import { ALWAYS_ASKED_TOOLS } from '../../shared/triggers.ts';
+import { type ElicitationAnswer, type LaunchOptions, type PermissionAnswer, type ProcessHandle, type ProcessHandlers, RUN_TOOLS, SESSION_TOOLS } from '../claude-process.ts';
 import { st } from '../i18n/index.ts';
 import { asJson, asString, type Json } from '../json.ts';
 import { RequestError } from '@agentclientprotocol/sdk';
-import { AcpAgent, type AcpActivity, type AcpTransport, callPaths, currentMode, pickMode, spawnTransport, TOOLS, unwrapShell } from './acp.ts';
+import { AcpAgent, type AcpActivity, type AcpTransport, callPaths, currentMode, mcpArguments, pickMode, spawnTransport, unwrapShell, WRITES } from './acp.ts';
+import { allowedByRules } from './acp-rules.ts';
 import { type AgentLaunch, AGENTS } from './agents.ts';
 
 export const OPEN_SPACE_MCP = 'open-space';
@@ -111,9 +113,7 @@ class AcpProcess implements ProcessHandle {
     const asked = this.asked.get(requestId);
     if (!asked) return;
     this.asked.delete(requestId);
-    const wanted = answer.allow ? ['allow_once', 'allow_always'] : ['reject_once', 'reject_always'];
-    const option = wanted.map((kind) => asked.options.find((each) => each.kind === kind)).find(Boolean);
-    asked.resolve(option ? { outcome: { outcome: 'selected', optionId: option.optionId } } : { outcome: { outcome: 'cancelled' } });
+    asked.resolve(choose(asked.options, answer.allow ? ['allow_once', 'allow_always'] : ['reject_once', 'reject_always']));
   }
 
   answerElicitation(_requestId: string, _answer: ElicitationAnswer) {}
@@ -232,15 +232,27 @@ class AcpProcess implements ProcessHandle {
   }
 
   private ask(request: RequestPermissionRequest, call: ToolCallUpdate): Promise<RequestPermissionResponse> {
-    if (touchesKeyFile(call, this.launch.hidden ?? [], this.launch.cwd)) {
-      const reject = request.options.find((each) => each.kind === 'reject_once') ?? request.options.find((each) => each.kind === 'reject_always');
-      return Promise.resolve(reject ? { outcome: { outcome: 'selected', optionId: reject.optionId } } : { outcome: { outcome: 'cancelled' } });
-    }
+    if (touchesKeyFile(call, this.launch.hidden ?? [], this.launch.cwd)) return Promise.resolve(choose(request.options, ['reject_once', 'reject_always']));
+    const tool = this.agent.toolName(call);
+    const input = inputOf(call, tool);
+    if (this.allowedByRules(tool, call, input)) return Promise.resolve(choose(request.options, ['allow_once', 'allow_always']));
     const requestId = randomUUID();
     return new Promise((resolve) => {
       this.asked.set(requestId, { resolve, options: request.options });
-      this.handlers.onMessage({ type: 'control_request', request_id: requestId, request: { subtype: 'can_use_tool', tool_name: toolNameOf(call), input: inputOf(call), tool_use_id: call.toolCallId } });
+      this.handlers.onMessage({ type: 'control_request', request_id: requestId, request: { subtype: 'can_use_tool', tool_name: tool, input, tool_use_id: call.toolCallId } });
     });
+  }
+
+  /**
+   * What the session does without asking, as Claude Code with --allowedTools: its own rules (a trigger's, a pipeline
+   * agent's) and the open-space tools of every session or run. switch_browser and keep_signed_in are always asked, and in
+   * plan mode nothing that writes or runs a command goes through.
+   */
+  private allowedByRules(tool: string, call: ToolCallUpdate, input: Record<string, unknown>): boolean {
+    if (ALWAYS_ASKED_TOOLS.includes(tool)) return false;
+    if (this.launch.permissionMode === 'plan' && (tool === 'Bash' || (!tool.startsWith('mcp__') && !!call.kind && WRITES.includes(call.kind)))) return false;
+    const rules = [...(this.launch.allowedTools ?? []), ...(this.launch.run ? RUN_TOOLS : this.launch.openSpaceMcpUrl ? SESSION_TOOLS : [])];
+    return allowedByRules(rules, { tool, kind: call.kind, ...(tool === 'Bash' ? { command: String(input.command ?? '') } : {}) });
   }
 
   private fail(why: string) {
@@ -272,11 +284,15 @@ export function touchesKeyFile(call: ToolCallUpdate, keyFiles: readonly string[]
   return [...callPaths(call), ...words].some((word) => keys.has(path.resolve(cwd, word)));
 }
 
-function toolNameOf(call: ToolCallUpdate): string {
-  return (call.kind && TOOLS[call.kind]) || call.title || 'Tool';
+/** The option of the kinds wanted, the first one the agent offers; cancelled when it offers none of them. */
+function choose(options: RequestPermissionRequest['options'], kinds: readonly string[]): RequestPermissionResponse {
+  const option = kinds.map((kind) => options.find((each) => each.kind === kind)).find(Boolean);
+  return option ? { outcome: { outcome: 'selected', optionId: option.optionId } } : { outcome: { outcome: 'cancelled' } };
 }
 
-function inputOf(call: ToolCallUpdate): Record<string, unknown> {
+/** A call's input as Claude's tool of that name takes it: an MCP tool's arguments, a command, a file. */
+function inputOf(call: ToolCallUpdate, tool = ''): Record<string, unknown> {
+  if (tool.startsWith('mcp__')) return mcpArguments(call.rawInput);
   const raw = (call.rawInput ?? {}) as Record<string, unknown>;
   const command = Array.isArray(raw.command) ? raw.command.join(' ') : typeof raw.command === 'string' ? raw.command : typeof raw.CommandLine === 'string' ? raw.CommandLine : '';
   if (call.kind === 'execute') return { command: unwrapShell(command || call.title || '') };

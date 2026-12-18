@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import type { AcpTransport } from './acp.ts';
-import { insideFolder, unwrapShell } from './acp.ts';
+import { insideFolder, mcpArguments, mcpToolName, unwrapShell } from './acp.ts';
 import { replay } from './acp-replay.ts';
 import { AGENTS, type AgentLaunch, allows, createAcpDriver, signInState } from './run.ts';
 import type { WorkerEvent, WorkerRunOptions } from './types.ts';
@@ -150,6 +150,19 @@ describe('what an external agent may do', () => {
     assert.equal(insideFolder('/work', '/work/a'), true);
     assert.equal(insideFolder('/work', '/work'), false);
     assert.equal(insideFolder('/work', '/workshop/a'), false);
+  });
+  it('names an MCP call as Claude does: from codex-acp\'s raw input, a title in that form, or a server of the session', () => {
+    const servers = ['open-space', 'playwright'];
+    const codex = { title: 'node_repl: js', rawInput: { server: 'node_repl', tool: 'js', arguments: { code: '1' } } };
+    assert.equal(mcpToolName(codex, servers), 'mcp__node_repl__js');
+    assert.deepEqual(mcpArguments(codex.rawInput), { code: '1' });
+    assert.equal(mcpToolName({ title: 'mcp__open-space__startup' }, []), 'mcp__open-space__startup');
+    assert.equal(mcpToolName({ title: 'open-space: set_pending' }, servers), 'mcp__open-space__set_pending');
+    assert.equal(mcpToolName({ title: 'Running', name: 'open_space__finish_run' }, servers), 'mcp__open-space__finish_run');
+    assert.equal(mcpToolName({ title: 'playwright.browser_click' }, servers), 'mcp__playwright__browser_click');
+    assert.equal(mcpToolName({ title: 'mcp_playwright_browser_snapshot' }, servers), 'mcp__playwright__browser_snapshot');
+    assert.equal(mcpToolName({ title: 'ls', name: 'run_command', rawInput: { CommandLine: 'ls' } }, servers), null);
+    assert.equal(mcpToolName({ title: 'File ../office/trigger-keys.json', name: 'read_file' }, servers), null);
   });
   it('shows a command as typed', () => {
     assert.equal(unwrapShell("/bin/zsh -lc 'touch made.txt'"), 'touch made.txt');

@@ -563,6 +563,11 @@ function chosenBot(api: OpenSpaceApi, name: unknown): { id: string } | { error: 
   return 'unknown' in found ? { error: st.triggers.mcp.unknownBot(found.unknown, known) } : { id: (found.ids as string[])[0] };
 }
 
+const ALWAYS_ASKED = new Set([SWITCH_BROWSER, KEEP_SIGNED_IN]);
+
+/** Whether the caller is a session running on another agent than Claude (SessionInfo.provider). */
+const onAgent = (api: OpenSpaceApi, caller: Caller) => 'session' in caller && !!api.sessions().find((each) => each.id === caller.session)?.provider;
+
 const givenTo = (tool: Tool, caller: Caller, workers: readonly WorkerCli[] = []) => {
   const audience = audienceOf(caller);
   return (!tool.for || tool.for.includes(audience)) && (audience !== 'messenger' || MESSENGER_TOOLS.has(tool.name)) && (tool.needs !== 'workers' || workers.length > 0);
@@ -571,9 +576,13 @@ const givenTo = (tool: Tool, caller: Caller, workers: readonly WorkerCli[] = [])
 /** delegate names the workers there are, and only those. */
 const describedFor = (tool: Tool, workers: readonly WorkerCli[]) => (tool.name === DELEGATE ? `${tool.description} External agents available: ${workers.map((cli) => `${CLI_LABEL[cli]} (${cli})`).join(', ')}.` : tool.description);
 
-/** The tools a caller is given: a session never gets those that follow or answer the sessions, nor the worker tools without a worker. */
-export const toolsFor = (caller: Caller, workers: readonly WorkerCli[] = []) => TOOLS
-  .filter((each) => givenTo(each, caller, workers))
+/**
+ * The tools a caller is given: a session never gets those that follow or answer the sessions, nor the worker tools without
+ * a worker. A session on another agent than Claude (`onAgent`) has no switch_browser nor keep_signed_in: Claude Code always
+ * asks the user before they run, by a rule of its settings that an agent does not read.
+ */
+export const toolsFor = (caller: Caller, workers: readonly WorkerCli[] = [], onAgent = false) => TOOLS
+  .filter((each) => givenTo(each, caller, workers) && !(onAgent && ALWAYS_ASKED.has(each.name)))
   .map(({ for: _for, needs: _needs, ...each }) => ({ ...each, description: describedFor(each, workers) }));
 
 /** A wait as the external program sees it; a request for keys only says so, it is answered from the page. */
@@ -746,14 +755,14 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       return text({ section: section?.name ?? 'To sort', entries });
     }
     case SWITCH_BROWSER: {
-      if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));
+      if (!('session' in caller) || onAgent(api, caller)) return failure(st.triggers.mcp.unknownTool(name));
       // a call made before its schema was loaded comes without arguments (seen with 2.1.325): the user's Chrome, what it is for
       const browser = args.browser === undefined ? 'chrome' : ACCOUNTS_BROWSERS.find((known) => known === args.browser);
       if (!browser) return failure(st.triggers.mcp.unknownBrowser);
       return text(api.switchBrowser(caller.session, browser) === 'same' ? st.triggers.mcp.sameBrowser : st.triggers.mcp.switchingBrowser);
     }
     case KEEP_SIGNED_IN: {
-      if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));
+      if (!('session' in caller) || onAgent(api, caller)) return failure(st.triggers.mcp.unknownTool(name));
       const typed = asString(args.site).trim();
       const site = keptSiteOf((URL.canParse(typed) ? new URL(typed).hostname : typed).replace(/^www\./i, ''));
       if (!site) return failure(st.triggers.mcp.badSite);
@@ -1047,7 +1056,7 @@ async function answer(api: OpenSpaceApi, caller: Caller, message: unknown, versi
       });
     }
     case 'ping': return result(message.id, {});
-    case 'tools/list': return result(message.id, { tools: toolsFor(caller, api.workers.available()) });
+    case 'tools/list': return result(message.id, { tools: toolsFor(caller, api.workers.available(), onAgent(api, caller)) });
     case 'tools/call': {
       try {
         return result(message.id, await callTool(api, caller, asString(params.name), asJson(params.arguments)));

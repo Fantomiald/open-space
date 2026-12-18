@@ -131,6 +131,21 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     assert.deepEqual((run.answers[0].result as Json).outcome, { outcome: 'selected', optionId: 'cancel' });
   });
 
+  it('a request its rules allow goes through without asking, never in plan mode', async () => {
+    const run = start('acp-codex-session-permission.jsonl', { permissionMode: 'manual', allowedTools: ['Bash'] });
+    run.handle.send('Create a file named first.txt containing ok, with a shell command (echo ok > first.txt). If you are refused, say so in one sentence and stop.');
+    await run.until(() => run.results().length === 1);
+    run.handle.send('Now create a file named second.txt containing ok, with a shell command (echo ok > second.txt). Then say done.');
+    await run.until(() => run.answers.length === 1);
+    assert.equal(run.lines.some((line) => line.type === 'control_request'), false);
+    assert.deepEqual((run.answers[0].result as Json).outcome, { outcome: 'selected', optionId: 'allow_once' });
+    const planned = start('acp-codex-session-permission.jsonl', { permissionMode: 'plan', allowedTools: ['Bash'] });
+    planned.handle.send('Create a file named first.txt containing ok, with a shell command (echo ok > first.txt). If you are refused, say so in one sentence and stop.');
+    await planned.until(() => planned.results().length === 1);
+    planned.handle.send('Now create a file named second.txt containing ok, with a shell command (echo ok > second.txt). Then say done.');
+    await planned.until(() => planned.lines.some((line) => line.type === 'control_request'));
+  });
+
   it('touchesKeyFile finds a key file by path, in a command, or relative to the folder', () => {
     const keys = ['/office/trigger-keys.json', '/office/mods-env.json'];
     assert.equal(touchesKeyFile({ toolCallId: 'a', kind: 'read', locations: [{ path: '/office/trigger-keys.json' }] }, keys, '/work'), true);
