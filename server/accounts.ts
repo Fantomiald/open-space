@@ -6,7 +6,7 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSy
 import { lstat, mkdir, readdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { apiEnv, monthOf, parseAccountApi, type AccountApi } from '../shared/api-accounts.ts';
+import { apiEnv, isLocalApi, monthOf, parseAccountApi, type AccountApi } from '../shared/api-accounts.ts';
 import { ACCOUNT_ID, MAIN_ACCOUNT } from '../shared/protocol.ts';
 import { asArray, asJson, isJson, type Json } from './json.ts';
 
@@ -143,7 +143,9 @@ export class Accounts {
   }
 
   async spend(id: string, dollars: number, at: number) {
-    if (!this.apiOf(id) || !(dollars > 0)) return;
+    // a model on this computer costs nothing, whatever price its name matches
+    const api = this.apiOf(id);
+    if (!api || isLocalApi(api) || !(dollars > 0)) return;
     const month = monthOf(at);
     this.stored = this.stored.map((account) => (account.id === id ? { ...account, spent: { month, dollars: this.spentOf(id, at) + dollars } } : account));
     await this.save();

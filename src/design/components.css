@@ -3805,6 +3805,7 @@ a.cp-button { text-decoration: none; }
 .cp-accounts__monogram[data-provider="deepseek"], .cp-account__badge[data-provider="deepseek"] { background: color-mix(in srgb, #4d6bfe 18%, transparent); color: #6f88ff; }
 .cp-accounts__monogram[data-provider="openrouter"], .cp-account__badge[data-provider="openrouter"] { background: var(--color-surface-raised); color: var(--color-text); }
 .cp-accounts__monogram[data-provider="bedrock"], .cp-account__badge[data-provider="bedrock"] { background: color-mix(in srgb, #ff9900 18%, transparent); color: #ff9900; }
+.cp-accounts__monogram[data-provider="ollama"], .cp-account__badge[data-provider="ollama"], .cp-accounts__monogram[data-provider="lmstudio"], .cp-account__badge[data-provider="lmstudio"] { background: color-mix(in srgb, var(--tone-reply) 16%, transparent); color: var(--tone-reply); }
 .cp-accounts__monogram[data-provider="custom"], .cp-account__badge[data-provider="custom"] { background: var(--color-surface-raised); color: var(--color-text-muted); }
 .cp-accounts__claude { display: contents; }
 .cp-choice .cp-accounts__claude .cp-icon { color: #d97757; }

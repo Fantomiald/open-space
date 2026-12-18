@@ -1,6 +1,6 @@
 // Runtime validation of what a WebSocket client sends. Nothing from the network is trusted: unknown or
 // malformed messages are dropped (null), strings are bounded.
-import { MAX_KEY, parseAccountApi } from '../shared/api-accounts.ts';
+import { apiKeyFor, MAX_KEY, parseAccountApi } from '../shared/api-accounts.ts';
 import { MESSENGER_ID, parseMessengerInput } from '../shared/messengers.ts';
 import { RUN_ID } from '../shared/automata.ts';
 import { MAX_HOOK_BODY, parseTriggerInput, TRIGGER_ID } from '../shared/triggers.ts';
@@ -343,8 +343,10 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     }
     case 'addApiAccount': {
       const name = boundedString(raw.name, MAX_NAME)?.trim();
-      const key = boundedString(raw.key, MAX_KEY)?.trim();
+      const typed = raw.key === undefined ? '' : boundedString(raw.key, MAX_KEY)?.trim();
       const api = parseAccountApi(raw.api);
+      // a model on this computer is sent a placeholder token: no key is asked for it
+      const key = typed === undefined || 'error' in api ? undefined : apiKeyFor(api, typed);
       return name && key && !('error' in api) ? { t: 'addApiAccount', name, api, key } : null;
     }
     case 'updateApiAccount': {
