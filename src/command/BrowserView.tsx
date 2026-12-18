@@ -10,7 +10,8 @@ import { accountsBrowserOfLane, accountsLanes, browserActionOf, browserLanes, br
 import { formatClock } from '../lib/format.ts';
 import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
-import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, CursorIcon, DeskIcon, PhoneIcon, PipIcon, PowerIcon, RefreshIcon } from './Icons.tsx';
+import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, CursorIcon, DeskIcon, GlobeIcon, PhoneIcon, PipIcon, PowerIcon, RefreshIcon } from './Icons.tsx';
+import { EmptyState } from './PrefsRow.tsx';
 
 const BUTTONS = ['left', 'middle', 'right'] as const;
 /** pointer moves sent at most this often: enough for hovers, without flooding the socket */
@@ -194,7 +195,7 @@ function BrowserPane({ session, lane, children }: { session: SessionInfo; lane: 
         <FormatSwitch session={session} lane={lane} format={browser && shownFormat(browser)} />
         </>}
         <button type="button" className="cp-icon-button" data-size="small" aria-label={words.pip} title={words.pipTitle} disabled={!available} onClick={() => openPip({ sessionId: session.id, lane })}><PipIcon /></button>
-        {drives && browser && <button type="button" className="cp-icon-button" data-variant="outlined" aria-label={words.close} title={words.closeTitle} onClick={() => act({ kind: 'stop' })}><PowerIcon /></button>}
+        {drives && browser && <button type="button" className="cp-icon-button" aria-label={words.close} title={words.closeTitle} onClick={() => act({ kind: 'stop' })}><PowerIcon /></button>}
       </header>
       {children}
       {drives && browser && browser.tabs.length > 1 && (
@@ -397,6 +398,7 @@ export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: n
               onCompositionEnd={(event) => typeKeys(event.currentTarget)}
             />
             {!browser && <p className="cp-browser__note">{words.starting}</p>}
+            {browser && (!tab || tab.url === 'about:blank') && <div className="cp-browser__blank"><EmptyState icon={<GlobeIcon />} title={words.blankTitle} text={words.blankText} /></div>}
           </>
         )}
     </div>

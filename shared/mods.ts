@@ -4,7 +4,7 @@ import { isSecretName } from './secrets.ts';
 import { TRIGGER_ID } from './triggers.ts';
 
 /** The pictures a mod may wear in the panel and on its window (src/command/ModIcon.tsx). */
-export const MOD_ICONS = ['puzzle', 'chart', 'bars', 'coins', 'timer', 'list', 'bell', 'calendar', 'star', 'heart', 'bolt', 'globe', 'note', 'terminal'] as const;
+export const MOD_ICONS = ['puzzle', 'chart', 'bars', 'coins', 'timer', 'list', 'bell', 'calendar', 'star', 'heart', 'bolt', 'globe', 'note', 'terminal', 'trophy', 'shield', 'message', 'hourglass'] as const;
 export type ModIcon = (typeof MOD_ICONS)[number];
 
 /** The size a window opens at and the sizes it may be given, in CSS pixels (its title bar aside). */
@@ -14,7 +14,7 @@ export const MAX_MOD_DESCRIPTION = 120;
 /** what the user asks a new mod to be */
 export const MAX_MOD_REQUEST = 2000;
 /** How often a mod's window refreshes it, in seconds (0: never by itself), as the settings offer it. */
-export const MOD_REFRESH = [0, 60, 300, 900, 1800, 3600] as const;
+export const MOD_REFRESH = [0, 60, 300, 900, 1800, 3600, 21600] as const;
 export const MAX_MOD_ENV = 30;
 /** What a mod's page saves (the kit's OpenSpace.store): a name per value, a JSON value of this many bytes at most. */
 export const MAX_MOD_STORE = 256 * 1024;
@@ -64,6 +64,7 @@ export interface ModInfo extends ModManifest {
   version: number;
   /** its data (the files of its data/ folder) changed since the user last had it open */
   unread: boolean;
+  dataAt: number | null;
   /** the names of the variables the user gave it (their values stay on the server until its page asks) */
   envSet: string[];
 }

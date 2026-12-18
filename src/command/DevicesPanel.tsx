@@ -89,7 +89,7 @@ export function DevicesPanel({ wanted, change }: { wanted: Wanted; change: (chan
           </table>
         </div>
       ) : (
-        <EmptyCard icon={<PhoneIcon />} text={words.empty}>
+        <EmptyCard icon={<PhoneIcon />} title={words.emptyTitle} text={words.empty}>
           {!pairing && <button type="button" className="cp-button" onClick={add}><PlusIcon />{words.add}</button>}
         </EmptyCard>
       )}

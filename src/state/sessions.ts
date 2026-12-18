@@ -90,10 +90,10 @@ export interface Toast { id: number; kind: 'info' | 'error'; text: string }
 export interface NewSessionDraft { command?: string; person?: string; resumeIn?: string; folder?: string }
 
 /** What the session panel shows under its header: the conversation, what the session changed, its browser, or one of the views of Claude Code. */
-export type PanelView = 'thread' | 'changes' | 'browser' | 'files' | 'pages' | 'flow' | InspectView;
+export type PanelView = 'thread' | 'changes' | 'browser' | 'files' | 'pages' | 'flow' | 'agents' | InspectView;
 /** The views a window keeps when another one takes the focus; the others go back to its conversation. */
-export type KeptView = 'files' | 'browser' | 'pages';
-const isKept = (view: PanelView): view is KeptView => view === 'files' || view === 'browser' || view === 'pages';
+export type KeptView = 'files' | 'browser' | 'pages' | 'changes' | 'agents';
+const isKept = (view: PanelView): view is KeptView => view === 'files' || view === 'browser' || view === 'pages' || view === 'changes' || view === 'agents';
 
 /** Whether a session's window shows its browser, focused or not. */
 export const showsBrowser = (s: { selectedId: string | null; panelView: PanelView; openIds: string[]; keptViews: Record<string, KeptView> }, sessionId: string) =>
@@ -435,8 +435,9 @@ export interface CommandPostState {
   openTeams: (open: boolean, teamId?: string | null) => void;
   saveTeam: (id: string | null, team: TeamInput) => boolean;
   deleteTeam: (id: string) => void;
-  launchTeam: (id: string, task: string, account?: string) => void;
-  approveTeamMember: (runId: string, memberId: string) => void;
+  launchTeam: (id: string, task: string, account?: string) => boolean;
+  approveTeamMember: (runId: string, memberId: string, words?: string, go?: false) => void;
+  sendBackTeamMember: (runId: string, memberId: string, note: string) => void;
   stopTeamRun: (runId: string) => void;
   haltTeamRun: (runId: string) => void;
   continueTeamRun: (runId: string) => void;
@@ -1038,7 +1039,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   showPanel: (view) => {
     const s = get();
     set({ panelView: view });
-    if (s.selectedId && view !== 'thread' && view !== 'changes' && view !== 'browser' && view !== 'files' && view !== 'pages' && view !== 'flow') s.send({ t: 'inspect', sessionId: s.selectedId, view });
+    if (s.selectedId && view !== 'thread' && view !== 'changes' && view !== 'browser' && view !== 'files' && view !== 'pages' && view !== 'flow' && view !== 'agents') s.send({ t: 'inspect', sessionId: s.selectedId, view });
   },
 
   openSecrets: (sessionId, name = '') => set({ secretsOpen: sessionId ? { sessionId, name } : null }),
@@ -1261,7 +1262,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     if (sent) { set({ launching: id }); get().openTeams(false); }
     return sent;
   },
-  approveTeamMember: (runId, memberId) => get().send({ t: 'approveTeamMember', runId, memberId }),
+  approveTeamMember: (runId, memberId, words, go) => get().send({ t: 'approveTeamMember', runId, memberId, ...(go === false ? { go } : {}), ...(words?.trim() ? { words: words.trim() } : {}) }),
+  sendBackTeamMember: (runId, memberId, note) => get().send({ t: 'sendBackTeamMember', runId, memberId, note }),
   stopTeamRun: (runId) => get().send({ t: 'stopTeamRun', runId }),
   haltTeamRun: (runId) => get().send({ t: 'haltTeamRun', runId }),
   continueTeamRun: (runId) => get().send({ t: 'continueTeamRun', runId }),

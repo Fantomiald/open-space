@@ -64,6 +64,10 @@ describe('attention queue', () => {
     assert.equal(attentionKind(session('a', 'wait', { lastMessage: 'Tu veux que je continue ?' })), 'finished');
     assert.equal(attentionKind(session('a', 'error')), 'error');
     assert.equal(attentionKind(session('a', 'wait', { turns: 0 })), null);
+    const failed = session('a', 'wait', { turnFailed: true });
+    assert.equal(attentionKind(failed), 'error', 'a turn that ended on an error waits to be seen as an error');
+    assert.equal(toneOf(failed, attentionKind(failed)), 'error');
+    assert.equal(stateLabel(failed, attentionKind(failed)), stateLabel(failed, null), 'seen or not, it reads as failed');
     for (const state of ['work', 'starting', 'closed', 'done'] as const) assert.equal(attentionKind(session('a', state)), null);
     // what Open Space's own compaction wrote after a turn the user read is nothing new; one they had not read still is
     assert.equal(attentionKind(session('a', 'wait', { lastSeq: 9, quietFrom: 5 }), { a: 5 }), null);

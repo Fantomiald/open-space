@@ -82,7 +82,7 @@ export function StylePicker({ windowStyle, customStyles, customStyleId, styleOve
     <div className="cp-styles">
       <div className="cp-styles__grid" role="radiogroup" aria-label={words.title}>
         {BUILT_IN.map((style) => (
-          <button key={style} type="button" role="radio" aria-checked={windowStyle === style} className="cp-style-option" onClick={() => { showStyle(style, styleOverrides[style] ?? null); onChange({ windowStyle: style }); }}>
+          <button key={style} type="button" role="radio" aria-checked={windowStyle === style} className="cp-style-option" title={styleOverrides[style] ? `${words.options[style]} · ${words.edited}` : undefined} onClick={() => { showStyle(style, styleOverrides[style] ?? null); onChange({ windowStyle: style }); }}>
             <Preview builtIn={style} colors={styleOverrides[style]} />
             <span className="cp-style-option__name">
               {words.options[style]}

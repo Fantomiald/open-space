@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { LANGUAGES, type Language } from '../../shared/i18n.ts';
 import { isAutomataFolder } from '../../shared/automata.ts';
 import { isFullPath } from '../../shared/paths.ts';
@@ -13,21 +13,20 @@ import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, C
 import { ROOM_THEMES, type RoomTheme } from '../../shared/room-themes.ts';
 import { matchesAll } from '../../shared/search.ts';
 import { t } from '../i18n/index.ts';
-import { capitalized, formatDollars, homeRelative, resetLabel } from '../lib/format.ts';
+import { formatDollars, homeRelative, resetLabel } from '../lib/format.ts';
 import { modeLabel, models } from '../state/labels.ts';
-import { outdatedSessions, SETTINGS_SECTIONS, useSessions, type SettingsSection } from '../state/sessions.ts';
+import { outdatedSessions, selectOutdatedCount, SETTINGS_SECTIONS, useSessions, type SettingsSection } from '../state/sessions.ts';
 import { CONFIG_LABELS, rowShown, sectionsShown, settingEntries, type SettingRow } from '../state/settings-index.ts';
 import { can, changedSettings, isDevice, isLimited } from '../state/scope.ts';
 import {
-  ActivityIcon, AgentIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, CalendarIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CoffeeIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FestivalIcon, FolderIcon, GeminiIcon,
+  ActivityIcon, AgentIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, CalendarIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CoffeeIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FestivalIcon, FolderIcon, GeminiIcon,
   CompactIcon, FreeWindowsIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon,
   PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, WorkflowIcon,
 } from './Icons.tsx';
-import { Ring } from './QuotaMeter.tsx';
 import { Copyable } from './Copyable.tsx';
 import { AccountsPanel } from './Accounts.tsx';
 import { AppUpdateAction, CheckButton } from './AppUpdateAction.tsx';
-import { Modal } from './Modal.tsx';
+import { AccountDialog } from './AccountDialog.tsx';
 import { FoldersPicker, LANGUAGE_NAMES } from './PreferenceFields.tsx';
 import { PreviewFestival, PreviewHour } from './PreviewFields.tsx';
 import { SaveNote } from './SaveNote.tsx';
@@ -41,7 +40,7 @@ import { DevicesPanel } from './DevicesPanel.tsx';
 import { PushPhoneRow } from './PushPhoneRow.tsx';
 import { useAutosave } from './useAutosave.ts';
 import { useCan } from './useCan.ts';
-import { Row } from './PrefsRow.tsx';
+import { EmptyState, Row } from './PrefsRow.tsx';
 
 export const REPOSITORY = 'https://github.com/Fantomiald/open-space';
 /** The page runs in the Mac app (its window is Electron's), not in a browser. */
@@ -54,8 +53,15 @@ function workerLimit(details: WorkerDetails | undefined): WorkerLimit | null {
 }
 
 const SECTION_ICONS: Record<SettingsSection, () => ReactNode> = {
-  general: SettingsIcon, sessions: TuneIcon, claude: TerminalIcon, accounts: ItsMeIcon, external: AgentIcon, folders: FolderIcon, office: PaletteIcon, connections: MessageIcon, devices: PhoneIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, logs: LogsIcon, about: InfoIcon,
+  general: SettingsIcon, sessions: TuneIcon, claude: TerminalIcon, accounts: ItsMeIcon, external: AgentIcon, folders: FolderIcon, office: PaletteIcon, connections: AutomatonIcon, devices: PhoneIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, logs: LogsIcon, about: InfoIcon,
 };
+
+const NAV: readonly (readonly [keyof typeof t.settings.prefs.navGroups | null, readonly SettingsSection[]])[] = [
+  [null, ['general', 'office', 'shortcuts']],
+  ['sessions', ['sessions', 'claude', 'external', 'folders']],
+  ['access', ['accounts', 'keys', 'devices', 'connections']],
+  ['follow', ['usage', 'logs', 'about']],
+];
 
 type Group = keyof typeof t.settings.prefs.groups;
 /** The rows of each section, by group, in the order shown. */
@@ -116,6 +122,24 @@ function UpdateBanner() {
   );
 }
 
+const EFFORT_STEPS = ['', ...EFFORTS] as const;
+
+function EffortSlider({ labelledBy, value, auto, onChange }: { labelledBy: string; value: Preferences['effort']; auto: string; onChange: (effort: Preferences['effort']) => void }) {
+  const at = Math.max(0, EFFORT_STEPS.indexOf(value));
+  const name = (step: (typeof EFFORT_STEPS)[number]) => (step ? t.composer.tune.effortSteps[step] : auto);
+  return (
+    <div className="cp-settings__effort" style={{ '--at': at / (EFFORT_STEPS.length - 1) } as CSSProperties}>
+      <input
+        type="range" min={0} max={EFFORT_STEPS.length - 1} step={1} value={at} aria-labelledby={labelledBy} aria-valuetext={EFFORT_STEPS[at] ? t.composer.tune.efforts[EFFORT_STEPS[at]] : auto}
+        data-effort={EFFORT_STEPS[at] || 'auto'} onChange={(e) => onChange(EFFORT_STEPS[Number(e.target.value)] as Preferences['effort'])}
+      />
+      <span className="cp-settings__effort-labels" aria-hidden="true">
+        {EFFORT_STEPS.map((step, index) => <span key={step || 'auto'} data-on={index === at || undefined}>{name(step)}</span>)}
+      </span>
+    </div>
+  );
+}
+
 export function SettingsDialog() {
   const open = useSessions((s) => s.settingsOpen);
   return open ? <SettingsEditor /> : null;
@@ -163,7 +187,16 @@ function SettingsEditor() {
   const sections = useMemo(() => sectionsShown(scope, SETTINGS_SECTIONS), [scope]);
   const store = useSessions.getState;
   const [query, setQuery] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [step, setStep] = useState<'menu' | 'section'>(() => (section !== 'general' || flashRow ? 'section' : 'menu'));
   const content = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const accountCount = useSessions((s) => s.accounts.length);
+  const keyCount = useSessions((s) => s.keys.keys.length);
+  const deviceCount = useSessions((s) => s.devices.devices.length);
+  const outdated = useSessions(selectOutdatedCount);
+  const news = appUpdate?.state === 'ready' || appUpdate?.state === 'downloading' || outdated > 0;
+  const counts: Partial<Record<SettingsSection, number>> = { accounts: accountCount, keys: keyCount, devices: deviceCount };
   // the notes and automatons' folders as the page shows paths ("~/Journal"): the server expands "~"
   const [draft, setDraft] = useState<Preferences>(() => ({
     ...preferences, roots: rootsLocked ? roots : preferences.roots, journalFolder: homeRelative(preferences.journalFolder), automataFolder: homeRelative(preferences.automataFolder),
@@ -177,6 +210,37 @@ function SettingsEditor() {
   useEffect(() => { if (!sections.includes(section)) store().openSettings(true, sections[0]); }, [sections, section, store]);
 
   const close = () => store().openSettings(false);
+
+  useEffect(() => useSessions.subscribe((now, before) => {
+    if (now.settingsSection !== before.settingsSection || (now.settingsRow && now.settingsRow !== before.settingsRow)) setStep('section');
+  }), []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== 'f' || !(IS_MAC ? event.metaKey : event.ctrlKey) || event.shiftKey || event.altKey || document.querySelector('dialog[open]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setStep('menu');
+      search.current?.focus();
+      search.current?.select();
+    };
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || document.querySelector('dialog[open]')) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (target?.id === 'settings-search' && search.current?.value) return;
+      if (target?.matches('input, textarea, select') && target.id !== 'settings-search') { target.blur(); return; }
+      event.preventDefault();
+      event.stopPropagation();
+      useSessions.getState().openSettings(false);
+    };
+    const onHeader = (event: MouseEvent) => {
+      if (event.target instanceof Element && event.target.closest('.cp-header :is(.cp-header__tabs, .cp-header__mode) button')) useSessions.getState().openSettings(false);
+    };
+    window.addEventListener('keydown', onKey, true);
+    document.addEventListener('keydown', onEscape);
+    document.addEventListener('click', onHeader, true);
+    return () => { window.removeEventListener('keydown', onKey, true); document.removeEventListener('keydown', onEscape); document.removeEventListener('click', onHeader, true); };
+  }, []);
   const words = t.settings.prefs;
   const { status } = useAutosave(draft, (next) => {
     if (!next.roots.length) return t.settings.dialog.noFolder;
@@ -214,7 +278,7 @@ function SettingsEditor() {
     if (!rowShown(scope, id)) return null;
     const rows = words.rows;
     const flash = flashRow === id;
-    const config = CONFIG_LABELS[id];
+    const config = !matches && section === 'claude' ? undefined : CONFIG_LABELS[id];
     const claudeSwitch = CLAUDE_SWITCH_ROWS[id];
     if (claudeSwitch) {
       const [key, Icon] = claudeSwitch;
@@ -303,10 +367,7 @@ function SettingsEditor() {
       );
       case 'effort': return (
         <Row key={id} id={id} flash={flash} icon={<GaugeIcon />} title={rows.effort.title} hint={rows.effort.hint}>
-          <select aria-labelledby={`setting-${id}-title`} value={draft.effort} onChange={(e) => change({ effort: e.target.value as Preferences['effort'] })}>
-            <option value="">{rows.effort.auto}</option>
-            {EFFORTS.map((effort) => <option key={effort} value={effort}>{capitalized(t.composer.tune.efforts[effort])}</option>)}
-          </select>
+          <EffortSlider labelledBy={`setting-${id}-title`} value={draft.effort} auto={t.composer.tune.defaultEffort} onChange={(effort) => change({ effort })} />
         </Row>
       );
       case 'outputStyle': {
@@ -417,9 +478,9 @@ function SettingsEditor() {
       );
       case 'permissions': return (
         <Row key={id} id={id} flash={flash} icon={<TuneIcon />} title={rows.permissions.title} hint={rows.permissions.hint} config={config}>
-          <select aria-labelledby={`setting-${id}-title`} value={draft.permissionMode} onChange={(e) => change({ permissionMode: e.target.value as Preferences['permissionMode'] })}>
-            {PERMISSION_MODES.map((mode) => <option key={mode} value={mode}>{modeLabel(mode)}</option>)}
-          </select>
+          <div className="cp-segmented cp-settings__modes" role="radiogroup" aria-labelledby={`setting-${id}-title`}>
+            {PERMISSION_MODES.map((mode) => <button key={mode} type="button" role="radio" aria-checked={draft.permissionMode === mode} title={modeLabel(mode)} onClick={() => change({ permissionMode: mode })}>{t.composer.tune.modes[mode]}</button>)}
+          </div>
         </Row>
       );
       case 'remoteByDefault': return (
@@ -436,7 +497,6 @@ function SettingsEditor() {
         const ready = [rows[id].hint, plan && rows.codexWorker.plan(plan), limit && rows.codexWorker.usage(Math.round(limit.percent), rows.codexWorker.window(limit.windowMinutes), resetLabel(limit.resetsAt, new Date()))].filter(Boolean).join(' ');
         return (
           <Row key={id} id={id} flash={flash} icon={cli === 'gemini' ? <GeminiIcon /> : <AgentIcon />} title={rows[id].title} hint={!status ? rows[id].missing : status === 'signedOut' ? rows[id].signedOut : ready}>
-            {limit && <Ring name={rows[id].title} utilization={limit.percent / 100} />}
             {status && <Switch checked={draft[id]} onChange={(on) => change({ [id]: on })} label={rows[id].title} />}
           </Row>
         );
@@ -627,7 +687,7 @@ function SettingsEditor() {
         </Row>
       );
       case 'claude': return (
-        <Row key={id} id={id} flash={flash} icon={<TerminalIcon />} title={rows.claude.title} hint={claude?.found ? claude.path && homeRelative(claude.path) : rows.claude.missing}>
+        <Row key={id} id={id} flash={flash} icon={<TerminalIcon />} title={rows.claude.title} hint={claude?.found ? claude.path && <code>{homeRelative(claude.path)}</code> : rows.claude.missing}>
           <span className="cp-prefs__value">{claude?.found ? rows.claude.found(claude.version ?? '') : '-'}</span>
           {claude?.found && can(scope, 'updateClaude') && (
             <CheckButton
@@ -641,16 +701,15 @@ function SettingsEditor() {
       case 'links': return (
         <Row key={id} id={id} flash={flash} icon={<ChangelogIcon />} title={rows.links.title}>
           <span className="cp-prefs__links">
-            <button type="button" className="cp-button" onClick={() => { close(); store().openShowcase('whatsNew'); }}>{t.showcase.whatsNew.reopen}</button>
             {/* the tour shows the computer's layout */}
-            {!onDevice && <button type="button" className="cp-button" onClick={() => { close(); store().openShowcase('tour'); }}>{t.showcase.whatsNew.tour}</button>}
-            <a className="cp-button" href={`${REPOSITORY}/releases`} target="_blank" rel="noreferrer">{rows.links.changelog} <ExternalLinkIcon /></a>
-            <a className="cp-button" href={REPOSITORY} target="_blank" rel="noreferrer">{rows.links.source} <ExternalLinkIcon /></a>
+            {!onDevice && <button type="button" className="cp-link" onClick={() => { close(); store().openShowcase('tour'); }}>{t.showcase.whatsNew.tour}</button>}
+            <a className="cp-link" href={REPOSITORY} target="_blank" rel="noreferrer">{rows.links.source}<ExternalLinkIcon /></a>
+            <button type="button" className="cp-button" onClick={() => { close(); store().openShowcase('whatsNew'); }}>{t.showcase.whatsNew.reopen}</button>
           </span>
         </Row>
       );
       case 'dockApp': return IN_APP || !IS_MAC ? null : (
-        <Row key={id} id={id} flash={flash} icon={<DeskIcon />} title={rows.dockApp.title} hint={rows.dockApp.hint}>{null}</Row>
+        <Row key={id} id={id} flash={flash} icon={<DeskIcon />} title={rows.dockApp.title} hint={<>{rows.dockApp.hint} <code>{rows.dockApp.command}</code></>}>{null}</Row>
       );
     }
   };
@@ -665,53 +724,72 @@ function SettingsEditor() {
     if (shown === 'logs') return <LogsPanel />;
     const groups = (LAYOUT[shown] ?? []).filter(([, rows]) => rows.some((id) => rowShown(scope, id))).map(([group, rows]) => (
       <section key={group} className="cp-prefs__group" aria-label={words.groups[group]}>
-        {((LAYOUT[shown]?.length ?? 0) > 1 || shown === 'connections') && <h4 className="cp-prefs__group-title">{words.groups[group]}</h4>}
+        {shown !== 'about' && <h4 className="cp-prefs__group-title">{words.groups[group]}</h4>}
         <div className="cp-prefs__card">{rows.map(row)}</div>
       </section>
     ));
     return shown === 'connections' && !limited ? <>{groups}<ConnectionsGroups /><ForgesGroup /><AccessGroup /></> : groups;
   };
 
-  const SectionIcon = SECTION_ICONS[section];
+  const head = (shown: SettingsSection) => (shown === 'accounts' && !limited ? <button type="button" className="cp-button" data-variant="primary" onClick={() => setAdding(true)}><PlusIcon />{t.common.accounts.add}</button> : null);
+  const navigate = (next: SettingsSection) => { goTo(next); setStep('section'); };
+  const searching = !!matches;
   return (
-    <Modal title={t.settings.dialog.title} onClose={close} look="panel">
-      <div className="cp-prefs">
-        <aside className="cp-prefs__side">
-          <div className="cp-prefs__brand"><SettingsIcon /><span>{t.settings.dialog.title}</span></div>
-          <label className="cp-prefs__search">
-            <SearchIcon />
-            <span className="cp-sr-only">{words.search}</span>
-            <input id="settings-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={words.search} spellCheck={false} />
-          </label>
-          <nav className="cp-prefs__menu" aria-label={words.menu}>
-            {sections.map((id) => {
-              const Icon = SECTION_ICONS[id];
-              return (
-                <button key={id} type="button" aria-current={!matches && id === section ? 'page' : undefined} onClick={() => goTo(id)}>
-                  <Icon /><span>{words.sections[id]}</span>
-                </button>
-              );
-            })}
-          </nav>
-          <div className="cp-prefs__foot">
-            <SaveNote status={status} />
-            <span className="cp-prefs__version">Open Space {__APP_VERSION__}</span>
-          </div>
-        </aside>
-        <div className="cp-prefs__main">
-          <header className="cp-prefs__head">
-            {matches ? (
-              <div><h3>{words.search}</h3></div>
-            ) : (
-              <>
-                <span className="cp-prefs__head-icon"><SectionIcon /></span>
-                <div><h3>{words.sections[section]}</h3><p>{words.intros[section]}</p></div>
-              </>
-            )}
-            <button type="button" className="cp-icon-button cp-prefs__close cp-own-close" aria-label={t.settings.close} title={t.settings.close} onClick={close}><CloseIcon /></button>
+    <div className="cp-settings" data-step={searching ? 'search' : step} role="region" aria-label={t.settings.dialog.title}>
+      <aside className="cp-settings__side">
+        <div className="cp-settings__phone-bar">
+          <button type="button" className="cp-icon-button" aria-label={words.close} title={words.close} onClick={close}><CloseIcon /></button>
+          <h2>{t.settings.dialog.title}</h2>
+        </div>
+        <label className="cp-settings__search">
+          <SearchIcon />
+          <span className="cp-sr-only">{words.search}</span>
+          <input id="settings-search" ref={search} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={words.search} spellCheck={false} />
+          {!query && <kbd className="cp-kbd">{IS_MAC ? '⌘F' : 'Ctrl+F'}</kbd>}
+        </label>
+        <nav className="cp-settings__nav" aria-label={words.menu}>
+          {NAV.map(([group, ids]) => {
+            const shown = ids.filter((id) => sections.includes(id));
+            if (!shown.length) return null;
+            return (
+              <div key={group ?? 'top'} className="cp-settings__nav-group">
+                {group && <h3 className="cp-settings__nav-title">{words.navGroups[group]}</h3>}
+                {shown.map((id) => {
+                  const Icon = SECTION_ICONS[id];
+                  const count = counts[id];
+                  return (
+                    <button key={id} type="button" aria-current={!searching && id === section ? 'page' : undefined} onClick={() => navigate(id)}>
+                      <Icon /><span>{words.sections[id]}</span>
+                      {count ? <span className="cp-settings__count">{count}</span> : null}
+                      {id === 'about' && news && <span className="cp-settings__dot" aria-hidden="true" />}
+                      <ChevronRightIcon />
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </nav>
+        <div className="cp-settings__foot">
+          <SaveNote status={status} />
+        </div>
+      </aside>
+      <div className="cp-settings__main" ref={content}>
+        <div className="cp-settings__phone-bar" data-section>
+          <button type="button" className="cp-icon-button" aria-label={words.back} title={words.back} onClick={() => { setQuery(''); setStep('menu'); }}><ChevronLeftIcon /></button>
+          <h2>{searching ? words.search : words.sections[section]}</h2>
+          {!searching && section === 'accounts' && !limited && <button type="button" className="cp-icon-button cp-settings__add" aria-label={t.common.accounts.add} title={t.common.accounts.add} onClick={() => setAdding(true)}><PlusIcon /></button>}
+        </div>
+        <div className="cp-settings__page">
+          <header className="cp-settings__head">
+            <div>
+              <h2>{searching ? words.search : words.sections[section]}</h2>
+              {!searching && <p>{words.intros[section]}</p>}
+            </div>
+            {!searching && head(section)}
           </header>
-          <div className="cp-prefs__content" ref={content} data-section={matches ? 'search' : section}>
-            {!matches && <>{section !== 'about' && <AppUpdateBanner />}<UpdateBanner /></>}
+          <div className="cp-prefs__content" data-section={searching ? 'search' : section}>
+            {!searching && <>{section !== 'about' && <AppUpdateBanner />}<UpdateBanner /></>}
             {matches ? (
               matches.length ? sections.filter((id) => matches.some((entry) => entry.section === id)).map((id) => {
                 const found = matches.filter((entry) => entry.section === id);
@@ -722,17 +800,18 @@ function SettingsEditor() {
                     {whole ? (
                       <div className="cp-prefs__card">
                         <Row id={id} icon={(() => { const Icon = SECTION_ICONS[id]; return <Icon />; })()} title={words.sections[id]} hint={words.intros[id]}>
-                          <button type="button" className="cp-button" onClick={() => goTo(id)}>{words.open}</button>
+                          <button type="button" className="cp-button" onClick={() => navigate(id)}>{words.open}</button>
                         </Row>
                       </div>
                     ) : <div className="cp-prefs__card">{found.map((entry) => row(entry.row as SettingRow))}</div>}
                   </section>
                 );
-              }) : <p className="cp-prefs__empty">{words.noMatch(query.trim())}</p>
+              }) : <EmptyState icon={<SearchIcon />} title={words.noMatch(query.trim())} text={t.common.empty.settings} />
             ) : body(section)}
           </div>
         </div>
       </div>
-    </Modal>
+      {adding && <AccountDialog onClose={() => setAdding(false)} />}
+    </div>
   );
 }

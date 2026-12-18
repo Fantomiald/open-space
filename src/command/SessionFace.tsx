@@ -18,8 +18,8 @@ function lookByName(crew: readonly CrewMember[], name: string, stranger: string)
   return member ? member.look ?? DEFAULT_LOOK : lookOfStranger(stranger);
 }
 
-export function lookOfSession(session: Pick<SessionInfo, 'id' | 'name' | 'team'>, crew: readonly CrewMember[], agents: readonly LibraryAgent[]): Look {
-  const look = agentLook(agents, session.team?.agent);
+export function lookOfSession(session: Pick<SessionInfo, 'id' | 'name' | 'team' | 'agent'>, crew: readonly CrewMember[], agents: readonly LibraryAgent[]): Look {
+  const look = agentLook(agents, session.agent ?? session.team?.agent);
   if (look) return variedLook(look, session.team?.copy);
   return session.team ? strangerMonster(strangerKey(session)) : lookByName(crew, session.name, strangerKey(session));
 }

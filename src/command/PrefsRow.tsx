@@ -8,7 +8,7 @@ export function Row({ id, icon, title, hint, config, extra, wide, flash, childre
     <div className="cp-prefs__row" id={`setting-${id}`} data-wide={wide} data-flash={flash}>
       <span className="cp-prefs__row-icon">{icon}</span>
       <div className="cp-prefs__row-text">
-        <span className="cp-prefs__row-title" id={`setting-${id}-title`} title={config && `/config: ${config}`}>{title}</span>
+        <span className="cp-prefs__row-title" id={`setting-${id}-title`} title={config && `/config: ${config}`}>{title}{config && <code className="cp-prefs__config">/config</code>}</span>
         {hint && <span className="cp-prefs__row-hint">{hint}</span>}
         {extra}
       </div>
@@ -17,12 +17,21 @@ export function Row({ id, icon, title, hint, config, extra, wide, flash, childre
   );
 }
 
-export function EmptyCard({ icon, text, children }: { icon: ReactNode; text: string; children?: ReactNode }) {
+export function EmptyState({ icon, title, text, children }: { icon: ReactNode; title: string; text?: string; children?: ReactNode }) {
+  return (
+    <div className="cp-empty">
+      <span className="cp-empty__icon">{icon}</span>
+      <strong className="cp-empty__title">{title}</strong>
+      {text && <p>{text}</p>}
+      {children}
+    </div>
+  );
+}
+
+export function EmptyCard({ icon, title, text, children }: { icon: ReactNode; title: string; text: string; children?: ReactNode }) {
   return (
     <div className="cp-prefs__card cp-prefs__empty-card">
-      <span className="cp-prefs__empty-icon">{icon}</span>
-      <p>{text}</p>
-      {children}
+      <EmptyState icon={icon} title={title} text={text}>{children}</EmptyState>
     </div>
   );
 }

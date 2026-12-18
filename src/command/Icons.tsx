@@ -4,9 +4,9 @@ import type { ReactNode } from 'react';
 import type { ApiProvider } from '../../shared/api-accounts.ts';
 import type { ModIcon } from '../../shared/mods.ts';
 import {
-  AppWindow, Crown, Hand, Archive, ShieldCheck, Cpu, Eraser, FileDiff, GitBranch, GitMerge, GitPullRequest, GitPullRequestDraft, GitPullRequestClosed, EyeOff, ArrowLeft, Check, ArrowRight, Bell, BellOff, CalendarHeart, ChevronDown, ChevronUp, ChevronsUpDown, CircleAlert, Command, Download, Ellipsis, ExternalLink, File, Link, FileText, Image, Info, LayoutGrid, Maximize2, Minimize2, ListMusic, MessagesSquare, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Paperclip, Pause, CirclePause, Pencil, Palette, Play, Plus, Power, CircleDollarSign, Keyboard, NotebookPen, MessageSquareText, ChartColumn,
-  Clock, Minus, Folder, FolderOpen, FolderPlus, FilePlus, Save, FileCode, FileBraces, FileImage, FileCog, FileLock, FileArchive, FilePlay, FileMusic, FileSpreadsheet, Copy, Languages, PartyPopper, Activity, Webhook, TrendingUp, CalendarDays, Bot, CornerDownLeft, ArrowUpDown, ScrollText, Coffee, Gauge, Timer, Hourglass, Sparkles, ChevronLeft, ChevronRight, RotateCw, CopyPlus, Brain, Shrink, ListChecks, Workflow, Inbox, Search, Settings, Shuffle, SkipBack, SlidersHorizontal, SkipForward, Smartphone, Sofa, Square, SquareTerminal, Star, Type, Tag, Trash2, UserCheck, Users, Volume2, PawPrint, RotateCcw, VolumeX, X, Zap, Globe, KeyRound, PictureInPicture2, Pin, PinOff, SquareArrowOutUpRight, SquareArrowDownLeft,CodeXml, Eye, FolderSearch, type LucideIcon, List, Puzzle, Coins, ChartLine, Heart,
-  Focus, Columns2, CircleHelp, CircleX, Wrench, Plug, ListFilter, MousePointer2, LayoutDashboard, GripVertical, FastForward, Unplug, ServerOff, FileX, BookX, LightbulbOff, Lock, LockOpen, Undo2, Redo2, Logs, LoaderCircle, CircleCheck, CircleOff, Cloud,
+  AppWindow, Crown, Hand, Archive, ShieldCheck, Cpu, Eraser, FileDiff, GitBranch, GitMerge, GitPullRequest, GitPullRequestDraft, GitPullRequestClosed, EyeOff, ArrowLeft, Check, ArrowRight, Bell, BellOff, CalendarHeart, ChevronDown, ChevronUp, ChevronsUpDown, CircleAlert, CircleStop, Command, Download, Ellipsis, ExternalLink, File, Link, FileText, Image, Info, LayoutGrid, Maximize2, Minimize2, ListMusic, MessagesSquare, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Paperclip, Pause, CirclePause, Pencil, Palette, Play, Plus, Power, CircleDollarSign, Keyboard, NotebookPen, MessageSquareText, ChartColumn,
+  Clock, Calendar1, Repeat, Minus, Folder, FolderOpen, FolderPlus, FilePlus, Save, FileCode, FileBraces, FileImage, FileCog, FileLock, FileArchive, FilePlay, FileMusic, FileSpreadsheet, Copy, Languages, PartyPopper, Activity, Webhook, TrendingUp, CalendarDays, Bot, CornerDownLeft, ArrowUpDown, ScrollText, Coffee, Gauge, Timer, Hourglass, Sparkles, ChevronLeft, ChevronRight, RotateCw, CopyPlus, Brain, Shrink, ListChecks, Workflow, Inbox, Search, Settings, Shuffle, SkipBack, SlidersHorizontal, SkipForward, Smartphone, Sofa, SquareTerminal, Star, Type, Tag, Trash2, User, UserCheck, Users, Volume2, PawPrint, RotateCcw, VolumeX, X, Zap, Globe, KeyRound, PictureInPicture2, Pin, PinOff, SquareArrowOutUpRight, SquareArrowDownLeft,CodeXml, Eye, FolderSearch, type LucideIcon, List, Puzzle, Coins, ChartLine, Heart,
+  Focus, Columns2, CircleHelp, CircleX, Wrench, Plug, ListFilter, MousePointer2, LayoutDashboard, GripVertical, FastForward, Unplug, ServerOff, FileX, BookX, LightbulbOff, Lock, LockOpen, Undo2, Redo2, Logs, LoaderCircle, CircleCheck, CircleOff, Cloud, PanelRight, Trophy, MessageCircle, SquareSlash,
 } from 'lucide-react';
 
 const icon = (Shape: LucideIcon) => () => <Shape className="cp-icon" size={16} strokeWidth={1.75} aria-hidden="true" />;
@@ -16,6 +16,7 @@ export const ModsIcon = icon(Puzzle);
 export const MOD_ICONS: Record<ModIcon, () => ReactNode> = {
   puzzle: icon(Puzzle), chart: icon(ChartLine), bars: icon(ChartColumn), coins: icon(Coins), timer: icon(Timer), list: icon(List), bell: icon(Bell),
   calendar: icon(CalendarDays), star: icon(Star), heart: icon(Heart), bolt: icon(Zap), globe: icon(Globe), note: icon(NotebookPen), terminal: icon(SquareTerminal),
+  trophy: icon(Trophy), shield: icon(ShieldCheck), message: icon(MessageCircle), hourglass: icon(Hourglass),
 };
 
 export const PlusIcon = icon(Plus);
@@ -36,6 +37,7 @@ export const PixelArtIcon = () => (
   </svg>
 );
 export const ColumnsIcon = icon(Columns2);
+export const PanelRightIcon = icon(PanelRight);
 export const FailedIcon = icon(CircleX);
 export const QuestionIcon = icon(CircleHelp);
 export const ToolIcon = icon(Wrench);
@@ -50,6 +52,7 @@ export const FreeWindowsIcon = icon(AppWindow);
 /** The floating windows docked back in the grid. */
 export const TidyIcon = icon(LayoutGrid);
 export const CrewIcon = icon(Users);
+export const PersonIcon = icon(User);
 export const PipelineIcon = icon(Workflow);
 export const LockOpenIcon = icon(LockOpen);
 export const PetIcon = icon(PawPrint);
@@ -59,6 +62,7 @@ export const TurnLeftIcon = icon(RotateCcw);
 export const ResetIcon = icon(RotateCcw);
 export const TurnRightIcon = icon(RotateCw);
 export const CommandIcon = icon(Command);
+export const SlashCommandIcon = icon(SquareSlash);
 export const BellIcon = ({ muted }: { muted: boolean }) => (muted ? <BellOffIcon /> : <BellOnIcon />);
 const BellOnIcon = icon(Bell);
 const BellOffIcon = icon(BellOff);
@@ -121,7 +125,7 @@ export const GateIcon = icon(CirclePause);
 export const HandIcon = icon(Hand);
 export const LeadIcon = icon(Crown);
 export const PlayIcon = icon(Play);
-export const StopIcon = icon(Square);
+export const StopIcon = icon(CircleStop);
 export const NextIcon = icon(SkipForward);
 export const PreviousIcon = icon(SkipBack);
 export const LibraryIcon = icon(ListMusic);
@@ -174,6 +178,8 @@ export const FestivalIcon = icon(PartyPopper);
 export const ActivityIcon = icon(Activity);
 export const TrendIcon = icon(TrendingUp);
 export const WeekIcon = icon(CalendarDays);
+export const MonthIcon = icon(Calendar1);
+export const RepeatIcon = icon(Repeat);
 export const AgentIcon = icon(Bot);
 /** an automaton: a headless agent of the user's orchestrator, watched read-only (shared/automata.ts) */
 export const AutomatonIcon = icon(Cpu);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { ModInfo } from '../../shared/mods.ts';
 import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
@@ -132,7 +132,7 @@ export function ModWindow({ mod, depth, spot, detached = false }: { mod: ModInfo
   // building: the page is the starter, nothing to show yet
   const building = mod.draft;
   const button = (label: string, title: string, onClick: () => void, icon: ReactNode, busy = false) => (
-    <button type="button" className="cp-icon-button" data-variant="outlined" aria-label={label} title={title} aria-busy={busy || undefined} onClick={onClick}>{icon}</button>
+    <button type="button" className="cp-icon-button" aria-label={label} title={title} aria-busy={busy || undefined} onClick={onClick}>{icon}</button>
   );
   // the same title bar as a session's window: its own actions, then out of Open Space, then close
   return (
@@ -172,7 +172,7 @@ export function ModWindow({ mod, depth, spot, detached = false }: { mod: ModInfo
 }
 
 /** An item of a menu (ActionMenu): `danger` in red, for what cannot be undone. */
-export interface MenuItem { label: string; title: string; icon: ReactNode; run: () => void; danger?: boolean }
+export interface MenuItem { label: string; title: string; icon: ReactNode; run: () => void; danger?: boolean; apart?: boolean }
 
 /**
  * A menu under a round button: a mod's actions out of sight, as a session's window keeps its own (its settings,
@@ -188,12 +188,17 @@ export function ActionMenu({ items, trigger }: { items: readonly MenuItem[]; tri
   const label = trigger?.label ?? t.session.detail.more;
   return (
     <div className="cp-detail__more" ref={box}>
-      <button type="button" className={trigger?.text ? 'cp-button' : 'cp-icon-button'} data-variant="outlined" aria-expanded={open} aria-haspopup="menu" aria-label={label} title={label} onClick={() => setOpen(!open)}>
+      <button type="button" className={trigger?.text ? 'cp-button' : 'cp-icon-button'} aria-expanded={open} aria-haspopup="menu" aria-label={label} title={label} onClick={() => setOpen(!open)}>
         {trigger?.icon ?? <MoreIcon />}{trigger?.text && <span className="cp-action-text">{trigger.text}</span>}
       </button>
       {open && (
         <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={label}>
-          {items.map((item) => <button key={item.label} type="button" role="menuitem" title={item.title} data-variant={item.danger ? 'danger' : undefined} onClick={() => { close(); item.run(); }}>{item.icon}{item.label}</button>)}
+          {items.map((item, index) => (
+            <Fragment key={item.label}>
+              {index > 0 && (item.apart || item.danger) && <hr className="cp-detail__separator" />}
+              <button type="button" role="menuitem" title={item.title} data-variant={item.danger ? 'danger' : undefined} onClick={() => { close(); item.run(); }}>{item.icon}{item.label}</button>
+            </Fragment>
+          ))}
         </div>
       )}
     </div>

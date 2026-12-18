@@ -66,7 +66,6 @@ export const usage = {
     heatmap: 'Activité heure par heure',
     heatmapLabel: 'Minutes d’activité par jour et par heure',
     models: 'Modèles de la semaine',
-    quiet: 'Semaine calme : aucune activité.',
     hours: (from: number, to: number) => `${from} h - ${to} h`,
   },
 };

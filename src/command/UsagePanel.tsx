@@ -9,8 +9,9 @@ import {
 } from '../state/usage.ts';
 import { BarChart, type Column } from './BarChart.tsx';
 import {
-  ActivityIcon, CacheIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, CostIcon, FolderIcon, PeakIcon, RefreshIcon, TrendIcon, WeekIcon,
+  ActivityIcon, CacheIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, CostIcon, FolderIcon, PeakIcon, RefreshIcon, TrendIcon, WeekIcon, GaugeIcon,
 } from './Icons.tsx';
+import { EmptyState } from './PrefsRow.tsx';
 
 const DAYS_SHOWN = 7;
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
@@ -64,9 +65,9 @@ export function UsagePanel() {
   );
 }
 
-function Tile({ icon, label, value, hint, tone }: { icon: ReactNode; label: string; value: string; hint?: string; tone?: string }) {
+function Tile({ icon, label, value, hint }: { icon: ReactNode; label: string; value: string; hint?: string }) {
   return (
-    <div className="cp-usage__tile" data-tone={tone}>
+    <div className="cp-usage__tile">
       <span className="cp-usage__tile-label">{icon}{label}</span>
       <span className="cp-usage__tile-value">{value}</span>
       {hint && <span className="cp-usage__tile-hint">{hint}</span>}
@@ -173,10 +174,10 @@ function Overview({ report }: { report: CostReport }) {
   return (
     <>
       <div className="cp-usage__tiles" data-count={cacheTimer && rebuilds.count ? 4 : undefined}>
-        <Tile icon={<CostIcon />} tone="0" label={words.tiles.today} value={formatDollars(spentOn(report, [today]).cost)} hint={words.turns(spentOn(report, [today]).turns)} />
-        <Tile icon={<TrendIcon />} tone="1" label={words.tiles.week} value={formatDollars(spentOn(report, daysUntil(today, 7)).cost)} hint={words.tokensShort(formatTokens(totalTokens(spentOn(report, daysUntil(today, 7)).tokens)))} />
-        <Tile icon={<WeekIcon />} tone="2" label={words.tiles.month} value={formatDollars(spentOn(report, daysUntil(today, 30)).cost)} hint={words.tokensShort(formatTokens(totalTokens(spentOn(report, daysUntil(today, 30)).tokens)))} />
-        {cacheTimer && rebuilds.count > 0 && <Tile icon={<CacheIcon />} tone="3" label={words.rebuilds.label} value={formatDollars(rebuilds.usd)} hint={words.chart.over(words.rebuilds.count(rebuilds.count), 30)} />}
+        <Tile icon={<CostIcon />} label={words.tiles.today} value={formatDollars(spentOn(report, [today]).cost)} hint={words.turns(spentOn(report, [today]).turns)} />
+        <Tile icon={<TrendIcon />} label={words.tiles.week} value={formatDollars(spentOn(report, daysUntil(today, 7)).cost)} hint={words.tokensShort(formatTokens(totalTokens(spentOn(report, daysUntil(today, 7)).tokens)))} />
+        <Tile icon={<WeekIcon />} label={words.tiles.month} value={formatDollars(spentOn(report, daysUntil(today, 30)).cost)} hint={words.tokensShort(formatTokens(totalTokens(spentOn(report, daysUntil(today, 30)).tokens)))} />
+        {cacheTimer && rebuilds.count > 0 && <Tile icon={<CacheIcon />} label={words.rebuilds.label} value={formatDollars(rebuilds.usd)} hint={words.chart.over(words.rebuilds.count(rebuilds.count), 30)} />}
       </div>
 
       <section className="cp-usage__card" aria-label={chartTitle}>
@@ -312,14 +313,14 @@ function WeekRewind({ report }: { report: CostReport }) {
         <button type="button" className="cp-icon-button" aria-label={words.next} title={words.next} disabled={monday >= thisWeek} onClick={() => step(1)}><ChevronRightIcon /></button>
       </div>
       <div className="cp-usage__tiles" data-count="6">
-        <Tile icon={<ClockIcon />} tone="0" label={words.agentTime} value={formatMinutes(rewind.minutes)} hint={words.agentTimeHint} />
-        <Tile icon={<ActivityIcon />} tone="3" label={words.sessions} value={String(rewind.sessions)} hint={words.sessionsHint} />
-        <Tile icon={<CostIcon />} tone="1" label={words.cost} value={formatDollars(rewind.cost)} hint={words.costHint} />
-        <Tile icon={<PeakIcon />} tone="2" label={words.peak} value={rewind.peak ? words.hours(rewind.peak.from, rewind.peak.from + 3) : words.none} hint={rewind.peak ? words.peakHint(formatMinutes(rewind.peak.minutes)) : undefined} />
-        <Tile icon={<FolderIcon />} tone="0" label={words.topProject} value={rewind.topProject ? folderName(rewind.topProject.project) || t.usage.noProject : words.none} hint={rewind.topProject ? words.topProjectHint(rewind.topProject.sessions) : undefined} />
-        <Tile icon={<WeekIcon />} tone="3" label={words.busiestDay} value={rewind.busiestDay ? weekdayOf(rewind.busiestDay.day, 'long') : words.none} hint={rewind.busiestDay ? words.busiestDayHint(formatMinutes(rewind.busiestDay.minutes)) : undefined} />
+        <Tile icon={<ClockIcon />} label={words.agentTime} value={formatMinutes(rewind.minutes)} hint={words.agentTimeHint} />
+        <Tile icon={<ActivityIcon />} label={words.sessions} value={String(rewind.sessions)} hint={words.sessionsHint} />
+        <Tile icon={<CostIcon />} label={words.cost} value={formatDollars(rewind.cost)} hint={words.costHint} />
+        <Tile icon={<PeakIcon />} label={words.peak} value={rewind.peak ? words.hours(rewind.peak.from, rewind.peak.from + 3) : words.none} hint={rewind.peak ? words.peakHint(formatMinutes(rewind.peak.minutes)) : undefined} />
+        <Tile icon={<FolderIcon />} label={words.topProject} value={rewind.topProject ? folderName(rewind.topProject.project) || t.usage.noProject : words.none} hint={rewind.topProject ? words.topProjectHint(rewind.topProject.sessions) : undefined} />
+        <Tile icon={<WeekIcon />} label={words.busiestDay} value={rewind.busiestDay ? weekdayOf(rewind.busiestDay.day, 'long') : words.none} hint={rewind.busiestDay ? words.busiestDayHint(formatMinutes(rewind.busiestDay.minutes)) : undefined} />
       </div>
-      {rewind.minutes === 0 && rewind.cost === 0 ? <p className="cp-usage__empty">{words.quiet}</p> : (
+      {rewind.minutes === 0 && rewind.cost === 0 ? <EmptyState icon={<GaugeIcon />} title={t.common.empty.quietWeek.title} text={t.common.empty.quietWeek.text} /> : (
         <>
           <div className="cp-usage__split">
             <section className="cp-usage__card" aria-label={words.sessionsByDay}>

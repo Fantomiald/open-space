@@ -65,7 +65,6 @@ export const usage: Dictionary['usage'] = {
     heatmap: 'Activity hour by hour',
     heatmapLabel: 'Minutes of activity by day and hour',
     models: 'Models this week',
-    quiet: 'A quiet week: no activity.',
     hours: (from: number, to: number) => `${from}-${to}h`,
   },
 };

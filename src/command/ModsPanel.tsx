@@ -6,7 +6,7 @@ import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { modsNews } from '../room/metrics.ts';
 import { useSessions } from '../state/sessions.ts';
-import { AlertIcon, BackIcon, KeyIcon, MOD_ICONS, ModsIcon, PencilIcon, PlayIcon, RefreshIcon, RemoveIcon, SendIcon, SettingsIcon } from './Icons.tsx';
+import { AlertIcon, BackIcon, CloseIcon, KeyIcon, MOD_ICONS, ModsIcon, RemoveIcon, SendIcon, SettingsIcon, SparklesIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { SecretRows } from './SecretPrompt.tsx';
 import { useCan } from './useCan.ts';
@@ -35,11 +35,13 @@ export function ModsDialog() {
   const open = useSessions((s) => s.modsOpen);
   const settingsOf = useSessions((s) => (s.modSettings ? s.mods?.find((mod) => mod.id === s.modSettings) : undefined));
   const openModsPanel = useSessions((s) => s.openModsPanel);
-  if (!open) return null;
+  const openModSettings = useSessions((s) => s.openModSettings);
+  const dashboards = useSessions((s) => s.view === 'dashboards');
+  if (!open || (dashboards && settingsOf)) return null;
   // one dialog for both, so going to a mod's settings and back slides inside it rather than closing and opening again
   return (
     <Modal title={settingsOf ? t.mods.settingsView.title(settingsOf.name) : t.mods.heading} onClose={() => openModsPanel(false)} wide look={settingsOf ? 'sheet' : undefined}>
-      {settingsOf ? <ModSettingsView key={settingsOf.id} mod={settingsOf} /> : <ModsContent />}
+      {settingsOf ? <ModSettingsView key={settingsOf.id} mod={settingsOf} onClose={() => openModSettings(null)} /> : <ModsContent />}
     </Modal>
   );
 }
@@ -117,13 +119,8 @@ function ModCard({ mod }: { mod: ModInfo }) {
 
 const withValue = (rows: readonly SecretEntry[]) => rows.map((row) => ({ name: row.name.trim(), value: row.value })).filter((row) => row.name);
 
-/**
- * A mod's settings, in place of the list: its name, description and icon, how often its window refreshes it and what
- * its refresh button does (load the page again, or run a trigger then load it), and the
- * variables its page reads (the ones it asks for in its mod.json first). Saved at once, then back to the list.
- */
-function ModSettingsView({ mod }: { mod: ModInfo }) {
-  const { openModSettings, configureMod, editMod } = useSessions.getState();
+export function ModSettingsView({ mod, onClose, drawer = false }: { mod: ModInfo; onClose: () => void; drawer?: boolean }) {
+  const { configureMod, editMod } = useSessions.getState();
   const first = useRef<HTMLInputElement>(null);
   useEffect(() => { if (!isPhone()) first.current?.focus(); }, []);
   const words = t.mods.settingsView;
@@ -134,6 +131,7 @@ function ModSettingsView({ mod }: { mod: ModInfo }) {
   const triggers = useSessions((s) => s.triggers.triggers);
   // one gone since it was chosen: the button only reloads
   const [refreshTrigger, setRefreshTrigger] = useState(triggers.some((each) => each.id === mod.refreshTrigger) ? mod.refreshTrigger : null);
+  const runnable = triggers.find((each) => each.id === refreshTrigger) ?? triggers.find((each) => each.id === mod.trigger) ?? triggers[0];
   const asked = mod.env.map((need) => need.name);
   const elsewhere = useSessions((s) => s.keys.unreachable?.mods[mod.id]);
   const [rows, setRows] = useState<SecretEntry[]>(() => {
@@ -145,90 +143,79 @@ function ModSettingsView({ mod }: { mod: ModInfo }) {
   const names = entries.map((row) => row.name);
   const rowsValid = entries.every((row) => isSecretName(row.name)) && new Set(names).size === names.length;
   const valid = name.trim() !== '' && rowsValid;
-  const back = () => openModSettings(null);
   const save = (event: FormEvent) => {
     event.preventDefault();
     if (!valid) return;
     // a variable asked for but left empty, never given: nothing to keep
     const env = entries.filter((row) => row.value || mod.envSet.includes(row.name));
     configureMod(mod.id, { name: name.trim(), description: description.trim(), icon, refresh, refreshTrigger, env });
-    back();
+    onClose();
   };
   const Icon = MOD_ICONS[icon];
   return (
-    <form className="cp-mod-settings" onSubmit={save}>
-      <header className="cp-mod-settings__head">
-        <button type="button" className="cp-icon-button" aria-label={words.back} title={words.back} onClick={back}><BackIcon /></button>
-        <span className="cp-mods__icon" aria-hidden="true"><Icon /></span>
-        <div className="cp-mod-settings__titles">
-          <h3>{name.trim() || mod.name}</h3>
-          <p>{words.subtitle}</p>
-        </div>
+    <form className="cp-mod-form" data-drawer={drawer || undefined} onSubmit={save} aria-label={words.title(mod.name)}>
+      <header className="cp-mod-form__head">
+        {!drawer && <button type="button" className="cp-icon-button" aria-label={words.back} title={words.back} onClick={onClose}><BackIcon /></button>}
+        <span className="cp-mod-form__badge" aria-hidden="true"><Icon /></span>
+        <h3>{words.title(name.trim() || mod.name)}</h3>
+        {drawer && <button type="button" className="cp-icon-button" aria-label={words.close} title={words.close} onClick={onClose}><CloseIcon /></button>}
       </header>
 
-      <div className="cp-mod-settings__content">
-      <section className="cp-prefs__group" aria-labelledby="cp-mod-settings-window">
-        <h4 className="cp-prefs__group-title" id="cp-mod-settings-window">{words.window}</h4>
-        <div className="cp-prefs__card">
-          <label className="cp-mod-settings__field">
-            <span>{words.name}</span>
-            <input value={name} maxLength={MAX_MOD_NAME} required onChange={(event) => setName(event.target.value)} autoComplete="off" ref={first} />
-          </label>
-          <label className="cp-mod-settings__field">
-            <span>{words.description}</span>
-            <input value={description} maxLength={MAX_MOD_DESCRIPTION} placeholder={words.descriptionPlaceholder} onChange={(event) => setDescription(event.target.value)} autoComplete="off" />
-          </label>
-          <div className="cp-mod-settings__field" role="radiogroup" aria-label={words.icon}>
-            <span aria-hidden="true">{words.icon}</span>
-            <div className="cp-mod-settings__icons">
-              {ICON_NAMES.map((each) => {
-                const Each = MOD_ICONS[each];
-                return <button key={each} type="button" role="radio" className="cp-mod-settings__icon" aria-checked={each === icon} aria-label={each} title={each} onClick={() => setIcon(each)}><Each /></button>;
-              })}
-            </div>
+      <div className="cp-mod-form__content">
+        <label className="cp-mod-form__field">
+          <span>{words.name}</span>
+          <input value={name} maxLength={MAX_MOD_NAME} required onChange={(event) => setName(event.target.value)} autoComplete="off" ref={first} />
+        </label>
+        <label className="cp-mod-form__field">
+          <span>{words.description}</span>
+          <input value={description} maxLength={MAX_MOD_DESCRIPTION} placeholder={words.descriptionPlaceholder} onChange={(event) => setDescription(event.target.value)} autoComplete="off" />
+        </label>
+        <div className="cp-mod-form__field" role="radiogroup" aria-label={words.icon}>
+          <span aria-hidden="true">{words.icon}</span>
+          <div className="cp-mod-form__icons">
+            {ICON_NAMES.map((each) => {
+              const Each = MOD_ICONS[each];
+              return <button key={each} type="button" role="radio" className="cp-mod-form__icon" aria-checked={each === icon} aria-label={each} title={each} onClick={() => setIcon(each)}><Each /></button>;
+            })}
           </div>
         </div>
-      </section>
-
-      <section className="cp-prefs__group" aria-labelledby="cp-mod-settings-refresh">
-        <h4 className="cp-prefs__group-title" id="cp-mod-settings-refresh">{words.refresh}</h4>
-        <div className="cp-prefs__card">
-          <div className="cp-mod-settings__field">
-            <span className="cp-mod-settings__label"><RefreshIcon />{words.refreshLabel}</span>
-            <div className="cp-segmented cp-mod-settings__paces" role="radiogroup" aria-label={words.refreshLabel}>
-              {MOD_REFRESH.map((seconds) => (
-                <button key={seconds} type="button" role="radio" aria-checked={seconds === refresh} onClick={() => setRefresh(seconds)}>{words.pace(seconds)}</button>
-              ))}
-            </div>
-            <small>{refresh ? words.refreshHint(refresh) : words.refreshNever}</small>
+        <div className="cp-mod-form__field" role="radiogroup" aria-label={words.refreshLabel}>
+          <span aria-hidden="true">{words.refreshLabel}</span>
+          <div className="cp-mod-form__choices" data-many>
+            {MOD_REFRESH.map((seconds) => (
+              <button key={seconds} type="button" role="radio" className="cp-mod-form__choice" aria-checked={seconds === refresh} onClick={() => setRefresh(seconds)}>{words.pace(seconds)}</button>
+            ))}
           </div>
-          <label className="cp-mod-settings__field">
-            <span className="cp-mod-settings__label"><PlayIcon />{words.button}</span>
-            <select value={refreshTrigger ?? ''} onChange={(event) => setRefreshTrigger(event.target.value || null)}>
-              <option value="">{words.buttonReload}</option>
-              {triggers.map((each) => <option key={each.id} value={each.id}>{words.buttonRun(each.name)}</option>)}
+          <small>{refresh ? words.refreshHint(refresh) : words.refreshNever}</small>
+        </div>
+        <div className="cp-mod-form__field" role="radiogroup" aria-label={words.button}>
+          <span aria-hidden="true">{words.button}</span>
+          <div className="cp-mod-form__choices">
+            <button type="button" role="radio" className="cp-mod-form__choice" aria-checked={!refreshTrigger} onClick={() => setRefreshTrigger(null)}>{words.buttonReload}</button>
+            <button type="button" role="radio" className="cp-mod-form__choice" aria-checked={!!refreshTrigger} disabled={!runnable} title={runnable ? undefined : words.buttonRunNone} onClick={() => setRefreshTrigger(runnable?.id ?? null)}>
+              {runnable ? words.buttonRun(runnable.name) : words.buttonRunAny}
+            </button>
+          </div>
+          {refreshTrigger && triggers.length > 1 && (
+            <select aria-label={words.buttonPick} value={refreshTrigger} onChange={(event) => setRefreshTrigger(event.target.value)}>
+              {triggers.map((each) => <option key={each.id} value={each.id}>{each.name}</option>)}
             </select>
-            <small>{refreshTrigger ? words.buttonRunHint : words.buttonReloadHint}</small>
-          </label>
+          )}
+          <small>{refreshTrigger ? words.buttonRunHint : words.buttonReloadHint}</small>
         </div>
-      </section>
-
-      <section className="cp-prefs__group" aria-labelledby="cp-mod-settings-env">
-        <h4 className="cp-prefs__group-title" id="cp-mod-settings-env">{words.env}</h4>
-        <div className="cp-prefs__card cp-mod-settings__env">
-          <p className="cp-mod-settings__note"><KeyIcon />{words.envHint}</p>
+        <div className="cp-mod-form__field cp-mod-form__env">
+          <span>{words.env}</span>
+          <p className="cp-mod-form__note"><KeyIcon />{words.envHint}</p>
           {elsewhere?.length ? <p className="cp-keys__warning" role="status"><AlertIcon />{t.settings.keys.modUnreachable(elsewhere)}</p> : null}
-          <SecretRows rows={rows} setRows={setRows} fixed={asked} kept={mod.envSet} hints={hints} addLabel={words.addVariable} />
-          {!rowsValid && <p className="cp-mod-settings__error" role="alert">{words.envInvalid}</p>}
+          <SecretRows rows={rows} setRows={setRows} fixed={asked} kept={mod.envSet} hints={hints} addLabel={words.addVariable} focused={false} />
+          {!rowsValid && <p className="cp-mod-form__error" role="alert">{words.envInvalid}</p>}
         </div>
-      </section>
-
       </div>
 
-      <footer className="cp-mod-settings__foot">
-        <button type="button" className="cp-button" data-variant="quiet" onClick={() => editMod(mod.id)}><PencilIcon />{words.editWithAgent}</button>
-        <span className="cp-mod-settings__actions">
-          <button type="button" className="cp-button" onClick={back}>{words.cancel}</button>
+      <footer className="cp-mod-form__foot">
+        <button type="button" className="cp-button" onClick={() => editMod(mod.id)}><SparklesIcon />{words.editWithAgent}</button>
+        <span className="cp-mod-form__actions">
+          <button type="button" className="cp-button" onClick={onClose}>{words.cancel}</button>
           <button type="submit" className="cp-button" data-variant="primary" disabled={!valid}>{words.save}</button>
         </span>
       </footer>

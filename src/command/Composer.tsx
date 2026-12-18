@@ -13,7 +13,7 @@ import { AttachButton, AttachmentStrip } from './Attachments.tsx';
 import { BackgroundTasks } from './BackgroundTasks.tsx';
 import { CacheBand } from './CacheBand.tsx';
 import { CommandField, useMentionable } from './CommandField.tsx';
-import { AlertIcon, CloseIcon, CommandIcon, FileIcon, ImageIcon, PauseIcon, PencilIcon, PhoneIcon } from './Icons.tsx';
+import { AlertIcon, CloseIcon, FileIcon, ImageIcon, PauseIcon, EnterIcon, PencilIcon, PhoneIcon, SlashCommandIcon } from './Icons.tsx';
 import { PendingStrip } from './PendingStrip.tsx';
 import { useCan } from './useCan.ts';
 import { runOwnCommand } from './ownCommands.ts';
@@ -108,11 +108,11 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
   );
   const tools = (
     <div className="cp-composer__tools">
-      <Tooltip text={words.commands}>
-        <button type="button" className="cp-icon-button" data-variant="outlined" aria-label={words.commands} onClick={() => openPalette(true, '/')}><CommandIcon /></button>
-      </Tooltip>
-      <TuneMenu tuning={session} cwd={session.cwd} onChange={(change) => send({ t: 'tune', sessionId: session.id, ...change })} compact={stacked} account={{ id: session.account ?? MAIN_ACCOUNT, onChange: (account) => send({ t: 'sessionAccount', sessionId: session.id, account }), started: session.resumable }} />
       <AttachButton attachments={attachments} />
+      <Tooltip text={words.commands}>
+        <button type="button" className="cp-icon-button" aria-label={words.commands} onClick={() => openPalette(true, '/')}><SlashCommandIcon /></button>
+      </Tooltip>
+      <TuneMenu tuning={session} cwd={session.cwd} onChange={(change) => send({ t: 'tune', sessionId: session.id, ...change })} compact={stacked} title={t.composer.tune.sheet(session.name)} account={{ id: session.account ?? MAIN_ACCOUNT, onChange: (account) => send({ t: 'sessionAccount', sessionId: session.id, account }), started: session.resumable }} />
       {session.background && <BackgroundTasks sessionId={session.id} tasks={session.background} compact={stacked} />}
     </div>
   );
@@ -164,7 +164,7 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
               disabled={session.state === 'starting'} onClick={() => send({ t: 'interrupt', sessionId: session.id })}
             ><PauseIcon />{!stacked && t.session.detail.interrupt}</button>
           </Tooltip>
-        ) : !stacked && <button type="submit" className="cp-button" data-variant="primary" disabled={!ready}>{sendLabel}</button>}
+        ) : !stacked && <button type="submit" className="cp-button cp-composer__send" data-variant="primary" disabled={!ready}>{sendLabel}<span className="cp-enter-key"><EnterIcon /></span></button>}
       </div>
     </form>
   );
