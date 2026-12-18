@@ -1250,6 +1250,7 @@ export class Session {
     const free = !!this.deps.costless?.();
     if (free) dollars = 0;
     this.spent += dollars;
+    if (this.info.provider && dollars > 0) this.info.agentCostUsd = (this.info.agentCostUsd ?? 0) + dollars;
     this.deps.onSpend?.(dollars);
     if (free || (model && model !== '<synthetic>' && !isClaudeModel(model))) this.otherProvider = true;
     if (this.caps.cost && this.spent >= this.caps.cost) this.stopCapped(st.sessions.capped.cost(this.caps.cost));

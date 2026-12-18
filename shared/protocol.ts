@@ -471,6 +471,8 @@ export interface SessionInfo {
   conversationId?: string;
   /** how full the conversation's context is, in tokens, as of the last answer (`max`: the model's window) */
   context?: { used: number; max: number };
+  /** what it spent on an agent since Open Space started, in dollars as the agent said them (a session on Claude asks Claude Code: /usage) */
+  agentCostUsd?: number;
   /** the prompt cache of its conversation as its agent's last answers left it (shared/cache.ts); absent: no answer yet */
   cache?: SessionCache;
   /** Remote Control is on: the session is also reachable from claude.ai/code and the Claude app, at `url` ('' until known) */

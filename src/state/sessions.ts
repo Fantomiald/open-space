@@ -31,6 +31,7 @@ import { DEFAULT_PET } from '../../shared/pets.ts';
 import { startTrip, type PetTrip } from '../room/pet-trip.ts';
 import type { Look } from '../../shared/look.ts';
 import { DEFAULT_WORKER_PREFERENCES, MAX_SERVER_LOG, WORKER_CLIS } from '../../shared/protocol.ts';
+import { providerCan } from '../../shared/providers.ts';
 import type { AccountInfo, AppUpdate, Aside, BranchRow, LimitQuestion, WorkerCli, WorkerDetails, WorkerSignIn, FolderRepo, LogEntry, ClaudeAccount, ClaudeInfo, ClaudeUpdate, ClientMessage, ForgeStatus, Note, NoteFile, NoteMatch, Preferences, RootSuggestion, Conversation, CrewMember, FolderCode, ImageUpload, ContextUsage, InspectView, LoggedEvent, McpServer, UsageReport, PermissionDecision, SearchHit, Quota, ServerMessage, SessionChanges, SessionInfo, SessionOptions, SlashCommand, ModelChoice } from '../../shared/protocol.ts';
 import type { CostReport } from '../../shared/usage.ts';
 import { chime, errorChime, sampleChime } from '../lib/chime.ts';
@@ -359,6 +360,8 @@ export interface CommandPostState {
   fitOpen: () => void;
   /** shows a view in the open session's panel; one of Claude Code's is asked for at once */
   showPanel: (view: PanelView) => void;
+  /** asks Claude Code one of its views of a session (/mcp, /context, /usage); false, and nothing sent, for a session on an agent (providerCan) */
+  inspect: (sessionId: string, view: InspectView) => boolean;
   openSecrets: (sessionId: string | null, name?: string) => void;
   showBrowserLane: (sessionId: string, lane: number) => void;
   /** the page a session's Pages view shows, by its claude.ai address */
@@ -1043,7 +1046,13 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   showPanel: (view) => {
     const s = get();
     set({ panelView: view });
-    if (s.selectedId && view !== 'thread' && view !== 'changes' && view !== 'browser' && view !== 'files' && view !== 'pages' && view !== 'flow' && view !== 'agents') s.send({ t: 'inspect', sessionId: s.selectedId, view });
+    if (s.selectedId && view !== 'thread' && view !== 'changes' && view !== 'browser' && view !== 'files' && view !== 'pages' && view !== 'flow' && view !== 'agents') s.inspect(s.selectedId, view);
+  },
+
+  inspect: (sessionId, view) => {
+    const s = get();
+    if (!providerCan(s.sessions[sessionId]?.provider, 'views')) return false;
+    return s.send({ t: 'inspect', sessionId, view });
   },
 
   openSecrets: (sessionId, name = '') => set({ secretsOpen: sessionId ? { sessionId, name } : null }),

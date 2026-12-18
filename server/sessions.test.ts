@@ -3502,6 +3502,9 @@ describe('what a session spends', () => {
     assert.equal(find(onAgent.id).provider, 'codex');
     assert.equal(find(onClaude.id).provider, undefined);
     assert.equal(spent.length, 1, 'the agent\'s dollars stay out of every Claude account');
+    agents[0].handlers.onMessage(NOT_CLAUDE);
+    assert.equal(find(onAgent.id).agentCostUsd, 6, 'what the agent said it spent, for its context gauge (Claude Code is never asked)');
+    assert.equal(find(onClaude.id).agentCostUsd, undefined, 'a session on Claude asks Claude Code (/usage)');
     await manager.shutdown();
   });
 
