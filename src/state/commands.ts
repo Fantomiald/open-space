@@ -99,7 +99,7 @@ const OWN_COMMANDS = {
   copy: { argument: 'optional', session: true },
   export: { argument: 'none', session: true },
   diff: { argument: 'none', session: true },
-  cost: { argument: 'none', session: true },
+  cost: { argument: 'none', session: true, needs: 'views' },
   fork: { argument: 'none', session: true, aliases: ['branch'], needs: 'duplicate' },
   'remote-control': { argument: 'none', session: true, aliases: ['rc'], needs: 'remote' },
   stop: { argument: 'none', session: true },
