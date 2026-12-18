@@ -201,7 +201,7 @@ export const isPermissionMode = (value: unknown): value is PermissionMode => PER
 
 /** A sub-agent at work: `id` is the id of the Agent/Task call that started it (the `who` of its events). */
 export interface SubagentInfo { id: string; name: string; type: string; task?: string }
-export { isWorkerCli, PROVIDER_NAMES, WORKER_CLIS, type WorkerCli } from './providers.ts';
+export { isWorkerCli, PROVIDER_NAMES, providerCan, WORKER_CLIS, type ProviderCapability, type WorkerCli } from './providers.ts';
 /**
  * Each agent of shared/providers.ts in the settings: `<cli>Worker`, whether sessions may hand it work or run on it, when its
  * CLI is found; `<cli>Model`, the model it runs on when the session names none ('' for the CLI's own).
