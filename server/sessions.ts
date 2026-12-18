@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { ACCOUNT_ID, DEFAULT_PERMISSION_MODE, EFFORTS, MAIN_ACCOUNT, isPermissionMode, isWorkerCli, PROVIDER_NAMES, quotaPeak, WORKER_CLIS, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type TuneChange } from '../shared/protocol.ts';
+import { ACCOUNT_ID, DEFAULT_PERMISSION_MODE, EFFORTS, MAIN_ACCOUNT, isPermissionMode, isWorkerCli, PROVIDER_NAMES, providerCan, quotaPeak, WORKER_CLIS, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type ProviderCapability, type TuneChange } from '../shared/protocol.ts';
 import { LEAD, MEMBER_ID, TEAM_ID, type TeamTag } from '../shared/teams.ts';
 import { AGENT_ID } from '../shared/agents.ts';
 import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, RUN_ENDS, TRIGGER_ID, type SpawnedPolicy, type TriggerRestrict, type TriggerTag } from '../shared/triggers.ts';
@@ -614,6 +614,7 @@ export class SessionManager {
   /** The session goes on on another account: its process is released, the next message starts on it (--resume). */
   setAccount(id: string, account: string, forced = false): boolean {
     if (account && !this.deps.accounts?.has(account)) return false;
+    if (!providerCan(this.session(id).snapshot().provider, 'account')) return false;
     if (!forced && !this.canMove(id, account)) return false;
     this.session(id).setAccount(account || undefined);
     this.switchBrowsers(id);
@@ -810,7 +811,7 @@ export class SessionManager {
     const due = sessions
       .filter((session) => {
         const info = session.snapshot();
-        return (info.context?.used ?? 0) >= IDLE_COMPACT_MIN_TOKENS && now - info.stateSince >= minutes * 60_000 && !info.compacting;
+        return providerCan(info.provider, 'compact') && (info.context?.used ?? 0) >= IDLE_COMPACT_MIN_TOKENS && now - info.stateSince >= minutes * 60_000 && !info.compacting;
       })
       .sort((a, b) => a.snapshot().stateSince - b.snapshot().stateSince);
     for (const session of due) {
@@ -925,6 +926,7 @@ export class SessionManager {
    * (`follow`) to the one answered is asked with the exchange so far: each side question is a fork that remembers none.
    */
   aside(id: string, question: string, follow = false) {
+    this.requireCan(id, 'aside');
     const info = this.session(id).snapshot();
     if (!this.deps.askAside) throw new Error(st.sessions.claudeMissing);
     const cwd = resolveAllowedDirectory(info.cwd, this.roots());
@@ -1094,6 +1096,13 @@ export class SessionManager {
     if (options.fastMode) info.fastMode = true;
     if (!trusted && options.trust === 'restricted') info.untrusted = true;
     if (options.provider && !info.untrusted && !options.resumeId && !started.trigger && !started.team && this.deps.spawnAcpProcess && (this.deps.agentsReady?.() ?? []).includes(options.provider)) info.provider = options.provider;
+    if (info.provider) {
+      // what only Claude Code has is not kept for an agent (providerCan); the session's own model wins over the setting's
+      info.effort = undefined;
+      info.ultracode = undefined;
+      info.fastMode = undefined;
+      if (options.providerModel) info.providerModels = { [info.provider]: options.providerModel };
+    }
     // the project of its keys (server/vault.ts), read now from the folder the user chose and kept: never read again from
     // files its agent could write (one naming another repository); its worktrees are of the same repository
     info.project = projectOf(cwd);
@@ -1576,6 +1585,7 @@ export class SessionManager {
    */
   async duplicate(id: string, name?: string, recheck = false): Promise<SessionInfo> {
     if (this.stopping) throw new Error(st.sessions.stoppingNoCreate);
+    this.requireCan(id, 'duplicate');
     const source = this.session(id).snapshot();
     if (!source.resumable) throw new Error(st.sessions.nothingToDuplicate);
     const cwd = recheck ? resolveAllowedDirectory(source.cwd, this.roots()) : source.cwd;
@@ -1708,12 +1718,27 @@ export class SessionManager {
   setPullRequests(id: string, links: readonly PullRequestLink[]) { this.sessions.get(id)?.setPullRequests(links); }
   rest(id: string) { return this.session(id).rest(); }
   release(id: string) { this.sessions.get(id)?.release(st.sessions.stopped.idle); }
-  remoteControl(id: string, enabled: boolean) { return this.session(id).setRemote(enabled); }
-  inspect(id: string, view: InspectView) { return this.session(id).inspect(view); }
+  remoteControl(id: string, enabled: boolean) {
+    if (enabled) this.requireCan(id, 'remote');
+    return this.session(id).setRemote(enabled);
+  }
+  inspect(id: string, view: InspectView) {
+    this.requireCan(id, 'views');
+    return this.session(id).inspect(view);
+  }
   shell(id: string, command: string) { return this.session(id).shell(command); }
   stopShell(id: string, shellId: string) { this.session(id).stopShell(shellId); }
   stopTask(id: string, taskId: string) { return this.session(id).stopTask(taskId); }
-  mcpAction(id: string, server: string, action: McpAction) { return this.session(id).mcpAction(server, action); }
+  mcpAction(id: string, server: string, action: McpAction) {
+    this.requireCan(id, 'views');
+    return this.session(id).mcpAction(server, action);
+  }
+
+  /** What only Claude Code does is refused for a session on an agent (providerCan): a toast says so. */
+  private requireCan(id: string, capability: ProviderCapability) {
+    const provider = this.session(id).snapshot().provider;
+    if (!providerCan(provider, capability)) throw new Error(st.sessions.claudeOnly(PROVIDER_NAMES[provider!]));
+  }
 
   /**
    * Removes a session (closed first if it runs) and its log. Claude Code's own transcript is not touched. One on a

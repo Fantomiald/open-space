@@ -664,6 +664,8 @@ export interface SessionOptions {
   agent?: string;
   /** it starts on Codex or Gemini instead of Claude, when that agent is signed in (else on Claude) */
   provider?: WorkerCli;
+  /** the model of that agent for this session ('' or absent: the setting's); `model` stays Claude's */
+  providerModel?: string;
 }
 
 /** A Claude Code conversation found on disk for a folder, that a new session can go on with. updatedAt: ms. */

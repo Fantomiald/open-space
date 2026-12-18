@@ -185,6 +185,7 @@ export const fr = {
     claudeMissing: 'Claude Code n’est pas installé sur cet ordinateur.',
     providerMissing: (provider: string) => `${provider} n’est pas installé sur cet ordinateur.`,
     providerTakes: (provider: string) => `${provider} prend la suite.`,
+    claudeOnly: (provider: string) => `${provider} ne peut pas le faire : seul Claude Code le peut.`,
     providerMode: (mode: string) => `L’agent ne propose pas le mode « ${mode} » : rien n’a été lancé.`,
     notFound: 'Cette session n’existe pas.',
     alreadyOpen: 'Cette conversation est déjà ouverte ici.',

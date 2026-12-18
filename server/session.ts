@@ -14,6 +14,7 @@ import { VIDEO_EXTENSIONS } from './attachments.ts';
 import { chromeNote, placeNote, renameNote, secretsNote, sharedBrowserNote, workersNote, type ProcessFactory, type ProcessHandle } from './claude-process.ts';
 import type { KeysCard } from '../shared/secrets.ts';
 import { agentLaunch } from './conversations.ts';
+import { providerCan } from '../shared/providers.ts';
 import { handoffText, PROVIDER_LABEL, type Provider } from './handoff.ts';
 import { st } from './i18n/index.ts';
 import { asString, type Json } from './json.ts';
@@ -1357,6 +1358,8 @@ export class Session {
    */
   async tune(change: TuneChange) {
     const process = this.process?.alive ? this.process : null;
+    const agent = this.info.provider;
+    if (agent) return this.tuneAgent(agent, change);
     const model = change.model !== undefined && change.model !== this.info.model ? change.model : null;
     const effort = change.effort !== undefined && change.effort !== (this.info.effort ?? '') ? change.effort : null;
     const ultracode = change.ultracode !== undefined && change.ultracode !== !!this.info.ultracode ? change.ultracode : null;
@@ -1380,6 +1383,19 @@ export class Session {
     if (fastMode !== null) await this.applyOrUndo(process, { fastMode }, () => { this.info.fastMode = !fastMode || undefined; });
     // refused when dynamic workflows are off in Claude Code's /config
     if (ultracode !== null) await this.applyOrUndo(process, { ultracode }, () => { this.info.ultracode = !ultracode || undefined; });
+  }
+
+  /** On an agent: its own model (kept for its next launch, `control` serves set_model when the bridge can) and the permission mode; the rest is Claude Code's. */
+  private async tuneAgent(agent: WorkerCli, change: TuneChange) {
+    if (!providerCan(agent, 'effort') && (change.effort !== undefined || change.ultracode !== undefined || change.fastMode !== undefined)) throw new Error(st.sessions.claudeOnly(PROVIDER_LABEL[agent]));
+    const process = this.process?.alive ? this.process : null;
+    const model = change.model !== undefined && change.model !== (this.info.providerModels?.[agent] ?? '') ? change.model : null;
+    const permissionMode = change.permissionMode !== undefined && change.permissionMode !== this.info.permissionMode ? change.permissionMode : null;
+    if (model !== null) this.info.providerModels = { ...this.info.providerModels, [agent]: model };
+    if (permissionMode !== null) this.info.permissionMode = permissionMode;
+    this.publish();
+    if (model !== null) await process?.control({ subtype: 'set_model', model: model || 'default' }).catch(() => {});
+    if (permissionMode !== null) await process?.control({ subtype: 'set_permission_mode', mode: permissionMode }).catch(() => {});
   }
 
   /** Flag settings for the running process: refused, the session stays as it was (`undo`). */

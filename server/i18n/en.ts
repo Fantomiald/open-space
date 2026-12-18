@@ -164,6 +164,7 @@ export const en: ServerDictionary = {
     claudeMissing: 'Claude Code is not installed on this computer.',
     providerMissing: (provider: string) => `${provider} is not installed on this computer.`,
     providerTakes: (provider: string) => `${provider} takes over.`,
+    claudeOnly: (provider: string) => `${provider} cannot do this: only Claude Code can.`,
     providerMode: (mode: string) => `The agent has no “${mode}” mode: nothing was run.`,
     notFound: 'This session doesn’t exist.',
     alreadyOpen: 'This conversation is already open here.',
