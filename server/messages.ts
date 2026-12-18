@@ -34,7 +34,8 @@ const MAX_QUERY = 200;
 /** Pictures per message, and the size of one in base64 (Claude takes 5 MB a picture; the page shrinks them first). */
 export const MAX_IMAGES = 8;
 const MAX_IMAGE_BASE64 = Math.floor(5 * 1024 * 1024 * 4 / 3);
-const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._[\]-]{0,79}$/;
+// "provider/model" and "model:tag" are what some agents list
+const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/[\]-]{0,99}$/;
 
 const boundedString = (value: unknown, max: number): string | null => (typeof value === 'string' && value.length <= max ? value : null);
 const INSPECT_VIEWS: ReadonlySet<InspectView> = new Set(['mcp', 'context', 'usage']);
@@ -102,6 +103,10 @@ function parseOptions(raw: unknown): SessionOptions | null {
   if (options.model !== undefined) {
     if (typeof options.model !== 'string' || (options.model !== '' && !MODEL_PATTERN.test(options.model))) return null;
     result.model = options.model;
+  }
+  if (options.providerModel !== undefined) {
+    if (typeof options.providerModel !== 'string' || (options.providerModel !== '' && !MODEL_PATTERN.test(options.providerModel))) return null;
+    result.providerModel = options.providerModel;
   }
   if (options.effort !== undefined) {
     if (!(EFFORTS as readonly unknown[]).includes(options.effort)) return null;

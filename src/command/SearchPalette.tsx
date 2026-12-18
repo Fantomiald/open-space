@@ -81,7 +81,7 @@ function PaletteContent() {
   const folderCommands = useSessions((s) => commandsIn(s, target === 'selected' ? selected?.cwd : undefined));
   const forSession = target === 'selected' && selected ? selected : undefined;
   const searchKeys = useShortcutText('search');
-  const commands = useMemo(() => withOwnCommands(folderCommands, !!forSession, searchKeys), [folderCommands, forSession, searchKeys]);
+  const commands = useMemo(() => withOwnCommands(folderCommands, !!forSession, searchKeys, forSession?.provider), [folderCommands, forSession, searchKeys]);
   const [active, setActive] = useState(0);
   const list = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -136,10 +136,10 @@ function PaletteContent() {
     const s = store();
     close();
     // Open Space's own (/focus, /tag…): never sent to a session, nor to a new one
-    const own = ownCommand(text);
+    const own = ownCommand(text, forSession?.provider);
     if (own) { runOwnCommand(own.name, own.argument, forSession); return; }
     // a view of Open Space's own for the open session (/mcp, /context, /usage), rather than Claude Code's line of text
-    const view = nativeView(text);
+    const view = nativeView(text, forSession?.provider);
     if (target === 'selected' && selected && view) s.showPanel(view);
     else if (target === 'selected' && selected) s.sendText(selected.id, text);
     else s.openNewSession({ command: text });

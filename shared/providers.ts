@@ -36,3 +36,15 @@ export function newSessionProvider(preferences: { defaultProvider?: WorkerCli | 
   if (wanted !== 'claude' && ready.includes(wanted)) return wanted;
   return claudeFound ? 'claude' : [...(preferences.providerFallbackOrder ?? []), ...WORKER_CLIS].find((cli) => ready.includes(cli)) ?? 'claude';
 }
+
+/** What only Claude Code does: the page hides these controls for any other provider and the server refuses them. */
+export type ProviderCapability = 'effort' | 'fastMode' | 'ultracode' | 'account' | 'remote' | 'duplicate' | 'aside' | 'views' | 'suggestions' | 'cacheTimer' | 'compact' | 'chrome' | 'testers' | 'resumeList' | 'roles' | 'restrict' | 'slashCommands';
+
+/** For each capability, the providers that have it: none of the agents has any of them today (the bridge speaks ACP, not Claude Code's own protocol). */
+const CAPABILITIES: Record<ProviderCapability, readonly string[]> = {
+  effort: ['claude'], fastMode: ['claude'], ultracode: ['claude'], account: ['claude'], remote: ['claude'], duplicate: ['claude'], aside: ['claude'], views: ['claude'],
+  suggestions: ['claude'], cacheTimer: ['claude'], compact: ['claude'], chrome: ['claude'], testers: ['claude'], resumeList: ['claude'], roles: ['claude'], restrict: ['claude'], slashCommands: ['claude'],
+};
+
+/** Whether the session's provider (none: Claude) offers `capability`. */
+export const providerCan = (provider: string | undefined, capability: ProviderCapability): boolean => CAPABILITIES[capability].includes(provider ?? 'claude');

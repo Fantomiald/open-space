@@ -3125,6 +3125,62 @@ describe('a session handed over to another provider (Codex, Gemini)', () => {
   });
 });
 
+describe('a session on an agent: what only Claude Code does', () => {
+  const onCodex = async (now?: () => number) => {
+    const agents: FakeProcess[] = [];
+    const spawnAcpProcess: ProcessFactory = (launch, handlers) => { const fake = new FakeProcess(launch, handlers); agents.push(fake); return fake; };
+    const deps = { spawnAcpProcess, agentsReady: () => ['codex'], providerModel: () => 'from-settings' } as Partial<SessionManagerDeps>;
+    const made = setup({}, undefined, now, undefined, undefined, deps);
+    await made.manager.init();
+    const { id } = await made.manager.create({ cwd: projectA(), text: 'go', provider: 'codex', effort: 'high', fastMode: true, providerModel: 'gpt-own' });
+    return { ...made, agents, id };
+  };
+
+  it('starts without Claude’s effort and fast mode, on the model chosen for it', async () => {
+    const { manager, agents, id, find } = await onCodex();
+    assert.equal(find(id).provider, 'codex');
+    assert.equal(find(id).effort, undefined);
+    assert.equal(find(id).fastMode, undefined);
+    await until(() => agents.length === 1);
+    assert.equal((agents[0].launch as { model?: string }).model, 'gpt-own');
+    await manager.shutdown();
+  });
+
+  it('keeps a model tuned for it apart from Claude’s, and refuses effort, fast mode and ultracode', async () => {
+    const { manager, id, find } = await onCodex();
+    await manager.tune(id, { model: 'gpt-next' });
+    assert.equal(find(id).providerModels?.codex, 'gpt-next');
+    assert.equal(find(id).model, '');
+    await assert.rejects(manager.tune(id, { effort: 'low' }), /seul Claude Code/);
+    await assert.rejects(manager.tune(id, { ultracode: true }), /seul Claude Code/);
+    await manager.shutdown();
+  });
+
+  it('refuses a copy, an aside, Remote Control, the inspected views and the MCP actions, and leaves its account alone', async () => {
+    const { manager, id } = await onCodex();
+    await assert.rejects(manager.duplicate(id), /Codex ne peut pas/);
+    assert.throws(() => manager.aside(id, 'why?'), /Codex ne peut pas/);
+    await assert.rejects(Promise.resolve().then(() => manager.remoteControl(id, true)), /Codex ne peut pas/);
+    await assert.rejects(Promise.resolve().then(() => manager.inspect(id, 'context')), /Codex ne peut pas/);
+    await assert.rejects(Promise.resolve().then(() => manager.mcpAction(id, 'acme', 'reconnect')), /Codex ne peut pas/);
+    assert.equal(manager.setAccount(id, 'main'), false);
+    await manager.shutdown();
+  });
+
+  it('is skipped by the idle compaction', async () => {
+    let clock = 1_000_000;
+    const { manager, agents, id } = await onCodex(() => clock);
+    await until(() => agents.length === 1);
+    agents[0].handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: id });
+    agents[0].handlers.onMessage({ type: 'assistant', message: { content: [{ type: 'text', text: 'Long answer' }], usage: { input_tokens: 120_000, output_tokens: 500 } } });
+    agents[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'Long answer', duration_ms: 9, modelUsage: { m: { contextWindow: 200_000 } } });
+    clock += 31 * 60_000;
+    manager.compactIdle(30);
+    assert.equal(agents[0].sent.some((text) => text.startsWith('/compact')), false);
+    await manager.shutdown();
+  });
+});
+
 describe('Claude’s usage limit and the other agents', () => {
   const NOW = 1_790_000_000_000;
   const agentDeps = (extra: Partial<SessionManagerDeps> = {}) => {
