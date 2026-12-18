@@ -41,7 +41,7 @@ import { parseCache } from '../shared/cache.ts';
 import { readGitPending } from './pending-git.ts';
 import { parsePullRequestLinks } from './forges.ts';
 import { pickSessionName } from './names.ts';
-import { sessionChanges } from './changes.ts';
+import { loggedFiles, sessionChanges } from './changes.ts';
 import { listProjectDirectories, resolveAllowedDirectory } from './paths.ts';
 import { lastConversationTimes, mostRecentFirst } from './recent-folders.ts';
 import { Session, newSessionInfo, type SessionDeps, type StoredInfo, type TurnEnd } from './session.ts';
@@ -894,9 +894,11 @@ export class SessionManager {
   }
 
   /** What a session changed in its files (see changes.ts). */
-  changes(id: string): Promise<SessionChanges> {
-    const { cwd, conversationId, worktree } = this.session(id).snapshot();
-    return sessionChanges(cwd, conversationId ?? id, (directory) => resolveAllowedDirectory(directory, this.roots()) !== null, this.deps.home, worktree?.base);
+  async changes(id: string): Promise<SessionChanges> {
+    const { cwd, conversationId, worktree, provider, providerConversations } = this.session(id).snapshot();
+    // a session that ran on an agent has its edits in Open Space's log only
+    const logged = provider || providerConversations ? loggedFiles((await this.readLog(id, 0)).events, cwd) : [];
+    return sessionChanges(cwd, conversationId ?? id, (directory) => resolveAllowedDirectory(directory, this.roots()) !== null, this.deps.home, worktree?.base, logged);
   }
 
   /** The Claude Code conversations of an allowed folder that are not open here yet; with `query`, those that contain its words. */
