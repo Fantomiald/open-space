@@ -228,7 +228,7 @@ describe('a session on an ACP agent (AcpProcess)', () => {
           for (const toolCall of shapes) {
             await client.notify('session/update', { sessionId: 's1', update: { sessionUpdate: 'tool_call', ...toolCall } });
             const answer = await client.request('session/request_permission', { sessionId: 's1', toolCall, options: [{ optionId: 'yes', name: 'Yes', kind: 'allow_once' }, { optionId: 'no', name: 'No', kind: 'reject_once' }] });
-            outcomes.push(answer.outcome);
+            outcomes.push((answer as { outcome: unknown }).outcome);
           }
           return { stopReason: 'end_turn' };
         })
