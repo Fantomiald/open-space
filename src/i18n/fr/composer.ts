@@ -2,6 +2,17 @@ import { plural } from '../index.ts';
 
 export const composer = {
   composer: {
+    dictate: 'Dicter',
+    dictateHint: 'Clique pour dicter, ou maintiens pour parler',
+    dictateStop: 'Arrêter et transcrire',
+    dictateCancel: 'Annuler la dictée',
+    dictating: (seconds: string) => `Dictée en cours, ${seconds}`,
+    transcribing: 'Transcription…',
+    dictationEmpty: 'Rien entendu',
+    dictationDenied: 'Micro refusé, autorise-le dans Réglages Système',
+    dictationFailed: 'Transcription impossible',
+    dictationUnavailable: (missing: readonly string[]) => `Il manque ${missing.join(' et ')} pour dicter`,
+    dictationInstall: (missing: readonly string[]) => `Installe-le sur le Mac avec ${missing.map((tool) => `brew install ${tool}`).join(', ')}`,
     placeholderStopped: 'Écris un message pour reprendre cette session…',
     placeholderPermission: 'Une demande attend ta réponse ci-dessus (un message ici attendra la fin du tour)…',
     placeholderBusy: (name: string) => `${name} travaille : ton message part à la fin de son tour…`,

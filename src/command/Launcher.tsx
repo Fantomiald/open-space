@@ -250,7 +250,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
           {shown && (
             <div className="cp-launcher__options">
               {!team && <AddMenu attachments={attachments} onCommands={() => insert('/')} onMention={() => insert('@')} />}
-              {folded && folderMenu}
+              {folded ? folderMenu : <span className="cp-launcher__where-inline">{folderMenu}</span>}
               {(people.length > 0 || agents.length > 0 || teams.length > 0) && <WhoPicker people={people} agents={agents} teams={teams} chosen={who} onChoose={chooseWho} />}
               {!team && (
                 <TuneMenu

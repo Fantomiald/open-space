@@ -2,6 +2,17 @@ import { type Dictionary, plural } from '../index.ts';
 
 export const composer: Dictionary['composer'] = {
   composer: {
+    dictate: 'Dictate',
+    dictateHint: 'Click to dictate, or hold to talk',
+    dictateStop: 'Stop and transcribe',
+    dictateCancel: 'Cancel dictation',
+    dictating: (seconds: string) => `Dictating, ${seconds}`,
+    transcribing: 'Transcribing…',
+    dictationEmpty: 'Nothing heard',
+    dictationDenied: 'Microphone denied, allow it in System Settings',
+    dictationFailed: 'Could not transcribe',
+    dictationUnavailable: (missing: readonly string[]) => `${missing.join(' and ')} missing to dictate`,
+    dictationInstall: (missing: readonly string[]) => `Install it on the Mac with ${missing.map((tool) => `brew install ${tool}`).join(', ')}`,
     placeholderStopped: 'Write a message to resume this session…',
     placeholderPermission: 'A request above is waiting for your answer (a message here will wait for the turn to end)…',
     placeholderBusy: (name: string) => `${name} is working: your message leaves when their turn ends…`,

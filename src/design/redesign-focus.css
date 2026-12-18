@@ -975,3 +975,25 @@
 .cp-app[data-mode='focus']:not([data-device='phone']) .cp-settings .cp-style-editor__more { justify-self: start; margin-left: -0.5rem; }
 .cp-app[data-mode='focus']:not([data-device='phone']) .cp-settings .cp-style-editor__more[aria-expanded='true'] .cp-icon { rotate: 180deg; }.cp-app[data-mode='focus']:not([data-device='phone']) .cp-feed .cp-feed__item[data-kind='peer'], .cp-app[data-mode='focus']:not([data-device='phone']) .cp-feed .cp-branch-card { box-shadow: none; }
 .cp-app[data-mode='focus']:not([data-device='phone']) .cp-composer__commands li[data-active='true'] { background: rgb(255 255 255 / 0.075); box-shadow: none; }
+
+.cp-app .cp-composer__tools > .cp-dictation { display: flex; align-items: center; gap: 0.375rem; min-width: 0; flex: 0 100 auto; }
+.cp-app .cp-dictation__button { width: 1.75rem; height: 1.75rem; border-radius: 7px; color: var(--color-text-muted); touch-action: none; user-select: none; -webkit-user-select: none; }
+.cp-app .cp-dictation__button:hover:not(:disabled) { background: rgb(255 255 255 / 0.06); color: var(--color-text); }
+.cp-app .cp-dictation[data-phase='recording'] .cp-dictation__button, .cp-app .cp-dictation[data-phase='starting'] .cp-dictation__button { color: var(--tone-error); background: color-mix(in srgb, var(--tone-error) 14%, transparent); }
+.cp-app .cp-dictation[data-phase='recording'] .cp-dictation__button:hover { color: var(--tone-error); background: color-mix(in srgb, var(--tone-error) 20%, transparent); }
+.cp-app .cp-dictation[data-phase='transcribing'] .cp-dictation__button:disabled { opacity: 1; }
+.cp-app .cp-dictation[data-phase='transcribing'] .cp-dictation__button .cp-icon { animation: cp-dictation-spin 0.9s linear infinite; }
+@keyframes cp-dictation-spin { to { rotate: 1turn; } }
+.cp-app .cp-dictation__live { display: flex; align-items: center; gap: 0.375rem; color: var(--color-text-secondary); }
+.cp-app .cp-dictation__level { display: flex; align-items: center; gap: 2px; height: 0.875rem; color: var(--tone-error); }
+.cp-app .cp-dictation__level > span { width: 2px; border-radius: 1px; background: currentColor; opacity: 0.25; transition: opacity 80ms linear; }
+.cp-app .cp-dictation__level > span:nth-child(1) { height: 4px; }
+.cp-app .cp-dictation__level > span:nth-child(2) { height: 7px; }
+.cp-app .cp-dictation__level > span:nth-child(3) { height: 10px; }
+.cp-app .cp-dictation__level > span:nth-child(4) { height: 13px; }
+.cp-app .cp-dictation__level[data-level='1'] > span:nth-child(-n + 1), .cp-app .cp-dictation__level[data-level='2'] > span:nth-child(-n + 2), .cp-app .cp-dictation__level[data-level='3'] > span:nth-child(-n + 3), .cp-app .cp-dictation__level[data-level='4'] > span { opacity: 1; }
+.cp-app .cp-dictation__time { font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.cp-app .cp-dictation__note { display: flex; align-items: center; gap: 0.375rem; min-width: 0; font-size: 0.75rem; color: var(--tone-error); }
+.cp-app .cp-dictation__note > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-app .cp-dictation__note .cp-icon { flex: none; width: 0.875rem; height: 0.875rem; }
+@media (prefers-reduced-motion: reduce) { .cp-app .cp-dictation[data-phase='transcribing'] .cp-dictation__button .cp-icon { animation: none; } .cp-app .cp-dictation__level > span { transition: none; } }

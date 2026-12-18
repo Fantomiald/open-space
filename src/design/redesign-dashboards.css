@@ -84,10 +84,6 @@
 .cp-dashboards__tile .cp-detail__controls { gap: 0; }
 .cp-dashboards__tile .cp-detail__controls .cp-icon-button { color: var(--color-text-muted); }
 .cp-dashboards__tile .cp-detail__controls .cp-icon-button:hover { color: var(--color-text); }
-.cp-mod.cp-dashboards__tile:not([data-fitted], [data-building='true'])::after {
-  content: ''; position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; height: 24px; pointer-events: none;
-  background: linear-gradient(to bottom, transparent, var(--glass-solid));
-}
 .cp-dashboards__corner { opacity: 0; transition: opacity var(--duration) var(--easing); }
 .cp-dashboards__about { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-sm); color: var(--color-text-muted); }
 .cp-dashboards__head > .cp-dashboards__badge { width: 2rem; height: 2rem; border-radius: var(--radius-md); }

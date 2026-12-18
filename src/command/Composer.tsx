@@ -3,6 +3,7 @@ import { MAIN_ACCOUNT, type SessionInfo } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { asideQuestion, nativeView, ownCommand, tuning } from '../state/commands.ts';
+import { withDictated } from '../state/dictation.ts';
 import { readDraft, writeDraft } from '../state/drafts.ts';
 import { contextLevel, isRunning, pauseLabel } from '../state/labels.ts';
 import { isPaused } from '../state/queue.ts';
@@ -13,6 +14,7 @@ import { AddMenu, AttachmentStrip } from './Attachments.tsx';
 import { CacheBand } from './CacheBand.tsx';
 import { ContextMeter } from './ClaudeViews.tsx';
 import { CommandField, useMentionable } from './CommandField.tsx';
+import { Dictation } from './Dictation.tsx';
 import { AlertIcon, CloseIcon, FileIcon, ImageIcon, PauseIcon, PencilIcon, SendUpIcon, SquareStopIcon } from './Icons.tsx';
 import { PendingStrip } from './PendingStrip.tsx';
 import { useCan } from './useCan.ts';
@@ -112,9 +114,14 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
     setText((current) => (current === '' || /\s$/.test(current) ? `${current}@` : `${current} @`));
     requestAnimationFrame(() => document.getElementById(fieldId)?.focus());
   };
+  const dictated = (heard: string) => {
+    setText((current) => withDictated(current, heard));
+    requestAnimationFrame(() => document.getElementById(fieldId)?.focus());
+  };
   const tools = (
     <div className="cp-composer__tools">
       <AddMenu attachments={attachments} onCommands={() => openPalette(true, '/')} onMention={mention} />
+      <Dictation onText={dictated} />
       <TuneMenu tuning={session} cwd={session.cwd} onChange={(change) => send({ t: 'tune', sessionId: session.id, ...change })} title={t.composer.tune.sheet(session.name)} account={{ id: session.account ?? MAIN_ACCOUNT, onChange: (account) => send({ t: 'sessionAccount', sessionId: session.id, account }), started: session.resumable }} />
       {inspects && session.context?.max ? <ContextMeter sessionId={session.id} context={session.context} /> : null}
     </div>
