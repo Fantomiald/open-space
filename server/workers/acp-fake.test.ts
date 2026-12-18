@@ -11,16 +11,17 @@ import type { ProcessHandle } from '../claude-process.ts';
 import type { Json } from '../json.ts';
 import { Normalizer, type ElicitationRequest, type ToolRequest } from '../normalizer.ts';
 import { type AcpLaunch, createAcpProcessFactory } from './acp-session.ts';
-import type { AgentLaunch } from './agents.ts';
+import { type AgentLaunch, AGENTS } from './agents.ts';
 
 const FAKE = fileURLToPath(new URL('../fixtures/fake-acp-agent.mjs', import.meta.url));
 const WAIT_MS = 10_000;
 
 function run(cwd: string, extra: Partial<AcpLaunch> = {}, env: NodeJS.ProcessEnv = {}) {
   const launch: AgentLaunch = { file: process.execPath, args: [FAKE], env: { PATH: process.env.PATH, ...env } };
+  const provider = extra.provider ?? 'gemini';
   const models: WorkerModel[][] = [];
   const conversations: string[] = [];
-  const factory = createAcpProcessFactory({ launches: { gemini: launch }, client: { name: 'Open Space', version: 'test' }, onModels: (_cli, offered) => models.push(offered) });
+  const factory = createAcpProcessFactory({ launches: { [provider]: launch }, client: { name: 'Open Space', version: 'test' }, onModels: (_cli, offered) => models.push(offered) });
   const seen = { lines: [] as Json[], events: [] as OfficeEvent[], requests: [] as ToolRequest[], elicitations: [] as ElicitationRequest[], commands: [] as SlashCommand[][], contexts: [] as { used?: number; max?: number }[], spent: [] as number[], results: [] as { ok: boolean; text: string }[], exits: 0 };
   const normalizer = new Normalizer({
     emit: (event) => seen.events.push(event), onInit: () => {}, onCommands: (commands) => seen.commands.push(commands), onQuota: () => {},
@@ -111,6 +112,28 @@ describe('a session on a real ACP agent (fake-acp-agent.mjs through AcpProcess)'
     assert.deepEqual(second.conversations, [conversation], 'the same conversation, loaded');
     assert.equal(second.seen.results[0].ok, true);
     await second.handle.stop(0);
+  });
+
+  it('an agent whose modes are unknown keeps its own default but never runs a plan, and gets the variables of its mode', async () => {
+    const known = AGENTS.kimi;
+    AGENTS.kimi = { ...known, sessionModes: { auto: ['yolo'], acceptEdits: ['yolo'], manual: ['ask'], plan: ['read-only'] }, lenientModes: true, modeEnv: (mode) => ({ FAKE_ACP_TAG: mode }) };
+    try {
+      const cwd = folder();
+      const lenient = run(cwd, { provider: 'kimi', permissionMode: 'manual' });
+      lenient.handle.send('Hello.');
+      await lenient.until(() => lenient.seen.results.length === 1);
+      assert.equal(lenient.seen.results[0].text, 'manual fake-small did nothing.', 'in its default mode, with its mode\'s variables');
+      await assert.rejects(lenient.handle.control({ subtype: 'set_permission_mode', mode: 'auto' }), 'other variables: only at its next start');
+      await lenient.handle.stop(0);
+      const planning = run(cwd, { provider: 'kimi', permissionMode: 'plan' });
+      planning.handle.send('Please edit.');
+      await planning.until(() => planning.seen.results.length === 1);
+      assert.equal(planning.seen.results[0].ok, false, 'no plan mode: nothing runs');
+      assert.equal(readFileSync(path.join(cwd, 'notes.txt'), 'utf8'), 'one\n');
+      await planning.handle.stop(0);
+    } finally {
+      AGENTS.kimi = known;
+    }
   });
 
   it('refuses pictures to an agent that takes none, saying so, and plan mode never writes', async () => {

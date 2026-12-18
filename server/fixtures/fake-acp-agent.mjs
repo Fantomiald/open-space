@@ -9,7 +9,7 @@
 //   "ask"    asks the user a question (an elicitation form) and says the answer
 //   "slow"   works for 5 s, or until it is cancelled
 // Every turn thinks first, says what it did, and sends its meter (cost in dollars, growing). Pictures are taken unless
-// FAKE_ACP_IMAGES=0. It has a `model` and a `mode` option and loads any session it made (`fake-...`). Nothing is written
+// FAKE_ACP_IMAGES=0; FAKE_ACP_TAG is put before what it says (a test reads its environment that way). It has a `model` and a `mode` option and loads any session it made (`fake-...`). Nothing is written
 // besides notes.txt, and nothing goes on the network.
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -21,6 +21,7 @@ const MODES = [{ value: 'default', name: 'Default' }, { value: 'accept-edits', n
 const COMMANDS = [{ name: 'review', description: 'Review the changes', input: { hint: '[file]' } }, { name: 'plan', description: 'Plan before working' }];
 const SLOW_MS = 5000;
 const images = process.env.FAKE_ACP_IMAGES !== '0';
+const tag = process.env.FAKE_ACP_TAG ? `${process.env.FAKE_ACP_TAG} ` : '';
 
 /** each session: its folder, its option values, its turns so far, the cancel of the turn under way, its commands told */
 const sessions = new Map();
@@ -134,7 +135,7 @@ async function turn({ params, client }) {
   if (wants('ask')) done.push(await ask(client, sessionId));
   if (wants('slow') && !(await slow(session))) return { stopReason: 'cancelled' };
   if (pictures) done.push(`saw ${pictures} picture${pictures > 1 ? 's' : ''}`);
-  const words = `${session.model} ${done.length ? done.join(', ') : 'did nothing'}.`;
+  const words = `${tag}${session.model} ${done.length ? done.join(', ') : 'did nothing'}.`;
   await say(client, sessionId, words.slice(0, 12));
   await say(client, sessionId, words.slice(12));
   await update(client, sessionId, { sessionUpdate: 'usage_update', used: 1000 * session.turns, size: 200000, cost: { amount: 0.01 * session.turns, currency: 'USD' } });
