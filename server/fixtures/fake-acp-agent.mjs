@@ -119,7 +119,7 @@ async function edit(client, sessionId, session) {
 
 async function callMcp(client, sessionId, session) {
   const toolCallId = 'call-mcp';
-  const args = { items: [] };
+  const args = { items: ['Look at what the fake agent did'] };
   const call = { toolCallId, title: 'open-space: set_pending', kind: 'other', status: 'pending', rawInput: { server: 'open-space', tool: 'set_pending', arguments: args }, _meta: { is_mcp_tool_call: true } };
   await update(client, sessionId, { sessionUpdate: 'tool_call', ...call });
   const yes = await allowed(client, sessionId, call);
