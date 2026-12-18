@@ -2,6 +2,8 @@
 // registry would be, its lines read by the Normalizer as a session reads them.
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,6 +48,24 @@ function run(cwd: string, extra: Partial<AcpLaunch> = {}, env: NodeJS.ProcessEnv
   return { handle, seen, models, conversations, until };
 }
 
+/** A tiny stand-in for Open Space's MCP server: a POST per JSON-RPC message, what it was asked kept. */
+async function mcpServer() {
+  const asked: Json[] = [];
+  const server = http.createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk: Buffer) => { body += chunk.toString('utf8'); });
+    request.on('end', () => {
+      const message = JSON.parse(body) as Json;
+      asked.push(message);
+      const result = message.method === 'initialize' ? { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'open-space', version: 'test' } } : { content: [{ type: 'text', text: 'pending: none' }] };
+      response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: message.id, result }));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp/s1/key`;
+  return { url, asked, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
+}
+
 const folder = () => {
   const cwd = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'open-space-fake-acp-')));
   writeFileSync(path.join(cwd, 'notes.txt'), 'one\n');
@@ -55,7 +75,8 @@ const folder = () => {
 describe('a session on a real ACP agent (fake-acp-agent.mjs through AcpProcess)', () => {
   it('a whole turn: thought, plan, a command asked and allowed, an edit with its diff, an MCP call allowed by the session\'s rules, its words, meter and commands', async () => {
     const cwd = folder();
-    const agent = run(cwd);
+    const mcp = await mcpServer();
+    const agent = run(cwd, { openSpaceMcpUrl: mcp.url });
     agent.handle.send('Please plan, run, edit and mcp.');
     await agent.until(() => agent.seen.requests.length === 1);
     assert.equal(agent.seen.requests[0].tool, 'Bash');
@@ -77,6 +98,11 @@ describe('a session on a real ACP agent (fake-acp-agent.mjs through AcpProcess)'
     assert.deepEqual(plan?.k === 'plan' && plan.items.map((item) => item.status), ['completed', 'in_progress', 'pending']);
     const acts = agent.seen.events.flatMap((event) => (event.k === 'act' ? [event.tool] : []));
     assert.deepEqual(acts, ['Bash', 'Edit', 'mcp__open-space__set_pending']);
+    assert.deepEqual(mcp.asked.map((message) => [message.method, (message.params as Json).name ?? null]), [['initialize', null], ['tools/call', 'set_pending']], 'it reached the server it was given');
+    const called = agent.seen.events.find((event) => event.k === 'act_done' && event.ok && event.output?.lines.includes('pending: none'));
+    assert.ok(called, 'with the server\'s answer');
+    const ran = agent.seen.events.find((event) => event.k === 'act_done' && event.output?.lines.includes('hello'));
+    assert.ok(ran, 'the command\'s output');
     const diff = agent.seen.events.find((event) => event.k === 'diff');
     assert.ok(diff?.k === 'diff');
     assert.equal(diff.diff.path, 'notes.txt');
@@ -88,6 +114,7 @@ describe('a session on a real ACP agent (fake-acp-agent.mjs through AcpProcess)'
     assert.deepEqual(agent.seen.commands.at(-1)?.map((command) => command.name), ['review', 'plan']);
     assert.ok(agent.models.at(-1)?.some((model) => model.id === 'fake-large' && model.name === 'Fake Large'));
     await agent.handle.stop(0);
+    await mcp.close();
   });
 
   it('takes a model at once, asks the user a question, and loads its conversation in a new process', async () => {
