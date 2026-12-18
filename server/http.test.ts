@@ -14,6 +14,7 @@ import { Devices } from './devices.ts';
 import { deniable } from './push.ts';
 import type { SessionInfo } from '../shared/protocol.ts';
 import { DEFAULT_DEVICE_PERMISSIONS, type DevicePermissions } from '../shared/devices.ts';
+import { VoiceUnavailable } from './voice.ts';
 
 const SECRET = 'test-secret';
 const COOKIE = `poste_session=${SECRET}`;
@@ -113,6 +114,10 @@ before(async () => {
   const created = createWebServer({
     policy: loopbackPolicy([port], SECRET), distDir, soundsDir: path.join(base, 'sounds'), attachmentsDir: path.join(base, 'attachments'), uploadsDir: path.join(base, 'uploads'), dev: false, devPort: 5174,
     onConnection: () => { connections++; }, log: () => {},
+    transcribe: async (bytes, locale) => {
+      if (bytes.toString() === 'silence') throw new VoiceUnavailable(['yap']);
+      return `${bytes.toString()} (${locale})`;
+    },
     sessionFile: (sessionId, relative) => (sessionId === 's1' ? resolveInside(distDir, relative) : null),
     hooks: async (id, token, body) => {
       if (id !== HOOK_ID || token !== HOOK_TOKEN) return 'unknown';
@@ -264,6 +269,21 @@ describe('HTTP requests', () => {
     assert.equal(size, 6);
     assert.equal(readFileSync(path.join(base, 'uploads', id), 'utf8'), 'PK zip');
     assert.equal((await fetch(`http://127.0.0.1:${port}/upload`, { headers: own })).status, 405);
+  });
+
+  it('makes a recording from Open Space’s own page into text, and says which tool is missing', async () => {
+    const own = { Cookie: COOKIE, Origin: `http://127.0.0.1:${port}` };
+    const send = (body: string, headers: Record<string, string>, locale = 'fr-FR') => fetch(`http://127.0.0.1:${port}/transcribe?locale=${locale}`, { method: 'POST', body, headers });
+    assert.equal((await send('bonjour', { Cookie: COOKIE, Origin: 'https://evil.example' })).status, 403);
+    assert.equal((await send('bonjour', { Origin: own.Origin })).status, 403, 'no cookie');
+    assert.equal((await send('bonjour', own, '../x')).status, 400);
+    const heard = await send('bonjour', own);
+    assert.equal(heard.status, 200);
+    assert.deepEqual(await heard.json(), { text: 'bonjour (fr-FR)' });
+    const silent = await send('silence', own);
+    assert.equal(silent.status, 503);
+    assert.deepEqual(await silent.json(), { missing: ['yap'] });
+    assert.equal((await fetch(`http://127.0.0.1:${port}/transcribe?locale=fr-FR`, { headers: own })).status, 405);
   });
 
   it('gives back a file sent to the browser holding the cookie: a video by ranges, an unknown kind downloaded', async () => {

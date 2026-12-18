@@ -55,6 +55,7 @@ import { prepareSounds, soundsFolder } from './sounds.ts';
 import { attachmentsFolder } from './attachments.ts';
 import { saveUpload, uploadsFolder } from './uploads.ts';
 import { Messengers } from './messengers.ts';
+import { createTranscriber } from './voice.ts';
 import { Forges, PULL_REQUEST_POLL_MS, PullRequests } from './forges.ts';
 import { createMessengerAgent } from './messenger-agent.ts';
 import { notify, notifyText } from './notifier.ts';
@@ -522,7 +523,9 @@ function asAgent({ agent: id, ...options }: SessionOptions): SessionOptions {
 }
 
 /** The user's chat bots (server/messengers.ts): Open Space's only outgoing connection, to Telegram, once one is added. */
+const transcribe = createTranscriber();
 const messengers = new Messengers({
+  transcribe,
   file: path.join(config.dataDir, 'messengers.json'),
   sessions: () => sessions.list(),
   events: (sessionId, after) => sessions.logSince(sessionId, after).events,
@@ -1118,7 +1121,7 @@ function browserOf(sessionId: string, shared: boolean) {
   if (shared && !sessions.hasSharedBrowser(sessionId)) throw new Error('this session has no shared browser');
 }
 
-const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: DIST, soundsDir: soundsFolder(config.dataDir), attachmentsDir: attachmentsFolder(config.dataDir), uploadsDir: uploadsFolder(config.dataDir), dev: DEV, devPort: DEV_PORT, log, onConnection,
+const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: DIST, soundsDir: soundsFolder(config.dataDir), attachmentsDir: attachmentsFolder(config.dataDir), uploadsDir: uploadsFolder(config.dataDir), dev: DEV, devPort: DEV_PORT, log, onConnection, transcribe,
   devices: {
     authenticate: (cookie, via) => devices.authenticate(cookie, via)?.id ?? null,
     challenge: (deviceId) => devices.challenge(deviceId),

@@ -47,6 +47,7 @@ mac:
   extendInfo:
     # asked once, the first time Open Space opens a terminal
     NSAppleEventsUsageDescription: Open Space ouvre ton terminal.
+    NSMicrophoneUsageDescription: Open Space écoute ta voix quand tu dictes un message, et la transcrit sur ton Mac.
 dmg:
   artifactName: Open Space-${version}-${arch}.${ext}
 win:

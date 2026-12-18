@@ -144,6 +144,7 @@ Chaque famille a **une seule forme**, partout. Détails et sélecteurs dans `des
 | **Code, shell, diff** | fond `--float-canvas`, rayon 8, liseré `.07`, 11,5 px, interligne 1,7 |
 | **Notification** | 40 px, padding 0 14, fond `--float-field`, bord `.11`, rayon 10, point d'état 6 px, ombre de menu. Pas de fond teinté |
 | **Enregistrement auto** | jamais de texte: une icône de 14 px, cercle qui tourne pendant l'enregistrement, coche verte quand c'est fait (s'efface après 2 s), seul un échec s'écrit en rouge avec l'icône d'alerte. Le libellé reste pour les lecteurs d'écran et l'infobulle (`SaveNote`) |
+| **Dictée** | bouton micro `.cp-icon-button` 28 px juste après le + du champ, en `--color-text-muted`, survol `.06`. Clic = dicter, clic à nouveau = transcrire, maintenir = parler tant qu'on appuie, Échap = annuler. Pendant l'enregistrement: icône en `--tone-error` sur son ton à 14 %, 4 barres de niveau (`data-level` 0 à 4, `currentColor`, éteintes à 25 %) et minuteur 12 px `tabular-nums` en `--color-text-secondary`. Pendant la transcription: l'icône tourne. Le texte s'ajoute à la fin du champ, jamais envoyé seul. Un échec s'écrit court en rouge avec l'icône d'alerte, la marche à suivre dans l'infobulle; la dictée rétrécit avant la puce du modèle. Pas de pilule rouge pleine, pas d'accent (réservé à Envoyer) |
 | **État vide** | icône dans une case 40 px rayon 8 (`--float-node`, liseré `.11`), titre 13 px / 600, description 12 px atténuée, centré |
 | **Fenêtre de dialogue** | fond `--float-work`, bord `.11`, rayon 12. En-tête de titre sur `--float-head` avec filet; corps padding 0 20 20; pied d'actions avec filet. Choix en **tuiles**: icône 36 px dans une case `--float-node`, titre + description, chevron à droite; survol `.05`. Les logos de fournisseurs gardent leurs couleurs (Claude `#d97757`) |
 
@@ -151,6 +152,9 @@ Chaque famille a **une seule forme**, partout. Détails et sélecteurs dans `des
 
 ### Le cadre
 Rail de 56 px à gauche (deux blocs `--float-nav`: navigation en haut, outils en bas, icône de la page ouverte en surbrillance), puis la liste des sessions (`--float-nav`, 268 px par défaut, poignée de redimensionnement au milieu du gap), puis les cartes de session côte à côte. Tout est séparé de 8 px.
+
+### Lanceur étroit (moins de 34 rem, à côté d'autres sessions)
+Titre 15 px / 650, une seule ligne d'outils dans le champ: +, dossier (sans chevron), Qui en icône seule, modèle, Envoyer. Pas de ligne « dossier + raccourci ⇧N » sous le champ (sauf l'option branche quand elle existe). Reprendre: recherche pleine largeur de 28 px, chaque conversation sur deux lignes comme la liste des sessions (tête, nom, heure, puis l'aperçu). Avec 4 fenêtres il est aussi court (moins de 450 px): marges 16 px, champ de 2 lignes, croix alignée sur le titre. Le lanceur est un conteneur `launchercard`: ses règles étroites passent par `@container launchercard`, celles des outils du champ par `@container launcher` (le champ).
 
 ### Carte de session
 - **En-tête sur 2 lignes au plus**, 6 px entre les deux (pas plus). Ligne 1: point d'état, prénom, tags (« + Tag » toujours, même sans tag), puis à droite « ⋯ » et la croix, qui ne descendent jamais. Ligne 2: onglets (Conversation, Changements, Fichiers, Navigateur), puis les puces: branche, PR, plan, shells en fond (icône terminal + nombre, sans libellé).
@@ -170,6 +174,7 @@ Sections repliables: chevron, nom, nombre; au survol, un « ⋯ » de 24 px à d
 - Le nombre de sessions qui attendent sur une section repliée est une pastille de 18 px (rayon 4, 11 px / 600), chiffre centré.
 
 ### Pipelines
+Lignes de la liste: 2 px entre chaque (jamais collées, sinon le survol et la sélection se touchent), survol `.04`, sélection `.075`, têtes des agents sans fond derrière.
 Liste à gauche (`--float-nav`, segmenté Pipelines | Agents, « + Nouveau pipeline »). Au centre l'en-tête (`--float-head`) collé au canvas (`--float-canvas`, points tous les 20 px, nœuds `--float-node` de 13 rem). **À droite, toujours, une carte séparée de 268 px** (comme la liste) (« dans une card avec un gap »): segmenté Réglages | Lancements quand rien n'est choisi; les réglages de l'agent quand on clique un nœud, avec une flèche ← « Retour au pipeline » qui désélectionne, et Dupliquer / Retirer en haut, en icônes seules (24 px). Un éditeur d'agent est fait de cartes séparées; en-tête avec Dupliquer, Réinitialiser, poubelle rouge, sans croix.
 
 ### Automates
@@ -196,6 +201,7 @@ Barre latérale de rubriques à gauche (pas collée au rail, même gap, sans tra
 - Les efforts traduits (« très »…): on garde `low` à `max`.
 - Pages en un seul gros bloc arrondi: chaque partie est une carte.
 - Réglages en groupes-cartes sur deux colonnes: « pas hyper sûr », remplacé par un seul bloc pleine largeur.
+- Un dégradé en bas des tuiles de mods (pour suggérer qu'il y a plus): retiré, « enlève le ».
 - Les barres colorées à gauche des cartes (branche, autre session, bandeau de pause, ligne d'automate, item de `/` et `@`, encadrés des mods): « signe d'IA », retirées le 18/12.
 - Le « + » en pointillé sous le dernier nœud d'un pipeline: inutile, retiré (on ajoute avec le + d'un nœud).
 - « Enregistrement… » écrit en toutes lettres dans un en-tête: faisait passer le titre à la ligne, remplacé par une icône.
