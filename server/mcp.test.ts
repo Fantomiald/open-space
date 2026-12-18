@@ -615,6 +615,10 @@ describe('the open-space MCP server', () => {
     assert.equal((await tool(api, 'run_trigger', { id: 'worker0001', effort: 'ultra' }, run)).isError, true, 'an effort Claude Code does not take');
     assert.equal((await tool(api, 'run_trigger', { id: 'worker0001', model: 'op us' }, run)).isError, true, 'a model name that does not fit');
     assert.equal(runs.length, 1);
+    // and the agent it works on, for that run only
+    assert.equal((await tool(api, 'run_trigger', { id: 'worker0001', provider: 'codex' }, run)).isError, false);
+    assert.deepEqual(runs[1], { id: 'worker0001', tune: { provider: 'codex' } });
+    assert.equal((await tool(api, 'run_trigger', { id: 'worker0001', provider: 'nobody' }, run)).isError, true, 'not an agent');
   });
 
   it('lets only the user say which triggers a trigger\'s runs may start', async () => {

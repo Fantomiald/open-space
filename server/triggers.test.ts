@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import type { SessionInfo } from '../shared/protocol.ts';
-import { DEFAULT_TRIGGER, hooksAddressOf, NO_RESTRICT, parseAllowRules, parseRestrict, parseTriggerInput, type RunEnd, type Trigger, type TriggerInput, type TriggerRun } from '../shared/triggers.ts';
+import { DEFAULT_TRIGGER, hooksAddressOf, NO_RESTRICT, parseAllowRules, parseRestrict, parseRunTune, parseTriggerInput, type RunEnd, type Trigger, type TriggerInput, type TriggerRun } from '../shared/triggers.ts';
 import { parseClientMessage } from './messages.ts';
 import { Seats, SeatTimeout } from './seats.ts';
 import { lastMissed, runFirstMessage, runPrompt, stillBusy, Triggers } from './triggers.ts';
@@ -117,6 +117,22 @@ describe('the triggers', () => {
     const before = { ...input() } as Partial<TriggerInput>;
     delete before.effort;
     assert.equal(of({ effort: undefined }, before as TriggerInput), '', 'a trigger saved before efforts');
+  });
+
+  it('takes the agent of its runs, Claude when left out or "claude", and refuses one that is not an agent', () => {
+    const of = (raw: Record<string, unknown>, from?: TriggerInput) => { const parsed = parseTriggerInput({ ...input(), ...raw }, from); return 'input' in parsed ? parsed.input.provider ?? 'claude' : parsed.error; };
+    assert.equal(of({}), 'claude', 'a trigger saved before runs on Claude');
+    assert.equal(of({ provider: 'codex' }), 'codex');
+    assert.equal(of({ provider: 'claude' }), 'claude');
+    assert.equal(of({ provider: 'copilot' }), 'invalid');
+    const onCodex = { ...input(), provider: 'codex' as const };
+    assert.equal(of({}, onCodex), 'codex', 'kept when not given');
+    assert.equal(of({ provider: '' }, onCodex), 'claude', 'back to Claude');
+    const parsed = parseTriggerInput(input());
+    assert.ok('input' in parsed && !('provider' in parsed.input), 'none in the file for Claude');
+    assert.deepEqual(parseRunTune({ provider: 'gemini' }), { provider: 'gemini' });
+    assert.deepEqual(parseRunTune({ provider: 'claude' }), { provider: 'claude' });
+    assert.equal(parseRunTune({ provider: 'nope' }), 'invalid');
   });
 
   it('takes a cost cap and a time cap, both optional, within bounds', () => {
@@ -328,6 +344,17 @@ describe('the triggers', () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
     assert.deepEqual([started[3].trigger.model, started[3].trigger.effort], ['sonnet', 'medium'], 'the queued call starts on its own');
     assert.deepEqual([triggers.list()[0].model, triggers.list()[0].effort], ['haiku', 'low'], 'the trigger is unchanged');
+  });
+
+  it('starts one run on another agent, or back on Claude, the trigger staying as it was', async () => {
+    const { triggers, started } = setup();
+    const saved = await triggers.save(undefined, input({ kind: 'webhook', provider: 'codex' }));
+    assert.ok('trigger' in saved);
+    await triggers.fire(saved.trigger.id, 'agent', null, { provider: 'gemini' });
+    await triggers.fire(saved.trigger.id, 'agent', null, { provider: 'claude' });
+    await triggers.fire(saved.trigger.id, 'agent');
+    assert.deepEqual(started.map((each) => each.trigger.provider), ['gemini', undefined, 'codex']);
+    assert.equal(triggers.list()[0].provider, 'codex');
   });
 
   it('holds a paused trigger\'s queue, and says a call queued before a stop was lost', async () => {

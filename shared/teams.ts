@@ -4,8 +4,8 @@
 import { findMentions } from './mentions.ts';
 import type { Language } from './i18n.ts';
 import type { Look } from './look.ts';
-import { ACCOUNT_ID, EFFORTS, isPermissionMode, type Effort, type PermissionMode, type SentFile } from './protocol.ts';
-import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, spawnedPolicyOf, type SpawnedPolicy, type TriggerRestrict } from './triggers.ts';
+import { ACCOUNT_ID, EFFORTS, isPermissionMode, type Effort, type PermissionMode, type SentFile, type WorkerCli } from './protocol.ts';
+import { isRestricted, parseAllowRules, parseRestrict, providerOf, ROLE_NAME, spawnedPolicyOf, type SpawnedPolicy, type TriggerRestrict } from './triggers.ts';
 
 export const MAX_TEAMS = 30;
 export const MAX_MEMBERS = 12;
@@ -89,6 +89,8 @@ export interface TeamMember {
   permissionMode?: PermissionMode;
   fastMode?: boolean;
   ultracode?: boolean;
+  /** the agent it works on instead of Claude Code (shared/providers.ts), over ACP, as a trigger's; absent: Claude */
+  provider?: WorkerCli;
 }
 
 export interface TeamInput {
@@ -356,7 +358,7 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
 }
 
 /** A member's own run settings, as a trigger's; each left out when empty. */
-function runSettingsOf(entry: Record<string, unknown>): { settings: Pick<TeamMember, 'role' | 'cwd' | 'allowedTools' | 'restrict' | 'account' | 'permissionMode' | 'fastMode' | 'ultracode'> } | { error: TeamError } {
+function runSettingsOf(entry: Record<string, unknown>): { settings: Pick<TeamMember, 'role' | 'cwd' | 'allowedTools' | 'restrict' | 'account' | 'permissionMode' | 'fastMode' | 'ultracode' | 'provider'> } | { error: TeamError } {
   const role = textOf(entry.role, 64);
   if (role && !ROLE_NAME.test(role)) return { error: 'role' };
   const allowedTools = entry.allowedTools === undefined ? [] : parseAllowRules(entry.allowedTools);
@@ -369,7 +371,9 @@ function runSettingsOf(entry: Record<string, unknown>): { settings: Pick<TeamMem
   const mode = entry.permissionMode;
   if (mode !== undefined && mode !== '' && !isPermissionMode(mode)) return { error: 'mode' };
   const tuned = { ...(isPermissionMode(mode) ? { permissionMode: mode } : {}), ...(entry.fastMode === true ? { fastMode: true } : {}), ...(entry.ultracode === true ? { ultracode: true } : {}) };
-  return { settings: { ...(role ? { role } : {}), ...(cwd ? { cwd } : {}), ...(allowedTools.length ? { allowedTools } : {}), ...(restrict && isRestricted(restrict) ? { restrict } : {}), ...own, ...tuned } };
+  const provider = providerOf(entry.provider);
+  if (provider === null) return { error: 'invalid' };
+  return { settings: { ...(role ? { role } : {}), ...(cwd ? { cwd } : {}), ...(allowedTools.length ? { allowedTools } : {}), ...(restrict && isRestricted(restrict) ? { restrict } : {}), ...own, ...tuned, ...(provider ? { provider } : {}) } };
 }
 
 function hasCycle(members: readonly TeamMember[]): boolean {

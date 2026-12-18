@@ -75,6 +75,18 @@ describe('teams', () => {
     assert.ok('input' in parseTeamInput(input()));
   });
 
+  it('runs an agent on another provider when it names one, Claude otherwise, and refuses one that is not an agent', async () => {
+    const parsed = parseTeamInput(input({ members: [member('m1', 'Codie', { provider: 'codex' }), member('m2', 'Clo', { provider: 'claude' } as unknown as Partial<TeamMember>)] }));
+    assert.ok('input' in parsed);
+    assert.deepEqual(parsed.input.members.map((each) => each.provider), ['codex', undefined]);
+    assert.deepEqual(parseTeamInput(input({ members: [member('m1', 'Codie', { provider: 'nope' } as unknown as Partial<TeamMember>)] })), { error: 'invalid' });
+    const { teams, started } = setup();
+    const saved = await teams.save(undefined, input({ members: [member('m1', 'Codie', { provider: 'codex' })] }));
+    assert.ok('team' in saved);
+    await teams.launch(saved.team.id, 'Ship it');
+    assert.equal(started.find((each) => each.name === 'Codie')?.provider, 'codex');
+  });
+
   it('starts the lead and the launch agents, marks the one waiting for the user ready later', async () => {
     const { teams, started } = setup();
     const saved = await teams.save(undefined, input());

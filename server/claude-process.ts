@@ -292,9 +292,21 @@ export function identityPrompt(name: string, user = '', note = '', worktree?: La
   return [identity, ...(pending ? [st.prompt.pending(user.trim()), st.prompt.pullRequests] : []), ...(workers.length ? [workersPrompt(workers)] : []), ...(worktree ? [st.prompt.worktree(worktree)] : []), ...(run ? [st.prompt.run] : []), ...(ways?.prompt.trim() ? [st.prompt.ways(ways.prompt.trim(), ways.skills)] : [])].join('\n\n');
 }
 
-/** The identity of a session that runs on Codex or Gemini: its name, its provider, the keys, set_pending when it has the MCP, the ways of its agent (not its skills, Claude Code's). */
-export function acpIdentityPrompt(name: string, provider: WorkerCli, user = '', note = '', pending = false, ways?: LaunchOptions['ways']): string {
-  return [st.prompt.acpIdentity(name, CLI_LABEL[provider], user.trim(), note.trim()), ...(pending ? [st.prompt.pending(user.trim()), st.prompt.pullRequests] : []), ...(ways?.prompt.trim() ? [st.prompt.ways(ways.prompt.trim(), [])] : [])].join('\n\n');
+/** What a session on another agent is told besides its name: its role's text, its worktree, a run's rules. */
+export interface AcpIdentityExtras { role?: string; worktree?: LaunchOptions['worktree']; run?: boolean }
+
+/**
+ * The identity of a session that runs on another agent than Claude: its name, its provider, the keys, set_pending when it
+ * has the MCP, the ways of its agent (not its skills, Claude Code's). Never Claude Code's own tools (sub-agent testers,
+ * SendUserFile, Artifact, claude-in-chrome). A role (a run's, a pipeline agent's) comes first, as the agent has no --agent.
+ */
+export function acpIdentityPrompt(name: string, provider: WorkerCli, user = '', note = '', pending = false, ways?: LaunchOptions['ways'], extras: AcpIdentityExtras = {}): string {
+  return [
+    ...(extras.role?.trim() ? [extras.role.trim()] : []),
+    st.prompt.acpIdentity(name, CLI_LABEL[provider], user.trim(), note.trim()), ...(pending ? [st.prompt.pending(user.trim()), st.prompt.pullRequests] : []),
+    ...(extras.worktree ? [st.prompt.worktree(extras.worktree)] : []), ...(extras.run && pending ? [st.prompt.run] : []),
+    ...(ways?.prompt.trim() ? [st.prompt.ways(ways.prompt.trim(), [])] : []),
+  ].join('\n\n');
 }
 
 /** What a session is told of the workers it may delegate to (see identityPrompt). */

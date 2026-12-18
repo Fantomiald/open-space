@@ -5,7 +5,7 @@ import { CHROME_SERVER, PLAYWRIGHT_SERVER, SHARED_SERVER } from './browser.ts';
 import { isCron } from './cron.ts';
 import { parseMessengerIds, type Messenger } from './messengers.ts';
 import { TEAM_ID } from './teams.ts';
-import { ACCOUNT_ID, ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, type AccountsBrowser, type Effort, type PermissionMode } from './protocol.ts';
+import { ACCOUNT_ID, ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, isWorkerCli, type AccountsBrowser, type Effort, type PermissionMode, type WorkerCli } from './protocol.ts';
 
 export const TRIGGER_KINDS = ['cron', 'webhook'] as const;
 export type TriggerKind = (typeof TRIGGER_KINDS)[number];
@@ -76,6 +76,11 @@ export interface TriggerInput {
    * may set it through the MCP server, unlike allowedTools and browser.
    */
   restrict: TriggerRestrict;
+  /**
+   * the agent its runs work on instead of Claude Code (shared/providers.ts), over ACP; absent: Claude. On an agent, the
+   * role's file is read as text, and effort, restrict, remote and the user's Chrome do not apply.
+   */
+  provider?: WorkerCli;
 }
 
 /**
@@ -280,6 +285,8 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
   // a trigger saved before restrictions has none
   const restrict = raw.restrict === undefined ? base.restrict ?? NO_RESTRICT : parseRestrict(raw.restrict, base.restrict ?? NO_RESTRICT);
   if (typeof restrict === 'string') return { error: restrict };
+  const provider = raw.provider === undefined ? base.provider : providerOf(raw.provider);
+  if (provider === null) return { error: 'invalid' };
   const input: TriggerInput = {
     name: text('name', base.name, MAX_TRIGGER_NAME),
     cwd: text('cwd', base.cwd, 1000),
@@ -304,6 +311,7 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
     catchUp: flag('catchUp', base.catchUp ?? false),
     spawned: spawnedPolicyOf(raw.spawned) ?? base.spawned ?? DEFAULT_SPAWNED,
     restrict,
+    ...(provider ? { provider } : {}),
   };
   if (!input.name) return { error: 'name' };
   if (!input.cwd && !input.team) return { error: 'folder' };
@@ -315,18 +323,38 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
 }
 
 /**
- * What the start of one run may change of its trigger, for that run only (run_trigger): its model and its effort. The
- * trigger stays as it is, so a coordinator picks each worker run's model without changing the trigger, which a run never does.
+ * The agent a run works on from outside: '' or "claude" for Claude Code (undefined), an agent of shared/providers.ts, or
+ * null when it names none.
  */
-export interface RunTune { model?: string; effort?: Effort }
+export function providerOf(raw: unknown): WorkerCli | undefined | null {
+  if (raw === undefined || raw === null || raw === '' || raw === 'claude') return undefined;
+  return isWorkerCli(raw) ? raw : null;
+}
 
-/** A run's model and effort from outside, the trigger's for one left out or empty; the error's key when one does not fit. */
-export function parseRunTune(raw: { model?: unknown; effort?: unknown }): RunTune | 'model' | 'effort' {
+/**
+ * What the start of one run may change of its trigger, for that run only (run_trigger): its model, its effort and the
+ * agent it works on ("claude" for Claude Code). The trigger stays as it is, so a coordinator picks each worker run's
+ * model without changing the trigger, which a run never does.
+ */
+export interface RunTune { model?: string; effort?: Effort; provider?: WorkerCli | 'claude' }
+
+/** A run's model, effort and agent from outside, the trigger's for one left out or empty; the error's key when one does not fit. */
+export function parseRunTune(raw: { model?: unknown; effort?: unknown; provider?: unknown }): RunTune | 'model' | 'effort' | 'invalid' {
   const model = raw.model === undefined ? '' : typeof raw.model === 'string' ? raw.model.trim() : null;
   if (model === null || (model && !MODEL_NAME.test(model))) return 'model';
   const effort = raw.effort ?? '';
   if (effort !== '' && !(EFFORTS as readonly unknown[]).includes(effort)) return 'effort';
-  return { ...(model ? { model } : {}), ...(effort ? { effort: effort as Effort } : {}) };
+  const provider = raw.provider === undefined || raw.provider === '' ? undefined : raw.provider === 'claude' ? 'claude' : providerOf(raw.provider);
+  if (provider === null) return 'invalid';
+  return { ...(model ? { model } : {}), ...(effort ? { effort: effort as Effort } : {}), ...(provider ? { provider } : {}) };
+}
+
+/** A trigger with a run's own choices over it: "claude" puts the run back on Claude Code. */
+export function tunedTrigger<T extends TriggerInput>(trigger: T, tune: RunTune): T {
+  const { provider, ...rest } = tune;
+  const tuned = { ...trigger, ...rest };
+  if (provider === 'claude') { const { provider: _dropped, ...onClaude } = tuned; return onClaude as T; }
+  return provider ? { ...tuned, provider } : tuned;
 }
 
 export type TriggerError = 'invalid' | 'name' | 'folder' | 'prompt' | 'cron' | 'role' | 'model' | 'effort' | 'mode' | 'rules' | 'mayStart' | 'team' | 'restrict' | 'ownServer' | 'unknown' | 'tooMany';

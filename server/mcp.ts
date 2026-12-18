@@ -205,6 +205,13 @@ const spawnedField: Json = {
   description: 'What becomes of the sessions its runs or agents start with create_session: "close" (default) puts them to rest once a turn ends with nothing left for the user, freeing their place (a message wakes them); "hide" does the same and keeps them out of the list unless they ask something; "keep" leaves them as any session. Only the external program sets it, never a session',
 };
 
+/** The agent a run or a pipeline's agent works on, among the registry's. */
+const PROVIDER_CHOICES = ['', 'claude', ...WORKER_CLIS];
+const providerField: Json = {
+  type: 'string', enum: PROVIDER_CHOICES,
+  description: 'The agent it works on: "" or "claude" for Claude Code (default), else another agent, installed and signed in or the start fails. There the role is read as text; effort, restrict, remote and the user\'s Chrome do not apply',
+};
+
 const teamMemberFields: Json = {
   name: { type: 'string', description: 'First name, unique in the pipeline' },
   agent: { type: 'string', description: 'Id of an agent of the library (list_agents) this one is: their role, how they work, model and skills come with them. Name it like the agent, or otherwise for a second copy' },
@@ -232,6 +239,7 @@ const teamMemberFields: Json = {
   permissionMode: { type: 'string', enum: ['', 'manual', 'acceptEdits', 'auto', 'plan'], description: 'Its own permission mode; empty: the pipeline\'s' },
   fastMode: { type: 'boolean', description: 'Claude Code\'s fast mode for its session' },
   ultracode: { type: 'boolean', description: 'Claude Code\'s ultracode for its session' },
+  provider: providerField,
 };
 const teamFields: Json = {
   name: { type: 'string', description: 'Short pipeline name' },
@@ -267,6 +275,7 @@ const triggerFields: Json = {
   maxMinutes: { type: 'number', description: 'A run is stopped after this many minutes (0: no cap, the default)' },
   spawned: spawnedField,
   restrict: restrictField,
+  provider: providerField,
 };
 
 const LOCKED_FIELDS = ['prompt', 'cwd', 'permissionMode', 'team'] as const;
@@ -282,7 +291,7 @@ export const TOOLS: Tool[] = [
   { name: 'create_trigger', description: 'Creates a trigger that starts an Open Space session on a schedule (cron) or from a webhook: for a task that comes back, never for a one-off one (to send the user a file now, send_file).', inputSchema: { type: 'object', properties: triggerFields, required: ['name', 'prompt', 'kind'] }, annotations: write },
   { name: 'update_trigger', description: 'Changes an existing trigger; only the fields given change. From a session, its prompt, folder and permission mode are changed in Open Space only; never from an automaton\'s run.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...triggerFields }, required: ['id'] }, annotations: write },
   { name: 'delete_trigger', description: 'Deletes a trigger for good (its past runs stay in their sessions). Not from a session: the user deletes it in Open Space.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: { ...write, destructiveHint: true } },
-  { name: 'run_trigger', description: 'Starts a trigger\'s run now (a new session); never a trigger turned off. From an automaton\'s run, only a trigger its own trigger lists in mayStart (list_triggers), set by the user. A webhook trigger already running 3 queues it; a cron trigger whose previous run still works skips it. model and effort change this run only, never the trigger.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, model: { type: 'string', description: 'Model alias or name for this run only (optional; the trigger\'s otherwise)' }, effort: { type: 'string', enum: ['', ...EFFORTS], description: 'Effort for this run only (optional; the trigger\'s otherwise)' } }, required: ['id'] }, annotations: write },
+  { name: 'run_trigger', description: 'Starts a trigger\'s run now (a new session); never a trigger turned off. From an automaton\'s run, only a trigger its own trigger lists in mayStart (list_triggers), set by the user. A webhook trigger already running 3 queues it; a cron trigger whose previous run still works skips it. model, effort and provider change this run only, never the trigger.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, model: { type: 'string', description: 'Model alias or name for this run only (optional; the trigger\'s otherwise)' }, effort: { type: 'string', enum: ['', ...EFFORTS], description: 'Effort for this run only (optional; the trigger\'s otherwise)' }, provider: { type: 'string', enum: PROVIDER_CHOICES, description: 'Agent for this run only ("claude": Claude Code)' } }, required: ['id'] }, annotations: write },
   {
     name: 'create_session', description: 'Starts a new Open Space session in a project folder with a first message.',
     inputSchema: { type: 'object', properties: {

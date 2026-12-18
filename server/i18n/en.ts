@@ -165,6 +165,8 @@ export const en: ServerDictionary = {
     providerMissing: (provider: string) => `${provider} is not installed on this computer.`,
     providerTakes: (provider: string) => `${provider} takes over.`,
     providerMode: (mode: string) => `The agent has no “${mode}” mode: nothing was run.`,
+    providerSignedOut: (provider: string, signIn: string) => `${provider} is signed in to no account: run \`${signIn}\` in a terminal, then try again.`,
+    agentUntrusted: (provider: string) => `This folder was never approved: nothing runs on ${provider} in it. Open a session in this folder once from Open Space to approve it.`,
     notFound: 'This session doesn’t exist.',
     alreadyOpen: 'This conversation is already open here.',
     emptyName: 'The name can’t be empty.',

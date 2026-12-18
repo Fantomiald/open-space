@@ -186,6 +186,8 @@ export const fr = {
     providerMissing: (provider: string) => `${provider} n’est pas installé sur cet ordinateur.`,
     providerTakes: (provider: string) => `${provider} prend la suite.`,
     providerMode: (mode: string) => `L’agent ne propose pas le mode « ${mode} » : rien n’a été lancé.`,
+    providerSignedOut: (provider: string, signIn: string) => `${provider} n’est connecté à aucun compte : lance \`${signIn}\` dans un terminal, puis relance.`,
+    agentUntrusted: (provider: string) => `Ce dossier n’est pas approuvé : rien n’y tourne sur ${provider}. Ouvre une fois une session dans ce dossier depuis Open Space pour l’approuver.`,
     notFound: 'Cette session n’existe pas.',
     alreadyOpen: 'Cette conversation est déjà ouverte ici.',
     emptyName: 'Le nom ne peut pas être vide.',

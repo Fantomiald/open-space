@@ -14,6 +14,7 @@ import { ATTACHMENT_NAME } from './attachments.ts';
 import { saveUpload } from './uploads.ts';
 import { SecretStore } from './secrets.ts';
 import { SessionManager, type SessionManagerDeps } from './sessions.ts';
+import type { AcpLaunch } from './workers/acp-session.ts';
 import { browserMcpConfig } from './browser.ts';
 import { isDeepSeekPeak } from '../shared/usage.ts';
 
@@ -3037,6 +3038,29 @@ describe('a session handed over to another provider (Codex, Gemini)', () => {
     assert.match(agents[0].sent[0], /^Tu reprends une session commencée avec Claude[\s\S]*Claude : Claude fixed it[\s\S]*Now add a test$/);
     const starts = manager.logSince(id, 0).events.flatMap((logged) => (logged.ev.k === 'start' ? [logged.ev] : []));
     assert.deepEqual(starts.at(-1), { k: 'start', text: 'Now add a test' });
+    await manager.shutdown();
+  });
+
+  it('a run named on an agent works there, its role as text, without Remote Control; missing or signed out it never starts on Claude', async () => {
+    const { agents, deps } = withAgents();
+    const home = mkdtempSync(path.join(os.tmpdir(), 'os-role-home-'));
+    mkdirSync(path.join(home, '.claude', 'agents'), { recursive: true });
+    writeFileSync(path.join(home, '.claude', 'agents', 'reviewer.md'), '---\nname: reviewer\ndescription: Reviews.\n---\nYou review pull requests, nothing else.\n');
+    const { manager, processes, find } = setup({}, undefined, undefined, home, undefined, { ...deps, agentsReady: () => ['codex'], agentsFound: () => ['codex', 'gemini'] });
+    await manager.init();
+    const trigger = { id: 'abcdef1234', name: 'Review', role: 'reviewer' };
+    const { id } = await manager.create({ cwd: projectA(), text: 'Review the last PR' }, { trigger, role: 'reviewer', remote: true, allowedTools: ['Bash(gh pr *)'], provider: 'codex' });
+    assert.equal(find(id).provider, 'codex');
+    await until(() => agents.length === 1);
+    assert.equal(processes.length, 0, 'never on Claude');
+    const launch = agents[0].launch as AcpLaunch;
+    assert.match(launch.systemPrompt, /^You review pull requests, nothing else\.\n\n/);
+    assert.match(launch.systemPrompt, /finish_run/, 'told it is a run');
+    assert.deepEqual(launch.allowedTools, ['Bash(gh pr *)']);
+    assert.equal(agents[0].remoteCalls.length, 0, 'no Remote Control on an agent');
+    await assert.rejects(manager.create({ cwd: projectA(), text: 'go' }, { trigger, provider: 'gemini' }), /gemini|Gemini/);
+    await assert.rejects(manager.create({ cwd: projectA(), text: 'go' }, { trigger, provider: 'kimi' }), /pas installé|not installed/);
+    assert.equal(processes.length, 0);
     await manager.shutdown();
   });
 

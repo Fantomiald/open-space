@@ -14,7 +14,7 @@ import { cronMatches, minuteOf, nextCronRun, parseCron } from '../shared/cron.ts
 import type { SessionInfo } from '../shared/protocol.ts';
 import {
   DEFAULT_TRIGGER, UNSET_SPAWNED,
-  isBadEnd, KEPT_RUNS, MAX_HOOK_BODY, MAX_QUEUED, MAX_TRIGGERS, PARALLEL_HOOK_RUNS, parseTriggerInput, RUN_ENDS, RUN_OUTCOMES, RUN_SOURCES, TRIGGER_ID,
+  isBadEnd, KEPT_RUNS, MAX_HOOK_BODY, MAX_QUEUED, MAX_TRIGGERS, PARALLEL_HOOK_RUNS, parseTriggerInput, RUN_ENDS, RUN_OUTCOMES, RUN_SOURCES, TRIGGER_ID, tunedTrigger,
   type RunEnd, type RunTune, type Trigger, type TriggerError, type TriggerInput, type TriggerRun, type TriggerRunSource,
 } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
@@ -326,7 +326,7 @@ export class Triggers {
 
   /** Starts the session of a run (counted at once, so the room is right before it is up); a queued run is updated in place. */
   private async launch(saved: Trigger, run: TriggerRun, payload: string | null, tune: RunTune = {}): Promise<TriggerRun> {
-    const tuned = { ...saved, ...tune };
+    const tuned = tunedTrigger(saved, tune);
     // a test changes nothing: plan mode, and none of the rules that let it act without asking
     const trigger = run.source === 'test' ? { ...tuned, permissionMode: 'plan' as const, allowedTools: [] } : tuned;
     this.firing.set(trigger.id, (this.firing.get(trigger.id) ?? 0) + 1);

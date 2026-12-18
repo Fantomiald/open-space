@@ -10,7 +10,9 @@ import path from 'node:path';
 import { ACCOUNT_ID, DEFAULT_PERMISSION_MODE, EFFORTS, MAIN_ACCOUNT, isPermissionMode, isWorkerCli, PROVIDER_NAMES, quotaPeak, WORKER_CLIS, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type TuneChange } from '../shared/protocol.ts';
 import { LEAD, MEMBER_ID, TEAM_ID, type TeamTag } from '../shared/teams.ts';
 import { AGENT_ID } from '../shared/agents.ts';
+import { PROVIDERS } from '../shared/providers.ts';
 import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, RUN_ENDS, TRIGGER_ID, type SpawnedPolicy, type TriggerRestrict, type TriggerTag } from '../shared/triggers.ts';
+import { roleText } from './agent-roles.ts';
 import { ATTACHMENT_PATTERN, attachmentsFolder, bundlePage, copyAttachment, namedInLogs, saveAttachment, sweepAttachments } from './attachments.ts';
 import { sweepUploads, UPLOAD_PATTERN, uploadPath, uploadsFolder } from './uploads.ts';
 import { modsFolder } from './mods.ts';
@@ -151,6 +153,8 @@ export interface SessionManagerDeps {
   providerFallbackOrder?: () => WorkerCli[];
   /** the agents found and signed in, that a session may go on with */
   agentsReady?: () => WorkerCli[];
+  /** the agents found, signed in or not: a run named on one of the others is not installed */
+  agentsFound?: () => WorkerCli[];
   /** a limit question was just asked (its first session joined it): the phones are told once */
   onLimitQuestion?: (question: LimitQuestion) => void;
   /** the keys the user gives the sessions, and the variables that let a session's os-secret reach them (server/secrets.ts) */
@@ -524,9 +528,12 @@ export class SessionManager {
     const openSpaceMcpUrl = mcp ? asString(asJson(asJson(asJson(JSON.parse(mcp)).mcpServers)['open-space']).url) || undefined : undefined;
     const model = info?.providerModels?.[acp.provider] ?? this.deps.providerModel?.(acp.provider) ?? '';
     const env = this.deps.secrets?.env(id) ?? {};
+    // a role (a run's, a pipeline agent's) is read as text: the agent has no --agent
+    const role = launch.agent ? roleText(launch.cwd, launch.agent, this.deps.home) : '';
+    const extras = { ...(role ? { role } : {}), ...(launch.worktree ? { worktree: launch.worktree } : {}), ...(launch.run ? { run: true } : {}) };
     return this.deps.spawnAcpProcess({
       ...launch, ...acp, model, ...(Object.keys(env).length ? { env } : {}), ...(openSpaceMcpUrl ? { openSpaceMcpUrl } : {}),
-      systemPrompt: acpIdentityPrompt(launch.name, acp.provider, launch.user, launch.note, !!openSpaceMcpUrl, launch.ways),
+      systemPrompt: acpIdentityPrompt(launch.runOf ?? launch.name, acp.provider, launch.user, launch.note, !!openSpaceMcpUrl, launch.ways, extras),
     }, handlers);
   }
 
@@ -539,6 +546,13 @@ export class SessionManager {
     const moved = this.switchProvider(id, to, this.session(id).paused ? 'limit' : 'user');
     if (moved) this.leaveLimitQuestion(id);
     return moved;
+  }
+
+  /** Why a session cannot start on this agent now (not installed, signed out), or null when it can. */
+  private agentRefused(provider: WorkerCli): string | null {
+    if (this.deps.spawnAcpProcess && (this.deps.agentsReady?.() ?? []).includes(provider)) return null;
+    const found = this.deps.spawnAcpProcess && (this.deps.agentsFound?.() ?? []).includes(provider);
+    return found ? st.sessions.providerSignedOut(PROVIDER_NAMES[provider], PROVIDERS[provider].signIn) : st.sessions.providerMissing(PROVIDER_NAMES[provider]);
   }
 
   /** The agents found at start (server/index.ts): from now on a session may run on them. */
@@ -1062,7 +1076,7 @@ export class SessionManager {
    * A new session. `started`: what only the server sets, for a session a trigger starts (server/triggers.ts): the
    * trigger it comes from, the role it runs as, and Remote Control turned on whatever the settings say.
    */
-  async create(options: SessionOptions, started: { trigger?: TriggerTag; team?: TeamTag; role?: string; allowedTools?: string[]; restrict?: TriggerRestrict; remote?: boolean; caps?: { cost: number; minutes: number }; accountsBrowser?: AccountsBrowser; spawned?: boolean; spawnedBy?: string; afterwards?: SpawnedPolicy } = {}): Promise<SessionInfo> {
+  async create(options: SessionOptions, started: { trigger?: TriggerTag; team?: TeamTag; role?: string; allowedTools?: string[]; restrict?: TriggerRestrict; remote?: boolean; caps?: { cost: number; minutes: number }; accountsBrowser?: AccountsBrowser; spawned?: boolean; spawnedBy?: string; afterwards?: SpawnedPolicy; provider?: WorkerCli } = {}): Promise<SessionInfo> {
     if (this.stopping) throw new Error(st.sessions.stoppingNoCreate);
     if (!this.deps.spawnProcess) throw new Error(st.sessions.claudeMissing);
     const cwd = resolveAllowedDirectory(options.cwd, this.roots());
@@ -1094,6 +1108,12 @@ export class SessionManager {
     if (options.fastMode) info.fastMode = true;
     if (!trusted && options.trust === 'restricted') info.untrusted = true;
     if (options.provider && !info.untrusted && !options.resumeId && !started.trigger && !started.team && this.deps.spawnAcpProcess && (this.deps.agentsReady?.() ?? []).includes(options.provider)) info.provider = options.provider;
+    // a run or a pipeline's agent named on an agent works there or not at all: never on Claude instead, without a word
+    if (started.provider) {
+      const refused = info.untrusted ? st.sessions.agentUntrusted(PROVIDER_NAMES[started.provider]) : this.agentRefused(started.provider);
+      if (refused) throw new Error(refused);
+      info.provider = started.provider;
+    }
     // the project of its keys (server/vault.ts), read now from the folder the user chose and kept: never read again from
     // files its agent could write (one naming another repository); its worktrees are of the same repository
     info.project = projectOf(cwd);
@@ -1150,8 +1170,8 @@ export class SessionManager {
         throw error;
       }
     }
-    // Remote Control needs the process, which waits for the worktree
-    const remote = () => (started.remote ? this.remoteOn(session) : this.remoteByDefault(session));
+    // Remote Control needs the process, which waits for the worktree; there is none on another agent
+    const remote = () => (info.provider ? undefined : started.remote ? this.remoteOn(session) : this.remoteByDefault(session));
     if (kept && repo) void this.reviveWorktree(info.id, repo, kept.branch, kept.note.base).then(remote);
     else if (borrowed?.root && repo) void this.borrowWorktree(info.id, repo, borrowed.root, borrowed.branch, desktopBase).then(remote);
     else if (borrowed && repo) void this.reviveWorktree(info.id, repo, borrowed.branch, desktopBase).then(remote);
