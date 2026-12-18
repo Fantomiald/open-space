@@ -7,7 +7,7 @@
 - `design/pages/*.png`: les captures en grand.
 - `design/planche.html` et `design/pages.html`: les sources des deux planches (les rendre après un changement, voir « Vérifier »).
 
-Périmètre: le **mode Focus sur ordinateur** (`.cp-app[data-mode='focus']:not([data-device='phone'])`). Le mode Pixel art (la salle) et le téléphone ont leurs propres règles; le téléphone sera refait à la fin, à part.
+Périmètre: le **mode Focus**, sur ordinateur à toutes les largeurs et sur téléphone (section 6, « Téléphone et fenêtre étroite »). Le mode Pixel art (la salle) a ses propres règles.
 
 ---
 
@@ -60,11 +60,12 @@ Chaque règle vient d'un retour de Julien. Entre guillemets: ses mots.
 | `redesign-automata.css` | Automates |
 | `redesign-dashboards.css` | Dashboards |
 | `redesign-settings.css` | Réglages (base) |
+| `redesign-phone.css` | le téléphone (`.cp-app[data-device='phone'][data-view]`): mêmes tokens `--float-*`, cibles de 44 px, mise en page en une colonne. Chargé en dernier |
 | `public/mod-kit/kit.css` | le kit des mods, aligné sur les mêmes familles |
 
 Règles d'écriture:
 - `src/command/*.tsx` ne porte que des `className` et des `data-*`. **Aucun style en ligne, aucun commentaire.**
-- Les ajouts du mode flottant se font **en fin de fichier**, préfixés par `.cp-app[data-mode='focus']:not([data-device='phone'])` (ou `.cp-app` quand ça vaut partout).
+- Les ajouts du mode flottant se font **en fin de fichier**. Une règle de **famille** (bouton, menu, champ, segmenté, fil, question, panneau de droite, pages) vaut bureau et téléphone: préfixe `.cp-app[data-mode='focus'][data-view]` (même poids que l'ancien `:not([data-device='phone'])`). Une règle de **mise en page du bureau** (rail, colonnes, largeurs) garde `.cp-app[data-mode='focus']:not([data-device='phone'])`. Le téléphone ne recopie jamais une famille: il ne change que la taille des cibles et la mise en page, dans `redesign-phone.css`.
 - Utiliser les variables (`--float-*`, `--color-accent`, `--tone-*`), jamais la couleur du thème de Julien en dur: l'accent change avec le style de fenêtre (défaut `classic` = `#9aa8ff`; le style « terminal » de Julien = corail `#e58f78`).
 
 ### Pièges déjà rencontrés
@@ -185,6 +186,18 @@ Barre latérale de rubriques à gauche (pas collée au rail, même gap, sans tra
 - Tous les champs des Réglages (texte, liste, zone de texte) ont la même forme: 28 px, fond `--float-field`, liseré `.11`, rayon 7, 12,5 px. Le texte d'une ligne s'arrête à 46 rem pour rester lisible en pleine largeur.
 - Usage: les blocs (coût par jour, totaux, par modèle, par projet) sont des sections séparées par un filet, pas des cartes; seules les 3 tuiles du haut sont des tuiles plates.
 
+### Téléphone et fenêtre étroite
+Le téléphone est **le même design que le bureau**, en une colonne: pas de « mode mobile » à part (« le design actuel desktop… juste un responsive parfait »). Décidé le 19/12.
+- **Sol et cartes**: `--float-floor` derrière tout, chaque partie est une carte flottante à 8 px des bords et des autres (`--phone-top` = zone sûre du haut + 8 px), rayon 10, mêmes surfaces que le bureau: liste et barre d'onglets en `--float-nav`, conversation, lanceur et pages en `--float-work`, en-têtes en `--float-head`, champs en `--float-field`.
+- **Barre d'onglets**: une carte `--float-nav` flottante en bas (Sessions, Pipelines, Automates, Dashboards), onglet ouvert en fond `.075` comme le rail, nombres en pastille de 18 px (rayon 4), jamais d'accent pour l'onglet ouvert. Cachée quand une conversation est ouverte.
+- **Liste**: en-tête « Sessions » 20 / 650, outils en icônes discrètes de 44 px, « + » en petit primaire de 36 px. Lignes du bureau en plus grand (nom 15 px, message 13 px), réponses rapides en boutons secondaires de 36 px. Le champ « Décris la tâche » est une carte sous la liste (il était caché sous la barre d'onglets).
+- **Conversation**: même en-tête que le bureau: retour ←, tête, nom, point d'état seul (libellé caché), « ⋯ » à droite; puces et tags sur la ligne 2; onglets en segmenté à icônes seules sur toute la largeur (40 px). Le champ, la question et la permission sont ceux du bureau (un seul bloc); sur téléphone, Autoriser et Refuser se partagent la ligne, « Toujours dans cette session » en discret dessous, et la liste « À finir » se cache tant qu'une question ou une permission attend.
+- **Lanceur, Réglages, mods, fenêtres de dialogue, feuille de réglage**: une carte flottante plein écran, titre à gauche sur `--float-head`, **croix à droite** (jamais à gauche). Les menus ont des items de 44 px en 15 px.
+- **Pages**: les outils (recherche, compte, mods, réglages) sur le sol en haut, puis les cartes du bureau en une colonne (en-tête de page en carte `--float-head`, tuiles, tables).
+- **Cibles**: 44 px minimum (`--phone-target`), texte 15 px (`--phone-text`) et 13 px (`--phone-small`), champs de saisie en 16 px (sinon iOS zoome).
+- **Fenêtre étroite du bureau** (sous 60 rem): rail vertical gardé, une colonne: liste puis le champ, ou la conversation pleine largeur. Les anciennes règles d'avant le rail (en-tête en grille, lanceur aplati en `display: contents`) sont neutralisées en fin de `redesign-focus.css`.
+- Pièges: la page des Dashboards est en `position: absolute` (inset 0): sa marge se donne par `left`/`right`. La règle qui retire les barres colorées (cartes de branche, messages d'une autre session) doit viser `[data-view]`, sinon elles reviennent sur téléphone.
+
 ## 7. Ce qui a été essayé et refusé
 - Une colonne de cartes pour les réglages d'un pipeline: « ultra vide ». Remplacé par le panneau permanent à droite.
 - Le panneau de droite collé au canvas: refusé, il doit être une carte à part avec le gap.
@@ -200,6 +213,7 @@ Barre latérale de rubriques à gauche (pas collée au rail, même gap, sans tra
 - Le « + » en pointillé sous le dernier nœud d'un pipeline: inutile, retiré (on ajoute avec le + d'un nœud).
 - « Enregistrement… » écrit en toutes lettres dans un en-tête: faisait passer le titre à la ligne, remplacé par une icône.
 - Un champ dans un cadre (recherche « Ajouter un agent »): un champ = un seul cadre, l'icône dedans.
+- Un téléphone « app native » à part (fond plein bord à bord, en-têtes à gros titre, boutons ronds, styles propres): refusé le 19/12, le téléphone reprend les cartes et les familles du bureau.
 
 ## 8. Dettes connues (à nettoyer sans changer le rendu)
 - Rayons et graisses écrits en littéraux (5, 7, 10 px; 500 à 650) au lieu de tokens: créer `--radius-control: 7px`, `--radius-item: 6px` et remplacer.
@@ -215,7 +229,6 @@ Barre latérale de rubriques à gauche (pas collée au rail, même gap, sans tra
 - Avant de rendre: `npm run check`, `npx biome lint server src shared desktop scripts`, `npm test`.
 
 ## 10. Reste à faire
-- Le téléphone, entièrement, à la fin.
 - Le navigateur et la page Pages, avec un vrai site.
 - La puce des shells en fond, jamais vue à l'écran.
 - Les dettes de la section 8.
