@@ -134,6 +134,15 @@ export function withOwnCommands(commands: readonly SlashCommand[], inSession: bo
   return [...own, ...(providerCan(provider, 'slashCommands') ? commands.filter((command) => !isOwnName(command.name)) : [])];
 }
 
+/**
+ * The commands of a session on an agent: the agent's own first, as a plugin's come first under Claude Code (else Open
+ * Space's own fill the suggestions and push them out), those named like one of `base` hidden by it.
+ */
+export function sessionCommands(base: readonly SlashCommand[], agent: readonly SlashCommand[] | undefined): readonly SlashCommand[] {
+  if (!agent?.length) return base;
+  return [...agent.filter((command) => !base.some((each) => each.name === command.name)), ...base];
+}
+
 /** An Open Space command typed alone or with what it takes ("/tag front", "/focus"), else null: the text goes to Claude Code. */
 export function ownCommand(text: string, provider?: WorkerCli | 'claude'): { name: OwnName; argument: string } | null {
   const [, typed, argument = ''] = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(text.trim()) ?? [];

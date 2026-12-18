@@ -6,7 +6,7 @@ import { foldQuery } from '../../shared/search.ts';
 import { t } from '../i18n/index.ts';
 import { folderName } from '../lib/format.ts';
 import { usePhone } from '../lib/phone.ts';
-import { commandAt, commandSuggestions, typedName, withOwnCommands } from '../state/commands.ts';
+import { commandAt, commandSuggestions, sessionCommands, typedName, withOwnCommands } from '../state/commands.ts';
 import type { PathScope } from '../state/path-mentions.ts';
 import { commandsIn, useSessions } from '../state/sessions.ts';
 import { FileIcon, FolderIcon } from './Icons.tsx';
@@ -119,7 +119,7 @@ export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function Comm
   const searchKeys = useShortcutText('search');
   const commands = useMemo(() => {
     const base = own ? withOwnCommands(claudeCommands, true, searchKeys, provider) : providerCan(provider, 'slashCommands') ? claudeCommands : NO_COMMANDS;
-    return agentCommands?.length ? [...base, ...agentCommands.filter((command) => !base.some((each) => each.name === command.name))] : base;
+    return sessionCommands(base, agentCommands);
   }, [claudeCommands, agentCommands, own, searchKeys, provider]);
   const mentioning = shellMode || (!people?.length && !paths) ? null : mentionAt(value, Math.min(caret, value.length));
   const typing: { start: number; typed: string; end?: number } | null = mentioning ? { start: mentioning.start, end: mentioning.end, typed: `@${mentioning.typed}` }

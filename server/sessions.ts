@@ -703,7 +703,7 @@ export class SessionManager {
       return {
         limitQuestions: parsed.limitQuestions,
         sessions: asArray(parsed.sessions).map(parseStoredSession).filter((info): info is StoredInfo => info !== null),
-        commands: asArray(parsed.commands).map(asJson).filter((c) => asString(c.name)).map((c) => ({ name: asString(c.name), description: asString(c.description) || undefined, argumentHint: asString(c.argumentHint) || undefined })),
+        commands: storedCommands(parsed.commands),
         quota: this.storedQuota(parsed.quota),
         quotas: new Map(Object.entries(asJson(parsed.quotas)).flatMap(([id, raw]) => {
           const quota = id && ACCOUNT_ID.test(id) ? this.storedQuota(raw) : null;
@@ -1909,6 +1909,10 @@ export class TrustNeeded extends Error {
   }
 }
 
+/** Slash commands as stored: a name, maybe a description and an argument hint. */
+const storedCommands = (raw: unknown): SlashCommand[] => asArray(raw).map(asJson).filter((c) => asString(c.name))
+  .map((c) => ({ name: asString(c.name), description: asString(c.description) || undefined, argumentHint: asString(c.argumentHint) || undefined }));
+
 function parseStoredSession(raw: unknown): StoredInfo | null {
   if (!isJson(raw)) return null;
   const id = asString(raw.id);
@@ -1950,6 +1954,8 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     accountsBrowser: raw.accountsBrowser === 'chrome' || raw.accountsBrowser === 'shared' ? raw.accountsBrowser : undefined,
     account: typeof raw.account === 'string' && raw.account && ACCOUNT_ID.test(raw.account) ? raw.account : undefined,
     provider: isWorkerCli(raw.provider) ? raw.provider : undefined,
+    // an agent's own commands (a session on Claude has its folder's): offered before its process starts again
+    commands: isWorkerCli(raw.provider) && Array.isArray(raw.commands) && raw.commands.length ? storedCommands(raw.commands) : undefined,
     providerConversations: storedByCli(raw.providerConversations, WORKER_CLIS, (value) => (typeof value === 'string' && /^[\w-]{1,100}$/.test(value) ? value : undefined)),
     providerSeen: storedByCli(raw.providerSeen, ['claude', ...WORKER_CLIS], (value) => (typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined)),
     providerModels: storedByCli(raw.providerModels, WORKER_CLIS, (value) => (typeof value === 'string' && isModelName(value) ? value : undefined)),

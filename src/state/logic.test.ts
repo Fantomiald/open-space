@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { LimitQuestion, LoggedEvent, OfficeEvent, Question, SessionInfo, SessionState, SlashCommand } from '../../shared/protocol.ts';
 import { availability, stillFree } from './availability.ts';
 import { backgroundLabel, backgroundWork, contextLevel, pauseLabel, stateLabel, toneOf } from './labels.ts';
-import { asideQuestion, commandSuggestions, findCommands, ownCommand, withOwnCommands, hintValues, nativeView, tuning, commandAt, typedName } from './commands.ts';
+import { asideQuestion, commandSuggestions, findCommands, ownCommand, sessionCommands, withOwnCommands, hintValues, nativeView, tuning, commandAt, typedName } from './commands.ts';
 import { diffRows } from './diff.ts';
 import { addTo, fitColumns, FOCUS_TILING, isFull, maxColumns, nextFocus, placement, removeFrom, replaceIn, retile } from './stack.ts';
 import { answerFromEnd, buildFeed, conversationMarkdown, lastNewPage, publishedPages, threadOf, currentTurn, turnPhase, turnWord, runningShells, type FeedItem } from './feed.ts';
@@ -508,6 +508,16 @@ describe('slash commands', () => {
     assert.ok(!names.includes('cost') && ['copy', 'export', 'diff', 'plan', 'rename'].every((name) => names.includes(name)));
     assert.equal(ownCommand('/cost', 'codex'), null);
     assert.deepEqual(ownCommand('/cost'), { name: 'cost', argument: '' });
+  });
+
+  it('offers an agent\'s own commands as soon as "/" is typed, those named like one of Open Space\'s hidden by it', () => {
+    const own = withOwnCommands([], true, '⌘K', 'custom');
+    const agent = [{ name: 'review', description: 'Review the changes' }, { name: 'plan', description: 'Plan before working' }];
+    const shown = commandSuggestions(sessionCommands(own, agent), '/').slice(0, 8).map((c) => c.name);
+    assert.ok(shown.includes('review'), 'not pushed out by Open Space\'s own');
+    assert.equal(shown.filter((name) => name === 'plan').length, 1);
+    assert.equal(sessionCommands(own, agent).find((c) => c.name === 'plan')?.description, own.find((c) => c.name === 'plan')?.description, 'Open Space\'s /plan wins');
+    assert.equal(sessionCommands(own, undefined), own);
   });
 });
 

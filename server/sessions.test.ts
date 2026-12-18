@@ -3152,6 +3152,21 @@ describe('a session handed over to another provider (Codex, Gemini)', () => {
     await manager.shutdown();
   });
 
+  it('an agent\'s commands are kept through a restart, so the "/" menu offers them before its process starts again', async () => {
+    const { deps } = withAgents();
+    const { manager, find, dataDir } = setup({}, undefined, undefined, undefined, undefined, deps);
+    mkdirSync(dataDir, { recursive: true });
+    const commands = [{ name: 'review', description: 'Review the changes', argumentHint: '[file]' }];
+    writeFileSync(path.join(dataDir, 'sessions.json'), JSON.stringify({ version: 1, commands: [], sessions: [
+      { id: 'agent-1', name: 'Iris', cwd: projectA(), state: 'wait', model: '', turns: 1, resumable: false, provider: 'codex', commands },
+      { id: 'claude-1', name: 'Ada', cwd: projectA(), state: 'wait', model: '', turns: 1, resumable: true, commands },
+    ] }));
+    await manager.init();
+    assert.deepEqual(JSON.parse(JSON.stringify(find('agent-1').commands)), commands);
+    assert.equal(find('claude-1').commands, undefined, 'a session on Claude has the folder\'s catalog');
+    await manager.shutdown();
+  });
+
   it('a session asked on an agent that is not ready starts on Claude', async () => {
     const { agents, deps } = withAgents();
     const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, { ...deps, agentsReady: () => [] });
