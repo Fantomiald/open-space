@@ -157,6 +157,38 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     assert.deepEqual(blocks(run.lines, 'assistant').filter((block) => block.type === 'tool_use').map((block) => [block.id, block.name]), [['e1', 'Edit'], ['e1:1', 'Edit']]);
   });
 
+  it('a command\'s output reaches its tool_result, however the agent sends it', async () => {
+    const toAgent = new TransformStream<AnyMessage, AnyMessage>();
+    const toClient = new TransformStream<AnyMessage, AnyMessage>();
+    const modes = { id: 'mode', name: 'Mode', category: 'mode', type: 'select' as const, currentValue: 'read-only', options: [{ value: 'read-only', name: 'r' }, { value: 'workspace-write', name: 'w' }] };
+    const updates = [
+      // codex-acp: its terminal's output in _meta, in pieces (fixtures/acp-codex-key-files.jsonl)
+      { sessionUpdate: 'tool_call', toolCallId: 'x1', kind: 'execute', title: 'ls', status: 'in_progress', content: [{ type: 'terminal', terminalId: 'x1' }], rawInput: { command: "/bin/zsh -lc 'ls'" }, _meta: { terminal_info: { cwd: '/work/lab1', terminal_id: 'x1' } } },
+      { sessionUpdate: 'tool_call_update', toolCallId: 'x1', _meta: { terminal_output_delta: { data: 'README.md\n', terminal_id: 'x1' } } },
+      { sessionUpdate: 'tool_call_update', toolCallId: 'x1', status: 'completed', rawOutput: { exit_code: 0 }, _meta: { terminal_output_delta: { data: 'notes.txt\n', terminal_id: 'x1' }, terminal_exit: { exit_code: 0, signal: null, terminal_id: 'x1' } } },
+      // agy: a content block (fixtures/acp-agy-session.jsonl)
+      { sessionUpdate: 'tool_call', toolCallId: 'x2', kind: 'execute', title: 'echo ok', status: 'in_progress', rawInput: { CommandLine: 'echo ok' } },
+      { sessionUpdate: 'tool_call_update', toolCallId: 'x2', status: 'completed', rawOutput: { output: 'ok\n', exit_code: 0 }, content: [{ type: 'content', content: { type: 'text', text: 'ok\n' } }] },
+      // an agent that only gives its raw output
+      { sessionUpdate: 'tool_call', toolCallId: 'x3', kind: 'execute', title: 'pwd', status: 'in_progress', rawInput: { command: 'pwd' } },
+      { sessionUpdate: 'tool_call_update', toolCallId: 'x3', status: 'completed', rawOutput: { stdout: '/work/lab1\n', stderr: '', exit_code: 0 } },
+    ];
+    agentApp()
+      .onRequest('initialize', () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: {}, authMethods: [] }))
+      .onRequest('session/new', () => ({ sessionId: 's1', configOptions: [modes] }))
+      .onRequest('session/set_config_option', () => ({ configOptions: [modes] }))
+      .onRequest('session/prompt', async ({ client }) => {
+        for (const update of updates) await client.notify('session/update', { sessionId: 's1', update } as never);
+        return { stopReason: 'end_turn' };
+      })
+      .connect({ readable: toAgent.readable, writable: toClient.writable });
+    const run = start('acp-codex-session.jsonl', {}, { stream: { readable: toClient.readable, writable: toAgent.writable }, exited: new Promise(() => {}), kill: () => {} });
+    run.handle.send('Run them.');
+    await run.until(() => run.results().length === 1);
+    const results = Object.fromEntries(blocks(run.lines, 'user').filter((block) => block.type === 'tool_result').map((block) => [block.tool_use_id, block.content]));
+    assert.deepEqual(results, { x1: 'README.md\nnotes.txt', x2: 'ok', x3: '/work/lab1' });
+  });
+
   it('tool call becomes tool_use and tool_result', async () => {
     const run = start('acp-codex-session.jsonl');
     run.handle.send('Reply with exactly the word pong and nothing else.');

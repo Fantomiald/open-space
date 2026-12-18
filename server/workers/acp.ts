@@ -55,7 +55,12 @@ export interface AcpOpenOptions {
 
 export type AcpOpened = NewSessionResponse & { loaded: boolean; systemPromptTaken: boolean };
 
-interface Call { kind?: ToolKind | null; title?: string | null; name?: string | null; rawInput?: unknown; locations?: ToolCallUpdate['locations']; content?: ToolCallUpdate['content']; done: boolean }
+interface Call {
+  kind?: ToolKind | null; title?: string | null; name?: string | null; rawInput?: unknown; rawOutput?: unknown; locations?: ToolCallUpdate['locations'];
+  content?: ToolCallUpdate['content']; done: boolean;
+  /** what its terminal printed, as codex-acp sends it (`_meta.terminal_output_delta`, in pieces): no `terminal` capability is announced */
+  terminal?: string;
+}
 
 export function spawnTransport(file: string, args: string[], cwd: string, env: NodeJS.ProcessEnv): AcpTransport {
   const child = spawn(file, args, { cwd, env, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
@@ -192,9 +197,22 @@ function commandOf(rawInput: unknown): string {
   return asString(command);
 }
 
+/** A call's output: its text content (agy), else what its terminal printed (codex-acp), else its raw output's text. */
 function outputOf(call: Call): string {
-  return (call.content ?? []).flatMap((each) => (each.type === 'content' && each.content.type === 'text' ? [each.content.text] : [])).join('\n');
+  const text = (call.content ?? []).flatMap((each) => (each.type === 'content' && each.content.type === 'text' ? [each.content.text] : [])).join('\n');
+  if (text) return text;
+  if (call.terminal) return call.terminal;
+  const raw = call.rawOutput;
+  if (typeof raw === 'string') return raw;
+  const json = asJson(raw);
+  return asString(json.output) || [asString(json.stdout), asString(json.stderr)].filter(Boolean).join('\n');
 }
+
+/** how much of a terminal's output is kept for its result (the thread shows its first lines) */
+const TERMINAL_KEPT = 100_000;
+
+/** The piece of its terminal's output an update carries (codex-acp's `_meta.terminal_output_delta.data`). */
+const terminalDelta = (update: ToolCallUpdate) => asString(asJson(asJson(update._meta).terminal_output_delta).data);
 
 export class AcpAgent {
   readonly files = new Set<string>();
@@ -420,12 +438,14 @@ export class AcpAgent {
     const id = update.toolCallId;
     let call = this.calls.get(id);
     if (!call) {
-      call = { kind: update.kind, title: update.title, name: update.name, rawInput: update.rawInput, locations: update.locations, content: update.content, done: false };
+      call = { kind: update.kind, title: update.title, name: update.name, rawInput: update.rawInput, rawOutput: update.rawOutput, locations: update.locations, content: update.content, done: false };
       this.calls.set(id, call);
       this.options.onActivity({ t: 'act', id, tool: this.toolName(call), detail: this.detail(call) });
     } else {
-      Object.assign(call, Object.fromEntries(Object.entries({ kind: update.kind, title: update.title, rawInput: update.rawInput, locations: update.locations, content: update.content }).filter(([, value]) => value !== undefined && value !== null)));
+      Object.assign(call, Object.fromEntries(Object.entries({ kind: update.kind, title: update.title, rawInput: update.rawInput, rawOutput: update.rawOutput, locations: update.locations, content: update.content }).filter(([, value]) => value !== undefined && value !== null)));
     }
+    const printed = terminalDelta(update);
+    if (printed && (call.terminal?.length ?? 0) < TERMINAL_KEPT) call.terminal = ((call.terminal ?? '') + printed).slice(0, TERMINAL_KEPT);
     if (!call.done && (update.status === 'completed' || update.status === 'failed')) this.finishCall(id, call, update.status === 'completed');
   }
 
