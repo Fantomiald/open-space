@@ -56,6 +56,7 @@ export interface TeamLead {
   model: string;
   effort: Effort | '';
   spot?: TeamSpot;
+  uprightSpot?: TeamSpot;
 }
 
 export interface TeamMember {
@@ -75,6 +76,7 @@ export interface TeamMember {
   finish?: Finish;
   limit?: TeamLimit;
   spot?: TeamSpot;
+  uprightSpot?: TeamSpot;
   /** a Claude Code role (.claude/agents/<role>.md), run with --agent, as a trigger's */
   role?: string;
   /** its own project folder, for a member on another provider or repository; absent: the team's */
@@ -84,6 +86,9 @@ export interface TeamMember {
   /** what it starts without, as a trigger's */
   restrict?: TriggerRestrict;
   account?: string;
+  permissionMode?: PermissionMode;
+  fastMode?: boolean;
+  ultracode?: boolean;
 }
 
 export interface TeamInput {
@@ -94,6 +99,7 @@ export interface TeamInput {
   lead: TeamLead;
   members: TeamMember[];
   start?: TeamSpot;
+  uprightStart?: TeamSpot;
   /** the Claude account its runs use by default (AccountInfo.id, 'main' for the main one); absent: the default account */
   account?: string;
   spawned?: SpawnedPolicy;
@@ -284,6 +290,8 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
   const lead: TeamLead = { name: textOf(leadRaw.name, 40), prompt: typeof leadRaw.prompt === 'string' ? leadRaw.prompt.slice(0, MAX_TEAM_PROMPT) : '', model: textOf(leadRaw.model, 80), effort: leadEffort };
   const leadSpot = spotOf(leadRaw.spot);
   if (leadSpot) lead.spot = leadSpot;
+  const leadUpright = spotOf(leadRaw.uprightSpot);
+  if (leadUpright) lead.uprightSpot = leadUpright;
   const permissionMode = raw.permissionMode === undefined ? DEFAULT_TEAM.permissionMode : raw.permissionMode;
   if (!isPermissionMode(permissionMode)) return { error: 'mode' };
   const list = Array.isArray(raw.members) ? raw.members : [];
@@ -315,6 +323,8 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
     };
     const spot = spotOf(entry.spot);
     if (spot) member.spot = spot;
+    const upright = spotOf(entry.uprightSpot);
+    if (upright) member.uprightSpot = upright;
     if (!member.name) return { error: 'member' };
     if (member.model && !MODEL_NAME.test(member.model)) return { error: 'model' };
     members.push(member);
@@ -332,6 +342,8 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
   const input: TeamInput = { name: textOf(raw.name, MAX_TEAM_NAME), note: textOf(raw.note, 120), cwd: textOf(raw.cwd, 1000), permissionMode, lead, members };
   const start = spotOf(raw.start);
   if (start) input.start = start;
+  const uprightStart = spotOf(raw.uprightStart);
+  if (uprightStart) input.uprightStart = uprightStart;
   const account = textOf(raw.account, 24);
   if (account && (account === 'main' || ACCOUNT_ID.test(account))) input.account = account;
   const spawned = spawnedPolicyOf(raw.spawned);
@@ -344,7 +356,7 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
 }
 
 /** A member's own run settings, as a trigger's; each left out when empty. */
-function runSettingsOf(entry: Record<string, unknown>): { settings: Pick<TeamMember, 'role' | 'cwd' | 'allowedTools' | 'restrict' | 'account'> } | { error: TeamError } {
+function runSettingsOf(entry: Record<string, unknown>): { settings: Pick<TeamMember, 'role' | 'cwd' | 'allowedTools' | 'restrict' | 'account' | 'permissionMode' | 'fastMode' | 'ultracode'> } | { error: TeamError } {
   const role = textOf(entry.role, 64);
   if (role && !ROLE_NAME.test(role)) return { error: 'role' };
   const allowedTools = entry.allowedTools === undefined ? [] : parseAllowRules(entry.allowedTools);
@@ -354,7 +366,10 @@ function runSettingsOf(entry: Record<string, unknown>): { settings: Pick<TeamMem
   const cwd = textOf(entry.cwd, 1000);
   const account = textOf(entry.account, 24);
   const own = account && (account === 'main' || ACCOUNT_ID.test(account)) ? { account } : {};
-  return { settings: { ...(role ? { role } : {}), ...(cwd ? { cwd } : {}), ...(allowedTools.length ? { allowedTools } : {}), ...(restrict && isRestricted(restrict) ? { restrict } : {}), ...own } };
+  const mode = entry.permissionMode;
+  if (mode !== undefined && mode !== '' && !isPermissionMode(mode)) return { error: 'mode' };
+  const tuned = { ...(isPermissionMode(mode) ? { permissionMode: mode } : {}), ...(entry.fastMode === true ? { fastMode: true } : {}), ...(entry.ultracode === true ? { ultracode: true } : {}) };
+  return { settings: { ...(role ? { role } : {}), ...(cwd ? { cwd } : {}), ...(allowedTools.length ? { allowedTools } : {}), ...(restrict && isRestricted(restrict) ? { restrict } : {}), ...own, ...tuned } };
 }
 
 function hasCycle(members: readonly TeamMember[]): boolean {

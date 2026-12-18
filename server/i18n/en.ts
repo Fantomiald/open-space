@@ -53,6 +53,7 @@ export const en: ServerDictionary = {
     chromeNote: (user: string) => `(Note from Open Space: the shared browser is gone, you now have ${user ? `${user}'s` : "the user's"} Chrome. ${en.prompt.chrome(user || 'the user')})\n\n`,
     browserSwitched: (browser: 'chrome' | 'shared') => `(Open Space note: your session was relaunched on ${browser === 'chrome' ? 'the user\'s own Chrome (the claude-in-chrome tools)' : 'the shared browser'}, as asked. Go on with your task where you left it.)`,
     secretsNote: (user: string) => `(Note from Open Space: ${en.prompt.secrets(user || 'the user')})\n\n`,
+    ways: (prompt: string, skills: readonly string[]) => `How you work:\n${prompt}` + (skills.length ? `\n\nYour skills: ${skills.map((skill) => `/${skill}`).join(', ')}` : ''),
     workersNote: (names: string, gemini: boolean) => `(Note from Open Space: ${en.prompt.workers(names, gemini)})\n\n`,
     aside: 'Side question (/btw), asked while you are working: answer briefly, from what is already ' +
       'in the conversation, without using any tool. Your answer does not enter the main conversation.',

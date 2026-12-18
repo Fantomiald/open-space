@@ -229,6 +229,9 @@ const teamMemberFields: Json = {
   allowedTools: { type: 'array', items: { type: 'string' }, description: 'Claude Code permission rules its session uses without asking, e.g. "Bash(git push *)", as a trigger\'s. Only the external program sets them, never a session; left out, they are kept' },
   restrict: { ...restrictField, description: 'What its session starts without, as a trigger\'s restrict' },
   account: { type: 'string', description: 'The account it runs on, whatever the run\'s: its name, email or id (list_accounts), "main" for the main one; empty: the run\'s' },
+  permissionMode: { type: 'string', enum: ['', 'manual', 'acceptEdits', 'auto', 'plan'], description: 'Its own permission mode; empty: the pipeline\'s' },
+  fastMode: { type: 'boolean', description: 'Claude Code\'s fast mode for its session' },
+  ultracode: { type: 'boolean', description: 'Claude Code\'s ultracode for its session' },
 };
 const teamFields: Json = {
   name: { type: 'string', description: 'Short pipeline name' },
@@ -468,7 +471,8 @@ function teamFromTool(args: Json, folder: string, base?: Team): Json {
     if (!taken.includes(id)) taken.push(id);
     // what a session may not change is kept when left out: the rules, and the folder of an agent that has its own
     const own = base?.members.find((each) => each.id === id);
-    return { ...(own?.allowedTools ? { allowedTools: own.allowedTools } : {}), ...(own?.cwd ? { cwd: own.cwd } : {}), ...member, id };
+    const inherited = own ? Object.fromEntries((['allowedTools', 'cwd', 'permissionMode', 'fastMode', 'ultracode', 'uprightSpot'] as const).filter((key) => own[key] !== undefined).map((key) => [key, own[key]])) : {};
+    return { ...inherited, ...member, id };
   }) : base?.members.map((member) => ({ ...member })) ?? [];
   const idOf = (name: unknown) => {
     const wanted = asString(name).trim().toLowerCase();
@@ -476,6 +480,7 @@ function teamFromTool(args: Json, folder: string, base?: Team): Json {
   };
   return {
     ...(base ?? {}), ...args, cwd: asString(args.cwd) || base?.cwd || folder,
+    ...(isJson(args.lead) && base?.lead.uprightSpot ? { lead: { uprightSpot: base.lead.uprightSpot, ...args.lead } } : {}),
     members: given ? members.map((member) => ({ ...member, after: asArray(member.after).map(idOf), ...(member.afterKo !== undefined ? { afterKo: asArray(member.afterKo).map(idOf) } : {}), ...(isJson(member.wait) && member.wait.kind === 'pullRequest' ? { wait: { ...member.wait, from: member.wait.from ? idOf(member.wait.from) : '' } } : {}) })) : members,
   };
 }
@@ -888,7 +893,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if (name === 'update_pipeline' && !base) return failure(st.teams.unknown);
       if ('session' in caller && base && ((args.cwd !== undefined && args.cwd !== base.cwd) || (args.permissionMode !== undefined && args.permissionMode !== base.permissionMode))) return failure(st.teams.mcp.locked);
       if (!('external' in caller)) {
-        const locked = memberLock(args, base);
+        const locked = memberLock(args, base, 'session' in caller);
         if (locked) return failure(locked === 'rules' ? st.teams.mcp.rulesFromPage : locked === 'claudeMd' ? st.triggers.mcp.claudeMdFromPage : st.teams.mcp.locked);
       }
       const account = toolAccount(api.accounts().list, args.account);
@@ -1072,13 +1077,14 @@ export async function handleMcp(api: OpenSpaceApi, caller: Caller, body: string,
  * What a session may not do to a team's agents: give permission rules other than those kept (only the page or the
  * external program sets them), move an existing agent to another folder, or leave out the user's own CLAUDE.md.
  */
-function memberLock(args: Json, base?: Team): 'rules' | 'folder' | 'claudeMd' | null {
+function memberLock(args: Json, base: Team | undefined, session: boolean): 'rules' | 'folder' | 'claudeMd' | null {
   if (!Array.isArray(args.members)) return null;
   for (const member of args.members.filter(isJson)) {
     const own = base?.members.find((each) => each.name.toLowerCase() === asString(member.name).trim().toLowerCase());
     const given = member.allowedTools;
     if (given !== undefined && JSON.stringify(asArray(given)) !== JSON.stringify(own?.allowedTools ?? [])) return 'rules';
     if (member.cwd !== undefined && (asString(member.cwd) || undefined) !== own?.cwd) return 'folder';
+    if (session && base && member.permissionMode !== undefined && member.permissionMode !== (own?.permissionMode ?? base.permissionMode)) return 'folder';
     if (dropsUserRules(member.restrict)) return 'claudeMd';
   }
   return null;

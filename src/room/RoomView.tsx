@@ -179,8 +179,9 @@ export function RoomView({ room, day }: { room: RoomKind; day: FestivalDay }) {
       const teammate = useSessions.getState().sessions[personId.slice(personId.lastIndexOf('/') + 1)];
       if (personId.includes('/') && teammate?.team) return find(teammate.id, teammate.name);
       const member = crewRef.current.find((candidate) => !candidate.self && candidate.name === name);
-      const team = useSessions.getState().sessions[personId]?.team;
-      const agent = agentLook(looks.agents, team?.agent);
+      const own = useSessions.getState().sessions[personId];
+      const team = own?.team;
+      const agent = agentLook(looks.agents, own?.agent ?? team?.agent);
       if (agent) return variedLook(agent, team?.copy);
       if (team) return strangerMonster(teamLookKey(team.teamId, name));
       return member ? member.look ?? DEFAULT_LOOK : lookOfStranger(personId);

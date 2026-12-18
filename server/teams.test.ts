@@ -300,6 +300,9 @@ describe('teams', () => {
 
   it('takes the team messages from the page', () => {
     assert.deepEqual(parseClientMessage({ t: 'approveTeamMember', runId: 'abcdef1234567890', memberId: 'm2' }), { t: 'approveTeamMember', runId: 'abcdef1234567890', memberId: 'm2' });
+    assert.deepEqual(parseClientMessage({ t: 'approveTeamMember', runId: 'abcdef1234567890', memberId: 'm2', go: false, words: ' not yet ' }), { t: 'approveTeamMember', runId: 'abcdef1234567890', memberId: 'm2', go: false, words: 'not yet' });
+    assert.deepEqual(parseClientMessage({ t: 'sendBackTeamMember', runId: 'abcdef1234567890', memberId: 'm2', note: 'fix the euros' }), { t: 'sendBackTeamMember', runId: 'abcdef1234567890', memberId: 'm2', note: 'fix the euros' });
+    assert.equal(parseClientMessage({ t: 'sendBackTeamMember', runId: 'abcdef1234567890', memberId: '../' , note: '' }), null);
     assert.equal(parseClientMessage({ t: 'launchTeam', id: '../x', task: 'a' }), null);
   });
   it('gives a mission member its agent of the library: role, way of working, model, skills', async () => {
@@ -777,6 +780,34 @@ describe('team members run like triggers', () => {
     assert.deepEqual([started[1].cwd, started[1].role, started[1].allowedTools, started[1].restrict, started[1].account], ['/work/other-provider', 'reviewer', ['Bash(gh pr view *)'], restrict, 'deepseek']);
     assert.deepEqual([started[1].cwd, started[1].role, started[1].allowedTools, started[1].restrict], ['/work/other-provider', 'reviewer', ['Bash(gh pr view *)'], restrict]);
     assert.deepEqual([started[2].cwd, started[2].role, started[2].allowedTools, started[2].restrict], ['/work/app', undefined, undefined, undefined]);
+  });
+
+  it('starts a member with its own permissions, fast mode and ultracode, the others on the pipeline\'s', async () => {
+    const { started, team } = await launched({ permissionMode: 'acceptEdits', members: [member('m1', 'Zoé', { permissionMode: 'plan', fastMode: true, ultracode: true }), member('m2', 'Malo')] });
+    assert.deepEqual(team.members[0], member('m1', 'Zoé', { permissionMode: 'plan', fastMode: true, ultracode: true }));
+    assert.deepEqual([started[1].permissionMode, started[1].fastMode, started[1].ultracode], ['plan', true, true]);
+    assert.deepEqual([started[2].permissionMode, started[2].fastMode, started[2].ultracode], [undefined, undefined, undefined]);
+  });
+
+  it('keeps the upright places beside the old ones, through a save and a reload', async () => {
+    const { teams, file } = setup();
+    const saved = await teams.save(undefined, input({
+      start: { x: 1, y: 2 }, uprightStart: { x: 3, y: 4 }, lead: { name: 'Nora', prompt: '', model: '', effort: '', spot: { x: 5, y: 6 }, uprightSpot: { x: 7, y: 8 } },
+      members: [member('m1', 'Zoé', { spot: { x: 9, y: 10 }, uprightSpot: { x: 11, y: 12.4 } }), member('m2', 'Malo', { uprightSpot: { x: Number.NaN, y: 1 } })],
+    }));
+    assert.ok('team' in saved);
+    const again = setup({}, {}, file);
+    await again.teams.load();
+    const team = again.teams.state().teams[0];
+    assert.deepEqual([team.start, team.uprightStart, team.lead.spot, team.lead.uprightSpot], [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 5, y: 6 }, { x: 7, y: 8 }]);
+    assert.deepEqual([team.members[0].spot, team.members[0].uprightSpot, team.members[1].uprightSpot], [{ x: 9, y: 10 }, { x: 11, y: 12 }, undefined]);
+  });
+
+  it('keeps a stored member without its own run settings, drops the ones turned off, refuses an unknown mode', () => {
+    const parsed = parseTeamInput(input({ members: [member('m1', 'Zoé', { fastMode: false, ultracode: false }), { ...member('m2', 'Malo'), permissionMode: '' } as unknown as TeamMember] }));
+    assert.ok('input' in parsed);
+    assert.deepEqual(parsed.input.members, [member('m1', 'Zoé'), member('m2', 'Malo')]);
+    assert.deepEqual(parseTeamInput(input({ members: [{ ...member('m1', 'Zoé'), permissionMode: 'bypassPermissions' } as unknown as TeamMember] })), { error: 'mode' });
   });
 
   it('refuses a member folder outside the allowed ones, a bad role, a bad rule; drops a folder that is the team\'s', async () => {

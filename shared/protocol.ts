@@ -438,6 +438,7 @@ export interface SessionInfo {
   lastMessage: string;
   /** why the session is in the error state, when it is */
   error?: string;
+  turnFailed?: true;
   /** a conversation exists on disk, so --resume can work */
   resumable: boolean;
   /** highest event sequence number recorded for this session */
@@ -482,6 +483,7 @@ export interface SessionInfo {
   trigger?: TriggerTag;
   /** one of a team's run (shared/teams.ts): its lead or one of its agents, in the team's meeting room */
   team?: TeamTag;
+  agent?: string;
   runEnd?: RunEnd;
   /** runs as this role of Claude Code (.claude/agents/<role>.md), given with --agent at every launch */
   role?: string;
@@ -624,6 +626,7 @@ export interface SessionOptions {
   isolate?: { base?: string };
   /** the Claude account it runs on; absent: Preferences.defaultAccount */
   account?: string;
+  agent?: string;
 }
 
 /** A Claude Code conversation found on disk for a folder, that a new session can go on with. updatedAt: ms. */
@@ -1062,7 +1065,8 @@ export type ClientMessage =
   | { t: 'deleteTeam'; id: string }
   /** `account`: the Claude account of this run (an id, 'main' for the main one, '' for the default one); absent: the pipeline's */
   | { t: 'launchTeam'; id: string; task: string; account?: string }
-  | { t: 'approveTeamMember'; runId: string; memberId: string }
+  | { t: 'approveTeamMember'; runId: string; memberId: string; go?: false; words?: string }
+  | { t: 'sendBackTeamMember'; runId: string; memberId: string; note: string }
   | { t: 'stopTeamRun'; runId: string }
   /** cuts the turns under way of a run's sessions and freezes it: nothing starts or unlocks until continueTeamRun */
   | { t: 'haltTeamRun'; runId: string }

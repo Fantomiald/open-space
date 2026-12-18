@@ -8,10 +8,11 @@ import { chibiHead } from '../room/chibi.ts';
 import { agentOf, copyOfAgent, ownAgent } from '../state/agents.ts';
 import { useSessions } from '../state/sessions.ts';
 import { Swatches } from './CrewDialog.tsx';
-import { CloseIcon, DuplicateIcon, RemoveIcon, ResetIcon, ShuffleIcon } from './Icons.tsx';
+import { CloseIcon, DuplicateIcon, RemoveIcon, ResetIcon, ShuffleIcon, PipelineIcon } from './Icons.tsx';
+import { EmptyState } from './PrefsRow.tsx';
 import { PageHead } from './PageHead.tsx';
 import { SaveNote } from './SaveNote.tsx';
-import { ModelSelect } from './TeamFlow.tsx';
+import { ModelBadge, ModelSelect } from './TeamFlow.tsx';
 import { useAutosave } from './useAutosave.ts';
 
 export function AgentRow({ agent, current, onPick }: { agent: LibraryAgent; current: boolean; onPick: (id: string) => void }) {
@@ -20,6 +21,7 @@ export function AgentRow({ agent, current, onPick }: { agent: LibraryAgent; curr
       <img src={chibiHead(agent.look)} alt="" width={28} height={28} />
       <span><b>{agent.name}</b>{agent.role && <small>{agent.role}</small>}</span>
       {agent.modified && <span className="cp-style-option__edited" title={t.teams.agents.modified} />}
+      {agent.model && <ModelBadge model={agent.model} />}
     </button>
   );
 }
@@ -30,6 +32,7 @@ export function AgentList({ shown, onPick }: { shown: string | null; onPick: (id
   const own = agents.filter((agent) => !agent.preset);
   return (
     <nav className="cp-agents__list" aria-label={words.title}>
+      <p className="cp-agents__group">{t.teams.pipes.add.provided}</p>
       {agents.filter((agent) => agent.preset).map((agent) => <AgentRow key={agent.id} agent={agent} current={shown === agent.id} onPick={onPick} />)}
       {own.length > 0 && <p className="cp-agents__group">{words.mine}</p>}
       {own.map((agent) => <AgentRow key={agent.id} agent={agent} current={shown === agent.id} onPick={onPick} />)}
@@ -121,7 +124,7 @@ export function AgentPage({ id, fresh, onPick, onMission, close }: { id: string;
                 <ul className="cp-agents__missions">
                   {missions.map((team) => <li key={team.id}><button type="button" onClick={() => onMission(team.id)}>{team.name}{team.note && <small>{team.note}</small>}</button></li>)}
                 </ul>
-              ) : <p className="cp-agents__empty">{words.missionsEmpty}</p>}
+              ) : <EmptyState icon={<PipelineIcon />} title={t.common.empty.missions.title} text={t.common.empty.missions.text} />}
             </section>
             <div className="cp-teams__wide cp-agents__actions">
               <button type="button" className="cp-button" data-variant="quiet" onClick={duplicate}><DuplicateIcon />{words.duplicate}</button>

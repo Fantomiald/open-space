@@ -150,6 +150,10 @@ function parseOptions(raw: unknown): SessionOptions | null {
     if (typeof options.account !== 'string' || !ACCOUNT_ID.test(options.account)) return null;
     result.account = options.account;
   }
+  if (options.agent !== undefined) {
+    if (typeof options.agent !== 'string' || !AGENT_ID.test(options.agent)) return null;
+    result.agent = options.agent;
+  }
   return result;
 }
 
@@ -483,7 +487,14 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const account = typeof raw.account === 'string' && (raw.account === 'main' || ACCOUNT_ID.test(raw.account)) ? raw.account : undefined;
       return { t: 'launchTeam', id: raw.id, task: raw.task.slice(0, MAX_TEAM_TASK), ...(account !== undefined ? { account } : {}) };
     }
-    case 'approveTeamMember': return typeof raw.runId === 'string' && TEAM_ID.test(raw.runId) && typeof raw.memberId === 'string' && MEMBER_ID.test(raw.memberId) ? { t: 'approveTeamMember', runId: raw.runId, memberId: raw.memberId } : null;
+    case 'approveTeamMember': {
+      if (typeof raw.runId !== 'string' || !TEAM_ID.test(raw.runId) || typeof raw.memberId !== 'string' || !MEMBER_ID.test(raw.memberId)) return null;
+      const words = typeof raw.words === 'string' ? raw.words.trim().slice(0, MAX_TEAM_TASK) : '';
+      return { t: 'approveTeamMember', runId: raw.runId, memberId: raw.memberId, ...(raw.go === false ? { go: false as const } : {}), ...(words ? { words } : {}) };
+    }
+    case 'sendBackTeamMember':
+      return typeof raw.runId === 'string' && TEAM_ID.test(raw.runId) && typeof raw.memberId === 'string' && MEMBER_ID.test(raw.memberId) && typeof raw.note === 'string'
+        ? { t: 'sendBackTeamMember', runId: raw.runId, memberId: raw.memberId, note: raw.note.slice(0, MAX_TEAM_TASK) } : null;
     case 'teamSay': {
       const images = parseImages(raw.images);
       const files = parseFiles(raw.files);

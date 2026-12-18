@@ -73,6 +73,16 @@ test('a run with an interrupted agent waits for the user', () => {
   assert.equal(runState(run, {}, {}), 'asking');
 });
 
+test('a run stopped on a failed agent is failed, not resting', () => {
+  const run = { id: 'r', teamId: 't', teamName: 'T', at: 0, task: '', members: [{ memberId: 'm1', step: 'failed' as const }, { memberId: 'm2', step: 'waiting' as const }] };
+  assert.equal(runState(run, {}, {}), 'failed');
+});
+
+test('a run with a failed agent and another waiting for a go waits for the user', () => {
+  const run = { id: 'r', teamId: 't', teamName: 'T', at: 0, task: '', members: [{ memberId: 'm1', step: 'failed' as const }, { memberId: 'm2', step: 'ready' as const }] };
+  assert.equal(runState(run, {}, {}), 'asking');
+});
+
 test('the sessions of a closed run leave the list, those of a running one and plain sessions stay', () => {
   const team = (runId: string) => ({ team: { runId, teamId: 't', name: 'Team', member: 'lead' } }) as never;
   const sessions = [{ id: 'a', ...team('old') }, { id: 'b', ...team('live') }, { id: 'c' }] as { id: string; team?: never; state?: never }[];
@@ -150,6 +160,8 @@ test('runViewport keeps a run between 0.85 and 1, centred, from the top when it 
   assert.equal(narrow.y, 64);
   assert.equal(Math.round(narrow.x + (bounds.left + bounds.width / 2) * narrow.zoom), 210);
   assert.equal(runViewport(bounds, { width: 1200, height: 1400 }).zoom, 1);
+  const wide = spotsBounds(uprightSpots(team([member('a'), member('b', ['a']), member('c', ['a']), member('d', ['a'])])));
+  assert.equal(runViewport(wide, { width: 360, height: 900 }).zoom, 0.85);
 });
 
 test('adds an agent after one, inserts one on a link, and sets a pause that keeps its name only while on', () => {

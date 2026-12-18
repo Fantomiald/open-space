@@ -72,6 +72,26 @@ export function scheduleOf(cron: string): Schedule {
   return { kind: 'days', days, hour: Number(hour), minute: Number(minute) };
 }
 
+export function dayGroups(days: readonly number[]): number[][] {
+  const set = new Set(days.map((day) => day % 7));
+  if (set.size === 7) return [[...EVERY_DAY]];
+  const groups: number[][] = [];
+  for (const start of [1, 2, 3, 4, 5, 6, 0]) {
+    if (!set.has(start) || set.has((start + 6) % 7)) continue;
+    const group = [start];
+    while (group.length < 7 && set.has((group[group.length - 1] + 1) % 7)) group.push((group[group.length - 1] + 1) % 7);
+    groups.push(group);
+  }
+  return groups;
+}
+
+export function monthlyOf(cron: string): { day: number; hour: number; minute: number } | null {
+  const match = /^(\d{1,2}) (\d{1,2}) (\d{1,2}) \* \*$/.exec(cron.trim().replace(/\s+/g, ' '));
+  if (!match) return null;
+  const [minute, hour, day] = match.slice(1).map(Number);
+  return minute < 60 && hour < 24 && day >= 1 && day <= 31 ? { day, hour, minute } : null;
+}
+
 /** The cron expression of a schedule ('custom' has none of its own). The days are written as ranges where they follow. */
 export function cronOf(schedule: Exclude<Schedule, { kind: 'custom' }>): string {
   if (schedule.kind === 'hours') return `${schedule.minute} ${schedule.every === 1 ? '*' : `*/${schedule.every}`} * * *`;

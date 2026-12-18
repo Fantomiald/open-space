@@ -1,5 +1,9 @@
 import { useMemo } from 'react';
-import type { FileChange, SessionChanges } from '../../shared/protocol.ts';
+import type { FileChange, SessionChanges, SessionInfo } from '../../shared/protocol.ts';
+import { gitSummary } from '../state/pending.ts';
+import { usePendingLater } from '../state/pending-later.ts';
+import { ExternalLinkIcon, PlanIcon, PullRequestIcon, DiffIcon, CheckIcon, RefreshIcon } from './Icons.tsx';
+import { EmptyState } from './PrefsRow.tsx';
 import { t } from '../i18n/index.ts';
 import { homeRelative, splitPath } from '../lib/format.ts';
 import { diffRows } from '../state/diff.ts';
@@ -59,26 +63,66 @@ function FileDiff({ change, cwd, open }: { change: FileChange; cwd: string; open
   );
 }
 
+function PullRequestCard({ session }: { session: SessionInfo }) {
+  const latest = session.pullRequests?.at(-1);
+  if (!latest) return null;
+  const words = t.focus;
+  const branch = session.worktree;
+  return (
+    <a className="cp-work__pr" href={latest.url} target="_blank" rel="noreferrer" title={words.pullRequestOpen}>
+      <span className="cp-work__pr-title"><PullRequestIcon /><b>#{latest.number}</b> {latest.title}<ExternalLinkIcon /></span>
+      <span className="cp-work__pr-facts">
+        {branch && <code>{branch.branch} → {branch.base}</code>}
+        {latest.checks !== 'none' && <span className="cp-work__pr-fact" data-checks={latest.checks}>{words.checks[latest.checks === 'success' ? 'passing' : latest.checks === 'failure' ? 'failing' : 'pending']}</span>}
+        {latest.review !== 'none' && <span className="cp-work__pr-fact">{words.reviews[latest.review]}</span>}
+      </span>
+    </a>
+  );
+}
+
+function ToFinish({ session }: { session: SessionInfo }) {
+  const putOff = usePendingLater((s) => s.putOff);
+  const items = session.pending ?? [];
+  const git = session.git ? gitSummary(session.git) : null;
+  if (!items.length && !git) return null;
+  const words = t.focus;
+  return (
+    <section className="cp-work__finish" aria-label={words.toFinish}>
+      <header><PlanIcon /><b>{words.toFinish}</b><button type="button" className="cp-work__later" onClick={() => putOff(session)}>{words.toFinishLater}</button></header>
+      <ul>
+        {items.map((item) => <li key={item.id}>{item.text}</li>)}
+        {git && <li>{git}</li>}
+      </ul>
+    </section>
+  );
+}
+
 /**
  * What a session changed: the files it and its sub-agents wrote that differ from their last commit, the latest first,
  * each with its diff. `changes`: undefined until the server answered.
  */
-export function ChangesView({ cwd, changes, onBack, onRefresh }: { cwd: string; changes: SessionChanges | undefined; onBack: () => void; onRefresh: () => void }) {
+export function ChangesView({ session, changes, onRefresh }: { session: SessionInfo; changes: SessionChanges | undefined; onRefresh: () => void }) {
+  const cwd = session.cwd;
   const files = changes?.files ?? [];
   const settled = changes ? changes.touched - files.length : 0;
-  const summary = !changes ? t.session.changes.computing : files.length === 0 ? t.session.changes.none : (
+  const summary = !changes ? t.session.changes.computing : files.length === 0 ? null : (
     <>{t.session.files(files.length)} · <LineCounts added={changes.added} removed={changes.removed} /></>
   );
+  const refresh = <button type="button" className="cp-button" data-variant="quiet" onClick={onRefresh}><RefreshIcon />{t.session.panel.refresh}</button>;
   return (
-    <PanelFrame label={t.session.changes.label} summary={summary} onBack={onBack} onRefresh={onRefresh}>
+    <PanelFrame label={t.session.changes.label} summary={summary} onRefresh={onRefresh}>
+        <PullRequestCard session={session} />
         {changes && files.length === 0 && (
-          <p className="cp-muted">{changes.touched === 0 ? t.session.changes.nothingWritten : t.session.changes.allSettled}</p>
+          changes.touched === 0
+            ? <EmptyState icon={<DiffIcon />} title={t.common.empty.changes} text={t.session.changes.nothingWritten}>{refresh}</EmptyState>
+            : <EmptyState icon={<CheckIcon />} title={t.common.empty.settled} text={t.session.changes.allSettled}>{refresh}</EmptyState>
         )}
         {files.map((change) => <FileDiff key={change.path} change={change} cwd={cwd} open={files.length <= 3} />)}
         {files.length > 0 && settled > 0 && (
           <p className="cp-panel-view__note">{t.session.changes.settled(settled)}</p>
         )}
-        <p className="cp-panel-view__note">{t.session.changes.tracked}</p>
+        {files.length > 0 && <p className="cp-panel-view__note">{t.session.changes.tracked}</p>}
+        <ToFinish session={session} />
     </PanelFrame>
   );
 }

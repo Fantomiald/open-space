@@ -403,6 +403,7 @@ const sessions = new SessionManager({
   openUserChrome: () => openUserChrome(),
   runShell: createShellRunner(buildClaudeEnvironment(process.env, config.passthrough)),
   identity: () => ({ user: crew.selfName ?? '', note: settings.preferences.agentNote }),
+  agentWays: (id) => { const agent = agents.get(id); return agent ? { prompt: agent.prompt, skills: agent.skills } : undefined; },
   claudeSettings: () => settings.preferences.claude,
   hidden: HIDDEN_FILES,
   promptSuggestions: () => settings.preferences.promptSuggestions,
@@ -512,6 +513,12 @@ async function startSession(options: SessionOptions, started: Parameters<typeof 
   const text = started.trigger && name && options.text ? runFirstMessage(name, options.text) : options.text;
   const session = await sessions.create({ ...options, text, name: name || undefined }, started);
   return { session, takenName: asked && taken.has(asked) ? asked : null };
+}
+
+function asAgent({ agent: id, ...options }: SessionOptions): SessionOptions {
+  const agent = id ? agents.get(id) : undefined;
+  if (!agent) return options;
+  return { ...options, agent: agent.id, name: options.name || agent.name };
 }
 
 /** The user's chat bots (server/messengers.ts): Open Space's only outgoing connection, to Telegram, once one is added. */
@@ -662,11 +669,11 @@ const TEAM_TOOLS = ['pipeline_status', 'pipeline_say', 'pipeline_verdict', 'star
 /** The teams (server/teams.ts): their lead and agents are sessions started by startSession, tagged with their team's run. */
 const teams = new Teams({
   file: path.join(config.dataDir, 'teams.json'),
-  start: async ({ team, run, member, name, model, effort, prompt, agent, copy, cwd, role, allowedTools, restrict, account: own }, onWait) => {
+  start: async ({ team, run, member, name, model, effort, prompt, agent, copy, cwd, role, allowedTools, restrict, account: own, permissionMode, fastMode, ultracode }, onWait) => {
     const chosen = own === undefined ? run.account : own === 'main' ? MAIN_ACCOUNT : own;
     try {
       const { session } = await seated(`${team.name} · ${name}`, onWait, () => (teams.run(run.id)?.ended ? st.teams.closedWhileWaiting : null), () => startSession(
-        { cwd, text: prompt, name, permissionMode: team.permissionMode, ...(model || settings.preferences.model ? { model: model || settings.preferences.model } : {}), ...(effort ? { effort } : {}), ...(chosen !== undefined && accounts.has(chosen) ? { account: chosen } : {}) },
+        { cwd, text: prompt, name, permissionMode: permissionMode ?? team.permissionMode, ...(fastMode ? { fastMode } : {}), ...(ultracode ? { ultracode } : {}), ...(model || settings.preferences.model ? { model: model || settings.preferences.model } : {}), ...(effort ? { effort } : {}), ...(chosen !== undefined && accounts.has(chosen) ? { account: chosen } : {}) },
         { team: { runId: run.id, teamId: team.id, name: team.name, member, ...(agent ? { agent } : {}), ...(copy ? { copy } : {}) }, allowedTools: [...TEAM_TOOLS, ...(allowedTools ?? [])], ...(role ? { role } : {}), ...(restrict ? { restrict } : {}) },
       ));
       const keys = teamKeys.get(run.id);
@@ -1300,7 +1307,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       // someone asked for by name who already has a session (at work or resting) is not free: another free one comes
       // instead, and once the crew is all taken, a stranger with a name drawn from the pool (and a look of their own)
       try {
-        const { session, takenName } = await startSession(message.options);
+        const { session, takenName } = await startSession(asAgent(message.options));
         if (takenName) send({ t: 'toast', kind: 'info', text: st.server.nameTaken(takenName, session.name) });
       } catch (error) {
         // the page asks the user, then asks again with their answer (SessionOptions.trust)
@@ -1582,7 +1589,8 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       break;
     }
     case 'teamSay': await teams.userSays(message.runId, message.text, { images: message.images, files: message.files }); break;
-    case 'approveTeamMember': await teams.approve(message.runId, message.memberId); break;
+    case 'approveTeamMember': await (message.go === false ? teams.decline(message.runId, message.memberId, message.words) : teams.approve(message.runId, message.memberId, message.words)); break;
+    case 'sendBackTeamMember': await teams.sendBack(message.runId, message.memberId, message.note); break;
     case 'stopTeamRun': await restTeamSessions(await teams.end(message.runId)); break;
     case 'haltTeamRun': await teams.halt(message.runId); break;
     case 'continueTeamRun': await teams.continue(message.runId); break;

@@ -1,16 +1,18 @@
 import { lazy, memo, Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SessionInfo } from '../../shared/protocol.ts';
-import { MAX_TAG, MAX_TAGS, parseTags } from '../../shared/tags.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { drivesBrowser } from '../state/browser.ts';
 import { buildFeed, claudePageLinks, lastNewPage, publishedPages } from '../state/feed.ts';
-import { backgroundWork, isRunning } from '../state/labels.ts';
+import { backgroundWork, contextLevel, isRunning } from '../state/labels.ts';
+import { folderName } from '../lib/format.ts';
+import { useMedia } from '../lib/media.ts';
+import { usePhone } from '../lib/phone.ts';
+import { readPreference, writePreference } from '../lib/preferences.ts';
+import { BackgroundTasks } from './BackgroundTasks.tsx';
 import { attentionKind } from '../state/queue.ts';
 import { projectOf } from '../state/projects.ts';
-import { useProjects } from '../state/useProjects.ts';
-import { defaultFolder } from '../../shared/folders.ts';
-import { useSessions } from '../state/sessions.ts';
+import { type PanelView, useSessions } from '../state/sessions.ts';
 import { openTerminal, useTerminals } from '../state/terminals.ts';
 import { DropOverlay } from './Attachments.tsx';
 import { AsidePanel } from './AsidePanel.tsx';
@@ -24,11 +26,11 @@ import { CodeRunContext } from './copyCode.ts';
 import { INTERACTIVE, WindowDragContext } from './useWindowDrag.ts';
 import { Feed, type Subagent } from './Feed.tsx';
 import { FilesView } from './FilesView.tsx';
-import { SessionTabs } from './SessionTabs.tsx';
+import { AgentsPanel, ChipLine, SessionTabs, WorkTabs } from './SessionTabs.tsx';
 import { TeamBar } from './TeamBar.tsx';
 import { RunFlowView, TeamSalon } from './TeamSalon.tsx';
 import { useRoomy, useSplitShare } from './useRoomy.ts';
-import { BranchIcon, CloseIcon, CodeIcon, DuplicateIcon, FolderIcon, FolderOpenIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PencilIcon, PlanIcon, PhoneIcon, PopOutIcon, PowerIcon, RestIcon, SearchIcon, TagIcon, TerminalIcon } from './Icons.tsx';
+import { BackIcon, BranchIcon, ChevronLeftIcon, CloseIcon, PanelRightIcon, CodeIcon, DuplicateIcon, FolderIcon, FolderOpenIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PencilIcon, PlanIcon, PhoneIcon, PopOutIcon, PowerIcon, RestIcon, SearchIcon, TerminalIcon } from './Icons.tsx';
 import { PullRequestPill } from './PullRequestBadge.tsx';
 import { OutControls } from './OutControls.tsx';
 import { Modal } from './Modal.tsx';
@@ -46,10 +48,11 @@ import { useAttachments } from './useAttachments.ts';
 import { useCan } from './useCan.ts';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
-import { sessionTagHues } from '../design/tag-colors.ts';
 import { TagEditor } from './TagEditor.tsx';
 
 const NO_EVENTS: never[] = [];
+const COMPACT_CHIPS = '(max-width: 84.5rem)';
+const isSideView = (view: PanelView, team: boolean) => view === 'changes' || view === 'files' || view === 'browser' || view === 'pages' || view === 'agents' || (view === 'flow' && team);
 
 const TerminalDrawer = lazy(() => import('./TerminalPanel.tsx').then((module) => ({ default: module.TerminalDrawer })));
 
@@ -81,21 +84,24 @@ function SessionMenu({ session, searchOpen, onSearch, onKeys, onRest, onSwitchOf
   return (
     <div className="cp-detail__more" ref={box}>
       <Tooltip text={words.more}>
-        <button type="button" className="cp-icon-button" data-variant="outlined" aria-expanded={open} aria-haspopup="menu" aria-label={words.more} onClick={() => setOpen(!open)}><MoreIcon /></button>
+        <button type="button" className="cp-icon-button" aria-expanded={open} aria-haspopup="menu" aria-label={words.more} onClick={() => setOpen(!open)}><MoreIcon /></button>
       </Tooltip>
       {open && (
         <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={words.more}>
           <button type="button" role="menuitem" title={t.session.detail.renameHint} onClick={pick(onRename)}><PencilIcon />{t.session.detail.rename}</button>
-          {zoom && <button type="button" role="menuitem" title={zoom.zoomed ? t.session.detail.unzoomTitle : t.session.detail.zoomTitle} onClick={pick(zoom.toggle)}>{zoom.zoomed ? <MinimizeIcon /> : <MaximizeIcon />}{zoom.zoomed ? t.session.detail.unzoom : t.session.detail.zoom}</button>}
-          {popOut && <button type="button" role="menuitem" title={t.common.out.popOutTitle} onClick={pick(popOut)}><PopOutIcon />{t.common.out.popOut}</button>}
           <button type="button" role="menuitem" onClick={pick(onSearch)}><SearchIcon />{searchOpen ? words.searchClose : words.search}<kbd className="cp-kbd">{searchKeys}</kbd></button>
-          {remotes && !session.remote && (
-            <button type="button" role="menuitem" title={t.session.remote.off} onClick={pick(() => send({ t: 'remoteControl', sessionId: session.id, enabled: true }))}><PhoneIcon />{words.remote}</button>
-          )}
           {session.resumable && (
             <button type="button" role="menuitem" title={words.duplicateTitle} onClick={pick(() => useSessions.getState().duplicateSession(session.id))}><DuplicateIcon />{words.duplicate}</button>
           )}
-          {keys && <button type="button" role="menuitem" title={words.keysTitle} onClick={pick(onKeys)}><KeyIcon />{words.keys}</button>}
+          {zoom && <button type="button" role="menuitem" title={zoom.zoomed ? t.session.detail.unzoomTitle : t.session.detail.zoomTitle} onClick={pick(zoom.toggle)}>{zoom.zoomed ? <MinimizeIcon /> : <MaximizeIcon />}{zoom.zoomed ? t.session.detail.unzoom : t.session.detail.zoom}</button>}
+          {popOut && <button type="button" role="menuitem" title={t.common.out.popOutTitle} onClick={pick(popOut)}><PopOutIcon />{t.common.out.popOut}</button>}
+          {(remotes || keys || opens || terminal) && <hr className="cp-list__menu-line" />}
+          {remotes && (
+            <button type="button" role="menuitemcheckbox" aria-checked={!!session.remote} title={session.remote ? t.session.remote.on(t.session.remote.states[session.remote.state]) : t.session.remote.off} onClick={pick(() => send({ t: 'remoteControl', sessionId: session.id, enabled: !session.remote }))}>
+              <PhoneIcon />{t.focus.remoteOn}<span className="cp-switch cp-detail__menu-switch" aria-hidden="true"><span className="cp-switch__thumb" /></span>
+            </button>
+          )}
+          {keys && <button type="button" role="menuitem" title={words.keysTitle} onClick={pick(onKeys)}><KeyIcon />{words.keys}{session.secrets?.length ? <span className="cp-detail__menu-count">{session.secrets.length}</span> : null}</button>}
           {(opens || terminal) && (
             <Submenu icon={<FolderOpenIcon />} label={words.openIn} title={words.openInTitle}>
               {opens && <button type="button" role="menuitem" onClick={pick(() => send({ t: 'openIn', sessionId: session.id, target: 'folder' }))}><FolderIcon />{fileManager}</button>}
@@ -103,6 +109,7 @@ function SessionMenu({ session, searchOpen, onSearch, onKeys, onRest, onSwitchOf
               {opens && editors.map((editor) => <button key={editor.id} type="button" role="menuitem" onClick={pick(() => send({ t: 'openIn', sessionId: session.id, target: editor.id }))}><CodeIcon />{editor.name}</button>)}
             </Submenu>
           )}
+          <hr className="cp-list__menu-line" />
           {!session.resting && <button type="button" role="menuitem" title={words.restTitle} onClick={pick(onRest)}><RestIcon />{words.rest}</button>}
           <button type="button" role="menuitem" data-variant="danger" title={words.switchOffTitle} onClick={pick(onSwitchOff)}><PowerIcon />{words.switchOff}</button>
         </div>
@@ -157,19 +164,29 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const askedView = useSessions((s) => (active ? s.panelView : (s.keptViews[sessionId] ?? 'thread')));
   // a view a linked phone may no longer open (the desktop took the files back) gives way to the thread
   const browsesFiles = useCan('listFolder'), inspects = useCan('inspect');
-  const panelView = (askedView === 'files' && !browsesFiles) || ((askedView === 'mcp' || askedView === 'context' || askedView === 'usage') && !inspects) ? 'thread' : askedView;
+  const chosenView = (askedView === 'files' && !browsesFiles) || ((askedView === 'mcp' || askedView === 'context' || askedView === 'usage') && !inspects) ? 'thread' : askedView;
   const showPanel = useSessions((s) => s.showPanel);
   const focusMode = useSessions((s) => s.mode === 'focus');
   const panel = useRef<HTMLElement>(null);
   const roomy = useRoomy(panel, focusMode, Boolean(session));
   const team = useSessions((s) => (session?.team ? s.teams.runs.some((run) => run.id === session.team!.runId) : false));
-  const split = focusMode && roomy && (panelView === 'browser' || panelView === 'pages' || (panelView === 'flow' && team));
+  const phone = usePhone();
+  const [sideView, setSideView] = useState<PanelView>('changes');
+  const [panelClosed, setPanelClosed] = useState(() => readPreference<boolean>('panelClosed', false));
+  const keepPanelClosed = (closed: boolean) => { writePreference('panelClosed', closed); setPanelClosed(closed); };
+  const beside = focusMode && roomy && !phone;
+  const panelView = beside && chosenView === 'thread' && !panelClosed ? sideView : chosenView;
+  const side = isSideView(panelView, team);
+  const split = beside && side;
+  useEffect(() => { if (side) setSideView(panelView); }, [side, panelView]);
+  useEffect(() => { if (beside && isSideView(chosenView, team) && panelClosed) { writePreference('panelClosed', false); setPanelClosed(false); } }, [beside, chosenView, team, panelClosed]);
+  const closePanel = () => { keepPanelClosed(true); showPanel('thread'); };
+  const narrowScreen = useMedia(COMPACT_CHIPS);
   const showPage = useSessions((s) => s.showPage);
   // a page the session publishes, or a claude.ai link the user sends, opens beside the conversation when the window has
   // room for both; those already there when it loads stay listed
   const shared = useMemo(() => lastNewPage(feed.items), [feed]);
   const sharedSeen = useRef<number | null | undefined>(undefined);
-  const beside = focusMode && roomy;
   useEffect(() => {
     if (!loaded) return;
     const id = shared?.id ?? null;
@@ -187,13 +204,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
     if (live && isolated && branches) send({ t: 'branch', sessionId, action: 'refresh' });
   }, [sessionId, live, turns, helpers, isolated, branches, send]);
   const openBranches = useSessions((s) => s.openBranches);
-  // its project beside its name, while the header shows them all (and they are several), unless it is the default folder
-  const { projects, project } = useProjects();
-  const usual = useSessions((s) => defaultFolder(s.roots, s.preferences.defaultFolder));
-  const folder = session ? projectOf(session) : '';
-  const projectChip = !project && projects.length > 1 && folder !== usual ? projects.find((each) => each.folder === folder)?.name : undefined;
-  // the name; all the tags at once (the head's single pill, in a small window); or one tag (`tag`: null for a new one)
-  const [editing, setEditing] = useState<'name' | 'tags' | null>(null);
+  const [editing, setEditing] = useState<'name' | null>(null);
   const [switchingOff, setSwitchingOff] = useState(false);
   const [restAsked, setRestAsked] = useState(false);
   const secretsOpen = useSessions((s) => (s.secretsOpen?.sessionId === session.id ? s.secretsOpen : null));
@@ -209,31 +220,28 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const back = () => showPanel('thread');
   const [first, ...others] = session.permissions;
   const tags = session.tags ?? [];
-  const hues = sessionTagHues(tags);
   const setTags = (next: string[]) => send({ t: 'tags', sessionId: session.id, tags: next });
-  /**
-   * The name, all the tags (separated by commas), or one tag, edited in place: Enter saves, Escape or leaving the field
-   * cancels. One tag left empty is taken off; a new one joins the others.
-   */
-  const field = (kind: 'name' | 'tags') => (
-    <form className="cp-detail__edit" data-kind={kind} onSubmit={(e) => {
+  const field = () => (
+    <form className="cp-detail__edit" data-kind="name" onSubmit={(e) => {
       e.preventDefault();
       const value = String(new FormData(e.currentTarget).get('value') ?? '').trim();
-      if (kind === 'name' && value) send({ t: 'rename', sessionId: session.id, name: value });
-      if (kind === 'tags') setTags(parseTags(value));
+      if (value) send({ t: 'rename', sessionId: session.id, name: value });
       setEditing(null);
     }}>
-      <label className="cp-sr-only" htmlFor={`${kind}-field`}>{kind === 'name' ? t.session.detail.newName : t.session.detail.tag}</label>
+      <label className="cp-sr-only" htmlFor="name-field">{t.session.detail.newName}</label>
       <input
-        id={`${kind}-field`} name="value" autoFocus
-        defaultValue={kind === 'name' ? session.name : tags.length ? `${tags.join(', ')}, ` : ''}
-        maxLength={kind === 'name' ? 40 : (MAX_TAG + 2) * MAX_TAGS}
-        placeholder={kind === 'name' ? undefined : t.session.detail.tagPlaceholder}
+        id="name-field" name="value" autoFocus defaultValue={session.name} maxLength={40}
         onBlur={() => setEditing(null)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setEditing(null); } }}
       />
     </form>
   );
 
+  const sideContent = panelView === 'flow' ? <RunFlowView sessionId={session.id} />
+    : panelView === 'browser' ? <BrowserView session={session} />
+    : panelView === 'pages' ? <PagesView session={session} pages={pages} />
+    : panelView === 'files' ? <FilesView session={session} />
+    : panelView === 'agents' ? <AgentsPanel sessionId={session.id} agents={agents} onOpen={(agentId) => { setAgent(agentId); if (!split) back(); }} />
+    : <ChangesView session={session} changes={changes} onRefresh={() => send({ t: 'changes', sessionId: session.id })} />;
   const planLabel = t.session.detail.plan(feed.plan.filter((item) => item.status === 'completed').length, feed.plan.length);
   const bottom = (
     <>
@@ -261,60 +269,66 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
         className="cp-detail__head" onPointerDown={(e) => { if (carry && !(e.target as Element).closest(INTERACTIVE)) carry(session.id, e); }}
         onDoubleClick={(e) => { if (several && !(e.target as Element).closest('button, input, form')) toggleZoom(); }}>
         <div className="cp-detail__title">
-          {editing === 'name' ? field('name') : (
+          {phone && !detached && (
+            <button type="button" className="cp-icon-button cp-detail__back" aria-label={t.focus.back} onClick={hide}><ChevronLeftIcon /></button>
+          )}
+          {editing === 'name' ? field() : (
             <h2>
-              {/* a double click on the name renames it (also in the menu) */}
               <SessionHead session={session} />
               <span className="cp-detail__name" title={t.session.detail.renameHint} onDoubleClick={(e) => { e.stopPropagation(); setEditing('name'); }}>{session.name}</span>
-              {/* shown only where the line under the title is hidden for room */}
-              {tags.length
-                ? <button type="button" className="cp-tag cp-detail__title-tag" data-hue={hues[0]} title={t.session.detail.changeTag} onClick={() => setEditing('tags')}><TagIcon /><span>{tags.join(', ')}</span></button>
-                : <button type="button" className="cp-tag cp-detail__title-tag" data-empty="true" title={t.session.detail.addTag} onClick={() => setEditing('tags')}><TagIcon />{t.session.detail.tagShort}</button>}
             </h2>
           )}
-          {projectChip && <span className="cp-detail__project" title={projectOf(session)}><FolderIcon />{projectChip}</span>}
           <StateBadge session={session} kind={attentionKind(session, seen)} />
+          {!phone && <button type="button" className="cp-detail__folder" title={t.focus.folderTitle(session.cwd)} onClick={() => showPanel('files')}><FolderIcon />{folderName(projectOf(session))}</button>}
+          {!phone && <span className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={session.id} /></span>}
+          <ChipLine compact={several || narrowScreen || phone}>
+            {[
+              phone ? <span key="tags" className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={session.id} /></span> : null,
+              phone ? <button key="folder" type="button" className="cp-tag cp-detail__chip" title={t.focus.folderTitle(session.cwd)} onClick={() => showPanel('files')}><FolderIcon />{folderName(projectOf(session))}</button> : null,
+              session.worktree ? (
+                <button key="branch" type="button" className="cp-branch-pill" title={t.branches.pill(session.worktree.branch, session.worktree.base)} onClick={() => openBranches(session.worktree?.home ?? session.cwd)}>
+                  <BranchIcon /><span className="cp-branch-pill__name">{session.worktree.branch}</span>
+                </button>
+              ) : null,
+              session.pullRequests?.length ? <PullRequestPill key="pr" session={session} /> : null,
+              inspects && session.context && contextLevel(session.context) ? <ContextChip key="context" context={session.context} onOpen={() => showPanel('context')} /> : null,
+              changes && changes.files.length > 0 ? (
+                <button
+                  key="changes" type="button" className="cp-changes-chip" aria-pressed={panelView === 'changes'} title={t.session.detail.changesTitle}
+                  onClick={() => showPanel(panelView === 'changes' ? 'thread' : 'changes')}
+                >
+                  <LineCounts added={changes.added} removed={changes.removed} />
+                </button>
+              ) : null,
+              feed.plan.length > 0 ? (
+                <details key="plan" className="cp-plan">
+                  <summary title={planLabel} aria-label={planLabel}><PlanIcon />{feed.plan.filter((item) => item.status === 'completed').length}/{feed.plan.length}</summary>
+                  <ul>{feed.plan.map((item) => <li key={item.text} data-status={item.status}>{item.text}</li>)}</ul>
+                </details>
+              ) : null,
+              keys && session.secrets ? (
+                <button key="keys" type="button" className="cp-tag cp-detail__chip" title={t.session.detail.keysTitle} onClick={() => openSecrets(session.id)}><KeyIcon />{session.secrets.length}</button>
+              ) : null,
+              session.background?.length ? <BackgroundTasks key="background" sessionId={session.id} tasks={session.background} /> : null,
+            ]}
+          </ChipLine>
           <div className="cp-detail__controls">
-            {/* on, Remote Control stays in sight with its state; off, it waits in the menu */}
-            {remotes && session.remote && <RemoteButton session={session} />}
+            {remotes && <RemoteButton session={session} />}
+            {beside && !split && (
+              <Tooltip text={t.focus.panelOpen}>
+                <button type="button" className="cp-icon-button" aria-label={t.focus.panelOpen} onClick={() => { keepPanelClosed(false); showPanel(sideView); }}><PanelRightIcon /></button>
+              </Tooltip>
+            )}
             <SessionMenu session={session} searchOpen={searchOpen} onSearch={() => openSearch(!searchOpen)} onKeys={() => openSecrets(session.id)} onRest={() => (backgroundWork(session).length ? setRestAsked(true) : rest())} onSwitchOff={() => setSwitchingOff(true)} onRename={() => setEditing('name')}
               zoom={several ? { zoomed, toggle: toggleZoom } : undefined} popOut={detached ? undefined : () => popOut({ kind: 'session', sessionId: session.id })}
             />
             {detached ? <OutControls target={{ kind: 'session', sessionId: session.id }} variant="outlined" />
-              : (
+              : !phone && (
                 <Tooltip text={t.session.detail.hideTitle}>
-                  <button type="button" className="cp-icon-button" data-variant="outlined" aria-label={t.session.detail.hide} onClick={hide}><CloseIcon /></button>
+                  <button type="button" className="cp-icon-button" aria-label={t.session.detail.hide} onClick={hide}><CloseIcon /></button>
                 </Tooltip>
               )}
           </div>
-        </div>
-        <div className="cp-detail__line">
-          {editing === 'tags' ? field('tags') : <TagEditor tags={tags} onChange={setTags} id={session.id} />}
-          {session.worktree && (
-            <button type="button" className="cp-branch-pill" title={t.branches.pill(session.worktree.branch, session.worktree.base)} onClick={() => openBranches(session.worktree?.home ?? session.cwd)}>
-              <BranchIcon /><span className="cp-branch-pill__name">{session.worktree.branch}</span>
-            </button>
-          )}
-          <PullRequestPill session={session} />
-          {keys && session.secrets && (
-            <button type="button" className="cp-tag" title={t.session.detail.keysTitle} onClick={() => openSecrets(session.id)}><KeyIcon />{t.session.detail.keysHeld(session.secrets.length)}</button>
-          )}
-          {inspects && session.context && <ContextChip context={session.context} onOpen={() => showPanel('context')} />}
-          {changes && changes.files.length > 0 && (
-            <button
-              type="button" className="cp-changes-chip" aria-pressed={panelView === 'changes'} title={t.session.detail.changesTitle}
-              onClick={() => showPanel(panelView === 'changes' ? 'thread' : 'changes')}
-            >
-              <LineCounts added={changes.added} removed={changes.removed} />
-              <span>{t.session.files(changes.files.length)}</span>
-            </button>
-          )}
-          {feed.plan.length > 0 && (
-            <details className="cp-plan">
-              <summary title={planLabel} aria-label={planLabel}><PlanIcon />{feed.plan.filter((item) => item.status === 'completed').length}/{feed.plan.length}</summary>
-              <ul>{feed.plan.map((item) => <li key={item.text} data-status={item.status}>{item.text}</li>)}</ul>
-            </details>
-          )}
         </div>
         {session.untrusted && <p className="cp-detail__meta cp-detail__untrusted" title={t.session.detail.untrustedTitle}>{t.session.detail.untrusted}</p>}
         {switchingOff && asksBeforeSwitchingOff(session) && <SwitchOffDialog session={session} onClose={() => setSwitchingOff(false)} />}
@@ -342,23 +356,23 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
         {session.error && <p className="cp-detail__error" role="alert">{session.error}</p>}
       </header>
       {session.team && <TeamBar session={session} />}
-      <SessionTabs sessionId={session.id} view={panelView} pages={pages.length} driving={driving} agents={agents} agent={agent} setAgent={setAgent} flow={team} />
+      {!split && <SessionTabs sessionId={session.id} view={panelView} pages={pages.length} driving={driving} agents={agents} agent={agent} setAgent={setAgent} flow={team} changes={changes?.files.length ?? 0} />}
       {split ? (
         <div ref={splitter.box} className="cp-detail__split" style={splitter.style}>
           <div className="cp-detail__thread">
+            {agent && <button type="button" className="cp-button cp-detail__agent-back" data-variant="quiet" onClick={() => setAgent(null)}><BackIcon />{t.focus.tabs.thread}</button>}
             <CodeRunContext value={session.id}>
               <Feed feed={feed} sessionId={session.id} loading={!loaded} speaker={session.name} working={isRunning(session) && session.state !== 'perm'} drafts={drafts} agent={agent} setAgent={setAgent} />
             </CodeRunContext>
             {bottom}
           </div>
-          {panelView === 'flow' ? <RunFlowView sessionId={session.id} /> : panelView === 'pages' ? <PagesView session={session} pages={pages} /> : <BrowserView session={session} />}
+          <section className="cp-work" aria-label={t.focus.panelTabs}>
+            <WorkTabs view={panelView} pages={pages.length} driving={driving} agents={agents} flow={team} changes={changes?.files.length ?? 0} onClose={closePanel} />
+            {sideContent}
+          </section>
           <ResizeHandle className="cp-detail__splitter" label={t.session.detail.resizeSplit} onMove={splitter.onMove} onEnd={splitter.onEnd} onReset={splitter.onReset} />
         </div>
-      ) : panelView === 'flow' && team ? <RunFlowView sessionId={session.id} />
-        : panelView === 'browser' ? <BrowserView session={session} />
-        : panelView === 'pages' ? <PagesView session={session} pages={pages} />
-        : panelView === 'files' ? <FilesView session={session} />
-        : panelView === 'changes' ? <ChangesView cwd={session.cwd} changes={changes} onBack={back} onRefresh={() => send({ t: 'changes', sessionId: session.id })} />
+      ) : side ? sideContent
         : panelView === 'mcp' ? <McpView sessionId={session.id} cwd={session.cwd} onBack={back} />
           : panelView === 'context' ? <ContextView sessionId={session.id} onBack={back} />
             : panelView === 'usage' ? <UsageView sessionId={session.id} onBack={back} />

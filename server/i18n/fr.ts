@@ -68,6 +68,7 @@ export const fr = {
     /** told once to a conversation started before os-secret */
     secretsNote: (user: string) => `(Note d'Open Space : ${fr.prompt.secrets(user || 'l’utilisateur')})\n\n`,
     /** told once to a conversation started before it had workers to delegate to */
+    ways: (prompt: string, skills: readonly string[]) => `Comment tu travailles:\n${prompt}` + (skills.length ? `\n\nTes skills: ${skills.map((skill) => `/${skill}`).join(', ')}` : ''),
     workersNote: (names: string, gemini: boolean) => `(Note d'Open Space : ${fr.prompt.workers(names, gemini)})\n\n`,
     aside: 'Question à côté (/btw), posée pendant que tu travailles : réponds brièvement, à partir de ce qui est déjà ' +
       'dans la conversation, sans utiliser d’outil. Ta réponse n’entre pas dans la conversation principale.',

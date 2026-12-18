@@ -43,7 +43,7 @@ export function KeysPanel() {
         </div>
       ) : (
         !editing && (
-          <EmptyCard icon={<KeyIcon />} text={storage === 'memory' ? words.emptyMemory : words.empty}>
+          <EmptyCard icon={<KeyIcon />} title={words.emptyTitle} text={storage === 'memory' ? words.emptyMemory : words.empty}>
             {storage !== 'memory' && <button type="button" className="cp-button" onClick={() => setEditing({ kind: 'add' })}><PlusIcon />{words.add}</button>}
           </EmptyCard>
         )

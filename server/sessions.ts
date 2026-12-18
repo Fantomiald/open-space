@@ -98,6 +98,7 @@ export interface SessionManagerDeps {
   beforeWorktreeRemoval?: (sessionId: string) => void;
   /** the user's first name and their note for every agent */
   identity?: SessionDeps['identity'];
+  agentWays?: SessionDeps['agentWays'];
   claudeSettings?: SessionDeps['claudeSettings'];
   hidden?: SessionDeps['hidden'];
   /** Preferences.promptSuggestions */
@@ -578,6 +579,7 @@ export class SessionManager {
       stopWorkers: () => this.workers?.stopSession(info.id),
       ...(this.deps.secrets?.store.lasting ? { inheritedSecrets: () => this.deps.secrets?.store.inherited(info.id) ?? [] } : {}),
       identity: this.deps.identity,
+      agentWays: this.deps.agentWays,
       claudeSettings: this.deps.claudeSettings,
       hidden: this.deps.hidden,
       promptSuggestions: this.deps.promptSuggestions,
@@ -908,6 +910,7 @@ export class SessionManager {
     if (started.afterwards === 'hide') info.hidden = true;
     if (started.trigger) info.trigger = started.trigger;
     if (started.team) info.team = started.team;
+    if (options.agent) info.agent = options.agent;
     if (started.role) info.role = started.role;
     if (started.allowedTools?.length) info.allowedTools = [...started.allowedTools];
     if (started.restrict && isRestricted(started.restrict)) info.restrict = started.restrict;

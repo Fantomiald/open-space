@@ -177,9 +177,20 @@ os-tabs button[aria-pressed='true'] { background: var(--color-accent-soft); colo
 .os-button:disabled { opacity: 0.5; cursor: default; }
 .os-button[data-variant='primary'] { background: var(--color-accent); border-color: transparent; color: var(--color-accent-text); }
 .os-input, .os-select {
-  width: 100%; height: 1.75rem; padding: 0 var(--space-2); border-radius: var(--radius-sm); border: 1px solid var(--color-border-strong);
+  width: 100%; height: 2rem; padding: 0 var(--space-3); border-radius: var(--radius-md); border: 1px solid var(--color-border-strong);
   background: rgb(0 0 0 / 0.2); color: var(--color-text); font: inherit; font-size: var(--text-sm);
 }
+.os-select {
+  appearance: none; padding-right: calc(var(--space-3) + 1.25rem); cursor: pointer;
+  background-image:
+    linear-gradient(45deg, transparent calc(50% - 0.75px), var(--color-text-muted) calc(50% - 0.75px), var(--color-text-muted) calc(50% + 0.75px), transparent calc(50% + 0.75px)),
+    linear-gradient(-45deg, transparent calc(50% - 0.75px), var(--color-text-muted) calc(50% - 0.75px), var(--color-text-muted) calc(50% + 0.75px), transparent calc(50% + 0.75px));
+  background-position: calc(100% - var(--space-3) - 5px) calc(50% + 1px), calc(100% - var(--space-3)) calc(50% + 1px);
+  background-size: 5px 5px; background-repeat: no-repeat;
+}
+.os-select:hover { border-color: var(--color-text-muted); }
+.os-select:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+.os-select option { background: var(--menu-solid); color: var(--color-text); }
 .os-input::placeholder { color: var(--color-text-muted); }
 
 /* nothing to show, not yet, or not at all */

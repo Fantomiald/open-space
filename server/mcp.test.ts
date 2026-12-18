@@ -93,7 +93,7 @@ function fakeApi() {
     mods: () => mods,
     modGuide: () => '# the rules',
     createMod: async (request, bySession) => {
-      const mod: ModInfo = { id: 'couts', name: 'couts', description: '', icon: 'puzzle', width: 380, height: 320, draft: true, refresh: 0, env: [], envSet: [], folder: '/mods/couts', url: '/mods/k/couts/', version: 0, unread: false, trigger: null, refreshTrigger: null };
+      const mod: ModInfo = { id: 'couts', name: 'couts', description: '', icon: 'puzzle', width: 380, height: 320, draft: true, refresh: 0, env: [], envSet: [], folder: '/mods/couts', url: '/mods/k/couts/', version: 0, unread: false, dataAt: null, trigger: null, refreshTrigger: null };
       if (!mods.some((each) => each.id === mod.id)) mods.push(mod);
       done.push(`mod ${request}${bySession ? '' : ' by the caller'}`);
       return { mod, sessionId: bySession ? 's9' : null };
@@ -792,6 +792,24 @@ describe('the Claude accounts over MCP', () => {
     const kept = (saved[0]!.members as Record<string, unknown>[])[0];
     assert.deepEqual([kept.allowedTools, kept.cwd, kept.prompt], [['Bash(gh pr view *)'], '/work/other', 'Review']);
     assert.equal((await tool(teamsApi, 'update_pipeline', { id: team.id, members: [{ name: 'Ana', allowedTools: ['Bash(*)'] }] }, EXTERNAL)).isError, false);
+  });
+
+  it('keeps an agent\'s modes and upright spot when an update leaves them out, and locks a session out of changing them', async () => {
+    const { api } = fakeApi();
+    const spot = { x: 1, y: 2 };
+    const ana = { id: 'm1', name: 'Ana', job: '', command: '', prompt: '', model: '', effort: '' as const, after: [], afterYou: false, permissionMode: 'plan' as const, fastMode: true, ultracode: true, uprightSpot: spot };
+    const team = { id: 'abcdefgh12', createdAt: 1, name: 'App', note: '', cwd: '/work/app', permissionMode: 'auto' as const, lead: { name: 'Nora', prompt: '', model: '', effort: '' as const, uprightSpot: spot }, uprightStart: spot, members: [ana] };
+    const saved: Record<string, unknown>[] = [];
+    const teamsApi: OpenSpaceApi = { ...api, teams: () => [team], saveTeam: async (_id, raw) => { saved.push(raw); return { team }; } };
+    assert.equal((await tool(teamsApi, 'update_pipeline', { id: team.id, members: [{ name: 'Ana', permissionMode: 'acceptEdits' }] })).text, st.teams.mcp.locked);
+    assert.equal((await tool(teamsApi, 'update_pipeline', { id: team.id, members: [{ name: 'Bo', permissionMode: 'plan' }] })).text, st.teams.mcp.locked);
+    assert.equal(saved.length, 0);
+    assert.equal((await tool(teamsApi, 'update_pipeline', { id: team.id, members: [{ name: 'Ana', permissionMode: 'plan' }, { name: 'Bo', permissionMode: 'auto' }] })).isError, false);
+    assert.equal((await tool(teamsApi, 'update_pipeline', { id: team.id, lead: { name: 'Nora' }, members: [{ name: 'Ana', prompt: 'Review' }] })).isError, false);
+    const kept = (saved[1]!.members as Record<string, unknown>[])[0];
+    assert.deepEqual([kept.permissionMode, kept.fastMode, kept.ultracode, kept.uprightSpot], ['plan', true, true, spot]);
+    assert.deepEqual([(saved[1]!.lead as Record<string, unknown>).uprightSpot, saved[1]!.uprightStart], [spot, spot]);
+    assert.equal((await tool(teamsApi, 'update_pipeline', { id: team.id, members: [{ name: 'Ana', permissionMode: 'acceptEdits' }] }, EXTERNAL)).isError, false);
   });
 
   it('launches with this run\'s own models, and sends an agent back from a session of the group', async () => {
