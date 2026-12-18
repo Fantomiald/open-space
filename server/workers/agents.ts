@@ -30,15 +30,25 @@ export interface AgentSpec {
 }
 
 /**
- * OpenCode (1.19.6) runs its build agent with every tool allowed. Its inline config (OPENCODE_CONFIG_CONTENT, merged
- * over the user's and the project's) adds the rules that make Open Space's modes true: later rules win, so "ask" reaches
- * the permission prompt. Auto leaves its own config alone.
+ * What OpenCode may do without asking in every mode but auto: only read (its .env files still asked, as its own
+ * defaults do), keep its todo list, load a skill, and ask the user a question.
  */
-const OPENCODE_ASKS: Record<PermissionMode, Record<string, string> | null> = {
+const OPENCODE_READS: Record<string, string | Record<string, string>> = {
+  read: { '*': 'allow', '*.env': 'ask', '*.env.*': 'ask', '*.env.example': 'allow' },
+  glob: 'allow', grep: 'allow', list: 'allow', lsp: 'allow', todowrite: 'allow', todoread: 'allow', skill: 'allow', question: 'allow',
+};
+
+/**
+ * OpenCode (1.19.6) runs its build agent with every tool allowed (`* allow`). Its inline config (OPENCODE_CONFIG_CONTENT,
+ * merged over the user's and the project's) adds rules after it, and the last matching rule wins (seen with `opencode
+ * debug agent build`): "*" ask first, so every tool, MCP tools included, reaches the permission prompt and Open Space's
+ * allowed rules, then what only reads. Auto leaves its own config alone.
+ */
+const OPENCODE_ASKS: Record<PermissionMode, Record<string, string | Record<string, string>> | null> = {
   auto: null,
-  acceptEdits: { bash: 'ask', webfetch: 'ask' },
-  manual: { edit: 'ask', bash: 'ask', webfetch: 'ask' },
-  plan: { edit: 'deny', bash: 'ask', webfetch: 'ask' },
+  acceptEdits: { '*': 'ask', ...OPENCODE_READS, edit: 'allow' },
+  manual: { '*': 'ask', ...OPENCODE_READS },
+  plan: { '*': 'ask', ...OPENCODE_READS, edit: 'deny' },
 };
 export const openCodeModeEnv = (mode: PermissionMode): NodeJS.ProcessEnv => {
   const permission = OPENCODE_ASKS[mode];

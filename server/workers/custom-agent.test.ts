@@ -45,16 +45,33 @@ describe('OpenCode’s permission modes', () => {
     return content ? JSON.parse(content).permission : null;
   };
 
-  it('asks for edits and commands in manual, for commands in accept edits, and leaves auto to its own config', () => {
-    assert.deepEqual(permission('manual'), { edit: 'ask', bash: 'ask', webfetch: 'ask' });
-    assert.deepEqual(permission('acceptEdits'), { bash: 'ask', webfetch: 'ask' });
+  /** What OpenCode decides for a tool and a pattern: its build agent's `* allow`, then the inline rules, the last match winning (seen with `opencode debug agent build`). */
+  const decides = (mode: PermissionMode, tool: string, pattern = '*') => {
+    const glob = (rule: string, value: string) => new RegExp(`^${rule.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`).test(value);
+    const rules: [string, string, string][] = [['*', '*', 'allow']];
+    for (const [name, value] of Object.entries(permission(mode) ?? {})) {
+      if (typeof value === 'string') rules.push([name, '*', value]);
+      else for (const [each, action] of Object.entries(value as Record<string, string>)) rules.push([name, each, action]);
+    }
+    return rules.filter(([name, each]) => glob(name, tool) && glob(each, pattern)).at(-1)?.[2];
+  };
+
+  it('asks for every tool first, MCP tools included, then allows what only reads, in manual, accept edits and plan', () => {
+    for (const mode of ['manual', 'acceptEdits', 'plan'] as const) {
+      assert.equal(Object.keys(permission(mode))[0], '*', `${mode}: "*" leads, so the rules after it win`);
+      for (const tool of ['bash', 'webfetch', 'websearch', 'task', 'open-space_create_session', 'open-space_create_trigger', 'playwright_browser_click']) assert.equal(decides(mode, tool), 'ask', `${mode} ${tool}`);
+      for (const tool of ['read', 'glob', 'grep', 'list', 'todowrite', 'todoread']) assert.equal(decides(mode, tool), 'allow', `${mode} ${tool}`);
+      assert.equal(decides(mode, 'read', '/work/.env'), 'ask', `${mode}: a .env file is still asked, as OpenCode does`);
+    }
+    assert.equal(decides('manual', 'edit'), 'ask');
+    assert.equal(decides('acceptEdits', 'edit'), 'allow');
     assert.equal(permission('auto'), null);
     assert.deepEqual(openCodeModeEnv('auto'), {});
   });
 
   it('never lets plan write: its plan agent, and edits denied on top', () => {
     assert.deepEqual(AGENTS.opencode.sessionModes.plan, ['plan']);
-    assert.deepEqual(permission('plan'), { edit: 'deny', bash: 'ask', webfetch: 'ask' });
+    assert.equal(decides('plan', 'edit'), 'deny');
   });
 
   it('is the registry’s modeEnv', () => {

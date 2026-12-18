@@ -7,6 +7,7 @@ import { describe, it } from 'node:test';
 import type { AcpTransport } from './acp.ts';
 import { insideFolder, mcpArguments, mcpToolName, unwrapShell } from './acp.ts';
 import { replay } from './acp-replay.ts';
+import { openCodeModeEnv } from './agents.ts';
 import { AGENTS, type AgentLaunch, allows, createAcpDriver, signInState } from './run.ts';
 import type { WorkerEvent, WorkerRunOptions } from './types.ts';
 
@@ -159,8 +160,13 @@ describe('a custom agent, which Open Space knows nothing about', () => {
   it('OpenCode’s delegated review runs with its edits denied, its task with them asked', async () => {
     const launch: AgentLaunch = { file: process.execPath, args: ['-e', 'process.stderr.write(process.env.OPENCODE_CONFIG_CONTENT ?? "none");process.exit(3)'], env: process.env };
     const config = async (kind: 'review' | 'task') => endOf(await collect(createAcpDriver({ spec: AGENTS.opencode, launch, client: CLIENT }).run({ cwd: repo, kind, task: 'x', scope: { uncommitted: true } }).events)).error;
-    assert.deepEqual(JSON.parse((await config('review')) ?? '').permission, { edit: 'deny', bash: 'ask', webfetch: 'ask' });
-    assert.deepEqual(JSON.parse((await config('task')) ?? '').permission, { edit: 'ask', bash: 'ask', webfetch: 'ask' });
+    const review = JSON.parse((await config('review')) ?? '').permission;
+    const task = JSON.parse((await config('task')) ?? '').permission;
+    assert.deepEqual(review, JSON.parse(openCodeModeEnv('plan').OPENCODE_CONFIG_CONTENT ?? '').permission);
+    assert.deepEqual(task, JSON.parse(openCodeModeEnv('manual').OPENCODE_CONFIG_CONTENT ?? '').permission);
+    assert.equal(review.edit, 'deny');
+    assert.equal(task['*'], 'ask');
+    assert.equal(task.edit, undefined, 'asked, by "*"');
   });
 });
 
