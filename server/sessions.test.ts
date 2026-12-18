@@ -3131,6 +3131,27 @@ describe('a session handed over to another provider (Codex, Gemini)', () => {
     await manager.shutdown();
   });
 
+  it('a mode taken only at start, asked during a turn: a message queued meanwhile waits for the release and runs in the new mode', async () => {
+    const { agents, deps } = withAgents();
+    const { manager, find } = setup({}, undefined, undefined, undefined, undefined, { ...deps, agentsReady: () => ['codex'] });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'Fix the login form', provider: 'codex', permissionMode: 'acceptEdits' });
+    await until(() => agents.length === 1);
+    agents[0].handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: id });
+    agents[0].refused.add('set_permission_mode');
+    await manager.tune(id, { permissionMode: 'plan' });
+    assert.equal(agents[0].stopCalls.length, 0, 'at work: released at the end of its turn');
+    manager.send(id, 'Now the signup form');
+    assert.equal(find(id).queued?.length, 1);
+    agents[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'ok', duration_ms: 5 });
+    await until(() => agents.length === 2);
+    assert.equal(agents[0].stopCalls.length, 1);
+    assert.ok(!agents[0].sent.some((text) => text.includes('signup')), 'never sent to the process still in the old mode');
+    assert.equal(agents[1].launch.permissionMode, 'plan');
+    assert.ok(agents[1].sent.some((text) => text.includes('Now the signup form')));
+    await manager.shutdown();
+  });
+
   it('a session asked on an agent that is not ready starts on Claude', async () => {
     const { agents, deps } = withAgents();
     const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, { ...deps, agentsReady: () => [] });

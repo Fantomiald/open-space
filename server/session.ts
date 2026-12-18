@@ -1289,10 +1289,15 @@ export class Session {
       this.resumeAfterLimit();
       return;
     }
+    const queued = !!this.info.queued?.length && !this.paused;
+    // a mode the agent takes only at start, asked during the turn: released first, so the queue leaves in that mode
+    if (this.releaseAfterTurn && this.release(st.sessions.stopped.agentMode, queued ? () => this.sendQueued() : undefined)) {
+      this.releaseAfterTurn = false;
+      if (queued) return;
+    }
     // queued messages leave at once: the session works again, nothing to tell the user
-    if (this.info.queued?.length && !this.paused) { this.sendQueued(); return; }
+    if (queued) { this.sendQueued(); return; }
     this.armIdleTimer();
-    if (this.releaseAfterTurn && this.release(st.sessions.stopped.agentMode)) this.releaseAfterTurn = false;
     // a turn the user stopped themselves needs no telling either, nor one the usage limit paused
     if (tell && !this.paused) this.deps.onAttention?.('finished', this.snapshot());
     // told even when paused: a merge asked of this turn has failed, a browser switch waits no longer
@@ -1464,12 +1469,12 @@ export class Session {
 
   /**
    * Lets the process go while the session waits, so that its next message starts the Claude Code installed since.
-   * false: it is at work, or keeps its process for its background work or Remote Control.
+   * false: it is at work, or keeps its process for its background work or Remote Control. `after`: once it is gone.
    */
-  release(note = st.sessions.stopped.updated): boolean {
+  release(note = st.sessions.stopped.updated, after?: () => void): boolean {
     if (!this.process?.alive || this.context.state !== 'wait' || this.keepsProcess() || scheduledUntil(this.schedules, this.now())) return false;
     this.clearIdleTimer();
-    this.stopRequest = { reason: 'idle', note };
+    this.stopRequest = { reason: 'idle', note, ...(after ? { after } : {}) };
     void this.process.stop(2000);
     return true;
   }

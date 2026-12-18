@@ -259,10 +259,13 @@ class AcpProcess implements ProcessHandle {
     return { model: this.model() };
   }
 
-  /** A mode whose variables differ (AgentSpec.modeEnv) needs the agent started again: refused, the session relaunches it. */
+  /**
+   * A mode whose variables differ (AgentSpec.modeEnv) needs the agent started again: refused, the session relaunches it,
+   * but Open Space's own gate (allowedByRules) reads it at once, so the rest of the turn already keeps plan's limits.
+   */
   private async setPermissionMode(mode: PermissionMode): Promise<Json> {
-    if (JSON.stringify(AGENTS[this.launch.provider].modeEnv?.(mode) ?? {}) !== this.modeEnv) throw new Error(st.sessions.agentModeAtStart);
     this.launch = { ...this.launch, permissionMode: mode };
+    if (JSON.stringify(AGENTS[this.launch.provider].modeEnv?.(mode) ?? {}) !== this.modeEnv) throw new Error(st.sessions.agentModeAtStart);
     if (await this.opened()) await this.applyMode(mode, false);
     return {};
   }

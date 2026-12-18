@@ -10,7 +10,7 @@ import { type AcpTransport, pickMode } from './acp.ts';
 import { AGENTS } from './agents.ts';
 
 const CLIENT = { name: 'Open Space', version: 'test' };
-const LAUNCHES = { codex: { file: 'unused', args: [], env: {} }, gemini: { file: 'unused', args: [], env: {} }, kimi: { file: 'unused', args: [], env: {} } };
+const LAUNCHES = { codex: { file: 'unused', args: [], env: {} }, gemini: { file: 'unused', args: [], env: {} }, kimi: { file: 'unused', args: [], env: {} }, opencode: { file: 'unused', args: [], env: {} } };
 
 const baseLaunch = (extra: Partial<AcpLaunch> = {}): AcpLaunch => ({
   cwd: '/work/lab1', sessionId: 'claude-conversation', resume: false, model: '', permissionMode: 'acceptEdits', name: 'Ada',
@@ -77,6 +77,35 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     assert.deepEqual(await run.handle.control({ subtype: 'set_model', model: 'gpt-6.2-astra' }), { model: 'gpt-6.2-astra' }, 'before it opens: taken at its start');
     assert.deepEqual(await run.handle.control({ subtype: 'set_permission_mode', mode: 'manual' }), {});
     await assert.rejects(run.handle.control({ subtype: 'apply_flag_settings', settings: { effortLevel: 'high' } }));
+  });
+
+  it('a mode it takes only at start, asked during a turn, is refused but already read by its own plan gate', async () => {
+    const toAgent = new TransformStream<AnyMessage, AnyMessage>();
+    const toClient = new TransformStream<AnyMessage, AnyMessage>();
+    const modes = { id: 'mode', name: 'Mode', category: 'mode', type: 'select' as const, currentValue: 'build', options: [{ value: 'build', name: 'b' }, { value: 'plan', name: 'p' }] };
+    let go: () => void = () => {};
+    const switched = new Promise<void>((resolve) => { go = resolve; });
+    let prompted = false;
+    agentApp()
+      .onRequest('initialize', () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: {}, authMethods: [] }))
+      .onRequest('session/new', () => ({ sessionId: 's1', configOptions: [modes] }))
+      .onRequest('session/set_config_option', () => ({ configOptions: [modes] }))
+      .onRequest('session/prompt', async ({ client }) => {
+        prompted = true;
+        await switched;
+        const toolCall = { toolCallId: 'c1', kind: 'execute' as const, title: 'npm test', status: 'pending' as const, rawInput: { command: 'npm test' } };
+        await client.notify('session/update', { sessionId: 's1', update: { sessionUpdate: 'tool_call', ...toolCall } });
+        await client.request('session/request_permission', { sessionId: 's1', toolCall, options: [{ optionId: 'yes', name: 'Yes', kind: 'allow_once' }, { optionId: 'no', name: 'No', kind: 'reject_once' }] });
+        return { stopReason: 'end_turn' };
+      })
+      .connect({ readable: toAgent.readable, writable: toClient.writable });
+    const run = start('acp-codex-session.jsonl', { provider: 'opencode', permissionMode: 'manual', allowedTools: ['Bash(npm test)'] }, { stream: { readable: toClient.readable, writable: toAgent.writable }, exited: new Promise(() => {}), kill: () => {} });
+    run.handle.send('Test it.');
+    await run.until(() => prompted);
+    await assert.rejects(run.handle.control({ subtype: 'set_permission_mode', mode: 'plan' }), 'its variables differ: the session relaunches it');
+    go();
+    await run.until(() => run.lines.some((line) => line.type === 'control_request') || run.results().length === 1);
+    assert.equal(run.lines.some((line) => line.type === 'control_request'), true, 'asked: plan lets no command through by its rules');
   });
 
   it('passes the open-space MCP server over HTTP', async () => {
