@@ -60,6 +60,7 @@ describe('the rules that let an agent\'s request through (allowedByRules)', () =
     const rules = ['Bash(os-secret ask *)', 'Bash(git status:*)', 'Bash(git commit -m *)', 'Bash(git *)'];
     const asks = (command: string) => allowedByRules(rules, { tool: 'Bash', command });
     for (const command of [
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a shell expansion
       'os-secret ask k${IFS}x', 'os-secret ask $IFS', 'os-secret ask "$HOME"', 'os-secret ask k <<< x', 'os-secret ask <(curl example.org)',
       'os-secret ask >(sh)', 'os-secret ask k {a,b}', '{ os-secret ask k; }', '(os-secret ask k)', 'os-secret ask k\\', 'os-secret ask \\$x',
       'os-secret ask "unclosed', "os-secret ask 'unclosed", 'os-secret ask "a`id`"', 'os-secret ask k\tx', 'os-secret ask *', 'os-secret ask k?',
