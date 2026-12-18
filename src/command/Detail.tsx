@@ -28,7 +28,7 @@ import { AgentsPanel, ChipLine, SessionTabs, WorkTabs } from './SessionTabs.tsx'
 import { TeamBar } from './TeamBar.tsx';
 import { RunFlowView, TeamSalon } from './TeamSalon.tsx';
 import { useRoomy, useSplitShare } from './useRoomy.ts';
-import { BackIcon, BranchIcon, ChevronLeftIcon, CloseIcon, PanelRightIcon, CodeIcon, DuplicateIcon, FolderIcon, FolderOpenIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PencilIcon, PlanIcon, PhoneIcon, PopOutIcon, PowerIcon, RestIcon, SearchIcon, TerminalIcon } from './Icons.tsx';
+import { BackIcon, BranchIcon, ChevronLeftIcon, DiffIcon, CloseIcon, PanelRightIcon, CodeIcon, DuplicateIcon, FolderIcon, FolderOpenIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PencilIcon, PlanIcon, PhoneIcon, PopOutIcon, PowerIcon, RestIcon, SearchIcon, TerminalIcon } from './Icons.tsx';
 import { PullRequestPill } from './PullRequestBadge.tsx';
 import { OutControls } from './OutControls.tsx';
 import { Modal } from './Modal.tsx';
@@ -279,21 +279,21 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
           )}
           <StateBadge session={session} kind={attentionKind(session, seen)} />
           {!phone && <span className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={session.id} /></span>}
-          <ChipLine compact={several || narrowScreen || phone}>
+          <ChipLine compact={several || narrowScreen || phone} phone={phone}>
             {[
               phone ? <span key="tags" className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={session.id} /></span> : null,
-              session.worktree ? (
-                <button key="branch" type="button" className="cp-branch-pill" title={t.branches.pill(session.worktree.branch, session.worktree.base)} onClick={() => openBranches(session.worktree?.home ?? session.cwd)}>
-                  <BranchIcon /><span className="cp-branch-pill__name">{session.worktree.branch}</span>
-                </button>
-              ) : null,
               session.pullRequests?.length ? <PullRequestPill key="pr" session={session} /> : null,
-              changes && changes.files.length > 0 ? (
+              changes && changes.added + changes.removed > 0 ? (
                 <button
                   key="changes" type="button" className="cp-changes-chip" aria-pressed={panelView === 'changes'} title={t.session.detail.changesTitle}
                   onClick={() => showPanel(panelView === 'changes' ? 'thread' : 'changes')}
                 >
-                  <LineCounts added={changes.added} removed={changes.removed} />
+                  <span className="cp-detail__chip-label"><DiffIcon />{t.focus.tabs.changes}</span><LineCounts added={changes.added} removed={changes.removed} />
+                </button>
+              ) : null,
+              session.worktree ? (
+                <button key="branch" type="button" className="cp-branch-pill" title={t.branches.pill(session.worktree.branch, session.worktree.base)} onClick={() => openBranches(session.worktree?.home ?? session.cwd)}>
+                  <BranchIcon /><span className="cp-branch-pill__name">{session.worktree.branch}</span>
                 </button>
               ) : null,
               feed.plan.length > 0 ? (
@@ -303,7 +303,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
                 </details>
               ) : null,
               keys && session.secrets ? (
-                <button key="keys" type="button" className="cp-tag cp-detail__chip" title={t.session.detail.keysTitle} onClick={() => openSecrets(session.id)}><KeyIcon />{session.secrets.length}</button>
+                <button key="keys" type="button" className="cp-changes-chip" title={t.session.detail.keysTitle} onClick={() => openSecrets(session.id)}><KeyIcon /><span className="cp-detail__chip-label">{t.session.detail.keys}</span><span className="cp-detail__chip-count">{session.secrets.length}</span></button>
               ) : null,
               session.background?.length ? <BackgroundTasks key="background" sessionId={session.id} tasks={session.background} /> : null,
             ]}

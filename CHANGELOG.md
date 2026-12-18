@@ -1,5 +1,10 @@
 # Versions
 
+## 1.54.1
+
+- En-tête de session: une seule taille pour les onglets et les pastilles, moins d'espace entre les deux lignes, un filet qui le sépare du fil. Les pastilles (PR, diff, branche, clés, tâches en fond) ont un ordre fixe et le « +0 −0 » disparaît quand il n'y a rien. À plusieurs sessions, le surplus part dans « +N », une liste avec les libellés. En pleine largeur avec le panneau ouvert, les pastilles montent sur la ligne du nom.
+- Demande d'autorisation: la ligne au-dessus de la commande est la description que l'agent lui donne, et non plus son dernier message, qui pouvait n'avoir aucun rapport.
+
 ## 1.54.0
 
 - Mode Focus redessiné: des cartes sombres qui flottent sur un sol presque noir, toutes séparées du même espace, et un seul jeu de boutons, menus, champs et badges sur toutes les pages, dans les fenêtres et dans les mods.
