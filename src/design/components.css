@@ -1691,8 +1691,11 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-status__limit > .cp-status__label { margin: 0; align-items: flex-start; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--color-text); }
 .cp-status__limit .cp-icon { flex: none; width: 0.875rem; height: 0.875rem; margin-top: 2px; color: var(--tone-permission); }
 .cp-status__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-/* the agent a session runs on instead of Claude: a pill of the tags' family, in its CLI's tone */
-.cp-tag.cp-provider { flex: none; border-color: transparent; background: color-mix(in srgb, var(--provider) 14%, transparent); color: var(--provider); }
+/* the agent a session runs on instead of Claude: a pill of the tags' family, in its CLI's tone; in a session's header it
+   gives way first (its name cut with an ellipsis), before the tags and the chips beside it are squeezed */
+.cp-tag.cp-provider { flex: none; max-width: 9rem; border-color: transparent; background: color-mix(in srgb, var(--provider) 14%, transparent); color: var(--provider); }
+.cp-provider__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cp-detail__title > .cp-tag.cp-provider { flex: 0 1000 auto; min-width: 2.25rem; }
 .cp-provider[data-provider='codex'] { --provider: var(--color-text-secondary); }
 .cp-provider[data-provider='gemini'] { --provider: var(--tone-work); }
 .cp-provider[data-provider='kimi'] { --provider: var(--tone-reply); }

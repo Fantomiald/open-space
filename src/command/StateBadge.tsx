@@ -9,7 +9,7 @@ export function ProviderChip({ session }: { session: SessionInfo }) {
   const preferences = useSessions((s) => s.preferences);
   if (!session.provider) return null;
   const name = providerName(session.provider, preferences);
-  return <span className="cp-tag cp-provider" data-provider={session.provider} title={t.composer.composer.onProvider(name)}>{name}</span>;
+  return <span className="cp-tag cp-provider" data-provider={session.provider} title={t.composer.composer.onProvider(name)}><span className="cp-provider__name">{name}</span></span>;
 }
 
 export function StateBadge({ session, kind }: { session: SessionInfo; kind: AttentionKind | null }) {
