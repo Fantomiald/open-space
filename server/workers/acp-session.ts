@@ -5,7 +5,7 @@ import { type ImageUpload, PROVIDER_NAMES, type WorkerCli } from '../../shared/p
 import { ALWAYS_ASKED_TOOLS } from '../../shared/triggers.ts';
 import { type ElicitationAnswer, type LaunchOptions, type PermissionAnswer, type ProcessHandle, type ProcessHandlers, RUN_TOOLS, SESSION_TOOLS } from '../claude-process.ts';
 import { st } from '../i18n/index.ts';
-import { asJson, asString, type Json } from '../json.ts';
+import { asArray, asJson, asString, type Json } from '../json.ts';
 import { RequestError } from '@agentclientprotocol/sdk';
 import { AcpAgent, type AcpActivity, type AcpTransport, callPaths, currentMode, mcpArguments, pickMode, spawnTransport, unwrapShell, WRITES } from './acp.ts';
 import { allowedByRules } from './acp-rules.ts';
@@ -77,6 +77,7 @@ class AcpProcess implements ProcessHandle {
   private stopping = false;
   private lastPartial = '';
   private cancelNext = false;
+  private readonly serverEnv: Record<string, string>;
 
   constructor(deps: AcpProcessDeps, launch: AcpLaunch, handlers: ProcessHandlers) {
     this.launch = launch;
@@ -84,6 +85,8 @@ class AcpProcess implements ProcessHandle {
     const agentLaunch = deps.launches[launch.provider];
     if (!agentLaunch) throw new Error(st.sessions.providerMissing(PROVIDER_NAMES[launch.provider]));
     const env = { ...agentLaunch.env, ...launch.env };
+    // what an agent's MCP servers need of its environment: it may start them with only what it is given
+    this.serverEnv = Object.fromEntries(SERVER_ENV.flatMap((name) => (env[name] ? [[name, env[name] as string]] : [])));
     const transport = deps.transport ? deps.transport(launch.cwd, agentLaunch) : spawnTransport(agentLaunch.file, agentLaunch.args, launch.cwd, env);
     this.agent = new AcpAgent(transport, {
       cwd: launch.cwd,
@@ -142,7 +145,10 @@ class AcpProcess implements ProcessHandle {
   }
 
   private async open(): Promise<boolean> {
-    const mcpServers: McpServer[] = this.launch.openSpaceMcpUrl ? [{ type: 'http', name: OPEN_SPACE_MCP, url: this.launch.openSpaceMcpUrl, headers: [] }] : [];
+    const mcpServers: McpServer[] = [
+      ...(this.launch.openSpaceMcpUrl ? [{ type: 'http' as const, name: OPEN_SPACE_MCP, url: this.launch.openSpaceMcpUrl, headers: [] }] : []),
+      ...acpMcpServers(this.launch.mcpConfig, this.serverEnv),
+    ];
     try {
       const session = await this.agent.open({ mcpServers, systemPrompt: this.launch.systemPrompt, checkAuth: false, ...(this.launch.conversation ? { load: this.launch.conversation } : {}) });
       const lost = !!this.launch.conversation && !session.loaded;
@@ -271,6 +277,27 @@ class AcpProcess implements ProcessHandle {
     this.exitedOnce = true;
     this.handlers.onExit({ code: this.stopping ? 0 : 1, signal: null, stderr: this.stopping ? '' : why });
   }
+}
+
+/** The variables a session's MCP servers get from its environment: where to find node and npx, and os-secret's address for the Playwright filter. */
+const SERVER_ENV = ['PATH', 'HOME', 'OPEN_SPACE_SECRETS'];
+
+/**
+ * The servers of a Claude Code --mcp-config (JSON text) in ACP's form: a command with its arguments and its environment
+ * as name/value pairs, `env` added to each (an agent may start them with nothing else), or an http server by its address.
+ */
+export function acpMcpServers(config: string | undefined, env: Record<string, string>): McpServer[] {
+  if (!config) return [];
+  let servers: Json;
+  try { servers = asJson(asJson(JSON.parse(config)).mcpServers); } catch { return []; }
+  return Object.entries(servers).flatMap(([name, raw]): McpServer[] => {
+    const server = asJson(raw);
+    const pairs = (values: unknown) => Object.entries(asJson(values)).flatMap(([key, value]) => (typeof value === 'string' ? [{ name: key, value }] : []));
+    if (typeof server.url === 'string' && server.url) return [{ type: 'http', name, url: server.url, headers: pairs(server.headers) }];
+    if (typeof server.command !== 'string' || !server.command) return [];
+    const args = asArray(server.args).filter((arg): arg is string => typeof arg === 'string');
+    return [{ name, command: server.command, args, env: [...pairs(server.env), ...pairs(env).filter((pair) => !(pair.name in asJson(server.env)))] }];
+  });
 }
 
 /**

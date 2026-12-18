@@ -4,7 +4,7 @@ import type { Json } from '../json.ts';
 import type { ExitInfo, ProcessHandle } from '../claude-process.ts';
 import { replay } from './acp-replay.ts';
 import { WORKER_CLIS } from '../../shared/protocol.ts';
-import { type AcpLaunch, createAcpProcessFactory, isQuotaError, touchesKeyFile } from './acp-session.ts';
+import { type AcpLaunch, acpMcpServers, createAcpProcessFactory, isQuotaError, touchesKeyFile } from './acp-session.ts';
 import { type AcpTransport, pickMode } from './acp.ts';
 import { AGENTS } from './agents.ts';
 
@@ -63,6 +63,21 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     await run.until(() => run.results().length === 1);
     const created = run.sent.find((message) => message.method === 'session/new')?.params as Json;
     assert.deepEqual(created.mcpServers, [{ type: 'http', name: 'open-space', url: 'http://127.0.0.1:4848/mcp/id/key', headers: [] }]);
+  });
+
+  it('passes the session\'s browsers as stdio servers, with what their filter needs of the environment', async () => {
+    const mcpConfig = JSON.stringify({ mcpServers: { playwright: { type: 'stdio', command: 'node', args: ['/office/filter.mjs', 'npx', '@playwright/mcp@latest'], env: { DEBUG: '1' } }, 'playwright-shared': { command: 'npx', args: ['@playwright/mcp@latest'] } } });
+    const run = start('acp-codex-session.jsonl', { mcpConfig, env: { PATH: '/usr/bin:/bin', OPEN_SPACE_SECRETS: 'http://127.0.0.1:1/secrets/k', SECRET_TOKEN: 'never' } });
+    run.handle.send('Reply with exactly the word pong and nothing else.');
+    await run.until(() => run.results().length === 1);
+    const created = run.sent.find((message) => message.method === 'session/new')?.params as Json;
+    const env = [{ name: 'PATH', value: '/usr/bin:/bin' }, { name: 'OPEN_SPACE_SECRETS', value: 'http://127.0.0.1:1/secrets/k' }];
+    assert.deepEqual(created.mcpServers, [
+      { name: 'playwright', command: 'node', args: ['/office/filter.mjs', 'npx', '@playwright/mcp@latest'], env: [{ name: 'DEBUG', value: '1' }, ...env] },
+      { name: 'playwright-shared', command: 'npx', args: ['@playwright/mcp@latest'], env },
+    ]);
+    assert.deepEqual(acpMcpServers(JSON.stringify({ mcpServers: { web: { type: 'http', url: 'https://example.org/mcp' } } }), {}), [{ type: 'http', name: 'web', url: 'https://example.org/mcp', headers: [] }]);
+    assert.deepEqual(acpMcpServers('{nope', {}), []);
   });
 
   it('tool call becomes tool_use and tool_result', async () => {

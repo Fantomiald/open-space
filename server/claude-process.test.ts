@@ -54,6 +54,15 @@ describe('buildClaudeArgs', () => {
     assert.doesNotMatch(acpIdentityPrompt('Iris', 'codex'), /Comment tu travailles/);
   });
 
+  it('tells a session on another agent of its browsers, never of Claude Code\'s own tools', () => {
+    const told = acpIdentityPrompt('Iris', 'codex', 'Max', '', true, undefined, { browser: true, shared: true, run: true, role: 'Tu relis les PR.' });
+    assert.match(told, /^Tu relis les PR\.\n\n/);
+    assert.match(told, /Playwright[\s\S]*shared-browser/);
+    assert.match(told, /finish_run/);
+    for (const claudeOnly of [/browser-tester/, /SendUserFile/, /Artifact/, /claude-in-chrome/, /sous-agent/]) assert.doesNotMatch(told, claudeOnly);
+    assert.doesNotMatch(acpIdentityPrompt('Iris', 'codex', 'Max', '', true), /Playwright/, 'no browser, no word of it');
+  });
+
   it('gives the open-space MCP server after the browser\'s, and the role with --agent', () => {
     const browser = JSON.stringify({ mcpServers: { playwright: { command: 'npx' } } });
     const openSpace = JSON.stringify({ mcpServers: { 'open-space': { type: 'http', url: 'http://127.0.0.1:1/mcp/s/k' } } });

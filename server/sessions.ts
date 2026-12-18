@@ -530,9 +530,16 @@ export class SessionManager {
     const env = this.deps.secrets?.env(id) ?? {};
     // a role (a run's, a pipeline agent's) is read as text: the agent has no --agent
     const role = launch.agent ? roleText(launch.cwd, launch.agent, this.deps.home) : '';
-    const extras = { ...(role ? { role } : {}), ...(launch.worktree ? { worktree: launch.worktree } : {}), ...(launch.run ? { run: true } : {}) };
+    // its Playwright servers, for a trusted folder as under Claude: its own browser and the shared one, never the user's
+    // Chrome nor the testers (Claude Code's); kept as launched, so the shared browser lets it in
+    const mcpConfig = info && !info.untrusted ? this.browserLaunch(id).mcpConfig : undefined;
+    this.launchedBrowsers.set(id, mcpConfig ? { mcpConfig } : {});
+    const extras = {
+      ...(role ? { role } : {}), ...(launch.worktree ? { worktree: launch.worktree } : {}), ...(launch.run ? { run: true } : {}),
+      ...(mcpConfig ? { browser: true, shared: hasSharedBrowser(mcpConfig) } : {}),
+    };
     return this.deps.spawnAcpProcess({
-      ...launch, ...acp, model, ...(Object.keys(env).length ? { env } : {}), ...(openSpaceMcpUrl ? { openSpaceMcpUrl } : {}),
+      ...launch, ...acp, model, ...(Object.keys(env).length ? { env } : {}), ...(openSpaceMcpUrl ? { openSpaceMcpUrl } : {}), ...(mcpConfig ? { mcpConfig } : {}),
       systemPrompt: acpIdentityPrompt(launch.runOf ?? launch.name, acp.provider, launch.user, launch.note, !!openSpaceMcpUrl, launch.ways, extras),
     }, handlers);
   }

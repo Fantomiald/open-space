@@ -364,7 +364,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
             {bottom}
           </div>
           <section className="cp-work" aria-label={t.focus.panelTabs}>
-            <WorkTabs sessionId={session.id} view={panelView} pages={pages.length} driving={driving} agents={agents} flow={team} changes={changes?.files.length ?? 0} onClose={closePanel} />
+            <WorkTabs view={panelView} pages={pages.length} driving={driving} agents={agents} flow={team} changes={changes?.files.length ?? 0} onClose={closePanel} />
             {sideContent}
           </section>
           <ResizeHandle className="cp-detail__splitter" label={t.session.detail.resizeSplit} onMove={splitter.onMove} onEnd={splitter.onEnd} onReset={splitter.onReset} />

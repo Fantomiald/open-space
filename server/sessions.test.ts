@@ -3064,6 +3064,22 @@ describe('a session handed over to another provider (Codex, Gemini)', () => {
     await manager.shutdown();
   });
 
+  it('a session on an agent gets its browsers as under Claude, never the user\'s Chrome nor the testers', async () => {
+    const { agents, deps } = withAgents();
+    const browserMcp: SessionManagerDeps['browserMcp'] = () => ({ chrome: true, mcpConfig: browserMcpConfig('http://h/cdp', {}, 'http://h/shared'), agents: '{}' });
+    const { manager } = setup({}, undefined, undefined, undefined, undefined, { ...deps, browserMcp, agentsReady: () => ['codex'] });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'Test the login page', provider: 'codex' });
+    await until(() => agents.length === 1);
+    const launch = agents[0].launch as AcpLaunch;
+    assert.equal(launch.mcpConfig, browserMcpConfig('http://h/cdp', {}, 'http://h/shared'));
+    assert.equal(launch.chrome, undefined);
+    assert.equal(launch.agents, undefined);
+    assert.match(launch.systemPrompt, /shared-browser/);
+    assert.equal(manager.hasSharedBrowser(id), true, 'the shared browser lets it in');
+    await manager.shutdown();
+  });
+
   it('a session asked on an agent that is not ready starts on Claude', async () => {
     const { agents, deps } = withAgents();
     const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, { ...deps, agentsReady: () => [] });

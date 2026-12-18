@@ -293,7 +293,7 @@ export function identityPrompt(name: string, user = '', note = '', worktree?: La
 }
 
 /** What a session on another agent is told besides its name: its role's text, its worktree, a run's rules. */
-export interface AcpIdentityExtras { role?: string; worktree?: LaunchOptions['worktree']; run?: boolean }
+export interface AcpIdentityExtras { role?: string; worktree?: LaunchOptions['worktree']; run?: boolean; browser?: boolean; shared?: boolean }
 
 /**
  * The identity of a session that runs on another agent than Claude: its name, its provider, the keys, set_pending when it
@@ -303,7 +303,8 @@ export interface AcpIdentityExtras { role?: string; worktree?: LaunchOptions['wo
 export function acpIdentityPrompt(name: string, provider: WorkerCli, user = '', note = '', pending = false, ways?: LaunchOptions['ways'], extras: AcpIdentityExtras = {}): string {
   return [
     ...(extras.role?.trim() ? [extras.role.trim()] : []),
-    st.prompt.acpIdentity(name, CLI_LABEL[provider], user.trim(), note.trim()), ...(pending ? [st.prompt.pending(user.trim()), st.prompt.pullRequests] : []),
+    st.prompt.acpIdentity(name, CLI_LABEL[provider], user.trim(), note.trim()), ...(extras.browser ? [st.prompt.acpBrowser(user.trim(), !!extras.shared)] : []),
+    ...(pending ? [st.prompt.pending(user.trim()), st.prompt.pullRequests] : []),
     ...(extras.worktree ? [st.prompt.worktree(extras.worktree)] : []), ...(extras.run && pending ? [st.prompt.run] : []),
     ...(ways?.prompt.trim() ? [st.prompt.ways(ways.prompt.trim(), [])] : []),
   ].join('\n\n');
