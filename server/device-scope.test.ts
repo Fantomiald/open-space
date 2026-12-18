@@ -134,6 +134,13 @@ describe('the settings a linked device may change', () => {
     }
   });
 
+  it('never changes the custom agent’s command nor its name, with any permission on, full access included', () => {
+    for (const preferences of [{ customCommand: 'agent --acp' }, { customName: 'Mine' }, { customCommand: '', customName: '', threadFont: 'mono' }]) {
+      assert.equal(deviceMay(preferencesMessage(preferences), ALL), false, JSON.stringify(preferences));
+      assert.equal(deviceMay(preferencesMessage(preferences), FULL), false, JSON.stringify(preferences));
+    }
+  });
+
   it('never changes the phone’s access nor the devices’ permissions, even with every permission on', () => {
     assert.equal(deviceMay(preferencesMessage({ devicePermissions: ALL }), ALL), false);
     assert.equal(deviceMay(preferencesMessage({ phoneAccess: true }), ALL), false);

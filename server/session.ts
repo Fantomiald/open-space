@@ -14,6 +14,7 @@ import { VIDEO_EXTENSIONS } from './attachments.ts';
 import { chromeNote, placeNote, renameNote, secretsNote, sharedBrowserNote, workersNote, type ProcessFactory, type ProcessHandle } from './claude-process.ts';
 import type { KeysCard } from '../shared/secrets.ts';
 import { agentLaunch } from './conversations.ts';
+import { providerCan } from '../shared/providers.ts';
 import { handoffText, PROVIDER_LABEL, type Provider } from './handoff.ts';
 import { st } from './i18n/index.ts';
 import { asString, type Json } from './json.ts';
@@ -1364,6 +1365,7 @@ export class Session {
     const process = this.process?.alive ? this.process : null;
     const provider = this.info.provider;
     const model = change.model !== undefined && change.model !== (provider ? this.info.providerModels?.[provider] ?? '' : this.info.model) ? change.model : null;
+    if (provider && !providerCan(provider, 'effort') && (change.effort !== undefined || change.ultracode !== undefined || change.fastMode !== undefined)) throw new Error(st.sessions.claudeOnly(PROVIDER_LABEL[provider]));
     const effort = change.effort !== undefined && change.effort !== (this.info.effort ?? '') ? change.effort : null;
     const ultracode = change.ultracode !== undefined && change.ultracode !== !!this.info.ultracode ? change.ultracode : null;
     const fastMode = change.fastMode !== undefined && change.fastMode !== !!this.info.fastMode ? change.fastMode : null;

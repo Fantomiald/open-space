@@ -10,6 +10,7 @@ import { DEFAULT_ROOM_THEME, isRoomTheme } from '../shared/room-themes.ts';
 import { isAutomataFolder } from '../shared/automata.ts';
 import { hooksAddressOf } from '../shared/triggers.ts';
 import { NOTE_NAME } from '../shared/journal.ts';
+import { MAX_CUSTOM_COMMAND } from '../shared/custom-command.ts';
 import { parseClaudeSettings } from '../shared/claude-settings.ts';
 import { parseDashboards } from '../shared/dashboards.ts';
 import { parseListSections } from '../shared/list-sections.ts';
@@ -68,12 +69,16 @@ export const DEFAULT_PREFERENCES: Preferences = {
   ...DEFAULT_WORKER_PREFERENCES,
   providerFallback: false,
   providerFallbackOrder: [...WORKER_CLIS],
+  defaultProvider: 'claude',
+  customName: '',
+  customCommand: '',
   ...CACHE_PREFERENCES,
 };
 
 export const MAX_AGENT_NOTE = 600;
 export const MAX_TAG_RULE = 300;
 const MAX_WORKER_MODEL = 100;
+const MAX_CUSTOM_NAME = 30;
 const MAX_ROOTS = 20;
 const MAX_FAVORITE_NOTES = 200;
 
@@ -128,6 +133,10 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
     if (typeof on === 'boolean') found[workerKey(cli)] = on;
     if (typeof model === 'string') found[workerModelKey(cli)] = model.trim().slice(0, MAX_WORKER_MODEL);
   }
+  if (raw.defaultProvider === 'claude' || isWorkerCli(raw.defaultProvider)) found.defaultProvider = raw.defaultProvider;
+  // one line, no control characters: the name shows in labels, the command is parsed at launch (shared/custom-command.ts)
+  if (typeof raw.customName === 'string') found.customName = raw.customName.replace(/\p{Cc}/gu, ' ').trim().slice(0, MAX_CUSTOM_NAME);
+  if (typeof raw.customCommand === 'string' && raw.customCommand.length <= MAX_CUSTOM_COMMAND) found.customCommand = raw.customCommand.trim();
   if (typeof raw.providerFallback === 'boolean') found.providerFallback = raw.providerFallback;
   if (Array.isArray(raw.providerFallbackOrder)) found.providerFallbackOrder = [...new Set([...raw.providerFallbackOrder.filter(isWorkerCli), ...WORKER_CLIS])];
   if (isRoomTheme(raw.theme)) found.theme = raw.theme;

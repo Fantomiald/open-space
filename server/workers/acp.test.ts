@@ -128,6 +128,42 @@ describe('an ACP agent run (codex-acp fixtures)', () => {
   });
 });
 
+describe('a custom agent, which Open Space knows nothing about', () => {
+  const agent = new URL('../fixtures/modes-acp-agent.mjs', import.meta.url).pathname;
+  const run = async (modes: string, kind: 'review' | 'task') => {
+    const launch: AgentLaunch = { file: process.execPath, args: [agent], env: { ...process.env, MODES: modes } };
+    const driver = createAcpDriver({ spec: AGENTS.custom, launch, client: CLIENT });
+    return endOf(await collect(driver.run({ cwd: repo, kind, task: 'look', scope: { uncommitted: true } }).events));
+  };
+
+  it('a task runs under its own default when it offers none of the usual modes', async () => {
+    const end = await run('mystery', 'task');
+    assert.equal(end.ok, true);
+    assert.equal(end.text, 'done');
+  });
+
+  it('a task runs on an agent with no modes at all', async () => {
+    assert.equal((await run('', 'task')).ok, true);
+  });
+
+  it('a review does not run when it cannot be read only', async () => {
+    const end = await run('mystery', 'review');
+    assert.equal(end.ok, false);
+    assert.match(end.error ?? '', /plan/);
+  });
+
+  it('a review runs in the first usual read-only mode it offers', async () => {
+    assert.equal((await run('mystery,read-only', 'review')).ok, true);
+  });
+
+  it('OpenCode’s delegated review runs with its edits denied, its task with them asked', async () => {
+    const launch: AgentLaunch = { file: process.execPath, args: ['-e', 'process.stderr.write(process.env.OPENCODE_CONFIG_CONTENT ?? "none");process.exit(3)'], env: process.env };
+    const config = async (kind: 'review' | 'task') => endOf(await collect(createAcpDriver({ spec: AGENTS.opencode, launch, client: CLIENT }).run({ cwd: repo, kind, task: 'x', scope: { uncommitted: true } }).events)).error;
+    assert.deepEqual(JSON.parse((await config('review')) ?? '').permission, { edit: 'deny', bash: 'ask', webfetch: 'ask' });
+    assert.deepEqual(JSON.parse((await config('task')) ?? '').permission, { edit: 'ask', bash: 'ask', webfetch: 'ask' });
+  });
+});
+
 describe('what an external agent may do', () => {
   const call = (kind: 'read' | 'edit' | 'delete' | 'execute' | 'fetch', ...paths: string[]) => ({ toolCallId: 'c', kind, locations: paths.map((path) => ({ path })) });
   it('a review reads and searches, never writes nor runs', () => {

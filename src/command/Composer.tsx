@@ -1,5 +1,5 @@
 import { use, useState } from 'react';
-import { MAIN_ACCOUNT, PROVIDER_NAMES, type SessionInfo, type SlashCommand } from '../../shared/protocol.ts';
+import { MAIN_ACCOUNT, PROVIDER_NAMES, providerCan, type SessionInfo, type SlashCommand } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { asideQuestion, nativeView, ownCommand, tuning } from '../state/commands.ts';
@@ -47,13 +47,13 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
   const stacked = use(WindowCompactContext);
   const phone = usePhone();
   const people = useMentionable(session.id);
-  const suggesting = useSessions((s) => s.preferences.promptSuggestions);
+  const suggesting = useSessions((s) => s.preferences.promptSuggestions) && providerCan(session.provider, 'suggestions');
   const stopped = session.state === 'closed' || session.state === 'done' || session.state === 'error';
   const busy = session.state === 'starting' || session.state === 'work' || session.state === 'perm';
   const interruptible = isRunning(session);
   const queued = session.queued ?? [];
   const paused = isPaused(session);
-  const own = attachments.items.length ? null : ownCommand(text);
+  const own = attachments.items.length ? null : ownCommand(text, session.provider);
   // during a turn a message waits for its end in the queue, unless it is one of Open Space's own commands (Session.send)
   const waits = busy && !own;
   /** a word from a command (/copy) shown in the emptied field for a moment */
@@ -73,18 +73,19 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
       return;
     }
     // "/btw <question>": asked aside at once, even during a turn, without waiting in the queue (see AsidePanel)
-    const question = asideQuestion(text);
+    const question = providerCan(session.provider, 'aside') ? asideQuestion(text) : null;
     if (question !== null) {
       if (question && send({ t: 'aside', sessionId: session.id, question })) setText('');
       return;
     }
     // "/mcp", "/context", "/usage": Open Space's own view of it, in the panel, instead of Claude Code's line of text
-    const view = attachments.items.length ? null : nativeView(text);
+    const view = attachments.items.length ? null : nativeView(text, session.provider);
     if (view) { showPanel(view); setText(''); return; }
     // "/tag front", "/focus", "/copy"…: done by Open Space at once (ownCommands.ts)
     if (own) { if (runOwnCommand(own.name, own.argument, session, say)) setText(''); return; }
     // "/model sonnet", "/effort high": the same as the buttons below the field, so the session keeps it
-    const tune = attachments.items.length ? null : tuning(text);
+    if (!providerCan(session.provider, 'effort') && /^\/effort(\s|$)/.test(text.trim())) { say(words.claudeOnly); return; }
+    const tune = attachments.items.length ? null : tuning(text, session.provider);
     if (tune) { if (send({ t: 'tune', sessionId: session.id, ...tune })) setText(''); return; }
     // the text and the pictures stay when they could not leave (too long, not connected), so nothing is lost
     if (sendText(session.id, text.trim(), attachments.uploads, attachments.files)) { setText(''); attachments.clear(); }
@@ -103,12 +104,12 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
       : busy ? words.placeholderBusy(session.name)
         : stacked || phone ? words.placeholderShort : words.placeholder);
 
-  const sendLabel = shellCommand !== null ? words.run : asideQuestion(text) !== null ? words.askAside : stopped ? words.resumeAndSend : waits ? words.queue : words.send;
+  const sendLabel = shellCommand !== null ? words.run : providerCan(session.provider, 'aside') && asideQuestion(text) !== null ? words.askAside : stopped ? words.resumeAndSend : waits ? words.queue : words.send;
   const fieldId = `composer-field-${session.id}`;
   const field = (
     <CommandField
       id={fieldId} label={words.fieldLabel(session.name)} value={text} onChange={setText} onSubmit={submit} placeholder={placeholder}
-      onPaste={attachments.onPaste} shell={shells} cwd={session.cwd} agentCommands={session.provider ? session.commands ?? NO_COMMANDS : undefined} own people={people} paths={{ sessionId: session.id }}
+      onPaste={attachments.onPaste} shell={shells} cwd={session.cwd} agentCommands={session.provider ? session.commands ?? NO_COMMANDS : undefined} own provider={session.provider ?? 'claude'} people={people} paths={{ sessionId: session.id }}
       suggestion={suggesting && !busy && !stopped && !note && !attachments.items.length ? session.suggestion : undefined}
     />
   );
@@ -124,7 +125,7 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
     <div className="cp-composer__tools">
       <AddMenu attachments={attachments} onCommands={() => openPalette(true, '/')} onMention={mention} />
       <Dictation onText={dictated} />
-      <TuneMenu tuning={session} cwd={session.cwd} onChange={(change) => send({ t: 'tune', sessionId: session.id, ...change })} title={t.composer.tune.sheet(session.name)} account={{ id: session.account ?? MAIN_ACCOUNT, onChange: (account) => send({ t: 'sessionAccount', sessionId: session.id, account }), started: session.resumable }} provider={session.untrusted ? undefined : { value: session.provider ?? 'claude', onChange: (to) => send({ t: 'switchProvider', sessionId: session.id, to }), started: true }} />
+      <TuneMenu tuning={session.provider ? { ...session, model: session.providerModels?.[session.provider] ?? '' } : session} cwd={session.cwd} onChange={(change) => send({ t: 'tune', sessionId: session.id, ...change })} title={t.composer.tune.sheet(session.name)} account={{ id: session.account ?? MAIN_ACCOUNT, onChange: (account) => send({ t: 'sessionAccount', sessionId: session.id, account }), started: session.resumable }} provider={session.untrusted ? undefined : { value: session.provider ?? 'claude', onChange: (to) => send({ t: 'switchProvider', sessionId: session.id, to }), started: true }} />
       {inspects && session.context?.max ? <ContextMeter sessionId={session.id} context={session.context} /> : null}
     </div>
   );
@@ -163,8 +164,8 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
       <PendingStrip session={session} />
       {paused && <PauseBanner session={session} until={session.pausedUntil!} />}
       {session.provider && session.limitHandoff && <ProviderBanner session={session} />}
-      <CompactHint session={session} />
-      <CacheBand session={session} />
+      {providerCan(session.provider, 'compact') && <CompactHint session={session} />}
+      {providerCan(session.provider, 'cacheTimer') && <CacheBand session={session} />}
       <AttachmentStrip attachments={attachments} />
       {field}
       <div className="cp-composer__actions">

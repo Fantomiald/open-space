@@ -199,7 +199,7 @@ export const ROOM_PALETTE = {
   /** the glyph in that icon */
   statusInk: '#141826',
   /** the ring around a worker's face on its session's tag, by its CLI (server/workers), so none passes for a sub-agent */
-  workerRing: { codex: '#e8e8e8', gemini: '#7ea6ff', kimi: '#5ed1c4' } satisfies Record<WorkerCli, string>,
+  workerRing: { codex: '#e8e8e8', gemini: '#7ea6ff', kimi: '#5ed1c4', opencode: '#f29bd2', custom: '#a0a5b3' } satisfies Record<WorkerCli, string>,
   /** a name tag that waits for the user: amber through the glass, an amber edge and a soft halo */
   askingTag: 'rgba(78, 58, 38, 0.9)',
   askingTagEdge: 'rgba(255, 184, 102, 0.7)',

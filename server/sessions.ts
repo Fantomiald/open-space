@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { ACCOUNT_ID, DEFAULT_PERMISSION_MODE, EFFORTS, MAIN_ACCOUNT, isPermissionMode, isWorkerCli, PROVIDER_NAMES, quotaPeak, WORKER_CLIS, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type TuneChange } from '../shared/protocol.ts';
+import { ACCOUNT_ID, DEFAULT_PERMISSION_MODE, EFFORTS, MAIN_ACCOUNT, isPermissionMode, isWorkerCli, PROVIDER_NAMES, providerCan, quotaPeak, WORKER_CLIS, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type ProviderCapability, type TuneChange } from '../shared/protocol.ts';
 import { LEAD, MEMBER_ID, TEAM_ID, type TeamTag } from '../shared/teams.ts';
 import { AGENT_ID } from '../shared/agents.ts';
 import { PROVIDERS } from '../shared/providers.ts';
@@ -43,7 +43,7 @@ import { parseCache } from '../shared/cache.ts';
 import { readGitPending } from './pending-git.ts';
 import { parsePullRequestLinks } from './forges.ts';
 import { pickSessionName } from './names.ts';
-import { sessionChanges } from './changes.ts';
+import { loggedFiles, sessionChanges } from './changes.ts';
 import { listProjectDirectories, resolveAllowedDirectory } from './paths.ts';
 import { lastConversationTimes, mostRecentFirst } from './recent-folders.ts';
 import { Session, newSessionInfo, type SessionDeps, type StoredInfo, type TurnEnd } from './session.ts';
@@ -635,6 +635,7 @@ export class SessionManager {
   /** The session goes on on another account: its process is released, the next message starts on it (--resume). */
   setAccount(id: string, account: string, forced = false): boolean {
     if (account && !this.deps.accounts?.has(account)) return false;
+    if (!providerCan(this.session(id).snapshot().provider, 'account')) return false;
     if (!forced && !this.canMove(id, account)) return false;
     this.session(id).setAccount(account || undefined);
     this.switchBrowsers(id);
@@ -832,7 +833,7 @@ export class SessionManager {
     const due = sessions
       .filter((session) => {
         const info = session.snapshot();
-        return (info.context?.used ?? 0) >= IDLE_COMPACT_MIN_TOKENS && now - info.stateSince >= minutes * 60_000 && !info.compacting;
+        return providerCan(info.provider, 'compact') && (info.context?.used ?? 0) >= IDLE_COMPACT_MIN_TOKENS && now - info.stateSince >= minutes * 60_000 && !info.compacting;
       })
       .sort((a, b) => a.snapshot().stateSince - b.snapshot().stateSince);
     for (const session of due) {
@@ -915,9 +916,11 @@ export class SessionManager {
   }
 
   /** What a session changed in its files (see changes.ts). */
-  changes(id: string): Promise<SessionChanges> {
-    const { cwd, conversationId, worktree } = this.session(id).snapshot();
-    return sessionChanges(cwd, conversationId ?? id, (directory) => resolveAllowedDirectory(directory, this.roots()) !== null, this.deps.home, worktree?.base);
+  async changes(id: string): Promise<SessionChanges> {
+    const { cwd, conversationId, worktree, provider, providerConversations } = this.session(id).snapshot();
+    // a session that ran on an agent has its edits in Open Space's log only
+    const logged = provider || providerConversations ? loggedFiles((await this.readLog(id, 0)).events, cwd) : [];
+    return sessionChanges(cwd, conversationId ?? id, (directory) => resolveAllowedDirectory(directory, this.roots()) !== null, this.deps.home, worktree?.base, logged);
   }
 
   /** The Claude Code conversations of an allowed folder that are not open here yet; with `query`, those that contain its words. */
@@ -947,6 +950,7 @@ export class SessionManager {
    * (`follow`) to the one answered is asked with the exchange so far: each side question is a fork that remembers none.
    */
   aside(id: string, question: string, follow = false) {
+    this.requireCan(id, 'aside');
     const info = this.session(id).snapshot();
     if (!this.deps.askAside) throw new Error(st.sessions.claudeMissing);
     const cwd = resolveAllowedDirectory(info.cwd, this.roots());
@@ -1063,6 +1067,13 @@ export class SessionManager {
     return done;
   }
 
+  /** The agent a new session runs on instead of Claude: one asked for that is ready, in a trusted folder, for a conversation of its own that no run or pipeline starts. */
+  private startProvider(options: SessionOptions, started: { trigger?: TriggerTag; team?: TeamTag }, untrusted: boolean): WorkerCli | undefined {
+    const { provider } = options;
+    if (!provider || provider === 'claude' || untrusted || options.resumeId || started.trigger || started.team || !this.deps.spawnAcpProcess) return undefined;
+    return (this.deps.agentsReady?.() ?? []).includes(provider) ? provider : undefined;
+  }
+
   /** Whether a folder may run with its own settings: it runs no code, or the user trusted it (here or in Claude Code). */
   private folderTrusted(cwd: string, code = folderCode(cwd)): boolean {
     return !runsCode(code) || trustedInClaudeCode(cwd, this.deps.home) || this.trusted.has(cwd);
@@ -1086,7 +1097,6 @@ export class SessionManager {
    */
   async create(options: SessionOptions, started: { trigger?: TriggerTag; team?: TeamTag; role?: string; allowedTools?: string[]; restrict?: TriggerRestrict; remote?: boolean; caps?: { cost: number; minutes: number }; accountsBrowser?: AccountsBrowser; spawned?: boolean; spawnedBy?: string; afterwards?: SpawnedPolicy; provider?: WorkerCli } = {}): Promise<SessionInfo> {
     if (this.stopping) throw new Error(st.sessions.stoppingNoCreate);
-    if (!this.deps.spawnProcess) throw new Error(st.sessions.claudeMissing);
     const cwd = resolveAllowedDirectory(options.cwd, this.roots());
     if (!cwd) throw new Error(st.sessions.outsideRoots);
     // a folder running code of its own (hooks, MCP servers, settings) needs the user's word once (see trust.ts)
@@ -1094,6 +1104,9 @@ export class SessionManager {
     const trusted = this.folderTrusted(cwd, code);
     if (!trusted && !options.trust) throw new TrustNeeded(cwd, code);
     if (!trusted && options.trust === 'folder') await this.trusted.add(cwd);
+    const provider = this.startProvider(options, started, !trusted && options.trust === 'restricted');
+    // without Claude Code only an agent can run a session
+    if (!this.deps.spawnProcess && !provider && !started.provider) throw new Error(st.sessions.claudeMissing);
     if (options.resumeId && this.sessions.has(options.resumeId)) throw new Error(st.sessions.alreadyOpen);
     const taken = new Set([...this.sessions.values()].map((session) => session.snapshot().name));
     // one of Claude Desktop's, kept under the key of a worktree of the folder: its custom title is not a name
@@ -1115,12 +1128,19 @@ export class SessionManager {
     if (options.ultracode) info.ultracode = true;
     if (options.fastMode) info.fastMode = true;
     if (!trusted && options.trust === 'restricted') info.untrusted = true;
-    if (options.provider && !info.untrusted && !options.resumeId && !started.trigger && !started.team && this.deps.spawnAcpProcess && (this.deps.agentsReady?.() ?? []).includes(options.provider)) info.provider = options.provider;
+    if (provider) info.provider = provider;
     // a run or a pipeline's agent named on an agent works there or not at all: never on Claude instead, without a word
     if (started.provider) {
       const refused = info.untrusted ? st.sessions.agentUntrusted(PROVIDER_NAMES[started.provider]) : this.agentRefused(started.provider);
       if (refused) throw new Error(refused);
       info.provider = started.provider;
+    }
+    if (info.provider) {
+      // what only Claude Code has is not kept for an agent (providerCan); the session's own model wins over the setting's
+      info.effort = undefined;
+      info.ultracode = undefined;
+      info.fastMode = undefined;
+      if (options.providerModel) info.providerModels = { [info.provider]: options.providerModel };
     }
     // the project of its keys (server/vault.ts), read now from the folder the user chose and kept: never read again from
     // files its agent could write (one naming another repository); its worktrees are of the same repository
@@ -1604,6 +1624,7 @@ export class SessionManager {
    */
   async duplicate(id: string, name?: string, recheck = false): Promise<SessionInfo> {
     if (this.stopping) throw new Error(st.sessions.stoppingNoCreate);
+    this.requireCan(id, 'duplicate');
     const source = this.session(id).snapshot();
     if (!source.resumable) throw new Error(st.sessions.nothingToDuplicate);
     const cwd = recheck ? resolveAllowedDirectory(source.cwd, this.roots()) : source.cwd;
@@ -1736,12 +1757,27 @@ export class SessionManager {
   setPullRequests(id: string, links: readonly PullRequestLink[]) { this.sessions.get(id)?.setPullRequests(links); }
   rest(id: string) { return this.session(id).rest(); }
   release(id: string) { this.sessions.get(id)?.release(st.sessions.stopped.idle); }
-  remoteControl(id: string, enabled: boolean) { return this.session(id).setRemote(enabled); }
-  inspect(id: string, view: InspectView) { return this.session(id).inspect(view); }
+  remoteControl(id: string, enabled: boolean) {
+    if (enabled) this.requireCan(id, 'remote');
+    return this.session(id).setRemote(enabled);
+  }
+  inspect(id: string, view: InspectView) {
+    this.requireCan(id, 'views');
+    return this.session(id).inspect(view);
+  }
   shell(id: string, command: string) { return this.session(id).shell(command); }
   stopShell(id: string, shellId: string) { this.session(id).stopShell(shellId); }
   stopTask(id: string, taskId: string) { return this.session(id).stopTask(taskId); }
-  mcpAction(id: string, server: string, action: McpAction) { return this.session(id).mcpAction(server, action); }
+  mcpAction(id: string, server: string, action: McpAction) {
+    this.requireCan(id, 'views');
+    return this.session(id).mcpAction(server, action);
+  }
+
+  /** What only Claude Code does is refused for a session on an agent (providerCan): a toast says so. */
+  private requireCan(id: string, capability: ProviderCapability) {
+    const provider = this.session(id).snapshot().provider;
+    if (!providerCan(provider, capability)) throw new Error(st.sessions.claudeOnly(PROVIDER_NAMES[provider!]));
+  }
 
   /**
    * Removes a session (closed first if it runs) and its log. Claude Code's own transcript is not touched. One on a

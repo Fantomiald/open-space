@@ -495,6 +495,17 @@ describe('slash commands', () => {
     assert.equal(nativeView('/mcp add github'), null);
     assert.equal(nativeView('/compact'), null);
   });
+
+  it('keeps what only Claude Code has out of a session on an agent', () => {
+    assert.equal(nativeView('/mcp', 'codex'), null);
+    assert.equal(ownCommand('/btw why', 'codex'), null);
+    assert.equal(ownCommand('/rc', 'gemini'), null);
+    assert.deepEqual(ownCommand('/tag front', 'codex'), { name: 'tag', argument: 'front' });
+    assert.deepEqual(tuning('/model gpt-6', 'codex'), { model: 'gpt-6' });
+    assert.equal(tuning('/effort high', 'codex'), null);
+    const names = withOwnCommands([{ name: 'compact' }], true, '⌘K', 'codex').map((c) => c.name);
+    assert.ok(names.includes('tag') && !names.includes('btw') && !names.includes('fork') && !names.includes('compact'));
+  });
 });
 
 describe('questionAnswers', () => {

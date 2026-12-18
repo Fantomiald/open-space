@@ -1,4 +1,5 @@
 import type { PermissionMode, WorkerCli, WorkerKind } from '../../shared/protocol.ts';
+import type { CustomCommand } from '../../shared/custom-command.ts';
 import { PROVIDERS } from '../../shared/providers.ts';
 
 export interface AgentLaunch { file: string; args: string[]; env: NodeJS.ProcessEnv }
@@ -28,10 +29,26 @@ export interface AgentSpec {
   lenientModes?: true;
 }
 
+/**
+ * OpenCode (1.19.6) runs its build agent with every tool allowed. Its inline config (OPENCODE_CONFIG_CONTENT, merged
+ * over the user's and the project's) adds the rules that make Open Space's modes true: later rules win, so "ask" reaches
+ * the permission prompt. Auto leaves its own config alone.
+ */
+const OPENCODE_ASKS: Record<PermissionMode, Record<string, string> | null> = {
+  auto: null,
+  acceptEdits: { bash: 'ask', webfetch: 'ask' },
+  manual: { edit: 'ask', bash: 'ask', webfetch: 'ask' },
+  plan: { edit: 'deny', bash: 'ask', webfetch: 'ask' },
+};
+export const openCodeModeEnv = (mode: PermissionMode): NodeJS.ProcessEnv => {
+  const permission = OPENCODE_ASKS[mode];
+  return permission ? { OPENCODE_CONFIG_CONTENT: JSON.stringify({ permission }) } : {};
+};
+
 const plainAcp = (file: string, _tools: LaunchTools, env: NodeJS.ProcessEnv): AgentLaunch => ({ file, args: ['acp'], env });
 
 /**
- * As relevé on 2026-12-16: codex-acp 2.16.1 (read-only, workspace-write, agent, agent-full-access), agy 1.5.30 (default,
+ * As relevé on 2026-12-16 (OpenCode 1.19.6 on 2026-12-18: modes build and plan, no auth status so always ready): codex-acp 2.16.1 (read-only, workspace-write, agent, agent-full-access), agy 1.5.30 (default,
  * accept-edits, auto, plan), kimi 2.10.1 (default: manual approvals; plan: no tool runs; auto: unattended, sensitive
  * operations included; yolo: routine operations approved). Kimi has no folder sandbox: its default, whose requests Open
  * Space puts to the user, serves every mode but plan.
@@ -64,4 +81,33 @@ export const AGENTS: Record<WorkerCli, AgentSpec> = {
     sessionModes: { auto: ['default'], acceptEdits: ['default'], manual: ['default'], plan: ['plan'] },
     never: ['auto', 'yolo'],
   },
+  opencode: {
+    cli: 'opencode',
+    login: PROVIDERS.opencode.signIn,
+    binary: { name: 'opencode', windows: ['opencode.exe', 'opencode.cmd'], homeFolders: ['.opencode/bin', '.local/bin'] },
+    launch: plainAcp,
+    modes: { review: ['plan'], task: ['build'] },
+    sessionModes: { auto: ['build'], acceptEdits: ['build'], manual: ['build'], plan: ['plan'] },
+    never: [],
+    modeEnv: openCodeModeEnv,
+  },
+  // launched from Preferences.customCommand (customLaunch), never found by name
+  custom: {
+    cli: 'custom',
+    login: PROVIDERS.custom.signIn,
+    binary: { name: '', windows: [], homeFolders: [] },
+    launch: () => null,
+    modes: { review: ['plan', 'read-only'], task: ['accept-edits', 'acceptEdits', 'auto-edit', 'workspace-write'] },
+    sessionModes: {
+      auto: ['auto', 'workspace-write', 'default'],
+      acceptEdits: ['accept-edits', 'acceptEdits', 'auto-edit', 'workspace-write'],
+      manual: ['default', 'ask', 'read-only'],
+      plan: ['plan', 'read-only'],
+    },
+    never: ['yolo', 'bypass', 'bypassPermissions', 'full-access', 'agent-full-access'],
+    lenientModes: true,
+  },
 };
+
+/** The custom agent's launch, once its program was found: the command's own environment over the cleaned one. */
+export const customLaunch = (file: string, command: CustomCommand, env: NodeJS.ProcessEnv): AgentLaunch => ({ file, args: command.args, env: { ...env, ...command.env } });

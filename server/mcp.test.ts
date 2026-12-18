@@ -687,7 +687,10 @@ describe('the open-space MCP server', () => {
     const shown = JSON.parse((await tool(api, 'get_settings')).text);
     // the language is left out until chosen
     assert.deepEqual(Object.keys(shown), MCP_SETTINGS.filter((key) => key !== 'language'));
-    for (const key of ['roots', 'agentNote', 'permissionMode', 'automataFolder', 'claude', 'accountsBrowser', 'keptSites', 'journalFolder']) assert.ok(!(MCP_SETTINGS as readonly string[]).includes(key), key);
+    for (const key of ['roots', 'agentNote', 'permissionMode', 'automataFolder', 'claude', 'accountsBrowser', 'keptSites', 'journalFolder', 'customCommand', 'customName', 'defaultProvider']) assert.ok(!(MCP_SETTINGS as readonly string[]).includes(key), key);
+    const command = await tool(api, 'update_settings', { settings: { customCommand: 'agent --acp', customName: 'Mine' } });
+    assert.equal(command.isError, true);
+    assert.equal(preferences().customCommand, DEFAULT_PREFERENCES.customCommand, 'a command line is never set by an agent');
     const refused = await tool(api, 'update_settings', { settings: { roots: ['/'], theme: 'space' } });
     assert.equal(refused.isError, true);
     assert.deepEqual(preferences().roots, []);

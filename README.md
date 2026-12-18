@@ -61,7 +61,9 @@ Alt (Option on Mac) + drag moves the room; Alt + scroll or pinch zooms it. Sizes
 ![Lina asks for a Stripe test key: the box in her thread, where the value is pasted, and the agent only ever sees the name](docs/images/secret-box.png)
 
 - **Let sessions talk to each other** by first name ("ask Margot where things stand").
-- **Hand a task to Codex or Gemini**: "have Codex review it", and the session passes the work or a review to the other agent, on its own subscription (Settings > External agents).
+- **Hand a task to Codex, Gemini, Kimi or OpenCode**: "have Codex review it", and the session passes the work or a review to the other agent, on its own subscription (Settings > External agents). A session can also run on one of them from the start.
+- **Bring your own agent**: any agent that speaks ACP fits the Custom agent slot (Settings > External agents): type its command, for example `goose acp`, `copilot --acp --stdio` or `qwen --acp`. Its own API key (`OPENAI_API_KEY`...) is not passed on by default: list its name in `OFFICE_ENV_PASSTHROUGH`.
+- **Local models**: add an Ollama or LM Studio account (Settings > Accounts, no key, no cost) to run Claude Code on a model of your computer, or use an agent that drives them itself (OpenCode with its own config, or the Custom agent).
 - **Send a session to the break room**: it lets go of its process and comes back with your next message. **Duplicate** one to try another direction while the original carries on.
 
 ## A branch per session
@@ -196,7 +198,7 @@ The first launch asks your first name and character, the folders sessions may wo
 | `OFFICE_MAX_LIVE` | Claude Code sessions running at the same time | `12` |
 | `OFFICE_SEAT_WAIT_MINUTES` | How long an automaton's run or a pipeline agent waits for a place when they are all taken, before it fails | `120` |
 | `OFFICE_IDLE_MINUTES` | After this long, an idle session releases its process (it resumes with the next message) | `30` |
-| `OFFICE_ENV_PASSTHROUGH` | Extra variables from your shell to pass to sessions | none |
+| `OFFICE_ENV_PASSTHROUGH` | Extra variables from your shell to pass to sessions and to external agents (an agent's API key, for example) | none |
 
 </details>
 

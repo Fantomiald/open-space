@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react';
 import { folderOfPath, pathMention, type PathEntry } from '../../shared/file-mentions.ts';
 import { findMentions, mentionAt, mentionNames } from '../../shared/mentions.ts';
-import type { SessionInfo, SlashCommand } from '../../shared/protocol.ts';
+import { providerCan, type SessionInfo, type SlashCommand, type WorkerCli } from '../../shared/protocol.ts';
 import { foldQuery } from '../../shared/search.ts';
 import { t } from '../i18n/index.ts';
 import { folderName } from '../lib/format.ts';
@@ -79,6 +79,8 @@ interface Props {
   agentCommands?: readonly SlashCommand[];
   /** a session's field: Open Space's own commands are offered too (/tag, /focus…) */
   own?: boolean;
+  /** what runs the session (absent: Claude): the commands only Claude Code has are not offered to another */
+  provider?: WorkerCli | 'claude';
   /** the sessions "@" names: suggested as it is typed, and marked in the text */
   people?: readonly Mentionable[];
   /** the folder whose files and folders "@" offers too, after the sessions (Claude Code reads what they name) */
@@ -86,6 +88,8 @@ interface Props {
   /** the next message Claude Code predicts: shown in grey while the field is empty, written by Tab */
   suggestion?: string;
 }
+
+const NO_COMMANDS: readonly SlashCommand[] = [];
 
 /**
  * A message field that suggests the slash commands as soon as a word starts with "/", at the start or in the middle
@@ -95,7 +99,7 @@ interface Props {
  * value keeps it: "!ls"), and Backspace at the very start takes it away, back to a message. Like Claude Code's prompt
  * suggestions, an empty field shows `suggestion` in grey, and Tab writes it, ready to send or to change.
  */
-export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function CommandField({ id, label, value, onChange, onSubmit, placeholder, rows = 3, onPaste, shell = false, cwd, agentCommands, own = false, people, paths, suggestion }, ref) {
+export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function CommandField({ id, label, value, onChange, onSubmit, placeholder, rows = 3, onPaste, shell = false, cwd, agentCommands, own = false, provider, people, paths, suggestion }, ref) {
   const shellMode = shell && value.startsWith('!');
   // the space after the "!" is the prompt's, not the command's
   const shown = shellMode ? value.slice(1).replace(/^ +/, '') : value;
@@ -112,9 +116,11 @@ export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function Comm
   /** where the caret is in the value, as the user moves it */
   const [caret, setCaret] = useState(value.length);
   const claudeCommands = useSessions((s) => commandsIn(s, cwd));
-  const folderCommands = agentCommands ?? claudeCommands;
   const searchKeys = useShortcutText('search');
-  const commands = useMemo(() => (own ? withOwnCommands(folderCommands, true, searchKeys) : folderCommands), [folderCommands, own, searchKeys]);
+  const commands = useMemo(() => {
+    const base = own ? withOwnCommands(claudeCommands, true, searchKeys, provider) : providerCan(provider, 'slashCommands') ? claudeCommands : NO_COMMANDS;
+    return agentCommands?.length ? [...base, ...agentCommands.filter((command) => !base.some((each) => each.name === command.name))] : base;
+  }, [claudeCommands, agentCommands, own, searchKeys, provider]);
   const mentioning = shellMode || (!people?.length && !paths) ? null : mentionAt(value, Math.min(caret, value.length));
   const typing: { start: number; typed: string; end?: number } | null = mentioning ? { start: mentioning.start, end: mentioning.end, typed: `@${mentioning.typed}` }
     : shellMode ? null : commandAt(value, Math.min(caret, value.length));

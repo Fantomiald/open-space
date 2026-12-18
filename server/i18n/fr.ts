@@ -188,6 +188,7 @@ export const fr = {
     claudeMissing: 'Claude Code n’est pas installé sur cet ordinateur.',
     providerMissing: (provider: string) => `${provider} n’est pas installé sur cet ordinateur.`,
     providerTakes: (provider: string) => `${provider} prend la suite.`,
+    claudeOnly: (provider: string) => `${provider} ne peut pas le faire : seul Claude Code le peut.`,
     providerMode: (mode: string) => `L’agent ne propose pas le mode « ${mode} » : rien n’a été lancé.`,
     providerSignedOut: (provider: string, signIn: string) => `${provider} n’est connecté à aucun compte : lance \`${signIn}\` dans un terminal, puis relance.`,
     agentRefused: 'Cet agent ne fait pas ça : seul Claude Code le fait.',
@@ -651,6 +652,7 @@ export const fr = {
     folders: (folders: string) => `  Dossiers : ${folders || 'à choisir dans la page, au premier lancement'}`,
     data: (folder: string) => `  Données : ${folder}`,
     claudeMissing: '  Claude Code introuvable : impossible de lancer des sessions.',
+    claudeMissingAgents: (names: string) => `  Claude Code introuvable : les sessions tournent sur ${names}.`,
     stopHint: '  Pour arrêter : Ctrl + C. Les onglets ouverts se reconnectent seuls au prochain lancement.',
   },
   /** the helpers a session's Claude hands work to (server/workers/) */
@@ -667,6 +669,7 @@ export const fr = {
     stopped: 'agent externe arrêté',
     timeout: (minutes: number) => `délai dépassé: l’agent externe a été arrêté au bout de ${minutes} min`,
     signedOut: (cli: string, login: string) => `${cli} n’est pas connecté. Demande à l’utilisateur de lancer \`${login}\` dans un terminal, puis relance.`,
+    signedOutOwn: (cli: string) => `${cli} n’est pas connecté : il se connecte comme sa propre commande le dit. Demande à l’utilisateur de le faire, puis relance.`,
     noReadOnly: (cli: string, mode: string) => `${cli} ne propose pas son mode lecture seule (« ${mode} »): pas de relecture sans lui`,
     noModelChoice: (cli: string) => `${cli} ne connaît pas ce modèle ou ne laisse pas le choisir: relance sans model`,
     stopReason: (reason: string) => (reason === 'cancelled' ? 'l’agent externe a arrêté son tour (souvent après une action refusée)' : `l’agent externe s’est arrêté: ${reason}`),

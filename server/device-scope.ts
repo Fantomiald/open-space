@@ -9,7 +9,7 @@
 // the webhooks' tokens and the messengers' link codes.
 // Unless the desktop gave it full access (`full`): it then sends and gets everything a browser of this computer does,
 // but the permissions, changed at the computer only.
-import { DEVICE_PERMISSIONS, type DevicePermission, type DevicePermissions, type DeviceScope } from '../shared/devices.ts';
+import { DEVICE_PERMISSIONS, type DevicePermission, type DevicePermissions, type DeviceScope, MASTER_ONLY_PREFERENCES } from '../shared/devices.ts';
 import { FAILED_ON_COMPUTER, type ClaudeInfo, type ClientMessage, type Preferences, type ServerMessage } from '../shared/protocol.ts';
 import type { TeamLead, TeamMember } from '../shared/teams.ts';
 
@@ -65,8 +65,8 @@ export function deviceScope(permissions: DevicePermissions): DeviceScope {
 
 /** Whether a device may send this message (already parsed by messages.ts) under the permissions in effect now. */
 export function deviceMay(message: ClientMessage, permissions: DevicePermissions): boolean {
-  // the permissions stay the computer's: a setting carrying them is refused, and the onboarding, which writes them all
-  if (permissions.full) return message.t !== 'onboard' && (message.t !== 'preferences' || !('devicePermissions' in message.preferences));
+  // the permissions stay the computer's, and so do the settings that hold a command: a message carrying one is refused, and the onboarding, which writes them all
+  if (permissions.full) return message.t !== 'onboard' && (message.t !== 'preferences' || !MASTER_ONLY_PREFERENCES.some((key) => key in message.preferences));
   const scope = deviceScope(permissions);
   if (!scope.messages.includes(message.t)) return false;
   switch (message.t) {

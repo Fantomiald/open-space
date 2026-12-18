@@ -61,7 +61,9 @@ Alt (Option sur Mac) + glisser déplace la salle ; Alt + molette ou le pincement
 ![Lina demande une clé de test Stripe: la boîte dans son fil, où l'on colle la valeur, et l'agent n'en voit que le nom](docs/images/secret-box.png)
 
 - **Faire parler les sessions entre elles** par leur prénom (« demande à Margot où elle en est »).
-- **Confier une tâche à Codex ou Gemini**: « fais relire par Codex », et la session passe le travail ou une relecture à l'autre agent, sur son propre abonnement (Réglages > Agents externes).
+- **Confier une tâche à Codex, Gemini, Kimi ou OpenCode**: « fais relire par Codex », et la session passe le travail ou une relecture à l'autre agent, sur son propre abonnement (Réglages > Agents externes). Une session peut aussi tourner dessus dès le départ.
+- **Amener ton propre agent**: tout agent qui parle ACP tient dans l'emplacement Agent perso (Réglages > Agents externes): écris sa commande, par exemple `goose acp`, `copilot --acp --stdio` ou `qwen --acp`. Sa propre clé API (`OPENAI_API_KEY`...) n'est pas transmise par défaut: mets son nom dans `OFFICE_ENV_PASSTHROUGH`.
+- **Modèles locaux**: ajoute un compte Ollama ou LM Studio (Réglages > Comptes, sans clé ni coût) pour faire tourner Claude Code sur un modèle de ton ordinateur, ou prends un agent qui les pilote lui-même (OpenCode avec sa propre config, ou l'agent perso).
 - **Envoyer une session en salle de repos**: elle libère son processus et revient avec ton prochain message. **La dupliquer** pour tenter une autre piste pendant que l'originale continue.
 
 ## Une branche par session
@@ -196,7 +198,7 @@ Le premier lancement demande ton prénom et ton perso, les dossiers où les sess
 | `OFFICE_MAX_LIVE` | Sessions Claude Code qui tournent en même temps | `12` |
 | `OFFICE_SEAT_WAIT_MINUTES` | Combien de temps un run d’automate ou un agent de pipeline attend une place quand elles sont toutes prises, avant d’échouer | `120` |
 | `OFFICE_IDLE_MINUTES` | Au-delà, une session inactive libère son processus (elle reprend au prochain message) | `30` |
-| `OFFICE_ENV_PASSTHROUGH` | Variables de ton shell à passer en plus aux sessions | aucune |
+| `OFFICE_ENV_PASSTHROUGH` | Variables de ton shell à passer en plus aux sessions et aux agents externes (la clé API d'un agent, par exemple) | aucune |
 
 </details>
 

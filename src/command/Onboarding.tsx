@@ -4,7 +4,7 @@ import type { Look } from '../../shared/look.ts';
 import { DEFAULT_PET } from '../../shared/pets.ts';
 import { DEFAULT_DEVICE_PERMISSIONS } from '../../shared/devices.ts';
 import { DEFAULT_PUSH_DETAIL } from '../../shared/push.ts';
-import { DEFAULT_WORKER_PREFERENCES, type Preferences, WORKER_CLIS } from '../../shared/protocol.ts';
+import { DEFAULT_WORKER_PREFERENCES, type Preferences, providerName, WORKER_CLIS } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { chibiHead } from '../room/chibi.ts';
 import { useSessions } from '../state/sessions.ts';
@@ -22,6 +22,9 @@ import { CACHE_PREFERENCES } from '../../shared/cache.ts';
  */
 export function Onboarding() {
   const claude = useSessions((s) => s.claude);
+  const workerStatus = useSessions((s) => s.workerStatus);
+  const storedPreferences = useSessions((s) => s.preferences);
+  const readyAgents = WORKER_CLIS.filter((cli) => workerStatus[cli] === 'ready').map((cli) => providerName(cli, storedPreferences)).join(', ');
   const rootsLocked = useSessions((s) => s.rootsLocked);
   const lockedRoots = useSessions((s) => s.roots);
   const suggestions = useSessions((s) => s.rootSuggestions);
@@ -91,7 +94,9 @@ export function Onboarding() {
             <p className="cp-muted">{welcome.setup[0]}<code>CLAUDE.md</code>{welcome.setup[1]}<code>claude</code>{welcome.setup[2]}</p>
             {claude?.found
               ? <p className="cp-onboarding__check" data-ok="true">{welcome.claudeFound(claude.version)}</p>
-              : <p className="cp-onboarding__check" data-ok="false">{welcome.claudeMissing[0]}<code>npm install -g @anthropic-ai/claude-code</code>{welcome.claudeMissing[1]}<code>claude</code>{welcome.claudeMissing[2]}</p>}
+              : readyAgents
+                ? <p className="cp-onboarding__check" data-ok="true">{welcome.claudeMissingAgents[0]}{readyAgents}{welcome.claudeMissingAgents[1]}<code>npm install -g @anthropic-ai/claude-code</code>{welcome.claudeMissingAgents[2]}<code>claude</code>{welcome.claudeMissingAgents[3]}</p>
+                : <p className="cp-onboarding__check" data-ok="false">{welcome.claudeMissing[0]}<code>npm install -g @anthropic-ai/claude-code</code>{welcome.claudeMissing[1]}<code>claude</code>{welcome.claudeMissing[2]}</p>}
             <p className="cp-muted">{welcome.fewSteps}</p>
           </section>
         )}
