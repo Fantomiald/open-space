@@ -4,6 +4,7 @@
 // group folds away, and the whole list down to the faces (remembered in this browser). A project's + (on hover, or
 // Alt+its digit, App.tsx) opens a new session in its folder.
 import { asksUser } from '../../shared/teams.ts';
+import { fromSentence } from '../../shared/activity.ts';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FocusEvent, type MouseEvent } from 'react';
 import { t } from '../i18n/index.ts';
 import { formatAge, plainText } from '../lib/format.ts';
@@ -41,7 +42,6 @@ import { FitTags, TagChips } from './TagChips.tsx';
 
 const AGENTS_SHOWN = 3;
 const LIST_WIDTH = { min: 220, max: 480, collapse: 160 };
-const UNSORTED: ListGroup = { key: 'section:', section: null, sessions: [], waiting: 0 };
 
 type Carried = { kind: 'session' | 'section'; id: string; runId?: string };
 
@@ -140,8 +140,7 @@ export function SessionList() {
       return kept.length || group.section !== undefined ? [{ ...group, sessions: kept }] : [];
     });
   }, [listed, resting]);
-  const filled = carried ? shownGroups : shownGroups.filter((group) => group.section === undefined || group.sessions.length > 0 || group.section === renaming);
-  const groups = carried?.kind === 'session' && !filled.some((group) => group.section === null) ? [UNSORTED, ...filled] : filled;
+  const groups = shownGroups.filter((group) => group.section === undefined || group.sessions.length > 0 || group.section === renaming);
   const newSection = () => {
     const id = crypto.randomUUID().slice(0, 8);
     saveSections(addSection(sections, id, words.newSection));
@@ -243,7 +242,6 @@ export function SessionList() {
                 {group.folder && <NewInProject folder={group.folder} label={titleOf(group)} digit={projectDigit(projects, group.folder)} onOpen={openNewSession} />}
               </h2>
             )}
-            {group.section !== undefined && group.sessions.length === 0 && carried !== null && !folded.includes(group.key) && !slim && <p className="cp-list__drop">{words.dropHere}</p>}
             <ul className="cp-list__items" id={`list-${group.key}`} hidden={folded.includes(group.key)}>
               {group.sessions.map((session) => {
                 const status = sessionStatus(session, seen);
@@ -283,8 +281,8 @@ export function SessionList() {
                           <span className="cp-list__time">{formatAge(elapsed)}</span>
                           <CacheDot session={session} />
                         </span>
-                        <span className="cp-list__line" title={plainText(session.lastMessage) || undefined}>
-                          <span className="cp-list__last">{plainText(session.lastMessage) || stateLabel(session, kind)}</span>
+                        <span className="cp-list__line" title={fromSentence(plainText(session.lastMessage)) || undefined}>
+                          <span className="cp-list__last">{fromSentence(plainText(session.lastMessage)) || stateLabel(session, kind)}</span>
                         </span>
                       </span>
                     </button>
@@ -346,7 +344,7 @@ export function SessionList() {
                         {session.tags?.length ? <FitTags tags={session.tags} className="cp-list__tags" chipClass="cp-list__tag" /> : null}
                         <span className="cp-list__time">{formatAge(now - session.stateSince)}</span>
                       </span>
-                      <span className="cp-list__line"><span className="cp-list__last">{plainText(session.lastMessage) || stateLabel(session, attentionKind(session, seen))}</span></span>
+                      <span className="cp-list__line"><span className="cp-list__last">{fromSentence(plainText(session.lastMessage)) || stateLabel(session, attentionKind(session, seen))}</span></span>
                     </span>
                   </button>
                 </li>
@@ -386,7 +384,7 @@ function Peek({ session, seen, now, x, y }: { session: SessionInfo; seen: SeenSe
       <span className="cp-list__peek-state" data-status={sessionStatus(session, seen) ?? 'idle'}>
         {stateLabel(session, attentionKind(session, seen))} · {formatAge(elapsed)}
       </span>
-      {session.lastMessage && <span className="cp-list__peek-last">{plainText(session.lastMessage)}</span>}
+      {session.lastMessage && <span className="cp-list__peek-last">{fromSentence(plainText(session.lastMessage))}</span>}
     </div>
   );
 }
@@ -492,7 +490,7 @@ function TeamEntry({ front, slim, elapsed, selectedId, openIds, onOpen }: {
   const spoken = [...(run?.feed ?? [])].reverse().find((post) => post.text && (post.kind === 'say' || post.kind === 'message' || post.kind === 'user'));
   const last = ready.length ? words.list.waitsForYou(ready.map((member) => nameOf(member.memberId)).join(', '))
     : spoken ? (spoken.kind === 'user' ? `${words.list.you}: ${plainText(spoken.text)}` : `${nameOf(spoken.from)}: ${plainText(spoken.text)}`)
-    : plainText(front.lastMessage) || stateLabel(front, attentionKind(front, seen));
+    : fromSentence(plainText(front.lastMessage)) || stateLabel(front, attentionKind(front, seen));
   const name = run?.teamName || front.team?.name || team?.name || '';
   const status = ready.length ? 'question' : sessionStatus(front, seen);
   const goes = !slim && !!run && !run.halted && ready.length > 0;

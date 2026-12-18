@@ -3,7 +3,7 @@ import {
   type FocusEvent, type MouseEvent, type PointerEvent, type ReactElement, type Ref,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { placeTooltip } from './tooltip-position.ts';
+import { placeTooltip, placeTooltipBeside } from './tooltip-position.ts';
 
 /** How long the pointer rests on a button, or the keyboard focus stays on it, before its tooltip shows. */
 export const TOOLTIP_DELAY_MS = 300;
@@ -59,7 +59,7 @@ export function Tooltip({ text, children }: { text: string; children: ReactEleme
     if (!open) { if (element.matches(':popover-open')) element.hidePopover(); return; }
     element.showPopover();
     const box = target.getBoundingClientRect();
-    const place = placeTooltip(box, { width: element.offsetWidth, height: element.offsetHeight }, { width: window.innerWidth, height: window.innerHeight });
+    const place = (target.closest('[data-tooltip-side="right"]') ? placeTooltipBeside : placeTooltip)(box, { width: element.offsetWidth, height: element.offsetHeight }, { width: window.innerWidth, height: window.innerHeight });
     element.style.setProperty('--tooltip-left', `${place.left}px`);
     element.style.setProperty('--tooltip-top', `${place.top}px`);
     element.dataset.side = place.side;

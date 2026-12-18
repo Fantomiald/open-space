@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { t } from '../i18n/index.ts';
+import { AlertIcon, CheckIcon, StartingIcon } from './Icons.tsx';
 import type { SaveStatus } from './useAutosave.ts';
 
 const SAVED_SHOWN_MS = 2000;
@@ -16,9 +17,11 @@ export function SaveNote({ status }: { status: SaveStatus }) {
     const timer = setTimeout(() => setFresh(false), SAVED_SHOWN_MS);
     return () => clearTimeout(timer);
   }, [status.state]);
+  const text = status.state === 'blocked' ? status.problem : status.state === 'pending' ? t.common.save.pending : t.common.save.saved;
   return (
-    <p className="cp-save-note" data-state={status.state} data-fresh={fresh || undefined} role="status" aria-live="polite">
-      {status.state === 'blocked' ? status.problem : status.state === 'pending' ? t.common.save.pending : t.common.save.saved}
+    <p className="cp-save-note" data-state={status.state} data-fresh={fresh || undefined} role="status" aria-live="polite" title={text}>
+      {status.state === 'blocked' ? <AlertIcon /> : status.state === 'pending' ? <StartingIcon /> : <CheckIcon />}
+      <span className={status.state === 'blocked' ? undefined : 'cp-sr-only'}>{text}</span>
     </p>
   );
 }

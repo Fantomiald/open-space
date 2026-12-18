@@ -7,7 +7,7 @@ import { DEFAULT_LOOK } from '../design/people-palette.ts';
 import { chibiHead } from '../room/chibi.ts';
 import { agentOf } from '../state/agents.ts';
 import { t } from '../i18n/index.ts';
-import { folderName, formatClock } from '../lib/format.ts';
+import { formatClock } from '../lib/format.ts';
 import { usePhone } from '../lib/phone.ts';
 import { drivesBrowser } from '../state/browser.ts';
 import { buildFeed, publishedPages } from '../state/feed.ts';
@@ -19,9 +19,9 @@ import { isRunning, stateLabel } from '../state/labels.ts';
 import { attentionKind } from '../state/queue.ts';
 import { useSessions } from '../state/sessions.ts';
 import { failedMember, runSessions, runState } from '../state/teams.ts';
-import { AttachButton, AttachmentStrip } from './Attachments.tsx';
+import { AddMenu, AttachmentStrip } from './Attachments.tsx';
 import { CommandField, type Mentionable } from './CommandField.tsx';
-import { EnterIcon, BranchIcon, DiffIcon, FolderIcon, GlobeIcon, LinkIcon, CheckIcon, TurnLeftIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, KeyIcon, LockOpenIcon, MaximizeIcon, MessageIcon, MinimizeIcon, MoreIcon, PencilIcon, PlayIcon, PopOutIcon, PowerIcon, ResetIcon, RestIcon, SearchIcon, SlashCommandIcon, PipelineIcon, WorkflowIcon } from './Icons.tsx';
+import { BranchIcon, DiffIcon, GlobeIcon, LinkIcon, CheckIcon, TurnLeftIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, KeyIcon, LockOpenIcon, MaximizeIcon, MessageIcon, MinimizeIcon, MoreIcon, PencilIcon, PlayIcon, PopOutIcon, PowerIcon, ResetIcon, RestIcon, SearchIcon, SendUpIcon, PipelineIcon, WorkflowIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { Modal } from './Modal.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
@@ -179,7 +179,6 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
     </button>
   );
   const setTags = (next: string[]) => send({ t: 'tagTeamRun', runId: run.id, tags: next });
-  const cwd = run.crew?.cwd ?? lead.cwd;
   const thread = <Thread run={run} people={people} names={names} sessions={sessions} from={sessionId} searching={searching} />;
   const bottom = (
     <>
@@ -206,14 +205,12 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
           ) : (
             <h2><span className="cp-detail__name" title={t.session.detail.renameHint} onDoubleClick={(e) => { e.stopPropagation(); setRenaming(true); }}>{name}</span></h2>
           )}
-          <span className="cp-badge" data-tone={stateTone} title={stateText}>{stateText}</span>
+          <span className="cp-badge" data-tone={stateTone} title={stateText}><span className="cp-badge__label">{stateText}</span></span>
           {progress && <span className="cp-salon__count" title={t.teams.pipes.progress(done, run.members.length)}>{done}/{run.members.length}</span>}
-          {!phone && <span className="cp-detail__folder" title={cwd}><FolderIcon />{folderName(cwd)}</span>}
           {!phone && <span className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={run.id} /></span>}
           <ChipLine compact={several || phone}>
             {[
               phone ? <span key="tags" className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={run.id} /></span> : null,
-              phone ? <span key="folder" className="cp-tag cp-detail__chip" title={cwd}><FolderIcon />{folderName(cwd)}</span> : null,
               lead.worktree ? <span key="branch" className="cp-branch-pill" title={lead.worktree.branch}><BranchIcon /><span className="cp-branch-pill__name">{lead.worktree.branch}</span></span> : null,
               ...runSessions(run, sessions).filter((each) => each.pullRequests?.length).map((each) => <PullRequestPill key={`pr:${each.id}`} session={each} />),
               changes && changes.files.length > 0 ? <button key="changes" type="button" className="cp-changes-chip" aria-pressed={sideView === 'changes' && view === 'changes'} onClick={() => showPanel('changes')}><LineCounts added={changes.added} removed={changes.removed} /></button> : null,
@@ -699,6 +696,13 @@ function GroupComposer({ run, people, sessions }: { run: TeamRun; people: Person
     input.setSelectionRange(0, 0);
     if (!text.startsWith('/')) document.execCommand('insertText', false, '/');
   };
+  const mention = () => {
+    const input = field.current;
+    if (!input) return;
+    input.focus();
+    input.setSelectionRange(text.length, text.length);
+    document.execCommand('insertText', false, text === '' || /\s$/.test(text) ? '@' : ' @');
+  };
   if (run.ended) {
     return (
       <div className="cp-salon__ended">
@@ -717,12 +721,11 @@ function GroupComposer({ run, people, sessions }: { run: TeamRun; people: Person
       />
       <div className="cp-composer__actions">
         <div className="cp-composer__tools">
-          <AttachButton attachments={attachments} />
-          <Tooltip text={composer.commands}>
-            <button type="button" className="cp-icon-button" aria-label={composer.commands} onClick={startCommand}><SlashCommandIcon /></button>
-          </Tooltip>
+          <AddMenu attachments={attachments} onCommands={startCommand} onMention={mention} />
         </div>
-        <button type="submit" className="cp-button cp-composer__send" data-variant="primary" disabled={!ready}>{composer.send}<span className="cp-enter-key"><EnterIcon /></span></button>
+        <Tooltip text={composer.send}>
+          <button type="submit" className="cp-composer__send" aria-label={composer.send} disabled={!ready}><SendUpIcon /></button>
+        </Tooltip>
       </div>
     </form>
   );

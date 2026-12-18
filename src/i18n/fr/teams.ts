@@ -166,6 +166,7 @@ export const teams = {
     halted: 'Arrêté',
   },
   flow: {
+    back: 'Retour au pipeline',
     startsWhen: 'Démarre',
     atLaunch: 'Au lancement. Relie-le à un agent pour qu’il l’attende.',
     all: 'Quand tous ont fini',

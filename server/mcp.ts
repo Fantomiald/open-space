@@ -379,7 +379,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: DELEGATE, for: ['session'], needs: 'workers',
-    description: 'Hands a code review or a task to an external agent, another AI agent run in your folder in the background. review: reads the changes of scope (the uncommitted ones by default) and reports, changes nothing. task: changes the files of your folder, one task at a time; check its work before you build on it. Up to 3 external agents at once. Its report comes to you as a message once it is done: end your turn rather than wait in a loop.',
+    description: 'Hands a code review or a task to an external agent, another AI agent run in your folder in the background. Only when the user asks for it. review: reads the changes of scope (the uncommitted ones by default) and reports, changes nothing. task: changes the files of your folder, one task at a time; check its work before you build on it. Up to 3 external agents at once. Its report comes to you as a message once it is done: end your turn rather than wait in a loop.',
     inputSchema: {
       type: 'object',
       properties: {

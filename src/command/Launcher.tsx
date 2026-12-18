@@ -11,19 +11,23 @@ import { LAUNCHER_DRAFT, readDraft, writeDraft } from '../state/drafts.ts';
 import { branchPreview, isolationOffer, occupants } from '../state/worktrees.ts';
 import { BranchName } from './BranchCard.tsx';
 import { Switch } from './Switch.tsx';
-import { AttachButton, AttachmentStrip, DropOverlay } from './Attachments.tsx';
+import { AddMenu, AttachmentStrip, DropOverlay } from './Attachments.tsx';
 import { CommandField, useMentionable } from './CommandField.tsx';
 import { t } from '../i18n/index.ts';
 import { useAttachments } from './useAttachments.ts';
 import { useShortcutText } from './useShortcut.ts';
-import { BranchIcon, CleanIcon, ClockIcon, CloseIcon, EnterIcon, KeepIcon, SearchIcon, SendIcon, TagIcon } from './Icons.tsx';
+import { BranchIcon, CleanIcon, CloseIcon, KeepIcon, SearchIcon, SendIcon, SendUpIcon, TagIcon } from './Icons.tsx';
+import { Tooltip } from '../design/Tooltip.tsx';
 import { sessionTagHues } from '../design/tag-colors.ts';
 import { FolderMenu } from './FolderMenu.tsx';
 import { Snippet } from './Snippet.tsx';
 import { AUTO, type Who, WhoPicker } from './PersonPicker.tsx';
+import { CrewFaces, NameFace } from './SessionFace.tsx';
 import { TuneMenu } from './TuneMenu.tsx';
 import { usePhone } from '../lib/phone.ts';
 import { useMedia, WIDE_LAYOUT } from '../lib/media.ts';
+
+const RESUME_SHOWN = 6;
 
 export function Launcher({ onClose, replacing }: { onClose?: () => void; replacing?: string }) {
   const roots = useSessions((s) => s.roots);
@@ -68,6 +72,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const [resumeId, setResumeId] = useState<string | null>(null);
   // words to find in the folder's conversations (their messages, not only their titles)
   const [query, setQuery] = useState('');
+  const [allShown, setAllShown] = useState(false);
   const wanted = query.trim();
   const field = useRef<HTMLTextAreaElement>(null);
   const attachments = useAttachments();
@@ -165,64 +170,31 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
     field.current?.focus();
   };
   const shown = !folded || expanded;
-  const sendButton = (
+  const insert = (mark: string) => {
+    setText(mark === '/' ? (text.startsWith('/') ? text : `/${text}`) : text === '' || /\s$/.test(text) ? `${text}${mark}` : `${text} ${mark}`);
+    requestAnimationFrame(() => field.current?.focus());
+  };
+  const sendButton = folded ? (
     <button type="submit" className="cp-launcher__send" disabled={!ready} title={team && !message ? words.pipelineTask : undefined}>
-      <span className="cp-launcher__send-label">{startLabel}</span>{folded ? <SendIcon /> : <span className="cp-enter-key"><EnterIcon /></span>}
+      <span className="cp-launcher__send-label">{startLabel}</span><SendIcon />
     </button>
+  ) : team || resuming ? (
+    <button type="submit" className="cp-launcher__send" data-labelled disabled={!ready} title={team && !message ? words.pipelineTask : undefined}>
+      <span className="cp-launcher__send-label">{startLabel}</span><SendUpIcon />
+    </button>
+  ) : (
+    <Tooltip text={`${startLabel} ↵`}>
+      <button type="submit" className="cp-launcher__send cp-composer__send" aria-label={startLabel} disabled={!ready}><SendUpIcon /></button>
+    </Tooltip>
   );
 
-  return (
-    <aside className="cp-launcher" data-redesign aria-label={words.label} data-expanded={folded ? expanded : undefined} {...attachments.dropTarget}>
-      <DropOverlay attachments={attachments} />
-      {folded && expanded && (
-        <div className="cp-launcher__bar">
-          <button type="button" className="cp-icon-button" data-variant={phone ? 'outlined' : undefined} aria-label={words.close} onClick={() => setExpanded(false)}><CloseIcon /></button>
-          <h2>{words.label}</h2>
-        </div>
-      )}
-      {onClose && !folded && <button type="button" className="cp-icon-button cp-launcher__close" aria-label={words.close} title={words.close} onClick={onClose}><CloseIcon /></button>}
-
-      <form className="cp-launcher__page" onSubmit={(e) => { e.preventDefault(); start(); }}>
-        {!folded && (
-          <div className="cp-launcher__intro">
-            <h2>{words.title}</h2>
-            {replacing && <p>{words.replaces(replacing)}</p>}
-            <ul className="cp-launcher__keys">
-              <li><kbd className="cp-kbd">{quickKeys}</kbd> {words.startNowShort(folderName(startFolder))}</li>
-              <li><kbd className="cp-kbd">@</kbd> {words.mentionShort}</li>
-            </ul>
-          </div>
-        )}
-
-        <div className="cp-launcher__box" onFocus={() => { if (folded) setExpanded(true); }}>
-          <AttachmentStrip attachments={attachments} />
-          <CommandField
-            ref={field} id="launcher-field" label={words.fieldLabel} value={text} onChange={setText} onSubmit={() => { if (message || attachments.items.length || resuming) start(); }}
-            onPaste={attachments.onPaste} people={mentionable} paths={{ cwd }}
-            placeholder={resuming ? words.placeholderResume : words.placeholder}
-          />
-          {shown && (
-            <div className="cp-launcher__options">
-              {!phone && !team && <AttachButton attachments={attachments} className="cp-icon-button cp-launcher__attach" />}
-              <FolderMenu
-                directories={directories} recent={recent} value={team ? team.cwd : folder} startFolder={team ? team.cwd : startFolder} quickKeys={quickKeys}
-                onChange={setFolder} disabled={!!team} title={team ? words.pipelineFolder : undefined}
-              />
-              {(people.length > 0 || agents.length > 0 || teams.length > 0) && <WhoPicker people={people} agents={agents} teams={teams} chosen={who} onChoose={chooseWho} />}
-              {phone && !team && <AttachButton attachments={attachments} className="cp-icon-button cp-launcher__attach" />}
-              {!team && (
-                <TuneMenu
-                  tuning={{ model, effort, ultracode, fastMode, permissionMode }} cwd={cwd} onChange={tune}
-                  isolation={canIsolate ? { isolated, onChange: chooseIsolated } : undefined} account={{ id: account ?? defaultAccount, onChange: setAccount }}
-                />
-              )}
-              {!folded && sendButton}
-            </div>
-          )}
-          {folded && !expanded && sendButton}
-        </div>
-
-        {shown && repo && canIsolate && (offer.shown || isolated) && (
+  const folderMenu = (
+    <FolderMenu
+      directories={directories} recent={recent} value={team ? team.cwd : folder} startFolder={team ? team.cwd : startFolder} quickKeys={quickKeys}
+      onChange={setFolder} disabled={!!team} title={team ? words.pipelineFolder : undefined}
+    />
+  );
+  const isolateRow = repo && (
           <section className="cp-isolate" data-on={isolated} aria-label={branchWords.title}>
             <span className="cp-isolate__icon" aria-hidden="true"><BranchIcon /></span>
             <div className="cp-isolate__text">
@@ -246,7 +218,63 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
             </div>
             <Switch checked={isolated} onChange={chooseIsolated} label={branchWords.title} />
           </section>
+  );
+
+  return (
+    <aside className="cp-launcher" data-redesign aria-label={words.label} data-expanded={folded ? expanded : undefined} {...attachments.dropTarget}>
+      <DropOverlay attachments={attachments} />
+      {folded && expanded && (
+        <div className="cp-launcher__bar">
+          <button type="button" className="cp-icon-button" data-variant={phone ? 'outlined' : undefined} aria-label={words.close} onClick={() => setExpanded(false)}><CloseIcon /></button>
+          <h2>{words.label}</h2>
+        </div>
+      )}
+      {onClose && !folded && <button type="button" className="cp-icon-button cp-launcher__close" aria-label={words.close} title={words.close} onClick={onClose}><CloseIcon /></button>}
+
+      <form className="cp-launcher__page" onSubmit={(e) => { e.preventDefault(); start(); }}>
+        {!folded && (
+          <div className="cp-launcher__intro">
+            <CrewFaces />
+            <h2>{words.title}</h2>
+            {replacing && <p>{words.replaces(replacing)}</p>}
+          </div>
         )}
+
+        <div className="cp-launcher__box" onFocus={() => { if (folded) setExpanded(true); }}>
+          <AttachmentStrip attachments={attachments} />
+          <CommandField
+            ref={field} id="launcher-field" label={words.fieldLabel} value={text} onChange={setText} onSubmit={() => { if (message || attachments.items.length || resuming) start(); }}
+            onPaste={attachments.onPaste} people={mentionable} paths={{ cwd }}
+            placeholder={resuming ? words.placeholderResume : words.placeholder}
+          />
+          {shown && (
+            <div className="cp-launcher__options">
+              {!team && <AddMenu attachments={attachments} onCommands={() => insert('/')} onMention={() => insert('@')} />}
+              {folded && folderMenu}
+              {(people.length > 0 || agents.length > 0 || teams.length > 0) && <WhoPicker people={people} agents={agents} teams={teams} chosen={who} onChoose={chooseWho} />}
+              {!team && (
+                <TuneMenu
+                  tuning={{ model, effort, ultracode, fastMode, permissionMode }} cwd={cwd} onChange={tune}
+                  isolation={canIsolate && !(repo && (offer.shown || isolated)) ? { isolated, onChange: chooseIsolated } : undefined} account={{ id: account ?? defaultAccount, onChange: setAccount }}
+                />
+              )}
+              {!folded && sendButton}
+            </div>
+          )}
+          {folded && !expanded && sendButton}
+        </div>
+
+        {!folded && (
+          <div className="cp-launcher__under">
+            <div className="cp-launcher__where">
+              {folderMenu}
+              {repo?.branch && <span className="cp-launcher__branch"><BranchIcon />{repo.branch}</span>}
+            </div>
+            {shown && repo && canIsolate && (offer.shown || isolated) && isolateRow}
+            <p className="cp-launcher__hint"><kbd className="cp-kbd">{quickKeys}</kbd> {words.startNowShort(folderName(startFolder))}</p>
+          </div>
+        )}
+        {folded && shown && repo && canIsolate && (offer.shown || isolated) && isolateRow}
         {shown && tidy && (
           <p className="cp-launcher__tidy">
             <CleanIcon />{branchWords.tidy(repo.merged, folderName(repo.root))} <button type="button" className="cp-link" onClick={() => openBranches(cwd)}>{branchWords.tidyAction}</button>
@@ -256,7 +284,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
         {shown && !team && (
           <section className="cp-resume" aria-label={words.conversationsOf(homeRelative(cwd))}>
             <div className="cp-resume__head">
-              <h3><ClockIcon />{words.resumeFrom(folderName(cwd))}</h3>
+              <h3>{words.resume}</h3>
               <label className="cp-resume__find">
                 <SearchIcon />
                 <input type="search" value={query} placeholder={words.searchMessages} aria-label={words.searchConversations} autoComplete="off" spellCheck={false} onChange={(e) => setQuery(e.target.value)} />
@@ -268,11 +296,12 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
               <p className="cp-resume__status cp-muted">{wanted ? words.noMatch(wanted, homeRelative(cwd)) : words.noConversation(homeRelative(cwd))}</p>
             ) : (
               <ul className="cp-resume__list">
-                {conversations.map((conversation) => {
+                {(allShown || wanted ? conversations : conversations.slice(0, RESUME_SHOWN)).map((conversation) => {
                   const heading = resumeHeading(conversation);
                   return (
                   <li key={conversation.id}>
                     <button type="button" className="cp-resume__item" aria-pressed={resumeId === conversation.id} onClick={() => pickConversation(conversation.id, conversation.name)}>
+                      <NameFace name={conversation.name ?? heading} stranger={conversation.id} />
                       <span className="cp-resume__title">{heading}</span>
                       <span className="cp-resume__when">
                         {conversation.tags && <ResumeTags tags={conversation.tags} />}
@@ -286,6 +315,9 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
                   );
                 })}
               </ul>
+            )}
+            {conversations && !allShown && !wanted && conversations.length > RESUME_SHOWN && (
+              <button type="button" className="cp-link cp-resume__more" onClick={() => setAllShown(true)}>{words.seeOthers(conversations.length - RESUME_SHOWN)}</button>
             )}
           </section>
         )}

@@ -168,6 +168,7 @@ export const teams: Dictionary['teams'] = {
     halted: 'Stopped',
   },
   flow: {
+    back: 'Back to the pipeline',
     startsWhen: 'Starts',
     atLaunch: 'At launch. Link it to an agent to make it wait.',
     all: 'When all are done',

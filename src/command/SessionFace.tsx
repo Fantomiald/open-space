@@ -80,3 +80,15 @@ export function TeamFace({ sessions, status }: { sessions: readonly SessionInfo[
     </span>
   );
 }
+
+export function NameFace({ name, stranger }: { name: string; stranger: string }) {
+  const crew = useSessions((s) => s.crew);
+  return <img className="cp-name-face" src={chibiHead(lookByName(crew, name, stranger))} alt="" width={24} height={24} />;
+}
+
+export function CrewFaces() {
+  const crew = useSessions((s) => s.crew);
+  const shown = crew.filter((member) => !member.self).slice(0, 3);
+  if (!shown.length) return null;
+  return <span className="cp-crew-faces" aria-hidden="true">{shown.map((member) => <img key={member.name} src={chibiHead(member.look ?? DEFAULT_LOOK)} alt="" width={44} height={44} />)}</span>;
+}
