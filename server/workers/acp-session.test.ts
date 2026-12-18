@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { agent as agentApp, type AnyMessage, PROTOCOL_VERSION } from '@agentclientprotocol/sdk';
 import type { Json } from '../json.ts';
 import type { ExitInfo, ProcessHandle } from '../claude-process.ts';
 import { replay } from './acp-replay.ts';
@@ -99,6 +100,32 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     ]);
     assert.deepEqual(acpMcpServers(JSON.stringify({ mcpServers: { web: { type: 'http', url: 'https://example.org/mcp' } } }), {}), [{ type: 'http', name: 'web', url: 'https://example.org/mcp', headers: [] }]);
     assert.deepEqual(acpMcpServers('{nope', {}), []);
+  });
+
+  it('an edit of two files shows the diff of each, as Claude\'s Edit and Write give them', async () => {
+    const toAgent = new TransformStream<AnyMessage, AnyMessage>();
+    const toClient = new TransformStream<AnyMessage, AnyMessage>();
+    const modes = { id: 'mode', name: 'Mode', category: 'mode', type: 'select' as const, currentValue: 'read-only', options: [{ value: 'read-only', name: 'r' }, { value: 'workspace-write', name: 'w' }] };
+    agentApp()
+      .onRequest('initialize', () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: {}, authMethods: [] }))
+      .onRequest('session/new', () => ({ sessionId: 's1', configOptions: [modes] }))
+      .onRequest('session/set_config_option', () => ({ configOptions: [modes] }))
+      .onRequest('session/prompt', async ({ client }) => {
+        const content = [{ type: 'diff' as const, path: '/work/lab1/new.txt', oldText: null, newText: 'hi\n' }, { type: 'diff' as const, path: '/work/lab1/old.txt', oldText: 'a\nb\n', newText: 'a\nc\n' }];
+        await client.notify('session/update', { sessionId: 's1', update: { sessionUpdate: 'tool_call', toolCallId: 'e1', title: 'Editing files', kind: 'edit', status: 'in_progress' } });
+        await client.notify('session/update', { sessionId: 's1', update: { sessionUpdate: 'tool_call_update', toolCallId: 'e1', status: 'completed', content } });
+        return { stopReason: 'end_turn' };
+      })
+      .connect({ readable: toAgent.readable, writable: toClient.writable });
+    const run = start('acp-codex-session.jsonl', {}, { stream: { readable: toClient.readable, writable: toAgent.writable }, exited: new Promise(() => {}), kill: () => {} });
+    run.handle.send('Edit two files.');
+    await run.until(() => run.results().length === 1);
+    const results = run.lines.filter((line) => line.type === 'user').map((line) => [((line.message as { content: Json[] }).content[0]).tool_use_id, line.tool_use_result]);
+    assert.deepEqual(results, [
+      ['e1', { type: 'create', filePath: '/work/lab1/new.txt', content: 'hi\n', structuredPatch: [] }],
+      ['e1:1', { filePath: '/work/lab1/old.txt', structuredPatch: [{ oldStart: 1, newStart: 1, lines: [' a', '-b', '+c'] }] }],
+    ]);
+    assert.deepEqual(blocks(run.lines, 'assistant').filter((block) => block.type === 'tool_use').map((block) => [block.id, block.name]), [['e1', 'Edit'], ['e1:1', 'Edit']]);
   });
 
   it('tool call becomes tool_use and tool_result', async () => {

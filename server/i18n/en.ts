@@ -130,6 +130,7 @@ export const en: ServerDictionary = {
       idle: 'Process released after a while doing nothing.',
       released: 'Process released when the server stopped.',
       updated: 'Process released: the next message starts the new version of Claude Code.',
+      agentMode: 'Process released: the next message starts the agent again in its new mode.',
       browser: 'Process released: the next message starts with the other browser for your accounts.',
       relaunched: 'Browser switched: the session goes on with the other browser for your accounts.',
       account: (name: string) => `Account switched: the next message goes out on ${name}, same conversation.`,

@@ -1287,7 +1287,7 @@ export class Session {
     // queued messages leave at once: the session works again, nothing to tell the user
     if (this.info.queued?.length && !this.paused) { this.sendQueued(); return; }
     this.armIdleTimer();
-    if (this.releaseAfterTurn && this.release(st.sessions.stopped.updated)) this.releaseAfterTurn = false;
+    if (this.releaseAfterTurn && this.release(st.sessions.stopped.agentMode)) this.releaseAfterTurn = false;
     // a turn the user stopped themselves needs no telling either, nor one the usage limit paused
     if (tell && !this.paused) this.deps.onAttention?.('finished', this.snapshot());
     // told even when paused: a merge asked of this turn has failed, a browser switch waits no longer
@@ -1362,13 +1362,13 @@ export class Session {
    */
   async tune(change: TuneChange) {
     const process = this.process?.alive ? this.process : null;
-    const model = change.model !== undefined && change.model !== this.info.model ? change.model : null;
+    const provider = this.info.provider;
+    const model = change.model !== undefined && change.model !== (provider ? this.info.providerModels?.[provider] ?? '' : this.info.model) ? change.model : null;
     const effort = change.effort !== undefined && change.effort !== (this.info.effort ?? '') ? change.effort : null;
     const ultracode = change.ultracode !== undefined && change.ultracode !== !!this.info.ultracode ? change.ultracode : null;
     const fastMode = change.fastMode !== undefined && change.fastMode !== !!this.info.fastMode ? change.fastMode : null;
     const permissionMode = change.permissionMode !== undefined && change.permissionMode !== this.info.permissionMode ? change.permissionMode : null;
     // on another agent, the model is that agent's (providerModels), and only the model and the mode apply at once
-    const provider = this.info.provider;
     if (model !== null && provider) {
       this.info.providerModels = { ...this.info.providerModels, [provider]: model || undefined };
       this.info.activeModel = '';
@@ -1408,7 +1408,7 @@ export class Session {
     try {
       await process.control({ subtype: 'set_permission_mode', mode: permissionMode });
     } catch {
-      if (!this.release(st.sessions.stopped.updated)) this.releaseAfterTurn = true;
+      if (!this.release(st.sessions.stopped.agentMode)) this.releaseAfterTurn = true;
     }
   }
 

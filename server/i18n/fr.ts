@@ -151,6 +151,7 @@ export const fr = {
       idle: 'Processus relâché après un moment sans rien faire.',
       released: 'Processus relâché à l’arrêt du serveur.',
       updated: 'Processus relâché : le prochain message part avec la nouvelle version de Claude Code.',
+      agentMode: 'Processus relâché : le prochain message relance l’agent dans son nouveau mode.',
       browser: 'Processus relâché : le prochain message part avec l’autre navigateur pour tes comptes.',
       relaunched: 'Navigateur changé : la session repart avec l’autre navigateur pour tes comptes.',
       account: (name: string) => `Compte changé: le prochain message part sur ${name}, même conversation.`,
