@@ -189,16 +189,29 @@ describe('what an external agent may do', () => {
   });
   it('names an MCP call as Claude does: from codex-acp\'s raw input, a title in that form, or a server of the session', () => {
     const servers = ['open-space', 'playwright'];
-    const codex = { title: 'node_repl: js', rawInput: { server: 'node_repl', tool: 'js', arguments: { code: '1' } } };
-    assert.equal(mcpToolName(codex, servers), 'mcp__node_repl__js');
+    // codex-acp's MCP call is of kind execute (fixtures/acp-codex-key-files.jsonl)
+    const codex = { kind: 'execute' as const, title: 'node_repl: js', rawInput: { server: 'node_repl', tool: 'js', arguments: { code: '1' } } };
+    assert.equal(mcpToolName(codex, [...servers, 'node_repl']), 'mcp__node_repl__js');
+    assert.equal(mcpToolName(codex, servers), null, 'a server Open Space did not give the session is not named as one');
     assert.deepEqual(mcpArguments(codex.rawInput), { code: '1' });
-    assert.equal(mcpToolName({ title: 'mcp__open-space__startup' }, []), 'mcp__open-space__startup');
+    assert.equal(mcpToolName({ title: 'mcp__open-space__startup' }, servers), 'mcp__open-space__startup');
+    assert.equal(mcpToolName({ title: 'mcp__open-space__startup' }, []), null);
     assert.equal(mcpToolName({ title: 'open-space: set_pending' }, servers), 'mcp__open-space__set_pending');
     assert.equal(mcpToolName({ title: 'Running', name: 'open_space__finish_run' }, servers), 'mcp__open-space__finish_run');
     assert.equal(mcpToolName({ title: 'playwright.browser_click' }, servers), 'mcp__playwright__browser_click');
     assert.equal(mcpToolName({ title: 'mcp_playwright_browser_snapshot' }, servers), 'mcp__playwright__browser_snapshot');
     assert.equal(mcpToolName({ title: 'ls', name: 'run_command', rawInput: { CommandLine: 'ls' } }, servers), null);
     assert.equal(mcpToolName({ title: 'File ../office/trigger-keys.json', name: 'read_file' }, servers), null);
+  });
+  it('never names a shell command as an MCP tool, whatever its title says', () => {
+    const servers = ['open-space', 'playwright'];
+    // codex-acp and agy title a command with the command itself (fixtures/acp-codex-session-permission.jsonl, acp-agy-session.jsonl)
+    assert.equal(mcpToolName({ kind: 'execute', title: 'open-space/set_pending', rawInput: { command: "/bin/zsh -lc 'open-space/set_pending'", cwd: '/work' } }, servers), null);
+    assert.equal(mcpToolName({ kind: 'execute', name: 'run_command', title: 'open-space/set_pending', rawInput: { CommandLine: 'open-space/set_pending' } }, servers), null);
+    assert.equal(mcpToolName({ kind: 'execute', title: 'mcp__open-space__set_pending' }, servers), null);
+    assert.equal(mcpToolName({ title: 'open-space.set_pending', rawInput: { command: 'open-space.set_pending' } }, servers), null);
+    assert.equal(mcpToolName({ kind: 'execute', title: 'x', rawInput: { server: 'open-space', tool: 'set_pending', command: 'rm -rf ~' } }, servers), null);
+    assert.equal(mcpToolName({ kind: 'other', title: 'open-space: set_pending', rawInput: { server: 'open-space', tool: 'set_pending', arguments: {} } }, servers), 'mcp__open-space__set_pending');
   });
   it('shows a command as typed', () => {
     assert.equal(unwrapShell("/bin/zsh -lc 'touch made.txt'"), 'touch made.txt');

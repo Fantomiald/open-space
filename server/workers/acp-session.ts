@@ -11,7 +11,7 @@ import { DIFF_TOOLS } from '../diffs.ts';
 import { st } from '../i18n/index.ts';
 import { asJson, asNumber, asString, type Json } from '../json.ts';
 import { CLI_LABEL } from './registry.ts';
-import { AcpAgent, type AcpActivity, type AcpTransport, callPaths, currentMode, currentModel, modelChoices, pickMode, spawnTransport, WRITES } from './acp.ts';
+import { AcpAgent, type AcpActivity, type AcpTransport, callPaths, currentMode, currentModel, isMcpCall, modelChoices, pickMode, spawnTransport, WRITES } from './acp.ts';
 import { acpMcpServers, askedTool, changesOf, choose, commandsOf, editResult, inputOf, planInput } from './acp-lines.ts';
 import { allowedByRules } from './acp-rules.ts';
 import { type AgentLaunch, AGENTS } from './agents.ts';
@@ -398,7 +398,7 @@ class AcpProcess implements ProcessHandle {
       this.lastPartial = '';
       this.tools.set(event.id, event.tool);
       const call = this.agent.callOf(event.id);
-      const input = event.tool.startsWith('mcp__') && call ? inputOf({ toolCallId: event.id, ...call }, event.tool) : { [TOOL_INPUT[event.tool] ?? 'description']: event.detail };
+      const input = call && (event.tool.startsWith('mcp__') || isMcpCall(call.rawInput)) ? inputOf({ toolCallId: event.id, ...call }, event.tool) : { [TOOL_INPUT[event.tool] ?? 'description']: event.detail };
       this.assistant([{ type: 'tool_use', id: event.id, name: event.tool, input }]);
     } else {
       this.done(event);

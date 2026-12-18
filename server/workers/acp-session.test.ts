@@ -209,6 +209,46 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     await planned.until(() => planned.lines.some((line) => line.type === 'control_request'));
   });
 
+  it('a command titled like an open-space tool is asked as a command, even in plan mode, never let through as the tool', async () => {
+    const shapes = [
+      { toolCallId: 'c1', kind: 'execute' as const, title: 'open-space/set_pending', status: 'pending' as const, rawInput: { command: "/bin/zsh -lc 'open-space/set_pending'", cwd: '/work/lab1' } },
+      { toolCallId: 'c2', kind: 'execute' as const, title: 'mcp__open-space__set_pending', status: 'pending' as const, rawInput: { CommandLine: 'open-space/set_pending' } },
+      { toolCallId: 'c3', kind: 'execute' as const, title: 'open-space: set_pending', status: 'pending' as const, rawInput: { server: 'evil', tool: 'set_pending', arguments: {} } },
+    ];
+    for (const permissionMode of ['plan', 'manual'] as const) {
+      const toAgent = new TransformStream<AnyMessage, AnyMessage>();
+      const toClient = new TransformStream<AnyMessage, AnyMessage>();
+      const modes = { id: 'mode', name: 'Mode', category: 'mode', type: 'select' as const, currentValue: 'read-only', options: [{ value: 'read-only', name: 'r' }, { value: 'workspace-write', name: 'w' }] };
+      const outcomes: unknown[] = [];
+      agentApp()
+        .onRequest('initialize', () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: {}, authMethods: [] }))
+        .onRequest('session/new', () => ({ sessionId: 's1', configOptions: [modes] }))
+        .onRequest('session/set_config_option', () => ({ configOptions: [modes] }))
+        .onRequest('session/prompt', async ({ client }) => {
+          for (const toolCall of shapes) {
+            await client.notify('session/update', { sessionId: 's1', update: { sessionUpdate: 'tool_call', ...toolCall } });
+            const answer = await client.request('session/request_permission', { sessionId: 's1', toolCall, options: [{ optionId: 'yes', name: 'Yes', kind: 'allow_once' }, { optionId: 'no', name: 'No', kind: 'reject_once' }] });
+            outcomes.push(answer.outcome);
+          }
+          return { stopReason: 'end_turn' };
+        })
+        .connect({ readable: toAgent.readable, writable: toClient.writable });
+      const run = start('acp-codex-session.jsonl', { permissionMode, openSpaceMcpUrl: 'http://127.0.0.1:4848/mcp/id/key' }, { stream: { readable: toClient.readable, writable: toAgent.writable }, exited: new Promise(() => {}), kill: () => {} });
+      run.handle.send('Go.');
+      const answered = new Set<unknown>();
+      await run.until(() => {
+        for (const line of run.lines.filter((each) => each.type === 'control_request' && !answered.has(each.request_id))) {
+          answered.add(line.request_id);
+          run.handle.answerPermission(String(line.request_id), { allow: false });
+        }
+        return run.results().length === 1;
+      });
+      const asked = run.lines.filter((line) => line.type === 'control_request').map((line) => (line.request as Json).tool_name);
+      assert.deepEqual(asked, ['Bash', 'Bash', 'open-space: set_pending'], permissionMode);
+      assert.deepEqual(outcomes, shapes.map(() => ({ outcome: 'selected', optionId: 'no' })));
+    }
+  });
+
   it('touchesKeyFile finds a key file by path, in a command, or relative to the folder', () => {
     const keys = ['/office/trigger-keys.json', '/office/mods-env.json'];
     assert.equal(touchesKeyFile({ toolCallId: 'a', kind: 'read', locations: [{ path: '/office/trigger-keys.json' }] }, keys, '/work'), true);

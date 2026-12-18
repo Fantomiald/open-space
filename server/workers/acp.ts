@@ -7,7 +7,7 @@ import {
   type ContentBlock, type McpServer, type NewSessionRequest,
 } from '@agentclientprotocol/sdk';
 import { toolOutput } from '../actions.ts';
-import { asArray, asJson, asString } from '../json.ts';
+import { asArray, asJson, asString, type Json } from '../json.ts';
 import { signalTree } from '../process-tree.ts';
 import type { WorkerEvent } from './types.ts';
 
@@ -128,19 +128,34 @@ const MCP_NAME = /^mcp__[\w.-]+__[\w.-]+$/;
 const MCP_TOOL = /^[\w.-]+$/;
 const SEPARATORS = [': ', ':', '.', '__', '/'];
 
+/** Whether a call's raw input carries a command (codex-acp's `command`, agy's `CommandLine`): a shell call, never an MCP one. */
+function carriesCommand(raw: Json): boolean {
+  return raw.command !== undefined || raw.CommandLine !== undefined;
+}
+
+/** Whether a call is an MCP tool's by its raw input (codex-acp's {server, tool, arguments}), of whatever server. */
+export function isMcpCall(rawInput: unknown): boolean {
+  const raw = asJson(rawInput);
+  return !!asString(raw.server) && !carriesCommand(raw);
+}
+
 /**
- * The MCP tool a call runs, named as under Claude (mcp__<server>__<tool>), or null. codex-acp gives it in its raw input
- * ({server, tool, arguments}, fixtures/acp-codex-key-files.jsonl) and titles it "<server>: <tool>"; a title already in
- * Claude's form is kept; else a title or name that starts with one of the session's servers ("<server>: <tool>",
+ * The MCP tool a call runs, named as under Claude (mcp__<server>__<tool>), or null; only ever a server Open Space gave the
+ * session (`servers`), never a call that carries a command. codex-acp gives it in its raw input ({server, tool,
+ * arguments}, of kind execute: fixtures/acp-codex-key-files.jsonl) and titles it "<server>: <tool>"; for any other call
+ * but a command (codex and agy title a command with its own text, so `open-space/set_pending` could pass for the tool),
+ * a title in Claude's form, or a title or name that starts with one of the servers ("<server>: <tool>",
  * "<server>.<tool>", "<server>__<tool>", "mcp_<server>_<tool>"), its dashes maybe turned into underscores.
  */
-export function mcpToolName(call: { title?: string | null; name?: string | null; rawInput?: unknown }, servers: readonly string[]): string | null {
+export function mcpToolName(call: { kind?: ToolKind | null; title?: string | null; name?: string | null; rawInput?: unknown }, servers: readonly string[]): string | null {
   const raw = asJson(call.rawInput);
-  if (asString(raw.server) && MCP_TOOL.test(asString(raw.tool))) return `mcp__${asString(raw.server)}__${asString(raw.tool)}`;
+  if (carriesCommand(raw)) return null;
+  if (asString(raw.server)) return servers.includes(asString(raw.server)) && MCP_TOOL.test(asString(raw.tool)) ? `mcp__${asString(raw.server)}__${asString(raw.tool)}` : null;
+  if (call.kind === 'execute') return null;
   const labels = [call.title, call.name].map((label) => (label ?? '').trim()).filter(Boolean);
-  const named = labels.find((label) => MCP_NAME.test(label));
-  if (named) return named;
   const byLength = [...servers].sort((a, b) => b.length - a.length);
+  const named = labels.find((label) => MCP_NAME.test(label) && byLength.some((server) => label.startsWith(`mcp__${server}__`) && MCP_TOOL.test(label.slice(`mcp__${server}__`.length))));
+  if (named) return named;
   for (const label of labels) {
     for (const server of byLength) {
       for (const spelled of new Set([server, server.replace(/-/g, '_')])) {
@@ -423,9 +438,15 @@ export class AcpAgent {
     this.options.onActivity({ t: 'act_done', id, ok, ...(output ? { output } : {}) });
   }
 
-  /** Claude's name for the call's tool: an MCP tool's, else by its kind, else what the agent calls it. */
+  /**
+   * Claude's name for the call's tool: an MCP tool's of a server the session was given, else by its kind, else what the
+   * agent calls it; an MCP tool of a server Open Space did not give (codex's own) by its title, never as a command.
+   */
   toolName(call: Pick<Call, 'kind' | 'title' | 'name' | 'rawInput'>): string {
-    return mcpToolName(call, this.servers) ?? ((call.kind && TOOLS[call.kind]) || call.name || call.title || 'Tool');
+    const named = mcpToolName(call, this.servers);
+    if (named) return named;
+    if (isMcpCall(call.rawInput)) return call.title || call.name || 'Tool';
+    return (call.kind && TOOLS[call.kind]) || call.name || call.title || 'Tool';
   }
 
   private detail(call: Call): string {

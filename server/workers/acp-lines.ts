@@ -4,7 +4,7 @@ import type { AvailableCommand, McpServer, PlanEntry, RequestPermissionRequest, 
 import type { SlashCommand } from '../../shared/protocol.ts';
 import { changeHunk } from '../diffs.ts';
 import { asArray, asJson, type Json } from '../json.ts';
-import { callPaths, mcpArguments, unwrapShell } from './acp.ts';
+import { callPaths, isMcpCall, mcpArguments, unwrapShell } from './acp.ts';
 
 /** A change of a file a call carries: its path, the text before (null for a new file) and after. */
 export interface FileChange { path: string; oldText: string | null; newText: string }
@@ -22,7 +22,7 @@ export function askedTool(tool: string, call: Pick<ToolCallUpdate, 'content'>): 
 
 /** A call's input as Claude's tool of that name takes it: an MCP tool's arguments, a command, a file and its change. */
 export function inputOf(call: ToolCallUpdate, tool = ''): Record<string, unknown> {
-  if (tool.startsWith('mcp__')) return mcpArguments(call.rawInput);
+  if (tool.startsWith('mcp__') || isMcpCall(call.rawInput)) return mcpArguments(call.rawInput);
   const raw = asJson(call.rawInput);
   const command = Array.isArray(raw.command) ? raw.command.join(' ') : typeof raw.command === 'string' ? raw.command : typeof raw.CommandLine === 'string' ? raw.CommandLine : '';
   if (call.kind === 'execute') return { command: unwrapShell(command || call.title || '') };
