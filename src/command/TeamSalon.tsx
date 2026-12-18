@@ -208,7 +208,7 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
           <span className="cp-badge" data-tone={stateTone} title={stateText}><span className="cp-badge__label">{stateText}</span></span>
           {progress && <span className="cp-salon__count" title={t.teams.pipes.progress(done, run.members.length)}>{done}/{run.members.length}</span>}
           {!phone && <span className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={run.id} /></span>}
-          <ChipLine compact={several || phone}>
+          <ChipLine compact={several || phone} phone={phone}>
             {[
               phone ? <span key="tags" className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={run.id} /></span> : null,
               lead.worktree ? <span key="branch" className="cp-branch-pill" title={lead.worktree.branch}><BranchIcon /><span className="cp-branch-pill__name">{lead.worktree.branch}</span></span> : null,

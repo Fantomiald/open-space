@@ -29,7 +29,7 @@ export function BackgroundTasks({ sessionId, tasks }: { sessionId: string; tasks
   return (
     <div className="cp-background" ref={box}>
       <button ref={button} type="button" className="cp-changes-chip" aria-expanded={open} aria-haspopup="true" aria-label={label} title={words.title} onClick={() => setOpen(!open)}>
-        <TerminalIcon /><span className="cp-background__label">{tasks.length}</span>
+        <TerminalIcon /><span className="cp-detail__chip-label">{words.listLabel}</span><span className="cp-background__label cp-detail__chip-count">{tasks.length}</span>
       </button>
       {open && (
         <ul ref={panel} className="cp-background__panel" popover="manual" aria-label={words.listLabel}>

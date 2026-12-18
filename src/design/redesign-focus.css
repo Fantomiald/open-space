@@ -969,3 +969,21 @@
 .cp-app[data-mode='focus']:not([data-device='phone']) .cp-settings .cp-settings__page > .cp-settings__intro { max-width: 46rem; margin: 0; padding: 1rem 1.5rem 0.25rem; font-size: 0.78125rem; line-height: 1.55; color: var(--color-text-muted); }
 .cp-app[data-mode='focus']:not([data-device='phone']) .cp-settings .cp-settings__page > .cp-prefs__content > .cp-logs { padding: 0.75rem 1.5rem 0; }
 .cp-app[data-mode='focus'][data-view] .cp-settings .cp-accounts__moved { background: color-mix(in srgb, var(--tone-error) 12%, transparent); }
+
+.cp-app[data-mode='focus']:not([data-device='phone']) .cp-main .cp-detail.cp-detail > .cp-detail__head { border-bottom: var(--border-width) solid rgb(255 255 255 / 0.06); }
+.cp-app[data-mode='focus']:not([data-device='phone']) .cp-main .cp-detail .cp-detail__title > .cp-detail__line.cp-detail__line { justify-content: flex-end; gap: 0.25rem; }
+.cp-app[data-mode='focus'][data-view] .cp-detail__head :is(.cp-detail__line, .cp-detail__chip-menu) :is(.cp-branch-pill, .cp-changes-chip, .cp-pr--pill, .cp-plan > summary) { box-sizing: border-box; min-height: 1.5rem; height: 1.5rem; gap: 0.3125rem; padding: 0 0.5rem; border: 0; border-radius: 6px; background: rgb(255 255 255 / 0.06); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07); color: var(--color-text-secondary); font-family: inherit; font-size: 0.75rem; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cp-app[data-mode='focus'][data-view] .cp-detail__head :is(.cp-detail__line, .cp-detail__chip-menu) :is(.cp-branch-pill, .cp-changes-chip, .cp-pr--pill, .cp-plan > summary) .cp-icon { width: 0.875rem; height: 0.875rem; color: var(--color-text-muted); }
+.cp-app[data-mode='focus'][data-view] .cp-detail__head :is(.cp-detail__line, .cp-detail__chip-menu) .cp-branch-pill__name { font: 500 0.71875rem / 1 var(--font-mono); }
+.cp-app[data-mode='focus'][data-view] .cp-detail__head :is(.cp-detail__line, .cp-detail__chip-menu) .cp-changes-chip .cp-line-counts { font: 500 0.71875rem / 1 var(--font-mono); }
+.cp-app[data-mode='focus'][data-view] .cp-detail__head .cp-detail__more-chips > .cp-detail__chip.cp-detail__chip { box-sizing: border-box; min-height: 0; height: 1.5rem; line-height: 1; padding: 0 0.4375rem; border: 0; border-radius: 6px; background: rgb(255 255 255 / 0.06); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07); color: var(--color-text-secondary); font-size: 0.75rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+.cp-app[data-mode='focus'][data-view] .cp-detail__head .cp-detail__chip-menu { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0; min-width: 13rem; padding: 0.25rem; }
+.cp-app[data-mode='focus'][data-view] .cp-detail__head .cp-detail__chip-menu :is(.cp-branch-pill, .cp-changes-chip, .cp-pr--pill, .cp-plan > summary) { width: 100%; height: 1.75rem; justify-content: flex-start; background: none; box-shadow: none; font-size: 0.78125rem; }
+.cp-app[data-mode='focus'][data-view] .cp-detail__head .cp-detail__chip-menu :is(.cp-branch-pill, .cp-changes-chip, .cp-pr--pill, .cp-plan > summary):hover { background: rgb(255 255 255 / 0.06); }
+.cp-app[data-mode='focus']:not([data-device='phone']) .cp-main .cp-detail .cp-detail__title:not(:has(> .cp-tabs))::after { content: none; }
+.cp-app[data-mode='focus']:not([data-device='phone']) .cp-main .cp-detail .cp-detail__title:not(:has(> .cp-tabs)) > .cp-detail__line.cp-detail__line { order: 1; }
+.cp-app .cp-detail__chip-label { display: none; }
+.cp-app[data-mode='focus'][data-view] .cp-detail__head .cp-detail__chip-menu .cp-detail__chip-label { display: inline-flex; align-items: center; gap: 0.3125rem; margin-right: auto; color: var(--color-text-secondary); }
+.cp-app[data-mode='focus'][data-view] .cp-detail__head .cp-detail__chip-menu :is(.cp-branch-pill, .cp-changes-chip, .cp-pr--pill) { padding: 0 0.5rem; }
+.cp-app[data-mode='focus'][data-view] .cp-detail__head .cp-detail__chip-menu :is(.cp-detail__chip-count, .cp-line-counts) { color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+.cp-app[data-mode='focus']:not([data-device='phone']) .cp-main .cp-detail .cp-detail__title > .cp-detail__tags.cp-detail__tags { flex: 1 1 0; }

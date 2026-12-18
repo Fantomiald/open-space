@@ -132,9 +132,10 @@ export function AgentsPanel({ sessionId, agents, onOpen }: { sessionId: string; 
   );
 }
 
-const CHIPS_SHOWN = 3;
+const CHIPS_SHOWN = 1;
+const CHIPS_SHOWN_ON_PHONE = 3;
 
-export function ChipLine({ compact, children }: { compact: boolean; children: ReactNode }) {
+export function ChipLine({ compact, phone = false, children }: { compact: boolean; phone?: boolean; children: ReactNode }) {
   const chips = Children.toArray(children);
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -143,9 +144,10 @@ export function ChipLine({ compact, children }: { compact: boolean; children: Re
   useDismiss(open, box, close);
   useMenuBelow(open, box, menu);
   if (!chips.length) return null;
-  const folds = compact && chips.length > CHIPS_SHOWN + 1;
-  const shown = folds ? chips.slice(0, CHIPS_SHOWN) : chips;
-  const rest = folds ? chips.slice(CHIPS_SHOWN) : [];
+  const kept = phone ? CHIPS_SHOWN_ON_PHONE : CHIPS_SHOWN;
+  const folds = compact && chips.length > kept + 1;
+  const shown = folds ? chips.slice(0, kept) : chips;
+  const rest = folds ? chips.slice(kept) : [];
   return (
     <div className="cp-detail__line" data-compact={compact || undefined}>
       {shown}
