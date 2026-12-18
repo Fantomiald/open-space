@@ -9,7 +9,7 @@ import { gitSummary } from '../state/pending.ts';
 import { isPutOff, usePendingLater } from '../state/pending-later.ts';
 import { isWorking } from '../state/queue.ts';
 import { useSessions } from '../state/sessions.ts';
-import { ChevronDownIcon, CloseIcon } from './Icons.tsx';
+import { BranchIcon, ChevronDownIcon, CloseIcon, TodoIcon } from './Icons.tsx';
 import { WindowCompactContext } from './useWindowDrag.ts';
 
 export function PendingStrip({ session }: { session: SessionInfo }) {
@@ -41,6 +41,7 @@ export function PendingStrip({ session }: { session: SessionInfo }) {
         <ul className="cp-pending__list">
           {items.map((item) => (
             <li key={item.id} className="cp-pending__item">
+              <TodoIcon />
               <span className="cp-pending__text" title={item.text}>{item.text}</span>
               <Tooltip text={words.dismiss}>
                 <button type="button" className="cp-icon-button cp-pending__dismiss" aria-label={words.dismiss} onClick={() => send({ t: 'dismissPending', sessionId: session.id, id: item.id })}><CloseIcon /></button>
@@ -48,7 +49,7 @@ export function PendingStrip({ session }: { session: SessionInfo }) {
             </li>
           ))}
           {/* no cross: it goes by itself once committed or pushed */}
-          {git && <li className="cp-pending__item"><span className="cp-pending__text">{git}</span></li>}
+          {git && <li className="cp-pending__item" data-kind="git"><BranchIcon /><span className="cp-pending__text">{git}</span></li>}
         </ul>
       )}
     </section>

@@ -3,7 +3,7 @@ import type { Dictionary } from '../index.ts';
 export const common: Dictionary['common'] = {
   duration: {
     seconds: (seconds) => `${seconds}s`,
-    minutes: (minutes) => `${minutes} min`,
+    minutes: (minutes) => `${minutes}m`,
     hours: (hours, minutes) => `${hours}h${minutes}`,
     days: (days) => `${days}d`,
   },

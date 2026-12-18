@@ -11,7 +11,7 @@ import { MOD_HEAD } from '../state/mods.ts';
 import { useCan, useCanSet, useIsLimited } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { boxVariables } from './boxes.ts';
-import { CloseIcon, DashboardIcon, GripIcon, MOD_ICONS, PencilIcon, PlusIcon, PopOutIcon, ReadyIcon, RefreshIcon, RemoveIcon, SendIcon, SettingsIcon, SparklesIcon } from './Icons.tsx';
+import { CloseIcon, DashboardIcon, FoldListIcon, GripIcon, MOD_ICONS, PencilIcon, PlusIcon, PopOutIcon, ReadyIcon, RefreshIcon, RemoveIcon, SendIcon, SettingsIcon, SparklesIcon, UnfoldListIcon } from './Icons.tsx';
 import { ActionMenu, type MenuItem } from './ModWindows.tsx';
 import { Modal } from './Modal.tsx';
 import { ModSettingsView } from './ModsPanel.tsx';
@@ -54,6 +54,8 @@ export function Dashboards() {
   const [removing, setRemoving] = useState(false);
   const [describing, setDescribing] = useState(false);
   const [focused, setFocused] = useState<string | null>(null);
+  const [sideHidden, setSideHidden] = useState(() => readPreference<boolean>('dashboardsSideHidden', false));
+  const toggleSide = () => { writePreference('dashboardsSideHidden', !sideHidden); setSideHidden(!sideHidden); };
   const phone = useMedia(PHONE);
   const mods = useSessions((s) => s.mods);
   const unread = unreadMods(mods);
@@ -104,7 +106,7 @@ export function Dashboards() {
   const place = (mod: ModInfo) => (here: boolean) => change(here ? addTile(placed, mod.id, ...cellsFor(mod)) : removeTile(placed, mod.id));
 
   return (
-    <section className="cp-dashboards" aria-label={words.label} data-drawer={!!settingsOf || undefined}>
+    <section className="cp-dashboards" aria-label={words.label} data-drawer={!!settingsOf || undefined} data-side-hidden={sideHidden || undefined}>
       <aside className="cp-dashboards__side" aria-label={words.label}>
         <NewMod open={describing} onOpen={setDescribing} />
         <div className="cp-dashboards__group">
@@ -164,7 +166,16 @@ export function Dashboards() {
 
         {focusedMod ? <ModPane key={focusedMod.id} mod={focusedMod} onPlace={edits ? place(focusedMod) : undefined} onClose={() => setFocused(null)} /> : <>
         <header className="cp-dashboards__head">
-          {renaming && shown ? <NameField name={shown.name} onDone={rename} /> : (
+          <button type="button" className="cp-icon-button cp-dashboards__side-toggle" aria-label={sideHidden ? words.showSide : words.hideSide} title={sideHidden ? words.showSide : words.hideSide} onClick={toggleSide}>{sideHidden ? <UnfoldListIcon /> : <FoldListIcon />}</button>
+          {renaming && shown ? <NameField name={shown.name} onDone={rename} /> : sideHidden && dashboards.length > 1 ? (
+            <div className="cp-segmented cp-dashboards__tabs" role="tablist" aria-label={words.label}>
+              {dashboards.map((each) => (
+                <button key={each.id} type="button" role="tab" aria-selected={each.id === shown?.id} data-news={hasNews(each, unread) || undefined} onClick={() => choose(each.id)} onDoubleClick={() => { if (!edits) return; choose(each.id); setRenaming(true); }}>
+                  {each.name || words.firstName}
+                </button>
+              ))}
+            </div>
+          ) : (
             <h1 className="cp-dashboards__title" onDoubleClick={() => { if (edits && shown) setRenaming(true); }}>{shown ? title : words.heading}</h1>
           )}
           {shown && <span className="cp-dashboards__count" data-chip>{words.modCount(placed.length)}</span>}

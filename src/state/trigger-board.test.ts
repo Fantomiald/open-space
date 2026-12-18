@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { DEFAULT_TRIGGER, type Trigger, type TriggerRun } from '../../shared/triggers.ts';
-import { boardStats, DAY, dayMarks, dayTicks, lastFive, matchesFilter, sortTriggers } from './trigger-board.ts';
+import { boardStats, DAY, dayMarks, dayTicks, lastFive, matchesFilter, sortTriggers, weekBars } from './trigger-board.ts';
 
 const now = new Date(2026, 11, 18, 1, 0).getTime();
 const trigger = (id: string, input: Partial<Trigger> = {}): Trigger => ({ ...DEFAULT_TRIGGER, name: id, cwd: '/work', prompt: 'go', cron: '0 8 * * *', enabled: true, id, token: 't', createdAt: 0, ...input });
@@ -22,6 +22,10 @@ describe('the Automates board', () => {
     assert.equal(stats.trend, -17);
     assert.equal(stats.check, 1);
     assert.deepEqual(stats.next, { at: new Date(2026, 11, 18, 3, 0).getTime(), count: 1 });
+  });
+
+  it('counts the runs of each of the last seven days, today last', () => {
+    assert.deepEqual(weekBars(runs, now), [0, 0, 0, 0, 1, 2, 0]);
   });
 
   it('filters, sorts by next start, and shows the last five runs oldest first', () => {

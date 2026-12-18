@@ -79,6 +79,8 @@ export const mods = {
   /** the dashboards: mods laid out on a grid (Dashboards.tsx) */
   dashboards: {
     label: 'Dashboards',
+    hideSide: 'Masquer la liste',
+    showSide: 'Afficher la liste',
     firstName: 'Mon dashboard',
     tabNews: (name: string) => `${name} : du nouveau dans un mod`,
     newName: (count: number) => `Dashboard ${count}`,

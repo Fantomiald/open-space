@@ -3,7 +3,7 @@ import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useSessions } from '../state/sessions.ts';
 import { releaseToShow, type Release } from '../state/whats-new.ts';
-import { AlertIcon, CheckIcon, CloseIcon, ExternalLinkIcon, MergeIcon, SparklesIcon, TimerIcon, WorkflowIcon } from './Icons.tsx';
+import { AutomatonIcon, CloseIcon, ColumnsIcon, DashboardIcon, ExternalLinkIcon, MicIcon, PaletteIcon, PhoneIcon, SparklesIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
 import { type Art, ShowcaseArt } from './ShowcaseArt.tsx';
@@ -18,14 +18,15 @@ interface Item { id: string; icon: ComponentType; action?: Action }
 
 /** Each release's drawing and its points, in the order told; their words are in i18n (`showcase.whatsNew.releases`). */
 const LOOKS: Record<Release, { art: Art; items: readonly Item[] }> = {
-  '1.53': {
-    art: 'waits',
+  '1.54': {
+    art: 'cards',
     items: [
-      { id: 'wait', icon: MergeIcon, action: 'pipelines' },
-      { id: 'ko', icon: AlertIcon },
-      { id: 'finish', icon: CheckIcon },
-      { id: 'limit', icon: TimerIcon },
-      { id: 'layout', icon: WorkflowIcon },
+      { id: 'cards', icon: ColumnsIcon },
+      { id: 'dictation', icon: MicIcon },
+      { id: 'automata', icon: AutomatonIcon, action: 'automata' },
+      { id: 'dashboards', icon: DashboardIcon, action: 'dashboards' },
+      { id: 'phone', icon: PhoneIcon, action: 'devices' },
+      { id: 'theme', icon: PaletteIcon, action: 'look' },
     ],
   },
 };

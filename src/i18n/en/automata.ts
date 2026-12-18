@@ -24,7 +24,7 @@ export const automata: Dictionary['automata'] = {
       next: 'Next start', nextCount: (count: number) => `${count} automaton${count > 1 ? 's' : ''}`, noNext: 'none planned',
     },
     day: {
-      title: 'Yesterday and today', now: 'now', midnight: 'midnight', hour: (hour: number) => `${hour}:00`,
+      title: '24 h before, 24 h after', now: 'now', hour: (hour: number) => `${hour}:00`,
       legend: { ok: 'succeeded', capped: 'hit its cap', bad: 'failed', live: 'running', planned: 'planned' },
     },
     filters: { all: 'All', cron: 'On schedule', webhook: 'On click', paused: 'Paused', check: 'To check' },
@@ -38,6 +38,7 @@ export const automata: Dictionary['automata'] = {
     days: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
     noMatch: 'No automaton here.',
     allPaused: 'All automatons are paused: none starts, not on schedule, not by webhook, not by hand.',
+    allPausedShort: 'All paused',
     resumeAll: 'Resume all',
     pauseAll: 'Pause all automatons',
     account: 'Automatons’ account',
@@ -49,7 +50,7 @@ export const automata: Dictionary['automata'] = {
       pipeline: 'Pipeline', folder: 'Folder', cap: 'Cap', noCap: 'none', notify: 'Notify', notifyNone: 'nobody',
       notifyIssue: 'when stuck', notifyDone: 'and when done', tools: 'Allowed tools', toolsCount: (count: number) => (count ? `${count} rule${count > 1 ? 's' : ''}` : 'none extra'),
       role: 'Role', effort: 'Effort', mode: 'Permissions', copyHook: 'Copy the webhook address', hookCopied: 'Address copied',
-      run: (outcome: string, source: string) => `${outcome}, ${source}`,
+      okCount: (ok: number, total: number) => `${ok} of ${total}`,
     },
   },
 

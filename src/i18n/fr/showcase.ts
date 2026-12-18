@@ -91,14 +91,15 @@ export const showcase = {
     reopen: 'Voir les nouveautés',
     tour: 'Revoir la visite',
     releases: {
-      '1.53': {
-        title: 'Des pipelines qui attendent le bon moment',
+      '1.54': {
+        title: 'Open Space, redessiné',
         items: {
-          wait: { title: 'Attendre autre chose que ton go', text: 'Sur un lien du canvas: une PR ouverte, verte, approuvée ou mergée (la première ou toutes), un délai en minutes, ou le signal du chef. L’agent suivant démarre seul.' },
-          ko: { title: 'Une sortie KO', text: 'Relie la sortie KO d’un agent à celui qui doit reprendre: une relecture KO renvoie Dev au travail, sans passer par le chef.' },
-          finish: { title: 'Fini quand il rend son verdict', text: 'Un agent qui attend un merge ou une CI reste en cours: la suite ne part plus à la fin de son premier tour.' },
-          limit: { title: 'Un délai max par agent', text: 'Au-delà, tu es prévenu ou le pipeline s’arrête, au choix.' },
-          layout: { title: 'Un canvas mieux rangé', text: 'Les agents qui démarrent au lancement se placent près de celui qu’ils nourrissent, et les liens ne passent plus sous les nœuds.' },
+          cards: { title: 'Des cartes qui flottent', text: 'Chaque partie de l’écran est une carte sombre posée sur un sol presque noir, et les boutons, menus, champs et badges ont la même forme partout, mods compris.' },
+          dictation: { title: 'Dicter un message', text: 'Le micro du champ: un clic pour dicter, un autre pour transcrire, ou maintiens-le pour parler. Le texte s’ajoute au champ, il ne part jamais seul.' },
+          automata: { title: 'Des automates plus clairs', text: 'Les chiffres de la semaine et une frise de 24 h avant à 24 h après dans une seule carte, les filtres en tête de la liste, et un détail plus net.' },
+          dashboards: { title: 'Plus de place pour les mods', text: 'Masque la liste des dashboards: les mods prennent toute la largeur et les dashboards passent en onglets.' },
+          phone: { title: 'Le même design sur téléphone', text: 'Le téléphone et la fenêtre étroite reprennent les cartes de l’ordinateur, en une colonne.' },
+          theme: { title: 'Toutes les couleurs d’un thème', text: 'En plus des 6 couleurs de base, règle les surfaces, le texte et les couleurs d’état d’un style.' },
         },
       },
     },

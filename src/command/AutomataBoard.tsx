@@ -6,7 +6,7 @@ import { useMedia } from '../lib/media.ts';
 import { useNow } from '../lib/useNow.ts';
 import { isWorking } from '../state/queue.ts';
 import { useSessions } from '../state/sessions.ts';
-import { boardStats, dayMarks, dayTicks, FILTERS, lastFive, lastTones, matchesFilter, sortTriggers, toneOf, type BoardFilter, type BoardSort, type RunTone } from '../state/trigger-board.ts';
+import { boardStats, dayMarks, dayTicks, FILTERS, lastFive, lastTones, matchesFilter, sortTriggers, toneOf, weekBars, type BoardFilter, type BoardSort, type RunTone } from '../state/trigger-board.ts';
 import { nextStart, runsOf as allRunsOf, runStatus, type RunStatus } from '../state/triggers.ts';
 import { accountName } from './Accounts.tsx';
 import { dayLabel, folderName, RunsPage, scheduleLabel, TriggerIcon, TriggerPage } from './AutomataDialog.tsx';
@@ -70,6 +70,7 @@ export function AutomataPage() {
   const [panel, setPanel] = useState<Panel>(() => (picked && readsRuns ? { kind: 'external' } : fresh && manages ? { kind: 'new' } : null));
 
   const tones = useMemo(() => lastTones(state.runs, sessions), [state.runs, sessions]);
+  const bars = useMemo(() => weekBars(state.runs, now), [state.runs, now]);
   const stats = useMemo(() => boardStats(state.triggers, state.runs, sessions, now), [state.triggers, state.runs, sessions, now]);
   const sorted = useMemo(() => sortTriggers(state.triggers, sort, now), [state.triggers, sort, now]);
   const rows = sorted.filter((trigger) => matchesFilter(filter, trigger, tones.get(trigger.id)));
@@ -106,30 +107,31 @@ export function AutomataPage() {
       <div className="cp-autos__main">
         <header className="cp-autos__head">
           <h2>{words.title}</h2>
-          <p>{board.intro}</p>
-          <span className="cp-autos__grow" />
+          {paused ? <PausedPill /> : <><p>{board.intro}</p><span className="cp-autos__grow" /></>}
           {!narrow && <button type="button" className="cp-button" aria-pressed={shown?.kind === 'runs'} onClick={() => setPanel({ kind: 'runs' })}><LogsIcon /><span>{board.allRuns}</span></button>}
           {manages && <button type="button" className="cp-button" onClick={() => setPanel({ kind: 'new' })}><PlusIcon /><span>{board.add}</span></button>}
           <PageMenu external={external && readsRuns} onExternal={() => setPanel({ kind: 'external' })} onRuns={narrow ? () => setPanel({ kind: 'runs' }) : undefined} />
         </header>
-        {paused && <PausedBanner />}
+        <div className="cp-autos__overview">
         <div className="cp-autos__stats">
-          <Stat icon={<ActivityIcon />} label={board.stats.runs} value={String(stats.runs)} note={board.stats.capped(stats.capped)} />
+          <Stat icon={<ActivityIcon />} label={board.stats.runs} value={String(stats.runs)} note={board.stats.capped(stats.capped)} bars={bars} />
           <Stat icon={<ReadyIcon />} tone="ok" label={board.stats.success} value={stats.success === null ? '-' : `${stats.success} %`} note={stats.success === null ? board.stats.noEnded : stats.trend === null ? '' : board.stats.trend(stats.trend)} />
           <Stat icon={<AlertIcon />} tone={stats.check ? 'capped' : undefined} label={board.stats.check} value={String(stats.check)} note={stats.check ? board.stats.checkSome : board.stats.checkNone} onClick={stats.check ? () => setFilter('check') : undefined} />
           <Stat icon={<TimerIcon />} label={board.stats.next} value={stats.next && !paused ? formatClock(stats.next.at) : '-'} note={stats.next && !paused ? board.stats.nextCount(stats.next.count) : board.stats.noNext} />
         </div>
         <DayTrack now={now} onPick={pick} />
+        </div>
+        <div className="cp-autos__list">
         <div className="cp-autos__filters">
           <div className="cp-autos__tabs" role="tablist" aria-label={board.filtersLabel}>
             {FILTERS.map((each) => (counts[each] || each === 'all' || each === filter) && (
               <button key={each} type="button" role="tab" aria-selected={filter === each} data-filter={each} onClick={() => setFilter(each)}>
-                {each === 'cron' && <WeekIcon />}{each === 'webhook' && <CursorIcon />}{board.filters[each]}<small>{counts[each]}</small>
+                {each === 'cron' && <WeekIcon />}{each === 'webhook' && <CursorIcon />}{board.filters[each]}<small data-warn={(each === 'check' && counts[each] > 0) || undefined}>{counts[each]}</small>
               </button>
             ))}
           </div>
           <span className="cp-autos__grow" />
-          <button type="button" className="cp-button" title={board.sortHint} onClick={() => setSort(sort === 'next' ? 'name' : 'next')}><ArrowsIcon />{board.sort[sort]}</button>
+          <button type="button" className="cp-button" data-variant="quiet" title={board.sortHint} onClick={() => setSort(sort === 'next' ? 'name' : 'next')}><ArrowsIcon />{board.sort[sort]}</button>
         </div>
         <div className="cp-autos__table" role="table" aria-label={words.title}>
           <div className="cp-autos__row" role="row" data-head>
@@ -155,6 +157,7 @@ export function AutomataPage() {
             </div>
           ))}
         </div>
+        </div>
       </div>
       {side && <aside className="cp-automata-page__side cp-autos__side">{narrow && shown?.kind !== 'detail' && <button type="button" className="cp-autos__back" onClick={back}><BackIcon />{board.detail.back}</button>}{side}</aside>}
     </section>
@@ -166,19 +169,35 @@ function TeamName({ id }: { id: string }) {
   return <>{name ?? t.automata.triggers.errors.team}</>;
 }
 
-function Stat({ icon, label, value, note, tone, onClick }: { icon: ReactNode; label: string; value: string; note: string; tone?: RunTone; onClick?: () => void }) {
-  const body = <><span className="cp-autos__stat-label" data-tone={tone}>{icon}{label}</span><span className="cp-autos__stat-value">{value}<small>{note}</small></span></>;
+function Stat({ icon, label, value, note, tone, bars, onClick }: { icon: ReactNode; label: string; value: string; note: string; tone?: RunTone; bars?: number[]; onClick?: () => void }) {
+  const most = bars ? Math.max(1, ...bars) : 1;
+  const body = (
+    <>
+      <span className="cp-autos__stat-label" data-tone={tone}>{icon}{label}</span>
+      <span className="cp-autos__stat-value">
+        {value}<small>{note}</small>
+        {bars && (
+          <span className="cp-autos__bars" aria-hidden="true">
+            {bars.map((count, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: seven fixed days
+              <i key={index} data-today={index === bars.length - 1 || undefined} style={{ '--size': count / most } as CSSProperties} />
+            ))}
+          </span>
+        )}
+      </span>
+    </>
+  );
   return onClick ? <button type="button" className="cp-autos__stat" onClick={onClick}>{body}</button> : <div className="cp-autos__stat">{body}</div>;
 }
 
-function PausedBanner() {
+function PausedPill() {
   const words = t.automata.board;
   const sets = useCanSet('automataPaused');
   return (
-    <div className="cp-autos__paused" role="status">
-      <PauseIcon /><span>{words.allPaused}</span>
+    <>
+      <span className="cp-autos__paused" role="status" title={words.allPaused}><PauseIcon />{words.allPausedShort}</span>
       {sets && <button type="button" className="cp-button" onClick={() => useSessions.getState().setPreferences({ automataPaused: false })}><PowerIcon />{words.resumeAll}</button>}
-    </div>
+    </>
   );
 }
 
@@ -224,11 +243,11 @@ function Squares({ statuses }: { statuses: (RunStatus | null)[] }) {
 function NextLabel({ trigger, now, paused }: { trigger: Trigger; now: number; paused: boolean }) {
   const words = t.automata.board;
   if (paused) return <>-</>;
-  if (!trigger.enabled) return <>{words.filters.paused}</>;
-  if (trigger.kind === 'webhook') return <>{words.onCall}</>;
+  if (!trigger.enabled) return <span className="cp-autos__chip">{words.filters.paused}</span>;
+  if (trigger.kind === 'webhook') return <span className="cp-autos__chip">{words.onCall}</span>;
   const next = nextStart(trigger, now);
   if (!next) return null;
-  return <><b>{formatClock(next)}</b> · {next - now < 86_400_000 ? words.in(formatDuration(next - now)) : dayLabel(next, now).replace(` ${formatClock(next)}`, '')}</>;
+  return <><b>{formatClock(next)}</b> {next - now < 86_400_000 ? words.in(formatDuration(next - now)) : dayLabel(next, now).replace(` ${formatClock(next)}`, '')}</>;
 }
 
 function DayTrack({ now, onPick }: { now: number; onPick: (id: string) => void }) {
@@ -243,11 +262,12 @@ function DayTrack({ now, onPick }: { now: number; onPick: (id: string) => void }
   return (
     <div className="cp-autos__day">
       <div className="cp-autos__day-head">
-        <WeekIcon /><span>{words.title}</span><span className="cp-autos__grow" />
+        <span>{words.title}</span><span className="cp-autos__grow" />
         <span className="cp-autos__legend">{legend.map((tone) => <span key={tone}><i data-tone={tone} />{words.legend[tone]}</span>)}</span>
       </div>
       <div className="cp-autos__track">
-        <span className="cp-autos__now" title={formatClock(now)}><span>{words.now}</span></span>
+        <span className="cp-autos__past" />
+        <span className="cp-autos__now" title={words.now} />
         {marks.map((mark) => {
           const label = `${names.get(mark.triggerId) ?? ''} · ${mark.status ? t.automata.triggers.outcome[mark.status] : words.legend.planned} · ${dayLabel(mark.at, now)}`;
           return (
@@ -259,7 +279,10 @@ function DayTrack({ now, onPick }: { now: number; onPick: (id: string) => void }
         })}
       </div>
       <div className="cp-autos__hours">
-        {ticks.map((tick) => <span key={tick.at} style={{ '--at': tick.left } as CSSProperties}>{tick.hour === 0 ? words.midnight : words.hour(tick.hour)}</span>)}
+        {ticks.filter((tick) => Math.abs(tick.left - 0.5) > 0.05).map((tick) => (
+          <span key={tick.at} data-day={tick.hour === 0 || undefined} style={{ '--at': tick.left } as CSSProperties}>{tick.hour === 0 ? t.automata.board.days[new Date(tick.at).getDay()] : words.hour(tick.hour)}</span>
+        ))}
+        <span data-now style={{ '--at': 0.5 } as CSSProperties}>{formatClock(now)}</span>
       </div>
     </div>
   );
@@ -267,7 +290,7 @@ function DayTrack({ now, onPick }: { now: number; onPick: (id: string) => void }
 
 function runLine(run: TriggerRun, status: RunStatus) {
   const words = t.automata.triggers;
-  return t.automata.board.detail.run(capitalized(words.outcome[status]), words.source[run.source]);
+  return <>{capitalized(words.outcome[status])} <span className="cp-autos__run-source">{words.source[run.source]}</span></>;
 }
 
 function TriggerDetail({ trigger, narrow, onBack, onEdit }: { trigger: Trigger; narrow: boolean; onBack: () => void; onEdit: () => void }) {
@@ -282,7 +305,9 @@ function TriggerDetail({ trigger, narrow, onBack, onEdit }: { trigger: Trigger; 
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [copied, setCopied] = useState(false);
   const { open, setOpen, box, button, menu } = useMenu();
-  const words = t.automata.triggers, detail = t.automata.board.detail, fields = words.fields;
+  const words = t.automata.triggers, board = t.automata.board, detail = board.detail, fields = words.fields;
+  const five = lastFive(state.runs, trigger.id, sessions);
+  const next = trigger.enabled && !preferences.automataPaused ? nextStart(trigger, now) : null;
   const runs = allRunsOf(state.runs, trigger.id, all ? Number.MAX_SAFE_INTEGER : 5);
   const total = state.runs.filter((run) => run.triggerId === trigger.id).length;
   const working = allRunsOf(state.runs, trigger.id).flatMap((run) => {
@@ -304,12 +329,13 @@ function TriggerDetail({ trigger, narrow, onBack, onEdit }: { trigger: Trigger; 
 
   return (
     <div className="cp-autos__detail">
-      <header className="cp-autos__detail-head">
+      <header className="cp-autos__detail-top">
+      <div className="cp-autos__detail-head">
         {narrow && <button type="button" className="cp-icon-button" aria-label={detail.back} title={detail.back} onClick={onBack}><BackIcon /></button>}
         <span className="cp-autos__icon" data-size="large"><TriggerIcon trigger={trigger} /></span>
         <div className="cp-autos__detail-title"><h3>{trigger.name}</h3><p>{when}</p></div>
         {manages && <Switch checked={trigger.enabled} label={trigger.enabled ? words.pause : words.resume} onChange={() => saveTrigger(trigger.id, { ...inputOf(trigger), enabled: !trigger.enabled })} />}
-      </header>
+      </div>
       <div className="cp-autos__actions">
         {starts && <button type="button" className="cp-button" data-variant="primary" title={words.runNowHint} disabled={!!busy} onClick={() => runTrigger(trigger.id)}><PlayIcon />{words.runNow}</button>}
         {manages && <button type="button" className="cp-button" onClick={onEdit}><PencilIcon />{detail.edit}</button>}
@@ -328,6 +354,7 @@ function TriggerDetail({ trigger, narrow, onBack, onEdit }: { trigger: Trigger; 
           )}
         </div>
       </div>
+      </header>
       {busy && (
         <p className="cp-autos__busy" data-state={busy.state === 'perm' ? 'perm' : 'busy'}>
           <span className="cp-automata__dot" aria-hidden="true" />
@@ -335,13 +362,23 @@ function TriggerDetail({ trigger, narrow, onBack, onEdit }: { trigger: Trigger; 
         </p>
       )}
       <div className="cp-autos__detail-body">
+        <div className="cp-autos__tiles">
+          <div className="cp-autos__tile">
+            <span>{board.stats.next}</span>
+            <b>{next ? <>{formatClock(next)} <small>{dayLabel(next, now).replace(` ${formatClock(next)}`, '')}</small></> : <small>{when}</small>}</b>
+          </div>
+          <div className="cp-autos__tile">
+            <span>{board.columns.last}</span>
+            <b><Squares statuses={five} />{five.some(Boolean) && <small>{detail.okCount(five.filter((status) => status && toneOf(status) === 'ok').length, five.filter(Boolean).length)}</small>}</b>
+          </div>
+        </div>
         <h4 className="cp-autos__section">{detail.what}</h4>
         {trigger.team && <p className="cp-autos__pipeline">{detail.pipeline}: <b>{team?.name ?? words.errors.team}</b></p>}
         <pre className="cp-autos__prompt">{trigger.prompt}</pre>
         <h4 className="cp-autos__section">{detail.settings}</h4>
         <dl className="cp-autos__facts">
           <div><dt>{fields.model}</dt><dd><ModelBadge model={familyOf(trigger.model)} /></dd></div>
-          {trigger.effort && <div><dt>{detail.effort}</dt><dd>{capitalized(t.composer.tune.efforts[trigger.effort])}</dd></div>}
+          {trigger.effort && <div><dt>{detail.effort}</dt><dd>{trigger.effort}</dd></div>}
           {accounts.length > 1 && <div><dt>{t.common.accounts.session}</dt><dd>{account ? accountName(account) : fields.accountDefault}</dd></div>}
           {!trigger.team && <div><dt>{detail.folder}</dt><dd className="cp-autos__mono">{homeRelative(trigger.cwd)}</dd></div>}
           {trigger.role && <div><dt>{detail.role}</dt><dd>{trigger.role}</dd></div>}
