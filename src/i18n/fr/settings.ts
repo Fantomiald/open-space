@@ -20,6 +20,7 @@ export const settings = {
       claudeFound: (version = '') => `Claude Code ${version} est bien là.`,
       // around the install command and <code>claude</code>
       claudeMissing: ['Claude Code est introuvable. Installe-le (', '), lance ', ' une fois dans un terminal pour te connecter, puis relance Open Space.'],
+      claudeMissingAgents: ['Claude Code est introuvable, mais ', ' est prêt : tes sessions tournent dessus. Pour ajouter Claude Code, installe-le (', '), lance ', ' une fois dans un terminal pour te connecter, puis relance Open Space.'],
       fewSteps: 'Trois réglages rapides, puis un petit tour de ce que tu peux faire. Tout reste modifiable ensuite.',
     },
     you: {
@@ -196,7 +197,7 @@ export const settings = {
       sessions: 'Comment démarrent les nouvelles sessions. Chacune peut ensuite changer dans son réglage.',
       claude: 'Les réglages du /config de Claude Code, pour les sessions d’Open Space seulement. Ton Claude Code du terminal garde les siens.',
       accounts: 'Tes abonnements Claude et tes clés API, utilisables en même temps. Chaque session choisit le sien dans son réglage. Plugins, MCP, hooks, mémoire et conversations sont les mêmes pour tous.',
-      external: 'Codex et Gemini, que tes sessions appellent pour une tâche ou une relecture: demande-le simplement, par exemple « fais relire par Codex ». Ils tournent sur leur propre abonnement.',
+      external: 'Codex, Gemini, Kimi, OpenCode et l’agent de ton choix: tes sessions les appellent pour une tâche ou une relecture (demande-le simplement, par exemple « fais relire par Codex »), ou tournent dessus. Ils utilisent leur propre abonnement ou leurs propres modèles.',
       folders: 'Les sessions ne peuvent travailler que dans ces dossiers et leurs sous-dossiers. Plus le dossier des notes du tableau.',
       office: 'Les fenêtres, la salle en pixel art et ses habitants.',
       connections: 'Ce qui lance des sessions tout seul, tes bots de messagerie et les programmes qui pilotent Open Space.',
@@ -208,7 +209,7 @@ export const settings = {
       about: 'La version d’Open Space et de Claude Code.',
     },
     groups: {
-      appearance: 'Affichage', alerts: 'Alertes', text: 'Fils', reasoning: 'Réflexion et réponses', autonomy: 'Autonomie', workflows: 'Workflows', together: 'Entre sessions', defaults: 'Par défaut', agents: 'Agents', branches: 'Branches', browser: 'Navigateur', places: 'Dossiers de travail', system: 'Système', life: 'Ambiance', crew: 'Équipe', automata: 'Automates', phone: 'Téléphone', files: 'Fichiers', cache: 'Cache', workers: 'En ligne de commande', limit: 'Quand Claude atteint sa limite',
+      appearance: 'Affichage', alerts: 'Alertes', text: 'Fils', reasoning: 'Réflexion et réponses', autonomy: 'Autonomie', workflows: 'Workflows', together: 'Entre sessions', defaults: 'Par défaut', agents: 'Agents', branches: 'Branches', browser: 'Navigateur', places: 'Dossiers de travail', system: 'Système', life: 'Ambiance', crew: 'Équipe', automata: 'Automates', phone: 'Téléphone', files: 'Fichiers', cache: 'Cache', workers: 'En ligne de commande', custom: 'Agent perso', startOn: 'Nouvelles sessions', limit: 'Quand Claude atteint sa limite',
     },
     inherit: (value: string) => `Comme Claude Code (${value})`,
     inheritAction: 'Comme Claude Code',
@@ -303,6 +304,13 @@ export const settings = {
       geminiModel: { title: 'Modèle de Gemini', hint: 'Quand la session n’en choisit pas.', placeholder: 'Celui de Gemini' },
       kimiWorker: { title: 'Kimi', hint: 'Prêt: tes sessions peuvent lui confier une tâche ou une relecture, sur ton compte Kimi.', missing: 'Pas installé: installe Kimi Code (le CLI kimi), lance kimi puis /login.', signedOut: 'Pas connecté: lance kimi dans un terminal, puis /login.' },
       kimiModel: { title: 'Modèle de Kimi', hint: 'Quand la session n’en choisit pas.', placeholder: 'Celui de Kimi' },
+      opencodeWorker: { title: 'OpenCode', hint: 'Prêt: des sessions peuvent tourner dessus et lui confier une tâche ou une relecture, sur les modèles réglés par opencode auth login (certains sont gratuits). En manuel et en accepter les modifs, Open Space le fait demander avant de modifier ou de lancer une commande, en ajoutant des règles de permission à sa config; en auto, sa propre config décide.', missing: 'Pas installé: installe OpenCode (le CLI opencode), puis lance opencode auth login dans un terminal.', signedOut: 'Pas connecté: lance opencode auth login dans un terminal.' },
+      opencodeModel: { title: 'Modèle d’OpenCode', hint: 'Écrit fournisseur/modèle (anthropic/claude-sonnet-4-5, ollama/qwen3-coder). Quand la session n’en choisit pas.', placeholder: 'Celui d’OpenCode' },
+      customWorker: { title: 'Agent perso', hint: 'Prêt: tout agent qui parle ACP peut faire tourner des sessions et prendre une tâche ou une relecture. Open Space lui demande le mode qu’il propose parmi les noms usuels (plan, default, accept-edits, auto); s’il n’en propose aucun, le plan arrête le tour et les autres tournent sous la sécurité propre à la commande.', missing: 'Pas réglé: écris sa commande ci-dessous (Copilot CLI, Goose, Qwen Code, Cursor, Kiro, Cline, Mistral Vibe, Gemini CLI...).', notFound: 'Son programme est introuvable: vérifie la commande ci-dessous, et que le programme est installé et dans ton PATH.', signedOut: 'Pas connecté: connecte-toi comme le dit la commande de l’agent.', invalid: { empty: 'Pas réglé: écris sa commande ci-dessous.', operator: 'Refusée: pas de pipe, de redirection, de ; ni de & dans la commande, elle est lancée telle quelle.', unclosed: 'Refusée: un guillemet n’est pas fermé.', noProgram: 'Refusée: la commande a des variables mais pas de programme.' } },
+      customModel: { title: 'Modèle de l’agent perso', hint: 'Quand la session n’en choisit pas, si l’agent laisse Open Space le choisir.', placeholder: 'Celui de l’agent' },
+      customName: { title: 'Nom de l’agent perso', hint: 'Affiché partout où un agent est nommé.', placeholder: 'Goose' },
+      customCommand: { title: 'Commande de l’agent perso', hint: 'Une ligne: le programme et ses arguments, après d’éventuelles variables NOM=valeur. Les guillemets groupent les mots, rien n’est développé et ni pipe ni redirection ne sont permis. La clé API de l’agent (OPENAI_API_KEY...) n’est pas transmise: mets son nom dans OFFICE_ENV_PASSTHROUGH avant de lancer Open Space, ou écris NOM=valeur devant. Vaut pour les sessions lancées ensuite. Pour piloter un modèle local, prends un agent qui le fait lui-même (OpenCode avec sa propre config, MODEL_PROVIDER=ollama npx @agentclientprotocol/codex-acp).', placeholder: 'goose acp' },
+      defaultProvider: { title: 'Agent des nouvelles sessions', hint: 'Celui du lanceur et de Maj+N. Claude quand cet agent n’est pas prêt ou que le dossier n’est pas de confiance. Les runs et les pipelines nomment le leur.' },
       providerFallback: { title: 'Continuer automatiquement', hint: 'Quand Claude atteint sa limite, les sessions arrêtées passent sur un autre agent, puis reviennent à Claude à la remise à zéro, sans te demander. Éteint : Open Space te pose la question.' },
       providerFallbackOrder: { title: 'Agent qui prend le relais', hint: 'Celui qu’on te propose à la limite, ou qui reprend tout seul. Les autres servent seulement s’il n’est pas connecté.' },
       isolate: {

@@ -17,7 +17,7 @@ export const ROWS: Readonly<Record<SettingRow, SettingsSection>> = {
   model: 'sessions', effort: 'sessions', permissions: 'sessions', agentNote: 'sessions', autoTag: 'sessions', autoTagRule: 'sessions', pipelineNews: 'sessions', remoteByDefault: 'sessions', isolate: 'sessions', accountsBrowser: 'sessions', keptSites: 'sessions', autoPip: 'sessions', agentCursor: 'sessions',
   cacheTimer: 'sessions', cacheTtl: 'sessions', cacheLead: 'sessions', cacheCostLimit: 'sessions', cacheCostStyle: 'sessions',
   ...(Object.fromEntries(WORKER_CLIS.flatMap((cli) => [[workerKey(cli), 'external'], [workerModelKey(cli), 'external']])) as Record<`${WorkerCli}${'Worker' | 'Model'}`, SettingsSection>),
-  providerFallback: 'external', providerFallbackOrder: 'external',
+  providerFallback: 'external', providerFallbackOrder: 'external', customName: 'external', customCommand: 'external', defaultProvider: 'external',
   thinking: 'claude', outputStyle: 'claude', responseLanguage: 'claude', promptSuggestions: 'claude', autoCompact: 'claude', idleCompact: 'claude', autoContinue: 'claude', autoModeInPlan: 'claude',
   workflows: 'claude', ultracodeKeyword: 'claude', workflowSize: 'claude', inbound: 'claude', artifacts: 'claude',
   roots: 'folders', defaultFolder: 'folders',
@@ -57,7 +57,7 @@ const ROW_NEEDS: Readonly<Record<SettingRow, RowNeed>> = {
   journalFolder: { set: 'journalFolder' }, automataFolder: { set: 'automataFolder' }, automataPaused: { set: 'automataPaused' }, runPermissionMinutes: { set: 'runPermissionMinutes' },
   cacheTimer: { set: 'cacheTimer' }, cacheTtl: { set: 'cacheTtl' }, cacheLead: { set: 'cacheLead' }, cacheCostLimit: { set: 'cacheCostLimit' }, cacheCostStyle: { set: 'cacheCostStyle' },
   ...(Object.fromEntries(WORKER_CLIS.flatMap((cli) => [[workerKey(cli), { set: workerKey(cli) }], [workerModelKey(cli), { set: workerModelKey(cli) }]]))),
-  providerFallback: { set: 'providerFallback' }, providerFallbackOrder: { set: 'providerFallbackOrder' },
+  providerFallback: { set: 'providerFallback' }, providerFallbackOrder: { set: 'providerFallbackOrder' }, customName: { set: 'customName' }, customCommand: { set: 'customCommand' }, defaultProvider: { set: 'defaultProvider' },
   version: null, claude: null, account: null, links: null, dockApp: DESKTOP, terminalMode: DESKTOP,
 };
 /** The sections without rows, by what they send; the keyboard's shortcuts, by the computer. */

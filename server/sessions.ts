@@ -1041,6 +1041,13 @@ export class SessionManager {
     return done;
   }
 
+  /** The agent a new session runs on instead of Claude: one asked for that is ready, in a trusted folder, for a conversation of its own that no run or pipeline starts. */
+  private startProvider(options: SessionOptions, started: { trigger?: TriggerTag; team?: TeamTag }, untrusted: boolean): WorkerCli | undefined {
+    const { provider } = options;
+    if (!provider || provider === 'claude' || untrusted || options.resumeId || started.trigger || started.team || !this.deps.spawnAcpProcess) return undefined;
+    return (this.deps.agentsReady?.() ?? []).includes(provider) ? provider : undefined;
+  }
+
   /** Whether a folder may run with its own settings: it runs no code, or the user trusted it (here or in Claude Code). */
   private folderTrusted(cwd: string, code = folderCode(cwd)): boolean {
     return !runsCode(code) || trustedInClaudeCode(cwd, this.deps.home) || this.trusted.has(cwd);
@@ -1064,7 +1071,6 @@ export class SessionManager {
    */
   async create(options: SessionOptions, started: { trigger?: TriggerTag; team?: TeamTag; role?: string; allowedTools?: string[]; restrict?: TriggerRestrict; remote?: boolean; caps?: { cost: number; minutes: number }; accountsBrowser?: AccountsBrowser; spawned?: boolean; spawnedBy?: string; afterwards?: SpawnedPolicy } = {}): Promise<SessionInfo> {
     if (this.stopping) throw new Error(st.sessions.stoppingNoCreate);
-    if (!this.deps.spawnProcess) throw new Error(st.sessions.claudeMissing);
     const cwd = resolveAllowedDirectory(options.cwd, this.roots());
     if (!cwd) throw new Error(st.sessions.outsideRoots);
     // a folder running code of its own (hooks, MCP servers, settings) needs the user's word once (see trust.ts)
@@ -1072,6 +1078,9 @@ export class SessionManager {
     const trusted = this.folderTrusted(cwd, code);
     if (!trusted && !options.trust) throw new TrustNeeded(cwd, code);
     if (!trusted && options.trust === 'folder') await this.trusted.add(cwd);
+    const provider = this.startProvider(options, started, !trusted && options.trust === 'restricted');
+    // without Claude Code only an agent can run a session
+    if (!this.deps.spawnProcess && !provider) throw new Error(st.sessions.claudeMissing);
     if (options.resumeId && this.sessions.has(options.resumeId)) throw new Error(st.sessions.alreadyOpen);
     const taken = new Set([...this.sessions.values()].map((session) => session.snapshot().name));
     // one of Claude Desktop's, kept under the key of a worktree of the folder: its custom title is not a name
@@ -1093,7 +1102,7 @@ export class SessionManager {
     if (options.ultracode) info.ultracode = true;
     if (options.fastMode) info.fastMode = true;
     if (!trusted && options.trust === 'restricted') info.untrusted = true;
-    if (options.provider && !info.untrusted && !options.resumeId && !started.trigger && !started.team && this.deps.spawnAcpProcess && (this.deps.agentsReady?.() ?? []).includes(options.provider)) info.provider = options.provider;
+    if (provider) info.provider = provider;
     // the project of its keys (server/vault.ts), read now from the folder the user chose and kept: never read again from
     // files its agent could write (one naming another repository); its worktrees are of the same repository
     info.project = projectOf(cwd);

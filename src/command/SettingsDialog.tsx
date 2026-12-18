@@ -9,7 +9,8 @@ import { useTerminals } from '../state/terminals.ts';
 import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { INBOUND_POLICIES, WORKFLOW_SIZES, type ClaudeSettings, type ClaudeSwitch } from '../../shared/claude-settings.ts';
 import { StylePicker } from './StylePicker.tsx';
-import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, THREAD_FONTS, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, PROVIDER_NAMES, WORKER_CLIS, workerKey, workerModelKey, type Preferences, type WorkerCli, type WorkerDetails, type WorkerLimit } from '../../shared/protocol.ts';
+import { parseCustomCommand } from '../../shared/custom-command.ts';
+import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, THREAD_FONTS, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, providerName, WORKER_CLIS, workerKey, workerModelKey, type Preferences, type WorkerCli, type WorkerDetails, type WorkerLimit } from '../../shared/protocol.ts';
 import { ROOM_THEMES, type RoomTheme } from '../../shared/room-themes.ts';
 import { matchesAll } from '../../shared/search.ts';
 import { t } from '../i18n/index.ts';
@@ -71,7 +72,7 @@ type Group = keyof typeof t.settings.prefs.groups;
 const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group, readonly SettingRow[]])[]>>> = {
   general: [['appearance', ['language', 'timeFormat']], ['system', IS_WINDOWS ? ['terminalMode', 'terminal'] : ['terminalMode']], ['text', ['timestamps', 'turnDuration', 'detailedActions', 'copyOnSelect']], ['alerts', ['sound', 'notifications', 'pushPhone']]],
   sessions: [['defaults', ['model', 'effort', 'permissions', 'remoteByDefault']], ['agents', ['agentNote', 'autoTag', 'autoTagRule', 'pipelineNews']], ['branches', ['isolate']], ['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']]],
-  external: [['workers', WORKER_CLIS.flatMap((cli) => [workerKey(cli), workerModelKey(cli)])], ['limit', ['providerFallback', 'providerFallbackOrder']]],
+  external: [['workers', WORKER_CLIS.flatMap((cli) => [workerKey(cli), workerModelKey(cli)])], ['custom', ['customName', 'customCommand']], ['startOn', ['defaultProvider']], ['limit', ['providerFallback', 'providerFallbackOrder']]],
   claude: [
     ['reasoning', ['thinking', 'outputStyle', 'responseLanguage', 'promptSuggestions']], ['autonomy', ['autoCompact', 'idleCompact', 'autoContinue', 'autoModeInPlan']],
     ['workflows', ['workflows', 'ultracodeKeyword', 'workflowSize']], ['together', ['inbound', 'artifacts']],
@@ -300,9 +301,14 @@ function SettingsEditor() {
       const status = workerStatus[onOffAgent];
       const limit = status === 'ready' ? workerLimit(workerDetails[onOffAgent]) : null;
       const plan = workerDetails[onOffAgent]?.plan;
+      const customStatus = (): string => {
+        const parsed = parseCustomCommand(draft.customCommand ?? '');
+        return parsed.ok ? rows.customWorker.notFound : rows.customWorker.invalid[parsed.error];
+      };
+      const missing = onOffAgent === 'custom' ? customStatus() : words.missing;
       const ready = [words.hint, plan && rows.codexWorker.plan(plan), limit && rows.codexWorker.usage(Math.round(limit.percent), rows.codexWorker.window(limit.windowMinutes), resetLabel(limit.resetsAt, new Date()))].filter(Boolean).join(' ');
       return (
-        <Row key={id} id={id} flash={flash} icon={onOffAgent === 'gemini' ? <GeminiIcon /> : <AgentIcon />} title={words.title} hint={!status ? words.missing : status === 'signedOut' ? words.signedOut : ready}>
+        <Row key={id} id={id} flash={flash} icon={onOffAgent === 'gemini' ? <GeminiIcon /> : <AgentIcon />} title={onOffAgent === 'custom' ? providerName('custom', draft) : words.title} hint={!status ? missing : status === 'signedOut' ? words.signedOut : ready}>
           {status && <Switch checked={draft[key]} onChange={(on) => change({ [key]: on })} label={words.title} />}
         </Row>
       );
@@ -528,6 +534,28 @@ function SettingsEditor() {
           <Switch checked={draft.pipelineNews} onChange={(pipelineNews) => change({ pipelineNews })} label={rows.pipelineNews.title} />
         </Row>
       );
+      case 'customName': return (
+        <Row key={id} id={id} flash={flash} icon={<AgentIcon />} title={rows.customName.title} hint={rows.customName.hint}>
+          <input aria-labelledby={`setting-${id}-title`} maxLength={30} value={draft.customName ?? ''} onChange={(e) => change({ customName: e.target.value })} placeholder={rows.customName.placeholder} spellCheck={false} />
+        </Row>
+      );
+      case 'customCommand': return (
+        <Row key={id} id={id} flash={flash} wide icon={<TerminalIcon />} title={rows.customCommand.title} hint={rows.customCommand.hint}>
+          <input aria-labelledby={`setting-${id}-title`} maxLength={1000} value={draft.customCommand ?? ''} onChange={(e) => change({ customCommand: e.target.value })} placeholder={rows.customCommand.placeholder} spellCheck={false} autoCapitalize="off" autoCorrect="off" />
+        </Row>
+      );
+      case 'defaultProvider': {
+        const found = WORKER_CLIS.filter((cli) => workerStatus[cli]);
+        const chosen = draft.defaultProvider ?? 'claude';
+        return !found.length ? null : (
+          <Row key={id} id={id} flash={flash} icon={<AgentIcon />} title={rows.defaultProvider.title} hint={rows.defaultProvider.hint}>
+            <select aria-labelledby={`setting-${id}-title`} value={chosen} onChange={(e) => change({ defaultProvider: e.target.value === 'claude' ? 'claude' : WORKER_CLIS.find((cli) => cli === e.target.value) ?? 'claude' })}>
+              {['claude' as const, ...found].map((cli) => <option key={cli} value={cli}>{providerName(cli, draft)}</option>)}
+              {chosen !== 'claude' && !found.includes(chosen) && <option value={chosen}>{providerName(chosen, draft)}</option>}
+            </select>
+          </Row>
+        );
+      }
       case 'providerFallback': return (
         <Row key={id} id={id} flash={flash} icon={<AgentIcon />} title={rows.providerFallback.title} hint={rows.providerFallback.hint}>
           <Switch checked={draft.providerFallback} onChange={(providerFallback) => change({ providerFallback })} label={rows.providerFallback.title} />
@@ -539,7 +567,7 @@ function SettingsEditor() {
         return found.length < 2 ? null : (
           <Row key={id} id={id} flash={flash} icon={<AgentIcon />} title={rows.providerFallbackOrder.title} hint={rows.providerFallbackOrder.hint}>
             <select aria-labelledby={`setting-${id}-title`} value={first} onChange={(e) => change({ providerFallbackOrder: fallbackOrder(e.target.value) })}>
-              {found.map((cli) => <option key={cli} value={cli}>{PROVIDER_NAMES[cli]}</option>)}
+              {found.map((cli) => <option key={cli} value={cli}>{providerName(cli, draft)}</option>)}
             </select>
           </Row>
         );

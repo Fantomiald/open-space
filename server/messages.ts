@@ -149,7 +149,7 @@ function parseOptions(raw: unknown): SessionOptions | null {
     result.isolate = base ? { base: base as string } : {};
   }
   if (options.provider !== undefined) {
-    if (!isWorkerCli(options.provider)) return null;
+    if (options.provider !== 'claude' && !isWorkerCli(options.provider)) return null;
     result.provider = options.provider;
   }
   if (options.account !== undefined) {

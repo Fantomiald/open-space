@@ -608,6 +608,7 @@ export const en: ServerDictionary = {
     folders: (folders: string) => `  Folders: ${folders || 'to choose in the page, on first launch'}`,
     data: (folder: string) => `  Data: ${folder}`,
     claudeMissing: '  Claude Code not found: sessions can’t be started.',
+    claudeMissingAgents: (names: string) => `  Claude Code not found: sessions run on ${names}.`,
     stopHint: '  To stop: Ctrl + C. Open tabs reconnect on their own at the next launch.',
   },
   workers: {
@@ -623,6 +624,7 @@ export const en: ServerDictionary = {
     stopped: 'external agent stopped',
     timeout: (minutes: number) => `timeout: the external agent was stopped after ${minutes} min`,
     signedOut: (cli: string, login: string) => `${cli} is not signed in. Ask the user to run \`${login}\` in a terminal, then try again.`,
+    signedOutOwn: (cli: string) => `${cli} is not signed in: it signs in the way its own command says. Ask the user to do that, then try again.`,
     noReadOnly: (cli: string, mode: string) => `${cli} does not offer its read-only mode ("${mode}"): no review without it`,
     noModelChoice: (cli: string) => `${cli} does not know this model or does not let Open Space choose it: try again without model`,
     stopReason: (reason: string) => (reason === 'cancelled' ? 'the external agent stopped its turn (often after a refused action)' : `the external agent stopped: ${reason}`),

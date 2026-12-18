@@ -3000,6 +3000,34 @@ describe('a session handed over to another provider (Codex, Gemini)', () => {
     await manager.shutdown();
   });
 
+  it('without Claude Code, a session on a ready agent starts, and any other says Claude Code is missing', async () => {
+    const { agents, deps } = withAgents();
+    const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, { ...deps, spawnProcess: null, agentsReady: () => ['opencode'] });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'hello', provider: 'opencode' });
+    assert.equal(find(id).provider, 'opencode');
+    await until(() => agents.length === 1);
+    assert.equal(processes.length, 0);
+    await assert.rejects(manager.create({ cwd: projectA(), text: 'hello' }), /Claude Code/);
+    await assert.rejects(manager.create({ cwd: projectA(), text: 'hello', provider: 'claude' }), /Claude Code/);
+    await assert.rejects(manager.create({ cwd: projectA(), text: 'hello', provider: 'codex' }), /Claude Code/, 'an agent that is not ready is no way out');
+    await assert.rejects(manager.create({ cwd: projectA(), text: 'again', provider: 'opencode', resumeId: '11111111-1111-4111-8111-111111111111' }), /Claude Code/, 'a Claude conversation needs Claude Code');
+    await manager.shutdown();
+  });
+
+  it('an agent that is not ready, or an explicit Claude, starts the session on Claude', async () => {
+    const { agents, deps } = withAgents();
+    const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, { ...deps, agentsReady: () => ['opencode'] });
+    await manager.init();
+    const first = await manager.create({ cwd: projectA(), text: 'one', provider: 'kimi' });
+    const second = await manager.create({ cwd: projectA(), text: 'two', provider: 'claude' });
+    assert.equal(find(first.id).provider, undefined);
+    assert.equal(find(second.id).provider, undefined);
+    await until(() => processes.length === 2);
+    assert.equal(agents.length, 0);
+    await manager.shutdown();
+  });
+
   it('a session started on Codex runs on it from its first message, and goes to Claude in a new conversation with the whole thread', async () => {
     const { agents, deps } = withAgents();
     const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, { ...deps, agentsReady: () => ['codex', 'gemini'] });

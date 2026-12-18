@@ -1696,6 +1696,8 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-provider[data-provider='codex'] { --provider: var(--color-text-secondary); }
 .cp-provider[data-provider='gemini'] { --provider: var(--tone-work); }
 .cp-provider[data-provider='kimi'] { --provider: var(--tone-reply); }
+.cp-provider[data-provider='opencode'] { --provider: var(--tone-peer); }
+.cp-provider[data-provider='custom'] { --provider: var(--tone-idle); }
 .cp-status__git { flex: 1 1 0; min-width: 3rem; display: inline-flex; align-items: center; gap: var(--space-1); color: var(--color-text-muted); }
 .cp-status__git .cp-icon { flex: none; width: 0.75rem; height: 0.75rem; }
 .cp-status__git-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-xs); font-weight: var(--weight-regular); }

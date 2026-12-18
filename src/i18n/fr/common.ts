@@ -143,6 +143,7 @@ export const common = {
     unreachablePhone: 'Ordinateur injoignable : vérifie qu’il est allumé, qu’Open Space tourne et que Tailscale est connecté des deux côtés.',
     unpairedPhone: 'Ce téléphone n’est pas encore lié : sur ton ordinateur, ouvre Réglages > Appareils et scanne le code avec lui.',
     claudeMissing: 'Claude Code est introuvable sur cet ordinateur : impossible de lancer des sessions.',
+    claudeMissingAgents: (names: string) => `Claude Code est introuvable sur cet ordinateur : les sessions tournent sur ${names}. Ce qui demande Claude Code (ses comptes, l’usage et les tags) reste coupé.`,
     notConnected: 'Pas connecté au serveur : réessaie dans un instant.',
     notFromPhone: 'Pas autorisé depuis un téléphone.',
     tooLong: (max: number) => `Trop long pour partir : ${max.toLocaleString('fr')} caractères au plus. Ton texte est resté dans le champ.`,

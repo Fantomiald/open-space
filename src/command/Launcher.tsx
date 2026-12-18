@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BRANCH_PREFIX, workSlug } from '../../shared/worktrees.ts';
-import type { Effort, PermissionMode, TuneChange, WorkerCli } from '../../shared/protocol.ts';
+import { type Effort, type PermissionMode, type TuneChange, WORKER_CLIS, type WorkerCli } from '../../shared/protocol.ts';
+import { newSessionProvider } from '../../shared/providers.ts';
 import { useDefaultAccount } from './Accounts.tsx';
 import { defaultFolder, folderName, formatAge, homeRelative } from '../lib/format.ts';
 import { availability, stillFree } from '../state/availability.ts';
@@ -64,7 +65,12 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const [permissionMode, setPermissionMode] = useState<PermissionMode>(preferences.permissionMode);
   const defaultAccount = useDefaultAccount();
   const [account, setAccount] = useState<string | null>(null);
-  const [provider, setProvider] = useState<WorkerCli | 'claude'>('claude');
+  const workerStatus = useSessions((s) => s.workerStatus);
+  const claudeFound = useSessions((s) => s.claude?.found !== false);
+  const readyAgents = WORKER_CLIS.filter((cli) => workerStatus[cli] === 'ready');
+  const startsOn = newSessionProvider(preferences, readyAgents, claudeFound);
+  const [provider, setProvider] = useState<WorkerCli | 'claude'>(startsOn);
+  useEffect(() => { setProvider(startsOn); }, [startsOn]);
   // the settings arrive with the server's hello, maybe after the launcher showed
   useEffect(() => { setModel(preferences.model); setEffort(preferences.effort || undefined); setPermissionMode(preferences.permissionMode); }, [preferences.model, preferences.effort, preferences.permissionMode]);
   // kept while a session is open in its place: going back finds it again
@@ -152,7 +158,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
     const isolate = isolated ? { isolate: startBase && startBase !== repo?.branch ? { base: startBase } : {} } : {};
     const name = agent ? { agent: agent.id } : freePerson ? { name: freePerson } : {};
     // the text and the pictures stay when they could not leave (too long, not connected)
-    if (!createSession({ cwd, model, ...(effort ? { effort } : {}), ...(ultracode ? { ultracode } : {}), ...(fastMode ? { fastMode } : {}), permissionMode, ...name, ...(message ? { text: message } : {}), ...(images.length ? { images } : {}), ...(files.length ? { files } : {}), ...(resumeId ? { resumeId } : {}), ...isolate, account: account ?? defaultAccount, ...(provider !== 'claude' && !resuming ? { provider } : {}) })) return;
+    if (!createSession({ cwd, model, ...(effort ? { effort } : {}), ...(ultracode ? { ultracode } : {}), ...(fastMode ? { fastMode } : {}), permissionMode, ...name, ...(message ? { text: message } : {}), ...(images.length ? { images } : {}), ...(files.length ? { files } : {}), ...(resumeId ? { resumeId } : {}), ...isolate, account: account ?? defaultAccount, ...(!resuming ? { provider } : {}) })) return;
     done();
   };
 

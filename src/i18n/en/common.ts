@@ -144,6 +144,7 @@ export const common: Dictionary['common'] = {
     unpairedPhone: 'This phone isn’t linked yet: on your computer, open Settings > Devices and scan the code with it.',
     unpaired: 'This browser isn’t authorized yet: open the browser authorization link shown in the terminal (npm start opens it by itself when no tab is connected).',
     claudeMissing: 'Claude Code can’t be found on this computer: sessions can’t be started.',
+    claudeMissingAgents: (names: string) => `Claude Code can’t be found on this computer: sessions run on ${names}. What needs Claude Code (its accounts, usage and tags) stays off.`,
     notConnected: 'Not connected to the server: try again in a moment.',
     notFromPhone: 'Not allowed from a phone.',
     tooLong: (max) => `Too long to send: ${max.toLocaleString('en')} characters at most. Your text is still in the field.`,
