@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { API_PROVIDERS, isLocalApi, MODEL_ALIASES, PRESETS, parseAccountApi, runsClaude, type ApiModels, type ApiProvider } from '../../shared/api-accounts.ts';
+import { API_PROVIDERS, isFreeApi, isLocalApi, MODEL_ALIASES, PRESETS, parseAccountApi, runsClaude, type ApiModels, type ApiProvider } from '../../shared/api-accounts.ts';
 import type { AccountInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
@@ -88,6 +88,7 @@ function ApiForm({ provider, account, onBack, onDone }: { provider: ApiProvider;
   const [budget, setBudget] = useState(own?.budget ? String(own.budget) : '');
   const api = parseAccountApi({ provider, url, region, models, budget });
   const local = isLocalApi({ provider, url });
+  const free = isFreeApi({ provider });
   const ready = !('error' in api) && (!!account || !!key.trim() || local);
   const ownModels = !runsClaude({ provider, url, region, models, budget: 0 });
   const submit = () => {
@@ -123,7 +124,7 @@ function ApiForm({ provider, account, onBack, onDone }: { provider: ApiProvider;
           <input type="url" value={url} placeholder="https://" onChange={(event) => setUrl(event.target.value)} />
         </label>
       )}
-      {!local && (
+      {!free && (
         <label>
           {words.budget}
           <span className="cp-accounts__money">
@@ -139,7 +140,7 @@ function ApiForm({ provider, account, onBack, onDone }: { provider: ApiProvider;
           {MODEL_ALIASES.map((alias) => (
             <label key={alias}>
               {alias[0]!.toUpperCase() + alias.slice(1)}
-              <input value={models[alias]} placeholder={local ? words.modelLocal : words.modelDefault} spellCheck={false} onChange={(event) => setModels({ ...models, [alias]: event.target.value })} />
+              <input value={models[alias]} placeholder={free ? words.modelLocal : words.modelDefault} spellCheck={false} onChange={(event) => setModels({ ...models, [alias]: event.target.value })} />
             </label>
           ))}
         </div>
@@ -151,7 +152,7 @@ function ApiForm({ provider, account, onBack, onDone }: { provider: ApiProvider;
           </label>
         )}
       </details>
-      <p className="cp-muted cp-accounts__note">{local ? words.localHint : words.apiHint}</p>
+      <p className="cp-muted cp-accounts__note">{free ? words.localHint : words.apiHint}</p>
       <div className="cp-form__actions">
         {onBack && <button type="button" className="cp-button" data-variant="quiet" onClick={onBack}>{words.back}</button>}
         <button type="submit" className="cp-button" data-variant="primary" disabled={!ready}>{account ? words.save : words.addApi}</button>

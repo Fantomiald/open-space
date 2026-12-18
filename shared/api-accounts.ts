@@ -40,8 +40,13 @@ const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 const hostOf = (url: string) => {
   try { return new URL(url).hostname; } catch { return ''; }
 };
-/** An endpoint on this computer: the two local presets, or a custom address on localhost. Nothing is paid for, so no key is asked and no cost counted. */
+/** An endpoint on this computer: the two local presets, or a custom address on localhost. No key is asked. */
 export const isLocalApi = (api: Pick<AccountApi, 'provider' | 'url'> | undefined) => !!api && (!!PRESETS[api.provider].token || (api.provider === 'custom' && LOCAL_HOSTS.includes(hostOf(api.url))));
+/**
+ * A model run on this computer by one of the local presets (Ollama, LM Studio): nothing is paid for, so no budget and no
+ * cost counted. A custom endpoint on localhost may be a proxy to a paid API: it keeps its budget and its spend.
+ */
+export const isFreeApi = (api: Pick<AccountApi, 'provider'> | undefined) => !!api && !!PRESETS[api.provider].token;
 /** The key stored for an account: the one typed, else the token a local endpoint wants, else none (the account is then unusable). */
 export const apiKeyFor = (api: Pick<AccountApi, 'provider' | 'url'>, typed: string) => typed.trim() || (isLocalApi(api) ? PRESETS[api.provider].token ?? LOCAL_TOKEN : '');
 
@@ -81,14 +86,13 @@ export function parseAccountApi(raw: unknown): AccountApi | { error: ApiError } 
     if (model && !MODEL.test(model)) return { error: 'model' };
     models[alias] = model;
   }
-  const local = isLocalApi({ provider, url });
   // a local model is named once and serves the other aliases too, as Claude Code asks for all three
   if (PRESETS[provider].token) {
     const first = MODEL_ALIASES.map((alias) => models[alias]).find(Boolean);
     if (!first) return { error: 'model' };
     for (const alias of MODEL_ALIASES) models[alias] ||= first;
   }
-  const budget = raw.budget === undefined || raw.budget === '' || local ? 0 : Number(raw.budget);
+  const budget = raw.budget === undefined || raw.budget === '' || isFreeApi({ provider }) ? 0 : Number(raw.budget);
   if (!Number.isFinite(budget) || budget < 0 || budget > MAX_BUDGET) return { error: 'budget' };
   return { provider, url, region, models, budget: Math.round(budget * 100) / 100 };
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { apiEnv, apiKeyFor, isLocalApi, monthOf, parseAccountApi, runsClaude, type AccountApi } from './api-accounts.ts';
+import { apiEnv, apiKeyFor, isFreeApi, isLocalApi, monthOf, parseAccountApi, runsClaude, type AccountApi } from './api-accounts.ts';
 
 describe('parseAccountApi', () => {
   it('fills a provider\'s endpoint and models, and keeps the ones given', () => {
@@ -73,7 +73,13 @@ describe('local models (Ollama, LM Studio, an endpoint on localhost)', () => {
     assert.equal(isLocalApi(undefined), false);
   });
 
-  it('has no budget: a local account never runs out', () => {
-    assert.equal((parseAccountApi({ provider: 'custom', url: 'http://127.0.0.1:8080', budget: 30 }) as AccountApi).budget, 0);
+  it('has no budget on a local model preset, which never runs out; a custom endpoint on this computer keeps its own', () => {
+    assert.equal((parseAccountApi({ provider: 'ollama', models: { opus: 'qwen3-coder' }, budget: 30 }) as AccountApi).budget, 0);
+    assert.equal((parseAccountApi({ provider: 'lmstudio', models: { opus: 'qwen3-coder' }, budget: 30 }) as AccountApi).budget, 0);
+    // a proxy on localhost may stand in for a paid API: it needs no key, but it is paid for
+    const proxy = parseAccountApi({ provider: 'custom', url: 'http://127.0.0.1:8080', budget: 30 }) as AccountApi;
+    assert.equal(proxy.budget, 30);
+    assert.deepEqual([isLocalApi(proxy), isFreeApi(proxy)], [true, false]);
+    assert.deepEqual([isFreeApi({ provider: 'ollama' }), isFreeApi({ provider: 'lmstudio' }), isFreeApi(undefined)], [true, true, false]);
   });
 });

@@ -3461,7 +3461,7 @@ describe('what a session spends', () => {
   const accountsDeps = (spent: [string, number][]): Partial<SessionManagerDeps> => ({
     accounts: {
       env: () => ({}), has: (id) => id === '' || id === 'budget' || id === 'local', nameOf: (id) => id || 'main', ids: () => ['budget', 'local'], signedIn: () => true,
-      local: (id) => id === 'local', spend: (id, dollars) => { spent.push([id, dollars]); },
+      free: (id) => id === 'local', spend: (id, dollars) => { spent.push([id, dollars]); },
     },
   });
 

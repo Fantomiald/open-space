@@ -209,6 +209,22 @@ describe('a local model account', () => {
     assert.equal(accounts.overBudget(added.id, now), false);
     assert.equal(accounts.env(added.id).ANTHROPIC_BASE_URL, 'http://localhost:11434');
   });
+
+  it('a custom endpoint on this computer (a proxy to a paid API) keeps its budget and counts its spend, saved and loaded again', async () => {
+    const home = fakeHome();
+    const dataDir = path.join(base, `data-proxy-${homes}`);
+    const accounts = new Accounts({ dataDir, env: {}, home, keyOf: () => 'local' });
+    await accounts.load();
+    const added = await accounts.add('Proxy', parseAccountApi({ provider: 'custom', url: 'http://localhost:4000', budget: 10 }) as AccountApi);
+    const now = Date.UTC(2026, 11, 18);
+    await accounts.spend(added.id, 12, now);
+    assert.equal(accounts.spentOf(added.id, now), 12);
+    assert.equal(accounts.overBudget(added.id, now), true);
+    const again = new Accounts({ dataDir, env: {}, home, keyOf: () => 'local' });
+    await again.load();
+    assert.equal(again.apiOf(added.id)?.budget, 10);
+    assert.equal(again.overBudget(added.id, now), true);
+  });
 });
 
 describe('account settings', () => {

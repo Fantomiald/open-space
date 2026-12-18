@@ -133,7 +133,7 @@ export interface SessionManagerDeps {
   /** the Claude accounts (server/accounts.ts): the variables of the one a session runs on, and its name */
   accounts?: {
     env: (id: string | undefined) => Record<string, string>; has: (id: string) => boolean; nameOf: (id: string) => string; ids: () => string[]; signedIn: (id: string) => boolean;
-    onKey?: (id: string) => boolean; runsClaude?: (id: string) => boolean; overBudget?: (id: string) => boolean; local?: (id: string) => boolean; moved?: (id: string) => { was: string; now: string } | undefined; spend?: (id: string, dollars: number) => void;
+    onKey?: (id: string) => boolean; runsClaude?: (id: string) => boolean; overBudget?: (id: string) => boolean; free?: (id: string) => boolean; moved?: (id: string) => { was: string; now: string } | undefined; spend?: (id: string, dollars: number) => void;
   };
   /** Preferences.accountFallback */
   accountFallback?: () => boolean;
@@ -775,7 +775,7 @@ export class SessionManager {
       onCommandDetails: (details) => { if (!this.deps.probeCatalog) this.setCommandDetails(details); },
       onQuota: (quota) => this.setQuota(quota, this.accountOf(info.id)),
       // what an agent spends is its own account's, never a Claude account's budget
-      costless: () => !!this.deps.accounts?.local?.(this.accountOf(info.id)),
+      costless: () => !!this.deps.accounts?.free?.(this.accountOf(info.id)),
       onSpend: (dollars) => { if (!this.sessions.get(info.id)?.snapshot().provider) this.deps.accounts?.spend?.(this.accountOf(info.id), dollars); },
       knownReset: () => this.knownReset(this.accountOf(info.id)),
       onPauseChanged: () => { this.armLimitTimer(); this.fallBack(info.id); },
