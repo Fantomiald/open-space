@@ -268,6 +268,16 @@ export class Normalizer {
         if (quota) this.options.onQuota(quota);
         break;
       }
+      case 'agent_usage': {
+        // an ACP agent's meter (server/workers/acp-session.ts): its context as it says it, and what it spent in dollars,
+        // which Claude Code says through its answers' usage and a price table an agent has none of
+        const used = asNumber(message.used);
+        const max = asNumber(message.size);
+        if (used || max) this.options.onContext?.({ ...(used ? { used } : {}), ...(max ? { max } : {}) });
+        const dollars = asNumber(message.cost_usd);
+        if (dollars > 0) this.options.onSpend?.(dollars, asString(message.model));
+        break;
+      }
       case 'prompt_suggestion': {
         const suggestion = asString(message.suggestion).trim();
         if (suggestion && !suggestion.startsWith(SHELL_PREFIX)) this.options.onSuggestion?.(suggestion.slice(0, MAX_SUGGESTION));

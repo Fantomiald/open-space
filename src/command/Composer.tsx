@@ -1,5 +1,5 @@
 import { use, useState } from 'react';
-import { MAIN_ACCOUNT, PROVIDER_NAMES, type SessionInfo } from '../../shared/protocol.ts';
+import { MAIN_ACCOUNT, PROVIDER_NAMES, type SessionInfo, type SlashCommand } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { asideQuestion, nativeView, ownCommand, tuning } from '../state/commands.ts';
@@ -23,6 +23,8 @@ import { TuneMenu } from './TuneMenu.tsx';
 import type { Attachments } from './useAttachments.ts';
 import { WindowCompactContext } from './useWindowDrag.ts';
 import { usePhone } from '../lib/phone.ts';
+
+const NO_COMMANDS: readonly SlashCommand[] = [];
 
 /**
  * The message field of a session. During a turn, what the user sends waits in a queue (kept by the server) shown above
@@ -106,7 +108,7 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
   const field = (
     <CommandField
       id={fieldId} label={words.fieldLabel(session.name)} value={text} onChange={setText} onSubmit={submit} placeholder={placeholder}
-      onPaste={attachments.onPaste} shell={shells} cwd={session.cwd} own people={people} paths={{ sessionId: session.id }}
+      onPaste={attachments.onPaste} shell={shells} cwd={session.cwd} agentCommands={session.provider ? session.commands ?? NO_COMMANDS : undefined} own people={people} paths={{ sessionId: session.id }}
       suggestion={suggesting && !busy && !stopped && !note && !attachments.items.length ? session.suggestion : undefined}
     />
   );

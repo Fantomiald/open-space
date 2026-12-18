@@ -8,7 +8,7 @@ import { cut, tail } from '../shared/activity.ts';
 import { addRequest } from '../shared/cache.ts';
 import type { ClaudeSettings } from '../shared/claude-settings.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
-import type { AccountsBrowser, AttentionKind, SentFile, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionPrompt, PullRequestLink, Quota, RemoteControl, ServerMessage, SessionCache, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
+import type { AccountsBrowser, AttentionKind, SentFile, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionMode, PermissionPrompt, PullRequestLink, Quota, RemoteControl, ServerMessage, SessionCache, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import { isClaudeModel } from '../shared/usage.ts';
 import { VIDEO_EXTENSIONS } from './attachments.ts';
 import { chromeNote, placeNote, renameNote, secretsNote, sharedBrowserNote, workersNote, type ProcessFactory, type ProcessHandle } from './claude-process.ts';
@@ -158,6 +158,8 @@ export class Session {
   /** a switch of provider asked during a turn: done at its end */
   private pendingSwitch: { to: Provider; reason: 'limit' | 'user' } | null = null;
   private interrupted = false;
+  /** a mode its agent takes only when it starts was chosen during a turn: its process is released at the turn's end */
+  private releaseAfterTurn = false;
   /** the pictures of the queued messages, by queue id: kept in memory only (a restart keeps the texts, not them) */
   private finishing = false;
   /** finish_run said this turn has nothing for the user: the bots are not told it ended; the next message lifts it */
@@ -407,6 +409,7 @@ export class Session {
     const text = handoffText(this.deps.log.inMemory, { since: seen[to] ?? null, from, to });
     this.info.providerSeen = seen;
     this.info.provider = to === 'claude' ? undefined : to;
+    this.info.commands = undefined;
     if (to === 'claude') { this.info.limitHandoff = undefined; this.info.claudeBackAt = undefined; }
     else if (reason === 'limit' && from === 'claude') {
       this.info.limitHandoff = true;
@@ -679,7 +682,8 @@ export class Session {
     const normalizer = new Normalizer({
       emit: (ev) => this.onEvent(ev),
       onInit: (init) => this.onInit(init),
-      onCommands: (commands) => this.deps.onCommandDetails(commands),
+      // an agent's commands are its session's own: Claude Code's are the folder's
+      onCommands: (commands) => { if (this.info.provider) { this.info.commands = commands; this.publish(); } else this.deps.onCommandDetails(commands); },
       onQuota: (quota) => { this.deps.onQuota(quota); this.askUsage(); },
       onSpend: (dollars, model) => this.onSpend(dollars, model),
       // kept whether the cache timer is shown or not: turned on, it has the session's last answers at once
@@ -1283,6 +1287,7 @@ export class Session {
     // queued messages leave at once: the session works again, nothing to tell the user
     if (this.info.queued?.length && !this.paused) { this.sendQueued(); return; }
     this.armIdleTimer();
+    if (this.releaseAfterTurn && this.release(st.sessions.stopped.updated)) this.releaseAfterTurn = false;
     // a turn the user stopped themselves needs no telling either, nor one the usage limit paused
     if (tell && !this.paused) this.deps.onAttention?.('finished', this.snapshot());
     // told even when paused: a merge asked of this turn has failed, a browser switch waits no longer
@@ -1362,7 +1367,12 @@ export class Session {
     const ultracode = change.ultracode !== undefined && change.ultracode !== !!this.info.ultracode ? change.ultracode : null;
     const fastMode = change.fastMode !== undefined && change.fastMode !== !!this.info.fastMode ? change.fastMode : null;
     const permissionMode = change.permissionMode !== undefined && change.permissionMode !== this.info.permissionMode ? change.permissionMode : null;
-    if (model !== null) {
+    // on another agent, the model is that agent's (providerModels), and only the model and the mode apply at once
+    const provider = this.info.provider;
+    if (model !== null && provider) {
+      this.info.providerModels = { ...this.info.providerModels, [provider]: model || undefined };
+      this.info.activeModel = '';
+    } else if (model !== null) {
       this.info.model = model;
       // the model in use is known again at the next init; until then the session shows the one asked for
       this.info.activeModel = '';
@@ -1373,6 +1383,7 @@ export class Session {
     if (fastMode !== null) Object.assign(this.info, { fastMode: fastMode || undefined, fastModeBlocked: undefined });
     if (permissionMode !== null) this.info.permissionMode = permissionMode;
     this.publish();
+    if (provider) { await this.tuneAgent(process, model, permissionMode); return; }
     if (model !== null) await process?.control({ subtype: 'set_model', model: model || 'default' });
     if (effort !== null) await process?.control({ subtype: 'apply_flag_settings', settings: { effortLevel: effort || null } });
     // Claude Code takes "manual" as its "default" mode
@@ -1380,6 +1391,25 @@ export class Session {
     if (fastMode !== null) await this.applyOrUndo(process, { fastMode }, () => { this.info.fastMode = !fastMode || undefined; });
     // refused when dynamic workflows are off in Claude Code's /config
     if (ultracode !== null) await this.applyOrUndo(process, { ultracode }, () => { this.info.ultracode = !ultracode || undefined; });
+  }
+
+  /**
+   * A session on another agent takes a model and a mode at once (server/workers/acp-session.ts); a mode it can only take
+   * when it starts (its variables change) releases the process, now or at the end of its turn, so the next message starts
+   * it in that mode.
+   */
+  private async tuneAgent(process: ProcessHandle | null, model: string | null, permissionMode: PermissionMode | null) {
+    if (model !== null && process) {
+      const answer = await process.control({ subtype: 'set_model', model: model || 'default' });
+      this.info.activeModel = asString(answer.model);
+      this.publish();
+    }
+    if (permissionMode === null || !process) return;
+    try {
+      await process.control({ subtype: 'set_permission_mode', mode: permissionMode });
+    } catch {
+      if (!this.release(st.sessions.stopped.updated)) this.releaseAfterTurn = true;
+    }
   }
 
   /** Flag settings for the running process: refused, the session stays as it was (`undo`). */
@@ -1571,6 +1601,7 @@ export class Session {
     this.partials.clear();
     this.process = null;
     this.normalizer = null;
+    this.releaseAfterTurn = false;
     this.remote = undefined;
     this.info.claudeVersion = undefined;
     this.info.compacting = undefined;

@@ -745,3 +745,19 @@ describe('Normalizer robustness', () => {
     assert.deepEqual(commands, [[{ name: 'kit:new', description: 'Start a project', argumentHint: '<idea>' }]]);
   });
 });
+
+describe('Normalizer on an ACP agent\'s meter (agent_usage, server/workers/acp-session.ts)', () => {
+  it('fills the context gauge and counts what it spent, never at a price of its own', () => {
+    const contexts: { used?: number; max?: number }[] = [];
+    const spent: [number, string][] = [];
+    const normalizer = new Normalizer({
+      emit: () => {}, onInit: () => {}, onCommands: () => {}, onQuota: () => {}, onResult: () => {}, onRequest: () => {}, onCancel: () => {}, onPartial: () => {}, names: new Set(),
+      onContext: (context) => contexts.push(context), onSpend: (dollars, model) => spent.push([dollars, model]),
+    });
+    normalizer.handle({ type: 'agent_usage', used: 19489, size: 258400 });
+    normalizer.handle({ type: 'agent_usage', used: 19557, size: 258400, cost_usd: 0.012, model: 'gpt-6-astra' });
+    normalizer.handle({ type: 'assistant', message: { id: 'a1', model: 'gpt-6-astra', content: [{ type: 'thinking', thinking: '' }] } });
+    assert.deepEqual(contexts, [{ used: 19489, max: 258400 }, { used: 19557, max: 258400 }]);
+    assert.deepEqual(spent, [[0.012, 'gpt-6-astra']]);
+  });
+});

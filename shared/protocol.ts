@@ -491,6 +491,8 @@ export interface SessionInfo {
   providerSeen?: Partial<Record<'claude' | WorkerCli, number>>;
   /** the model chosen in this session for each agent */
   providerModels?: Partial<Record<WorkerCli, string>>;
+  /** the slash commands of the agent it runs on (ACP available_commands_update), offered by "/" instead of Claude Code's; not kept */
+  commands?: SlashCommand[];
   /** it left Claude because of the usage limit: it is offered to go back when the limit resets */
   limitHandoff?: true;
   /** switched by hand: the thread goes, from `since`, with the next message to the provider now running it */

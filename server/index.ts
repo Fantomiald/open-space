@@ -35,7 +35,7 @@ import { Workers } from './workers/registry.ts';
 import { codexHome, readCodexDetails } from './workers/codex-info.ts';
 import { AGENTS, codexAcpScript, createAcpDriver, findAgents, findCli, NODE_BINARY, signInState } from './workers/run.ts';
 import { createAcpProcessFactory } from './workers/acp-session.ts';
-import { type WorkerCli, type WorkerDetails, type WorkerSignIn, workerKey, workerModelKey } from '../shared/protocol.ts';
+import { type WorkerCli, type WorkerDetails, type WorkerModel, type WorkerSignIn, workerKey, workerModelKey } from '../shared/protocol.ts';
 import type { WorkerDriver } from './workers/types.ts';
 import { createWebServer } from './http.ts';
 import { parseClientMessage } from './messages.ts';
@@ -462,12 +462,19 @@ const setWorkerStatus = (cli: WorkerCli, state: WorkerSignIn) => {
   workerStatus[cli] = state;
   broadcast({ t: 'workerStatus', workers: { ...workerStatus }, details: workerDetails });
 };
-const readWorkerDetails = async () => {
-  if (!workerLaunches.codex) return;
-  const details = { codex: await readCodexDetails(codexHome(workerEnv)) };
+/** what codex-info read, and the models each agent offered its sessions (ACP's `model` option), which the model menu lists */
+let codexDetails: Partial<Record<WorkerCli, WorkerDetails>> = {};
+const agentModels: Partial<Record<WorkerCli, WorkerModel[]>> = {};
+const tellWorkerDetails = () => {
+  const details = { ...codexDetails, ...Object.fromEntries(Object.entries(agentModels).map(([cli, models]) => [cli, { limits: [], ...codexDetails[cli as WorkerCli], models }])) };
   if (JSON.stringify(details) === JSON.stringify(workerDetails)) return;
   workerDetails = details;
   broadcast({ t: 'workerStatus', workers: { ...workerStatus }, details });
+};
+const readWorkerDetails = async () => {
+  if (!workerLaunches.codex) return;
+  codexDetails = { codex: await readCodexDetails(codexHome(workerEnv)) };
+  tellWorkerDetails();
 };
 await readWorkerDetails().catch(() => {});
 setInterval(() => { readWorkerDetails().catch(() => {}); }, WORKER_DETAILS_EVERY_MS).unref();
@@ -486,7 +493,7 @@ const workers = new Workers({
   model: (cli) => workerChosen(cli).model,
 });
 sessions.attachWorkers(workers);
-const spawnAgent = createAcpProcessFactory({ launches: workerLaunches, client: workerClient });
+const spawnAgent = createAcpProcessFactory({ launches: workerLaunches, client: workerClient, onModels: (cli, models) => { agentModels[cli] = models; tellWorkerDetails(); } });
 agentsReady = () => workersFound.filter((cli) => workerStatus[cli] === 'ready');
 agentsFound = () => workersFound;
 sessions.attachAgents(spawnAgent, (cli) => workerChosen(cli).model);

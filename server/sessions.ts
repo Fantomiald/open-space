@@ -773,7 +773,8 @@ export class SessionManager {
       onInitCommands: (names) => (this.deps.probeCatalog ? void this.probeFolder(info.cwd, !!info.untrusted) : this.setCommandNames(names)),
       onCommandDetails: (details) => { if (!this.deps.probeCatalog) this.setCommandDetails(details); },
       onQuota: (quota) => this.setQuota(quota, this.accountOf(info.id)),
-      onSpend: (dollars) => this.deps.accounts?.spend?.(this.accountOf(info.id), dollars),
+      // what an agent spends is its own account's, never a Claude account's budget
+      onSpend: (dollars) => { if (!this.sessions.get(info.id)?.snapshot().provider) this.deps.accounts?.spend?.(this.accountOf(info.id), dollars); },
       knownReset: () => this.knownReset(this.accountOf(info.id)),
       onPauseChanged: () => { this.armLimitTimer(); this.fallBack(info.id); },
       onCleared: () => this.awaitingTag.add(info.id),

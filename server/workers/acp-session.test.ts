@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { Json } from '../json.ts';
 import type { ExitInfo, ProcessHandle } from '../claude-process.ts';
 import { replay } from './acp-replay.ts';
-import { WORKER_CLIS } from '../../shared/protocol.ts';
+import { WORKER_CLIS, type WorkerModel } from '../../shared/protocol.ts';
 import { type AcpLaunch, acpMcpServers, createAcpProcessFactory, isQuotaError, touchesKeyFile } from './acp-session.ts';
 import { type AcpTransport, pickMode } from './acp.ts';
 import { AGENTS } from './agents.ts';
@@ -21,8 +21,9 @@ function start(fixture: string, extra: Partial<AcpLaunch> = {}, transport?: AcpT
   const lines: Json[] = [];
   const exits: ExitInfo[] = [];
   const conversations: string[] = [];
+  const models: [string, WorkerModel[]][] = [];
   let wake: (() => void) | null = null;
-  const factory = createAcpProcessFactory({ launches: LAUNCHES, client: CLIENT, transport: () => transport ?? played.transport });
+  const factory = createAcpProcessFactory({ launches: LAUNCHES, client: CLIENT, transport: () => transport ?? played.transport, onModels: (provider, offered) => models.push([provider, offered]) });
   const handle: ProcessHandle = factory(baseLaunch({ onConversation: (id) => conversations.push(id), ...extra }), {
     onMessage: (message) => { lines.push(message); wake?.(); },
     onExit: (info) => { exits.push(info); wake?.(); },
@@ -31,7 +32,7 @@ function start(fixture: string, extra: Partial<AcpLaunch> = {}, transport?: AcpT
     while (!test()) await new Promise<void>((resolve) => { wake = resolve; setTimeout(resolve, 5); });
   };
   const results = () => lines.filter((line) => line.type === 'result');
-  return { handle, lines, exits, conversations, until, results, ...played };
+  return { handle, lines, exits, conversations, models, until, results, ...played };
 }
 
 const methods = (sent: Record<string, unknown>[]) => sent.flatMap((message) => (typeof message.method === 'string' ? [message.method] : []));
@@ -55,6 +56,26 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     assert.equal(mode.value, AGENTS.codex.sessionModes.acceptEdits[0]);
     const created = run.sent.find((message) => message.method === 'session/new')?.params as Json;
     assert.deepEqual(created.mcpServers, []);
+  });
+
+  it('tells the agent\'s meter, its commands and its models, and its current model at init', async () => {
+    const run = start('acp-codex-session.jsonl');
+    run.handle.send('Reply with exactly the word pong and nothing else.');
+    await run.until(() => run.results().length === 1);
+    const meters = run.lines.filter((line) => line.type === 'agent_usage');
+    assert.deepEqual(meters[0], { type: 'agent_usage', used: 19489, size: 258400 });
+    const commands = run.lines.find((line) => line.type === 'system' && line.subtype === 'commands_changed')?.commands as { name: string }[];
+    assert.ok(commands.length > 0 && commands.every((command) => command.name && !command.name.startsWith('/')));
+    assert.equal(run.models[0][0], 'codex');
+    assert.ok(run.models[0][1].some((model) => model.id === 'gpt-6.3-astra' && model.name === '6.3 Astra'));
+    assert.equal(run.lines.find((line) => line.type === 'system' && line.subtype === 'init')?.model, 'gpt-6-astra');
+  });
+
+  it('serves set_model and set_permission_mode, and refuses what only Claude Code does', async () => {
+    const run = start('acp-codex-session.jsonl');
+    assert.deepEqual(await run.handle.control({ subtype: 'set_model', model: 'gpt-6.2-astra' }), { model: 'gpt-6.2-astra' }, 'before it opens: taken at its start');
+    assert.deepEqual(await run.handle.control({ subtype: 'set_permission_mode', mode: 'manual' }), {});
+    await assert.rejects(run.handle.control({ subtype: 'apply_flag_settings', settings: { effortLevel: 'high' } }));
   });
 
   it('passes the open-space MCP server over HTTP', async () => {

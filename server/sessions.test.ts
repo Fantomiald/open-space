@@ -3080,6 +3080,28 @@ describe('a session handed over to another provider (Codex, Gemini)', () => {
     await manager.shutdown();
   });
 
+  it('a session on an agent offers that agent\'s commands, takes its model and mode at once, and relaunches for a mode it takes at start', async () => {
+    const { agents, deps } = withAgents();
+    const { manager, find } = setup({}, undefined, undefined, undefined, undefined, { ...deps, agentsReady: () => ['codex'] });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'Fix the login form', provider: 'codex' });
+    await until(() => agents.length === 1);
+    agents[0].handlers.onMessage({ type: 'system', subtype: 'commands_changed', commands: [{ name: 'review', description: 'Review the changes' }] });
+    assert.deepEqual(JSON.parse(JSON.stringify(find(id).commands)), [{ name: 'review', description: 'Review the changes' }]);
+    assert.notDeepEqual(manager.getCommands(), find(id).commands, 'not the folder\'s');
+    turn(agents[0], id, 'done');
+    await manager.tune(id, { model: 'gpt-6.2-astra', effort: 'high' });
+    assert.equal(find(id).providerModels?.codex, 'gpt-6.2-astra');
+    assert.equal(find(id).model, '', 'Claude\'s model stays');
+    assert.deepEqual(agents[0].controls.map((control) => control.subtype), ['set_model'], 'the effort is Claude Code\'s');
+    agents[0].refused.add('set_permission_mode');
+    await manager.tune(id, { permissionMode: 'manual' });
+    assert.equal(find(id).permissionMode, 'manual');
+    await until(() => !agents[0].alive);
+    assert.equal(agents[0].stopCalls.length, 1, 'released: the next message starts it in that mode');
+    await manager.shutdown();
+  });
+
   it('a session asked on an agent that is not ready starts on Claude', async () => {
     const { agents, deps } = withAgents();
     const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, { ...deps, agentsReady: () => [] });

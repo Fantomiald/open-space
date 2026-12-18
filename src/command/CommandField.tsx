@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react';
 import { folderOfPath, pathMention, type PathEntry } from '../../shared/file-mentions.ts';
 import { findMentions, mentionAt, mentionNames } from '../../shared/mentions.ts';
-import type { SessionInfo } from '../../shared/protocol.ts';
+import type { SessionInfo, SlashCommand } from '../../shared/protocol.ts';
 import { foldQuery } from '../../shared/search.ts';
 import { t } from '../i18n/index.ts';
 import { folderName } from '../lib/format.ts';
@@ -75,6 +75,8 @@ interface Props {
   shell?: boolean;
   /** the session's folder: its own commands are offered too */
   cwd?: string;
+  /** the commands of the agent a session runs on, offered instead of Claude Code's */
+  agentCommands?: readonly SlashCommand[];
   /** a session's field: Open Space's own commands are offered too (/tag, /focus…) */
   own?: boolean;
   /** the sessions "@" names: suggested as it is typed, and marked in the text */
@@ -93,7 +95,7 @@ interface Props {
  * value keeps it: "!ls"), and Backspace at the very start takes it away, back to a message. Like Claude Code's prompt
  * suggestions, an empty field shows `suggestion` in grey, and Tab writes it, ready to send or to change.
  */
-export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function CommandField({ id, label, value, onChange, onSubmit, placeholder, rows = 3, onPaste, shell = false, cwd, own = false, people, paths, suggestion }, ref) {
+export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function CommandField({ id, label, value, onChange, onSubmit, placeholder, rows = 3, onPaste, shell = false, cwd, agentCommands, own = false, people, paths, suggestion }, ref) {
   const shellMode = shell && value.startsWith('!');
   // the space after the "!" is the prompt's, not the command's
   const shown = shellMode ? value.slice(1).replace(/^ +/, '') : value;
@@ -109,7 +111,8 @@ export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function Comm
   useImperativeHandle(ref, () => area.current!, []);
   /** where the caret is in the value, as the user moves it */
   const [caret, setCaret] = useState(value.length);
-  const folderCommands = useSessions((s) => commandsIn(s, cwd));
+  const claudeCommands = useSessions((s) => commandsIn(s, cwd));
+  const folderCommands = agentCommands ?? claudeCommands;
   const searchKeys = useShortcutText('search');
   const commands = useMemo(() => (own ? withOwnCommands(folderCommands, true, searchKeys) : folderCommands), [folderCommands, own, searchKeys]);
   const mentioning = shellMode || (!people?.length && !paths) ? null : mentionAt(value, Math.min(caret, value.length));

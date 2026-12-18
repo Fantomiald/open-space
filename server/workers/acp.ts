@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import {
-  client, type ClientConnection, type Cost, type InitializeRequest, type InitializeResponse, ndJsonStream, PROTOCOL_VERSION, RequestError, type RequestPermissionRequest, type RequestPermissionResponse,
+  client, type ClientConnection, type Cost, type CreateElicitationRequest, type CreateElicitationResponse, type InitializeRequest, type InitializeResponse, ndJsonStream, PROTOCOL_VERSION, RequestError, type RequestPermissionRequest, type RequestPermissionResponse,
   type SessionConfigOption, type NewSessionResponse, type SessionUpdate, type StopReason, type Stream, type ToolCallUpdate, type ToolKind,
   type ContentBlock, type McpServer, type NewSessionRequest,
 } from '@agentclientprotocol/sdk';
@@ -34,6 +34,13 @@ export interface AcpAgentOptions {
   onPermission?: (request: RequestPermissionRequest, call: ToolCallUpdate) => Promise<RequestPermissionResponse>;
   /** The message being written, whole so far, before its `say`. */
   onPartial?: (text: string) => void;
+  /**
+   * A session's agent: what it tells besides its messages and calls (thoughts, a plan, its meter, its commands, its
+   * options). A thought and a plan come after the message written before them (it is said first).
+   */
+  onUpdate?: (update: SessionUpdate) => void;
+  /** A session's agent: a question it asks the user (elicitation, form mode); advertised only with this. */
+  onElicitation?: (request: CreateElicitationRequest) => Promise<CreateElicitationResponse>;
 }
 
 export interface AcpOpenOptions {
@@ -78,6 +85,20 @@ const optionValues = (option: SessionConfigOption): string[] =>
   option.type === 'select' ? asArray(option.options).flatMap((each) => { const entry = asJson(each); return 'group' in entry ? asArray(entry.options).map((inner) => asString(asJson(inner).value)) : [asString(entry.value)]; }) : [];
 
 const findOption = (options: readonly SessionConfigOption[], category: string) => options.find((option) => option.category === category || option.id === category);
+
+/** The values of a session's `model` option, with their names, as the model menu lists them; none without one. */
+export function modelChoices(options: readonly SessionConfigOption[]): { id: string; name: string }[] {
+  const option = findOption(options, 'model');
+  if (option?.type !== 'select') return [];
+  const entries = asArray(option.options).flatMap((each) => { const entry = asJson(each); return 'group' in entry ? asArray(entry.options).map(asJson) : [entry]; });
+  return entries.filter((entry) => asString(entry.value)).map((entry) => ({ id: asString(entry.value), name: asString(entry.name) || asString(entry.value) }));
+}
+
+/** The model a session is on now, as its `model` option says; '' without one. */
+export function currentModel(options: readonly SessionConfigOption[]): string {
+  const option = findOption(options, 'model');
+  return option ? asString(asJson(option).currentValue) : '';
+}
 
 /** The mode a session is in now, as the agent said when it was opened or loaded. */
 export function currentMode(session: NewSessionResponse): string | null {
@@ -177,12 +198,17 @@ export class AcpAgent {
   private takesSystemPrompt = false;
   /** the MCP servers the session was given, by name: how its MCP calls are recognized (mcpToolName) */
   private servers: string[] = [];
+  /** it takes pictures in a prompt (promptCapabilities.image) */
+  takesImages = false;
+  /** what the last turn's answer said it used (codex-acp's `usage`, outside the protocol's schema) */
+  turnUsage: Record<string, unknown> | null = null;
 
   constructor(transport: AcpTransport, options: AcpAgentOptions) {
     this.transport = transport;
     this.options = options;
     this.connection = client({ name: options.client.name })
       .onRequest('session/request_permission', ({ params }) => this.answerPermission(params))
+      .onRequest('elicitation/create', ({ params }) => this.options.onElicitation?.(params) ?? { action: 'decline' })
       .onNotification('session/update', ({ params }) => { if (params.sessionId === this.sessionId) this.update(params.update); })
       .onNotification('auth/status_update', ({ params }) => this.authState(params.state))
       .connect(transport.stream);
@@ -191,12 +217,13 @@ export class AcpAgent {
   async start(): Promise<{ authMethods: number; status: boolean }> {
     const init = await this.request(() => this.connection.agent.request<InitializeResponse, InitializeRequest>('initialize', {
       protocolVersion: PROTOCOL_VERSION,
-      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, ...(this.options.onElicitation ? { elicitation: { form: {} } } : {}) },
       clientInfo: this.options.client,
     }));
     const capabilities = asJson(init.agentCapabilities);
     this.canLoad = capabilities.loadSession === true;
     this.takesSystemPrompt = !!asJson(capabilities.sessionCapabilities).systemPrompt;
+    this.takesImages = asJson(capabilities.promptCapabilities).image === true;
     return { authMethods: init.authMethods?.length ?? 0, status: !!init.agentCapabilities?.auth?.status };
   }
 
@@ -260,13 +287,14 @@ export class AcpAgent {
     return true;
   }
 
-  async setModel(session: NewSessionResponse, model: string): Promise<boolean> {
+  /** The session's model, when it has a `model` option that takes it; the options as they are after, null when it does not. */
+  async setModel(session: NewSessionResponse, model: string): Promise<SessionConfigOption[] | null> {
     const option = findOption(session.configOptions ?? [], 'model');
-    if (!option) return false;
+    if (!option) return null;
     const values = optionValues(option);
-    if (values.length && !values.includes(model)) return false;
-    await this.request(() => this.connection.agent.request('session/set_config_option', { sessionId: session.sessionId, configId: option.id, value: model }));
-    return true;
+    if (values.length && !values.includes(model)) return null;
+    const answer = await this.request(() => this.connection.agent.request('session/set_config_option', { sessionId: session.sessionId, configId: option.id, value: model }));
+    return asArray(asJson(answer).configOptions).length ? (asJson(answer).configOptions as SessionConfigOption[]) : (session.configOptions ?? []);
   }
 
   /** One turn. `keepOpenCalls`: a call still open at its end stays open (a session: its last update may come after). */
@@ -276,10 +304,12 @@ export class AcpAgent {
     this.report = '';
     this.denied = 0;
     this.files.clear();
+    this.turnUsage = null;
     const prompt = typeof content === 'string' ? [{ type: 'text' as const, text: content }] : content;
     try {
-      const { stopReason } = await this.request(() => this.connection.agent.request('session/prompt', { sessionId, prompt }));
-      return stopReason;
+      const answer = await this.request(() => this.connection.agent.request('session/prompt', { sessionId, prompt }));
+      this.turnUsage = 'usage' in answer ? asJson(answer.usage) : null;
+      return answer.stopReason;
     } finally {
       this.flushMessage();
       if (!options.keepOpenCalls) for (const [id, call] of this.calls) if (!call.done) this.finishCall(id, call, false);
@@ -326,7 +356,9 @@ export class AcpAgent {
 
   private answerPermission(params: RequestPermissionRequest): RequestPermissionResponse | Promise<RequestPermissionResponse> {
     const known = this.calls.get(params.toolCall.toolCallId);
-    const call = { ...params.toolCall, kind: params.toolCall.kind ?? known?.kind, locations: params.toolCall.locations ?? known?.locations, content: params.toolCall.content ?? known?.content };
+    const call = { ...params.toolCall, kind: params.toolCall.kind ?? known?.kind, locations: params.toolCall.locations ?? known?.locations, content: params.toolCall.content ?? known?.content, rawInput: params.toolCall.rawInput ?? known?.rawInput };
+    // what the request tells of the call (its diff, its command) is kept for its end
+    if (known) Object.assign(known, Object.fromEntries(Object.entries({ kind: call.kind, locations: call.locations, content: call.content, rawInput: call.rawInput }).filter(([, value]) => value !== undefined && value !== null)));
     if (this.options.onPermission) {
       this.flushMessage();
       if (!known) this.toolCall({ ...call, status: 'pending' });
@@ -348,13 +380,18 @@ export class AcpAgent {
       this.options.onPartial?.(this.message.text);
       return;
     }
-    if (update.sessionUpdate === 'agent_thought_chunk' || update.sessionUpdate === 'usage_update' || update.sessionUpdate === 'session_info_update') {
-      if (update.sessionUpdate === 'usage_update' && update.cost) this.cost = update.cost;
+    if (update.sessionUpdate === 'usage_update' && update.cost) this.cost = update.cost;
+    if (update.sessionUpdate === 'agent_thought_chunk' || update.sessionUpdate === 'plan') this.flushMessage();
+    if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
+      this.flushMessage();
+      this.toolCall(update);
       return;
     }
-    this.flushMessage();
-    if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') this.toolCall(update);
+    this.options.onUpdate?.(update);
   }
+
+  /** What the agent said of a call so far (its kind, input, diffs), by its id. */
+  callOf(id: string): Readonly<Call> | undefined { return this.calls.get(id); }
 
   private flushMessage() {
     const text = this.message.text.trim();

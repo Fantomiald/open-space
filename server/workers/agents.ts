@@ -22,6 +22,10 @@ export interface AgentSpec {
   sessionModes: Record<PermissionMode, readonly string[]>;
   /** its modes that leave the folder's sandbox or skip the permission prompts: never asked for */
   never: readonly string[];
+  /** extra environment for a session, by its permission mode (an agent whose prompts are set by its config) */
+  modeEnv?: (mode: PermissionMode) => NodeJS.ProcessEnv;
+  /** an agent Open Space knows nothing about: when it offers none of the wanted modes, it keeps its own default (plan excepted) */
+  lenientModes?: true;
 }
 
 const plainAcp = (file: string, _tools: LaunchTools, env: NodeJS.ProcessEnv): AgentLaunch => ({ file, args: ['acp'], env });
