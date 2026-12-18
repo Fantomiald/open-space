@@ -65,6 +65,17 @@ export function boardStats(triggers: readonly Trigger[], runs: readonly TriggerR
   };
 }
 
+export function weekBars(runs: readonly TriggerRun[], now: number): number[] {
+  const today = new Date(now).setHours(0, 0, 0, 0);
+  const counts = Array<number>(7).fill(0);
+  for (const run of runs) {
+    if (run.source === 'test' || run.at > now) continue;
+    const back = Math.round((today - new Date(run.at).setHours(0, 0, 0, 0)) / DAY);
+    if (back >= 0 && back < 7) counts[6 - back] += 1;
+  }
+  return counts;
+}
+
 export const FILTERS = ['all', 'cron', 'webhook', 'paused', 'check'] as const;
 export type BoardFilter = (typeof FILTERS)[number];
 

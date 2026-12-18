@@ -782,12 +782,10 @@ function SettingsEditor() {
         </div>
         <div className="cp-settings__page">
           <header className="cp-settings__head">
-            <div>
-              <h2>{searching ? words.search : words.sections[section]}</h2>
-              {!searching && <p>{words.intros[section]}</p>}
-            </div>
+            <h2>{searching ? words.search : words.sections[section]}</h2>
             {!searching && head(section)}
           </header>
+          {!searching && <p className="cp-settings__intro">{words.intros[section]}</p>}
           <div className="cp-prefs__content" data-section={searching ? 'search' : section}>
             {!searching && <>{section !== 'about' && <AppUpdateBanner />}<UpdateBanner /></>}
             {matches ? (

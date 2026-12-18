@@ -1,5 +1,14 @@
 # Versions
 
+## 1.54.0
+
+- Mode Focus redessiné: des cartes sombres qui flottent sur un sol presque noir, toutes séparées du même espace, et un seul jeu de boutons, menus, champs et badges sur toutes les pages, dans les fenêtres et dans les mods.
+- Dictée vocale dans le champ de message: un clic pour dicter, un autre pour transcrire, ou maintenir pour parler. Le texte s'ajoute au champ et ne part jamais seul.
+- Automates refaits: une vue d'ensemble avec les chiffres de la semaine (une barre par jour) et une frise de 24 h avant à 24 h après, les filtres dans l'en-tête de la liste, un détail avec le prochain départ et les 5 derniers runs, et « Tout est en pause » dans l'en-tête au lieu d'un bandeau.
+- Dashboards: la liste se masque pour laisser toute la largeur aux mods, les dashboards passent alors en onglets. Réglages: chaque rubrique a un en-tête simple, sa description vient en tête du contenu.
+- Liste des sessions: l'aperçu montre le début du dernier message, les tags passent avant le prénom quand la place manque, et les durées sont au format court (« < 1m », « 42m », « 3j »). « À finir » au-dessus du champ a une ligne par tâche avec son icône.
+- Téléphone et fenêtre étroite: le même design que l'ordinateur, en une colonne. Thèmes: 16 couleurs avancées en plus des 6 de base (surfaces, texte, états).
+
 ## 1.53.2
 
 - Automates et pipelines: quand les 12 places de sessions sont prises, un run ou un agent de pipeline attend son tour au lieu d'échouer (jusqu'à 2 h, réglable avec `OFFICE_SEAT_WAIT_MINUTES`). Le panneau Automates et la conversation du pipeline disent qui attend une place. Merci à Guillaume (#105).

@@ -1,13 +1,13 @@
 export const common = {
   duration: {
-    seconds: (seconds: number) => `${seconds} s`,
-    minutes: (minutes: number) => `${minutes} min`,
+    seconds: (seconds: number) => `${seconds}s`,
+    minutes: (minutes: number) => `${minutes}m`,
     hours: (hours: number, minutes: string) => `${hours}h${minutes}`,
     days: (days: number) => `${days}j`,
   },
   copied: 'Copié',
   since: (duration: string) => `depuis ${duration}`,
-  justNow: 'à l’instant',
+  justNow: '< 1m',
   ago: (duration: string) => `il y a ${duration}`,
   percent: (value: number) => `${value} %`,
   reset: {

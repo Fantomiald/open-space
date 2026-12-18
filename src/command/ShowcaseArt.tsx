@@ -10,7 +10,7 @@ import type { Gesture, Posture } from '../room/sprites.ts';
 import { AlertIcon, CheckIcon, ClockIcon, GlobeIcon, LockIcon, MergeIcon, ModsIcon, PauseIcon, PinIcon, PopOutIcon, SendIcon, SparklesIcon, WebhookIcon } from './Icons.tsx';
 
 /** The drawings of the tour and of the news: one per feature, made of the room's own characters and of Open Space's windows. */
-export type Art = 'room' | 'parallel' | 'automata' | 'mods' | 'browser' | 'layout' | 'pipeline' | 'halt' | 'accounts' | 'verdict' | 'waits';
+export type Art = 'room' | 'parallel' | 'automata' | 'mods' | 'browser' | 'layout' | 'pipeline' | 'halt' | 'accounts' | 'verdict' | 'waits' | 'cards';
 
 /** The same strangers on every drawing (a seeded draw), beside the user when their look is known. */
 function seeded(seed: number) {
@@ -327,6 +327,29 @@ function Waits({ look }: { look: Look }) {
   );
 }
 
+function Cards({ look }: { look: Look }) {
+  const people = [{ id: 'me', look }, { id: 'first', look: STRANGERS[0] }, { id: 'second', look: STRANGERS[1] }];
+  return (
+    <div className="cp-art__cards">
+      <div className="cp-art__card" data-part="rail"><span /><span data-on="true" /><span /><span /></div>
+      <div className="cp-art__card" data-part="list">
+        {people.map((person) => (
+          <div key={person.id} className="cp-art__card-row" data-on={person.id === 'me' || undefined}>
+            <img src={chibiHead(person.look)} alt="" width={18} height={18} />
+            <Lines count={2} />
+          </div>
+        ))}
+      </div>
+      <div className="cp-art__card" data-part="session">
+        <div className="cp-art__card-head"><img src={chibiHead(look)} alt="" width={18} height={18} /><Lines count={1} /></div>
+        <Lines count={3} />
+        <span className="cp-art__card-field"><Lines count={1} /><i /></span>
+      </div>
+      <div className="cp-art__card" data-part="panel"><Lines count={3} /><Lines count={2} /></div>
+    </div>
+  );
+}
+
 /** A feature's drawing on its stage. `look`: the user's, when known, so they find themself in the room. */
 export function ShowcaseArt({ art, look }: { art: Art; look?: Look }) {
   const self = useMemo(() => look ?? DEFAULT_LOOK, [look]);
@@ -343,6 +366,7 @@ export function ShowcaseArt({ art, look }: { art: Art; look?: Look }) {
       {art === 'accounts' && <Accounts look={self} />}
       {art === 'verdict' && <Verdict look={self} />}
       {art === 'waits' && <Waits look={self} />}
+      {art === 'cards' && <Cards look={self} />}
     </div>
   );
 }

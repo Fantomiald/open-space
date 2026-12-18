@@ -191,3 +191,11 @@
 .cp-app[data-mode='focus'][data-view] .cp-dashboards > .cp-dashboards__main > .cp-dashboards__scroll { padding: 0; }
 .cp-app[data-mode='focus'][data-view] .cp-dashboards .cp-mod.cp-dashboards__tile.cp-dashboards__tile { border-color: var(--float-edge); background: var(--float-work); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04); }
 .cp-app[data-mode='focus'][data-view] .cp-dashboards .cp-dashboards__tile .cp-mod__head.cp-mod__head { background: var(--float-head); }
+.cp-dashboards[data-side-hidden] { grid-template-columns: minmax(0, 1fr); }
+.cp-dashboards[data-side-hidden] > .cp-dashboards__side { display: none; }
+.cp-app[data-mode='focus'][data-view] .cp-dashboards > .cp-dashboards__main > .cp-dashboards__head.cp-dashboards__head { gap: 0.5rem; padding-left: 0.5rem; }
+.cp-app[data-mode='focus'][data-view] .cp-dashboards .cp-dashboards__side-toggle { flex: none; width: 1.75rem; height: 1.75rem; border-radius: 6px; color: var(--color-text-muted); }
+.cp-app[data-mode='focus'][data-view] .cp-dashboards .cp-dashboards__side-toggle:hover { background: rgb(255 255 255 / 0.06); color: var(--color-text); }
+.cp-app[data-mode='focus'][data-view] .cp-dashboards .cp-dashboards__tabs.cp-segmented { flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; background: rgb(0 0 0 / 0.2); }
+.cp-app[data-mode='focus'][data-view] .cp-dashboards .cp-dashboards__tabs.cp-segmented button { flex: none; display: inline-flex; align-items: center; gap: 0.375rem; white-space: nowrap; }
+.cp-app[data-mode='focus'][data-view] .cp-dashboards .cp-dashboards__tabs button[data-news]::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--color-accent); }

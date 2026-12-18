@@ -20,12 +20,12 @@ export const automata = {
     more: 'Plus d’actions',
     stats: {
       runs: 'Runs sur 7 jours', capped: (count: number) => (count ? `dont ${count} coupé${count > 1 ? 's' : ''}` : 'aucun coupé'),
-      success: 'Réussite', trend: (points: number) => `${points > 0 ? '+' : ''}${points} pts vs la semaine d’avant`, noEnded: 'aucun run fini',
+      success: 'Réussite', trend: (points: number) => `${points > 0 ? '+' : ''}${points} pts vs sem. d’avant`, noEnded: 'aucun run fini',
       check: 'À vérifier', checkNone: 'tout roule', checkSome: 'dernier run raté',
       next: 'Prochain départ', nextCount: (count: number) => `${count} automate${count > 1 ? 's' : ''}`, noNext: 'aucun prévu',
     },
     day: {
-      title: 'Hier et aujourd’hui', now: 'maintenant', midnight: 'minuit', hour: (hour: number) => `${hour} h`,
+      title: '24 h avant, 24 h après', now: 'maintenant', hour: (hour: number) => `${hour} h`,
       legend: { ok: 'réussi', capped: 'coupé au plafond', bad: 'échoué', live: 'en cours', planned: 'prévu' },
     },
     filters: { all: 'Tous', cron: 'À l’heure', webhook: 'Sur clic', paused: 'En pause', check: 'À vérifier' },
@@ -39,6 +39,7 @@ export const automata = {
     days: ['dim', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam'],
     noMatch: 'Aucun automate ici.',
     allPaused: 'Tous les automates sont en pause : aucun ne part, ni à l’heure, ni par webhook, ni à la main.',
+    allPausedShort: 'Tout est en pause',
     resumeAll: 'Tout reprendre',
     pauseAll: 'Mettre tous les automates en pause',
     account: 'Compte des automates',
@@ -50,7 +51,7 @@ export const automata = {
       pipeline: 'Pipeline', folder: 'Dossier', cap: 'Plafond', noCap: 'aucun', notify: 'Prévenir', notifyNone: 'personne',
       notifyIssue: 'si souci', notifyDone: 'et à la fin', tools: 'Outils permis', toolsCount: (count: number) => (count ? `${count} règle${count > 1 ? 's' : ''}` : 'aucun en plus'),
       role: 'Rôle', effort: 'Effort', mode: 'Permissions', copyHook: 'Copier l’adresse du webhook', hookCopied: 'Adresse copiée',
-      run: (outcome: string, source: string) => `${outcome}, ${source}`,
+      okCount: (ok: number, total: number) => `${ok} sur ${total}`,
     },
   },
 

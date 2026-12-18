@@ -73,6 +73,8 @@ export const mods: Dictionary['mods'] = {
   },
   dashboards: {
     label: 'Dashboards',
+    hideSide: 'Hide the list',
+    showSide: 'Show the list',
     firstName: 'My dashboard',
     tabNews: (name) => `${name}: something new in a mod`,
     newName: (count) => `Dashboard ${count}`,

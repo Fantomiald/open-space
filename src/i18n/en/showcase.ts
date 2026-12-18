@@ -89,14 +89,15 @@ export const showcase: Dictionary['showcase'] = {
     reopen: 'See what’s new',
     tour: 'Take the tour again',
     releases: {
-      '1.53': {
-        title: 'Pipelines that wait for the right moment',
+      '1.54': {
+        title: 'Open Space, redesigned',
         items: {
-          wait: { title: 'Wait for more than your go', text: 'On a canvas link: a pull request opened, green, approved or merged (the first one or all), a delay in minutes, or the conductor’s signal. The next agent starts on its own.' },
-          ko: { title: 'A KO output', text: 'Link an agent’s KO output to the one who must take over: a KO review sends Dev back to work, without going through the conductor.' },
-          finish: { title: 'Done when it gives its verdict', text: 'An agent waiting on a merge or a CI stays at work: the next step no longer starts at the end of its first turn.' },
-          limit: { title: 'A time limit per agent', text: 'Past it, you are told or the pipeline stops, your choice.' },
-          layout: { title: 'A tidier canvas', text: 'Agents that start at launch sit next to the one they feed, and links no longer run under the nodes.' },
+          cards: { title: 'Floating cards', text: 'Each part of the screen is a dark card on an almost black floor, and buttons, menus, fields and badges have the same shape everywhere, mods included.' },
+          dictation: { title: 'Dictate a message', text: 'The field’s microphone: click to dictate, click again to transcribe, or hold it to talk. The text is added to the field, it is never sent on its own.' },
+          automata: { title: 'Clearer automatons', text: 'The week’s numbers and a timeline from 24 h before to 24 h after in one card, the filters at the top of the list, and a cleaner detail.' },
+          dashboards: { title: 'More room for mods', text: 'Hide the dashboards list: mods take the full width and dashboards become tabs.' },
+          phone: { title: 'The same design on a phone', text: 'The phone and a narrow window use the computer’s cards, in one column.' },
+          theme: { title: 'All of a theme’s colors', text: 'On top of the 6 base colors, set a style’s surfaces, text and state colors.' },
         },
       },
     },
