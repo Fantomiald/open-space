@@ -88,3 +88,18 @@ describe('the logs of the sessions', () => {
     assert.ok(!state.closedLogIds.includes('s4'));
   });
 });
+
+describe('what the user has seen, on every screen', () => {
+  it('tells the server what this page saw, and counts as seen what another screen saw', () => {
+    const sent: ClientMessage[] = [];
+    useSessions.setState({ send: (message) => { sent.push(message); return true; }, seen: {} });
+    useSessions.getState().receive(hello([{ ...session('phone'), lastSeq: 9, seenSeq: 7 }, session('mac')]));
+    assert.equal(useSessions.getState().seen.phone, 7, 'seen on the phone before this page opened');
+    useSessions.getState().receive({ t: 'session', session: { ...session('phone'), lastSeq: 9, seenSeq: 9 } });
+    assert.equal(useSessions.getState().seen.phone, 9, 'seen on the phone while this page is open');
+    useSessions.getState().markSeen('mac');
+    assert.deepEqual(sent.filter((message) => message.t === 'seen'), [{ t: 'seen', sessionId: 'mac', seq: 5 }]);
+    useSessions.getState().markSeen('mac');
+    assert.equal(sent.filter((message) => message.t === 'seen').length, 1, 'nothing new seen, nothing sent');
+  });
+});

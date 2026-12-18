@@ -442,6 +442,8 @@ export interface SessionInfo {
   resumable: boolean;
   /** highest event sequence number recorded for this session */
   lastSeq: number;
+  /** the furthest event the user has seen, on any of their screens (the computer, a phone): what comes after is new; absent: nothing seen yet */
+  seenSeq?: number;
   /**
    * the Claude Code conversation the session goes on with: its own id at first, a new one after /clear (Claude Code
    * starts another conversation then); absent = `id`
@@ -917,6 +919,9 @@ export type ClientMessage =
   /** a linked device's notifications (server/push.ts): its browser's subscription (PushSubscription.toJSON()), or none any more */
   | { t: 'pushSubscribe'; subscription: { endpoint: string; keys: { p256dh: string; auth: string } } }
   | { t: 'pushUnsubscribe' }
+  /** the native app's token for Apple's push service (server/apns.ts); `sandbox`: a development build */
+  | { t: 'apnsRegister'; token: string; sandbox: boolean }
+  | { t: 'apnsUnregister' }
   /** changes some of the settings */
   | { t: 'preferences'; preferences: Partial<Preferences> }
   /** the end of the onboarding: who the user is, and their settings */
@@ -933,6 +938,8 @@ export type ClientMessage =
   | { t: 'rename'; sessionId: string; name: string }
   /** the session's tags, all of them (an empty list takes them all off) */
   | { t: 'tags'; sessionId: string; tags: string[] }
+  /** the user saw the session up to this event, on this screen: every other one counts it as seen too */
+  | { t: 'seen'; sessionId: string; seq: number }
   | { t: 'dismissPending'; sessionId: string; id: string }
   /** the browser of the user's accounts this session uses, whatever the setting (the setting's own: it follows the setting again) */
   | { t: 'accountsBrowser'; sessionId: string; browser: AccountsBrowser }
@@ -1131,7 +1138,7 @@ export type ClientMessage =
   | { t: 'terminalClose'; terminalId: string };
 
 export type ServerMessage =
-  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; workerStatus?: Partial<Record<WorkerCli, WorkerSignIn>>; workerDetails?: Partial<Record<WorkerCli, WorkerDetails>>; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; browserAvailable: boolean; /** none from a server older than the mods */ mods?: ModInfo[]; /** the code editors found on this computer (Open in…) */ editors?: EditorChoice[]; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope; /** its notifications: the key its subscription is for (VAPID, public), and whether the server holds one */ push?: { key: string; on: boolean } } }
+  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; /** what this server knows how to do (shared/capabilities.ts); none from a server older than the list */ capabilities?: string[]; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; workerStatus?: Partial<Record<WorkerCli, WorkerSignIn>>; workerDetails?: Partial<Record<WorkerCli, WorkerDetails>>; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; browserAvailable: boolean; /** none from a server older than the mods */ mods?: ModInfo[]; /** the code editors found on this computer (Open in…) */ editors?: EditorChoice[]; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope; /** its notifications: the key its subscription is for (VAPID, public), and whether the server holds one */ push?: { key: string; on: boolean } } }
   | { t: 'workerStatus'; workers: Partial<Record<WorkerCli, WorkerSignIn>>; details?: Partial<Record<WorkerCli, WorkerDetails>> }
   /** a linked device's scope changed (the desktop's Settings > Devices): to that device only */
   | { t: 'deviceScope'; scope: DeviceScope }

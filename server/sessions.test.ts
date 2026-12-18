@@ -865,6 +865,32 @@ describe('resuming a conversation started elsewhere', () => {
   });
 });
 
+describe('what the user has seen of a session, on every screen', () => {
+  it('keeps the furthest event seen, never past the last one nor back, across a restart, and tells every page', async () => {
+    const dataDir = path.join(base, `data-seen-${++counter}`);
+    const first = setup({}, dataDir);
+    await first.manager.init();
+    const { id } = await first.manager.create({ cwd: projectA(), text: 'hi' });
+    first.processes[0].feed('simple-turn');
+    const last = first.find(id).lastSeq;
+    assert.ok(last > 2);
+    assert.equal(first.find(id).seenSeq, undefined);
+    first.manager.markSeen(id, 2);
+    assert.equal(first.find(id).seenSeq, 2);
+    const told = first.messages.filter((message) => message.t === 'session' && message.session.id === id).at(-1);
+    assert.equal(told?.t === 'session' && told.session.seenSeq, 2, 'every page is told');
+    first.manager.markSeen(id, 1);
+    assert.equal(first.find(id).seenSeq, 2, 'never back: another screen saw further');
+    first.manager.markSeen(id, last + 50);
+    assert.equal(first.find(id).seenSeq, last, 'never past what exists');
+    await first.manager.shutdown();
+    const second = setup({}, dataDir);
+    await second.manager.init();
+    assert.equal(second.find(id).seenSeq, last);
+    await second.manager.shutdown();
+  });
+});
+
 describe('tags', () => {
   it('puts several tags on a session, keeps them across a restart, and removes them all with none', async () => {
     const dataDir = path.join(base, `data-tag-${++counter}`);

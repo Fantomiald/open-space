@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
 import type { WebSocket } from 'ws';
 import { defaultFolder } from '../shared/folders.ts';
+import { CAPABILITIES } from '../shared/capabilities.ts';
 import { repoMatches } from '../shared/teams.ts';
 import { keepOpenSessions } from '../shared/list-sections.ts';
 import { isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
@@ -37,11 +38,13 @@ import { AGENTS, type AgentLaunch, agyLaunch, codexAcpScript, codexLaunch, creat
 import type { WorkerCli, WorkerDetails, WorkerSignIn } from '../shared/protocol.ts';
 import type { WorkerDriver } from './workers/types.ts';
 import { createWebServer } from './http.ts';
+import { mobileUpdatesFolder } from './mobile-updates.ts';
 import { parseClientMessage } from './messages.ts';
 import { allowPhone, forgetPhone, loopbackPolicy, readOrCreateSecret, type Principal } from './security.ts';
 import { Devices } from './devices.ts';
 import { deviceMay, deviceScope, forDevice } from './device-scope.ts';
-import { deniable, parsePushSubscription, PushSender, readOrCreateVapidKeys, type VapidKeys } from './push.ts';
+import { http2Transport, readApnsConfig } from './apns.ts';
+import { allowable, deniable, parsePushSubscription, PushSender, readOrCreateVapidKeys, type VapidKeys } from './push.ts';
 import { isJson } from './json.ts';
 import { MAX_DEVICES, type DeviceVia } from '../shared/devices.ts';
 import { bridgeServed, findTailscale, readTailscale, serveBridge, serveMods, stopServing } from './tailscale.ts';
@@ -771,8 +774,20 @@ const vapidKeys = () => { vapid ??= readOrCreateVapidKeys(path.join(config.dataD
 function vapidOrNull(): VapidKeys | null {
   try { return vapidKeys(); } catch (error) { log('cannot make the notification keys', error); return null; }
 }
+/**
+ * The native app's APNs settings (OFFICE_DIR/apns.json, server/apns.ts), read at start and again when a device
+ * registers: without them, nothing goes to Apple.
+ */
+const apnsFile = path.join(config.dataDir, 'apns.json');
+let apnsConfig = readApnsConfig(apnsFile);
 /** The notifications to the subscribed phones (server/push.ts): outgoing calls to the push services of the allowlist only. */
 const pushSender = new PushSender({
+  apns: {
+    config: () => apnsConfig,
+    targets: () => devices.apnsTargets(),
+    drop: (deviceId, token) => { devices.dropApns(deviceId, token); pushChanged(deviceId); },
+    transport: http2Transport(),
+  },
   keys: vapidKeys,
   targets: () => devices.pushTargets(),
   pages: () => [...presence].map(([socket, page]) => {
@@ -800,6 +815,22 @@ function denyFromDevice(deviceId: string, sessionId: string, requestId: string, 
   if (!deniable(sessions.list().find((session) => session.id === sessionId), requestId)) return false;
   try {
     sessions.answer(sessionId, requestId, 'deny');
+  } catch {
+    return false;
+  }
+  devices.touch(deviceId, address);
+  return true;
+}
+/**
+ * "Autoriser" on the native app's Live Activity (POST /device/allow, already checked: its cookie, its proof, which the
+ * app can only sign while the phone is unlocked): the request must still wait, be a permission that asks for no keys,
+ * and the device must be allowed to answer; it is allowed this once, never always.
+ */
+function allowFromDevice(deviceId: string, sessionId: string, requestId: string, address: string): boolean {
+  if (!deviceMay({ t: 'answer', sessionId, requestId, decision: 'allow' }, devicePermissions())) return false;
+  if (!allowable(sessions.list().find((session) => session.id === sessionId), requestId)) return false;
+  try {
+    sessions.answer(sessionId, requestId, 'allow');
   } catch {
     return false;
   }
@@ -1111,7 +1142,7 @@ function browserOf(sessionId: string, shared: boolean) {
   if (shared && !sessions.hasSharedBrowser(sessionId)) throw new Error('this session has no shared browser');
 }
 
-const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: DIST, soundsDir: soundsFolder(config.dataDir), attachmentsDir: attachmentsFolder(config.dataDir), uploadsDir: uploadsFolder(config.dataDir), dev: DEV, devPort: DEV_PORT, log, onConnection,
+const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: DIST, soundsDir: soundsFolder(config.dataDir), attachmentsDir: attachmentsFolder(config.dataDir), uploadsDir: uploadsFolder(config.dataDir), mobileUpdatesDir: mobileUpdatesFolder(config.dataDir), dev: DEV, devPort: DEV_PORT, log, onConnection,
   devices: {
     authenticate: (cookie, via) => devices.authenticate(cookie, via)?.id ?? null,
     challenge: (deviceId) => devices.challenge(deviceId),
@@ -1140,6 +1171,7 @@ const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: D
       return outcome;
     },
     deny: denyFromDevice,
+    allow: allowFromDevice,
     resubscribe: (deviceId, subscription) => { devices.setPush(deviceId, subscription); pushChanged(deviceId); },
   },
   devicePermissions,
@@ -1214,7 +1246,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
   const keys = device ? vapidOrNull() : null;
   send({
     t: 'hello', claude: claudeInfo(), roots: config.roots,
-    sessions: sessions.list(), commands: sessions.getCommands(), folderCommands: sessions.getFolderCommands(), models: sessions.getModels(), quota: sessions.getQuota(), build: BUILD, crew: crew.list(),
+    sessions: sessions.list(), commands: sessions.getCommands(), folderCommands: sessions.getFolderCommands(), models: sessions.getModels(), quota: sessions.getQuota(), build: BUILD, capabilities: [...CAPABILITIES], crew: crew.list(),
     preferences: settings.preferences, onboarded: settings.onboarded, rootsLocked: config.rootsLocked, claudeDefaults, appUpdate, workerStatus: { ...workerStatus }, workerDetails,
     browsers: browsers.states(), browserAvailable: browsers.available, mods: mods.list(), editors: installedEditors().map(({ id, name }) => ({ id, name })),
     ...(device ? { device: { id: device.id, name: device.name, scope: deviceScope(devicePermissions()), ...(keys ? { push: { key: keys.publicKey, on: devices.pushOn(device.id) } } : {}) } } : {}),
@@ -1264,6 +1296,13 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
       if (caller.kind !== 'device') { send({ t: 'toast', kind: 'error', text: st.push.onlyDevice }); return; }
       if (message.t === 'pushSubscribe') vapidOrNull();
       devices.setPush(caller.deviceId, message.t === 'pushSubscribe' ? parsePushSubscription(message.subscription) : null);
+      pushChanged(caller.deviceId);
+      return;
+    }
+    if (message.t === 'apnsRegister' || message.t === 'apnsUnregister') {
+      if (caller.kind !== 'device') { send({ t: 'toast', kind: 'error', text: st.push.onlyDevice }); return; }
+      if (message.t === 'apnsRegister') apnsConfig = readApnsConfig(apnsFile);
+      devices.setApns(caller.deviceId, message.t === 'apnsRegister' ? { token: message.token, sandbox: message.sandbox } : null);
       pushChanged(caller.deviceId);
       return;
     }
@@ -1334,11 +1373,12 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     }
     case 'suggestRoots': send({ t: 'rootSuggestions', suggestions: suggestRoots(os.homedir(), process.platform === 'win32' ? await windowsKnownFolders(os.homedir(), process.env.OPEN_SPACE_KNOWN_FOLDERS) : undefined) }); break;
     case 'avatar': await saveAvatar(path.join(config.dataDir, 'avatar.png'), Buffer.from(message.png, 'base64')); break;
-    case 'presence': case 'pushSubscribe': case 'pushUnsubscribe': break;
+    case 'presence': case 'pushSubscribe': case 'pushUnsubscribe': case 'apnsRegister': case 'apnsUnregister': break;
     case 'close': await sessions.close(message.sessionId); break;
     case 'tune': await sessions.tune(message.sessionId, { model: message.model, effort: message.effort, ultracode: message.ultracode, fastMode: message.fastMode, permissionMode: message.permissionMode }); break;
     case 'rename': sessions.rename(message.sessionId, message.name); break;
     case 'tags': sessions.setTags(message.sessionId, message.tags); break;
+    case 'seen': sessions.markSeen(message.sessionId, message.seq); break;
     case 'dismissPending': sessions.dismissPending(message.sessionId, message.id); break;
     case 'forges': await detectForges(); break;
     case 'pullRequest': pullRequests.setWatched(message.sessionId, message.url, message.watched, message.unlink === true); break;
