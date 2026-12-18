@@ -11,7 +11,7 @@ import WebSocket from 'ws';
 import { createWebServer } from './http.ts';
 import { allowPhone, loopbackPolicy } from './security.ts';
 import { Devices } from './devices.ts';
-import { deniable } from './push.ts';
+import { allowable, deniable } from './push.ts';
 import type { SessionInfo } from '../shared/protocol.ts';
 import { DEFAULT_DEVICE_PERMISSIONS, type DevicePermissions } from '../shared/devices.ts';
 
@@ -420,6 +420,7 @@ describe('a phone linked under the Tailscale name', () => {
   /** the sessions "Refuser" may answer (index.ts denyFromDevice), and the requests it denied */
   const asking = new Map<string, SessionInfo>();
   const denied: string[] = [];
+  const allowed: string[] = [];
 
   /** A request as `tailscale serve` hands it over: the phone's name as Host. */
   function request(method: string, target: string, headers: Record<string, string> = {}, body = ''): Promise<{ status: number; body: string; cookies: string[]; location?: string }> {
@@ -468,6 +469,12 @@ describe('a phone linked under the Tailscale name', () => {
         deny: (deviceId, sessionId, requestId) => {
           if (!deniable(asking.get(sessionId), requestId)) return false;
           denied.push(`${deviceId} ${sessionId} ${requestId}`);
+          asking.delete(sessionId);
+          return true;
+        },
+        allow: (deviceId, sessionId, requestId) => {
+          if (!allowable(asking.get(sessionId), requestId)) return false;
+          allowed.push(`${deviceId} ${sessionId} ${requestId}`);
           asking.delete(sessionId);
           return true;
         },
@@ -562,6 +569,31 @@ describe('a phone linked under the Tailscale name', () => {
     assert.equal(denied.length, 1);
     assert.match(denied[0]!, / s1 r1$/);
     assert.equal(await deny({ ...request, proof: await proof() }), 409, 'already answered');
+  });
+
+  it('allows a permission from the Live Activity with the device’s cookie and a fresh proof only, once, never one asking for keys', async () => {
+    asking.set('s3', { id: 's3', permissions: [{ requestId: 'r3', who: 'chef', tool: 'Bash', detail: 'npm test', canAlways: true }] } as unknown as SessionInfo);
+    asking.set('s4', { id: 's4', permissions: [{ requestId: 'k4', who: 'chef', tool: 'Bash', detail: 'deploy', canAlways: false, secrets: ['API_KEY'] }] } as unknown as SessionInfo);
+    asking.set('s5', { id: 's5', permissions: [{ requestId: 'q5', who: 'chef', tool: 'AskUserQuestion', detail: 'Which?', canAlways: false, questions: [{ question: 'Which?', header: 'Which', options: [], multiSelect: false }] }] } as unknown as SessionInfo);
+    const allow = async (body: Record<string, unknown>, from = cookie) => (await postJson('/device/allow', body, from)).status;
+    const request = { sessionId: 's3', requestId: 'r3' };
+
+    assert.equal(await allow({ ...request, proof: await proof() }, ''), 401, 'no cookie');
+    assert.equal(await allow(request), 401, 'no proof');
+    const used = await proof();
+    assert.equal(await allow({ sessionId: 's9', requestId: 'r9', proof: used }), 409);
+    assert.equal(await allow({ ...request, proof: used }), 401, 'a proof used once already');
+    assert.equal(await allow({ ...request, proof: `${(await proof()).split('.')[0]}.${'A'.repeat(86)}` }), 401, 'not signed by its key');
+    assert.equal(await allow({ ...request, proof: await proof(), decision: 'always' }), 400, 'never always');
+    assert.equal(await allow({ sessionId: 's4', requestId: 'k4', proof: await proof() }), 409, 'keys are answered on the computer');
+    assert.equal(await allow({ sessionId: 's5', requestId: 'q5', proof: await proof() }), 409, 'a question is not answered this way');
+    assert.deepEqual(allowed, []);
+
+    assert.equal(await allow({ ...request, proof: await proof() }), 204);
+    assert.equal(allowed.length, 1);
+    assert.match(allowed[0]!, / s3 r3$/);
+    assert.equal(await allow({ ...request, proof: await proof() }), 409, 'already answered');
+    assert.deepEqual(denied.filter((each) => each.includes(' s3 ')), [], 'never taken for a refusal');
   });
 
   it('hands the installed app its worker and manifest with the device cookie only, always asked again', async () => {

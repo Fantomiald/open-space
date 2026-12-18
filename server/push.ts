@@ -191,6 +191,13 @@ export function pushRecipients(subscribed: readonly string[], pages: readonly Pa
 /** Whether "Refuser" on a notification may answer this request: it still waits in that session, and is a yes or no (never a question). */
 export const deniable = (session: SessionInfo | undefined, requestId: string) => !!session?.permissions.some((prompt) => prompt.requestId === requestId && !prompt.questions);
 
+/**
+ * Whether "Autoriser" from the native app's Live Activity may answer this request: as for "Refuser", and never one that
+ * asks for keys (a phone never hands secrets over: those are answered on the computer).
+ */
+export const allowable = (session: SessionInfo | undefined, requestId: string) =>
+  !!session?.permissions.some((prompt) => prompt.requestId === requestId && !prompt.questions && !prompt.secrets?.length && !prompt.keys);
+
 /** The tools whose detail is a command, a path or an address: shown in full detail; any other's input (JSON, which may hold anything) is not. */
 const SHOWN_DETAIL = new Set(['Bash', 'Read', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Glob', 'Grep']);
 const SUMMARY = 120;
