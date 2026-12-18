@@ -9,10 +9,12 @@ export interface AskedCall { tool: string; kind?: ToolKind | null; command?: str
 const RULE = /^([A-Za-z][\w-]*)(?:\(([^()\n]*)\))?$/;
 const WRITE_TOOLS: readonly string[] = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'];
 const WRITE_KINDS: readonly ToolKind[] = ['edit', 'delete', 'move'];
-/** what a command may not hold to be allowed by a rule: another command inside it, or a redirection that writes or reads a file */
-const UNSAFE = /[`<>]|\$\(/;
-/** what separates the commands of a compound one: each must be allowed */
-const SEPARATORS = /&&|\|\||[;|\n]/;
+/** what separates the commands of a compound one (`;`, `&`, `&&`, `|`, `||`, `|&`, a new line): each must be allowed */
+const SEPARATOR = /[;&|\n]/;
+/** the characters of a plain word, outside quotes; anything else (expansions, redirections, groups, globs, escapes) is asked */
+const PLAIN = /[\w@%+=:,./^~-]/;
+/** what a double-quoted text may not hold: the shell expands it there */
+const EXPANDED = /[$`\\!]/;
 
 interface Rule { name: string; content?: string }
 
@@ -40,12 +42,50 @@ function toolMatches(rule: Rule, call: AskedCall): boolean {
   return call.tool === rule.name;
 }
 
-/** Whether the rules allow the call: a Bash command only when each command of it is allowed and it redirects nothing. */
+/**
+ * The simple commands of a command line, each as written, or null when it holds anything but plain words separated by
+ * spaces, quoted texts the shell does not expand, and separators: then no rule can say what runs, and it is asked.
+ */
+export function simpleCommands(line: string): string[] | null {
+  const commands: string[] = [];
+  let current = '';
+  const end = () => {
+    const command = current.trim();
+    current = '';
+    if (!command) return true;
+    commands.push(command);
+    // an assignment first (VAR=value cmd) changes what the command does
+    return !/^[^\s'"]*=/.test(command);
+  };
+  for (let index = 0; index < line.length; index++) {
+    const char = line[index];
+    if (char === "'" || char === '"') {
+      const close = line.indexOf(char, index + 1);
+      if (close < 0) return null;
+      const quoted = line.slice(index, close + 1);
+      if (char === '"' && EXPANDED.test(quoted)) return null;
+      current += quoted;
+      index = close;
+    } else if (SEPARATOR.test(char)) {
+      if (!end()) return null;
+    } else if (char === ' ') {
+      current += char;
+    } else if (!PLAIN.test(char) || (char === '~' && !/\w$/.test(current))) {
+      // a tilde starting a word is the home folder: only one after a name (HEAD~1) is plain
+      return null;
+    } else {
+      current += char;
+    }
+  }
+  return end() ? commands : null;
+}
+
+/** Whether the rules allow the call: a Bash command only when it is made of simple commands, each allowed. */
 export function allowedByRules(rules: readonly string[], call: AskedCall): boolean {
   const parsed = rules.map(parse).filter((rule): rule is Rule => rule !== null);
   if (parsed.some((rule) => rule.content === undefined && toolMatches(rule, call))) return true;
-  if (call.tool !== 'Bash' || !call.command || UNSAFE.test(call.command)) return false;
+  if (call.tool !== 'Bash' || !call.command) return false;
   const patterns = parsed.filter((rule) => rule.name === 'Bash' && rule.content).map((rule) => rule.content as string);
-  const parts = call.command.split(SEPARATORS).map((part) => part.trim()).filter(Boolean);
-  return parts.length > 0 && parts.every((part) => patterns.some((pattern) => commandMatches(pattern, part)));
+  const commands = simpleCommands(call.command);
+  return !!commands?.length && commands.every((command) => patterns.some((pattern) => commandMatches(pattern, command)));
 }

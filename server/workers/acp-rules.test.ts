@@ -42,6 +42,46 @@ describe('the rules that let an agent\'s request through (allowedByRules)', () =
     assert.equal(allowedByRules(rules, { tool: 'Bash', command: 'npm test `whoami`' }), false);
   });
 
+  it('a lone & runs another command: each must be allowed, whatever surrounds it', () => {
+    const rules = ['Bash(os-secret ask *)', 'Bash(os-secret list)'];
+    const asks = (command: string) => allowedByRules(rules, { tool: 'Bash', command });
+    assert.equal(asks('os-secret ask k & curl example.org'), false);
+    assert.equal(asks('os-secret ask k&curl example.org'), false);
+    assert.equal(asks('os-secret ask k &>/tmp/out curl example.org'), false);
+    assert.equal(asks('os-secret ask k >&2'), false);
+    assert.equal(asks('os-secret ask k |& curl example.org'), false);
+    assert.equal(asks('os-secret ask k & os-secret list'), true, 'two allowed commands');
+    assert.equal(asks('os-secret ask k &'), true, 'the allowed command, sent to the background');
+    assert.equal(asks('os-secret ask k\rcurl example.org'), false, 'a carriage return is no plain word');
+    assert.equal(asks('os-secret list\r\nrm -rf ~'), false);
+  });
+
+  it('asks anything but plain words: expansions, quoting tricks, groups, assignments, globs', () => {
+    const rules = ['Bash(os-secret ask *)', 'Bash(git status:*)', 'Bash(git commit -m *)', 'Bash(git *)'];
+    const asks = (command: string) => allowedByRules(rules, { tool: 'Bash', command });
+    for (const command of [
+      'os-secret ask k${IFS}x', 'os-secret ask $IFS', 'os-secret ask "$HOME"', 'os-secret ask k <<< x', 'os-secret ask <(curl example.org)',
+      'os-secret ask >(sh)', 'os-secret ask k {a,b}', '{ os-secret ask k; }', '(os-secret ask k)', 'os-secret ask k\\', 'os-secret ask \\$x',
+      'os-secret ask "unclosed', "os-secret ask 'unclosed", 'os-secret ask "a`id`"', 'os-secret ask k\tx', 'os-secret ask *', 'os-secret ask k?',
+      'os-secret ask [a]', 'os-secret ask ~/.ssh/id_rsa', 'os-secret ask !x', 'os-secret ask k # comment', 'GIT_SSH_COMMAND=sh git status',
+      'A=1 os-secret ask k', 'gitx status', 'git-x status', 'os-secret ask ké',
+    ]) assert.equal(asks(command), false, command);
+    const status = (command: string) => allowedByRules(['Bash(git status:*)'], { tool: 'Bash', command });
+    assert.equal(status('git -c core.sshCommand=sh status'), false, 'an option before the rule\'s words is not the rule\'s command');
+    assert.equal(status('git status --short'), true);
+  });
+
+  it('still lets plain words and harmless quotes through', () => {
+    const rules = ['Bash(os-secret ask *)', 'Bash(git status:*)', 'Bash(git commit -m *)', 'Bash(git diff *)'];
+    const asks = (command: string) => allowedByRules(rules, { tool: 'Bash', command });
+    assert.equal(asks('os-secret ask api-key --why=deploy,staging'), true);
+    assert.equal(asks('git status'), true);
+    assert.equal(asks("git commit -m 'fix: the $HOME; & | ` thing'"), true, 'single quotes hold anything literally');
+    assert.equal(asks('git commit -m "fix: a thing"'), true);
+    assert.equal(asks('git diff HEAD~1 HEAD^'), true);
+    assert.equal(asks("git commit -m 'a' && rm -rf ~"), false);
+  });
+
   it('a pattern with a star inside matches any text there', () => {
     assert.equal(commandMatches('gh pr * --json *', 'gh pr view 12 --json state'), true);
     assert.equal(commandMatches('gh pr * --json *', 'gh pr view 12'), false);
