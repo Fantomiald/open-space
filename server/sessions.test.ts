@@ -3455,3 +3455,46 @@ describe('Claude’s usage limit and the other agents', () => {
     await manager.shutdown();
   });
 });
+
+describe('what a session spends', () => {
+  const NOT_CLAUDE = { type: 'agent_usage', used: 10, size: 100, cost_usd: 3, model: 'agent-model' };
+  const accountsDeps = (spent: [string, number][]): Partial<SessionManagerDeps> => ({
+    accounts: {
+      env: () => ({}), has: (id) => id === '' || id === 'budget' || id === 'local', nameOf: (id) => id || 'main', ids: () => ['budget', 'local'], signedIn: () => true,
+      local: (id) => id === 'local', spend: (id, dollars) => { spent.push([id, dollars]); },
+    },
+  });
+
+  it('is never charged to a Claude account\'s budget when it runs on an agent', async () => {
+    const spent: [string, number][] = [];
+    const agents: FakeProcess[] = [];
+    const spawnAcpProcess: ProcessFactory = (launch, handlers) => { const fake = new FakeProcess(launch, handlers); agents.push(fake); return fake; };
+    const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, { ...accountsDeps(spent), spawnAcpProcess, agentsReady: () => ['codex'] });
+    await manager.init();
+    const onClaude = await manager.create({ cwd: projectA(), text: 'go', account: 'budget' });
+    processes[0].handlers.onMessage({ type: 'assistant', message: { id: 'msg_1', model: 'claude-opus-5-5', usage: { input_tokens: 1000, output_tokens: 1000 }, content: [{ type: 'text', text: 'hi' }] } });
+    assert.equal(spent.length, 1, 'a Claude session is charged to its account');
+    assert.equal(spent[0][0], 'budget');
+    const onAgent = await manager.create({ cwd: projectA(), text: 'go', provider: 'codex', account: 'budget' });
+    await until(() => agents.length === 1);
+    agents[0].handlers.onMessage(NOT_CLAUDE);
+    assert.equal(find(onAgent.id).provider, 'codex');
+    assert.equal(find(onClaude.id).provider, undefined);
+    assert.equal(spent.length, 1, 'the agent\'s dollars stay out of every Claude account');
+    await manager.shutdown();
+  });
+
+  it('is zero on a model of this computer, whatever price its name matches', async () => {
+    const spent: [string, number][] = [];
+    const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, accountsDeps(spent));
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), account: 'local' }, { trigger: { id: 'abcdef1234', name: 'Nightly' }, caps: { cost: 1, minutes: 0 } });
+    manager.send(id, 'go');
+    processes[0].handlers.onMessage({ type: 'assistant', message: { id: 'msg_1', model: 'claude-opus-5-5', usage: { input_tokens: 5_000_000, output_tokens: 1_000_000 }, content: [{ type: 'text', text: 'long' }] } });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(find(id).account, 'local');
+    assert.equal(processes[0].alive, true, 'no cost cap is reached when nothing is paid');
+    assert.ok(spent.every(([, dollars]) => dollars === 0));
+    await manager.shutdown();
+  });
+});

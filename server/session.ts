@@ -36,6 +36,8 @@ export interface SessionDeps {
   onCommandDetails: (commands: SlashCommand[]) => void;
   onQuota: (quota: Quota) => void;
   onSpend?: (dollars: number) => void;
+  /** the session runs on a model on this computer (an Ollama or LM Studio account): it costs nothing, whatever price its name matches */
+  costless?: () => boolean;
   /** the real path of the working directory if it is still allowed, otherwise null */
   allowedDirectory: (cwd: string) => string | null;
   /** the session now waits for the user (a turn ended, a permission or a question, an error) */
@@ -1245,9 +1247,11 @@ export class Session {
   }
 
   private onSpend(dollars: number, model: string) {
+    const free = !!this.deps.costless?.();
+    if (free) dollars = 0;
     this.spent += dollars;
     this.deps.onSpend?.(dollars);
-    if (model && model !== '<synthetic>' && !isClaudeModel(model)) this.otherProvider = true;
+    if (free || (model && model !== '<synthetic>' && !isClaudeModel(model))) this.otherProvider = true;
     if (this.caps.cost && this.spent >= this.caps.cost) this.stopCapped(st.sessions.capped.cost(this.caps.cost));
   }
 
