@@ -30,8 +30,8 @@ import type { EditorChoice, TerminalChoice } from '../../shared/terminal.ts';
 import { DEFAULT_PET } from '../../shared/pets.ts';
 import { startTrip, type PetTrip } from '../room/pet-trip.ts';
 import type { Look } from '../../shared/look.ts';
-import { MAX_SERVER_LOG } from '../../shared/protocol.ts';
-import type { AccountInfo, AppUpdate, Aside, BranchRow, WorkerCli, WorkerDetails, WorkerSignIn, FolderRepo, LogEntry, ClaudeAccount, ClaudeInfo, ClaudeUpdate, ClientMessage, ForgeStatus, Note, NoteFile, NoteMatch, Preferences, RootSuggestion, Conversation, CrewMember, FolderCode, ImageUpload, ContextUsage, InspectView, LoggedEvent, McpServer, UsageReport, PermissionDecision, SearchHit, Quota, ServerMessage, SessionChanges, SessionInfo, SessionOptions, SlashCommand, ModelChoice } from '../../shared/protocol.ts';
+import { DEFAULT_WORKER_PREFERENCES, MAX_SERVER_LOG, WORKER_CLIS } from '../../shared/protocol.ts';
+import type { AccountInfo, AppUpdate, Aside, BranchRow, LimitQuestion, WorkerCli, WorkerDetails, WorkerSignIn, FolderRepo, LogEntry, ClaudeAccount, ClaudeInfo, ClaudeUpdate, ClientMessage, ForgeStatus, Note, NoteFile, NoteMatch, Preferences, RootSuggestion, Conversation, CrewMember, FolderCode, ImageUpload, ContextUsage, InspectView, LoggedEvent, McpServer, UsageReport, PermissionDecision, SearchHit, Quota, ServerMessage, SessionChanges, SessionInfo, SessionOptions, SlashCommand, ModelChoice } from '../../shared/protocol.ts';
 import type { CostReport } from '../../shared/usage.ts';
 import { chime, errorChime, sampleChime } from '../lib/chime.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
@@ -268,6 +268,8 @@ export interface CommandPostState {
   rootsLocked: boolean;
   workerStatus: Partial<Record<WorkerCli, WorkerSignIn>>;
   workerDetails: Partial<Record<WorkerCli, WorkerDetails>>;
+  /** the questions of Claude's usage limit still open (server/limit-question.ts) */
+  limitQuestions: LimitQuestion[];
   /** what Claude Code runs with where Open Space sets nothing, and its output styles */
   claudeDefaults: ClaudeDefaults;
   /** where the last `claude update` asked from the page is (null: none since the page opened) */
@@ -611,12 +613,13 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   petTrip: startTrip(Date.now()),
   // the server's setting, given with its hello
   // the server's settings, given with its hello
-  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', festivals: true, officeLife: true, theme: 'office', pet: DEFAULT_PET, journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, tagColors: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', pipelineNews: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, automataPaused: false, runPermissionMinutes: 10, codexWorker: true, codexModel: '', geminiWorker: true, geminiModel: '', ...CACHE_PREFERENCES },
+  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', festivals: true, officeLife: true, theme: 'office', pet: DEFAULT_PET, journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, tagColors: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', pipelineNews: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, automataPaused: false, runPermissionMinutes: 10, ...DEFAULT_WORKER_PREFERENCES, providerFallback: false, providerFallbackOrder: [...WORKER_CLIS], ...CACHE_PREFERENCES },
   onboarded: true,
   language: initialLanguage,
   rootsLocked: false,
   workerStatus: {},
   workerDetails: {},
+  limitQuestions: [],
   claudeDefaults: { current: {}, outputStyles: [] },
   claudeUpdate: null,
   claudeAccount: null,
@@ -669,7 +672,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
           ...languageState(message.preferences),
           claude: message.claude, roots: message.roots, crew: message.crew, sessions, commands: message.commands, // a server started before these existed does not send them
           folderCommands: message.folderCommands ?? {}, models: message.models ?? [], quota: message.quota,
-          preferences: message.preferences, onboarded: message.onboarded, rootsLocked: message.rootsLocked, workerStatus: message.workerStatus ?? {}, workerDetails: message.workerDetails ?? {}, claudeDefaults: message.claudeDefaults, appUpdate: message.appUpdate,
+          preferences: message.preferences, onboarded: message.onboarded, rootsLocked: message.rootsLocked, workerStatus: message.workerStatus ?? {}, workerDetails: message.workerDetails ?? {}, limitQuestions: message.limitQuestions ?? [], claudeDefaults: message.claudeDefaults, appUpdate: message.appUpdate,
           browsers: message.browsers ?? {}, browserAvailable: message.browserAvailable ?? false, mods: message.mods ?? null, editors: message.editors ?? [],
         });
         // after a reconnection the windows stay; after a reload they come back as they were
@@ -719,6 +722,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         break;
       }
       case 'workerStatus': set({ workerStatus: message.workers, ...(message.details ? { workerDetails: message.details } : {}) }); break;
+      case 'limitQuestions': set({ limitQuestions: message.questions }); break;
       case 'preferences': set({ ...languageState(message.preferences), preferences: message.preferences, roots: message.roots, onboarded: message.onboarded, claudeDefaults: message.claudeDefaults }); break;
       case 'rootSuggestions': set({ rootSuggestions: message.suggestions }); break;
       case 'terminals': set({ terminals: message.choices }); break;

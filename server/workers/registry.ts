@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { SUBAGENT_NAMES } from '../../shared/activity.ts';
-import type { OfficeEvent, WorkerCli, WorkerInfo, WorkerKind } from '../../shared/protocol.ts';
+import { isWorkerCli, type OfficeEvent, PROVIDER_NAMES, type WorkerCli, type WorkerInfo, type WorkerKind } from '../../shared/protocol.ts';
 import { st } from '../i18n/index.ts';
 import { isGitRef } from './git.ts';
 import { changedControlFiles, controlFiles, folderFingerprint, isControlFile } from './guard.ts';
@@ -10,7 +10,7 @@ export const MAX_WORKERS = 3;
 export const REPORT_MAX = 8_000;
 
 const FILES_SHOWN = 30;
-export const CLI_LABEL: Record<WorkerCli, string> = { codex: 'Codex', gemini: 'Gemini' };
+export const CLI_LABEL: Record<WorkerCli, string> = PROVIDER_NAMES;
 
 /** The session a worker reports to, as the registry sees it. `names` lists the sub-agent names already in use there. */
 export interface WorkerHost {
@@ -55,7 +55,7 @@ function parseScope(value: unknown): WorkerScope | { error: string } {
 /** Checks the arguments of the `delegate` tool; the scope defaults to the work not committed yet. */
 export function parseDelegate(args: Record<string, unknown>): DelegateRequest | { error: string } {
   const { worker, kind, task, model } = args;
-  if (worker !== 'codex' && worker !== 'gemini') return { error: st.workers.refuse.worker };
+  if (!isWorkerCli(worker)) return { error: st.workers.refuse.worker };
   if (kind !== 'review' && kind !== 'task') return { error: st.workers.refuse.kind };
   if (typeof task !== 'string' || !task.trim()) return { error: st.workers.refuse.task };
   if (model !== undefined && (typeof model !== 'string' || !isModelName(model.trim()))) return { error: st.workers.refuse.model };

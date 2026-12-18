@@ -1,6 +1,14 @@
-import type { SessionInfo } from '../../shared/protocol.ts';
+import { PROVIDER_NAMES, type SessionInfo } from '../../shared/protocol.ts';
+import { t } from '../i18n/index.ts';
 import type { AttentionKind } from '../state/queue.ts';
 import { stateLabel, toneOf } from '../state/labels.ts';
+
+/** The agent a session runs on instead of Claude (Codex, Gemini): nothing while it is on Claude. */
+export function ProviderChip({ session }: { session: SessionInfo }) {
+  if (!session.provider) return null;
+  const name = PROVIDER_NAMES[session.provider];
+  return <span className="cp-tag cp-provider" data-provider={session.provider} title={t.composer.composer.onProvider(name)}>{name}</span>;
+}
 
 export function StateBadge({ session, kind }: { session: SessionInfo; kind: AttentionKind | null }) {
   const label = stateLabel(session, kind);

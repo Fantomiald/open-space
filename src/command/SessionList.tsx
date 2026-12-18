@@ -22,6 +22,7 @@ import { inProject, projectDigit, projectsOf } from '../state/projects.ts';
 import { useSessions } from '../state/sessions.ts';
 import { useProjects } from '../state/useProjects.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
+import { ProviderChip } from './StateBadge.tsx';
 import { addSection, filedRuns, moveSection, NO_SECTIONS, placeRun, placeSession, removeSection, renameSection, type ListSections } from '../../shared/list-sections.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { HeaderTools } from './Header.tsx';
@@ -274,6 +275,7 @@ export function SessionList() {
                       <span className="cp-list__text">
                         <span className="cp-list__line">
                           <span className="cp-list__name">{session.name}</span>
+                          <ProviderChip session={session} />
                           {session.tags?.length ? <FitTags tags={session.tags} className="cp-list__tags" chipClass="cp-list__tag" /> : null}
                           {session.worktree && <BranchMark branch={session.worktree.branch} />}
                           <PullRequestMark pullRequests={session.pullRequests} />

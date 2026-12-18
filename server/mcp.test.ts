@@ -264,7 +264,7 @@ describe('the open-space MCP server', () => {
 
   it('gives a messenger\'s agent only the tools it needs', () => {
     assert.deepEqual(toolsFor(BOT).map((each) => each.name).sort(), ['create_session', 'follow_session', 'launch_pipeline', 'list_accounts', 'list_pipelines', 'list_sessions', 'list_triggers', 'rest_session', 'run_trigger', 'send_file', 'send_message', 'set_model', 'set_remote', 'stop_session', 'switch_account']);
-    assert.ok(JSON.stringify(toolsFor(BOT)).length < 8000, 'a few thousand tokens at most');
+    assert.ok(JSON.stringify(toolsFor(BOT)).length < 8500, 'a few thousand tokens at most');
   });
 
   it('lets a messenger\'s agent launch a pipeline, its words relayed as the task', async () => {

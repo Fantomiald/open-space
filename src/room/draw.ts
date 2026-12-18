@@ -8,6 +8,7 @@ import { t } from '../i18n/index.ts';
 import type { Agent, Status } from './cast.ts';
 import { drawHearts, drawPet, isSpeaking, petBeam, petHeight, petHere, petWords } from './pet.ts';
 import type { PetChoice } from '../../shared/pets.ts';
+import type { WorkerCli } from '../../shared/protocol.ts';
 import type { Festival } from '../../shared/festivals.ts';
 import { ROOM, isMetricsPiece, type FurniturePiece, type Layout } from '../../shared/room-layout.ts';
 import { metricsBadgeAt } from './metrics.ts';
@@ -447,6 +448,8 @@ interface NameTag {
   agents: readonly Agent[];
   /** the session open in the detail panel */
   framed: boolean;
+  /** it runs on Codex or Gemini: the tag's edge is that CLI's colour */
+  provider?: WorkerCli;
 }
 
 const TAG_PADDING = 6;
@@ -550,8 +553,8 @@ function paintNameTag(context: Context, sprites: SpriteSource, tag: NameTag, lef
   context.beginPath();
   context.roundRect(left, top, width, TAG_HEIGHT, TAG_HEIGHT / 2);
   context.fill();
-  context.strokeStyle = tag.framed ? P.selection : asking ? P.askingTagEdge : tag.status === 'error' ? P.errorTagEdge : tag.automaton ? P.automatonTagEdge : P.tagEdge;
-  context.lineWidth = tag.framed || tag.automaton ? 1 : asking ? 0.75 : 0.5;
+  context.strokeStyle = tag.framed ? P.selection : asking ? P.askingTagEdge : tag.status === 'error' ? P.errorTagEdge : tag.automaton ? P.automatonTagEdge : tag.provider ? P.workerRing[tag.provider] : P.tagEdge;
+  context.lineWidth = tag.framed || tag.automaton || tag.provider ? 1 : asking ? 0.75 : 0.5;
   context.stroke();
 
   let x = left + TAG_PADDING;
@@ -931,6 +934,7 @@ export function paintFrame(context: Context, backdrop: HTMLCanvasElement, scene:
         name: options.hideNames && shownTags.shown.length > 0 && options.hoveredId !== character.person.id && !character.person.automatonRole && !character.person.automaton ? '' : character.person.name, colour: noticed ? P.tagText : P.quietTagText, status, branch: character.person.branch, automaton: character.person.automatonRole !== undefined,
         tags: shownTags.shown.map((text, index) => ({ text, color: options.tagColors ? sessionTagColors(character.person.tags)[index] : null })), moreTags: shownTags.more,
         sessionId: character.person.sessionId, agents: character.phase === 'seated' ? character.person.agents : [], framed: isSelected(character),
+        ...(character.person.provider ? { provider: character.person.provider } : {}),
       },
     });
   }

@@ -1,6 +1,6 @@
 import { type CSSProperties, type RefObject, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { runsClaude } from '../../shared/api-accounts.ts';
-import { accountMoved, EFFORTS, PERMISSION_MODES, type AccountInfo, type Effort, type PermissionMode, type TuneChange } from '../../shared/protocol.ts';
+import { accountMoved, EFFORTS, PERMISSION_MODES, PROVIDER_NAMES, WORKER_CLIS, type AccountInfo, type Effort, type PermissionMode, type TuneChange, type WorkerCli } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { usageLevel } from '../lib/format.ts';
@@ -21,7 +21,12 @@ export interface Isolation { isolated: boolean; onChange: (isolated: boolean) =>
 /** The Claude account the session runs on (or the new one will), when there are two or more. */
 export interface AccountChoice { id: string; onChange: (id: string) => void; started?: boolean }
 
-export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, account, title }: { tuning: Tuning; cwd: string; onChange: (change: TuneChange) => void; compact?: boolean; isolation?: Isolation; account?: AccountChoice; title?: string }) {
+/** Who the session runs on (or the new one will): Claude, or Codex or Gemini when installed; `started`: a switch, not a start. */
+export interface ProviderChoice { value: WorkerCli | 'claude'; onChange: (value: WorkerCli | 'claude') => void; started?: boolean }
+
+export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, account, provider, title }: { tuning: Tuning; cwd: string; onChange: (change: TuneChange) => void; compact?: boolean; isolation?: Isolation; account?: AccountChoice; provider?: ProviderChoice; title?: string }) {
+  const workerStatus = useSessions((s) => s.workerStatus);
+  const agents = WORKER_CLIS.filter((cli) => workerStatus[cli]);
   const catalog = useSessions((s) => s.models);
   const accounts = useSessions((s) => s.accounts);
   const phone = usePhone();
@@ -78,7 +83,8 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
   const effortName = (value: Effort | '') => (value ? words.efforts[value] : words.defaultEffort);
   const stepName = (value: Effort | '') => (value ? words.effortSteps[value] : words.defaultEffort);
   const mode = words.modes[tuning.permissionMode].toLowerCase();
-  const summary = [accountShown && accountName(accountShown), shortModelName(model), model.efforts.length > 0 && effortName(effort), mode, tuning.ultracode && words.ultracode, tuning.fastMode && words.fast].filter(Boolean).join(' · ');
+  const onAgent = !!provider && provider.value !== 'claude';
+  const summary = [accountShown && accountName(accountShown), onAgent ? PROVIDER_NAMES[provider.value] : shortModelName(model), !onAgent && model.efforts.length > 0 && effortName(effort), mode, tuning.ultracode && words.ultracode, tuning.fastMode && words.fast].filter(Boolean).join(' · ');
   // how far the slider is filled, and how hot it glows (data-effort)
   const fill = { '--fill': `${(steps.indexOf(effort) / Math.max(1, steps.length - 1)) * 100}%` } as CSSProperties;
   const allowed = (each: AccountInfo) => !account?.started || each.id === account.id || runsClaude(each.api) === runsClaude(api);
@@ -86,7 +92,7 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
   const back = phone ? () => setSide(null) : undefined;
   const sideList = side === 'account' && account && accounts.length > 1
     ? <AccountList box={sideBox} current={account.id} allowed={allowed} onChoose={chooseAccount} onBack={back} onAdd={close} />
-    : side === 'model' ? (
+    : side === 'model' && !onAgent ? (
       <div ref={sideBox} className="cp-tune__accounts cp-tune__models" role="radiogroup" aria-label={words.model}>
         {back && <button type="button" className="cp-tune__back" onClick={back}><BackIcon />{words.back}</button>}
         <div className="cp-tune__account-list">
@@ -118,15 +124,17 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
           </button>
         </section>
       )}
-      <section className="cp-tune__section">
-        <p className="cp-tune__heading">{words.model}</p>
-        <button ref={modelRow} type="button" className="cp-tune__account" aria-expanded={side === 'model'} onPointerEnter={(e) => { if (e.pointerType === 'mouse') setSide('model'); }} onClick={() => setSide(side === 'model' ? null : 'model')}>
-          <span className="cp-tune__account-name">{shortModelName(model)}</span>
-          <span className="cp-tune__account-usage">{modelHint(model)}</span>
-          <ChevronRightIcon />
-        </button>
-      </section>
-      {steps.length > 1 && (
+      {!onAgent && (
+        <section className="cp-tune__section">
+          <p className="cp-tune__heading">{words.model}</p>
+          <button ref={modelRow} type="button" className="cp-tune__account" aria-expanded={side === 'model'} onPointerEnter={(e) => { if (e.pointerType === 'mouse') setSide('model'); }} onClick={() => setSide(side === 'model' ? null : 'model')}>
+            <span className="cp-tune__account-name">{shortModelName(model)}</span>
+            <span className="cp-tune__account-usage">{modelHint(model)}</span>
+            <ChevronRightIcon />
+          </button>
+        </section>
+      )}
+      {!onAgent && steps.length > 1 && (
         <label className="cp-tune__section cp-effort" style={fill}>
           <span className="cp-tune__heading">{words.effort} <output>{effortName(effort)}</output></span>
           <input type="range" min={0} max={steps.length - 1} step={1} value={steps.indexOf(effort)} onChange={(e) => onChange({ effort: steps[Number(e.target.value)] })} />
@@ -143,6 +151,23 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
           ))}
         </div>
       </section>
+      {provider && agents.length > 0 && (
+        <section className="cp-tune__section">
+          <p className="cp-tune__heading" id={`${panelId}-provider`}>{words.provider}</p>
+          <div className="cp-tune__modes cp-tune__agents" role="radiogroup" aria-labelledby={`${panelId}-provider`} title={provider.started ? words.providerSwitch : undefined}>
+            {(['claude', ...agents] as const).map((each) => (
+              <button
+                key={each} type="button" role="radio" aria-checked={provider.value === each}
+                disabled={each !== 'claude' && workerStatus[each] !== 'ready'}
+                title={each !== 'claude' && workerStatus[each] !== 'ready' ? words.providerSignedOut(PROVIDER_NAMES[each]) : undefined}
+                onClick={() => { if (provider.value !== each) provider.onChange(each); }}
+              >
+                {PROVIDER_NAMES[each]}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
       <div className="cp-tune__switches">
         {isolation && (
           <label className="cp-tune__switch cp-tune__isolate">
@@ -150,14 +175,14 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
             <input type="checkbox" role="switch" checked={isolation.isolated} aria-checked={isolation.isolated} onChange={(e) => isolation.onChange(e.target.checked)} />
           </label>
         )}
-        {fastOffered && (
+        {!onAgent && fastOffered && (
           <label className="cp-tune__switch cp-fast">
             <span><FastIcon /><strong>{capitalized(words.fast)}</strong></span>
             <input type="checkbox" role="switch" checked={!!tuning.fastMode} aria-checked={!!tuning.fastMode} aria-describedby={tuning.fastMode && tuning.fastModeBlocked ? `${panelId}-fast` : undefined} onChange={(e) => onChange({ fastMode: e.target.checked })} />
           </label>
         )}
         {tuning.fastMode && tuning.fastModeBlocked && <p className="cp-tune__note" id={`${panelId}-fast`}>{fastNote(tuning.fastModeBlocked)}</p>}
-        {ultracodeOffered && (
+        {!onAgent && ultracodeOffered && (
           <label className="cp-tune__switch cp-ultracode">
             <span><UltracodeIcon /><strong>{words.ultracode}</strong></span>
             <input type="checkbox" role="switch" checked={!!tuning.ultracode} aria-checked={!!tuning.ultracode} onChange={(e) => onChange({ ultracode: e.target.checked })} />
@@ -182,8 +207,8 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
           {tuning.ultracode && <span className="cp-tune__ultracode"><UltracodeIcon /></span>}
           {tuning.fastMode && <span className="cp-tune__fast"><FastIcon /></span>}
           <span className="cp-tune__summary">
-            {shortModelName(model)}
-            {model.efforts.length > 0 && effort && <span className="cp-muted"> · <span className="cp-tune__level">{effortName(effort)}</span></span>}
+            {onAgent ? PROVIDER_NAMES[provider.value] : shortModelName(model)}
+            {!onAgent && model.efforts.length > 0 && effort && <span className="cp-muted"> · <span className="cp-tune__level">{effortName(effort)}</span></span>}
             <span className="cp-tune__mode"> · {mode}</span>
           </span>
           <ChevronDownIcon />

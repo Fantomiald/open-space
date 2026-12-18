@@ -37,6 +37,15 @@ export const fr = {
     secrets: (who: string) => `Clés et tokens : quand il te faut une clé d’API, un token ou un mot de passe d’app, ne le demande jamais dans la conversation et ne lis jamais un .env pour le trouver. Lance \`os-secret ask NOM --why "à quoi elle sert"\` (Bash, avec un timeout de 600000) : tu reçois la clé que ${who} a déjà enregistrée (pour ce projet ou pour toutes les sessions), sinon ${who} la colle dans une petite fenêtre d’Open Space et choisit de la garder pour cette session, ce projet ou partout ; toi tu n’en connais que le nom, et la réponse dit si elle était enregistrée ou collée. Si une clé reçue ne marche pas (refusée, expirée), \`os-secret ask NOM --again --why "ce qui a échoué"\` demande à ${who} de la remplacer. Ensuite, \`os-secret env NOM [fichier] [--as VAR]\` l’écrit dans un .env (jamais dans le code : le code lit la variable d’environnement, et le .env doit être dans .gitignore) ; \`os-secret run NOM -- sh -c 'commande qui utilise "$NOM"'\` lance une commande avec la clé en variable d’environnement (des guillemets simples, pour que ce soit la commande qui lise $NOM) ; \`os-secret file NOM -- commande\` écrit la clé dans un fichier temporaire (600) dont le chemin est dans $NOM_FILE, pour un outil qui veut un fichier (une clé .p8), et l’efface après ; \`os-secret cookie NOM https://site --as nom_du_cookie\` la pose comme cookie dans ton navigateur ; \`os-secret auth NOM https://site [--user USER]\` connecte ton navigateur à un site protégé par un mot de passe (basic auth, un site de staging), la clé étant user:password, ou le mot de passe seul avec --user ; \`os-secret type NOM https://site/page\` la tape dans le champ de mot de passe où tu as cliqué, comme un collage, dans ton onglet sur ce site (l’adresse peut manquer quand tu n’as qu’un onglet), et avec \`--any-field\` dans un autre champ (un champ de clé d'API) dont la page ne la réaffiche pas ; cookie et type prennent \`--shared\` pour tes onglets du navigateur partagé ; \`os-secret list\` donne les noms des clés déjà là, puis celles enregistrées que \`os-secret ask\` te donne : regarde-la avant de demander une clé ; \`os-secret forget NOM\` l’oublie pour cette session seulement. N’affiche et ne lis jamais leur valeur. Pendant un \`os-secret run\`, ne liste pas les processus avec leurs arguments (\`ps aux\`, \`pgrep -fl\`) : sur macOS ils montrent aussi l’environnement, donc la clé ; lis plutôt la sortie ou le log, ou utilise \`pgrep -l\`.`,
     /** told to a session with the open-space tools when Codex or Gemini is there to delegate to (server/workers) */
     workers: (names: string, gemini: boolean) => `Des agents externes sont disponibles: ${names}, d’autres agents d’IA qu’Open Space lance dans ton dossier. Ne leur confie un travail que si l’utilisateur te le demande, avec l’outil delegate d’open-space: kind « task » pour qu’un agent externe modifie les fichiers (une tâche à la fois), « review » pour qu’il relise sans rien changer. delegate rend la main tout de suite et son rapport t’arrive comme un message: ne boucle pas pour l’attendre, continue ou termine ton tour. Pendant une tâche confiée, ne touche pas aux fichiers qu’elle couvre.${gemini ? ' Gemini ne lance aucune commande: lance toi-même les tests après lui.' : ''} À son retour, lis le diff et trie ses remarques avant d’en appliquer une; list_workers dit qui travaille, stop_worker en arrête un.`,
+    acpIdentity: (name: string, provider: string, user: string, note: string) => {
+      const who = user || 'l’utilisateur';
+      return `Dans l'Open Space de ${who}, tu es l'agent « ${name} ». Si on te demande ton nom ou qui tu es, réponds « ${name} » (tu restes ${provider}). ` +
+        `Plusieurs agents travaillent en parallèle, chacun sous son propre nom. ${user || 'L’utilisateur'} suit plusieurs sessions à la fois : sois concis. ` +
+        `Pas de préambule ni de récapitulatif, quelques phrases courtes suffisent. Cette consigne porte sur tes messages, pas sur la qualité ni la complétude du travail. ` +
+        `Une exception : juste avant une action qui peut demander l’accord de ${who}, écris une phrase courte qui dit ce que tu fais et pourquoi.` +
+        ` ${fr.prompt.secrets(who)}` +
+        (note ? `\n\nCe que ${who} demande à tous ses agents : ${note}` : '');
+    },
     identity: (name: string, user: string, note: string, browser: boolean, shared = false, chrome = false) => {
       const who = user || 'l’utilisateur';
       return `Dans l'Open Space de ${who}, tu es l'agent « ${name} ». Si on te demande ton nom ou qui tu es, réponds « ${name} » ` +
@@ -102,6 +111,17 @@ export const fr = {
     /** what Open Space would ask of a paused session (merge, pull request) */
     paused: (name: string) => `${name} est en pause jusqu’à la remise à zéro de la limite : réessaie après, ou reprends-la maintenant.`,
   },
+  handoff: {
+    fresh: (from: string) => `Tu reprends une session commencée avec ${from}. Voici la conversation jusqu’ici :`,
+    since: (from: string) => `Pendant ton absence, ${from} a pris la suite. Voici ce qui s’est passé :`,
+    shown: (provider: string) => `(Conversation transmise à ${provider})`,
+    goOn: 'Reprends où elle en était.',
+    goOnSince: 'Reprends à partir de là.',
+    user: 'Utilisateur',
+    ran: (command: string) => `a lancé ${command}`,
+    changed: (file: string) => `a modifié ${file}`,
+    cut: (count: number) => `(${count} messages plus anciens coupés ; le dossier et git montrent le travail fait)`,
+  },
   process: {
     stopped: 'Claude Code s’est arrêté.',
     refused: 'Claude Code a refusé.',
@@ -163,6 +183,9 @@ export const fr = {
     stoppingNoStart: 'Le serveur s’arrête : aucune session ne peut démarrer.',
     stoppingNoCreate: 'Le serveur s’arrête : aucune session ne peut être créée.',
     claudeMissing: 'Claude Code n’est pas installé sur cet ordinateur.',
+    providerMissing: (provider: string) => `${provider} n’est pas installé sur cet ordinateur.`,
+    providerTakes: (provider: string) => `${provider} prend la suite.`,
+    providerMode: (mode: string) => `L’agent ne propose pas le mode « ${mode} » : rien n’a été lancé.`,
     notFound: 'Cette session n’existe pas.',
     alreadyOpen: 'Cette conversation est déjà ouverte ici.',
     emptyName: 'Le nom ne peut pas être vide.',
@@ -489,6 +512,14 @@ export const fr = {
     decided: { allow: 'Autorisé depuis Telegram.', deny: 'Refusé depuis Telegram.', always: 'Toujours autorisé, depuis Telegram.' },
     answered: (answer: string) => `Répondu : ${answer}`,
     answeredElsewhere: 'Répondu dans Open Space.',
+    limitAway: (count: number) => `Claude a atteint sa limite : ${count > 1 ? `${count} sessions arrêtées` : '1 session arrêtée'}. Continuer avec…`,
+    limitBack: (count: number) => `La limite de Claude est repartie à zéro : ${count > 1 ? `${count} sessions sont` : '1 session est'} sur un autre agent. Revenir sur Claude ?`,
+    limitAgent: (agent: string, count: number) => `${agent} a atteint sa limite : ${count > 1 ? `${count} sessions arrêtées` : '1 session arrêtée'}. Continuer avec…`,
+    limitDone: 'C’est noté.',
+    limitWait: 'Attendre',
+    limitBackYes: 'Revenir sur Claude',
+    limitStay: 'Rester',
+    limitKey: (name: string) => `${name} (payé à l’usage)`,
     expired: 'Demande expirée.',
     go: {
       ask: (team: string, name: string, last: { from: string; text: string } | null) => `${team} : ${name} attend ton go pour démarrer.${last ? `\n\n${last.from} : ${last.text.slice(0, 600)}` : ''}`,

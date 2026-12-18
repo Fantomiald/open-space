@@ -17,7 +17,8 @@ const LEAVE_DELAY_MS = 200;
  */
 export function SessionTabs({ sessionId, view, pages, driving, agents, agent, setAgent, flow = false, changes = 0 }: { sessionId: string; view: PanelView; pages: number; driving: boolean; agents: readonly Subagent[]; agent: string | null; setAgent: (agentId: string | null) => void; flow?: boolean; changes?: number }) {
   const showPanel = useSessions((s) => s.showPanel);
-  const browserAvailable = useSessions((s) => s.browserAvailable);
+  // a session on Codex or Gemini has no browser of its own: only Claude Code gets its Playwright server
+  const browserAvailable = useSessions((s) => s.browserAvailable && !s.sessions[sessionId]?.provider);
   // a linked phone browses the files only when the desktop allows it (server/device-scope.ts)
   const browsesFiles = useCan('listFolder');
   const words = t.session.feed;
@@ -89,9 +90,9 @@ function AgentsMenu({ sessionId, agents, shown, onOpen }: { sessionId: string; a
   );
 }
 
-export function WorkTabs({ view, pages, driving, agents, flow, changes, onClose }: { view: PanelView; pages: number; driving: boolean; agents: readonly Subagent[]; flow: boolean; changes: number; onClose: () => void }) {
+export function WorkTabs({ sessionId, view, pages, driving, agents, flow, changes, onClose }: { sessionId: string; view: PanelView; pages: number; driving: boolean; agents: readonly Subagent[]; flow: boolean; changes: number; onClose: () => void }) {
   const showPanel = useSessions((s) => s.showPanel);
-  const browserAvailable = useSessions((s) => s.browserAvailable);
+  const browserAvailable = useSessions((s) => s.browserAvailable && !s.sessions[sessionId]?.provider);
   const browsesFiles = useCan('listFolder');
   const words = t.focus.tabs;
   const working = agents.filter((each) => each.status === 'working').length;

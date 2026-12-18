@@ -1,5 +1,5 @@
 import { lazy, memo, Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { SessionInfo } from '../../shared/protocol.ts';
+import { PROVIDER_NAMES, type SessionInfo } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { drivesBrowser } from '../state/browser.ts';
@@ -37,7 +37,7 @@ import { PagesView } from './PagesView.tsx';
 import { QuestionPrompt } from './QuestionPrompt.tsx';
 import { useShortcutText } from './useShortcut.ts';
 import { SecretPrompt, SecretsDialog } from './SecretPrompt.tsx';
-import { StateBadge } from './StateBadge.tsx';
+import { ProviderChip, StateBadge } from './StateBadge.tsx';
 import { Submenu } from './Submenu.tsx';
 import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { SwitchOffDialog } from './SwitchOffDialog.tsx';
@@ -88,13 +88,13 @@ function SessionMenu({ session, searchOpen, onSearch, onKeys, onRest, onSwitchOf
         <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={words.more}>
           <button type="button" role="menuitem" title={t.session.detail.renameHint} onClick={pick(onRename)}><PencilIcon />{t.session.detail.rename}</button>
           <button type="button" role="menuitem" onClick={pick(onSearch)}><SearchIcon />{searchOpen ? words.searchClose : words.search}<kbd className="cp-kbd">{searchKeys}</kbd></button>
-          {session.resumable && (
+          {session.resumable && !session.provider && (
             <button type="button" role="menuitem" title={words.duplicateTitle} onClick={pick(() => useSessions.getState().duplicateSession(session.id))}><DuplicateIcon />{words.duplicate}</button>
           )}
           {zoom && <button type="button" role="menuitem" title={zoom.zoomed ? t.session.detail.unzoomTitle : t.session.detail.zoomTitle} onClick={pick(zoom.toggle)}>{zoom.zoomed ? <MinimizeIcon /> : <MaximizeIcon />}{zoom.zoomed ? t.session.detail.unzoom : t.session.detail.zoom}</button>}
           {popOut && <button type="button" role="menuitem" title={t.common.out.popOutTitle} onClick={pick(popOut)}><PopOutIcon />{t.common.out.popOut}</button>}
-          {(remotes || keys || opens || terminal) && <hr className="cp-list__menu-line" />}
-          {remotes && (
+          {((remotes && (!session.provider || session.remote)) || keys || opens || terminal) && <hr className="cp-list__menu-line" />}
+          {remotes && (!session.provider || session.remote) && (
             <button type="button" role="menuitemcheckbox" aria-checked={!!session.remote} title={session.remote ? t.session.remote.on(t.session.remote.states[session.remote.state]) : t.session.remote.off} onClick={pick(() => send({ t: 'remoteControl', sessionId: session.id, enabled: !session.remote }))}>
               <PhoneIcon />{t.focus.remoteOn}<span className="cp-switch cp-detail__menu-switch" aria-hidden="true"><span className="cp-switch__thumb" /></span>
             </button>
@@ -278,6 +278,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
             </h2>
           )}
           <StateBadge session={session} kind={attentionKind(session, seen)} />
+          <ProviderChip session={session} />
           {!phone && <span className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={session.id} /></span>}
           <ChipLine compact={several || narrowScreen || phone} phone={phone}>
             {[
@@ -330,7 +331,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
         {switchingOff && asksBeforeSwitchingOff(session) && <SwitchOffDialog session={session} onClose={() => setSwitchingOff(false)} />}
         {switchingOff && !asksBeforeSwitchingOff(session) && (
           <Modal title={t.session.detail.switchOffQuestion(session.name)} onClose={() => setSwitchingOff(false)}>
-            <p className="cp-muted">{t.session.detail.switchOffText}</p>
+            <p className="cp-muted">{!session.provider ? t.session.detail.switchOffText : session.resumable ? t.session.detail.switchOffAgent(PROVIDER_NAMES[session.provider]) : t.session.detail.switchOffAgentOnly(PROVIDER_NAMES[session.provider])}</p>
             {backgroundWork(session).length > 0 && <p className="cp-muted">{t.session.detail.stopsWith(backgroundWork(session).join(', '))}</p>}
             {session.worktree?.borrowed && <p className="cp-muted">{t.branches.switchOff.desktop}</p>}
             <div className="cp-form__actions">
@@ -363,7 +364,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
             {bottom}
           </div>
           <section className="cp-work" aria-label={t.focus.panelTabs}>
-            <WorkTabs view={panelView} pages={pages.length} driving={driving} agents={agents} flow={team} changes={changes?.files.length ?? 0} onClose={closePanel} />
+            <WorkTabs sessionId={session.id} view={panelView} pages={pages.length} driving={driving} agents={agents} flow={team} changes={changes?.files.length ?? 0} onClose={closePanel} />
             {sideContent}
           </section>
           <ResizeHandle className="cp-detail__splitter" label={t.session.detail.resizeSplit} onMove={splitter.onMove} onEnd={splitter.onEnd} onReset={splitter.onReset} />

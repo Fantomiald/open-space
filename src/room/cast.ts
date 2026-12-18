@@ -32,6 +32,8 @@ export interface Person {
   tags: string[];
   /** the session works on a branch of its own: a little branch after its name */
   branch: boolean;
+  /** the session runs on Codex or Gemini instead of Claude: its name tag is edged in that CLI's colour */
+  provider?: WorkerCli;
   /** an external run, not a session: its run id (a click opens the Automates panel on it) */
   automaton?: string;
   /** an automaton that is a sub-agent of that run: the id of the Agent call that launched it */
@@ -157,6 +159,7 @@ export function planRoom(
     }),
     tags: session.tags ?? [],
     branch: !!session.worktree,
+    ...(session.provider ? { provider: session.provider } : {}),
     // a trigger's run is a robot of its role, else of its trigger (src/room/robot.ts)
     ...(session.trigger ? { automatonRole: session.trigger.role || session.trigger.name } : {}),
   }));

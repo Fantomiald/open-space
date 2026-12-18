@@ -18,7 +18,7 @@ import path from 'node:path';
 import type { Job } from '../shared/jobs.ts';
 import { keptSiteOf, MAX_KEPT_SITES } from '../shared/browser.ts';
 import { isKept } from './shared-browser.ts';
-import { ACCOUNTS_BROWSERS, EFFORTS, type AccountInfo, type Quota, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type SessionInfo } from '../shared/protocol.ts';
+import { ACCOUNTS_BROWSERS, EFFORTS, isWorkerCli, WORKER_CLIS, type AccountInfo, type Quota, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type SessionInfo } from '../shared/protocol.ts';
 import type { AgentRole } from '../shared/automata.ts';
 import { MAX_MOD_REQUEST, type ModInfo } from '../shared/mods.ts';
 import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-grid.ts';
@@ -98,7 +98,7 @@ export interface OpenSpaceApi {
   deleteTrigger: (id: string) => Promise<boolean>;
   /** starts a session like the page (crew name, trust rules); `remote`: Remote Control on */
   /** `spawnedBy`: the session that asks; `afterwards`: what becomes of the new session once done (server/spawned.ts) */
-  startSession: (options: { cwd: string; prompt: string; name?: string; model?: string; permissionMode?: string; role?: string; remote: boolean; account?: string; spawnedBy?: string; afterwards?: SpawnedPolicy }) => Promise<SessionInfo>;
+  startSession: (options: { cwd: string; prompt: string; name?: string; model?: string; permissionMode?: string; role?: string; remote: boolean; account?: string; spawnedBy?: string; afterwards?: SpawnedPolicy; provider?: WorkerCli }) => Promise<SessionInfo>;
   /** the Claude accounts the sessions can run on, the main one first, and the default one's id */
   accounts: () => { list: AccountInfo[]; defaultId: string };
   /** the session goes on on another account (its next message starts on it); throws when the session is unknown */
@@ -290,6 +290,7 @@ export const TOOLS: Tool[] = [
       model: triggerFields.model, permissionMode: triggerFields.permissionMode, role: triggerFields.role,
       remote: { type: 'boolean', description: 'Remote Control on, to follow and answer it from the Claude app (default false)' },
       account: { type: 'string', description: 'The Claude account it runs on: its name, email or id (list_accounts); the default account when left out' },
+      provider: { type: 'string', enum: [...WORKER_CLIS], description: 'Start it on another agent instead of Claude, when that agent is signed in (else it starts on Claude)' },
     }, required: ['prompt'] },
     annotations: write,
   },
@@ -383,7 +384,7 @@ export const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        worker: { type: 'string', enum: ['codex', 'gemini'] },
+        worker: { type: 'string', enum: [...WORKER_CLIS] },
         kind: { type: 'string', enum: ['review', 'task'] },
         task: { type: 'string', description: 'What to do or what to look at, in full: the external agent knows nothing of your conversation' },
         model: { type: 'string', description: 'The external agent\'s model (optional; default: the one of the settings, else its own)' },
@@ -866,8 +867,9 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
     case 'create_session': {
       const chosen = args.account === undefined || args.account === '' ? null : findAccount(api.accounts().list, args.account);
       if (chosen && 'error' in chosen) return failure(chosen.error);
+      const provider = isWorkerCli(args.provider) ? args.provider : undefined;
       const session = await api.startSession({
-        ...(chosen ? { account: chosen.id } : {}),
+        ...(chosen ? { account: chosen.id } : {}), ...(provider ? { provider } : {}),
         cwd: folder(), prompt: relayed(asString(args.prompt)), remote: asBoolean(args.remote) === true,
         ...(calling ? { spawnedBy: calling.id, afterwards: spawnedPolicy(calling, { trigger: (id) => api.triggers().find((each) => each.id === id)?.spawned, run: (id) => api.teamRuns().find((each) => each.id === id)?.spawned }) } : {}),
         ...(asString(args.name) ? { name: asString(args.name) } : {}), ...(asString(args.model) ? { model: asString(args.model) } : {}),

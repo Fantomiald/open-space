@@ -2543,6 +2543,35 @@ describe('persistence and resynchronisation', () => {
     await second.manager.shutdown();
   });
 
+  it('keeps a session’s provider, its agents’ conversations and what each has seen, and drops invalid ones', async () => {
+    const context = setup();
+    mkdirSync(context.dataDir, { recursive: true });
+    const base = { cwd: projectA(), state: 'wait', model: '', turns: 1, resumable: true };
+    const kept = {
+      ...base, id: 'acp-1', name: 'Iris', provider: 'codex', providerConversations: { codex: '01a27f99-418d-71d1', gemini: '3b580ac2-86b4' },
+      providerSeen: { claude: 4, codex: 9 }, providerModels: { codex: 'gpt-6.3-astra' }, limitHandoff: true, claudeBackAt: 1_800_000_000_000,
+    };
+    const invalid = {
+      ...base, id: 'acp-2', name: 'Jade', provider: 'claude', providerConversations: { codex: 42, other: 'x' }, providerSeen: { claude: -1, codex: 'nine' },
+      providerModels: { gemini: '--yolo' }, limitHandoff: 'yes', claudeBackAt: -5,
+    };
+    writeFileSync(path.join(context.dataDir, 'sessions.json'), JSON.stringify({ version: 1, sessions: [kept, invalid], commands: [] }));
+    await context.manager.init();
+    const one = context.find('acp-1');
+    assert.deepEqual(
+      { provider: one.provider, providerConversations: one.providerConversations, providerSeen: one.providerSeen, providerModels: one.providerModels, limitHandoff: one.limitHandoff, claudeBackAt: one.claudeBackAt },
+      { provider: 'codex', providerConversations: { codex: '01a27f99-418d-71d1', gemini: '3b580ac2-86b4' }, providerSeen: { claude: 4, codex: 9 }, providerModels: { codex: 'gpt-6.3-astra' }, limitHandoff: true, claudeBackAt: 1_800_000_000_000 },
+    );
+    const two = context.find('acp-2');
+    assert.deepEqual(
+      { provider: two.provider, providerConversations: two.providerConversations, providerSeen: two.providerSeen, providerModels: two.providerModels, limitHandoff: two.limitHandoff, claudeBackAt: two.claudeBackAt },
+      { provider: undefined, providerConversations: undefined, providerSeen: undefined, providerModels: undefined, limitHandoff: undefined, claudeBackAt: undefined },
+    );
+    await context.manager.shutdown();
+    const stored = JSON.parse(readFileSync(path.join(context.dataDir, 'sessions.json'), 'utf8'));
+    assert.equal(stored.sessions.find((each: { id: string }) => each.id === 'acp-1').provider, 'codex');
+  });
+
   it('reads sessions saved by older versions (restricted, permissions, lastSeq fields) without keeping those fields', async () => {
     const context = setup();
     mkdirSync(context.dataDir, { recursive: true });
@@ -2884,5 +2913,398 @@ describe('workers (Codex, Gemini) a session delegated to', () => {
     await manager.shutdown();
     const stored = JSON.parse(readFileSync(path.join(dataDir, 'sessions.json'), 'utf8'));
     assert.equal(stored.sessions.some((each: Record<string, unknown>) => 'workers' in each), false);
+  });
+});
+
+describe('a session handed over to another provider (Codex, Gemini)', () => {
+  const withAgents = () => {
+    const agents: FakeProcess[] = [];
+    const spawnAcpProcess: ProcessFactory = (launch, handlers) => { const fake = new FakeProcess(launch, handlers); agents.push(fake); return fake; };
+    return { agents, deps: { spawnAcpProcess, openSpaceMcp: () => JSON.stringify({ mcpServers: { 'open-space': { type: 'http', url: 'http://127.0.0.1:1/mcp/x/k' } } }) } as Partial<SessionManagerDeps> };
+  };
+  const turn = (process: { handlers: ProcessHandlers }, conversation: string, text = 'ok') => {
+    process.handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: conversation });
+    process.handlers.onMessage({ type: 'assistant', message: { id: `m-${text}`, content: [{ type: 'text', text }] } });
+    process.handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: text, duration_ms: 5 });
+  };
+
+  it('switch while waiting: Claude stops, Codex starts with the conversation so far', async () => {
+    const { agents, deps } = withAgents();
+    const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'Fix the login form' });
+    turn(processes[0], id, 'I fixed it.');
+    assert.equal(manager.switchProvider(id, 'codex', 'limit'), true);
+    await until(() => agents.length === 1);
+    assert.equal(processes[0].alive, false);
+    assert.equal(find(id).provider, 'codex');
+    assert.equal(find(id).limitHandoff, true);
+    const launch = agents[0].launch as LaunchOptions & { acp?: { provider: string } };
+    assert.equal(launch.acp?.provider, 'codex');
+    assert.match(agents[0].sent[0], /^Tu reprends une session commencée avec Claude/);
+    assert.match(agents[0].sent[0], /Utilisateur : Fix the login form[\s\S]*Claude : I fixed it\./);
+    const notes = manager.logSince(id, 0).events.flatMap((logged) => (logged.ev.k === 'note' ? [logged.ev.text] : []));
+    assert.ok(notes.some((text) => /Codex prend la suite/.test(text)));
+    await manager.shutdown();
+  });
+
+  it('switch during a turn waits for its end', async () => {
+    const { agents, deps } = withAgents();
+    const { manager, processes } = setup({}, undefined, undefined, undefined, undefined, deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: id });
+    assert.equal(manager.switchProvider(id, 'codex', 'limit'), true);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(agents.length, 0);
+    assert.equal(processes[0].alive, true);
+    processes[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'done', duration_ms: 5 });
+    await until(() => agents.length === 1);
+    await manager.shutdown();
+  });
+
+  it('a session on an agent is never compacted while idle', async () => {
+    let now = 1_790_000_000_000;
+    const { agents, deps } = withAgents();
+    const { manager, processes } = setup({}, undefined, () => now, undefined, undefined, deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: id });
+    processes[0].handlers.onMessage({ type: 'assistant', message: { id: 'a', content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 150_000 } } });
+    processes[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'ok', duration_ms: 5 });
+    manager.switchProvider(id, 'codex', 'user');
+    manager.send(id, 'go on');
+    await until(() => agents.length === 1);
+    agents[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'ok', duration_ms: 5 });
+    now += 3_600_000;
+    manager.compactIdle(30);
+    assert.equal(agents.flatMap((agent) => agent.sent).some((text) => text.startsWith('/compact')), false);
+    assert.equal(processes.flatMap((process) => process.sent).some((text) => text.startsWith('/compact')), false);
+    await manager.shutdown();
+  });
+
+  it('a switch waiting for a sub-agent happens once the sub-agent is gone', async () => {
+    const { agents, deps } = withAgents();
+    const { manager, processes } = setup({}, undefined, undefined, undefined, undefined, deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: id });
+    processes[0].handlers.onMessage({ type: 'assistant', message: { id: 'a', content: [{ type: 'tool_use', id: 'task-1', name: 'Agent', input: { subagent_type: 'general-purpose', description: 'look', prompt: 'p', run_in_background: true } }] } });
+    processes[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'working on it', duration_ms: 5 });
+    assert.equal(manager.list().find((each) => each.id === id)?.subagents.length, 1);
+    manager.switchProvider(id, 'codex', 'limit');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(agents.length, 0, 'waits for the sub-agent');
+    processes[0].handlers.onMessage({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'task-1', content: 'done' }] } });
+    await until(() => agents.length === 1);
+    await manager.shutdown();
+  });
+
+  it('a session started on Codex runs on it from its first message, and goes to Claude in a new conversation with the whole thread', async () => {
+    const { agents, deps } = withAgents();
+    const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, { ...deps, agentsReady: () => ['codex', 'gemini'] });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'Fix the login form', provider: 'codex' });
+    assert.equal(find(id).provider, 'codex');
+    await until(() => agents.length === 1);
+    assert.equal(processes.length, 0, 'Claude never started');
+    assert.deepEqual(agents[0].sent, ['Fix the login form']);
+    turn(agents[0], id, 'codex fixed it');
+    assert.equal(find(id).resumable, false, 'no Claude conversation yet');
+    assert.equal(manager.switchByHand(id, 'claude'), true);
+    manager.send(id, 'go on');
+    await until(() => processes.length === 1);
+    assert.equal(processes[0].launch.resume, false);
+    assert.match(processes[0].sent[0], /^Tu reprends une session commencée avec Codex/);
+    assert.match(processes[0].sent[0], /Utilisateur : Fix the login form[\s\S]*Codex : codex fixed it/);
+    await manager.shutdown();
+  });
+
+  it('a switch by hand waits for the next message, which carries the thread, and shows only the user’s words', async () => {
+    const { agents, deps } = withAgents();
+    const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, { ...deps, agentsReady: () => ['codex'] });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'Fix the login form' });
+    turn(processes[0], id, 'Claude fixed it');
+    assert.equal(manager.switchByHand(id, 'codex'), true);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(agents.length, 0, 'no turn of its own');
+    assert.equal(find(id).provider, 'codex');
+    assert.equal(find(id).queued?.length ?? 0, 0, 'the handoff is not shown in the queue');
+    manager.send(id, 'Now add a test');
+    await until(() => agents.length === 1);
+    assert.equal(agents[0].sent.length, 1);
+    assert.match(agents[0].sent[0], /^Tu reprends une session commencée avec Claude[\s\S]*Claude : Claude fixed it[\s\S]*Now add a test$/);
+    const starts = manager.logSince(id, 0).events.flatMap((logged) => (logged.ev.k === 'start' ? [logged.ev] : []));
+    assert.deepEqual(starts.at(-1), { k: 'start', text: 'Now add a test' });
+    await manager.shutdown();
+  });
+
+  it('a session asked on an agent that is not ready starts on Claude', async () => {
+    const { agents, deps } = withAgents();
+    const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, { ...deps, agentsReady: () => [] });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go', provider: 'gemini' });
+    assert.equal(find(id).provider, undefined);
+    await until(() => processes.length === 1);
+    assert.equal(agents.length, 0);
+    await manager.shutdown();
+  });
+
+  it('untrusted is refused', async () => {
+    const { agents, deps } = withAgents();
+    const { manager, find, dataDir } = setup({}, undefined, undefined, undefined, undefined, deps);
+    mkdirSync(dataDir, { recursive: true });
+    const id = 'untrusted-1';
+    writeFileSync(path.join(dataDir, 'sessions.json'), JSON.stringify({ version: 1, commands: [], sessions: [{ id, name: 'Iris', cwd: projectA(), state: 'wait', model: '', turns: 1, resumable: true, untrusted: true }] }));
+    await manager.init();
+    assert.equal(manager.switchProvider(id, 'codex', 'limit'), false);
+    assert.equal(find(id).provider, undefined);
+    assert.equal(agents.length, 0);
+    await manager.shutdown();
+  });
+
+  it('back to claude resumes its conversation, told only what happened without it; say is signed', async () => {
+    const { agents, deps } = withAgents();
+    const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'first question' });
+    turn(processes[0], id, 'first answer');
+    manager.switchProvider(id, 'codex', 'limit');
+    await until(() => agents.length === 1);
+    const acp = (agents[0].launch as LaunchOptions & { acp?: { onConversation: (conversation: string) => void } }).acp;
+    acp?.onConversation('codex-thread-1');
+    turn(agents[0], id, 'codex did the work');
+    assert.equal(find(id).providerConversations?.codex, 'codex-thread-1');
+    const said = manager.logSince(id, 0).events.flatMap((logged) => (logged.ev.k === 'say' ? [logged.ev] : []));
+    assert.equal(said.at(-1)?.provider, 'codex');
+    assert.equal(find(id).providerSeen?.codex, find(id).lastSeq);
+    manager.switchProvider(id, 'claude', 'limit');
+    await until(() => processes.length === 2);
+    assert.equal(processes[1].launch.resume, true);
+    assert.equal(processes[1].launch.sessionId, id);
+    assert.match(processes[1].sent[0], /^Pendant ton absence, Codex a pris la suite/);
+    assert.match(processes[1].sent[0], /Codex : codex did the work/);
+    assert.doesNotMatch(processes[1].sent[0], /first question/);
+    assert.equal(find(id).provider, undefined);
+    assert.equal(find(id).limitHandoff, undefined);
+    turn(processes[1], id, 'back on it');
+    manager.switchProvider(id, 'codex', 'user');
+    manager.send(id, 'go on');
+    await until(() => agents.length === 2);
+    assert.equal((agents[1].launch as LaunchOptions & { acp?: { conversation?: string } }).acp?.conversation, 'codex-thread-1');
+    await manager.shutdown();
+  });
+});
+
+describe('Claude’s usage limit and the other agents', () => {
+  const NOW = 1_790_000_000_000;
+  const agentDeps = (extra: Partial<SessionManagerDeps> = {}) => {
+    const agents: FakeProcess[] = [];
+    const spawnAcpProcess: ProcessFactory = (launch, handlers) => { const fake = new FakeProcess(launch, handlers); agents.push(fake); return fake; };
+    return { agents, deps: { spawnAcpProcess, agentsReady: (): WorkerCli[] => ['codex', 'gemini'], accountFallback: () => false, ...extra } as Partial<SessionManagerDeps> };
+  };
+  const providerOf = (fake: FakeProcess) => (fake.launch as LaunchOptions & { acp?: { provider: string } }).acp?.provider;
+  const questionsOf = (messages: ServerMessage[]) => messages.flatMap((message) => (message.t === 'limitQuestions' ? [message.questions] : [])).at(-1) ?? [];
+
+  it('automatic: the session goes on with the first agent ready, and back once the limit resets', async () => {
+    let now = NOW;
+    const { agents, deps } = agentDeps({ providerFallback: () => true, providerFallbackOrder: () => ['gemini', 'codex'] });
+    const first = setup({}, undefined, () => now, undefined, undefined, deps);
+    await first.manager.init();
+    const { id } = await first.manager.create({ cwd: projectA(), text: 'go' });
+    first.processes[0].feed('rate-limit-hit');
+    await until(() => agents.length === 1);
+    assert.equal(providerOf(agents[0]), 'gemini');
+    const info = first.find(id);
+    assert.equal(info.limitHandoff, true);
+    assert.ok(info.claudeBackAt && info.claudeBackAt > NOW);
+    assert.equal(info.pausedUntil, undefined);
+    assert.deepEqual(questionsOf(first.messages), []);
+    agents[0].handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: id });
+    agents[0].handlers.onMessage({ type: 'assistant', message: { id: 'g1', content: [{ type: 'text', text: 'gemini went on' }] } });
+    agents[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'gemini went on', duration_ms: 5 });
+    const backAt = info.claudeBackAt as number;
+    await first.manager.shutdown();
+    now = backAt + 120_000;
+    const second = setup({}, first.dataDir, () => now, undefined, undefined, deps);
+    await second.manager.init();
+    await until(() => second.processes.length === 1);
+    assert.equal(second.processes[0].launch.resume, true);
+    assert.match(second.processes[0].sent[0], /^Pendant ton absence, Gemini a pris la suite/);
+    assert.equal(second.find(id).provider, undefined);
+    await second.manager.shutdown();
+  });
+
+  it('asked: one question for every session of the limit, the answer moves them all, a later one follows it', async () => {
+    const { agents, deps } = agentDeps();
+    const { manager, processes, messages, find } = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    await manager.init();
+    const one = await manager.create({ cwd: projectA(), text: 'first' });
+    const two = await manager.create({ cwd: projectA(), text: 'second' });
+    processes[0].feed('rate-limit-hit');
+    processes[1].feed('rate-limit-hit');
+    const [question] = questionsOf(messages);
+    assert.equal(question.direction, 'away');
+    assert.deepEqual(question.sessions, [one.id, two.id]);
+    assert.equal(agents.length, 0, 'nothing moves before the answer');
+    assert.equal(manager.limitAnswer(question.id, 'codex'), true);
+    await until(() => agents.length === 2);
+    assert.deepEqual(agents.map(providerOf), ['codex', 'codex']);
+    assert.deepEqual(questionsOf(messages), []);
+    const three = await manager.create({ cwd: projectA(), text: 'third' });
+    processes[2].feed('rate-limit-hit');
+    await until(() => agents.length === 3);
+    assert.equal(find(three.id).provider, 'codex');
+    await manager.shutdown();
+  });
+
+  it('an API-key account (OpenRouter) is offered too: chosen, the session goes on on it in Claude Code, its conversation kept', async () => {
+    const keyAccounts: SessionManagerDeps['accounts'] = {
+      env: (id): Record<string, string> => (id === 'router' ? { ANTHROPIC_BASE_URL: 'https://openrouter.ai/api' } : {}), has: (id) => id === '' || id === 'router', nameOf: (id) => (id === 'router' ? 'OpenRouter' : 'main'),
+      ids: () => ['router'], signedIn: () => true, onKey: (id) => id === 'router',
+    };
+    const { agents, deps } = agentDeps({ agentsReady: () => [], accounts: keyAccounts });
+    const { manager, processes, messages, find } = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('rate-limit-hit');
+    const [question] = questionsOf(messages);
+    assert.ok(question, 'asked although no agent is ready');
+    assert.equal(manager.limitAnswer(question.id, 'account:router'), true);
+    await until(() => processes.length === 2);
+    assert.equal(find(id).account, 'router');
+    assert.equal(processes[1].launch.resume, true);
+    assert.equal(processes[1].launch.env?.ANTHROPIC_BASE_URL, 'https://openrouter.ai/api');
+    assert.equal(agents.length, 0);
+    await manager.shutdown();
+  });
+
+  it('an answer naming an account that is not an API-key one leaves the question open', async () => {
+    const { deps } = agentDeps();
+    const { manager, processes, messages } = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    await manager.init();
+    await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('rate-limit-hit');
+    const [question] = questionsOf(messages);
+    assert.equal(manager.limitAnswer(question.id, 'account:taf'), false);
+    assert.deepEqual(manager.openLimitQuestions().map((each) => each.id), [question.id], 'still open');
+    await manager.shutdown();
+  });
+
+  it('tells the phones once per question, however many sessions join it', async () => {
+    const told: string[] = [];
+    const { deps } = agentDeps({ onLimitQuestion: (question) => told.push(`${question.direction} ${question.sessions.length}`) });
+    const { manager, processes } = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    await manager.init();
+    await manager.create({ cwd: projectA(), text: 'first' });
+    await manager.create({ cwd: projectA(), text: 'second' });
+    processes[0].feed('rate-limit-hit');
+    processes[1].feed('rate-limit-hit');
+    assert.deepEqual(told, ['away 1']);
+    await manager.shutdown();
+  });
+
+  const agentLimit = (fake: FakeProcess, id: string) => {
+    fake.handlers.onMessage({ type: 'system', subtype: 'init', model: 'codex', slash_commands: [], session_id: id });
+    fake.handlers.onMessage({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: NOW / 1000 + 3600, rateLimitType: 'five_hour' } });
+    fake.handlers.onMessage({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'You have hit your usage limit.', duration_ms: 5, limit: true });
+  };
+
+  it('an agent at its own quota asks too: Claude or the other agent, saying which agent is out', async () => {
+    const { agents, deps } = agentDeps();
+    const { manager, processes, messages, find } = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go', provider: 'codex' });
+    await until(() => agents.length === 1);
+    agentLimit(agents[0], id);
+    assert.ok(find(id).pausedUntil);
+    const [question] = questionsOf(messages);
+    assert.equal(question.agent, 'codex');
+    assert.deepEqual(manager.limitOptions(question, false).map((option) => option.choice), ['gemini', 'claude', 'wait']);
+    assert.equal(manager.limitAnswer(question.id, 'claude'), true);
+    await until(() => processes.length === 1);
+    assert.equal(find(id).provider, undefined);
+    assert.equal(find(id).pausedUntil, undefined);
+    await manager.shutdown();
+  });
+
+  it('an agent at its own quota, automatic: the next agent of the order takes over, never itself', async () => {
+    const { agents, deps } = agentDeps({ providerFallback: () => true, providerFallbackOrder: () => ['codex', 'gemini'] });
+    const { manager, find } = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go', provider: 'codex' });
+    await until(() => agents.length === 1);
+    agentLimit(agents[0], id);
+    await until(() => agents.length === 2);
+    assert.equal(providerOf(agents[1]), 'gemini');
+    assert.equal(find(id).provider, 'gemini');
+    assert.equal(find(id).claudeBackAt, undefined, 'Claude was not the one at its limit');
+    await manager.shutdown();
+  });
+
+  it('wait keeps the sessions paused', async () => {
+    const { agents, deps } = agentDeps();
+    const { manager, processes, messages, find } = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('rate-limit-hit');
+    const [question] = questionsOf(messages);
+    manager.limitAnswer(question.id, 'wait');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(agents.length, 0);
+    assert.ok(find(id).pausedUntil);
+    await manager.shutdown();
+  });
+
+  it('back asked: stay keeps them on the agent with no more offer', async () => {
+    let now = NOW;
+    const { agents, deps } = agentDeps();
+    const first = setup({}, undefined, () => now, undefined, undefined, deps);
+    await first.manager.init();
+    const { id } = await first.manager.create({ cwd: projectA(), text: 'go' });
+    first.processes[0].feed('rate-limit-hit');
+    first.manager.limitAnswer(questionsOf(first.messages)[0].id, 'codex');
+    await until(() => agents.length === 1);
+    agents[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'ok', duration_ms: 5 });
+    const backAt = first.find(id).claudeBackAt as number;
+    await first.manager.shutdown();
+    now = backAt + 120_000;
+    const second = setup({}, first.dataDir, () => now, undefined, undefined, deps);
+    await second.manager.init();
+    const [back] = questionsOf(second.messages);
+    assert.equal(back.direction, 'back');
+    assert.deepEqual(back.sessions, [id]);
+    second.manager.limitAnswer(back.id, 'stay');
+    assert.equal(second.find(id).provider, 'codex');
+    assert.equal(second.find(id).limitHandoff, undefined);
+    assert.equal(second.find(id).claudeBackAt, undefined);
+    await second.manager.shutdown();
+  });
+
+  it('restart keeps the question', async () => {
+    const { deps } = agentDeps();
+    const first = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    await first.manager.init();
+    await first.manager.create({ cwd: projectA(), text: 'go' });
+    first.processes[0].feed('rate-limit-hit');
+    const [question] = questionsOf(first.messages);
+    await first.manager.shutdown();
+    const second = setup({}, first.dataDir, () => NOW, undefined, undefined, deps);
+    await second.manager.init();
+    assert.deepEqual(second.manager.openLimitQuestions(), [question]);
+    await second.manager.shutdown();
+  });
+
+  it('untrusted sessions never join', async () => {
+    const { deps } = agentDeps();
+    const { manager, messages, dataDir } = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    mkdirSync(dataDir, { recursive: true });
+    writeFileSync(path.join(dataDir, 'sessions.json'), JSON.stringify({ version: 1, commands: [], sessions: [{ id: 'u-1', name: 'Iris', cwd: projectA(), state: 'wait', model: '', turns: 1, resumable: true, untrusted: true }] }));
+    await manager.init();
+    manager.send('u-1', 'go');
+    await until(() => manager.list().length === 1);
+    assert.deepEqual(questionsOf(messages), []);
+    await manager.shutdown();
   });
 });

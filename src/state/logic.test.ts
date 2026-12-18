@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { LoggedEvent, OfficeEvent, Question, SessionInfo, SessionState, SlashCommand } from '../../shared/protocol.ts';
+import type { LimitQuestion, LoggedEvent, OfficeEvent, Question, SessionInfo, SessionState, SlashCommand } from '../../shared/protocol.ts';
 import { availability, stillFree } from './availability.ts';
 import { backgroundLabel, backgroundWork, contextLevel, pauseLabel, stateLabel, toneOf } from './labels.ts';
 import { asideQuestion, commandSuggestions, findCommands, ownCommand, withOwnCommands, hintValues, nativeView, tuning, commandAt, typedName } from './commands.ts';
@@ -9,7 +9,7 @@ import { addTo, fitColumns, FOCUS_TILING, isFull, maxColumns, nextFocus, placeme
 import { answerFromEnd, buildFeed, conversationMarkdown, lastNewPage, publishedPages, threadOf, currentTurn, turnPhase, turnWord, runningShells, type FeedItem } from './feed.ts';
 import { matchFolders } from './folders.ts';
 import { appendLive, CLIENT_LOG_LIMIT, mergeLog } from './log.ts';
-import { attentionKind, attentionQueue, concernsUser, newlyWaiting, otherSessions, tabTitle } from './queue.ts';
+import { attentionKind, attentionQueue, concernsUser, limitQuestionLines, newlyWaiting, otherSessions, preferredAgent, tabTitle } from './queue.ts';
 import { sessionStatus } from '../room/cast.ts';
 import { afterEvent, withPartial } from './partials.ts';
 import { questionAnswers } from './questions.ts';
@@ -148,6 +148,39 @@ describe('attention queue', () => {
   it('puts the count in the tab title', () => {
     assert.equal(tabTitle(0), 'Open Space');
     assert.equal(tabTitle(3), '(3) Open Space');
+  });
+});
+
+describe('the usage limit questions in “your turn”', () => {
+  const question = (sessions: string[], extra: Partial<LimitQuestion> = {}): LimitQuestion => ({ id: 'q1', account: '', direction: 'away', resetsAt: 5000, sessions, ...extra });
+
+  it('an open question is one line with the sessions it still has', () => {
+    const lines = limitQuestionLines([question(['a', 'b', 'gone'])], [session('a', 'wait'), session('b', 'wait')]);
+    assert.deepEqual(lines.map((line) => ({ id: line.question.id, sessions: line.sessions.map((each) => each.id) })), [{ id: 'q1', sessions: ['a', 'b'] }]);
+  });
+
+  it('the agent offered is the first ready of the settings’ order', () => {
+    assert.equal(preferredAgent(['codex', 'gemini'], { codex: 'ready', gemini: 'ready' }), 'codex');
+    assert.equal(preferredAgent(['gemini', 'codex'], { codex: 'ready', gemini: 'ready' }), 'gemini');
+    assert.equal(preferredAgent(['codex', 'gemini'], { codex: 'signedOut', gemini: 'ready' }), 'gemini');
+    assert.equal(preferredAgent(['codex', 'gemini'], {}), null);
+  });
+
+  it('answered or without sessions left, it is not there', () => {
+    assert.deepEqual(limitQuestionLines([question(['a'], { answer: 'codex' })], [session('a', 'wait')]), []);
+    assert.deepEqual(limitQuestionLines([question(['gone'])], [session('a', 'wait')]), []);
+  });
+});
+
+describe('a handoff to another provider in the thread', () => {
+  it('shows the note, not the handed-over conversation as a message of the user', () => {
+    const events: OfficeEvent[] = [
+      { k: 'note', text: 'Codex prend la suite.' }, { k: 'start', text: '(Conversation transmise à Codex)', handoff: true },
+      { k: 'say', who: 'chef', text: 'ok', provider: 'codex' }, { k: 'end', ok: true, text: 'ok', ms: 5 },
+    ];
+    const items = buildFeed(events.map((ev, index) => logged(index + 1, ev))).items;
+    assert.equal(items.some((item) => item.kind === 'user'), false);
+    assert.ok(items.some((item) => item.kind === 'assistant'));
   });
 });
 
