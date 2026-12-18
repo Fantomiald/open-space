@@ -4,10 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import type { SessionInfo } from '../shared/protocol.ts';
-import { DEFAULT_TRIGGER, hooksAddressOf, NO_RESTRICT, parseAllowRules, parseRestrict, parseRunTune, parseTriggerInput, type RunEnd, type Trigger, type TriggerInput, type TriggerRun } from '../shared/triggers.ts';
+import { DEFAULT_TRIGGER, hooksAddressOf, NO_RESTRICT, parseAllowRules, parseRestrict, parseRunTune, parseTriggerInput, type RunEnd, type Trigger, type TriggerInput, type TriggerRun, tunedTrigger } from '../shared/triggers.ts';
+import { st } from './i18n/index.ts';
 import { parseClientMessage } from './messages.ts';
 import { Seats, SeatTimeout } from './seats.ts';
-import { lastMissed, runFirstMessage, runPrompt, stillBusy, Triggers } from './triggers.ts';
+import { lastMissed, runFirstMessage, runPrompt, runRefusal, stillBusy, Triggers } from './triggers.ts';
 
 const base = mkdtempSync(path.join(os.tmpdir(), 'triggers-'));
 after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
@@ -355,6 +356,38 @@ describe('the triggers', () => {
     await triggers.fire(saved.trigger.id, 'agent');
     assert.deepEqual(started.map((each) => each.trigger.provider), ['gemini', undefined, 'codex']);
     assert.equal(triggers.list()[0].provider, 'codex');
+  });
+
+  it('a run on another agent goes through the server\'s own refusal: it reads the trigger as it is now with the run\'s choices over it', async () => {
+    const started: Trigger[] = [];
+    const file = path.join(mkdtempSync(path.join(base, 'office-')), 'triggers.json');
+    const triggers: Triggers = new Triggers({
+      file,
+      // what index.ts does once a place is free (seated): refused when the trigger changed while the run waited
+      start: async (trigger, _prompt, _onWait, tune) => {
+        const reason = runRefusal(triggers.get(trigger.id), trigger, tune, false);
+        if (reason) throw new Error(reason);
+        started.push(trigger);
+        return { id: `session-${started.length}` } as SessionInfo;
+      },
+      sessionState: () => null, allowedFolder: (cwd) => cwd, onChange: () => {}, log: () => {},
+    });
+    const saved = await triggers.save(undefined, input({ kind: 'webhook', provider: 'codex' }));
+    assert.ok('trigger' in saved);
+    const runs = [
+      await triggers.fire(saved.trigger.id, 'agent', null, { provider: 'gemini' }),
+      await triggers.fire(saved.trigger.id, 'agent', null, { provider: 'claude' }),
+      await triggers.fire(saved.trigger.id, 'test', null, { provider: 'gemini' }),
+    ];
+    assert.deepEqual(runs.map((run) => [run.outcome, run.error]), [['started', undefined], ['started', undefined], ['started', undefined]]);
+    assert.deepEqual(started.map((each) => each.provider), ['gemini', undefined, 'gemini']);
+    const now = triggers.get(saved.trigger.id);
+    assert.ok(now);
+    assert.equal(runRefusal({ ...now, provider: 'kimi' }, tunedTrigger(now, {}), {}, false), st.triggers.changedWhileWaiting, 'the trigger itself moved to another agent meanwhile');
+    assert.equal(runRefusal({ ...now, provider: 'kimi' }, tunedTrigger(now, { provider: 'gemini' }), { provider: 'gemini' }, false), null, 'the run names its agent: the trigger\'s does not matter');
+    assert.equal(runRefusal({ ...now, allowedTools: ['Bash'] }, tunedTrigger(now, { provider: 'gemini' }), { provider: 'gemini' }, false), st.triggers.changedWhileWaiting);
+    assert.equal(runRefusal(undefined, now, {}, false), st.triggers.unknown);
+    assert.equal(runRefusal(now, now, {}, true), st.triggers.paused);
   });
 
   it('holds a paused trigger\'s queue, and says a call queued before a stop was lost', async () => {

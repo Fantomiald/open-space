@@ -69,14 +69,14 @@ import { TerminalManager, type TerminalListener } from './terminal.ts';
 import { deleteNote, listNotes, readNote, renameNote, searchNotes, writeNote } from './journal.ts';
 import { AutomataWatch } from './automata-watch.ts';
 import { rolesFor } from './agent-roles.ts';
-import { clockOf, runFirstMessage, Triggers } from './triggers.ts';
+import { clockOf, runFirstMessage, runRefusal, Triggers } from './triggers.ts';
 import { Teams } from './teams.ts';
 import { Seats, SeatTimeout } from './seats.ts';
 import { KeyFile } from './key-file.ts';
 import { migrateShelf, pruneShelf, readVaultOwners, Vault, VaultShelf, writeVaultOwners, type KeyShelf } from './vault.ts';
 import { projectOf } from './worktrees.ts';
 import { ExternalKey, handleMcp, MCP_SERVER, MCP_SETTINGS, messengerMcpKey, openSpaceMcpConfig, sessionMcpKey, type OpenSpaceApi } from './mcp.ts';
-import { parseTriggerInput, ROLE_NAME, type Trigger, type TriggersState } from '../shared/triggers.ts';
+import { parseTriggerInput, ROLE_NAME, type RunTune, type Trigger, type TriggersState } from '../shared/triggers.ts';
 import { parsePreferences } from './settings.ts';
 import { modKey, Mods, modsFolder } from './mods.ts';
 import { saveAvatar } from './crew.ts';
@@ -645,23 +645,13 @@ async function seated<T>(title: string, onWait: (places: number) => void, refuse
   }
 }
 
-/**
- * Why a run that waited for a place must not start: its trigger gone, the automatons paused, or what it may do changed
- * since it fired (it would run with rights the user took back). A test run keeps its own mode and no rules.
- */
-function runRefused(fired: Trigger): string | null {
-  const current = triggers.get(fired.id);
-  if (!current) return st.triggers.unknown;
-  if (settings.preferences.automataPaused) return st.triggers.paused;
-  const test = fired.permissionMode === 'plan' && fired.allowedTools.length === 0;
-  const same = (keys: readonly (keyof Trigger)[]) => keys.every((key) => JSON.stringify(current[key]) === JSON.stringify(fired[key]));
-  return same(['cwd', 'team', 'account', 'browser', 'remote', 'restrict', 'provider']) && (test || same(['permissionMode', 'allowedTools'])) ? null : st.triggers.changedWhileWaiting;
-}
+/** Why a run that waited for a place must not start (server/triggers.ts runRefusal), or null. */
+const runRefused = (fired: Trigger, tune: RunTune) => runRefusal(triggers.get(fired.id), fired, tune, !!settings.preferences.automataPaused);
 
 /** The triggers (server/triggers.ts): their runs are sessions started by startSession, in Remote Control when they say so, with their trigger's keys. */
 const triggers = new Triggers({
   file: path.join(config.dataDir, 'triggers.json'),
-  start: async (trigger, prompt, onWait) => {
+  start: async (trigger, prompt, onWait, tune) => {
     if (trigger.team) {
       const run = await teams.launch(trigger.team, prompt, undefined, [], true, onWait);
       if (!('id' in run)) throw new Error(run.error);
@@ -673,7 +663,7 @@ const triggers = new Triggers({
     // its keys are in the app's vault, out of reach: no run without them
     if (vaultElsewhere?.triggers[trigger.id]?.some((name) => !triggerKeys.names(trigger.id).includes(name))) throw new Error(st.triggers.keysElsewhere);
     try {
-      const { session } = await seated(trigger.name, onWait, () => runRefused(trigger), () => startSession(
+      const { session } = await seated(trigger.name, onWait, () => runRefused(trigger, tune), () => startSession(
         { cwd: trigger.cwd, text: prompt, name: trigger.name, ...(trigger.model ? (trigger.provider ? { providerModel: trigger.model } : { model: trigger.model }) : {}), ...(trigger.effort ? { effort: trigger.effort } : {}), permissionMode: trigger.permissionMode, ...runAccount(trigger.account) },
         { trigger: { id: trigger.id, name: trigger.name, ...(trigger.role ? { role: trigger.role } : {}) }, ...(trigger.role ? { role: trigger.role } : {}), allowedTools: trigger.allowedTools, restrict: trigger.restrict, remote: trigger.remote, caps: { cost: trigger.maxCost, minutes: trigger.maxMinutes }, ...(trigger.browser ? { accountsBrowser: trigger.browser } : {}), ...(trigger.provider ? { provider: trigger.provider } : {}) },
       ));
