@@ -175,7 +175,7 @@ Elles sont disponibles en `-p` avec `--permission-prompt-tool stdio` (vérifié 
 ## Changer le design
 
 - **Icônes** : Lucide (`lucide-react`, version épinglée), toutes passées par `src/command/Icons.tsx` (même taille, même trait).
-- **Panneaux** : les couleurs, typographies et espacements sont dans `src/design/tokens.css` (un seul thème, sombre ; le tableau garde une surface claire, comme un vrai), la mise en forme dans `src/design/components.css`. Les composants `src/command/*.tsx` ne portent que des `className` et des `data-*`. Un nouvel habillage se fait donc entièrement en CSS.
+- **Panneaux** : les couleurs, typographies et espacements sont dans `src/design/tokens.css` (un seul thème, sombre ; le tableau garde une surface claire, comme un vrai), la mise en forme dans `src/design/components.css`. Les composants `src/command/*.tsx` ne portent que des `className` et des `data-*`. Un nouvel habillage se fait donc entièrement en CSS. L'app mobile native, qui ne lit pas de CSS, prend les couleurs de chaque style dans `src/design/window-palettes.ts` (`paletteOf` : style intégré, retouché, ou style perso choisi) ; `window-palettes.test.ts` échoue dès que cette table ne dit plus la même chose que `tokens.css`.
 - **Refonte de structure** : la disposition, les textes et les sections vivent dans les composants. Changer la structure demande de réécrire `src/command/*.tsx`. La frontière propre est `src/state/` + `src/net/`.
 - **Salle** : exception assumée aux tokens. Toutes ses couleurs sont dans `src/design/room-palette.ts` (pièce, meubles, lumière, bulles) et `src/design/people-palette.ts` (personnages, pastilles de l'éditeur) ; `src/room/room.css` les lit par des variables `--room-*` posées par `RoomView`. Elle ne suit pas le thème clair/sombre.
 
