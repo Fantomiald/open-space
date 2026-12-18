@@ -18,6 +18,8 @@ export const MEMBER_ID = /^[a-z0-9]{1,16}$/;
 export const LEAD = 'lead';
 export const COMMAND = /^[\w-]+(?::[\w-]+)?$/;
 export const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._[\]-]{0,79}$/;
+/** The model of a member on another agent: the agent's own ids, such as "provider/model". */
+const AGENT_MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/@[\]-]{0,79}$/;
 
 export const KO_POLICIES = ['halt', 'lead', 'continue'] as const;
 export type KoPolicy = (typeof KO_POLICIES)[number];
@@ -328,7 +330,7 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
     const upright = spotOf(entry.uprightSpot);
     if (upright) member.uprightSpot = upright;
     if (!member.name) return { error: 'member' };
-    if (member.model && !MODEL_NAME.test(member.model)) return { error: 'model' };
+    if (member.model && !(member.provider ? AGENT_MODEL_NAME : MODEL_NAME).test(member.model)) return { error: 'model' };
     members.push(member);
   }
   const names = new Set<string>();

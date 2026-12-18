@@ -75,6 +75,13 @@ describe('teams', () => {
     assert.ok('input' in parseTeamInput(input()));
   });
 
+  it('takes an agent\'s own model id such as provider/model, but only for a member on that agent', () => {
+    const own = parseTeamInput(input({ members: [member('m1', 'Codie', { provider: 'opencode', model: 'acme/model-1:fast' })] }));
+    assert.ok('input' in own);
+    assert.equal(own.input.members[0].model, 'acme/model-1:fast');
+    assert.deepEqual(parseTeamInput(input({ members: [member('m1', 'Clo', { model: 'acme/model-1' })] })), { error: 'model' });
+  });
+
   it('runs an agent on another provider when it names one, Claude otherwise, and refuses one that is not an agent', async () => {
     const parsed = parseTeamInput(input({ members: [member('m1', 'Codie', { provider: 'codex' }), member('m2', 'Clo', { provider: 'claude' } as unknown as Partial<TeamMember>)] }));
     assert.ok('input' in parsed);

@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { automatonPersonId, roleLabel, type AutomatonRun } from '../../shared/automata.ts';
-import { ACCOUNTS_BROWSERS, EFFORTS, PERMISSION_MODES, type PermissionMode } from '../../shared/protocol.ts';
+import { ACCOUNTS_BROWSERS, EFFORTS, PERMISSION_MODES, providerCan, type PermissionMode } from '../../shared/protocol.ts';
 import { ALL_PLUGINS, ALLOW_PRESETS, DEFAULT_TRIGGER, hookUrl, inputOf, lastRuns, MAX_RUN_COST, MAX_RUN_MINUTES, parseTriggerInput, type AllowPreset, type Trigger, type TriggerInput, type TriggerRestrict } from '../../shared/triggers.ts';
 import { locale, t } from '../i18n/index.ts';
 import { capitalized, formatAgo, formatClock, formatDuration, homeRelative } from '../lib/format.ts';
@@ -13,11 +13,12 @@ import { isWorking } from '../state/queue.ts';
 import { canNow, useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { dayGroups, folderChoices, monthlyOf, nextStart, runStatus, runsOf, scheduleOf, type RunStatus } from '../state/triggers.ts';
+import { AgentModel, AgentSelect, useOffersAgents } from './AgentFields.tsx';
 import { Copyable } from './Copyable.tsx';
 import { Feed } from './Feed.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
 import {
-  AutomatonIcon, BrandIcon, ChevronDownIcon, ChevronRightIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PauseIcon, PhoneIcon, PlanIcon, PlayIcon, SkillOffIcon,
+  AgentIcon, AutomatonIcon, BrandIcon, ChevronDownIcon, ChevronRightIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PauseIcon, PhoneIcon, PlanIcon, PlayIcon, SkillOffIcon,
   ItsMeIcon, MOD_ICONS, PluginOffIcon, PlusIcon, PowerIcon, RefreshIcon, RemoveIcon, RulesIcon, ServerOffIcon, SparklesIcon, StopIcon, TagIcon, PipelineIcon, TimerIcon, TuneIcon, WebhookIcon, WorkflowIcon,
 } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
@@ -184,6 +185,7 @@ export function TriggerPage({ trigger, close }: { trigger: Trigger | null; close
     const timer = setTimeout(() => askAgentRoles(draft.cwd.trim()), 400);
     return () => clearTimeout(timer);
   }, [draft.cwd, askAgentRoles]);
+  const offersAgents = useOffersAgents(draft.provider);
   const roles = agentRoles?.cwd === draft.cwd.trim() ? agentRoles.roles : [];
   const manages = useCan('saveTrigger'), starts = useCan('runTrigger'), cancels = useCan('cancelTriggerRun');
   const next = nextStart(draft, now);
@@ -336,6 +338,12 @@ export function TriggerPage({ trigger, close }: { trigger: Trigger | null; close
         <details className="cp-prefs__group cp-prefs__fold" aria-label={words.groups.how}>
           <summary className="cp-prefs__group-title">{words.groups.how}<ChevronDownIcon /></summary>
           <div className="cp-prefs__card">
+            {offersAgents && (
+              <Row id="trigger-agent" icon={<AgentIcon />} title={fields.agent} hint={fields.agentHint}>
+                <AgentSelect value={draft.provider} onChange={(provider) => change(provider ? { provider, model: '', effort: '', role: '', remote: false, browser: '', account: '', restrict: DEFAULT_TRIGGER.restrict } : { provider: undefined, model: '' })} />
+              </Row>
+            )}
+            {providerCan(draft.provider, 'roles') && (
             <Row id="trigger-role" icon={<AutomatonIcon />} title={fields.role} hint={fields.roleHint}>
               <select value={draft.role} aria-label={fields.role} onChange={(e) => change({ role: e.target.value })}>
                 <option value="">{fields.noRole}</option>
@@ -343,29 +351,36 @@ export function TriggerPage({ trigger, close }: { trigger: Trigger | null; close
                 {roles.map((role) => <option key={role.name} value={role.name} title={role.description}>{roleLabel(role.name)}</option>)}
               </select>
             </Row>
-            <Row id="trigger-model" icon={<SparklesIcon />} title={fields.model} hint={fields.modelHint}>
-              <select value={draft.model} aria-label={fields.model} onChange={(e) => change({ model: e.target.value })}>
-                {models().map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
+            )}
+            <Row id="trigger-model" icon={<SparklesIcon />} title={fields.model} hint={draft.provider ? fields.agentModelHint : fields.modelHint}>
+              {draft.provider ? <AgentModel provider={draft.provider} value={draft.model} onChange={(model) => change({ model })} /> : (
+                <select value={draft.model} aria-label={fields.model} onChange={(e) => change({ model: e.target.value })}>
+                  {models().map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              )}
             </Row>
+            {providerCan(draft.provider, 'effort') && (
             <Row id="trigger-effort" icon={<GaugeIcon />} title={fields.effort} hint={fields.effortHint}>
               <select value={draft.effort} aria-label={fields.effort} onChange={(e) => change({ effort: e.target.value as TriggerInput['effort'] })}>
                 <option value="">{fields.effortDefault}</option>
                 {EFFORTS.map((effort) => <option key={effort} value={effort}>{capitalized(t.composer.tune.efforts[effort])}</option>)}
               </select>
             </Row>
+            )}
             <Row id="trigger-mode" icon={<TuneIcon />} title={fields.mode} hint={fields.modeHint}>
               <select value={draft.permissionMode} aria-label={fields.mode} onChange={(e) => change({ permissionMode: e.target.value as PermissionMode })}>
                 {PERMISSION_MODES.map((mode) => <option key={mode} value={mode}>{modeLabel(mode, 'short')}</option>)}
               </select>
             </Row>
+            {providerCan(draft.provider, 'chrome') && (
             <Row id="trigger-browser" icon={<GlobeIcon />} title={fields.browser} hint={fields.browserHint}>
               <select value={draft.browser} aria-label={fields.browser} onChange={(e) => change({ browser: e.target.value as TriggerInput['browser'] })}>
                 <option value="">{fields.browserDefault(fields.browsers[defaults.accountsBrowser])}</option>
                 {ACCOUNTS_BROWSERS.map((browser) => <option key={browser} value={browser}>{fields.browsers[browser]}</option>)}
               </select>
             </Row>
-            {accounts.length > 1 && (
+            )}
+            {accounts.length > 1 && providerCan(draft.provider, 'account') && (
               <Row id="trigger-account" icon={<ItsMeIcon />} title={t.common.accounts.session} hint={fields.accountHint}>
                 <AccountMenu field value={draft.account} inherit={fields.accountDefault} heading={t.common.accounts.session} label={(name) => `${t.common.accounts.session}: ${name}`} onChange={(account) => change({ account })} />
               </Row>
@@ -411,7 +426,7 @@ export function TriggerPage({ trigger, close }: { trigger: Trigger | null; close
             )}
           </div>
         </details>
-        <details className="cp-prefs__group cp-prefs__fold" aria-label={words.groups.restrict}>
+        {providerCan(draft.provider, 'restrict') && <details className="cp-prefs__group cp-prefs__fold" aria-label={words.groups.restrict}>
           <summary className="cp-prefs__group-title">{words.groups.restrict}<ChevronDownIcon /></summary>
           <div className="cp-prefs__card">
             <Row id="trigger-plugins-off" wide icon={<PluginOffIcon />} title={fields.pluginsOff} hint={fields.pluginsOffHint}>
@@ -430,7 +445,7 @@ export function TriggerPage({ trigger, close }: { trigger: Trigger | null; close
               <Switch checked={draft.restrict.autoMemoryOff} label={fields.memoryOff} onChange={(autoMemoryOff) => restrict({ autoMemoryOff })} />
             </Row>
           </div>
-        </details>
+        </details>}
         <details className="cp-prefs__group cp-prefs__fold" aria-label={words.groups.options}>
           <summary className="cp-prefs__group-title">{words.groups.options}<ChevronDownIcon /></summary>
           <div className="cp-prefs__card">
@@ -455,9 +470,11 @@ export function TriggerPage({ trigger, close }: { trigger: Trigger | null; close
                 )}
               </>
             )}
+            {providerCan(draft.provider, 'remote') && (
             <Row id="trigger-remote" icon={<PhoneIcon />} title={fields.remote} hint={fields.remoteHint}>
               <Switch checked={draft.remote} label={fields.remote} onChange={(remote) => change({ remote })} />
             </Row>
+            )}
           </div>
         </details>
         </>}

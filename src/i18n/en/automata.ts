@@ -88,6 +88,7 @@ export const automata: Dictionary['automata'] = {
       dayNames: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
       next: (when: string) => `Next start: ${when}`,
       noNext: 'This schedule never comes.',
+      agent: 'Agent', agentHint: 'What its runs work on: Claude Code, or another agent found on this computer. On another agent, role, effort, Remote Control, “My Chrome”, accounts and the lighter start do not apply.', agentModelHint: 'The model of that agent. Empty: the one it starts with.',
       role: 'Claude Code role', noRole: 'None', roleHint: 'A .claude/agents/<role>.md file of the project or of ~/.claude, run with --agent.',
       model: 'Model', mode: 'Permission mode',
       presets: 'Shortcuts',

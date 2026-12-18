@@ -89,6 +89,7 @@ export const automata = {
       dayNames: ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'],
       next: (when: string) => `Prochain lancement : ${when}`,
       noNext: 'Cet horaire ne tombe jamais.',
+      agent: 'Agent', agentHint: 'Ce sur quoi ses runs travaillent : Claude Code, ou un autre agent trouvé sur cet ordinateur. Sur un autre agent, le rôle, l’effort, Remote Control, « Mon Chrome », les comptes et le départ allégé ne s’appliquent pas.', agentModelHint: 'Le modèle de cet agent. Vide : celui avec lequel il démarre.',
       role: 'Rôle Claude Code', noRole: 'Aucun', roleHint: 'Un fichier .claude/agents/<rôle>.md du projet ou de ~/.claude, lancé avec --agent.',
       model: 'Modèle', mode: 'Mode de permission',
       presets: 'Raccourcis',
