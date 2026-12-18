@@ -225,6 +225,24 @@ describe('what a linked device is sent', () => {
     }
   });
 
+  it('never gets the custom agent’s command, whose NAME=value words may be keys, unless it has full access', () => {
+    const preferences = { customCommand: 'OPENAI_API_KEY=sk-live-1 goose acp', customName: 'Goose', timeFormat: '24h' } as const;
+    const messages: ServerMessage[] = [
+      { t: 'preferences', preferences, roots: [], onboarded: true, claudeDefaults: {} } as unknown as ServerMessage,
+      { t: 'hello', claude: { found: false }, sessions: [], preferences } as unknown as ServerMessage,
+    ];
+    for (const message of messages) {
+      for (const permissions of [NONE, ALL]) {
+        const shown = forDevice(message, permissions);
+        assert.ok(shown && 'preferences' in shown, message.t);
+        assert.ok(!JSON.stringify(shown).includes('sk-live-1'), message.t);
+        assert.equal(shown.preferences.customName, 'Goose', 'its name is no secret');
+        assert.equal(shown.preferences.timeFormat, '24h');
+      }
+      assert.equal(forDevice(message, FULL), message, 'full access gets it as the computer does');
+    }
+  });
+
   it('gets the triggers without the MCP key nor the webhooks’ tokens', () => {
     const trigger = { id: 'abcdef1234', token: 'secret-token', name: 'Jira' } as Trigger;
     const shown = forDevice({ t: 'triggers', state: { ...NO_TRIGGERS, triggers: [trigger], externalMcp: 'http://127.0.0.1:4848/mcp/external/key' } }, ALL);

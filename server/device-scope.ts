@@ -91,15 +91,16 @@ export function deviceMay(message: ClientMessage, permissions: DevicePermissions
 const DEVICE_SEES = {
   // the sessions, their threads and what the page needs to show and drive them
   session: 'send', forgotten: 'send', ev: 'send', aside: 'send', partial: 'send', log: 'send', commands: 'send', folderCommands: 'send',
-  models: 'send', directories: 'send', folderInfo: 'send', trustNeeded: 'send', preferences: 'send', crew: 'send', agents: 'send', quota: 'send', searchResults: 'send',
+  models: 'send', directories: 'send', folderInfo: 'send', trustNeeded: 'send', crew: 'send', agents: 'send', quota: 'send', searchResults: 'send',
   paths: 'send', changes: 'send', branches: 'send', browser: 'send', toast: 'send', mods: 'send', automata: 'send', automatonEvents: 'send',
   appUpdate: 'send', conversations: 'send', costs: 'send', workerStatus: 'send', limitQuestions: 'send',
   deviceScope: 'send',
   // whether its own subscription is held: only ever sent to that device (the desktop sees every device's in `devices`)
   push: 'send',
-  // the triggers without their keys; Claude Code without where it is installed on the computer (its version only), and the account's failure without its text (it may name that path)
+  // the triggers without their keys; Claude Code without where it is installed on the computer (its version only), and the account's failure without its text (it may name that path);
+  // the settings without the custom agent's command (its NAME=value words may be keys)
   teamError: 'deny',
-  teams: 'redact', triggers: 'redact', hello: 'redact', claude: 'redact', claudeAccount: 'redact',
+  teams: 'redact', triggers: 'redact', hello: 'redact', claude: 'redact', claudeAccount: 'redact', preferences: 'redact',
   notes: 'notes', note: 'notes', noteMatches: 'notes',
   folder: 'files', file: 'files', inspection: 'files',
   devices: 'deny', keys: 'deny', modEnv: 'deny', modStore: 'deny', modCreated: 'deny', rootSuggestions: 'deny', terminals: 'deny',
@@ -136,7 +137,8 @@ export function forDevice(message: ServerMessage, permissions: DevicePermissions
         },
       };
     }
-    case 'hello': return { ...message, claude: withoutPath(message.claude) };
+    case 'hello': return { ...message, claude: withoutPath(message.claude), preferences: withoutCommand(message.preferences) };
+    case 'preferences': return { ...message, preferences: withoutCommand(message.preferences) };
     case 'claude': return { t: 'claude', claude: withoutPath(message.claude) };
     case 'claudeAccount': {
       const { failed, ...account } = message.account;
@@ -145,6 +147,9 @@ export function forDevice(message: ServerMessage, permissions: DevicePermissions
     default: return null;
   }
 }
+
+/** The settings as a device sees them: without the custom agent's command, whose NAME=value words may be API keys. */
+const withoutCommand = ({ customCommand: _command, ...preferences }: Preferences): Preferences => preferences;
 
 /** Claude Code as a device sees it: found or not and its version, never its path on the computer. */
 const withoutPath = ({ found, version }: ClaudeInfo): ClaudeInfo => (version === undefined ? { found } : { found, version });
