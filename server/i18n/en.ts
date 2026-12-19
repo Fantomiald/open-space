@@ -451,7 +451,7 @@ export const en: ServerDictionary = {
       unknownBot: (name: string, known: string[]) => `No bot "${name}". ${known.length ? `Your bots: ${known.join(', ')}.` : 'Add one in Open Space, Connections page.'}`,
       notARun: 'Only an automaton\'s run ends this way: a session opened by hand is closed in Open Space.',
       notFromRun: 'An automaton\'s run never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Open Space).',
-      widenedFromApp: 'This trigger has rights the user gave it for its task (allowedTools rules, their Chrome, mayStart, keys, their CLAUDE.md left out): changing its message, folder, pipeline or mode is done in Open Space (Automatons panel), not from a session.',
+      widenedFromApp: 'This trigger has rights the user gave it for its task (allowedTools rules, their Chrome, mayStart, keys, their CLAUDE.md left out, another agent): changing its message, folder, pipeline or mode is done in Open Space (Automatons panel), not from a session.',
       modeUpFromApp: 'From a session, a trigger\'s permission mode only goes down (plan, manual, acceptEdits, auto): raising it is done in Open Space (Automatons panel).',
       noName: 'Give a name.',
       noTag: 'Give `tag`, a word or two your session does not have yet.',

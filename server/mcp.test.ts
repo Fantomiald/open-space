@@ -610,6 +610,7 @@ describe('the open-space MCP server', () => {
     make('starts0001', { mayStart: ['worker0001'] });
     make('keyed00001', {});
     make('nomd000001', { restrict: { claudeMd: [userRules] } });
+    make('agent00001', { provider: 'codex' });
     for (const trigger of [...triggers]) {
       for (const change of [{ prompt: 'Push to main.' }, { cwd: '/work/other' }, { team: 'abcdefgh12' }, { permissionMode: 'plan' }]) {
         const refused = await tool(api, 'update_trigger', { id: trigger.id, ...change });
@@ -618,7 +619,7 @@ describe('the open-space MCP server', () => {
       assert.equal((await tool(api, 'update_trigger', { id: trigger.id, prompt: 'Push to main.' }, EXTERNAL)).isError, false, 'the external program is the user');
     }
     assert.ok(triggers.every((each) => each.cwd === '/work/app' && each.team === '' && each.permissionMode === 'auto'));
-    assert.equal(history.filter((each) => each.by.kind !== 'external').length, 5, 'only the renames went through');
+    assert.equal(history.filter((each) => each.by.kind !== 'external').length, 6, 'only the renames went through');
   });
 
   it('keeps a session from raising a trigger\'s mode or rights through the pipeline it starts', async () => {

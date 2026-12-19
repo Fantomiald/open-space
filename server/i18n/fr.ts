@@ -480,7 +480,7 @@ export const fr = {
       unknownBot: (name: string, known: string[]) => `Pas de bot « ${name} ». ${known.length ? `Tes bots : ${known.join(', ')}.` : 'Ajoute-en un dans Open Space, page Connexions.'}`,
       notARun: 'Seul un run d’automate se termine ainsi : une session ouverte à la main se ferme dans Open Space.',
       notFromRun: 'Un run d’automate ne crée ni ne change de déclencheur, ne supprime que le sien (sauf en mode plan), et ne lance que ceux que le sien liste dans mayStart (réglé dans Open Space).',
-      widenedFromApp: 'Ce déclencheur a des droits que l’utilisateur lui a donnés pour sa tâche (règles allowedTools, son Chrome, mayStart, des clés, ses CLAUDE.md écartés) : changer son message, son dossier, son pipeline ou son mode se fait dans Open Space (panneau Automates), pas depuis une session.',
+      widenedFromApp: 'Ce déclencheur a des droits que l’utilisateur lui a donnés pour sa tâche (règles allowedTools, son Chrome, mayStart, des clés, ses CLAUDE.md écartés, un autre agent) : changer son message, son dossier, son pipeline ou son mode se fait dans Open Space (panneau Automates), pas depuis une session.',
       modeUpFromApp: 'Depuis une session, le mode de permission d’un déclencheur ne fait que baisser (plan, manual, acceptEdits, auto) : le monter se fait dans Open Space (panneau Automates).',
       noName: 'Donne un nom.',
       noTag: 'Donne `tag`, un mot ou deux que ta session n’a pas encore.',
