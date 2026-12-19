@@ -1,5 +1,10 @@
 # Versions
 
+## 1.54.3
+
+- Téléphone: toucher un agent dans le Déroulé d'un pipeline ouvre enfin son réglage, dans une feuille en bas de l'écran.
+- Téléphone: l'en-tête d'un pipeline est aligné, les filtres des Automates défilent sur une ligne, les menus ont des lignes à la taille du pouce, et le + flottant se cache quand « au repos » est déplié.
+
 ## 1.54.2
 
 - Téléphone: plus de version à part. C'est le design de l'ordinateur en une colonne, avec la navigation dans un en-tête en haut, qui disparaît dans une conversation (← pour revenir). Les champs ne font plus zoomer Safari.

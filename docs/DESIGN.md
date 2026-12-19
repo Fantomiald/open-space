@@ -201,13 +201,14 @@ Barre latérale de rubriques à gauche (pas collée au rail, même gap, sans tra
 Le téléphone est **le design du bureau en responsive**: aucun mode à part, aucun JSX propre au téléphone, mêmes tailles que le bureau. Décidé le 19/12 (« si on la vire et qu'on utilise juste le responsive »).
 - **Sous 60 rem**: rail vertical gardé, une colonne: liste puis le champ « Décris la tâche » collé dessous, ou la conversation pleine largeur. Le bouton envoyer du champ replié reste dans la carte (marge de 6 px).
 - **Sous 40 rem**: le rail devient un **en-tête en haut**, carte `--float-nav` à 8 px des bords (zone sûre du haut en plus): onglets à gauche, outils (recherche, mods, compte, réglages) à droite, boutons de 40 px rayon 7, sélecteur Pixel art caché. Les menus compte et quota s'ouvrent vers le bas.
-- **Nouvelle session** (sous 40 rem): pas de champ en bas de la liste, un **+ flottant** en bas à droite (48 px, rayon 10, accent, à 16 px du bord de la liste et du pied « au repos ») qui ouvre le lanceur clavier ouvert. Le champ reste dans la page, caché, pour que le + lui donne le focus dans le geste (sinon iOS n'ouvre pas le clavier).
+- **Nouvelle session** (sous 40 rem): pas de champ en bas de la liste, un **+ flottant** en bas à droite (48 px, rayon 10, accent, à 16 px du bord de la liste et du pied « au repos ») qui ouvre le lanceur clavier ouvert, caché quand « au repos » est déplié (il couvrait la liste). Le champ reste dans la page, caché, pour que le + lui donne le focus dans le geste (sinon iOS n'ouvre pas le clavier).
 - **Conversation** (sous 40 rem): l'en-tête de l'app disparaît, la conversation prend tout l'écran; ← retour à la place de la croix.
 - **Lanceur ouvert**: plein écran, le bouton envoyer dans la rangée d'outils du champ (jamais en pied de page: le clavier iOS le cache).
-- **Pipelines**: liste, puis le pipeline seul avec ← et un segmenté Déroulé / Lancements / Réglages pleine largeur.
-- **Automates**: l'en-tête passe à la ligne (pastille « Tout est en pause » dessous), les filtres passent à la ligne au lieu de défiler.
+- **Pipelines**: liste, puis le pipeline seul avec ← et un segmenté Déroulé / Lancements / Réglages pleine largeur. En-tête à 8 px partout, ← aligné sur le segmenté. Toucher un agent du Déroulé ouvre son réglage en feuille en bas (72 % de haut au plus), ← pour la fermer.
+- **Automates**: l'en-tête passe à la ligne (pastille « Tout est en pause » dessous), les filtres restent sur une ligne qui défile, fondu à droite (à la ligne, la 2e ligne collait au bord).
 - **Dashboards**: en-tête en carte `--float-head`, onglets en segmenté (choix 28 px rayon 5, actif `.075`).
 - **Feuille de réglage de session** (modèle, effort, permissions): carte flottante en bas, à 8 px des bords, tailles du bureau. **Fenêtres de dialogue**: largeur de l'écran moins 8 px, croix en haut à droite.
+- **Menus** (« + » du champ, ⋯): lignes de 44 px, texte 15 px, icônes 18 px, pour le pouce.
 - **Champs** en 16 px (sinon Safari iOS zoome). Testé au simulateur iPhone, clavier ouvert: lanceur, conversation, recherche.
 - Pièges: la page des Dashboards est en `position: absolute` (inset 0): sa marge se donne par `left`/`right`. Une règle d'une page (Automates, Pipelines) a souvent un sélecteur doublé côté bureau: la règle mobile doit être au moins aussi lourde.
 
