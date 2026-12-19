@@ -63,9 +63,7 @@ Alt (Option sur Mac) + glisser déplace la salle ; Alt + molette ou le pincement
 - **Faire parler les sessions entre elles** par leur prénom (« demande à Margot où elle en est »).
 - **Confier une tâche à Codex, Gemini, Kimi ou OpenCode**: « fais relire par Codex », et la session passe le travail ou une relecture à l'autre agent, sur son propre abonnement (Réglages > Agents externes). Une session peut aussi tourner dessus dès le départ.
 - **Amener ton propre agent**: tout agent qui parle ACP tient dans l'emplacement Agent perso (Réglages > Agents externes): écris sa commande, par exemple `goose acp`, `copilot --acp --stdio` ou `qwen --acp`. Sa propre clé API (`OPENAI_API_KEY`...) n'est pas transmise par défaut: mets son nom dans `OFFICE_ENV_PASSTHROUGH`.
-- **Fenêtres d'usage** : à côté de celles de Claude, le compteur d'usage de l'en-tête montre les fenêtres propres d'un agent (Codex : 5 heures et la semaine) quand il les donne, avec les mêmes anneaux et le même détail, et la jauge de contexte d'une session sur cet agent les liste. Celles de Codex viennent de ses fichiers de session et du `quota/status` d'ACP ; Gemini, Kimi et OpenCode n'en donnent aucune, donc rien n'est affiché pour eux.
-
-**Modèles locaux**: ajoute un compte Ollama ou LM Studio (Réglages > Comptes, sans clé ni coût) pour faire tourner Claude Code sur un modèle de ton ordinateur, ou prends un agent qui les pilote lui-même (OpenCode avec sa propre config, ou l'agent perso).
+- **Modèles locaux**: ajoute un compte Ollama ou LM Studio (Réglages > Comptes, sans clé ni coût) pour faire tourner Claude Code sur un modèle de ton ordinateur, ou prends un agent qui les pilote lui-même (OpenCode avec sa propre config, ou l'agent perso).
 - **Envoyer une session en salle de repos**: elle libère son processus et revient avec ton prochain message. **La dupliquer** pour tenter une autre piste pendant que l'originale continue.
 
 ## Une branche par session
@@ -98,6 +96,8 @@ Claude Code passe en premier : c'est lui qui fait tourner toute session, sauf si
 - `gemini --acp`
 
 Des mots `NOM=valeur` au début sont des variables d'environnement pour cette commande. Rien n'est développé et aucun shell ne tourne : un tube ou un `;` est refusé. Un agent a besoin de sa propre clé (`OPENAI_API_KEY`, `GEMINI_API_KEY`…), et Open Space ne passe pas par défaut les variables de ton shell : liste leurs noms dans `OFFICE_ENV_PASSTHROUGH` (voir [Bon à savoir](#bon-à-savoir)). Réglages > Agents externes règle aussi l'agent par défaut, et Open Space démarre sans Claude Code dès qu'un agent est prêt.
+
+**Fenêtres d'usage** : à côté de celles de Claude, le compteur d'usage de l'en-tête montre les fenêtres propres d'un agent (Codex : 5 heures et la semaine) quand il les donne, avec les mêmes anneaux et le même détail, et la jauge de contexte d'une session sur cet agent les liste. Celles de Codex viennent de ses fichiers de session et du `quota/status` d'ACP ; Gemini, Kimi et OpenCode n'en donnent aucune, donc rien n'est affiché pour eux.
 
 **Modèles locaux** : ajoute un compte Ollama ou LM Studio (Réglages > Comptes) pour faire tourner Claude Code sur un modèle de ton ordinateur : sans clé, sans budget, et la session ne coûte rien. Ou prends un agent qui les pilote lui-même : OpenCode avec sa propre config, ou l'emplacement Perso.
 
