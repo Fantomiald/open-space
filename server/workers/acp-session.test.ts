@@ -115,7 +115,7 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     let asked = 0;
     const modes = { id: 'mode', name: 'Mode', category: 'mode', type: 'select' as const, currentValue: 'build', options: [{ value: 'build', name: 'b' }, { value: 'plan', name: 'p' }] };
     agentApp()
-      .onRequest('initialize', () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: { quota: {} }, authMethods: [] }))
+      .onRequest('initialize', () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: { quota: {} } as Json, authMethods: [] }))
       .onRequest('session/new', () => ({ sessionId: 's1', configOptions: [modes] }))
       .onRequest('session/set_config_option', () => ({ configOptions: [modes] }))
       .onRequest('quota/status', (params: unknown) => params, () => { asked++; return { pools: pools(10 + asked) }; })

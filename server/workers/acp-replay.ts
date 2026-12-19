@@ -15,7 +15,7 @@ export function replay(fixture: string) {
   const writable = new WritableStream<AnyMessage>({
     write: (message) => {
       // the fixtures were recorded before the bridge read the usage: it is refused here, the way an agent without it would
-      if (message.method === 'quota/status' && 'id' in message) { push({ jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'no quota in this recording' } }); return; }
+      if ((message as Message).method === 'quota/status' && 'id' in message) { push({ jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'no quota in this recording' } }); return; }
       sent.push(message as Message);
       inbox.push(message as Message);
       wake?.();
