@@ -464,6 +464,8 @@ export interface SessionInfo {
   accountsBrowser?: AccountsBrowser;
   /** the Claude account it runs on (AccountInfo.id); absent: the main one */
   account?: string;
+  /** the user put it on that account by hand: the fallback (Preferences.accountFallback) no longer moves it, it waits for that account's reset */
+  accountChosen?: true;
   /** it works on a branch of its own, in a worktree */
   worktree?: WorktreeInfo;
   /**
