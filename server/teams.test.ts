@@ -86,6 +86,8 @@ describe('teams', () => {
     const parsed = parseTeamInput(input({ members: [member('m1', 'Codie', { provider: 'codex' }), member('m2', 'Clo', { provider: 'claude' } as unknown as Partial<TeamMember>)] }));
     assert.ok('input' in parsed);
     assert.deepEqual(parsed.input.members.map((each) => each.provider), ['codex', undefined]);
+    const roled = parseTeamInput(input({ members: [member('m1', 'Codie', { provider: 'codex', role: 'reviewer' })] }));
+    assert.ok('input' in roled && roled.input.members[0].role === 'reviewer', 'the role stays on an agent');
     assert.deepEqual(parseTeamInput(input({ members: [member('m1', 'Codie', { provider: 'nope' } as unknown as Partial<TeamMember>)] })), { error: 'invalid' });
     const { teams, started } = setup();
     const saved = await teams.save(undefined, input({ members: [member('m1', 'Codie', { provider: 'codex' })] }));
