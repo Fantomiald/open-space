@@ -104,6 +104,12 @@ Règles d'écriture:
 
 Les sept surfaces se règlent par style de fenêtre: chaque `--float-x` vaut `var(--theme-x, <valeur ci-dessus>)`, et un style peut poser `--theme-*` (Réglages > Apparence > « Toutes les couleurs »). Sans réglage, les valeurs du tableau restent.
 
+Chaque style connu (sauf Open Space et Pumpkin, neutres) pose `--theme-base`, le fond officiel de son thème: les cartes le prennent, le sol (noir 55 %), la navigation (noir 30 %) et le panneau (noir 12 %) en sont plus sombres, en-têtes, tuiles (blanc 3 %) et champs (blanc 5 %) plus clairs (`tokens.css`). Avant le 19/12 tous les styles avaient les surfaces grises d'Open Space et seul le texte changeait: le crème de Gruvbox sur du gris neutre faisait « trop jaune ». Gruvbox a depuis un texte presque neutre (`#ddd7cb`) et l'accent orange.
+
+Les blancs transparents (survols, filets, bords) s'écrivent `rgb(var(--ink) / x)`, jamais `rgb(255 255 255 / x)`: `--ink` vaut `255 255 255`, et `0 0 0` dans le style clair **GitHub Light** (`light`, 19/12, à l'essai), qui pose aussi `color-scheme: light` et toutes ses surfaces. Une surface en dur dans un fichier `redesign-*` casse le style clair: passer par `--float-*`. Les fonds creusés (segmentés, pistes, champs) en noir transparent s'écrivent `rgb(0 0 0 / calc(x * var(--shade)))` (`--shade` = 1, 0,25 en clair), les poignées d'interrupteur et de curseur prennent `--thumb` et `--thumb-off`, et un mélange qui éclaircit une surface s'écrit `color-mix(…, rgb(var(--ink)) x%)`, jamais `white x%`. Audit du 19/12: une sonde parcourt chaque écran en clair et liste les fonds sombres et gris moyens restants (aucun hors accent, points d'état et aperçus des styles).
+
+Texte des styles teintés éclairci le 19/12 (Tokyo Night `#e1e5f7`, Rosé Pine `#eceaf5`, Catppuccin `#e0e5f6`, Night Owl `#e4e9f1`, One Dark Pro `#d3d7de`, Gruvbox `#ebe6dd`): Julien avait déjà forcé du blanc sur trois d'entre eux. GitHub Dark et GitHub Light ont un orange en 2e série du graphique d'Usage (sinon Opus et Sonnet étaient du même bleu).
+
 Les cartes de travail ont en plus `box-shadow: inset 0 1px 0 rgb(255 255 255 / .04)` (lumière du haut).
 
 ### Blancs transparents (états)
@@ -211,6 +217,9 @@ Le téléphone est **le design du bureau en responsive**: aucun mode à part, au
 - **Menus** (« + » du champ, ⋯): lignes de 44 px, texte 15 px, icônes 18 px, pour le pouce.
 - **Champs** en 16 px (sinon Safari iOS zoome). Testé au simulateur iPhone, clavier ouvert: lanceur, conversation, recherche.
 - Pièges: la page des Dashboards est en `position: absolute` (inset 0): sa marge se donne par `left`/`right`. Une règle d'une page (Automates, Pipelines) a souvent un sélecteur doublé côté bureau: la règle mobile doit être au moins aussi lourde.
+
+### Notifications
+Une seule pile flottante en haut, centrée, **fixée à l'écran** (`.cp-notices` en `position: fixed`, sous la zone sûre du haut): avant le 19/12 elle était dans la grille de `.cp-app` et tombait sous l'app en responsive. Un même message (même ton, même texte) ne s'empile jamais: le nouveau remplace l'ancien et relance son délai (`toast`, `state/sessions.ts`).
 
 ## 7. Ce qui a été essayé et refusé
 - Une colonne de cartes pour les réglages d'un pipeline: « ultra vide ». Remplacé par le panneau permanent à droite.
