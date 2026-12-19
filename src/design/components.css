@@ -3691,33 +3691,11 @@ a.cp-button { text-decoration: none; }
 @media (prefers-reduced-motion: reduce) {
   .cp-mod.cp-dashboards__tile, .cp-dashboards__spot, .cp-dashboards__grid { transition: none; }
 }
-
-/* A phone (App.tsx data-device): the sessions' list and the dashboards only; nothing that needs a keyboard or a second column */
-.cp-app[data-device='phone'] .cp-header__search kbd { display: none; }
-.cp-app[data-device='phone'] .cp-list__head > .cp-icon-button { display: none; }
-.cp-app[data-device='phone'] .cp-list__new { display: none; }
 /* edge to edge like a native app: no gutter, the blocks square and parted by a line; small controls keep their rounding */
-.cp-app[data-device='phone'] { --gutter: 0px; }
-.cp-app[data-device='phone'] .cp-header { gap: var(--space-1); padding: var(--space-1) var(--space-2); background: var(--glass-surface); border-bottom: var(--border-width) solid var(--glass-edge); }
-.cp-app[data-device='phone'] :is(.cp-header__where, .cp-header__tools) { background: none; border: 0; box-shadow: none; }
-.cp-app[data-device='phone'] :is(.cp-list, .cp-detail, .cp-launcher) { border-radius: 0; border-width: 0; box-shadow: none; }
-.cp-app[data-device='phone'] .cp-launcher { border-top: var(--border-width) solid var(--glass-edge); }
 /* the status bar and the home bar are filled by the header and the bottom block, not left showing the sky */
-.cp-app.cp-app[data-device='phone'] { padding-top: 0; padding-bottom: 0; }
-.cp-app[data-device='phone'] .cp-header { padding-top: calc(var(--space-1) + env(safe-area-inset-top, 0px)); }
-.cp-app[data-device='phone'] :is(.cp-detail, .cp-launcher) { padding-bottom: env(safe-area-inset-bottom, 0px); }
 /* no room on a phone, so no theme sky (a dungeon's lava): Open Space's own night blue, also under Safari's bars */
-.cp-app[data-device='phone'] .cp-sky { display: none; }
 /* no blurred room behind the panes either: a plain tint over the night */
-.cp-app[data-device='phone'] { --glass-surface: linear-gradient(var(--glass), var(--glass)); }
-.cp-app.cp-app[data-device='phone'] { background: linear-gradient(180deg, #0b1430, #24366e); }
-:root:has(.cp-app[data-device='phone']), :root:has(.cp-app[data-device='phone']) body { background: #24366e; }
-.cp-app[data-device='phone'] .cp-detail__head { gap: var(--space-1); padding: var(--space-2) var(--space-3); }
 /* the state beside the name, on the controls' line */
-.cp-app[data-device='phone'] .cp-detail .cp-detail__title { display: flex; align-items: center; gap: var(--space-2); }
-.cp-app[data-device='phone'] .cp-detail__title h2 { min-width: 0; font-size: var(--text-lg); }
-.cp-app[data-device='phone'] .cp-detail__title > .cp-badge { flex: none; }
-.cp-app[data-device='phone'] .cp-detail__title .cp-detail__controls { margin-inline-start: auto; }
 
 /* the Claude accounts: the header's switch of the account new sessions start on (Accounts.tsx), and Settings > Accounts */
 .cp-account { position: relative; }
@@ -3746,9 +3724,6 @@ a.cp-button { text-decoration: none; }
   background: var(--glass-strong); border: var(--border-width) solid var(--glass-edge); border-radius: var(--radius-lg); box-shadow: var(--glass-shadow);
 }
 /* on a phone the switch sits mid-header: its menu spans the screen under the header instead of running off its left edge */
-.cp-app[data-device='phone'] .cp-account__menu {
-  position: fixed; top: calc(env(safe-area-inset-top, 0px) + var(--control-height) + var(--space-4)); left: var(--space-2); right: var(--space-2); width: auto; max-width: none; background: var(--menu-solid);
-}
 .cp-account__heading { margin: 0; padding: var(--space-1) var(--space-2) var(--space-2); font-size: var(--text-xs); color: var(--color-text-muted); }
 .cp-account__item {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding: var(--space-2);
@@ -3873,7 +3848,7 @@ a.cp-button { text-decoration: none; }
 :root[data-mode='focus'] { --frost: none; }
 :root[data-mode='focus']:is([data-window-style='classic'], :not([data-window-style])) { --glass-edge: rgb(255 255 255 / 0.08); }
 .cp-app[data-mode='focus'] { --gutter: 0.5rem; background: var(--color-backdrop); }
-.cp-app[data-mode='focus']:not([data-device='phone']) .cp-header { min-height: 3.25rem; padding: 0 var(--space-3); background: rgb(var(--glass-rgb)); border-bottom: var(--border-width) solid var(--glass-edge); }
+.cp-app[data-mode='focus'][data-view] .cp-header { min-height: 3.25rem; padding: 0 var(--space-3); background: rgb(var(--glass-rgb)); border-bottom: var(--border-width) solid var(--glass-edge); }
 .cp-app[data-mode='focus'] :is(.cp-header__where, .cp-header__tools, .cp-header__projects, .cp-header__dashboards) { background: none; border-color: transparent; box-shadow: none; }
 @media (min-width: 60.01rem) {
   .cp-app[data-mode='focus'] .cp-main[data-view='focus'] { --list-width: 19rem; }
@@ -3937,13 +3912,11 @@ a.cp-button { text-decoration: none; }
 .cp-feed__item[data-kind='subagent'] .cp-feed__agent-task { min-width: 0; flex: 0 1 auto; }
 .cp-feed__item[data-kind='subagent'] .cp-act { min-width: 0; }
 .cp-feed__item[data-kind='subagent'] .cp-act > .cp-feed__agent { flex: 0 1 auto; }
-.cp-app.cp-app[data-mode='focus'][data-device='phone'] { --gutter: 0px; background: var(--color-backdrop); }
-.cp-app[data-mode='focus'][data-device='phone'] :is(.cp-detail, .cp-launcher) { border-radius: 0; border-width: 0; }
 
 
-.cp-app:not([data-device='phone']) .cp-header { min-height: 3.06rem; padding: 0 0.7rem; gap: 0.7rem; }
-.cp-app:not([data-device='phone'])[data-mode='pixel'] .cp-header { margin: 0.75rem 0.75rem 0; padding: 0 0.45rem; border-radius: var(--radius-lg); background: rgb(var(--glass-rgb)); border: var(--border-width) solid rgb(255 255 255 / 0.08); box-shadow: 0 12px 40px rgb(0 0 0 / 0.45); }
-.cp-app:not([data-device='phone']) :is(.cp-header__where, .cp-header__tools, .cp-header__projects, .cp-header__dashboards) { height: auto; padding: 0; background: none; border-color: transparent; box-shadow: none; border-radius: 0; }
+.cp-app[data-view] .cp-header { min-height: 3.06rem; padding: 0 0.7rem; gap: 0.7rem; }
+.cp-app[data-view][data-mode='pixel'] .cp-header { margin: 0.75rem 0.75rem 0; padding: 0 0.45rem; border-radius: var(--radius-lg); background: rgb(var(--glass-rgb)); border: var(--border-width) solid rgb(255 255 255 / 0.08); box-shadow: 0 12px 40px rgb(0 0 0 / 0.45); }
+.cp-app[data-view] :is(.cp-header__where, .cp-header__tools, .cp-header__projects, .cp-header__dashboards) { height: auto; padding: 0; background: none; border-color: transparent; box-shadow: none; border-radius: 0; }
 .cp-header .cp-header__mode.cp-segmented { height: auto; gap: 2px; padding: 3px; border-radius: var(--radius-md); background: rgb(255 255 255 / 0.05); border: 0; }
 .cp-header .cp-header__mode.cp-segmented button { width: 2.66rem; height: 1.94rem; padding: 0; border-radius: var(--radius-md); color: var(--color-text-secondary); }
 .cp-header .cp-header__mode.cp-segmented button[aria-checked='true'] { background: var(--color-text); color: var(--panel); }
@@ -3956,7 +3929,7 @@ a.cp-button { text-decoration: none; }
 .cp-header__tools :is(.cp-button, .cp-icon-button) { border-radius: var(--radius-md); }
 
 .cp-app[data-mode='focus'] { --gutter: 0.56rem; }
-.cp-app[data-mode='focus']:not([data-device='phone']) .cp-header { background: var(--panel); border-bottom: var(--border-width) solid var(--panel-selected); }
+.cp-app[data-mode='focus'][data-view] .cp-header { background: var(--panel); border-bottom: var(--border-width) solid var(--panel-selected); }
 @media (min-width: 60.01rem) {
   .cp-app[data-mode='focus'] .cp-main[data-view='focus'] { --list-width: 21rem; }
   .cp-app[data-mode='focus'] .cp-main[data-view='focus'] .cp-list { padding: 0.56rem 0.7rem; background: var(--panel-raised); border-right-color: var(--panel-selected); gap: 0.3rem; }
@@ -4072,9 +4045,9 @@ a.cp-button { text-decoration: none; }
 .cp-detail .cp-composer .cp-composer__actions { gap: 0.3rem; }
 .cp-detail .cp-composer .cp-composer__actions .cp-button[data-variant='primary'] { height: var(--control-height); padding: 0 var(--space-3); border-radius: var(--radius-md); font-size: var(--text-sm); font-weight: var(--weight-bold); }
 .cp-detail .cp-composer .cp-composer__tools :is(.cp-chip, .cp-tune__chip:not(.cp-icon-button), button:not(.cp-icon-button)) { border-color: transparent; background: none; }
-.cp-app[data-view='dashboards']:not([data-device='phone']) .cp-header { flex-wrap: wrap; row-gap: 0; }
-.cp-app[data-view='dashboards']:not([data-device='phone']) .cp-header__dashboards { order: 10; flex: 1 0 100%; display: flex; align-items: center; gap: 0.5rem; min-height: 2.9rem; margin: 0 -0.75rem; padding: 0 0.75rem; border-top: var(--border-width) solid rgb(255 255 255 / 0.06); }
-.cp-app[data-view='dashboards'][data-mode='pixel']:not([data-device='phone']) .cp-header__dashboards { margin: 0 -0.45rem; padding: 0 0.45rem; }
+.cp-app[data-view='dashboards'][data-mode] .cp-header { flex-wrap: wrap; row-gap: 0; }
+.cp-app[data-view='dashboards'][data-mode] .cp-header__dashboards { order: 10; flex: 1 0 100%; display: flex; align-items: center; gap: 0.5rem; min-height: 2.9rem; margin: 0 -0.75rem; padding: 0 0.75rem; border-top: var(--border-width) solid rgb(255 255 255 / 0.06); }
+.cp-app.cp-app[data-view='dashboards'][data-mode='pixel'] .cp-header__dashboards { margin: 0 -0.45rem; padding: 0 0.45rem; }
 .cp-list[data-narrow='true'] .cp-list__item { width: auto; justify-content: center; margin: 0 auto; padding: 0.3rem; }
 .cp-app[data-mode='focus'] .cp-list[data-narrow='true'] .cp-list__item { padding: 0.3rem; }
 .cp-status { --status-height: 28rem; }
@@ -4093,13 +4066,11 @@ a.cp-button { text-decoration: none; }
   --panel-sunken: color-mix(in srgb, var(--panel), black 25%);
 }
 .cp-app[data-mode='focus'] { --color-backdrop: var(--panel-sunken); background: var(--panel-sunken); }
-.cp-app:not([data-device='phone']) .cp-header { background: var(--panel); border-bottom-color: var(--panel-divider); }
+.cp-app[data-view] .cp-header { background: var(--panel); border-bottom-color: var(--panel-divider); }
 .cp-app .cp-header .cp-header__mode.cp-segmented, .cp-app .cp-header__tab[aria-pressed='true'] { background: var(--panel-selected); }
 .cp-app .cp-header__tab, .cp-app .cp-header .cp-header__mode.cp-segmented button { color: var(--color-text-secondary); }
 .cp-app .cp-header .cp-header__mode.cp-segmented button[aria-checked='true'] { background: var(--color-text); color: var(--panel); }
 @media (min-width: 60.01rem) { .cp-app[data-mode='focus'] .cp-main[data-view='focus'] .cp-list { background: var(--panel-raised); border-right-color: var(--panel-divider); } }
-.cp-app[data-mode='focus'][data-device='phone'] .cp-list { background: var(--panel-raised); }
-.cp-app[data-mode='focus'][data-device='phone'] .cp-header { background: var(--panel); }
 .cp-app .cp-list__title, .cp-app .cp-list__title button { color: var(--color-text-faint); }
 .cp-app .cp-list__item:is([data-active='true']) { background: var(--panel-selected); }
 .cp-app .cp-list__item .cp-face { background: rgb(255 255 255 / 0.06); }
@@ -4306,8 +4277,8 @@ details.cp-prefs__fold > summary:hover { color: var(--color-text); }
 .cp-app[data-mode='focus'] .cp-list .cp-list__head { padding-block: 0.75rem 0.25rem; }
 .cp-app[data-mode='focus'] .cp-list .cp-list__body { gap: 0.25rem; }
 .cp-app[data-mode='focus'] .cp-list .cp-list__tag { border-color: transparent; background: color-mix(in srgb, currentColor 14%, transparent); }
-.cp-app[data-view='dashboards']:not([data-device='phone']) .cp-header > :is(.cp-header__where, .cp-header__tools) { min-height: calc(3.06rem - 2px); }
-.cp-app[data-view='dashboards'][data-mode='focus']:not([data-device='phone']) .cp-header > :is(.cp-header__where, .cp-header__tools) { min-height: 3.25rem; }
+.cp-app[data-view='dashboards'][data-mode] .cp-header > :is(.cp-header__where, .cp-header__tools) { min-height: calc(3.06rem - 2px); }
+.cp-app.cp-app[data-view='dashboards'][data-mode='focus'] .cp-header > :is(.cp-header__where, .cp-header__tools) { min-height: 3.25rem; }
 :root .cp-app .cp-tag:not([data-empty='true']) { height: 1.2rem; padding: 0 0.35rem; gap: 0.25rem; border-radius: var(--radius-xs); border-color: transparent; background: color-mix(in srgb, currentColor 14%, transparent); font-size: var(--text-2xs); font-weight: 500; line-height: 1.2rem; }
 :root .cp-app .cp-tag[data-removable='true'] { padding-inline-end: 1px; }
 :root .cp-app :is(button.cp-tag, .cp-tag[data-removable='true']):not([data-empty='true']):hover { border-color: transparent; background: color-mix(in srgb, currentColor 22%, transparent); }
@@ -4322,9 +4293,9 @@ details.cp-prefs__fold > summary:hover { color: var(--color-text); }
 .cp-app[data-mode='focus'] .cp-list .cp-list__head .cp-icon-button { width: 1.75rem; height: 1.75rem; }
 .cp-app[data-mode='focus'] .cp-list .cp-list__title { padding: 0.75rem 0.5rem 0.25rem; }
 .cp-app[data-mode='focus'] .cp-list .cp-list__group:first-child .cp-list__title { padding-top: 0.25rem; }
-.cp-app:not([data-device='phone'])[data-mode='pixel'] .cp-header { min-height: 3.25rem; margin: 0; padding: 0 var(--space-3); border: 0; border-bottom: var(--border-width) solid var(--panel-divider); border-radius: 0; box-shadow: none; background: var(--panel); }
-.cp-app[data-view='dashboards'][data-mode='pixel']:not([data-device='phone']) .cp-header > :is(.cp-header__where, .cp-header__tools) { min-height: 3.25rem; }
-.cp-app[data-view='dashboards'][data-mode='pixel']:not([data-device='phone']) .cp-header__dashboards { margin: 0 calc(-1 * var(--space-3)); padding: 0 var(--space-3); }
+.cp-app[data-view][data-mode='pixel'] .cp-header { min-height: 3.25rem; margin: 0; padding: 0 var(--space-3); border: 0; border-bottom: var(--border-width) solid var(--panel-divider); border-radius: 0; box-shadow: none; background: var(--panel); }
+.cp-app.cp-app[data-view='dashboards'][data-mode='pixel'] .cp-header > :is(.cp-header__where, .cp-header__tools) { min-height: 3.25rem; }
+.cp-app.cp-app[data-view='dashboards'][data-mode='pixel'] .cp-header__dashboards { margin: 0 calc(-1 * var(--space-3)); padding: 0 var(--space-3); }
 
 :root .cp-app :is(.cp-prefs__group-title, .cp-crew__label, .cp-crew__name, .cp-tour__kicker, .cp-news__kicker, .cp-news__version, .cp-usage__eyebrow, .cp-automata__runs h3, .cp-automata__heading, .cp-panel-view__heading, .cp-quota__heading, .cp-find__heading, .cp-trust h3) { letter-spacing: 0; text-transform: none; font-size: var(--text-xs); font-weight: 600; color: var(--color-text-muted); }
 :root .cp-app .cp-status__title { letter-spacing: 0; text-transform: none; font-size: var(--text-sm); font-weight: 650; color: var(--color-text); }
@@ -4344,7 +4315,7 @@ details.cp-prefs__fold > summary:hover { color: var(--color-text); }
 
 @media (max-width: 40rem) {
   .cp-autoboard, .cp-autoboard[class], .cp-dashboards { padding: 1rem 1rem 1.5rem; }
-  .cp-app[data-view='dashboards']:not([data-device='phone']) .cp-header__dashboards { padding: 0 1rem; }
+  .cp-app[data-view='dashboards'][data-mode] .cp-header__dashboards { padding: 0 1rem; }
   .cp-autoboard__head { flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-bottom: 1rem; }
   .cp-autoboard__title { flex: 1 1 100%; }
   .cp-autoboard__title p { white-space: normal; }
@@ -4369,34 +4340,8 @@ details.cp-prefs__fold > summary:hover { color: var(--color-text); }
 }
 .cp-automata-page__side .cp-prefs__head .cp-prefs__close { position: static; }
 
-.cp-app.cp-app[data-device='phone'], .cp-app.cp-app[data-mode='focus'][data-device='phone'] { background: var(--color-surface-sunken); }
-:root:has(.cp-app[data-device='phone']), :root:has(.cp-app[data-device='phone']) body { background: var(--color-surface-sunken); }
-.cp-app[data-device='phone'] .cp-modal[data-full] { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0; padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); box-shadow: none; }
-.cp-app[data-device='phone'] .cp-modal[data-full][open] { display: flex; flex-direction: column; }
-.cp-app[data-device='phone'] .cp-modal[data-full] > .cp-modal__body { flex: 1; min-height: 0; overflow: auto; }
-
 .cp-modal__close { display: none; }
-.cp-app[data-device='phone'] .cp-modal[data-full] { position: fixed; inset: 0; }
-.cp-app[data-device='phone'] .cp-modal[data-full] > .cp-modal__close { display: grid; position: absolute; z-index: 5; top: calc(env(safe-area-inset-top, 0px) + 0.625rem); right: calc(env(safe-area-inset-right, 0px) + 0.625rem); width: 2.25rem; height: 2.25rem; border-radius: 999px; background: var(--panel-selected); color: var(--color-text); }
-.cp-app[data-device='phone'] .cp-modal[data-full] .cp-own-close { display: none; }
-.cp-app[data-device='phone'] .cp-modal[data-full]:not([data-look]) > .cp-modal__body { align-content: start; }
-.cp-app[data-device='phone'] .cp-modal[data-full][data-look='showcase'] > .cp-modal__body { padding-top: 3.5rem; }
-.cp-app[data-device='phone'] .cp-modal[data-full][data-look='palette'] .cp-find__field, .cp-app[data-device='phone'] .cp-modal[data-full][data-look='palette'] .cp-palette__field { padding-right: 3.25rem; }
-.cp-app[data-device='phone'] .cp-modal[data-full]:not([data-look]) > .cp-modal__body { padding-top: 0.875rem; }
-.cp-app[data-device='phone'] .cp-modal[data-full]:not([data-look]) .cp-modal__title { padding-right: 2.75rem; }
-.cp-app[data-device='phone'] .cp-modal[data-full] .cp-find__field .cp-kbd { display: none; }
 :root .cp-app .cp-find__heading { background: var(--panel); letter-spacing: 0; text-transform: none; font-weight: 600; }
-.cp-app[data-device='phone'] .cp-modal[data-full] .cp-find { height: 100%; }
-.cp-app[data-device='phone'] .cp-modal[data-full] .cp-find__field { min-height: 3.5rem; padding-block: 0; }
-.cp-app[data-device='phone'] .cp-modal[data-full] .cp-find__field input { font-size: 1rem; }
-.cp-app[data-device='phone'] .cp-modal[data-full] .cp-find__list { padding: var(--space-2) var(--space-2) 0; }
-.cp-app[data-device='phone'] .cp-modal[data-full] .cp-find__row { min-height: 3.25rem; }
-.cp-find__new { display: none; }
-.cp-app[data-device='phone'] .cp-find__new { display: block; padding: var(--space-3) var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom, 0px)); border-top: var(--border-width) solid var(--panel-divider); background: var(--panel); }
-.cp-app[data-device='phone'] .cp-find__new .cp-button { width: 100%; height: 2.75rem; justify-content: center; gap: var(--space-2); border-radius: 999px; font-size: var(--text-md); font-weight: 600; }
-.cp-app[data-device='phone'] .cp-modal[data-full][data-look='palette'] > .cp-modal__body { display: flex; flex-direction: column; overflow: hidden; }
-.cp-app[data-device='phone'] .cp-modal[data-full][data-look='palette'] .cp-find { flex: 1; min-height: 0; height: auto; }
-.cp-app[data-device='phone'] .cp-find__row[data-active='true']:not(:active) { background: none; box-shadow: none; }
 
 :root[data-thread-font='inter'] { --font-thread: 'Inter Variable', system-ui, sans-serif; }
 :root[data-thread-font='geist'] { --font-thread: 'Geist Variable', system-ui, sans-serif; }
@@ -4414,10 +4359,6 @@ details.cp-prefs__fold > summary:hover { color: var(--color-text); }
 .cp-prefs__row:has(.cp-prefs__links) > .cp-prefs__row-control { grid-column: 2; justify-content: flex-start; }
 .cp-prefs__links { justify-content: flex-start; }
 :root .cp-app .cp-devices__step:not(:has(.cp-devices__step-number)) { margin-top: var(--space-3); font-size: var(--text-xs); font-weight: 600; color: var(--color-text-muted); }
-.cp-app[data-device='phone'] .cp-modal[data-full] .cp-form__actions { flex-direction: column-reverse; align-items: stretch; gap: var(--space-2); }
-.cp-app[data-device='phone'] .cp-modal[data-full] .cp-form__actions .cp-button { justify-content: center; min-height: 2.75rem; white-space: normal; }
-.cp-app[data-device='phone'] .cp-modal[data-full] .cp-branches__foot .cp-button { flex: 1; width: 100%; justify-content: center; min-height: 2.75rem; }
-.cp-app[data-device='phone'] .cp-modal[data-full] .cp-branches__foot { flex-direction: column; align-items: stretch; gap: var(--space-2); padding: var(--space-3); } .cp-app[data-device='phone'] .cp-modal[data-full] .cp-branches__meta:empty { display: none; }
 :root[data-thread='terminal'] .cp-app .cp-detail .cp-composer .cp-command-field { padding-left: 1.75rem; margin-left: 0; }
 .cp-detail__thread { min-width: 0; }
 :root[data-thread='terminal'] .cp-app .cp-feed__item[data-kind='user'] .cp-feed__text { padding-left: 1.75rem; border-radius: var(--radius-sm); }
@@ -4433,7 +4374,6 @@ details.cp-prefs__fold > summary:hover { color: var(--color-text); }
 :root:not([data-thread='terminal']) .cp-app .cp-detail .cp-composer .cp-command-field__prompt { left: 0.25rem; }
 .cp-autoboard__open { padding: 0; border: 0; background: none; font: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
 .cp-autoboard__open:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: var(--radius-xs); }
-.cp-app[data-device='phone'] .cp-modal[data-full] .cp-form__actions:has(> .cp-own-close:only-child) { display: none; }
 
 .cp-status__top { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
 .cp-status__top > .cp-status__head { flex: 1; min-width: 0; }

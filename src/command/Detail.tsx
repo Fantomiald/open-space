@@ -6,7 +6,6 @@ import { drivesBrowser } from '../state/browser.ts';
 import { buildFeed, claudePageLinks, lastNewPage, publishedPages } from '../state/feed.ts';
 import { backgroundWork, isRunning } from '../state/labels.ts';
 import { useMedia } from '../lib/media.ts';
-import { usePhone } from '../lib/phone.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { BackgroundTasks } from './BackgroundTasks.tsx';
 import { attentionKind } from '../state/queue.ts';
@@ -168,11 +167,10 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const panel = useRef<HTMLElement>(null);
   const roomy = useRoomy(panel, focusMode, Boolean(session));
   const team = useSessions((s) => (session?.team ? s.teams.runs.some((run) => run.id === session.team!.runId) : false));
-  const phone = usePhone();
   const [sideView, setSideView] = useState<PanelView>('changes');
   const [panelClosed, setPanelClosed] = useState(() => readPreference<boolean>('panelClosed', false));
   const keepPanelClosed = (closed: boolean) => { writePreference('panelClosed', closed); setPanelClosed(closed); };
-  const beside = focusMode && roomy && !phone;
+  const beside = focusMode && roomy;
   const panelView = beside && chosenView === 'thread' && !panelClosed ? sideView : chosenView;
   const side = isSideView(panelView, team);
   const split = beside && side;
@@ -268,7 +266,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
         className="cp-detail__head" onPointerDown={(e) => { if (carry && !(e.target as Element).closest(INTERACTIVE)) carry(session.id, e); }}
         onDoubleClick={(e) => { if (several && !(e.target as Element).closest('button, input, form')) toggleZoom(); }}>
         <div className="cp-detail__title">
-          {phone && !detached && (
+          {!detached && (
             <button type="button" className="cp-icon-button cp-detail__back" aria-label={t.focus.back} onClick={hide}><ChevronLeftIcon /></button>
           )}
           {editing === 'name' ? field() : (
@@ -278,10 +276,9 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
             </h2>
           )}
           <StateBadge session={session} kind={attentionKind(session, seen)} />
-          {!phone && <span className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={session.id} /></span>}
-          <ChipLine compact={several || narrowScreen || phone} phone={phone}>
+          <span className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={session.id} /></span>
+          <ChipLine compact={several || narrowScreen}>
             {[
-              phone ? <span key="tags" className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={session.id} /></span> : null,
               session.pullRequests?.length ? <PullRequestPill key="pr" session={session} /> : null,
               changes && changes.added + changes.removed > 0 ? (
                 <button
@@ -308,7 +305,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
               session.background?.length ? <BackgroundTasks key="background" sessionId={session.id} tasks={session.background} /> : null,
             ]}
           </ChipLine>
-          {!split && !phone && tabs}
+          {!split && tabs}
           <div className="cp-detail__controls">
             {beside && !split && (
               <Tooltip text={t.focus.panelOpen}>
@@ -319,9 +316,9 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
               zoom={several ? { zoomed, toggle: toggleZoom } : undefined} popOut={detached ? undefined : () => popOut({ kind: 'session', sessionId: session.id })}
             />
             {detached ? <OutControls target={{ kind: 'session', sessionId: session.id }} variant="outlined" />
-              : !phone && (
+              : (
                 <Tooltip text={t.session.detail.hideTitle}>
-                  <button type="button" className="cp-icon-button" aria-label={t.session.detail.hide} onClick={hide}><CloseIcon /></button>
+                  <button type="button" className="cp-icon-button cp-detail__hide" aria-label={t.session.detail.hide} onClick={hide}><CloseIcon /></button>
                 </Tooltip>
               )}
           </div>
@@ -352,7 +349,6 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
         {session.error && <p className="cp-detail__error" role="alert">{session.error}</p>}
       </header>
       {session.team && <TeamBar session={session} />}
-      {!split && phone && tabs}
       {split ? (
         <div ref={splitter.box} className="cp-detail__split" style={splitter.style}>
           <div className="cp-detail__thread">

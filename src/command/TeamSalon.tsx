@@ -8,7 +8,6 @@ import { chibiHead } from '../room/chibi.ts';
 import { agentOf } from '../state/agents.ts';
 import { t } from '../i18n/index.ts';
 import { formatClock } from '../lib/format.ts';
-import { usePhone } from '../lib/phone.ts';
 import { drivesBrowser } from '../state/browser.ts';
 import { buildFeed, publishedPages } from '../state/feed.ts';
 import { BrowserView } from './BrowserView.tsx';
@@ -142,7 +141,6 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
   const feed = useMemo(() => buildFeed(events), [events]);
   const pages = useMemo(() => publishedPages(feed.items), [feed]);
   const driving = useMemo(() => !!sessions[leadId] && isRunning(sessions[leadId]) && drivesBrowser(feed.items), [feed, sessions, leadId]);
-  const phone = usePhone();
   const browserAvailable = useSessions((s) => s.browserAvailable);
   useEffect(() => { if (live && turns !== undefined) useSessions.getState().send({ t: 'changes', sessionId: leadId }); }, [live, turns, leadId]);
   if (!session || !run) return null;
@@ -207,10 +205,9 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
           )}
           <span className="cp-badge" data-tone={stateTone} title={stateText}><span className="cp-badge__label">{stateText}</span></span>
           {progress && <span className="cp-salon__count" title={t.teams.pipes.progress(done, run.members.length)}>{done}/{run.members.length}</span>}
-          {!phone && <span className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={run.id} /></span>}
-          <ChipLine compact={several || phone} phone={phone}>
+          <span className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={run.id} /></span>
+          <ChipLine compact={several}>
             {[
-              phone ? <span key="tags" className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={run.id} /></span> : null,
               lead.worktree ? <span key="branch" className="cp-branch-pill" title={lead.worktree.branch}><BranchIcon /><span className="cp-branch-pill__name">{lead.worktree.branch}</span></span> : null,
               ...runSessions(run, sessions).filter((each) => each.pullRequests?.length).map((each) => <PullRequestPill key={`pr:${each.id}`} session={each} />),
               changes && changes.files.length > 0 ? <button key="changes" type="button" className="cp-changes-chip" aria-pressed={sideView === 'changes' && view === 'changes'} onClick={() => showPanel('changes')}><LineCounts added={changes.added} removed={changes.removed} /></button> : null,

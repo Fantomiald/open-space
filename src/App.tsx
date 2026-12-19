@@ -276,7 +276,7 @@ export function App() {
   if (known && !onboarded) return <div className="cp-app"><Notices /><Onboarding /></div>;
 
   return (
-    <div className="cp-app" data-view={view} data-mode={mode} data-bare={bare} data-device={phone ? 'phone' : undefined}>
+    <div className="cp-app" data-view={view} data-mode={mode} data-bare={bare}>
       {mode === 'pixel' && <Sky key={theme} festival={day.festival} />}
       <Header />
       <Notices />
