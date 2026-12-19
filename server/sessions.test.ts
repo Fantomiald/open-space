@@ -2937,7 +2937,7 @@ describe('a session handed over to another provider (Codex, Gemini)', () => {
     await manager.init();
     const claude = await manager.create({ cwd: projectA(), text: 'Hello' });
     turn(processes[0], claude.id, 'hi');
-    assert.deepEqual(turns, [], 'Claude Code\'s turns are read from its transcripts');
+    assert.equal(turns.length, 0, 'Claude Code\'s turns are read from its transcripts');
     const { id } = await manager.create({ cwd: projectA(), text: 'Fix the login form', provider: 'codex' });
     await until(() => agents.length === 1);
     agents[0].handlers.onMessage({ type: 'agent_usage', used: 5000, size: 200000, cost_usd: 0.4, model: 'gpt-x' });
