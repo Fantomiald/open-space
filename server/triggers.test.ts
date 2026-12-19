@@ -461,6 +461,23 @@ describe('a trigger\'s history and the deleted triggers', () => {
     assert.equal(triggers.versions()[id][0].input.prompt, 'Version 10', 'newest first');
   });
 
+  it('goes back to Claude when saved or restored without an agent, and a change of agent is a new version', async () => {
+    const { triggers, setNow } = setup();
+    const saved = await triggers.save(undefined, input());
+    assert.ok('trigger' in saved);
+    const id = saved.trigger.id;
+    setNow(1000);
+    await triggers.save(id, input({ provider: 'codex' }), { kind: 'external' });
+    assert.equal(triggers.get(id)?.provider, 'codex');
+    assert.equal(triggers.versions()[id]?.length, 1, 'moving to an agent is a version');
+    const restored = await triggers.restore(id, 1000);
+    assert.ok('trigger' in restored);
+    assert.equal(restored.trigger.provider, undefined, 'the version on Claude puts it back on Claude');
+    await triggers.save(id, input({ provider: 'gemini' }));
+    await triggers.save(id, input());
+    assert.equal(triggers.get(id)?.provider, undefined, 'saved without an agent: on Claude');
+  });
+
   it('restores a version in one go, the one it replaces kept in turn, checked like any save', async () => {
     const { triggers, setNow } = setup();
     const saved = await triggers.save(undefined, input());

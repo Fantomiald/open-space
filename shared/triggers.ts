@@ -155,9 +155,12 @@ export interface DeletedTrigger { at: number; by: TriggerAuthor; trigger: Omit<T
 export const KEPT_VERSIONS = 10;
 export const KEPT_DELETED = 10;
 
+/** The fields a trigger may leave out (absent: the default), compared like the others. */
+const OPTIONAL_FIELDS: (keyof TriggerInput)[] = ['provider'];
+
 /** The fields of two versions that differ, `enabled` aside (turning a trigger on or off is no new version). */
 export function changedFields(before: TriggerInput, after: TriggerInput): (keyof TriggerInput)[] {
-  return (Object.keys(DEFAULT_TRIGGER) as (keyof TriggerInput)[]).filter((key) => key !== 'enabled' && JSON.stringify(before[key]) !== JSON.stringify(after[key]));
+  return [...(Object.keys(DEFAULT_TRIGGER) as (keyof TriggerInput)[]), ...OPTIONAL_FIELDS].filter((key) => key !== 'enabled' && JSON.stringify(before[key]) !== JSON.stringify(after[key]));
 }
 
 const AUTHOR_KINDS = ['session', 'messenger', 'external', 'page', 'restore'] as const;

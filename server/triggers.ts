@@ -235,7 +235,9 @@ export class Triggers {
       const index = this.triggers.findIndex((candidate) => candidate.id === id);
       if (index < 0) return { error: 'unknown' };
       const before = this.triggers[index];
-      trigger = { ...before, ...checked.input };
+      // a field left out goes back to its default: without an agent, the trigger runs on Claude again
+      const { provider: _provider, ...kept } = before;
+      trigger = { ...kept, ...checked.input };
       this.triggers[index] = trigger;
       if (by && changedFields(inputOf(before), inputOf(trigger)).length) this.keepVersion(id, { at: this.now(), by, input: inputOf(before) });
     }
