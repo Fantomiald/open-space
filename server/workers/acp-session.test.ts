@@ -276,7 +276,7 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     const command = (run.lines.find((line) => line.type === 'control_request') as Json).request as Json;
     assert.equal(command.tool_name, 'Bash');
     assert.deepEqual(command.input, { command: 'ls' });
-    run.handle.answerPermission(String((run.lines.find((line) => line.type === 'control_request') as Json).request_id), { allow: true, input: command.input as Record<string, unknown> });
+    run.handle.answerPermission(String((run.lines.find((line) => line.type === 'control_request') as Json).request_id), { allow: true, input: command.input as Record<string, unknown>, updates: [] });
     await run.until(() => run.results().length === 2);
     const listed = blocks(run.lines, 'assistant').filter((block) => block.type === 'tool_use' && block.name === 'Bash');
     assert.deepEqual(listed.map((block) => block.input), [{ command: 'ls' }], 'shown as typed, not as "bash"');
@@ -284,12 +284,12 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     run.handle.send('Replace the word hello with world in notes.txt, using your edit tool.');
     const asks = () => run.lines.filter((line) => line.type === 'control_request');
     await run.until(() => asks().length === 2);
-    run.handle.answerPermission(String((asks()[1] as Json).request_id), { allow: true, input: {} });
+    run.handle.answerPermission(String((asks()[1] as Json).request_id), { allow: true, input: {}, updates: [] });
     await run.until(() => asks().length === 3);
     const edit = (asks()[2] as Json).request as Json;
     assert.equal(edit.tool_name, 'Edit');
     assert.deepEqual(edit.input, { file_path: '/work/app/notes.txt', old_string: 'hello\n', new_string: 'world\n' }, 'the diff of the permission request');
-    run.handle.answerPermission(String((asks()[2] as Json).request_id), { allow: true, input: edit.input as Record<string, unknown> });
+    run.handle.answerPermission(String((asks()[2] as Json).request_id), { allow: true, input: edit.input as Record<string, unknown>, updates: [] });
     await run.until(() => run.results().length === 3);
     const edited = blocks(run.lines, 'assistant').filter((block) => block.type === 'tool_use' && block.name === 'Edit');
     assert.deepEqual(edited.map((block) => block.input), [{ file_path: '/work/app/notes.txt' }]);
