@@ -93,7 +93,7 @@ describe('Claude Code conversations on disk', () => {
     assert.deepEqual(await searchConversations(searched, 'proj-1576', new Set([A, B]), home, tags), []);
   });
 
-  it('puts the name of an Open Space session (its custom title) before what it was asked', async () => {
+  it('puts the name of an Atrium session (its custom title) before what it was asked', async () => {
     const named = '/Users/me/code/named';
     mkdirSync(projectFolder(named, home), { recursive: true });
     writeFileSync(path.join(projectFolder(named, home), `${A}.jsonl`), [

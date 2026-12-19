@@ -91,7 +91,7 @@ describe('the browsers of a session to pick from', () => {
 
   it('offers both browsers of the accounts to a trusted folder, and marks the one the session uses', () => {
     assert.deepEqual(accountsLanes(false, true), both);
-    assert.deepEqual(accountsLanes(false, false), [CHROME_LANE], 'no shared browser without a Chrome to run it; the user’s Chrome needs none of Open Space’s');
+    assert.deepEqual(accountsLanes(false, false), [CHROME_LANE], 'no shared browser without a Chrome to run it; the user’s Chrome needs none of Atrium’s');
     assert.deepEqual(accountsLanes(true, true), []);
     assert.equal(usedAccountsLane('chrome'), CHROME_LANE);
     assert.equal(usedAccountsLane('shared'), SHARED_LANE);

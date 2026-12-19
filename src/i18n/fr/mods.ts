@@ -65,7 +65,7 @@ export const mods = {
     buttonReloadHint: 'Recharge ce que le mod affiche déjà.',
     buttonRunHint: 'Lance l’automate, tourne pendant qu’il travaille, puis recharge la page. Le rafraîchissement tout seul ne fait que recharger.',
     env: 'Variables d’environnement',
-    envHint: 'Des clés ou des réglages que la page du mod lit avec OpenSpace.env(). Gardés par Open Space hors du dossier du mod : son agent n’en voit jamais la valeur.',
+    envHint: 'Des clés ou des réglages que la page du mod lit avec OpenSpace.env(). Gardés par Atrium hors du dossier du mod : son agent n’en voit jamais la valeur.',
     addVariable: 'Ajouter une variable',
     envInvalid: 'Un nom de variable n’est pas valable ou revient deux fois : lettres, chiffres et _ seulement.',
     editWithAgent: 'Modifier avec un agent',

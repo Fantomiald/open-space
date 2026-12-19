@@ -109,10 +109,10 @@ export const automata: Dictionary['automata'] = {
       maxCost: 'Cost cap ($)', maxCostHint: 'The run stops once it has spent this much, estimated at list prices. Empty: no cap.',
       maxMinutes: 'Time cap (min)', maxMinutesHint: 'The run stops after this many minutes. Empty: no cap.',
       noCap: 'None',
-      catchUp: 'Catch up a missed start', catchUpHint: 'If the Mac was asleep or Open Space closed at the planned time, it starts once on waking. Off: you are only told.',
+      catchUp: 'Catch up a missed start', catchUpHint: 'If the Mac was asleep or Atrium closed at the planned time, it starts once on waking. Off: you are only told.',
       modeHint: 'What the session may do without asking you.',
       pluginsOff: 'Plugins off', pluginsOffHint: 'Its runs start without them, and load less. One name@marketplace per line, or * for every plugin on in your Claude Code settings.',
-      serversOff: 'MCP servers off', serversOffHint: 'One server name per line. Open Space’s own servers stay on.',
+      serversOff: 'MCP servers off', serversOffHint: 'One server name per line. Atrium’s own servers stay on.',
       claudeMdOff: 'CLAUDE.md not loaded', claudeMdOffHint: 'One absolute path or glob per line: instructions its runs do not need.',
       skillsOff: 'Skills off', skillsOffHint: 'Its runs are not shown them, and start lighter. One skill name per line, as in /skills; a plugin’s skills go off with the plugin. Leave workflow-authoring on: off, its text moves into the Workflow tool and weighs more.',
       memoryOff: 'Auto memory off', memoryOffHint: 'Its runs start without Claude Code’s auto memory.',
@@ -128,7 +128,7 @@ export const automata: Dictionary['automata'] = {
       prompt: 'Write the first message.', cron: 'The schedule is not a 5-field cron expression.', role: 'This role name does not fit.',
       model: 'This model name does not fit.', effort: 'This effort is not one Claude Code takes: low, medium, high, xhigh or max.', mode: 'This permission mode is not offered.', rules: 'A rule does not fit: a tool, and what it applies to in brackets, like Bash(git push *). 40 at most.', unknown: 'This trigger no longer exists.', tooMany: 'Too many triggers (50 at most).',
       restrict: 'A restriction does not fit: plugins as name@marketplace or *, server names, CLAUDE.md as absolute paths or globs, 50 of each at most.',
-      ownServer: 'This MCP server is one Open Space gives its sessions: its runs need it.',
+      ownServer: 'This MCP server is one Atrium gives its sessions: its runs need it.',
       mayStart: 'The triggers it may start are not a list of trigger ids (50 at most).',
       team: 'This pipeline no longer exists.',
     },
@@ -198,7 +198,7 @@ export const automata: Dictionary['automata'] = {
     replace: 'Replace',
     problems: {
       token: 'Telegram refuses this token. Copy it again from @BotFather (/mybots, then API Token).',
-      elsewhere: 'Another program already uses this bot. Stop it, or make a bot just for Open Space.',
+      elsewhere: 'Another program already uses this bot. Stop it, or make a bot just for Atrium.',
       network: 'Telegram does not answer. Check your connection, it picks up on its own.',
     },
     markRelayed: 'Mark what it rewords', markRelayedHint: 'What its agent passes on without copying your words reaches the session marked as relayed.',
@@ -211,8 +211,8 @@ export const automata: Dictionary['automata'] = {
     errors: { token: 'This is not a @BotFather token: digits, a colon, then a long string of letters.', model: 'This model name does not fit.', tooMany: 'Ten bots at most.', unknown: 'This bot no longer exists.' },
   },
   access: {
-    head: 'A program on this computer drives Open Space over MCP.',
-    intro: 'Another program on this computer (a Telegram bot, a script) can drive Open Space through its MCP server: list and start triggers, create a session, follow sessions and answer them (permissions included, to approve from Telegram), add an agent to the crew, change a few display settings. Never the keys, the allowed folders, security or folder trust.',
+    head: 'A program on this computer drives Atrium over MCP.',
+    intro: 'Another program on this computer (a Telegram bot, a script) can drive Atrium through its MCP server: list and start triggers, create a session, follow sessions and answer them (permissions included, to approve from Telegram), add an agent to the crew, change a few display settings. Never the keys, the allowed folders, security or folder trust.',
     off: 'External access is off.',
     enable: 'Turn on external access',
     regenerate: 'Regenerate the key',
@@ -226,7 +226,7 @@ export const automata: Dictionary['automata'] = {
 
   forges: {
     title: 'Forges',
-    intro: 'When a forge is on, Open Space calls its tool (gh, gt) to read and watch your sessions’ pull requests. With Telegram, it is the only network access Open Space has.',
+    intro: 'When a forge is on, Atrium calls its tool (gh, gt) to read and watch your sessions’ pull requests. With Telegram, it is the only network access Atrium has.',
     refresh: 'Check again',
     refreshHint: 'Reads the installed tools and signed-in accounts again',
     names: { github: 'GitHub', gitea: 'Forgejo / Gitea' },
@@ -241,8 +241,8 @@ export const automata: Dictionary['automata'] = {
   },
 
   runs: {
-    head: 'The claude -p runs started outside Open Space, read only.',
-    intro: 'Read only: the claude -p runs another program starts outside Open Space, read from the folder set in Settings > Notes.',
+    head: 'The claude -p runs started outside Atrium, read only.',
+    intro: 'Read only: the claude -p runs another program starts outside Atrium, read from the folder set in Settings > Notes.',
     off: 'No external runs folder is set: name it in the Settings to see here the claude -p runs another program starts.',
     missing: (folder: string) => `The external runs folder (${folder}) cannot be found.`,
     running: 'At work',

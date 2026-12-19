@@ -1,4 +1,4 @@
-# Open Space
+# Atrium
 
 [English](README.md) · **Français**
 
@@ -17,7 +17,7 @@ Chaque session est un perso assis à son poste. Il tape quand il travaille, lèv
 
 Il lance aussi des sessions tout seul: à heure fixe ou sur un webhook, elles travaillent en petits robots dans une salle des serveurs. Un **pipeline** enchaîne plusieurs agents sur une même tâche, chacun démarrant quand le précédent a fini ou sur ton go. Et n'importe quelle session peut te coder un **mod**, une petite fenêtre avec les chiffres qui t'intéressent, à garder ouverte ou à poser sur un dashboard.
 
-Open Space lance le `claude` installé sur ta machine: tes skills, tes plugins, ton `CLAUDE.md` et tes réglages s'appliquent comme dans ton terminal.
+Atrium lance le `claude` installé sur ta machine: tes skills, tes plugins, ton `CLAUDE.md` et tes réglages s'appliquent comme dans ton terminal.
 
 ## Ton poste
 
@@ -29,11 +29,11 @@ Open Space lance le `claude` installé sur ta machine: tes skills, tes plugins, 
 - **Le mode focus** (Cmd+. sur Mac, Ctrl+. sur Windows) remplace la salle par la liste de tes sessions, rangées selon ce qu'elles attendent. La liste se replie aux seules têtes quand tu veux de la place.
 - **Ranger tes sessions à ta façon**: par état, par projet ou dans tes propres sections, avec un tag sur chacune (posé par toi, par la session elle-même, ou automatiquement d'après son premier message).
 - **Tout chercher** avec Cmd+K sur Mac ou Ctrl+K sur Windows: sessions, messages, commandes et réglages.
-- **Un terminal dans la fenêtre de la session**: avec **Réglages > Général > Terminal** sur « Dans Open Space », Ctrl+Alt+T (Cmd+Alt+T sur Mac) ouvre des onglets de shell en bas, dans le dossier de la session. Un bouton Exécuter sur les blocs de code shell de Claude y colle la commande. Voir [Sessions](docs/guide/sessions.fr.md).
+- **Un terminal dans la fenêtre de la session**: avec **Réglages > Général > Terminal** sur « Dans Atrium », Ctrl+Alt+T (Cmd+Alt+T sur Mac) ouvre des onglets de shell en bas, dans le dossier de la session. Un bouton Exécuter sur les blocs de code shell de Claude y colle la commande. Voir [Sessions](docs/guide/sessions.fr.md).
 - **Être prévenu** par un son et une notification native de l’app macOS ou Windows quand une session a fini ou t'attend, même fenêtre fermée.
-- **Continuer sur ton téléphone**: Open Space sur ton téléphone via Tailscale (Réglages > Appareils, un code QR pour le lier), ou Remote Control pour une session dans claude.ai/code et l'app Claude.
+- **Continuer sur ton téléphone**: Atrium sur ton téléphone via Tailscale (Réglages > Appareils, un code QR pour le lier), ou Remote Control pour une session dans claude.ai/code et l'app Claude.
 - **Plusieurs comptes**: ajoute tes autres abonnements Claude, ou une clé d'API payée à l'usage (Anthropic, DeepSeek, OpenRouter, Amazon Bedrock) avec un budget du mois. Bascule en deux clics en haut, par session, ou automatiquement quand un compte atteint sa limite.
-- **Sortir une fenêtre**: une conversation, un mod ou un navigateur sort d'Open Space dans sa propre fenêtre, gardée au-dessus de tes autres apps (même en plein écran) ou non, et revient d'un clic.
+- **Sortir une fenêtre**: une conversation, un mod ou un navigateur sort d'Atrium dans sa propre fenêtre, gardée au-dessus de tes autres apps (même en plein écran) ou non, et revient d'un clic.
 
 ### Range-le à ta façon
 
@@ -68,7 +68,7 @@ Alt (Option sur Mac) + glisser déplace la salle ; Alt + molette ou le pincement
 
 Plusieurs sessions dans le même projet ne se marchent plus dessus. Quand une autre session travaille déjà dans le dossier, le lanceur propose **Isoler sur une branche**, déjà coché: la nouvelle session part sur sa propre branche (`os/lina-apple-pay`), dans son propre dossier (un worktree git dans `.claude/worktrees/`), avec les `.env` et les `node_modules` du projet copiés (en un instant sur Mac).
 
-- **Tu ne touches jamais à git.** Quand elle a fini, une carte « Prête à fusionner dans main » arrive à la fin du fil. **Fusionner** demande à la session de tout regrouper en un commit et de se remettre à jour ; Open Space vérifie, avance `main` et supprime le dossier. La session continue dans le projet, sur `main`. **Ouvrir une PR** pousse la branche et ouvre la pull request avec `gh`.
+- **Tu ne touches jamais à git.** Quand elle a fini, une carte « Prête à fusionner dans main » arrive à la fin du fil. **Fusionner** demande à la session de tout regrouper en un commit et de se remettre à jour ; Atrium vérifie, avance `main` et supprime le dossier. La session continue dans le projet, sur `main`. **Ouvrir une PR** pousse la branche et ouvre la pull request avec `gh`.
 - **Rien ne se perd sans que tu le saches.** Éteindre une session dont la branche a du travail demande quoi en faire: fusionner puis éteindre, garder la branche (son travail est commité, elle revient si tu reprends la conversation), ou tout jeter.
 - **Le ménage**: la pastille de branche, Cmd+K sur Mac ou Ctrl+K sur Windows, puis « Branches », ou un rappel dans le lanceur ouvrent les branches du projet, avec qui, depuis quand, fusionnée ou non. Les fusionnées sont cochées, le reste attend ton accord.
 - Le réglage **Isoler les sessions** (Réglages > Sessions): quand le dossier est déjà pris, toujours, ou jamais. Le panneau des réglages de la session (Dossier: Partagé / Isolé) force le choix pour une session.
@@ -79,7 +79,7 @@ Plusieurs sessions dans le même projet ne se marchent plus dessus. Quand une au
 
 Un **déclencheur** lance une session, ou un pipeline, tout seul: à heure fixe (un cron à 5 champs, à ton heure) ou quand un autre programme appelle son webhook (un ticket Jira qui t'est assigné, un bouton dans un mod). Il a un nom, un dossier de projet, un message de départ, et au choix un agent de ton équipe ou un rôle Claude Code (`.claude/agents/<rôle>.md`), un modèle, un mode de permission et Remote Control.
 
-- **De vraies sessions.** Un run est une session Open Space normale: tu y réponds, tu valides, tu la reprends comme les autres. Pendant qu'il travaille, il se tient en robot dans la salle des serveurs ; le portail du bureau t'y emmène.
+- **De vraies sessions.** Un run est une session Atrium normale: tu y réponds, tu valides, tu la reprends comme les autres. Pendant qu'il travaille, il se tient en robot dans la salle des serveurs ; le portail du bureau t'y emmène.
 - **Dans les limites que tu fixes**: les règles de permission qu'il a sans demander (lire le code, modifier les fichiers, scripts npm, commit, push, ouvrir une PR…), un plafond en dollars et en minutes, et les clés qu'il peut utiliser avec `os-secret` sans les voir.
 - **Tester avant de l'allumer**: « Lancer maintenant », et pour un webhook « Simuler un appel », qui le lance en mode plan avec un faux corps.
 - **Depuis Telegram**: ajoute ton bot, et les sessions que tu suis t'envoient leurs permissions et leurs questions avec des boutons, leurs fichiers et leur fin. Réponds à un message pour écrire à sa session, ou `/run <déclencheur>` et `/new <dossier> <tâche>` pour en lancer une.
@@ -143,17 +143,17 @@ Il te faut **Claude Code installé et connecté** ([la doc de Claude Code](https
 
 ### Sur Mac
 
-Télécharge le `.dmg` de la [dernière version](https://github.com/Fantomiald/open-space/releases/latest): `arm64` pour les Mac Apple Silicon, `x64` pour les Mac Intel. Glisse Open Space dans Applications et ouvre-le. L'app est signée et notarisée, et se met à jour toute seule.
+Télécharge le `.dmg` de la [dernière version](https://github.com/Fantomiald/open-space/releases/latest): `arm64` pour les Mac Apple Silicon, `x64` pour les Mac Intel. Glisse Atrium dans Applications et ouvre-le. L'app est signée et notarisée, et se met à jour toute seule.
 
 Fermer la fenêtre laisse tourner tes sessions: l'icône du Dock la rouvre et les notifications arrivent toujours. Quitter l'app les arrête, et elles reprennent au prochain lancement.
 
 ### Sur Windows
 
-Télécharge `Open Space-Setup-<version>-x64.exe` de la [dernière version](https://github.com/Fantomiald/open-space/releases/latest) et lance-le. L'app se met à jour toute seule. Claude Code doit être installé et connecté ; Node.js n'est pas nécessaire.
+Télécharge `Atrium-Setup-<version>-x64.exe` de la [dernière version](https://github.com/Fantomiald/open-space/releases/latest) et lance-le. L'app se met à jour toute seule. Claude Code doit être installé et connecté ; Node.js n'est pas nécessaire.
 
 L'installateur n'est pas encore signé: si SmartScreen prévient, clique sur **Informations complémentaires** puis **Exécuter quand même**.
 
-Fermer la fenêtre laisse tourner tes sessions: l’icône dans la zone de notification permet de la rouvrir. Pour arrêter l’app, fais un clic droit sur cette icône puis choisis **Quitter Open Space**. Les sessions reprennent au prochain lancement.
+Fermer la fenêtre laisse tourner tes sessions: l’icône dans la zone de notification permet de la rouvrir. Pour arrêter l’app, fais un clic droit sur cette icône puis choisis **Quitter Atrium**. Les sessions reprennent au prochain lancement.
 
 ### Lancer depuis le code
 
@@ -182,7 +182,7 @@ Le premier lancement demande ton prénom et ton perso, les dossiers où les sess
 
 - Le [guide d'utilisation](docs/guide/README.fr.md) détaille les sessions, les automates, Telegram, les secrets, le serveur MCP, les mods et les variables d'environnement.
 - L’app de bureau prend en charge macOS et Windows. Le navigateur piloté par les agents demande un navigateur Chromium (Chrome, Edge, Arc).
-- Open Space s'appuie sur `claude -p` en mode stream-json, dont certaines options ne sont pas documentées. Une version plus récente de Claude Code peut casser une fonction: [ouvre une issue](https://github.com/Fantomiald/open-space/issues) si ça t'arrive.
+- Atrium s'appuie sur `claude -p` en mode stream-json, dont certaines options ne sont pas documentées. Une version plus récente de Claude Code peut casser une fonction: [ouvre une issue](https://github.com/Fantomiald/open-space/issues) si ça t'arrive.
 - Les commentaires du code et la doc interne ([ARCHITECTURE.md](docs/ARCHITECTURE.md), [CLAUDE.md](CLAUDE.md)) sont en partie en français.
 
 <details>
@@ -237,6 +237,6 @@ Le fonctionnement interne (serveur, protocole, bureau, et ce qui a été vérifi
 - Parti de [bureau-des-agents](https://github.com/devlikemasta/bureau-des-agents) (MIT). Le serveur, le protocole et l'interface ont été réécrits ; le copyright d'origine reste dans [LICENSE](LICENSE).
 - Polices [Pixelify Sans](https://fonts.google.com/specimen/Pixelify+Sans), [Fredoka](https://fonts.google.com/specimen/Fredoka) et [Plus Jakarta Sans](https://fonts.google.com/specimen/Plus+Jakarta+Sans) (OFL), icônes [Lucide](https://lucide.dev) (ISC).
 - Les tenues d'anime sont un clin d'œil de fan à *Naruto* et *One Piece*, sans lien avec leurs auteurs ni leurs éditeurs. Rocky vient du roman d'Andy Weir *Projet Dernière Chance*, même esprit.
-- Clawd est la mascotte de Claude Code, dessinée ici en clin d'œil de fan. Open Space n'est pas un produit d'Anthropic. Claude et Claude Code sont des marques d'Anthropic.
+- Clawd est la mascotte de Claude Code, dessinée ici en clin d'œil de fan. Atrium n'est pas un produit d'Anthropic. Claude et Claude Code sont des marques d'Anthropic.
 
 Licence MIT, par [Fantomiald](https://github.com/Fantomiald).

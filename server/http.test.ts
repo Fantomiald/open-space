@@ -206,14 +206,14 @@ describe('HTTP requests', () => {
     assert.equal(res.headers.get('content-disposition'), 'attachment; filename="rapport final.html"');
   });
 
-  it('shows a published page asked without a name in a sandbox of its own origin, framed by Open Space only', async () => {
+  it('shows a published page asked without a name in a sandbox of its own origin, framed by Atrium only', async () => {
     const res = await fetch(`http://127.0.0.1:${port}/attachments/${'b'.repeat(64)}.html`, { headers: { Cookie: COOKIE } });
     assert.equal(res.headers.get('content-type'), 'text/html; charset=utf-8');
     const csp = res.headers.get('content-security-policy') ?? '';
     assert.match(csp, /^sandbox allow-scripts /);
     assert.doesNotMatch(csp, /allow-same-origin/);
     assert.match(csp, /frame-ancestors 'self'/);
-    assert.match(await res.text(), /^<!doctype html>.*<script>alert\(1\)<\/script><script>addEventListener\('keydown'.*'open-space:escape'.*<\/script>$/s, 'wrapped like claude.ai does, Escape passed on to Open Space');
+    assert.match(await res.text(), /^<!doctype html>.*<script>alert\(1\)<\/script><script>addEventListener\('keydown'.*'open-space:escape'.*<\/script>$/s, 'wrapped like claude.ai does, Escape passed on to Atrium');
   });
 
   it('serves a published page with its files under its bundle, without the cookie its sandbox cannot send', async () => {
@@ -222,7 +222,7 @@ describe('HTTP requests', () => {
     assert.equal(res.status, 200);
     const csp = res.headers.get('content-security-policy') ?? '';
     assert.match(csp, /^sandbox allow-scripts /);
-    assert.match(csp, new RegExp(`default-src ${site} https:`), 'it may load its own files, nothing else of Open Space');
+    assert.match(csp, new RegExp(`default-src ${site} https:`), 'it may load its own files, nothing else of Atrium');
     assert.match(await res.text(), new RegExp(`<img src="/pages/${'9'.repeat(64)}/_blob/0a1b"><img src="img/cover.png"><script>.*open-space:escape.*</script>$`), 'an asset is found under the bundle');
     for (const file of ['_blob/0a1b', 'img/cover.png']) assert.equal(await (await fetch(`${site}${file}`)).text(), 'PNG');
     assert.equal((await fetch(`${site}away.txt`)).status, 404, 'only a stored file');
@@ -257,7 +257,7 @@ describe('HTTP requests', () => {
     assert.equal((await fetch(text)).status, 401);
   });
 
-  it('keeps a file sent from Open Space’s own page with the cookie, under its name, and refuses it from anywhere else', async () => {
+  it('keeps a file sent from Atrium’s own page with the cookie, under its name, and refuses it from anywhere else', async () => {
     const send = (headers: Record<string, string>) => fetch(`http://127.0.0.1:${port}/upload?name=${encodeURIComponent('../../rapport final.zip')}`, { method: 'POST', body: 'PK zip', headers });
     const own = { Cookie: COOKIE, Origin: `http://127.0.0.1:${port}` };
     assert.equal((await send({ Cookie: COOKIE, Origin: 'https://evil.example' })).status, 403);
@@ -271,7 +271,7 @@ describe('HTTP requests', () => {
     assert.equal((await fetch(`http://127.0.0.1:${port}/upload`, { headers: own })).status, 405);
   });
 
-  it('makes a recording from Open Space’s own page into text, and says which tool is missing', async () => {
+  it('makes a recording from Atrium’s own page into text, and says which tool is missing', async () => {
     const own = { Cookie: COOKIE, Origin: `http://127.0.0.1:${port}` };
     const send = (body: string, headers: Record<string, string>, locale = 'fr-FR') => fetch(`http://127.0.0.1:${port}/transcribe?locale=${locale}`, { method: 'POST', body, headers });
     assert.equal((await send('bonjour', { Cookie: COOKIE, Origin: 'https://evil.example' })).status, 403);
@@ -320,7 +320,7 @@ describe('mods', () => {
     }).on('error', reject);
   });
 
-  it('serves a mod’s page under its own name to the key in its address only, sandboxed in that origin, framed by Open Space only', async () => {
+  it('serves a mod’s page under its own name to the key in its address only, sandboxed in that origin, framed by Atrium only', async () => {
     const page = await fetchMod('/mods/key-of-ventes/ventes/');
     assert.equal(page.status, 200);
     assert.match(page.body, /ventes/);
@@ -340,7 +340,7 @@ describe('mods', () => {
     }
   });
 
-  it('serves the kit to every mod, and lets Open Space’s page frame the mods', async () => {
+  it('serves the kit to every mod, and lets Atrium’s page frame the mods', async () => {
     const kit = await fetchMod('/mod-kit/kit.css');
     assert.equal(kit.status, 200);
     assert.equal((await rawRequest('/mod-kit/../secret.txt', ventes(), modsPort)).status, 404);
@@ -447,7 +447,7 @@ describe('a phone linked under the Tailscale name', () => {
     writeFileSync(path.join(phoneBase, 'dist', 'index.html'), '<!doctype html><title>shell</title>');
     writeFileSync(path.join(phoneBase, 'dist', 'photo.png'), 'png');
     writeFileSync(path.join(phoneBase, 'dist', 'sw.js'), 'self.addEventListener("fetch", () => {});');
-    writeFileSync(path.join(phoneBase, 'dist', 'manifest.webmanifest'), '{"name":"Open Space"}');
+    writeFileSync(path.join(phoneBase, 'dist', 'manifest.webmanifest'), '{"name":"Atrium"}');
     const policy = loopbackPolicy([0], SECRET);
     allowPhone(policy, NAME);
     phonePort = await freePort();
@@ -627,7 +627,7 @@ describe('the shared browser’s endpoints', () => {
 
   const version = (at: string, headers: Record<string, string> = {}) => fetch(`http://127.0.0.1:${sharedPort}/browser/s1/shared/${at}/json/version`, { headers });
 
-  it('sends each owner’s Playwright to a WebSocket of Open Space', async () => {
+  it('sends each owner’s Playwright to a WebSocket of Atrium', async () => {
     const own = await (await version(key('s1'))).json() as Record<string, unknown>;
     assert.equal(own.webSocketDebuggerUrl, `ws://127.0.0.1:${sharedPort}/browser/s1/shared/${key('s1')}/devtools`);
     assert.equal(own.Browser, 'Chrome');

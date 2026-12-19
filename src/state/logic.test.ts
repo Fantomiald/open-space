@@ -145,8 +145,8 @@ describe('attention queue', () => {
   });
 
   it('puts the count in the tab title', () => {
-    assert.equal(tabTitle(0), 'Open Space');
-    assert.equal(tabTitle(3), '(3) Open Space');
+    assert.equal(tabTitle(0), 'Atrium');
+    assert.equal(tabTitle(3), '(3) Atrium');
   });
 });
 
@@ -366,7 +366,7 @@ describe('slash commands', () => {
   it('suggests commands only while a command name is being typed', () => {
     assert.deepEqual(commandSuggestions(commands, '/').map((c) => c.name), ['kit:new', 'kit:status', 'web-test', 'compact', 'clear']);
     assert.deepEqual(commandSuggestions(commands, '/kit').map((c) => c.name), ['kit:new', 'kit:status']);
-    assert.deepEqual(commandSuggestions(commands, '/cle').map((c) => c.name), ['clear'], '/clear works: Open Space follows the new conversation');
+    assert.deepEqual(commandSuggestions(commands, '/cle').map((c) => c.name), ['clear'], '/clear works: Atrium follows the new conversation');
     assert.deepEqual(commandSuggestions(commands, '/kit:new mon idée'), []);
     assert.deepEqual(commandSuggestions(commands, 'kit'), []);
     assert.deepEqual(commandSuggestions(commands, ' /kit'), []);

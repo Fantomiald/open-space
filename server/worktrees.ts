@@ -386,7 +386,7 @@ export async function commitWork(worktreeRoot: string, name: string): Promise<bo
   const first = await run(worktreeRoot, message);
   if (first.code === 0) return true;
   // no identity set up for git on this computer: Open Space signs it
-  await git(worktreeRoot, ['-c', 'user.name=Open Space', '-c', 'user.email=open-space@localhost', ...message]);
+  await git(worktreeRoot, ['-c', 'user.name=Atrium', '-c', 'user.email=open-space@localhost', ...message]);
   return true;
 }
 

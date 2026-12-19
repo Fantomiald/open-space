@@ -109,7 +109,7 @@ async function answerVault(child: UtilityProcess, message: Extract<AppMessage, {
 /** Starts the bridge; resolves with its /pair link once it listens. It is started again if it stops on its own. */
 function startBridge(environment: NodeJS.ProcessEnv): Promise<string> {
   const startedAt = Date.now();
-  const child = utilityProcess.fork(BRIDGE, [], { env: environment, cwd: os.homedir(), stdio: 'pipe', serviceName: 'Open Space' });
+  const child = utilityProcess.fork(BRIDGE, [], { env: environment, cwd: os.homedir(), stdio: 'pipe', serviceName: 'Atrium' });
   bridge = child;
   child.stdout?.on('data', (chunk: Buffer) => log(chunk.toString().trimEnd()));
   child.stderr?.on('data', (chunk: Buffer) => log(chunk.toString().trimEnd()));
@@ -136,7 +136,7 @@ function startBridge(environment: NodeJS.ProcessEnv): Promise<string> {
 
 function showBroken() {
   const text = `<body style="background:${BACKGROUND};color:${APP_PALETTE.text};font:15px -apple-system;padding:48px">`
-    + `<h2>Open Space n’a pas pu démarrer</h2><p>Le détail est dans ${logFile}.</p></body>`;
+    + `<h2>Atrium n’a pas pu démarrer</h2><p>Le détail est dans ${logFile}.</p></body>`;
   showWindow();
   void window?.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(text)}`);
 }
@@ -169,7 +169,7 @@ function showWindow() {
   const { maximized, ...bounds } = readBounds() ?? {};
   window = new BrowserWindow({
     width: 1440, height: 900, ...bounds, minWidth: 380, minHeight: 520,
-    title: 'Open Space', backgroundColor: BACKGROUND, show: false,
+    title: 'Atrium', backgroundColor: BACKGROUND, show: false,
     ...(process.platform === 'win32' ? { icon: path.join(OUT, 'desktop', 'icon.png') } : {}),
     // plugins: Chromium's PDF viewer, for the PDFs the files explorer shows (the only plugin left)
     webPreferences: { contextIsolation: true, sandbox: true, spellcheck: true, plugins: true, webviewTag: true, preload: path.join(OUT, 'desktop', 'preload.cjs') },
@@ -333,7 +333,7 @@ function openOut(key: string, size?: { width: number; height: number }) {
   const saved = readOut();
   const current = new BrowserWindow({
     ...(size ?? { width: 520, height: 720 }), ...saved.bounds[key], minWidth: 280, minHeight: 160,
-    title: 'Open Space', backgroundColor: BACKGROUND, show: false, fullscreenable: false,
+    title: 'Atrium', backgroundColor: BACKGROUND, show: false, fullscreenable: false,
     // the page's head carries it (-webkit-app-region in components.css); its own close button closes it
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' as const } : {}),
     ...(process.platform === 'win32' ? { icon: path.join(OUT, 'desktop', 'icon.png') } : {}),
@@ -410,15 +410,15 @@ function openLink(hash: string) {
 function createWindowsTray() {
   if (process.platform !== 'win32') return;
   tray = new Tray(nativeImage.createFromPath(path.join(OUT, 'desktop', 'icon.png')).resize({ width: 32, height: 32 }));
-  tray.setToolTip('Open Space');
+  tray.setToolTip('Atrium');
   tray.on('click', () => showWindow());
   tray.on('right-click', () => {
     let english = false;
     try { english = JSON.parse(readFileSync(path.join(config.dataDir, 'settings.json'), 'utf8')).language === 'en'; } catch { /* French by default */ }
     tray?.popUpContextMenu(Menu.buildFromTemplate([
-      { label: english ? 'Open Open Space' : 'Ouvrir Open Space', click: () => showWindow() },
+      { label: english ? 'Open Atrium' : 'Ouvrir Atrium', click: () => showWindow() },
       { type: 'separator' },
-      { label: english ? 'Quit Open Space' : 'Quitter Open Space', click: () => app.quit() },
+      { label: english ? 'Quit Atrium' : 'Quitter Atrium', click: () => app.quit() },
     ]));
   });
 }
@@ -502,7 +502,7 @@ async function start() {
   // the page is always dark: the title bar and the menus too
   nativeTheme.themeSource = 'dark';
   Menu.setApplicationMenu(process.platform === 'win32' ? null : Menu.buildFromTemplate([
-    ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : [{ label: 'Open Space', submenu: [{ role: 'quit' as const }] }]),
+    ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : [{ label: 'Atrium', submenu: [{ role: 'quit' as const }] }]),
     { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
   ]));
   createWindowsTray();

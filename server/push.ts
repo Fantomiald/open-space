@@ -203,8 +203,8 @@ export function pushPayload(session: SessionInfo, kind: AttentionKind, detail: P
   const words = st.push;
   const asked = kind === 'permission' || kind === 'question' ? session.permissions.at(-1) : undefined;
   const base = { sessionId: session.id, kind, ...(kind === 'permission' && asked && !asked.questions ? { requestId: asked.requestId } : {}), labels: { allow: words.allow, deny: words.deny, denied: words.denied } };
-  if (detail === 'discreet') return { ...base, title: 'Open Space', body: words.discreet };
-  if (detail === 'name') return { ...base, title: 'Open Space', body: words.waiting[kind](cut(session.name, 60)) };
+  if (detail === 'discreet') return { ...base, title: 'Atrium', body: words.discreet };
+  if (detail === 'name') return { ...base, title: 'Atrium', body: words.waiting[kind](cut(session.name, 60)) };
   const summary = kind === 'error' ? session.error ?? ''
     : kind === 'finished' ? session.lastMessage
       : asked?.questions?.[0]?.question ?? (asked && SHOWN_DETAIL.has(asked.tool) ? words.tool(asked.tool, asked.detail) : asked?.tool ?? '');

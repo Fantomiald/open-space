@@ -9,7 +9,7 @@ import { build, type HtmlTagDescriptor, type Plugin, type ResolvedConfig } from 
 import { PWA_COLORS } from '../src/design/pwa.ts';
 import { APPLE_TOUCH_ICON, cacheName, ICONS, MANIFEST, SERVICE_WORKER, SHELL } from '../shared/pwa.ts';
 
-const NAME = 'Open Space';
+const NAME = 'Atrium';
 
 const manifest = {
   id: SHELL, name: NAME, short_name: NAME, description: 'Un bureau en pixel art pour piloter plusieurs sessions Claude Code en même temps.',

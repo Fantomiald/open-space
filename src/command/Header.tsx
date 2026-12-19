@@ -44,7 +44,7 @@ export function Header() {
       <div className="cp-header__where">
         {/* only when something is wrong: a live connection is the normal state */}
         {connection !== 'live' && <span className="cp-header__signal" data-connection={connection} title={words.disconnected} />}
-        <h1 className="cp-sr-only">Open Space</h1>
+        <h1 className="cp-sr-only">Atrium</h1>
         <BrandMark />
         <nav className="cp-header__tabs" aria-label={words.rooms}>
           <Tab label={words.sessionsTab} pressed={view === 'focus' && !automataOpen && !teamsOpen} count={counts.waiting || counts.active} hot={counts.waiting > 0} onClick={() => setView('focus')}><SessionsIcon /></Tab>

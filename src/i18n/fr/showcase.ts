@@ -82,7 +82,7 @@ export const showcase = {
   },
   whatsNew: {
     title: 'Quoi de neuf',
-    kicker: (version: string) => `Open Space ${version}`,
+    kicker: (version: string) => `Atrium ${version}`,
     intro: 'Ce qui a changé depuis ta dernière visite.',
     version: (version: string) => `Version ${version}`,
     allNotes: 'Toutes les notes de version',
@@ -92,7 +92,7 @@ export const showcase = {
     tour: 'Revoir la visite',
     releases: {
       '1.54': {
-        title: 'Open Space, redessiné',
+        title: 'Atrium, redessiné',
         items: {
           cards: { title: 'Des cartes qui flottent', text: 'Chaque partie de l’écran est une carte sombre posée sur un sol presque noir, et les boutons, menus, champs et badges ont la même forme partout, mods compris.' },
           dictation: { title: 'Dicter un message', text: 'Le micro du champ: un clic pour dicter, un autre pour transcrire, ou maintiens-le pour parler. Le texte s’ajoute au champ, il ne part jamais seul.' },

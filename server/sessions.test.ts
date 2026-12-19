@@ -339,7 +339,7 @@ describe('usage', () => {
     await manager.shutdown();
   });
 
-  it("shows another provider's run at Open Space's own list price, as Claude Code prices every answer as Claude", async () => {
+  it("shows another provider's run at Atrium's own list price, as Claude Code prices every answer as Claude", async () => {
     const { manager, processes } = setup();
     await manager.init();
     const { id } = await manager.create({ cwd: projectA(), text: 'ping' });
@@ -1115,7 +1115,7 @@ describe('mentions', () => {
     manager.setTags(pl.id, ['Pro', 'paywall']);
     await manager.create({ cwd: projectA(), name: 'Iris', text: 'demande à @Paywall où il en est' });
     const asking = processes.find((process) => process.sent.some((text) => text.startsWith('demande')));
-    assert.match(asking!.sent[0], /\n\n@paywall : la session « PL » de l’Open Space, taguée « paywall »[\s\S]*to: "PL"/);
+    assert.match(asking!.sent[0], /\n\n@paywall : la session « PL » d’Atrium, taguée « paywall »[\s\S]*to: "PL"/);
     await manager.shutdown();
   });
 });
@@ -2877,7 +2877,7 @@ describe('workers (Codex, Gemini) a session delegated to', () => {
     await context.manager.init();
     context.manager.attachWorkers(hiring);
     context.manager.send('chef-1', 'go');
-    assert.match(context.processes[0].sent[0], /^\(Note d'Open Space : [\s\S]*delegate[\s\S]*\n\ngo$/);
+    assert.match(context.processes[0].sent[0], /^\(Note d'Atrium : [\s\S]*delegate[\s\S]*\n\ngo$/);
     assert.equal(context.find('chef-1').toldWorkers, true);
     chefTurn(context.processes[0], 'chef-1');
     context.manager.send('chef-1', 'encore');
