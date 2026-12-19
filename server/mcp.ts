@@ -191,7 +191,7 @@ const restrictField: Json = {
   description: 'What its runs start without, for a lighter start. Each key only turns something off; the keys left out stay as they were.',
   properties: {
     plugins: { type: 'array', items: { type: 'string' }, description: 'Plugins turned off, as "name@marketplace"; "*" for every plugin turned on in the user\'s ~/.claude/settings.json' },
-    mcpServers: { type: 'array', items: { type: 'string' }, description: 'MCP servers turned off, by name; never open-space nor the browser servers Open Space adds' },
+    mcpServers: { type: 'array', items: { type: 'string' }, description: 'MCP servers turned off, by name; never open-space nor the browser servers Atrium adds' },
     claudeMd: { type: 'array', items: { type: 'string' }, description: 'CLAUDE.md files not loaded at start: absolute paths or globs, e.g. "/path/to/repo/CLAUDE.md", "/path/to/notes/**", "**/legacy/CLAUDE.md". From a session: project files by absolute path only, never the user\'s ~/.claude ones nor a glob' },
     skills: { type: 'array', items: { type: 'string' }, description: 'Skills its runs are not shown, by name as Claude Code lists them: personal, project, bundled or claude.ai skills, e.g. "deploy", "anthropic-skills:pdf". A plugin\'s skills go with its plugin (plugins). Leave "workflow-authoring" on: off, Claude Code puts its reference in the Workflow tool, a heavier start' },
     autoMemoryOff: { type: 'boolean', description: 'true: auto memory off' },
@@ -234,7 +234,7 @@ const teamMemberFields: Json = {
 const teamFields: Json = {
   name: { type: 'string', description: 'Short pipeline name' },
   note: { type: 'string', description: 'A few words under the name ("kit", "back, front, QA")' },
-  cwd: { type: 'string', description: 'Absolute project folder, inside the folders Open Space allows (default: the calling session\'s folder)' },
+  cwd: { type: 'string', description: 'Absolute project folder, inside the folders Atrium allows (default: the calling session\'s folder)' },
   permissionMode: { type: 'string', enum: ['manual', 'acceptEdits', 'auto', 'plan'] },
   lead: { type: 'object', properties: { name: { type: 'string' }, prompt: { type: 'string', description: 'The lead\'s role' }, model: { type: 'string' }, effort: { type: 'string', enum: ['', ...EFFORTS] } }, required: ['name'] },
   members: { type: 'array', items: { type: 'object', properties: teamMemberFields, required: ['name'] } },
@@ -243,8 +243,8 @@ const teamFields: Json = {
 };
 
 const triggerFields: Json = {
-  name: { type: 'string', description: 'Short name shown in Open Space' },
-  cwd: { type: 'string', description: 'Absolute project folder, inside the folders Open Space allows (default: the calling session\'s folder)' },
+  name: { type: 'string', description: 'Short name shown in Atrium' },
+  cwd: { type: 'string', description: 'Absolute project folder, inside the folders Atrium allows (default: the calling session\'s folder)' },
   prompt: { type: 'string', description: 'First message of each run' },
   kind: { type: 'string', enum: ['cron', 'webhook'] },
   cron: { type: 'string', description: 'For kind cron: 5 fields, local time, e.g. "0 8 * * 1-5"' },
@@ -259,7 +259,7 @@ const triggerFields: Json = {
   allowedTools: { type: 'array', items: { type: 'string' }, description: 'Claude Code permission rules its runs use without asking, e.g. "Bash(git push *)". Only the external program sets them, never a session.' },
   team: { type: 'string', description: 'Id of a pipeline (list_pipelines) its runs start instead of a session; its prompt becomes the pipeline\'s task, and cwd, model and the session settings are not used. Empty: a session.' },
   mayStart: { type: 'array', items: { type: 'string' }, description: 'Ids of the other triggers its runs may start with run_trigger, e.g. a coordinator\'s workers; an id that is not another trigger\'s is dropped. Only the external program sets them, never a session.' },
-  messengers: { type: 'array', items: { type: 'string' }, description: 'Bots told what its runs wait for and the files they send, by name or @username (the user\'s bots, Connections page in Open Space); [] for none' },
+  messengers: { type: 'array', items: { type: 'string' }, description: 'Bots told what its runs wait for and the files they send, by name or @username (the user\'s bots, Connections page in Atrium); [] for none' },
   notifyDone: { type: 'boolean', description: 'Its bots are also told when a run finishes (default true)' },
   maxCost: { type: 'number', description: 'A run is stopped once it has spent this many dollars, estimated at list prices (0: no cap, the default)' },
   maxMinutes: { type: 'number', description: 'A run is stopped after this many minutes (0: no cap, the default)' },
@@ -276,13 +276,13 @@ const prUrl = { type: 'string', description: 'The address of the pull request, e
 const write = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 
 export const TOOLS: Tool[] = [
-  { name: 'list_triggers', description: 'Lists Open Space triggers (scheduled or webhook-started sessions) and their latest runs. A trigger\'s mayStart: the ids of the triggers its runs may start with run_trigger.', inputSchema: { type: 'object', properties: {} }, annotations: read },
-  { name: 'create_trigger', description: 'Creates a trigger that starts an Open Space session on a schedule (cron) or from a webhook: for a task that comes back, never for a one-off one (to send the user a file now, send_file).', inputSchema: { type: 'object', properties: triggerFields, required: ['name', 'prompt', 'kind'] }, annotations: write },
-  { name: 'update_trigger', description: 'Changes an existing trigger; only the fields given change. From a session, its prompt, folder and permission mode are changed in Open Space only; never from an automaton\'s run.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...triggerFields }, required: ['id'] }, annotations: write },
-  { name: 'delete_trigger', description: 'Deletes a trigger for good (its past runs stay in their sessions). Not from a session: the user deletes it in Open Space.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: { ...write, destructiveHint: true } },
+  { name: 'list_triggers', description: 'Lists Atrium triggers (scheduled or webhook-started sessions) and their latest runs. A trigger\'s mayStart: the ids of the triggers its runs may start with run_trigger.', inputSchema: { type: 'object', properties: {} }, annotations: read },
+  { name: 'create_trigger', description: 'Creates a trigger that starts an Atrium session on a schedule (cron) or from a webhook: for a task that comes back, never for a one-off one (to send the user a file now, send_file).', inputSchema: { type: 'object', properties: triggerFields, required: ['name', 'prompt', 'kind'] }, annotations: write },
+  { name: 'update_trigger', description: 'Changes an existing trigger; only the fields given change. From a session, its prompt, folder and permission mode are changed in Atrium only; never from an automaton\'s run.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...triggerFields }, required: ['id'] }, annotations: write },
+  { name: 'delete_trigger', description: 'Deletes a trigger for good (its past runs stay in their sessions). Not from a session: the user deletes it in Atrium.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: { ...write, destructiveHint: true } },
   { name: 'run_trigger', description: 'Starts a trigger\'s run now (a new session); never a trigger turned off. From an automaton\'s run, only a trigger its own trigger lists in mayStart (list_triggers), set by the user. A webhook trigger already running 3 queues it; a cron trigger whose previous run still works skips it. model and effort change this run only, never the trigger.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, model: { type: 'string', description: 'Model alias or name for this run only (optional; the trigger\'s otherwise)' }, effort: { type: 'string', enum: ['', ...EFFORTS], description: 'Effort for this run only (optional; the trigger\'s otherwise)' } }, required: ['id'] }, annotations: write },
   {
-    name: 'create_session', description: 'Starts a new Open Space session in a project folder with a first message.',
+    name: 'create_session', description: 'Starts a new Atrium session in a project folder with a first message.',
     inputSchema: { type: 'object', properties: {
       cwd: triggerFields.cwd, prompt: { type: 'string', description: 'First message' }, name: { type: 'string', description: 'Crew member or name (optional)' },
       model: triggerFields.model, permissionMode: triggerFields.permissionMode, role: triggerFields.role,
@@ -291,60 +291,60 @@ export const TOOLS: Tool[] = [
     }, required: ['prompt'] },
     annotations: write,
   },
-  { name: 'list_accounts', description: 'Lists the Claude accounts Open Space sessions can run on: name, email, plan, whether signed in, which one new sessions use by default, and the last five-hour and weekly usage (no five hours on a plan without them).', inputSchema: { type: 'object', properties: {} }, annotations: read },
+  { name: 'list_accounts', description: 'Lists the Claude accounts Atrium sessions can run on: name, email, plan, whether signed in, which one new sessions use by default, and the last five-hour and weekly usage (no five hours on a plan without them).', inputSchema: { type: 'object', properties: {} }, annotations: read },
   {
     name: 'switch_account', description: 'Moves a session to another Claude account: its process restarts on it at its next message (after the turn under way), the conversation goes on.',
     inputSchema: { type: 'object', properties: { sessionId: { type: 'string', description: 'The session; from a session, your own when left out' }, account: { type: 'string', description: 'Its name, email or id (list_accounts)' } }, required: ['account'] },
     annotations: write,
   },
   { name: 'list_roles', description: 'Lists the Claude Code roles (.claude/agents) a session of a folder can use.', inputSchema: { type: 'object', properties: { cwd: triggerFields.cwd } }, annotations: read },
-  { name: 'list_agents', description: 'Lists the agents of the Open Space library, the ones the pipelines (create_pipeline) use: id, name, role, model and skills; the built-in ones first.', inputSchema: { type: 'object', properties: {} }, annotations: read },
+  { name: 'list_agents', description: 'Lists the agents of the Atrium library, the ones the pipelines (create_pipeline) use: id, name, role, model and skills; the built-in ones first.', inputSchema: { type: 'object', properties: {} }, annotations: read },
   {
-    name: 'create_agent', description: 'Adds an agent to the Open Space library (like Agents > New agent), for the pipelines to use: a short name, their role, how they work (a system prompt), their model and skills. Gives back its id.',
+    name: 'create_agent', description: 'Adds an agent to the Atrium library (like Agents > New agent), for the pipelines to use: a short name, their role, how they work (a system prompt), their model and skills. Gives back its id.',
     inputSchema: { type: 'object', properties: { name: { type: 'string' }, role: { type: 'string', description: 'Their job in a pipeline, e.g. Designer' }, prompt: { type: 'string', description: 'How they work: their rules and habits, written to them' }, model: { type: 'string' }, skills: { type: 'array', items: { type: 'string' }, description: 'Skills or commands they use, e.g. kit:design' } }, required: ['name'] },
     annotations: write,
   },
-  { name: 'list_sessions', for: FOLLOWERS, description: 'Lists the Open Space sessions: state (work, perm = waits for an answer, wait = done with its turn), what they wait for (permissions and questions, with their requestId) and what they said last. Poll it to relay permissions.', inputSchema: { type: 'object', properties: {} }, annotations: read },
-  { name: 'send_message', for: FOLLOWERS, description: 'Sends a message to a session, as if typed in Open Space (it waits for the end of a turn under way).', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' }, text: { type: 'string' } }, required: ['sessionId', 'text'] }, annotations: write },
+  { name: 'list_sessions', for: FOLLOWERS, description: 'Lists the Atrium sessions: state (work, perm = waits for an answer, wait = done with its turn), what they wait for (permissions and questions, with their requestId) and what they said last. Poll it to relay permissions.', inputSchema: { type: 'object', properties: {} }, annotations: read },
+  { name: 'send_message', for: FOLLOWERS, description: 'Sends a message to a session, as if typed in Atrium (it waits for the end of a turn under way).', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' }, text: { type: 'string' } }, required: ['sessionId', 'text'] }, annotations: write },
   {
     name: 'answer_permission', for: ['external'],
     description: 'Answers what a session waits for (list_sessions): a permission with decision allow, deny or always (when canAlways), or a question with answers (question text to the label of the option chosen).',
     inputSchema: { type: 'object', properties: { sessionId: { type: 'string' }, requestId: { type: 'string' }, decision: { type: 'string', enum: ['allow', 'deny', 'always'] }, answers: { type: 'object' } }, required: ['sessionId', 'requestId'] },
     annotations: write,
   },
-  { name: 'stop_session', for: FOLLOWERS, description: 'Interrupts what a session is doing (like Stop in Open Space); it stays open and keeps its process, so its place among the live sessions too (rest_session frees it).', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' } }, required: ['sessionId'] }, annotations: write },
-  { name: 'rest_session', description: 'Puts a session to rest (like Rest in Open Space): its process and browser stop, freeing its place; a turn under way is cut short. Its conversation stays, and its next message wakes it up. From a session, only one it started with create_session, once done with your task.', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' } }, required: ['sessionId'] }, annotations: write },
+  { name: 'stop_session', for: FOLLOWERS, description: 'Interrupts what a session is doing (like Stop in Atrium); it stays open and keeps its process, so its place among the live sessions too (rest_session frees it).', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' } }, required: ['sessionId'] }, annotations: write },
+  { name: 'rest_session', description: 'Puts a session to rest (like Rest in Atrium): its process and browser stop, freeing its place; a turn under way is cut short. Its conversation stays, and its next message wakes it up. From a session, only one it started with create_session, once done with your task.', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' } }, required: ['sessionId'] }, annotations: write },
   { name: 'set_remote', for: FOLLOWERS, description: 'Turns Remote Control on or off for a session, to follow and answer it from the Claude app of the phone.', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' }, enabled: { type: 'boolean' } }, required: ['sessionId', 'enabled'] }, annotations: write },
   // what a session does to itself only, nothing of the user's: read-only to Claude Code, so that a run in plan mode may too
-  { name: 'rename_session', for: ['session'], description: 'Renames your own session in Open Space: a short name for what you work on, e.g. a ticket\'s key.', inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] }, annotations: read },
-  { name: 'tag_session', for: ['session'], description: `Puts a tag on your own session in Open Space, as the user does by hand: one or two words naming what it is about, e.g. "lyrics" for a ticket on a lyrics option. Added to its tags (${MAX_TAGS} at most, ${MAX_TAG} characters each), or taken off with remove: true; the answer lists them.`, inputSchema: { type: 'object', properties: { tag: { type: 'string' }, remove: { type: 'boolean', description: 'Takes this tag off instead (default false)' } }, required: ['tag'] }, annotations: read },
+  { name: 'rename_session', for: ['session'], description: 'Renames your own session in Atrium: a short name for what you work on, e.g. a ticket\'s key.', inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] }, annotations: read },
+  { name: 'tag_session', for: ['session'], description: `Puts a tag on your own session in Atrium, as the user does by hand: one or two words naming what it is about, e.g. "lyrics" for a ticket on a lyrics option. Added to its tags (${MAX_TAGS} at most, ${MAX_TAG} characters each), or taken off with remove: true; the answer lists them.`, inputSchema: { type: 'object', properties: { tag: { type: 'string' }, remove: { type: 'boolean', description: 'Takes this tag off instead (default false)' } }, required: ['tag'] }, annotations: read },
   {
     name: 'move_to_section',
-    description: 'Moves a session into one of the user\'s own sections of Open Space\'s session list ("My sections" grouping), e.g. "move it to À MEP". The section is matched by name, case and accents aside; with no match nothing moves and the answer lists the sections there are: pick the one the user meant (a typo, another wording) and call again, or ask them. Make a new section (create: true) only when the user asks for a new one in so many words. section "" sends it back to "To sort". From a session, sessionId left out moves your own. A pipeline run moves as one: a session of a run, or its runId, moves the whole run.',
+    description: 'Moves a session into one of the user\'s own sections of Atrium\'s session list ("My sections" grouping), e.g. "move it to À MEP". The section is matched by name, case and accents aside; with no match nothing moves and the answer lists the sections there are: pick the one the user meant (a typo, another wording) and call again, or ask them. Make a new section (create: true) only when the user asks for a new one in so many words. section "" sends it back to "To sort". From a session, sessionId left out moves your own. A pipeline run moves as one: a session of a run, or its runId, moves the whole run.',
     inputSchema: { type: 'object', properties: { section: { type: 'string', description: 'The section\'s name, as the user\'s list has it; "" for To sort' }, create: { type: 'boolean', description: 'Make the section when none has that name: only when the user asked for a new section' }, sessionId: { type: 'string', description: 'The session to move (list_sessions, list_section); left out, your own' }, runId: { type: 'string', description: 'A pipeline run to move (list_section), instead of a session' } }, required: ['section'] },
     annotations: read,
   },
   {
     name: 'list_section',
-    description: 'Lists what is placed in one of the user\'s own sections of Open Space\'s session list ("My sections" grouping), matched by name like move_to_section; "" for To sort. Each entry: id, kind (session or run: a pipeline run, placed as one), name, state, and its task (a run\'s task, a session\'s tags and branch). Give an id back to move_to_section (sessionId or runId).',
+    description: 'Lists what is placed in one of the user\'s own sections of Atrium\'s session list ("My sections" grouping), matched by name like move_to_section; "" for To sort. Each entry: id, kind (session or run: a pipeline run, placed as one), name, state, and its task (a run\'s task, a session\'s tags and branch). Give an id back to move_to_section (sessionId or runId).',
     inputSchema: { type: 'object', properties: { section: { type: 'string', description: 'The section\'s name, as the user\'s list has it; "" for To sort' } }, required: ['section'] },
     annotations: read,
   },
   {
     name: 'set_pending', for: ['session'],
-    description: 'Sets what only the user can still settle for your task, replacing the previous list: a key or an access to give, a step to do by hand, a decision to make. Not the state of git (Open Space reads it itself), not what you could do next, not suggestions: when in doubt, leave it out. Call it with an empty list once all is settled. One short line per item.',
+    description: 'Sets what only the user can still settle for your task, replacing the previous list: a key or an access to give, a step to do by hand, a decision to make. Not the state of git (Atrium reads it itself), not what you could do next, not suggestions: when in doubt, leave it out. Call it with an empty list once all is settled. One short line per item.',
     inputSchema: { type: 'object', properties: { items: { type: 'array', items: { type: 'string' }, description: 'One short line per item, at most 8' } }, required: ['items'] },
     annotations: read,
   },
   {
     name: SWITCH_BROWSER, for: ['session'],
-    description: 'Switches the browser of the user\'s accounts your session uses: "chrome" (the user\'s own Chrome, through Claude in Chrome, the default) or "shared" (Open Space\'s shared browser). Only when the user asked for it in this conversation or in your task, never on your own. The user confirms it in Open Space, Telegram or the Claude app; once it is done, end your turn: Open Space relaunches your session with that browser and tells you to go on.',
+    description: 'Switches the browser of the user\'s accounts your session uses: "chrome" (the user\'s own Chrome, through Claude in Chrome, the default) or "shared" (Atrium\'s shared browser). Only when the user asked for it in this conversation or in your task, never on your own. The user confirms it in Atrium, Telegram or the Claude app; once it is done, end your turn: Atrium relaunches your session with that browser and tells you to go on.',
     inputSchema: { type: 'object', properties: { browser: { type: 'string', enum: [...ACCOUNTS_BROWSERS] }, reason: { type: 'string', description: 'What the user asked for, in a few words (shown to them with the confirmation)' } }, },
     annotations: write,
   },
   {
     name: KEEP_SIGNED_IN, for: ['session'],
-    description: 'Keeps the user signed in to a site in the shared browser: its cookies and those of its subdomains stay there for every session, and no session can change them. Only when the user asked for it (« garde ça connecté », « keep me signed in »), never on your own. The user confirms it in Open Space, Telegram or the Claude app.',
+    description: 'Keeps the user signed in to a site in the shared browser: its cookies and those of its subdomains stay there for every session, and no session can change them. Only when the user asked for it (« garde ça connecté », « keep me signed in »), never on your own. The user confirms it in Atrium, Telegram or the Claude app.',
     inputSchema: { type: 'object', properties: { site: { type: 'string', description: 'The site\'s host name, such as example.com (an address is cut down to it)' }, reason: { type: 'string', description: 'What the user asked for, in a few words (shown to them with the confirmation)' } }, required: ['site'] },
     annotations: write,
   },
@@ -356,21 +356,21 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'link_pull_request', for: ['session'],
-    description: 'Links a pull request to your session in Open Space, which shows it with its checks and reviews. Call it for every pull request you create or push to (GitHub through gh, Gitea / Forgejo through gt). Give `url`, or `number` alone for one of the origin repository of your folder. Watched (the default), Open Space reads it every minute and writes to you only when its checks fail or changes are requested (passing checks, an approval or a merge only update what it shows): wait for that by ending your turn, never in a loop (an automaton run that waits on it does not call finish_run yet).',
+    description: 'Links a pull request to your session in Atrium, which shows it with its checks and reviews. Call it for every pull request you create or push to (GitHub through gh, Gitea / Forgejo through gt). Give `url`, or `number` alone for one of the origin repository of your folder. Watched (the default), Atrium reads it every minute and writes to you only when its checks fail or changes are requested (passing checks, an approval or a merge only update what it shows): wait for that by ending your turn, never in a loop (an automaton run that waits on it does not call finish_run yet).',
     inputSchema: { type: 'object', properties: { url: prUrl, number: { type: 'integer', description: 'Its number, instead of url' }, watch: { type: 'boolean', description: 'Default true' } } },
     annotations: forgeRead,
   },
-  { name: 'watch_pull_request', for: ['session'], description: 'Watches a pull request (linking it to your session if needed): when you are told to wait for its checks or a review. Open Space writes to you when its checks fail or changes are requested; end your turn meanwhile.', inputSchema: { type: 'object', properties: { url: prUrl }, required: ['url'] }, annotations: forgeRead },
-  { name: 'unwatch_pull_request', for: ['session'], description: 'Stops watching a pull request linked to your session: Open Space no longer writes to you about it, and still shows it.', inputSchema: { type: 'object', properties: { url: prUrl }, required: ['url'] }, annotations: read },
+  { name: 'watch_pull_request', for: ['session'], description: 'Watches a pull request (linking it to your session if needed): when you are told to wait for its checks or a review. Atrium writes to you when its checks fail or changes are requested; end your turn meanwhile.', inputSchema: { type: 'object', properties: { url: prUrl }, required: ['url'] }, annotations: forgeRead },
+  { name: 'unwatch_pull_request', for: ['session'], description: 'Stops watching a pull request linked to your session: Atrium no longer writes to you about it, and still shows it.', inputSchema: { type: 'object', properties: { url: prUrl }, required: ['url'] }, annotations: read },
   {
     name: 'send_file', for: ['session', 'messenger'],
-    description: 'Sends a file to the user\'s chat (a screenshot, a video, a PDF) right now: its absolute path, inside the folders Open Space allows or a file a session sent. For a one-off "send me this on Telegram"; never make a trigger for it.',
-    inputSchema: { type: 'object', properties: { path: { type: 'string' }, caption: { type: 'string' }, bot: { type: 'string', description: 'From a session: the bot, by name or @username (the user\'s bots, Connections page in Open Space); optional when there is only one; with several and none given by the user, ask them which' } }, required: ['path'] },
+    description: 'Sends a file to the user\'s chat (a screenshot, a video, a PDF) right now: its absolute path, inside the folders Atrium allows or a file a session sent. For a one-off "send me this on Telegram"; never make a trigger for it.',
+    inputSchema: { type: 'object', properties: { path: { type: 'string' }, caption: { type: 'string' }, bot: { type: 'string', description: 'From a session: the bot, by name or @username (the user\'s bots, Connections page in Atrium); optional when there is only one; with several and none given by the user, ask them which' } }, required: ['path'] },
     annotations: write,
   },
   {
     name: 'notify', for: ['session'],
-    description: 'Writes a short text to the user on their phone (Telegram), right now: a question you need answered while they are away, or news they asked for. Their reply to it comes back to you as a message. Not for what Open Space already tells them (your permissions, the end of your turn).',
+    description: 'Writes a short text to the user on their phone (Telegram), right now: a question you need answered while they are away, or news they asked for. Their reply to it comes back to you as a message. Not for what Atrium already tells them (your permissions, the end of your turn).',
     inputSchema: { type: 'object', properties: { text: { type: 'string' }, bot: { type: 'string', description: 'The bot, by name or @username; optional when there is only one' } }, required: ['text'] },
     annotations: write,
   },
@@ -407,8 +407,8 @@ export const TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: { model: { type: 'string', enum: [...MESSENGER_MODELS] } }, required: ['model'] },
     annotations: write,
   },
-  { name: 'list_pipelines', description: 'Lists the Open Space pipelines: a lead and agents prepared ahead, launched together on one task. Each agent starts at launch, after the agents it waits for (all or any), on a KO of another (afterKo), and after its wait (the user\'s go, a pull request event, a delay, the lead).', inputSchema: { type: 'object', properties: {} }, annotations: read },
-  { name: 'create_pipeline', description: 'Creates an Open Space pipeline: a lead who answers the user and agents, each a session of its own, that start at launch or once the agents they wait for are done. Give each agent a short part; a skill or slash command when one fits. The user launches it from Open Space (or launch_pipeline).', inputSchema: { type: 'object', properties: teamFields, required: ['name', 'lead', 'members'] }, annotations: write },
+  { name: 'list_pipelines', description: 'Lists the Atrium pipelines: a lead and agents prepared ahead, launched together on one task. Each agent starts at launch, after the agents it waits for (all or any), on a KO of another (afterKo), and after its wait (the user\'s go, a pull request event, a delay, the lead).', inputSchema: { type: 'object', properties: {} }, annotations: read },
+  { name: 'create_pipeline', description: 'Creates an Atrium pipeline: a lead who answers the user and agents, each a session of its own, that start at launch or once the agents they wait for are done. Give each agent a short part; a skill or slash command when one fits. The user launches it from Atrium (or launch_pipeline).', inputSchema: { type: 'object', properties: teamFields, required: ['name', 'lead', 'members'] }, annotations: write },
   { name: 'update_pipeline', description: 'Changes a pipeline; only the fields given change (members given replace them all).', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...teamFields }, required: ['id'] }, annotations: write },
   {
     name: 'launch_pipeline', description: 'Launches a pipeline on a task now: its lead, then each agent at its time, all on one Claude account.',
@@ -429,7 +429,7 @@ export const TOOLS: Tool[] = [
   { name: 'pipeline_verdict', for: ['session'], description: 'Agents of a pipeline: your step\'s outcome, given right before ending your part. ok=false when it fails (red tests, QA KO, red CI, a check KO): those waiting for you then wait as your "if KO" setting says; ok=true otherwise. Without it, your part counts as OK.', inputSchema: { type: 'object', properties: { ok: { type: 'boolean' }, reason: { type: 'string', description: 'Why, in one short line' } }, required: ['ok', 'reason'] }, annotations: write },
   { name: 'start_pipeline_agent', for: ['session'], description: 'Lead only: starts an agent of your pipeline that still waits, now.', inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'First name' } }, required: ['name'] }, annotations: write },
   { name: 'pipeline_send_back', for: ['session'], description: 'Gives an agent of your pipeline who is done (or failed) their part back to rework, with a note: they start on it again, and once done their work comes back to you (an agent who sent it starts again on it). Not counted in the room\'s messages; at most 10 times per agent and run.', inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'First name' }, note: { type: 'string', description: 'What to rework, and why, said to them as a colleague in the chat: short plain sentences, the main points first, no numbered list nor code dump (they read the details in your session)' } }, required: ['name', 'note'] }, annotations: write },
-  { name: 'list_mods', description: 'Lists the Open Space mods: small windows the user\'s agents make (a page in a folder), with their id, name and folder.', inputSchema: { type: 'object', properties: {} }, annotations: read },
+  { name: 'list_mods', description: 'Lists the Atrium mods: small windows the user\'s agents make (a page in a folder), with their id, name and folder.', inputSchema: { type: 'object', properties: {} }, annotations: read },
   {
     name: 'create_mod',
     description: 'Makes a new mod, e.g. "my Claude costs this week". From a session: makes its folder (a draft from the starter) and gives you its path and the rules; you then write the mod yourself, there. build: "session" instead hands it to a new session that builds it in the background, like Mods > New mod (always the case from outside a session).',
@@ -438,10 +438,10 @@ export const TOOLS: Tool[] = [
   },
   { name: 'update_mod', description: 'Asks for a change to a mod: its session (or a new one in its folder) makes it.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, request: { type: 'string', description: 'The change, in the user\'s words' } }, required: ['id', 'request'] }, annotations: write },
   { name: 'delete_mod', description: 'Deletes a mod (its folder goes to the Trash).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: { ...write, destructiveHint: true } },
-  { name: 'list_dashboards', description: 'Lists the dashboards of Open Space\'s Dashboards view: grids of mods, with each tile\'s mod and place (x, w in columns of 12; y, h in rows).', inputSchema: { type: 'object', properties: {} }, annotations: read },
+  { name: 'list_dashboards', description: 'Lists the dashboards of Atrium\'s Dashboards view: grids of mods, with each tile\'s mod and place (x, w in columns of 12; y, h in rows).', inputSchema: { type: 'object', properties: {} }, annotations: read },
   {
     name: 'save_dashboard',
-    description: `Makes a dashboard of mods in Open Space's Dashboards view, or replaces the tiles of one (give its id). The grid has ${DASHBOARD_COLUMNS} columns and rows of ${DASHBOARD_ROW} px (a row and its gap: 44 px, so h 8 is about 340 px high). Each tile is a mod id from list_mods; x (0 to 11) and w (2 to 12) count in columns, y and h in rows. Leave x and y out to fill the first free spot in the order given (left to right, then the next row); leave w and h out for the size of the mod's own window. Tiles in the way are pushed down and every tile moves up as far as it can, like Grafana. A mod at most once per dashboard. To lay out well: related mods side by side, wide charts w 12, small cards w 3 or 4, same height on a row.`,
+    description: `Makes a dashboard of mods in Atrium's Dashboards view, or replaces the tiles of one (give its id). The grid has ${DASHBOARD_COLUMNS} columns and rows of ${DASHBOARD_ROW} px (a row and its gap: 44 px, so h 8 is about 340 px high). Each tile is a mod id from list_mods; x (0 to 11) and w (2 to 12) count in columns, y and h in rows. Leave x and y out to fill the first free spot in the order given (left to right, then the next row); leave w and h out for the size of the mod's own window. Tiles in the way are pushed down and every tile moves up as far as it can, like Grafana. A mod at most once per dashboard. To lay out well: related mods side by side, wide charts w 12, small cards w 3 or 4, same height on a row.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -454,8 +454,8 @@ export const TOOLS: Tool[] = [
     annotations: write,
   },
   { name: 'delete_dashboard', description: 'Deletes a dashboard (its mods stay).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: { ...write, destructiveHint: true } },
-  { name: 'get_settings', description: `Reads Open Space settings that are safe to change: ${MCP_SETTINGS.join(', ')}.`, inputSchema: { type: 'object', properties: {} }, annotations: read },
-  { name: 'update_settings', description: `Changes some of these Open Space settings: ${MCP_SETTINGS.join(', ')}. Others are refused.`, inputSchema: { type: 'object', properties: { settings: { type: 'object' } }, required: ['settings'] }, annotations: write },
+  { name: 'get_settings', description: `Reads Atrium settings that are safe to change: ${MCP_SETTINGS.join(', ')}.`, inputSchema: { type: 'object', properties: {} }, annotations: read },
+  { name: 'update_settings', description: `Changes some of these Atrium settings: ${MCP_SETTINGS.join(', ')}. Others are refused.`, inputSchema: { type: 'object', properties: { settings: { type: 'object' } }, required: ['settings'] }, annotations: write },
 ];
 
 /** A team as a tool gives it: agents named, "after" by first names; turned into ids for the server. */
@@ -1037,7 +1037,7 @@ async function answer(api: OpenSpaceApi, caller: Caller, message: unknown, versi
         protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: MCP_SERVER, version },
-        instructions: 'Drives Open Space, the app the sessions run in: triggers (sessions started on a schedule or by a webhook), new sessions, the crew, the mods and their dashboards, the pull requests a session links, and a few display settings.',
+        instructions: 'Drives Atrium, the app the sessions run in: triggers (sessions started on a schedule or by a webhook), new sessions, the crew, the mods and their dashboards, the pull requests a session links, and a few display settings.',
       });
     }
     case 'ping': return result(message.id, {});

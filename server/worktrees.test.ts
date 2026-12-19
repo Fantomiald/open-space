@@ -187,7 +187,7 @@ test('keeping a branch commits its work as wip, removes its folder, and finds it
   assert.equal(await keptBranchOf(root, '11111111-2222-3333-4444-555555555555'), null);
 });
 
-test('the branches of a repository: worktrees of Open Space and Claude Code, os/* branches without a folder, merged or not', async () => {
+test('the branches of a repository: worktrees of Atrium and Claude Code, os/* branches without a folder, merged or not', async () => {
   const root = repository();
   const merged = await createWorktree({ mainRoot: root, name: 'Hugo', about: 'migration', base: 'main', note: { name: 'Hugo' } });
   const ahead = await createWorktree({ mainRoot: root, name: 'Tom', about: 'dark mode', base: 'main', note: { name: 'Tom' } });
@@ -280,7 +280,7 @@ test('a worktree locked by a program still running, or by hand, is in use; one w
   assert.equal(inUse(hand, () => false), true);
 });
 
-test('the cleaning panel: a worktree in use is marked, os/* branches Open Space did not make are not listed, a user branch is never deleted', async () => {
+test('the cleaning panel: a worktree in use is marked, os/* branches Atrium did not make are not listed, a user branch is never deleted', async () => {
   const root = repository();
   const spike = path.join(root, '.claude/worktrees/spike');
   sh(root, 'worktree', 'add', '-q', '-b', 'worktree-spike', spike, 'main');

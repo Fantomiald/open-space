@@ -362,7 +362,7 @@ export async function answerSecrets({ sessionId, action, form }: SecretsRequest,
       const variable = form.get('as') || name;
       if (!isSecretName(variable)) return { status: 400, text: `${variable} is not a valid variable name.` };
       const file = envFileAt(form.get('cwd') ?? '', form.get('file') || '.env', deps.roots());
-      if (!file) return { status: 400, text: 'That file is outside the folders Open Space works in, or its folder does not exist.' };
+      if (!file) return { status: 400, text: 'That file is outside the folders Atrium works in, or its folder does not exist.' };
       if ((await (deps.ignored ?? gitIgnores)(file)) === false) return { status: 409, text: `${file} is not ignored by git: add it to .gitignore first (a key must never be committed), then run this again.` };
       writeEnvFile(file, variable, value);
       return { status: 200, text: `${variable} written in ${file}.` };
@@ -410,9 +410,9 @@ export async function answerSecrets({ sessionId, action, form }: SecretsRequest,
 
 /** The `os-secret` command (bash: macOS, Linux, and Git Bash under Windows, which Claude Code's Bash tool runs). */
 export const SCRIPT = String.raw`#!/usr/bin/env bash
-# os-secret: the keys the user gave this session in Open Space, used without ever printing them.
+# os-secret: the keys the user gave this session in Atrium, used without ever printing them.
 base=$OPEN_SPACE_SECRETS
-if [ -z "$base" ]; then echo "os-secret only works in an Open Space session." >&2; exit 2; fi
+if [ -z "$base" ]; then echo "os-secret only works in an Atrium session." >&2; exit 2; fi
 wait=30
 # the body, then the status on a line of its own
 call() { local action=$1; shift; curl -sS --max-time "$wait" -w '\n%{http_code}' "$base/$action" --data-urlencode "cwd=$PWD" "$@"; }
@@ -431,14 +431,14 @@ value_of() {
 }
 usage() {
   cat <<'EOF'
-os-secret ask NAME... [--why "what it is for"]   takes the keys the user saved, or asks for them (a box in Open Space, waits up to 10 min)
+os-secret ask NAME... [--why "what it is for"]   takes the keys the user saved, or asks for them (a box in Atrium, waits up to 10 min)
 os-secret ask NAME --again --why "what failed"    the key you were given does not work: asks the user to replace it
 os-secret list                                    the names of the keys given, then those saved you can ask for (never their values)
 os-secret env NAME [FILE] [--as VAR]              writes NAME into a .env file (default .env here), replacing its line
 os-secret run NAME... -- COMMAND...               runs COMMAND with the keys as environment variables, output masked
 os-secret file NAME -- COMMAND...                 writes the key in a temporary file (600) whose path is in $NAME_FILE, runs COMMAND, then deletes it; output masked
-os-secret cookie NAME URL [--as COOKIE]           puts the key as a cookie for URL in your Open Space browser
-os-secret auth NAME URL [--user USER]             signs your Open Space browser in to the site of URL (basic auth): the key is user:password, or the password with --user
+os-secret cookie NAME URL [--as COOKIE]           puts the key as a cookie for URL in your Atrium browser
+os-secret auth NAME URL [--user USER]             signs your Atrium browser in to the site of URL (basic auth): the key is user:password, or the password with --user
 os-secret type NAME [URL] [--any-field]           types the key into the password field that has focus in your browser's tab (the one on the site of URL, needed with several tabs); --any-field: another field too
   cookie and type take --shared: your tabs of the shared browser instead of your own browser
 os-secret forget NAME                             forgets a key in this session (a saved one stays saved)
@@ -476,7 +476,7 @@ case "$command" in
     reply "$command" --data-urlencode "name=$name" --data-urlencode "url=$url" --data-urlencode "as=$as" --data-urlencode "user=$user" --data-urlencode "shared=$shared" --data-urlencode "any=$any" ;;
   forget) reply forget --data-urlencode "name=$1" ;;
   run)
-    # names are environment variable names (checked by Open Space), so a plain list splits safely
+    # names are environment variable names (checked by Atrium), so a plain list splits safely
     names=""
     while [ $# -gt 0 ] && [ "$1" != -- ]; do names="$names $1"; shift; done
     if [ $# -eq 0 ] || [ -z "$names" ]; then usage >&2; exit 2; fi

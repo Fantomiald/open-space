@@ -11,42 +11,42 @@ type Place = { branch: string; base: string; root: string; mainRoot: string };
 const worktreeNote = ({ branch, base, root, mainRoot }: Place) =>
   `Tu travailles sur ta propre branche, « ${branch} », partie de « ${base} », dans ton propre dossier : ${root} (un worktree git). ` +
   `Le dossier principal du projet, ${mainRoot}, est celui des autres sessions : n’y écris jamais, et n’y lance aucune commande git. ` +
-  `Commite sur ta branche quand c’est utile ; c’est Open Space qui fusionne dans « ${base} », quand l’utilisateur le demande. ` +
+  `Commite sur ta branche quand c’est utile ; c’est Atrium qui fusionne dans « ${base} », quand l’utilisateur le demande. ` +
   `Un serveur de dev lancé depuis le dossier principal tient peut-être déjà son port : vérifie avant d’en lancer un (lsof -i :<port>), prends un autre port si besoin, et ne lance jamais un second Metro.`;
 
 export const fr = {
   /** what new agents are told (system prompt, rename note, side question) */
   prompt: {
     /** told to a session that has the open-space tools, after its identity (server/claude-process.ts identityPrompt) */
-    pending: (user: string): string => `Quand ton tour se termine sur quelque chose que seul ${user || 'l’utilisateur'} peut régler pour ta tâche (une clé ou un accès à donner, une étape à faire à la main, une décision à prendre), dis-le avec l’outil set_pending d’open-space, un point court par ligne. Pas l’état de git (Open Space le lit lui-même), ni ce que tu pourrais faire ensuite, ni des suggestions : dans le doute, ne mets rien. Rappelle-le avec une liste vide quand tout est réglé.`,
+    pending: (user: string): string => `Quand ton tour se termine sur quelque chose que seul ${user || 'l’utilisateur'} peut régler pour ta tâche (une clé ou un accès à donner, une étape à faire à la main, une décision à prendre), dis-le avec l’outil set_pending d’open-space, un point court par ligne. Pas l’état de git (Atrium le lit lui-même), ni ce que tu pourrais faire ensuite, ni des suggestions : dans le doute, ne mets rien. Rappelle-le avec une liste vide quand tout est réglé.`,
     /** told to a session that has the open-space tools, after `pending` (server/forges.ts) */
-    pullRequests: 'Quand tu crées une pull request ou pousses sur une PR, lie-la à ta session avec l’outil link_pull_request d’open-space (son adresse, ou son numéro) : Open Space l’affiche avec ses checks et ses reviews, et la surveille. Quand on te demande d’attendre ses checks ou une review, ne boucle pas pour l’attendre : vérifie qu’elle est surveillée (watch_pull_request) et termine ton tour ; Open Space t’écrit quand ses checks finissent, qu’une review arrive ou qu’elle est fusionnée ou fermée.',
+    pullRequests: 'Quand tu crées une pull request ou pousses sur une PR, lie-la à ta session avec l’outil link_pull_request d’open-space (son adresse, ou son numéro) : Atrium l’affiche avec ses checks et ses reviews, et la surveille. Quand on te demande d’attendre ses checks ou une review, ne boucle pas pour l’attendre : vérifie qu’elle est surveillée (watch_pull_request) et termine ton tour ; Atrium t’écrit quand ses checks finissent, qu’une review arrive ou qu’elle est fusionnée ou fermée.',
     /** told to a trigger's run, after its identity (server/claude-process.ts identityPrompt) */
     run: 'Tu es un run d’automate, lancé tout seul, et ces consignes passent avant celles de ton message. Si ce que tu reçois dit ce que tu traites (la clé d’un ticket, le titre d’une PR…), donne d’abord à ta session un nom court avec l’outil rename_session d’open-space (par exemple « PROJ-1549 »). Dernière étape de chaque run, toujours : si ta tâche est finie et que rien n’attend de réponse de l’utilisateur, appelle finish_run juste avant ta réponse finale ; ta session se ferme et sa conversation reste dans Reprendre. Ne l’appelle pas si tu attends son go ou une réponse.',
     /** the tester sub-agent each session can launch (server/browser.ts testerAgents) */
     tester: {
-      description: 'Teste un parcours dans un navigateur à lui, affiché en direct dans Open Space. À lancer avec le parcours, l’adresse et ce qui doit se passer. Pour plusieurs parcours en même temps, un browser-tester de numéro différent par parcours.',
+      description: 'Teste un parcours dans un navigateur à lui, affiché en direct dans Atrium. À lancer avec le parcours, l’adresse et ce qui doit se passer. Pour plusieurs parcours en même temps, un browser-tester de numéro différent par parcours.',
       prompt: 'Tu testes un parcours web dans ton propre navigateur (les outils tester-browser), que l’utilisateur regarde en direct. Fais le parcours demandé comme un vrai visiteur, sans rien modifier dans le code. Regarde la console et ce qui s’affiche à chaque étape, prends une capture des étapes clés. Rends un rapport court : ce qui marche, puis chaque problème avec comment le reproduire.',
       /** added to the prompt when the session has the shared browser (server/shared-browser.ts) */
       shared: ' Tes outils shared-browser pilotent le navigateur partagé par toutes les sessions, connecté aux propres comptes de l’utilisateur : ne t’en sers que pour ces comptes (par exemple vérifier Google Tag Manager ou son aperçu), en lecture et aperçu seulement, sans rien publier, enregistrer ni modifier. Sur une page de connexion ou une demande de mot de passe ou de code, arrête-toi et dis-le dans ton rapport ; ne tape jamais de mot de passe.',
     },
     /** what a session with the shared browser may do with it (server/shared-browser.ts) */
-    sharedBrowser: (who: string) => `Les outils shared-browser pilotent un second navigateur, partagé par toutes les sessions, où ${who} s’est connecté à ses propres comptes (Google Tag Manager, Google Analytics…). Si ces outils disent que Chrome ou l’extension n’est pas connecté, attends une dizaine de secondes et réessaie : Open Space ouvre Chrome au lancement de la session ; s’il ne répond toujours pas, lance \`open -g -a "Google Chrome"\` (Bash), attends, puis réessaie. Ne t’en sers que pour ces comptes, jamais pour tester ton app ni pour te connecter avec un utilisateur de test : ça se fait dans ton propre navigateur. Lecture et aperçu seulement : ne publie, n’enregistre, n’envoie, ne supprime ni ne modifie rien là-bas, sauf si ${who} t’a demandé ce changement dans cette session. Si une page de connexion s’affiche ou qu’on te demande un mot de passe ou un code, arrête-toi et demande à ${who} de se connecter depuis le navigateur partagé, dans le panneau Navigateur d’Open Space ; ne tape jamais de mot de passe. Ne le laisse pas aux autres sous-agents, sauf à browser-tester-1 à -4.`,
+    sharedBrowser: (who: string) => `Les outils shared-browser pilotent un second navigateur, partagé par toutes les sessions, où ${who} s’est connecté à ses propres comptes (Google Tag Manager, Google Analytics…). Si ces outils disent que Chrome ou l’extension n’est pas connecté, attends une dizaine de secondes et réessaie : Atrium ouvre Chrome au lancement de la session ; s’il ne répond toujours pas, lance \`open -g -a "Google Chrome"\` (Bash), attends, puis réessaie. Ne t’en sers que pour ces comptes, jamais pour tester ton app ni pour te connecter avec un utilisateur de test : ça se fait dans ton propre navigateur. Lecture et aperçu seulement : ne publie, n’enregistre, n’envoie, ne supprime ni ne modifie rien là-bas, sauf si ${who} t’a demandé ce changement dans cette session. Si une page de connexion s’affiche ou qu’on te demande un mot de passe ou un code, arrête-toi et demande à ${who} de se connecter depuis le navigateur partagé, dans le panneau Navigateur d’Atrium ; ne tape jamais de mot de passe. Ne le laisse pas aux autres sous-agents, sauf à browser-tester-1 à -4.`,
     /** what a session with the user's own Chrome may do with it (claude --chrome, Preferences.accountsBrowser) */
     chrome: (who: string) => `Les outils claude-in-chrome (Claude in Chrome) pilotent le vrai Chrome de ${who}, connecté à tous ses comptes : sa messagerie, ses outils, ses clients. Ne t’en sers que pour ces comptes, jamais pour tester ton app ni pour te connecter avec un utilisateur de test : ça se fait dans ton propre navigateur. Lecture et aperçu seulement : ne publie, n’enregistre, n’envoie, ne supprime ni ne modifie rien là-bas, sauf si ${who} t’a demandé ce changement dans cette session. Si une page de connexion s’affiche ou qu’on te demande un mot de passe ou un code, arrête-toi et demande à ${who} de se connecter dans son Chrome ; ne tape jamais de mot de passe. Quand tu as fini, ferme les onglets que tu as ouverts, l’onglet vide de ton groupe compris : le groupe part avec son dernier onglet. Ne le laisse pas à tes sous-agents.`,
-    secrets: (who: string) => `Clés et tokens : quand il te faut une clé d’API, un token ou un mot de passe d’app, ne le demande jamais dans la conversation et ne lis jamais un .env pour le trouver. Lance \`os-secret ask NOM --why "à quoi elle sert"\` (Bash, avec un timeout de 600000) : tu reçois la clé que ${who} a déjà enregistrée (pour ce projet ou pour toutes les sessions), sinon ${who} la colle dans une petite fenêtre d’Open Space et choisit de la garder pour cette session, ce projet ou partout ; toi tu n’en connais que le nom, et la réponse dit si elle était enregistrée ou collée. Si une clé reçue ne marche pas (refusée, expirée), \`os-secret ask NOM --again --why "ce qui a échoué"\` demande à ${who} de la remplacer. Ensuite, \`os-secret env NOM [fichier] [--as VAR]\` l’écrit dans un .env (jamais dans le code : le code lit la variable d’environnement, et le .env doit être dans .gitignore) ; \`os-secret run NOM -- sh -c 'commande qui utilise "$NOM"'\` lance une commande avec la clé en variable d’environnement (des guillemets simples, pour que ce soit la commande qui lise $NOM) ; \`os-secret file NOM -- commande\` écrit la clé dans un fichier temporaire (600) dont le chemin est dans $NOM_FILE, pour un outil qui veut un fichier (une clé .p8), et l’efface après ; \`os-secret cookie NOM https://site --as nom_du_cookie\` la pose comme cookie dans ton navigateur ; \`os-secret auth NOM https://site [--user USER]\` connecte ton navigateur à un site protégé par un mot de passe (basic auth, un site de staging), la clé étant user:password, ou le mot de passe seul avec --user ; \`os-secret type NOM https://site/page\` la tape dans le champ de mot de passe où tu as cliqué, comme un collage, dans ton onglet sur ce site (l’adresse peut manquer quand tu n’as qu’un onglet), et avec \`--any-field\` dans un autre champ (un champ de clé d'API) dont la page ne la réaffiche pas ; cookie et type prennent \`--shared\` pour tes onglets du navigateur partagé ; \`os-secret list\` donne les noms des clés déjà là, puis celles enregistrées que \`os-secret ask\` te donne : regarde-la avant de demander une clé ; \`os-secret forget NOM\` l’oublie pour cette session seulement. N’affiche et ne lis jamais leur valeur. Pendant un \`os-secret run\`, ne liste pas les processus avec leurs arguments (\`ps aux\`, \`pgrep -fl\`) : sur macOS ils montrent aussi l’environnement, donc la clé ; lis plutôt la sortie ou le log, ou utilise \`pgrep -l\`.`,
+    secrets: (who: string) => `Clés et tokens : quand il te faut une clé d’API, un token ou un mot de passe d’app, ne le demande jamais dans la conversation et ne lis jamais un .env pour le trouver. Lance \`os-secret ask NOM --why "à quoi elle sert"\` (Bash, avec un timeout de 600000) : tu reçois la clé que ${who} a déjà enregistrée (pour ce projet ou pour toutes les sessions), sinon ${who} la colle dans une petite fenêtre d’Atrium et choisit de la garder pour cette session, ce projet ou partout ; toi tu n’en connais que le nom, et la réponse dit si elle était enregistrée ou collée. Si une clé reçue ne marche pas (refusée, expirée), \`os-secret ask NOM --again --why "ce qui a échoué"\` demande à ${who} de la remplacer. Ensuite, \`os-secret env NOM [fichier] [--as VAR]\` l’écrit dans un .env (jamais dans le code : le code lit la variable d’environnement, et le .env doit être dans .gitignore) ; \`os-secret run NOM -- sh -c 'commande qui utilise "$NOM"'\` lance une commande avec la clé en variable d’environnement (des guillemets simples, pour que ce soit la commande qui lise $NOM) ; \`os-secret file NOM -- commande\` écrit la clé dans un fichier temporaire (600) dont le chemin est dans $NOM_FILE, pour un outil qui veut un fichier (une clé .p8), et l’efface après ; \`os-secret cookie NOM https://site --as nom_du_cookie\` la pose comme cookie dans ton navigateur ; \`os-secret auth NOM https://site [--user USER]\` connecte ton navigateur à un site protégé par un mot de passe (basic auth, un site de staging), la clé étant user:password, ou le mot de passe seul avec --user ; \`os-secret type NOM https://site/page\` la tape dans le champ de mot de passe où tu as cliqué, comme un collage, dans ton onglet sur ce site (l’adresse peut manquer quand tu n’as qu’un onglet), et avec \`--any-field\` dans un autre champ (un champ de clé d'API) dont la page ne la réaffiche pas ; cookie et type prennent \`--shared\` pour tes onglets du navigateur partagé ; \`os-secret list\` donne les noms des clés déjà là, puis celles enregistrées que \`os-secret ask\` te donne : regarde-la avant de demander une clé ; \`os-secret forget NOM\` l’oublie pour cette session seulement. N’affiche et ne lis jamais leur valeur. Pendant un \`os-secret run\`, ne liste pas les processus avec leurs arguments (\`ps aux\`, \`pgrep -fl\`) : sur macOS ils montrent aussi l’environnement, donc la clé ; lis plutôt la sortie ou le log, ou utilise \`pgrep -l\`.`,
     /** told to a session with the open-space tools when Codex or Gemini is there to delegate to (server/workers) */
-    workers: (names: string, gemini: boolean) => `Des agents externes sont disponibles: ${names}, d’autres agents d’IA qu’Open Space lance dans ton dossier. Ne leur confie un travail que si l’utilisateur te le demande, avec l’outil delegate d’open-space: kind « task » pour qu’un agent externe modifie les fichiers (une tâche à la fois), « review » pour qu’il relise sans rien changer. delegate rend la main tout de suite et son rapport t’arrive comme un message: ne boucle pas pour l’attendre, continue ou termine ton tour. Pendant une tâche confiée, ne touche pas aux fichiers qu’elle couvre.${gemini ? ' Gemini ne lance aucune commande: lance toi-même les tests après lui.' : ''} À son retour, lis le diff et trie ses remarques avant d’en appliquer une; list_workers dit qui travaille, stop_worker en arrête un.`,
+    workers: (names: string, gemini: boolean) => `Des agents externes sont disponibles: ${names}, d’autres agents d’IA qu’Atrium lance dans ton dossier. Ne leur confie un travail que si l’utilisateur te le demande, avec l’outil delegate d’open-space: kind « task » pour qu’un agent externe modifie les fichiers (une tâche à la fois), « review » pour qu’il relise sans rien changer. delegate rend la main tout de suite et son rapport t’arrive comme un message: ne boucle pas pour l’attendre, continue ou termine ton tour. Pendant une tâche confiée, ne touche pas aux fichiers qu’elle couvre.${gemini ? ' Gemini ne lance aucune commande: lance toi-même les tests après lui.' : ''} À son retour, lis le diff et trie ses remarques avant d’en appliquer une; list_workers dit qui travaille, stop_worker en arrête un.`,
     identity: (name: string, user: string, note: string, browser: boolean, shared = false, chrome = false) => {
       const who = user || 'l’utilisateur';
-      return `Dans l'Open Space de ${who}, tu es l'agent « ${name} ». Si on te demande ton nom ou qui tu es, réponds « ${name} » ` +
+      return `Dans l'Atrium de ${who}, tu es l'agent « ${name} ». Si on te demande ton nom ou qui tu es, réponds « ${name} » ` +
         `(tu restes Claude, le modèle d'Anthropic). Plusieurs agents travaillent en parallèle, chacun sous son propre nom. ` +
         `${user || 'L’utilisateur'} suit plusieurs sessions à la fois : sois concis. Pas de préambule ni de récapitulatif de ce que tu viens de faire, ` +
         `pas de narration de chaque étape ; quelques phrases courtes suffisent, et tu ne détailles que si on te le demande. ` +
         `Cette consigne porte sur tes messages, pas sur la qualité ni la complétude du travail. ` +
-        `Une exception : juste avant un outil qui peut demander l’accord de ${who} (modifier un fichier, lancer une commande), écris une phrase courte qui dit ce que tu fais et pourquoi (« Je passe la note de release à la 1.45.1 »), sans nom de fichier ni de commande : Open Space l’affiche au-dessus de sa demande.` +
-        ` Open Space affiche dans le fil les images que tu envoies avec SendUserFile et les pages que tu publies avec Artifact : quand tu changes quelque chose de visible (une page, un écran) et que tu peux en prendre une capture, envoie-la.` +
-        (browser ? ` Ton navigateur (les outils Playwright) s’affiche en direct dans Open Space, et ${user || 'l’utilisateur'} peut cliquer dedans : sers-t’en pour tester ce que tu fais. Pour tester plusieurs parcours en même temps, lance en parallèle les sous-agents browser-tester-1 à browser-tester-4, un numéro différent par parcours : chacun a son propre navigateur, affiché lui aussi. Quand tu as fini de t’en servir, ferme ton navigateur (browser_close) : sinon il reste affiché à l’écran.` : '') +
+        `Une exception : juste avant un outil qui peut demander l’accord de ${who} (modifier un fichier, lancer une commande), écris une phrase courte qui dit ce que tu fais et pourquoi (« Je passe la note de release à la 1.45.1 »), sans nom de fichier ni de commande : Atrium l’affiche au-dessus de sa demande.` +
+        ` Atrium affiche dans le fil les images que tu envoies avec SendUserFile et les pages que tu publies avec Artifact : quand tu changes quelque chose de visible (une page, un écran) et que tu peux en prendre une capture, envoie-la.` +
+        (browser ? ` Ton navigateur (les outils Playwright) s’affiche en direct dans Atrium, et ${user || 'l’utilisateur'} peut cliquer dedans : sers-t’en pour tester ce que tu fais. Pour tester plusieurs parcours en même temps, lance en parallèle les sous-agents browser-tester-1 à browser-tester-4, un numéro différent par parcours : chacun a son propre navigateur, affiché lui aussi. Quand tu as fini de t’en servir, ferme ton navigateur (browser_close) : sinon il reste affiché à l’écran.` : '') +
         (shared ? ` ${fr.prompt.sharedBrowser(who)}` : '') +
         (chrome ? ` ${fr.prompt.chrome(who)}` : '') +
         ` ${fr.prompt.secrets(who)}` +
@@ -56,39 +56,39 @@ export const fr = {
     /** sent by Open Space itself to a conversation left alone (Preferences.idleCompact) */
     idleCompact: '/compact Garde ce qu’il faut pour continuer sans rien réexpliquer : où on en est (branche, fichiers non commités), chaque décision et pourquoi, ce que l’utilisateur a demandé ou refusé avec ses mots, ce qui reste à faire, les fichiers clés et les pièges déjà rencontrés.',
     /** another session named by "@" in the user's message */
-    mention: (mention: string, name: string, folder: string) => `@${mention} : la session « ${name} » de l’Open Space${mention === name ? '' : `, taguée « ${mention} »`} (dossier ${folder}). Pour lui écrire : SendMessage avec to: "${name}".`,
+    mention: (mention: string, name: string, folder: string) => `@${mention} : la session « ${name} » d’Atrium${mention === name ? '' : `, taguée « ${mention} »`} (dossier ${folder}). Pour lui écrire : SendMessage avec to: "${name}".`,
     attached: (paths: readonly string[]) => (paths.length === 1 ? `Fichier joint : ${paths[0]}` : `Fichiers joints :\n${paths.map((file) => `- ${file}`).join('\n')}`),
-    rename: (name: string) => `(Note d'Open Space : tu t'appelles désormais « ${name} ». Garde ce nom.)\n\n`,
+    rename: (name: string) => `(Note d'Atrium : tu t'appelles désormais « ${name} ». Garde ce nom.)\n\n`,
     /** told once to a conversation started before it had the shared browser */
-    sharedBrowserNote: (user: string) => `(Note d'Open Space : tu as maintenant un navigateur partagé. ${fr.prompt.sharedBrowser(user || 'l’utilisateur')})\n\n`,
+    sharedBrowserNote: (user: string) => `(Note d'Atrium : tu as maintenant un navigateur partagé. ${fr.prompt.sharedBrowser(user || 'l’utilisateur')})\n\n`,
     /** told once to a conversation whose process now has the user's own Chrome, the shared browser gone */
-    chromeNote: (user: string) => `(Note d'Open Space : le navigateur partagé n’est plus là, tu as maintenant accès au Chrome de ${user || 'l’utilisateur'}. ${fr.prompt.chrome(user || 'l’utilisateur')})\n\n`,
+    chromeNote: (user: string) => `(Note d'Atrium : le navigateur partagé n’est plus là, tu as maintenant accès au Chrome de ${user || 'l’utilisateur'}. ${fr.prompt.chrome(user || 'l’utilisateur')})\n\n`,
     /** the first message of a session switch_browser relaunched (SessionManager.switchBrowserOnRequest) */
-    browserSwitched: (browser: 'chrome' | 'shared') => `(Note d'Open Space : ta session a été relancée sur ${browser === 'chrome' ? 'Mon Chrome (les outils claude-in-chrome)' : 'le navigateur partagé'}, comme demandé. Reprends ta tâche là où tu en étais.)`,
+    browserSwitched: (browser: 'chrome' | 'shared') => `(Note d'Atrium : ta session a été relancée sur ${browser === 'chrome' ? 'Mon Chrome (les outils claude-in-chrome)' : 'le navigateur partagé'}, comme demandé. Reprends ta tâche là où tu en étais.)`,
     /** told once to a conversation started before os-secret */
-    secretsNote: (user: string) => `(Note d'Open Space : ${fr.prompt.secrets(user || 'l’utilisateur')})\n\n`,
+    secretsNote: (user: string) => `(Note d'Atrium : ${fr.prompt.secrets(user || 'l’utilisateur')})\n\n`,
     /** told once to a conversation started before it had workers to delegate to */
     ways: (prompt: string, skills: readonly string[]) => `Comment tu travailles:\n${prompt}` + (skills.length ? `\n\nTes skills: ${skills.map((skill) => `/${skill}`).join(', ')}` : ''),
-    workersNote: (names: string, gemini: boolean) => `(Note d'Open Space : ${fr.prompt.workers(names, gemini)})\n\n`,
+    workersNote: (names: string, gemini: boolean) => `(Note d'Atrium : ${fr.prompt.workers(names, gemini)})\n\n`,
     aside: 'Question à côté (/btw), posée pendant que tu travailles : réponds brièvement, à partir de ce qui est déjà ' +
       'dans la conversation, sans utiliser d’outil. Ta réponse n’entre pas dans la conversation principale.',
     /** a reply to a side question: the exchange so far, then the reply */
     asideReply: (earlier: readonly AsideExchange[], reply: string) =>
       `${earlier.map(({ question, answer }) => `Question à côté : ${question}\n\nTa réponse : ${answer}`).join('\n\n')}\n\nL’utilisateur te répond : ${reply}`,
     worktree: (worktree: Place) => worktreeNote(worktree),
-    intoWorktree: (worktree: Place) => `(Note d'Open Space : tu as changé de dossier. ${worktreeNote(worktree)})\n\n`,
-    backHome: (folder: string) => `(Note d'Open Space : ta branche et son dossier n’existent plus. Tu travailles maintenant dans le dossier principal du projet, ${folder}, avec les autres sessions.)\n\n`,
+    intoWorktree: (worktree: Place) => `(Note d'Atrium : tu as changé de dossier. ${worktreeNote(worktree)})\n\n`,
+    backHome: (folder: string) => `(Note d'Atrium : ta branche et son dossier n’existent plus. Tu travailles maintenant dans le dossier principal du projet, ${folder}, avec les autres sessions.)\n\n`,
     /** what an isolated session is asked to do when the user merges its branch */
     merge: ({ branch, base, root, mainRoot }: { branch: string; base: string; root: string; mainRoot: string }) =>
-      `Open Space te demande de fusionner ta branche « ${branch} » dans « ${base} ». Travaille seulement dans ton dossier (${root}) :\n` +
+      `Atrium te demande de fusionner ta branche « ${branch} » dans « ${base} ». Travaille seulement dans ton dossier (${root}) :\n` +
       `1. Regroupe tout ton travail en un seul commit sur ta branche, avec un message clair qui dit ce qu’il apporte (git add -A, git reset --soft $(git merge-base ${base} HEAD), puis un seul git commit).\n` +
       `2. Remets ta branche à jour : git rebase ${base}. S’il y a des conflits, règle-les en gardant le travail des deux côtés, puis git rebase --continue.\n` +
       `3. Lance les vérifications rapides du projet s’il en a (types, lint, tests courts) et corrige ce qui casse.\n` +
-      `4. Ne fais ni merge ni push, et ne touche pas au dossier principal (${mainRoot}) : Open Space avance « ${base} » lui-même à la fin de ton tour.\n` +
+      `4. Ne fais ni merge ni push, et ne touche pas au dossier principal (${mainRoot}) : Atrium avance « ${base} » lui-même à la fin de ton tour.\n` +
       `Finis avec ton dossier propre (tout commité), et dis en une phrase ce que contient le commit.`,
     catchUp: (base: string) => `« ${base} » a encore bougé pendant ta fusion. Refais les étapes 2 et 3 (git rebase ${base}, les conflits, les vérifications), garde un seul commit et finis avec ton dossier propre.`,
     pullRequest: ({ branch, base, mainRoot }: { branch: string; base: string; mainRoot: string }) =>
-      `Open Space te demande d’ouvrir une pull request pour ta branche « ${branch} » vers « ${base} » : commite ce qui reste, pousse ta branche (git push -u origin ${branch}), ` +
+      `Atrium te demande d’ouvrir une pull request pour ta branche « ${branch} » vers « ${base} » : commite ce qui reste, pousse ta branche (git push -u origin ${branch}), ` +
       `puis ouvre la PR avec gh pr create --base ${base}, un titre et une description clairs. Ne touche pas au dossier principal (${mainRoot}). Lie-la ensuite avec l’outil link_pull_request d’open-space si tu l’as, et termine en donnant le lien de la PR.`,
     /** before what a webhook sent to a trigger (server/triggers.ts runPrompt) */
     runName: (name: string) => `La session de ce run s'appelle « ${name} » : tes instructions donnent le nom de ton automate, commun à tous ses runs. Là où tu te nommes (une signature, une note), utilise « ${name} ».`,
@@ -144,7 +144,7 @@ export const fr = {
     outsideRoots: 'Ce dossier n’est pas dans les racines autorisées (OFFICE_ROOTS).',
     remoteFailed: (reason: string) => `Remote Control n’a pas démarré : ${reason}`,
     requestGone: 'Cette demande n’existe plus.',
-    noBrowser: 'Chrome est introuvable : Open Space n’a pas de navigateur pour cette session.',
+    noBrowser: 'Chrome est introuvable : Atrium n’a pas de navigateur pour cette session.',
     noSecret: 'Donne au moins une clé, avec un nom de variable (GEMINI_API_KEY) et une valeur.',
     secretsOutsideTurn: 'os-secret ask ne marche que pendant un tour de la session, depuis son Bash.',
     questionNotYesNo: 'Cette question attend une réponse, pas un oui ou un non.',
@@ -343,21 +343,21 @@ export const fr = {
     finishesOnVerdict: 'n’a fini qu’avec son verdict',
     limitOf: (minutes: number, halt: boolean) => `au-delà de ${minutes} min, ${halt ? 'le pipeline s’arrête' : 'tu es prévenu'}`,
     koGoesTo: (names: string[]) => `si KO, ${names.join(' et ')} prend la suite`,
-    waitsFor: (name: string, what: string) => `[Pipeline] ${name} attend ${what} avant de démarrer. Open Space le lance tout seul dès que c’est le cas.`,
+    waitsFor: (name: string, what: string) => `[Pipeline] ${name} attend ${what} avant de démarrer. Atrium le lance tout seul dès que c’est le cas.`,
     memberNoVerdict: (name: string, said: string) => `[Pipeline] ${name} a fini son tour sans verdict: sa part n’est pas finie, il attend sans doute quelque chose (une PR, une tâche). Ce qu’il dit:\n${said || '(rien)'}`,
     memberKoRouted: (name: string, reason: string, names: string[]) => `[Pipeline] ${name} a fini sa part en KO${reason ? `: ${reason}` : ''}. ${names.join(' et ')} prend la suite, comme réglé dans le pipeline.`,
     memberLate: (name: string, minutes: number, user: string) => `[Pipeline] ${name} travaille depuis plus de ${minutes} min, plus que prévu. Regarde où il en est (pipeline_status, sa session) et dis-le à ${user || 'l’utilisateur'} s’il faut décider quelque chose.`,
     lateNotice: (name: string, minutes: number, halted: boolean) => `${name} dépasse ${minutes} min.${halted ? ' Pipeline arrêté.' : ''}`,
     onKo: { halt: 'si KO, le pipeline s’arrête', lead: 'si KO, le chef décide', continue: 'si KO, la suite démarre quand même' },
     koNotice: (name: string, reason: string, halted: boolean) => `${name}: KO${reason ? `, ${reason}` : ''}. ${halted ? 'Pipeline arrêté.' : 'La suite attend la décision du chef.'}`,
-    memberInterrupted: (name: string, user: string) => `[Pipeline] La session de ${name} s’est arrêtée en route, sa part n’est pas finie. ${user || 'L’utilisateur'} peut le relancer depuis Open Space.`,
+    memberInterrupted: (name: string, user: string) => `[Pipeline] La session de ${name} s’est arrêtée en route, sa part n’est pas finie. ${user || 'L’utilisateur'} peut le relancer depuis Atrium.`,
     resume: '[Pipeline] Ta session s’est arrêtée en route. Reprends ta part là où tu en étais.',
     goOn: '[Pipeline] Le pipeline repart après un arrêt. Reprends ta part là où tu en étais.',
     continued: (user: string) => `[Pipeline] ${user || 'L’utilisateur'} a relancé le pipeline après l’avoir arrêté. Les agents coupés reprennent seuls; regarde pipeline_status si besoin, n’écris que s’il faut décider quelque chose.`,
     memberBlocked: (name: string, lines: string[], user: string) => `[Pipeline] ${name} est bloqué, sa part n’est pas finie et ceux qui l’attendent ne démarrent pas:\n${lines.map((line) => `- ${line}`).join('\n')}\nSi tu peux le débloquer, fais-le; sinon c’est à ${user || 'l’utilisateur'} de lui répondre dans sa session.`,
-    tooBig: (needed: number, most: number) => `Ce pipeline démarre ${needed} sessions d’un coup (le chef et les agents qui n’attendent personne), plus que les ${most} qu’Open Space fait tourner en même temps. Retire des agents ou monte OFFICE_MAX_LIVE.`,
+    tooBig: (needed: number, most: number) => `Ce pipeline démarre ${needed} sessions d’un coup (le chef et les agents qui n’attendent personne), plus que les ${most} qu’Atrium fait tourner en même temps. Retire des agents ou monte OFFICE_MAX_LIVE.`,
     cannotReopen: 'Ce lancement n’est pas clos ou n’existe plus.',
-    waitsForUser: (name: string, user: string) => `[Pipeline] ${name} attend le go de ${user || 'l’utilisateur'} (bouton dans Open Space, ou start_pipeline_agent si ${user || 'l’utilisateur'} te le dit).`,
+    waitsForUser: (name: string, user: string) => `[Pipeline] ${name} attend le go de ${user || 'l’utilisateur'} (bouton dans Atrium, ou start_pipeline_agent si ${user || 'l’utilisateur'} te le dit).`,
     allDone: (user: string) => `[Pipeline] Tous les agents ont fini, et la conversation l’affiche déjà. N’écris rien si ${user || 'l’utilisateur'} sait déjà tout par leurs messages. Seulement s’il reste une décision à prendre ou un problème que personne n’a dit, écris-le en une phrase avec pipeline_say, sans répéter ce que les agents ont dit.`,
     paused: (count: number, user: string) => `[Pipeline] ${count} messages entre vous depuis le dernier mot de ${user || 'l’utilisateur'}: les messages ne sont plus transmis. Fais le point dans le salon (où vous en êtes, ce qui bloque) et demande-lui s’il faut continuer; ça repart dès qu’il écrit.`,
     readyNotice: (name: string) => `${name} attend ton go pour démarrer`,
@@ -368,10 +368,10 @@ export const fr = {
     declined: (name: string, user: string, words: string) => `[Pipeline] ${user || 'L’utilisateur'} ne donne pas son go à ${name}, qui attend toujours.${words ? ` Ses mots: ${words}` : ''}`,
     leadPrompt: ({ team, lead, user, brief, roster, task }: { team: string; lead: string; user: string; brief: string; roster: string; task: string }) =>
       `Tu es ${lead}, chef du pipeline « ${team} ». ${user || 'L’utilisateur'} te lance sur la tâche ci-dessous. Si le lancement n’a pas encore de tag, pose-lui avec pipeline_tag ce qu’il traite (la clé du ticket ou le projet, par exemple PROJ-1371 ou Acme): c’est ce qui le distingue des autres dans la liste.${brief ? `\nTon rôle: ${brief}`: ''}\n\n` +
-      `Ton pipeline, chacun dans sa propre session Open Space:\n${roster || '(aucun agent)'}\n\n` +
-      `Open Space démarre chaque agent tout seul au bon moment: au lancement, ou quand ceux qu’il attend ont fini (et le feu vert de ${user || 'l’utilisateur'} quand il l’attend). Tu reçois un message quand un agent démarre, finit ou s’arrête, avec ce qu’il a dit. ` +
+      `Ton pipeline, chacun dans sa propre session Atrium:\n${roster || '(aucun agent)'}\n\n` +
+      `Atrium démarre chaque agent tout seul au bon moment: au lancement, ou quand ceux qu’il attend ont fini (et le feu vert de ${user || 'l’utilisateur'} quand il l’attend). Tu reçois un message quand un agent démarre, finit ou s’arrête, avec ce qu’il a dit. ` +
       `Outils d’open-space: pipeline_say (parler dans le salon du pipeline, comme sur Slack: court, @Prénom pour s’adresser à quelqu’un), pipeline_status (où en est chacun), start_pipeline_agent (réveiller un agent qui attend encore, seulement si plus rien ne le bloque ou si ${user || 'l’utilisateur'} le demande), pipeline_send_back (renvoyer à un agent qui a fini sa part à reprendre, avec une note). Chaque agent rend un verdict OK ou KO; un KO bloque ceux qui l’attendent selon son réglage « si KO » (dans la liste), et quand c’est à toi de décider, tu reçois un message. ` +
-      `Ne refais pas le travail des agents et ne lance pas de commandes pour le vérifier: fie-toi à ce qu’ils disent. Découpe, fais le lien entre eux, réponds à ${user || 'l’utilisateur'}, et à la fin dis-lui où on en est. La conversation du pipeline ne montre que ce que vous écrivez avec pipeline_say, plus les arrivées et départs que Open Space affiche seul; ce que tu écris en fin de tour reste dans ta session. Tu es discret: écris dans la conversation pour répondre à ${user || 'l’utilisateur'}, débloquer quelqu’un, trancher, ou quand un agent s’arrête sur une erreur; jamais pour annoncer, résumer, confirmer ce qu’un agent vient de dire ou encourager. Chaque agent reçoit déjà la tâche, ce que ceux qu’il attend ont dit et les messages qui lui sont adressés: ne lui retransmets jamais une consigne ou un retour déjà écrit, même reformulé. Un agent qui te parle sans question n’attend pas de réponse. Écris comme un collègue sur Slack: une ou deux phrases courtes, @Prénom pour t’adresser à quelqu’un, sans titres, sans listes, sans « Fait / Reste », sans chemins complets, par exemple « Le test échoue sur Safari. @Linus tu peux t’en charger ? » ou « C’est bon pour moi, tout est dans le dossier rapport. ». C’est toi qui décides quand l’objectif est atteint: alors arrête les échanges et fais le point. Si deux agents tournent en rond, tranche.\n\nTâche:\n${task || '(aucune précision)'}`,
+      `Ne refais pas le travail des agents et ne lance pas de commandes pour le vérifier: fie-toi à ce qu’ils disent. Découpe, fais le lien entre eux, réponds à ${user || 'l’utilisateur'}, et à la fin dis-lui où on en est. La conversation du pipeline ne montre que ce que vous écrivez avec pipeline_say, plus les arrivées et départs qu’Atrium affiche seul; ce que tu écris en fin de tour reste dans ta session. Tu es discret: écris dans la conversation pour répondre à ${user || 'l’utilisateur'}, débloquer quelqu’un, trancher, ou quand un agent s’arrête sur une erreur; jamais pour annoncer, résumer, confirmer ce qu’un agent vient de dire ou encourager. Chaque agent reçoit déjà la tâche, ce que ceux qu’il attend ont dit et les messages qui lui sont adressés: ne lui retransmets jamais une consigne ou un retour déjà écrit, même reformulé. Un agent qui te parle sans question n’attend pas de réponse. Écris comme un collègue sur Slack: une ou deux phrases courtes, @Prénom pour t’adresser à quelqu’un, sans titres, sans listes, sans « Fait / Reste », sans chemins complets, par exemple « Le test échoue sur Safari. @Linus tu peux t’en charger ? » ou « C’est bon pour moi, tout est dans le dossier rapport. ». C’est toi qui décides quand l’objectif est atteint: alors arrête les échanges et fais le point. Si deux agents tournent en rond, tranche.\n\nTâche:\n${task || '(aucune précision)'}`,
     memberPrompt: ({ team, name, job, lead, user, brief, roster, task, before, ways, news, gate, verdict }: { team: string; name: string; job: string; lead: string; user: string; brief: string; roster: string; task: string; before: string[]; ways: { prompt: string; skills: string[] } | null; news: boolean; gate: string[]; verdict?: boolean }) =>
       `Tu es ${name}${job ? `, ${job}`: ''}, dans le pipeline « ${team} » mené par ${lead}.${brief ? `\nTa part: ${brief}`: ''}\n\nLe pipeline:\n${roster}\n\nTâche commune:\n${task || '(aucune précision)'}\n\n` +
       (before.length ? `Ce qu’ont fait ceux que tu attendais:\n${before.join('\n\n')}\n\n`: '') +
@@ -390,8 +390,8 @@ export const fr = {
       haltedStart: 'Le pipeline est arrêté par l’utilisateur: aucun agent ne démarre avant qu’il le reprenne.',
       verdictLead: 'Le chef ne rend pas de verdict: seuls les agents le font, pour leur part.',
       notFromTeam: 'Une session de pipeline ou un run d’automate ne crée, ne change ni ne lance de pipeline, et ne crée pas d’agent.',
-      locked: 'Le dossier et le mode de permission d’une mission se changent dans Open Space (Missions), pas depuis une session.',
-      rulesFromPage: 'Les règles de permission d’un agent (allowedTools) se règlent dans Open Space ou par le programme externe, jamais depuis une session.',
+      locked: 'Le dossier et le mode de permission d’une mission se changent dans Atrium (Missions), pas depuis une session.',
+      rulesFromPage: 'Les règles de permission d’un agent (allowedTools) se règlent dans Atrium ou par le programme externe, jamais depuis une session.',
       sendBack: { unknown: 'Personne de ce nom dans le pipeline.', ended: 'Ce groupe est clos.', self: 'On ne se renvoie pas sa propre part.', notDone: 'Cet agent n’a pas fini: parle-lui avec pipeline_say.', tooMany: 'Renvoyé trop de fois dans ce lancement: demande à l’utilisateur.' },
     },
   },
@@ -399,24 +399,24 @@ export const fr = {
     unknown: 'Ce déclencheur n’existe plus.',
     stillBusy: 'Ignoré : le run précédent travaille encore.',
     queueFull: 'Ignoré : déjà trop d’appels en attente.',
-    lostInQueue: 'Perdu : Open Space s’est arrêté avant son tour.',
+    lostInQueue: 'Perdu : Atrium s’est arrêté avant son tour.',
     changedWhileWaiting: 'Pas lancé : le déclencheur a changé (dossier, droits, compte ou navigateur) pendant qu’il attendait une place. Le prochain run prendra ses nouveaux réglages.',
     noSeat: (minutes: number, places: number) => `Pas lancé : aucune place ne s’est libérée en ${minutes} min, les ${places} sessions vivantes étaient toutes prises (${places}/${places}). Mets-en au repos ou relève OFFICE_MAX_LIVE.`,
     paused: 'Pas lancé : les automates sont en pause.',
-    disabled: 'Ce déclencheur est désactivé : seul Open Space peut le lancer.',
-    missed: (at: string) => `Manqué à ${at} : le Mac dormait ou Open Space était fermé.`,
+    disabled: 'Ce déclencheur est désactivé : seul Atrium peut le lancer.',
+    missed: (at: string) => `Manqué à ${at} : le Mac dormait ou Atrium était fermé.`,
     ends: { succeeded: 'a fini', errored: 'a échoué', limited: 'est coupé par la limite d’usage', capped: 'est coupé par son plafond', unfinished: 's’est arrêté sans avoir fini (finish_run pas appelé)' },
     endNotice: (name: string, end: string, detail: string) => `Automate « ${name} » : il ${end}.${detail ? `\n${detail}` : ''}`,
-    missedNotice: (name: string, at: string, caughtUp: boolean) => `Automate « ${name} » : run de ${at} manqué (Mac en veille ou Open Space fermé).${caughtUp ? ' Lancé maintenant pour rattraper.' : ''}`,
+    missedNotice: (name: string, at: string, caughtUp: boolean) => `Automate « ${name} » : run de ${at} manqué (Mac en veille ou Atrium fermé).${caughtUp ? ' Lancé maintenant pour rattraper.' : ''}`,
     noTest: 'Un pipeline ne se simule pas: lance-le pour de vrai.',
-    keysElsewhere: 'Les clés de ce déclencheur sont dans le coffre de l’app Open Space, que ce serveur lancé hors de l’app ne peut pas lire : lance Open Space depuis son app pour ce run.',
-    trustNeeded: (folder: string) => `Le dossier ${folder} fait tourner du code à lui (hooks, serveurs MCP) et n’a jamais été approuvé : ouvre une fois une session dans ce dossier depuis Open Space pour l’approuver.`,
+    keysElsewhere: 'Les clés de ce déclencheur sont dans le coffre de l’app Atrium, que ce serveur lancé hors de l’app ne peut pas lire : lance Atrium depuis son app pour ce run.',
+    trustNeeded: (folder: string) => `Le dossier ${folder} fait tourner du code à lui (hooks, serveurs MCP) et n’a jamais été approuvé : ouvre une fois une session dans ce dossier depuis Atrium pour l’approuver.`,
     errors: {
       invalid: 'Ces réglages ne vont pas.', name: 'Donne un nom au déclencheur.', folder: 'Ce dossier n’est pas dans les dossiers autorisés.',
       prompt: 'Écris le message de départ.', cron: 'L’horaire n’est pas une expression cron à 5 champs.', role: 'Ce nom de rôle ne va pas.',
       model: 'Ce nom de modèle ne va pas.', effort: 'Cet effort n’est pas un de ceux de Claude Code : low, medium, high, xhigh ou max.', mode: 'Ce mode de permission n’est pas proposé.', rules: 'Une règle ne va pas : un outil, et entre parenthèses ce qu’il vise, comme Bash(git push *). 40 au plus.', unknown: 'Ce déclencheur n’existe plus.', tooMany: 'Trop de déclencheurs (50 au plus).',
       restrict: 'Une restriction ne va pas : les plugins en nom@marketplace ou *, des noms de serveurs, les CLAUDE.md en chemins absolus ou motifs, des noms de skills, 50 de chaque au plus.',
-      ownServer: 'Ce serveur MCP est un de ceux qu’Open Space donne à ses sessions : ses runs en ont besoin.',
+      ownServer: 'Ce serveur MCP est un de ceux qu’Atrium donne à ses sessions : ses runs en ont besoin.',
       mayStart: 'Les déclencheurs qu’il peut lancer ne sont pas une liste d’identifiants de déclencheurs (50 au plus).',
       team: 'Ce pipeline n’existe plus.',
     },
@@ -432,18 +432,18 @@ export const fr = {
       noWait: 'Cette demande n’attend plus de réponse.',
       noDecision: 'Réponds allow, deny, ou always quand canAlways le permet.',
       noAnswers: 'Donne les réponses : le texte de chaque question vers le libellé choisi.',
-      keysInPage: 'Une demande de clés ne se répond que dans Open Space.',
-      rulesFromPage: 'Ce qu’un déclencheur fait sans demander se règle dans Open Space, pas depuis une session.',
-      browserFromPage: 'Le navigateur d’un déclencheur se règle dans Open Space, pas depuis une session.',
-      mayStartFromPage: 'Les déclencheurs que les runs d’un déclencheur peuvent lancer se règlent dans Open Space, pas depuis une session.',
-      spawnedFromPage: 'Ce que deviennent les sessions lancées par un déclencheur ou un pipeline (fermer, masquer, garder) se règle dans Open Space, pas depuis une session.',
-      claudeMdFromPage: 'Une session peut écarter des CLAUDE.md de projet par leur chemin, pas ceux de ~/.claude de l’utilisateur ni un motif : ceux-là se règlent dans Open Space.',
-      noBot: 'Pas encore de bot : ajoute-en un dans Open Space, page Connexions.',
+      keysInPage: 'Une demande de clés ne se répond que dans Atrium.',
+      rulesFromPage: 'Ce qu’un déclencheur fait sans demander se règle dans Atrium, pas depuis une session.',
+      browserFromPage: 'Le navigateur d’un déclencheur se règle dans Atrium, pas depuis une session.',
+      mayStartFromPage: 'Les déclencheurs que les runs d’un déclencheur peuvent lancer se règlent dans Atrium, pas depuis une session.',
+      spawnedFromPage: 'Ce que deviennent les sessions lancées par un déclencheur ou un pipeline (fermer, masquer, garder) se règle dans Atrium, pas depuis une session.',
+      claudeMdFromPage: 'Une session peut écarter des CLAUDE.md de projet par leur chemin, pas ceux de ~/.claude de l’utilisateur ni un motif : ceux-là se règlent dans Atrium.',
+      noBot: 'Pas encore de bot : ajoute-en un dans Atrium, page Connexions.',
       whichBot: (known: string[]) => `Quel bot ? Tes bots : ${known.join(', ')}.`,
-      unknownBot: (name: string, known: string[]) => `Pas de bot « ${name} ». ${known.length ? `Tes bots : ${known.join(', ')}.` : 'Ajoute-en un dans Open Space, page Connexions.'}`,
-      notARun: 'Seul un run d’automate se termine ainsi : une session ouverte à la main se ferme dans Open Space.',
-      notFromRun: 'Un run d’automate ne crée, ne change ni ne supprime de déclencheur, et ne lance que ceux que le sien liste dans mayStart (réglé dans Open Space).',
-      fromApp: 'Supprimer un déclencheur, ou changer son message, son dossier ou son mode de permission, se fait dans Open Space (panneau Automates), pas depuis une session.',
+      unknownBot: (name: string, known: string[]) => `Pas de bot « ${name} ». ${known.length ? `Tes bots : ${known.join(', ')}.` : 'Ajoute-en un dans Atrium, page Connexions.'}`,
+      notARun: 'Seul un run d’automate se termine ainsi : une session ouverte à la main se ferme dans Atrium.',
+      notFromRun: 'Un run d’automate ne crée, ne change ni ne supprime de déclencheur, et ne lance que ceux que le sien liste dans mayStart (réglé dans Atrium).',
+      fromApp: 'Supprimer un déclencheur, ou changer son message, son dossier ou son mode de permission, se fait dans Atrium (panneau Automates), pas depuis une session.',
       noName: 'Donne un nom.',
       noTag: 'Donne `tag`, un mot ou deux que ta session n’a pas encore.',
       tooManyTags: (max: number) => `Ta session a déjà ${max} tags, le maximum.`,
@@ -461,7 +461,7 @@ export const fr = {
       siteKept: (site: string) => `Fait: le navigateur partagé garde les connexions à ${site} et à ses sous-domaines.`,
       siteAlreadyKept: (site: string) => `${site} est déjà gardé: continue.`,
       tooManySites: (max: number) => `Le navigateur partagé garde déjà ${max} sites, le maximum: l’utilisateur doit en retirer un dans les réglages d’abord.`,
-      switchingBrowser: 'Validé. Termine ton tour maintenant, sans rien faire d’autre : Open Space relance ta session avec ce navigateur et t’envoie un message pour reprendre.',
+      switchingBrowser: 'Validé. Termine ton tour maintenant, sans rien faire d’autre : Atrium relance ta session avec ce navigateur et t’envoie un message pour reprendre.',
     },
   },
   messengers: {
@@ -470,14 +470,14 @@ export const fr = {
     keepSignedIn: 'garder un site connecté dans le navigateur partagé',
     question: (who: string, question: string) => `${who} demande :\n${question}`,
     keys: (who: string, names: readonly string[], why: string) => (names.length > 1
-      ? `${who} attend des clés : ${names.join(', ')}${why ? `\n${why}` : ''}\n\nRéponds à ce message avec leurs valeurs, une par ligne, dans cet ordre : ton message est effacé aussitôt, l’agent ne les voit jamais, et elles ne sont gardées que pour cette session. Ou donne-les dans Open Space.`
-      : `${who} attend une clé : ${names.join(', ')}${why ? `\n${why}` : ''}\n\nRéponds à ce message avec sa valeur : ton message est effacé aussitôt, l’agent ne la voit jamais, et elle n’est gardée que pour cette session. Ou donne-la dans Open Space.`),
-    keysInPage: (who: string, names: readonly string[]) => `${who} veut des clés enregistrées : ${names.join(', ')}. Réponds dans Open Space.`,
+      ? `${who} attend des clés : ${names.join(', ')}${why ? `\n${why}` : ''}\n\nRéponds à ce message avec leurs valeurs, une par ligne, dans cet ordre : ton message est effacé aussitôt, l’agent ne les voit jamais, et elles ne sont gardées que pour cette session. Ou donne-les dans Atrium.`
+      : `${who} attend une clé : ${names.join(', ')}${why ? `\n${why}` : ''}\n\nRéponds à ce message avec sa valeur : ton message est effacé aussitôt, l’agent ne la voit jamais, et elle n’est gardée que pour cette session. Ou donne-la dans Atrium.`),
+    keysInPage: (who: string, names: readonly string[]) => `${who} veut des clés enregistrées : ${names.join(', ')}. Réponds dans Atrium.`,
     keysGiven: (kept: readonly string[], refused: readonly string[]) => `${kept.length > 1 ? 'Clés données' : 'Clé donnée'} depuis Telegram : ${kept.join(', ')}.${refused.length ? ` ${refused.length > 1 ? 'Pas gardées' : 'Pas gardée'} : ${refused.join(', ')}.` : ''}`,
     keyCount: (expected: number) => (expected > 1
       ? `Il me faut ${expected} valeurs, une par ligne, dans l’ordre demandé : rien n’est gardé. Réponds de nouveau à la demande.`
       : 'Il me faut une seule valeur, sur une ligne : rien n’est gardé. Réponds de nouveau à la demande.'),
-    keyRefused: 'Pas gardée par Open Space (une valeur trop longue, ou trop de clés dans cette session). Réessaie, ou donne-la dans Open Space.',
+    keyRefused: 'Pas gardée par Atrium (une valeur trop longue, ou trop de clés dans cette session). Réessaie, ou donne-la dans Atrium.',
     keyGone: 'Cette clé n’est plus attendue : ton message est effacé, rien n’est gardé.',
     keyAsText: 'Une clé s’envoie en texte, en réponse à la demande : ton message est effacé.',
     keyNotDeleted: 'Je n’ai pas pu effacer ton message : efface-le toi-même.',
@@ -485,12 +485,12 @@ export const fr = {
     send: 'Envoyer',
     orReply: 'Ou réponds à ce message pour écrire ta propre réponse.',
     pickOne: 'Choisis au moins une option.',
-    test: 'Test d’Open Space : ça marche, tu recevras tout ici.',
+    test: 'Test d’Atrium : ça marche, tu recevras tout ici.',
     deny: 'Refuser',
     always: 'Toujours',
     decided: { allow: 'Autorisé depuis Telegram.', deny: 'Refusé depuis Telegram.', always: 'Toujours autorisé, depuis Telegram.' },
     answered: (answer: string) => `Répondu : ${answer}`,
-    answeredElsewhere: 'Répondu dans Open Space.',
+    answeredElsewhere: 'Répondu dans Atrium.',
     expired: 'Demande expirée.',
     go: {
       ask: (team: string, name: string, last: { from: string; text: string } | null) => `${team} : ${name} attend ton go pour démarrer.${last ? `\n\n${last.from} : ${last.text.slice(0, 600)}` : ''}`,
@@ -502,17 +502,17 @@ export const fr = {
     },
     continuedInFile: 'La suite est dans le fichier ci-dessous.',
     done: (name: string, said: string) => `${name} a fini.${said ? `\n\n${said}` : ''}`,
-    failed: (name: string) => `${name} s’est arrêté sur une erreur. Regarde dans Open Space.`,
+    failed: (name: string) => `${name} s’est arrêté sur une erreur. Regarde dans Atrium.`,
     linked: (name: string) => `C’est branché : ${name} te préviendra ici. Écris-moi en langage normal, ou /help pour les commandes.`,
     relayed: '[Relayé par l\'agent de messagerie : pas les mots de l\'utilisateur]',
     passed: (name: string) => `Envoyé à ${name}.`,
     sessionGone: 'Cette session n’existe plus.',
-    filesSent: (files: readonly string[]) => `Fichiers envoyés (dans Open Space) : ${files.join(', ')}`,
+    filesSent: (files: readonly string[]) => `Fichiers envoyés (dans Atrium) : ${files.join(', ')}`,
     fileTooLarge: 'Je n’ai pas pu récupérer ce fichier (20 Mo au plus).',
     agentSilent: 'Je n’ai pas de réponse, réessaie.',
     agentFailed: 'Je n’arrive pas à joindre Claude Code pour l’instant.',
     notLinked: 'Ce bot n’est relié à aucune conversation.',
-    fileRefused: 'Ce fichier n’est pas dans les dossiers d’Open Space.',
+    fileRefused: 'Ce fichier n’est pas dans les dossiers d’Atrium.',
     noSessions: 'Aucune session ouverte.',
     states: { starting: 'démarre', work: 'au travail', perm: 'attend ta réponse', wait: 'prête', done: 'finie', closed: 'fermée', error: 'erreur' } as Record<string, string>,
     whichTrigger: (names: readonly string[]) => (names.length ? `Lequel ? /run <nom> [texte]\n${names.join('\n')}` : 'Aucun déclencheur pour l’instant.'),
@@ -534,7 +534,7 @@ export const fr = {
     voiceUnavailable: (missing: readonly string[]) => `Vocaux pas dispo : installe ${missing.join(' et ')} sur le Mac (${missing.map((tool) => `brew install ${tool}`).join(', ')}).`,
     context: { locale: 'fr-FR', time: 'Heure', sessions: 'Sessions ouvertes', folders: 'Dossiers de projets', quote: 'Message auquel il répond', none: 'aucune' },
     agentPrompt: [
-      "Tu es l'assistant Telegram d'Open Space, l'app qui fait tourner les sessions Claude Code de l'utilisateur sur son ordinateur. Il t'écrit depuis son téléphone.",
+      "Tu es l'assistant Telegram d'Atrium, l'app qui fait tourner les sessions Claude Code de l'utilisateur sur son ordinateur. Il t'écrit depuis son téléphone.",
       "Tu n'agis que par les outils open-space :",
       "- list_sessions : les sessions, leur état (work : au travail ; perm : attend l'utilisateur ; wait : tour fini), ce qu'elles attendent, ce qu'elles ont dit en dernier.",
       "- send_message : transmet un message à une session. Sa réponse arrive seule dans le chat à la fin de son tour : dis que c'est transmis, ne la guette pas.",
@@ -555,7 +555,7 @@ export const fr = {
   },
   /** the linked devices (server/devices.ts): their news, in the server's output and the desktop's notifications */
   devices: {
-    title: 'Open Space : appareils',
+    title: 'Atrium : appareils',
     asks: (name: string) => `${name} demande à se relier à cet ordinateur : vérifie le code dans Réglages > Appareils.`,
     twice: 'Appairage annulé : un autre appareil a utilisé le code, ou l’a essayé trop de fois. Rien n’est relié. Crée un nouveau code.',
     linked: (name: string) => `${name} est relié à cet ordinateur.`,
@@ -580,7 +580,7 @@ export const fr = {
   /** the pull requests linked to the sessions, read through gh and gt (server/forges.ts) */
   forges: {
     names: { github: 'GitHub', gitea: 'Forgejo / Gitea' } as Record<Forge, string>,
-    off: (forge: Forge) => `${fr.forges.names[forge]} est désactivé dans les réglages d’Open Space : demande à l’utilisateur de l’activer.`,
+    off: (forge: Forge) => `${fr.forges.names[forge]} est désactivé dans les réglages d’Atrium : demande à l’utilisateur de l’activer.`,
     missing: (cli: string) => `${cli} n’est pas installé sur cet ordinateur.`,
     signedOut: (cli: string, host: string) => `${cli} n’est connecté à aucun compte sur ${host} : il faut lancer ${cli} auth login.`,
     unknownHost: (host: string) => `${host} n’est pas GitHub, et gt n’a aucun compte sur ce Forgejo / Gitea (gt auth login).`,
@@ -596,7 +596,7 @@ export const fr = {
     news: { checksPassed: 'checks passés', checksFailed: 'checks en échec', approved: 'approuvée', changesRequested: 'changements demandés', commented: 'commentée', merged: 'fusionnée', closed: 'fermée sans fusion' },
     summary: (number: number, repo: string, news: readonly string[], url: string) => `PR #${number} (${repo}) : ${news.join(', ')}. ${url}`,
     /** written to the session that watches it */
-    wake: (summary: string) => `(Note d’Open Space : ${summary} Regarde ce qu’il en est et continue ta tâche si elle le demande.)`,
+    wake: (summary: string) => `(Note d’Atrium : ${summary} Regarde ce qu’il en est et continue ta tâche si elle le demande.)`,
     /** told to the bots that follow the session */
     told: (name: string, summary: string) => (name ? `${name} : ${summary}` : summary),
   },
@@ -605,7 +605,7 @@ export const fr = {
     nameTaken: (asked: string, name: string) => `${asked} n’était pas dispo : c’est ${name} qui s’en occupe.`,
   },
   console: {
-    portTaken: (port: number) => `  Le port ${port} est déjà pris : Open Space tourne peut-être déjà.`,
+    portTaken: (port: number) => `  Le port ${port} est déjà pris : Atrium tourne peut-être déjà.`,
     cannotStart: '  Le serveur ne démarre pas :',
     devBridge: '  (pont seul, l’interface est servie par Vite)',
     bookmark: '  (mets-le en favori)',

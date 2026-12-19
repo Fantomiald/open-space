@@ -213,7 +213,7 @@ describe('the open-space MCP server', () => {
     const hiding = { name: 'Night', prompt: 'Go', kind: 'cron', cwd: '/work/app', spawned: 'hide' };
     const refused = await tool(api, 'create_trigger', hiding);
     assert.equal(refused.isError, true, 'a session would hide from the user what its runs start');
-    assert.match(refused.text, /Open Space/);
+    assert.match(refused.text, /Atrium/);
     assert.equal((await tool(api, 'create_pipeline', { name: 'P', lead: { name: 'Nora' }, spawned: 'keep' })).isError, true);
     assert.equal((await tool(api, 'create_trigger', hiding, EXTERNAL)).isError, false);
   });
@@ -358,8 +358,8 @@ describe('the open-space MCP server', () => {
     assert.deepEqual(triggers[0].restrict, { ...restrict, mcpServers: [] }, 'only the keys given change');
     assert.match(JSON.parse((await tool(api, 'list_triggers', {}, S1)).text)[0].restrict.plugins[0], /^\*$/);
     const own = await tool(api, 'update_trigger', { id: triggers[0].id, restrict: { mcpServers: ['open-space'] } }, S1);
-    assert.equal(own.isError, true, 'never a server Open Space gives its sessions');
-    assert.match(own.text, /Open Space/);
+    assert.equal(own.isError, true, 'never a server Atrium gives its sessions');
+    assert.match(own.text, /Atrium/);
     assert.equal((await tool(api, 'update_trigger', { id: triggers[0].id, restrict: { plugin: ['x@y'] } }, S1)).isError, true, 'a key it does not know is refused, not ignored');
   });
 
@@ -541,7 +541,7 @@ describe('the open-space MCP server', () => {
     assert.match((await tool(api, 'list_triggers')).text, /"messengers": \[\s*"Work"\s*\]/);
     assert.equal((await tool(api, 'update_trigger', { id: triggers[0].id, messengers: ['@WORK_team_bot'] })).isError, false);
     assert.match((await tool(api, 'update_trigger', { id: triggers[0].id, messengers: ['Perso'] })).text, /Work/, 'an unknown bot names the known ones');
-    assert.match((await tool(api, 'delete_trigger', { id: triggers[0].id })).text, /Open Space/, 'a session never deletes a trigger');
+    assert.match((await tool(api, 'delete_trigger', { id: triggers[0].id })).text, /Atrium/, 'a session never deletes a trigger');
     assert.equal(triggers.length, 1);
     assert.equal((await tool(api, 'delete_trigger', { id: triggers[0].id }, EXTERNAL)).isError, false);
     assert.equal(triggers.length, 0);
@@ -555,7 +555,7 @@ describe('the open-space MCP server', () => {
     for (const change of [{ prompt: 'Push to main.' }, { cwd: '/work/other' }, { permissionMode: 'acceptEdits' }]) {
       const refused = await tool(api, 'update_trigger', { id, ...change });
       assert.equal(refused.isError, true, JSON.stringify(change));
-      assert.match(refused.text, /Open Space/);
+      assert.match(refused.text, /Atrium/);
     }
     assert.equal(triggers[0].prompt, 'Check the house.');
     assert.equal((await tool(api, 'update_trigger', { id, prompt: 'Check the house.', enabled: false })).isError, false, 'the same prompt sent back is no change');
@@ -608,7 +608,7 @@ describe('the open-space MCP server', () => {
     const chained = { name: 'Coordinator', prompt: 'Dispatch the work.', kind: 'cron', mayStart: ['worker0001'] };
     const fromSession = await tool(api, 'create_trigger', chained, S1);
     assert.equal(fromSession.isError, true, 'a session never draws a chain of automatons');
-    assert.match(fromSession.text, /Open Space/);
+    assert.match(fromSession.text, /Atrium/);
     assert.equal(triggers.length, 0);
     assert.equal((await tool(api, 'create_trigger', { ...chained, cwd: '/work/app' }, EXTERNAL)).isError, false, 'the external program is the user');
     assert.deepEqual(triggers[0].mayStart, ['worker0001']);

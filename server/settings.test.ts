@@ -17,7 +17,7 @@ describe('settings', () => {
     assert.deepEqual(parsePreferences({ model: 'claude-opus-5-5', permissionMode: 'plan', defaultFolder: '' }), { model: 'claude-opus-5-5', permissionMode: 'plan', defaultFolder: '' });
     assert.deepEqual(parsePreferences('nope'), {});
     assert.deepEqual(parsePreferences({ language: 'en' }), { language: 'en' });
-    assert.deepEqual(parsePreferences({ language: 'de' }), {}, 'a language Open Space does not speak');
+    assert.deepEqual(parsePreferences({ language: 'de' }), {}, 'a language Atrium does not speak');
     assert.deepEqual(parsePreferences({ effort: 'xhigh', timeFormat: '12h', timestamps: true, turnDuration: false, reduceMotion: 'yes' }), { effort: 'xhigh', timeFormat: '12h', timestamps: true, turnDuration: false });
     assert.deepEqual(parsePreferences({ effort: 'ultra', timeFormat: 'swatch' }), {});
     assert.deepEqual(parsePreferences({ windowStyle: 'terminal' }), { windowStyle: 'terminal' });
@@ -48,7 +48,7 @@ describe('settings', () => {
     assert.deepEqual(parsePreferences({ cacheTimer: 'on', cacheTtl: '30m', cacheLead: 3, cacheCostLimit: 0.3, cacheCostStyle: 'eur' }), {}, 'a cache choice not offered is left out');
     assert.deepEqual(parsePreferences({ claude: { enableWorkflows: false, crossSessionInbound: 'hold', outputStyle: 'Concis', workflowSizeGuideline: 'huge', ultracode: true, env: { A: '1' } } }).claude, {
       enableWorkflows: false, crossSessionInbound: 'hold', outputStyle: 'Concis',
-    }, 'only the keys Open Space offers, with known values');
+    }, 'only the keys Atrium offers, with known values');
   });
 
   it('a settings file from before worktrees offers to isolate when the folder is taken', async () => {

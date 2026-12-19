@@ -126,7 +126,7 @@ describe('an isolated session', () => {
     await manager.shutdown();
   });
 
-  it('merges: the session is asked, then Open Space checks and fast-forwards the base and brings it home', async () => {
+  it('merges: the session is asked, then Atrium checks and fast-forwards the base and brings it home', async () => {
     const { manager, processes, find, events, repo, id } = await isolated();
     const worktree = find(id).worktree!;
     commit(worktree.root, 'pay.ts', 'pay\n');
@@ -607,7 +607,7 @@ describe('an isolated session never loses work, nor touches what it should not',
     await context.manager.shutdown();
   });
 
-  it('its folder removed by hand while Open Space runs: it goes back to the main checkout when looked at', async () => {
+  it('its folder removed by hand while Atrium runs: it goes back to the main checkout when looked at', async () => {
     const { manager, processes, find, events, repo, id } = await isolated();
     processes[0].turn(id);
     await manager.rest(id);
@@ -648,7 +648,7 @@ describe('a Claude Desktop conversation, in a worktree of the folder', () => {
     JSON.stringify({ type: 'user', gitBranch: branch, message: { content: 'Le login plante' } }),
   ].join('\n'));
 
-  it('goes on in its worktree, put away like one of Open Space\'s: thrown away, it goes from Desktop too', async () => {
+  it('goes on in its worktree, put away like one of Atrium\'s: thrown away, it goes from Desktop too', async () => {
     const repo = repository();
     const desktop = path.join(repo, '.claude', 'worktrees', 'fix-login');
     git(repo, 'worktree', 'add', '-q', '-b', 'claude/fix-login', desktop);
@@ -684,7 +684,7 @@ describe('a Claude Desktop conversation, in a worktree of the folder', () => {
     await manager.shutdown();
   });
 
-  it('switched off with work, Desktop\'s branch is kept as Open Space keeps its own (wip), its folder removed', async () => {
+  it('switched off with work, Desktop\'s branch is kept as Atrium keeps its own (wip), its folder removed', async () => {
     const repo = repository();
     const desktop = path.join(repo, '.claude', 'worktrees', 'fix-login');
     git(repo, 'worktree', 'add', '-q', '-b', 'claude/fix-login', desktop);

@@ -109,7 +109,7 @@ export const automata = {
       effort: 'Effort', effortDefault: 'Celui de Claude Code', effortHint: 'Combien ses runs réfléchissent. Celui de Claude Code : ses réglages, sinon celui du modèle.',
       modeHint: 'Ce que la session peut faire sans te demander.',
       pluginsOff: 'Plugins coupés', pluginsOffHint: 'Ses runs partent sans eux, et chargent moins. Un nom@marketplace par ligne, ou * pour tous les plugins activés dans tes réglages Claude Code.',
-      serversOff: 'Serveurs MCP coupés', serversOffHint: 'Un nom de serveur par ligne. Ceux d’Open Space restent.',
+      serversOff: 'Serveurs MCP coupés', serversOffHint: 'Un nom de serveur par ligne. Ceux d’Atrium restent.',
       claudeMdOff: 'CLAUDE.md non chargés', claudeMdOffHint: 'Un chemin absolu ou un motif par ligne : des consignes dont ses runs n’ont pas besoin.',
       skillsOff: 'Skills coupés', skillsOffHint: 'Ses runs ne les voient pas, et partent plus légers. Un nom de skill par ligne, comme dans /skills ; ceux d’un plugin partent avec le plugin. Laisse workflow-authoring : coupé, son texte passe dans l’outil Workflow et pèse plus lourd.',
       memoryOff: 'Mémoire auto coupée', memoryOffHint: 'Ses runs partent sans la mémoire automatique de Claude Code.',
@@ -118,7 +118,7 @@ export const automata = {
       maxCost: 'Plafond de coût ($)', maxCostHint: 'Le run s’arrête une fois cette somme dépensée, estimée au prix public. Vide : pas de plafond.',
       maxMinutes: 'Plafond de temps (min)', maxMinutesHint: 'Le run s’arrête au bout de ces minutes. Vide : pas de plafond.',
       noCap: 'Aucun',
-      catchUp: 'Rattraper un lancement manqué', catchUpHint: 'Si le Mac dormait ou Open Space était fermé à l’heure prévue, il part une fois au réveil. Éteint : tu es seulement prévenu.',
+      catchUp: 'Rattraper un lancement manqué', catchUpHint: 'Si le Mac dormait ou Atrium était fermé à l’heure prévue, il part une fois au réveil. Éteint : tu es seulement prévenu.',
     },
     groups: { what: 'Ce qu’il fait', when: 'Quand', how: 'Modèle, rôle et plafonds', rules: 'Permissions', restrict: 'Plugins, MCP et skills coupés', options: 'Notifications et Remote Control' },
     newIntro: 'Il lancera une session tout seul, à heure fixe ou par webhook.',
@@ -129,7 +129,7 @@ export const automata = {
       prompt: 'Écris le message de départ.', cron: 'L’horaire n’est pas une expression cron à 5 champs.', role: 'Ce nom de rôle ne va pas.',
       model: 'Ce nom de modèle ne va pas.', effort: 'Cet effort n’est pas un de ceux de Claude Code : low, medium, high, xhigh ou max.', mode: 'Ce mode de permission n’est pas proposé.', rules: 'Une règle ne va pas : un outil, et entre parenthèses ce qu’il vise, comme Bash(git push *). 40 au plus.', unknown: 'Ce déclencheur n’existe plus.', tooMany: 'Trop de déclencheurs (50 au plus).',
       restrict: 'Une restriction ne va pas : les plugins en nom@marketplace ou *, des noms de serveurs, les CLAUDE.md en chemins absolus ou motifs, 50 de chaque au plus.',
-      ownServer: 'Ce serveur MCP est un de ceux qu’Open Space donne à ses sessions : ses runs en ont besoin.',
+      ownServer: 'Ce serveur MCP est un de ceux qu’Atrium donne à ses sessions : ses runs en ont besoin.',
       mayStart: 'Les déclencheurs qu’il peut lancer ne sont pas une liste d’identifiants de déclencheurs (50 au plus).',
       team: 'Ce pipeline n’existe plus.',
     },
@@ -199,7 +199,7 @@ export const automata = {
     replace: 'Remplacer',
     problems: {
       token: 'Telegram refuse ce token. Recopie-le depuis @BotFather (/mybots, puis API Token).',
-      elsewhere: 'Un autre programme utilise déjà ce bot. Arrête-le, ou crée un bot rien que pour Open Space.',
+      elsewhere: 'Un autre programme utilise déjà ce bot. Arrête-le, ou crée un bot rien que pour Atrium.',
       network: 'Telegram ne répond pas. Vérifie ta connexion, ça reprend tout seul.',
     },
     markRelayed: 'Marquer ce qu’il reformule', markRelayedHint: 'Ce que son agent transmet sans recopier tes mots arrive dans la session marqué « relayé ».',
@@ -212,8 +212,8 @@ export const automata = {
     errors: { token: 'Ce n’est pas un token de @BotFather : des chiffres, deux-points, puis une longue suite de lettres.', model: 'Ce nom de modèle ne va pas.', tooMany: 'Dix bots au plus.', unknown: 'Ce bot n’existe plus.' },
   },
   access: {
-    head: 'Un programme de cet ordinateur pilote Open Space par MCP.',
-    intro: 'Un autre programme de cet ordinateur (un bot Telegram, un script) peut piloter Open Space par son serveur MCP : lister et lancer les déclencheurs, créer une session, suivre les sessions et leur répondre (permissions comprises, pour les valider depuis Telegram), ajouter un agent à l’équipe, changer quelques réglages d’affichage. Jamais les clés, les dossiers autorisés, la sécurité ni la confiance des dossiers.',
+    head: 'Un programme de cet ordinateur pilote Atrium par MCP.',
+    intro: 'Un autre programme de cet ordinateur (un bot Telegram, un script) peut piloter Atrium par son serveur MCP : lister et lancer les déclencheurs, créer une session, suivre les sessions et leur répondre (permissions comprises, pour les valider depuis Telegram), ajouter un agent à l’équipe, changer quelques réglages d’affichage. Jamais les clés, les dossiers autorisés, la sécurité ni la confiance des dossiers.',
     off: 'L’accès externe est désactivé.',
     enable: 'Activer l’accès externe',
     regenerate: 'Régénérer la clé',
@@ -227,7 +227,7 @@ export const automata = {
 
   forges: {
     title: 'Forges',
-    intro: 'Quand une forge est activée, Open Space appelle son outil (gh, gt) pour lire et surveiller les pull requests de tes sessions. C’est, avec Telegram, le seul accès réseau d’Open Space.',
+    intro: 'Quand une forge est activée, Atrium appelle son outil (gh, gt) pour lire et surveiller les pull requests de tes sessions. C’est, avec Telegram, le seul accès réseau d’Atrium.',
     refresh: 'Revérifier',
     refreshHint: 'Relit les outils installés et les comptes connectés',
     names: { github: 'GitHub', gitea: 'Forgejo / Gitea' },
@@ -242,8 +242,8 @@ export const automata = {
   },
 
   runs: {
-    head: 'Les « claude -p » lancés hors d’Open Space, en lecture seule.',
-    intro: 'En lecture seule : les « claude -p » qu’un autre programme lance hors d’Open Space, lus dans le dossier réglé dans Réglages > Notes.',
+    head: 'Les « claude -p » lancés hors d’Atrium, en lecture seule.',
+    intro: 'En lecture seule : les « claude -p » qu’un autre programme lance hors d’Atrium, lus dans le dossier réglé dans Réglages > Notes.',
     off: 'Aucun dossier de runs externes n’est choisi : indique-le dans les Réglages pour voir ici les « claude -p » qu’un autre programme lance.',
     missing: (folder: string) => `Le dossier des runs externes (${folder}) est introuvable.`,
     running: 'Au travail',

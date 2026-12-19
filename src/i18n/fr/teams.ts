@@ -18,8 +18,8 @@ export const teams = {
     placeholder: '« Lulu maquette le paywall, Pico le code après mon choix »',
     send: 'Envoyer à Claude',
     prompt: (description: string, teamId: string | null) => (teamId
-      ? `Change le pipeline Open Space ${teamId} (outils list_pipelines puis update_pipeline d’open-space) selon ce que je décris. Garde ce qui n’est pas concerné. Prends les agents de ma bibliothèque (list_agents, champ agent = leur id) quand l’un colle, et les skills qui existent vraiment ici.\n\n${description}`
-      : `Crée un pipeline Open Space avec l’outil create_pipeline d’open-space, d’après ce que je décris. Un chef qui découpe et me répond, puis des agents avec chacun une part courte: prends ceux de ma bibliothèque (list_agents, champ agent = leur id) quand l’un colle, sinon crée-les avec create_agent (nom, métier, façon de travailler, skills). Pour chacun, une skill qui existe vraiment ici quand l’une colle, et quand il démarre: au lancement, après d’autres agents, ou après mon go. Ne le lance pas.\n\n${description}`),
+      ? `Change le pipeline Atrium ${teamId} (outils list_pipelines puis update_pipeline d’open-space) selon ce que je décris. Garde ce qui n’est pas concerné. Prends les agents de ma bibliothèque (list_agents, champ agent = leur id) quand l’un colle, et les skills qui existent vraiment ici.\n\n${description}`
+      : `Crée un pipeline Atrium avec l’outil create_pipeline d’open-space, d’après ce que je décris. Un chef qui découpe et me répond, puis des agents avec chacun une part courte: prends ceux de ma bibliothèque (list_agents, champ agent = leur id) quand l’un colle, sinon crée-les avec create_agent (nom, métier, façon de travailler, skills). Pour chacun, une skill qui existe vraiment ici quand l’une colle, et quand il démarre: au lancement, après d’autres agents, ou après mon go. Ne le lance pas.\n\n${description}`),
   },
   settings: 'Réglages du pipeline',
   agentsCount: (count: number) => `${count} agent${count > 1 ? 's' : ''}`,
@@ -133,9 +133,9 @@ export const teams = {
     editFlow: 'Modifier le déroulé',
     keysTitle: 'Des clés pour tous ses agents, aussi ceux qui démarrent après',
     restTitle: 'En salle de repos: ses agents s’arrêtent, le groupe peut être rouvert',
-    switchOffTitle: 'Éteindre: le groupe et ses agents disparaissent d’Open Space',
+    switchOffTitle: 'Éteindre: le groupe et ses agents disparaissent d’Atrium',
     switchOffQuestion: (name: string) => `Éteindre ${name} ?`,
-    switchOffText: 'Ses agents s’arrêtent et leurs conversations quittent Open Space. Le groupe ne pourra plus être rouvert.',
+    switchOffText: 'Ses agents s’arrêtent et leurs conversations quittent Atrium. Le groupe ne pourra plus être rouvert.',
     send: 'Envoyer',
     mention: 'À qui',
   },
@@ -249,7 +249,7 @@ export const teams = {
     minutes: 'Minutes',
     waitNotes: {
       you: (name: string) => `${name} attend que tu dises « C’est bon ». Pour une correction, écris-la dans la conversation.`,
-      pullRequest: (name: string) => `${name} démarre tout seul dès que la PR en est là. Open Space la suit, rien à faire.`,
+      pullRequest: (name: string) => `${name} démarre tout seul dès que la PR en est là. Atrium la suit, rien à faire.`,
       delay: (name: string) => `${name} démarre tout seul une fois ce temps passé.`,
       lead: (name: string) => `${name} démarre quand le chef le lance.`,
     },

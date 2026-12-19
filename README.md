@@ -1,4 +1,4 @@
-# Open Space
+# Atrium
 
 **English** · [Français](README.fr.md)
 
@@ -17,7 +17,7 @@ Each session is a character at a desk. They type while they work, raise a hand w
 
 It also runs sessions on its own: on a schedule or a webhook, they work in a server room as little robots. A **pipeline** chains several agents on one task, each starting when the previous one is done or when you give the go. And any session can build you a **mod**, a small window with the numbers you care about, to keep open or pin on a dashboard.
 
-Open Space runs the `claude` installed on your machine, so your skills, plugins, `CLAUDE.md` and settings apply just as they do in your terminal.
+Atrium runs the `claude` installed on your machine, so your skills, plugins, `CLAUDE.md` and settings apply just as they do in your terminal.
 
 ## Your desk
 
@@ -29,11 +29,11 @@ Open Space runs the `claude` installed on your machine, so your skills, plugins,
 - **Focus mode** (Cmd+. on Mac, Ctrl+. on Windows) swaps the room for the list of your sessions, grouped by what they need. The list folds down to faces when you want more room.
 - **Sort your sessions your way**: by state, by project or in your own sections, with a tag on each one (set by you, by the session itself, or automatically from its first message).
 - **Search everything** with Cmd+K on Mac or Ctrl+K on Windows: sessions, messages, commands and settings.
-- **A terminal in the session's window**: with **Settings > General > Terminal** on "In Open Space", Ctrl+Alt+T (Cmd+Alt+T on Mac) opens shell tabs at the bottom, in the session's folder. A Run button on Claude's shell code blocks pastes the command there. See [Sessions](docs/guide/sessions.md).
+- **A terminal in the session's window**: with **Settings > General > Terminal** on "In Atrium", Ctrl+Alt+T (Cmd+Alt+T on Mac) opens shell tabs at the bottom, in the session's folder. A Run button on Claude's shell code blocks pastes the command there. See [Sessions](docs/guide/sessions.md).
 - **Get notified** by a sound and a native macOS or Windows app notification when a session is done or waiting, even with the window closed.
-- **Continue on your phone**: Open Space on your phone through Tailscale (Settings > Devices, a QR code to link it), or Remote Control for one session in claude.ai/code and the Claude app.
+- **Continue on your phone**: Atrium on your phone through Tailscale (Settings > Devices, a QR code to link it), or Remote Control for one session in claude.ai/code and the Claude app.
 - **Several accounts**: add your other Claude subscriptions, or a pay-as-you-go API key (Anthropic, DeepSeek, OpenRouter, Amazon Bedrock) with a monthly budget. Switch in two clicks at the top, per session, or automatically when an account hits its limit.
-- **Pop a window out**: a conversation, a mod or a browser leaves Open Space for a window of its own, kept above your other apps (even full screen) or not, and comes back in one click.
+- **Pop a window out**: a conversation, a mod or a browser leaves Atrium for a window of its own, kept above your other apps (even full screen) or not, and comes back in one click.
 
 ### Arrange it your way
 
@@ -68,7 +68,7 @@ Alt (Option on Mac) + drag moves the room; Alt + scroll or pinch zooms it. Sizes
 
 Several sessions in one project no longer step on each other. When another session already works in the folder, the launcher offers **Isolate on a branch**, already checked: the new session starts on a branch of its own (`os/lina-apple-pay`), in a folder of its own (a git worktree in `.claude/worktrees/`), with the project's `.env` files and `node_modules` copied in (instantly on a Mac).
 
-- **You never touch git.** When it is done, a "Ready to merge into main" card shows at the end of the thread. **Merge** asks the session to squash its work into one commit and catch up; Open Space checks, moves `main` on and removes the folder. The session goes on in the project, on `main`. **Open a PR** pushes the branch and opens the pull request with `gh`.
+- **You never touch git.** When it is done, a "Ready to merge into main" card shows at the end of the thread. **Merge** asks the session to squash its work into one commit and catch up; Atrium checks, moves `main` on and removes the folder. The session goes on in the project, on `main`. **Open a PR** pushes the branch and opens the pull request with `gh`.
 - **Nothing is lost without you knowing.** Switching off a session whose branch has work asks what to do with it: merge then switch off, keep the branch (its work is committed, and it comes back if you resume the conversation), or throw it all away.
 - **Tidying up**: the branch pill, Cmd+K on Mac or Ctrl+K on Windows, then "Branches", or a reminder in the launcher open the project's branches, with who, how old, merged or not. The merged ones are checked, the rest waits for your word.
 - The **Isolate sessions** setting (Settings > Sessions): when the folder is taken, always, or never. The session's settings panel (Folder: Shared / Isolated) forces it for one session.
@@ -79,7 +79,7 @@ Several sessions in one project no longer step on each other. When another sessi
 
 A **trigger** starts a session, or a pipeline, on its own: at a fixed time (a 5-field cron, in your local time) or when another program calls its webhook (a Jira ticket assigned to you, a button in a mod). It has a name, a project folder, a first message, and if you like an agent of your crew or a Claude Code role (`.claude/agents/<role>.md`), a model, a permission mode and Remote Control.
 
-- **Real sessions.** A run is a normal Open Space session, so you answer, approve and resume it like the others. While it works, it stands as a robot in the server room; the portal in the office takes you there.
+- **Real sessions.** A run is a normal Atrium session, so you answer, approve and resume it like the others. While it works, it stands as a robot in the server room; the portal in the office takes you there.
 - **Within limits you set**: the permission rules it gets without asking (read the code, edit files, npm scripts, commit, push, open a PR…), a ceiling in dollars and in minutes, and the keys it may use through `os-secret` without seeing them.
 - **Test before it's live**: "Run now", and for a webhook "Simulate a call", which runs it in plan mode with a sample body.
 - **From Telegram**: add your bot, and the sessions you follow send you their permissions and questions with buttons, their files and when they're done. Reply to a message to write to its session, or `/run <trigger>` and `/new <folder> <task>` to start one.
@@ -143,17 +143,17 @@ You need **Claude Code installed and signed in** ([the Claude Code docs](https:/
 
 ### On a Mac
 
-Download the `.dmg` from the [latest release](https://github.com/Fantomiald/open-space/releases/latest): `arm64` for Apple Silicon, `x64` for Intel. Drag Open Space into Applications and open it. It is signed and notarized, and it updates itself.
+Download the `.dmg` from the [latest release](https://github.com/Fantomiald/open-space/releases/latest): `arm64` for Apple Silicon, `x64` for Intel. Drag Atrium into Applications and open it. It is signed and notarized, and it updates itself.
 
 Closing the window keeps your sessions running: the Dock icon brings it back and notifications still come. Quitting stops them, and they resume at the next launch.
 
 ### On Windows
 
-Download `Open Space-Setup-<version>-x64.exe` from the [latest release](https://github.com/Fantomiald/open-space/releases/latest) and run it. It updates itself. Claude Code must be installed and signed in; Node.js is not needed.
+Download `Atrium-Setup-<version>-x64.exe` from the [latest release](https://github.com/Fantomiald/open-space/releases/latest) and run it. It updates itself. Claude Code must be installed and signed in; Node.js is not needed.
 
 The installer isn't signed yet: if SmartScreen warns, click **More info** then **Run anyway**.
 
-Closing the window keeps your sessions running: the notification-area icon brings it back. To stop the app, right-click that icon and choose **Quit Open Space**. Sessions resume at the next launch.
+Closing the window keeps your sessions running: the notification-area icon brings it back. To stop the app, right-click that icon and choose **Quit Atrium**. Sessions resume at the next launch.
 
 ### Run from source
 
@@ -182,7 +182,7 @@ The first launch asks your first name and character, the folders sessions may wo
 
 - The [user guide](docs/guide/README.md) covers sessions, automations, Telegram, secrets, the MCP server, mods and the environment variables in detail.
 - The desktop app supports macOS and Windows. The browser driven by agents needs a Chromium browser (Chrome, Edge, Arc).
-- Open Space relies on `claude -p` in stream-json mode, some of whose options are undocumented. A newer Claude Code may break a feature: please [open an issue](https://github.com/Fantomiald/open-space/issues) if it does.
+- Atrium relies on `claude -p` in stream-json mode, some of whose options are undocumented. A newer Claude Code may break a feature: please [open an issue](https://github.com/Fantomiald/open-space/issues) if it does.
 - The changelog, the code's comments and the internal docs ([ARCHITECTURE.md](docs/ARCHITECTURE.md), [CLAUDE.md](CLAUDE.md)) are partly in French.
 
 <details>
@@ -237,6 +237,6 @@ How it works inside (server, protocol, office, and what was checked against a re
 - Started from [bureau-des-agents](https://github.com/devlikemasta/bureau-des-agents) (MIT). The server, protocol and interface were rewritten; the original copyright stays in [LICENSE](LICENSE).
 - Fonts [Pixelify Sans](https://fonts.google.com/specimen/Pixelify+Sans), [Fredoka](https://fonts.google.com/specimen/Fredoka) and [Plus Jakarta Sans](https://fonts.google.com/specimen/Plus+Jakarta+Sans) (OFL), icons [Lucide](https://lucide.dev) (ISC).
 - The anime outfits are a fan's nod to *Naruto* and *One Piece*, with no connection to their authors or publishers. Rocky comes from Andy Weir's novel *Project Hail Mary*, same spirit.
-- Clawd is Claude Code's mascot, drawn here as a fan's nod. Open Space isn't an Anthropic product. Claude and Claude Code are trademarks of Anthropic.
+- Clawd is Claude Code's mascot, drawn here as a fan's nod. Atrium isn't an Anthropic product. Claude and Claude Code are trademarks of Anthropic.
 
 MIT licence, by [Fantomiald](https://github.com/Fantomiald).

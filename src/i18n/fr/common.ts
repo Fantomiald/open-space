@@ -105,7 +105,7 @@ export const common = {
   header: {
     disconnected: 'Pas relié au serveur',
     rooms: 'Pièce',
-    office: 'Open Space',
+    office: 'Atrium',
     lounge: 'Salle de repos',
     automata: 'Salle des automates',
     dashboards: 'Dashboards',
@@ -130,7 +130,7 @@ export const common = {
     settings: 'Réglages',
     settingsTitle: (keys: string) => `Réglages (${keys})`,
     settingsUpdate: 'Réglages : une nouvelle version de Claude Code est installée',
-    settingsAppUpdate: 'Réglages : une nouvelle version d’Open Space est prête',
+    settingsAppUpdate: 'Réglages : une nouvelle version d’Atrium est prête',
     /** the phone's access is on but does not work (Header PhoneAccessAlert): why, from Settings > Devices' reasons */
     phoneDown: (why: string) => `Accès téléphone coupé : ${why}`,
   },
@@ -138,7 +138,7 @@ export const common = {
     connecting: 'Connexion au serveur…',
     stopped: 'Serveur arrêté : lance « npm start » dans le dossier office. Cette page se reconnecte toute seule.',
     unpaired: 'Ce navigateur n’est pas encore autorisé : ouvre le lien « Autoriser un navigateur » affiché dans le terminal (npm start l’ouvre tout seul quand aucun onglet n’est connecté).',
-    unreachablePhone: 'Ordinateur injoignable : vérifie qu’il est allumé, qu’Open Space tourne et que Tailscale est connecté des deux côtés.',
+    unreachablePhone: 'Ordinateur injoignable : vérifie qu’il est allumé, qu’Atrium tourne et que Tailscale est connecté des deux côtés.',
     unpairedPhone: 'Ce téléphone n’est pas encore lié : sur ton ordinateur, ouvre Réglages > Appareils et scanne le code avec lui.',
     claudeMissing: 'Claude Code est introuvable sur cet ordinateur : impossible de lancer des sessions.',
     notConnected: 'Pas connecté au serveur : réessaie dans un instant.',
@@ -217,7 +217,7 @@ export const common = {
   out: {
     popOut: 'Sortir dans une fenêtre',
     popOutTitle: 'Sortir dans une fenêtre à part, qui reste au-dessus de tes autres apps',
-    putBack: 'Remettre dans Open Space',
+    putBack: 'Remettre dans Atrium',
     pin: 'Garder au-dessus des autres apps',
     unpin: 'Ne plus garder au-dessus des autres apps',
     close: 'Fermer la fenêtre',

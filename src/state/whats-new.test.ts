@@ -27,7 +27,7 @@ describe('the "What\'s new" window', () => {
     const [major, minor] = version.split('.').map(Number);
     const [newsMajor, newsMinor] = RELEASES[0].split('.').map(Number);
     assert.ok(major < newsMajor || (major === newsMajor && minor <= newsMinor),
-      `Open Space ${version} has no news: write its release in src/state/whats-new.ts, i18n showcase.whatsNew and WhatsNewDialog.tsx`);
+      `Atrium ${version} has no news: write its release in src/state/whats-new.ts, i18n showcase.whatsNew and WhatsNewDialog.tsx`);
   });
 
   it('compares the numbers, not the text', () => {

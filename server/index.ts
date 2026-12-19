@@ -440,7 +440,7 @@ const sessions = new SessionManager({
 await sessions.init();
 const WORKER_DETAILS_EVERY_MS = 60_000;
 const workerEnv = withoutClaudeOnly(buildClaudeEnvironment(process.env, config.passthrough));
-const workerClient = { name: 'Open Space', version: VERSION };
+const workerClient = { name: 'Atrium', version: VERSION };
 const [codexCli, agyCli, nodeRuntime] = await Promise.all([findCli('codex', workerEnv), findCli('agy', workerEnv), process.versions.electron ? findCli('node', workerEnv) : Promise.resolve(process.execPath)]);
 const codexScript = codexAcpScript(ROOT);
 const workerLaunches: Partial<Record<WorkerCli, AgentLaunch>> = {
@@ -1746,7 +1746,7 @@ function applyPhoneAccess(): Promise<void> {
       // only what is still ours: another program may hold 443 now
       if (stopper) {
         await stopServing(stopper, previous, config.port, config.modsPort)
-          .then((left) => { if (left.length) log(`tailscale serve: https ports ${left.join(', ')} are not Open Space's, left as they are`); })
+          .then((left) => { if (left.length) log(`tailscale serve: https ports ${left.join(', ')} are not Atrium's, left as they are`); })
           .catch((error: unknown) => log('cannot stop tailscale serve', error));
       }
     }
@@ -1763,7 +1763,7 @@ function applyPhoneAccess(): Promise<void> {
         const again = serveAgain(serveAgainTimes, Date.now());
         serveAgainTimes = again.times;
         if (again.serve) {
-          log(`tailscale serve no longer hands https://${wanted} to Open Space: served again`);
+          log(`tailscale serve no longer hands https://${wanted} to Atrium: served again`);
           forgetPhone(policy, wanted);
           phoneName = null;
         } else {
@@ -1809,7 +1809,7 @@ server.listen(config.port, HOST, () => {
   const address = `http://${HOST}:${DEV ? DEV_PORT : config.port}`;
   const pairLink = `${address}/pair?secret=${secret}`;
   console.log('');
-  console.log('  Open Space');
+  console.log('  Atrium');
   console.log(`  ->  ${address}${DEV ? st.console.devBridge : st.console.bookmark}`);
   console.log(st.console.pair(pairLink));
   console.log(st.console.folders(config.roots.join(path.delimiter)));

@@ -253,7 +253,7 @@ describe('the keys of triggers and mods', () => {
     assert.deepEqual(shelf.entries('t1').sort((a, b) => a.name.localeCompare(b.name)), [{ name: 'NEW', value: 'new-1' }, { name: 'TOKEN', value: 'in-the-vault' }]);
   });
 
-  it('leave their names beside the data, for Open Space started without its app', async () => {
+  it('leave their names beside the data, for Atrium started without its app', async () => {
     const vault = await Vault.open(vaultFile(), cipher, 'keychain');
     new VaultShelf(vault, 'trigger').set('t1', [{ name: 'TOKEN', value: 'tok-1' }]);
     new VaultShelf(vault, 'mod').set('my-mod', [{ name: 'API', value: 'api-1' }]);

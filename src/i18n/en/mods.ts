@@ -60,7 +60,7 @@ export const mods: Dictionary['mods'] = {
     buttonReloadHint: 'Reloads what the mod already shows.',
     buttonRunHint: 'Starts the automaton, turns while it works, then reloads the page. Refreshing by itself only reloads.',
     env: 'Environment variables',
-    envHint: 'Keys or settings the mod’s page reads with OpenSpace.env(). Kept by Open Space outside the mod’s folder: its agent never sees their values.',
+    envHint: 'Keys or settings the mod’s page reads with OpenSpace.env(). Kept by Atrium outside the mod’s folder: its agent never sees their values.',
     addVariable: 'Add a variable',
     envInvalid: 'A variable name is not valid or appears twice: letters, digits and _ only.',
     editWithAgent: 'Edit with an agent',

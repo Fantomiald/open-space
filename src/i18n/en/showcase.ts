@@ -81,7 +81,7 @@ export const showcase: Dictionary['showcase'] = {
   },
   whatsNew: {
     title: 'What’s new',
-    kicker: (version: string) => `Open Space ${version}`,
+    kicker: (version: string) => `Atrium ${version}`,
     intro: 'What changed since your last visit.',
     version: (version: string) => `Version ${version}`,
     allNotes: 'All release notes',
@@ -90,7 +90,7 @@ export const showcase: Dictionary['showcase'] = {
     tour: 'Take the tour again',
     releases: {
       '1.54': {
-        title: 'Open Space, redesigned',
+        title: 'Atrium, redesigned',
         items: {
           cards: { title: 'Floating cards', text: 'Each part of the screen is a dark card on an almost black floor, and buttons, menus, fields and badges have the same shape everywhere, mods included.' },
           dictation: { title: 'Dictate a message', text: 'The field’s microphone: click to dictate, click again to transcribe, or hold it to talk. The text is added to the field, it is never sent on its own.' },

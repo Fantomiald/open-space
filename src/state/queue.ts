@@ -65,6 +65,6 @@ export function newlyWaiting(before: Readonly<Record<string, SessionInfo>>, afte
   });
 }
 
-export function tabTitle(count: number, base = 'Open Space'): string {
+export function tabTitle(count: number, base = 'Atrium'): string {
   return count > 0 ? `(${count}) ${base}` : base;
 }

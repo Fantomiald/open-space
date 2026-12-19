@@ -78,7 +78,7 @@ function offlinePage(): Response {
   const { background, text, muted, accent, accentText } = PWA_COLORS;
   const html = `<!doctype html><html lang="${language}"><head><meta charset="utf-8">`
     + '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'
-    + `<meta name="theme-color" content="${background}"><title>${words.title} · Open Space</title>`
+    + `<meta name="theme-color" content="${background}"><title>${words.title} · Atrium</title>`
     + `<style>:root{color-scheme:dark}body{margin:0;min-height:100vh;display:grid;place-items:center;background:${background};color:${text};font:16px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif}`
     + `main{box-sizing:border-box;max-width:28rem;padding:2.5rem 1rem;display:grid;gap:1rem}h1{margin:0;font-size:1.5rem}p{margin:0;color:${muted}}`
     + `a{justify-self:start;padding:.625rem 1.25rem;border-radius:12px;background:${accent};color:${accentText};font-weight:600;text-decoration:none}</style></head>`
@@ -101,7 +101,7 @@ self.addEventListener('push', (event) => {
   let payload: PushPayload | null = null;
   try { payload = parsePushPayload(event.data?.json()); } catch { /* not ours: shown plainly below */ }
   // a push must show something (userVisibleOnly): an unreadable one says only where it comes from
-  if (!payload) { event.waitUntil(self.registration.showNotification('Open Space', { icon: ICON, badge: ICON })); return; }
+  if (!payload) { event.waitUntil(self.registration.showNotification('Atrium', { icon: ICON, badge: ICON })); return; }
   const { title, body, sessionId, requestId, kind, labels } = payload;
   const data: NotificationData = { sessionId, ...(requestId ? { requestId } : {}), kind, labels };
   const options: ShownOptions = {

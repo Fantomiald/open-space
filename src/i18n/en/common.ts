@@ -107,7 +107,7 @@ export const common: Dictionary['common'] = {
   header: {
     disconnected: 'Not connected to the server',
     rooms: 'Room',
-    office: 'Open Space',
+    office: 'Atrium',
     lounge: 'Break room',
     automata: "Automatons' room",
     dashboards: 'Dashboards',
@@ -132,13 +132,13 @@ export const common: Dictionary['common'] = {
     settings: 'Settings',
     settingsTitle: (keys: string) => `Settings (${keys})`,
     settingsUpdate: 'Settings: a new version of Claude Code is installed',
-    settingsAppUpdate: 'Settings: a new version of Open Space is ready',
+    settingsAppUpdate: 'Settings: a new version of Atrium is ready',
     phoneDown: (why: string) => `Phone access down: ${why}`,
   },
   notices: {
     connecting: 'Connecting to the server…',
     stopped: 'Server stopped: run “npm start” in the office folder. This page reconnects by itself.',
-    unreachablePhone: 'Computer out of reach: check that it’s on, that Open Space is running and that Tailscale is connected on both sides.',
+    unreachablePhone: 'Computer out of reach: check that it’s on, that Atrium is running and that Tailscale is connected on both sides.',
     unpairedPhone: 'This phone isn’t linked yet: on your computer, open Settings > Devices and scan the code with it.',
     unpaired: 'This browser isn’t authorized yet: open the browser authorization link shown in the terminal (npm start opens it by itself when no tab is connected).',
     claudeMissing: 'Claude Code can’t be found on this computer: sessions can’t be started.',
@@ -216,7 +216,7 @@ export const common: Dictionary['common'] = {
   out: {
     popOut: 'Pop out',
     popOutTitle: 'Pop out into a window of its own, kept over your other apps',
-    putBack: 'Put back in Open Space',
+    putBack: 'Put back in Atrium',
     pin: 'Keep over other apps',
     unpin: 'Stop keeping over other apps',
     close: 'Close window',
