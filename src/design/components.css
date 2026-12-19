@@ -6,6 +6,9 @@
 *, *::before, *::after { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
 @media not ((hover: none) and (pointer: coarse)) { html, body { overflow: hidden; } }
+/* a touch screen keeps the page scrollable for the keyboard (src/lib/viewport.ts), but a swipe that reaches the end of
+   a list stops there: carried on to the page, iOS bounced it, resized Safari's bars and fought viewport.ts */
+@media (hover: none) and (pointer: coarse) { html, body { overscroll-behavior: none; } }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   background: var(--color-bg);
@@ -278,7 +281,7 @@ select, input:not([type='checkbox']):not([type='radio']):not([type='range']), te
   background: var(--color-surface-sunken); color: var(--color-text); min-width: 0;
   transition: border-color var(--duration) var(--easing), box-shadow var(--duration) var(--easing);
 }
-:is(input, textarea)::placeholder { color: var(--color-text-faint); opacity: 1; }
+:is(input, textarea)::placeholder { color: var(--color-text-muted); opacity: 1; }
 :is(select, input:not([type='checkbox']):not([type='radio']):not([type='range']), textarea):hover:not(:disabled):not(:focus) { border-color: color-mix(in srgb, var(--color-border-strong) 55%, var(--color-text-muted)); }
 :where(select, input:not([type='checkbox']):not([type='radio']):not([type='range']), textarea):focus-visible { outline: 3px solid var(--color-accent-soft); outline-offset: 0; }
 :is(select, input:not([type='checkbox']):not([type='radio']):not([type='range']), textarea):focus-visible { border-color: var(--color-accent); }
@@ -1039,6 +1042,7 @@ button.cp-tag:hover { border-color: var(--color-accent); }
 .cp-detail__menu button:hover, .cp-detail__menu button:focus-visible { background: var(--color-surface); }
 .cp-detail__menu button[data-variant='danger'] { color: var(--tone-error); }
 .cp-detail__menu .cp-kbd { margin-left: auto; }
+.cp-detail__menu-check { display: flex; margin-left: auto; padding-left: var(--space-3); color: var(--color-accent); }
 /* a menu item that opens its own menu beside it (Submenu.tsx), on the side where it fits */
 .cp-submenu { display: grid; }
 .cp-submenu > button > .cp-icon:last-child { margin-left: auto; color: var(--color-text-muted); }
@@ -1451,6 +1455,7 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-onboarding__other input { flex: 1; min-width: 0; }
 .cp-onboarding__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--space-3); }
 .cp-onboarding__field { display: grid; gap: var(--space-1); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.cp-onboarding__field select { min-height: 2.5rem; }
 .cp-onboarding__field :is(select, textarea) { padding: var(--space-2); border-radius: var(--radius-sm); border: var(--border-width) solid var(--color-border-strong); background: var(--color-surface); color: var(--color-text); font: inherit; font-weight: normal; }
 .cp-pet { display: grid; gap: var(--space-4); }
 .cp-pet__tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr)); gap: var(--space-2); }
@@ -1467,7 +1472,16 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-pet__name { font-size: var(--text-xs); line-height: 1.25; text-align: center; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .cp-pet__colours { display: grid; gap: var(--space-2); justify-items: start; }
 .cp-settings__heading { margin: var(--space-2) 0 0; font-size: var(--text-md); }
-.cp-onboarding__actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
+.cp-onboarding__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
+.cp-onboarding__why { flex: 1 1 100%; margin: 0; color: var(--color-text-muted); font-size: var(--text-sm); text-align: end; }
+/* a long step on a small screen: the card starts at the top, its buttons stay in reach at the bottom */
+@media (max-width: 40rem) {
+  .cp-onboarding__actions {
+    position: sticky; bottom: calc(-1 * var(--space-6)); z-index: 1; margin: 0 calc(-1 * var(--space-5)) calc(-1 * var(--space-5)); padding: var(--space-3) var(--space-5) calc(var(--space-3) + env(safe-area-inset-bottom, 0px)); border-radius: 0 0 var(--radius-xl) var(--radius-xl);
+    background: var(--color-surface); border-top: var(--border-width) solid var(--color-border);
+  }
+  .cp-onboarding { place-items: start center; }
+}
 .cp-crew__wardrobe { display: grid; gap: var(--space-4); min-width: 0; }
 /* the parts in one row, scrolled sideways when the window is narrow */
 /* the parts stay in reach while the pieces scroll under them, on the panel's own background */
@@ -3696,6 +3710,15 @@ a.cp-button { text-decoration: none; }
 /* no room on a phone, so no theme sky (a dungeon's lava): Open Space's own night blue, also under Safari's bars */
 /* no blurred room behind the panes either: a plain tint over the night */
 /* the state beside the name, on the controls' line */
+/* a finger needs 44px: the small buttons keep their look and get a wider hit area around them */
+@media (hover: none) and (pointer: coarse) {
+  :where(.cp-icon-button, .cp-list__add, .cp-tag__remove, .cp-tag__text) { position: relative; }
+  .cp-app :is(.cp-icon-button, .cp-list__add, .cp-tag__remove, .cp-tag__text):not([data-alert='true'], [data-news])::after { content: ''; position: absolute; inset: -8px; }
+  .cp-app :is([role='menuitem'], [role='menuitemradio'], [role='menuitemcheckbox']) { min-height: 2.75rem; }
+  .cp-app .cp-list__title > button:not(.cp-list__add) { min-height: 2.75rem; }
+  /* no hover to bring a section's menu up: always shown */
+  .cp-app .cp-list__title > .cp-list__add { opacity: 1; min-width: 2.75rem; height: 2.75rem; justify-content: center; }
+}
 
 /* the Claude accounts: the header's switch of the account new sessions start on (Accounts.tsx), and Settings > Accounts */
 .cp-account { position: relative; }

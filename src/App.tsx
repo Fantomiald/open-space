@@ -43,6 +43,7 @@ import { selectAttentionCount, useSessions } from './state/sessions.ts';
 import { keyForShell, openTerminal } from './state/terminals.ts';
 import { tabTitle } from './state/queue.ts';
 import { usePhone } from './lib/phone.ts';
+import { usePhoneBack } from './command/usePhoneBack.ts';
 import { actionOf, comboOf, resolveShortcuts, type ShortcutAction } from '../shared/shortcuts.ts';
 
 /** What tells that the user is at this computer's page, reported every 30 s at most (presence `input`). */
@@ -58,6 +59,7 @@ export function App() {
   const view = useSessions((s) => s.view);
   const mode = useSessions((s) => s.mode);
   const phone = usePhone();
+  usePhoneBack(phone);
   useEffect(() => { document.documentElement.dataset.mode = mode; }, [mode]);
   // on a phone, the sessions' list in place of the rooms: the pixel office has no room there
   // nor the dashboards on a linked phone without a mod (Header.tsx hides their button)

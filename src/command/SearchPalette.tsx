@@ -8,6 +8,7 @@ import { nativeView, ownCommand, typedName, withOwnCommands } from '../state/com
 import { attentionKind } from '../state/queue.ts';
 import { FILTERS, filterCounts, isCommandQuery, searchResults, type Action, type Filter, type Group, type Result } from '../state/search.ts';
 import { commandsIn, useSessions } from '../state/sessions.ts';
+import { usePhone } from '../lib/phone.ts';
 import { can, canSet, isLimited } from '../state/scope.ts';
 import type { DeviceScope } from '../../shared/devices.ts';
 import { MODIFIER } from '../lib/platform.ts';
@@ -33,6 +34,9 @@ const TYPING_PAUSE_MS = 140;
 /** Everything the palette can do on its own, in the order shown when nothing is typed. */
 const ACTION_IDS = ['newSession', 'mods', 'usage', 'rewind', 'settings', 'crew', 'board', 'focus', 'tidyWindows', 'office', 'lounge', 'automata', 'newAutomaton', 'shortcuts', 'terminal', 'branches', 'sound', 'notifications'] as const;
 type ActionId = (typeof ACTION_IDS)[number];
+
+/** The actions a phone has no use for: windows, rooms, a keyboard, a terminal of the computer. */
+const DESKTOP_ONLY: ReadonlySet<ActionId> = new Set(['focus', 'tidyWindows', 'office', 'lounge', 'shortcuts', 'terminal']);
 
 /** What an action sends, for those a linked phone may lack (src/state/scope.ts): the others only open a view of this page. */
 const ACTION_NEEDS: Partial<Record<ActionId, (scope: DeviceScope | null) => boolean>> = {
@@ -73,6 +77,7 @@ function PaletteContent() {
   const searchResultsState = useSessions((s) => s.searchResults);
   const initial = useSessions((s) => s.paletteQuery);
   const scope = useSessions((s) => s.scope);
+  const phone = usePhone();
   const [query, setQuery] = useState(initial);
   const [filter, setFilter] = useState<Filter>('all');
   const [target, setTarget] = useState<'selected' | 'new'>(selected ? 'selected' : 'new');
@@ -101,13 +106,13 @@ function PaletteContent() {
   const searching = threadQuery !== '' && searchResultsState?.query !== threadQuery;
 
   // a linked phone without a mod has no mods to open (Header.tsx hides their button)
-  const actions = useMemo<Action[]>(() => ACTION_IDS.filter((id) => (ACTION_NEEDS[id]?.(scope) ?? true) && (id !== 'mods' || !isLimited(scope) || mods.length > 0)).map((id): Action => {
+  const actions = useMemo<Action[]>(() => ACTION_IDS.filter((id) => (ACTION_NEEDS[id]?.(scope) ?? true) && !(phone && DESKTOP_ONLY.has(id)) && (id !== 'mods' || !isLimited(scope) || mods.length > 0)).map((id): Action => {
     const label = id === 'sound' ? (sound ? words.actions.soundOff : words.actions.soundOn)
       : id === 'notifications' ? (notifications ? words.actions.notificationsOff : words.actions.notificationsOn) : words.actions[id];
     const more = id === 'sound' ? words.actionWords.soundOn : id === 'notifications' ? words.actionWords.notificationsOn : words.actionWords[id];
     return { id, label, words: more };
     // each mod opens or comes to the front by its name
-  }).concat(mods.map((mod) => ({ id: `${MOD_ACTION}${mod.id}`, label: mod.name, words: `mod ${mod.description}` }))), [sound, notifications, words, mods, scope]);
+  }).concat(mods.map((mod) => ({ id: `${MOD_ACTION}${mod.id}`, label: mod.name, words: `mod ${mod.description}` }))), [sound, notifications, words, mods, scope, phone]);
   const settings = useMemo(() => settingEntries(scope), [scope]);
   const teams = useSessions((s) => s.teams.teams);
   const pipelines = useMemo(() => (can(scope, 'launchTeam') ? teams.map((team) => ({ id: team.id, name: team.name, agents: team.members.length })) : []), [teams, scope]);

@@ -34,6 +34,8 @@ export const settings: Dictionary['settings'] = {
     start: 'Let’s go',
     finish: 'Open my office',
     next: 'Continue',
+    needName: 'Add your first name to continue',
+    needFolder: 'Pick at least one folder to continue',
   },
   dialog: {
     title: 'Settings',

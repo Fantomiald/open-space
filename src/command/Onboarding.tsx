@@ -144,6 +144,7 @@ export function Onboarding() {
         {touring && <Tour index={slide} onIndex={setSlide} look={look} slides={ONBOARDING_SLIDES} />}
 
         <div className="cp-onboarding__actions">
+          {!canGoOn && <p className="cp-onboarding__why" role="status">{step === 1 ? t.settings.onboarding.needName : t.settings.onboarding.needFolder}</p>}
           {touring && !lastSlide && <button type="button" className="cp-button cp-onboarding__skip" data-variant="quiet" onClick={finish}>{t.showcase.tour.skip}</button>}
           {step > 0 && <button type="button" className="cp-button" onClick={back}>{t.settings.onboarding.back}</button>}
           <button type="button" className="cp-button" data-variant="primary" disabled={!canGoOn} onClick={next}>
