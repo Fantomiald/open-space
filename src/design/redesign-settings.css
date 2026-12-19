@@ -288,3 +288,11 @@
   .cp-app[data-mode='focus'][data-view] .cp-settings .cp-settings__page > .cp-settings__head.cp-settings__head { display: none; }
   .cp-app[data-mode='focus'][data-view] .cp-settings .cp-settings__toc { display: none; }
 }
+
+.cp-connections__remove.cp-icon-button { flex: none; color: var(--tone-error); }
+.cp-connections__remove.cp-icon-button:hover { background: color-mix(in srgb, var(--tone-error) 12%, transparent); color: var(--tone-error); }
+@media (min-width: 40.0625rem) {
+  .cp-app[data-mode='focus'][data-view] .cp-settings .cp-connections__bot-head { padding: 1rem 0 0.5rem; }
+  .cp-app[data-mode='focus'][data-view] .cp-settings .cp-connections__step[data-state='linked'] { grid-template-columns: minmax(0, 1fr) auto; align-items: center; margin: 0 0 0.75rem; padding: 0 0 0 2rem; border: 0; background: none; }
+  .cp-app[data-mode='focus'][data-view] .cp-settings .cp-connections__step[data-state='linked'] .cp-connections__actions { justify-self: end; }
+}
