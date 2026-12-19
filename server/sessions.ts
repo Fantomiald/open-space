@@ -23,6 +23,7 @@ import type { KeyConsent, SecretStore } from './secrets.ts';
 import type { KeysCard, SecretEntry } from '../shared/secrets.ts';
 import type { ShellRunner } from './shell.ts';
 import { findMentions, isNamedBy, mentionNames } from '../shared/mentions.ts';
+import type { AgentTurn } from '../shared/agent-usage.ts';
 import type { LimitChoice, LimitQuestion, QueuedMessage, AccountsBrowser, Aside, SentFile, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import type { AsideRunner } from './aside.ts';
 import type { Tagger } from './auto-tag.ts';
@@ -97,6 +98,8 @@ export interface SessionManagerDeps {
   onSubagentLeft?: (sessionId: string, type: string) => void;
   /** a turn ended (after the manager's own work on it) */
   onTurnEnd?: (sessionId: string, how: TurnEnd) => void;
+  /** a turn ended on a session run on another agent than Claude Code, with what the agent reported for it (the usage report's second block) */
+  agentTurn?: (turn: AgentTurn) => void;
   /** a session launched by an automaton or a pipeline rested on its own once done (its browser goes with it) */
   onRestedAlone?: (sessionId: string) => void;
   /** the session's worktree is about to be removed, its safety checks passed: whatever runs in it (a terminal) must go first */
@@ -211,6 +214,8 @@ export class SessionManager {
   private asides = new Map<string, { aside: Aside; stop: () => void }>();
   /** new conversations started here that have not sent a message with words yet: that message gives their tag */
   private awaitingTag = new Set<string>();
+  /** the dollars an agent reported for the turn under way, per session, until the turn ends */
+  private agentSpent = new Map<string, number>();
   /** the browsers each session's last process was launched with: what its conversation is told about is what it has */
   private launchedBrowsers = new Map<string, BrowserLaunch>();
   /** sessions whose process waits for the end of a turn to be released for other browsers (switchBrowsers) */
@@ -776,10 +781,14 @@ export class SessionManager {
       onQuota: (quota) => this.setQuota(quota, this.accountOf(info.id)),
       // what an agent spends is its own account's, never a Claude account's budget
       costless: () => !!this.deps.accounts?.free?.(this.accountOf(info.id)),
-      onSpend: (dollars) => { if (!this.sessions.get(info.id)?.snapshot().provider) this.deps.accounts?.spend?.(this.accountOf(info.id), dollars); },
+      onSpend: (dollars) => {
+        if (!this.sessions.get(info.id)?.snapshot().provider) this.deps.accounts?.spend?.(this.accountOf(info.id), dollars);
+        else if (dollars > 0) this.agentSpent.set(info.id, (this.agentSpent.get(info.id) ?? 0) + dollars);
+      },
       knownReset: () => this.knownReset(this.accountOf(info.id)),
       onPauseChanged: () => { this.armLimitTimer(); this.fallBack(info.id); },
       onCleared: () => this.awaitingTag.add(info.id),
+      onAgentTurn: () => this.recordAgentTurn(info.id),
       allowedDirectory: (cwd) => resolveAllowedDirectory(cwd, this.roots()),
       saveImage: (image) => saveAttachment(attachmentsFolder(this.deps.config.dataDir), image),
       uploadPath: (id) => uploadPath(uploadsFolder(this.deps.config.dataDir), id),
@@ -1353,6 +1362,15 @@ export class SessionManager {
     // read again: a merge may have started or ended meanwhile
     const now = session.snapshot().worktree;
     if (status && now && now.root === worktree.root) session.setWorktree({ ...now, status, ...(canPr ? { canPr } : { canPr: undefined }) });
+  }
+
+  /** A turn on an agent goes to the usage ledger with the dollars the agent reported since the last one; a Claude Code turn is read from its transcripts instead. */
+  private recordAgentTurn(id: string) {
+    const costUsd = this.agentSpent.get(id);
+    this.agentSpent.delete(id);
+    const info = this.sessions.get(id)?.snapshot();
+    if (!info?.provider || !this.deps.agentTurn) return;
+    this.deps.agentTurn({ at: Date.now(), provider: info.provider, model: info.providerModels?.[info.provider] ?? '', project: info.cwd, ...(costUsd ? { costUsd } : {}) });
   }
 
   /** A turn of an isolated session is over: the merge it was asked for is checked and done, or its branch looked at again. */

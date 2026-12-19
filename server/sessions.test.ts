@@ -1,3 +1,4 @@
+import type { AgentTurn } from '../shared/agent-usage.ts';
 import type { AsideRunner } from './aside.ts';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -2928,6 +2929,26 @@ describe('a session handed over to another provider (Codex, Gemini)', () => {
     process.handlers.onMessage({ type: 'assistant', message: { id: `m-${text}`, content: [{ type: 'text', text }] } });
     process.handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: text, duration_ms: 5 });
   };
+
+  it('a turn on an agent lands in the usage ledger with the cost it reported; a Claude turn does not', async () => {
+    const { agents, deps } = withAgents();
+    const turns: AgentTurn[] = [];
+    const { manager, processes } = setup({}, undefined, undefined, undefined, undefined, { ...deps, agentsReady: () => ['codex'], agentTurn: (entry) => turns.push(entry) });
+    await manager.init();
+    const claude = await manager.create({ cwd: projectA(), text: 'Hello' });
+    turn(processes[0], claude.id, 'hi');
+    assert.deepEqual(turns, [], 'Claude Code\'s turns are read from its transcripts');
+    const { id } = await manager.create({ cwd: projectA(), text: 'Fix the login form', provider: 'codex' });
+    await until(() => agents.length === 1);
+    agents[0].handlers.onMessage({ type: 'agent_usage', used: 5000, size: 200000, cost_usd: 0.4, model: 'gpt-x' });
+    agents[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'ok', duration_ms: 5 });
+    agents[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'again', duration_ms: 5 });
+    assert.equal(turns.length, 2);
+    assert.deepEqual({ provider: turns[0].provider, project: turns[0].project, costUsd: turns[0].costUsd }, { provider: 'codex', project: projectA(), costUsd: 0.4 });
+    assert.equal(turns[1].costUsd, undefined, 'the cost is counted once');
+    assert.ok(id);
+    await manager.shutdown();
+  });
 
   it('switch while waiting: Claude stops, Codex starts with the conversation so far', async () => {
     const { agents, deps } = withAgents();

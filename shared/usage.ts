@@ -2,6 +2,8 @@
 // priced at Anthropic's public API list prices: an estimate of what the same tokens would cost on the API, not a bill
 // (a Pro or Max plan pays a flat price). Shared because the page prices and adds up the rows the server sends.
 
+import type { AgentBucket } from './agent-usage.ts';
+
 /** The tokens of one or more answers, by kind: cache writes are split by how long they are kept (5 min or 1 h). */
 export interface Tokens { input: number; output: number; cacheWrite5m: number; cacheWrite1h: number; cacheRead: number }
 
@@ -36,6 +38,8 @@ export interface CostReport {
   conversations: ConversationSpan[];
   /** the cache rebuilds; always sent by the server, optional only for reports written by hand in the page's tests */
   rebuilds?: RebuildDay[];
+  /** the turns Open Space saw on sessions run on another agent than Claude Code (shared/agent-usage.ts); absent from a server older than this field */
+  agents?: AgentBucket[];
 }
 
 export const USAGE_DAYS = 90;

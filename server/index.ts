@@ -54,6 +54,7 @@ import { pathFinder } from './file-mentions.ts';
 import { windowsKnownFolders } from './system-folders.ts';
 import { SessionManager, TrustNeeded } from './sessions.ts';
 import { UsageLedger } from './usage.ts';
+import { AgentUsage } from './agent-usage.ts';
 import { prepareSounds, soundsFolder } from './sounds.ts';
 import { attachmentsFolder } from './attachments.ts';
 import { saveUpload, uploadsFolder } from './uploads.ts';
@@ -389,7 +390,9 @@ let teamsLater: Teams | undefined;
 /** the agents found and signed in, once they are looked for (below) */
 let agentsReady = (): WorkerCli[] => [];
 let agentsFound = (): WorkerCli[] => [];
+const agentUsage = new AgentUsage({ file: path.join(config.dataDir, 'agent-usage.json'), log });
 const sessions = new SessionManager({
+  agentTurn: (turn) => agentUsage.record(turn),
   config,
   accounts: {
     env: (id) => accounts.env(id), has: (id) => accounts.has(id), nameOf: (id) => (id ? accountName(id) : accounts.mainName()) || account?.email || 'main',
@@ -1703,9 +1706,9 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       // the first reading of the transcripts is long: what is known goes out at once, the finished report follows
       if (usage.needsScan(message.fresh === true)) {
         const known = usage.current();
-        if (known) send({ t: 'costs', report: { ...known, scanning: true } });
+        if (known) send({ t: 'costs', report: { ...known, scanning: true, agents: agentUsage.all() } });
       }
-      send({ t: 'costs', report: await usage.report(message.fresh === true) });
+      send({ t: 'costs', report: { ...await usage.report(message.fresh === true), agents: agentUsage.all() } });
       break;
     }
     case 'terminalOpen': {

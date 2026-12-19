@@ -99,6 +99,8 @@ export interface SessionDeps {
    * what a merge under way waits for
    */
   onTurnEnd?: (session: SessionInfo, how: TurnEnd) => void;
+  /** every turn that ends on a session run on another agent than Claude Code, queued messages or not (the usage ledger) */
+  onAgentTurn?: () => void;
   /** a compaction asked by autoCompact ended without compacting (the session limit reached, most often) */
   onAutoCompactFailed?: () => void;
   /** /clear started a new conversation: its tags are gone, its first plain message may name new ones */
@@ -1278,6 +1280,7 @@ export class Session {
     this.info.compacting = undefined;
     this.apply({ type: 'turn_result' });
     this.info.providerSeen = { ...this.info.providerSeen, [this.info.provider ?? 'claude']: this.deps.log.lastSeq };
+    if (this.info.provider) this.deps.onAgentTurn?.();
     if (this.context.state !== 'wait') return;
     if (this.pendingSwitch && this.canHandOver()) {
       this.handOver(this.pendingSwitch.to, this.pendingSwitch.reason);
