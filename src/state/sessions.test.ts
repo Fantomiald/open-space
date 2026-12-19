@@ -7,7 +7,7 @@ Object.defineProperty(globalThis, 'localStorage', {
   configurable: true,
   value: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key) },
 });
-const { useSessions } = await import('./sessions.ts');
+const { selectAttentionCount, useSessions } = await import('./sessions.ts');
 
 const session = (id: string): SessionInfo => ({
   id, name: id, cwd: `/work/${id}`, model: '', activeModel: '', permissionMode: 'auto', state: 'wait', stateSince: 1000, createdAt: 0, turns: 1, permissions: [],
@@ -86,5 +86,18 @@ describe('the logs of the sessions', () => {
     assert.equal(state.logLoaded.s4, undefined);
     assert.equal(state.asides.s4, undefined);
     assert.ok(!state.closedLogIds.includes('s4'));
+  });
+});
+
+describe('the count of sessions waiting for the user (the Sessions tab, the badge)', () => {
+  it("leaves out a closed pipeline run and an agent's finished turn, as the list does", () => {
+    const base = { cwd: '/w', model: '', activeModel: '', permissionMode: 'auto', state: 'wait', stateSince: 1, createdAt: 0, turns: 1, permissions: [], subagents: [], command: '', lastMessage: '', resumable: true, lastSeq: 5 };
+    const team = (runId: string, member: string) => ({ team: { runId, teamId: 't', name: 'Team', member } });
+    const sessions = {
+      mine: { ...base, id: 'mine', name: 'mine' },
+      old: { ...base, id: 'old', name: 'old', ...team('old', 'lead') },
+      agent: { ...base, id: 'agent', name: 'agent', ...team('live', 'm1') },
+    };
+    assert.equal(selectAttentionCount({ sessions, teams: { runs: [{ id: 'old', ended: true }, { id: 'live' }] }, seen: {} } as never), 1);
   });
 });
