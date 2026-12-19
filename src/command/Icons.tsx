@@ -6,7 +6,7 @@ import type { ModIcon } from '../../shared/mods.ts';
 import {
   AppWindow, Crown, Hand, Archive, ShieldCheck, Cpu, Eraser, FileDiff, GitBranch, GitMerge, GitPullRequest, GitPullRequestDraft, GitPullRequestClosed, EyeOff, ArrowLeft, Check, ArrowRight, Bell, BellOff, CalendarHeart, ChevronDown, ChevronUp, ChevronsUpDown, CircleAlert, CircleStop, Command, Download, Ellipsis, ExternalLink, File, Link, FileText, Image, Info, LayoutGrid, Maximize2, Minimize2, ListMusic, MessagesSquare, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Paperclip, Pause, CirclePause, Pencil, Palette, Play, Plus, Power, CircleDollarSign, Keyboard, NotebookPen, MessageSquareText, ChartColumn,
   Clock, Calendar1, Repeat, Minus, Folder, FolderOpen, FolderPlus, FilePlus, Save, FileCode, FileBraces, FileImage, FileCog, FileLock, FileArchive, FilePlay, FileMusic, FileSpreadsheet, Copy, Languages, PartyPopper, Activity, Webhook, TrendingUp, CalendarDays, Bot, CornerDownLeft, ArrowUpDown, ScrollText, Coffee, Gauge, Timer, Hourglass, Sparkles, ChevronLeft, ChevronRight, RotateCw, CopyPlus, Brain, Shrink, ListChecks, Workflow, Inbox, Search, Settings, Shuffle, SkipBack, SlidersHorizontal, SkipForward, Smartphone, Sofa, SquareTerminal, Star, Type, Tag, Trash2, User, UserCheck, Users, Volume2, PawPrint, RotateCcw, VolumeX, X, Zap, Globe, KeyRound, PictureInPicture2, Pin, PinOff, SquareArrowOutUpRight, SquareArrowDownLeft,CodeXml, Eye, FolderSearch, type LucideIcon, List, Puzzle, Coins, ChartLine, Heart,
-  Focus, Columns2, AtSign, ArrowUp, Square, CircleHelp, CircleX, Wrench, Plug, ListFilter, MousePointer2, LayoutDashboard, GripVertical, FastForward, Unplug, ServerOff, FileX, BookX, LightbulbOff, Lock, LockOpen, Undo2, Redo2, Logs, LoaderCircle, Circle, CircleCheck, CircleOff, Cloud, PanelRight, Trophy, MessageCircle, SquareSlash, Mic,
+  CalendarCheck, ArchiveRestore, Focus, Columns2, AtSign, ArrowUp, Square, CircleHelp, CircleX, Wrench, Plug, ListFilter, MousePointer2, LayoutDashboard, GripVertical, FastForward, Unplug, ServerOff, FileX, BookX, LightbulbOff, Lock, LockOpen, Undo2, Redo2, Logs, LoaderCircle, Circle, CircleCheck, CircleOff, Cloud, PanelRight, Trophy, MessageCircle, SquareSlash, Mic,
 } from 'lucide-react';
 
 const icon = (Shape: LucideIcon) => () => <Shape className="cp-icon" size={16} strokeWidth={1.75} aria-hidden="true" />;
@@ -93,6 +93,9 @@ export const TagIcon = icon(Tag);
 export const KeyIcon = icon(KeyRound);
 export const LockIcon = icon(Lock);
 export const UndoIcon = icon(Undo2);
+/** a trigger that runs once, a deleted one put back */
+export const OnceIcon = icon(CalendarCheck);
+export const RestoreIcon = icon(ArchiveRestore);
 export const RedoIcon = icon(Redo2);
 /** Remote Control: the session reached from the phone or claude.ai. */
 export const PhoneIcon = icon(Smartphone);

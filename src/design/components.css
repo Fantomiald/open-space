@@ -2576,6 +2576,7 @@ a.cp-artifact__title:hover { text-decoration: underline; }
   /* one row of chips: no group titles, every trigger shown */
   .cp-prefs__menu button.cp-automata__heading { display: none; }
   .cp-automata__menu button[data-folded] { display: flex; }
+  .cp-prefs__side > .cp-automata__deleted { display: none; }
   .cp-prefs__head { padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4); }
   .cp-prefs__head-icon { display: none; }
   .cp-prefs__content { padding: var(--space-3) var(--space-3) var(--space-4); gap: var(--space-4); }
@@ -3168,6 +3169,21 @@ dl.cp-keys { gap: 0; }
 .cp-trigger__outcome::first-letter { text-transform: uppercase; }
 .cp-trigger__run-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); color: var(--color-text-muted); }
 .cp-trigger__runs li:is([data-outcome='failed'], [data-outcome='errored']) .cp-trigger__outcome { color: var(--tone-error); }
+.cp-trigger__versions li { align-items: flex-start; }
+.cp-trigger__versions li > .cp-button { flex: none; margin-top: 2px; }
+.cp-trigger__previous summary { cursor: pointer; font-size: var(--text-xs); color: var(--color-text-muted); }
+.cp-trigger__previous p {
+  margin: var(--space-1) 0 0; padding: var(--space-2) var(--space-3); max-height: 10rem; overflow: auto; border: var(--border-width) solid var(--color-border); border-radius: var(--radius-md);
+  background: var(--color-surface-sunken); font-size: var(--text-xs); line-height: 1.5; white-space: pre-wrap; color: var(--color-text);
+}
+.cp-automata__deleted { flex: none; display: grid; gap: var(--space-1); padding-top: var(--space-2); border-top: var(--border-width) solid var(--color-border); }
+.cp-automata__deleted h3 { margin: 0; padding: var(--space-1); font-size: var(--text-xs); font-weight: var(--weight-bold); letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-text-muted); }
+.cp-automata__deleted ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.cp-automata__deleted li { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2); color: var(--color-text-muted); }
+.cp-automata__deleted-text { flex: 1; min-width: 0; display: grid; }
+.cp-automata__deleted-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-automata__deleted-text > span { font-size: var(--text-sm); color: var(--color-text); }
+.cp-automata__deleted-text small { font-size: var(--text-2xs); }
 .cp-prefs__main > .cp-automata { flex: 1; height: auto; padding: var(--space-4) var(--space-5) var(--space-5); }
 @media (max-width: 40rem) {
   .cp-prefs__row-control .cp-segmented { width: 100%; }

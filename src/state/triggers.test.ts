@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { SessionInfo } from '../../shared/protocol.ts';
-import type { TriggerRun } from '../../shared/triggers.ts';
-import { claudeMcpCommand, cronOf, dayGroups, externalMcpConfig, folderChoices, monthlyOf, nextStart, runStatus, runsOf, scheduleOf } from './triggers.ts';
+import { DEFAULT_TRIGGER, type TriggerRun } from '../../shared/triggers.ts';
+import { claudeMcpCommand, cronOf, dayGroups, externalMcpConfig, folderChoices, monthlyOf, nextStart, runStatus, runsOf, scheduleOf, versionChanges } from './triggers.ts';
 
 describe('the triggers in the Automates panel', () => {
   it('says when a cron trigger starts next, and nothing for a webhook or a bad schedule', () => {
@@ -52,6 +52,13 @@ describe('the triggers in the Automates panel', () => {
     assert.deepEqual(folderChoices([{ cwd: '/p/app' }, { cwd: '/p/app' }, { cwd: '/p/wt', worktree: {} as never }], ['/p']), ['/p', '/p/app']);
     assert.deepEqual(JSON.parse(externalMcpConfig('http://127.0.0.1:1/mcp/external/k')).mcpServers['open-space'].type, 'http');
     assert.equal(claudeMcpCommand('http://u'), 'claude mcp add --transport http open-space http://u');
+  });
+
+  it('names what a version of the history differs in, the main fields first and the rest as one', () => {
+    const current = { ...DEFAULT_TRIGGER, name: 'Recap', cwd: '/p/app', prompt: 'Sum up.' };
+    assert.deepEqual(versionChanges(current, { ...current, enabled: false }), [], 'turning it off is no change');
+    assert.deepEqual(versionChanges({ ...current, prompt: 'Old.', cwd: '/p/old' }, current), ['cwd', 'prompt']);
+    assert.deepEqual(versionChanges({ ...current, prompt: 'Old.', maxCost: 2, remote: false }, current), ['prompt', 'other']);
   });
 });
 
