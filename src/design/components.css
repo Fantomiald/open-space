@@ -3788,7 +3788,7 @@ a.cp-button { text-decoration: none; }
 .cp-tune__chip.cp-icon-button .cp-account__badge { margin-right: 0; }
 
 .cp-accounts__row .cp-account__badge { width: 2rem; height: 2rem; font-size: var(--text-sm); align-self: start; }
-.cp-accounts__plan { margin-left: var(--space-2); padding: 0 var(--space-2); border-radius: 999px; background: var(--glass-tint); border: var(--border-width) solid var(--glass-edge); font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--color-text-muted); text-transform: capitalize; }
+.cp-accounts__plan { margin-left: var(--space-2); padding: 0 var(--space-2); border-radius: 999px; background: var(--glass-tint); border: var(--border-width) solid var(--glass-edge); font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--color-text-muted); }
 .cp-accounts__rename-button { margin-left: var(--space-1); width: 1.5rem; height: 1.5rem; vertical-align: middle; opacity: 0; }
 .cp-accounts__row:hover .cp-accounts__rename-button, .cp-accounts__rename-button:focus-visible { opacity: 1; }
 .cp-accounts__rename-button .cp-icon { width: 0.875rem; height: 0.875rem; }

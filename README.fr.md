@@ -99,7 +99,7 @@ Des mots `NOM=valeur` au début sont des variables d'environnement pour cette co
 
 **Fenêtres d'usage** : à côté de celles de Claude, le compteur d'usage de l'en-tête montre les fenêtres propres d'un agent (Codex : 5 heures et la semaine) quand il les donne, avec les mêmes anneaux et le même détail, et la jauge de contexte d'une session sur cet agent les liste. Celles de Codex viennent de ses fichiers de session et du `quota/status` d'ACP ; Gemini, Kimi et OpenCode n'en donnent aucune, donc rien n'est affiché pour eux.
 
-**Modèles locaux** : ajoute un compte Ollama ou LM Studio (Réglages > Comptes) pour faire tourner Claude Code sur un modèle de ton ordinateur : sans clé, sans budget, et la session ne coûte rien. Ou prends un agent qui les pilote lui-même : OpenCode avec sa propre config, ou l'emplacement Perso.
+**Modèles locaux** : ajoute un compte Ollama ou LM Studio (Réglages > Comptes) pour faire tourner Claude Code sur un modèle de ton ordinateur : sans clé, sans budget, et la session ne coûte rien. Le modèle doit avoir un grand contexte : Claude Code envoie à lui seul des dizaines de milliers de jetons, et un contexte plus petit donne une réponse vide sans erreur (avec Ollama, règle `OLLAMA_CONTEXT_LENGTH` à 64000 ou plus et prends un modèle qui l'a). Ou prends un agent qui les pilote lui-même : OpenCode avec sa propre config, ou l'emplacement Perso.
 
 ## Automates
 

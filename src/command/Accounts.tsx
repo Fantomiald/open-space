@@ -1,7 +1,7 @@
 // The Claude accounts: the header's switch of the account new sessions start on, and Settings > Accounts, where they
 // are added (signed in in the browser), made the default, signed in again or removed (server/accounts.ts).
 import { useCallback, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { MODEL_ALIASES, type ApiModels } from '../../shared/api-accounts.ts';
+import { isFreeApi, MODEL_ALIASES, type ApiModels } from '../../shared/api-accounts.ts';
 import { accountMoved, MAIN_ACCOUNT, type AccountInfo, type Quota } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { capitalized, formatDollars, liveQuota } from '../lib/format.ts';
@@ -223,7 +223,7 @@ function AccountRow({ account, isDefault, count, onEdit }: { account: AccountInf
   };
   const pick = (action: () => void) => () => { close(); action(); };
   const hint = account.api
-    ? [account.loggedIn ? words.kinds.api : words.noKey, words.payAsYouGo, count > 0 && words.sessions(count)]
+    ? [account.loggedIn ? words.kinds.api : words.noKey, isFreeApi(account.api) ? words.onThisComputer : words.payAsYouGo, count > 0 && words.sessions(count)]
     : account.busy === 'login' ? [words.signingIn] : account.loggedIn ? [account.plan && words.plan(capitalized(account.plan)), account.email, count > 0 && words.sessions(count)] : [words.signedOut];
   return (
     <div className="cp-prefs__row cp-accounts__row" data-default={isDefault || undefined}>
