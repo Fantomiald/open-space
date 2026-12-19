@@ -145,6 +145,7 @@ export const settings: Dictionary['settings'] = {
   prefs: {
     open: 'Open',
     search: 'Search settings',
+    onThisPage: 'On this page',
     noMatch: (query: string) => `No setting for “${query}”.`,
     menu: 'Sections',
     navGroups: { sessions: 'Sessions', access: 'Accounts and access', follow: 'Tracking' },
