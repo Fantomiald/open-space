@@ -1067,6 +1067,8 @@ export type ClientMessage =
   /** adds a trigger (no `id`) or changes one (answered with `triggers`, or a `triggerError`) */
   | { t: 'saveTrigger'; id?: string; trigger: TriggerInput }
   | { t: 'deleteTrigger'; id: string }
+  /** puts back a version of a trigger's history (`at`: when it was replaced), or a trigger deleted at `at` */
+  | { t: 'restoreTrigger'; id: string; at: number }
   | { t: 'saveTeam'; id?: string; team: TeamInput }
   | { t: 'deleteTeam'; id: string }
   /** `account`: the Claude account of this run (an id, 'main' for the main one, '' for the default one); absent: the pipeline's */
