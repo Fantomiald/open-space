@@ -9,6 +9,8 @@ import {
 import { toolOutput } from '../actions.ts';
 import { asArray, asJson, asString, type Json } from '../json.ts';
 import { signalTree } from '../process-tree.ts';
+import type { WorkerLimit } from '../../shared/protocol.ts';
+import { limitsOfQuota } from './quota.ts';
 import type { WorkerEvent } from './types.ts';
 
 export const AUTH_REQUIRED = -32000;
@@ -41,6 +43,8 @@ export interface AcpAgentOptions {
   onUpdate?: (update: SessionUpdate) => void;
   /** A session's agent: a question it asks the user (elicitation, form mode); advertised only with this. */
   onElicitation?: (request: CreateElicitationRequest) => Promise<CreateElicitationResponse>;
+  /** A session's agent: its usage windows (ACP's `quota/status_update`, or the answer of `quota/status`), when it has any */
+  onQuota?: (limits: WorkerLimit[]) => void;
 }
 
 export interface AcpOpenOptions {
@@ -233,6 +237,8 @@ export class AcpAgent {
   private servers: string[] = [];
   /** it takes pictures in a prompt (promptCapabilities.image) */
   takesImages = false;
+  /** it says its usage windows (agentCapabilities.quota) */
+  hasQuota = false;
   /** what the last turn's answer said it used (codex-acp's `usage`, outside the protocol's schema) */
   turnUsage: Record<string, unknown> | null = null;
 
@@ -243,8 +249,18 @@ export class AcpAgent {
       .onRequest('session/request_permission', ({ params }) => this.answerPermission(params))
       .onRequest('elicitation/create', ({ params }) => this.options.onElicitation?.(params) ?? { action: 'decline' })
       .onNotification('session/update', ({ params }) => { if (params.sessionId === this.sessionId) this.update(params.update); })
+      .onNotification('quota/status_update', (params: unknown) => params, ({ params }) => this.options.onQuota?.(limitsOfQuota(params)))
       .onNotification('auth/status_update', ({ params }) => this.authState(params.state))
       .connect(transport.stream);
+  }
+
+  /** Asks the agent for its usage windows now (only when it advertised them); told to onQuota, never throws. */
+  async readQuota(): Promise<void> {
+    if (!this.hasQuota) return;
+    try {
+      const answer = await this.request(() => this.connection.agent.request('quota/status', {}));
+      this.options.onQuota?.(limitsOfQuota(answer));
+    } catch {}
   }
 
   async start(): Promise<{ authMethods: number; status: boolean }> {
@@ -257,6 +273,7 @@ export class AcpAgent {
     this.canLoad = capabilities.loadSession === true;
     this.takesSystemPrompt = !!asJson(capabilities.sessionCapabilities).systemPrompt;
     this.takesImages = asJson(capabilities.promptCapabilities).image === true;
+    this.hasQuota = capabilities.quota !== undefined && capabilities.quota !== null;
     return { authMethods: init.authMethods?.length ?? 0, status: !!init.agentCapabilities?.auth?.status };
   }
 

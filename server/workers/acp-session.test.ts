@@ -108,6 +108,31 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     assert.equal(run.lines.some((line) => line.type === 'control_request'), true, 'asked: plan lets no command through by its rules');
   });
 
+  it('carries the usage windows an agent says (quota/status_update, and quota/status after each turn) to onLimits', async () => {
+    const toAgent = new TransformStream<AnyMessage, AnyMessage>();
+    const toClient = new TransformStream<AnyMessage, AnyMessage>();
+    const pools = (percent: number) => [{ poolId: 'codex', meters: [{ meterId: 'primary', usedPercent: percent, window: 'PT5H', resetsAt: '2026-12-18T15:00:00.000Z' }] }];
+    let asked = 0;
+    const modes = { id: 'mode', name: 'Mode', category: 'mode', type: 'select' as const, currentValue: 'build', options: [{ value: 'build', name: 'b' }, { value: 'plan', name: 'p' }] };
+    agentApp()
+      .onRequest('initialize', () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: { quota: {} }, authMethods: [] }))
+      .onRequest('session/new', () => ({ sessionId: 's1', configOptions: [modes] }))
+      .onRequest('session/set_config_option', () => ({ configOptions: [modes] }))
+      .onRequest('quota/status', (params: unknown) => params, () => { asked++; return { pools: pools(10 + asked) }; })
+      .onRequest('session/prompt', async ({ client }) => {
+        await client.notify('quota/status_update', { pools: pools(40) });
+        return { stopReason: 'end_turn' };
+      })
+      .connect({ readable: toAgent.readable, writable: toClient.writable });
+    const told: number[] = [];
+    const factory = createAcpProcessFactory({ launches: LAUNCHES, client: CLIENT, transport: () => ({ stream: { readable: toClient.readable, writable: toAgent.writable }, exited: new Promise(() => {}), kill: () => {} }), onLimits: (provider, limits) => { assert.equal(provider, 'opencode'); told.push(limits[0]!.percent); } });
+    const lines: Json[] = [];
+    const handle = factory(baseLaunch({ provider: 'opencode', permissionMode: 'manual' }), { onMessage: (message) => lines.push(message), onExit: () => {} });
+    handle.send('hi');
+    for (let tries = 0; (lines.filter((line) => line.type === 'result').length < 1 || told.length < 3) && tries < 200; tries++) await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.deepEqual(told, [11, 40, 12]);
+  });
+
   it('passes the open-space MCP server over HTTP', async () => {
     const run = start('acp-codex-session.jsonl', { openSpaceMcpUrl: 'http://127.0.0.1:4848/mcp/id/key' });
     run.handle.send('Reply with exactly the word pong and nothing else.');

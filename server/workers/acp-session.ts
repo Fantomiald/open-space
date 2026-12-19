@@ -4,7 +4,7 @@ import {
   type ContentBlock, type CreateElicitationRequest, type CreateElicitationResponse, type McpServer, type NewSessionResponse, type RequestPermissionRequest,
   type RequestPermissionResponse, RequestError, type SessionConfigOption, type SessionUpdate, type ToolCallUpdate, type UsageUpdate,
 } from '@agentclientprotocol/sdk';
-import { type ImageUpload, isPermissionMode, type PermissionMode, type WorkerCli, type WorkerModel } from '../../shared/protocol.ts';
+import { type ImageUpload, isPermissionMode, type PermissionMode, type WorkerCli, type WorkerLimit, type WorkerModel } from '../../shared/protocol.ts';
 import { ALWAYS_ASKED_TOOLS } from '../../shared/triggers.ts';
 import { type ElicitationAnswer, type LaunchOptions, type PermissionAnswer, type ProcessHandle, type ProcessHandlers, RUN_TOOLS, SESSION_TOOLS } from '../claude-process.ts';
 import { DIFF_TOOLS } from '../diffs.ts';
@@ -58,6 +58,8 @@ export interface AcpProcessDeps {
   transport?: (cwd: string, launch: AgentLaunch) => AcpTransport;
   /** the models an agent offers its sessions (its `model` option), each time a session opens or the list changes */
   onModels?: (provider: WorkerCli, models: WorkerModel[]) => void;
+  /** the usage windows an agent says in its ACP traffic (`quota/status_update`), when it does; read again after each turn */
+  onLimits?: (provider: WorkerCli, limits: WorkerLimit[]) => void;
 }
 
 export type AcpProcessFactory = (launch: AcpLaunch, handlers: ProcessHandlers) => ProcessHandle;
@@ -133,6 +135,7 @@ class AcpProcess implements ProcessHandle {
       onPermission: (request, call) => this.ask(request, call),
       onUpdate: (update) => this.update(update),
       onElicitation: (request) => this.elicit(request),
+      onQuota: (limits) => this.deps.onLimits?.(this.launch.provider, limits),
     });
     void transport.exited.then((why) => this.gone(why));
   }
@@ -212,6 +215,7 @@ class AcpProcess implements ProcessHandle {
         if (options) this.configure(options);
       }
       this.tellModels();
+      void this.agent.readQuota();
       this.handlers.onMessage({ type: 'system', subtype: 'init', session_id: this.launch.sessionId, model: this.model(), slash_commands: [] });
       return true;
     } catch (error) {
@@ -314,6 +318,7 @@ class AcpProcess implements ProcessHandle {
       }
       const stopReason = await turn;
       this.meterFromAnswer();
+      void this.agent.readQuota();
       this.endTurn(stopReason === 'end_turn' || stopReason === 'max_tokens' ? null : stopReason);
     } catch (error) {
       this.agent.failOpenCalls();
