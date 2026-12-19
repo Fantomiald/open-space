@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import type { ApiProvider } from '../../shared/api-accounts.ts';
 import type { ModIcon } from '../../shared/mods.ts';
 import {
-  AppWindow, Crown, Hand, Archive, ShieldCheck, Cpu, Eraser, FileDiff, GitBranch, GitMerge, GitPullRequest, GitPullRequestDraft, GitPullRequestClosed, EyeOff, ArrowLeft, Check, ArrowRight, Bell, BellOff, ChevronDown, ChevronUp, ChevronsUpDown, CircleAlert, CircleStop, Command, Download, Ellipsis, ExternalLink, File, Link, FileText, Image, Info, LayoutGrid, Maximize2, Minimize2, ListMusic, MessagesSquare, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Paperclip, Pause, CirclePause, Pencil, Palette, Play, Plus, Power, CircleDollarSign, Keyboard, NotebookPen, MessageSquareText, ChartColumn,
+  AppWindow, Crown, Hand, Archive, ShieldCheck, ShieldOff, Cpu, Eraser, FileDiff, GitBranch, GitMerge, GitPullRequest, GitPullRequestDraft, GitPullRequestClosed, EyeOff, ArrowLeft, Check, ArrowRight, Bell, BellOff, ChevronDown, ChevronUp, ChevronsUpDown, CircleAlert, CircleStop, Command, Download, Ellipsis, ExternalLink, File, Link, FileText, Image, Info, LayoutGrid, Maximize2, Minimize2, ListMusic, MessagesSquare, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Paperclip, Pause, CirclePause, Pencil, Palette, Play, Plus, Power, CircleDollarSign, Keyboard, NotebookPen, MessageSquareText, ChartColumn,
   Clock, Calendar1, Repeat, Minus, Folder, FolderOpen, FolderPlus, FilePlus, Save, FileCode, FileBraces, FileImage, FileCog, FileLock, FileArchive, FilePlay, FileMusic, FileSpreadsheet, Copy, Languages, Activity, Webhook, TrendingUp, CalendarDays, Bot, CornerDownLeft, ArrowUpDown, ScrollText, Gauge, Timer, Hourglass, Sparkles, ChevronLeft, ChevronRight, RotateCw, CopyPlus, Brain, Shrink, ListChecks, Workflow, Inbox, Search, Settings, SkipBack, SlidersHorizontal, SkipForward, Smartphone, SquareTerminal, Star, Type, Tag, Trash2, User, UserCheck, Users, Volume2, RotateCcw, VolumeX, X, Zap, Globe, KeyRound, PictureInPicture2, Pin, PinOff, SquareArrowOutUpRight, SquareArrowDownLeft,CodeXml, Eye, FolderSearch, type LucideIcon, List, Puzzle, Coins, ChartLine, Heart,
   Rocket, Scale, FlaskConical, Columns2, AtSign, ArrowUp, Square, CircleHelp, CircleX, Wrench, Plug, ListFilter, MousePointer2, LayoutDashboard, GripVertical, FastForward, Unplug, ServerOff, FileX, BookX, LightbulbOff, Lock, LockOpen, Undo2, Redo2, Logs, LoaderCircle, Circle, CircleCheck, CircleOff, Cloud, PanelRight, Trophy, MessageCircle, SquareSlash, Mic,
 } from 'lucide-react';
@@ -78,6 +78,7 @@ export const PutBackIcon = icon(SquareArrowDownLeft);
 export const PinIcon = icon(Pin);
 export const UnpinIcon = icon(PinOff);
 export const TagIcon = icon(Tag);
+export const ShieldOffIcon = icon(ShieldOff);
 export const KeyIcon = icon(KeyRound);
 export const LockIcon = icon(Lock);
 export const UndoIcon = icon(Undo2);
@@ -234,7 +235,7 @@ export const PROVIDER_ICONS: Record<ApiProvider, () => ReactNode> = { anthropic:
 export function BrandMark() {
   return (
     <svg className="cp-brand" viewBox="0 0 64 64" aria-hidden="true">
-      <path d="M13.2 58.8V24A18.8 18.8 0 0 1 28.979 5.444L20.967 58.8ZM50.8 58.8V24A18.8 18.8 0 0 0 35.021 5.444L43.033 58.8Z" fill="currentColor" stroke="currentColor" strokeWidth={2.4} strokeLinejoin="round" />
+      <path d="M14 57.2V24A18 18 0 0 1 26.859 6.75C28.186 6.44 28.733 7.044 28.299 8.338C26.12 15.368 24 27.358 24 40V57.2A0.8 0.8 0 0 1 23.2 58H14.8A0.8 0.8 0 0 1 14 57.2ZM50 57.2V24A18 18 0 0 0 37.141 6.75C35.814 6.44 35.267 7.044 35.701 8.338C37.88 15.368 40 27.358 40 40V57.2A0.8 0.8 0 0 0 40.8 58H49.2A0.8 0.8 0 0 0 50 57.2Z" fill="currentColor" />
     </svg>
   );
 }

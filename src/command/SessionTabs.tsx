@@ -67,7 +67,7 @@ function AgentsMenu({ agents, shown, onOpen }: { agents: readonly Subagent[]; sh
         onPointerDown={(e) => { pressedWith.current = e.pointerType; }}
         onClick={() => { setOpen(pressedWith.current === 'mouse' || !open); pressedWith.current = ''; }}
       >
-        {shown ? <><AgentFace agent={shown} /><span>{shown.name}</span></> : <AgentIcon />}
+        {shown ? <><AgentFace agent={shown} /><span>{shown.name}</span></> : <><AgentIcon /><span className="cp-tabs__agents-label">{words.agents}</span></>}
         {working.length > 0 && <span className="cp-tabs__count" aria-hidden="true">{working.length}</span>}
         <ChevronDownIcon />
       </button>

@@ -27,7 +27,7 @@ import { AgentsPanel, ChipLine, SessionTabs, WorkTabs } from './SessionTabs.tsx'
 import { TeamBar } from './TeamBar.tsx';
 import { RunFlowView, TeamSalon } from './TeamSalon.tsx';
 import { useRoomy, useSplitShare } from './useRoomy.ts';
-import { BackIcon, BranchIcon, ChevronLeftIcon, DiffIcon, CloseIcon, PanelRightIcon, CodeIcon, DuplicateIcon, FolderIcon, FolderOpenIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PencilIcon, PlanIcon, PhoneIcon, PopOutIcon, PowerIcon, RestIcon, SearchIcon, TerminalIcon } from './Icons.tsx';
+import { BackIcon, BranchIcon, ChevronLeftIcon, DiffIcon, CloseIcon, PanelRightIcon, CodeIcon, DuplicateIcon, FolderIcon, FolderOpenIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PencilIcon, PhoneIcon, PopOutIcon, PowerIcon, RestIcon, SearchIcon, ShieldOffIcon, AlertIcon, TerminalIcon } from './Icons.tsx';
 import { PullRequestPill } from './PullRequestBadge.tsx';
 import { OutControls } from './OutControls.tsx';
 import { Modal } from './Modal.tsx';
@@ -115,6 +115,16 @@ function SessionMenu({ session, searchOpen, onSearch, onKeys, onRest, onSwitchOf
   );
 }
 const NO_DRAFTS: Readonly<Record<string, string>> = {};
+const RING = 2 * Math.PI * 5;
+
+function PlanRing({ done, total }: { done: number; total: number }) {
+  return (
+    <svg className="cp-plan-ring" viewBox="0 0 14 14" aria-hidden="true">
+      <circle cx="7" cy="7" r="5" />
+      <circle cx="7" cy="7" r="5" data-part="done" strokeDasharray={`${(RING * done) / total} ${RING}`} />
+    </svg>
+  );
+}
 
 /**
  * One open session over the room. Several can be open side by side (see Stack): the one the user is in
@@ -273,6 +283,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
             <h2>
               <SessionPin session={session} label={stateLabel(session, attentionKind(session, seen))} />
               <span className="cp-detail__name" title={t.session.detail.renameHint} onDoubleClick={(e) => { e.stopPropagation(); setEditing('name'); }}><SessionTitle session={session} className="cp-detail__name-text" /></span>
+              {session.untrusted && <span className="cp-detail__untrusted" role="img" aria-label={t.session.detail.untrusted} title={t.session.detail.untrustedTitle}><ShieldOffIcon /></span>}
             </h2>
           )}
           <span className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={session.id} /></span>
@@ -294,7 +305,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
               ) : null,
               feed.plan.length > 0 ? (
                 <details key="plan" className="cp-plan">
-                  <summary title={planLabel} aria-label={planLabel}><PlanIcon />{feed.plan.filter((item) => item.status === 'completed').length}/{feed.plan.length}</summary>
+                  <summary title={planLabel} aria-label={planLabel}><PlanRing done={feed.plan.filter((item) => item.status === 'completed').length} total={feed.plan.length} />{feed.plan.filter((item) => item.status === 'completed').length}/{feed.plan.length}</summary>
                   <ul>{feed.plan.map((item) => <li key={item.text} data-status={item.status}>{item.text}</li>)}</ul>
                 </details>
               ) : null,
@@ -322,7 +333,6 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
               )}
           </div>
         </div>
-        {session.untrusted && <p className="cp-detail__meta cp-detail__untrusted" title={t.session.detail.untrustedTitle}>{t.session.detail.untrusted}</p>}
         {switchingOff && asksBeforeSwitchingOff(session) && <SwitchOffDialog session={session} onClose={() => setSwitchingOff(false)} />}
         {switchingOff && !asksBeforeSwitchingOff(session) && (
           <Modal title={t.session.detail.switchOffQuestion(displayName(session))} onClose={() => setSwitchingOff(false)}>
@@ -345,7 +355,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
             </div>
           </Modal>
         )}
-        {session.error && <p className="cp-detail__error" role="alert">{session.error}</p>}
+        {session.error && <p className="cp-detail__error" role="alert"><AlertIcon /><span>{session.error}</span></p>}
       </header>
       {session.team && <TeamBar session={session} />}
       {split ? (

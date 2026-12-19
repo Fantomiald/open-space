@@ -48,6 +48,7 @@ export const session = {
     removeTag: (tag: string) => `Retirer le tag ${tag}`,
     addTag: 'Ajouter un tag',
     tagShort: 'Tag',
+    tagList: 'Les tags de la session',
     changesTitle: 'Ce qu’elle a changé dans ses fichiers, pas encore commité',
     openPage: (title: string) => `Afficher « ${title} » à côté`,
     untrusted: 'sans les réglages du dossier',
