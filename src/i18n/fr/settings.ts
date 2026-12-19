@@ -37,6 +37,8 @@ export const settings = {
     start: 'C’est parti',
     finish: 'Ouvrir mon bureau',
     next: 'Continuer',
+    needName: 'Donne-toi un prénom pour continuer',
+    needFolder: 'Choisis au moins un dossier pour continuer',
   },
   dialog: {
     title: 'Réglages',
