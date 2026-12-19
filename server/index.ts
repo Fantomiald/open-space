@@ -34,10 +34,11 @@ import { buildClaudeEnvironment, withoutClaudeOnly } from './environment.ts';
 import { newSessionProvider } from '../shared/providers.ts';
 import { CLI_LABEL, setCustomName, Workers } from './workers/registry.ts';
 import { codexHome, readCodexDetails } from './workers/codex-info.ts';
+import { composeWorkerDetails } from './workers/worker-details.ts';
 import { createUsageRefresher } from './workers/reread.ts';
 import { type AgentLaunch, AGENTS, codexAcpScript, createAcpDriver, findAgents, findCli, findCustomAgent, NODE_BINARY, signInState } from './workers/run.ts';
 import { createAcpProcessFactory } from './workers/acp-session.ts';
-import { type WorkerCli, type WorkerDetails, type WorkerModel, type WorkerSignIn, workerKey, workerModelKey } from '../shared/protocol.ts';
+import { type WorkerCli, type WorkerDetails, type WorkerLimit, type WorkerModel, type WorkerSignIn, workerKey, workerModelKey } from '../shared/protocol.ts';
 import type { WorkerDriver } from './workers/types.ts';
 import { createWebServer } from './http.ts';
 import { parseClientMessage } from './messages.ts';
@@ -474,9 +475,11 @@ const setWorkerStatus = (cli: WorkerCli, state: WorkerSignIn) => {
 /** what codex-info read, and the models each agent offered its sessions (ACP's `model` option), which the model menu lists */
 let codexDetails: Partial<Record<WorkerCli, WorkerDetails>> = {};
 const agentModels: Partial<Record<WorkerCli, WorkerModel[]>> = {};
+/** the usage windows an agent said in a session's traffic (ACP quota), fresher than what its files hold */
+const liveLimits: Partial<Record<WorkerCli, WorkerLimit[]>> = {};
 const modelMemory = new ModelMemory(path.join(config.dataDir, 'worker-models.json'));
 const tellWorkerDetails = () => {
-  const details = { ...codexDetails, ...Object.fromEntries(Object.entries(agentModels).map(([cli, models]) => [cli, { limits: [], ...codexDetails[cli as WorkerCli], models }])) };
+  const details = composeWorkerDetails(codexDetails, agentModels, liveLimits);
   if (JSON.stringify(details) === JSON.stringify(workerDetails)) return;
   workerDetails = details;
   broadcast({ t: 'workerStatus', workers: { ...workerStatus }, details });
@@ -529,7 +532,7 @@ const workers = new Workers({
   onFinished: refreshUsageOf,
 });
 sessions.attachWorkers(workers);
-const spawnAgent = createAcpProcessFactory({ launches: workerLaunches, client: workerClient, onModels: (cli, models) => { agentModels[cli] = models; modelMemory.set(cli, models); tellWorkerDetails(); } });
+const spawnAgent = createAcpProcessFactory({ launches: workerLaunches, client: workerClient, onModels: (cli, models) => { agentModels[cli] = models; modelMemory.set(cli, models); tellWorkerDetails(); }, onLimits: (cli, limits) => { liveLimits[cli] = limits; tellWorkerDetails(); } });
 agentsReady = () => workersFound().filter((cli) => workerStatus[cli] === 'ready');
 agentsFound = () => workersFound();
 sessions.attachAgents(spawnAgent, (cli) => workerChosen(cli).model);
