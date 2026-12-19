@@ -158,6 +158,10 @@ describe('account messages', () => {
     assert.deepEqual([added.name, added.key, added.api.budget, added.api.url], ['DeepSeek', 'sk-1', 20, 'https://api.deepseek.com/anthropic']);
     assert.equal(parseClientMessage({ t: 'addApiAccount', name: 'X', api: { provider: 'deepseek' }, key: '' }), null);
     assert.equal(parseClientMessage({ t: 'addApiAccount', name: 'X', api: { provider: 'nope' }, key: 'k' }), null);
+    const local = parseClientMessage({ t: 'addApiAccount', name: 'Ollama', api: { provider: 'ollama', models: { opus: 'qwen3-coder' } } });
+    assert.ok(local?.t === 'addApiAccount');
+    assert.deepEqual([local.key, local.api.url], ['ollama', 'http://localhost:11434'], 'a local model is added without a key');
+    assert.equal(parseClientMessage({ t: 'addApiAccount', name: 'X', api: { provider: 'custom', url: 'https://llm.example.org' } }), null, 'a remote endpoint still needs its key');
     const updated = parseClientMessage({ t: 'updateApiAccount', id: 'deepseek', api: { provider: 'deepseek' } });
     assert.ok(updated?.t === 'updateApiAccount' && updated.key === undefined);
   });
@@ -190,6 +194,36 @@ describe('accounts on a key', () => {
     assert.equal(accounts.env(plain.id).ANTHROPIC_AUTH_TOKEN, undefined);
     await accounts.spend(plain.id, 5, december);
     assert.equal(accounts.spentOf(plain.id, december), 0);
+  });
+});
+
+describe('a local model account', () => {
+  it('costs nothing, whatever its model name would cost on a price list', async () => {
+    const home = fakeHome();
+    const accounts = new Accounts({ dataDir: path.join(base, `data-local-${homes}`), env: {}, home, keyOf: () => 'ollama' });
+    await accounts.load();
+    const added = await accounts.add('Ollama', parseAccountApi({ provider: 'ollama', models: { opus: 'qwen3-coder' } }) as AccountApi);
+    const now = Date.UTC(2026, 11, 18);
+    await accounts.spend(added.id, 12, now);
+    assert.equal(accounts.spentOf(added.id, now), 0);
+    assert.equal(accounts.overBudget(added.id, now), false);
+    assert.equal(accounts.env(added.id).ANTHROPIC_BASE_URL, 'http://localhost:11434');
+  });
+
+  it('a custom endpoint on this computer (a proxy to a paid API) keeps its budget and counts its spend, saved and loaded again', async () => {
+    const home = fakeHome();
+    const dataDir = path.join(base, `data-proxy-${homes}`);
+    const accounts = new Accounts({ dataDir, env: {}, home, keyOf: () => 'local' });
+    await accounts.load();
+    const added = await accounts.add('Proxy', parseAccountApi({ provider: 'custom', url: 'http://localhost:4000', budget: 10 }) as AccountApi);
+    const now = Date.UTC(2026, 11, 18);
+    await accounts.spend(added.id, 12, now);
+    assert.equal(accounts.spentOf(added.id, now), 12);
+    assert.equal(accounts.overBudget(added.id, now), true);
+    const again = new Accounts({ dataDir, env: {}, home, keyOf: () => 'local' });
+    await again.load();
+    assert.equal(again.apiOf(added.id)?.budget, 10);
+    assert.equal(again.overBudget(added.id, now), true);
   });
 });
 

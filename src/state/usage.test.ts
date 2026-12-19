@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { HOUR_MS, NO_TOKENS, type CostReport } from '../../shared/usage.ts';
-import { byModel, byProject, daysAfter, daysUntil, mondayOf, OTHERS, perDay, perHour, rebuildsOn, rewindOf, seriesOf, sessionsIn, slotOf, spentOn, summaryOf } from './usage.ts';
+import { agentUsageIn, byModel, byProject, daysAfter, daysUntil, mondayOf, OTHERS, perDay, perHour, rebuildsOn, rewindOf, seriesOf, sessionsIn, slotOf, spentOn, summaryOf } from './usage.ts';
 
 const million = (input: number) => ({ ...NO_TOKENS, input: input * 1_000_000 });
 const report: CostReport = {
@@ -124,4 +124,20 @@ test('sessions count in the last 24 hours by when they last wrote, in the days b
   assert.equal(sessionsIn(lastDay, '24h'), 1, 'yesterday 14:19 is more than 24 hours before 15:20');
   assert.equal(sessionsIn(lastDay, 7), 2);
   assert.equal(sessionsIn(lastDay, 30), 3);
+});
+
+test('the other agents block follows the period: hours for the last day, local days otherwise', () => {
+  const at = Date.UTC(2026, 11, 10, 12);
+  const withAgents: CostReport = {
+    ...report, generatedAt: at,
+    agents: [
+      { hour: at - HOUR_MS, provider: 'codex', model: 'm1', project: '/work/app', turns: 2, costUsd: 0.5 },
+      { hour: at - 3 * 24 * HOUR_MS, provider: 'codex', model: 'm1', project: '/work/app', turns: 3 },
+      { hour: at - 40 * 24 * HOUR_MS, provider: 'opencode', model: '', project: '/work/app', turns: 5 },
+    ],
+  };
+  assert.deepEqual(agentUsageIn(withAgents, '24h'), [{ provider: 'codex', model: 'm1', turns: 2, costUsd: 0.5 }]);
+  assert.deepEqual(agentUsageIn(withAgents, 7), [{ provider: 'codex', model: 'm1', turns: 5, costUsd: 0.5 }]);
+  assert.equal(agentUsageIn(withAgents, 90).length, 2);
+  assert.deepEqual(agentUsageIn(report, 90), [], 'a report from a server without the field');
 });

@@ -12,7 +12,7 @@ export type Tone = 'permission' | 'reply' | 'work' | 'error' | 'idle';
 export function toneOf(session: SessionInfo, kind: AttentionKind | null): Tone {
   switch (session.state) {
     case 'perm': return 'permission';
-    case 'wait': return kind === 'finished' ? 'reply' : isWorking(session) ? 'work' : 'idle';
+    case 'wait': return isWorking(session) ? 'work' : session.turnFailed ? 'error' : kind === 'finished' ? 'reply' : 'idle';
     case 'work': case 'starting': return 'work';
     case 'error': return 'error';
     default: return 'idle';
@@ -58,6 +58,7 @@ export const modeLabel = (mode: PermissionMode, length: 'short' | 'long' = 'long
 
 export function stateLabel(session: SessionInfo, kind: AttentionKind | null): string {
   const words = t.session.states;
+  if (session.state === 'wait' && session.turnFailed && !isWorking(session)) return words.failed;
   if (kind) return words.attention[kind];
   if (session.compacting) return words.compacting[session.compacting];
   switch (session.state) {

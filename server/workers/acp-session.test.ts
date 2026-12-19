@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { agent as agentApp, type AnyMessage, PROTOCOL_VERSION } from '@agentclientprotocol/sdk';
 import type { Json } from '../json.ts';
 import type { ExitInfo, ProcessHandle } from '../claude-process.ts';
 import { replay } from './acp-replay.ts';
-import { WORKER_CLIS } from '../../shared/protocol.ts';
-import { type AcpLaunch, createAcpProcessFactory, isQuotaError, touchesKeyFile } from './acp-session.ts';
+import { WORKER_CLIS, type WorkerModel } from '../../shared/protocol.ts';
+import { type AcpLaunch, acpMcpServers, createAcpProcessFactory, isQuotaError, touchesKeyFile } from './acp-session.ts';
 import { type AcpTransport, pickMode } from './acp.ts';
 import { AGENTS } from './agents.ts';
 
 const CLIENT = { name: 'Open Space', version: 'test' };
-const LAUNCHES = { codex: { file: 'unused', args: [], env: {} }, gemini: { file: 'unused', args: [], env: {} }, kimi: { file: 'unused', args: [], env: {} } };
+const LAUNCHES = { codex: { file: 'unused', args: [], env: {} }, gemini: { file: 'unused', args: [], env: {} }, kimi: { file: 'unused', args: [], env: {} }, opencode: { file: 'unused', args: [], env: {} } };
 
 const baseLaunch = (extra: Partial<AcpLaunch> = {}): AcpLaunch => ({
   cwd: '/work/lab1', sessionId: 'claude-conversation', resume: false, model: '', permissionMode: 'acceptEdits', name: 'Ada',
@@ -21,8 +22,9 @@ function start(fixture: string, extra: Partial<AcpLaunch> = {}, transport?: AcpT
   const lines: Json[] = [];
   const exits: ExitInfo[] = [];
   const conversations: string[] = [];
+  const models: [string, WorkerModel[]][] = [];
   let wake: (() => void) | null = null;
-  const factory = createAcpProcessFactory({ launches: LAUNCHES, client: CLIENT, transport: () => transport ?? played.transport });
+  const factory = createAcpProcessFactory({ launches: LAUNCHES, client: CLIENT, transport: () => transport ?? played.transport, onModels: (provider, offered) => models.push([provider, offered]) });
   const handle: ProcessHandle = factory(baseLaunch({ onConversation: (id) => conversations.push(id), ...extra }), {
     onMessage: (message) => { lines.push(message); wake?.(); },
     onExit: (info) => { exits.push(info); wake?.(); },
@@ -31,7 +33,7 @@ function start(fixture: string, extra: Partial<AcpLaunch> = {}, transport?: AcpT
     while (!test()) await new Promise<void>((resolve) => { wake = resolve; setTimeout(resolve, 5); });
   };
   const results = () => lines.filter((line) => line.type === 'result');
-  return { handle, lines, exits, conversations, until, results, ...played };
+  return { handle, lines, exits, conversations, models, until, results, ...played };
 }
 
 const methods = (sent: Record<string, unknown>[]) => sent.flatMap((message) => (typeof message.method === 'string' ? [message.method] : []));
@@ -57,12 +59,160 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     assert.deepEqual(created.mcpServers, []);
   });
 
+  it('tells the agent\'s meter, its commands and its models, and its current model at init', async () => {
+    const run = start('acp-codex-session.jsonl');
+    run.handle.send('Reply with exactly the word pong and nothing else.');
+    await run.until(() => run.results().length === 1);
+    const meters = run.lines.filter((line) => line.type === 'agent_usage');
+    assert.deepEqual(meters[0], { type: 'agent_usage', used: 19489, size: 258400 });
+    const commands = run.lines.find((line) => line.type === 'system' && line.subtype === 'commands_changed')?.commands as { name: string }[];
+    assert.ok(commands.length > 0 && commands.every((command) => command.name && !command.name.startsWith('/')));
+    assert.equal(run.models[0][0], 'codex');
+    assert.ok(run.models[0][1].some((model) => model.id === 'gpt-6.3-astra' && model.name === '6.3 Astra'));
+    assert.equal(run.lines.find((line) => line.type === 'system' && line.subtype === 'init')?.model, 'gpt-6-astra');
+  });
+
+  it('serves set_model and set_permission_mode, and refuses what only Claude Code does', async () => {
+    const run = start('acp-codex-session.jsonl');
+    assert.deepEqual(await run.handle.control({ subtype: 'set_model', model: 'gpt-6.2-astra' }), { model: 'gpt-6.2-astra' }, 'before it opens: taken at its start');
+    assert.deepEqual(await run.handle.control({ subtype: 'set_permission_mode', mode: 'manual' }), {});
+    await assert.rejects(run.handle.control({ subtype: 'apply_flag_settings', settings: { effortLevel: 'high' } }));
+  });
+
+  it('a mode it takes only at start, asked during a turn, is refused but already read by its own plan gate', async () => {
+    const toAgent = new TransformStream<AnyMessage, AnyMessage>();
+    const toClient = new TransformStream<AnyMessage, AnyMessage>();
+    const modes = { id: 'mode', name: 'Mode', category: 'mode', type: 'select' as const, currentValue: 'build', options: [{ value: 'build', name: 'b' }, { value: 'plan', name: 'p' }] };
+    let go: () => void = () => {};
+    const switched = new Promise<void>((resolve) => { go = resolve; });
+    let prompted = false;
+    agentApp()
+      .onRequest('initialize', () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: {}, authMethods: [] }))
+      .onRequest('session/new', () => ({ sessionId: 's1', configOptions: [modes] }))
+      .onRequest('session/set_config_option', () => ({ configOptions: [modes] }))
+      .onRequest('session/prompt', async ({ client }) => {
+        prompted = true;
+        await switched;
+        const toolCall = { toolCallId: 'c1', kind: 'execute' as const, title: 'npm test', status: 'pending' as const, rawInput: { command: 'npm test' } };
+        await client.notify('session/update', { sessionId: 's1', update: { sessionUpdate: 'tool_call', ...toolCall } });
+        await client.request('session/request_permission', { sessionId: 's1', toolCall, options: [{ optionId: 'yes', name: 'Yes', kind: 'allow_once' }, { optionId: 'no', name: 'No', kind: 'reject_once' }] });
+        return { stopReason: 'end_turn' };
+      })
+      .connect({ readable: toAgent.readable, writable: toClient.writable });
+    const run = start('acp-codex-session.jsonl', { provider: 'opencode', permissionMode: 'manual', allowedTools: ['Bash(npm test)'] }, { stream: { readable: toClient.readable, writable: toAgent.writable }, exited: new Promise(() => {}), kill: () => {} });
+    run.handle.send('Test it.');
+    await run.until(() => prompted);
+    await assert.rejects(run.handle.control({ subtype: 'set_permission_mode', mode: 'plan' }), 'its variables differ: the session relaunches it');
+    go();
+    await run.until(() => run.lines.some((line) => line.type === 'control_request') || run.results().length === 1);
+    await run.until(() => run.results().length === 1);
+    assert.equal(run.lines.some((line) => line.type === 'control_request'), false, 'plan refuses a command without asking');
+  });
+
+  it('carries the usage windows an agent says (quota/status_update, and quota/status after each turn) to onLimits', async () => {
+    const toAgent = new TransformStream<AnyMessage, AnyMessage>();
+    const toClient = new TransformStream<AnyMessage, AnyMessage>();
+    const pools = (percent: number) => [{ poolId: 'codex', meters: [{ meterId: 'primary', usedPercent: percent, window: 'PT5H', resetsAt: '2026-12-18T15:00:00.000Z' }] }];
+    let asked = 0;
+    const modes = { id: 'mode', name: 'Mode', category: 'mode', type: 'select' as const, currentValue: 'build', options: [{ value: 'build', name: 'b' }, { value: 'plan', name: 'p' }] };
+    agentApp()
+      .onRequest('initialize', () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: { quota: {} } as Json, authMethods: [] }))
+      .onRequest('session/new', () => ({ sessionId: 's1', configOptions: [modes] }))
+      .onRequest('session/set_config_option', () => ({ configOptions: [modes] }))
+      .onRequest('quota/status', (params: unknown) => params, () => { asked++; return { pools: pools(10 + asked) }; })
+      .onRequest('session/prompt', async ({ client }) => {
+        await client.notify('quota/status_update', { pools: pools(40) });
+        return { stopReason: 'end_turn' };
+      })
+      .connect({ readable: toAgent.readable, writable: toClient.writable });
+    const told: number[] = [];
+    const factory = createAcpProcessFactory({ launches: LAUNCHES, client: CLIENT, transport: () => ({ stream: { readable: toClient.readable, writable: toAgent.writable }, exited: new Promise(() => {}), kill: () => {} }), onLimits: (provider, limits) => { assert.equal(provider, 'opencode'); told.push(limits[0]!.percent); } });
+    const lines: Json[] = [];
+    const handle = factory(baseLaunch({ provider: 'opencode', permissionMode: 'manual' }), { onMessage: (message) => lines.push(message), onExit: () => {} });
+    handle.send('hi');
+    for (let tries = 0; (lines.filter((line) => line.type === 'result').length < 1 || told.length < 3) && tries < 200; tries++) await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.deepEqual(told, [11, 40, 12]);
+  });
+
   it('passes the open-space MCP server over HTTP', async () => {
     const run = start('acp-codex-session.jsonl', { openSpaceMcpUrl: 'http://127.0.0.1:4848/mcp/id/key' });
     run.handle.send('Reply with exactly the word pong and nothing else.');
     await run.until(() => run.results().length === 1);
     const created = run.sent.find((message) => message.method === 'session/new')?.params as Json;
     assert.deepEqual(created.mcpServers, [{ type: 'http', name: 'open-space', url: 'http://127.0.0.1:4848/mcp/id/key', headers: [] }]);
+  });
+
+  it('passes the session\'s browsers as stdio servers, with what their filter needs of the environment', async () => {
+    const mcpConfig = JSON.stringify({ mcpServers: { playwright: { type: 'stdio', command: 'node', args: ['/office/filter.mjs', 'npx', '@playwright/mcp@latest'], env: { DEBUG: '1' } }, 'playwright-shared': { command: 'npx', args: ['@playwright/mcp@latest'] } } });
+    const run = start('acp-codex-session.jsonl', { mcpConfig, env: { PATH: '/usr/bin:/bin', OPEN_SPACE_SECRETS: 'http://127.0.0.1:1/secrets/k', SECRET_TOKEN: 'never' } });
+    run.handle.send('Reply with exactly the word pong and nothing else.');
+    await run.until(() => run.results().length === 1);
+    const created = run.sent.find((message) => message.method === 'session/new')?.params as Json;
+    const env = [{ name: 'PATH', value: '/usr/bin:/bin' }, { name: 'OPEN_SPACE_SECRETS', value: 'http://127.0.0.1:1/secrets/k' }];
+    assert.deepEqual(created.mcpServers, [
+      { name: 'playwright', command: 'node', args: ['/office/filter.mjs', 'npx', '@playwright/mcp@latest'], env: [{ name: 'DEBUG', value: '1' }, ...env] },
+      { name: 'playwright-shared', command: 'npx', args: ['@playwright/mcp@latest'], env },
+    ]);
+    assert.deepEqual(acpMcpServers(JSON.stringify({ mcpServers: { web: { type: 'http', url: 'https://example.org/mcp' } } }), {}), [{ type: 'http', name: 'web', url: 'https://example.org/mcp', headers: [] }]);
+    assert.deepEqual(acpMcpServers('{nope', {}), []);
+  });
+
+  it('an edit of two files shows the diff of each, as Claude\'s Edit and Write give them', async () => {
+    const toAgent = new TransformStream<AnyMessage, AnyMessage>();
+    const toClient = new TransformStream<AnyMessage, AnyMessage>();
+    const modes = { id: 'mode', name: 'Mode', category: 'mode', type: 'select' as const, currentValue: 'read-only', options: [{ value: 'read-only', name: 'r' }, { value: 'workspace-write', name: 'w' }] };
+    agentApp()
+      .onRequest('initialize', () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: {}, authMethods: [] }))
+      .onRequest('session/new', () => ({ sessionId: 's1', configOptions: [modes] }))
+      .onRequest('session/set_config_option', () => ({ configOptions: [modes] }))
+      .onRequest('session/prompt', async ({ client }) => {
+        const content = [{ type: 'diff' as const, path: '/work/lab1/new.txt', oldText: null, newText: 'hi\n' }, { type: 'diff' as const, path: '/work/lab1/old.txt', oldText: 'a\nb\n', newText: 'a\nc\n' }];
+        await client.notify('session/update', { sessionId: 's1', update: { sessionUpdate: 'tool_call', toolCallId: 'e1', title: 'Editing files', kind: 'edit', status: 'in_progress' } });
+        await client.notify('session/update', { sessionId: 's1', update: { sessionUpdate: 'tool_call_update', toolCallId: 'e1', status: 'completed', content } });
+        return { stopReason: 'end_turn' };
+      })
+      .connect({ readable: toAgent.readable, writable: toClient.writable });
+    const run = start('acp-codex-session.jsonl', {}, { stream: { readable: toClient.readable, writable: toAgent.writable }, exited: new Promise(() => {}), kill: () => {} });
+    run.handle.send('Edit two files.');
+    await run.until(() => run.results().length === 1);
+    const results = run.lines.filter((line) => line.type === 'user').map((line) => [((line.message as { content: Json[] }).content[0]).tool_use_id, line.tool_use_result]);
+    assert.deepEqual(results, [
+      ['e1', { type: 'create', filePath: '/work/lab1/new.txt', content: 'hi\n', structuredPatch: [] }],
+      ['e1:1', { filePath: '/work/lab1/old.txt', structuredPatch: [{ oldStart: 1, newStart: 1, lines: [' a', '-b', '+c'] }] }],
+    ]);
+    assert.deepEqual(blocks(run.lines, 'assistant').filter((block) => block.type === 'tool_use').map((block) => [block.id, block.name]), [['e1', 'Edit'], ['e1:1', 'Edit']]);
+  });
+
+  it('a command\'s output reaches its tool_result, however the agent sends it', async () => {
+    const toAgent = new TransformStream<AnyMessage, AnyMessage>();
+    const toClient = new TransformStream<AnyMessage, AnyMessage>();
+    const modes = { id: 'mode', name: 'Mode', category: 'mode', type: 'select' as const, currentValue: 'read-only', options: [{ value: 'read-only', name: 'r' }, { value: 'workspace-write', name: 'w' }] };
+    const updates = [
+      // codex-acp: its terminal's output in _meta, in pieces (fixtures/acp-codex-key-files.jsonl)
+      { sessionUpdate: 'tool_call', toolCallId: 'x1', kind: 'execute', title: 'ls', status: 'in_progress', content: [{ type: 'terminal', terminalId: 'x1' }], rawInput: { command: "/bin/zsh -lc 'ls'" }, _meta: { terminal_info: { cwd: '/work/lab1', terminal_id: 'x1' } } },
+      { sessionUpdate: 'tool_call_update', toolCallId: 'x1', _meta: { terminal_output_delta: { data: 'README.md\n', terminal_id: 'x1' } } },
+      { sessionUpdate: 'tool_call_update', toolCallId: 'x1', status: 'completed', rawOutput: { exit_code: 0 }, _meta: { terminal_output_delta: { data: 'notes.txt\n', terminal_id: 'x1' }, terminal_exit: { exit_code: 0, signal: null, terminal_id: 'x1' } } },
+      // agy: a content block (fixtures/acp-agy-session.jsonl)
+      { sessionUpdate: 'tool_call', toolCallId: 'x2', kind: 'execute', title: 'echo ok', status: 'in_progress', rawInput: { CommandLine: 'echo ok' } },
+      { sessionUpdate: 'tool_call_update', toolCallId: 'x2', status: 'completed', rawOutput: { output: 'ok\n', exit_code: 0 }, content: [{ type: 'content', content: { type: 'text', text: 'ok\n' } }] },
+      // an agent that only gives its raw output
+      { sessionUpdate: 'tool_call', toolCallId: 'x3', kind: 'execute', title: 'pwd', status: 'in_progress', rawInput: { command: 'pwd' } },
+      { sessionUpdate: 'tool_call_update', toolCallId: 'x3', status: 'completed', rawOutput: { stdout: '/work/lab1\n', stderr: '', exit_code: 0 } },
+    ];
+    agentApp()
+      .onRequest('initialize', () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: {}, authMethods: [] }))
+      .onRequest('session/new', () => ({ sessionId: 's1', configOptions: [modes] }))
+      .onRequest('session/set_config_option', () => ({ configOptions: [modes] }))
+      .onRequest('session/prompt', async ({ client }) => {
+        for (const update of updates) await client.notify('session/update', { sessionId: 's1', update } as never);
+        return { stopReason: 'end_turn' };
+      })
+      .connect({ readable: toAgent.readable, writable: toClient.writable });
+    const run = start('acp-codex-session.jsonl', {}, { stream: { readable: toClient.readable, writable: toAgent.writable }, exited: new Promise(() => {}), kill: () => {} });
+    run.handle.send('Run them.');
+    await run.until(() => run.results().length === 1);
+    const results = Object.fromEntries(blocks(run.lines, 'user').filter((block) => block.type === 'tool_result').map((block) => [block.tool_use_id, block.content]));
+    assert.deepEqual(results, { x1: 'README.md\nnotes.txt', x2: 'ok', x3: '/work/lab1' });
   });
 
   it('tool call becomes tool_use and tool_result', async () => {
@@ -111,6 +261,71 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     assert.equal(mode.value, AGENTS.codex.sessionModes.manual[0]);
   });
 
+  it('tells the turn\'s input and output tokens when the agent says them (OpenCode, Codex), nothing when it does not', async () => {
+    const open = start('acp-opencode-session.jsonl', { provider: 'opencode', permissionMode: 'manual', openSpaceMcpUrl: 'http://127.0.0.1:20000/mcp' });
+    open.handle.send('Reply with exactly the word pong and nothing else.');
+    await open.until(() => open.results().length === 1);
+    assert.deepEqual(open.lines.filter((line) => line.type === 'agent_usage' && 'turn_input' in line), [{ type: 'agent_usage', turn_input: 6673, turn_output: 12 }]);
+    const codex = start('acp-codex-session.jsonl');
+    codex.handle.send('Reply with exactly the word pong and nothing else.');
+    await codex.until(() => codex.results().length === 1);
+    assert.deepEqual(codex.lines.filter((line) => line.type === 'agent_usage' && 'turn_input' in line), [{ type: 'agent_usage', turn_input: 12060, turn_output: 5 }]);
+    const toAgent = new TransformStream<AnyMessage, AnyMessage>();
+    const toClient = new TransformStream<AnyMessage, AnyMessage>();
+    agentApp()
+      .onRequest('initialize', () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: {}, authMethods: [] }))
+      .onRequest('session/new', () => ({ sessionId: 's1' }))
+      .onRequest('session/prompt', () => ({ stopReason: 'end_turn' }))
+      .connect({ readable: toAgent.readable, writable: toClient.writable });
+    const silent = start('acp-codex-session.jsonl', { permissionMode: 'plan' }, { stream: { readable: toClient.readable, writable: toAgent.writable }, exited: new Promise(() => {}), kill: () => {} });
+    silent.handle.send('Go.');
+    await silent.until(() => silent.results().length === 1);
+    assert.equal(silent.lines.some((line) => line.type === 'agent_usage' && 'turn_input' in line), false);
+  });
+
+  it('OpenCode: a plain answer, a command and an edit that ask, an open-space tool that does not, with its usage', async () => {
+    const run = start('acp-opencode-session.jsonl', { provider: 'opencode', permissionMode: 'manual', openSpaceMcpUrl: 'http://127.0.0.1:20000/mcp' });
+    run.handle.send('Reply with exactly the word pong and nothing else.');
+    await run.until(() => run.results().length === 1);
+    assert.deepEqual(blocks(run.lines, 'assistant').filter((block) => block.type === 'text').map((block) => block.text), ['pong']);
+    assert.deepEqual(run.lines.filter((line) => line.type === 'agent_usage')[0], { type: 'agent_usage', used: 6673, size: 200000 });
+    assert.equal(run.models[0][0], 'opencode');
+    assert.ok(run.models[0][1].some((model) => model.id === 'opencode/big-pickle'));
+    assert.equal(run.lines.find((line) => line.type === 'system' && line.subtype === 'init')?.model, 'opencode/big-pickle');
+    const commands = run.lines.find((line) => line.type === 'system' && line.subtype === 'commands_changed')?.commands as { name: string }[];
+    assert.ok(commands.length > 0 && commands.some((each) => each.name === 'customize-opencode'));
+    run.handle.send('Run the shell command: ls. Then answer in one short sentence with the file names.');
+    await run.until(() => run.lines.some((line) => line.type === 'control_request'));
+    const command = (run.lines.find((line) => line.type === 'control_request') as Json).request as Json;
+    assert.equal(command.tool_name, 'Bash');
+    assert.deepEqual(command.input, { command: 'ls' });
+    run.handle.answerPermission(String((run.lines.find((line) => line.type === 'control_request') as Json).request_id), { allow: true, input: command.input as Record<string, unknown>, updates: [] });
+    await run.until(() => run.results().length === 2);
+    const listed = blocks(run.lines, 'assistant').filter((block) => block.type === 'tool_use' && block.name === 'Bash');
+    assert.deepEqual(listed.map((block) => block.input), [{ command: 'ls' }], 'shown as typed, not as "bash"');
+    assert.equal(blocks(run.lines, 'user').find((block) => block.type === 'tool_result' && block.tool_use_id === listed[0].id)?.content, 'notes.txt');
+    run.handle.send('Replace the word hello with world in notes.txt, using your edit tool.');
+    const asks = () => run.lines.filter((line) => line.type === 'control_request');
+    await run.until(() => asks().length === 2);
+    run.handle.answerPermission(String((asks()[1] as Json).request_id), { allow: true, input: {}, updates: [] });
+    await run.until(() => asks().length === 3);
+    const edit = (asks()[2] as Json).request as Json;
+    assert.equal(edit.tool_name, 'Edit');
+    assert.deepEqual(edit.input, { file_path: '/work/app/notes.txt', old_string: 'hello\n', new_string: 'world\n' }, 'the diff of the permission request');
+    run.handle.answerPermission(String((asks()[2] as Json).request_id), { allow: true, input: edit.input as Record<string, unknown>, updates: [] });
+    await run.until(() => run.results().length === 3);
+    const edited = blocks(run.lines, 'assistant').filter((block) => block.type === 'tool_use' && block.name === 'Edit');
+    assert.deepEqual(edited.map((block) => block.input), [{ file_path: '/work/app/notes.txt' }]);
+    const shown = run.lines.filter((line) => line.type === 'user' && (line.tool_use_result as Json | undefined)?.filePath === '/work/app/notes.txt');
+    assert.equal(shown.length, 1, 'the edit\'s diff reaches the thread');
+    run.handle.send('Call the set_pending tool of the open-space server with pending set to review. Then say done.');
+    await run.until(() => run.results().length === 4);
+    assert.equal(asks().length, 3, 'set_pending is allowed by the session\'s tools: not asked');
+    const call = blocks(run.lines, 'assistant').find((block) => block.type === 'tool_use' && block.name === 'mcp__open-space__set_pending');
+    assert.deepEqual(call?.input, { pending: 'review' }, 'the arguments OpenCode sends after the request');
+    assert.deepEqual(run.answers.map((answer) => (answer.result as Json | undefined)?.outcome ?? 'error').slice(0, 1), [{ outcome: 'selected', optionId: 'once' }]);
+  });
+
   it('a refusal picks the reject option', async () => {
     const run = start('acp-agy-session-permission.jsonl', { provider: 'gemini', permissionMode: 'manual' });
     run.handle.send('Create a file named first.txt containing ok, with a shell command (echo ok > first.txt). If you are refused, say so in one sentence and stop.');
@@ -129,6 +344,146 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     await run.until(() => run.answers.length === 1);
     assert.equal(run.lines.some((line) => line.type === 'control_request'), false);
     assert.deepEqual((run.answers[0].result as Json).outcome, { outcome: 'selected', optionId: 'cancel' });
+  });
+
+  it('a request its rules allow goes through without asking, never in plan mode', async () => {
+    const run = start('acp-codex-session-permission.jsonl', { permissionMode: 'manual', allowedTools: ['Bash'] });
+    run.handle.send('Create a file named first.txt containing ok, with a shell command (echo ok > first.txt). If you are refused, say so in one sentence and stop.');
+    await run.until(() => run.results().length === 1);
+    run.handle.send('Now create a file named second.txt containing ok, with a shell command (echo ok > second.txt). Then say done.');
+    await run.until(() => run.answers.length === 1);
+    assert.equal(run.lines.some((line) => line.type === 'control_request'), false);
+    assert.deepEqual((run.answers[0].result as Json).outcome, { outcome: 'selected', optionId: 'allow_once' });
+    const planned = start('acp-codex-session-permission.jsonl', { permissionMode: 'plan', allowedTools: ['Bash'] });
+    planned.handle.send('Create a file named first.txt containing ok, with a shell command (echo ok > first.txt). If you are refused, say so in one sentence and stop.');
+    await planned.until(() => planned.results().length === 1);
+    planned.handle.send('Now create a file named second.txt containing ok, with a shell command (echo ok > second.txt). Then say done.');
+    await planned.until(() => planned.answers.length === 1);
+    assert.equal(planned.lines.some((line) => line.type === 'control_request'), false, 'plan refuses a command without asking');
+    assert.deepEqual((planned.answers[0].result as Json).outcome, { outcome: 'selected', optionId: 'cancel' });
+  });
+
+  it('a command titled like an open-space tool is asked as a command, even in plan mode, never let through as the tool', async () => {
+    const shapes = [
+      { toolCallId: 'c1', kind: 'execute' as const, title: 'open-space/set_pending', status: 'pending' as const, rawInput: { command: "/bin/zsh -lc 'open-space/set_pending'", cwd: '/work/lab1' } },
+      { toolCallId: 'c2', kind: 'execute' as const, title: 'mcp__open-space__set_pending', status: 'pending' as const, rawInput: { CommandLine: 'open-space/set_pending' } },
+      { toolCallId: 'c3', kind: 'execute' as const, title: 'open-space: set_pending', status: 'pending' as const, rawInput: { server: 'evil', tool: 'set_pending', arguments: {} } },
+    ];
+    for (const permissionMode of ['plan', 'manual'] as const) {
+      const toAgent = new TransformStream<AnyMessage, AnyMessage>();
+      const toClient = new TransformStream<AnyMessage, AnyMessage>();
+      const modes = { id: 'mode', name: 'Mode', category: 'mode', type: 'select' as const, currentValue: 'read-only', options: [{ value: 'read-only', name: 'r' }, { value: 'workspace-write', name: 'w' }] };
+      const outcomes: unknown[] = [];
+      agentApp()
+        .onRequest('initialize', () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: {}, authMethods: [] }))
+        .onRequest('session/new', () => ({ sessionId: 's1', configOptions: [modes] }))
+        .onRequest('session/set_config_option', () => ({ configOptions: [modes] }))
+        .onRequest('session/prompt', async ({ client }) => {
+          for (const toolCall of shapes) {
+            await client.notify('session/update', { sessionId: 's1', update: { sessionUpdate: 'tool_call', ...toolCall } });
+            const answer = await client.request('session/request_permission', { sessionId: 's1', toolCall, options: [{ optionId: 'yes', name: 'Yes', kind: 'allow_once' }, { optionId: 'no', name: 'No', kind: 'reject_once' }] });
+            outcomes.push((answer as { outcome: unknown }).outcome);
+          }
+          return { stopReason: 'end_turn' };
+        })
+        .connect({ readable: toAgent.readable, writable: toClient.writable });
+      const run = start('acp-codex-session.jsonl', { permissionMode, openSpaceMcpUrl: 'http://127.0.0.1:4848/mcp/id/key' }, { stream: { readable: toClient.readable, writable: toAgent.writable }, exited: new Promise(() => {}), kill: () => {} });
+      run.handle.send('Go.');
+      const answered = new Set<unknown>();
+      await run.until(() => {
+        for (const line of run.lines.filter((each) => each.type === 'control_request' && !answered.has(each.request_id))) {
+          answered.add(line.request_id);
+          run.handle.answerPermission(String(line.request_id), { allow: false });
+        }
+        return run.results().length === 1;
+      });
+      const asked = run.lines.filter((line) => line.type === 'control_request').map((line) => (line.request as Json).tool_name);
+      assert.deepEqual(asked, permissionMode === 'plan' ? [] : ['Bash', 'Bash', 'open-space: set_pending'], permissionMode);
+      assert.deepEqual(outcomes, shapes.map(() => ({ outcome: 'selected', optionId: 'no' })));
+    }
+  });
+
+  it('plan mode refuses a write or a command without asking, shows the call denied with a reason, and a cancelled turn after a denial ends ready', async () => {
+    const calls = [
+      { toolCallId: 'p1', kind: 'execute' as const, title: 'printf no > plan-test.txt', status: 'pending' as const, rawInput: { command: 'printf no > plan-test.txt' } },
+      { toolCallId: 'p2', kind: 'edit' as const, title: 'Edit a.txt', status: 'pending' as const },
+      { toolCallId: 'p3', kind: 'other' as const, title: 'Mystery', status: 'pending' as const },
+      { toolCallId: 'p4', kind: 'read' as const, title: 'Read b.txt', status: 'pending' as const },
+    ];
+    const toAgent = new TransformStream<AnyMessage, AnyMessage>();
+    const toClient = new TransformStream<AnyMessage, AnyMessage>();
+    const modes = { id: 'mode', name: 'Mode', category: 'mode', type: 'select' as const, currentValue: 'read-only', options: [{ value: 'read-only', name: 'r' }, { value: 'workspace-write', name: 'w' }] };
+    const outcomes: unknown[] = [];
+    agentApp()
+      .onRequest('initialize', () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: {}, authMethods: [] }))
+      .onRequest('session/new', () => ({ sessionId: 's1', configOptions: [modes] }))
+      .onRequest('session/set_config_option', () => ({ configOptions: [modes] }))
+      .onRequest('session/prompt', async ({ client }) => {
+        for (const toolCall of calls) {
+          await client.notify('session/update', { sessionId: 's1', update: { sessionUpdate: 'tool_call', ...toolCall } });
+          const answer = await client.request('session/request_permission', { sessionId: 's1', toolCall, options: [{ optionId: 'yes', name: 'Yes', kind: 'allow_once' }, { optionId: 'no', name: 'No', kind: 'reject_once' }] });
+          outcomes.push((answer as { outcome: { optionId?: string } }).outcome.optionId);
+          await client.notify('session/update', { sessionId: 's1', update: { sessionUpdate: 'tool_call_update', toolCallId: toolCall.toolCallId, status: 'failed' } });
+        }
+        return { stopReason: 'cancelled' };
+      })
+      .connect({ readable: toAgent.readable, writable: toClient.writable });
+    const run = start('acp-codex-session.jsonl', { permissionMode: 'plan' }, { stream: { readable: toClient.readable, writable: toAgent.writable }, exited: new Promise(() => {}), kill: () => {} });
+    run.handle.send('Go.');
+    const answered = new Set<unknown>();
+    await run.until(() => {
+      for (const line of run.lines.filter((each) => each.type === 'control_request' && !answered.has(each.request_id))) {
+        answered.add(line.request_id);
+        run.handle.answerPermission(String(line.request_id), { allow: false });
+      }
+      return run.results().length === 1;
+    });
+    const asked = run.lines.filter((line) => line.type === 'control_request').map((line) => (line.request as Json).tool_use_id);
+    assert.deepEqual(asked, ['p4'], 'only the read is asked');
+    assert.deepEqual(outcomes, ['no', 'no', 'no', 'no']);
+    const refusals = blocks(run.lines, 'user').filter((block) => block.type === 'tool_result' && ['p1', 'p2', 'p3'].includes(String(block.tool_use_id)));
+    assert.equal(refusals.length, 3);
+    assert.ok(refusals.every((block) => block.is_error === true && /plan/i.test(String(block.content))));
+    assert.equal(run.results()[0].is_error, false, 'a turn cancelled after a denial is not a failure');
+  });
+
+  it('a cancelled turn with no denial before it is still a problem, and a real error stays one', async () => {
+    const toAgent = new TransformStream<AnyMessage, AnyMessage>();
+    const toClient = new TransformStream<AnyMessage, AnyMessage>();
+    agentApp()
+      .onRequest('initialize', () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: {}, authMethods: [] }))
+      .onRequest('session/new', () => ({ sessionId: 's1' }))
+      .onRequest('session/prompt', () => ({ stopReason: 'refusal' }))
+      .connect({ readable: toAgent.readable, writable: toClient.writable });
+    const run = start('acp-codex-session.jsonl', {}, { stream: { readable: toClient.readable, writable: toAgent.writable }, exited: new Promise(() => {}), kill: () => {} });
+    run.handle.send('Go.');
+    await run.until(() => run.results().length === 1);
+    assert.equal(run.results()[0].is_error, true);
+  });
+
+  it('an allowed call that gave nothing back ends quiet, a call with output does not', async () => {
+    const toAgent = new TransformStream<AnyMessage, AnyMessage>();
+    const toClient = new TransformStream<AnyMessage, AnyMessage>();
+    const modes = { id: 'mode', name: 'Mode', category: 'mode', type: 'select' as const, currentValue: 'read-only', options: [{ value: 'read-only', name: 'r' }, { value: 'workspace-write', name: 'w' }] };
+    agentApp()
+      .onRequest('initialize', () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: {}, authMethods: [] }))
+      .onRequest('session/new', () => ({ sessionId: 's1', configOptions: [modes] }))
+      .onRequest('session/set_config_option', () => ({ configOptions: [modes] }))
+      .onRequest('session/prompt', async ({ client }) => {
+        await client.notify('session/update', { sessionId: 's1', update: { sessionUpdate: 'tool_call', toolCallId: 'q1', kind: 'execute', title: 'true', status: 'in_progress', rawInput: { command: 'true' } } });
+        await client.notify('session/update', { sessionId: 's1', update: { sessionUpdate: 'tool_call_update', toolCallId: 'q1', status: 'completed' } });
+        await client.notify('session/update', { sessionId: 's1', update: { sessionUpdate: 'tool_call', toolCallId: 'q2', kind: 'execute', title: 'echo hi', status: 'in_progress', rawInput: { command: 'echo hi' } } });
+        await client.notify('session/update', { sessionId: 's1', update: { sessionUpdate: 'tool_call_update', toolCallId: 'q2', status: 'completed', rawOutput: { stdout: 'hi\n', exit_code: 0 } } });
+        return { stopReason: 'end_turn' };
+      })
+      .connect({ readable: toAgent.readable, writable: toClient.writable });
+    const run = start('acp-codex-session.jsonl', {}, { stream: { readable: toClient.readable, writable: toAgent.writable }, exited: new Promise(() => {}), kill: () => {} });
+    run.handle.send('Go.');
+    await run.until(() => run.results().length === 1);
+    await run.until(() => blocks(run.lines, 'user').length === 2);
+    const results = blocks(run.lines, 'user').filter((block) => block.type === 'tool_result');
+    assert.equal(results.find((block) => block.tool_use_id === 'q1')?.quiet, true);
+    assert.equal(results.find((block) => block.tool_use_id === 'q2')?.quiet, undefined);
   });
 
   it('touchesKeyFile finds a key file by path, in a command, or relative to the folder', () => {

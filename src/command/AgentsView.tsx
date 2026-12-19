@@ -8,10 +8,11 @@ import { chibiHead } from '../room/chibi.ts';
 import { agentOf, copyOfAgent, ownAgent } from '../state/agents.ts';
 import { useSessions } from '../state/sessions.ts';
 import { Swatches } from './CrewDialog.tsx';
-import { CloseIcon, DuplicateIcon, RemoveIcon, ResetIcon, ShuffleIcon } from './Icons.tsx';
+import { CloseIcon, DuplicateIcon, RemoveIcon, ResetIcon, ShuffleIcon, PipelineIcon } from './Icons.tsx';
+import { EmptyState } from './PrefsRow.tsx';
 import { PageHead } from './PageHead.tsx';
 import { SaveNote } from './SaveNote.tsx';
-import { ModelSelect } from './TeamFlow.tsx';
+import { ModelBadge, ModelSelect } from './TeamFlow.tsx';
 import { useAutosave } from './useAutosave.ts';
 
 export function AgentRow({ agent, current, onPick }: { agent: LibraryAgent; current: boolean; onPick: (id: string) => void }) {
@@ -20,6 +21,7 @@ export function AgentRow({ agent, current, onPick }: { agent: LibraryAgent; curr
       <img src={chibiHead(agent.look)} alt="" width={28} height={28} />
       <span><b>{agent.name}</b>{agent.role && <small>{agent.role}</small>}</span>
       {agent.modified && <span className="cp-style-option__edited" title={t.teams.agents.modified} />}
+      {agent.model && <ModelBadge model={agent.model} />}
     </button>
   );
 }
@@ -30,6 +32,7 @@ export function AgentList({ shown, onPick }: { shown: string | null; onPick: (id
   const own = agents.filter((agent) => !agent.preset);
   return (
     <nav className="cp-agents__list" aria-label={words.title}>
+      <p className="cp-agents__group">{t.teams.pipes.add.provided}</p>
       {agents.filter((agent) => agent.preset).map((agent) => <AgentRow key={agent.id} agent={agent} current={shown === agent.id} onPick={onPick} />)}
       {own.length > 0 && <p className="cp-agents__group">{words.mine}</p>}
       {own.map((agent) => <AgentRow key={agent.id} agent={agent} current={shown === agent.id} onPick={onPick} />)}
@@ -39,7 +42,7 @@ export function AgentList({ shown, onPick }: { shown: string | null; onPick: (id
 
 const draftKey = (agent: Agent) => JSON.stringify(agentFields(agent));
 
-export function AgentPage({ id, fresh, onPick, onMission, close }: { id: string; fresh: Agent | null; onPick: (id: string | null, fresh?: Agent) => void; onMission: (teamId: string) => void; close: () => void }) {
+export function AgentPage({ id, fresh, onPick, onMission, close }: { id: string; fresh: Agent | null; onPick: (id: string | null, fresh?: Agent) => void; onMission: (teamId: string) => void; close?: () => void }) {
   const agents = useSessions((s) => s.agents);
   const teams = useSessions((s) => s.teams.teams);
   const { saveAgent, removeAgent, resetAgent } = useSessions.getState();
@@ -83,6 +86,13 @@ export function AgentPage({ id, fresh, onPick, onMission, close }: { id: string;
     <>
       <PageHead picture={<img src={chibiHead(look)} alt="" width={36} height={36} />} title={draft.name.trim() || words.newName} intro={draft.role} close={close}>
         <SaveNote status={status} />
+        <button type="button" className="cp-button" data-size="small" onClick={duplicate}><DuplicateIcon />{words.duplicate}</button>
+        {stored?.preset && stored.modified && (
+          <button type="button" className="cp-button" data-size="small" data-variant="quiet" title={words.resetHint} onClick={() => resetAgent(id)}><ResetIcon />{words.reset}</button>
+        )}
+        {stored && !stored.preset && (confirmRemove
+          ? <button type="button" className="cp-button" data-size="small" data-variant="danger" onClick={() => { removeAgent(id); onPick(null); }} onBlur={() => setConfirmRemove(false)}><RemoveIcon />{words.confirmRemove}</button>
+          : <button type="button" className="cp-button cp-agents__remove" data-size="small" data-variant="danger" aria-label={words.remove} title={words.remove} onClick={() => setConfirmRemove(true)}><RemoveIcon /></button>)}
       </PageHead>
       <div className="cp-prefs__content cp-agents__content">
         <div className="cp-agents__page">
@@ -121,17 +131,8 @@ export function AgentPage({ id, fresh, onPick, onMission, close }: { id: string;
                 <ul className="cp-agents__missions">
                   {missions.map((team) => <li key={team.id}><button type="button" onClick={() => onMission(team.id)}>{team.name}{team.note && <small>{team.note}</small>}</button></li>)}
                 </ul>
-              ) : <p className="cp-agents__empty">{words.missionsEmpty}</p>}
+              ) : <EmptyState icon={<PipelineIcon />} title={t.common.empty.missions.title} text={t.common.empty.missions.text} />}
             </section>
-            <div className="cp-teams__wide cp-agents__actions">
-              <button type="button" className="cp-button" data-variant="quiet" onClick={duplicate}><DuplicateIcon />{words.duplicate}</button>
-              {stored?.preset && stored.modified && (
-                <button type="button" className="cp-button" data-variant="quiet" title={words.resetHint} onClick={() => resetAgent(id)}><ResetIcon />{words.reset}</button>
-              )}
-              {stored && !stored.preset && (confirmRemove
-                ? <button type="button" className="cp-button" data-variant="danger" onClick={() => { removeAgent(id); onPick(null); }} onBlur={() => setConfirmRemove(false)}><RemoveIcon />{words.confirmRemove}</button>
-                : <button type="button" className="cp-button" data-variant="quiet" data-tone="danger" onClick={() => setConfirmRemove(true)}><RemoveIcon />{words.remove}</button>)}
-            </div>
             {confirmRemove && missions.length > 0 && <p className="cp-trigger__error cp-teams__wide" role="alert">{words.usedIn(missions.map((team) => team.name).join(', '))}</p>}
           </div>
         </div>

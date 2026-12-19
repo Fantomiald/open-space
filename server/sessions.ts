@@ -7,10 +7,12 @@ import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { ACCOUNT_ID, DEFAULT_PERMISSION_MODE, EFFORTS, MAIN_ACCOUNT, isPermissionMode, isWorkerCli, PROVIDER_NAMES, WORKER_CLIS, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type TuneChange } from '../shared/protocol.ts';
+import { ACCOUNT_ID, DEFAULT_PERMISSION_MODE, EFFORTS, MAIN_ACCOUNT, isPermissionMode, isWorkerCli, providerCan, quotaPeak, WORKER_CLIS, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type ProviderCapability, type TuneChange } from '../shared/protocol.ts';
 import { LEAD, MEMBER_ID, TEAM_ID, type TeamTag } from '../shared/teams.ts';
 import { AGENT_ID } from '../shared/agents.ts';
-import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, RUN_ENDS, TRIGGER_ID, type TriggerRestrict, type TriggerTag } from '../shared/triggers.ts';
+import { PROVIDERS } from '../shared/providers.ts';
+import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, RUN_ENDS, TRIGGER_ID, type SpawnedPolicy, type TriggerRestrict, type TriggerTag } from '../shared/triggers.ts';
+import { roleText } from './agent-roles.ts';
 import { ATTACHMENT_PATTERN, attachmentsFolder, bundlePage, copyAttachment, namedInLogs, saveAttachment, sweepAttachments } from './attachments.ts';
 import { sweepUploads, UPLOAD_PATTERN, uploadPath, uploadsFolder } from './uploads.ts';
 import { modsFolder } from './mods.ts';
@@ -21,6 +23,7 @@ import type { KeyConsent, SecretStore } from './secrets.ts';
 import type { KeysCard, SecretEntry } from '../shared/secrets.ts';
 import type { ShellRunner } from './shell.ts';
 import { findMentions, isNamedBy, mentionNames } from '../shared/mentions.ts';
+import type { AgentTurn } from '../shared/agent-usage.ts';
 import type { LimitChoice, LimitQuestion, QueuedMessage, AccountsBrowser, Aside, SentFile, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import type { AsideRunner } from './aside.ts';
 import type { Tagger } from './auto-tag.ts';
@@ -33,6 +36,7 @@ import type { Config } from './config.ts';
 import { importConversation, lastExchanges, lastUse, lastName, listConversations, searchConversations, worktreeTranscript } from './conversations.ts';
 import { st } from './i18n/index.ts';
 import { asArray, asJson, asNumber, asString, isJson } from './json.ts';
+import { mayRestWhenDone } from './spawned.ts';
 import { MAX_NAME } from './messages.ts';
 import { storedTags } from '../shared/tags.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
@@ -40,7 +44,7 @@ import { parseCache } from '../shared/cache.ts';
 import { readGitPending } from './pending-git.ts';
 import { parsePullRequestLinks } from './forges.ts';
 import { pickSessionName } from './names.ts';
-import { sessionChanges } from './changes.ts';
+import { loggedFiles, sessionChanges } from './changes.ts';
 import { listProjectDirectories, resolveAllowedDirectory } from './paths.ts';
 import { lastConversationTimes, mostRecentFirst } from './recent-folders.ts';
 import { Session, newSessionInfo, type SessionDeps, type StoredInfo, type TurnEnd } from './session.ts';
@@ -50,7 +54,7 @@ import {
   borrowedPlace, branchStatus, canOpenPullRequest, checkOnBranch, commitWork, copyIncluded, createWorktree, deleteBranch, dropBranch, folderRepo, keptBranchOf, landBranch,
   listBranches, moveConversation, projectOf, recreateWorktree, removeWorktree, setBranchNote,
 } from './worktrees.ts';
-import { isModelName, orphanWorkerIds, type WorkerHost, type Workers } from './workers/registry.ts';
+import { CLI_LABEL, isModelName, orphanWorkerIds, type WorkerHost, type Workers } from './workers/registry.ts';
 
 const codeOf = (folder: string) => { const { hooks, mcpServers, settings } = folderCode(folder); return JSON.stringify({ hooks, mcpServers, settings }); };
 
@@ -61,6 +65,8 @@ const LOG_RELEASE_EVERY_MS = 60_000;
 const LOG_IDLE_MS = 10 * 60_000;
 /** A session paused by the usage limit resumes this long after the reset, for claude.ai to have reset it too. */
 const LIMIT_RESUME_DELAY_MS = 60_000;
+/** How long a session launched by an automaton or a pipeline waits after a turn done before resting (the bots look every 2 s). */
+const REST_WHEN_DONE_MS = 5_000;
 /** The longest delay setTimeout keeps (2^31 - 1 ms): a later reset is looked at again after it. */
 const MAX_TIMER_MS = 2_147_483_647;
 /** A session in Remote Control keeps its process: those on by default leave this many live slots for the others to work in. */
@@ -92,10 +98,15 @@ export interface SessionManagerDeps {
   onSubagentLeft?: (sessionId: string, type: string) => void;
   /** a turn ended (after the manager's own work on it) */
   onTurnEnd?: (sessionId: string, how: TurnEnd) => void;
+  /** a turn ended on a session run on another agent than Claude Code, with what the agent reported for it (the usage report's second block) */
+  agentTurn?: (turn: AgentTurn) => void;
+  /** a session launched by an automaton or a pipeline rested on its own once done (its browser goes with it) */
+  onRestedAlone?: (sessionId: string) => void;
   /** the session's worktree is about to be removed, its safety checks passed: whatever runs in it (a terminal) must go first */
   beforeWorktreeRemoval?: (sessionId: string) => void;
   /** the user's first name and their note for every agent */
   identity?: SessionDeps['identity'];
+  agentWays?: SessionDeps['agentWays'];
   claudeSettings?: SessionDeps['claudeSettings'];
   hidden?: SessionDeps['hidden'];
   /** Preferences.promptSuggestions */
@@ -125,7 +136,7 @@ export interface SessionManagerDeps {
   /** the Claude accounts (server/accounts.ts): the variables of the one a session runs on, and its name */
   accounts?: {
     env: (id: string | undefined) => Record<string, string>; has: (id: string) => boolean; nameOf: (id: string) => string; ids: () => string[]; signedIn: (id: string) => boolean;
-    onKey?: (id: string) => boolean; runsClaude?: (id: string) => boolean; overBudget?: (id: string) => boolean; moved?: (id: string) => { was: string; now: string } | undefined; spend?: (id: string, dollars: number) => void;
+    onKey?: (id: string) => boolean; runsClaude?: (id: string) => boolean; overBudget?: (id: string) => boolean; free?: (id: string) => boolean; moved?: (id: string) => { was: string; now: string } | undefined; spend?: (id: string, dollars: number) => void;
   };
   /** Preferences.accountFallback */
   accountFallback?: () => boolean;
@@ -145,6 +156,8 @@ export interface SessionManagerDeps {
   providerFallbackOrder?: () => WorkerCli[];
   /** the agents found and signed in, that a session may go on with */
   agentsReady?: () => WorkerCli[];
+  /** the agents found, signed in or not: a run named on one of the others is not installed */
+  agentsFound?: () => WorkerCli[];
   /** a limit question was just asked (its first session joined it): the phones are told once */
   onLimitQuestion?: (question: LimitQuestion) => void;
   /** the keys the user gives the sessions, and the variables that let a session's os-secret reach them (server/secrets.ts) */
@@ -159,6 +172,7 @@ const ASIDE_EVERY_MS = 80;
 
 /** "Overage included": a weekly bucket Claude Code reports beside the model's own, with the same figures and no clear meaning to the user. */
 const HIDDEN_WINDOW = 'seven_day_overage_included';
+const FIVE_HOUR = 'five_hour';
 /** an account's usage from which it is taken as at its limit (Preferences.accountFallback) */
 const FULL_ACCOUNT = 0.9;
 export class SessionManager {
@@ -200,6 +214,8 @@ export class SessionManager {
   private asides = new Map<string, { aside: Aside; stop: () => void }>();
   /** new conversations started here that have not sent a message with words yet: that message gives their tag */
   private awaitingTag = new Set<string>();
+  /** the dollars an agent reported for the turn under way, per session, until the turn ends */
+  private agentSpent = new Map<string, number>();
   /** the browsers each session's last process was launched with: what its conversation is told about is what it has */
   private launchedBrowsers = new Map<string, BrowserLaunch>();
   /** sessions whose process waits for the end of a turn to be released for other browsers (switchBrowsers) */
@@ -370,8 +386,8 @@ export class SessionManager {
     const ready = (this.deps.spawnAcpProcess ? this.deps.agentsReady?.() ?? [] : []).filter((cli) => cli !== question.agent);
     const agent = (this.deps.providerFallbackOrder?.() ?? WORKER_CLIS).find((cli) => ready.includes(cli));
     return [
-      ...(agent ? [{ text: PROVIDER_NAMES[agent], choice: agent }] : []),
-      ...(question.agent ? [{ text: PROVIDER_NAMES.claude, choice: 'claude' as const }] : []),
+      ...(agent ? [{ text: CLI_LABEL[agent], choice: agent }] : []),
+      ...(question.agent ? [{ text: CLI_LABEL.claude, choice: 'claude' as const }] : []),
       ...(withAccounts && !question.agent ? this.keyAccounts() : []).map((id) => ({ text: words.limitKey(this.deps.accounts?.nameOf(id) ?? id), choice: `account:${id}` as const })),
       { text: words.limitWait, choice: 'wait' as const },
     ];
@@ -511,15 +527,25 @@ export class SessionManager {
    * MCP server over HTTP, an identity that names its provider, and the model chosen for it.
    */
   private spawnOnAgent(id: string, launch: LaunchOptions, acp: NonNullable<LaunchOptions['acp']>, handlers: ProcessHandlers): ProcessHandle {
-    if (!this.deps.spawnAcpProcess) throw new Error(st.sessions.providerMissing(PROVIDER_NAMES[acp.provider]));
+    if (!this.deps.spawnAcpProcess) throw new Error(st.sessions.providerMissing(CLI_LABEL[acp.provider]));
     const info = this.sessions.get(id)?.snapshot();
     const mcp = this.deps.openSpaceMcp?.(id, !!info?.untrusted);
     const openSpaceMcpUrl = mcp ? asString(asJson(asJson(asJson(JSON.parse(mcp)).mcpServers)['open-space']).url) || undefined : undefined;
     const model = info?.providerModels?.[acp.provider] ?? this.deps.providerModel?.(acp.provider) ?? '';
     const env = this.deps.secrets?.env(id) ?? {};
+    // a role (a run's, a pipeline agent's) is read as text: the agent has no --agent
+    const role = launch.agent ? roleText(launch.cwd, launch.agent, this.deps.home) : '';
+    // its Playwright servers, for a trusted folder as under Claude: its own browser and the shared one, never the user's
+    // Chrome nor the testers (Claude Code's); kept as launched, so the shared browser lets it in
+    const mcpConfig = info && !info.untrusted ? this.browserLaunch(id).mcpConfig : undefined;
+    this.launchedBrowsers.set(id, mcpConfig ? { mcpConfig } : {});
+    const extras = {
+      ...(role ? { role } : {}), ...(launch.worktree ? { worktree: launch.worktree } : {}), ...(launch.run ? { run: true } : {}),
+      ...(mcpConfig ? { browser: true, shared: hasSharedBrowser(mcpConfig) } : {}),
+    };
     return this.deps.spawnAcpProcess({
-      ...launch, ...acp, model, ...(Object.keys(env).length ? { env } : {}), ...(openSpaceMcpUrl ? { openSpaceMcpUrl } : {}),
-      systemPrompt: acpIdentityPrompt(launch.name, acp.provider, launch.user, launch.note, !!openSpaceMcpUrl),
+      ...launch, ...acp, model, ...(Object.keys(env).length ? { env } : {}), ...(openSpaceMcpUrl ? { openSpaceMcpUrl } : {}), ...(mcpConfig ? { mcpConfig } : {}),
+      systemPrompt: acpIdentityPrompt(launch.runOf ?? launch.name, acp.provider, launch.user, launch.note, !!openSpaceMcpUrl, launch.ways, extras),
     }, handlers);
   }
 
@@ -532,6 +558,13 @@ export class SessionManager {
     const moved = this.switchProvider(id, to, this.session(id).paused ? 'limit' : 'user');
     if (moved) this.leaveLimitQuestion(id);
     return moved;
+  }
+
+  /** Why a session cannot start on this agent now (not installed, signed out), or null when it can. */
+  private agentRefused(provider: WorkerCli): string | null {
+    if (this.deps.spawnAcpProcess && (this.deps.agentsReady?.() ?? []).includes(provider)) return null;
+    const found = this.deps.spawnAcpProcess && (this.deps.agentsFound?.() ?? []).includes(provider);
+    return found ? st.sessions.providerSignedOut(CLI_LABEL[provider], PROVIDERS[provider].signIn) : st.sessions.providerMissing(CLI_LABEL[provider]);
   }
 
   /** The agents found at start (server/index.ts): from now on a session may run on them. */
@@ -559,14 +592,18 @@ export class SessionManager {
     if (!quota) return false;
     const now = this.now();
     const ahead = (resetsAt: number | null) => resetsAt === null || (resetsAt < 1e12 ? resetsAt * 1000 : resetsAt) > now;
-    return (quota.fiveHour >= FULL_ACCOUNT && ahead(quota.resetsAt)) || quota.windows.some((window) => window.utilization >= FULL_ACCOUNT && ahead(window.resetsAt));
+    return (quota.fiveHour !== null && quota.fiveHour >= FULL_ACCOUNT && ahead(quota.resetsAt)) || quota.windows.some((window) => window.utilization >= FULL_ACCOUNT && ahead(window.resetsAt));
   }
 
   /** The signed-in account other than `besides` with the most usage left and not at its limit, or null. */
   private spareAccount(besides: string): string | null {
     const ids = [MAIN_ACCOUNT, ...(this.deps.accounts?.ids() ?? [])];
     const spare = ids.filter((id) => id !== besides && this.deps.accounts?.signedIn(id) && !this.deps.accounts?.onKey?.(id) && !this.full(id));
-    spare.sort((a, b) => (this.quotaOf(a)?.fiveHour ?? 0) - (this.quotaOf(b)?.fiveHour ?? 0));
+    const used = (id: string) => {
+      const quota = this.quotaOf(id);
+      return quota ? quota.fiveHour ?? quotaPeak(quota, this.now() / 1000) : 0;
+    };
+    spare.sort((a, b) => used(a) - used(b));
     return spare[0] ?? null;
   }
 
@@ -603,6 +640,7 @@ export class SessionManager {
   /** The session goes on on another account: its process is released, the next message starts on it (--resume). */
   setAccount(id: string, account: string, forced = false): boolean {
     if (account && !this.deps.accounts?.has(account)) return false;
+    if (!providerCan(this.session(id).snapshot().provider, 'account')) return false;
     if (!forced && !this.canMove(id, account)) return false;
     this.session(id).setAccount(account || undefined);
     this.switchBrowsers(id);
@@ -670,7 +708,7 @@ export class SessionManager {
       return {
         limitQuestions: parsed.limitQuestions,
         sessions: asArray(parsed.sessions).map(parseStoredSession).filter((info): info is StoredInfo => info !== null),
-        commands: asArray(parsed.commands).map(asJson).filter((c) => asString(c.name)).map((c) => ({ name: asString(c.name), description: asString(c.description) || undefined, argumentHint: asString(c.argumentHint) || undefined })),
+        commands: storedCommands(parsed.commands),
         quota: this.storedQuota(parsed.quota),
         quotas: new Map(Object.entries(asJson(parsed.quotas)).flatMap(([id, raw]) => {
           const quota = id && ACCOUNT_ID.test(id) ? this.storedQuota(raw) : null;
@@ -741,10 +779,16 @@ export class SessionManager {
       onInitCommands: (names) => (this.deps.probeCatalog ? void this.probeFolder(info.cwd, !!info.untrusted) : this.setCommandNames(names)),
       onCommandDetails: (details) => { if (!this.deps.probeCatalog) this.setCommandDetails(details); },
       onQuota: (quota) => this.setQuota(quota, this.accountOf(info.id)),
-      onSpend: (dollars) => this.deps.accounts?.spend?.(this.accountOf(info.id), dollars),
+      // what an agent spends is its own account's, never a Claude account's budget
+      costless: () => !!this.deps.accounts?.free?.(this.accountOf(info.id)),
+      onSpend: (dollars) => {
+        if (!this.sessions.get(info.id)?.snapshot().provider) this.deps.accounts?.spend?.(this.accountOf(info.id), dollars);
+        else if (dollars > 0) this.agentSpent.set(info.id, (this.agentSpent.get(info.id) ?? 0) + dollars);
+      },
       knownReset: () => this.knownReset(this.accountOf(info.id)),
       onPauseChanged: () => { this.armLimitTimer(); this.fallBack(info.id); },
       onCleared: () => this.awaitingTag.add(info.id),
+      onAgentTurn: (tokens) => this.recordAgentTurn(info.id, tokens),
       allowedDirectory: (cwd) => resolveAllowedDirectory(cwd, this.roots()),
       saveImage: (image) => saveAttachment(attachmentsFolder(this.deps.config.dataDir), image),
       uploadPath: (id) => uploadPath(uploadsFolder(this.deps.config.dataDir), id),
@@ -760,11 +804,12 @@ export class SessionManager {
       stopWorkers: () => this.workers?.stopSession(info.id),
       ...(this.deps.secrets?.store.lasting ? { inheritedSecrets: () => this.deps.secrets?.store.inherited(info.id) ?? [] } : {}),
       identity: this.deps.identity,
+      agentWays: this.deps.agentWays,
       claudeSettings: this.deps.claudeSettings,
       hidden: this.deps.hidden,
       promptSuggestions: this.deps.promptSuggestions,
       peerName: (address) => this.peerName(address),
-      liveCount: () => [...this.sessions.values()].filter((session) => session.alive && !session.leaving).length,
+      liveCount: () => this.liveCount(),
       makeRoom: () => this.makeRoom(info.id),
       maxLive: this.deps.config.maxLive,
       idleMs: this.deps.config.idleMs,
@@ -798,7 +843,7 @@ export class SessionManager {
     const due = sessions
       .filter((session) => {
         const info = session.snapshot();
-        return (info.context?.used ?? 0) >= IDLE_COMPACT_MIN_TOKENS && now - info.stateSince >= minutes * 60_000 && !info.compacting;
+        return providerCan(info.provider, 'compact') && (info.context?.used ?? 0) >= IDLE_COMPACT_MIN_TOKENS && now - info.stateSince >= minutes * 60_000 && !info.compacting;
       })
       .sort((a, b) => a.snapshot().stateSince - b.snapshot().stateSince);
     for (const session of due) {
@@ -842,12 +887,14 @@ export class SessionManager {
 
   /**
    * A report replaces the windows it carries and keeps the others until they reset: rate_limit_event has no model's
-   * own weekly limit (Fable), only get_usage answers have it.
+   * own weekly limit (Fable), only get_usage answers have it. A report without five hours is a plan without them (Max
+   * Ultra): the five hours of the plan before go.
    */
   private setQuota(quota: Quota, account = MAIN_ACCOUNT) {
     const now = this.now();
     const windows = quota.windows.filter((window) => window.name !== HIDDEN_WINDOW);
     const kept = (this.quotaOf(account)?.windows ?? []).filter((window) => window.name !== HIDDEN_WINDOW && !windows.some((fresh) => fresh.name === window.name)
+      && (quota.fiveHour !== null || window.name !== FIVE_HOUR)
       && (window.resetsAt === null || (window.resetsAt < 1e12 ? window.resetsAt * 1000 : window.resetsAt) > now));
     const merged = { ...quota, windows: [...windows, ...kept] };
     if (account) this.quotas.set(account, merged);
@@ -859,15 +906,15 @@ export class SessionManager {
 
   /**
    * The last usage Claude Code reported, kept across restarts (it is only sent while a session works), unless its
-   * five-hour window has reset since. resetsAt may be in seconds or milliseconds.
+   * five-hour window has reset since, or, on a plan without one, all its windows. resetsAt may be in seconds or milliseconds.
    */
   private storedQuota(raw: unknown): Quota | null {
-    if (!isJson(raw) || typeof raw.fiveHour !== 'number') return null;
+    if (!isJson(raw) || (typeof raw.fiveHour !== 'number' && raw.fiveHour !== null)) return null;
+    const passed = (at: number | null) => at !== null && (at < 1e12 ? at * 1000 : at) <= this.now();
     const resetsAt = typeof raw.resetsAt === 'number' ? raw.resetsAt : null;
-    const resetsAtMs = resetsAt === null ? null : resetsAt < 1e12 ? resetsAt * 1000 : resetsAt;
-    if (resetsAtMs !== null && resetsAtMs <= this.now()) return null;
     const windows = asArray(raw.windows).flatMap((entry) => (isJson(entry) && typeof entry.name === 'string' && typeof entry.utilization === 'number'
       ? [{ name: entry.name, utilization: entry.utilization, resetsAt: typeof entry.resetsAt === 'number' ? entry.resetsAt : null }] : []));
+    if (raw.fiveHour === null ? windows.every((window) => passed(window.resetsAt)) : passed(resetsAt)) return null;
     return { fiveHour: raw.fiveHour, resetsAt, windows };
   }
   /** The folder a session works in, or null when there is no such session. */
@@ -879,9 +926,11 @@ export class SessionManager {
   }
 
   /** What a session changed in its files (see changes.ts). */
-  changes(id: string): Promise<SessionChanges> {
-    const { cwd, conversationId, worktree } = this.session(id).snapshot();
-    return sessionChanges(cwd, conversationId ?? id, (directory) => resolveAllowedDirectory(directory, this.roots()) !== null, this.deps.home, worktree?.base);
+  async changes(id: string): Promise<SessionChanges> {
+    const { cwd, conversationId, worktree, provider, providerConversations } = this.session(id).snapshot();
+    // a session that ran on an agent has its edits in Open Space's log only
+    const logged = provider || providerConversations ? loggedFiles((await this.readLog(id, 0)).events, cwd) : [];
+    return sessionChanges(cwd, conversationId ?? id, (directory) => resolveAllowedDirectory(directory, this.roots()) !== null, this.deps.home, worktree?.base, logged);
   }
 
   /** The Claude Code conversations of an allowed folder that are not open here yet; with `query`, those that contain its words. */
@@ -911,6 +960,7 @@ export class SessionManager {
    * (`follow`) to the one answered is asked with the exchange so far: each side question is a fork that remembers none.
    */
   aside(id: string, question: string, follow = false) {
+    this.requireCan(id, 'aside');
     const info = this.session(id).snapshot();
     if (!this.deps.askAside) throw new Error(st.sessions.claudeMissing);
     const cwd = resolveAllowedDirectory(info.cwd, this.roots());
@@ -1027,6 +1077,13 @@ export class SessionManager {
     return done;
   }
 
+  /** The agent a new session runs on instead of Claude: one asked for that is ready, in a trusted folder, for a conversation of its own that no run or pipeline starts. */
+  private startProvider(options: SessionOptions, started: { trigger?: TriggerTag; team?: TeamTag }, untrusted: boolean): WorkerCli | undefined {
+    const { provider } = options;
+    if (!provider || provider === 'claude' || untrusted || options.resumeId || started.trigger || started.team || !this.deps.spawnAcpProcess) return undefined;
+    return (this.deps.agentsReady?.() ?? []).includes(provider) ? provider : undefined;
+  }
+
   /** Whether a folder may run with its own settings: it runs no code, or the user trusted it (here or in Claude Code). */
   private folderTrusted(cwd: string, code = folderCode(cwd)): boolean {
     return !runsCode(code) || trustedInClaudeCode(cwd, this.deps.home) || this.trusted.has(cwd);
@@ -1048,9 +1105,8 @@ export class SessionManager {
    * A new session. `started`: what only the server sets, for a session a trigger starts (server/triggers.ts): the
    * trigger it comes from, the role it runs as, and Remote Control turned on whatever the settings say.
    */
-  async create(options: SessionOptions, started: { trigger?: TriggerTag; team?: TeamTag; role?: string; allowedTools?: string[]; restrict?: TriggerRestrict; remote?: boolean; caps?: { cost: number; minutes: number }; accountsBrowser?: AccountsBrowser; spawned?: boolean } = {}): Promise<SessionInfo> {
+  async create(options: SessionOptions, started: { trigger?: TriggerTag; team?: TeamTag; role?: string; allowedTools?: string[]; restrict?: TriggerRestrict; remote?: boolean; caps?: { cost: number; minutes: number }; accountsBrowser?: AccountsBrowser; spawned?: boolean; spawnedBy?: string; afterwards?: SpawnedPolicy; provider?: WorkerCli } = {}): Promise<SessionInfo> {
     if (this.stopping) throw new Error(st.sessions.stoppingNoCreate);
-    if (!this.deps.spawnProcess) throw new Error(st.sessions.claudeMissing);
     const cwd = resolveAllowedDirectory(options.cwd, this.roots());
     if (!cwd) throw new Error(st.sessions.outsideRoots);
     // a folder running code of its own (hooks, MCP servers, settings) needs the user's word once (see trust.ts)
@@ -1058,6 +1114,9 @@ export class SessionManager {
     const trusted = this.folderTrusted(cwd, code);
     if (!trusted && !options.trust) throw new TrustNeeded(cwd, code);
     if (!trusted && options.trust === 'folder') await this.trusted.add(cwd);
+    const provider = this.startProvider(options, started, !trusted && options.trust === 'restricted');
+    // without Claude Code only an agent can run a session
+    if (!this.deps.spawnProcess && !provider && !started.provider) throw new Error(st.sessions.claudeMissing);
     if (options.resumeId && this.sessions.has(options.resumeId)) throw new Error(st.sessions.alreadyOpen);
     const taken = new Set([...this.sessions.values()].map((session) => session.snapshot().name));
     // one of Claude Desktop's, kept under the key of a worktree of the folder: its custom title is not a name
@@ -1079,13 +1138,30 @@ export class SessionManager {
     if (options.ultracode) info.ultracode = true;
     if (options.fastMode) info.fastMode = true;
     if (!trusted && options.trust === 'restricted') info.untrusted = true;
-    if (options.provider && !info.untrusted && !options.resumeId && !started.trigger && !started.team && this.deps.spawnAcpProcess && (this.deps.agentsReady?.() ?? []).includes(options.provider)) info.provider = options.provider;
+    if (provider) info.provider = provider;
+    // a run or a pipeline's agent named on an agent works there or not at all: never on Claude instead, without a word
+    if (started.provider) {
+      const refused = info.untrusted ? st.sessions.agentUntrusted(CLI_LABEL[started.provider]) : this.agentRefused(started.provider);
+      if (refused) throw new Error(refused);
+      info.provider = started.provider;
+    }
+    if (info.provider) {
+      // what only Claude Code has is not kept for an agent (providerCan); the session's own model wins over the setting's
+      info.effort = undefined;
+      info.ultracode = undefined;
+      info.fastMode = undefined;
+      if (options.providerModel) info.providerModels = { [info.provider]: options.providerModel };
+    }
     // the project of its keys (server/vault.ts), read now from the folder the user chose and kept: never read again from
     // files its agent could write (one naming another repository); its worktrees are of the same repository
     info.project = projectOf(cwd);
     if (started.spawned) info.spawned = true;
+    if (started.spawnedBy) info.spawnedBy = started.spawnedBy;
+    if (started.afterwards === 'close' || started.afterwards === 'hide') info.restWhenDone = true;
+    if (started.afterwards === 'hide') info.hidden = true;
     if (started.trigger) info.trigger = started.trigger;
     if (started.team) info.team = started.team;
+    if (options.agent) info.agent = options.agent;
     if (started.role) info.role = started.role;
     if (started.allowedTools?.length) info.allowedTools = [...started.allowedTools];
     if (started.restrict && isRestricted(started.restrict)) info.restrict = started.restrict;
@@ -1132,8 +1208,8 @@ export class SessionManager {
         throw error;
       }
     }
-    // Remote Control needs the process, which waits for the worktree
-    const remote = () => (started.remote ? this.remoteOn(session) : this.remoteByDefault(session));
+    // Remote Control needs the process, which waits for the worktree; there is none on another agent
+    const remote = () => (info.provider ? undefined : started.remote ? this.remoteOn(session) : this.remoteByDefault(session));
     if (kept && repo) void this.reviveWorktree(info.id, repo, kept.branch, kept.note.base).then(remote);
     else if (borrowed?.root && repo) void this.borrowWorktree(info.id, repo, borrowed.root, borrowed.branch, desktopBase).then(remote);
     else if (borrowed && repo) void this.reviveWorktree(info.id, repo, borrowed.branch, desktopBase).then(remote);
@@ -1152,10 +1228,25 @@ export class SessionManager {
    * Room for one more process, at the limit: the session waiting the longest for a message lets its process go (it
    * resumes its conversation on the next one). One at work, asking something or keeping its process is left alone.
    */
-  private makeRoom(starting: string) {
+  private makeRoom(starting: string): boolean {
     const waiting = [...this.sessions.values()].filter((session) => session.alive && !session.leaving && session.snapshot().id !== starting);
     waiting.sort((a, b) => a.snapshot().stateSince - b.snapshot().stateSince);
-    for (const session of waiting) if (session.release(st.sessions.stopped.forRoom)) return;
+    return waiting.some((session) => session.release(st.sessions.stopped.forRoom));
+  }
+
+  private liveCount() {
+    return [...this.sessions.values()].filter((session) => session.alive && !session.leaving).length;
+  }
+
+  /**
+   * How many more processes may start now (server/seats.ts): when fewer than `wanted`, the sessions waiting the longest
+   * for a message let theirs go first, as makeRoom does for one.
+   */
+  roomFor(wanted: number): number {
+    const max = this.deps.config.maxLive;
+    let freed = true;
+    while (freed && max - this.liveCount() < wanted) freed = this.makeRoom('');
+    return max - this.liveCount();
   }
 
   /** A new session in Remote Control when the settings say so; past the slots it keeps free, it stays off (its button still turns it on). */
@@ -1273,9 +1364,19 @@ export class SessionManager {
     if (status && now && now.root === worktree.root) session.setWorktree({ ...now, status, ...(canPr ? { canPr } : { canPr: undefined }) });
   }
 
+  /** A turn on an agent goes to the usage ledger with the dollars the agent reported since the last one; a Claude Code turn is read from its transcripts instead. */
+  private recordAgentTurn(id: string, tokens?: number) {
+    const costUsd = this.agentSpent.get(id);
+    this.agentSpent.delete(id);
+    const info = this.sessions.get(id)?.snapshot();
+    if (!info?.provider || !this.deps.agentTurn) return;
+    this.deps.agentTurn({ at: Date.now(), provider: info.provider, model: info.providerModels?.[info.provider] ?? '', project: info.cwd, ...(tokens ? { tokens } : {}), ...(costUsd ? { costUsd } : {}) });
+  }
+
   /** A turn of an isolated session is over: the merge it was asked for is checked and done, or its branch looked at again. */
   private onTurnEnd(id: string, how: TurnEnd) {
     this.deps.onTurnEnd?.(id, how);
+    if (how === 'done') this.restWhenDone(id);
     if (how === 'done') this.idleCompactPaused = false;
     if (this.switchingBrowsers.has(id)) this.switchBrowsers(id);
     this.fallBack(id);
@@ -1289,6 +1390,26 @@ export class SessionManager {
       session.setWorktree({ ...worktree, merge: how === 'interrupted' ? undefined : { step: 'failed', problem: { kind: 'stopped' }, ...(worktree.merge.thenOff ? { thenOff: true } : {}) } });
     }
     void this.refreshBranch(id);
+  }
+
+  /**
+   * A session an automaton or a pipeline started rests a moment after a turn done (the bots tell it finished first), so
+   * that it frees its place; a turn since, or anything left for the user, keeps it. A message wakes it up.
+   */
+  private restWhenDone(id: string) {
+    const turns = this.sessions.get(id)?.snapshot().turns;
+    if (turns === undefined || !this.sessions.get(id)?.snapshot().restWhenDone) return;
+    const later = setTimeout(() => {
+      const info = this.sessions.get(id)?.snapshot();
+      if (!info || info.turns !== turns || !mayRestWhenDone(info)) return;
+      this.rest(id).then(() => this.deps.onRestedAlone?.(id)).catch((error: unknown) => this.deps.log(`cannot rest ${info.name}`, error));
+    }, REST_WHEN_DONE_MS);
+    later.unref();
+  }
+
+  /** The user writes to the session from the page: it is followed now, shown again and no longer rests on its own. */
+  takeOver(id: string) {
+    this.sessions.get(id)?.takeOver();
   }
 
   /** Looks again at what git says the session's folder holds that is not committed or not pushed; never in a folder not trusted, whose git config could run code. */
@@ -1522,6 +1643,7 @@ export class SessionManager {
    */
   async duplicate(id: string, name?: string, recheck = false): Promise<SessionInfo> {
     if (this.stopping) throw new Error(st.sessions.stoppingNoCreate);
+    this.requireCan(id, 'duplicate');
     const source = this.session(id).snapshot();
     if (!source.resumable) throw new Error(st.sessions.nothingToDuplicate);
     const cwd = recheck ? resolveAllowedDirectory(source.cwd, this.roots()) : source.cwd;
@@ -1654,12 +1776,27 @@ export class SessionManager {
   setPullRequests(id: string, links: readonly PullRequestLink[]) { this.sessions.get(id)?.setPullRequests(links); }
   rest(id: string) { return this.session(id).rest(); }
   release(id: string) { this.sessions.get(id)?.release(st.sessions.stopped.idle); }
-  remoteControl(id: string, enabled: boolean) { return this.session(id).setRemote(enabled); }
-  inspect(id: string, view: InspectView) { return this.session(id).inspect(view); }
+  remoteControl(id: string, enabled: boolean) {
+    if (enabled) this.requireCan(id, 'remote');
+    return this.session(id).setRemote(enabled);
+  }
+  inspect(id: string, view: InspectView) {
+    this.requireCan(id, 'views');
+    return this.session(id).inspect(view);
+  }
   shell(id: string, command: string) { return this.session(id).shell(command); }
   stopShell(id: string, shellId: string) { this.session(id).stopShell(shellId); }
   stopTask(id: string, taskId: string) { return this.session(id).stopTask(taskId); }
-  mcpAction(id: string, server: string, action: McpAction) { return this.session(id).mcpAction(server, action); }
+  mcpAction(id: string, server: string, action: McpAction) {
+    this.requireCan(id, 'views');
+    return this.session(id).mcpAction(server, action);
+  }
+
+  /** What only Claude Code does is refused for a session on an agent (providerCan): a toast says so. */
+  private requireCan(id: string, capability: ProviderCapability) {
+    const provider = this.session(id).snapshot().provider;
+    if (!providerCan(provider, capability)) throw new Error(st.sessions.claudeOnly(CLI_LABEL[provider!]));
+  }
 
   /**
    * Removes a session (closed first if it runs) and its log. Claude Code's own transcript is not touched. One on a
@@ -1790,6 +1927,10 @@ export class TrustNeeded extends Error {
   }
 }
 
+/** Slash commands as stored: a name, maybe a description and an argument hint. */
+const storedCommands = (raw: unknown): SlashCommand[] => asArray(raw).map(asJson).filter((c) => asString(c.name))
+  .map((c) => ({ name: asString(c.name), description: asString(c.description) || undefined, argumentHint: asString(c.argumentHint) || undefined }));
+
 function parseStoredSession(raw: unknown): StoredInfo | null {
   if (!isJson(raw)) return null;
   const id = asString(raw.id);
@@ -1818,6 +1959,9 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     untrusted: raw.untrusted === true || undefined,
     project: typeof raw.project === 'string' && path.isAbsolute(raw.project) ? raw.project : undefined,
     spawned: raw.spawned === true || undefined,
+    spawnedBy: /^[\w-]{1,100}$/.test(asString(raw.spawnedBy)) ? asString(raw.spawnedBy) : undefined,
+    restWhenDone: raw.restWhenDone === true || undefined,
+    hidden: raw.hidden === true || undefined,
     queued: parseQueue(raw.queued),
     pausedUntil: typeof raw.pausedUntil === 'number' && raw.pausedUntil > 0 ? raw.pausedUntil : undefined,
     pausedCrons: typeof raw.pausedCrons === 'number' && Number.isInteger(raw.pausedCrons) && raw.pausedCrons > 0 ? raw.pausedCrons : undefined,
@@ -1828,6 +1972,8 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     accountsBrowser: raw.accountsBrowser === 'chrome' || raw.accountsBrowser === 'shared' ? raw.accountsBrowser : undefined,
     account: typeof raw.account === 'string' && raw.account && ACCOUNT_ID.test(raw.account) ? raw.account : undefined,
     provider: isWorkerCli(raw.provider) ? raw.provider : undefined,
+    // an agent's own commands (a session on Claude has its folder's): offered before its process starts again
+    commands: isWorkerCli(raw.provider) && Array.isArray(raw.commands) && raw.commands.length ? storedCommands(raw.commands) : undefined,
     providerConversations: storedByCli(raw.providerConversations, WORKER_CLIS, (value) => (typeof value === 'string' && /^[\w-]{1,100}$/.test(value) ? value : undefined)),
     providerSeen: storedByCli(raw.providerSeen, ['claude', ...WORKER_CLIS], (value) => (typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined)),
     providerModels: storedByCli(raw.providerModels, WORKER_CLIS, (value) => (typeof value === 'string' && isModelName(value) ? value : undefined)),
@@ -1846,7 +1992,7 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     restrict: storedRestrict(raw.restrict),
     // fields of older versions (restricted, permissions, lastSeq) are ignored: they are not stored any more, or recomputed
     stateSince: asNumber(raw.stateSince), createdAt: asNumber(raw.createdAt), turns: asNumber(raw.turns),
-    subagents: [], command: asString(raw.command), lastMessage: asString(raw.lastMessage), error: asString(raw.error) || undefined, resumable: raw.resumable === true,
+    subagents: [], command: asString(raw.command), lastMessage: asString(raw.lastMessage), lastWords: asString(raw.lastWords) || undefined, error: asString(raw.error) || undefined, resumable: raw.resumable === true,
   };
 }
 

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { SUBAGENT_NAMES } from '../../shared/activity.ts';
-import { isWorkerCli, type OfficeEvent, PROVIDER_NAMES, type WorkerCli, type WorkerInfo, type WorkerKind } from '../../shared/protocol.ts';
+import { isWorkerCli, type OfficeEvent, PROVIDER_NAMES, providerName, type WorkerCli, type WorkerInfo, type WorkerKind } from '../../shared/protocol.ts';
 import { st } from '../i18n/index.ts';
 import { isGitRef } from './git.ts';
 import { changedControlFiles, controlFiles, folderFingerprint, isControlFile } from './guard.ts';
@@ -10,7 +10,11 @@ export const MAX_WORKERS = 3;
 export const REPORT_MAX = 8_000;
 
 const FILES_SHOWN = 30;
-export const CLI_LABEL: Record<WorkerCli, string> = PROVIDER_NAMES;
+let customName = '';
+/** The name the user gave the custom agent, for every label below. */
+export const setCustomName = (name: string) => { customName = name; };
+/** What each agent is called in the words of the server: the custom one by its owner's name. */
+export const CLI_LABEL: Record<WorkerCli | 'claude', string> = { ...PROVIDER_NAMES, get custom() { return providerName('custom', { customName }); } };
 
 /** The session a worker reports to, as the registry sees it. `names` lists the sub-agent names already in use there. */
 export interface WorkerHost {
@@ -29,6 +33,8 @@ export interface WorkersDeps {
   now?: () => number;
   newId?: () => string;
   pickName?: (taken: string[]) => string;
+  /** a worker run of that agent is over: its usage moved */
+  onFinished?: (cli: WorkerCli) => void;
 }
 
 export interface DelegateRequest { worker: WorkerCli; kind: WorkerKind; task: string; model?: string; scope: WorkerScope }
@@ -225,6 +231,7 @@ export class Workers {
 
   private finish(entry: Entry, result = { ok: false, tokens: 0, tools: 0 }) {
     if (!this.entries.delete(entry.info.id)) return;
+    this.deps.onFinished?.(entry.info.worker);
     this.publish(entry.sessionId);
     this.recordTo(entry.sessionId, { k: 'leave', who: entry.info.id, ...result, ms: this.now() - entry.info.since });
   }

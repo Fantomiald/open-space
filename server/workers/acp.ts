@@ -2,13 +2,15 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import {
-  client, type ClientConnection, type Cost, type InitializeRequest, type InitializeResponse, ndJsonStream, PROTOCOL_VERSION, RequestError, type RequestPermissionRequest, type RequestPermissionResponse,
+  client, type ClientConnection, type Cost, type CreateElicitationRequest, type CreateElicitationResponse, type InitializeRequest, type InitializeResponse, ndJsonStream, PROTOCOL_VERSION, RequestError, type RequestPermissionRequest, type RequestPermissionResponse,
   type SessionConfigOption, type NewSessionResponse, type SessionUpdate, type StopReason, type Stream, type ToolCallUpdate, type ToolKind,
   type ContentBlock, type McpServer, type NewSessionRequest,
 } from '@agentclientprotocol/sdk';
 import { toolOutput } from '../actions.ts';
-import { asArray, asJson, asString } from '../json.ts';
+import { asArray, asJson, asString, type Json } from '../json.ts';
 import { signalTree } from '../process-tree.ts';
+import type { WorkerLimit } from '../../shared/protocol.ts';
+import { limitsOfQuota } from './quota.ts';
 import type { WorkerEvent } from './types.ts';
 
 export const AUTH_REQUIRED = -32000;
@@ -34,6 +36,15 @@ export interface AcpAgentOptions {
   onPermission?: (request: RequestPermissionRequest, call: ToolCallUpdate) => Promise<RequestPermissionResponse>;
   /** The message being written, whole so far, before its `say`. */
   onPartial?: (text: string) => void;
+  /**
+   * A session's agent: what it tells besides its messages and calls (thoughts, a plan, its meter, its commands, its
+   * options). A thought and a plan come after the message written before them (it is said first).
+   */
+  onUpdate?: (update: SessionUpdate) => void;
+  /** A session's agent: a question it asks the user (elicitation, form mode); advertised only with this. */
+  onElicitation?: (request: CreateElicitationRequest) => Promise<CreateElicitationResponse>;
+  /** A session's agent: its usage windows (ACP's `quota/status_update`, or the answer of `quota/status`), when it has any */
+  onQuota?: (limits: WorkerLimit[]) => void;
 }
 
 export interface AcpOpenOptions {
@@ -48,7 +59,20 @@ export interface AcpOpenOptions {
 
 export type AcpOpened = NewSessionResponse & { loaded: boolean; systemPromptTaken: boolean };
 
-interface Call { kind?: ToolKind | null; title?: string | null; name?: string | null; rawInput?: unknown; locations?: ToolCallUpdate['locations']; content?: ToolCallUpdate['content']; done: boolean }
+interface Call {
+  kind?: ToolKind | null; title?: string | null; name?: string | null; rawInput?: unknown; rawOutput?: unknown; locations?: ToolCallUpdate['locations'];
+  content?: ToolCallUpdate['content']; done: boolean;
+  /** whether the thread was told of it: held until its input is known (OpenCode sends it in a later update) */
+  announced?: boolean;
+  /** what its terminal printed, as codex-acp sends it (`_meta.terminal_output_delta`, in pieces): no `terminal` capability is announced */
+  terminal?: string;
+}
+
+/** Whether a call says what it does: an input beyond its folder, or a diff (OpenCode's first message has only its folder or nothing). */
+function callKnown(call: Call): boolean {
+  const input = asJson(call.rawInput);
+  return Object.keys(input).some((key) => key !== 'cwd') || (call.content ?? []).some((each) => each.type === 'diff');
+}
 
 export function spawnTransport(file: string, args: string[], cwd: string, env: NodeJS.ProcessEnv): AcpTransport {
   const child = spawn(file, args, { cwd, env, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
@@ -79,6 +103,20 @@ const optionValues = (option: SessionConfigOption): string[] =>
 
 const findOption = (options: readonly SessionConfigOption[], category: string) => options.find((option) => option.category === category || option.id === category);
 
+/** The values of a session's `model` option, with their names, as the model menu lists them; none without one. */
+export function modelChoices(options: readonly SessionConfigOption[]): { id: string; name: string }[] {
+  const option = findOption(options, 'model');
+  if (option?.type !== 'select') return [];
+  const entries = asArray(option.options).flatMap((each) => { const entry = asJson(each); return 'group' in entry ? asArray(entry.options).map(asJson) : [entry]; });
+  return entries.filter((entry) => asString(entry.value)).map((entry) => ({ id: asString(entry.value), name: asString(entry.name) || asString(entry.value) }));
+}
+
+/** The model a session is on now, as its `model` option says; '' without one. */
+export function currentModel(options: readonly SessionConfigOption[]): string {
+  const option = findOption(options, 'model');
+  return option ? asString(asJson(option).currentValue) : '';
+}
+
 /** The mode a session is in now, as the agent said when it was opened or loaded. */
 export function currentMode(session: NewSessionResponse): string | null {
   const option = findOption(session.configOptions ?? [], 'mode');
@@ -103,6 +141,59 @@ export function unwrapShell(command: string): string {
   return match[1] === '"' ? match[2].replace(/\\(["\\$`])/g, '$1') : match[2];
 }
 
+const MCP_NAME = /^mcp__[\w.-]+__[\w.-]+$/;
+const MCP_TOOL = /^[\w.-]+$/;
+const SEPARATORS = [': ', ':', '.', '__', '/'];
+
+/** Whether a call's raw input carries a command (codex-acp's `command`, agy's `CommandLine`): a shell call, never an MCP one. */
+function carriesCommand(raw: Json): boolean {
+  return raw.command !== undefined || raw.CommandLine !== undefined;
+}
+
+/** Whether a call is an MCP tool's by its raw input (codex-acp's {server, tool, arguments}), of whatever server. */
+export function isMcpCall(rawInput: unknown): boolean {
+  const raw = asJson(rawInput);
+  return !!asString(raw.server) && !carriesCommand(raw);
+}
+
+/**
+ * The MCP tool a call runs, named as under Claude (mcp__<server>__<tool>), or null; only ever a server Open Space gave the
+ * session (`servers`), never a call that carries a command. codex-acp gives it in its raw input ({server, tool,
+ * arguments}, of kind execute: fixtures/acp-codex-key-files.jsonl) and titles it "<server>: <tool>"; for any other call
+ * but a command (codex and agy title a command with its own text, so `open-space/set_pending` could pass for the tool),
+ * a title in Claude's form, or a title or name that starts with one of the servers ("<server>: <tool>",
+ * "<server>.<tool>", "<server>__<tool>", "mcp_<server>_<tool>", and for a call of kind other "<server>_<tool>" as OpenCode gives
+ * it), its dashes maybe turned into underscores.
+ */
+export function mcpToolName(call: { kind?: ToolKind | null; title?: string | null; name?: string | null; rawInput?: unknown }, servers: readonly string[]): string | null {
+  const raw = asJson(call.rawInput);
+  if (carriesCommand(raw)) return null;
+  if (asString(raw.server)) return servers.includes(asString(raw.server)) && MCP_TOOL.test(asString(raw.tool)) ? `mcp__${asString(raw.server)}__${asString(raw.tool)}` : null;
+  if (call.kind === 'execute') return null;
+  const labels = [call.title, call.name].map((label) => (label ?? '').trim()).filter(Boolean);
+  const byLength = [...servers].sort((a, b) => b.length - a.length);
+  const named = labels.find((label) => MCP_NAME.test(label) && byLength.some((server) => label.startsWith(`mcp__${server}__`) && MCP_TOOL.test(label.slice(`mcp__${server}__`.length))));
+  if (named) return named;
+  for (const label of labels) {
+    for (const server of byLength) {
+      for (const spelled of new Set([server, server.replace(/-/g, '_')])) {
+        // OpenCode titles its MCP call "<server>_<tool>" and gives it kind other (fixtures/acp-opencode-session.jsonl)
+        const starts = [...SEPARATORS.map((separator) => `${spelled}${separator}`), `mcp_${spelled}_`, ...(call.kind === 'other' ? [`${spelled}_`] : [])];
+        const start = starts.find((each) => label.startsWith(each));
+        const tool = start ? label.slice(start.length).trim() : '';
+        if (tool && MCP_TOOL.test(tool)) return `mcp__${server}__${tool}`;
+      }
+    }
+  }
+  return null;
+}
+
+/** What an MCP call was given: codex-acp's `arguments`, else the raw input as it is. */
+export function mcpArguments(rawInput: unknown): Record<string, unknown> {
+  const raw = asJson(rawInput);
+  return asString(raw.server) && 'arguments' in raw ? asJson(raw.arguments) : raw;
+}
+
 export function callPaths(call: Pick<ToolCallUpdate, 'locations' | 'content'>): string[] {
   const located = (call.locations ?? []).map((location) => location.path);
   const diffs = (call.content ?? []).flatMap((each) => (each.type === 'diff' ? [each.path] : []));
@@ -120,9 +211,22 @@ function commandOf(rawInput: unknown): string {
   return asString(command);
 }
 
+/** A call's output: its text content (agy), else what its terminal printed (codex-acp), else its raw output's text. */
 function outputOf(call: Call): string {
-  return (call.content ?? []).flatMap((each) => (each.type === 'content' && each.content.type === 'text' ? [each.content.text] : [])).join('\n');
+  const text = (call.content ?? []).flatMap((each) => (each.type === 'content' && each.content.type === 'text' ? [each.content.text] : [])).join('\n');
+  if (text) return text;
+  if (call.terminal) return call.terminal;
+  const raw = call.rawOutput;
+  if (typeof raw === 'string') return raw;
+  const json = asJson(raw);
+  return asString(json.output) || [asString(json.stdout), asString(json.stderr)].filter(Boolean).join('\n');
 }
+
+/** how much of a terminal's output is kept for its result (the thread shows its first lines) */
+const TERMINAL_KEPT = 100_000;
+
+/** The piece of its terminal's output an update carries (codex-acp's `_meta.terminal_output_delta.data`). */
+const terminalDelta = (update: ToolCallUpdate) => asString(asJson(asJson(update._meta).terminal_output_delta).data);
 
 export class AcpAgent {
   readonly files = new Set<string>();
@@ -139,26 +243,47 @@ export class AcpAgent {
   private signInChanged: (() => void) | null = null;
   private canLoad = false;
   private takesSystemPrompt = false;
+  /** the MCP servers the session was given, by name: how its MCP calls are recognized (mcpToolName) */
+  private servers: string[] = [];
+  /** it takes pictures in a prompt (promptCapabilities.image) */
+  takesImages = false;
+  /** it says its usage windows (agentCapabilities.quota) */
+  hasQuota = false;
+  /** what the last turn's answer said it used (codex-acp's `usage`, outside the protocol's schema) */
+  turnUsage: Record<string, unknown> | null = null;
 
   constructor(transport: AcpTransport, options: AcpAgentOptions) {
     this.transport = transport;
     this.options = options;
     this.connection = client({ name: options.client.name })
       .onRequest('session/request_permission', ({ params }) => this.answerPermission(params))
+      .onRequest('elicitation/create', ({ params }) => this.options.onElicitation?.(params) ?? { action: 'decline' })
       .onNotification('session/update', ({ params }) => { if (params.sessionId === this.sessionId) this.update(params.update); })
+      .onNotification('quota/status_update', (params: unknown) => params, ({ params }) => this.options.onQuota?.(limitsOfQuota(params)))
       .onNotification('auth/status_update', ({ params }) => this.authState(params.state))
       .connect(transport.stream);
+  }
+
+  /** Asks the agent for its usage windows now (only when it advertised them); told to onQuota, never throws. */
+  async readQuota(): Promise<void> {
+    if (!this.hasQuota) return;
+    try {
+      const answer = await this.request(() => this.connection.agent.request('quota/status', {}));
+      this.options.onQuota?.(limitsOfQuota(answer));
+    } catch {}
   }
 
   async start(): Promise<{ authMethods: number; status: boolean }> {
     const init = await this.request(() => this.connection.agent.request<InitializeResponse, InitializeRequest>('initialize', {
       protocolVersion: PROTOCOL_VERSION,
-      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, ...(this.options.onElicitation ? { elicitation: { form: {} } } : {}) },
       clientInfo: this.options.client,
     }));
     const capabilities = asJson(init.agentCapabilities);
     this.canLoad = capabilities.loadSession === true;
     this.takesSystemPrompt = !!asJson(capabilities.sessionCapabilities).systemPrompt;
+    this.takesImages = asJson(capabilities.promptCapabilities).image === true;
+    this.hasQuota = capabilities.quota !== undefined && capabilities.quota !== null;
     return { authMethods: init.authMethods?.length ?? 0, status: !!init.agentCapabilities?.auth?.status };
   }
 
@@ -177,6 +302,7 @@ export class AcpAgent {
       const answer = await this.request(() => this.connection.agent.request('auth/status', {}));
       if (answer.state === 'unauthenticated') throw new AcpSignedOut();
     }
+    this.servers = (options.mcpServers ?? []).map((server) => server.name);
     const systemPrompt = this.takesSystemPrompt ? options.systemPrompt ?? '' : '';
     const systemPromptTaken = systemPrompt !== '';
     const params: NewSessionRequest = {
@@ -221,13 +347,14 @@ export class AcpAgent {
     return true;
   }
 
-  async setModel(session: NewSessionResponse, model: string): Promise<boolean> {
+  /** The session's model, when it has a `model` option that takes it; the options as they are after, null when it does not. */
+  async setModel(session: NewSessionResponse, model: string): Promise<SessionConfigOption[] | null> {
     const option = findOption(session.configOptions ?? [], 'model');
-    if (!option) return false;
+    if (!option) return null;
     const values = optionValues(option);
-    if (values.length && !values.includes(model)) return false;
-    await this.request(() => this.connection.agent.request('session/set_config_option', { sessionId: session.sessionId, configId: option.id, value: model }));
-    return true;
+    if (values.length && !values.includes(model)) return null;
+    const answer = await this.request(() => this.connection.agent.request('session/set_config_option', { sessionId: session.sessionId, configId: option.id, value: model }));
+    return asArray(asJson(answer).configOptions).length ? (asJson(answer).configOptions as SessionConfigOption[]) : (session.configOptions ?? []);
   }
 
   /** One turn. `keepOpenCalls`: a call still open at its end stays open (a session: its last update may come after). */
@@ -237,10 +364,12 @@ export class AcpAgent {
     this.report = '';
     this.denied = 0;
     this.files.clear();
+    this.turnUsage = null;
     const prompt = typeof content === 'string' ? [{ type: 'text' as const, text: content }] : content;
     try {
-      const { stopReason } = await this.request(() => this.connection.agent.request('session/prompt', { sessionId, prompt }));
-      return stopReason;
+      const answer = await this.request(() => this.connection.agent.request('session/prompt', { sessionId, prompt }));
+      this.turnUsage = 'usage' in answer ? asJson(answer.usage) : null;
+      return answer.stopReason;
     } finally {
       this.flushMessage();
       if (!options.keepOpenCalls) for (const [id, call] of this.calls) if (!call.done) this.finishCall(id, call, false);
@@ -287,7 +416,9 @@ export class AcpAgent {
 
   private answerPermission(params: RequestPermissionRequest): RequestPermissionResponse | Promise<RequestPermissionResponse> {
     const known = this.calls.get(params.toolCall.toolCallId);
-    const call = { ...params.toolCall, kind: params.toolCall.kind ?? known?.kind, locations: params.toolCall.locations ?? known?.locations, content: params.toolCall.content ?? known?.content };
+    const call = { ...params.toolCall, kind: params.toolCall.kind ?? known?.kind, locations: params.toolCall.locations ?? known?.locations, content: params.toolCall.content ?? known?.content, rawInput: params.toolCall.rawInput ?? known?.rawInput };
+    // what the request tells of the call (its diff, its command) is kept for its end
+    if (known) Object.assign(known, Object.fromEntries(Object.entries({ kind: call.kind, locations: call.locations, content: call.content, rawInput: call.rawInput }).filter(([, value]) => value !== undefined && value !== null)));
     if (this.options.onPermission) {
       this.flushMessage();
       if (!known) this.toolCall({ ...call, status: 'pending' });
@@ -309,13 +440,18 @@ export class AcpAgent {
       this.options.onPartial?.(this.message.text);
       return;
     }
-    if (update.sessionUpdate === 'agent_thought_chunk' || update.sessionUpdate === 'usage_update' || update.sessionUpdate === 'session_info_update') {
-      if (update.sessionUpdate === 'usage_update' && update.cost) this.cost = update.cost;
+    if (update.sessionUpdate === 'usage_update' && update.cost) this.cost = update.cost;
+    if (update.sessionUpdate === 'agent_thought_chunk' || update.sessionUpdate === 'plan') this.flushMessage();
+    if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
+      this.flushMessage();
+      this.toolCall(update);
       return;
     }
-    this.flushMessage();
-    if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') this.toolCall(update);
+    this.options.onUpdate?.(update);
   }
+
+  /** What the agent said of a call so far (its kind, input, diffs), by its id. */
+  callOf(id: string): Readonly<Call> | undefined { return this.calls.get(id); }
 
   private flushMessage() {
     const text = this.message.text.trim();
@@ -329,22 +465,44 @@ export class AcpAgent {
     const id = update.toolCallId;
     let call = this.calls.get(id);
     if (!call) {
-      call = { kind: update.kind, title: update.title, name: update.name, rawInput: update.rawInput, locations: update.locations, content: update.content, done: false };
+      call = { kind: update.kind, title: update.title, name: update.name, rawInput: update.rawInput, rawOutput: update.rawOutput, locations: update.locations, content: update.content, done: false };
       this.calls.set(id, call);
-      this.options.onActivity({ t: 'act', id, tool: (call.kind && TOOLS[call.kind]) || call.name || call.title || 'Tool', detail: this.detail(call) });
     } else {
-      Object.assign(call, Object.fromEntries(Object.entries({ kind: update.kind, title: update.title, rawInput: update.rawInput, locations: update.locations, content: update.content }).filter(([, value]) => value !== undefined && value !== null)));
+      Object.assign(call, Object.fromEntries(Object.entries({ kind: update.kind, title: update.title, rawInput: update.rawInput, rawOutput: update.rawOutput, locations: update.locations, content: update.content }).filter(([, value]) => value !== undefined && value !== null)));
     }
+    const printed = terminalDelta(update);
+    if (printed && (call.terminal?.length ?? 0) < TERMINAL_KEPT) call.terminal = ((call.terminal ?? '') + printed).slice(0, TERMINAL_KEPT);
+    if (callKnown(call)) this.announce(id);
     if (!call.done && (update.status === 'completed' || update.status === 'failed')) this.finishCall(id, call, update.status === 'completed');
   }
 
+  /** Tell the thread of a call now, with what is known of it (before the user is asked about it). */
+  announce(id: string) {
+    const call = this.calls.get(id);
+    if (!call || call.announced) return;
+    call.announced = true;
+    this.options.onActivity({ t: 'act', id, tool: this.toolName(call), detail: this.detail(call) });
+  }
+
   private finishCall(id: string, call: Call, ok: boolean) {
+    this.announce(id);
     call.done = true;
     if (ok && call.kind && WRITES.includes(call.kind)) {
       for (const file of callPaths(call)) if (insideFolder(this.options.cwd, file)) this.files.add(path.relative(this.options.cwd, path.resolve(this.options.cwd, file)));
     }
     const output = toolOutput('Bash', outputOf(call), {});
     this.options.onActivity({ t: 'act_done', id, ok, ...(output ? { output } : {}) });
+  }
+
+  /**
+   * Claude's name for the call's tool: an MCP tool's of a server the session was given, else by its kind, else what the
+   * agent calls it; an MCP tool of a server Open Space did not give (codex's own) by its title, never as a command.
+   */
+  toolName(call: Pick<Call, 'kind' | 'title' | 'name' | 'rawInput'>): string {
+    const named = mcpToolName(call, this.servers);
+    if (named) return named;
+    if (isMcpCall(call.rawInput)) return call.title || call.name || 'Tool';
+    return (call.kind && TOOLS[call.kind]) || call.name || call.title || 'Tool';
   }
 
   private detail(call: Call): string {

@@ -24,6 +24,7 @@ import { TESTERS } from './browser.ts';
 import { MAX_HOOK_BODY, type TriggerRunOutcome } from '../shared/triggers.ts';
 import { MAX_MCP_BODY, type Caller } from './mcp.ts';
 import { MANIFEST, SERVICE_WORKER } from '../shared/pwa.ts';
+import { type Transcriber, VoiceUnavailable } from './voice.ts';
 
 /** The file types served: the compiled UI's, and what sessions send or publish. */
 const TYPES: Record<string, string> = {
@@ -71,6 +72,7 @@ export interface WebServerOptions {
   /** what Settings > Devices lets the phones do now (Preferences.devicePermissions): a device reads /files/ only with `files` or `full` */
   devicePermissions?: () => DevicePermissions;
   log: (message: string, error?: unknown) => void;
+  transcribe?: Transcriber;
   /** the sessions' browsers (see browser.ts) */
   /** what a session's os-secret asks for (server/secrets.ts), behind its key */
   /** the user's mods: the folder the kit is served from, the port they are served on, each mod's key and its files (server/mods.ts) */
@@ -117,6 +119,7 @@ export interface WebServerOptions {
 /** /browser/<session>/shared/<key>[/lane/<n>]/devtools: an owner's Playwright connecting to the shared browser. */
 /** an os-secret request: a few names and a short text, or one key (shared/secrets.ts MAX_SECRET_LENGTH, url-encoded) */
 const MAX_SECRETS_FORM = 128 * 1024;
+const MAX_RECORDING_BYTES = 25 * 1024 * 1024;
 const SHARED_SOCKET = /^\/browser\/([\w-]{1,100})\/shared\/([^/]+)(?:\/lane\/([1-9]\d?))?\/devtools$/;
 /** The WebSocket a session's Playwright reaches its own browser (or a tester's) by, through Open Space: it sees the agent's mouse. */
 const OWN_SOCKET = /^\/browser\/([\w-]{1,100})\/cdp\/([^/]+)(?:\/lane\/([1-9]\d?))?\/devtools$/;
@@ -253,6 +256,30 @@ export function createWebServer(options: WebServerOptions) {
     }
     const id = saveUpload(uploadsDir, url.searchParams.get('name') ?? '', Buffer.concat(chunks));
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ id, size }));
+  }
+
+  async function transcribe(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
+    if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }).end(); return; }
+    if (!originAllowed(policy, req) || !authorised(req)) { res.writeHead(403).end(); return; }
+    if (!options.transcribe) { res.writeHead(404).end(); return; }
+    const locale = url.searchParams.get('locale') ?? '';
+    if (!/^[a-z]{2,3}(-[A-Z]{2})?$/.test(locale)) { res.writeHead(400).end(); return; }
+    const declared = Number(req.headers['content-length']);
+    if (!Number.isFinite(declared) || declared > MAX_RECORDING_BYTES) { res.writeHead(413).end(); req.resume(); return; }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of req as AsyncIterable<Buffer>) {
+      size += chunk.length;
+      if (size > MAX_RECORDING_BYTES) { res.writeHead(413).end(); req.destroy(); return; }
+      chunks.push(chunk);
+    }
+    try {
+      sendJson(res, 200, { text: await options.transcribe(Buffer.concat(chunks), locale) }, { 'Cache-Control': 'no-store' });
+    } catch (error) {
+      if (error instanceof VoiceUnavailable) { sendJson(res, 503, { missing: error.missing }); return; }
+      log('http: cannot transcribe a recording', error);
+      res.writeHead(500).end();
+    }
   }
 
   function sendPage(res: http.ServerResponse, page: string, csp: string) {
@@ -542,6 +569,7 @@ export function createWebServer(options: WebServerOptions) {
     if (url.pathname === '/pair') { pair(req, res, url); return; }
     if (url.pathname === '/link' || url.pathname === '/link/claim' || url.pathname === '/link/tailscale' || url.pathname.startsWith('/device/')) { await serveLink(req, res, url); return; }
     if (url.pathname === '/upload') { await upload(req, res, url); return; }
+    if (url.pathname === '/transcribe') { await transcribe(req, res, url); return; }
     if (url.pathname.startsWith('/attachments/')) {
       // the user's screenshots: only for a browser holding the session cookie, named by content so cached for good
       const name = url.pathname.slice('/attachments/'.length);

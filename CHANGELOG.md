@@ -1,5 +1,40 @@
 # Versions
 
+## 1.54.1
+
+- En-tête de session: une seule taille pour les onglets et les pastilles, moins d'espace entre les deux lignes, un filet qui le sépare du fil. Les pastilles (PR, diff, branche, clés, tâches en fond) ont un ordre fixe et le « +0 −0 » disparaît quand il n'y a rien. À plusieurs sessions, le surplus part dans « +N », une liste avec les libellés. En pleine largeur avec le panneau ouvert, les pastilles montent sur la ligne du nom.
+- Demande d'autorisation: la ligne au-dessus de la commande est la description que l'agent lui donne, et non plus son dernier message, qui pouvait n'avoir aucun rapport.
+
+## 1.54.0
+
+- Mode Focus redessiné: des cartes sombres qui flottent sur un sol presque noir, toutes séparées du même espace, et un seul jeu de boutons, menus, champs et badges sur toutes les pages, dans les fenêtres et dans les mods.
+- Dictée vocale dans le champ de message: un clic pour dicter, un autre pour transcrire, ou maintenir pour parler. Le texte s'ajoute au champ et ne part jamais seul.
+- Automates refaits: une vue d'ensemble avec les chiffres de la semaine (une barre par jour) et une frise de 24 h avant à 24 h après, les filtres dans l'en-tête de la liste, un détail avec le prochain départ et les 5 derniers runs, et « Tout est en pause » dans l'en-tête au lieu d'un bandeau.
+- Dashboards: la liste se masque pour laisser toute la largeur aux mods, les dashboards passent alors en onglets. Réglages: chaque rubrique a un en-tête simple, sa description vient en tête du contenu.
+- Liste des sessions: l'aperçu montre le début du dernier message, les tags passent avant le prénom quand la place manque, et les durées sont au format court (« < 1m », « 42m », « 3j »). « À finir » au-dessus du champ a une ligne par tâche avec son icône.
+- Téléphone et fenêtre étroite: le même design que l'ordinateur, en une colonne. Thèmes: 16 couleurs avancées en plus des 6 de base (surfaces, texte, états).
+
+## 1.53.2
+
+- Automates et pipelines: quand les 12 places de sessions sont prises, un run ou un agent de pipeline attend son tour au lieu d'échouer (jusqu'à 2 h, réglable avec `OFFICE_SEAT_WAIT_MINUTES`). Le panneau Automates et la conversation du pipeline disent qui attend une place. Merci à Guillaume (#105).
+- Sessions lancées par un automate ou un pipeline (`create_session`): nouvelle option « Sessions lancées », Fermer à la fin, Masquer ou Garder. Fermer met la session au repos une fois son travail fini et libère sa place. C'est le choix par défaut des nouveaux automates et pipelines, ceux d'avant gardent leurs sessions. Merci à Guillaume (#106).
+- Quota: sur un plan sans fenêtre de 5 heures (Max Ultra), l'en-tête et les comptes montrent la semaine au lieu de rester sur les 5 heures du plan d'avant. Merci à Guillaume (#100).
+
+## 1.53.1
+
+- Canvas des pipelines: un retour sur KO vers un agent en amont n'est plus un fil qui traverse le canvas. Une pastille « si KO, Dev » en haut de la carte, comme « si KO, chef », le remplace.
+- La sortie KO d'un agent n'apparaît qu'au survol ou quand la carte est sélectionnée, sauf si elle a un lien vers l'avant.
+- Une attente (PR, délai, chef, ton go) se place sur le fil, plus loin de la carte, et le + du fil passe au premier tiers. Les colonnes sont un peu plus espacées.
+
+## 1.53.0
+
+- Pipelines: un lien du canvas peut attendre autre chose que ton go. Une PR ouverte par un agent en amont (ouverte, CI verte, approuvée ou mergée, la première ou toutes, sur un dépôt précis si besoin), un délai en minutes, ou le signal du chef. L'agent suivant démarre seul quand c'est rempli, et la conversation dit ce qu'il attend.
+- Sortie KO: chaque agent a une sortie KO à relier à celui qui doit reprendre. Une relecture KO renvoie Dev au travail directement, et un agent peut aussi démarrer sur le KO d'un autre.
+- « Fini quand »: un agent peut finir à la fin de son tour ou seulement quand il rend son verdict (par défaut pour les nouveaux). Un agent qui attend un merge ou une CI reste en cours, et le chef est prévenu une fois s'il s'arrête sans verdict.
+- Délai max par agent: au-delà, tu es prévenu ou le pipeline s'arrête.
+- Canvas: les agents qui démarrent au lancement se placent juste avant celui qu'ils nourrissent et les liens ne passent plus sous les nœuds. Pendant un lancement, ce qui n'est pas encore atteint est estompé.
+- L'icône du terminal de la barre de saisie a la même taille que les autres.
+
 ## 1.52.3
 
 - Pipelines: quand une étape est renvoyée en reprise, ceux qui viennent après repassent en attente. Une fois la reprise finie, l'étape juste après (une relecture par exemple) repart toute seule sur la nouvelle version, et une pause ne demande ton go qu'après elle.

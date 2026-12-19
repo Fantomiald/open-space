@@ -16,9 +16,10 @@ import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
 import type { WebSocket } from 'ws';
 import { defaultFolder } from '../shared/folders.ts';
+import { repoMatches } from '../shared/teams.ts';
 import { keepOpenSessions } from '../shared/list-sections.ts';
 import { isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type LimitQuestion, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
-import { runsClaude } from '../shared/api-accounts.ts';
+import { isFreeApi, runsClaude } from '../shared/api-accounts.ts';
 import { Accounts } from './accounts.ts';
 import { ACCESS_CHECK_MS, ACCESS_RETRY_MS, accessNews, serveAgain, tailscaleState, type AccessState, type AccessWatch, type TailscaleSeen } from '../shared/access.ts';
 import { createAsideRunner } from './aside.ts';
@@ -30,11 +31,14 @@ import { Agents } from './agents.ts';
 import { changedSettings } from '../shared/claude-settings.ts';
 import { readClaudeDefaults } from './claude-settings.ts';
 import { buildClaudeEnvironment, withoutClaudeOnly } from './environment.ts';
-import { Workers } from './workers/registry.ts';
+import { newSessionProvider } from '../shared/providers.ts';
+import { CLI_LABEL, setCustomName, Workers } from './workers/registry.ts';
 import { codexHome, readCodexDetails } from './workers/codex-info.ts';
-import { AGENTS, codexAcpScript, createAcpDriver, findAgents, findCli, NODE_BINARY, signInState } from './workers/run.ts';
+import { composeWorkerDetails } from './workers/worker-details.ts';
+import { createUsageRefresher } from './workers/reread.ts';
+import { type AgentLaunch, AGENTS, codexAcpScript, createAcpDriver, findAgents, findCli, findCustomAgent, NODE_BINARY, signInState } from './workers/run.ts';
 import { createAcpProcessFactory } from './workers/acp-session.ts';
-import { type WorkerCli, type WorkerDetails, type WorkerSignIn, workerKey, workerModelKey } from '../shared/protocol.ts';
+import { type WorkerCli, type WorkerDetails, type WorkerLimit, type WorkerModel, type WorkerSignIn, workerKey, workerModelKey } from '../shared/protocol.ts';
 import type { WorkerDriver } from './workers/types.ts';
 import { createWebServer } from './http.ts';
 import { parseClientMessage } from './messages.ts';
@@ -51,10 +55,12 @@ import { pathFinder } from './file-mentions.ts';
 import { windowsKnownFolders } from './system-folders.ts';
 import { SessionManager, TrustNeeded } from './sessions.ts';
 import { UsageLedger } from './usage.ts';
+import { AgentUsage } from './agent-usage.ts';
 import { prepareSounds, soundsFolder } from './sounds.ts';
 import { attachmentsFolder } from './attachments.ts';
 import { saveUpload, uploadsFolder } from './uploads.ts';
 import { Messengers } from './messengers.ts';
+import { createTranscriber } from './voice.ts';
 import { Forges, PULL_REQUEST_POLL_MS, PullRequests } from './forges.ts';
 import { createMessengerAgent } from './messenger-agent.ts';
 import { notify, notifyText } from './notifier.ts';
@@ -66,13 +72,15 @@ import { TerminalManager, type TerminalListener } from './terminal.ts';
 import { deleteNote, listNotes, readNote, renameNote, searchNotes, writeNote } from './journal.ts';
 import { AutomataWatch } from './automata-watch.ts';
 import { rolesFor } from './agent-roles.ts';
-import { clockOf, runFirstMessage, Triggers } from './triggers.ts';
+import { clockOf, runFirstMessage, runRefusal, Triggers } from './triggers.ts';
 import { Teams } from './teams.ts';
+import { ModelMemory } from './worker-models.ts';
+import { Seats, SeatTimeout } from './seats.ts';
 import { KeyFile } from './key-file.ts';
 import { migrateShelf, pruneShelf, readVaultOwners, Vault, VaultShelf, writeVaultOwners, type KeyShelf } from './vault.ts';
 import { projectOf } from './worktrees.ts';
 import { ExternalKey, handleMcp, MCP_SERVER, MCP_SETTINGS, messengerMcpKey, openSpaceMcpConfig, sessionMcpKey, type OpenSpaceApi } from './mcp.ts';
-import { parseTriggerInput, ROLE_NAME, type TriggersState } from '../shared/triggers.ts';
+import { parseTriggerInput, ROLE_NAME, type RunTune, type Trigger, type TriggersState } from '../shared/triggers.ts';
 import { parsePreferences } from './settings.ts';
 import { modKey, Mods, modsFolder } from './mods.ts';
 import { saveAvatar } from './crew.ts';
@@ -383,19 +391,23 @@ await terminals.init();
 let teamsLater: Teams | undefined;
 /** the agents found and signed in, once they are looked for (below) */
 let agentsReady = (): WorkerCli[] => [];
+let agentsFound = (): WorkerCli[] => [];
+const agentUsage = new AgentUsage({ file: path.join(config.dataDir, 'agent-usage.json'), log });
 const sessions = new SessionManager({
+  agentTurn: (turn) => agentUsage.record(turn),
   config,
   accounts: {
     env: (id) => accounts.env(id), has: (id) => accounts.has(id), nameOf: (id) => (id ? accountName(id) : accounts.mainName()) || account?.email || 'main',
     ids: () => accounts.list().map((each) => each.id), signedIn: (id) => (id ? accountStates.get(id)?.loggedIn : account?.loggedIn) === true && !movedAccount(id),
     moved: movedAccount,
-    onKey: (id) => !!accounts.apiOf(id), runsClaude: (id) => runsClaude(accounts.apiOf(id)), overBudget: (id) => accounts.overBudget(id, Date.now()),
+    onKey: (id) => !!accounts.apiOf(id), runsClaude: (id) => runsClaude(accounts.apiOf(id)), overBudget: (id) => accounts.overBudget(id, Date.now()), free: (id) => isFreeApi(accounts.apiOf(id)),
     spend: (id, dollars) => { if (accounts.apiOf(id)) void accounts.spend(id, dollars, Date.now()).then(broadcastAccounts); },
   },
   accountFallback: () => settings.preferences.accountFallback,
   providerFallback: () => settings.preferences.providerFallback,
   providerFallbackOrder: () => settings.preferences.providerFallbackOrder,
   agentsReady: () => agentsReady(),
+  agentsFound: () => agentsFound(),
   onLimitQuestion: (question) => pushLimitQuestion(question),
   defaultAccount,
   onAccountQuota: () => broadcastAccounts(),
@@ -410,6 +422,7 @@ const sessions = new SessionManager({
   openUserChrome: () => openUserChrome(),
   runShell: createShellRunner(buildClaudeEnvironment(process.env, config.passthrough)),
   identity: () => ({ user: crew.selfName ?? '', note: settings.preferences.agentNote }),
+  agentWays: (id) => { const agent = agents.get(id); return agent ? { prompt: agent.prompt, skills: agent.skills } : undefined; },
   claudeSettings: () => settings.preferences.claude,
   hidden: HIDDEN_FILES,
   promptSuggestions: () => settings.preferences.promptSuggestions,
@@ -436,7 +449,11 @@ const sessions = new SessionManager({
   openSpaceMcp: (sessionId, untrusted) => (untrusted ? undefined : openSpaceMcpConfig(`http://${HOST}:${config.port}/mcp/${sessionId}/${sessionMcpKey(secret, sessionId)}`)),
   secrets: { store: secretStore, env: secretsEnv },
   // a tester is done (its report given, or stopped): its browser goes with it, rather than staying in the views
-  onTurnEnd: (sessionId, how) => { void teamsLater?.turnEnded(sessionId, how); },
+  onTurnEnd: (sessionId, how) => {
+    void teamsLater?.turnEnded(sessionId, how);
+    refreshUsageOf(sessions.list().find((session) => session.id === sessionId)?.provider);
+  },
+  onRestedAlone: (sessionId) => { browsers.stopSession(sessionId).catch((error: unknown) => log('cannot stop the browser of a session at rest', error)); },
   onSubagentLeft: (sessionId, type) => {
     const lane = testerLane(type);
     if (lane) browsers.stop(browserId(sessionId, lane));
@@ -455,32 +472,69 @@ const setWorkerStatus = (cli: WorkerCli, state: WorkerSignIn) => {
   workerStatus[cli] = state;
   broadcast({ t: 'workerStatus', workers: { ...workerStatus }, details: workerDetails });
 };
-const readWorkerDetails = async () => {
-  if (!workerLaunches.codex) return;
-  const details = { codex: await readCodexDetails(codexHome(workerEnv)) };
+/** what codex-info read, and the models each agent offered its sessions (ACP's `model` option), which the model menu lists */
+let codexDetails: Partial<Record<WorkerCli, WorkerDetails>> = {};
+const agentModels: Partial<Record<WorkerCli, WorkerModel[]>> = {};
+/** the usage windows an agent said in a session's traffic (ACP quota), fresher than what its files hold */
+const liveLimits: Partial<Record<WorkerCli, WorkerLimit[]>> = {};
+const modelMemory = new ModelMemory(path.join(config.dataDir, 'worker-models.json'));
+const tellWorkerDetails = () => {
+  const details = composeWorkerDetails(codexDetails, agentModels, liveLimits);
   if (JSON.stringify(details) === JSON.stringify(workerDetails)) return;
   workerDetails = details;
   broadcast({ t: 'workerStatus', workers: { ...workerStatus }, details });
 };
+const readWorkerDetails = async () => {
+  if (!workerLaunches.codex) return;
+  codexDetails = { codex: await readCodexDetails(codexHome(workerEnv)) };
+  tellWorkerDetails();
+};
 await readWorkerDetails().catch(() => {});
+/** a turn on Codex (or a worker run of it) just ended: its usage windows moved, not worth waiting for the timer */
+const refreshUsageOf = createUsageRefresher({ codex: readWorkerDetails });
 setInterval(() => { readWorkerDetails().catch(() => {}); }, WORKER_DETAILS_EVERY_MS).unref();
-const workerDrivers: Partial<Record<WorkerCli, WorkerDriver>> = Object.fromEntries(Object.entries(workerLaunches).map(([cli, launch]) => [cli, createAcpDriver({ spec: AGENTS[cli as WorkerCli], launch, client: workerClient, onSignIn: (state) => setWorkerStatus(cli as WorkerCli, state) })]));
-const workersFound = Object.keys(workerDrivers) as WorkerCli[];
+const makeWorkerDriver = (cli: WorkerCli, launch: AgentLaunch) => createAcpDriver({ spec: AGENTS[cli], launch, client: workerClient, onSignIn: (state) => setWorkerStatus(cli, state) });
+const workerDrivers: Partial<Record<WorkerCli, WorkerDriver>> = Object.fromEntries(Object.entries(workerLaunches).map(([cli, launch]) => [cli, makeWorkerDriver(cli as WorkerCli, launch)]));
+const workersFound = () => Object.keys(workerDrivers) as WorkerCli[];
+/** The custom agent is its command line (Preferences.customCommand): found again when the line changes, so sessions started afterwards take the new launch. */
+const refreshCustomAgent = async () => {
+  const launch = await findCustomAgent(settings.preferences.customCommand ?? '', workerEnv);
+  if (launch) {
+    workerLaunches.custom = launch;
+    workerDrivers.custom = makeWorkerDriver('custom', launch);
+    workerStatus.custom = 'ready';
+  } else {
+    delete workerLaunches.custom;
+    delete workerDrivers.custom;
+    delete workerStatus.custom;
+    delete agentModels.custom;
+    modelMemory.forget('custom');
+    tellWorkerDetails();
+  }
+  broadcast({ t: 'workerStatus', workers: { ...workerStatus }, details: workerDetails });
+  if (launch) checkWorkersSignIn().catch((error: unknown) => log('cannot read the external agents sign-in', error));
+};
 const checkWorkersSignIn = async () => {
   await Promise.all(Object.entries(workerLaunches).map(async ([cli, launch]) => {
     const state = await signInState({ launch, client: workerClient });
     if (state) setWorkerStatus(cli as WorkerCli, state);
   }));
 };
+setCustomName(settings.preferences.customName ?? '');
+await refreshCustomAgent();
+Object.assign(agentModels, await modelMemory.load(workersFound()));
+tellWorkerDetails();
 const workerChosen = (cli: WorkerCli) => ({ on: settings.preferences[workerKey(cli)], model: settings.preferences[workerModelKey(cli)] });
 const workers = new Workers({
   host: (sessionId) => sessions.workerHost(sessionId),
-  drivers: () => Object.fromEntries(workersFound.filter((cli) => workerChosen(cli).on).map((cli) => [cli, workerDrivers[cli]])),
+  drivers: () => Object.fromEntries(workersFound().filter((cli) => workerChosen(cli).on).map((cli) => [cli, workerDrivers[cli]])),
   model: (cli) => workerChosen(cli).model,
+  onFinished: refreshUsageOf,
 });
 sessions.attachWorkers(workers);
-const spawnAgent = createAcpProcessFactory({ launches: workerLaunches, client: workerClient });
-agentsReady = () => workersFound.filter((cli) => workerStatus[cli] === 'ready');
+const spawnAgent = createAcpProcessFactory({ launches: workerLaunches, client: workerClient, onModels: (cli, models) => { agentModels[cli] = models; modelMemory.set(cli, models); tellWorkerDetails(); }, onLimits: (cli, limits) => { liveLimits[cli] = limits; tellWorkerDetails(); } });
+agentsReady = () => workersFound().filter((cli) => workerStatus[cli] === 'ready');
+agentsFound = () => workersFound();
 sessions.attachAgents(spawnAgent, (cli) => workerChosen(cli).model);
 browsers.sweepProfiles(new Set(sessions.list().map((session) => session.id))).catch((error: unknown) => log('cannot sweep the browser profiles', error));
 const usage = new UsageLedger({ home: os.homedir(), cacheFile: path.join(config.dataDir, 'usage-cache.json'), log });
@@ -516,8 +570,16 @@ async function startSession(options: SessionOptions, started: Parameters<typeof 
   return { session, takenName: asked && taken.has(asked) ? asked : null };
 }
 
+function asAgent({ agent: id, ...options }: SessionOptions): SessionOptions {
+  const agent = id ? agents.get(id) : undefined;
+  if (!agent) return options;
+  return { ...options, agent: agent.id, name: options.name || agent.name };
+}
+
 /** The user's chat bots (server/messengers.ts): Open Space's only outgoing connection, to Telegram, once one is added. */
+const transcribe = createTranscriber();
 const messengers = new Messengers({
+  transcribe,
   file: path.join(config.dataDir, 'messengers.json'),
   sessions: () => sessions.list(),
   events: (sessionId, after) => sessions.logSince(sessionId, after).events,
@@ -578,12 +640,40 @@ setInterval(() => { pullRequests.poll().catch((error: unknown) => log('cannot re
 const triggerKeys = await keyShelf('trigger', 'trigger-keys.json');
 keyStores.triggerKeys = triggerKeys;
 
+/** The places among the live processes for the automatons' runs and the pipelines' agents: they wait for one rather than fail (server/seats.ts). */
+const seats = new Seats({ free: (wanted) => sessions.roomFor(wanted), places: config.maxLive, limitMs: config.seatWaitMs, timedOut: (minutes, places) => st.triggers.noSeat(minutes, places) });
+
+/**
+ * Starts what nobody is there to retry once a place is free; the user hears it when none came in time. `refused`: asked
+ * again once the place is there, after a wait that may have lasted hours: why it must not start any more (its trigger
+ * deleted, the automatons paused, its pipeline closed), or null.
+ */
+async function seated<T>(title: string, onWait: (places: number) => void, refused: () => string | null, start: () => Promise<T>): Promise<T> {
+  let release: () => void;
+  try {
+    release = await seats.take(() => onWait(config.maxLive), refused);
+  } catch (error) {
+    if (error instanceof SeatTimeout) tellUser(title, error.message);
+    throw error;
+  }
+  try {
+    const reason = refused();
+    if (reason) throw new Error(reason);
+    return await start();
+  } finally {
+    release();
+  }
+}
+
+/** Why a run that waited for a place must not start (server/triggers.ts runRefusal), or null. */
+const runRefused = (fired: Trigger, tune: RunTune) => runRefusal(triggers.get(fired.id), fired, tune, !!settings.preferences.automataPaused);
+
 /** The triggers (server/triggers.ts): their runs are sessions started by startSession, in Remote Control when they say so, with their trigger's keys. */
 const triggers = new Triggers({
   file: path.join(config.dataDir, 'triggers.json'),
-  start: async (trigger, prompt) => {
+  start: async (trigger, prompt, onWait, tune) => {
     if (trigger.team) {
-      const run = await teams.launch(trigger.team, prompt, undefined, [], true);
+      const run = await teams.launch(trigger.team, prompt, undefined, [], true, onWait);
       if (!('id' in run)) throw new Error(run.error);
       if (run.error) throw new Error(run.error);
       const lead = sessions.list().find((session) => session.id === run.leadSessionId);
@@ -593,10 +683,10 @@ const triggers = new Triggers({
     // its keys are in the app's vault, out of reach: no run without them
     if (vaultElsewhere?.triggers[trigger.id]?.some((name) => !triggerKeys.names(trigger.id).includes(name))) throw new Error(st.triggers.keysElsewhere);
     try {
-      const { session } = await startSession(
-        { cwd: trigger.cwd, text: prompt, name: trigger.name, ...(trigger.model ? { model: trigger.model } : {}), ...(trigger.effort ? { effort: trigger.effort } : {}), permissionMode: trigger.permissionMode, ...runAccount(trigger.account) },
-        { trigger: { id: trigger.id, name: trigger.name, ...(trigger.role ? { role: trigger.role } : {}) }, ...(trigger.role ? { role: trigger.role } : {}), allowedTools: trigger.allowedTools, restrict: trigger.restrict, remote: trigger.remote, caps: { cost: trigger.maxCost, minutes: trigger.maxMinutes }, ...(trigger.browser ? { accountsBrowser: trigger.browser } : {}) },
-      );
+      const { session } = await seated(trigger.name, onWait, () => runRefused(trigger, tune), () => startSession(
+        { cwd: trigger.cwd, text: prompt, name: trigger.name, ...(trigger.model ? (trigger.provider ? { providerModel: trigger.model } : { model: trigger.model }) : {}), ...(trigger.effort ? { effort: trigger.effort } : {}), permissionMode: trigger.permissionMode, ...runAccount(trigger.account) },
+        { trigger: { id: trigger.id, name: trigger.name, ...(trigger.role ? { role: trigger.role } : {}) }, ...(trigger.role ? { role: trigger.role } : {}), allowedTools: trigger.allowedTools, restrict: trigger.restrict, remote: trigger.remote, caps: { cost: trigger.maxCost, minutes: trigger.maxMinutes }, ...(trigger.browser ? { accountsBrowser: trigger.browser } : {}), ...(trigger.provider ? { provider: trigger.provider } : {}) },
+      ));
       const keys = triggerKeys.entries(trigger.id);
       if (keys.length) { sessions.giveSecrets(session.id, undefined, keys); vault?.touchOwner({ kind: 'trigger', id: trigger.id }, trigger.name); }
       return session;
@@ -625,17 +715,17 @@ const triggers = new Triggers({
   log,
 });
 
-const TEAM_TOOLS = ['pipeline_status', 'pipeline_say', 'start_pipeline_agent', 'pipeline_send_back', 'pipeline_tag'].map((tool) => `mcp__${MCP_SERVER}__${tool}`);
+const TEAM_TOOLS = ['pipeline_status', 'pipeline_say', 'pipeline_verdict', 'start_pipeline_agent', 'pipeline_send_back', 'pipeline_tag'].map((tool) => `mcp__${MCP_SERVER}__${tool}`);
 /** The teams (server/teams.ts): their lead and agents are sessions started by startSession, tagged with their team's run. */
 const teams = new Teams({
   file: path.join(config.dataDir, 'teams.json'),
-  start: async ({ team, run, member, name, model, effort, prompt, agent, copy, cwd, role, allowedTools, restrict, account: own }) => {
+  start: async ({ team, run, member, name, model, effort, prompt, agent, copy, cwd, role, allowedTools, restrict, account: own, permissionMode, fastMode, ultracode, provider }, onWait) => {
     const chosen = own === undefined ? run.account : own === 'main' ? MAIN_ACCOUNT : own;
     try {
-      const { session } = await startSession(
-        { cwd, text: prompt, name, permissionMode: team.permissionMode, ...(model || settings.preferences.model ? { model: model || settings.preferences.model } : {}), ...(effort ? { effort } : {}), ...(chosen !== undefined && accounts.has(chosen) ? { account: chosen } : {}) },
-        { team: { runId: run.id, teamId: team.id, name: team.name, member, ...(agent ? { agent } : {}), ...(copy ? { copy } : {}) }, allowedTools: [...TEAM_TOOLS, ...(allowedTools ?? [])], ...(role ? { role } : {}), ...(restrict ? { restrict } : {}) },
-      );
+      const { session } = await seated(`${team.name} · ${name}`, onWait, () => (teams.run(run.id)?.ended ? st.teams.closedWhileWaiting : null), () => startSession(
+        { cwd, text: prompt, name, permissionMode: permissionMode ?? team.permissionMode, ...(fastMode ? { fastMode } : {}), ...(ultracode ? { ultracode } : {}), ...(provider ? (model ? { providerModel: model } : {}) : model || settings.preferences.model ? { model: model || settings.preferences.model } : {}), ...(effort ? { effort } : {}), ...(chosen !== undefined && accounts.has(chosen) ? { account: chosen } : {}) },
+        { team: { runId: run.id, teamId: team.id, name: team.name, member, ...(agent ? { agent } : {}), ...(copy ? { copy } : {}) }, allowedTools: [...TEAM_TOOLS, ...(allowedTools ?? [])], ...(role ? { role } : {}), ...(restrict ? { restrict } : {}), ...(provider ? { provider } : {}) },
+      ));
       const keys = teamKeys.get(run.id);
       if (keys?.length) { try { sessions.giveSecrets(session.id, undefined, keys); } catch (error) { log('teams: cannot give the keys', error); } }
       return session;
@@ -648,6 +738,12 @@ const teams = new Teams({
   sessionState: (sessionId) => sessions.list().find((session) => session.id === sessionId)?.state ?? null,
   lastWords: (sessionId) => sessions.lastSaid(sessionId),
   pending: (sessionId) => sessions.list().find((session) => session.id === sessionId)?.pending?.map((item) => item.text) ?? [],
+  pullRequests: (sessionId) => sessions.list().find((session) => session.id === sessionId)?.pullRequests ?? [],
+  watchPullRequests: (sessionId, repo) => {
+    for (const link of sessions.list().find((session) => session.id === sessionId)?.pullRequests ?? []) {
+      if (!link.watched && repoMatches(link.repo, repo)) pullRequests.setWatched(sessionId, link.url, true);
+    }
+  },
   interrupt: (sessionId) => sessions.interrupt(sessionId),
   allowedFolder: (cwd) => resolveAllowedDirectory(cwd, config.roots),
   user: () => crew.selfName ?? '',
@@ -665,6 +761,7 @@ const teams = new Teams({
     void messengers.askGo(run.id, memberId, st.messengers.go.ask(run.tags?.length ? `${run.teamName} ${run.tags.join(' ')}` : run.teamName, name, last)).catch((error: unknown) => log('cannot ask the bots for a go', error));
   },
   onKo: (run, name, reason, halted) => tellUser(run.teamName, st.teams.koNotice(name, reason, halted), run.leadSessionId),
+  onLate: (run, name, minutes, halted) => tellUser(run.teamName, st.teams.lateNotice(name, minutes, halted), run.leadSessionId),
   log,
 });
 const teamsMessage = (): ServerMessage => ({ t: 'teams', state: teams.state() });
@@ -850,7 +947,10 @@ async function applyPreferences(changes: Partial<typeof settings.preferences>) {
   if (rest.defaultAccount !== undefined && !accounts.has(rest.defaultAccount)) delete rest.defaultAccount;
   // Tailscale is slow to answer: until it did, an access just turned on shows as starting, never as before
   if (changes.phoneAccess !== undefined && changes.phoneAccess !== settings.preferences.phoneAccess) tailscale.checked = false;
+  const customBefore = settings.preferences.customCommand ?? '';
   await settings.update({ ...rest, ...forgesChange, ...(roots && !config.rootsLocked ? { roots } : {}) });
+  setCustomName(settings.preferences.customName ?? '');
+  if ((settings.preferences.customCommand ?? '') !== customBefore) await refreshCustomAgent();
   if (defaultAccount() !== defaultBefore) { const quota = sessions.getQuota(); if (quota) broadcast({ t: 'quota', quota }); }
   setServerLanguage(settings.preferences.language ?? 'fr');
   applyRoots();
@@ -916,12 +1016,12 @@ const mcpApi: OpenSpaceApi = {
   },
   accounts: () => ({ list: accountsList(), defaultId: defaultAccount() }),
   setAccount: (sessionId, account) => sessions.setAccount(sessionId, account),
-  startSession: async ({ cwd, prompt, name, model, permissionMode, role, remote, account, provider }) => {
+  startSession: async ({ cwd, prompt, name, model, permissionMode, role, remote, account, spawnedBy, afterwards, provider }) => {
     const mode = permissionMode === undefined ? settings.preferences.permissionMode : isPermissionMode(permissionMode) ? permissionMode : null;
     if (!mode) throw new Error(st.triggers.errors.mode);
     if (role && !ROLE_NAME.test(role)) throw new Error(st.triggers.errors.role);
     try {
-      const { session } = await startSession({ cwd, text: prompt, permissionMode: mode, ...(account !== undefined ? { account } : {}), ...(provider ? { provider } : {}), ...(name ? { name } : {}), ...(model || settings.preferences.model ? { model: model || settings.preferences.model } : {}) }, { ...(role ? { role } : {}), remote, spawned: true });
+      const { session } = await startSession({ cwd, text: prompt, permissionMode: mode, ...(account !== undefined ? { account } : {}), ...(provider ? { provider } : {}), ...(name ? { name } : {}), ...(model || settings.preferences.model ? { model: model || settings.preferences.model } : {}) }, { ...(role ? { role } : {}), remote, spawned: true, ...(spawnedBy ? { spawnedBy } : {}), ...(afterwards ? { afterwards } : {}) });
       return session;
     } catch (error) {
       if (error instanceof TrustNeeded) throw new Error(st.triggers.trustNeeded(error.cwd));
@@ -1072,7 +1172,7 @@ function browserOf(sessionId: string, shared: boolean) {
   if (shared && !sessions.hasSharedBrowser(sessionId)) throw new Error('this session has no shared browser');
 }
 
-const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: DIST, soundsDir: soundsFolder(config.dataDir), attachmentsDir: attachmentsFolder(config.dataDir), uploadsDir: uploadsFolder(config.dataDir), dev: DEV, devPort: DEV_PORT, log, onConnection,
+const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: DIST, soundsDir: soundsFolder(config.dataDir), attachmentsDir: attachmentsFolder(config.dataDir), uploadsDir: uploadsFolder(config.dataDir), dev: DEV, devPort: DEV_PORT, log, onConnection, transcribe,
   devices: {
     authenticate: (cookie, via) => devices.authenticate(cookie, via)?.id ?? null,
     challenge: (deviceId) => devices.challenge(deviceId),
@@ -1182,7 +1282,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
   });
   if (caller.kind === 'master' || devicePermissions().full) send(devicesMessage());
   versionOnConnection().catch((error: unknown) => log('cannot read the Claude Code version', error));
-  if (workersFound.length) workersOnConnection().catch((error: unknown) => log('cannot read the external agents sign-in', error));
+  if (workersFound().length) workersOnConnection().catch((error: unknown) => log('cannot read the external agents sign-in', error));
   if (account) send({ t: 'claudeAccount', account });
   if (process.platform === 'win32') send({ t: 'terminals', choices: findTerminals() });
   send(terminals.message());
@@ -1261,7 +1361,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       // someone asked for by name who already has a session (at work or resting) is not free: another free one comes
       // instead, and once the crew is all taken, a stranger with a name drawn from the pool (and a look of their own)
       try {
-        const { session, takenName } = await startSession(message.options);
+        const { session, takenName } = await startSession(asAgent({ ...message.options, provider: message.options.provider ?? newSessionProvider(settings.preferences, agentsReady(), !!claude) }));
         if (takenName) send({ t: 'toast', kind: 'info', text: st.server.nameTaken(takenName, session.name) });
       } catch (error) {
         // the page asks the user, then asks again with their answer (SessionOptions.trust)
@@ -1270,7 +1370,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       }
       break;
     }
-    case 'send': sessions.send(message.sessionId, message.text, message.images, message.files); break;
+    case 'send': sessions.takeOver(message.sessionId); sessions.send(message.sessionId, message.text, message.images, message.files); break;
     case 'answer': sessions.answer(message.sessionId, message.requestId, message.decision); break;
     case 'reply': sessions.reply(message.sessionId, message.requestId, message.answers); break;
     case 'secrets': sessions.giveSecrets(message.sessionId, message.requestId, message.entries, { stored: message.stored ?? [], always: message.always === true }); break;
@@ -1545,7 +1645,8 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       break;
     }
     case 'teamSay': await teams.userSays(message.runId, message.text, { images: message.images, files: message.files }); break;
-    case 'approveTeamMember': await teams.approve(message.runId, message.memberId); break;
+    case 'approveTeamMember': await (message.go === false ? teams.decline(message.runId, message.memberId, message.words) : teams.approve(message.runId, message.memberId, message.words)); break;
+    case 'sendBackTeamMember': await teams.sendBack(message.runId, message.memberId, message.note); break;
     case 'stopTeamRun': await restTeamSessions(await teams.end(message.runId)); break;
     case 'haltTeamRun': await teams.halt(message.runId); break;
     case 'continueTeamRun': await teams.continue(message.runId); break;
@@ -1615,9 +1716,9 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       // the first reading of the transcripts is long: what is known goes out at once, the finished report follows
       if (usage.needsScan(message.fresh === true)) {
         const known = usage.current();
-        if (known) send({ t: 'costs', report: { ...known, scanning: true } });
+        if (known) send({ t: 'costs', report: { ...known, scanning: true, agents: agentUsage.all() } });
       }
-      send({ t: 'costs', report: await usage.report(message.fresh === true) });
+      send({ t: 'costs', report: { ...await usage.report(message.fresh === true), agents: agentUsage.all() } });
       break;
     }
     case 'terminalOpen': {
@@ -1786,7 +1887,7 @@ server.listen(config.port, HOST, () => {
   console.log(st.console.pair(pairLink));
   console.log(st.console.folders(config.roots.join(path.delimiter)));
   console.log(st.console.data(config.dataDir));
-  console.log(claude ? `  Claude Code ${installedClaude} (${claude.path})` : st.console.claudeMissing);
+  console.log(claude ? `  Claude Code ${installedClaude} (${claude.path})` : agentsReady().length ? st.console.claudeMissingAgents(agentsReady().map((cli) => CLI_LABEL[cli]).join(', ')) : st.console.claudeMissing);
   console.log(st.console.stopHint);
   console.log('');
   appPort?.postMessage({ t: 'ready', link: pairLink });

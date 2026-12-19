@@ -7,13 +7,13 @@ import { readFile, rename, writeFile } from 'node:fs/promises';
 import { isLanguage, type Language } from '../shared/i18n.ts';
 import { parseLook } from '../shared/look.ts';
 import { storedTags } from '../shared/tags.ts';
-import { isPermissionMode, type ImageUpload, type SentFile, type SessionInfo } from '../shared/protocol.ts';
+import { isPermissionMode, type ImageUpload, type PermissionMode, type PullRequestLink, type SentFile, type SessionInfo, type WorkerCli } from '../shared/protocol.ts';
 import {
   agentCopy, canRelaunch, canSendBack, effortOf, heldByKo, isRecord, koPolicyOf, KEPT_ENDED_POSTS, KEPT_POSTS, KEPT_TEAM_RUNS, LEAD, MAX_CHATTER, MAX_POST, MAX_TEAMS, MAX_VERDICT, MEMBER_ENDS, MEMBER_STEPS, MODEL_NAME, nextSteps,
-  parseTeamInput, POST_KINDS, STUCK_STEPS, TEAM_ID, taggedNames,
-  type LaunchChoice, type Team, type TeamError, type TeamInput, type TeamMember, type TeamPost, type TeamRun, type TeamRunAgent, type TeamRunCrew, type TeamRunMember, type TeamsState,
+  membersWithout, parseTeamInput, POST_KINDS, repoMatches, startsAtLaunch, STUCK_STEPS, TEAM_ID, taggedNames, waitsForUser,
+  type LaunchChoice, type Team, type TeamError, type TeamInput, type TeamMember, type TeamPost, type TeamRun, type TeamRunAgent, type TeamRunCrew, type TeamRunMember, type TeamsState, type TeamWait,
 } from '../shared/teams.ts';
-import type { TriggerRestrict } from '../shared/triggers.ts';
+import { spawnedPolicyOf, type TriggerRestrict } from '../shared/triggers.ts';
 import { en } from './i18n/en.ts';
 import { fr } from './i18n/fr.ts';
 import { st } from './i18n/index.ts';
@@ -48,6 +48,11 @@ export interface StartAsked {
   allowedTools?: string[];
   account?: string;
   restrict?: TriggerRestrict;
+  permissionMode?: PermissionMode;
+  fastMode?: boolean;
+  ultracode?: boolean;
+  /** the agent it works on instead of Claude Code (TeamMember.provider) */
+  provider?: WorkerCli;
 }
 
 const MAX_POST_FILES = 10;
@@ -61,11 +66,14 @@ function sentFileOf(raw: unknown): SentFile[] {
 
 export interface TeamsOptions {
   file: string;
-  start: (asked: StartAsked) => Promise<SessionInfo>;
+  /** `onWait`: called when the session waits for a place among the live ones (server/seats.ts), before it starts or gives up */
+  start: (asked: StartAsked, onWait: (places: number) => void) => Promise<SessionInfo>;
   send: (sessionId: string, text: string, attached?: Attached) => void;
   sessionState: (sessionId: string) => SessionInfo['state'] | null;
   lastWords: (sessionId: string) => string;
   pending?: (sessionId: string) => string[];
+  pullRequests?: (sessionId: string) => PullRequestLink[];
+  watchPullRequests?: (sessionId: string, repo?: string) => void;
   interrupt?: (sessionId: string) => void;
   allowedFolder: (cwd: string) => string | null;
   user: () => string;
@@ -73,6 +81,7 @@ export interface TeamsOptions {
   onChange: () => void;
   onReady?: (run: TeamRun, memberId: string, name: string, last: { from: string; text: string } | null) => void;
   onKo?: (run: TeamRun, name: string, reason: string, halted: boolean) => void;
+  onLate?: (run: TeamRun, name: string, minutes: number, halted: boolean) => void;
   agent?: (id: string) => TeamRunAgent | undefined;
   release?: (sessionId: string) => void;
   /** puts the sessions of a run that closed by itself to rest, as "Close" does */
@@ -167,6 +176,7 @@ function parseStored(raw: unknown): TeamsState {
         ...(asNumber(member.sentBack) ? { sentBack: Math.max(0, Math.floor(asNumber(member.sentBack)!)) } : {}), ...(asString(member.returnTo) ? { returnTo: asString(member.returnTo) } : {}),
         ...(blockedOf(member.blocked).length ? { blocked: blockedOf(member.blocked) } : {}),
         ...(member.verdict === 'ok' || member.verdict === 'ko' ? { verdict: member.verdict } : {}), ...(asString(member.reason) ? { reason: asString(member.reason).slice(0, MAX_VERDICT) } : {}),
+        ...(asNumber(member.readyAt) ? { readyAt: asNumber(member.readyAt) } : {}), ...(asNumber(member.startedAt) ? { startedAt: asNumber(member.startedAt) } : {}), ...(member.late === true ? { late: true } : {}), ...(member.nudged === true ? { nudged: true } : {}),
       }];
     });
     const lead = asString(entry.leadSessionId);
@@ -185,7 +195,7 @@ function parseStored(raw: unknown): TeamsState {
     const crew = parseCrew(entry.crew);
     return [{
       id: asString(entry.id), teamId: asString(entry.teamId), teamName: asString(entry.teamName).slice(0, 60), ...(asString(entry.leadName) ? { leadName: asString(entry.leadName).slice(0, 40) } : {}), at: asNumber(entry.at), task: asString(entry.task),
-      members, ...(feed.length ? { feed } : {}), ...(asArray(entry.replyDue).length ? { replyDue: asArray(entry.replyDue).filter((each): each is string => typeof each === 'string') } : {}), ...(asArray(entry.spoke).length ? { spoke: asArray(entry.spoke).filter((each): each is string => typeof each === 'string') } : {}), ...(lead ? { leadSessionId: lead } : {}), ...(typeof entry.account === 'string' ? { account: entry.account } : {}), ...(asString(entry.error) ? { error: asString(entry.error).slice(0, 300) } : {}), ...(ended ? { ended: true } : {}), ...(entry.reopened === true ? { reopened: true } : {}), ...(entry.auto === true && !ended ? { auto: true } : {}), ...(entry.halted === true && !ended ? { halted: true } : {}), ...(asArray(entry.cut).length && !ended ? { cut: asArray(entry.cut).filter((each): each is string => typeof each === 'string') } : {}), ...(crew ? { crew } : {}), ...(asNumber(entry.chatter) ? { chatter: Math.max(0, Math.floor(asNumber(entry.chatter)!)) } : {}), ...(storedTags({ tags: entry.tags }).length ? { tags: storedTags({ tags: entry.tags }) } : {}),
+      members, ...(feed.length ? { feed } : {}), ...(asArray(entry.replyDue).length ? { replyDue: asArray(entry.replyDue).filter((each): each is string => typeof each === 'string') } : {}), ...(asArray(entry.spoke).length ? { spoke: asArray(entry.spoke).filter((each): each is string => typeof each === 'string') } : {}), ...(lead ? { leadSessionId: lead } : {}), ...(typeof entry.account === 'string' ? { account: entry.account } : {}), ...(spawnedPolicyOf(entry.spawned) ? { spawned: spawnedPolicyOf(entry.spawned)! } : {}), ...(asString(entry.error) ? { error: asString(entry.error).slice(0, 300) } : {}), ...(ended ? { ended: true } : {}), ...(entry.reopened === true ? { reopened: true } : {}), ...(entry.auto === true && !ended ? { auto: true } : {}), ...(entry.halted === true && !ended ? { halted: true } : {}), ...(asArray(entry.cut).length && !ended ? { cut: asArray(entry.cut).filter((each): each is string => typeof each === 'string') } : {}), ...(crew ? { crew } : {}), ...(asNumber(entry.chatter) ? { chatter: Math.max(0, Math.floor(asNumber(entry.chatter)!)) } : {}), ...(storedTags({ tags: entry.tags }).length ? { tags: storedTags({ tags: entry.tags }) } : {}),
     }];
   });
   return { teams, runs: pruned(runs) };
@@ -278,7 +288,7 @@ export class Teams {
     const gone = new Set(run.members.filter((member) => (member.step === 'waiting' || member.step === 'ready') && !team.members.some((each) => each.id === member.memberId)).map((member) => member.memberId));
     if (!gone.size) return false;
     run.members = run.members.filter((member) => !gone.has(member.memberId));
-    run.crew.members = run.crew.members.filter((member) => !gone.has(member.id)).map((member) => ({ ...member, after: member.after.filter((other) => !gone.has(other)) }));
+    run.crew.members = membersWithout(run.crew.members, gone);
     return true;
   }
 
@@ -292,13 +302,15 @@ export class Teams {
 
   /**
    * Launches a team on a task; `choices`: this run's own model and effort for some of them (the governor's pick), by first
-   * name; `auto`: an automaton launches it, so it closes by itself once done.
+   * name; `auto`: an automaton launches it, so it closes by itself once done. When its lead has to wait for a place among
+   * the live sessions, it gives the run back at once and the lead starts later, unless `onWait` is given: then it is told
+   * and the launch waits for the lead (a trigger's run, shown as waiting).
    */
-  async launch(teamId: string, task: string, account?: string, choices: readonly LaunchChoice[] = [], auto = false): Promise<TeamRun | { error: string }> {
+  async launch(teamId: string, task: string, account?: string, choices: readonly LaunchChoice[] = [], auto = false, onWait?: (places: number) => void): Promise<TeamRun | { error: string }> {
     const team = this.get(teamId);
     if (!team) return { error: st.teams.unknown };
     const capacity = this.options.capacity?.();
-    const together = team.members.filter((member) => member.after.length === 0).length + 1;
+    const together = team.members.filter((member) => startsAtLaunch(member, team.members)).length + 1;
     if (capacity !== undefined && together > capacity) return { error: st.teams.tooBig(together, capacity) };
     const chosen = withChoices(team, choices);
     if ('error' in chosen) return chosen;
@@ -307,25 +319,52 @@ export class Teams {
     };
     const runAccount = account ?? team.account ?? '';
     const run: TeamRun = {
-      id: newId(), teamId, teamName: team.name, leadName: team.lead.name, at: this.now(), task: task.trim(), crew, ...(auto ? { auto: true } : {}), ...(runAccount ? { account: runAccount === 'main' ? '' : runAccount } : {}),
+      id: newId(), teamId, teamName: team.name, leadName: team.lead.name, at: this.now(), task: task.trim(), crew, ...(auto ? { auto: true } : {}), ...(runAccount ? { account: runAccount === 'main' ? '' : runAccount } : {}), ...(team.spawned ? { spawned: team.spawned } : {}),
       members: team.members.map((member) => ({ memberId: member.id, name: member.name, step: 'waiting' })),
     };
     this.runs = [run, ...this.runs];
     if (run.task) this.post(run, { kind: 'user', text: run.task });
     const plan = this.planOf(run)!;
+    await this.untilWaiting(run, LEAD, onWait, (waits) => this.startLead(plan, run, waits));
+    return run;
+  }
+
+  private async startLead(plan: TeamPlan, run: TeamRun, onWait: (places: number) => void) {
     try {
-      const lead = await this.options.start({ team: plan, run, member: LEAD, name: plan.lead.name, model: plan.lead.model, effort: plan.lead.effort, prompt: this.leadPrompt(plan, run), cwd: plan.cwd });
+      const lead = await this.options.start({ team: plan, run, member: LEAD, name: plan.lead.name, model: plan.lead.model, effort: plan.lead.effort, prompt: this.leadPrompt(plan, run), cwd: plan.cwd }, onWait);
       run.leadSessionId = lead.id;
-      if (this.drop(run, lead.id)) return run;
+      if (this.drop(run, lead.id)) return;
+      if (run.halted) {
+        run.cut = [...new Set([...(run.cut ?? []), LEAD])];
+        this.cutTurn(lead.id);
+        await this.store();
+        return;
+      }
     } catch (error) {
       run.error = (error instanceof Error ? error.message : String(error)).slice(0, 300);
       run.ended = true;
-      this.options.log(`team ${team.name}`, error);
+      this.options.log(`team ${plan.name}`, error);
       await this.store();
-      return run;
+      return;
     }
     await this.advance(run);
-    return run;
+  }
+
+  /**
+   * Runs the start of `who` (LEAD or a member id) and waits for it, or only until its session waits for a place among the
+   * live ones, said in the room: the rest goes on by itself, so that a launch or the next agents are not held for hours.
+   * With `told`, it is told of the wait and the whole start is waited for.
+   */
+  private untilWaiting(run: TeamRun, who: string, told: ((places: number) => void) | undefined, start: (onWait: (places: number) => void) => Promise<void>): Promise<void> {
+    return new Promise((resolve) => {
+      const onWait = (places: number) => {
+        this.post(run, { kind: 'seat', from: who, text: String(places) });
+        void this.store();
+        if (told) told(places);
+        else resolve();
+      };
+      start(onWait).catch((error: unknown) => this.options.log('teams: cannot start', error)).finally(resolve);
+    });
   }
 
   private resolveAgents(members: readonly TeamMember[]): Record<string, TeamRunAgent> {
@@ -401,6 +440,9 @@ export class Teams {
     clearVerdict(member);
     if (member.sessionId && this.options.sessionState(member.sessionId) !== null) {
       member.step = 'started';
+      member.startedAt = this.now();
+      delete member.late;
+      delete member.nudged;
       if (run.spoke?.includes(member.memberId)) run.spoke = run.spoke.filter((each) => each !== member.memberId);
       this.hand(member.sessionId, text);
       return;
@@ -655,8 +697,18 @@ export class Teams {
       await this.store();
       return;
     }
+    const own = plan?.members.find((each) => each.id === member.memberId);
+    if (own?.finish === 'verdict' && !member.verdict) {
+      if (said && !answered && !spoke) this.post(run, { kind: 'say', from: member.memberId, text: said });
+      if (!member.nudged) this.tellLead(run, words.memberNoVerdict(name, said));
+      member.nudged = true;
+      await this.store();
+      return;
+    }
     const ko = member.verdict === 'ko';
-    const policy = koPolicyOf(plan?.members.find((each) => each.id === member.memberId)?.onKo);
+    const policy = koPolicyOf(own?.onKo);
+    const koTargets = ko && plan ? plan.members.filter((each) => each.afterKo?.includes(member.memberId) && this.canTakeKo(run, each.id)) : [];
+    const routed = koTargets.length > 0;
     const reason = member.reason ?? '';
     const reworking = run.members.some((each) => each.returnTo === member.memberId);
     const last = run.feed?.findLast((post) => post.kind === 'say' || post.kind === 'message' || post.kind === 'user');
@@ -672,17 +724,22 @@ export class Teams {
     member.step = 'done';
     delete member.blocked;
     delete member.error;
-    if (ko && policy === 'halt') {
+    if (ko && !routed && policy === 'halt') {
       this.rest(run, member);
       await this.halt(run.id);
       this.options.onKo?.(run, name, reason, true);
       return;
     }
-    if (ko && policy === 'lead') {
+    if (ko && routed) this.tellLead(run, words.memberKoRouted(name, reason, koTargets.map((each) => each.name)));
+    else if (ko && policy === 'lead') {
       this.tellLead(run, words.memberKo(name, reason, this.options.user()), true);
       this.options.onKo?.(run, name, reason, false);
     } else this.tellLead(run, ko ? words.memberKoGoesOn(name, reason) : spoke ? words.memberDoneSaid(name) : words.memberDone(name, said));
     for (const each of recheck) await this.wake(plan!, run, each, words.returned(name, said));
+    for (const target of koTargets) {
+      const live = run.members.find((each) => each.memberId === target.id);
+      if (live && MEMBER_ENDS.includes(live.step)) await this.sendBack(run.id, target.id, reason || said, member.memberId);
+    }
     if (plan) await this.advance(run);
     this.rest(run, member);
     if (plan) await this.giveBack(plan, run, member, name, said);
@@ -813,7 +870,7 @@ export class Teams {
         const own = plan.members.find((each) => each.id === member.memberId);
         const held = heldByKo(plan, run.members, member.memberId).map((id) => this.nameOf(plan, id));
         return {
-          name: own?.name ?? member.memberId, job: own ? this.jobOf(plan, own) : '', step: member.step, waitsFor: own?.after.map((id) => this.nameOf(plan, id)) ?? [], waitsForUser: own?.afterYou ?? false, onKo: koPolicyOf(own?.onKo), sessionId: member.sessionId ?? null,
+          name: own?.name ?? member.memberId, job: own ? this.jobOf(plan, own) : '', step: member.step, waitsFor: own?.after.map((id) => this.nameOf(plan, id)) ?? [], waitsForUser: own ? waitsForUser(own) : false, ...(own?.wait ? { wait: this.waitText(plan, own.wait, this.words(run)) } : {}), ...(own?.afterKo?.length ? { startsOnKoOf: own.afterKo.map((id) => this.nameOf(plan, id)) } : {}), ...(own?.finish === 'verdict' ? { finishesOnVerdict: true } : {}), onKo: koPolicyOf(own?.onKo), sessionId: member.sessionId ?? null,
           ...(member.step === 'blocked' && member.blocked ? { blockedBy: member.blocked } : {}), ...(member.verdict ? { verdict: member.verdict, ...(member.reason ? { reason: member.reason } : {}) } : {}), ...(held.length ? { heldByKo: held } : {}),
         };
       }),
@@ -833,25 +890,50 @@ export class Teams {
     for (const id of unready) run.members.find((each) => each.memberId === id)!.step = 'waiting';
     for (const id of ready) {
       const member = run.members.find((each) => each.memberId === id)!;
+      const own = plan.members.find((each) => each.id === id);
       member.step = 'ready';
-      this.post(run, { kind: 'waits', members: [id] });
+      member.readyAt = this.now();
       const name = this.nameOf(plan, id);
-      this.tellLead(run, this.words(run).waitsForUser(name, this.options.user()));
-      const last = run.feed?.findLast((post) => post.kind === 'say' && post.from && post.from !== LEAD && post.text);
-      this.options.onReady?.(run, id, name, last ? { from: this.nameOf(plan, last.from!), text: last.text! } : null);
+      const wait = own?.wait;
+      this.post(run, { kind: 'waits', members: [id], ...(wait && wait.kind !== 'you' ? { text: this.waitText(plan, wait, this.words(run)) } : {}) });
+      if (!wait || wait.kind === 'you') {
+        this.tellLead(run, this.words(run).waitsForUser(name, this.options.user()));
+        const last = run.feed?.findLast((post) => post.kind === 'say' && post.from && post.from !== LEAD && post.text);
+        this.options.onReady?.(run, id, name, last ? { from: this.nameOf(plan, last.from!), text: last.text! } : null);
+        continue;
+      }
+      this.tellLead(run, this.words(run).waitsFor(name, this.waitText(plan, wait, this.words(run))), wait.kind === 'lead');
+      if (wait.kind === 'pullRequest') this.watchFor(run, wait);
     }
+    if (this.metWaits(plan, run).length) { await this.advance(run); return; }
     const unlocked = start.filter((id) => { const own = plan.members.find((each) => each.id === id); return !!own && own.after.length > 0 && !run.members.find((each) => each.memberId === id)?.approved; });
     if (unlocked.length) this.post(run, { kind: 'unlock', members: unlocked });
-    for (const id of start) await this.startMember(plan, run, run.members.find((each) => each.memberId === id)!);
+    for (const id of start) {
+      const member = run.members.find((each) => each.memberId === id)!;
+      if (member.step === 'waiting' || member.step === 'ready') await this.startMember(plan, run, member);
+    }
     await this.store();
   }
 
-  private async startMember(plan: TeamPlan, run: TeamRun, member: TeamRunMember) {
+  /** Starts an agent; one that had to wait for a place started after its caller went on, so its start is saved here. */
+  private startMember(plan: TeamPlan, run: TeamRun, member: TeamRunMember) {
+    let waited = false;
+    return this.untilWaiting(run, member.memberId, undefined, async (onWait) => {
+      await this.launchMember(plan, run, member, (places) => { waited = true; onWait(places); });
+      if (waited) await this.store();
+    });
+  }
+
+  private async launchMember(plan: TeamPlan, run: TeamRun, member: TeamRunMember, onWait: (places: number) => void) {
     const key = `${run.id}:${member.memberId}`;
     const own = plan.members.find((each) => each.id === member.memberId);
     if (!own || this.starting.has(key)) return;
     this.starting.add(key);
     member.step = 'started';
+    member.startedAt = this.now();
+    delete member.late;
+    delete member.nudged;
+    delete member.readyAt;
     clearVerdict(member);
     try {
       const agent = own.agent ? plan.agents[own.agent] : undefined;
@@ -859,7 +941,9 @@ export class Teams {
         team: plan, run, member: own.id, name: own.name, model: own.model || agent?.model || '', effort: own.effort || agent?.effort || '', prompt: this.memberPrompt(plan, run, own),
         ...(agent && own.agent ? { agent: own.agent } : {}), ...(agentCopy(plan.members, own.name) ? { copy: agentCopy(plan.members, own.name) } : {}),
         cwd: own.cwd || plan.cwd, ...(own.role ? { role: own.role } : {}), ...(own.allowedTools?.length ? { allowedTools: own.allowedTools } : {}), ...(own.restrict ? { restrict: own.restrict } : {}), ...(own.account ? { account: own.account } : {}),
-      });
+        ...(own.permissionMode ? { permissionMode: own.permissionMode } : {}), ...(own.fastMode ? { fastMode: true } : {}), ...(own.ultracode ? { ultracode: true } : {}),
+        ...(own.provider ? { provider: own.provider } : {}),
+      }, onWait);
       member.sessionId = session.id;
       if (!this.drop(run, session.id) && run.halted) { run.cut = [...new Set([...(run.cut ?? []), own.id])]; this.cutTurn(session.id); }
     } catch (error) {
@@ -895,13 +979,21 @@ export class Teams {
   private roster(plan: TeamPlan, words: TeamWords) {
     const user = this.options.user();
     return plan.members.map((member) => {
-      const you = member.afterYou ? [user || words.theUser] : [];
+      const you = waitsForUser(member) ? [user || words.theUser] : [];
       const after = member.after.map((id) => this.nameOf(plan, id));
       const when = member.afterAny && member.after.length > 1
         ? words.startsAfterOne(after, you)
-        : member.after.length || member.afterYou ? words.startsAfter([...after, ...you]) : words.startsAtLaunch;
+        : member.after.length || you.length ? words.startsAfter([...after, ...you]) : member.afterKo?.length ? '' : words.startsAtLaunch;
+      const parts = [
+        when,
+        member.wait && member.wait.kind !== 'you' ? words.waitsThen(this.waitText(plan, member.wait, words)) : '',
+        member.afterKo?.length ? words.startsOnKo(member.afterKo.map((id) => this.nameOf(plan, id))) : '',
+        member.finish === 'verdict' ? words.finishesOnVerdict : '',
+        member.limit ? words.limitOf(member.limit.minutes, member.limit.action === 'halt') : '',
+        plan.members.some((each) => each.afterKo?.includes(member.id)) ? words.koGoesTo(plan.members.filter((each) => each.afterKo?.includes(member.id)).map((each) => each.name)) : words.onKo[koPolicyOf(member.onKo)],
+      ].filter(Boolean);
       const job = this.jobOf(plan, member);
-      return `- ${member.name}${job ? ` (${job})` : ''}${member.command ? `, /${member.command}` : ''}: ${when}; ${words.onKo[koPolicyOf(member.onKo)]}`;
+      return `- ${member.name}${job ? ` (${job})` : ''}${member.command ? `, /${member.command}` : ''}: ${parts.join('; ')}`;
     }).join('\n');
   }
 
@@ -926,8 +1018,71 @@ export class Teams {
     });
     const agent = member.agent ? plan.agents[member.agent] : undefined;
     const ways = agent ? { prompt: agent.prompt, skills: agent.skills } : null;
-    const text = words.memberPrompt({ team: plan.name, name: member.name, job: this.jobOf(plan, member), lead: plan.lead.name, user: this.options.user(), brief: member.prompt, roster: this.roster(plan, words), task: run.task, before: [...before, ...inbox], ways, news: this.options.news?.() ?? true, gate: plan.members.filter((each) => each.afterYou && each.after.includes(member.id)).map((each) => each.name) });
+    const text = words.memberPrompt({ team: plan.name, name: member.name, job: this.jobOf(plan, member), lead: plan.lead.name, user: this.options.user(), brief: member.prompt, roster: this.roster(plan, words), task: run.task, before: [...before, ...inbox], ways, news: this.options.news?.() ?? true, gate: plan.members.filter((each) => waitsForUser(each) && each.after.includes(member.id)).map((each) => each.name), verdict: member.finish === 'verdict' });
     return member.command ? `/${member.command} ${text}` : text;
+  }
+
+  private canTakeKo(run: TeamRun, id: string): boolean {
+    const member = run.members.find((each) => each.memberId === id);
+    if (!member) return false;
+    return member.step === 'waiting' || member.step === 'ready' || canSendBack(member);
+  }
+
+  private waitText(plan: TeamPlan, wait: TeamWait, words: TeamWords): string {
+    if (wait.kind === 'you') return words.waitYou(this.options.user() || words.theUser);
+    if (wait.kind === 'lead') return words.waitLead(plan.lead.name);
+    if (wait.kind === 'delay') return words.waitDelay(wait.minutes);
+    return words.waitPullRequest((wait.all ? words.pullRequestEventsAll : words.pullRequestEvents)[wait.event], this.nameOf(plan, wait.from), wait.repo ?? '', !!wait.all);
+  }
+
+  private pullRequestsFor(run: TeamRun, wait: Extract<TeamWait, { kind: 'pullRequest' }>): PullRequestLink[] {
+    const sessionId = run.members.find((each) => each.memberId === wait.from)?.sessionId;
+    if (!sessionId) return [];
+    return (this.options.pullRequests?.(sessionId) ?? []).filter((link) => link.state !== 'closed' && repoMatches(link.repo, wait.repo));
+  }
+
+  private watchFor(run: TeamRun, wait: Extract<TeamWait, { kind: 'pullRequest' }>) {
+    const sessionId = run.members.find((each) => each.memberId === wait.from)?.sessionId;
+    if (!sessionId || wait.event === 'opened') return;
+    try { this.options.watchPullRequests?.(sessionId, wait.repo); } catch (error) { this.options.log('teams: cannot watch the pull requests', error); }
+  }
+
+  private metWaits(plan: TeamPlan, run: TeamRun): string[] {
+    const met: string[] = [];
+    for (const member of run.members) {
+      if (member.step !== 'ready' || member.approved) continue;
+      const wait = plan.members.find((each) => each.id === member.memberId)?.wait;
+      if (!wait) continue;
+      if (wait.kind === 'delay' && this.now() - (member.readyAt ?? this.now()) >= wait.minutes * 60_000) met.push(member.memberId);
+      if (wait.kind === 'pullRequest') {
+        const links = this.pullRequestsFor(run, wait);
+        if (links.length && (wait.all ? links.every((link) => pullRequestMet(link, wait.event)) : links.some((link) => pullRequestMet(link, wait.event)))) met.push(member.memberId);
+      }
+    }
+    for (const id of met) {
+      const member = run.members.find((each) => each.memberId === id)!;
+      const wait = plan.members.find((each) => each.id === id)!.wait!;
+      member.approved = true;
+      const links = wait.kind === 'pullRequest' ? this.pullRequestsFor(run, wait).filter((link) => pullRequestMet(link, wait.event)) : [];
+      this.post(run, { kind: 'event', members: [id], text: [this.waitText(plan, wait, this.words(run)), ...links.map((link) => `${link.repo}#${link.number} ${link.title} ${link.url}`)].join('\n') });
+    }
+    return met;
+  }
+
+  private late(plan: TeamPlan, run: TeamRun): boolean {
+    let found = false;
+    for (const member of run.members) {
+      const limit = plan.members.find((each) => each.id === member.memberId)?.limit;
+      if (!limit || member.late || member.step !== 'started' || !member.startedAt || this.now() - member.startedAt < limit.minutes * 60_000) continue;
+      member.late = true;
+      found = true;
+      const name = this.nameOf(plan, member.memberId);
+      this.post(run, { kind: 'late', from: member.memberId, text: String(limit.minutes) });
+      if (limit.action !== 'halt') this.tellLead(run, this.words(run).memberLate(name, limit.minutes, this.options.user()), true);
+      this.options.onLate?.(run, name, limit.minutes, limit.action === 'halt');
+      if (limit.action === 'halt') void this.halt(run.id);
+    }
+    return found;
   }
 
   /**
@@ -949,6 +1104,15 @@ export class Teams {
   private sweep() {
     let changed = false;
     for (const run of this.runs) {
+      if (!run.ended && !run.halted) {
+        const plan = this.planOf(run);
+        for (const member of run.members) {
+          const wait = member.step === 'ready' ? plan?.members.find((each) => each.id === member.memberId)?.wait : undefined;
+          if (wait?.kind === 'pullRequest') this.watchFor(run, wait);
+        }
+        if (plan && this.metWaits(plan, run).length) { void this.advance(run); continue; }
+        if (plan && this.late(plan, run)) changed = true;
+      }
       if (run.ended || run.reopened) continue;
       if (this.finishedAlone(run)) {
         const resting = this.close(run);
@@ -957,7 +1121,7 @@ export class Teams {
         continue;
       }
       const ids = [run.leadSessionId, ...run.members.map((member) => member.sessionId)].filter((id): id is string => !!id);
-      if (!ids.length || this.starting.size || run.members.some((member) => member.step === 'interrupted' || member.step === 'blocked')) continue;
+      if (!ids.length || [...this.starting].some((key) => key.startsWith(`${run.id}:`)) || run.members.some((member) => member.step === 'interrupted' || member.step === 'blocked')) continue;
       const waiting = run.members.some((member) => member.step === 'waiting' || member.step === 'ready');
       const gone = ids.every((id) => { const state = this.options.sessionState(id); return state === null || state === 'closed'; });
       if (gone && !(waiting && this.options.sessionState(run.leadSessionId ?? '') !== null)) { this.close(run); changed = true; }
@@ -976,4 +1140,12 @@ export class Teams {
     this.writes = write.catch((error: unknown) => this.options.log('cannot save the teams', error));
     return write;
   }
+}
+
+function pullRequestMet(link: PullRequestLink, event: Extract<TeamWait, { kind: 'pullRequest' }>['event']): boolean {
+  if (event === 'opened') return true;
+  if (link.state === 'merged') return true;
+  if (event === 'checksPassed') return link.checks === 'success';
+  if (event === 'approved') return link.review === 'approved';
+  return false;
 }

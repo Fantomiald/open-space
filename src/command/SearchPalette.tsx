@@ -11,10 +11,11 @@ import { commandsIn, useSessions } from '../state/sessions.ts';
 import { usePhone } from '../lib/phone.ts';
 import { can, canSet, isLimited } from '../state/scope.ts';
 import type { DeviceScope } from '../../shared/devices.ts';
+import { MODIFIER } from '../lib/platform.ts';
 import { openTerminal } from '../state/terminals.ts';
 import { settingEntries } from '../state/settings-index.ts';
 import {
-  AutomatonIcon, BellIcon, BranchIcon, ChartIcon, CommandIcon, CostIcon, CrewIcon, DeskIcon, EnterIcon, FocusIcon, KeyboardIcon, MOD_ICONS, ModsIcon, NotesIcon, PlusIcon, SearchIcon, SettingsIcon, SofaIcon, SoundIcon, TerminalIcon, TidyIcon, WeekIcon,
+  AutomatonIcon, BellIcon, BranchIcon, ChartIcon, CostIcon, CrewIcon, DeskIcon, EnterIcon, FocusIcon, KeyboardIcon, MOD_ICONS, ModsIcon, NotesIcon, PipelineIcon, PlusIcon, SearchIcon, SettingsIcon, SofaIcon, SoundIcon, TerminalIcon, TidyIcon, WeekIcon,
 } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { runOwnCommand } from './ownCommands.ts';
@@ -80,7 +81,7 @@ function PaletteContent() {
   const folderCommands = useSessions((s) => commandsIn(s, target === 'selected' ? selected?.cwd : undefined));
   const forSession = target === 'selected' && selected ? selected : undefined;
   const searchKeys = useShortcutText('search');
-  const commands = useMemo(() => withOwnCommands(folderCommands, !!forSession, searchKeys), [folderCommands, forSession, searchKeys]);
+  const commands = useMemo(() => withOwnCommands(folderCommands, !!forSession, searchKeys, forSession?.provider), [folderCommands, forSession, searchKeys]);
   const [active, setActive] = useState(0);
   const list = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -110,15 +111,17 @@ function PaletteContent() {
     // each mod opens or comes to the front by its name
   }).concat(mods.map((mod) => ({ id: `${MOD_ACTION}${mod.id}`, label: mod.name, words: `mod ${mod.description}` }))), [sound, notifications, words, mods, scope, phone]);
   const settings = useMemo(() => settingEntries(scope), [scope]);
+  const teams = useSessions((s) => s.teams.teams);
+  const pipelines = useMemo(() => (can(scope, 'launchTeam') ? teams.map((team) => ({ id: team.id, name: team.name, agents: team.members.length })) : []), [teams, scope]);
 
   const everything = useMemo(
-    () => searchResults({ query, filter: 'all', sessions: Object.values(sessions), hits, commands, actions, settings }),
-    [query, sessions, hits, commands, actions, settings],
+    () => searchResults({ query, filter: 'all', sessions: Object.values(sessions), hits, commands, actions, settings, pipelines }),
+    [query, sessions, hits, commands, actions, settings, pipelines],
   );
-  const counts = filterCounts(everything);
-  const groups: Group[] = typed && !commandMode
+  const counts = { ...filterCounts(everything), pipeline: typed && !commandMode ? Math.min(pipelines.length, 8) : 0 };
+  const groups: Group[] = typed && !commandMode && filter !== 'pipeline'
     ? everything.filter((group) => filter === 'all' || group.id === filter || (filter === 'action' && group.id === 'setting'))
-    : searchResults({ query, filter, sessions: Object.values(sessions), hits, commands, actions, settings });
+    : searchResults({ query, filter, sessions: Object.values(sessions), hits, commands, actions, settings, pipelines });
   const flat = groups.flatMap((group) => group.results);
   const current = flat[Math.min(active, flat.length - 1)];
 
@@ -133,10 +136,10 @@ function PaletteContent() {
     const s = store();
     close();
     // Open Space's own (/focus, /tag…): never sent to a session, nor to a new one
-    const own = ownCommand(text);
+    const own = ownCommand(text, forSession?.provider);
     if (own) { runOwnCommand(own.name, own.argument, forSession); return; }
     // a view of Open Space's own for the open session (/mcp, /context, /usage), rather than Claude Code's line of text
-    const view = nativeView(text);
+    const view = nativeView(text, forSession?.provider);
     if (target === 'selected' && selected && view) s.showPanel(view);
     else if (target === 'selected' && selected) s.sendText(selected.id, text);
     else s.openNewSession({ command: text });
@@ -180,6 +183,11 @@ function PaletteContent() {
       case 'message': close(); s.show(result.session.id); s.openSearch(true, typed); break;
       case 'setting': close(); s.openSettings(true, result.section, result.row); break;
       case 'action': runAction(result.action); break;
+      case 'pipeline':
+        if (!result.request) { setQuery(`${result.pipeline.name} `); field.current?.focus(); break; }
+        close();
+        s.launchTeam(result.pipeline.id, result.request);
+        break;
       case 'command': {
         const name = `/${typedName(result.command)}`;
         // a command that takes arguments waits for them in the field
@@ -197,6 +205,7 @@ function PaletteContent() {
       event.preventDefault();
       // "/command its arguments" goes as typed, even when the list shows another command
       if (commandMode && /\s/.test(typed)) runCommand(typed);
+      else if (current?.kind === 'pipeline' && !(event.metaKey || event.ctrlKey)) return;
       else if (current) pick(current);
     } else if (event.key === 'Tab' && commandMode) {
       event.preventDefault();
@@ -242,9 +251,21 @@ function PaletteContent() {
           </span>
         </div>
       );
+      case 'pipeline': return (
+        <div key={result.key} {...attributes}>
+          <span className="cp-find__icon"><PipelineIcon /></span>
+          <span className="cp-find__text">
+            <span className="cp-find__line">
+              <span className="cp-find__name">{words.launchPipeline(result.pipeline.name)}</span>
+              <span className="cp-find__hint">{result.request ? words.asRequest(result.request) : words.typeRequest}</span>
+              <span className="cp-find__when">{words.agents(result.pipeline.agents)}</span>
+              {result.request && <kbd className="cp-kbd">{MODIFIER}<EnterIcon /></kbd>}
+            </span>
+          </span>
+        </div>
+      );
       case 'command': return (
         <div key={result.key} {...attributes}>
-          <span className="cp-find__icon"><CommandIcon /></span>
           <span className="cp-find__text">
             <span className="cp-find__line"><span className="cp-find__name cp-find__mono">/{typedName(result.command)}</span>{result.command.argumentHint && <span className="cp-find__hint">{result.command.argumentHint}</span>}</span>
             {result.command.description && <span className="cp-find__detail">{result.command.description}</span>}
@@ -283,7 +304,6 @@ function PaletteContent() {
             onChange={(event) => setQuery(event.target.value)}
             role="combobox" aria-expanded="true" aria-controls="palette-list" aria-activedescendant={current ? `palette-${flat.indexOf(current)}` : undefined}
           />
-          <kbd className="cp-kbd">esc</kbd>
         </div>
         {commandMode ? (
           <div className="cp-find__bar">

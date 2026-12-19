@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { ACCOUNT_ID, isWorkerCli, PROVIDER_NAMES, type LimitChoice, type LimitQuestion, type WorkerCli } from '../shared/protocol.ts';
+import { ACCOUNT_ID, isWorkerCli, type LimitChoice, type LimitQuestion, type WorkerCli } from '../shared/protocol.ts';
+import { CLI_LABEL } from './workers/registry.ts';
 import { st } from './i18n/index.ts';
 import { asArray, asNumber, asString, isJson } from './json.ts';
 
@@ -11,7 +12,7 @@ export const isLimitChoice = (value: unknown): value is LimitChoice =>
 export function limitQuestionText(question: LimitQuestion): string {
   const count = question.sessions.length;
   if (question.direction === 'back') return st.messengers.limitBack(count);
-  return question.agent ? st.messengers.limitAgent(PROVIDER_NAMES[question.agent], count) : st.messengers.limitAway(count);
+  return question.agent ? st.messengers.limitAgent(CLI_LABEL[question.agent], count) : st.messengers.limitAway(count);
 }
 
 /** The API-key account a choice names ('account:<id>'), or null. */

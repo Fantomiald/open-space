@@ -1,6 +1,6 @@
 export interface Rect { left: number; top: number; width: number; height: number }
 export interface Size { width: number; height: number }
-export type TooltipSide = 'below' | 'above';
+export type TooltipSide = 'below' | 'above' | 'right';
 export interface TooltipPlacement { left: number; top: number; side: TooltipSide }
 
 /** The space between a tooltip and what it names. */
@@ -23,4 +23,10 @@ export function placeTooltip(anchor: Rect, bubble: Size, screen: Size, gap = TOO
   const top = clamp(side === 'below' ? belowTop : aboveTop, margin, screen.height - margin - bubble.height);
   const left = clamp(anchor.left + anchor.width / 2 - bubble.width / 2, margin, screen.width - margin - bubble.width);
   return { left: Math.round(left), top: Math.round(top), side };
+}
+
+export function placeTooltipBeside(anchor: Rect, bubble: Size, screen: Size, gap = TOOLTIP_GAP, margin = SCREEN_MARGIN): TooltipPlacement {
+  const left = clamp(anchor.left + anchor.width + gap, margin, screen.width - margin - bubble.width);
+  const top = clamp(anchor.top + anchor.height / 2 - bubble.height / 2, margin, screen.height - margin - bubble.height);
+  return { left: Math.round(left), top: Math.round(top), side: 'right' };
 }

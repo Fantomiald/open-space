@@ -52,7 +52,8 @@ export type OfficeEvent =
   | { k: 'hire'; id: string; type: string; name: string; task: string; prompt: string; workflow?: string; worker?: WorkerCli }
   | { k: 'act'; who: string; id: string; tool: string; detail: string }
   /** `output`: what it gave back, kept short (server/actions.ts); absent in logs of older versions */
-  | { k: 'act_done'; who: string; id: string; ok: boolean; output?: ToolOutput }
+  /** `quiet`: an agent's call that gave nothing back: the page shows no "(No content)" for it */
+  | { k: 'act_done'; who: string; id: string; ok: boolean; output?: ToolOutput; quiet?: true }
   /** what an Edit, MultiEdit or Write call (`id`, its act) changed in its file, as Claude Code made the diff */
   | { k: 'diff'; who: string; id: string; diff: FileDiff }
   /** the report a sub-agent hands back to the main agent */
@@ -144,8 +145,23 @@ export type ClaudeUpdate = { state: 'checking' } | { state: 'upToDate'; version:
 
 /** One usage window of the subscription: "five_hour", "seven_day", or another one Claude Code reports. */
 export interface QuotaWindow { name: string; utilization: number; resetsAt: number | null }
-/** The five-hour window (shown in the header) and every window reported, five-hour included. resetsAt: Unix seconds. */
-export interface Quota { fiveHour: number; resetsAt: number | null; windows: QuotaWindow[] }
+/**
+ * The five-hour window and every window reported, five-hour included. `fiveHour` and `resetsAt` (Unix seconds) are null on
+ * a plan without one (Max Ultra: only the week).
+ */
+export interface Quota { fiveHour: number | null; resetsAt: number | null; windows: QuotaWindow[] }
+
+/** The quota of the windows Claude Code reported, its five hours taken out when there is one; none without a window. */
+export function quotaOf(windows: QuotaWindow[]): Quota | null {
+  if (!windows.length) return null;
+  const fiveHour = windows.find((window) => window.name === 'five_hour');
+  return { fiveHour: fiveHour?.utilization ?? null, resetsAt: fiveHour?.resetsAt ?? null, windows };
+}
+
+/** How full the account is: its fullest window still running, 0 without any. */
+export function quotaPeak(quota: Quota, nowSeconds: number): number {
+  return quota.windows.filter((window) => window.resetsAt === null || window.resetsAt > nowSeconds).reduce((most, window) => Math.max(most, window.utilization), 0);
+}
 
 // ════════════════════════════════════════════════════════════════════════════════════════════
 // Open Space's protocol: N sessions, one WebSocket. Every event carries its sessionId and a
@@ -186,7 +202,7 @@ export const isPermissionMode = (value: unknown): value is PermissionMode => PER
 
 /** A sub-agent at work: `id` is the id of the Agent/Task call that started it (the `who` of its events). */
 export interface SubagentInfo { id: string; name: string; type: string; task?: string }
-export { isWorkerCli, PROVIDER_NAMES, WORKER_CLIS, type WorkerCli } from './providers.ts';
+export { isWorkerCli, PROVIDER_NAMES, providerCan, providerName, WORKER_CLIS, type ProviderCapability, type WorkerCli } from './providers.ts';
 /**
  * Each agent of shared/providers.ts in the settings: `<cli>Worker`, whether sessions may hand it work or run on it, when its
  * CLI is found; `<cli>Model`, the model it runs on when the session names none ('' for the CLI's own).
@@ -418,6 +434,12 @@ export interface SessionInfo {
   project?: string;
   /** started by an agent or another program through the MCP (create_session): handed no saved key without asking */
   spawned?: true;
+  /** the session that started it with create_session: the only one that may put it to rest (rest_session) */
+  spawnedBy?: string;
+  /** put to rest once a turn ends done with nothing left for the user (an automaton's or a pipeline's, SpawnedPolicy) */
+  restWhenDone?: true;
+  /** kept out of the list and the room unless it asks something (SpawnedPolicy `hide`); writing to it shows it again */
+  hidden?: true;
   /** sub-agents currently working, oldest first */
   subagents: SubagentInfo[];
   /** helpers its Claude delegated to (Codex, Gemini) still working, oldest first; absent when none; not saved */
@@ -432,10 +454,13 @@ export interface SessionInfo {
   pausedCrons?: number;
   /** the last slash command sent to the session, without the slash (e.g. "kit:design"); '' if none */
   command: string;
-  /** last text said by the assistant, shortened */
+  /** last text said by the assistant, its start (what it is about) */
   lastMessage: string;
+  /** the same text, its end (the conclusion a pipeline hands on) */
+  lastWords?: string;
   /** why the session is in the error state, when it is */
   error?: string;
+  turnFailed?: true;
   /** a conversation exists on disk, so --resume can work */
   resumable: boolean;
   /** highest event sequence number recorded for this session */
@@ -447,6 +472,8 @@ export interface SessionInfo {
   conversationId?: string;
   /** how full the conversation's context is, in tokens, as of the last answer (`max`: the model's window) */
   context?: { used: number; max: number };
+  /** what it spent on an agent since Open Space started, in dollars as the agent said them (a session on Claude asks Claude Code: /usage) */
+  agentCostUsd?: number;
   /** the prompt cache of its conversation as its agent's last answers left it (shared/cache.ts); absent: no answer yet */
   cache?: SessionCache;
   /** Remote Control is on: the session is also reachable from claude.ai/code and the Claude app, at `url` ('' until known) */
@@ -467,6 +494,8 @@ export interface SessionInfo {
   providerSeen?: Partial<Record<'claude' | WorkerCli, number>>;
   /** the model chosen in this session for each agent */
   providerModels?: Partial<Record<WorkerCli, string>>;
+  /** the slash commands of the agent it runs on (ACP available_commands_update), offered by "/" instead of Claude Code's; not kept */
+  commands?: SlashCommand[];
   /** it left Claude because of the usage limit: it is offered to go back when the limit resets */
   limitHandoff?: true;
   /** switched by hand: the thread goes, from `since`, with the next message to the provider now running it */
@@ -494,6 +523,7 @@ export interface SessionInfo {
   trigger?: TriggerTag;
   /** one of a team's run (shared/teams.ts): its lead or one of its agents, in the team's meeting room */
   team?: TeamTag;
+  agent?: string;
   runEnd?: RunEnd;
   /** runs as this role of Claude Code (.claude/agents/<role>.md), given with --agent at every launch */
   role?: string;
@@ -636,8 +666,11 @@ export interface SessionOptions {
   isolate?: { base?: string };
   /** the Claude account it runs on; absent: Preferences.defaultAccount */
   account?: string;
-  /** it starts on Codex or Gemini instead of Claude, when that agent is signed in (else on Claude) */
-  provider?: WorkerCli;
+  agent?: string;
+  /** it starts on another agent instead of Claude, when that agent is signed in (else on Claude); 'claude' is the explicit choice of Claude, absent lets Preferences.defaultProvider decide */
+  provider?: WorkerCli | 'claude';
+  /** the model of that agent for this session ('' or absent: the setting's); `model` stays Claude's */
+  providerModel?: string;
 }
 
 /** A Claude Code conversation found on disk for a folder, that a new session can go on with. updatedAt: ms. */
@@ -757,6 +790,12 @@ export interface Preferences extends WorkerPreferences {
   providerFallback: boolean;
   /** the agents tried at Claude's limit, first one first */
   providerFallbackOrder: WorkerCli[];
+  /** the agent a new session starts on when the page does not say ('claude' when absent); never a run's, a pipeline's nor create_session's */
+  defaultProvider?: WorkerCli | 'claude';
+  /** what the custom agent is called wherever a provider shows a name; never changed from a linked device nor by the MCP server */
+  customName?: string;
+  /** the custom agent's launch line (server/custom-command.ts): a command, so never changed from a linked device nor by the MCP server */
+  customCommand?: string;
   /** the keyboard shortcuts the user changed, by action (shared/shortcuts.ts); absent or left out: the defaults */
   shortcuts?: Partial<Record<ShortcutAction, string>>;
   /** each session shows when the prompt cache of its conversation expires and what its next message costs (shared/cache.ts); off by default */
@@ -1076,7 +1115,8 @@ export type ClientMessage =
   | { t: 'deleteTeam'; id: string }
   /** `account`: the Claude account of this run (an id, 'main' for the main one, '' for the default one); absent: the pipeline's */
   | { t: 'launchTeam'; id: string; task: string; account?: string }
-  | { t: 'approveTeamMember'; runId: string; memberId: string }
+  | { t: 'approveTeamMember'; runId: string; memberId: string; go?: false; words?: string }
+  | { t: 'sendBackTeamMember'; runId: string; memberId: string; note: string }
   | { t: 'stopTeamRun'; runId: string }
   /** cuts the turns under way of a run's sessions and freezes it: nothing starts or unlocks until continueTeamRun */
   | { t: 'haltTeamRun'; runId: string }

@@ -5,10 +5,21 @@ import { CHROME_SERVER, PLAYWRIGHT_SERVER, SHARED_SERVER } from './browser.ts';
 import { isCron } from './cron.ts';
 import { parseMessengerIds, type Messenger } from './messengers.ts';
 import { TEAM_ID } from './teams.ts';
-import { ACCOUNT_ID, ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, type AccountsBrowser, type Effort, type PermissionMode } from './protocol.ts';
+import { ACCOUNT_ID, ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, isWorkerCli, type AccountsBrowser, type Effort, type PermissionMode, type WorkerCli } from './protocol.ts';
 
 export const TRIGGER_KINDS = ['cron', 'webhook'] as const;
 export type TriggerKind = (typeof TRIGGER_KINDS)[number];
+
+/**
+ * What becomes of the sessions an automaton's run or a pipeline's agent starts with create_session: `close`, put to
+ * rest once a turn of theirs ends with nothing left for the user (their place freed, a message wakes them); `hide`, the
+ * same and kept out of the list and the room unless they ask something; `keep`, left as any session.
+ */
+export const SPAWNED_POLICIES = ['close', 'hide', 'keep'] as const;
+export type SpawnedPolicy = (typeof SPAWNED_POLICIES)[number];
+export const DEFAULT_SPAWNED: SpawnedPolicy = 'close';
+export const UNSET_SPAWNED: SpawnedPolicy = 'keep';
+export const spawnedPolicyOf = (value: unknown): SpawnedPolicy | null => SPAWNED_POLICIES.find((known) => known === value) ?? null;
 
 /** What the user (or an agent, through the MCP server) says of a trigger. */
 export interface TriggerInput {
@@ -58,11 +69,18 @@ export interface TriggerInput {
   /** a run is stopped after this many minutes (0: no cap) */
   maxMinutes: number;
   catchUp: boolean;
+  /** what becomes of the sessions its runs start with create_session (a trigger saved before: close) */
+  spawned: SpawnedPolicy;
   /**
    * what its runs start without, to start lighter. It only turns things off, so it needs no folder trust and a session
    * may set it through the MCP server, unlike allowedTools and browser.
    */
   restrict: TriggerRestrict;
+  /**
+   * the agent its runs work on instead of Claude Code (shared/providers.ts), over ACP; absent: Claude. On an agent, the
+   * role's file is read as text, and effort, restrict, remote and the user's Chrome do not apply.
+   */
+  provider?: WorkerCli;
 }
 
 /**
@@ -95,8 +113,9 @@ export type TriggerRunSource = (typeof RUN_SOURCES)[number];
 /**
  * Whether a firing started a session, waits its turn (a webhook trigger's runs all busy), was cancelled while waiting,
  * was skipped (a cron trigger's previous run still works, or the queue is full), or failed (the reason in `error`).
+ * `seat`: it waits for a place among the live sessions, all taken (server/seats.ts).
  */
-export const RUN_OUTCOMES = ['started', 'queued', 'cancelled', 'skipped', 'failed', 'missed'] as const;
+export const RUN_OUTCOMES = ['started', 'queued', 'seat', 'cancelled', 'skipped', 'failed', 'missed'] as const;
 export type TriggerRunOutcome = (typeof RUN_OUTCOMES)[number];
 
 export const RUN_ENDS = ['succeeded', 'errored', 'limited', 'capped', 'unfinished'] as const;
@@ -114,6 +133,8 @@ export interface TriggerRun {
   error?: string;
   end?: RunEnd;
   told?: boolean;
+  /** while it waits for a place (`seat`): how many live sessions there may be, all taken */
+  places?: number;
 }
 
 /** What a session started by a trigger keeps of it (SessionInfo.trigger): its robot's colour and its link back. */
@@ -222,7 +243,7 @@ export function parseRestrict(raw: unknown, base: TriggerRestrict = NO_RESTRICT)
 }
 
 export const DEFAULT_TRIGGER: TriggerInput = {
-  name: '', cwd: '', prompt: '', kind: 'cron', cron: '0 8 * * 1-5', enabled: true, role: '', model: '', effort: '', permissionMode: 'auto', remote: true, browser: '', account: '', allowedTools: [], mayStart: [], team: '', messengers: [], notifyDone: true, maxCost: 0, maxMinutes: 0, catchUp: false, restrict: NO_RESTRICT,
+  name: '', cwd: '', prompt: '', kind: 'cron', cron: '0 8 * * 1-5', enabled: true, role: '', model: '', effort: '', permissionMode: 'auto', remote: true, browser: '', account: '', allowedTools: [], mayStart: [], team: '', messengers: [], notifyDone: true, maxCost: 0, maxMinutes: 0, catchUp: false, spawned: DEFAULT_SPAWNED, restrict: NO_RESTRICT,
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -264,6 +285,8 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
   // a trigger saved before restrictions has none
   const restrict = raw.restrict === undefined ? base.restrict ?? NO_RESTRICT : parseRestrict(raw.restrict, base.restrict ?? NO_RESTRICT);
   if (typeof restrict === 'string') return { error: restrict };
+  const provider = raw.provider === undefined ? base.provider : providerOf(raw.provider);
+  if (provider === null) return { error: 'invalid' };
   const input: TriggerInput = {
     name: text('name', base.name, MAX_TRIGGER_NAME),
     cwd: text('cwd', base.cwd, 1000),
@@ -286,7 +309,9 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
     maxCost: cap('maxCost', base.maxCost, MAX_RUN_COST, 0.01),
     maxMinutes: cap('maxMinutes', base.maxMinutes, MAX_RUN_MINUTES, 1),
     catchUp: flag('catchUp', base.catchUp ?? false),
+    spawned: spawnedPolicyOf(raw.spawned) ?? base.spawned ?? DEFAULT_SPAWNED,
     restrict,
+    ...(provider ? { provider } : {}),
   };
   if (!input.name) return { error: 'name' };
   if (!input.cwd && !input.team) return { error: 'folder' };
@@ -298,18 +323,38 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
 }
 
 /**
- * What the start of one run may change of its trigger, for that run only (run_trigger): its model and its effort. The
- * trigger stays as it is, so a coordinator picks each worker run's model without changing the trigger, which a run never does.
+ * The agent a run works on from outside: '' or "claude" for Claude Code (undefined), an agent of shared/providers.ts, or
+ * null when it names none.
  */
-export interface RunTune { model?: string; effort?: Effort }
+export function providerOf(raw: unknown): WorkerCli | undefined | null {
+  if (raw === undefined || raw === null || raw === '' || raw === 'claude') return undefined;
+  return isWorkerCli(raw) ? raw : null;
+}
 
-/** A run's model and effort from outside, the trigger's for one left out or empty; the error's key when one does not fit. */
-export function parseRunTune(raw: { model?: unknown; effort?: unknown }): RunTune | 'model' | 'effort' {
+/**
+ * What the start of one run may change of its trigger, for that run only (run_trigger): its model, its effort and the
+ * agent it works on ("claude" for Claude Code). The trigger stays as it is, so a coordinator picks each worker run's
+ * model without changing the trigger, which a run never does.
+ */
+export interface RunTune { model?: string; effort?: Effort; provider?: WorkerCli | 'claude' }
+
+/** A run's model, effort and agent from outside, the trigger's for one left out or empty; the error's key when one does not fit. */
+export function parseRunTune(raw: { model?: unknown; effort?: unknown; provider?: unknown }): RunTune | 'model' | 'effort' | 'invalid' {
   const model = raw.model === undefined ? '' : typeof raw.model === 'string' ? raw.model.trim() : null;
   if (model === null || (model && !MODEL_NAME.test(model))) return 'model';
   const effort = raw.effort ?? '';
   if (effort !== '' && !(EFFORTS as readonly unknown[]).includes(effort)) return 'effort';
-  return { ...(model ? { model } : {}), ...(effort ? { effort: effort as Effort } : {}) };
+  const provider = raw.provider === undefined || raw.provider === '' ? undefined : raw.provider === 'claude' ? 'claude' : providerOf(raw.provider);
+  if (provider === null) return 'invalid';
+  return { ...(model ? { model } : {}), ...(effort ? { effort: effort as Effort } : {}), ...(provider ? { provider } : {}) };
+}
+
+/** A trigger with a run's own choices over it: "claude" puts the run back on Claude Code. */
+export function tunedTrigger<T extends TriggerInput>(trigger: T, tune: RunTune): T {
+  const { provider, ...rest } = tune;
+  const tuned = { ...trigger, ...rest };
+  if (provider === 'claude') { const { provider: _dropped, ...onClaude } = tuned; return onClaude as T; }
+  return provider ? { ...tuned, provider } : tuned;
 }
 
 export type TriggerError = 'invalid' | 'name' | 'folder' | 'prompt' | 'cron' | 'role' | 'model' | 'effort' | 'mode' | 'rules' | 'mayStart' | 'team' | 'restrict' | 'ownServer' | 'unknown' | 'tooMany';

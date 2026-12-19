@@ -134,6 +134,13 @@ describe('the settings a linked device may change', () => {
     }
   });
 
+  it('never changes the custom agent’s command nor its name, with any permission on, full access included', () => {
+    for (const preferences of [{ customCommand: 'agent --acp' }, { customName: 'Mine' }, { customCommand: '', customName: '', threadFont: 'mono' }]) {
+      assert.equal(deviceMay(preferencesMessage(preferences), ALL), false, JSON.stringify(preferences));
+      assert.equal(deviceMay(preferencesMessage(preferences), FULL), false, JSON.stringify(preferences));
+    }
+  });
+
   it('never changes the phone’s access nor the devices’ permissions, even with every permission on', () => {
     assert.equal(deviceMay(preferencesMessage({ devicePermissions: ALL }), ALL), false);
     assert.equal(deviceMay(preferencesMessage({ phoneAccess: true }), ALL), false);
@@ -215,6 +222,24 @@ describe('what a linked device is sent', () => {
       const shown = forDevice(message, ALL);
       assert.ok(!JSON.stringify(shown).includes(claude.path), message.t);
       if (shown && 'claude' in shown) assert.deepEqual(shown.claude, { found: true, version: '2.1.0' });
+    }
+  });
+
+  it('never gets the custom agent’s command, whose NAME=value words may be keys, unless it has full access', () => {
+    const preferences = { customCommand: 'OPENAI_API_KEY=sk-live-1 goose acp', customName: 'Goose', timeFormat: '24h' } as const;
+    const messages: ServerMessage[] = [
+      { t: 'preferences', preferences, roots: [], onboarded: true, claudeDefaults: {} } as unknown as ServerMessage,
+      { t: 'hello', claude: { found: false }, sessions: [], preferences } as unknown as ServerMessage,
+    ];
+    for (const message of messages) {
+      for (const permissions of [NONE, ALL]) {
+        const shown = forDevice(message, permissions);
+        assert.ok(shown && 'preferences' in shown, message.t);
+        assert.ok(!JSON.stringify(shown).includes('sk-live-1'), message.t);
+        assert.equal(shown.preferences.customName, 'Goose', 'its name is no secret');
+        assert.equal(shown.preferences.timeFormat, '24h');
+      }
+      assert.equal(forDevice(message, FULL), message, 'full access gets it as the computer does');
     }
   });
 

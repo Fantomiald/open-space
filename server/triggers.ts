@@ -13,7 +13,8 @@ import { readFile, rename, writeFile } from 'node:fs/promises';
 import { cronMatches, minuteOf, nextCronRun, parseCron } from '../shared/cron.ts';
 import type { SessionInfo } from '../shared/protocol.ts';
 import {
-  isBadEnd, KEPT_RUNS, MAX_HOOK_BODY, MAX_QUEUED, MAX_TRIGGERS, PARALLEL_HOOK_RUNS, parseTriggerInput, RUN_ENDS, RUN_OUTCOMES, RUN_SOURCES, TRIGGER_ID,
+  DEFAULT_TRIGGER, UNSET_SPAWNED,
+  isBadEnd, KEPT_RUNS, MAX_HOOK_BODY, MAX_QUEUED, MAX_TRIGGERS, PARALLEL_HOOK_RUNS, parseTriggerInput, RUN_ENDS, RUN_OUTCOMES, RUN_SOURCES, TRIGGER_ID, tunedTrigger,
   type RunEnd, type RunTune, type Trigger, type TriggerError, type TriggerInput, type TriggerRun, type TriggerRunSource,
 } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
@@ -75,7 +76,7 @@ function parseStored(raw: unknown): { triggers: Trigger[]; runs: TriggerRun[]; c
   if (!isJson(raw)) return { triggers: [], runs: [], checkedAt: 0 };
   const triggers = asArray(raw.triggers).flatMap((entry): Trigger[] => {
     if (!isJson(entry) || !TRIGGER_ID.test(asString(entry.id))) return [];
-    const parsed = parseTriggerInput(entry);
+    const parsed = parseTriggerInput(entry, { ...DEFAULT_TRIGGER, spawned: UNSET_SPAWNED });
     const token = asString(entry.token);
     return 'input' in parsed ? [{ ...parsed.input, id: asString(entry.id), token: token.length >= 32 ? token : newToken(), createdAt: asNumber(entry.createdAt) }] : [];
   }).slice(0, MAX_TRIGGERS);
@@ -87,7 +88,7 @@ function parseStored(raw: unknown): { triggers: Trigger[]; runs: TriggerRun[]; c
     const sessionId = asString(entry.sessionId);
     const id = asString(entry.id);
     // the queue lived in memory: a call still waiting when Open Space stopped is lost, and said so
-    const lost = outcome === 'queued';
+    const lost = outcome === 'queued' || outcome === 'seat';
     const error = lost ? st.triggers.lostInQueue : asString(entry.error).slice(0, 300);
     const end = RUN_ENDS.find((known) => known === entry.end);
     return [{
@@ -98,10 +99,27 @@ function parseStored(raw: unknown): { triggers: Trigger[]; runs: TriggerRun[]; c
   return { triggers, runs, checkedAt: asNumber(raw.checkedAt) };
 }
 
+/**
+ * Why a run that waited for a place must not start: its trigger gone, the automatons paused, or what it may do changed
+ * since it fired (it would run with rights the user took back), read on the trigger as it is now with the run's own
+ * choices over it (`tune`: a run_trigger's agent is the run's, not a change). A test run keeps its own mode and no rules.
+ */
+export function runRefusal(current: Trigger | undefined, fired: Trigger, tune: RunTune, paused: boolean): string | null {
+  if (!current) return st.triggers.unknown;
+  if (paused) return st.triggers.paused;
+  const now = tunedTrigger(current, tune);
+  const test = fired.permissionMode === 'plan' && fired.allowedTools.length === 0;
+  const same = (keys: readonly (keyof Trigger)[]) => keys.every((key) => JSON.stringify(now[key]) === JSON.stringify(fired[key]));
+  return same(['cwd', 'team', 'account', 'browser', 'remote', 'restrict', 'provider']) && (test || same(['permissionMode', 'allowedTools'])) ? null : st.triggers.changedWhileWaiting;
+}
+
 export interface TriggersOptions {
   file: string;
-  /** starts the run's session the way the page does (index.ts); throws when it cannot (folder not trusted, outside the roots) */
-  start: (trigger: Trigger, prompt: string) => Promise<SessionInfo>;
+  /**
+   * starts the run's session the way the page does (index.ts); throws when it cannot (folder not trusted, outside the
+   * roots, no place among the live sessions within the wait limit). `onWait`: called when it waits for such a place.
+   */
+  start: (trigger: Trigger, prompt: string, onWait: (places: number) => void, tune: RunTune) => Promise<SessionInfo>;
   /** the state of a session, null when it is gone */
   sessionState: (sessionId: string) => SessionInfo['state'] | null;
   /** the session waits only for the user's answer to a question of its own (AskUserQuestion): no permission prompt, no key */
@@ -322,23 +340,30 @@ export class Triggers {
 
   /** Starts the session of a run (counted at once, so the room is right before it is up); a queued run is updated in place. */
   private async launch(saved: Trigger, run: TriggerRun, payload: string | null, tune: RunTune = {}): Promise<TriggerRun> {
-    const tuned = { ...saved, ...tune };
+    const tuned = tunedTrigger(saved, tune);
     // a test changes nothing: plan mode, and none of the rules that let it act without asking
     const trigger = run.source === 'test' ? { ...tuned, permissionMode: 'plan' as const, allowedTools: [] } : tuned;
     this.firing.set(trigger.id, (this.firing.get(trigger.id) ?? 0) + 1);
     try {
       if (run.source === 'test' && trigger.team) throw new Error(st.triggers.noTest);
-      const session = await this.options.start(trigger, runPrompt(trigger.prompt, payload));
+      const session = await this.options.start(trigger, runPrompt(trigger.prompt, payload), (places) => this.waitsForSeat(run, places), tune);
       Object.assign(run, { outcome: 'started', sessionId: session.id });
     } catch (error) {
       this.options.log(`trigger ${trigger.name}`, error);
       Object.assign(run, { outcome: 'failed', error: (error instanceof Error ? error.message : String(error)).slice(0, 300) });
     } finally {
+      delete run.places;
       this.firing.set(trigger.id, (this.firing.get(trigger.id) ?? 1) - 1);
     }
     if (this.runs.includes(run)) await this.store();
     else await this.record(run);
     return run;
+  }
+
+  /** A run whose session waits for a place among the live ones: shown as such until it starts or gives up. */
+  private waitsForSeat(run: TriggerRun, places: number) {
+    Object.assign(run, { outcome: 'seat', places });
+    void (this.runs.includes(run) ? this.store() : this.record(run));
   }
 
   private async record(run: TriggerRun): Promise<TriggerRun> {

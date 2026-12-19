@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Children, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { t } from '../i18n/index.ts';
 import { type PanelView, useSessions } from '../state/sessions.ts';
 import { AgentFace, type Subagent } from './Feed.tsx';
-import { AgentIcon, ChevronDownIcon, FolderIcon, GlobeIcon, LinkIcon, MessageIcon, WorkflowIcon } from './Icons.tsx';
+import { AgentIcon, ChevronDownIcon, CloseIcon, DiffIcon, FolderIcon, GlobeIcon, LinkIcon, MessageIcon, WorkflowIcon } from './Icons.tsx';
+import { EmptyState } from './PrefsRow.tsx';
 import { useCan } from './useCan.ts';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
@@ -14,10 +15,9 @@ const LEAVE_DELAY_MS = 200;
  * The views of a session's window, in tabs: its conversation, its files, its browser, its published pages; then its sub-agents behind one
  * button, with how many are at work, whose menu opens on hover (a click on a touch screen) and opens one's thread.
  */
-export function SessionTabs({ sessionId, view, pages, driving, agents, agent, setAgent, flow = false }: { sessionId: string; view: PanelView; pages: number; driving: boolean; agents: readonly Subagent[]; agent: string | null; setAgent: (agentId: string | null) => void; flow?: boolean }) {
+export function SessionTabs({ sessionId, view, pages, driving, agents, agent, setAgent, flow = false, changes = 0 }: { sessionId: string; view: PanelView; pages: number; driving: boolean; agents: readonly Subagent[]; agent: string | null; setAgent: (agentId: string | null) => void; flow?: boolean; changes?: number }) {
   const showPanel = useSessions((s) => s.showPanel);
-  // a session on Codex or Gemini has no browser of its own: only Claude Code gets its Playwright server
-  const browserAvailable = useSessions((s) => s.browserAvailable && !s.sessions[sessionId]?.provider);
+  const browserAvailable = useSessions((s) => s.browserAvailable);
   // a linked phone browses the files only when the desktop allows it (server/device-scope.ts)
   const browsesFiles = useCan('listFolder');
   const words = t.session.feed;
@@ -26,7 +26,8 @@ export function SessionTabs({ sessionId, view, pages, driving, agents, agent, se
   return (
     <div className="cp-tabs">
       <div className="cp-tabs__list" role="tablist" aria-label={words.tabs}>
-        <button type="button" role="tab" aria-selected={view === 'thread' && !shownAgent} aria-label={words.conversation} title={words.conversation} onClick={() => show('thread')}><MessageIcon /><span>{words.conversation}</span></button>
+        <button type="button" role="tab" aria-selected={view === 'thread' && !shownAgent} aria-label={t.focus.tabs.thread} title={words.conversation} onClick={() => show('thread')}><MessageIcon /><span>{t.focus.tabs.thread}</span></button>
+        <button type="button" role="tab" aria-selected={view === 'changes'} aria-label={t.focus.tabs.changes} title={t.focus.tabs.changes} onClick={() => show('changes')}><DiffIcon /><span>{t.focus.tabs.changes}</span>{changes > 0 && <span className="cp-tabs__count" data-quiet="true" aria-hidden="true">{changes}</span>}</button>
         {browsesFiles && <button type="button" role="tab" aria-selected={view === 'files'} aria-label={words.filesTab} title={words.filesTab} onClick={() => show('files')}><FolderIcon /><span>{words.filesTab}</span></button>}
         {browserAvailable && <button type="button" role="tab" aria-selected={view === 'browser'} data-live={driving} aria-label={words.browserTab} title={driving ? words.browserLive : words.browserTab} onClick={() => show('browser')}><GlobeIcon /><span>{words.browserTab}</span></button>}
         {(pages > 0 || !!window.openSpaceDesktop) && <button type="button" role="tab" aria-selected={view === 'pages'} aria-label={words.pagesTab} title={words.pagesTab} onClick={() => show('pages')}><LinkIcon /><span>{words.pagesTab}</span>{pages > 0 && <span className="cp-tabs__count" data-quiet="true" aria-hidden="true">{pages}</span>}</button>}
@@ -83,6 +84,78 @@ function AgentsMenu({ sessionId, agents, shown, onOpen }: { sessionId: string; a
             </li>
           ))}
         </ul>
+      )}
+    </div>
+  );
+}
+
+export function WorkTabs({ view, pages, driving, agents, flow, changes, onClose }: { view: PanelView; pages: number; driving: boolean; agents: readonly Subagent[]; flow: boolean; changes: number; onClose: () => void }) {
+  const showPanel = useSessions((s) => s.showPanel);
+  const browserAvailable = useSessions((s) => s.browserAvailable);
+  const browsesFiles = useCan('listFolder');
+  const words = t.focus.tabs;
+  const working = agents.filter((each) => each.status === 'working').length;
+  const tab = (target: PanelView, label: string, icon: ReactNode, count = 0, live = false) => (
+    <button key={target} type="button" role="tab" aria-selected={view === target} data-live={live || undefined} title={label} onClick={() => showPanel(target)}>
+      {icon}<span className="cp-work__label">{label}</span>{count > 0 && <span className="cp-tabs__count" data-quiet="true" aria-hidden="true">{count}</span>}
+    </button>
+  );
+  return (
+    <div className="cp-work__tabs" role="tablist" aria-label={t.focus.panelTabs}>
+      {tab('changes', words.changes, <DiffIcon />, changes)}
+      {browsesFiles && tab('files', words.files, <FolderIcon />)}
+      {browserAvailable && tab('browser', words.browser, <GlobeIcon />, 0, driving)}
+      {(pages > 0 || !!window.openSpaceDesktop) && tab('pages', words.pages, <LinkIcon />, pages)}
+      {flow ? tab('flow', words.flow, <WorkflowIcon />) : tab('agents', words.agents, <AgentIcon />, working || agents.length)}
+      <button type="button" className="cp-icon-button cp-work__close" aria-label={t.focus.panelClose} title={t.focus.panelClose} onClick={onClose}><CloseIcon /></button>
+    </div>
+  );
+}
+
+export function AgentsPanel({ sessionId, agents, onOpen }: { sessionId: string; agents: readonly Subagent[]; onOpen: (agentId: string) => void }) {
+  const words = t.session.feed;
+  const listed = [...agents.filter((each) => each.status === 'working'), ...agents.filter((each) => each.status !== 'working').reverse()];
+  if (!listed.length) return <EmptyState icon={<AgentIcon />} title={t.common.empty.subagents.title} text={t.common.empty.subagents.text} />;
+  return (
+    <ul className="cp-work__agents">
+      {listed.map((each) => (
+        <li key={each.agentId}>
+          <button type="button" title={t.focus.agentsOpen(each.name)} onClick={() => onOpen(each.agentId)}>
+            <AgentFace sessionId={sessionId} agent={each} />
+            <span className="cp-feed__agent-name">{each.name}</span>
+            <span className="cp-feed__agent-task">{each.task}</span>
+            <span className="cp-feed__agent-status" data-status={each.status}>{words.subagentStatus[each.status]}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const CHIPS_SHOWN = 1;
+const CHIPS_SHOWN_ON_PHONE = 3;
+
+export function ChipLine({ compact, phone = false, children }: { compact: boolean; phone?: boolean; children: ReactNode }) {
+  const chips = Children.toArray(children);
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(open, box, close);
+  useMenuBelow(open, box, menu);
+  if (!chips.length) return null;
+  const kept = phone ? CHIPS_SHOWN_ON_PHONE : CHIPS_SHOWN;
+  const folds = compact && chips.length > kept + 1;
+  const shown = folds ? chips.slice(0, kept) : chips;
+  const rest = folds ? chips.slice(kept) : [];
+  return (
+    <div className="cp-detail__line" data-compact={compact || undefined}>
+      {shown}
+      {rest.length > 0 && (
+        <div className="cp-detail__more-chips" ref={box}>
+          <button type="button" className="cp-tag cp-detail__chip" aria-expanded={open} aria-haspopup="dialog" title={t.focus.moreTitle} onClick={() => setOpen(!open)}>{t.focus.more(rest.length)}</button>
+          {open && <div ref={menu} className="cp-detail__menu cp-detail__chip-menu" popover="manual" role="dialog" aria-label={t.focus.moreTitle}>{rest}</div>}
+        </div>
       )}
     </div>
   );

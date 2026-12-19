@@ -3,8 +3,9 @@ import type { SessionInfo } from '../../shared/protocol.ts';
 import type { TeamRun } from '../../shared/teams.ts';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
-import { ChevronLeftIcon, PauseIcon, PlayIcon } from './Icons.tsx';
+import { ChevronLeftIcon, PlayIcon, StopIcon } from './Icons.tsx';
 import { useCan } from './useCan.ts';
+import { Tooltip } from '../design/Tooltip.tsx';
 
 export function HaltButton({ run, iconOnly = false }: { run: TeamRun; iconOnly?: boolean }) {
   const halts = useCan('haltTeamRun');
@@ -14,10 +15,10 @@ export function HaltButton({ run, iconOnly = false }: { run: TeamRun; iconOnly?:
   const label = run.halted ? words.continue : words.stop;
   const hint = run.halted ? words.continueHint : words.stopHint;
   const act = (event: MouseEvent) => { event.stopPropagation(); if (run.halted) continueTeamRun(run.id); else haltTeamRun(run.id); };
-  if (iconOnly) return <button type="button" className="cp-icon-button" data-tone={run.halted ? undefined : 'danger'} aria-label={label} title={hint} onClick={act}>{run.halted ? <PlayIcon /> : <PauseIcon />}</button>;
+  if (iconOnly) return <Tooltip text={hint}><button type="button" className="cp-icon-button" data-tone={run.halted ? undefined : 'danger'} aria-label={label} onClick={act}>{run.halted ? <PlayIcon /> : <StopIcon />}</button></Tooltip>;
   return (
     <button type="button" className="cp-button cp-halt" data-size="small" aria-label={label} data-variant={run.halted ? 'primary' : undefined} data-tone={run.halted ? undefined : 'danger'} title={hint} onClick={act}>
-      {run.halted ? <PlayIcon /> : <PauseIcon />}<span className="cp-halt__label">{label}</span>
+      {run.halted ? <PlayIcon /> : <StopIcon />}<span className="cp-halt__label">{label}</span>
     </button>
   );
 }

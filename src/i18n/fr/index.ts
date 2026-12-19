@@ -12,5 +12,6 @@ import { session } from './session.ts';
 import { settings } from './settings.ts';
 import { showcase } from './showcase.ts';
 import { teams } from './teams.ts';
+import { focus } from './focus.ts';
 
-export const fr = { common, session, composer, settings, room, board, mods, automata, search, usage, branches, showcase, teams };
+export const fr = { common, session, composer, settings, room, board, mods, automata, search, usage, branches, showcase, teams, focus };

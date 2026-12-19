@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { API_PROVIDERS, MODEL_ALIASES, PRESETS, parseAccountApi, runsClaude, type ApiModels, type ApiProvider } from '../../shared/api-accounts.ts';
+import { API_PROVIDERS, isFreeApi, isLocalApi, MODEL_ALIASES, PRESETS, parseAccountApi, runsClaude, type ApiModels, type ApiProvider } from '../../shared/api-accounts.ts';
 import type { AccountInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
@@ -87,7 +87,9 @@ function ApiForm({ provider, account, onBack, onDone }: { provider: ApiProvider;
   const [models, setModels] = useState<ApiModels>(own?.models ?? PRESETS[provider].models);
   const [budget, setBudget] = useState(own?.budget ? String(own.budget) : '');
   const api = parseAccountApi({ provider, url, region, models, budget });
-  const ready = !('error' in api) && (!!account || !!key.trim());
+  const local = isLocalApi({ provider, url });
+  const free = isFreeApi({ provider });
+  const ready = !('error' in api) && (!!account || !!key.trim() || local);
   const ownModels = !runsClaude({ provider, url, region, models, budget: 0 });
   const submit = () => {
     if (!ready || 'error' in api) return;
@@ -110,31 +112,35 @@ function ApiForm({ provider, account, onBack, onDone }: { provider: ApiProvider;
           <input value={name} maxLength={40} placeholder={words.providers[provider]} onChange={(event) => setName(event.target.value)} />
         </label>
       )}
-      <label>
-        {provider === 'bedrock' ? words.keyBedrock : words.key}
-        <input type="password" autoComplete="off" value={key} maxLength={400} placeholder={account ? words.keyKept : words.keyWhere[provider]} onChange={(event) => setKey(event.target.value)} autoFocus={!account} />
-      </label>
+      {!PRESETS[provider].token && (
+        <label>
+          {provider === 'bedrock' ? words.keyBedrock : words.key}
+          <input type="password" autoComplete="off" value={key} maxLength={400} placeholder={account ? words.keyKept : local ? words.keyOptional : words.keyWhere[provider]} onChange={(event) => setKey(event.target.value)} autoFocus={!account} />
+        </label>
+      )}
       {provider === 'custom' && (
         <label>
           {words.url}
           <input type="url" value={url} placeholder="https://" onChange={(event) => setUrl(event.target.value)} />
         </label>
       )}
-      <label>
-        {words.budget}
-        <span className="cp-accounts__money">
-          <input type="number" min={0} step="any" inputMode="decimal" value={budget} placeholder={words.budgetNone} onChange={(event) => setBudget(event.target.value)} />
-          <span aria-hidden="true">$</span>
-        </span>
-        <span className="cp-muted cp-accounts__note">{words.budgetHint}</span>
-      </label>
-      <details className="cp-accounts__more" open={provider === 'custom' || undefined}>
+      {!free && (
+        <label>
+          {words.budget}
+          <span className="cp-accounts__money">
+            <input type="number" min={0} step="any" inputMode="decimal" value={budget} placeholder={words.budgetNone} onChange={(event) => setBudget(event.target.value)} />
+            <span aria-hidden="true">$</span>
+          </span>
+          <span className="cp-muted cp-accounts__note">{words.budgetHint}</span>
+        </label>
+      )}
+      <details className="cp-accounts__more" open={provider === 'custom' || !!PRESETS[provider].token || undefined}>
         <summary><ChevronDownIcon />{ownModels ? words.models : words.modelsOptional}</summary>
         <div className="cp-accounts__models">
           {MODEL_ALIASES.map((alias) => (
             <label key={alias}>
               {alias[0]!.toUpperCase() + alias.slice(1)}
-              <input value={models[alias]} placeholder={words.modelDefault} spellCheck={false} onChange={(event) => setModels({ ...models, [alias]: event.target.value })} />
+              <input value={models[alias]} placeholder={free ? words.modelLocal : words.modelDefault} spellCheck={false} onChange={(event) => setModels({ ...models, [alias]: event.target.value })} />
             </label>
           ))}
         </div>
@@ -146,7 +152,7 @@ function ApiForm({ provider, account, onBack, onDone }: { provider: ApiProvider;
           </label>
         )}
       </details>
-      <p className="cp-muted cp-accounts__note">{words.apiHint}</p>
+      <p className="cp-muted cp-accounts__note">{free ? words.localHint : words.apiHint}</p>
       <div className="cp-form__actions">
         {onBack && <button type="button" className="cp-button" data-variant="quiet" onClick={onBack}>{words.back}</button>}
         <button type="submit" className="cp-button" data-variant="primary" disabled={!ready}>{account ? words.save : words.addApi}</button>

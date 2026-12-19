@@ -311,6 +311,7 @@ function Item({ item, sessionId, speaker, openAgent, onView }: { item: ThreadEnt
     case 'peer':
       return <PeerMessage item={item} speaker={speaker} />;
     case 'turn':
+      if (!item.ok && !item.stopped) return <li className="cp-feed__item" data-kind="turn" data-failed><FailedIcon />{turnLine(item)}</li>;
       return turnDuration ? <li className="cp-feed__item" data-kind="turn">{turnLine(item)}</li> : null;
     case 'notice':
       return <li className="cp-feed__item" data-kind="notice">{item.text}</li>;

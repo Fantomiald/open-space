@@ -1,6 +1,6 @@
 import type { Dictionary } from '../index.ts';
 
-const every = (seconds: number) => (seconds === 60 ? 'Every minute' : seconds === 3600 ? 'Every hour' : `Every ${seconds / 60} min`);
+const every = (seconds: number) => (seconds === 60 ? 'Every minute' : seconds === 3600 ? 'Every hour' : seconds > 3600 ? `Every ${seconds / 3600} h` : `Every ${seconds / 60} min`);
 
 export const mods: Dictionary['mods'] = {
   title: 'Mods',
@@ -66,9 +66,15 @@ export const mods: Dictionary['mods'] = {
     editWithAgent: 'Edit with an agent',
     cancel: 'Cancel',
     save: 'Save',
+    close: 'Close',
+    buttonRunAny: 'Runs an automaton',
+    buttonRunNone: 'No automaton to run',
+    buttonPick: 'The automaton the button runs',
   },
   dashboards: {
     label: 'Dashboards',
+    hideSide: 'Hide the list',
+    showSide: 'Show the list',
     firstName: 'My dashboard',
     tabNews: (name) => `${name}: something new in a mod`,
     newName: (count) => `Dashboard ${count}`,
@@ -85,8 +91,8 @@ export const mods: Dictionary['mods'] = {
     add: 'Add a mod',
     addTitle: 'Put one of your mods on this dashboard',
     allPlaced: 'All your mods are already here',
-    newMod: 'Make a mod',
-    newModTitle: 'Open your mods to make a new one',
+    newMod: 'Create a mod',
+    newModTitle: 'Describe a mod for an agent to build',
     tileLabel: (name) => `${name}, on the dashboard`,
     takeOff: 'Take off',
     takeOffTitle: (name) => `Take ${name} off the dashboard`,
@@ -97,5 +103,17 @@ export const mods: Dictionary['mods'] = {
     /** on a linked phone, which shows the dashboards as the computer laid them out */
     placedFromComputer: 'Mods are put on a dashboard from the computer.',
     cancel: 'Cancel',
+    heading: 'Dashboards',
+    mods: 'Mods',
+    modCount: (count) => (count === 1 ? '1 mod' : `${count} mods`),
+    describe: 'Describe the mod you want',
+    modActions: (name) => `${name} actions`,
+    openWindow: 'Open its window',
+    closeWindow: 'Close its window',
+    putHere: 'Put on this dashboard',
+    showTile: (name) => `Show ${name} on the dashboard`,
+    removeMod: 'Move to the Trash',
+    removeModQuestion: (name) => `Move “${name}” to the Trash?`,
+    removeModText: 'Its folder goes to the computer’s Trash, where you can put it back. Its variables stay while it is there.',
   },
 };

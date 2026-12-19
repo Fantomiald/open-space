@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { agentCopy, DEFAULT_TEAM, LEAD, parseTeamInput, type TeamInput, type TeamMember, type TeamRun } from '../../shared/teams.ts';
-import { FLOW_START, flowSpots, lastSentence, NODE_SIZE, runViewport, spotsBounds, uprightSpots, linkAfter, memberSpan, outsideEndedRuns, placeMember, runState, withAgent, addAfter, insertBetween, withPause } from './teams.ts';
+import { FLOW_START, flowSpots, lastSentence, NODE_SIZE, runViewport, spotsBounds, uprightSpots, linkAfter, memberSpan, notHidden, outsideEndedRuns, placeMember, runState, withAgent, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, withoutMember } from './teams.ts';
 import { blankAgent, copyOfAgent, freeAgentName, variedLook } from './agents.ts';
 import { AGENT_ID } from '../../shared/agents.ts';
 
-const member = (id: string, after: string[] = []): TeamMember => ({ id, name: id, job: '', command: '', prompt: '', model: '', effort: '', after, afterYou: false });
+const member = (id: string, after: string[] = []): TeamMember => ({ id, name: id, job: '', command: '', prompt: '', model: '', effort: '', after });
 const team = (members: TeamMember[]): TeamInput => ({ ...DEFAULT_TEAM, name: 'T', cwd: '/tmp', lead: { ...DEFAULT_TEAM.lead, name: 'Bob' }, members });
 
 test('flowSpots puts each agent one column after those it waits for', () => {
@@ -73,6 +73,16 @@ test('a run with an interrupted agent waits for the user', () => {
   assert.equal(runState(run, {}, {}), 'asking');
 });
 
+test('a run stopped on a failed agent is failed, not resting', () => {
+  const run = { id: 'r', teamId: 't', teamName: 'T', at: 0, task: '', members: [{ memberId: 'm1', step: 'failed' as const }, { memberId: 'm2', step: 'waiting' as const }] };
+  assert.equal(runState(run, {}, {}), 'failed');
+});
+
+test('a run with a failed agent and another waiting for a go waits for the user', () => {
+  const run = { id: 'r', teamId: 't', teamName: 'T', at: 0, task: '', members: [{ memberId: 'm1', step: 'failed' as const }, { memberId: 'm2', step: 'ready' as const }] };
+  assert.equal(runState(run, {}, {}), 'asking');
+});
+
 test('the sessions of a closed run leave the list, those of a running one and plain sessions stay', () => {
   const team = (runId: string) => ({ team: { runId, teamId: 't', name: 'Team', member: 'lead' } }) as never;
   const sessions = [{ id: 'a', ...team('old') }, { id: 'b', ...team('live') }, { id: 'c' }] as { id: string; team?: never; state?: never }[];
@@ -86,8 +96,20 @@ test('a resting session of a run no longer kept leaves the list, a live one stay
   assert.deepEqual(outsideEndedRuns(sessions, []).map((session) => session.id), ['b']);
 });
 
+test('a session its automaton hides stays out of the list, unless it asks something or failed', () => {
+  const sessions = [
+    { id: 'shown', state: 'wait' as const },
+    { id: 'quiet', state: 'work' as const, hidden: true as const },
+    { id: 'resting', state: 'wait' as const, hidden: true as const },
+    { id: 'asks', state: 'perm' as const, hidden: true as const },
+    { id: 'failed', state: 'error' as const, hidden: true as const },
+  ];
+  assert.deepEqual(outsideEndedRuns(sessions, []).map((session) => session.id), ['shown', 'asks', 'failed']);
+  assert.deepEqual(sessions.filter(notHidden).map((session) => session.id), ['shown', 'asks', 'failed']);
+});
+
 test('moving one card keeps the lead, the launch and the other agents where they were', () => {
-  const member = (id: string, after: string[] = []) => ({ id, name: id, job: '', command: '', prompt: '', model: '', effort: '' as const, after, afterYou: false });
+  const member = (id: string, after: string[] = []) => ({ id, name: id, job: '', command: '', prompt: '', model: '', effort: '' as const, after });
   const team: TeamInput = { ...DEFAULT_TEAM, name: 'T', cwd: '/x', lead: { ...DEFAULT_TEAM.lead, name: 'Lou' }, members: [member('m1'), member('m2'), member('m3', ['m1'])] };
   const before = flowSpots(team);
   const moved = placeMember(team, 'm1', { x: -400, y: 900 });
@@ -138,10 +160,12 @@ test('runViewport keeps a run between 0.85 and 1, centred, from the top when it 
   assert.equal(narrow.y, 64);
   assert.equal(Math.round(narrow.x + (bounds.left + bounds.width / 2) * narrow.zoom), 210);
   assert.equal(runViewport(bounds, { width: 1200, height: 1400 }).zoom, 1);
+  const wide = spotsBounds(uprightSpots(team([member('a'), member('b', ['a']), member('c', ['a']), member('d', ['a'])])));
+  assert.equal(runViewport(wide, { width: 360, height: 900 }).zoom, 0.85);
 });
 
 test('adds an agent after one, inserts one on a link, and sets a pause that keeps its name only while on', () => {
-  const blank = (id: string, after: string[] = []): TeamMember => ({ id, name: id, job: '', command: '', prompt: '', model: '', effort: '', after, afterYou: false });
+  const blank = (id: string, after: string[] = []): TeamMember => ({ id, name: id, job: '', command: '', prompt: '', model: '', effort: '', after });
   const team: TeamInput = { ...DEFAULT_TEAM, members: [blank('m1'), blank('m2', ['m1'])] };
   assert.deepEqual(addAfter(team, 'm2', blank('m3')).members.at(-1)!.after, ['m2']);
   assert.deepEqual(addAfter(team, FLOW_START, blank('m3')).members.at(-1)!.after, []);
@@ -153,11 +177,38 @@ test('adds an agent after one, inserts one on a link, and sets a pause that keep
   const at = flowSpots(pinned).get('m2')!;
   assert.deepEqual(moved.members.find((each) => each.id === 'm3')!.spot, at);
   assert.ok(moved.members.find((each) => each.id === 'm2')!.spot!.x > at.x);
-  const paused = withPause(team, 'm2', true);
-  assert.equal(paused.members[1].afterYou, true);
-  const named = { ...paused, members: paused.members.map((each) => (each.id === 'm2' ? { ...each, pause: 'Review' } : each)) };
-  assert.equal(parseTeamInput({ ...named, name: 'Team', cwd: '/work', lead: { ...named.lead, name: 'Nora' } }).input?.members[1].pause, 'Review');
-  const off = withPause(named, 'm2', false).members[1];
-  assert.equal(off.afterYou, false);
-  assert.equal(off.pause, undefined);
+  const paused = withWait(team, 'm2', newWait(team, 'm2', 'you'));
+  assert.deepEqual(paused.members[1].wait, { kind: 'you' });
+  const named = withWait(paused, 'm2', { kind: 'you', label: 'Review' });
+  assert.deepEqual(parseTeamInput({ ...named, name: 'Team', cwd: '/work', lead: { ...named.lead, name: 'Nora' } }).input?.members[1].wait, { kind: 'you', label: 'Review' });
+  assert.equal(withWait(named, 'm2', undefined).members[1].wait, undefined);
+  assert.deepEqual(newWait(team, 'm2', 'pullRequest'), { kind: 'pullRequest', event: 'merged', from: 'm1' });
+});
+
+test('links a KO output to another agent, once, and forgets it with the agent', () => {
+  const blank = (id: string, after: string[] = []): TeamMember => ({ id, name: id, job: '', command: '', prompt: '', model: '', effort: '', after });
+  const team: TeamInput = { ...DEFAULT_TEAM, members: [blank('m1'), blank('m2', ['m1']), blank('m3')] };
+  const routed = linkKo(team, 'm2', 'm1')!;
+  assert.deepEqual(routed.members[0].afterKo, ['m2']);
+  assert.equal(linkKo(routed, 'm2', 'm1'), null);
+  assert.equal(linkKo(team, 'm2', 'm2'), null);
+  assert.equal(linkKo(team, 'm1', 'm2'), null);
+  assert.equal(linkKo(routed, 'm1', 'm2'), null);
+  assert.deepEqual(withoutMember(withWait(team, 'm2', { kind: 'pullRequest', event: 'merged', from: 'm1' }), 'm1').members[0].wait, { kind: 'you' });
+  assert.equal(unlinkKo(routed, 'm2', 'm1').members[0].afterKo, undefined);
+  const waiting = withWait(routed, 'm3', { kind: 'pullRequest', event: 'merged', from: 'm2' });
+  const gone = withoutMember({ ...waiting, members: waiting.members.map((each) => (each.id === 'm3' ? { ...each, after: ['m1', 'm2'] } : each)) }, 'm2');
+  assert.equal(gone.members[0].afterKo, undefined);
+  assert.deepEqual(gone.members[1].wait, { kind: 'pullRequest', event: 'merged', from: 'm1' });
+});
+
+test('flowSpots keeps an agent on the row of the one it follows', () => {
+  const spots = flowSpots(team([member('a'), member('b'), member('c', ['b']), member('d', ['c', 'a'])]));
+  assert.equal(spots.get('c')!.y, spots.get('b')!.y);
+  assert.equal(spots.get('d')!.y, spots.get('c')!.y);
+});
+
+test('flowSpots puts an agent that waits for nobody just before the one it feeds', () => {
+  const spots = flowSpots(team([member('a'), member('b', ['a']), member('q'), member('c', ['b', 'q'])]));
+  assert.equal(spots.get('q')!.x, spots.get('b')!.x);
 });

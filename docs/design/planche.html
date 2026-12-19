@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Open Space, design system Focus</title><script src="icons.js"></script>
+<style>
+@font-face { font-family: Jakarta; src: url(jakarta.woff2) format('woff2'); font-weight: 200 800; }
+:root {
+  --floor:#08080a; --nav:#0f1013; --work:#17181b; --head:#1b1c20; --head-active:#1e1f23; --field:#1f2024; --canvas:#141518; --node:#1b1c1f;
+  --edge:rgb(255 255 255/.08); --nav-edge:rgb(255 255 255/.05); --line:rgb(255 255 255/.11);
+  --text:#e4e4e4; --text-2:#c2c5cb; --muted:#8f9198; --faint:#646971;
+  --accent:#e58f78; --accent-text:#1e100b;
+  --permission:#ffb866; --reply:#6fdc9b; --work-tone:#8cc2ff; --error:#ff8f8a; --idle:#a0a5b3; --peer:#f29bd2;
+  --mono: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-family: Jakarta, system-ui; font-size: 13px; color: var(--text); -webkit-font-smoothing: antialiased;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: var(--floor); width: 1600px; padding: 40px; }
+svg.i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.top { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 20px; }
+h1 { font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
+.sub { color: var(--muted); margin-top: 4px; max-width: 900px; line-height: 1.5; }
+.where { color: var(--faint); font-size: 12px; text-align: right; line-height: 1.6; }
+.where code { font-family: var(--mono); color: var(--muted); }
+
+.grid { display: grid; gap: 8px; }
+.card { background: var(--work); border: 1px solid var(--edge); border-radius: 10px; box-shadow: inset 0 1px 0 rgb(255 255 255/.04); overflow: hidden; }
+.card > h2 { display: flex; align-items: baseline; gap: 10px; min-height: 40px; padding: 11px 16px; background: var(--head); border-bottom: 1px solid rgb(255 255 255/.06); font-size: 13px; font-weight: 600; }
+.card > h2 small { font-weight: 400; color: var(--muted); font-size: 12px; }
+.body { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.k { color: var(--muted); font-size: 11px; line-height: 1.45; }
+.k b { color: var(--text-2); font-weight: 550; }
+.mono { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.spec { display: grid; grid-template-columns: 92px 1fr; gap: 10px 14px; align-items: center; }
+
+.rules { grid-template-columns: repeat(6, 1fr); margin-bottom: 8px; }
+.rule { background: var(--nav); border: 1px solid var(--nav-edge); border-radius: 10px; padding: 12px 14px; }
+.rule b { display: block; font-size: 12.5px; font-weight: 600; margin-bottom: 4px; }
+.rule span { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+.rule em { font-style: normal; color: var(--text-2); }
+
+/* frame */
+.frame { background: var(--floor); border-radius: 8px; padding: 8px; display: grid; grid-template-columns: 34px 120px 1fr 150px; gap: 8px; height: 250px; position: relative; }
+.f-rail { display: flex; flex-direction: column; justify-content: space-between; gap: 8px; }
+.f-rail div { background: var(--nav); border: 1px solid var(--nav-edge); border-radius: 10px; height: 92px; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 6px 0; }
+.f-rail i { width: 18px; height: 18px; border-radius: 5px; background: rgb(255 255 255/.05); display: block; }
+.f-rail i.on { background: rgb(255 255 255/.12); }
+.f-nav { background: var(--nav); border: 1px solid var(--nav-edge); border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 5px; }
+.f-nav i { display: block; height: 22px; border-radius: 6px; background: rgb(255 255 255/.03); }
+.f-nav i.on { background: rgb(255 255 255/.075); }
+.f-work { background: var(--work); border: 1px solid var(--edge); border-radius: 10px; display: flex; flex-direction: column; overflow: hidden; }
+.f-head { height: 34px; background: var(--head); border-bottom: 1px solid rgb(255 255 255/.06); }
+.f-thread { flex: 1; }
+.f-field { margin: 0 10px 10px; height: 46px; background: var(--field); border: 1px solid var(--line); border-radius: 10px; }
+.f-side { background: var(--canvas); border: 1px solid var(--edge); border-radius: 10px; }
+.tag { position: absolute; font-size: 10.5px; color: var(--text); background: rgb(0 0 0/.7); border: 1px solid rgb(255 255 255/.14); border-radius: 4px; padding: 1px 5px; font-family: var(--mono); white-space: nowrap; }
+
+.sw { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.sw div { border-radius: 8px; border: 1px solid rgb(255 255 255/.1); height: 64px; padding: 8px; display: flex; flex-direction: column; justify-content: flex-end; }
+.sw b { font-size: 11.5px; font-weight: 600; }
+.sw span { font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
+
+.alphas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.alphas div { height: 46px; border-radius: 7px; background: var(--work); display: flex; flex-direction: column; justify-content: flex-end; padding: 6px 7px; }
+.alphas b { font-size: 11px; font-weight: 600; }
+.alphas span { font-size: 10px; color: var(--muted); line-height: 1.3; }
+
+.scale { display: flex; align-items: flex-end; gap: 10px; }
+.scale .h { background: rgb(255 255 255/.06); box-shadow: inset 0 0 0 1px rgb(255 255 255/.08); border-radius: 7px; width: 64px; display: grid; place-items: center; font-size: 11px; color: var(--text-2); }
+.rad { display: flex; gap: 10px; }
+.rad div { width: 44px; height: 44px; background: var(--node); box-shadow: inset 0 0 0 1px rgb(255 255 255/.14); display: grid; place-items: end center; padding-bottom: 3px; font-size: 10px; color: var(--muted); }
+.type div { display: flex; align-items: baseline; gap: 12px; }
+.type span { width: 74px; white-space: nowrap; color: var(--faint); font-family: var(--mono); font-size: 10.5px; flex: none; }
+
+/* families */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 28px; padding: 0 10px; border-radius: 7px; font: 550 12px Jakarta; color: var(--text); border: 0; background: rgb(255 255 255/.06); box-shadow: inset 0 0 0 1px rgb(255 255 255/.08); white-space: nowrap; }
+.btn.primary { background: var(--accent); color: var(--accent-text); box-shadow: inset 0 1px 0 rgb(255 255 255/.25); }
+.btn.quiet { background: none; box-shadow: none; color: var(--text-2); }
+.btn.danger { background: rgb(255 143 138/.12); box-shadow: none; color: var(--error); }
+.btn.sm { min-height: 24px; padding: 0 8px; border-radius: 6px; font-size: 11.5px; }
+.btn.lg { min-height: 32px; padding: 0 12px; border-radius: 8px; font-size: 13px; font-weight: 500; }
+.btn.lg.primary { font-weight: 600; }
+.btn.lg.out { background: transparent; box-shadow: inset 0 0 0 1px #2c2e33; }
+.btn.icon { width: 28px; padding: 0; background: none; box-shadow: none; color: var(--muted); }
+.btn.icon.hov { background: rgb(255 255 255/.06); color: var(--text); }
+.btn.off { opacity: .4; }
+.btn.hov:not(.icon) { background: rgb(255 255 255/.09); }
+
+.seg { display: inline-flex; gap: 1px; padding: 2px; border-radius: 7px; background: rgb(0 0 0/.25); }
+.seg span { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border-radius: 5px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.seg span.on { background: rgb(255 255 255/.075); color: var(--text); }
+.sw2 { width: 26px; height: 16px; border-radius: 8px; background: rgb(255 255 255/.12); position: relative; display: inline-block; }
+.sw2::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #c9cace; }
+.sw2.on { background: var(--accent); }
+.sw2.on::after { left: 12px; background: #fff; }
+kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 4px; font: 500 11px Jakarta; color: var(--text-2); background: rgb(255 255 255/.04); box-shadow: inset 0 0 0 1px rgb(255 255 255/.1), inset 0 -1px 0 rgb(255 255 255/.07); }
+kbd.on { background: var(--accent); color: var(--accent-text); box-shadow: none; }
+
+.chip { display: inline-flex; align-items: center; gap: 5px; height: 18px; padding: 0 6px; border-radius: 4px; font-size: 11px; font-weight: 550; white-space: nowrap; }
+.chip.dot::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.t-perm { color: var(--permission); background: rgb(255 184 102/.14); } .t-reply { color: var(--reply); background: rgb(111 220 155/.13); }
+.t-work { color: var(--work-tone); background: rgb(140 194 255/.14); } .t-err { color: var(--error); background: rgb(255 143 138/.13); }
+.t-idle { color: var(--idle); background: rgb(255 255 255/.06); } .t-peer { color: var(--peer); background: rgb(242 155 210/.13); }
+.dotc { width: 14px; height: 14px; display: inline-grid; place-items: center; }
+.dotc::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
+.dotc.halo::before { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 18%, transparent); }
+
+.menu { width: 230px; background: var(--field); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 16px 40px rgb(0 0 0/.55), 0 2px 6px rgb(0 0 0/.3); padding: 4px; }
+.menu div { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 4px 8px; border-radius: 6px; font-size: 12.5px; }
+.menu div svg { color: var(--muted); }
+.menu div.hov { background: rgb(255 255 255/.06); }
+.menu div.danger, .menu div.danger svg { color: var(--error); }
+.menu div .r { margin-left: auto; }
+.menu hr { border: 0; height: 1px; background: rgb(255 255 255/.07); margin: 4px -4px; }
+.menu .h { font-size: 11px; color: var(--muted); min-height: 0; padding: 6px 8px 2px; }
+
+.inp { width: 200px; height: 28px; border-radius: 7px; background: var(--field); box-shadow: inset 0 0 0 1px var(--line); display: flex; align-items: center; padding: 0 10px; font-size: 12.5px; color: var(--text); }
+.inp.ph { color: var(--faint); }
+.inp.focus { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent), 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
+.inp.sel { justify-content: space-between; }
+
+.file { display: flex; align-items: center; gap: 10px; width: 260px; min-height: 48px; padding: 6px 12px 6px 6px; border-radius: 8px; background: var(--node); box-shadow: inset 0 0 0 1px rgb(255 255 255/.07); }
+.file .ic { width: 36px; height: 36px; border-radius: 6px; background: rgb(255 255 255/.04); display: grid; place-items: center; color: var(--muted); }
+.file b { display: block; font-size: 13px; font-weight: 500; } .file span { font-size: 11px; color: var(--muted); }
+.peer { width: 300px; padding: 10px 12px; border-radius: 10px 10px 10px 4px; background: var(--node); border: 1px solid rgb(255 255 255/.07); font-size: 13px; }
+.peer small { display: block; font-size: 12px; font-weight: 600; color: var(--text-2); margin-bottom: 4px; }
+.branch { width: 300px; padding: 12px; border-radius: 10px; background: var(--node); border: 1px solid rgb(255 255 255/.07); }
+.branch b { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; } .branch b svg { color: var(--reply); }
+.branch span { display: block; font-size: 12px; color: var(--muted); margin-top: 5px; line-height: 1.5; }
+.code { width: 300px; background: var(--canvas); border-radius: 8px; box-shadow: inset 0 0 0 1px rgb(255 255 255/.07); padding: 10px 12px; font: 11.5px/1.7 var(--mono); color: var(--text-2); }
+.bubble { align-self: flex-end; background: var(--field); border: 1px solid rgb(255 255 255/.07); border-radius: 10px 10px 4px 10px; padding: 8px 12px; font-size: 13px; }
+.act { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); min-height: 26px; } .act code { font: 12px var(--mono); color: var(--text-2); } .act .ok { color: var(--reply); }
+.lis { display: flex; flex-direction: column; gap: 4px; width: 300px; }
+.lis div { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 8px; border-radius: 6px; font-size: 12.5px; }
+.lis div.on { background: rgb(255 255 255/.075); }
+.lis div span { color: var(--muted); font-size: 11.5px; }
+
+.notice { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); box-shadow: 0 16px 40px rgb(0 0 0/.55); font-size: 12.5px; }
+.notice::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--work-tone); }
+.empty { display: grid; justify-items: center; gap: 8px; text-align: center; padding: 8px 0; }
+.empty .ic { width: 40px; height: 40px; border-radius: 8px; background: var(--node); box-shadow: inset 0 0 0 1px var(--line); display: grid; place-items: center; color: var(--text-2); }
+.empty .ic svg { width: 18px; height: 18px; }
+.empty b { font-size: 13px; font-weight: 600; } .empty span { font-size: 12px; color: var(--muted); max-width: 240px; line-height: 1.5; }
+
+.modal { width: 100%; background: var(--work); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: 0 24px 64px rgb(0 0 0/.6); }
+.modal .mh { padding: 16px 20px; background: var(--head); border-bottom: 1px solid rgb(255 255 255/.06); font-size: 15px; font-weight: 650; }
+.modal .mb { padding: 12px 12px 12px; display: grid; gap: 2px; }
+.choice { display: grid; grid-template-columns: 36px 1fr auto; column-gap: 14px; align-items: center; padding: 12px; border-radius: 8px; }
+.choice.hov { background: rgb(255 255 255/.05); }
+.choice .ic { width: 36px; height: 36px; border-radius: 8px; background: var(--node); box-shadow: inset 0 0 0 1px rgb(255 255 255/.08); display: grid; place-items: center; color: var(--text-2); }
+.choice .ic svg { width: 18px; height: 18px; }
+.choice b { font-size: 13px; font-weight: 600; } .choice span { display: block; font-size: 12px; color: var(--muted); line-height: 1.45; }
+.choice > svg { color: var(--muted); }
+.modal .mf { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid rgb(255 255 255/.06); }
+
+.ask { border: 1px solid var(--line); border-bottom: 0; border-radius: 10px 10px 0 0; padding: 12px 12px 10px; background: linear-gradient(rgb(227 178 90/.045), transparent 4rem), var(--field); }
+.ask .who { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+.ask .who i { width: 18px; height: 18px; border-radius: 4px; background: #6b4c3b; display: block; }
+.ask .q { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+.opt { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 5px 8px; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--text-2); }
+.opt.on { background: rgb(255 255 255/.06); color: var(--text); }
+.composer { border: 1px solid var(--line); border-top-color: rgb(255 255 255/.07); border-radius: 0 0 10px 10px; background: var(--field); }
+.composer .tx { padding: 11px 14px 4px; color: var(--faint); font-size: 14px; }
+.composer .bar { display: flex; align-items: center; gap: 8px; padding: 6px 8px 8px; }
+.composer .bar .mdl { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); }
+.acc { width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; font-size: 9px; font-weight: 700; background: #12301f; color: var(--reply); }
+.send { width: 28px; height: 28px; border-radius: 7px; background: var(--accent); color: var(--accent-text); display: grid; place-items: center; }
+.ring { width: 16px; height: 16px; border-radius: 50%; border: 2px solid rgb(255 255 255/.15); border-top-color: var(--text-2); }
+
+.head2 { background: var(--head); border: 1px solid var(--edge); border-radius: 10px; padding: 10px 16px; display: grid; gap: 8px; }
+.head2 .l { display: flex; align-items: center; gap: 8px; }
+.head2 .l b { font-size: 14px; font-weight: 600; }
+.head2 .l .r { margin-left: auto; display: flex; gap: 4px; color: var(--muted); }
+.head2 .tabs { display: inline-flex; gap: 1px; padding: 2px; border-radius: 7px; background: rgb(0 0 0/.2); }
+.head2 .tabs span { width: 26px; height: 24px; border-radius: 5px; display: grid; place-items: center; color: var(--muted); }
+.head2 .tabs span.on { background: rgb(255 255 255/.075); color: var(--text); }
+.pill { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 7px; border-radius: 6px; background: rgb(255 255 255/.05); box-shadow: inset 0 0 0 1px rgb(255 255 255/.07); color: var(--text-2); font-size: 11.5px; font-weight: 500; }
+.pill code { font: 500 11px var(--mono); }
+.addtag { color: var(--muted); font-size: 11px; display: inline-flex; align-items: center; gap: 2px; opacity: .8; }
+
+.dd { grid-template-columns: repeat(4, 1fr); }
+.do, .dont { border-radius: 10px; padding: 12px; border: 1px solid var(--edge); background: var(--work); }
+.do h3, .dont h3 { font-size: 12px; font-weight: 600; display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
+.do h3 { color: var(--reply); } .dont h3 { color: var(--error); }
+.mini { background: var(--floor); border-radius: 6px; padding: 6px; height: 92px; display: flex; gap: 6px; }
+.mini .c { flex: 1; background: var(--work); border: 1px solid var(--edge); border-radius: 8px; padding: 6px; display: flex; flex-direction: column; gap: 5px; }
+.mini .c i { display: block; height: 10px; border-radius: 3px; background: rgb(255 255 255/.06); }
+.mini .c .inner { border: 1px solid rgb(255 255 255/.14); border-radius: 6px; background: var(--node); flex: 1; padding: 5px; display: flex; flex-direction: column; gap: 4px; }
+.mini .c .inner .inner2 { border: 1px solid rgb(255 255 255/.14); border-radius: 4px; flex: 1; background: var(--field); }
+.mini .c .grp { border-top: 1px solid rgb(255 255 255/.08); padding-top: 5px; display: flex; flex-direction: column; gap: 4px; }
+.cap { font-size: 11px; color: var(--muted); margin-top: 8px; line-height: 1.45; }
+</style></head><body>
+
+<div class="top">
+  <div><h1>Open Space, design system du mode Focus</h1>
+  <p class="sub">Des cartes sombres qui flottent sur un sol presque noir, séparées par un seul gap de 8 px, et un seul jeu de composants partout: pages, fenêtres de dialogue, mods. Accent montré ici: style de fenêtre « terminal » (corail). Il change avec le style, toujours écrire <span class="mono">var(--color-accent)</span>.</p></div>
+  <div class="where">Règles et décisions: <code>docs/DESIGN.md</code><br>Valeurs exactes: <code>docs/design/reference.md</code><br>CSS: <code>src/design/redesign-*.css</code></div>
+</div>
+
+<div class="grid rules">
+  <div class="rule"><b>Jamais une carte dans une carte</b><span>Dans une carte: lignes, filets, champs, tuiles plates. <em>« container dans un container »</em></span></div>
+  <div class="rule"><b>Tout flotte, même gap</b><span>Chaque partie d'une page est une carte à part, gap 8, rayon 10. <em>« pas un gros bloc »</em></span></div>
+  <div class="rule"><b>Rien pour 0 raison</b><span>Pas de croix qui ne ferme rien, d'icône sans usage, de libellé qui répète une couleur.</span></div>
+  <div class="rule"><b>Actions en haut à droite</b><span>Dupliquer, Réinitialiser, poubelle rouge. ⋯ et croix ne descendent jamais. Retour = ← à gauche.</span></div>
+  <div class="rule"><b>Accent = action principale</b><span>Primaire à gauche (Autoriser). Un segmenté actif n'est jamais en accent.</span></div>
+  <div class="rule"><b>Termes métier non traduits</b><span>low, medium, high, xhigh, max, noms de modèles, /config, Tag.</span></div>
+</div>
+
+<div class="grid" style="grid-template-columns: 1.15fr 1fr 1fr; margin-bottom: 8px">
+  <div class="card"><h2>Le cadre <small>tout est une carte sur le sol</small></h2><div class="body">
+    <div class="frame">
+      <div class="f-rail"><div><i></i><i class="on"></i><i></i><i></i></div><div><i></i><i></i><i></i></div></div>
+      <div class="f-nav"><i style="height:26px"></i><i class="on"></i><i></i><i></i><i></i></div>
+      <div class="f-work"><div class="f-head"></div><div class="f-thread"></div><div class="f-field"></div></div>
+      <div class="f-side"></div>
+      <span class="tag" style="left:12px;bottom:-1px">rail · nav</span>
+      <span class="tag" style="left:66px;top:34px">liste · nav</span>
+      <span class="tag" style="left:240px;top:14px">en-tête · head</span>
+      <span class="tag" style="left:240px;top:110px">carte · work</span>
+      <span class="tag" style="left:240px;top:200px">champ · field</span>
+      <span class="tag" style="right:20px;top:110px">panneau · canvas</span>
+    </div>
+    <p class="k">Rail 56 px, liste 268 px (poignée au milieu du gap), cartes de session côte à côte, panneau de droite. <b>Gap 8 partout, rayon 10, bord blanc .08 et lumière du haut</b> <span class="mono">inset 0 1px 0 .04</span>.</p>
+  </div></div>
+
+  <div class="card"><h2>Surfaces <small>--float-*</small></h2><div class="body">
+    <div class="sw">
+      <div style="background:#08080a"><b>floor</b><span>#08080a</span></div>
+      <div style="background:#0f1013"><b>nav</b><span>#0f1013</span></div>
+      <div style="background:#141518"><b>canvas</b><span>#141518</span></div>
+      <div style="background:#17181b"><b>work</b><span>#17181b</span></div>
+      <div style="background:#1b1c1f"><b>node</b><span>#1b1c1f</span></div>
+      <div style="background:#1b1c20"><b>head</b><span>#1b1c20</span></div>
+      <div style="background:#1e1f23"><b>head-active</b><span>#1e1f23</span></div>
+      <div style="background:#1f2024"><b>field</b><span>#1f2024</span></div>
+    </div>
+    <p class="k">Bords: <b>edge .08</b> cartes, <b>nav-edge .05</b> rail et listes, <b>line .11</b> menus et champs.</p>
+  </div></div>
+
+  <div class="card"><h2>Tons et états <small>texte du ton sur le ton à 12-16 %</small></h2><div class="body">
+    <div class="row"><span class="chip dot t-perm">attend toi</span><span class="chip dot t-reply">à voir</span><span class="chip dot t-work">au travail</span><span class="chip dot t-err">en erreur</span><span class="chip t-idle">au repos</span><span class="chip t-peer">autre session</span></div>
+    <div class="alphas">
+      <div><b>.04</b><span>survol rangée</span></div><div style="background:linear-gradient(rgb(255 255 255/.06),rgb(255 255 255/.06)),#17181b"><b>.06</b><span>bouton, survol menu</span></div><div style="background:linear-gradient(rgb(255 255 255/.075),rgb(255 255 255/.075)),#17181b"><b>.075</b><span>sélectionné</span></div><div style="box-shadow:inset 0 0 0 1px rgb(255 255 255/.08)"><b>.08</b><span>bord carte</span></div><div style="box-shadow:inset 0 0 0 1px rgb(255 255 255/.11)"><b>.11</b><span>bord champ, menu</span></div><div style="background:rgb(0 0 0/.25)"><b>noir .25</b><span>fond segmenté</span></div>
+    </div>
+    <p class="k">État d'une session: <b>un point seul</b>, libellé caché <span class="dotc" style="--c:var(--permission)"></span><span class="dotc" style="--c:var(--reply)"></span><span class="dotc halo" style="--c:var(--work-tone)"></span><span class="dotc" style="--c:var(--error)"></span> (au travail: halo 3 px).</p>
+  </div></div>
+</div>
+
+<div class="grid" style="grid-template-columns: 1fr 1fr 1fr; margin-bottom: 8px">
+  <div class="card"><h2>Échelles</h2><div class="body">
+    <div class="scale"><div class="h" style="height:18px">18</div><div class="h" style="height:24px">24</div><div class="h" style="height:28px">28</div><div class="h" style="height:32px">32</div><span class="k">badge · petit · <b>défaut</b> · permission, rail, modale</span></div>
+    <div class="rad"><div style="border-radius:4px">4</div><div style="border-radius:6px">6</div><div style="border-radius:7px">7</div><div style="border-radius:8px">8</div><div style="border-radius:10px">10</div><div style="border-radius:12px">12</div></div>
+    <p class="k">4 badge, kbd · 6 item de menu · <b>7 bouton, champ</b> · 8 tuile · <b>10 carte</b> · 12 dialogue</p>
+    <div class="type grid" style="gap:6px">
+      <div><span>20 / 650</span><b style="font-size:20px;font-weight:650">Titre</b></div>
+      <div><span>15 / 650</span><b style="font-size:15px;font-weight:650">Titre de page, de dialogue</b></div>
+      <div><span>13 / 600</span><b style="font-size:13px;font-weight:600">Nom, titre de carte</b></div>
+      <div><span>13 / 400</span><span style="font-size:13px;width:auto;font-family:Jakarta;color:var(--text)">Texte du fil</span></div>
+      <div><span>12,5 / 400</span><span style="font-size:12.5px;width:auto;font-family:Jakarta;color:var(--text)">Item de menu, champ</span></div>
+      <div><span>12 / 550</span><span style="font-size:12px;width:auto;font-family:Jakarta;color:var(--text);font-weight:550">Bouton</span></div>
+      <div><span>11 / 400</span><span style="font-size:11px;width:auto;font-family:Jakarta;color:var(--muted)">Méta, description, titre de section</span></div>
+    </div>
+  </div></div>
+
+  <div class="card"><h2>Boutons <small>une seule forme</small></h2><div class="body">
+    <div class="spec">
+      <span class="k">28 · défaut</span><div class="row"><span class="btn primary">Lancer</span><span class="btn">Modifier</span><span class="btn quiet">Plus tard</span></div>
+      <span class="k">danger, icône</span><div class="row"><span class="btn danger"><svg class="i" data-i="X"></svg>Retirer</span><span class="btn icon"><svg class="i" data-i="Ellipsis"></svg></span><span class="btn icon hov"><svg class="i" data-i="X"></svg></span><span class="k">icône seule 28, survol .06</span></div>
+      <span class="k">survol, off</span><div class="row"><span class="btn hov">Modifier</span><span class="btn primary off">Lancer</span><span class="btn off">Modifier</span></div>
+      <span class="k">24 · petit</span><div class="row"><span class="btn sm primary">Répondre</span><span class="btn sm">Actualiser</span><span class="btn sm quiet">Voir tout</span></div>
+      <span class="k">32 · décision</span><div class="row"><span class="btn lg primary">Autoriser</span><span class="btn lg out">Refuser</span><span class="btn quiet" style="font-weight:500">Toujours dans cette session</span></div>
+    </div>
+    <p class="k">Rayon 7, 12 px / 550. Secondaire <b>.06 + liseré .08</b>. Primaire <b>accent + reflet</b> <span class="mono">inset 0 1px 0 .25</span>. Danger rouge sur 12 %. Icône seule 28 carré, survol .06.</p>
+  </div></div>
+
+  <div class="card"><h2>Contrôles</h2><div class="body">
+    <div class="spec">
+      <span class="k">segmenté</span><div class="row"><span class="seg"><span class="on">Réglages</span><span>Lancements</span></span><span class="seg"><span>low</span><span>medium</span><span class="on">high</span><span>xhigh</span><span>max</span></span></div>
+      <span class="k">interrupteur</span><div class="row"><span class="sw2"></span><span class="sw2 on"></span><span class="k">26 × 16, allumé = accent</span></div>
+      <span class="k">kbd</span><div class="row"><kbd>⌘</kbd><kbd>K</kbd><kbd>N</kbd><kbd>1</kbd><kbd class="on">2</kbd><span class="k">18 px, rayon 4, choisi = accent</span></div>
+      <span class="k">badges</span><div class="row"><span class="chip t-work">Sonnet</span><span class="chip t-peer">Opus</span><span class="chip t-reply">Haiku</span><span class="chip t-reply">CI verte</span><span class="chip t-err">pas ok</span><span class="chip t-idle">5 règles</span></div>
+      <span class="k">champ</span><div class="row"><span class="inp ph">Nom du pipeline</span><span class="inp focus">Nouvelle app</span></div>
+      <span class="k">sélecteur</span><div class="row"><span class="inp sel">Auto <svg class="i" data-i="ChevronDown" style="color:var(--muted)"></svg></span></div>
+    </div>
+    <p class="k">Segmenté: fond noir .25, padding 2, choix 24 px rayon 5, <b>actif blanc .075, jamais accent</b>. Champ 28 (32 en dialogue), fond field, liseré .11, focus <b>accent 60 % + halo 3 px 14 %</b>.</p>
+  </div></div>
+</div>
+
+<div class="grid" style="grid-template-columns: 1fr 1.25fr 1fr; margin-bottom: 8px">
+  <div class="card"><h2>Menus et listes</h2><div class="body">
+    <div class="row" style="align-items:flex-start;gap:14px">
+      <div class="menu">
+        <div class="h">Session</div>
+        <div><svg class="i" data-i="Tag"></svg>Ajouter un tag</div>
+        <div class="hov"><svg class="i" data-i="Smartphone"></svg>Remote Control<span class="r"><span class="sw2 on" style="transform:scale(.85)"></span></span></div>
+        <div><svg class="i" data-i="GitBranch"></svg>Isoler dans une branche</div>
+        <hr>
+        <div class="danger"><svg class="i" data-i="X"></svg>Fermer la session</div>
+      </div>
+      <div class="lis">
+        <div class="on"><b>/review</b><span>relire la branche</span></div>
+        <div><b>/effort</b><span>low à max</span></div>
+        <div><b>@src/command/</b><span>dossier</span></div>
+      </div>
+    </div>
+    <p class="k">Fond field, bord .11, rayon 10, ombre <span class="mono">0 16px 40px .55</span>, padding 4. Items 28 px rayon 6, survol .06, filet .07, danger rouge. Listes <b>/</b> et <b>@</b>: item clavier = fond .075, sans barre.</p>
+  </div></div>
+
+  <div class="card"><h2>Le fil</h2><div class="body" style="gap:10px">
+    <div class="bubble">Fais les captures du lanceur et envoie-les moi.</div>
+    <div class="act"><svg class="i ok" data-i="Check"></svg>Lu <code>src/command/Composer.tsx</code></div>
+    <div class="row" style="align-items:flex-start;gap:10px">
+      <div style="display:grid;gap:8px">
+        <div class="file"><div class="ic"><svg class="i" data-i="Image"></svg></div><div><b>lanceur-1440.png</b><span>1440 × 900 · 412 Ko</span></div></div>
+        <div class="peer"><small>Mouhrad → GC</small>J'ai fini la branche du compteur, tu peux la reprendre.</div>
+      </div>
+      <div style="display:grid;gap:8px">
+        <div class="branch"><b><svg class="i" data-i="Check"></svg>Fusionnée dans main</b><span>Le dossier de la branche est supprimé.</span></div>
+        <div class="code">$ git status --short<br>&nbsp;M src/design/redesign-focus.css</div>
+      </div>
+    </div>
+    <p class="k">Message à toi: bulle field à droite, coin bas droit 4. Réponses en texte libre, actions en lignes icône + cible. Tuiles plates <b>node + liseré .07</b>. <b>Jamais de barre colorée à gauche</b>: l'état se lit à l'icône.</p>
+  </div></div>
+
+  <div class="card"><h2>Messages et vides</h2><div class="body">
+    <span class="notice">Session reprise, 3 messages en attente</span>
+    <div class="empty"><div class="ic"><svg class="i" data-i="FileDiff"></svg></div><b>Aucun changement</b><span>Elle n'a encore écrit aucun fichier. Seuls ceux écrits avec ses outils d'édition sont suivis.</span><span class="btn sm quiet" style="margin-top:2px">Actualiser</span></div>
+    <p class="k">Notification: 40 px, field, bord .11, rayon 10, point d'état, <b>jamais de fond teinté</b>. État vide: <b>toujours icône + titre + description</b>.</p>
+  </div></div>
+</div>
+
+<div class="grid" style="grid-template-columns: 1fr 1fr 1fr; margin-bottom: 8px">
+  <div class="card"><h2>Question et permission <small>accrochées au champ</small></h2><div class="body" style="gap:0">
+    <div class="ask">
+      <div class="who"><i></i>Mouhrad te pose une question</div>
+      <div class="q">Je pars sur quelle base ?</div>
+      <div class="opt"><kbd>1</kbd>staging</div>
+      <div class="opt on"><kbd class="on">2</kbd>dev</div>
+      <div class="opt"><kbd>3</kbd>main</div>
+    </div>
+    <div class="composer"><div class="tx">Message, @ fichier, / commande</div><div class="bar"><span class="btn icon"><svg class="i" data-i="Plus"></svg></span><span class="mdl"><span class="acc">P</span>Opus 5.5 <span style="color:var(--muted)">· high</span><svg class="i" data-i="ChevronDown" style="color:var(--muted)"></svg></span><span class="ring"></span><span class="send"><svg class="i" data-i="ArrowUp"></svg></span></div></div>
+    <p class="k" style="margin-top:12px">Un seul bloc avec le champ (coins hauts, voile ambre). Touches 1-9 choisissent. Permission: <b>Autoriser à gauche</b>, Refuser, « Toujours » discret. Outils du champ espacés de 8.</p>
+  </div></div>
+
+  <div class="card"><h2>En-tête de session <small>2 lignes au plus</small></h2><div class="body">
+    <div class="head2">
+      <div class="l"><span class="dotc halo" style="--c:var(--work-tone)"></span><b>GC</b><span class="chip t-perm">command</span><span class="addtag"><svg class="i" data-i="Plus" style="width:11px;height:11px"></svg>Tag</span><span class="r"><span class="btn icon" style="width:24px;min-height:24px"><svg class="i" data-i="Ellipsis"></svg></span><span class="btn icon" style="width:24px;min-height:24px"><svg class="i" data-i="X"></svg></span></span></div>
+      <div class="l"><span class="tabs"><span class="on"><svg class="i" data-i="MessageSquare"></svg></span><span><svg class="i" data-i="FileDiff"></svg></span><span><svg class="i" data-i="Folder"></svg></span><span><svg class="i" data-i="Globe"></svg></span></span><span class="pill"><svg class="i" data-i="GitBranch" style="width:12px"></svg><code>os/compteur</code></span><span class="pill">#412 <svg class="i" data-i="Check" style="width:12px"></svg></span><span class="pill"><svg class="i" data-i="Square" style="width:12px"></svg>1</span></div>
+    </div>
+    <p class="k">Ligne 1: point, nom, tags, « + Tag » toujours, puis <b>⋯ et croix qui ne descendent jamais</b>. Ligne 2: onglets segmentés, puis branche, PR, plan, shells en fond (icône + nombre). Pas d'icône Remote Control.</p>
+  </div></div>
+
+  <div class="card"><h2>Fenêtre de dialogue</h2><div class="body">
+    <div class="modal">
+      <div class="mh">Ajouter un compte</div>
+      <div class="mb">
+        <div class="choice hov"><div class="ic" style="color:#d97757"><svg class="i" data-i="Sparkles"></svg></div><div><b>Abonnement Claude</b><span>Un autre compte Pro ou Max, connecté dans ton navigateur.</span></div><svg class="i" data-i="ChevronRight"></svg></div>
+        <div class="choice"><div class="ic"><svg class="i" data-i="Command"></svg></div><div><b>Clé API</b><span>Payé à l'usage: DeepSeek, OpenRouter, Anthropic.</span></div><svg class="i" data-i="ChevronRight"></svg></div>
+      </div>
+      <div class="mf"><span class="btn quiet">Annuler</span></div>
+    </div>
+    <p class="k">Hors de <span class="mono">.cp-app</span>: cibler <span class="mono">:root[data-mode=focus] dialog.cp-modal</span> et redéclarer les --float-*. En-tête head + filet, choix en <b>tuiles avec chevron</b>, pied avec filet.</p>
+  </div></div>
+</div>
+
+<div class="grid dd">
+  <div class="dont"><h3><svg class="i" data-i="X"></svg>Carte dans une carte</h3><div class="mini"><div class="c"><i style="width:40%"></i><div class="inner"><i style="width:60%"></i><div class="inner2"></div></div></div></div><p class="cap">Un cadre dans un cadre: « container dans un container ».</p></div>
+  <div class="do"><h3><svg class="i" data-i="Check"></svg>Groupes par titre et filet</h3><div class="mini"><div class="c"><i style="width:40%"></i><div class="grp"><i style="width:70%"></i><i style="width:50%"></i></div><div class="grp"><i style="width:60%"></i></div></div></div><p class="cap">Dans une carte: des lignes, des filets, des tuiles plates.</p></div>
+  <div class="dont"><h3><svg class="i" data-i="X"></svg>Un gros bloc</h3><div class="mini"><div class="c" style="flex-direction:row"><div style="width:30%;display:flex;flex-direction:column;gap:5px;border-right:1px solid rgb(255 255 255/.08);padding-right:5px"><i></i><i></i></div><div style="flex:1;display:flex;flex-direction:column;gap:5px"><i></i><i style="width:70%"></i></div></div></div><p class="cap">Barre latérale et contenu fondus dans une seule surface.</p></div>
+  <div class="do"><h3><svg class="i" data-i="Check"></svg>Des cartes séparées</h3><div class="mini"><div class="c" style="flex:.4;background:#0f1013"><i></i><i></i></div><div style="flex:1;display:flex;flex-direction:column;gap:6px"><div class="c" style="flex:none;height:18px;background:#1b1c20"></div><div class="c"><i style="width:70%"></i></div></div><div class="c" style="flex:.5"><i></i></div></div><p class="cap">Chaque partie flotte, gap 8, rayon 10.</p></div>
+</div>
+
+<script>
+for (const s of document.querySelectorAll('svg[data-i]')) { s.setAttribute('viewBox', '0 0 24 24'); s.classList.add('i'); s.innerHTML = window.I[s.dataset.i] || ''; }
+</script>
+</body></html>

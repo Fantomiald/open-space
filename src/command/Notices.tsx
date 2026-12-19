@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { providerName, WORKER_CLIS } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { attentionQueue } from '../state/queue.ts';
 import { onPhoneAddress } from '../net/connection.ts';
@@ -22,8 +23,12 @@ export function Notices() {
 function ConnectionNotice() {
   const connection = useSessions((s) => s.connection);
   const claude = useSessions((s) => s.claude);
+  const workerStatus = useSessions((s) => s.workerStatus);
+  const preferences = useSessions((s) => s.preferences);
   if (connection === 'live') {
-    return claude && !claude.found ? <Notice tone="error" text={t.common.notices.claudeMissing}/> : null;
+    if (!claude || claude.found) return null;
+    const ready = WORKER_CLIS.filter((cli) => workerStatus[cli] === 'ready').map((cli) => providerName(cli, preferences));
+    return ready.length ? <Notice tone="work" text={t.common.notices.claudeMissingAgents(ready.join(', '))}/> : <Notice tone="error" text={t.common.notices.claudeMissing}/>;
   }
   // opened through Tailscale (the phone): the authorisation link is in the computer's settings, not in a terminal, and
   // a server out of reach may as well be a computer asleep or a Tailscale signed out as an Open Space stopped

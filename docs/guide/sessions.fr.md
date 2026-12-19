@@ -32,6 +32,8 @@ Si la session a lancé du travail en fond (sous-agents, tâches en arrière-plan
 
 Quand une nouvelle session a besoin d'un processus et que la limite est atteinte, Open Space libère la session vivante qui attend depuis le plus longtemps. Il ne libère jamais une session qui travaille, qui te demande quelque chose, ou qui garde son processus (voir plus bas). S'il n'y en a aucune à libérer, la nouvelle session ne démarre pas et un message dit d'en arrêter une.
 
+Un run d'automate ou un agent de pipeline, que personne n'est là pour relancer, attend plutôt son tour : le panneau Automates montre le run « en attente d'une place (12/12) », et le salon du pipeline dit quel agent attend. Il démarre dès qu'une place se libère (une session qui finit son tour et peut être libérée, une session mise au repos, un run qui se termine), les plus anciens d'abord. Au bout de `OFFICE_SEAT_WAIT_MINUTES` (par défaut `120`), il échoue et une notification en donne la raison.
+
 Une session libérée garde sa place et sa conversation. Son prochain message lance un nouveau processus.
 
 ## La libération après inactivité

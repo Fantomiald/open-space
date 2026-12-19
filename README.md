@@ -2,7 +2,7 @@
 
 **English** · [Français](README.fr.md)
 
-A pixel-art office to run several Claude Code sessions at once.
+A pixel-art office to run several coding-agent sessions at once, Claude Code first.
 
 [![Latest release](https://img.shields.io/github/v/release/Fantomiald/open-space)](https://github.com/Fantomiald/open-space/releases/latest)
 ![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-lightgrey)
@@ -15,7 +15,7 @@ A pixel-art office to run several Claude Code sessions at once.
 
 Each session is a character at a desk. They type while they work, raise a hand when they need you, and smile when they're done. Click one to open its thread and answer without switching windows. No more juggling six terminals to find out who is waiting on what.
 
-It also runs sessions on its own: on a schedule or a webhook, they work in a server room as little robots. And any session can build you a **mod**, a small window with the numbers you care about, to keep open or pin on a dashboard.
+It also runs sessions on its own: on a schedule or a webhook, they work in a server room as little robots. A **pipeline** chains several agents on one task, each starting when the previous one is done or when you give the go. And any session can build you a **mod**, a small window with the numbers you care about, to keep open or pin on a dashboard.
 
 Open Space runs the `claude` installed on your machine, so your skills, plugins, `CLAUDE.md` and settings apply just as they do in your terminal.
 
@@ -27,17 +27,21 @@ Open Space runs the `claude` installed on your machine, so your skills, plugins,
 - **Get past the 5-hour limit without thinking about it.** A session stopped by the usage limit pauses and picks up again on its own when the limit resets, with what you sent it meanwhile. "Resume now" if you'd rather not wait.
 - **Open up to six conversations** side by side. Tab slides them aside to see the room, Tab brings them back.
 - **Focus mode** (Cmd+. on Mac, Ctrl+. on Windows) swaps the room for the list of your sessions, grouped by what they need. The list folds down to faces when you want more room.
+- **Sort your sessions your way**: by state, by project or in your own sections, with a tag on each one (set by you, by the session itself, or automatically from its first message).
 - **Search everything** with Cmd+K on Mac or Ctrl+K on Windows: sessions, messages, commands and settings.
 - **A terminal in the session's window**: with **Settings > General > Terminal** on "In Open Space", Ctrl+Alt+T (Cmd+Alt+T on Mac) opens shell tabs at the bottom, in the session's folder. A Run button on Claude's shell code blocks pastes the command there. See [Sessions](docs/guide/sessions.md).
 - **Get notified** by a sound and a native macOS or Windows app notification when a session is done or waiting, even with the window closed.
-- **Continue on your phone** with Remote Control: one button, and the session shows up in claude.ai/code and the Claude app.
+- **Continue on your phone**: Open Space on your phone through Tailscale (Settings > Devices, a QR code to link it), or Remote Control for one session in claude.ai/code and the Claude app.
+- **Several accounts**: add your other Claude subscriptions, or a pay-as-you-go API key (Anthropic, DeepSeek, OpenRouter, Amazon Bedrock) with a monthly budget. Switch in two clicks at the top, per session, or automatically when an account hits its limit.
 - **Pop a window out**: a conversation, a mod or a browser leaves Open Space for a window of its own, kept above your other apps (even full screen) or not, and comes back in one click.
 
 ### Arrange it your way
 
 ![Free windows: three conversations placed by hand over the room, Lina's in front](docs/images/free-windows.png)
 
-Drag a window by its title bar to reorder the grid, or switch the top bar to free windows and put each one wherever you like. Windows snap to each other (hold Cmd on Mac or Ctrl on Windows to turn that off); drop one on a screen edge for half the screen, in a corner for a quarter, at the top for all of it. Back to the grid, everything tidies itself.
+Drag a window by its title bar: drop it in the grid to dock it, or leave it floating wherever you like. Windows snap to each other (hold Cmd on Mac or Ctrl on Windows to turn that off); drop one on a screen edge for half the screen, in a corner for a quarter, at the top for all of it.
+
+Pick a window style in **Settings > Appearance** (Catppuccin, Dracula, Tokyo Night, Nord…), or make your own from any of them with six colours.
 
 Alt (Option on Mac) + drag moves the room; Alt + scroll or pinch zooms it. Sizes and positions are kept between visits.
 
@@ -51,12 +55,15 @@ Alt (Option on Mac) + drag moves the room; Alt + scroll or pinch zooms it. Sizes
 - **Follow sub-agents**: their faces on the session's label, a tab for each one, then its report.
 - **See what changed**: `+X −Y` in the header, then each file with its diff.
 - **Watch the context**: a gauge fills up and the field offers to compact. `/context`, `/mcp` and `/usage` open as views in the page.
-- **See what Claude sends you**: pictures, diagrams, videos, Markdown and HTML pages show in the thread. A page published on claude.ai shows as a live preview.
+- **See what Claude sends you**: pictures, diagrams, videos, Markdown and HTML pages show in the thread. A page published on claude.ai opens live in the **Pages** tab, next to the conversation.
 - **Give a key without showing it.** When a session needs an API key, a box opens in the thread: you paste the value, the agent only gets its name. With `os-secret` it writes it to a `.env`, runs a command with it or sets it as a browser cookie, never reads it. A key can be kept for the session only (in memory, 12 h at most), for a project or for every session: the last two are encrypted by your system's keychain in the app's vault, and a session only gets them with your go.
 
 ![Lina asks for a Stripe test key: the box in her thread, where the value is pasted, and the agent only ever sees the name](docs/images/secret-box.png)
 
 - **Let sessions talk to each other** by first name ("ask Margot where things stand").
+- **Hand a task to Codex, Gemini, Kimi or OpenCode**: "have Codex review it", and the session passes the work or a review to the other agent, on its own subscription (Settings > External agents). A session can also run on one of them from the start.
+- **Bring your own agent**: any agent that speaks ACP fits the Custom agent slot (Settings > External agents): type its command, for example `goose acp`, `copilot --acp --stdio` or `qwen --acp`. Its own API key (`OPENAI_API_KEY`...) is not passed on by default: list its name in `OFFICE_ENV_PASSTHROUGH`.
+- **Local models**: add an Ollama or LM Studio account (Settings > Accounts, no key, no cost) to run Claude Code on a model of your computer, or use an agent that drives them itself (OpenCode with its own config, or the Custom agent).
 - **Send a session to the break room**: it lets go of its process and comes back with your next message. **Duplicate** one to try another direction while the original carries on.
 
 ## A branch per session
@@ -68,11 +75,39 @@ Several sessions in one project no longer step on each other. When another sessi
 - **Tidying up**: the branch pill, Cmd+K on Mac or Ctrl+K on Windows, then "Branches", or a reminder in the launcher open the project's branches, with who, how old, merged or not. The merged ones are checked, the rest waits for your word.
 - The **Isolate sessions** setting (Settings > Sessions): when the folder is taken, always, or never. The session's settings panel (Folder: Shared / Isolated) forces it for one session.
 
+## Agents and models
+
+Claude Code comes first, and it is what every session runs on unless you pick another agent. Open Space also drives other coding agents over the [Agent Client Protocol](https://agentclientprotocol.com) (ACP): in the launcher's Agent field, in a session's settings menu, or as the agent of a trigger or of a pipeline step. Their thoughts, plans, diffs, commands, models and cost show in the thread like Claude's do. What only Claude Code does (effort, Remote Control, accounts, /btw, roles...) is hidden for the others.
+
+| Agent | What Open Space runs | Sign in |
+|---|---|---|
+| Codex | the `codex-acp` adapter over your `codex` | `codex login` |
+| Gemini | `agy acp` | `agy acp --login` |
+| Kimi | `kimi acp` | `kimi`, then `/login` |
+| OpenCode | `opencode acp` | `opencode auth login` (its free models need none) |
+| Custom | the command you type in Settings > External agents | whatever that command needs |
+
+**Another agent**: type its ACP command in the Custom slot and give it a name (the name is what shows everywhere). A few that speak ACP:
+
+- `goose acp`
+- `copilot --acp --stdio`
+- `qwen --acp`
+- `cline --acp`
+- `gemini --acp`
+
+Words at the start like `NAME=value` are environment variables for that command. Nothing is expanded and no shell runs: a pipe or a `;` is refused. An agent needs its own key (`OPENAI_API_KEY`, `GEMINI_API_KEY`...), and Open Space does not hand your shell's variables over by default: list their names in `OFFICE_ENV_PASSTHROUGH` (see [Good to know](#good-to-know)). Settings > External agents also sets the default agent, and Open Space starts without Claude Code when at least one agent is ready.
+
+**Usage windows**: next to Claude's, the header's usage meter shows an agent's own windows (Codex: 5 hours and the week) when it reports them, with the same rings and details, and the context gauge of a session on that agent lists them. Codex's come from its own session files and from ACP's `quota/status`; Gemini, Kimi and OpenCode report none, so nothing is shown for them.
+
+**Other agents' usage**: Settings > Usage and costs shows Claude Code's figures, read from its own history on this computer (including what ran outside Open Space). A second block, "Other agents", covers only the sessions run in Open Space on Codex, OpenCode and the others, from what each agent reports (tokens and cost when it tells them, a dash otherwise: there is no price table for them). Open Space keeps it in its own small file for 90 days; a Codex or OpenCode run in a terminal is not in it.
+
+**Local models**: add an Ollama or LM Studio account (Settings > Accounts) to run Claude Code on a model of your computer: no key, no budget, and the session costs nothing. The model needs a large context: Claude Code alone sends tens of thousands of tokens, and a smaller context gives an empty answer with no error (with Ollama, set `OLLAMA_CONTEXT_LENGTH` to 64000 or more and pick a model that has it). Or use an agent that drives them itself: OpenCode with its own config, or the Custom slot.
+
 ## Automations
 
 ![The server room: robots in their pods around a floating orb, one per scheduled session](docs/images/servers-room.png)
 
-A **trigger** starts a session on its own: at a fixed time (a 5-field cron, in your local time) or when another program calls its webhook (a Jira ticket assigned to you, a button in a mod). It has a name, a project folder, a first message, and if you like an agent of your crew or a Claude Code role (`.claude/agents/<role>.md`), a model, a permission mode and Remote Control.
+A **trigger** starts a session, or a pipeline, on its own: at a fixed time (a 5-field cron, in your local time) or when another program calls its webhook (a Jira ticket assigned to you, a button in a mod). It has a name, a project folder, a first message, and if you like an agent of your crew or a Claude Code role (`.claude/agents/<role>.md`), a model, a permission mode and Remote Control.
 
 - **Real sessions.** A run is a normal Open Space session, so you answer, approve and resume it like the others. While it works, it stands as a robot in the server room; the portal in the office takes you there.
 - **Within limits you set**: the permission rules it gets without asking (read the code, edit files, npm scripts, commit, push, open a PR…), a ceiling in dollars and in minutes, and the keys it may use through `os-secret` without seeing them.
@@ -81,6 +116,15 @@ A **trigger** starts a session on its own: at a fixed time (a 5-field cron, in y
 - **From a session or another program**: the `open-space` MCP server lets a session create triggers, sessions, crew members and mods. Another program on your computer can use it too, once you turn on external access in the Automations panel.
 
 ![The Automations panel: three triggers, two on a schedule and one on a webhook, with their latest runs](docs/images/automations.png)
+
+## Pipelines
+
+A **pipeline** is a chef and up to 12 agents launched together on one task: a dev, a reviewer, a QA tester… Each one is a real session. On a canvas, you draw who waits for whom.
+
+- **Each agent starts at the right moment**: when the ones before it give their OK, after your go, or when a pull request is opened, green, approved or merged. A pause can stop the chain until you check.
+- **OK or KO**: each agent gives a verdict on its part. A KO sends the work back to the right agent with a note, or stops everything and tells you.
+- **One group conversation**: the agents talk to each other there, tag each other with @, and their questions, keys and reports come to you in one place. The Progress tab shows where each one stands.
+- Reusable agents (job, model, skills, face) live in a library. A pipeline can run several times at once, on the account of your choice, and a trigger or Telegram can launch it.
 
 ## Mods and dashboards
 
@@ -115,7 +159,7 @@ Pick a pet among 25: a cat, a dog (7 breeds), a fox, an owl, a dragon, a slime, 
 
 ![The six themes in turn: space shuttle, neon Tokyo, dungeon, beach bar, pirate ship and treehouse](docs/images/themes.gif)
 
-Seven themes under **Settings > Office**: a space shuttle, a neon Tokyo street, a dungeon, a beach bar, a pirate ship, a treehouse and a hacker cellar. Walls, floor, furniture, sky and lights all change, in the office and in the break room.
+Seven themes under **Settings > Appearance**: a space shuttle, a neon Tokyo street, a dungeon, a beach bar, a pirate ship, a treehouse and a hacker cellar. Walls, floor, furniture, sky and lights all change, in the office and in the break room.
 
 ![The sky over the office from dawn to night: clouds by day, then stars, the moon and the lamps on](docs/images/sky.gif)
 
@@ -180,8 +224,9 @@ The first launch asks your first name and character, the folders sessions may wo
 | `OFFICE_DIR` | Where your data lives (crew, sessions, logs) | `~/.open-space` on macOS; `%USERPROFILE%\.open-space` on Windows |
 | `PORT` | Server port | `4848` |
 | `OFFICE_MAX_LIVE` | Claude Code sessions running at the same time | `12` |
+| `OFFICE_SEAT_WAIT_MINUTES` | How long an automaton's run or a pipeline agent waits for a place when they are all taken, before it fails | `120` |
 | `OFFICE_IDLE_MINUTES` | After this long, an idle session releases its process (it resumes with the next message) | `30` |
-| `OFFICE_ENV_PASSTHROUGH` | Extra variables from your shell to pass to sessions | none |
+| `OFFICE_ENV_PASSTHROUGH` | Extra variables from your shell to pass to sessions and to external agents (an agent's API key, for example) | none |
 
 </details>
 

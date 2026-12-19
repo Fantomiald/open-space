@@ -1,7 +1,8 @@
 import { useEffect } from 'react';
 import { BoardDialog } from './command/BoardDialog.tsx';
 import { BranchesDialog } from './command/BranchesDialog.tsx';
-import { AutomataDialog, AutomataPage } from './command/AutomataDialog.tsx';
+import { AutomataDialog } from './command/AutomataDialog.tsx';
+import { AutomataPage } from './command/AutomataBoard.tsx';
 import { TeamsDialog, TeamsPage } from './command/TeamsDialog.tsx';
 import { ModsDialog } from './command/ModsPanel.tsx';
 import { ModWindows } from './command/ModWindows.tsx';

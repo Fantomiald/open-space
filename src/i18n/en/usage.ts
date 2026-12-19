@@ -41,6 +41,11 @@ export const usage: Dictionary['usage'] = {
   tokensDetail: (input: string, output: string, written: string, read: string) => `${input} in · ${output} out · ${written} cache written · ${read} cache read`,
   tokensShort: (count: string) => `${count} tokens`,
   unpriced: 'no known price',
+  agents: {
+    title: 'Other agents',
+    what: 'Only the sessions run in Open Space on these agents, from what each one reports (tokens and cost when it tells them). Claude Code\'s figures above are read from its own history on this computer instead, and include what ran outside Open Space.',
+    noCost: '–',
+  },
   today: 'Today',
   yesterday: 'Yesterday',
   more: (count: number) => `Show ${plural(count, 'more day', 'more days')}`,
@@ -65,7 +70,6 @@ export const usage: Dictionary['usage'] = {
     heatmap: 'Activity hour by hour',
     heatmapLabel: 'Minutes of activity by day and hour',
     models: 'Models this week',
-    quiet: 'A quiet week: no activity.',
     hours: (from: number, to: number) => `${from}-${to}h`,
   },
 };

@@ -5,6 +5,7 @@ import { placement, type Columns, type Tiling } from './stack.ts';
 
 /** --gutter */
 export const GAP = 12;
+export const FOCUS_GAP = 8;
 /** smaller, a window's thread and message field no longer fit */
 export const MIN_WINDOW = { width: 320, height: 192 };
 

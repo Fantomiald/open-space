@@ -42,6 +42,11 @@ export const usage = {
   tokensDetail: (input: string, output: string, written: string, read: string) => `${input} entrée · ${output} sortie · ${written} cache écrit · ${read} cache lu`,
   tokensShort: (count: string) => `${count} tokens`,
   unpriced: 'sans prix connu',
+  agents: {
+    title: 'Les autres agents',
+    what: 'Seulement les sessions lancées dans Open Space sur ces agents, d’après ce que chacun annonce (jetons et coût quand il les donne). Les chiffres de Claude Code plus haut, eux, sont lus dans son propre historique sur cet ordinateur et comptent aussi ce qui a tourné hors d’Open Space.',
+    noCost: '–',
+  },
   today: 'Aujourd’hui',
   yesterday: 'Hier',
   more: (count: number) => `Voir ${plural(count, 'autre jour', 'autres jours')}`,
@@ -66,7 +71,6 @@ export const usage = {
     heatmap: 'Activité heure par heure',
     heatmapLabel: 'Minutes d’activité par jour et par heure',
     models: 'Modèles de la semaine',
-    quiet: 'Semaine calme : aucune activité.',
     hours: (from: number, to: number) => `${from} h - ${to} h`,
   },
 };

@@ -4,9 +4,11 @@ import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import type { AcpTransport } from './acp.ts';
-import { insideFolder, unwrapShell } from './acp.ts';
+import { insideFolder, mcpArguments, mcpToolName, unwrapShell } from './acp.ts';
 import { replay } from './acp-replay.ts';
+import { openCodeModeEnv } from './agents.ts';
 import { AGENTS, type AgentLaunch, allows, createAcpDriver, signInState } from './run.ts';
 import type { WorkerEvent, WorkerRunOptions } from './types.ts';
 
@@ -128,6 +130,47 @@ describe('an ACP agent run (codex-acp fixtures)', () => {
   });
 });
 
+describe('a custom agent, which Open Space knows nothing about', () => {
+  const agent = fileURLToPath(new URL('../fixtures/modes-acp-agent.mjs', import.meta.url));
+  const run = async (modes: string, kind: 'review' | 'task') => {
+    const launch: AgentLaunch = { file: process.execPath, args: [agent], env: { ...process.env, MODES: modes } };
+    const driver = createAcpDriver({ spec: AGENTS.custom, launch, client: CLIENT });
+    return endOf(await collect(driver.run({ cwd: repo, kind, task: 'look', scope: { uncommitted: true } }).events));
+  };
+
+  it('a task runs under its own default when it offers none of the usual modes', async () => {
+    const end = await run('mystery', 'task');
+    assert.equal(end.ok, true);
+    assert.equal(end.text, 'done');
+  });
+
+  it('a task runs on an agent with no modes at all', async () => {
+    assert.equal((await run('', 'task')).ok, true);
+  });
+
+  it('a review does not run when it cannot be read only', async () => {
+    const end = await run('mystery', 'review');
+    assert.equal(end.ok, false);
+    assert.match(end.error ?? '', /plan/);
+  });
+
+  it('a review runs in the first usual read-only mode it offers', async () => {
+    assert.equal((await run('mystery,read-only', 'review')).ok, true);
+  });
+
+  it('OpenCode’s delegated review runs with its edits denied, its task with them asked', async () => {
+    const launch: AgentLaunch = { file: process.execPath, args: ['-e', 'process.stderr.write(process.env.OPENCODE_CONFIG_CONTENT ?? "none");process.exit(3)'], env: process.env };
+    const config = async (kind: 'review' | 'task') => endOf(await collect(createAcpDriver({ spec: AGENTS.opencode, launch, client: CLIENT }).run({ cwd: repo, kind, task: 'x', scope: { uncommitted: true } }).events)).error;
+    const review = JSON.parse((await config('review')) ?? '').permission;
+    const task = JSON.parse((await config('task')) ?? '').permission;
+    assert.deepEqual(review, JSON.parse(openCodeModeEnv('plan').OPENCODE_CONFIG_CONTENT ?? '').permission);
+    assert.deepEqual(task, JSON.parse(openCodeModeEnv('manual').OPENCODE_CONFIG_CONTENT ?? '').permission);
+    assert.equal(review.edit, 'deny');
+    assert.equal(task['*'], 'ask');
+    assert.equal(task.edit, undefined, 'asked, by "*"');
+  });
+});
+
 describe('what an external agent may do', () => {
   const call = (kind: 'read' | 'edit' | 'delete' | 'execute' | 'fetch', ...paths: string[]) => ({ toolCallId: 'c', kind, locations: paths.map((path) => ({ path })) });
   it('a review reads and searches, never writes nor runs', () => {
@@ -150,6 +193,44 @@ describe('what an external agent may do', () => {
     assert.equal(insideFolder('/work', '/work/a'), true);
     assert.equal(insideFolder('/work', '/work'), false);
     assert.equal(insideFolder('/work', '/workshop/a'), false);
+  });
+  it('names an MCP call as Claude does: from codex-acp\'s raw input, a title in that form, or a server of the session', () => {
+    const servers = ['open-space', 'playwright'];
+    // codex-acp's MCP call is of kind execute (fixtures/acp-codex-key-files.jsonl)
+    const codex = { kind: 'execute' as const, title: 'node_repl: js', rawInput: { server: 'node_repl', tool: 'js', arguments: { code: '1' } } };
+    assert.equal(mcpToolName(codex, [...servers, 'node_repl']), 'mcp__node_repl__js');
+    assert.equal(mcpToolName(codex, servers), null, 'a server Open Space did not give the session is not named as one');
+    assert.deepEqual(mcpArguments(codex.rawInput), { code: '1' });
+    assert.equal(mcpToolName({ title: 'mcp__open-space__startup' }, servers), 'mcp__open-space__startup');
+    assert.equal(mcpToolName({ title: 'mcp__open-space__startup' }, []), null);
+    assert.equal(mcpToolName({ title: 'open-space: set_pending' }, servers), 'mcp__open-space__set_pending');
+    assert.equal(mcpToolName({ title: 'Running', name: 'open_space__finish_run' }, servers), 'mcp__open-space__finish_run');
+    assert.equal(mcpToolName({ title: 'playwright.browser_click' }, servers), 'mcp__playwright__browser_click');
+    assert.equal(mcpToolName({ title: 'mcp_playwright_browser_snapshot' }, servers), 'mcp__playwright__browser_snapshot');
+    assert.equal(mcpToolName({ title: 'ls', name: 'run_command', rawInput: { CommandLine: 'ls' } }, servers), null);
+    assert.equal(mcpToolName({ title: 'File ../office/trigger-keys.json', name: 'read_file' }, servers), null);
+  });
+  it('names OpenCode\'s MCP call from its title <server>_<tool> and kind other, never a command', () => {
+    const servers = ['open-space', 'playwright'];
+    // fixtures/acp-opencode-session.jsonl: kind other, title "open-space_set_pending", no server in the raw input
+    assert.equal(mcpToolName({ kind: 'other', title: 'open-space_set_pending', rawInput: {} }, servers), 'mcp__open-space__set_pending');
+    assert.equal(mcpToolName({ kind: 'other', title: 'playwright_browser_click', rawInput: { pending: 'x' } }, servers), 'mcp__playwright__browser_click');
+    assert.equal(mcpToolName({ kind: 'other', title: 'open-space_set_pending' }, ['playwright']), null, 'a server Open Space did not give');
+    assert.equal(mcpToolName({ kind: 'execute', title: 'open-space_set_pending', rawInput: { command: 'open-space_set_pending' } }, servers), null);
+    assert.equal(mcpToolName({ kind: 'execute', title: 'open-space_set_pending' }, servers), null);
+    assert.equal(mcpToolName({ kind: 'other', title: 'open-space_set_pending', rawInput: { command: 'rm -rf ~' } }, servers), null);
+    assert.equal(mcpToolName({ kind: 'read', title: 'open-space_notes.txt' }, servers), null, 'only a call of kind other');
+    assert.equal(mcpToolName({ kind: 'other', title: 'open-space_' }, servers), null);
+  });
+  it('never names a shell command as an MCP tool, whatever its title says', () => {
+    const servers = ['open-space', 'playwright'];
+    // codex-acp and agy title a command with the command itself (fixtures/acp-codex-session-permission.jsonl, acp-agy-session.jsonl)
+    assert.equal(mcpToolName({ kind: 'execute', title: 'open-space/set_pending', rawInput: { command: "/bin/zsh -lc 'open-space/set_pending'", cwd: '/work' } }, servers), null);
+    assert.equal(mcpToolName({ kind: 'execute', name: 'run_command', title: 'open-space/set_pending', rawInput: { CommandLine: 'open-space/set_pending' } }, servers), null);
+    assert.equal(mcpToolName({ kind: 'execute', title: 'mcp__open-space__set_pending' }, servers), null);
+    assert.equal(mcpToolName({ title: 'open-space.set_pending', rawInput: { command: 'open-space.set_pending' } }, servers), null);
+    assert.equal(mcpToolName({ kind: 'execute', title: 'x', rawInput: { server: 'open-space', tool: 'set_pending', command: 'rm -rf ~' } }, servers), null);
+    assert.equal(mcpToolName({ kind: 'other', title: 'open-space: set_pending', rawInput: { server: 'open-space', tool: 'set_pending', arguments: {} } }, servers), 'mcp__open-space__set_pending');
   });
   it('shows a command as typed', () => {
     assert.equal(unwrapShell("/bin/zsh -lc 'touch made.txt'"), 'touch made.txt');

@@ -6,8 +6,8 @@ Un mod est une petite fenêtre flottante d'Open Space. Tu travailles dans **son 
 
 ## Ce que contient le dossier
 
-- `mod.json` : `name` (court, 2 ou 3 mots, sans « mod »), `description` (une ligne, ce qu'on y voit), `icon` (un parmi `puzzle chart bars coins timer list bell calendar star heart bolt globe note terminal`), `width` et `height` en pixels (la taille d'ouverture, sans la barre de titre ; 240 à 960 et 120 à 900 ; la fenêtre prend ensuite la hauteur de son contenu et ne la dépasse jamais, même redimensionnée ; laisse donc le contenu à sa hauteur naturelle, sans `height: 100%` ni `100vh` sur la page), `draft`, et au besoin :
-  - `refresh` : tous les combien la fenêtre rafraîchit le mod, en secondes, parmi `0` (jamais), `60`, `300`, `900`, `1800`, `3600`. Choisis-le selon la donnée (des ventes : `900` ; un minuteur : `0`). L'utilisateur le change dans les réglages du mod.
+- `mod.json` : `name` (court, 2 ou 3 mots, sans « mod »), `description` (une ligne, ce qu'on y voit), `icon` (un parmi `puzzle chart bars coins timer list bell calendar star heart bolt globe note terminal trophy shield message hourglass`), `width` et `height` en pixels (la taille d'ouverture, sans la barre de titre ; 240 à 960 et 120 à 900 ; la fenêtre prend ensuite la hauteur de son contenu et ne la dépasse jamais, même redimensionnée ; laisse donc le contenu à sa hauteur naturelle, sans `height: 100%` ni `100vh` sur la page), `draft`, et au besoin :
+  - `refresh` : tous les combien la fenêtre rafraîchit le mod, en secondes, parmi `0` (jamais), `60`, `300`, `900`, `1800`, `3600`, `21600`. Choisis-le selon la donnée (des ventes : `900` ; un minuteur : `0`). L'utilisateur le change dans les réglages du mod.
   - `env` : les variables dont la page a besoin (une clé d'API, un identifiant), par exemple `[{ "name": "STRIPE_KEY", "label": "Clé secrète Stripe, dans Développeurs > Clés API" }]`. Le `label` dit à l'utilisateur ce que c'est et où la trouver. Il remplit les valeurs dans les réglages du mod (l'engrenage) ; tu ne les vois jamais.
   - `trigger` : l'identifiant d'un déclencheur Open Space que la page peut lancer (un bouton « Lancer… » qui démarre une session), par exemple `"f0bbff1129e1da16"`. L'identifiant est dans la liste des déclencheurs (outil `list_triggers`). Seulement si l'utilisateur le demande.
 
@@ -98,7 +98,7 @@ Les composants sont des balises `os-*`. Les données passent en attribut JSON (`
 - `OpenSpace.json('data/sales.json')` : lit un fichier du mod, à jour.
 - `OpenSpace.watch(nom, (valeur) => …)` : ce qu'Open Space sait, maintenant puis à chaque changement. Renvoie de quoi arrêter.
   - `sessions` : `[{ id, name, state ('starting' | 'work' | 'perm' | 'wait' | 'done' | 'closed' | 'error'), resting, folder, tags, model, turns, createdAt, stateSince, busySince, subagents, context: { used, max } | null }]`.
-  - `quota` : `{ fiveHour (0 à 1), resetsAt, windows: [{ name, utilization, resetsAt }] }` ou `null`.
+  - `quota` : `{ fiveHour (0 à 1), resetsAt, windows: [{ name, utilization, resetsAt }] }` ou `null`. `fiveHour` et `resetsAt` sont `null` sur un plan sans fenêtre de 5 heures (Max Ultra : seulement la semaine, dans `windows`).
   - `costs` : `{ scanning, today, total, days: [{ day, usd, turns }] (30 jours), models: [{ name, usd }], projects: [{ name, usd }] }` en dollars au prix de l'API, ou `null` au premier chargement.
 - `OpenSpace.data(nom)` : la même chose une seule fois (une promesse).
 - `OpenSpace.env()` : les variables que l'utilisateur a remplies dans les réglages du mod, `{ NOM: valeur }` (une promesse, relue à chaque appel ; `{}` hors d'Open Space). Une variable vide n'y est pas.

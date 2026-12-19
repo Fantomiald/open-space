@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
-import type { SessionInfo } from '../shared/protocol.ts';
+import type { PullRequestLink, SessionInfo } from '../shared/protocol.ts';
 import type { LibraryAgent } from '../shared/agents.ts';
 import { DEFAULT_TEAM, heldByKo, KEPT_ENDED_POSTS, KEPT_TEAM_RUNS, MAX_CHATTER, nextSteps, parseTeamInput, taggedNames, type TeamInput, type TeamMember } from '../shared/teams.ts';
 import { parseClientMessage } from './messages.ts';
@@ -12,14 +12,14 @@ import { defused, Teams, unsigned, type StartAsked, type TeamsOptions } from './
 const base = mkdtempSync(path.join(os.tmpdir(), 'teams-'));
 after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
 
-const member = (id: string, name: string, fields: Partial<TeamMember> = {}): TeamMember => ({ id, name, job: '', command: '', prompt: '', model: '', effort: '', after: [], afterYou: false, ...fields });
+const member = (id: string, name: string, fields: Partial<TeamMember> = {}): TeamMember => ({ id, name, job: '', command: '', prompt: '', model: '', effort: '', after: [], ...fields });
 const input = (fields: Partial<TeamInput> = {}): TeamInput => ({
   ...DEFAULT_TEAM, name: 'Mobile app', cwd: '/work/app', lead: { name: 'Nora', prompt: 'Split the work.', model: '', effort: '' },
   members: [
     member('m1', 'Zoé', { command: 'kit:design' }),
     member('m2', 'Malo'),
     member('m3', 'Léo', { after: ['m2'] }),
-    member('m4', 'Lina', { after: ['m1'], afterYou: true }),
+    member('m4', 'Lina', { after: ['m1'], wait: { kind: 'you' } }),
   ],
   ...fields,
 });
@@ -73,6 +73,27 @@ describe('teams', () => {
     assert.deepEqual(parseTeamInput(input({ members: [member('m1', 'Nora')] })), { error: 'member' });
     assert.deepEqual(parseTeamInput(input({ members: [member('m1', 'A', { command: 'rm -rf' })] })), { error: 'command' });
     assert.ok('input' in parseTeamInput(input()));
+  });
+
+  it('takes an agent\'s own model id such as provider/model, but only for a member on that agent', () => {
+    const own = parseTeamInput(input({ members: [member('m1', 'Codie', { provider: 'opencode', model: 'acme/model-1:fast' })] }));
+    assert.ok('input' in own);
+    assert.equal(own.input.members[0].model, 'acme/model-1:fast');
+    assert.deepEqual(parseTeamInput(input({ members: [member('m1', 'Clo', { model: 'acme/model-1' })] })), { error: 'model' });
+  });
+
+  it('runs an agent on another provider when it names one, Claude otherwise, and refuses one that is not an agent', async () => {
+    const parsed = parseTeamInput(input({ members: [member('m1', 'Codie', { provider: 'codex' }), member('m2', 'Clo', { provider: 'claude' } as unknown as Partial<TeamMember>)] }));
+    assert.ok('input' in parsed);
+    assert.deepEqual(parsed.input.members.map((each) => each.provider), ['codex', undefined]);
+    const roled = parseTeamInput(input({ members: [member('m1', 'Codie', { provider: 'codex', role: 'reviewer' })] }));
+    assert.ok('input' in roled && roled.input.members[0].role === 'reviewer', 'the role stays on an agent');
+    assert.deepEqual(parseTeamInput(input({ members: [member('m1', 'Codie', { provider: 'nope' } as unknown as Partial<TeamMember>)] })), { error: 'invalid' });
+    const { teams, started } = setup();
+    const saved = await teams.save(undefined, input({ members: [member('m1', 'Codie', { provider: 'codex' })] }));
+    assert.ok('team' in saved);
+    await teams.launch(saved.team.id, 'Ship it');
+    assert.equal(started.find((each) => each.name === 'Codie')?.provider, 'codex');
   });
 
   it('starts the lead and the launch agents, marks the one waiting for the user ready later', async () => {
@@ -300,6 +321,9 @@ describe('teams', () => {
 
   it('takes the team messages from the page', () => {
     assert.deepEqual(parseClientMessage({ t: 'approveTeamMember', runId: 'abcdef1234567890', memberId: 'm2' }), { t: 'approveTeamMember', runId: 'abcdef1234567890', memberId: 'm2' });
+    assert.deepEqual(parseClientMessage({ t: 'approveTeamMember', runId: 'abcdef1234567890', memberId: 'm2', go: false, words: ' not yet ' }), { t: 'approveTeamMember', runId: 'abcdef1234567890', memberId: 'm2', go: false, words: 'not yet' });
+    assert.deepEqual(parseClientMessage({ t: 'sendBackTeamMember', runId: 'abcdef1234567890', memberId: 'm2', note: 'fix the euros' }), { t: 'sendBackTeamMember', runId: 'abcdef1234567890', memberId: 'm2', note: 'fix the euros' });
+    assert.equal(parseClientMessage({ t: 'sendBackTeamMember', runId: 'abcdef1234567890', memberId: '../' , note: '' }), null);
     assert.equal(parseClientMessage({ t: 'launchTeam', id: '../x', task: 'a' }), null);
   });
   it('gives a mission member its agent of the library: role, way of working, model, skills', async () => {
@@ -582,7 +606,7 @@ describe('teams', () => {
   });
 
   it('holds the go after a review while the work goes back and forth, and has the reviewer check the rework first', async () => {
-    const pia = member('m5', 'Pia', { after: ['m3'], afterYou: true });
+    const pia = member('m5', 'Pia', { after: ['m3'], wait: { kind: 'you' } });
     const { teams, run, sent, said, started } = await launched({ members: [...input().members, pia] });
     said.set('s3', 'Fix codé.');
     await teams.turnEnded('s3', 'done');
@@ -779,6 +803,34 @@ describe('team members run like triggers', () => {
     assert.deepEqual([started[2].cwd, started[2].role, started[2].allowedTools, started[2].restrict], ['/work/app', undefined, undefined, undefined]);
   });
 
+  it('starts a member with its own permissions, fast mode and ultracode, the others on the pipeline\'s', async () => {
+    const { started, team } = await launched({ permissionMode: 'acceptEdits', members: [member('m1', 'Zoé', { permissionMode: 'plan', fastMode: true, ultracode: true }), member('m2', 'Malo')] });
+    assert.deepEqual(team.members[0], member('m1', 'Zoé', { permissionMode: 'plan', fastMode: true, ultracode: true }));
+    assert.deepEqual([started[1].permissionMode, started[1].fastMode, started[1].ultracode], ['plan', true, true]);
+    assert.deepEqual([started[2].permissionMode, started[2].fastMode, started[2].ultracode], [undefined, undefined, undefined]);
+  });
+
+  it('keeps the upright places beside the old ones, through a save and a reload', async () => {
+    const { teams, file } = setup();
+    const saved = await teams.save(undefined, input({
+      start: { x: 1, y: 2 }, uprightStart: { x: 3, y: 4 }, lead: { name: 'Nora', prompt: '', model: '', effort: '', spot: { x: 5, y: 6 }, uprightSpot: { x: 7, y: 8 } },
+      members: [member('m1', 'Zoé', { spot: { x: 9, y: 10 }, uprightSpot: { x: 11, y: 12.4 } }), member('m2', 'Malo', { uprightSpot: { x: Number.NaN, y: 1 } })],
+    }));
+    assert.ok('team' in saved);
+    const again = setup({}, {}, file);
+    await again.teams.load();
+    const team = again.teams.state().teams[0];
+    assert.deepEqual([team.start, team.uprightStart, team.lead.spot, team.lead.uprightSpot], [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 5, y: 6 }, { x: 7, y: 8 }]);
+    assert.deepEqual([team.members[0].spot, team.members[0].uprightSpot, team.members[1].uprightSpot], [{ x: 9, y: 10 }, { x: 11, y: 12 }, undefined]);
+  });
+
+  it('keeps a stored member without its own run settings, drops the ones turned off, refuses an unknown mode', () => {
+    const parsed = parseTeamInput(input({ members: [member('m1', 'Zoé', { fastMode: false, ultracode: false }), { ...member('m2', 'Malo'), permissionMode: '' } as unknown as TeamMember] }));
+    assert.ok('input' in parsed);
+    assert.deepEqual(parsed.input.members, [member('m1', 'Zoé'), member('m2', 'Malo')]);
+    assert.deepEqual(parseTeamInput(input({ members: [{ ...member('m1', 'Zoé'), permissionMode: 'bypassPermissions' } as unknown as TeamMember] })), { error: 'mode' });
+  });
+
   it('refuses a member folder outside the allowed ones, a bad role, a bad rule; drops a folder that is the team\'s', async () => {
     const { teams } = setup();
     assert.deepEqual(await teams.save(undefined, input({ members: [member('m1', 'Zoé', { cwd: '/elsewhere' })] })), { error: 'folder' });
@@ -938,5 +990,255 @@ describe('an automaton\'s run', () => {
     for (const id of ['s1', 's2', 's3']) again.states.set(id, 'wait');
     await again.teams.load();
     assert.equal(again.teams.run(run.id)!.auto, true);
+  });
+});
+
+describe('agents waiting for a place among the live sessions', () => {
+  function gated() {
+    const gates: { name: string; open: () => void }[] = [];
+    const more: Partial<TeamsOptions> = {};
+    let count = 0;
+    more.start = async (asked, onWait) => {
+      if (asked.name !== 'Nora' && asked.name !== 'Malo') {
+        onWait(12);
+        await new Promise<void>((open) => gates.push({ name: asked.name, open }));
+      }
+      return { id: `w${++count}` } as SessionInfo;
+    };
+    return { gates, more };
+  }
+
+  it('says in the room who waits, without holding the launch, and starts them once a place frees', async () => {
+    const { gates, more } = gated();
+    const { teams, run } = await launched({}, {}, more);
+    const live = teams.run(run.id)!;
+    assert.ok(live.leadSessionId, 'the lead found a place');
+    const zoe = live.members.find((each) => each.memberId === 'm1')!;
+    assert.equal(zoe.step, 'started');
+    assert.equal(zoe.sessionId, undefined, 'still waiting');
+    assert.ok(live.members.find((each) => each.memberId === 'm2')!.sessionId, 'the next agent was not held by the one waiting');
+    const seat = live.feed?.find((post) => post.kind === 'seat');
+    assert.deepEqual([seat?.from, seat?.text], ['m1', '12']);
+    gates.find((gate) => gate.name === 'Zoé')!.open();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(teams.run(run.id)!.members.find((each) => each.memberId === 'm1')!.sessionId);
+  });
+
+  it('gives a launch back while its lead waits, unless the caller waits for it, told', async () => {
+    const waits: number[] = [];
+    let open: (() => void) | undefined;
+    const { teams } = setup({}, {
+      start: async (asked, onWait) => {
+        if (asked.member === 'lead') { onWait(12); await new Promise<void>((resolve) => { open = resolve; }); }
+        return { id: `x-${asked.name}` } as SessionInfo;
+      },
+    });
+    const saved = await teams.save(undefined, input());
+    assert.ok('team' in saved);
+    const early = await teams.launch(saved.team.id, 'Ship it');
+    assert.ok('teamId' in early);
+    assert.equal(early.leadSessionId, undefined);
+    assert.equal(early.feed?.at(-1)?.kind, 'seat');
+    open!();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(teams.run(early.id)!.leadSessionId, 'x-Nora', 'the lead started later, and the agents after it');
+    let given = false;
+    const told = teams.launch(saved.team.id, 'Again', undefined, [], true, (places) => waits.push(places)).then(() => { given = true; });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(waits, [12]);
+    assert.equal(given, false, 'a trigger\'s launch waits for its lead');
+    open!();
+    await told;
+    assert.equal(given, true);
+  });
+
+  it('a lead that found its place after the pipeline was stopped has its turn cut, to go on when it continues', async () => {
+    let open: (() => void) | undefined;
+    const cut: string[] = [];
+    const { teams } = setup({}, {
+      start: async (asked, onWait) => {
+        if (asked.member === 'lead') { onWait(12); await new Promise<void>((resolve) => { open = resolve; }); }
+        return { id: `y-${asked.name}` } as SessionInfo;
+      },
+      interrupt: (id) => cut.push(id),
+    });
+    const saved = await teams.save(undefined, input());
+    assert.ok('team' in saved);
+    const run = await teams.launch(saved.team.id, 'Ship it');
+    assert.ok('teamId' in run);
+    await teams.halt(run.id);
+    open!();
+    await new Promise((resolve) => setImmediate(resolve));
+    const live = teams.run(run.id)!;
+    assert.equal(live.leadSessionId, 'y-Nora');
+    assert.deepEqual(live.cut, ['lead']);
+    assert.ok(live.members.every((member) => !member.sessionId), 'nobody else starts while it is stopped');
+  });
+});
+
+describe('the sessions a pipeline\'s agents start', () => {
+  it('follow the choice the pipeline had at launch, kept across a restart', async () => {
+    const { teams, run, file } = await launched({ spawned: 'hide' });
+    assert.equal(run.spawned, 'hide');
+    const again = setup({}, {}, file);
+    await again.teams.load();
+    assert.equal(again.teams.run(run.id)!.spawned, 'hide');
+    const plain = await launched();
+    assert.equal(plain.run.spawned, 'close', 'a new pipeline closes them');
+    assert.ok(teams);
+  });
+});
+
+describe('pipeline waits, KO outputs and limits', () => {
+  const sweep = (teams: Teams) => (teams as unknown as { sweep: () => void }).sweep();
+  const settle = () => new Promise((done) => setImmediate(done));
+  const link = (fields: Partial<PullRequestLink>): PullRequestLink => ({ forge: 'github', host: 'github.com', repo: 'acme/back', number: 12, url: 'https://github.com/acme/back/pull/12', title: 'MEP', state: 'open', checks: 'pending', review: 'none', watched: true, checkedAt: 0, ...fields });
+  const release = (fields: Partial<TeamMember>[] = []) => input({
+    members: [
+      member('m1', 'Pia', { finish: 'verdict', ...fields[0] }),
+      member('m2', 'Dan', { after: ['m1'], wait: { kind: 'pullRequest', event: 'merged', from: 'm1', repo: 'back', label: 'PR back' }, ...fields[1] }),
+    ],
+  });
+
+  it('starts an agent once the pull request it waits for is merged, and watches it', async () => {
+    const links = new Map<string, PullRequestLink[]>();
+    const watched: string[] = [];
+    const { teams, run, started, said } = await launched(release(), {}, { pullRequests: (id) => links.get(id) ?? [], watchPullRequests: (id, repo) => watched.push(`${id}:${repo}`) });
+    links.set('s2', [link({}), link({ repo: 'acme/front', url: 'https://github.com/acme/front/pull/3', number: 3, state: 'merged' })]);
+    said.set('s2', 'PR ouverte');
+    await teams.verdict('s2', true, '');
+    await teams.turnEnded('s2', 'done');
+    assert.equal(teams.run(run.id)!.members[1].step, 'ready');
+    assert.deepEqual(watched, ['s2:back']);
+    sweep(teams);
+    await settle();
+    assert.ok(!started.some((each) => each.name === 'Dan'), 'the front pull request is not the one it waits for');
+    links.set('s2', [link({ state: 'merged' })]);
+    sweep(teams);
+    await settle();
+    assert.equal(started.at(-1)?.name, 'Dan');
+    assert.match(teams.run(run.id)!.feed!.findLast((post) => post.kind === 'event')!.text!, /acme\/back#12/);
+  });
+
+  it('waits for every pull request of the agent when it asks for all of them', async () => {
+    const links = new Map<string, PullRequestLink[]>();
+    const { teams, started } = await launched(release([{}, { wait: { kind: 'pullRequest', event: 'merged', from: 'm1', all: true } }]), {}, { pullRequests: (id) => links.get(id) ?? [] });
+    const front = link({ repo: 'acme/front', url: 'https://github.com/acme/front/pull/3', number: 3 });
+    links.set('s2', [link({ state: 'merged' }), front]);
+    await teams.verdict('s2', true, '');
+    await teams.turnEnded('s2', 'done');
+    sweep(teams);
+    await settle();
+    assert.ok(!started.some((each) => each.name === 'Dan'));
+    links.set('s2', [link({ state: 'merged' }), { ...front, state: 'merged' }]);
+    sweep(teams);
+    await settle();
+    assert.equal(started.at(-1)?.name, 'Dan');
+  });
+
+  it('keeps an agent that finishes on its verdict at work when its turn ends without one', async () => {
+    const { teams, run, sent } = await launched(release());
+    await teams.turnEnded('s2', 'done');
+    assert.equal(teams.run(run.id)!.members[0].step, 'started');
+    assert.ok(sent.some((each) => each.sessionId === 's1' && each.text.includes('sans verdict')));
+    await teams.verdict('s2', true, '');
+    await teams.turnEnded('s2', 'done');
+    assert.equal(teams.run(run.id)!.members[0].step, 'done');
+  });
+
+  it('starts an agent after a delay once the others are done', async () => {
+    let now = 1_000_000;
+    const { teams, run, started } = await launched(input({ members: [member('m1', 'A'), member('m2', 'B', { after: ['m1'], wait: { kind: 'delay', minutes: 60 } })] }), {}, { now: () => now });
+    await teams.turnEnded('s2', 'done');
+    assert.equal(teams.run(run.id)!.members[1].step, 'ready');
+    now += 59 * 60_000;
+    sweep(teams);
+    await settle();
+    assert.ok(!started.some((each) => each.name === 'B'));
+    now += 60_000;
+    sweep(teams);
+    await settle();
+    assert.equal(started.at(-1)?.name, 'B');
+  });
+
+  it('does not start an agent waiting for the lead until the lead starts it', async () => {
+    const { teams, run, started } = await launched(input({ members: [member('m1', 'A'), member('m2', 'B', { after: ['m1'], wait: { kind: 'lead' } })] }));
+    await teams.turnEnded('s2', 'done');
+    sweep(teams);
+    await settle();
+    assert.equal(teams.run(run.id)!.members[1].step, 'ready');
+    assert.ok(await teams.startNow(run.id, 'm2'));
+    assert.equal(started.at(-1)?.name, 'B');
+  });
+
+  it('sends a KO back along its KO output, then lets the work go on once it passes', async () => {
+    const { teams, run, started, sent } = await launched(input({ members: [member('m1', 'Dev'), member('m2', 'QA', { after: ['m1'], afterKo: [] }), member('m3', 'Ship', { after: ['m2'] })].map((each) => (each.id === 'm1' ? { ...each, afterKo: ['m2'] } : each)) }));
+    await teams.turnEnded('s2', 'done');
+    assert.equal(started.at(-1)?.name, 'QA');
+    await teams.verdict('s3', false, 'bouton cassé');
+    await teams.turnEnded('s3', 'done');
+    assert.equal(teams.run(run.id)!.halted, undefined);
+    assert.equal(teams.run(run.id)!.members[0].step, 'started');
+    assert.ok(sent.some((each) => each.sessionId === 's2' && each.text.includes('bouton cassé')));
+    await teams.turnEnded('s2', 'done');
+    assert.equal(teams.run(run.id)!.members[1].step, 'started');
+    await teams.verdict('s3', true, '');
+    await teams.turnEnded('s3', 'done');
+    assert.equal(started.at(-1)?.name, 'Ship');
+  });
+
+  it('falls back to the KO policy when the agent on the KO output cannot take it back', async () => {
+    const { teams, run } = await launched(input({ members: [member('m1', 'Dev', { afterKo: ['m2'] }), member('m2', 'QA', { after: ['m1'] })] }));
+    await teams.turnEnded('s2', 'done');
+    teams.run(run.id)!.members[0].sentBack = 10;
+    await teams.verdict('s3', false, 'toujours cassé');
+    await teams.turnEnded('s3', 'done');
+    assert.equal(teams.run(run.id)!.halted, true);
+    await new Promise((done) => setTimeout(done, 50));
+  });
+
+  it('ignores a closed pull request when it waits for all of them', async () => {
+    const links = new Map<string, PullRequestLink[]>();
+    const { teams, started } = await launched(release([{}, { wait: { kind: 'pullRequest', event: 'merged', from: 'm1', all: true } }]), {}, { pullRequests: (id) => links.get(id) ?? [] });
+    links.set('s2', [link({ state: 'merged' }), link({ repo: 'acme/front', url: 'https://github.com/acme/front/pull/3', number: 3, state: 'closed' })]);
+    await teams.verdict('s2', true, '');
+    await teams.turnEnded('s2', 'done');
+    sweep(teams);
+    await settle();
+    assert.equal(started.at(-1)?.name, 'Dan');
+  });
+
+  it('keeps a pull request wait on an agent before it', () => {
+    const parsed = parseTeamInput(input({ members: [member('m1', 'A'), member('m2', 'B', { after: ['m1'], wait: { kind: 'pullRequest', event: 'merged', from: 'm3' } }), member('m3', 'C', { after: ['m2'] })] }));
+    assert.ok('input' in parsed);
+    assert.deepEqual(parsed.input.members[1].wait, { kind: 'pullRequest', event: 'merged', from: 'm1' });
+  });
+
+  it('starts an agent linked to a KO output only on a KO', async () => {
+    const { teams, run, started } = await launched(input({ members: [member('m1', 'QA'), member('m2', 'Fix', { afterKo: ['m1'] })] }));
+    assert.deepEqual(started.map((each) => each.name), ['Nora', 'QA']);
+    await teams.verdict('s2', false, 'KO');
+    await teams.turnEnded('s2', 'done');
+    assert.equal(started.at(-1)?.name, 'Fix');
+    assert.equal(teams.run(run.id)!.halted, undefined);
+  });
+
+  it('tells once about an agent past its limit, and stops the run when asked to', async () => {
+    let now = 1_000_000;
+    const late: string[] = [];
+    const { teams, run } = await launched(input({ members: [member('m1', 'A', { limit: { minutes: 30, action: 'halt' } })] }), {}, { now: () => now, onLate: (_, name) => late.push(name) });
+    now += 31 * 60_000;
+    sweep(teams);
+    sweep(teams);
+    await settle();
+    assert.deepEqual(late, ['A']);
+    assert.equal(teams.run(run.id)!.halted, true);
+    await new Promise((done) => setTimeout(done, 50));
+  });
+
+  it('reads the older afterYou as a wait for the user', () => {
+    const parsed = parseTeamInput({ ...input(), members: [{ id: 'm1', name: 'A', after: [], afterYou: true, pause: 'go MEP' }] });
+    assert.ok('input' in parsed);
+    assert.deepEqual(parsed.input.members[0].wait, { kind: 'you', label: 'go MEP' });
   });
 });

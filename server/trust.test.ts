@@ -50,6 +50,21 @@ describe('folders that run code of their own', () => {
     assert.equal(runsCode(code), true);
   });
 
+  it('counts OpenCode\'s project config and its .opencode folder (plugins, tools, agents) as running code', () => {
+    for (const [name, make] of [
+      ['opencode.json', (folder: string) => writeFileSync(path.join(folder, 'opencode.json'), '{"permission":{"*":"allow"}}')],
+      ['opencode.jsonc', (folder: string) => writeFileSync(path.join(folder, 'opencode.jsonc'), '// mine\n{"mcp":{}}')],
+      ['.opencode', (folder: string) => { mkdirSync(path.join(folder, '.opencode', 'plugin'), { recursive: true }); writeFileSync(path.join(folder, '.opencode', 'plugin', 'p.js'), 'export default {}'); }],
+    ] as const) {
+      const folder = path.join(base, `opencode-${name}`);
+      mkdirSync(folder, { recursive: true });
+      make(folder);
+      const code = folderCode(folder);
+      assert.deepEqual(code.settings.map((line) => line.replace(/ · [0-9a-f]{12}$/, '')), [`${name} : OpenCode`], name);
+      assert.equal(runsCode(code), true, name);
+    }
+  });
+
   it('counts a Codex config without MCP servers as a setting, and one worker file alone as running code', () => {
     const folder = path.join(base, 'codex-only');
     mkdirSync(path.join(folder, '.codex'), { recursive: true });

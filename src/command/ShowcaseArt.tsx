@@ -7,10 +7,10 @@ import { MODIFIER } from '../lib/platform.ts';
 import { HAT_ROWS, chibiHead, chibiSprite } from '../room/chibi.ts';
 import { robotHead, robotLook } from '../room/robot.ts';
 import type { Gesture, Posture } from '../room/sprites.ts';
-import { AlertIcon, CheckIcon, ClockIcon, GlobeIcon, LockIcon, ModsIcon, PauseIcon, PinIcon, PopOutIcon, SendIcon, SparklesIcon, WebhookIcon } from './Icons.tsx';
+import { AlertIcon, CheckIcon, ClockIcon, GlobeIcon, LockIcon, MergeIcon, ModsIcon, PauseIcon, PinIcon, PopOutIcon, SendIcon, SparklesIcon, WebhookIcon } from './Icons.tsx';
 
 /** The drawings of the tour and of the news: one per feature, made of the room's own characters and of Open Space's windows. */
-export type Art = 'room' | 'parallel' | 'automata' | 'mods' | 'browser' | 'layout' | 'pipeline' | 'halt' | 'accounts' | 'verdict';
+export type Art = 'room' | 'parallel' | 'automata' | 'mods' | 'browser' | 'layout' | 'pipeline' | 'halt' | 'accounts' | 'verdict' | 'waits' | 'cards';
 
 /** The same strangers on every drawing (a seeded draw), beside the user when their look is known. */
 function seeded(seed: number) {
@@ -294,6 +294,62 @@ function Verdict({ look }: { look: Look }) {
   );
 }
 
+function Waits({ look }: { look: Look }) {
+  const words = t.showcase.tour.art;
+  return (
+    <div className="cp-art__verdict">
+      <div className="cp-art__window" data-flow="true">
+        <div className="cp-art__column">
+          <div className="cp-art__node">
+            <img src={chibiHead(STRANGERS[1])} alt="" width={22} height={22} />
+            <b>{words.waitsPull}</b>
+            <span className="cp-art__verdict-mark" data-verdict="ok">OK</span>
+          </div>
+          <span className="cp-art__step" data-verdict="ok" />
+          <span className="cp-art__gate" data-kind="pullRequest"><MergeIcon />{words.waitsMerged}</span>
+          <span className="cp-art__step" data-verdict="ok" />
+          <div className="cp-art__node" data-state="working">
+            <img src={chibiHead(look)} alt="" width={22} height={22} />
+            <b>{words.waitsDeploy}</b>
+            <Sign state="working" />
+          </div>
+          <span className="cp-art__step" />
+          <span className="cp-art__gate" data-kind="delay"><ClockIcon />{words.waitsDelay}</span>
+          <span className="cp-art__step" />
+          <div className="cp-art__node" data-state="locked">
+            <img src={chibiHead(STRANGERS[2])} alt="" width={22} height={22} />
+            <b>{words.waitsHealth}</b>
+            <span className="cp-art__lock"><LockIcon /></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Cards({ look }: { look: Look }) {
+  const people = [{ id: 'me', look }, { id: 'first', look: STRANGERS[0] }, { id: 'second', look: STRANGERS[1] }];
+  return (
+    <div className="cp-art__cards">
+      <div className="cp-art__card" data-part="rail"><span /><span data-on="true" /><span /><span /></div>
+      <div className="cp-art__card" data-part="list">
+        {people.map((person) => (
+          <div key={person.id} className="cp-art__card-row" data-on={person.id === 'me' || undefined}>
+            <img src={chibiHead(person.look)} alt="" width={18} height={18} />
+            <Lines count={2} />
+          </div>
+        ))}
+      </div>
+      <div className="cp-art__card" data-part="session">
+        <div className="cp-art__card-head"><img src={chibiHead(look)} alt="" width={18} height={18} /><Lines count={1} /></div>
+        <Lines count={3} />
+        <span className="cp-art__card-field"><Lines count={1} /><i /></span>
+      </div>
+      <div className="cp-art__card" data-part="panel"><Lines count={3} /><Lines count={2} /></div>
+    </div>
+  );
+}
+
 /** A feature's drawing on its stage. `look`: the user's, when known, so they find themself in the room. */
 export function ShowcaseArt({ art, look }: { art: Art; look?: Look }) {
   const self = useMemo(() => look ?? DEFAULT_LOOK, [look]);
@@ -309,6 +365,8 @@ export function ShowcaseArt({ art, look }: { art: Art; look?: Look }) {
       {art === 'halt' && <Halt look={self} />}
       {art === 'accounts' && <Accounts look={self} />}
       {art === 'verdict' && <Verdict look={self} />}
+      {art === 'waits' && <Waits look={self} />}
+      {art === 'cards' && <Cards look={self} />}
     </div>
   );
 }

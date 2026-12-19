@@ -46,6 +46,7 @@ import { useRoomFrame } from './useRoomFrame.ts';
 import { ArrangeHint } from './ArrangeHint.tsx';
 import { boardContent } from './whiteboard.ts';
 import { advanceTrip, exitsOf, through } from './pet-trip.ts';
+import { notHidden } from '../state/teams.ts';
 
 const LOOKS_KEPT = 500;
 
@@ -178,8 +179,9 @@ export function RoomView({ room, day }: { room: RoomKind; day: FestivalDay }) {
       const teammate = useSessions.getState().sessions[personId.slice(personId.lastIndexOf('/') + 1)];
       if (personId.includes('/') && teammate?.team) return find(teammate.id, teammate.name);
       const member = crewRef.current.find((candidate) => !candidate.self && candidate.name === name);
-      const team = useSessions.getState().sessions[personId]?.team;
-      const agent = agentLook(looks.agents, team?.agent);
+      const own = useSessions.getState().sessions[personId];
+      const team = own?.team;
+      const agent = agentLook(looks.agents, own?.agent ?? team?.agent);
       if (agent) return variedLook(agent, team?.copy);
       if (team) return strangerMonster(teamLookKey(team.teamId, name));
       return member ? member.look ?? DEFAULT_LOOK : lookOfStranger(personId);
@@ -206,7 +208,7 @@ export function RoomView({ room, day }: { room: RoomKind; day: FestivalDay }) {
   const [bubbles, setBubbles] = useState<readonly Bubble[]>([]);
   const [layout, setLayout] = useState<StageLayout>({ width: 0, scale: 1, offset: 0 });
   const runs = useSessions((s) => s.teams.runs);
-  const list = useMemo(() => Object.values(sessions), [sessions]);
+  const list = useMemo(() => Object.values(sessions).filter(notHidden), [sessions]);
   const inRoom = useMemo(() => roomSessions(list, seen, room).flat(), [list, seen, room]);
   // the plan reads who sits where now: it changes with the sessions and with a move by hand (`moves`), and the scene follows it below
   const bots = useMemo(() => seatedRuns(automata), [automata]);

@@ -13,6 +13,7 @@ describe('loadConfig', () => {
     assert.equal(config.hooksPort, 4849);
     assert.equal(config.modsPort, 4850);
     assert.equal(config.maxLive, 12);
+    assert.equal(config.seatWaitMs, 120 * 60_000);
     assert.equal(config.idleMs, 30 * 60_000);
     assert.deepEqual(config.passthrough, []);
   });
@@ -24,8 +25,9 @@ describe('loadConfig', () => {
   });
 
   it('ignores invalid numbers', () => {
-    const config = loadConfig({ PORT: 'abc', OFFICE_MAX_LIVE: '-3', OFFICE_IDLE_MINUTES: '1.5' }, '/h');
-    assert.deepEqual([config.port, config.maxLive, config.idleMs], [4848, 12, 30 * 60_000]);
+    const config = loadConfig({ PORT: 'abc', OFFICE_MAX_LIVE: '-3', OFFICE_IDLE_MINUTES: '1.5', OFFICE_SEAT_WAIT_MINUTES: '0' }, '/h');
+    assert.deepEqual([config.port, config.maxLive, config.idleMs, config.seatWaitMs], [4848, 12, 30 * 60_000, 120 * 60_000]);
+    assert.equal(loadConfig({ OFFICE_SEAT_WAIT_MINUTES: '30' }, '/h').seatWaitMs, 30 * 60_000);
   });
 
 });

@@ -1,0 +1,251 @@
+# Design system d'Open Space (redesign 2026, mode Focus)
+
+À lire en entier avant de toucher à un pixel de l'interface. Ce fichier dit **ce qu'on a construit, pourquoi, et les règles à ne pas casser**. Les valeurs exactes, sélecteur par sélecteur, sont dans [`design/reference.md`](design/reference.md). Les planches visuelles sont dans [`design/`](design/):
+
+- `design/planche-familles.png`: toutes les familles de composants, avec leurs valeurs.
+- `design/planche-pages.png`: chaque page de l'app telle qu'elle est aujourd'hui.
+- `design/pages/*.png`: les captures en grand.
+- `design/planche.html` et `design/pages.html`: les sources des deux planches (les rendre après un changement, voir « Vérifier »).
+
+Périmètre: le **mode Focus**, sur ordinateur à toutes les largeurs et sur téléphone (section 6, « Téléphone et fenêtre étroite »). Le mode Pixel art (la salle) a ses propres règles.
+
+---
+
+## 1. L'idée en une phrase
+
+Des **cartes sombres qui flottent sur un sol presque noir**, toutes séparées par le même gap de 8 px, avec un seul jeu de composants (boutons, segmentés, badges, menus, champs) identique sur toutes les pages, dans les fenêtres de dialogue et dans les mods. « produit de luxe », « tout se parle », « toute l'app appartient à la même famille ».
+
+## 2. Les règles de Julien (à ne jamais casser)
+
+Chaque règle vient d'un retour de Julien. Entre guillemets: ses mots.
+
+### Structure
+1. **Jamais une carte dans une carte.** Une carte ne contient que des lignes, des filets, des champs et des tuiles plates. Un groupe à l'intérieur d'un panneau = un titre + un filet, pas un nouveau cadre. « on dirait un container dans un container ».
+2. **Tout flotte, avec le même gap.** Rail, liste, sessions, panneau de droite, pages: des cartes séparées de `--float-gap` (8 px) sur `--float-floor`, rayon `--float-radius` (10 px). Une page n'est jamais « un gros bloc »: sa barre latérale, son en-tête, son contenu et son panneau de droite sont des cartes à part. « t'as pas vrmt poussé le bail en mode cards… t'as juste fait un gros bloc ».
+3. **Pas de vide.** Des colonnes de cartes étroites au milieu d'un grand espace font « ultra vide ». Préférer: contenu ou canvas à gauche + panneau permanent à droite (Pipelines), ou barre latérale + un seul bloc pleine largeur où les sections se suivent (Réglages).
+4. **Rien n'est collé.** Ni à la barre latérale, ni au bord d'une carte, ni entre deux éléments (pièces jointes, réglages). Padding mini 12 px dans une carte.
+
+### Éléments
+5. **Rien qui est là « pour 0 raison ».** Pas de croix qui ne ferme rien, pas d'icône sans usage (Remote Control retiré de l'en-tête, il reste dans le menu « ⋯ »), pas de libellé qui répète une couleur (les états sont un point seul).
+6. **Les actions d'un objet vont en haut à droite de son en-tête**: Dupliquer, Réinitialiser, puis la poubelle (icône seule, rouge, confirmation au 2ᵉ clic). Jamais un bloc d'actions en bas d'un formulaire.
+7. **Fermer = croix en haut à droite. Revenir = flèche ← à gauche** (« Retour au pipeline »), qui désélectionne. La croix et « ⋯ » ne descendent **jamais** à la ligne.
+8. **L'action principale à gauche**: Autoriser, puis Refuser, puis « Toujours dans cette session » en discret. Décision prise, ne pas la redéplacer.
+9. **L'accent est réservé** à l'action principale, à l'élément actif d'un contrôle (interrupteur, touche choisie, item clavier) et aux signaux. Un choix segmenté actif n'est **jamais** en accent.
+10. **On ne traduit pas les termes métier**: `low`, `medium`, `high`, `xhigh`, `max` (efforts de Claude Code), noms de modèles, `/config`, Tag. « les choses qui ne sont pas traduisibles faut pas les traduire ».
+11. **Pas de libellés en capitales.** Titres de section en casse normale, petits, atténués.
+12. **Chiffres en `tabular-nums`** partout où ils changent.
+13. **Un état vide = icône + titre + description** (composant `EmptyState`). Jamais une phrase seule.
+
+### Cohérence
+14. **Tout se parle.** Un badge, un bouton, un menu, un segmenté ont la même forme partout: pages, fenêtres de dialogue, mods (`public/mod-kit/kit.css`) et mods de Julien (`~/.open-space/mods/*/index.html`).
+15. **La page ouverte est en surbrillance dans le rail** (Sessions, Pipelines, Automates, Dashboards, Réglages).
+16. **Pixel perfect.** Un chiffre dans un badge, une initiale dans un rond, un point d'état sont centrés au pixel près (vérifier en capture ×2). Les lignes d'en-tête des colonnes voisines tombent à la même hauteur. Les poignées (redimensionner la liste) sont au milieu du gap, pas sur le bord.
+17. **Le mode Focus passe avant tout.**
+
+### Méthode
+- Toujours **rendre et regarder** une capture avant de montrer, et la comparer à une autre page de l'app.
+- Pour un changement de structure: une **planche** (maquette HTML) d'abord, on applique quand Julien dit go.
+- **Relire ce fichier avant de déplacer quoi que ce soit.** Une décision prise ne se rejoue pas.
+- **Mettre ce fichier à jour dans la même passe que chaque modif d'interface** (règle, décision, refus, piège), et la planche si une famille change.
+
+## 3. Où vit le style
+
+| Fichier (`src/design/`) | Ce qu'il porte |
+|---|---|
+| `tokens.css` | tokens de base (texte, espaces, rayons, tons), et un bloc par **style de fenêtre** (`:root[data-window-style=…]`) qui redéfinit l'accent et les surfaces |
+| `components.css` | les composants historiques (base, tous modes) et les `--panel-*` |
+| `redesign-focus.css` | **le cœur du mode flottant**: variables `--float-*`, cadre, fil, champ, panneau de droite, menus, boutons unifiés, modales, en-tête 2 lignes |
+| `redesign-launcher.css` | le lanceur et les actions du champ |
+| `redesign-pipelines.css` | Pipelines: liste, canvas, nœuds, panneau de droite en carte, éditeur d'agent, salon |
+| `redesign-automata.css` | Automates |
+| `redesign-dashboards.css` | Dashboards |
+| `redesign-settings.css` | Réglages (base) |
+| `redesign-phone.css` | le téléphone (`.cp-app[data-device='phone'][data-view]`): mêmes tokens `--float-*`, cibles de 44 px, mise en page en une colonne. Chargé en dernier |
+| `public/mod-kit/kit.css` | le kit des mods, aligné sur les mêmes familles |
+
+Règles d'écriture:
+- `src/command/*.tsx` ne porte que des `className` et des `data-*`. **Aucun style en ligne, aucun commentaire.**
+- Les ajouts du mode flottant se font **en fin de fichier**. Une règle de **famille** (bouton, menu, champ, segmenté, fil, question, panneau de droite, pages) vaut bureau et téléphone: préfixe `.cp-app[data-mode='focus'][data-view]` (même poids que l'ancien `:not([data-device='phone'])`). Une règle de **mise en page du bureau** (rail, colonnes, largeurs) garde `.cp-app[data-mode='focus']:not([data-device='phone'])`. Le téléphone ne recopie jamais une famille: il ne change que la taille des cibles et la mise en page, dans `redesign-phone.css`.
+- Utiliser les variables (`--float-*`, `--color-accent`, `--tone-*`), jamais la couleur du thème de Julien en dur: l'accent change avec le style de fenêtre (défaut `classic` = `#9aa8ff`; le style « terminal » de Julien = corail `#e58f78`).
+
+### Pièges déjà rencontrés
+- **Les fenêtres de dialogue sont hors de `.cp-app`** (portées dans `body`). Les cibler avec `:root[data-mode='focus'] dialog.cp-modal` dans `@media (min-width: 701px)`, et y **redéclarer les `--float-*`** (`html` porte `data-mode`).
+- `font: … inherit` est invalide et toute la déclaration saute: écrire `font-size`, `font-weight`… à part.
+- Une variable non définie dans `font-weight: var(--x)` annule la règle (c'était le cas de `--weight-semibold`, ajoutée le 18/12).
+- La règle unifiée des boutons touche tout `.cp-button`: les exceptions sont listées dans son `:not(...)` (`.cp-list__new`, `.cp-tune__chip`, `.cp-header .cp-button`, `.cp-pipes__new`, `.cp-dashboards__create`, `.cp-pipes__create`). Un nouveau bouton spécial s'ajoute là.
+- Les règles de champ excluent `input[type='color']` (sinon l'éditeur de couleurs casse).
+- Un input dans un conteneur déjà encadré (palette ⌘K, « Décris le pipeline », recherche d'agent) doit être remis à zéro (pas de bord, pas de fond, pas d'anneau de focus), sinon double cadre: c'est le conteneur qui porte le liseré et l'anneau `:focus-within`.
+- `overflow: hidden` sur `.cp-main__content` ou `.cp-list` coupe ce qui déborde dans le gap (la poignée): ils sont en `overflow: visible`.
+- La spécificité: les règles de `components.css` sont souvent plus fortes; on monte avec `:is()` ou en doublant une classe, pas avec `!important`.
+- Un sélecteur `> button` touche **tous** les boutons du parent: `.cp-list__title > button` étirait aussi le « ⋯ » d'une section, qui couvrait le titre au survol. Cibler le bouton voulu (`:not(.cp-list__add)`).
+- Une liste en `display: grid` sans `grid-template-columns: minmax(0, 1fr)` grandit à la largeur de son texte: les ellipses ne marchent plus et la liste défile de côté (file d'attente du champ, panneau Contexte). Un menu en grille a la même règle.
+- Centrer une pastille ronde à côté d'un texte: aligner son centre sur celui du texte et du chevron, pas plus haut (la pastille de compte dans la puce du modèle était remontée d'1 px, retiré). Vérifier en capture ×6.
+- En flex, `justify-content: center` sur une colonne qui déborde crée un vide en haut: centrer avec `align-items` + largeur des enfants.
+
+## 4. Tokens
+
+### Surfaces flottantes (déclarées sur `.cp-app[data-mode='focus']:not([data-device='phone'])`)
+
+| Variable | Valeur | Sert à |
+|---|---|---|
+| `--float-floor` | `#08080a` | le sol, derrière tout |
+| `--float-nav` | `#0f1013` | rail, liste des sessions, barres latérales des pages |
+| `--float-work` | `#17181b` | cartes de travail (session, lanceur, contenu des pages, groupes de réglages, fenêtres de dialogue) |
+| `--float-head` | `#1b1c20` | en-têtes de carte |
+| `--float-head-active` | `#1e1f23` | en-tête de la carte active quand plusieurs sessions sont ouvertes |
+| `--float-field` | `#1f2024` | champ de saisie, menus, popovers, notifications |
+| `--float-canvas` | `#141518` | panneau de droite, code, shell, diff, canvas des pipelines |
+| `--float-node` | `#1b1c1f` | tuiles plates dans une carte (fichier, artefact, nœud, icône de choix) |
+| `--float-edge` | `rgb(255 255 255 / .08)` | bord des cartes de travail |
+| `--float-nav-edge` | `rgb(255 255 255 / .05)` | bord du rail et des barres latérales |
+| `--float-line` | `rgb(255 255 255 / .11)` | bord des menus et des champs |
+| `--float-gap` | `.5rem` (8 px) | le seul gap entre cartes, et autour |
+| `--float-radius` | `.625rem` (10 px) | rayon de toute carte |
+
+Les sept surfaces se règlent par style de fenêtre: chaque `--float-x` vaut `var(--theme-x, <valeur ci-dessus>)`, et un style peut poser `--theme-*` (Réglages > Apparence > « Toutes les couleurs »). Sans réglage, les valeurs du tableau restent.
+
+Les cartes de travail ont en plus `box-shadow: inset 0 1px 0 rgb(255 255 255 / .04)` (lumière du haut).
+
+### Blancs transparents (états)
+| Alpha | Usage |
+|---|---|
+| `.04` | survol léger (rangée, onglet) |
+| `.06` | fond d'un bouton secondaire, survol d'un item de menu, filets internes |
+| `.075` | **sélectionné** (choix segmenté, onglet, rangée courante) |
+| `.07` à `.08` | bord interne d'une tuile, bord de carte |
+| `.11` | bord de menu et de champ |
+| noir `.25` | fond d'un segmenté (`.2` dans l'en-tête, `.18` pour un champ imbriqué) |
+
+### Échelles
+- **Hauteurs**: 24 px (petit), 28 px (défaut des boutons, items de menu, champs de réglage), 32 px (actions de permission, icône du rail, champs de modale). Badges et pastilles 18 px.
+- **Rayons**: 4 px (badges, pastilles, kbd), 5 à 6 px (items de menu, onglets segmentés), 7 px (boutons, champs, conteneur segmenté), 8 px (tuiles, fichiers), 10 px (cartes), 12 px (fenêtres de dialogue).
+- **Texte**: 11 / 12 / 13 / 14 / 16 / 20 px (`--text-2xs` à `--text-xl`), plus 12,5 px (`.78125rem`) pour les items de menu et champs, et 15 px (`.9375rem`) pour les titres de page. Police `Plus Jakarta Sans Variable`, code en `ui-monospace / SF Mono`.
+- **Graisses**: 400 texte, 500 libellés de contrôle, 550 (`--weight-medium`) badges, 600 noms et titres, 650 titres de page et de modale.
+- **Espaces**: 4 / 8 / 12 / 16 / 24 / 40 px.
+
+### Tons (états)
+`--tone-permission` ambre (attend toi), `--tone-reply` vert (fini, à voir), `--tone-work` bleu (au travail), `--tone-error` rouge, `--tone-idle` gris, `--tone-peer` rose (message d'une autre session). Toujours en **texte coloré sur fond du même ton à 12-16 %**, jamais en aplat plein.
+
+## 5. Les familles
+
+Chaque famille a **une seule forme**, partout. Détails et sélecteurs dans `design/reference.md`.
+
+| Famille | La forme |
+|---|---|
+| **Bouton** | 28 px, padding 0 10 px, rayon 7, texte 12 px / 550. Secondaire: fond `.06` + liseré intérieur 1 px `.08`. Primaire: accent + texte foncé + reflet `inset 0 1px 0 rgb(255 255 255/.25)`. Discret: sans fond. Danger: rouge sur rouge 12 %. Petit 24 px rayon 6. Icône seule: carré 28 (32 dans le rail). Désactivé: opacité .4 |
+| **Segmenté** | conteneur noir `.25`, padding 2, rayon 7; choix 24 px, rayon 5, 12 px / 500; actif = blanc `.075` + texte normal. Même forme pour les onglets de l'en-tête de session, du panneau de droite, des pipelines, des filtres d'automates, de la question |
+| **Anneau d'usage** | `QuotaMeter` : un anneau de 28 px par fenêtre (cinq heures de Claude, sa plus pleine plus longue à partir de 80 %), son pourcentage au centre ; l'étiquette (« 5 h · 37 % ») remplace le chiffre en fenêtre large. Un agent en service ajoute l'anneau de sa fenêtre la plus courte, étiquette « Codex 5 h · 37 % » ; il se cache avant d'étrangler l'en-tête (fenêtre étroite, rail, téléphone) et son détail reste au survol, un bloc par agent sous celui de Claude, mêmes lignes (nom, pourcentage, jauge, remise à zéro) |
+| **Interrupteur** | 26 × 16, piste `.12`, pastille 12 px `#c9cace`; allumé = accent, pastille blanche |
+| **kbd** | 18 px, rayon 4, fond `.04` + liseré `.1` et ombre basse `.07`, 11 px / 500 |
+| **Badge / pastille** | 18 px, padding 0 6, rayon 4, 11 px / 550, texte du ton sur ton 12-16 % (modèle, tag, « en erreur », PR, CI) |
+| **État d'une session** | **un point seul** de 6 px dans une case de 14 px, libellé caché (lu par les lecteurs d'écran, montré au survol). Au travail: halo 3 px du ton |
+| **Menu / popover** | fond `--float-field`, bord `.11`, rayon 10, ombre `0 16px 40px rgb(0 0 0/.55)`, padding 4; items 28 px, rayon 6, 12,5 px; survol `.06`; filet `.07`; danger en rouge |
+| **Champ** | 28 px (réglages) ou 32 px (modale, inspecteur), rayon 7, fond `--float-field`, liseré intérieur `.11`; focus = liseré accent 60 % + halo 3 px accent 14 % |
+| **Pas de trait coloré** | **Jamais de barre de couleur sur le bord gauche** d'une carte, d'une ligne ou d'un bandeau (« signe d'IA de fou »). La nature ou l'état se lit par l'icône colorée et le texte; la sélection par le fond `.075`. Seule exception: les lignes ajoutées et supprimées d'un diff, comme dans git |
+| **Carte du fil** | tuile plate `--float-node`, liseré intérieur `.07`, rayon 8 (fichier, artefact) ou 10 (branche, autre session), sans trait de couleur: l'état d'une carte de branche est son icône colorée. Icône de fichier dans une case de 36 px rayon 6 |
+| **Code, shell, diff** | fond `--float-canvas`, rayon 8, liseré `.07`, 11,5 px, interligne 1,7 |
+| **Notification** | 40 px, padding 0 14, fond `--float-field`, bord `.11`, rayon 10, point d'état 6 px, ombre de menu. Pas de fond teinté |
+| **Enregistrement auto** | jamais de texte: une icône de 14 px, cercle qui tourne pendant l'enregistrement, coche verte quand c'est fait (s'efface après 2 s), seul un échec s'écrit en rouge avec l'icône d'alerte. Le libellé reste pour les lecteurs d'écran et l'infobulle (`SaveNote`) |
+| **Dictée** | bouton micro `.cp-icon-button` 28 px juste après le + du champ, en `--color-text-muted`, survol `.06`. Clic = dicter, clic à nouveau = transcrire, maintenir = parler tant qu'on appuie, Échap = annuler. Pendant l'enregistrement: icône en `--tone-error` sur son ton à 14 %, 4 barres de niveau (`data-level` 0 à 4, `currentColor`, éteintes à 25 %) et minuteur 12 px `tabular-nums` en `--color-text-secondary`. Pendant la transcription: l'icône tourne. Le texte s'ajoute à la fin du champ, jamais envoyé seul. Un échec s'écrit court en rouge avec l'icône d'alerte, la marche à suivre dans l'infobulle; la dictée rétrécit avant la puce du modèle. Pas de pilule rouge pleine, pas d'accent (réservé à Envoyer) |
+| **État vide** | icône dans une case 40 px rayon 8 (`--float-node`, liseré `.11`), titre 13 px / 600, description 12 px atténuée, centré |
+| **Fenêtre de dialogue** | fond `--float-work`, bord `.11`, rayon 12. En-tête de titre sur `--float-head` avec filet; corps padding 0 20 20; pied d'actions avec filet. Choix en **tuiles**: icône 36 px dans une case `--float-node`, titre + description, chevron à droite; survol `.05`. Les logos de fournisseurs gardent leurs couleurs (Claude `#d97757`) |
+
+## 6. Écrans
+
+### Le cadre
+Rail de 56 px à gauche (deux blocs `--float-nav`: navigation en haut, outils en bas, icône de la page ouverte en surbrillance), puis la liste des sessions (`--float-nav`, 268 px par défaut, poignée de redimensionnement au milieu du gap), puis les cartes de session côte à côte. Tout est séparé de 8 px.
+
+### Lanceur étroit (moins de 34 rem, à côté d'autres sessions)
+Titre 15 px / 650, une seule ligne d'outils dans le champ: +, dossier (sans chevron), Qui en icône seule, modèle, Envoyer. Pas de ligne « dossier + raccourci ⇧N » sous le champ (sauf l'option branche quand elle existe). Reprendre: recherche pleine largeur de 28 px, chaque conversation sur deux lignes comme la liste des sessions (tête, nom, heure, puis l'aperçu). Avec 4 fenêtres il est aussi court (moins de 450 px): marges 16 px, champ de 2 lignes, croix alignée sur le titre. Le lanceur est un conteneur `launchercard`: ses règles étroites passent par `@container launchercard`, celles des outils du champ par `@container launcher` (le champ).
+
+### Carte de session
+- **En-tête sur 2 lignes au plus**, 6 px entre les deux (pas plus), séparé du fil par un filet `.06`. Ligne 1: point d'état, prénom, tags (« + Tag » toujours, même sans tag, les tags rétrécissent avant que « ⋯ » et la croix ne descendent), puis à droite « ⋯ » et la croix, qui ne descendent jamais. Ligne 2: à gauche les onglets (Conversation, Changements, Fichiers, Navigateur, Pages), à droite les pastilles d'état, collées à droite, 4 px entre elles. **Une seule forme de pastille**: 24 px, rayon 6, fond `.06` + liseré `.07`, 12 px / 500, icône 14 px; branche et diff en mono 11,5 px. Ordre fixe: PR, diff (`+120 −30`, caché quand il vaut 0), branche, plan, clés, tâches en fond (icône + nombre, sans libellé). Une pastille n'apparaît que si elle a quelque chose à dire. Quand les onglets sont dans le panneau de droite, les pastilles montent sur la ligne 1, avant « ⋯ ». À plusieurs sessions (ou fenêtre étroite), on garde la première pastille et le reste part dans « +N » (24 px aussi), un menu d'une ligne par pastille avec son libellé (Changements, Clés, Tâches en fond) et son nombre à droite. Le téléphone en garde 3.
+- **Le fil**: messages de l'utilisateur dans une bulle `--float-field` à droite (coin bas droit de 4 px), réponses en texte libre, actions en lignes icône + cible (pas de bulles), sous-agents en lignes avec leur tête.
+- **Le champ** (`--float-field`, rayon 10, marge 16): texte, puis une rangée d'outils (+, à gauche; compte, modèle et effort, rond d'usage, Envoyer à droite, espacés de 8 px).
+- **Dans le champ, tout est à plat**: les messages en attente (titre 12 px, bouton « Envoyer maintenant » en petit primaire, une ligne par message, crayon et croix au survol) puis le bandeau de contexte sont des bandes pleine largeur séparées par un filet, sans cadre ni coins à eux. Jamais un cadre pointillé ou arrondi dans le champ: ses coins laissent des trous contre ceux du champ.
+- **« À finir »** (ce que la session laisse à faire, en tête du champ): même bande plate que les messages en attente. En-tête de 24 px: chevron, « À finir » 12 px / 500 secondaire, nombre en pastille de 18 px (fond `.06`), « Plus tard » en petit bouton secondaire de 24 px à droite. Lignes de 28 px, 13 px secondaire, une icône de 14 px atténuée alignée sous le chevron: cercle pour une tâche de l'agent, branche pour la ligne git; croix au survol.
+- Permission: la ligne sous le nom de l'outil est la description que l'agent donne à l'appel (champ `description` de Bash), sinon sa phrase juste avant s'il n'a fait qu'une action depuis. Jamais un vieux message sans rapport.
+- Permission d'une édition: en-tête tête 18 px + nom de l'outil, 6 px entre les deux, centrés. Le diff est un seul bloc `--float-canvas`: chemin en mono (padding 8/12), « N lignes ajoutées » en petit, puis les lignes sous un filet, 12 rem de haut au plus.
+- Panneau Contexte (rond d'usage): padding 14/16, une ligne par catégorie (pastille 8 px, libellé qui prend la place et se coupe en « … », jetons, %), lignes de 28 px séparées par un filet `.05`.
+- **Une session sur un autre agent** (Codex, Gemini, Kimi, OpenCode, l’agent perso): une pastille de la famille des tags avec son nom, dans le ton de son CLI (`.cp-provider`), juste après le point d'état dans l'en-tête et après le prénom dans la liste ; 9rem au plus, et dans l'en-tête c'est elle qui cède la place la première (son nom coupé par des points de suspension, `flex-shrink` 1000, 2,25rem au moins) avant que « + Tag » et les pastilles voisines ne rétrécissent. Le menu de réglage a un champ Agent, même segmenté que les permissions (`.cp-tune__modes.cp-tune__agents`, une colonne par choix); sur un agent, modèle, effort, mode rapide et ultracode disparaissent. L’agent perso porte partout le nom que son propriétaire lui a donné (pastille, infobulles, menu de réglage, bandeaux, question de limite), jamais « Custom ». Dans le menu « / » d’une session sur un agent, les commandes de l’agent viennent d’abord, puis seules celles d’Open Space qui y marchent (une commande de l’agent du même nom qu’une d’Open Space est cachée par elle). Le bandeau de pause propose « Continuer avec X », et une session que la limite de Claude a envoyée sur un agent a son bandeau « Revenir sur Claude »: même bande plate que les autres, qui passe sur deux lignes quand le champ est étroit.
+- **Question et permission s'accrochent au-dessus du champ** et forment un seul bloc avec lui (coins hauts arrondis, léger voile ambre). Question: tête de la session « X te pose une question », options numérotées, touches 1 à 9 qui choisissent, la dernière ouvre « Autre réponse ». Permission: Autoriser (primaire) à gauche, Refuser, « Toujours dans cette session » en discret.
+- **Panneau de droite** (`--float-canvas`, filet à gauche): onglets segmentés Changements, Fichiers, Navigateur, Pages, Agents, croix à droite. Changements: une ligne par fichier (pastille M/A/D de 16 px, chemin en mono, +/− à droite). PR en tête quand il y en a une.
+
+### Liste des sessions
+- Poignée de redimensionnement (liste et entre sessions): invisible au repos, trait blanc `.16` au survol, accent seulement pendant qu'on tire. Le rail est au-dessus (z-index 20): ses menus passent devant la poignée.
+- Largeur 268 px; repliée (mode étroit), 56 px comme le rail: chaque tête dans une case de 44 px centrée, 4 px entre les cases, survol `.04`, active `.075`, filet entre les sections.
+Sections repliables: chevron, nom, nombre; au survol, un « ⋯ » de 24 px à droite (Renommer, Supprimer la section), le titre reste visible.
+- **Ligne d'une session**: tête, puis deux lignes. Ligne 1 centrée verticalement, sans jamais déborder: les tags passent avant le prénom (« les prénoms c juste pour le fun »): le prénom se coupe en « … » en premier (2,5 rem au moins), les tags ensuite, la PR n'est qu'une marque (icône d'état + coche, numéro et « +N » dans l'infobulle et l'en-tête), l'heure reste toujours visible, au format court: « < 1m », « 42m », « 8h26 », « 3j » (jamais « à l'instant » ni « 42 min », trop longs). Ligne 2: **le début** du dernier message (le serveur garde ses 400 premiers caractères dans `lastMessage`, et ses 240 derniers dans `lastWords` pour ce qu'un agent de pipeline passe au suivant). `fromSentence` ne sert plus qu'aux anciennes sessions enregistrées avec la fin.
+- Le nombre de sessions qui attendent sur une section repliée est une pastille de 18 px (rayon 4, 11 px / 600), chiffre centré.
+
+### Pipelines
+Lignes de la liste: 2 px entre chaque (jamais collées, sinon le survol et la sélection se touchent), survol `.04`, sélection `.075`, têtes des agents sans fond derrière.
+Liste à gauche (`--float-nav`, segmenté Pipelines | Agents, « + Nouveau pipeline »). Au centre l'en-tête (`--float-head`) collé au canvas (`--float-canvas`, points tous les 20 px, nœuds `--float-node` de 13 rem). **À droite, toujours, une carte séparée de 268 px** (comme la liste) (« dans une card avec un gap »): segmenté Réglages | Lancements quand rien n'est choisi; les réglages de l'agent quand on clique un nœud, avec une flèche ← « Retour au pipeline » qui désélectionne, et Dupliquer / Retirer en haut, en icônes seules (24 px). Un éditeur d'agent est fait de cartes séparées; en-tête avec Dupliquer, Réinitialiser, poubelle rouge, sans croix.
+
+- **Champ Agent** (`AgentFields.tsx`): dans l'éditeur d'un déclencheur, une ligne de la famille des réglages (`Row`, un `select`: Claude puis les agents trouvés) en tête de « Comment il travaille »; dans l'éditeur d'un agent de pipeline (onglet Lancement), un champ `.cp-flow__field` avec le même `select`. Sur un autre agent que Claude disparaissent rôle, effort, navigateur « Mon Chrome », compte, départ allégé, Remote Control, mode rapide et ultracode, et le modèle devient celui de l'agent (liste de `workerDetails`, sinon un champ libre). Le nœud du pipeline affiche alors une pastille `.cp-pipes__badge` « Agent · modèle » à la place du modèle de Claude.
+
+### Automates
+Refait le 19/12 d'après la planche `automates-v3` (« plus pro »). Trois cartes à gauche, le détail à droite:
+- **En-tête** de 48 px (`--float-head`): titre 15 / 650, intro atténuée, Tous les runs, Nouvel automate, « ⋯ ». Tout en pause: une pastille ambre « Tout est en pause » (texte complet en infobulle) remplace l'intro, et « Tout reprendre » rejoint les boutons. Plus de bandeau en carte à part.
+- **Vue d'ensemble**: une seule carte avec les 4 chiffres séparés par des filets (pas de tuiles encadrées; 2 × 2 sous 70 rem), « Runs sur 7 jours » avec une mini barre par jour (aujourd'hui en clair, `weekBars`), puis la frise sous un filet: 24 h avant, 24 h après, la moitié passée à peine plus claire, trait « maintenant » neutre (jamais l'accent) et son heure sous la frise, nom du jour à minuit au lieu de « minuit ». Une tendance dit à quoi elle se compare (« +19 pts vs sem. d'avant »).
+- **Liste**: les filtres sont l'en-tête de sa carte (44 px, segmenté, « À vérifier » avec son nombre en pastille ambre), le tri en bouton discret à droite. Lignes de 46 px rayon 8, 2 px entre elles, survol `.04`, sélection `.075`, jamais de barre de couleur. « Prochain »: l'heure en clair puis le délai atténué; en pause ou sur appel, une pastille grise. Un automate éteint a son nom atténué, pas toute la ligne.
+- **Détail**: en-tête `--float-head` avec tuile 36 px, nom, horaire, interrupteur, puis Lancer maintenant (primaire), Modifier, « ⋯ » à droite. Deux tuiles plates (Prochain départ, 5 derniers avec « 4 sur 5 »), puis Ce qu'il fait, Réglages et Derniers runs en lignes de 30 px; la source d'un run (horaire, à la main) en atténué; l'effort reste `low` à `max`.
+
+### Dashboards
+Barre latérale de 268 px (`16.75rem`), comme la liste des sessions et celle des pipelines. Même structure que Pipelines: liste à gauche, en-tête de page en carte, tuiles de mods en cartes (`--float-work`, en-tête `--float-head` de 44 px). La barre latérale se masque par le bouton à gauche de l'en-tête (icône de panneau, 28 px, comme la liste des sessions), retenu dans le navigateur: les mods prennent toute la largeur et les dashboards passent en segmenté dans l'en-tête, à la place du titre (point accent sur celui qui a du nouveau).
+
+### Réglages
+Barre latérale de rubriques à gauche (pas collée au rail, même gap, sans trait en bas), puis **un seul bloc pleine largeur** séparé d'elle: en-tête de rubrique collant de 48 px (`--float-head`, filet) avec **le titre seul** (15 px / 650, centré) et ses actions à droite, comme les en-têtes des autres pages; la description de la rubrique est le premier paragraphe du contenu (12,5 px atténué, 46 rem au plus, padding 16/24), jamais à côté du titre (elle passait à la ligne et décentrait le titre, refusé le 19/12). Puis les sections l'une sous l'autre (titre petit et atténué, lignes séparées par un filet, sections séparées par un filet). Pas de colonnes, pas de cartes par groupe (refusé le 18/12). Les tuiles d'Usage sont des tuiles plates `--float-node`. L'icône Réglages du rail est en surbrillance.
+- **Un thème = 6 couleurs de base** (fond, panneaux, bordures, texte, texte discret, accent) d'où le reste est calculé, **plus 16 couleurs avancées** derrière « Toutes les couleurs »: les 7 surfaces flottantes (sol, navigation, cartes, en-têtes, champs et menus, panneau et code, tuiles), texte secondaire, texte sur l'accent, focus, et les 6 tons d'état. Elles sont gardées dans `more` du style (`shared/custom-style.ts`), appliquées en variables par `src/design/custom-style.ts`. Une couleur avancée non réglée montre la valeur du style.
+- Dans Apparence, les couleurs suivent la grille des styles sans filet, sous le titre « Couleurs de X » (13 px / 600, Dupliquer à droite): c'est la même rubrique. **Les 6 couleurs de base** sont des tuiles plates de 36 px (`--float-node`, liseré `.07`, rayon 7) sur 3 colonnes: pastille 24 px, nom, code en mono à droite. **« Toutes les couleurs »** ouvre 3 colonnes alignées sur les mêmes (Surfaces, Texte et accent, États), en lignes compactes de 28 px: pastille 16 px, nom, code à droite, survol `.04`. Jamais de grille lâche de pastilles avec le code en dessous (refusé: « aucune hiérarchie, trop de gap »).
+- Tous les champs des Réglages (texte, liste, zone de texte) ont la même forme: 28 px, fond `--float-field`, liseré `.11`, rayon 7, 12,5 px. Le texte d'une ligne s'arrête à 46 rem pour rester lisible en pleine largeur.
+- Usage: les blocs (coût par jour, totaux, par modèle, par projet) sont des sections séparées par un filet, pas des cartes; seules les 3 tuiles du haut sont des tuiles plates.
+
+### Téléphone et fenêtre étroite
+Le téléphone est **le même design que le bureau**, en une colonne: pas de « mode mobile » à part (« le design actuel desktop… juste un responsive parfait »). Décidé le 19/12.
+- **Sol et cartes**: `--float-floor` derrière tout, chaque partie est une carte flottante à 8 px des bords et des autres (`--phone-top` = zone sûre du haut + 8 px), rayon 10, mêmes surfaces que le bureau: liste et barre d'onglets en `--float-nav`, conversation, lanceur et pages en `--float-work`, en-têtes en `--float-head`, champs en `--float-field`.
+- **Barre d'onglets**: une carte `--float-nav` flottante en bas (Sessions, Pipelines, Automates, Dashboards), onglet ouvert en fond `.075` comme le rail, nombres en pastille de 18 px (rayon 4), jamais d'accent pour l'onglet ouvert. Cachée quand une conversation est ouverte.
+- **Liste**: en-tête « Sessions » 20 / 650, outils en icônes discrètes de 44 px, « + » en petit primaire de 36 px. Lignes du bureau en plus grand (nom 15 px, message 13 px), réponses rapides en boutons secondaires de 36 px. Le champ « Décris la tâche » est une carte sous la liste (il était caché sous la barre d'onglets).
+- **Conversation**: même en-tête que le bureau: retour ←, tête, nom, point d'état seul (libellé caché), « ⋯ » à droite; puces et tags sur la ligne 2; onglets en segmenté à icônes seules sur toute la largeur (40 px). Le champ, la question et la permission sont ceux du bureau (un seul bloc); sur téléphone, Autoriser et Refuser se partagent la ligne, « Toujours dans cette session » en discret dessous, et la liste « À finir » se cache tant qu'une question ou une permission attend.
+- **Lanceur, Réglages, mods, fenêtres de dialogue, feuille de réglage**: une carte flottante plein écran, titre à gauche sur `--float-head`, **croix à droite** (jamais à gauche). Les menus ont des items de 44 px en 15 px.
+- **Pages**: les outils (recherche, compte, mods, réglages) sur le sol en haut, puis les cartes du bureau en une colonne (en-tête de page en carte `--float-head`, tuiles, tables).
+- **Cibles**: 44 px minimum (`--phone-target`), texte 15 px (`--phone-text`) et 13 px (`--phone-small`), champs de saisie en 16 px (sinon iOS zoome).
+- **Fenêtre étroite du bureau** (sous 60 rem): rail vertical gardé, une colonne: liste puis le champ, ou la conversation pleine largeur. Les anciennes règles d'avant le rail (en-tête en grille, lanceur aplati en `display: contents`) sont neutralisées en fin de `redesign-focus.css`.
+- Pièges: la page des Dashboards est en `position: absolute` (inset 0): sa marge se donne par `left`/`right`. La règle qui retire les barres colorées (cartes de branche, messages d'une autre session) doit viser `[data-view]`, sinon elles reviennent sur téléphone.
+
+## 7. Ce qui a été essayé et refusé
+- Une colonne de cartes pour les réglages d'un pipeline: « ultra vide ». Remplacé par le panneau permanent à droite.
+- Le panneau de droite collé au canvas: refusé, il doit être une carte à part avec le gap.
+- Les états de session avec libellé (« terminé, à voir », « au travail », « prête »): un point suffit.
+- « Shell en fond » écrit en toutes lettres: icône + nombre.
+- L'icône Remote Control dans l'en-tête: inutile, retirée.
+- La croix et Dupliquer en bas de l'éditeur d'agent: remplacés par les actions en haut à droite.
+- Autoriser à droite: remis à gauche (décision antérieure).
+- Les efforts traduits (« très »…): on garde `low` à `max`.
+- Pages en un seul gros bloc arrondi: chaque partie est une carte.
+- Réglages en groupes-cartes sur deux colonnes: « pas hyper sûr », remplacé par un seul bloc pleine largeur.
+- Un dégradé en bas des tuiles de mods (pour suggérer qu'il y a plus): retiré, « enlève le ».
+- Les barres colorées à gauche des cartes (branche, autre session, bandeau de pause, ligne d'automate, item de `/` et `@`, encadrés des mods): « signe d'IA », retirées le 18/12.
+- Le « + » en pointillé sous le dernier nœud d'un pipeline: inutile, retiré (on ajoute avec le + d'un nœud).
+- « Enregistrement… » écrit en toutes lettres dans un en-tête: faisait passer le titre à la ligne, remplacé par une icône.
+- Un champ dans un cadre (recherche « Ajouter un agent »): un champ = un seul cadre, l'icône dedans.
+- Un téléphone « app native » à part (fond plein bord à bord, en-têtes à gros titre, boutons ronds, styles propres): refusé le 19/12, le téléphone reprend les cartes et les familles du bureau.
+- Trois hauteurs dans l'en-tête de session (onglets, `+0 −0`, clé en tag) et 18 px entre ses lignes: « pas pro », remplacés par une seule forme de pastille le 19/12.
+
+## 8. Dettes connues (à nettoyer sans changer le rendu)
+- Rayons et graisses écrits en littéraux (5, 7, 10 px; 500 à 650) au lieu de tokens: créer `--radius-control: 7px`, `--radius-item: 6px` et remplacer.
+- Hauteurs de champs qui varient selon le contexte (24, 26, 28, 32, 44 px): à ramener à 28 et 32.
+- Sélection: `.075` presque partout, mais `--panel-selected` dans le rail et la liste, `.06` sur les rangées des pipelines.
+- Règles écrasées restées dans `redesign-focus.css` (rail à 3.25rem, `order: 10` de l'en-tête, titre des réglages à 1.125rem, soulignement accent des onglets du panneau, rayon `.375rem` des rangées de pipelines): à supprimer.
+- Tuiles internes tantôt `--float-node`, tantôt `--float-work` (boîtes de l'éditeur d'agent).
+
+## 9. Vérifier
+- Serveur de test sur **4949** (`OFFICE_DIR` temporaire), UI Vite sur **5174** en hot reload. **Jamais le 4848** (le vrai Open Space de Julien). Sur le serveur de test: ne lancer aucune session ni pipeline, ne cliquer ni Lancer, ni Envoyer, ni Répondre, ni Go, ne changer aucun réglage.
+- Captures: un script Playwright avec `chrome-headless-shell` (jamais Chrome headless), viewport 1440 × 900, `deviceScaleFactor: 2`, qui ouvre `/pair?secret=…` puis passe en Focus, et injecte de faux états par `useSessions.setState` (question, permission, fil complet). Les scripts de la session du 18/12 sont dans `~/Futur/open-space-pro-maquettes/outils-captures/` (`fake.js`).
+- Planches: `docs/design/planche.html` (familles) et `docs/design/pages.html` (pages, à partir de `design/pages/*.png`) sont des pages autonomes (police et icônes à côté). Après un changement de famille, mettre à jour `planche.html`, refaire les captures des pages touchées, puis rendre les deux en PNG (`chrome-headless-shell`, largeur 1600, `deviceScaleFactor: 2`, page entière) vers `planche-familles.png` et `planche-pages.png`, et les regarder.
+- Avant de rendre: `npm run check`, `npx biome lint server src shared desktop scripts`, `npm test`.
+
+## 10. Reste à faire
+- Le navigateur et la page Pages, avec un vrai site.
+- La puce des shells en fond, jamais vue à l'écran.
+- Les dettes de la section 8.

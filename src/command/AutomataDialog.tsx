@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { automatonPersonId, roleLabel, type AutomatonRun } from '../../shared/automata.ts';
-import { ACCOUNTS_BROWSERS, EFFORTS, PERMISSION_MODES, type PermissionMode } from '../../shared/protocol.ts';
+import { ACCOUNTS_BROWSERS, EFFORTS, PERMISSION_MODES, providerCan, type PermissionMode } from '../../shared/protocol.ts';
 import { ALL_PLUGINS, ALLOW_PRESETS, DEFAULT_TRIGGER, hookUrl, inputOf, lastRuns, MAX_RUN_COST, MAX_RUN_MINUTES, parseTriggerInput, type AllowPreset, type Trigger, type TriggerInput, type TriggerRestrict } from '../../shared/triggers.ts';
 import { locale, t } from '../i18n/index.ts';
 import { capitalized, formatAgo, formatClock, formatDuration, homeRelative } from '../lib/format.ts';
@@ -12,18 +12,20 @@ import { modeLabel, models } from '../state/labels.ts';
 import { isWorking } from '../state/queue.ts';
 import { canNow, useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
-import { folderChoices, nextStart, runStatus, runsOf, scheduleOf, type RunStatus } from '../state/triggers.ts';
+import { dayGroups, folderChoices, monthlyOf, nextStart, runStatus, runsOf, scheduleOf, type RunStatus } from '../state/triggers.ts';
+import { AgentModel, AgentSelect, useOffersAgents } from './AgentFields.tsx';
 import { Copyable } from './Copyable.tsx';
 import { Feed } from './Feed.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
 import {
-  AutomatonIcon, BrandIcon, ChevronDownIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PauseIcon, PhoneIcon, PlanIcon, PlayIcon, SkillOffIcon,
-  ItsMeIcon, PluginOffIcon, PlusIcon, PowerIcon, RefreshIcon, RemoveIcon, RulesIcon, ServerOffIcon, SparklesIcon, StopIcon, TagIcon, PipelineIcon, TimerIcon, TuneIcon, WebhookIcon, WorkflowIcon,
+  AgentIcon, AutomatonIcon, BrandIcon, ChevronDownIcon, ChevronRightIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PauseIcon, PhoneIcon, PlanIcon, PlayIcon, SkillOffIcon,
+  ItsMeIcon, MOD_ICONS, PluginOffIcon, PlusIcon, PowerIcon, RefreshIcon, RemoveIcon, RulesIcon, ServerOffIcon, SparklesIcon, StopIcon, TagIcon, PipelineIcon, TimerIcon, TuneIcon, WebhookIcon, WorkflowIcon,
 } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { PageHead } from './PageHead.tsx';
 import { TriggerKeys } from './SecretPrompt.tsx';
-import { Row } from './PrefsRow.tsx';
+import { EmptyState, Row } from './PrefsRow.tsx';
+import { SpawnedRow } from './SpawnedRow.tsx';
 import { SaveNote } from './SaveNote.tsx';
 import { ScheduleField } from './ScheduleField.tsx';
 import { Switch } from './Switch.tsx';
@@ -31,27 +33,32 @@ import { AccountMenu } from './Accounts.tsx';
 import { useAutosave } from './useAutosave.ts';
 
 /** What the panel shows: a trigger (null: a new one), or the external runs. */
-type Page = { trigger: string | null } | 'runs' | 'board';
+type Page = { trigger: string | null } | 'runs';
 
 export function AutomataDialog() {
   const open = useSessions((s) => s.automataOpen && s.mode !== 'focus');
   return open ? <Automata /> : null;
 }
 
-export function AutomataPage() {
-  return <Automata page />;
-}
-
 /** The list's groups: the scheduled triggers, then those a webhook starts. */
 const GROUPS = [{ kind: 'cron', title: () => t.automata.triggers.scheduled }, { kind: 'webhook', title: () => t.automata.triggers.hooked }] as const;
 
-const KindIcon = ({ trigger }: { trigger: Pick<Trigger, 'kind'> }) => (trigger.kind === 'webhook' ? <WebhookIcon /> : <ClockIcon />);
+export const KindIcon = ({ trigger }: { trigger: Pick<Trigger, 'kind'> }) => (trigger.kind === 'webhook' ? <WebhookIcon /> : <ClockIcon />);
+
+export function TriggerIcon({ trigger }: { trigger: Trigger }) {
+  const mod = useSessions((s) => s.mods?.find((each) => each.trigger === trigger.id || each.refreshTrigger === trigger.id));
+  if (mod) {
+    const Icon = MOD_ICONS[mod.icon];
+    return <Icon />;
+  }
+  return trigger.team ? <PipelineIcon /> : <KindIcon trigger={trigger} />;
+}
 
 /**
  * The Automates panel, laid out like the settings: the triggers down the side (made, changed, started here), then the
  * external runs other programs start (read only, when their folder is set) and the open-space MCP access.
  */
-function Automata({ page: asPage = false }: { page?: boolean }) {
+function Automata() {
   const openAutomata = useSessions((s) => s.openAutomata);
   const picked = useSessions((s) => s.automatonId);
   const state = useSessions((s) => s.triggers);
@@ -61,9 +68,9 @@ function Automata({ page: asPage = false }: { page?: boolean }) {
   const sessions = useSessions((s) => s.sessions);
   // a linked phone runs or stops the triggers the desktop lets it, it never makes nor changes one (server/device-scope.ts)
   const manages = useCan('saveTrigger'), readsRuns = useCan('automatonLog');
-  const [page, setPage] = useState<Page>(() => (picked && readsRuns ? 'runs' : fresh && manages ? { trigger: null } : asPage ? 'board' : { trigger: state.triggers[0]?.id ?? null }));
+  const [page, setPage] = useState<Page>(() => (picked && readsRuns ? 'runs' : fresh && manages ? { trigger: null } : { trigger: state.triggers[0]?.id ?? null }));
   const words = t.automata;
-  const close = asPage ? () => setPage('board') : () => openAutomata(false);
+  const close = () => openAutomata(false);
   const last = useMemo(() => lastRuns(state.runs), [state.runs]);
   const shown = typeof page === 'string' ? undefined : page.trigger;
   const trigger = shown ? state.triggers.find((each) => each.id === shown) ?? null : null;
@@ -131,23 +138,11 @@ function Automata({ page: asPage = false }: { page?: boolean }) {
         </aside>
         <div className="cp-prefs__main">
           {page === 'runs' ? <RunsPage close={close} />
-            : !manages && !trigger ? <p className="cp-prefs__empty">{words.triggers.none}</p>
+            : !manages && !trigger ? <EmptyState icon={<AutomatonIcon />} title={t.common.empty.automata.title} text={t.common.empty.automata.text} />
             : <TriggerPage key={trigger?.id ?? 'new'} trigger={trigger} close={close} />}
         </div>
       </div>
   );
-  if (asPage) {
-    return (
-      <section className="cp-automata-page" aria-label={words.title} data-side={page !== 'board' || undefined}>
-        <TriggerBoard shown={page === 'board' ? undefined : shown} runsShown={page === 'runs'} external={external && readsRuns} onPick={(id) => setPage({ trigger: id })} onRuns={() => setPage('runs')} />
-        {page !== 'board' && (
-          <aside className="cp-automata-page__side">
-            {page === 'runs' ? <RunsPage close={close} /> : <TriggerPage key={`${trigger?.id ?? 'new'}:${trigger?.enabled}`} trigger={trigger} close={close} />}
-          </aside>
-        )}
-      </section>
-    );
-  }
   return <Modal title={words.title} onClose={close} look="panel">{body}</Modal>;
 }
 
@@ -159,7 +154,8 @@ export function LinesField({ value, label, placeholder, onChange }: { value: rea
 }
 
 /** A trigger's page (a new one when `trigger` is null): what it does, when, how it works, and its last runs. A trigger saves itself as it changes; a new one is made by its button. */
-function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () => void }) {
+export function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () => void }) {
+  const allPaused = useSessions((s) => s.preferences.automataPaused);
   const sessions = useSessions((s) => s.sessions);
   const roots = useSessions((s) => s.roots);
   const defaults = useSessions((s) => s.preferences);
@@ -189,6 +185,7 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
     const timer = setTimeout(() => askAgentRoles(draft.cwd.trim()), 400);
     return () => clearTimeout(timer);
   }, [draft.cwd, askAgentRoles]);
+  const offersAgents = useOffersAgents(draft.provider);
   const roles = agentRoles?.cwd === draft.cwd.trim() ? agentRoles.roles : [];
   const manages = useCan('saveTrigger'), starts = useCan('runTrigger'), cancels = useCan('cancelTriggerRun');
   const next = nextStart(draft, now);
@@ -224,14 +221,14 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
   const shownError = problem ?? (serverError ? words.errors[serverError] : null);
   const nextLabel = next === undefined ? fields.scheduleHint
     : next === null ? fields.noNext
-    : fields.next(`${new Date(next).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })} ${formatClock(next)}`);
+    : fields.next(`${new Date(next).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' })} ${formatClock(next)}`);
 
   return (
     <>
       <PageHead
-        picture={trigger ? <KindIcon trigger={trigger} /> : <PlusIcon />}
+        picture={trigger ? <TriggerIcon trigger={trigger} /> : <PlusIcon />}
         title={draft.name.trim() || words.add}
-        intro={!trigger ? words.newIntro : !draft.enabled ? words.paused : trigger.kind === 'webhook' ? words.byHook : nextLabel}
+        intro={!trigger ? words.newIntro : !draft.enabled ? words.pausedShort : draft.kind === 'webhook' ? words.byHook : scheduleLabel({ ...trigger, ...draft })}
         close={close}
       >
         {!manages ? null : trigger ? (
@@ -245,17 +242,17 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
       </PageHead>
       {trigger && (
         <div className="cp-trigger__bar">
-          <span className="cp-trigger__state" data-state={busy?.state === 'perm' ? 'perm' : busy ? 'busy' : draft.enabled ? 'on' : 'off'}>
+          <span className="cp-trigger__state" data-state={busy?.state === 'perm' ? 'perm' : busy ? 'busy' : draft.enabled && !allPaused ? 'on' : 'off'}>
             <span className="cp-automata__dot" aria-hidden="true" />
-            <span className="cp-trigger__state-text">{busy?.state === 'perm' ? words.asking(busy.name) : working.length > 1 ? words.workingMany(working.length) : busy ? words.working(busy.name) : draft.enabled ? words.waiting : words.pausedShort}</span>
+            <span className="cp-trigger__state-text">{busy?.state === 'perm' ? words.asking(busy.name) : working.length > 1 ? words.workingMany(working.length) : busy ? words.working(busy.name) : draft.enabled && !allPaused ? words.waiting : words.pausedShort}</span>
           </span>
           {busy && (
-            <button type="button" className="cp-icon-button" data-variant="outlined" data-tone="danger" aria-label={words.stopHint(busy.name)} title={words.stopHint(busy.name)} disabled={busy.state === 'starting'} onClick={() => sendMessage({ t: 'interrupt', sessionId: busy.id })}>
+            <button type="button" className="cp-icon-button" data-tone="danger" aria-label={words.stopHint(busy.name)} title={words.stopHint(busy.name)} disabled={busy.state === 'starting'} onClick={() => sendMessage({ t: 'interrupt', sessionId: busy.id })}>
               <StopIcon />
             </button>
           )}
           {manages && (
-            <button type="button" className="cp-icon-button" data-variant="outlined" aria-label={draft.enabled ? words.pause : words.resume} title={draft.enabled ? words.pause : words.resume} aria-pressed={!draft.enabled} onClick={() => change({ enabled: !draft.enabled })}>
+            <button type="button" className="cp-icon-button" aria-label={draft.enabled ? words.pause : words.resume} title={draft.enabled ? words.pause : words.resume} aria-pressed={!draft.enabled} onClick={() => change({ enabled: !draft.enabled })}>
               {draft.enabled ? <PauseIcon /> : <PowerIcon />}
             </button>
           )}
@@ -309,6 +306,7 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
                 <Switch checked={draft.catchUp} label={fields.catchUp} onChange={(catchUp) => change({ catchUp })} />
               </Row>
             )}
+            {!draft.team && <SpawnedRow value={draft.spawned} onChange={(spawned) => change({ spawned })} />}
             {/* its address comes with its key, made by the server once the trigger is saved as a webhook */}
             {draft.kind === 'webhook' && trigger?.kind !== 'webhook' && (
               <Row id="trigger-hook" wide icon={<LinkIcon />} title={words.hookUrl}>
@@ -340,36 +338,47 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
         <details className="cp-prefs__group cp-prefs__fold" aria-label={words.groups.how}>
           <summary className="cp-prefs__group-title">{words.groups.how}<ChevronDownIcon /></summary>
           <div className="cp-prefs__card">
-            <Row id="trigger-role" icon={<AutomatonIcon />} title={fields.role} hint={fields.roleHint}>
+            {offersAgents && (
+              <Row id="trigger-agent" icon={<AgentIcon />} title={fields.agent} hint={fields.agentHint}>
+                <AgentSelect value={draft.provider} onChange={(provider) => change(provider ? { provider, model: '', effort: '', remote: false, browser: '', account: '', restrict: DEFAULT_TRIGGER.restrict } : { provider: undefined, model: '' })} />
+              </Row>
+            )}
+            <Row id="trigger-role" icon={<AutomatonIcon />} title={fields.role} hint={providerCan(draft.provider, 'roles') ? fields.roleHint : fields.roleAgentNote}>
               <select value={draft.role} aria-label={fields.role} onChange={(e) => change({ role: e.target.value })}>
                 <option value="">{fields.noRole}</option>
                 {draft.role && !roles.some((role) => role.name === draft.role) && <option value={draft.role}>{draft.role}</option>}
                 {roles.map((role) => <option key={role.name} value={role.name} title={role.description}>{roleLabel(role.name)}</option>)}
               </select>
             </Row>
-            <Row id="trigger-model" icon={<SparklesIcon />} title={fields.model} hint={fields.modelHint}>
-              <select value={draft.model} aria-label={fields.model} onChange={(e) => change({ model: e.target.value })}>
-                {models().map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
+            <Row id="trigger-model" icon={<SparklesIcon />} title={fields.model} hint={draft.provider ? fields.agentModelHint : fields.modelHint}>
+              {draft.provider ? <AgentModel provider={draft.provider} value={draft.model} onChange={(model) => change({ model })} /> : (
+                <select value={draft.model} aria-label={fields.model} onChange={(e) => change({ model: e.target.value })}>
+                  {models().map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              )}
             </Row>
+            {providerCan(draft.provider, 'effort') && (
             <Row id="trigger-effort" icon={<GaugeIcon />} title={fields.effort} hint={fields.effortHint}>
               <select value={draft.effort} aria-label={fields.effort} onChange={(e) => change({ effort: e.target.value as TriggerInput['effort'] })}>
                 <option value="">{fields.effortDefault}</option>
                 {EFFORTS.map((effort) => <option key={effort} value={effort}>{capitalized(t.composer.tune.efforts[effort])}</option>)}
               </select>
             </Row>
+            )}
             <Row id="trigger-mode" icon={<TuneIcon />} title={fields.mode} hint={fields.modeHint}>
               <select value={draft.permissionMode} aria-label={fields.mode} onChange={(e) => change({ permissionMode: e.target.value as PermissionMode })}>
                 {PERMISSION_MODES.map((mode) => <option key={mode} value={mode}>{modeLabel(mode, 'short')}</option>)}
               </select>
             </Row>
+            {providerCan(draft.provider, 'chrome') && (
             <Row id="trigger-browser" icon={<GlobeIcon />} title={fields.browser} hint={fields.browserHint}>
               <select value={draft.browser} aria-label={fields.browser} onChange={(e) => change({ browser: e.target.value as TriggerInput['browser'] })}>
                 <option value="">{fields.browserDefault(fields.browsers[defaults.accountsBrowser])}</option>
                 {ACCOUNTS_BROWSERS.map((browser) => <option key={browser} value={browser}>{fields.browsers[browser]}</option>)}
               </select>
             </Row>
-            {accounts.length > 1 && (
+            )}
+            {accounts.length > 1 && providerCan(draft.provider, 'account') && (
               <Row id="trigger-account" icon={<ItsMeIcon />} title={t.common.accounts.session} hint={fields.accountHint}>
                 <AccountMenu field value={draft.account} inherit={fields.accountDefault} heading={t.common.accounts.session} label={(name) => `${t.common.accounts.session}: ${name}`} onChange={(account) => change({ account })} />
               </Row>
@@ -415,7 +424,7 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
             )}
           </div>
         </details>
-        <details className="cp-prefs__group cp-prefs__fold" aria-label={words.groups.restrict}>
+        {providerCan(draft.provider, 'restrict') && <details className="cp-prefs__group cp-prefs__fold" aria-label={words.groups.restrict}>
           <summary className="cp-prefs__group-title">{words.groups.restrict}<ChevronDownIcon /></summary>
           <div className="cp-prefs__card">
             <Row id="trigger-plugins-off" wide icon={<PluginOffIcon />} title={fields.pluginsOff} hint={fields.pluginsOffHint}>
@@ -434,7 +443,7 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
               <Switch checked={draft.restrict.autoMemoryOff} label={fields.memoryOff} onChange={(autoMemoryOff) => restrict({ autoMemoryOff })} />
             </Row>
           </div>
-        </details>
+        </details>}
         <details className="cp-prefs__group cp-prefs__fold" aria-label={words.groups.options}>
           <summary className="cp-prefs__group-title">{words.groups.options}<ChevronDownIcon /></summary>
           <div className="cp-prefs__card">
@@ -459,9 +468,11 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
                 )}
               </>
             )}
+            {providerCan(draft.provider, 'remote') && (
             <Row id="trigger-remote" icon={<PhoneIcon />} title={fields.remote} hint={fields.remoteHint}>
               <Switch checked={draft.remote} label={fields.remote} onChange={(remote) => change({ remote })} />
             </Row>
+            )}
           </div>
         </details>
         </>}
@@ -477,20 +488,20 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
                   <li key={run.id} data-outcome={status}>
                     <RunDot status={status} />
                     <span className="cp-trigger__run-text">
-                      <span className="cp-trigger__outcome">{words.outcome[status]}</span>
+                      <span className="cp-trigger__outcome">{words.outcome[status]}{status === 'seat' && run.places ? ` (${run.places}/${run.places})` : ''}</span>
                       <span className="cp-trigger__run-meta">{words.source[run.source]} · {formatAgo(now - run.at)}{run.error ? ` · ${run.error}` : ''}</span>
                     </span>
                     {cancels && run.outcome === 'queued' && (
                       <button type="button" className="cp-button" data-size="small" onClick={() => cancelTriggerRun(run.id)}>{words.cancelQueued}</button>
                     )}
                     {run.sessionId && sessions[run.sessionId] && (
-                      <button type="button" className="cp-button" data-size="small" onClick={() => { openAutomata(false); show(run.sessionId!); }}>{sessions[run.sessionId].name} · {words.openSession}</button>
+                      <button type="button" className="cp-icon-button" aria-label={`${words.openSession}: ${sessions[run.sessionId].name}`} title={`${words.openSession}: ${sessions[run.sessionId].name}`} onClick={() => { openAutomata(false); show(run.sessionId!); }}><ChevronRightIcon /></button>
                     )}
                   </li>
                   );
                 })}
               </ul>
-            ) : <p className="cp-prefs__empty">{words.noRuns}</p>}
+            ) : <EmptyState icon={<ClockIcon />} title={t.common.empty.triggerRuns.title} text={t.common.empty.triggerRuns.text} />}
             <p className="cp-trigger__note">{words.busyRule(draft.kind === 'webhook')}</p>
           </section>
         )}
@@ -499,116 +510,36 @@ function TriggerPage({ trigger, close }: { trigger: Trigger | null; close: () =>
   );
 }
 
-function scheduleLabel(trigger: Trigger): string {
+export function scheduleLabel(trigger: Trigger): string {
   const words = t.automata.triggers, fields = words.fields;
   if (trigger.kind === 'webhook') return words.webhook;
+  const clock = (hour: number, minute: number) => `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
   const schedule = scheduleOf(trigger.cron);
-  if (schedule.kind === 'custom') return words.cron(trigger.cron);
+  if (schedule.kind === 'custom') {
+    const monthly = monthlyOf(trigger.cron);
+    return monthly ? `${words.monthly(monthly.day)}, ${clock(monthly.hour, monthly.minute)}` : words.cron(trigger.cron);
+  }
   if (schedule.kind === 'hours') return fields.frequencies[`hours${schedule.every}`];
-  const time = `${String(schedule.hour).padStart(2, '0')}:${String(schedule.minute).padStart(2, '0')}`;
-  const days = schedule.days.join() === '0,1,2,3,4,5,6' ? fields.frequencies.daily
-    : schedule.days.join() === '1,2,3,4,5' ? t.automata.board.weekdays
-    : schedule.days.map((day) => fields.dayNames[day]).join(', ');
-  return `${days}, ${time}`;
+  const time = clock(schedule.hour, schedule.minute);
+  if (schedule.days.length === 7) return `${fields.frequencies.daily}, ${time}`;
+  const names = t.automata.board.days;
+  const days = dayGroups(schedule.days)
+    .map((group) => (group.length > 1 ? `${names[group[0]]}-${names[group[group.length - 1]]}` : names[group[0]]))
+    .join(', ');
+  return `${capitalized(days)}, ${time}`;
 }
 
-const folderName = (path: string) => path.split('/').filter(Boolean).pop() ?? path;
+export const folderName = (path: string) => path.split('/').filter(Boolean).pop() ?? path;
 
-function sinceLabel(ms: number): string {
-  const format = new Intl.RelativeTimeFormat(locale(), { numeric: 'auto', style: 'short' });
-  const minutes = Math.round(ms / 60_000);
-  if (minutes < 60) return format.format(-Math.max(minutes, 1), 'minute');
-  if (minutes < 24 * 60) return format.format(-Math.round(minutes / 60), 'hour');
-  return format.format(-Math.round(minutes / (24 * 60)), 'day');
-}
-
-function dayLabel(at: number, now: number): string {
+export function dayLabel(at: number, now: number): string {
   const startOf = (time: number) => new Date(time).setHours(0, 0, 0, 0);
   const days = Math.round((startOf(at) - startOf(now)) / 86_400_000);
   const day = days <= 1 ? new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' }).format(days, 'day') : new Date(at).toLocaleDateString(locale(), { weekday: 'long' });
   return `${day} ${formatClock(at)}`;
 }
 
-function TriggerBoard({ shown, runsShown, external, onPick, onRuns }: { shown: string | null | undefined; runsShown: boolean; external: boolean; onPick: (id: string | null) => void; onRuns: () => void }) {
-  const state = useSessions((s) => s.triggers);
-  const sessions = useSessions((s) => s.sessions);
-  const { saveTrigger, runTrigger } = useSessions.getState();
-  const pipelines = useSessions((s) => s.teams.teams);
-  const pipelineNames = useMemo(() => new Map(pipelines.map((team) => [team.id, team.name])), [pipelines]);
-  const manages = useCan('saveTrigger'), starts = useCan('runTrigger');
-  const now = useNow(30_000);
-  const words = t.automata, board = words.board;
-  const last = useMemo(() => lastRuns(state.runs), [state.runs]);
-  const rows = GROUPS.flatMap(({ kind }) => state.triggers.filter((each) => each.kind === kind).sort((a, b) => Number(b.enabled) - Number(a.enabled)));
-  const statusOf = (trigger: Trigger) => {
-    const run = last.get(trigger.id);
-    return run ? { run, status: runStatus(run, sessions[run.sessionId ?? '']) } : null;
-  };
-  const working = rows.filter((each) => { const status = statusOf(each)?.status; return status === 'working' || status === 'asking'; }).length;
-  const nextLabel = (trigger: Trigger) => {
-    if (!trigger.enabled) return words.triggers.off;
-    if (trigger.kind === 'webhook') return board.onCall;
-    const next = nextStart(trigger, now);
-    return next ? dayLabel(next, now) : '';
-  };
-  const upcoming = rows.flatMap((trigger) => {
-    const at = trigger.enabled && trigger.kind === 'cron' ? nextStart(trigger, now) : null;
-    return at ? [{ trigger, at }] : [];
-  }).sort((a, b) => a.at - b.at)[0];
-  return (
-    <div className="cp-autoboard">
-      <div className="cp-autoboard__head">
-        <div className="cp-autoboard__title">
-          <h2>{words.title}</h2>
-          {rows.length > 0 && <p>{board.summary(rows.filter((each) => each.enabled).length, working)}{upcoming && <> · {board.upcoming(upcoming.trigger.name, dayLabel(upcoming.at, now))}</>}</p>}
-        </div>
-        {external && <button type="button" className="cp-button" aria-pressed={runsShown} onClick={onRuns}><AutomatonIcon />{words.tabs.runs}</button>}
-        {manages && rows.length > 0 && shown !== null && <button type="button" className="cp-button" data-variant="primary" onClick={() => onPick(null)}><PlusIcon />{words.triggers.add}</button>}
-      </div>
-      {rows.length === 0 ? shown !== null && (
-        <div className="cp-autoboard__empty">
-          <span className="cp-autoboard__empty-icon"><AutomatonIcon /></span>
-          <h3>{words.triggers.none}</h3>
-          <p>{words.triggers.newIntro}</p>
-          {manages && <button type="button" className="cp-button" data-variant="primary" onClick={() => onPick(null)}><PlusIcon />{words.triggers.add}</button>}
-        </div>
-      ) : (
-        <div className="cp-autoboard__table" role="table" aria-label={words.title}>
-          <div className="cp-autoboard__row" role="row" data-head>
-            <span role="columnheader" /><span role="columnheader">{board.columns.name}</span><span role="columnheader">{board.columns.start}</span>
-            <span role="columnheader">{board.columns.last}</span><span role="columnheader">{board.columns.next}</span><span role="columnheader">{board.columns.on}</span><span role="columnheader" />
-          </div>
-          {rows.map((trigger) => {
-            const info = statusOf(trigger);
-            const busy = info?.status === 'working' || info?.status === 'asking';
-            return (
-              <div key={trigger.id} className="cp-autoboard__row" role="row" aria-current={shown === trigger.id || undefined} data-off={!trigger.enabled || undefined} onClick={() => onPick(trigger.id)}>
-                <span className="cp-autoboard__icon" role="cell"><KindIcon trigger={trigger} /></span>
-                <span className="cp-autoboard__name" role="cell"><button type="button" className="cp-autoboard__open" onClick={(e) => { e.stopPropagation(); onPick(trigger.id); }}>{trigger.name}</button><small>{trigger.team ? pipelineNames.get(trigger.team) ?? t.automata.triggers.errors.team : folderName(trigger.cwd)}</small></span>
-                <span role="cell">{scheduleLabel(trigger)}</span>
-                <span className="cp-autoboard__last" role="cell">
-                  {info
-                    ? <span className="cp-autoboard__pill" data-outcome={info.status}><RunDot status={info.status} /><span className="cp-autoboard__outcome">{words.triggers.outcome[info.status]}</span><small>{sinceLabel(now - info.run.at)}</small></span>
-                    : <span className="cp-autoboard__none">{board.never}</span>}
-                </span>
-                <span role="cell">{nextLabel(trigger)}</span>
-                <span role="cell" onClick={(e) => e.stopPropagation()}>
-                  {manages && <Switch checked={trigger.enabled} label={trigger.enabled ? words.triggers.pause : words.triggers.resume} onChange={() => saveTrigger(trigger.id, { ...inputOf(trigger), enabled: !trigger.enabled })} />}
-                </span>
-                <span role="cell" onClick={(e) => e.stopPropagation()}>
-                  {starts && <button type="button" className="cp-icon-button" aria-label={words.triggers.runNow} title={words.triggers.runNowHint} disabled={busy} onClick={() => runTrigger(trigger.id)}><PlayIcon /></button>}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
 /** A run's state as a coloured dot, its name in its title. */
-function RunDot({ status }: { status: RunStatus }) {
+export function RunDot({ status }: { status: RunStatus }) {
   return <span className="cp-automata__dot" data-outcome={status} title={t.automata.triggers.outcome[status]} />;
 }
 
@@ -616,7 +547,7 @@ function RunDot({ status }: { status: RunStatus }) {
 const roleName = (run: AutomatonRun) => roleLabel(run.role || run.task || run.id);
 
 /** The external runs, read only: those at work and the last ended, and for the one picked its role, task and thread. */
-function RunsPage({ close }: { close: () => void }) {
+export function RunsPage({ close }: { close: () => void }) {
   const state = useSessions((s) => s.automata);
   const picked = useSessions((s) => s.automatonId);
   const pickedAgent = useSessions((s) => s.automatonAgent);
@@ -631,7 +562,7 @@ function RunsPage({ close }: { close: () => void }) {
     <>
       <PageHead picture={<AutomatonIcon />} title={t.automata.tabs.runs} intro={words.head} close={close} />
       {state.folder !== 'ok' ? (
-        <div className="cp-prefs__content"><p className="cp-prefs__empty">{state.folder === 'off' ? words.off : words.missing(homeRelative(folder))}</p></div>
+        <div className="cp-prefs__content"><EmptyState icon={<FolderIcon />} title={t.common.empty.externalRuns} text={state.folder === 'off' ? words.off : words.missing(homeRelative(folder))} /></div>
       ) : (
         <div className="cp-automata">
           <nav className="cp-automata__runs" aria-label={t.automata.tabs.runs}>

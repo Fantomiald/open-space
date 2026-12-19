@@ -4,7 +4,7 @@
 import path from 'node:path';
 import { actDetail, isSubagentHandback, permissionDetail, SUBAGENT_NAMES, cut } from '../shared/activity.ts';
 import { cacheRequest } from '../shared/cache.ts';
-import type { BackgroundTask, CacheRequest, ImageType, ImageUpload, OfficeEvent, PlanItem, Question, Quota, SlashCommand } from '../shared/protocol.ts';
+import { type BackgroundTask, type CacheRequest, type ImageType, type ImageUpload, type OfficeEvent, type PlanItem, type Question, type Quota, quotaOf, type SlashCommand } from '../shared/protocol.ts';
 import { ALWAYS_ASKED_TOOLS } from '../shared/triggers.ts';
 import { toolOutput } from './actions.ts';
 import { IMAGE_EXTENSIONS } from './attachments.ts';
@@ -103,6 +103,8 @@ export interface NormalizerOptions {
   /** what an answer cost, in dollars at list prices, once per answer (sub-agents' too) */
   /** what an answer cost at list prices, and the model that gave it */
   onSpend?: (dollars: number, model: string) => void;
+  /** the tokens an agent says its turn used (input plus output), when it says them */
+  onTurnTokens?: (tokens: number) => void;
   /**
    * each answer of the session's own agent (sub-agents left out), once: the request it answered, for the prompt cache
    * (shared/cache.ts); `reset` when a compaction came before it
@@ -264,8 +266,20 @@ export class Normalizer {
           const window = asJson(raw);
           return { name, utilization: asNumber(window.utilization), resetsAt: asNumber(window.resetsAt) || null };
         });
-        const fiveHour = windows.find((window) => window.name === 'five_hour');
-        if (fiveHour) this.options.onQuota({ fiveHour: fiveHour.utilization, resetsAt: fiveHour.resetsAt, windows });
+        const quota = quotaOf(windows);
+        if (quota) this.options.onQuota(quota);
+        break;
+      }
+      case 'agent_usage': {
+        // an ACP agent's meter (server/workers/acp-session.ts): its context as it says it, and what it spent in dollars,
+        // which Claude Code says through its answers' usage and a price table an agent has none of
+        const used = asNumber(message.used);
+        const max = asNumber(message.size);
+        if (used || max) this.options.onContext?.({ ...(used ? { used } : {}), ...(max ? { max } : {}) });
+        const dollars = asNumber(message.cost_usd);
+        if (dollars > 0) this.options.onSpend?.(dollars, asString(message.model));
+        const turnTokens = asNumber(message.turn_input) + asNumber(message.turn_output);
+        if (turnTokens > 0) this.options.onTurnTokens?.(turnTokens);
         break;
       }
       case 'prompt_suggestion': {
@@ -583,7 +597,7 @@ export class Normalizer {
       // the result of a Task call whose sub-agent already left with its task_notification
       if (this.hired.has(id)) continue;
       const output = toolOutput(tool, block.content, asJson(message.tool_use_result));
-      this.options.emit({ k: 'act_done', who, id, ok: !block.is_error, ...(output ? { output } : {}) });
+      this.options.emit({ k: 'act_done', who, id, ok: !block.is_error, ...(output ? { output } : {}), ...(block.quiet === true && !output ? { quiet: true as const } : {}) });
     }
   }
 

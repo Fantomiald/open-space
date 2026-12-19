@@ -18,8 +18,8 @@ function lookByName(crew: readonly CrewMember[], name: string, stranger: string)
   return member ? member.look ?? DEFAULT_LOOK : lookOfStranger(stranger);
 }
 
-export function lookOfSession(session: Pick<SessionInfo, 'id' | 'name' | 'team'>, crew: readonly CrewMember[], agents: readonly LibraryAgent[]): Look {
-  const look = agentLook(agents, session.team?.agent);
+export function lookOfSession(session: Pick<SessionInfo, 'id' | 'name' | 'team' | 'agent'>, crew: readonly CrewMember[], agents: readonly LibraryAgent[]): Look {
+  const look = agentLook(agents, session.agent ?? session.team?.agent);
   if (look) return variedLook(look, session.team?.copy);
   return session.team ? strangerMonster(strangerKey(session)) : lookByName(crew, session.name, strangerKey(session));
 }
@@ -79,4 +79,16 @@ export function TeamFace({ sessions, status }: { sessions: readonly SessionInfo[
       {status && STATUS_ICONS[status] && <span className="cp-face__icon">{STATUS_ICONS[status]!()}</span>}
     </span>
   );
+}
+
+export function NameFace({ name, stranger }: { name: string; stranger: string }) {
+  const crew = useSessions((s) => s.crew);
+  return <img className="cp-name-face" src={chibiHead(lookByName(crew, name, stranger))} alt="" width={24} height={24} />;
+}
+
+export function CrewFaces() {
+  const crew = useSessions((s) => s.crew);
+  const shown = crew.filter((member) => !member.self).slice(0, 3);
+  if (!shown.length) return null;
+  return <span className="cp-crew-faces" aria-hidden="true">{shown.map((member) => <img key={member.name} src={chibiHead(member.look ?? DEFAULT_LOOK)} alt="" width={44} height={44} />)}</span>;
 }

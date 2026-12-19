@@ -1,10 +1,10 @@
 /** how often, said in full: « Chaque minute », « Toutes les 5 min » */
-const every = (seconds: number) => (seconds === 60 ? 'Chaque minute' : seconds === 3600 ? 'Chaque heure' : `Toutes les ${seconds / 60} min`);
+const every = (seconds: number) => (seconds === 60 ? 'Chaque minute' : seconds === 3600 ? 'Chaque heure' : seconds > 3600 ? `Toutes les ${seconds / 3600} h` : `Toutes les ${seconds / 60} min`);
 
 export const mods = {
   /** the button of the header and the dialog it opens (ModsPanel.tsx) */
   title: 'Mods',
-  buttonTitle: 'Mods: tes petites fenêtres faites par tes agents',
+  buttonTitle: 'Mods : tes petites fenêtres faites par tes agents',
   news: 'Du nouveau dans un mod',
   heading: 'Tes mods',
   /** on a linked phone, in place of what invites to make one */
@@ -71,10 +71,16 @@ export const mods = {
     editWithAgent: 'Modifier avec un agent',
     cancel: 'Annuler',
     save: 'Enregistrer',
+    close: 'Fermer',
+    buttonRunAny: 'Relance un automate',
+    buttonRunNone: 'Aucun automate à relancer',
+    buttonPick: 'L’automate que le bouton relance',
   },
   /** the dashboards: mods laid out on a grid (Dashboards.tsx) */
   dashboards: {
     label: 'Dashboards',
+    hideSide: 'Masquer la liste',
+    showSide: 'Afficher la liste',
     firstName: 'Mon dashboard',
     tabNews: (name: string) => `${name} : du nouveau dans un mod`,
     newName: (count: number) => `Dashboard ${count}`,
@@ -92,7 +98,7 @@ export const mods = {
     addTitle: 'Mettre un de tes mods sur ce dashboard',
     allPlaced: 'Tous tes mods sont déjà ici',
     newMod: 'Créer un mod',
-    newModTitle: 'Ouvrir tes mods pour en faire un nouveau',
+    newModTitle: 'Décrire un mod, qu’un agent fabrique',
     tileLabel: (name: string) => `${name}, sur le dashboard`,
     takeOff: 'Retirer',
     takeOffTitle: (name: string) => `Retirer ${name} du dashboard`,
@@ -103,5 +109,17 @@ export const mods = {
     /** on a linked phone, which shows the dashboards as the computer laid them out */
     placedFromComputer: 'Les mods se posent sur un dashboard depuis l’ordinateur.',
     cancel: 'Annuler',
+    heading: 'Dashboards',
+    mods: 'Mods',
+    modCount: (count: number) => (count === 1 ? '1 mod' : `${count} mods`),
+    describe: 'Décris le mod voulu',
+    modActions: (name: string) => `Actions de ${name}`,
+    openWindow: 'Ouvrir sa fenêtre',
+    closeWindow: 'Fermer sa fenêtre',
+    putHere: 'Mettre sur ce dashboard',
+    showTile: (name: string) => `Voir ${name} sur le dashboard`,
+    removeMod: 'Mettre à la corbeille',
+    removeModQuestion: (name: string) => `Mettre « ${name} » à la corbeille ?`,
+    removeModText: 'Son dossier part à la corbeille de l’ordinateur, d’où tu peux le remettre. Ses variables restent tant qu’il y est.',
   },
 };

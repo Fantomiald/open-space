@@ -7,7 +7,8 @@ import { chibiHead, lookOfStranger } from '../room/chibi.ts';
 import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { branchLines, checkedByDefault, keyOf, loss, type BranchLine } from '../state/worktrees.ts';
-import { CheckIcon, CleanIcon, CloseIcon } from './Icons.tsx';
+import { CheckIcon, CleanIcon, CloseIcon, BranchIcon } from './Icons.tsx';
+import { EmptyState } from './PrefsRow.tsx';
 import { Modal } from './Modal.tsx';
 import { SessionFace } from './SessionFace.tsx';
 
@@ -74,8 +75,8 @@ function BranchesPanel({ cwd }: { cwd: string }) {
           <button type="button" className="cp-icon-button cp-own-close" aria-label={words.close} title={words.close} onClick={close}><CloseIcon /></button>
         </header>
         {!list ? <p className="cp-muted cp-branches__empty">{words.loading}</p>
-          : !list.root ? <p className="cp-muted cp-branches__empty">{words.notRepo}</p>
-            : lines.length === 0 ? <p className="cp-muted cp-branches__empty">{words.empty}</p> : (
+          : !list.root ? <EmptyState icon={<BranchIcon />} title={t.common.empty.notRepo} text={words.notRepo} />
+            : lines.length === 0 ? <EmptyState icon={<CleanIcon />} title={t.common.empty.branches} text={words.empty} /> : (
               <ul className="cp-branches__list" aria-label={words.list}>
                 {lines.map((line) => {
                   const { row } = line;

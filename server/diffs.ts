@@ -70,7 +70,7 @@ const lineOf = (text: string, part: string) => {
 };
 
 /** `before` replaced by `after` from line `at`, their common first and last lines kept as a few lines of context. */
-function changeHunk(before: string[], after: string[], at: number): DiffHunk {
+export function changeHunk(before: string[], after: string[], at: number): DiffHunk {
   let start = 0;
   while (start < before.length && start < after.length && before[start] === after[start]) start++;
   let end = 0;
