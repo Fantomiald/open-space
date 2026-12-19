@@ -1,5 +1,12 @@
 # Versions
 
+## 1.54.5
+
+- Style clair: GitHub Light rejoint les styles des fenêtres, sur toutes les pages, en Focus comme en Pixel art.
+- Styles des fenêtres: chaque thème a maintenant ses propres fonds (cartes, liste, sol, champs) au lieu du gris d'Open Space, et le texte de Gruvbox, Tokyo Night, Rosé Pine, Catppuccin, Night Owl et One Dark Pro est plus net. Gruvbox passe à un accent orange.
+- Usage: Opus et Sonnet n'ont plus le même bleu dans le graphique avec les styles GitHub.
+- Notifications: elles flottent toujours en haut de l'écran, même sur téléphone, et un même message ne s'empile plus plusieurs fois.
+
 ## 1.54.4
 
 - Sections: un réglage « Ranger par tag » range chaque session dans la section qui porte le nom de son tag.

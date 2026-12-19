@@ -646,7 +646,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
 
   toast: (kind, text, fromServer = false) => {
     const id = ++toastId;
-    set((s) => ({ toasts: [...s.toasts, { id, kind, text }].slice(-4), ...(fromServer ? {} : { shownToasts: keepToast(s.shownToasts, kind, text, Date.now()) }) }));
+    set((s) => ({ toasts: [...s.toasts.filter((toast) => toast.kind !== kind || toast.text !== text), { id, kind, text }].slice(-4), ...(fromServer ? {} : { shownToasts: keepToast(s.shownToasts, kind, text, Date.now()) }) }));
     setTimeout(() => get().dismissToast(id), kind === 'error' ? 8000 : 4500);
   },
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((toast) => toast.id !== id) })),
