@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import {
-  type ContentBlock, type CreateElicitationRequest, type CreateElicitationResponse, type McpServer, type NewSessionResponse, type RequestPermissionRequest,
+  type ContentBlock, type CreateElicitationRequest, type CreateElicitationResponse, type McpServer, type NewSessionResponse, type RequestPermissionRequest, type ToolKind,
   type RequestPermissionResponse, RequestError, type SessionConfigOption, type SessionUpdate, type ToolCallUpdate, type UsageUpdate,
 } from '@agentclientprotocol/sdk';
 import { type ImageUpload, isPermissionMode, type PermissionMode, type WorkerCli, type WorkerLimit, type WorkerModel } from '../../shared/protocol.ts';
@@ -64,6 +64,7 @@ export interface AcpProcessDeps {
 
 export type AcpProcessFactory = (launch: AcpLaunch, handlers: ProcessHandlers) => ProcessHandle;
 
+const READ_ONLY_KINDS: readonly (ToolKind | undefined)[] = ['read', 'search', 'fetch'];
 const TOOL_INPUT: Record<string, string> = { Bash: 'command', Read: 'file_path', Edit: 'file_path', Grep: 'pattern', WebFetch: 'url' };
 
 export function createAcpProcessFactory(deps: AcpProcessDeps): AcpProcessFactory {
@@ -96,6 +97,9 @@ class AcpProcess implements ProcessHandle {
   private turn: { started: number; content: ContentBlock[] } | null = null;
   private queue: ContentBlock[][] = [];
   private asked = new Map<string, Asked>();
+  /** calls refused or denied in the running turn, by call id: a refused one carries its reason to the thread */
+  private refused = new Map<string, string>();
+  private deniedInTurn = false;
   private elicited = new Map<string, (response: CreateElicitationResponse) => void>();
   private messageId = randomUUID();
   private stopping = false;
@@ -157,6 +161,7 @@ class AcpProcess implements ProcessHandle {
     const asked = this.asked.get(requestId);
     if (!asked) return;
     this.asked.delete(requestId);
+    if (!answer.allow) this.deniedInTurn = true;
     asked.resolve(choose(asked.options, answer.allow ? ['allow_once', 'allow_always'] : ['reject_once', 'reject_always']));
   }
 
@@ -301,6 +306,8 @@ class AcpProcess implements ProcessHandle {
     const content = this.queue.shift();
     if (!content) return;
     this.turn = { started: Date.now(), content };
+    this.deniedInTurn = false;
+    this.refused.clear();
     this.messageId = randomUUID();
     if (!this.agent.takesImages && content.some((block) => block.type === 'image')) {
       this.endTurn(st.sessions.agentNoImages(CLI_LABEL[this.launch.provider]));
@@ -319,7 +326,9 @@ class AcpProcess implements ProcessHandle {
       const stopReason = await turn;
       this.meterFromAnswer();
       void this.agent.readQuota();
-      this.endTurn(stopReason === 'end_turn' || stopReason === 'max_tokens' ? null : stopReason);
+      // codex-acp ends a turn whose permission was denied with `cancelled`: the user's no, not a failure
+      const ready = stopReason === 'end_turn' || stopReason === 'max_tokens' || (stopReason === 'cancelled' && this.deniedInTurn);
+      this.endTurn(ready ? null : stopReason);
     } catch (error) {
       this.agent.failOpenCalls();
       const limited = isQuotaError(error);
@@ -418,11 +427,13 @@ class AcpProcess implements ProcessHandle {
    * any other as a call of its own), whenever the agent sent it (the call, a later update, its permission request).
    */
   private done(event: Extract<AcpActivity, { t: 'act_done' }>) {
-    const text = event.output?.lines.join('\n') ?? '';
+    const reason = this.refused.get(event.id);
+    this.refused.delete(event.id);
+    const text = reason ?? event.output?.lines.join('\n') ?? '';
     const tool = this.tools.get(event.id) ?? '';
     this.tools.delete(event.id);
     const changes = event.ok && DIFF_TOOLS.has(tool) ? changesOf(this.agent.callOf(event.id) ?? {}) : [];
-    this.result(event.id, text, !event.ok, changes[0]);
+    this.result(event.id, text, !event.ok || !!reason, changes[0]);
     changes.slice(1).forEach((change, index) => {
       const id = `${event.id}:${index + 1}`;
       this.assistant([{ type: 'tool_use', id, name: 'Edit', input: { file_path: change.path } }]);
@@ -445,6 +456,12 @@ class AcpProcess implements ProcessHandle {
     if (touchesKeyFile(call, this.launch.hidden ?? [], this.launch.cwd)) return Promise.resolve(choose(request.options, ['reject_once', 'reject_always']));
     const tool = askedTool(this.agent.toolName(call), call);
     const input = inputOf(call, tool);
+    if (this.launch.permissionMode === 'plan' && !tool.startsWith('mcp__') && !READ_ONLY_KINDS.includes(call.kind as ToolKind)) {
+      this.agent.announce(call.toolCallId);
+      this.refused.set(call.toolCallId, st.sessions.planNoWrite);
+      this.deniedInTurn = true;
+      return Promise.resolve(choose(request.options, ['reject_once', 'reject_always']));
+    }
     if (this.allowedByRules(tool, call, input)) return Promise.resolve(choose(request.options, ['allow_once', 'allow_always']));
     this.agent.announce(call.toolCallId);
     const requestId = randomUUID();

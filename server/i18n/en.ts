@@ -173,6 +173,7 @@ export const en: ServerDictionary = {
     agentRefused: 'This agent does not do that: only Claude Code does.',
     agentModel: (model: string) => `The agent offers no “${model}” model.`,
     agentModeAtStart: 'This mode changes the agent’s settings at its start: it takes it with the next message.',
+    planNoWrite: 'Plan mode does not write or run anything: the agent was refused.',
     agentNoImages: (provider: string) => `${provider} takes no image: nothing was sent. Send the message again without the image.`,
     agentUntrusted: (provider: string) => `This folder was never approved: nothing runs on ${provider} in it. Open a session in this folder once from Open Space to approve it.`,
     notFound: 'This session doesn’t exist.',

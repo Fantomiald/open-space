@@ -194,6 +194,7 @@ export const fr = {
     agentRefused: 'Cet agent ne fait pas ça : seul Claude Code le fait.',
     agentModel: (model: string) => `L’agent ne propose pas le modèle « ${model} ».`,
     agentModeAtStart: 'Ce mode change les réglages de l’agent à son lancement : il le prend au prochain message.',
+    planNoWrite: 'Le mode plan n’écrit ni ne lance rien : l’agent a été refusé.',
     agentNoImages: (provider: string) => `${provider} ne prend pas d’image : rien n’a été envoyé. Renvoie le message sans image.`,
     agentUntrusted: (provider: string) => `Ce dossier n’est pas approuvé : rien n’y tourne sur ${provider}. Ouvre une fois une session dans ce dossier depuis Open Space pour l’approuver.`,
     notFound: 'Cette session n’existe pas.',

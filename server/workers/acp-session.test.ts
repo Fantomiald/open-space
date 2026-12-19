@@ -373,9 +373,67 @@ describe('a session on an ACP agent (AcpProcess)', () => {
         return run.results().length === 1;
       });
       const asked = run.lines.filter((line) => line.type === 'control_request').map((line) => (line.request as Json).tool_name);
-      assert.deepEqual(asked, ['Bash', 'Bash', 'open-space: set_pending'], permissionMode);
+      assert.deepEqual(asked, permissionMode === 'plan' ? [] : ['Bash', 'Bash', 'open-space: set_pending'], permissionMode);
       assert.deepEqual(outcomes, shapes.map(() => ({ outcome: 'selected', optionId: 'no' })));
     }
+  });
+
+  it('plan mode refuses a write or a command without asking, shows the call denied with a reason, and a cancelled turn after a denial ends ready', async () => {
+    const calls = [
+      { toolCallId: 'p1', kind: 'execute' as const, title: 'printf no > plan-test.txt', status: 'pending' as const, rawInput: { command: 'printf no > plan-test.txt' } },
+      { toolCallId: 'p2', kind: 'edit' as const, title: 'Edit a.txt', status: 'pending' as const },
+      { toolCallId: 'p3', kind: 'other' as const, title: 'Mystery', status: 'pending' as const },
+      { toolCallId: 'p4', kind: 'read' as const, title: 'Read b.txt', status: 'pending' as const },
+    ];
+    const toAgent = new TransformStream<AnyMessage, AnyMessage>();
+    const toClient = new TransformStream<AnyMessage, AnyMessage>();
+    const modes = { id: 'mode', name: 'Mode', category: 'mode', type: 'select' as const, currentValue: 'read-only', options: [{ value: 'read-only', name: 'r' }, { value: 'workspace-write', name: 'w' }] };
+    const outcomes: unknown[] = [];
+    agentApp()
+      .onRequest('initialize', () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: {}, authMethods: [] }))
+      .onRequest('session/new', () => ({ sessionId: 's1', configOptions: [modes] }))
+      .onRequest('session/set_config_option', () => ({ configOptions: [modes] }))
+      .onRequest('session/prompt', async ({ client }) => {
+        for (const toolCall of calls) {
+          await client.notify('session/update', { sessionId: 's1', update: { sessionUpdate: 'tool_call', ...toolCall } });
+          const answer = await client.request('session/request_permission', { sessionId: 's1', toolCall, options: [{ optionId: 'yes', name: 'Yes', kind: 'allow_once' }, { optionId: 'no', name: 'No', kind: 'reject_once' }] });
+          outcomes.push((answer as { outcome: { optionId?: string } }).outcome.optionId);
+          await client.notify('session/update', { sessionId: 's1', update: { sessionUpdate: 'tool_call_update', toolCallId: toolCall.toolCallId, status: 'failed' } });
+        }
+        return { stopReason: 'cancelled' };
+      })
+      .connect({ readable: toAgent.readable, writable: toClient.writable });
+    const run = start('acp-codex-session.jsonl', { permissionMode: 'plan' }, { stream: { readable: toClient.readable, writable: toAgent.writable }, exited: new Promise(() => {}), kill: () => {} });
+    run.handle.send('Go.');
+    const answered = new Set<unknown>();
+    await run.until(() => {
+      for (const line of run.lines.filter((each) => each.type === 'control_request' && !answered.has(each.request_id))) {
+        answered.add(line.request_id);
+        run.handle.answerPermission(String(line.request_id), { allow: false });
+      }
+      return run.results().length === 1;
+    });
+    const asked = run.lines.filter((line) => line.type === 'control_request').map((line) => (line.request as Json).tool_use_id);
+    assert.deepEqual(asked, ['p4'], 'only the read is asked');
+    assert.deepEqual(outcomes, ['no', 'no', 'no', 'no']);
+    const refusals = blocks(run.lines, 'user').filter((block) => block.type === 'tool_result' && ['p1', 'p2', 'p3'].includes(String(block.tool_use_id)));
+    assert.equal(refusals.length, 3);
+    assert.ok(refusals.every((block) => block.is_error === true && /plan/i.test(String(block.content))));
+    assert.equal(run.results()[0].is_error, false, 'a turn cancelled after a denial is not a failure');
+  });
+
+  it('a cancelled turn with no denial before it is still a problem, and a real error stays one', async () => {
+    const toAgent = new TransformStream<AnyMessage, AnyMessage>();
+    const toClient = new TransformStream<AnyMessage, AnyMessage>();
+    agentApp()
+      .onRequest('initialize', () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: {}, authMethods: [] }))
+      .onRequest('session/new', () => ({ sessionId: 's1' }))
+      .onRequest('session/prompt', () => ({ stopReason: 'refusal' }))
+      .connect({ readable: toAgent.readable, writable: toClient.writable });
+    const run = start('acp-codex-session.jsonl', {}, { stream: { readable: toClient.readable, writable: toAgent.writable }, exited: new Promise(() => {}), kill: () => {} });
+    run.handle.send('Go.');
+    await run.until(() => run.results().length === 1);
+    assert.equal(run.results()[0].is_error, true);
   });
 
   it('touchesKeyFile finds a key file by path, in a command, or relative to the folder', () => {
