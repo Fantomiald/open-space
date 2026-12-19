@@ -48,6 +48,7 @@ export const session: Dictionary['session'] = {
     removeTag: (tag: string) => `Remove the tag ${tag}`,
     addTag: 'Add a tag',
     tagShort: 'Tag',
+    tagList: 'The session’s tags',
     changesTitle: 'What they changed in their files, not committed yet',
     openPage: (title) => `Show “${title}” beside the conversation`,
     untrusted: 'without the folder’s settings',
