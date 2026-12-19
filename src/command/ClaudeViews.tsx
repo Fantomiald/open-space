@@ -140,9 +140,10 @@ export function ContextMeter({ sessionId, context }: { sessionId: string; contex
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const anchor = useRef<HTMLElement | null>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(open, box, close);
-  useMenuBelow(open, button, panel);
+  useMenuBelow(open, anchor, panel);
   const { answer: usage, refresh } = useInspection(sessionId, 'context');
   // a session on an agent: what Open Space knows, the bridge's meter and what the agent said it spent, never Claude Code asked
   const asks = useSessions((s) => providerCan(s.sessions[sessionId]?.provider, 'views'));
@@ -153,7 +154,11 @@ export function ContextMeter({ sessionId, context }: { sessionId: string; contex
   const words = t.session.context;
   const percent = Math.min(100, Math.round(share(context.used, context.max) * 100));
   const label = words.chip(t.common.percent(percent));
-  const toggle = () => { if (!open) refresh(); setOpen(!open); };
+  const toggle = () => {
+    if (!open) refresh();
+    anchor.current = (!asks && button.current?.closest<HTMLElement>('.cp-composer')) || button.current;
+    setOpen(!open);
+  };
   return (
     <div className="cp-context-meter" ref={box}>
       <Tooltip text={label}>
