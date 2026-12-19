@@ -197,7 +197,7 @@ export const settings = {
       sessions: 'Comment démarrent les nouvelles sessions. Chacune peut ensuite changer dans son réglage.',
       claude: 'Les réglages du /config de Claude Code, pour les sessions d’Open Space seulement. Ton Claude Code du terminal garde les siens.',
       accounts: 'Tes abonnements Claude et tes clés API, utilisables en même temps. Chaque session choisit le sien dans son réglage. Plugins, MCP, hooks, mémoire et conversations sont les mêmes pour tous.',
-      external: 'Codex, Gemini, Kimi, OpenCode et l’agent de ton choix: tes sessions les appellent pour une tâche ou une relecture (demande-le simplement, par exemple « fais relire par Codex »), ou tournent dessus. Ils utilisent leur propre abonnement ou leurs propres modèles.',
+      external: 'Codex, Gemini, Kimi, OpenCode et l’agent de ton choix: tes sessions les appellent pour une tâche ou une relecture (demande-le simplement, par exemple « fais relire par Codex »), ou tournent dessus. Ils utilisent leur propre abonnement ou leurs propres modèles. Les sessions que tu leur confies dans Open Space apparaissent dans Usage et coûts, d’après ce que chaque agent annonce ; ce qui tourne dans un terminal n’y est pas.',
       folders: 'Les sessions ne peuvent travailler que dans ces dossiers et leurs sous-dossiers. Plus le dossier des notes du tableau.',
       office: 'Les fenêtres, la salle en pixel art et ses habitants.',
       connections: 'Ce qui lance des sessions tout seul, tes bots de messagerie et les programmes qui pilotent Open Space.',

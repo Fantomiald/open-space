@@ -190,7 +190,7 @@ export const settings: Dictionary['settings'] = {
       sessions: 'How new sessions start. Each one can then change in its own settings.',
       claude: 'Claude Code’s /config settings, for Open Space’s sessions only. Your Claude Code in the terminal keeps its own.',
       accounts: 'Your Claude subscriptions and API keys, usable at the same time. Each session picks its own in its settings. Plugins, MCP, hooks, memory and conversations are the same for all of them.',
-      external: 'Codex, Gemini, Kimi, OpenCode and an agent of your choice: your sessions call them for a task or a review (just ask, for example « have Codex review it »), or run on them. They use their own subscription or their own models.',
+      external: 'Codex, Gemini, Kimi, OpenCode and an agent of your choice: your sessions call them for a task or a review (just ask, for example « have Codex review it »), or run on them. They use their own subscription or their own models. The sessions you give them in Open Space show in Usage and costs, from what each agent reports; what runs in a terminal does not.',
       folders: 'Sessions can only work in these folders and their subfolders. Plus the folder of the whiteboard’s notes.',
       office: 'The windows, the pixel art room and its people.',
       connections: 'What starts sessions on its own, your chat bots and the programs that drive Open Space.',

@@ -2489,6 +2489,7 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-usage__split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 .cp-usage__ranking { margin: 0; padding: 0; list-style: none; display: grid; }
 .cp-usage__ranking li { display: grid; grid-template-columns: minmax(0, 1fr) 4.5rem auto; align-items: center; gap: var(--space-3); padding: var(--space-2) 0; }
+.cp-usage__ranking[data-plain] li { grid-template-columns: minmax(0, 1fr) auto; }
 .cp-usage__ranking li + li { border-top: var(--border-width) solid var(--color-border); }
 .cp-usage__ranking-text { min-width: 0; display: grid; gap: 2px; }
 .cp-usage__ranking-title { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--text-sm); font-weight: var(--weight-medium); }
