@@ -34,6 +34,7 @@ import { buildClaudeEnvironment, withoutClaudeOnly } from './environment.ts';
 import { newSessionProvider } from '../shared/providers.ts';
 import { CLI_LABEL, setCustomName, Workers } from './workers/registry.ts';
 import { codexHome, readCodexDetails } from './workers/codex-info.ts';
+import { createUsageRefresher } from './workers/reread.ts';
 import { type AgentLaunch, AGENTS, codexAcpScript, createAcpDriver, findAgents, findCli, findCustomAgent, NODE_BINARY, signInState } from './workers/run.ts';
 import { createAcpProcessFactory } from './workers/acp-session.ts';
 import { type WorkerCli, type WorkerDetails, type WorkerModel, type WorkerSignIn, workerKey, workerModelKey } from '../shared/protocol.ts';
@@ -443,7 +444,10 @@ const sessions = new SessionManager({
   openSpaceMcp: (sessionId, untrusted) => (untrusted ? undefined : openSpaceMcpConfig(`http://${HOST}:${config.port}/mcp/${sessionId}/${sessionMcpKey(secret, sessionId)}`)),
   secrets: { store: secretStore, env: secretsEnv },
   // a tester is done (its report given, or stopped): its browser goes with it, rather than staying in the views
-  onTurnEnd: (sessionId, how) => { void teamsLater?.turnEnded(sessionId, how); },
+  onTurnEnd: (sessionId, how) => {
+    void teamsLater?.turnEnded(sessionId, how);
+    refreshUsageOf(sessions.list().find((session) => session.id === sessionId)?.provider);
+  },
   onRestedAlone: (sessionId) => { browsers.stopSession(sessionId).catch((error: unknown) => log('cannot stop the browser of a session at rest', error)); },
   onSubagentLeft: (sessionId, type) => {
     const lane = testerLane(type);
@@ -478,6 +482,8 @@ const readWorkerDetails = async () => {
   tellWorkerDetails();
 };
 await readWorkerDetails().catch(() => {});
+/** a turn on Codex (or a worker run of it) just ended: its usage windows moved, not worth waiting for the timer */
+const refreshUsageOf = createUsageRefresher({ codex: readWorkerDetails });
 setInterval(() => { readWorkerDetails().catch(() => {}); }, WORKER_DETAILS_EVERY_MS).unref();
 const makeWorkerDriver = (cli: WorkerCli, launch: AgentLaunch) => createAcpDriver({ spec: AGENTS[cli], launch, client: workerClient, onSignIn: (state) => setWorkerStatus(cli, state) });
 const workerDrivers: Partial<Record<WorkerCli, WorkerDriver>> = Object.fromEntries(Object.entries(workerLaunches).map(([cli, launch]) => [cli, makeWorkerDriver(cli as WorkerCli, launch)]));
@@ -510,6 +516,7 @@ const workers = new Workers({
   host: (sessionId) => sessions.workerHost(sessionId),
   drivers: () => Object.fromEntries(workersFound().filter((cli) => workerChosen(cli).on).map((cli) => [cli, workerDrivers[cli]])),
   model: (cli) => workerChosen(cli).model,
+  onFinished: refreshUsageOf,
 });
 sessions.attachWorkers(workers);
 const spawnAgent = createAcpProcessFactory({ launches: workerLaunches, client: workerClient, onModels: (cli, models) => { agentModels[cli] = models; tellWorkerDetails(); } });

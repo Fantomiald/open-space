@@ -33,6 +33,8 @@ export interface WorkersDeps {
   now?: () => number;
   newId?: () => string;
   pickName?: (taken: string[]) => string;
+  /** a worker run of that agent is over: its usage moved */
+  onFinished?: (cli: WorkerCli) => void;
 }
 
 export interface DelegateRequest { worker: WorkerCli; kind: WorkerKind; task: string; model?: string; scope: WorkerScope }
@@ -229,6 +231,7 @@ export class Workers {
 
   private finish(entry: Entry, result = { ok: false, tokens: 0, tools: 0 }) {
     if (!this.entries.delete(entry.info.id)) return;
+    this.deps.onFinished?.(entry.info.worker);
     this.publish(entry.sessionId);
     this.recordTo(entry.sessionId, { k: 'leave', who: entry.info.id, ...result, ms: this.now() - entry.info.since });
   }
