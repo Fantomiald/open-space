@@ -42,6 +42,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   threadFont: 'ui',
   terminalThread: false,
   tagColors: false,
+  aquarium: true,
   idleCompact: 0,
   autoTag: false,
   autoTagRule: '',
@@ -83,7 +84,7 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (TERMINALS.includes(raw.terminal as TerminalKind)) found.terminal = raw.terminal as TerminalKind;
   if (TERMINAL_MODES.includes(raw.terminalMode as TerminalMode)) found.terminalMode = raw.terminalMode as TerminalMode;
   if (typeof raw.notifications === 'boolean') found.notifications = raw.notifications;
-  for (const key of ['copyOnSelect', 'autoPip', 'agentCursor', 'timestamps', 'turnDuration', 'detailedActions', 'promptSuggestions', 'reduceMotion', 'autoTag', 'pipelineNews', 'remoteByDefault', 'phoneAccess', 'tailscaleTrust', 'tagColors', 'terminalThread', 'automataPaused', 'accountFallback', 'cacheTimer', 'codexWorker', 'geminiWorker'] as const) if (typeof raw[key] === 'boolean') found[key] = raw[key];
+  for (const key of ['copyOnSelect', 'autoPip', 'agentCursor', 'timestamps', 'turnDuration', 'detailedActions', 'promptSuggestions', 'reduceMotion', 'autoTag', 'pipelineNews', 'remoteByDefault', 'phoneAccess', 'tailscaleTrust', 'tagColors', 'aquarium', 'terminalThread', 'automataPaused', 'accountFallback', 'cacheTimer', 'codexWorker', 'geminiWorker'] as const) if (typeof raw[key] === 'boolean') found[key] = raw[key];
   if (raw.effort === '' || EFFORTS.some((effort) => effort === raw.effort)) found.effort = raw.effort as Preferences['effort'];
   if (RUN_PERMISSION_MINUTES.some((minutes) => minutes === raw.runPermissionMinutes)) found.runPermissionMinutes = raw.runPermissionMinutes as number;
   if (IDLE_COMPACT_MINUTES.some((minutes) => minutes === raw.idleCompact)) found.idleCompact = raw.idleCompact as number;

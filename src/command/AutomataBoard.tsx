@@ -3,16 +3,16 @@ import type { SessionInfo } from '../../shared/protocol.ts';
 import { hookUrl, inputOf, type Trigger, type TriggerRun } from '../../shared/triggers.ts';
 import { locale, t } from '../i18n/index.ts';
 import { capitalized, formatClock, formatDuration, homeRelative } from '../lib/format.ts';
-import { useMedia } from '../lib/media.ts';
+import { useMedia, WIDE_LAYOUT } from '../lib/media.ts';
 import { useNow } from '../lib/useNow.ts';
-import { isWorking } from '../state/queue.ts';
+import { displayName, isWorking } from '../state/queue.ts';
 import { useSessions } from '../state/sessions.ts';
 import { boardStats, dayMarks, dayTicks, FILTERS, lastFive, lastTones, matchesFilter, sortTriggers, toneOf, weekBars, type BoardFilter, type BoardSort, type RunTone } from '../state/trigger-board.ts';
 import { nextStart, runsOf as allRunsOf, runStatus, type RunStatus } from '../state/triggers.ts';
 import { accountName } from './Accounts.tsx';
 import { dayLabel, folderName, RunsPage, scheduleLabel, TriggerForm, TriggerIcon } from './AutomataDialog.tsx';
 import {
-  ActivityIcon, AlertIcon, ArrowsIcon, AutomatonIcon, BackIcon, ClockIcon, CloseIcon, CopyIcon, CursorIcon, FailedIcon, ItsMeIcon, MessageIcon, MoreIcon, PauseIcon, PlanIcon, PlayIcon, PlusIcon, PowerIcon,
+  AlertIcon, ArrowsIcon, AutomatonIcon, BackIcon, ClockIcon, CloseIcon, CopyIcon, CursorIcon, FailedIcon, ItsMeIcon, MessageIcon, MoreIcon, PauseIcon, PlanIcon, PlayIcon, PlusIcon, PowerIcon,
   ReadyIcon, RemoveIcon, SearchIcon, StartingIcon, StopIcon, WeekIcon,
 } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
@@ -24,7 +24,6 @@ import { useMenuBelow } from './useMenuBelow.ts';
 type View = 'list' | 'history' | 'external';
 type Tab = 'overview' | 'settings' | 'runs';
 
-const NARROW = '(max-width: 40rem)';
 const MODEL_FAMILIES = ['opus', 'sonnet', 'haiku', 'fable'];
 const DAY_MS = 86_400_000;
 
@@ -86,7 +85,7 @@ export function AutomataPage() {
   const external = useSessions((s) => s.preferences.automataFolder !== '' || s.automata.running.length + s.automata.recent.length > 0);
   const { saveTrigger } = useSessions.getState();
   const manages = useCan('saveTrigger'), readsRuns = useCan('automatonLog');
-  const narrow = useMedia(NARROW);
+  const narrow = !useMedia(WIDE_LAYOUT);
   const now = useNow(30_000);
   const words = t.automata.board;
   const [view, setView] = useState<View>(() => (picked && readsRuns ? 'external' : 'list'));
@@ -147,12 +146,12 @@ export function AutomataPage() {
           {manages && <button type="button" className="cp-button cp-autos__new" data-variant="create" aria-pressed={creating} onClick={() => { setCreating(true); if (view === 'external') setView('list'); }}><PlusIcon /><span>{words.add}</span></button>}
           <PageMenu />
         </header>
-        {view === 'external' ? <div className="cp-autos__external"><RunsPage close={() => setView('list')} /></div> : <>
+        {view === 'external' ? <div className="cp-autos__external"><RunsPage /></div> : <>
           {state.triggers.length > 0 && (
             <div className="cp-autos__pulse">
               <div className="cp-autos__kpis">
                 <div className="cp-autos__kpi">
-                  <span><ActivityIcon />{words.stats.runs}</span>
+                  <span>{words.stats.runs}</span>
                   <b>{stats.runs}<span className="cp-autos__bars" aria-hidden="true">
                     {bars.map((count, index) => (
                       // biome-ignore lint/suspicious/noArrayIndexKey: seven fixed days
@@ -161,11 +160,11 @@ export function AutomataPage() {
                   </span><small>{words.stats.capped(stats.capped)}</small></b>
                 </div>
                 <div className="cp-autos__kpi">
-                  <span><ReadyIcon />{words.stats.success}</span>
+                  <span>{words.stats.success}</span>
                   <b>{stats.success === null ? '-' : `${stats.success} %`}<small data-tone={stats.trend !== null && stats.trend > 0 ? 'ok' : undefined}>{stats.success === null ? words.stats.noEnded : stats.trend === null ? '' : words.stats.trend(stats.trend)}</small></b>
                 </div>
                 <button type="button" className="cp-autos__kpi" data-tone={stats.check ? 'capped' : undefined} disabled={!stats.check} onClick={() => { setFilter('check'); setView('list'); }}>
-                  <span><AlertIcon />{words.stats.check}</span>
+                  <span>{words.stats.check}</span>
                   <b>{stats.check}<small>{stats.check ? words.stats.checkSome : words.stats.checkNone}</small></b>
                 </button>
               </div>
@@ -283,7 +282,7 @@ function NextLabel({ trigger, now, paused }: { trigger: Trigger; now: number; pa
   const words = t.automata.board;
   if (!trigger.enabled) return <span className="cp-autos__chip"><PauseIcon />{words.filters.paused}</span>;
   if (trigger.kind === 'webhook') return <span className="cp-autos__chip"><CursorIcon />{words.onCall}</span>;
-  if (paused) return <span className="cp-autos__chip">-</span>;
+  if (paused) return <small>-</small>;
   const next = nextStart(trigger, now);
   if (!next) return null;
   return <><b>{formatClock(next)}</b><small>{next - now < DAY_MS ? words.in(formatDuration(next - now)) : dayLabel(next, now).replace(` ${formatClock(next)}`, '')}</small></>;
@@ -344,7 +343,7 @@ function RunRow({ run, now, name, onName }: { run: TriggerRun; now: number; name
       <span className="cp-autos__run-when">{when}</span>
       {cancels && run.outcome === 'queued'
         ? <button type="button" className="cp-button" data-size="small" onClick={() => cancelTriggerRun(run.id)}>{words.cancelQueued}</button>
-        : session ? <button type="button" className="cp-icon-button" aria-label={`${session.name} · ${words.openSession}`} title={`${session.name} · ${words.openSession}`} onClick={() => { openAutomata(false); show(session.id); }}><MessageIcon /></button>
+        : session ? <button type="button" className="cp-icon-button" aria-label={`${displayName(session)} · ${words.openSession}`} title={`${displayName(session)} · ${words.openSession}`} onClick={() => { openAutomata(false); show(session.id); }}><MessageIcon /></button>
         : <span />}
     </li>
   );
@@ -372,7 +371,7 @@ function History({ onPick }: { onPick: (id: string) => void }) {
       <div className="cp-autos__rows">
         {runs.length ? [...days].map(([day, list]) => (
           <section key={day} className="cp-autos__day-runs" aria-label={day}>
-            <h4>{day}</h4>
+            <h4>{day}<small>{list.length}</small></h4>
             <ul className="cp-autos__runs" data-named>
               {list.map((run) => <RunRow key={run.id} run={run} now={now} name={names.get(run.triggerId) ?? run.triggerId} onName={() => onPick(run.triggerId)} />)}
             </ul>
@@ -455,7 +454,7 @@ function Inspector({ trigger, tab, onTab, narrow, onBack }: { trigger: Trigger; 
       <header className="cp-autos__head">
         <div className="cp-autos__title">
           {narrow && <button type="button" className="cp-icon-button" aria-label={detail.back} title={detail.back} onClick={onBack}><BackIcon /></button>}
-          <span className="cp-autos__tile" data-size="large"><TriggerIcon trigger={trigger} /></span>
+          <span className="cp-autos__tile" data-size="large" data-live={busy ? true : undefined}><TriggerIcon trigger={trigger} /></span>
           <div><h3>{trigger.name}</h3><p>{hook ? words.webhook : scheduleLabel(trigger)}</p></div>
           {manages && <Switch checked={trigger.enabled} label={trigger.enabled ? words.pause : words.resume} onChange={() => saveTrigger(trigger.id, { ...inputOf(trigger), enabled: !trigger.enabled })} />}
         </div>
@@ -494,7 +493,7 @@ function Inspector({ trigger, tab, onTab, narrow, onBack }: { trigger: Trigger; 
               <div className="cp-autos__tiles">
                 <div className="cp-autos__stat">
                   <span>{board.stats.next}</span>
-                  <b>{next ? <>{formatClock(next)} <small>{dayLabel(next, now).replace(` ${formatClock(next)}`, '')}</small></> : <small>{hook ? board.onCall : detail.pausedOne}</small>}</b>
+                  <b>{next ? <>{formatClock(next)} <small>{dayLabel(next, now).replace(` ${formatClock(next)}`, '')}</small></> : <small>{preferences.automataPaused ? board.allPausedShort : hook ? board.onCall : detail.pausedOne}</small>}</b>
                 </div>
                 <div className="cp-autos__stat">
                   <span>{board.columns.last}</span>

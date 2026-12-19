@@ -11,7 +11,7 @@ import { MOD_HEAD } from '../state/mods.ts';
 import { useCan, useCanSet, useIsLimited } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { boxVariables } from './boxes.ts';
-import { CloseIcon, DashboardIcon, FoldListIcon, GripIcon, MOD_ICONS, PencilIcon, PlusIcon, PopOutIcon, ReadyIcon, RefreshIcon, RemoveIcon, SendIcon, SettingsIcon, SparklesIcon, UnfoldListIcon } from './Icons.tsx';
+import { CloseIcon, DashboardIcon, FoldListIcon, GripIcon, MOD_ICONS, PencilIcon, PlusIcon, PopOutIcon, ReadyIcon, RefreshIcon, RemoveIcon, SendIcon, SettingsIcon, SparklesIcon, StartingIcon, UnfoldListIcon } from './Icons.tsx';
 import { ActionMenu, type MenuItem } from './ModWindows.tsx';
 import { Modal } from './Modal.tsx';
 import { ModSettingsView } from './ModsPanel.tsx';
@@ -303,6 +303,7 @@ function NewMod({ open, onOpen: setOpen }: { open: boolean; onOpen: (open: boole
   const words = t.mods;
   const creates = useCan('createMod');
   const empty = useSessions((s) => !s.mods?.length);
+  const building = useSessions((s) => s.mods?.some((mod) => mod.draft) ?? false);
   const [request, setRequest] = useState('');
   if (!creates) return <p className="cp-dashboards__from">{words.fromComputer}</p>;
   const submit = (event?: FormEvent) => {
@@ -312,7 +313,7 @@ function NewMod({ open, onOpen: setOpen }: { open: boolean; onOpen: (open: boole
   if (!open && !empty) return <button type="button" className="cp-button cp-dashboards__create" data-variant="create" title={words.newHint} onClick={() => setOpen(true)}><PlusIcon />{words.dashboards.newMod}</button>;
   return (
     <form className="cp-dashboards__new" onSubmit={submit}>
-      <div className="cp-dashboards__describe" title={words.newHint}>
+      <div className="cp-dashboards__describe" title={words.newHint} data-busy={building || undefined} aria-busy={building || undefined}>
         <SparklesIcon />
         <textarea
           autoFocus={!empty} value={request} maxLength={MAX_MOD_REQUEST} rows={1} placeholder={words.dashboards.describe} aria-label={words.newHeading}
@@ -322,13 +323,10 @@ function NewMod({ open, onOpen: setOpen }: { open: boolean; onOpen: (open: boole
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit(); }
           }}
         />
-        <button type="submit" className="cp-icon-button" data-variant="primary" data-size="small" aria-label={words.create} title={words.create} disabled={!request.trim()}><SendIcon /></button>
+        {building && !request.trim()
+          ? <span className="cp-describe__busy" role="status" title={words.building(null)}><StartingIcon /><span className="cp-sr-only">{words.building(null)}</span></span>
+          : <button type="submit" className="cp-icon-button" data-variant="primary" data-size="small" aria-label={words.create} title={words.create} disabled={!request.trim()}><SendIcon /></button>}
       </div>
-      {empty && (
-        <div className="cp-mods__ideas" role="group" aria-label={words.ideasLabel}>
-          {words.ideas.map((idea) => <button key={idea} type="button" className="cp-mods__idea" onClick={() => setRequest(idea)}>{idea}</button>)}
-        </div>
-      )}
     </form>
   );
 }

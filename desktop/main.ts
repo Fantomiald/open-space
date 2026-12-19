@@ -170,6 +170,7 @@ function showWindow() {
   window = new BrowserWindow({
     width: 1440, height: 900, ...bounds, minWidth: 380, minHeight: 520,
     title: 'Atrium', backgroundColor: BACKGROUND, show: false,
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 16, y: 7 } } : {}),
     ...(process.platform === 'win32' ? { icon: path.join(OUT, 'desktop', 'icon.png') } : {}),
     // plugins: Chromium's PDF viewer, for the PDFs the files explorer shows (the only plugin left)
     webPreferences: { contextIsolation: true, sandbox: true, spellcheck: true, plugins: true, webviewTag: true, preload: path.join(OUT, 'desktop', 'preload.cjs') },

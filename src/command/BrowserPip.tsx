@@ -13,6 +13,7 @@ import { FreeHandles } from './FreeHandles.tsx';
 import { ChevronDownIcon, ChevronUpIcon, CloseIcon, MaximizeIcon, PopOutIcon } from './Icons.tsx';
 import { OutControls } from './OutControls.tsx';
 import { INTERACTIVE } from './useWindowDrag.ts';
+import { displayName } from '../state/queue.ts';
 
 /** how far a press on its title bar goes before it carries the window rather than clicking a name */
 const CARRY_AFTER = 4;
@@ -104,7 +105,7 @@ function Pip({ session, lane }: { session: SessionInfo; lane: number }) {
 
   return (
     <section
-      className="cp-pip" aria-label={words.pipLabel(session.name)} data-folded={placement.folded} data-moving={moving}
+      className="cp-pip" aria-label={words.pipLabel(displayName(session))} data-folded={placement.folded} data-moving={moving}
       style={boxVariables(box)}
       onPointerMove={drag} onPointerUp={drop} onPointerCancel={drop}
     >
@@ -119,7 +120,7 @@ function Pip({ session, lane }: { session: SessionInfo; lane: number }) {
           {placement.folded ? <ChevronDownIcon /> : <ChevronUpIcon />}
         </button>
         <button type="button" className="cp-icon-button" data-size="small" aria-label={t.common.out.popOut} title={t.common.out.popOutTitle} onClick={() => popOut({ kind: 'browser', sessionId: session.id, lane })}><PopOutIcon /></button>
-        <button type="button" className="cp-icon-button" data-size="small" aria-label={words.dock} title={words.dockTitle(session.name)} onClick={dockPip}><MaximizeIcon /></button>
+        <button type="button" className="cp-icon-button" data-size="small" aria-label={words.dock} title={words.dockTitle(displayName(session))} onClick={dockPip}><MaximizeIcon /></button>
         <button type="button" className="cp-icon-button" data-size="small" aria-label={words.pipClose} title={words.pipClose} onClick={dismissPip}><CloseIcon /></button>
       </header>
       {!placement.folded && <BrowserScreen key={browserId(session.id, lane)} session={session} lane={lane} />}
@@ -133,9 +134,9 @@ export function OutBrowser({ session, lane }: { session: SessionInfo; lane: numb
   const browser = useSessions((s) => s.browsers[browserId(session.id, lane)]);
   const format = browser ? shownFormat(browser) : 'desktop';
   return (
-    <section className="cp-pip" data-detached="true" aria-label={t.session.browser.pipLabel(session.name)}>
+    <section className="cp-pip" data-detached="true" aria-label={t.session.browser.pipLabel(displayName(session))}>
       <header className="cp-pip__head">
-        <span className="cp-pip__name">{session.name}</span>
+        <span className="cp-pip__name">{displayName(session)}</span>
         <FormatSwitch session={session} lane={lane} format={browser && format} />
         <OutControls target={{ kind: 'browser', sessionId: session.id, lane }} variant="small" />
       </header>

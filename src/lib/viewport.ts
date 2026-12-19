@@ -27,6 +27,8 @@ export function appShift(visual: { offsetTop: number; scale: number } | null | u
   return Math.max(0, Math.round(visual.offsetTop + scrollY));
 }
 
+export const keyboardOpen = (visualHeight: number, windowHeight: number) => windowHeight - visualHeight > 120;
+
 /** Keeps --app-height and --app-shift in step with the visual viewport; returns what stops it. */
 export function trackViewport(): () => void {
   const root = document.documentElement;
@@ -36,6 +38,8 @@ export function trackViewport(): () => void {
   const apply = () => {
     frame = 0;
     root.style.setProperty('--app-height', `${appHeight(visual, window.innerHeight)}px`);
+    if (keyboardOpen(appHeight(visual, window.innerHeight), window.innerHeight)) root.dataset.keyboard = 'open';
+    else delete root.dataset.keyboard;
     // the page as it is laid out, without the shift given last time: only one that fits the window is put back. One
     // that scrolls on its own (onboarding, the out windows) keeps where the user is
     const fits = root.scrollHeight - shift <= root.clientHeight + 1;

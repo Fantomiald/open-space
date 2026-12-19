@@ -12,6 +12,7 @@ import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, CursorIcon, DeskIcon, GlobeIcon, PhoneIcon, PipIcon, PowerIcon, RefreshIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
+import { displayName } from '../state/queue.ts';
 
 const BUTTONS = ['left', 'middle', 'right'] as const;
 /** pointer moves sent at most this often: enough for hovers, without flooding the socket */
@@ -54,7 +55,7 @@ export function useLanes(session: SessionInfo, liveOnly = false) {
   const words = t.session.browser;
   return browserLanes(running, accounts).map((lane) => ({
     lane,
-    name: lane === SHARED_LANE ? words.shared : lane === CHROME_LANE ? words.chrome : lane ? (testerNames.get(browserId(session.id, lane)) ?? words.tester(lane)) : session.name,
+    name: lane === SHARED_LANE ? words.shared : lane === CHROME_LANE ? words.chrome : lane ? (testerNames.get(browserId(session.id, lane)) ?? words.tester(lane)) : displayName(session),
     title: lane === SHARED_LANE ? words.sharedTitle : lane === CHROME_LANE ? words.chromeTitle : undefined,
     running: running.includes(lane) || (lane === CHROME_LANE && !!session.chrome),
     live: lane > 0 && lane in atWork,

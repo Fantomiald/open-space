@@ -6,7 +6,7 @@ import { asideQuestion, nativeView, ownCommand, tuning } from '../state/commands
 import { withDictated } from '../state/dictation.ts';
 import { readDraft, writeDraft } from '../state/drafts.ts';
 import { contextLevel, isRunning, pauseLabel } from '../state/labels.ts';
-import { isPaused } from '../state/queue.ts';
+import { displayName, isPaused } from '../state/queue.ts';
 import { closeCompact, compactClosed } from '../state/hints.ts';
 import { useSessions } from '../state/sessions.ts';
 import { useNow } from '../lib/useNow.ts';
@@ -98,14 +98,14 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
   const words = t.composer.composer;
   const placeholder = note ?? (shellCommand !== null ? words.placeholderShell : stopped ? words.placeholderStopped
     : session.state === 'perm' ? words.placeholderPermission
-      : busy ? words.placeholderBusy(session.name)
+      : busy ? words.placeholderBusy(displayName(session))
         : stacked || phone ? words.placeholderShort : words.placeholder);
 
   const sendLabel = shellCommand !== null ? words.run : asideQuestion(text) !== null ? words.askAside : stopped ? words.resumeAndSend : waits ? words.queue : words.send;
   const fieldId = `composer-field-${session.id}`;
   const field = (
     <CommandField
-      id={fieldId} label={words.fieldLabel(session.name)} value={text} onChange={setText} onSubmit={submit} placeholder={placeholder}
+      id={fieldId} label={words.fieldLabel(displayName(session))} value={text} onChange={setText} onSubmit={submit} placeholder={placeholder}
       onPaste={attachments.onPaste} shell={shells} cwd={session.cwd} own people={people} paths={{ sessionId: session.id }}
       suggestion={suggesting && !busy && !stopped && !note && !attachments.items.length ? session.suggestion : undefined}
     />
@@ -122,7 +122,7 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
     <div className="cp-composer__tools">
       <AddMenu attachments={attachments} onCommands={() => openPalette(true, '/')} onMention={mention} />
       <Dictation onText={dictated} />
-      <TuneMenu tuning={session} cwd={session.cwd} onChange={(change) => send({ t: 'tune', sessionId: session.id, ...change })} title={t.composer.tune.sheet(session.name)} account={{ id: session.account ?? MAIN_ACCOUNT, onChange: (account) => send({ t: 'sessionAccount', sessionId: session.id, account }), started: session.resumable }} />
+      <TuneMenu tuning={session} cwd={session.cwd} onChange={(change) => send({ t: 'tune', sessionId: session.id, ...change })} title={t.composer.tune.sheet(displayName(session))} account={{ id: session.account ?? MAIN_ACCOUNT, onChange: (account) => send({ t: 'sessionAccount', sessionId: session.id, account }), started: session.resumable }} />
       {inspects && session.context?.max ? <ContextMeter sessionId={session.id} context={session.context} /> : null}
     </div>
   );

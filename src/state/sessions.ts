@@ -274,6 +274,8 @@ export interface CommandPostState {
   serverLogs: LogEntry[] | null;
   /** a session was asked for: the next unknown one that appears gets selected */
   awaitingNew: boolean;
+  teamWriters: Record<string, string>;
+  pendingTeamWriter: string | null;
   /** what the user has already seen of each session (kept in localStorage) */
   seen: SeenSequences;
   /** false when the message could not leave (not connected) */
@@ -423,6 +425,7 @@ export interface CommandPostState {
 
   /** false when the message could not leave (too long, not connected): the Launcher then keeps what was typed */
   createSession: (options: SessionOptions) => boolean;
+  describeTeam: (teamId: string, options: SessionOptions) => boolean;
   /** a new session going on from this one's conversation; it opens like a new one */
   duplicateSession: (sessionId: string) => void;
   /** opens a terminal on the computer, in the folder of the session (the server finds it); without one, in the default folder */
@@ -546,7 +549,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   project: readPreference('project', ''),
   // the server's setting, given with its hello
   // the server's settings, given with its hello
-  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, tagColors: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', pipelineNews: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, automataPaused: false, runPermissionMinutes: 10, codexWorker: true, codexModel: '', geminiWorker: true, geminiModel: '', ...CACHE_PREFERENCES },
+  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, tagColors: false, aquarium: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', pipelineNews: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, automataPaused: false, runPermissionMinutes: 10, codexWorker: true, codexModel: '', geminiWorker: true, geminiModel: '', ...CACHE_PREFERENCES },
   onboarded: true,
   language: initialLanguage,
   rootsLocked: false,
@@ -574,6 +577,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   shownToasts: [],
   serverLogs: null,
   awaitingNew: false,
+  teamWriters: {},
+  pendingTeamWriter: null,
   seen: readPreference<SeenSequences>('seen', {}),
   send: () => false,
 
@@ -637,6 +642,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
           // a new session with several open joins them when there is room, else takes the place of the one in use
           // in focus mode it opens where the launcher's window was (the same place in the grid) and that window closes
           set({ awaitingNew: false, launcherOpen: false });
+          if (s.pendingTeamWriter !== null) set({ teamWriters: { ...s.teamWriters, [s.pendingTeamWriter]: message.session.id }, pendingTeamWriter: null });
           // started in another project than the one in sight: the filter follows it, so it does not arrive as a ghost
           const project = projectOf(message.session);
           if (s.project && s.project !== project) get().setProject(project);
@@ -1202,6 +1208,12 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     if (!get().send({ t: 'create', options })) return false;
     set({ awaitingNew: true });
     lastCreate = options;
+    return true;
+  },
+
+  describeTeam: (teamId, options) => {
+    if (!get().createSession(options)) return false;
+    set({ pendingTeamWriter: teamId });
     return true;
   },
   answerTrust: (choice) => {

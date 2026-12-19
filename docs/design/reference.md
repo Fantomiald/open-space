@@ -1,6 +1,6 @@
-# Référence des valeurs, mode Focus flottant (bureau)
+# Référence des valeurs, interface d'Atrium (mode Focus flottant, bureau)
 
-Relevé fait le 18/12/2026 dans le CSS. Les numéros de ligne vieillissent: chercher le sélecteur. Lire `../DESIGN.md` d'abord.
+Relevé fait le 18/12/2026 dans le CSS, avant le nettoyage du 19/12 (accent neutre, tokens `--tint-*` et `--shade-*`, rayons 6, 8, 12 px, texte 11 à 20 px, Geist, plus de pixel art ni de salle): en cas de doute, `DESIGN.md` (section 4) et le CSS font foi. Les numéros de ligne vieillissent: chercher le sélecteur. Lire `../DESIGN.md` d'abord.
 
 Scope: `.cp-app[data-mode='focus'][data-view]`. Lignes = `src/design/…`. F = redesign-focus.css, C = components.css, T = tokens.css, L = redesign-launcher.css, P = redesign-pipelines.css, A = redesign-automata.css, D = redesign-dashboards.css, S = redesign-settings.css.
 Les règles de F:356+ gagnent sur F:1-340 et C (spécificité + ordre). Valeurs marquées `~` = calculées (color-mix), pas lues.
@@ -17,10 +17,10 @@ Les règles de F:356+ gagnent sur F:1-340 et C (spécificité + ordre). Valeurs 
 | Rayons littéraux en focus | 3px, 4px, 5px, 6px, .3125rem(5), .375rem(6), .4375rem(7), 8px, .5rem(8), .625rem(10 = --float-radius), .75rem(12, modales), 999px (base badge/tag/switch) |
 | Hauteurs | --control-height 2rem; --badge-height 1.5rem; --count-height 1.25rem; --pill-height 2.5rem. Dans composer et launcher box: `--control-height: 1.75rem` (L:435). Hauteurs littérales fréquentes: 1rem, 1.125rem, 1.375rem, 1.5rem, 1.75rem, 2rem, 2.125rem, 2.5rem, 2.75rem, 3rem |
 | Bordure | --border-width 1px |
-| Police | --font-ui 'Geist Variable', system-ui…; --font-mono ui-monospace, SF Mono…; (pixel Fredoka etc hors focus) |
+| Police | --font-ui 'Geist Variable', system-ui…; --font-mono ui-monospace, SF Mono… (les polices pixel ont été retirées le 19/12) |
 
 ### Palette « classic » (défaut)
-- **Accent affiché par défaut: `--color-accent: #9aa8ff`** (T:124, bloc `:root`), `--color-accent-text: #0d1230`, `--color-accent-soft: rgb(154 168 255 / .28)`, `--color-focus: #b8c3ff`.
+- **Relevé du 18/12 (périmé): accent `#9aa8ff`.** Depuis le 19/12 l'accent par défaut est neutre: `--color-accent: #e8e8ea`, texte `#111113` (bloc `:root` de `tokens.css`). Les autres valeurs de cette liste (`-soft`, `--color-focus`) sont à relire dans le CSS.
 - Pas redéfini par le mode focus. Redéfini seulement par `:root[data-window-style=…]` (T:216 nightowl #82aaff, 253 #61afef, 290 #2f81f7, 327 #a6e22e, 368 #5ff08f, 394 #e58f78, 421 #cba6f7, 458 #bd93f9, 495 #7aa2f7, 532 #88c0d0, 569 #fabd2f, 606 #c4a7e7, 633 = classic en preview) et par `custom-style.ts:46` (style custom: `--color-accent` = style.accent, `-text` auto, `-soft` alpha .24). Valeur par défaut `preferences.windowStyle: 'classic'` (state/sessions.ts:614).
 - Texte: `--color-text #e7e9ec`, `--color-text-muted #8a9099`, `--color-text-secondary` = mix(text 60%, muted) ~`#c2c5cb`, `--color-text-faint` = mix(muted 70%, bg) ~`#646971`.
 - Base: bg #0d0f13, surface #14171d, surface-sunken #0a0c10, surface-raised #1b1f26, border #252a33, border-strong #2f343e.
@@ -226,7 +226,7 @@ Aucun liseré sur les cartes de session, les messages assistant ou les listes de
 | Agents page | main: padding 1rem 1.125rem 1.125rem, bord .08, radius .625rem, bg #17181b; box: bord .08, radius .625rem, bg #1b1c1f (F:718) ou #17181b (P:350) **(deux sources, la dernière P gagne si chargé après)** |
 | Contenu prefs pipelines (`.cp-prefs__content`) | padding 1.5rem 1.5rem 2rem, gap 1.75rem, centré largeur min(100%, 48rem) |
 
-**Automates** (A:197-240 + base A:1-190; `.cp-autos`)
+**Automates** (relevé du 18/12, **périmé**: la page a été refaite le 19/12, commit ab4c78a; les valeurs ci-dessous ne valent plus. Source de vérité: `redesign-automata.css`, classes `.cp-autos*`, et la section « Automates » de `DESIGN.md`)
 - `.cp-autos` gap .5rem, bg none; side et main = cartes #17181b bord .08 radius .625rem inset .04 (P:283). Side width 25rem (22rem <70rem). Main `gap .5rem, padding 0, sans bord` (A:225); head/filtres = cartes #1b1c20, min-height 3rem, padding 0 .5rem 0 1.125rem (filtres padding-left .5rem); h2 .9375rem/650, p .75rem.
 - Stats: grille 4 col, gap .5rem, carte bg #17181b bord .08 radius .625rem, label .6875rem muted, valeur 1.25rem/650, small .6875rem. Table: radius .625rem, bg #17181b, row border-top .05, .78125rem; head row .6875rem bg #1b1c20; hover bg .03; courant .05 + liseré; icône 1.75rem radius 6px bg .04 inset .08 (large 2.25rem radius 8px). Prompt bg #141518 radius 8px inset .07 .71875rem mono. Facts: carte radius .625rem bg #1b1c1f, rows min-height 2rem border-top .06 .75rem; dans side: sans carte, bords haut/bas .06. Détail head min-height 3rem padding .75rem 1.125rem bg #1b1c20; actions padding .75rem 1.125rem bg #1b1c20 border-bottom .06. Runs: li min-height 2rem .75rem.
 

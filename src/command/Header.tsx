@@ -10,7 +10,7 @@ import { AutomatonIcon, DashboardIcon, PhoneIcon, SearchIcon, SessionsIcon, Sett
 import { ModsButton } from './ModsPanel.tsx';
 import { QuotaMeter } from './QuotaMeter.tsx';
 import { AccountSwitcher } from './Accounts.tsx';
-import { attentionQueue } from '../state/queue.ts';
+import { attentionQueue, isWorking, sessionsSignal, type SessionsSignal } from '../state/queue.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { isDevice, isLimited } from '../state/scope.ts';
 
@@ -35,10 +35,13 @@ export function Header() {
   });
   const counts = useMemo(() => {
     const list = Object.values(sessions);
-    return { waiting: attentionQueue(list, seen).length, active: stateGroups(list, seen, 'active').flat().length, automata: stateGroups(list, seen, 'automata').flat().length + seatedRuns(automata).length };
+    const queue = attentionQueue(list, seen);
+    const active = stateGroups(list, seen, 'active').flat();
+    return { waiting: queue.length, active: active.length, signal: sessionsSignal(queue, active.some(isWorking)), automata: stateGroups(list, seen, 'automata').flat().length + seatedRuns(automata).length };
   }, [sessions, seen, automata]);
 
   const words = t.common.header;
+  const sessionsShown = view === 'focus' && !automataOpen && !teamsOpen;
   return (
     <header className="cp-header" data-rail data-tooltip-side="right">
       <div className="cp-header__where">
@@ -47,7 +50,7 @@ export function Header() {
         <h1 className="cp-sr-only">Atrium</h1>
         <BrandMark />
         <nav className="cp-header__tabs" aria-label={words.rooms}>
-          <Tab label={words.sessionsTab} pressed={view === 'focus' && !automataOpen && !teamsOpen} count={counts.waiting || counts.active} hot={counts.waiting > 0} onClick={() => setView('focus')}><SessionsIcon /></Tab>
+          <Tab label={words.sessionsTab} pressed={sessionsShown} count={counts.waiting || counts.active} hot={sessionsShown && counts.waiting > 0} signal={sessionsShown ? null : counts.signal} onClick={() => setView('focus')}><SessionsIcon /></Tab>
           <Tab label={words.teamsTab} pressed={teamsOpen} count={teamsWorking} onClick={() => openTeams(true)}><PipelineIcon /></Tab>
           <Tab label={words.automataTab} pressed={automataOpen} count={counts.automata} onClick={() => openAutomata(true)}><AutomatonIcon /></Tab>
           {modsShown && (
@@ -95,11 +98,11 @@ function HeaderTools() {
   );
 }
 
-function Tab({ label, title, aria, pressed, count = 0, hot, news, onClick, children }: { label: string; title?: string; aria?: string; pressed: boolean; count?: number; hot?: boolean; news?: boolean; onClick: () => void; children: ReactNode }) {
+function Tab({ label, title, aria, pressed, count = 0, hot, signal, news, onClick, children }: { label: string; title?: string; aria?: string; pressed: boolean; count?: number; hot?: boolean; signal?: SessionsSignal | null; news?: boolean; onClick: () => void; children: ReactNode }) {
   const settingsOpen = useSessions((s) => s.settingsOpen);
   const button = (
     <button type="button" className="cp-header__tab" aria-pressed={pressed && !settingsOpen} aria-label={aria ?? label} data-news={news || undefined} onClick={onClick}>
-      {children}<span className="cp-header__tab-label">{label}</span>{count > 0 && <span className="cp-header__room-count" data-hot={hot || undefined} aria-hidden="true">{count}</span>}
+      {children}<span className="cp-header__tab-label">{label}</span>{count > 0 && <span className="cp-header__room-count" data-hot={hot || undefined} data-signal={signal ?? undefined} aria-hidden="true">{signal === 'ask' ? '!' : count}</span>}
     </button>
   );
   return <Tooltip text={title ?? label}>{button}</Tooltip>;

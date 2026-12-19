@@ -5,6 +5,7 @@ import { locale, t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
 import { CheckIcon, RefreshIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
+import { displayName } from '../state/queue.ts';
 
 /**
  * What the Mac app can do about a new Open Space, wherever the settings show it: look for one, follow its download,
@@ -29,7 +30,7 @@ export function AppUpdateAction() {
   }
   if (update?.state === 'ready') {
     const busy = busySessions(Object.values(sessions));
-    const names = new Intl.ListFormat(locale(), { type: 'conjunction' }).format(busy.map((session) => session.name));
+    const names = new Intl.ListFormat(locale(), { type: 'conjunction' }).format(busy.map((session) => displayName(session)));
     return (
       <>
         <button type="button" className="cp-button" data-variant="primary" disabled={restarting} aria-busy={restarting || undefined} onClick={() => (busy.length ? setWarned(true) : restart())}>

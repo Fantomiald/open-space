@@ -32,7 +32,6 @@ h1, h2, p { margin: 0; }
 .cp-app { position: relative; top: var(--app-shift, 0px); }
 /* opened from the home screen (or in landscape), the page runs under the status bar and the home bar: kept clear of them */
 .cp-app { padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
-/* the pixel sky behind everything (src/room/sky.ts) { position: fixed; inset: var(--app-shift, 0px) 0 0; z-index: -1; width: 100%; height: var(--app-height, 100%); image-rendering: pixelated; pointer-events: none; }
 /* what floats over the room: frosted glass (see --glass-surface in tokens.css) */
 .cp-header__where, .cp-header__projects, .cp-header__tools, .cp-header__dashboards {
   background: var(--glass-surface); border: var(--border-width) solid var(--glass-edge); box-shadow: var(--glass-shadow);
@@ -113,7 +112,6 @@ h1, h2, p { margin: 0; }
 .cp-quota:hover .cp-quota__details, .cp-quota:focus-within .cp-quota__details {
   opacity: 1; visibility: visible; transform: none; transition: opacity var(--duration) var(--easing), transform var(--duration) var(--easing);
 }
-/* the room's hour preview, in the settings: the hour shown, the slider { display: flex; align-items: center; gap: var(--space-3); }
 .cp-popover-field { display: grid; gap: var(--space-1); font-size: var(--text-sm); }
 .cp-popover-field > span { display: flex; justify-content: space-between; gap: var(--space-2); font-weight: var(--weight-medium); }
 .cp-popover-field output { color: var(--color-text-muted); font-variant-numeric: tabular-nums; font-weight: var(--weight-regular, 400); }
@@ -1369,9 +1367,6 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-palette__list li[data-active='true'] { background: var(--color-accent); color: var(--color-accent-text); }
 .cp-palette__description { color: inherit; opacity: 0.75; font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* ── Crew editor (names and looks): fixed columns { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: var(--space-5); align-items: start; }
-/* at the first start, the crew copied in before it { display: grid; gap: var(--space-2); }
-/* turning the perso and drawing one at random: one height { height: var(--control-height); }
 
 /* ── The first start ── */
 .cp-onboarding__folders { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
@@ -1384,8 +1379,6 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-onboarding__field :is(select, textarea) { padding: var(--space-2); border-radius: var(--radius-sm); border: var(--border-width) solid var(--color-border-strong); background: var(--color-surface); color: var(--color-text); font: inherit; font-weight: var(--weight-regular); }
 .cp-settings__heading { margin: var(--space-2) 0 0; font-size: var(--text-md); }
 /* the parts in one row, scrolled sideways when the window is narrow */
-/* the parts stay in reach while the pieces scroll under them { position: sticky; top: calc(-1 * var(--space-4)); z-index: 1; display: grid; margin-block: calc(-1 * var(--space-4)) calc(-1 * var(--space-2)); padding-block: var(--space-4) var(--space-2); background: var(--glass-solid); }
-/* each choice worn by the see-through dummy { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr)); gap: var(--space-2); }
 /* ── The whiteboard's notes: the notes on the left like the settings' sections, the open one on the right, read or written ── */
 .cp-board { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-columns: var(--prefs-side) minmax(0, 1fr); }
 .cp-board__side { min-height: 0; display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-3); border-right: var(--border-width) solid var(--color-border); background: var(--color-surface-sunken); }
@@ -1503,18 +1496,11 @@ a.cp-artifact__title:hover { text-decoration: underline; }
   .cp-board__item[data-found='true'] { max-width: 16rem; }
 }
 
-/* ── Where the sessions are at, pinned to the bottom left corner of the screen: what waits for the user {
-  position: fixed; z-index: 3; left: var(--gutter); bottom: var(--gutter); width: min(var(--status-width, 20rem), calc(100vw - 2 * var(--gutter))); display: grid; gap: var(--space-2);
-  padding: var(--space-2) var(--space-3) var(--space-3); border-radius: var(--radius-lg);
-}
 /* a list longer than the card fades out at the edge with more beyond it (a scroll-driven mask: none when it does not scroll) */
 @property --more-above { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --more-below { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @keyframes cp-more { from { --more-above: 0px; --more-below: 2rem; } to { --more-above: 2rem; --more-below: 0px; } }
-/* the rows keep to the card's width { grid-template-columns: minmax(0, 1fr); }
-/* one line: a long name or tag ends in an ellipsis { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); }
 .cp-tag[data-more='true'] { background: transparent; color: var(--color-text-muted); }
-/* a session with something pending: one card, its name (and what git says) on top { position: relative; border: var(--border-width) solid transparent; border-radius: var(--radius-md); background: var(--color-surface); transition: border-color var(--duration) var(--easing); }
 .cp-feed__compacting { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--tone-compact); }
 @keyframes cp-status-pulse { 50% { opacity: 0.35; } }
 
@@ -1614,7 +1600,6 @@ a.cp-artifact__title:hover { text-decoration: underline; }
   .cp-launcher__send { width: 2rem; padding: 0; justify-content: center; }
   .cp-launcher__send-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
-/* who takes the session: a face in a chip { position: relative; flex: none; }
 /* the session's folder: the folders found under the roots, in a panel above the field, wider than it */
 .cp-folder__panel {
   position: absolute; z-index: 6; left: 0; bottom: calc(100% + var(--space-2)); display: grid; width: max-content; min-width: 100%; max-width: min(28rem, 80vw);
@@ -1964,10 +1949,6 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-list__item[aria-current='true'] { background: color-mix(in srgb, var(--color-accent) 12%, transparent); border-color: color-mix(in srgb, var(--color-accent) 32%, transparent); }
 /* the open one the keyboard goes to, lit like its window's edge */
 .cp-list__item[data-active='true'] { border-color: color-mix(in srgb, var(--color-accent) 55%, transparent); }
-/* the state as a sign on the face {
-  position: absolute; right: -0.25rem; bottom: -0.25rem; width: 1.125rem; height: 1.125rem; border-radius: 50%;
-  fill: currentColor; shape-rendering: crispEdges; box-shadow: 0 0 0 2px var(--glass-strong);
-}
 /* as on the room's name tags: the dots lift one after the other (WORKING_STEP_MS each), a sign that waits for the user bobs */
 @media (prefers-reduced-motion: no-preference) {
   .cp-face[data-status='working'] .cp-face__sign rect { animation: cp-face-dot 900ms step-end infinite; }
@@ -2147,7 +2128,6 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-prefs__empty-icon { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: var(--radius-md); background: var(--glass-tint); color: var(--color-text-muted); }
 .cp-prefs__empty-card .cp-button { height: var(--control-height); padding: 0 var(--space-3); font-size: var(--text-sm); }
 
-/* ── The crew, laid out like the settings: the people and the pet down the side { justify-content: flex-start; gap: var(--space-2); }
 .cp-switch {
   position: relative; flex: none; width: 2.5rem; height: 1.5rem; padding: 0; border: var(--border-width) solid var(--color-border-strong); border-radius: 999px;
   background: color-mix(in srgb, var(--color-surface-sunken) 70%, black); transition: background var(--duration) var(--easing), border-color var(--duration) var(--easing);
@@ -2939,14 +2919,6 @@ dl.cp-keys { gap: 0; }
 .cp-prefs__card > .cp-trigger__error { margin: 0 var(--space-4) var(--space-3); }
 a.cp-button { text-decoration: none; }
 
-/* ── An empty server room: what it is for, and its first automaton {
-  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 1; width: min(20rem, calc(100% - 2 * var(--gutter)));
-  display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-5) var(--space-4); border-radius: var(--radius-lg); text-align: center;
-}
-/* the automatons, once there are some: a card in the room's corner {
-  position: absolute; top: var(--gutter); left: var(--gutter); z-index: 1; display: flex; align-items: center; gap: var(--space-2);
-  max-width: calc(100% - 2 * var(--gutter)); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); border-radius: var(--radius-lg);
-}
 .cp-hooks-guide { display: grid; gap: var(--space-2); margin-top: var(--space-2); }
 .cp-hooks-guide__options { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .cp-hooks-guide__options > li { display: grid; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-md); }
@@ -3086,12 +3058,6 @@ a.cp-button { text-decoration: none; }
   .cp-mod-settings__field > small { grid-column: 1; }
   .cp-mod-settings__foot { flex-wrap: wrap; }
 }
-.cp-mods__ideas { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-1) var(--space-1) 0; }
-.cp-mods__idea {
-  height: var(--badge-height); padding: 0 var(--space-2); border-radius: 999px; border: var(--border-width) solid var(--color-border-strong);
-  background: transparent; color: var(--color-text-muted); font: inherit; font-size: var(--text-xs); cursor: pointer;
-}
-.cp-mods__idea:hover { border-color: var(--color-accent); color: var(--color-text); }
 
 /* ── A window taken out of Open Space (OutApp.tsx): what it shows fills it, without the room behind ── */
 .cp-out { height: 100%; display: flex; flex-direction: column; background: var(--color-bg); }
@@ -3697,7 +3663,6 @@ a.cp-button { text-decoration: none; }
 .cp-app[data-mode='focus'] .cp-detail .cp-composer .cp-icon-button { border: 0; background: none; color: var(--color-text-secondary); }
 .cp-app[data-mode='focus'] .cp-feed .cp-feed__text { font-size: inherit; }
 
-/* Pixel art mode: the same compact window { min-height: 3.06rem; gap: 0.5rem; padding: 0 0.875rem; }
 
 /* the projects: one button with the project in sight, the others in its menu (Header.tsx ProjectFilter) */
 .cp-header .cp-header__mode.cp-segmented { background: var(--panel-selected); }

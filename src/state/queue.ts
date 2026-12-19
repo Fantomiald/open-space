@@ -68,3 +68,15 @@ export function newlyWaiting(before: Readonly<Record<string, SessionInfo>>, afte
 export function tabTitle(count: number, base = 'Atrium'): string {
   return count > 0 ? `(${count}) ${base}` : base;
 }
+
+export type SessionsSignal = 'ask' | 'error' | 'finished' | 'working';
+
+export function sessionsSignal(queue: readonly AttentionItem[], working: boolean): SessionsSignal | null {
+  const kinds = new Set(queue.map((item) => item.kind));
+  if (kinds.has('question') || kinds.has('permission')) return 'ask';
+  if (kinds.has('error')) return 'error';
+  if (kinds.has('finished')) return 'finished';
+  return working ? 'working' : null;
+}
+
+export const displayName = (session: Pick<SessionInfo, 'name' | 'title'>) => session.title || session.name;
