@@ -423,6 +423,7 @@ export const session: Dictionary['session'] = {
     sectionMenu: (section: string) => `${section} options`,
     renameSection: 'Rename',
     removeSection: 'Delete section',
+    heldByTag: (section: string) => `This session stays in “${section}”: its tag files it there. Remove the tag to move it.`,
     showAgents: 'Show sub-agents',
     resize: 'Drag to widen or narrow the list, double-click for the starting width',
     waitingCount: (count: number) => (count > 1 ? `${count} sessions wait for you` : 'One session waits for you'),

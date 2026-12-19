@@ -17,7 +17,7 @@ import { inspect } from 'node:util';
 import type { WebSocket } from 'ws';
 import { defaultFolder } from '../shared/folders.ts';
 import { repoMatches } from '../shared/teams.ts';
-import { keepOpenSessions } from '../shared/list-sections.ts';
+import { keepOpenSessions, NO_SECTIONS, sectionTags } from '../shared/list-sections.ts';
 import { isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
 import { runsClaude } from '../shared/api-accounts.ts';
 import { Accounts } from './accounts.ts';
@@ -399,6 +399,7 @@ const sessions = new SessionManager({
   tagger: claude ? createTagger(claude, buildClaudeEnvironment(process.env, config.passthrough)) : null,
   autoTag: () => settings.preferences.autoTag,
   tagRule: () => settings.preferences.autoTagRule,
+  tagChoices: () => (settings.preferences.sectionsByTag ? sectionTags(settings.preferences.listSections ?? NO_SECTIONS) : []),
   remoteByDefault: () => settings.preferences.remoteByDefault,
   accountsBrowser: () => settings.preferences.accountsBrowser,
   openUserChrome: () => openUserChrome(),

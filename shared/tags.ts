@@ -8,6 +8,9 @@ const ROOM_TAGS = 2;
 
 const sameTag = (a: string, b: string) => a.toLocaleLowerCase() === b.toLocaleLowerCase();
 
+/** A tag as compared with another one: trimmed, without case nor accents ("Pérso" and "perso" are one tag). */
+export const foldTag = (tag: string) => tag.trim().normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase();
+
 /** `tags` tidied: trimmed, cut to MAX_TAG, the empty ones and the doubles (whatever their case) left out, MAX_TAGS at most. */
 function tidy(tags: readonly string[]): string[] {
   const kept: string[] = [];

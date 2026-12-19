@@ -110,6 +110,8 @@ export interface SessionManagerDeps {
   autoTag?: () => boolean;
   /** Preferences.autoTagRule */
   tagRule?: () => string;
+  /** the tags of the user's sections (shared/list-sections.ts), the automatic tag picks one when it fits */
+  tagChoices?: () => string[];
   /** Preferences.remoteByDefault */
   remoteByDefault?: () => boolean;
   /** runs a command typed with "!" (see shell.ts) */
@@ -1426,7 +1428,7 @@ export class SessionManager {
     if (!subject) return;
     this.awaitingTag.delete(info.id);
     if (!tagger || !this.deps.autoTag?.() || info.tags?.length) return;
-    void tagger(subject, this.deps.tagRule?.()).then((tag) => {
+    void tagger(subject, this.deps.tagRule?.(), this.deps.tagChoices?.()).then((tag) => {
       const current = this.sessions.get(info.id);
       if (!tag || !current || current.snapshot().tags?.length) return;
       current.setTags([tag]);
