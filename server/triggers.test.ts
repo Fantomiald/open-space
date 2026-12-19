@@ -127,6 +127,8 @@ describe('the triggers', () => {
     assert.equal(of({ provider: 'claude' }), 'claude');
     assert.equal(of({ provider: 'copilot' }), 'invalid');
     const onCodex = { ...input(), provider: 'codex' as const };
+    const withRole = parseTriggerInput(input({ provider: 'codex', role: 'reviewer' }));
+    assert.ok('input' in withRole && withRole.input.role === 'reviewer', 'the role stays on an agent');
     assert.equal(of({}, onCodex), 'codex', 'kept when not given');
     assert.equal(of({ provider: '' }, onCodex), 'claude', 'back to Claude');
     const parsed = parseTriggerInput(input());

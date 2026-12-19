@@ -37,6 +37,10 @@ describe('providerCan', () => {
     }
   });
 
+  it('keeps roles for the native role file only: an agent gets the role as text, the editors show the field anyway', () => {
+    assert.equal(providerCan('codex', 'roles'), false);
+  });
+
   it('gives no agent of the registry any of them', () => {
     for (const cli of Object.keys(PROVIDERS)) for (const capability of ALL) assert.equal(providerCan(cli, capability), false, `${cli} ${capability}`);
   });

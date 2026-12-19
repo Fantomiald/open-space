@@ -340,18 +340,16 @@ export function TriggerPage({ trigger, close }: { trigger: Trigger | null; close
           <div className="cp-prefs__card">
             {offersAgents && (
               <Row id="trigger-agent" icon={<AgentIcon />} title={fields.agent} hint={fields.agentHint}>
-                <AgentSelect value={draft.provider} onChange={(provider) => change(provider ? { provider, model: '', effort: '', role: '', remote: false, browser: '', account: '', restrict: DEFAULT_TRIGGER.restrict } : { provider: undefined, model: '' })} />
+                <AgentSelect value={draft.provider} onChange={(provider) => change(provider ? { provider, model: '', effort: '', remote: false, browser: '', account: '', restrict: DEFAULT_TRIGGER.restrict } : { provider: undefined, model: '' })} />
               </Row>
             )}
-            {providerCan(draft.provider, 'roles') && (
-            <Row id="trigger-role" icon={<AutomatonIcon />} title={fields.role} hint={fields.roleHint}>
+            <Row id="trigger-role" icon={<AutomatonIcon />} title={fields.role} hint={providerCan(draft.provider, 'roles') ? fields.roleHint : fields.roleAgentNote}>
               <select value={draft.role} aria-label={fields.role} onChange={(e) => change({ role: e.target.value })}>
                 <option value="">{fields.noRole}</option>
                 {draft.role && !roles.some((role) => role.name === draft.role) && <option value={draft.role}>{draft.role}</option>}
                 {roles.map((role) => <option key={role.name} value={role.name} title={role.description}>{roleLabel(role.name)}</option>)}
               </select>
             </Row>
-            )}
             <Row id="trigger-model" icon={<SparklesIcon />} title={fields.model} hint={draft.provider ? fields.agentModelHint : fields.modelHint}>
               {draft.provider ? <AgentModel provider={draft.provider} value={draft.model} onChange={(model) => change({ model })} /> : (
                 <select value={draft.model} aria-label={fields.model} onChange={(e) => change({ model: e.target.value })}>

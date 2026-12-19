@@ -277,7 +277,8 @@ function RunSettings({ member, teamFolder, edit }: { member: TeamMember; teamFol
   return (
     <details className="cp-flow__more" open={!!(member.role || member.cwd || member.allowedTools?.length || member.restrict)}>
       <summary><ChevronRightIcon />{words.runSettings}</summary>
-      {providerCan(member.provider, 'roles') && <label><span>{fields.role}</span><input value={member.role ?? ''} maxLength={64} placeholder="reviewer" spellCheck={false} onChange={(e) => edit({ role: e.target.value.trim() || undefined })} /></label>}
+      <label><span>{fields.role}</span><input value={member.role ?? ''} maxLength={64} placeholder="reviewer" spellCheck={false} onChange={(e) => edit({ role: e.target.value.trim() || undefined })} /></label>
+      {!providerCan(member.provider, 'roles') && <p className="cp-flow__note">{fields.roleAgentNote}</p>}
       <label><span>{words.folder}</span><input value={member.cwd ?? ''} placeholder={teamFolder} spellCheck={false} onChange={(e) => edit({ cwd: e.target.value.trim() || undefined })} /></label>
       <div className="cp-flow__field"><span>{fields.rules}</span><LinesField value={member.allowedTools ?? []} label={fields.rules} placeholder={fields.rulesPlaceholder} onChange={(rules) => edit({ allowedTools: rules.length ? rules : undefined })} /></div>
       {providerCan(member.provider, 'restrict') && (
@@ -308,7 +309,7 @@ function RunTab({ model, effort, account, empty, member, pipelineMode, edit, tea
       {member && agentsFound && (
         <div className="cp-flow__field">
           <span>{t.composer.tune.provider}</span>
-          <AgentSelect value={member.provider} onChange={(provider) => edit(provider ? { provider, model: '', effort: '', account: undefined, fastMode: undefined, ultracode: undefined, role: undefined, restrict: undefined } : { provider: undefined, model: '' })} />
+          <AgentSelect value={member.provider} onChange={(provider) => edit(provider ? { provider, model: '', effort: '', account: undefined, fastMode: undefined, ultracode: undefined, restrict: undefined } : { provider: undefined, model: '' })} />
         </div>
       )}
       {member && accounts.length > 1 && providerCan(member.provider, 'account') && (
