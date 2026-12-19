@@ -15,7 +15,7 @@ describe('the agent usage file', () => {
     const first = new AgentUsage({ file, log: () => {}, now: () => NOW });
     first.record({ at: NOW, provider: 'codex', model: 'm1', project: '/work/app', costUsd: 0.5 });
     first.record({ at: NOW, provider: 'codex', model: 'm1', project: '/work/app' });
-    assert.equal(statSync(file).mode & 0o777, 0o600);
+    if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600);
     const second = new AgentUsage({ file, log: () => {}, now: () => NOW });
     assert.deepEqual(second.all(), [{ hour: Math.floor(NOW / HOUR_MS) * HOUR_MS, provider: 'codex', model: 'm1', project: '/work/app', turns: 2, costUsd: 0.5 }]);
   });

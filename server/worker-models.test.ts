@@ -15,7 +15,7 @@ describe('the models each agent last offered', () => {
     await first.load(['opencode', 'codex']);
     first.set('opencode', [big]);
     await first.flush();
-    assert.equal((await stat(file)).mode & 0o777, 0o600);
+    if (process.platform !== 'win32') assert.equal((await stat(file)).mode & 0o777, 0o600);
     const second = new ModelMemory(file);
     assert.deepEqual(await second.load(['opencode']), { opencode: [big] });
     second.set('opencode', [{ id: 'acme/small', name: 'Small' }]);

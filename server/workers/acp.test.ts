@@ -4,6 +4,7 @@ import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import type { AcpTransport } from './acp.ts';
 import { insideFolder, mcpArguments, mcpToolName, unwrapShell } from './acp.ts';
 import { replay } from './acp-replay.ts';
@@ -130,7 +131,7 @@ describe('an ACP agent run (codex-acp fixtures)', () => {
 });
 
 describe('a custom agent, which Open Space knows nothing about', () => {
-  const agent = new URL('../fixtures/modes-acp-agent.mjs', import.meta.url).pathname;
+  const agent = fileURLToPath(new URL('../fixtures/modes-acp-agent.mjs', import.meta.url));
   const run = async (modes: string, kind: 'review' | 'task') => {
     const launch: AgentLaunch = { file: process.execPath, args: [agent], env: { ...process.env, MODES: modes } };
     const driver = createAcpDriver({ spec: AGENTS.custom, launch, client: CLIENT });
