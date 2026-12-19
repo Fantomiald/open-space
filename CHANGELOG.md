@@ -1,5 +1,12 @@
 # Versions
 
+## 1.54.2
+
+- Téléphone: plus de version à part. C'est le design de l'ordinateur en une colonne, avec la navigation dans un en-tête en haut, qui disparaît dans une conversation (← pour revenir). Les champs ne font plus zoomer Safari.
+- Téléphone: un + flottant en bas à droite ouvre « Nouvelle session » avec le clavier déjà ouvert, et le bouton Lancer reste au-dessus du clavier.
+- Téléphone: Pipelines s'ouvre en deux temps (la liste, puis le pipeline avec Déroulé, Lancements et Réglages), les filtres des Automates passent à la ligne, les onglets des Dashboards sont un segmenté, et les réglages d'une session s'ouvrent dans une carte en bas de l'écran.
+- Fenêtre étroite: le bouton d'envoi ne déborde plus du champ, et le champ suit la liste sans grand vide.
+
 ## 1.54.1
 
 - En-tête de session: une seule taille pour les onglets et les pastilles, moins d'espace entre les deux lignes, un filet qui le sépare du fil. Les pastilles (PR, diff, branche, clés, tâches en fond) ont un ordre fixe et le « +0 −0 » disparaît quand il n'y a rien. À plusieurs sessions, le surplus part dans « +N », une liste avec les libellés. En pleine largeur avec le panneau ouvert, les pastilles montent sur la ligne du nom.
