@@ -2,7 +2,7 @@
 // without a DOM.
 import { nextCronRun, parseCron } from '../../shared/cron.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
-import { MCP_SERVER_NAME, type RunEnd, type TriggerInput, type TriggerRun, type TriggerRunOutcome } from '../../shared/triggers.ts';
+import { changedFields, MCP_SERVER_NAME, type RunEnd, type TriggerInput, type TriggerRun, type TriggerRunOutcome } from '../../shared/triggers.ts';
 import { isWorking } from './queue.ts';
 
 /** When a cron trigger starts next: a time, null when its schedule never comes, undefined when it is not a valid cron (or a webhook). */
@@ -27,6 +27,17 @@ export const runsOf = (runs: readonly TriggerRun[], triggerId: string, max = 8) 
 /** The folders a trigger is likely to be made for: those of the sessions, then the allowed roots, each once. */
 export function folderChoices(sessions: readonly Pick<SessionInfo, 'cwd' | 'worktree'>[], roots: readonly string[]): string[] {
   return [...new Set([...sessions.filter((session) => !session.worktree).map((session) => session.cwd), ...roots])].sort((a, b) => a.localeCompare(b));
+}
+
+const NAMED_FIELDS = ['name', 'cwd', 'prompt', 'kind', 'cron', 'permissionMode', 'team', 'model', 'effort', 'role', 'once'] as const;
+/** A field of a trigger as the history names it; the others together as `other`. */
+export type NamedField = (typeof NAMED_FIELDS)[number] | 'other';
+
+/** What a version of a trigger's history differs in from the trigger as it is now, the fields the page names first. */
+export function versionChanges(version: TriggerInput, current: TriggerInput): NamedField[] {
+  const changed = changedFields(version, current);
+  const named: NamedField[] = NAMED_FIELDS.filter((key) => changed.includes(key));
+  return changed.length > named.length ? [...named, 'other'] : named;
 }
 
 /** What another program puts in its MCP configuration to reach Open Space. */
