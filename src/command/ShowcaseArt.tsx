@@ -137,10 +137,6 @@ function Layout({ look }: { look: string }) {
         </div>
         <span className="cp-art__chip" data-floating="true"><PinIcon />{words.popOut}</span>
       </div>
-      <div className="cp-art__keys">
-        <span><kbd className="cp-kbd">tab</kbd>{words.hide}</span>
-        <span><kbd className="cp-kbd">{MODIFIER}</kbd><kbd className="cp-kbd">.</kbd>{words.focus}</span>
-      </div>
     </div>
   );
 }

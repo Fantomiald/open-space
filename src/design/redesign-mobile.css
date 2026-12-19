@@ -43,14 +43,6 @@
   .cp-app[data-mode='focus'][data-view] .cp-detail__back { display: inline-grid; margin-left: -0.25rem; }
   .cp-app[data-mode='focus'][data-view] .cp-detail__controls .cp-detail__hide { display: none; }
 
-  .cp-app[data-mode='focus'][data-view] .cp-autos .cp-autos__head.cp-autos__head { flex-wrap: wrap; row-gap: 0.25rem; height: auto; min-height: 3rem; max-height: none; padding-block: 0.5rem; overflow: visible; }
-  .cp-app[data-mode='focus'][data-view] .cp-autos__head > h2 { margin-right: auto; }
-  .cp-app[data-mode='focus'][data-view] .cp-autos__head > .cp-autos__paused { order: 10; margin: 0; }
-  .cp-app[data-mode='focus'][data-view] .cp-autos__head > .cp-button { width: auto; }
-  .cp-app[data-mode='focus'][data-view] .cp-autos__head .cp-autos__menu > .cp-icon-button { width: 1.75rem; height: 1.75rem; }
-  .cp-app[data-mode='focus'][data-view] .cp-autos__tabs { flex: 1; flex-wrap: nowrap; overflow-x: auto; padding-right: 1.5rem; mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent); }
-  .cp-app[data-mode='focus'][data-view] .cp-autos__tabs button { height: 2rem; }
-  .cp-app[data-mode='focus'][data-view] .cp-autos__filters > .cp-autos__grow { display: none; }
 
   .cp-app[data-mode='focus'][data-view] .cp-main .cp-pipes.cp-pipes { grid-template-columns: minmax(0, 1fr); }
   .cp-app[data-mode='focus'][data-view] .cp-pipes[data-open] > .cp-pipes__side { display: none; }

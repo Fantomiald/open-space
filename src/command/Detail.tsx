@@ -8,7 +8,7 @@ import { backgroundWork, isRunning, stateLabel } from '../state/labels.ts';
 import { useMedia } from '../lib/media.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { BackgroundTasks } from './BackgroundTasks.tsx';
-import { attentionKind } from '../state/queue.ts';
+import { attentionKind, isWorking } from '../state/queue.ts';
 import { type PanelView, useSessions } from '../state/sessions.ts';
 import { openTerminal, useTerminals } from '../state/terminals.ts';
 import { DropOverlay } from './Attachments.tsx';
@@ -249,7 +249,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const tabs = <SessionTabs view={panelView} pages={pages.length} driving={driving} agents={agents} agent={agent} setAgent={setAgent} flow={team} changes={changes?.files.length ?? 0} />;
   return (
     <aside
-      ref={panel} className="cp-detail" data-active={active} data-view={panelView} data-split={split || undefined} data-attention={attentionKind(session, seen) ?? undefined} aria-label={t.session.detail.label(session.name)} {...attachments.dropTarget}
+      ref={panel} className="cp-detail" data-active={active} data-working={isWorking(session) || undefined} data-view={panelView} data-split={split || undefined} data-attention={attentionKind(session, seen) ?? undefined} aria-label={t.session.detail.label(session.name)} {...attachments.dropTarget}
       onPointerDownCapture={() => focus(session.id)} onFocusCapture={() => focus(session.id)}
       onClickCapture={(event) => {
         const link = (event.target as Element).closest('.cp-prose a[href], a.cp-artifact__title');

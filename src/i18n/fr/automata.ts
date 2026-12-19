@@ -7,13 +7,14 @@ export const automata = {
     title: 'Sessions lancées',
     hint: 'Les sessions que ses agents lancent eux-mêmes (create_session). Fermées, elles passent au repos dès que leur travail est fini, libèrent leur place, et se réveillent si on leur écrit.',
     options: { close: 'Fermer à la fin', hide: 'Masquer', keep: 'Garder' },
-    hideHint: 'Masquées, elles n’apparaissent ni dans la liste ni dans la salle, sauf quand elles te demandent quelque chose.',
+    hideHint: 'Masquées, elles n’apparaissent pas dans la liste, sauf quand elles te demandent quelque chose.',
   },
-  /** in the room's hint card, over a robot */
-  hint: (role: string) => `Run externe · ${role}`,
-  triggerHint: (name: string) => `Lancé par un déclencheur · ${name}`,
 
   board: {
+    views: { list: 'Automates', history: 'Historique' },
+    summary: { active: (count: number) => `${count} actif${count > 1 ? 's' : ''}`, live: (count: number) => `${count} en cours`, next: 'prochain départ' },
+    live: 'En cours', since: (delay: string) => `depuis ${delay}`,
+    history: { all: 'Tous', failed: 'Ratés' },
     intro: 'Des sessions qui partent toutes seules, à l’heure ou sur un clic',
     allRuns: 'Tous les runs',
     add: 'Nouvel automate',
@@ -47,6 +48,8 @@ export const automata = {
     allRunsIntro: 'Les derniers lancements de tous les automates.',
     close: 'Fermer',
     detail: {
+      tabs: { overview: 'Aperçu', settings: 'Réglages', runs: 'Historique' }, open: 'Ouvrir',
+      waitingHook: 'Attend un appel de son webhook', pausedOne: 'En pause, il ne part plus tout seul',
       what: 'Ce qu’il fait', settings: 'Réglages', runs: 'Derniers runs', seeAll: 'voir tout', seeLess: 'voir moins', edit: 'Modifier', back: 'Retour',
       pipeline: 'Pipeline', folder: 'Dossier', cap: 'Plafond', noCap: 'aucun', notify: 'Prévenir', notifyNone: 'personne',
       notifyIssue: 'si souci', notifyDone: 'et à la fin', tools: 'Outils permis', toolsCount: (count: number) => (count ? `${count} règle${count > 1 ? 's' : ''}` : 'aucun en plus'),
@@ -65,7 +68,6 @@ export const automata = {
     manage: 'Gérer',
   },
   triggers: {
-    intro: 'Un déclencheur lance tout seul une session, à une heure donnée ou quand un autre programme appelle son webhook. Ses sessions vont dans la salle des serveurs ; tu y réponds comme à n’importe quelle session, ou depuis l’app Claude du téléphone avec Remote Control.',
     none: 'Aucun déclencheur pour l’instant.',
     add: 'Nouvel automate',
     off: 'en pause',
@@ -120,7 +122,9 @@ export const automata = {
       noCap: 'Aucun',
       catchUp: 'Rattraper un lancement manqué', catchUpHint: 'Si le Mac dormait ou Atrium était fermé à l’heure prévue, il part une fois au réveil. Éteint : tu es seulement prévenu.',
     },
-    groups: { what: 'Ce qu’il fait', when: 'Quand', how: 'Modèle, rôle et plafonds', rules: 'Permissions', restrict: 'Plugins, MCP et skills coupés', options: 'Notifications et Remote Control' },
+    groups: { what: 'Tâche', when: 'Départ', how: 'Session', rules: 'Droits', restrict: 'Allègement', options: 'Alertes' },
+    removeText: 'Supprimer l’automate et son historique.',
+    cancelNew: 'Annuler',
     newIntro: 'Il lancera une session tout seul, à heure fixe ou par webhook.',
     create: 'Créer',
     byHook: 'Part quand son webhook est appelé.',

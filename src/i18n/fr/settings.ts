@@ -21,8 +21,6 @@ export const settings = {
     hooksAddressInvalid: 'L’adresse publique des webhooks doit commencer par https://, sans ? ni #, ou rester vide.',
     keptSiteInvalid: (site: string) => `« ${site} » n’est pas un nom de site : tape son hôte seul, comme example.org (sans https://, chemin, port ni *).`,
     automataFolderInvalid: `Le dossier des runs externes doit être un chemin complet (${FULL_PATH}), ou rester vide.`,
-    // around <code>python3 scripts/macos-app.py</code>
-    elsewhere: ['Ton prénom, ton perso et les anniversaires se changent dans Équipe. Sur Mac, l’app du Dock se crée (ou prend ton nouveau perso comme icône) avec ', '.'],
   },
   logs: {
     refresh: 'Rafraîchir',
@@ -178,7 +176,7 @@ export const settings = {
       about: 'La version d’Atrium et de Claude Code.',
     },
     groups: {
-      appearance: 'Affichage', alerts: 'Alertes', text: 'Fils', reasoning: 'Réflexion et réponses', autonomy: 'Autonomie', workflows: 'Workflows', together: 'Entre sessions', defaults: 'Par défaut', agents: 'Agents', branches: 'Branches', browser: 'Navigateur', places: 'Dossiers de travail', system: 'Système', life: 'Ambiance', crew: 'Équipe', automata: 'Automates', phone: 'Téléphone', files: 'Fichiers', cache: 'Cache', workers: 'En ligne de commande',
+      appearance: 'Affichage', alerts: 'Alertes', text: 'Fils', reasoning: 'Réflexion et réponses', autonomy: 'Autonomie', workflows: 'Workflows', together: 'Entre sessions', defaults: 'Par défaut', agents: 'Agents', branches: 'Branches', browser: 'Navigateur', places: 'Dossiers de travail', system: 'Système', automata: 'Automates', phone: 'Téléphone', files: 'Fichiers', cache: 'Cache', workers: 'En ligne de commande',
     },
     inherit: (value: string) => `Comme Claude Code (${value})`,
     inheritAction: 'Comme Claude Code',
@@ -207,7 +205,7 @@ export const settings = {
     rows: {
       terminalMode: {
         title: 'Terminal',
-        hint: 'Où s’ouvre le terminal de l’écran de ton personnage, de Ctrl+Alt+T et du menu d’une session : une fenêtre de ton ordinateur, ou des onglets en bas de la fenêtre de la session.',
+        hint: 'Où s’ouvre le terminal lancé par Ctrl+Alt+T ou par le menu d’une session : une fenêtre de ton ordinateur, ou des onglets en bas de la fenêtre de la session.',
         options: { external: 'Dans une fenêtre', internal: 'Dans Atrium' },
         unavailable: 'Le terminal intégré n’a pas pu démarrer sur cet ordinateur.',
       },
@@ -244,7 +242,7 @@ export const settings = {
       autoCompact: { title: 'Compactage auto', hint: 'Résume la conversation quand le contexte est presque plein.' },
       idleCompact: {
         title: 'Compacter au repos',
-        hint: 'Une conversation longue (plus de 100 k jetons) restée sans message ce temps-là, au bureau ou en pause, est compactée toute seule. Elle repart plus légère, sans rien te signaler à lire.',
+        hint: 'Une conversation longue (plus de 100 k jetons) restée sans message ce temps-là, ouverte ou au repos, est compactée toute seule. Elle repart plus légère, sans rien te signaler à lire.',
         off: 'Jamais',
         after: (minutes: number) => (minutes < 60 ? `Après ${minutes} min` : `Après ${minutes / 60} h`),
       },
@@ -303,7 +301,7 @@ export const settings = {
         open: 'Ouvrir Appareils',
       },
       journalFolder: { title: 'Dossier des notes', hint: 'Un fichier .md par projet, que tes sessions peuvent aussi remplir. Le dossier est créé à la première note.' },
-      automataFolder: { title: 'Dossier des runs externes', hint: 'Facultatif : le dossier où un autre programme décrit les « claude -p » qu’il lance (runs/<id>.json, et ses rôles dans .claude/agents). Atrium les montre dans la salle des serveurs, sans jamais y écrire. Vide : rien.' },
+      automataFolder: { title: 'Dossier des runs externes', hint: 'Facultatif : le dossier où un autre programme décrit les « claude -p » qu’il lance (runs/<id>.json, et ses rôles dans .claude/agents). Atrium les montre dans l’onglet Runs externes des automates, sans jamais y écrire. Vide : rien.' },
       version: { title: 'Atrium', hint: 'L’app télécharge les nouvelles versions et redémarre dessus dès qu’aucune session ne travaille.' },
       claude: { title: 'Claude Code', found: (version: string) => `Version ${version}`, missing: 'Introuvable sur cet ordinateur.' },
       account: {
@@ -326,7 +324,6 @@ export const settings = {
     shortcuts: {
       search: 'Rechercher partout',
       settings: 'Ouvrir les réglages',
-      focus: 'Mode focus',
       terminal: 'Ouvrir un terminal',
       threadSearch: 'Chercher dans la session ouverte',
       newSession: 'Écrire une nouvelle demande',
@@ -334,12 +331,10 @@ export const settings = {
       projectSession: 'Nouvelle demande dans le 1er, 2e… projet',
       command: 'Une commande, en début de message',
       interrupt: 'Interrompre la session au travail',
-      hide: 'Masquer tout sauf la salle',
-      move: 'Bouger la salle ou une fenêtre',
-      zoom: 'Zoomer la salle',
+      move: 'Bouger une fenêtre',
       magnets: 'Sans les aimants, en déplaçant',
-      groups: { everywhere: 'Partout', sessions: 'Sessions', windows: 'Salle et fenêtres' },
-      drag: 'glisser', wheel: 'molette',
+      groups: { everywhere: 'Partout', sessions: 'Sessions', windows: 'Fenêtres' },
+      drag: 'glisser',
       change: (label: string, keys: string) => `${label} : ${keys}. Changer`,
       changeHint: 'Clique, puis appuie sur les touches voulues (Échap annule)',
       listening: 'Appuie sur les touches…',

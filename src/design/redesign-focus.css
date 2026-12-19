@@ -181,7 +181,7 @@
 .cp-list .cp-list__entry .cp-list__go .cp-icon { width: 0.85rem; height: 0.85rem; }
 .cp-list .cp-list__entry:has(.cp-list__go):is(:hover, :focus-within) .cp-list__time { visibility: hidden; }
 .cp-app :is(.cp-pipes__side, .cp-dashboards__side) { background: var(--panel-raised); }
-.cp-app :is(.cp-automata-page, .cp-automata-page.cp-autos, .cp-automata-page.cp-autos[data-side], .cp-pipes, .cp-dashboards) { background: var(--panel); }
+.cp-app :is(.cp-pipes, .cp-dashboards) { background: var(--panel); }
 .cp-app .cp-button:is(.cp-pipes__new, .cp-dashboards__create) { width: 100%; height: 2.25rem; min-height: 0; padding: 0 var(--space-2); justify-content: flex-start; gap: var(--space-2); border: 0; border-radius: var(--radius-md); background: transparent; color: var(--color-text-secondary); font-weight: var(--weight-medium); }
 .cp-app .cp-button:is(.cp-pipes__new, .cp-dashboards__create):is(:hover, [aria-pressed='true']) { background: var(--color-surface-raised); color: var(--color-text); }
 

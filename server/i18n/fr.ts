@@ -210,13 +210,6 @@ export const fr = {
     ruleCommand: (command: string) => `la commande « ${command} »`,
     ruleToolOn: (tool: string, content: string) => `${tool} sur « ${content} »`,
   },
-  crew: {
-    giveYourName: 'Donne ton prénom.',
-    giveName: 'Donne un prénom.',
-    notInCrew: (name: string) => `${name} n’est pas dans l’équipe.`,
-    alreadyInCrew: (name: string) => `${name} existe déjà dans l’équipe.`,
-    selfNotRemovable: 'Ton propre avatar ne se supprime pas, change plutôt son look.',
-  },
   /** macOS notifications: "<name> <what>" */
   notifier: {
     testTitle: 'Atrium',
@@ -316,8 +309,8 @@ export const fr = {
   },
   teams: {
     errors: {
-      invalid: 'Pipeline illisible.', name: 'Il faut un nom au pipeline.', folder: 'Dossier introuvable ou hors des dossiers autorisés.', lead: 'Il faut un chef (un prénom).',
-      member: 'Chaque agent a un prénom, différent des autres.', after: 'Un agent attend quelqu’un qui n’est pas dans le pipeline.', cycle: 'Deux agents s’attendent l’un l’autre.',
+      invalid: 'Pipeline illisible.', name: 'Il faut un nom au pipeline.', folder: 'Dossier introuvable ou hors des dossiers autorisés.', lead: 'Il faut un chef (un nom).',
+      member: 'Chaque agent a un nom, différent des autres.', after: 'Un agent attend quelqu’un qui n’est pas dans le pipeline.', cycle: 'Deux agents s’attendent l’un l’autre.',
       model: 'Modèle inconnu.', effort: 'Effort inconnu.', mode: 'Mode inconnu.', command: 'Commande invalide (ex. review).', tooMany: 'Trop de pipelines ou d’agents.', unknown: 'Pipeline inconnu.',
       role: 'Rôle invalide (le nom d’un fichier de .claude/agents).', rules: 'Règle de permission invalide (ex. Bash(git push *)).', restrict: 'Restriction invalide.',
     },
