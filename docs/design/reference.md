@@ -17,7 +17,7 @@ Les règles de F:356+ gagnent sur F:1-340 et C (spécificité + ordre). Valeurs 
 | Rayons littéraux en focus | 3px, 4px, 5px, 6px, .3125rem(5), .375rem(6), .4375rem(7), 8px, .5rem(8), .625rem(10 = --float-radius), .75rem(12, modales), 999px (base badge/tag/switch) |
 | Hauteurs | --control-height 2rem; --badge-height 1.5rem; --count-height 1.25rem; --pill-height 2.5rem. Dans composer et launcher box: `--control-height: 1.75rem` (L:435). Hauteurs littérales fréquentes: 1rem, 1.125rem, 1.375rem, 1.5rem, 1.75rem, 2rem, 2.125rem, 2.5rem, 2.75rem, 3rem |
 | Bordure | --border-width 1px |
-| Police | --font-ui 'Plus Jakarta Sans Variable', system-ui…; --font-mono ui-monospace, SF Mono…; (pixel Fredoka etc hors focus) |
+| Police | --font-ui 'Geist Variable', system-ui…; --font-mono ui-monospace, SF Mono…; (pixel Fredoka etc hors focus) |
 
 ### Palette « classic » (défaut)
 - **Accent affiché par défaut: `--color-accent: #9aa8ff`** (T:124, bloc `:root`), `--color-accent-text: #0d1230`, `--color-accent-soft: rgb(154 168 255 / .28)`, `--color-focus: #b8c3ff`.

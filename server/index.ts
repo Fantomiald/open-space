@@ -77,7 +77,6 @@ import { ExternalKey, handleMcp, MCP_SERVER, MCP_SETTINGS, messengerMcpKey, open
 import { parseTriggerInput, ROLE_NAME, type Trigger, type TriggersState } from '../shared/triggers.ts';
 import { parsePreferences } from './settings.ts';
 import { modKey, Mods, modsFolder } from './mods.ts';
-import { saveAvatar } from './crew.ts';
 import { appCipher, appPort, vaultPlace } from './app-port.ts';
 import { installFilter } from './playwright-filter.ts';
 import { answerSecrets, installScript, SecretStore, secretsKey } from './secrets.ts';
@@ -498,18 +497,12 @@ const notesMessage = async (): Promise<ServerMessage> => ({ t: 'notes', folder: 
 const automata = new AutomataWatch({ folder: () => settings.preferences.automataFolder, broadcast, log });
 automata.start();
 
-/**
- * Starts a session the way the page does: someone of the crew without a session (the one asked for when free, else one
- * whose job fits the first message, else a name of the pool), in an allowed folder, under the folder's trust rules
- * (sessions.create). `started`: what a trigger adds (server/triggers.ts). Returns the session and the name asked for
- * when it was taken.
- */
 async function startSession(options: SessionOptions, started: Parameters<typeof sessions.create>[1] = {}) {
   const taken = new Set(sessions.list().map((session) => session.name));
   const asked = options.name?.trim();
   // a name asked for and taken (a second run of the same trigger) gets a number: "Chiffres 2"
   const free = (base: string) => { for (let count = 1; ; count++) { const name = count === 1 ? base : `${base} ${count}`; if (!taken.has(name)) return name; } };
-  const name = asked ? free(asked) : crew.freeNameFor(options.text ?? '', taken);
+  const name = asked ? free(asked) : undefined;
   // a trigger's run: its identity gives the trigger's name (one system prompt for all its runs), its first message its own
   const text = started.trigger && name && options.text ? runFirstMessage(name, options.text) : options.text;
   const session = await sessions.create({ ...options, text, name: name || undefined }, started);
@@ -727,6 +720,7 @@ async function forgetTeamSessions(ids: readonly string[]) {
 }
 await teams.load();
 await teams.relinkAgents(adoptedAgents);
+await teams.renameAgents(agents.renamed);
 teams.start();
 teamsLater = teams;
 
@@ -919,8 +913,7 @@ async function applyPreferences(changes: Partial<typeof settings.preferences>) {
 /** A new mod's folder, and the session that writes it in there. */
 async function makeMod(request: string) {
   const mod = mods.create(request);
-  const taken = new Set(sessions.list().map((session) => session.name));
-  const session = await sessions.create({ cwd: mod.folder, name: crew.freeNameFor(request, taken), text: st.mods.request(request) });
+  const session = await sessions.create({ cwd: mod.folder, text: st.mods.request(request) });
   return { mod, sessionId: session.id };
 }
 
@@ -937,8 +930,7 @@ const mcpApi: OpenSpaceApi = {
       sessions.send(open.id, st.mods.change(request));
       return { sessionId: open.id };
     }
-    const taken = new Set(sessions.list().map((session) => session.name));
-    const session = await sessions.create({ cwd: mod.folder, name: crew.freeNameFor(mod.name, taken), text: st.mods.change(request) });
+    const session = await sessions.create({ cwd: mod.folder, text: st.mods.change(request) });
     return { sessionId: session.id };
   },
   deleteMod: async (id) => {
@@ -977,7 +969,6 @@ const mcpApi: OpenSpaceApi = {
       throw error;
     }
   },
-  crew: () => crew.list().filter((member) => !member.self).map((member) => ({ name: member.name, jobs: member.jobs ?? [] })),
   agents: () => agents.list(),
   createAgent: async (fields) => {
     const made = await agents.create(fields);
@@ -1306,9 +1297,6 @@ function filesRoot(sessionId: string): string {
 async function handle(message: ClientMessage, send: (message: ServerMessage) => void, terminalListener: TerminalListener, fromDevice = false) {
   switch (message.t) {
     case 'create': {
-      // unnamed sessions take someone of the crew without a session, whose job fits the first message if possible;
-      // someone asked for by name who already has a session (at work or resting) is not free: another free one comes
-      // instead, and once the crew is all taken, a stranger with a name drawn from the pool (and a look of their own)
       try {
         const { session, takenName } = await startSession(asAgent(message.options));
         if (takenName) send({ t: 'toast', kind: 'info', text: st.server.nameTaken(takenName, session.name) });
@@ -1332,7 +1320,6 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'asideClose': sessions.closeAside(message.sessionId); break;
     case 'preferences': await applyPreferences(message.preferences); break;
     case 'onboard': {
-      await crew.setSelf(message.self.name, message.self.look, message.self.birthday);
       const { roots, ...rest } = message.preferences;
       await settings.update({ ...rest, ...(!config.rootsLocked ? { roots } : {}) }, true);
       setServerLanguage(settings.preferences.language ?? 'fr');
@@ -1343,7 +1330,6 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       break;
     }
     case 'suggestRoots': send({ t: 'rootSuggestions', suggestions: suggestRoots(os.homedir(), process.platform === 'win32' ? await windowsKnownFolders(os.homedir(), process.env.OPEN_SPACE_KNOWN_FOLDERS) : undefined) }); break;
-    case 'avatar': await saveAvatar(path.join(config.dataDir, 'avatar.png'), Buffer.from(message.png, 'base64')); break;
     case 'presence': case 'pushSubscribe': case 'pushUnsubscribe': break;
     case 'close': await sessions.close(message.sessionId); break;
     case 'tune': await sessions.tune(message.sessionId, { model: message.model, effort: message.effort, ultracode: message.ultracode, fastMode: message.fastMode, permissionMode: message.permissionMode }); break;
@@ -1385,9 +1371,8 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'clearLogs': serverLog.clear(); broadcast({ t: 'logs', entries: [], cleared: true }); break;
     case 'directories': send({ t: 'directories', directories: await sessions.directories() }); break;
     case 'duplicate': {
-      const taken = new Set(sessions.list().map((session) => session.name));
       // a device's copy goes through the roots and the trust again, as a new session would
-      await sessions.duplicate(message.sessionId, crew.freeNameFor('', taken), fromDevice);
+      await sessions.duplicate(message.sessionId, undefined, fromDevice);
       break;
     }
     case 'updateClaude': {
@@ -1501,10 +1486,6 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       if (action.kind === 'newFile') send({ t: 'file', sessionId: message.sessionId, file: await readSessionFile(root, action.folder ? `${action.folder}/${action.name}` : action.name), outcome: 'read' });
       break;
     }
-    case 'saveMember':
-      await crew.save(message.previousName, message.name, message.look, message.birthday, message.jobs);
-      broadcast({ t: 'crew', crew: crew.list() });
-      break;
     case 'saveAgent':
       if (await agents.save(message.agent)) broadcast(agentsMessage());
       break;
@@ -1515,14 +1496,6 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'resetAgent':
       await agents.reset(message.id);
       broadcast(agentsMessage());
-      break;
-    case 'removeMember':
-      await crew.remove(message.name);
-      broadcast({ t: 'crew', crew: crew.list() });
-      break;
-    case 'becomeSelf':
-      await crew.becomeSelf(message.name);
-      broadcast({ t: 'crew', crew: crew.list() });
       break;
     case 'remoteControl': await sessions.remoteControl(message.sessionId, message.enabled); break;
     case 'shell': await sessions.shell(message.sessionId, message.command); break;

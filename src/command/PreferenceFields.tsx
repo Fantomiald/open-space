@@ -1,8 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { DROID_COLORS, FUR_COLORS, PET_EYE_COLORS } from '../design/people-palette.ts';
-import { CAT_PATTERNS, DOG_BREEDS, DROID_MODELS, PET_KINDS, type PetChoice, type PetColors } from '../../shared/pets.ts';
-import { droidPreview, type DroidLook } from '../room/droid-art.ts';
-import { droidOf, furOf, petSprite } from '../room/pet.ts';
+import { useState } from 'react';
 import { isFullPath } from '../../shared/paths.ts';
 import { homeRelative } from '../lib/format.ts';
 import { LANGUAGES, type Language } from '../../shared/i18n.ts';
@@ -10,7 +6,6 @@ import { PERMISSION_MODES, type Preferences, type RootSuggestion } from '../../s
 import { t } from '../i18n/index.ts';
 import { modeLabel, models } from '../state/labels.ts';
 import { useSessions } from '../state/sessions.ts';
-import { useReducedMotion } from '../lib/motion.ts';
 
 /**
  * The folders sessions may run in: the suggested ones and those already chosen, checked or not, plus any folder typed in
@@ -83,123 +78,8 @@ export function FoldersPicker({ roots, onRoots, defaultFolder, onDefaultFolder, 
   );
 }
 
-type Habits = Pick<Preferences, 'model' | 'permissionMode' | 'notifications' | 'festivals' | 'officeLife' | 'agentNote'>;
+type Habits = Pick<Preferences, 'model' | 'permissionMode' | 'notifications' | 'agentNote'>;
 
-
-/** A pet drawn at three screen pixels per art pixel: walking when it is the one picked, sitting otherwise. */
-function PetSprite({ pet, moving }: { pet: Exclude<PetChoice, { kind: 'none' | 'droid' }>; moving: boolean }) {
-  const still = useReducedMotion(useSessions((s) => s.preferences.reduceMotion));
-  const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const context = canvas.current!.getContext('2d')!;
-    context.imageSmoothingEnabled = false;
-    let frame: 0 | 1 = 0;
-    const paint = () => {
-      const sprite = petSprite(pet, moving ? 'walk' : 'sit', frame);
-      context.clearRect(0, 0, canvas.current!.width, canvas.current!.height);
-      context.drawImage(sprite, 0, 0, sprite.width * 3, sprite.height * 3);
-      frame = frame ? 0 : 1;
-    };
-    paint();
-    if (!moving || still) return;
-    const timer = window.setInterval(paint, 220);
-    return () => window.clearInterval(timer);
-  }, [pet, moving, still]);
-  return <canvas ref={canvas} width={22 * 3} height={17 * 3} />;
-}
-
-/** One choice of pet, shown as it would walk in the room, with its name under it. */
-function PetTile({ pet, label, picked, onPick }: { pet: PetChoice; label: string; picked: boolean; onPick: () => void }) {
-  return (
-    <button type="button" className="cp-pet__tile" aria-pressed={picked} title={label} onClick={onPick}>
-      {pet.kind === 'none' ? <span className="cp-pet__empty" aria-hidden="true" /> : pet.kind === 'droid' ? <DroidSprite droid={droidOf(pet)} moving={picked} /> : <PetSprite pet={pet} moving={picked} />}
-      <span className="cp-pet__name">{label}</span>
-    </button>
-  );
-}
-
-function PetTiles({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="cp-crew__field" role="group" aria-label={label}>
-      <span className="cp-crew__label">{label}</span>
-      <div className="cp-pet__tiles">{children}</div>
-    </div>
-  );
-}
-
-/** What the one colour of a pet is called, when it is not its fur. */
-const COLOUR_PART: Partial<Record<PetChoice['kind'], 'shell' | 'colour' | 'skin' | 'feathers' | 'scales' | 'spines' | 'light'>> = {
-  rocky: 'shell', turtle: 'shell', crab: 'shell', duck: 'colour', clawd: 'colour', droid: 'colour', robotDog: 'colour', slime: 'colour', golem: 'colour',
-  axolotl: 'skin', octopus: 'skin', alien: 'skin', parrot: 'feathers', owl: 'feathers', penguin: 'feathers', dragon: 'scales', hedgehog: 'spines',
-  firefly: 'light',
-};
-
-/** A kind of pet as it comes, before any colour is picked. */
-const defaultOf = (kind: PetChoice['kind']): PetChoice =>
-  kind === 'cat' ? { kind, variant: 'plain' } : kind === 'dog' ? { kind, variant: 'labrador' } : kind === 'droid' ? { kind, variant: 'dome' } : { kind } as PetChoice;
-
-/** The pet: one colour (shown as it is now) and a cat's eyes, then its kind and a cat's pattern, a dog's breed or a droid's model. */
-export function PetPicker({ pet, onPet }: { pet: PetChoice; onPet: (pet: PetChoice) => void }) {
-  const paint = (part: keyof PetColors, colour: string) => { if (pet.kind !== 'none') onPet({ ...pet, colors: { ...pet.colors, [part]: colour } }); };
-  return (
-    <div className="cp-pet">
-      {/* the colours first, as in a person's wardrobe: in sight whatever the pet */}
-      {pet.kind !== 'none' && (
-        <div className="cp-pet__colours">
-          <ColourRow label={t.settings.pet[COLOUR_PART[pet.kind] ?? 'fur']} colours={withCurrent(pet.kind === 'droid' ? DROID_COLORS : FUR_COLORS, furOf(pet))} value={furOf(pet)} onPick={(colour) => paint('fur', colour)} />
-          {pet.kind === 'cat' && <ColourRow label={t.settings.pet.eyes} colours={PET_EYE_COLORS} value={pet.colors?.eyes ?? PET_EYE_COLORS[0]} onPick={(colour) => paint('eyes', colour)} />}
-        </div>
-      )}
-      {/* the pet picked is drawn with its own colours, the others as they come */}
-      <PetTiles label={t.settings.pet.kind}>
-        {PET_KINDS.map((kind) => (
-          <PetTile key={kind} pet={pet.kind === kind ? pet : defaultOf(kind)} label={t.settings.pet.kinds[kind]} picked={pet.kind === kind} onPick={() => pet.kind !== kind && onPet(defaultOf(kind))} />
-        ))}
-      </PetTiles>
-      {/* a new pattern or breed starts from its own colour */}
-      {pet.kind === 'cat' && (
-        <PetTiles label={t.settings.pet.pattern}>
-          {CAT_PATTERNS.map((pattern) => {
-            const choice: PetChoice = { kind: 'cat', variant: pattern, ...(pet.colors?.eyes ? { colors: { eyes: pet.colors.eyes } } : {}) };
-            return <PetTile key={pattern} pet={pet.variant === pattern ? pet : choice} label={t.settings.pet.patterns[pattern]} picked={pet.variant === pattern} onPick={() => pet.variant !== pattern && onPet(choice)} />;
-          })}
-        </PetTiles>
-      )}
-      {/* a droid keeps its colour from one model to the next */}
-      {pet.kind === 'droid' && (
-        <PetTiles label={t.settings.pet.model}>
-          {DROID_MODELS.map((model) => {
-            const choice: PetChoice = { kind: 'droid', variant: model, ...(pet.colors ? { colors: pet.colors } : {}) };
-            return <PetTile key={model} pet={choice} label={t.settings.pet.models[model]} picked={pet.variant === model} onPick={() => pet.variant !== model && onPet(choice)} />;
-          })}
-        </PetTiles>
-      )}
-      {pet.kind === 'dog' && (
-        <PetTiles label={t.settings.pet.breed}>
-          {DOG_BREEDS.map((breed) => (
-            <PetTile key={breed} pet={pet.variant === breed ? pet : { kind: 'dog', variant: breed }} label={t.settings.pet.breeds[breed]} picked={pet.variant === breed} onPick={() => pet.variant !== breed && onPet({ kind: 'dog', variant: breed })} />
-          ))}
-        </PetTiles>
-      )}
-    </div>
-  );
-}
-
-/** The swatches, with the colour in use first when it is not among them (a pattern's or a breed's own). */
-const withCurrent = (colours: readonly string[], current: string) => (colours.includes(current) ? colours : [current, ...colours]);
-
-function ColourRow({ label, colours, value, onPick }: { label: string; colours: readonly string[]; value: string | undefined; onPick: (colour: string) => void }) {
-  return (
-    <div className="cp-crew__field" role="group" aria-label={label}>
-      <span className="cp-crew__label">{label}</span>
-      <div className="cp-crew__palette">
-        {colours.map((colour) => (
-          <button key={colour} type="button" className="cp-swatch" aria-pressed={colour === value} aria-label={colour} style={{ '--swatch': colour } as CSSProperties} onClick={() => onPick(colour)} />
-        ))}
-      </div>
-    </div>
-  );
-}
 
 /** How the user likes to work: default model and permissions, sound, notifications, festivals, a note for every agent. */
 export function HabitsFields({ habits, onHabits }: { habits: Habits; onHabits: (habits: Habits) => void }) {
@@ -223,8 +103,6 @@ export function HabitsFields({ habits, onHabits }: { habits: Habits; onHabits: (
       </div>
       <label className="cp-crew__check"><input type="checkbox" checked={sound} onChange={toggleSound} /> {t.settings.habits.sound}</label>
       <label className="cp-crew__check"><input type="checkbox" checked={habits.notifications} onChange={(e) => onHabits({ ...habits, notifications: e.target.checked })} /> {t.settings.habits.notifications}</label>
-      <label className="cp-crew__check"><input type="checkbox" checked={habits.festivals} onChange={(e) => onHabits({ ...habits, festivals: e.target.checked })} /> {t.settings.habits.festivals}</label>
-      <label className="cp-crew__check"><input type="checkbox" checked={habits.officeLife} onChange={(e) => onHabits({ ...habits, officeLife: e.target.checked })} /> {t.settings.habits.officeLife}</label>
       <label className="cp-onboarding__field">
         <span>{t.settings.habits.agentNote} <small className="cp-muted">{t.settings.habits.agentNoteHint}</small></span>
         <textarea rows={2} maxLength={600} value={habits.agentNote} onChange={(e) => onHabits({ ...habits, agentNote: e.target.value })} placeholder={t.settings.habits.agentNotePlaceholder} />
@@ -246,30 +124,5 @@ export function LanguagePicker({ language, onLanguage }: { language: Language; o
       </select>
     </label>
   );
-}
-
-/** A droid drawn at three screen pixels per art pixel: its wheels turning when it is the one picked. */
-function DroidSprite({ droid, moving }: { droid: DroidLook; moving: boolean }) {
-  const still = useReducedMotion(useSessions((s) => s.preferences.reduceMotion));
-  const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const context = canvas.current!.getContext('2d')!;
-    context.imageSmoothingEnabled = false;
-    let turned = false;
-    const paint = () => {
-      const sprite = droidPreview(droid, turned);
-      const { width, height } = canvas.current!;
-      context.clearRect(0, 0, width, height);
-      // at three pixels per art pixel, centred, its wheels on the tile's bottom (the sprite's top rows are empty)
-      context.drawImage(sprite, Math.round((width - sprite.width * 3) / 2), height - sprite.height * 3 + 3, sprite.width * 3, sprite.height * 3);
-      turned = !turned;
-    };
-    paint();
-    if (!moving || still) return;
-    const timer = window.setInterval(paint, 180);
-    return () => window.clearInterval(timer);
-  }, [droid, moving, still]);
-  // the size of a pet's tile, so the droids line up with them
-  return <canvas ref={canvas} width={22 * 3} height={17 * 3} />;
 }
 

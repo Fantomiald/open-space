@@ -1,14 +1,11 @@
 import { useState } from 'react';
-import { type Agent, agentFields, type LibraryAgent, MONSTERS, monsterLook, withSpecies } from '../../shared/agents.ts';
-import type { Species } from '../../shared/look.ts';
+import { type Agent, agentFields, type LibraryAgent } from '../../shared/agents.ts';
 import type { Team } from '../../shared/teams.ts';
-import { MONSTER_SKINS } from '../design/people-palette.ts';
 import { t } from '../i18n/index.ts';
-import { chibiHead } from '../room/chibi.ts';
 import { agentOf, copyOfAgent, ownAgent } from '../state/agents.ts';
 import { useSessions } from '../state/sessions.ts';
-import { Swatches } from './CrewDialog.tsx';
-import { CloseIcon, DuplicateIcon, RemoveIcon, ResetIcon, ShuffleIcon, PipelineIcon } from './Icons.tsx';
+import { AgentMark } from './AgentMark.tsx';
+import { CloseIcon, DuplicateIcon, RemoveIcon, ResetIcon, PipelineIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { PageHead } from './PageHead.tsx';
 import { SaveNote } from './SaveNote.tsx';
@@ -18,8 +15,8 @@ import { useAutosave } from './useAutosave.ts';
 export function AgentRow({ agent, current, onPick }: { agent: LibraryAgent; current: boolean; onPick: (id: string) => void }) {
   return (
     <button type="button" className="cp-agents__row" aria-current={current ? 'page' : undefined} onClick={() => onPick(agent.id)}>
-      <img src={chibiHead(agent.look)} alt="" width={28} height={28} />
-      <span><b>{agent.name}</b>{agent.role && <small>{agent.role}</small>}</span>
+      <AgentMark name={agent.name} about={[agent.role]} />
+      <span><b>{agent.name}</b></span>
       {agent.modified && <span className="cp-style-option__edited" title={t.teams.agents.modified} />}
       {agent.model && <ModelBadge model={agent.model} />}
     </button>
@@ -70,7 +67,6 @@ export function AgentPage({ id, fresh, onPick, onMission, close }: { id: string;
   }
 
   const edit = (changes: Partial<Agent>) => setDraft((current) => ({ ...current, ...changes }));
-  const look = draft.look;
   const missions = teams.filter((team: Team) => team.members.some((each) => each.agent === id));
   const addSkill = () => {
     const clean = skill.trim().replace(/^\//, '');
@@ -84,7 +80,7 @@ export function AgentPage({ id, fresh, onPick, onMission, close }: { id: string;
 
   return (
     <>
-      <PageHead picture={<img src={chibiHead(look)} alt="" width={36} height={36} />} title={draft.name.trim() || words.newName} intro={draft.role} close={close}>
+      <PageHead picture={<AgentMark name={draft.name} about={[draft.role]} size="lg" />} title={draft.name.trim() || words.newName} intro={draft.role !== draft.name ? draft.role : ''} close={close}>
         <SaveNote status={status} />
         <button type="button" className="cp-button" data-size="small" onClick={duplicate}><DuplicateIcon />{words.duplicate}</button>
         {stored?.preset && stored.modified && (
@@ -97,21 +93,10 @@ export function AgentPage({ id, fresh, onPick, onMission, close }: { id: string;
       <div className="cp-prefs__content cp-agents__content">
         <div className="cp-agents__page">
           <div className="cp-agents__main cp-teams__fields">
-            <label><span>{words.name}</span><input value={draft.name} maxLength={40} onChange={(e) => edit({ name: e.target.value })} /></label>
-            <label><span>{words.role}</span><input value={draft.role} maxLength={60} placeholder={words.rolePlaceholder} onChange={(e) => edit({ role: e.target.value })} /></label>
+            <label className="cp-teams__wide"><span>{words.name}</span><input value={draft.name} maxLength={40} placeholder={words.rolePlaceholder} onChange={(e) => edit({ name: e.target.value, role: e.target.value })} /></label>
             <label className="cp-teams__wide"><span>{words.prompt}</span><textarea rows={9} value={draft.prompt} placeholder={words.promptPlaceholder} onChange={(e) => edit({ prompt: e.target.value })} /></label>
           </div>
           <div className="cp-agents__side cp-teams__fields">
-            <section className="cp-teams__wide cp-agents__box cp-agents__look" aria-label={words.look}>
-              <img src={chibiHead(look)} alt="" width={112} height={112} />
-              <button type="button" className="cp-button" data-size="small" onClick={() => edit({ look: monsterLook() })}><ShuffleIcon />{words.newHead}</button>
-              <label><span>{words.species}</span>
-                <select value={look.species ?? ''} onChange={(e) => edit({ look: withSpecies(look, e.target.value as Species) })}>
-                  {[...MONSTERS, ...(look.species && !MONSTERS.includes(look.species) ? [look.species] : [])].map((species) => <option key={species} value={species}>{words.speciesNames[species]}</option>)}
-                </select>
-              </label>
-              <Swatches label={words.color} colours={MONSTER_SKINS} value={look.skin} onPick={(skin) => edit({ look: { ...look, skin } })} />
-            </section>
             <section className="cp-teams__wide cp-agents__box" aria-label={words.model}><h4>{words.model}</h4><ModelSelect value={draft.model} onChange={(model) => edit({ model })} /></section>
             <section className="cp-teams__wide cp-agents__box" aria-label={words.skills}>
               <h4>{words.skills}</h4>

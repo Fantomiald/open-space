@@ -4,7 +4,7 @@ import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { drivesBrowser } from '../state/browser.ts';
 import { buildFeed, claudePageLinks, lastNewPage, publishedPages } from '../state/feed.ts';
-import { backgroundWork, isRunning } from '../state/labels.ts';
+import { backgroundWork, isRunning, stateLabel } from '../state/labels.ts';
 import { useMedia } from '../lib/media.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { BackgroundTasks } from './BackgroundTasks.tsx';
@@ -14,7 +14,7 @@ import { openTerminal, useTerminals } from '../state/terminals.ts';
 import { DropOverlay } from './Attachments.tsx';
 import { AsidePanel } from './AsidePanel.tsx';
 import { BrowserView } from './BrowserView.tsx';
-import { SessionHead } from './SessionFace.tsx';
+import { SessionPin } from './SessionFace.tsx';
 import { ResizeHandle } from './ResizeHandle.tsx';
 import { ChangesView, LineCounts } from './Changes.tsx';
 import { ContextView, McpView, UsageView } from './ClaudeViews.tsx';
@@ -36,7 +36,6 @@ import { PagesView } from './PagesView.tsx';
 import { QuestionPrompt } from './QuestionPrompt.tsx';
 import { useShortcutText } from './useShortcut.ts';
 import { SecretPrompt, SecretsDialog } from './SecretPrompt.tsx';
-import { StateBadge } from './StateBadge.tsx';
 import { Submenu } from './Submenu.tsx';
 import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { SwitchOffDialog } from './SwitchOffDialog.tsx';
@@ -46,6 +45,7 @@ import { useCan } from './useCan.ts';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
 import { TagEditor } from './TagEditor.tsx';
+import { SessionTitle } from './SessionTitle.tsx';
 
 const NO_EVENTS: never[] = [];
 const COMPACT_CHIPS = '(max-width: 84.5rem)';
@@ -163,14 +163,13 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const browsesFiles = useCan('listFolder'), inspects = useCan('inspect');
   const chosenView = (askedView === 'files' && !browsesFiles) || ((askedView === 'mcp' || askedView === 'context' || askedView === 'usage') && !inspects) ? 'thread' : askedView;
   const showPanel = useSessions((s) => s.showPanel);
-  const focusMode = useSessions((s) => s.mode === 'focus');
   const panel = useRef<HTMLElement>(null);
-  const roomy = useRoomy(panel, focusMode, Boolean(session));
+  const roomy = useRoomy(panel, true, Boolean(session));
   const team = useSessions((s) => (session?.team ? s.teams.runs.some((run) => run.id === session.team!.runId) : false));
   const [sideView, setSideView] = useState<PanelView>('changes');
   const [panelClosed, setPanelClosed] = useState(() => readPreference<boolean>('panelClosed', false));
   const keepPanelClosed = (closed: boolean) => { writePreference('panelClosed', closed); setPanelClosed(closed); };
-  const beside = focusMode && roomy;
+  const beside = roomy;
   const panelView = beside && chosenView === 'thread' && !panelClosed ? sideView : chosenView;
   const side = isSideView(panelView, team);
   const split = beside && side;
@@ -236,7 +235,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
     : panelView === 'browser' ? <BrowserView session={session} />
     : panelView === 'pages' ? <PagesView session={session} pages={pages} />
     : panelView === 'files' ? <FilesView session={session} />
-    : panelView === 'agents' ? <AgentsPanel sessionId={session.id} agents={agents} onOpen={(agentId) => { setAgent(agentId); if (!split) back(); }} />
+    : panelView === 'agents' ? <AgentsPanel agents={agents} onOpen={(agentId) => { setAgent(agentId); if (!split) back(); }} />
     : <ChangesView session={session} changes={changes} onRefresh={() => send({ t: 'changes', sessionId: session.id })} />;
   const planLabel = t.session.detail.plan(feed.plan.filter((item) => item.status === 'completed').length, feed.plan.length);
   const bottom = (
@@ -247,7 +246,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
       <Composer key={session.id} session={session} attachments={attachments} />
     </>
   );
-  const tabs = <SessionTabs sessionId={session.id} view={panelView} pages={pages.length} driving={driving} agents={agents} agent={agent} setAgent={setAgent} flow={team} changes={changes?.files.length ?? 0} />;
+  const tabs = <SessionTabs view={panelView} pages={pages.length} driving={driving} agents={agents} agent={agent} setAgent={setAgent} flow={team} changes={changes?.files.length ?? 0} />;
   return (
     <aside
       ref={panel} className="cp-detail" data-active={active} data-view={panelView} data-split={split || undefined} data-attention={attentionKind(session, seen) ?? undefined} aria-label={t.session.detail.label(session.name)} {...attachments.dropTarget}
@@ -271,11 +270,10 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
           )}
           {editing === 'name' ? field() : (
             <h2>
-              <SessionHead session={session} />
-              <span className="cp-detail__name" title={t.session.detail.renameHint} onDoubleClick={(e) => { e.stopPropagation(); setEditing('name'); }}>{session.name}</span>
+              <SessionPin session={session} label={stateLabel(session, attentionKind(session, seen))} />
+              <span className="cp-detail__name" title={t.session.detail.renameHint} onDoubleClick={(e) => { e.stopPropagation(); setEditing('name'); }}><SessionTitle session={session} className="cp-detail__name-text" /></span>
             </h2>
           )}
-          <StateBadge session={session} kind={attentionKind(session, seen)} />
           <span className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={session.id} /></span>
           <ChipLine compact={several || narrowScreen}>
             {[

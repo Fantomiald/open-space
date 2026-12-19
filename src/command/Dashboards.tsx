@@ -309,7 +309,7 @@ function NewMod({ open, onOpen: setOpen }: { open: boolean; onOpen: (open: boole
     event?.preventDefault();
     if (request.trim() && useSessions.getState().createMod(request.trim())) { setRequest(''); setOpen(false); }
   };
-  if (!open && !empty) return <button type="button" className="cp-button cp-dashboards__create" title={words.newHint} onClick={() => setOpen(true)}><PlusIcon />{words.dashboards.newMod}</button>;
+  if (!open && !empty) return <button type="button" className="cp-button cp-dashboards__create" data-variant="create" title={words.newHint} onClick={() => setOpen(true)}><PlusIcon />{words.dashboards.newMod}</button>;
   return (
     <form className="cp-dashboards__new" onSubmit={submit}>
       <div className="cp-dashboards__describe" title={words.newHint}>

@@ -535,6 +535,7 @@ export class Session {
       }
       this.info.error = undefined;
     }
+    if (!this.info.title && !command && clean.trim()) this.askTitle(clean);
     let outgoing = clean;
     // a slash command must stay first in its message: the new name and the commands run with "!" then go with the next plain message
     if (this.info.introducedAs !== this.info.name && !command) {
@@ -1310,8 +1311,27 @@ export class Session {
     if (this.process?.alive) await this.process.control({ subtype: 'apply_flag_settings', settings: changes });
   }
 
+  private titling = false;
+
+  private askTitle(text: string) {
+    const process = this.process;
+    if (this.titling || !process?.alive) return;
+    this.titling = true;
+    const request = { subtype: 'generate_session_title', description: text.slice(0, 4000) };
+    process.control({ ...request, persist: false })
+      .then((answer) => {
+        const title = asString(answer.title).trim().slice(0, 120);
+        if (!title || this.info.title) return;
+        this.info.title = title;
+        this.publish();
+      })
+      .catch(() => {})
+      .finally(() => { this.titling = false; });
+  }
+
   rename(name: string) {
     this.info.name = name;
+    this.info.title = undefined;
     this.publish();
   }
 

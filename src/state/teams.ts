@@ -107,10 +107,10 @@ function pulledRight(members: readonly TeamMember[], depthOf: (id: string) => nu
   return (id) => pulled.get(id) ?? depthOf(id);
 }
 
-export const NODE_SIZE = { width: 208, height: 80, lead: 56, start: 40 };
+export const NODE_SIZE = { width: 240, height: 96, lead: 64, start: 40 };
 const UPRIGHT_SIZE = { height: 66, lead: 52 };
-export const EDIT_SIZE = { height: 80, lead: NODE_SIZE.lead, row: 64 };
-const UPRIGHT_GAP = { x: 20, lead: 16, start: 24, row: 72 };
+export const EDIT_SIZE = { height: 96, lead: NODE_SIZE.lead, row: 64 };
+const UPRIGHT_GAP = { x: 20, lead: 16, start: 40, row: 72 };
 
 export function uprightSpots(team: Pick<TeamInput, 'members'>, size: { height: number; lead: number; row?: number } = UPRIGHT_SIZE): Map<string, TeamSpot> {
   const depthOf = pulledRight(team.members, depthsOf(team.members));

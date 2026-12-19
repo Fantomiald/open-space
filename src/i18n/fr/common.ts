@@ -1,4 +1,10 @@
 export const common = {
+  stack: {
+    resizeColumns: 'Largeur des colonnes',
+    resizeRows: 'Hauteur des fenêtres',
+    resizeStack: 'Largeur des fenêtres',
+    resizeTitle: 'Tirer pour redimensionner, double-clic pour répartir',
+  },
   duration: {
     seconds: (seconds: number) => `${seconds}s`,
     minutes: (minutes: number) => `${minutes}m`,

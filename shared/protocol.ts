@@ -15,11 +15,7 @@ import type { BrowserAction, BrowserInput, BrowserState } from './browser.ts';
 import type { PathEntry } from './file-mentions.ts';
 import type { ClaudeDefaults, ClaudeSettings } from './claude-settings.ts';
 import type { Language } from './i18n.ts';
-import type { Job } from './jobs.ts';
-import type { PetChoice } from './pets.ts';
-import type { RoomTheme } from './room-themes.ts';
 import type { ShortcutAction } from './shortcuts.ts';
-import type { Look } from './look.ts';
 import type { ModInfo, ModSettings } from './mods.ts';
 import type { EditorChoice, OpenTarget, TerminalChoice, TerminalKind, TerminalMode, TerminalTab } from './terminal.ts';
 import type { CostReport } from './usage.ts';
@@ -380,6 +376,7 @@ export interface SessionInfo {
   introducedAs?: string;
   /** the short labels the user put on the session ("Pro", "PDF"), shown next to its name (shared/tags.ts); absent: none */
   tags?: string[];
+  title?: string;
   /** runs without its folder's own settings (hooks, MCP servers): the folder was not trusted */
   untrusted?: boolean;
   /** what its agent says it leaves pending (set_pending tool, shared/pending.ts), oldest first; absent: nothing */
@@ -635,9 +632,7 @@ export interface SessionOptions {
 /** `name`: what Open Space called its session, when it ran there (its custom title); `match`: for a search, its latest message with the words, where they are in it; `archived`: its Claude Desktop session is archived */
 export interface Conversation { id: string; title: string; preview: string; updatedAt: number; name?: string; tags?: string[]; archived?: boolean; match?: { text: string; start: number; length: number } }
 
-/** Someone of the user's crew: sessions named like them wear their look; `self` is the user's own avatar. Null: the default look. */
-/** `birthday`: "MM-DD", the day the rooms throw them a party. `jobs`: what they do, to send them the requests that fit (shared/jobs.ts). */
-export interface CrewMember { name: string; look: Look | null; self?: boolean; birthday?: string; jobs?: Job[] }
+export interface CrewMember { name: string; self?: boolean }
 
 /** The user's settings, chosen at the first start (the onboarding) and changed later in the page. */
 export interface Preferences {
@@ -656,12 +651,6 @@ export interface Preferences {
   permissionMode: PermissionMode;
   /** a few words for every new session's agent, after its name (how to address the user, which language to answer in) */
   agentNote: string;
-  /** the rooms dress up for the festivals */
-  festivals: boolean;
-  /** the crew without a session drops by the office now and then (src/room/visitors.ts) */
-  officeLife: boolean;
-  /** the room's labels show a session's tags alone (its name when it has none, or under the pointer); absent means off */
-  hideNames?: boolean;
   /** a new session gets a tag of one or two words from its first message (server/auto-tag.ts) */
   autoTag: boolean;
   /** the user's own rule for that tag ("the ticket key when there is one"), given to the model ('' : none) */
@@ -676,10 +665,6 @@ export interface Preferences {
   devicePermissions: DevicePermissions;
   /** how much a notification on a linked phone says on its locked screen (shared/push.ts); never a device's to change */
   pushDetail: PushDetail;
-  /** the pet, going from room to room: a cat, a dog, a droid, Rocky…, or none */
-  pet: PetChoice;
-  /** the place both rooms are dressed as (shared/room-themes.ts) */
-  theme: RoomTheme;
   /** the folder of the whiteboard's notes, one Markdown file per project (absolute; ~/Journal by default) */
   journalFolder: string;
   /** the notes starred on the whiteboard, by file name: listed first */
@@ -842,7 +827,7 @@ export const IDLE_COMPACT_MINUTES = [0, 15, 30, 60, 120, 240] as const;
 /** How the windows and the thread are dressed, whatever the room's theme: only a skin, every control stays (tokens.css, components.css). */
 export const WINDOW_STYLES = ['classic', 'terminal', 'catppuccin', 'dracula', 'tokyonight', 'nord', 'gruvbox', 'rosepine', 'nightowl', 'onedark', 'github', 'monokai', 'hacker', 'custom'] as const;
 export type WindowStyle = (typeof WINDOW_STYLES)[number];
-export const THREAD_FONTS = ['ui', 'system', 'inter', 'geist', 'mono'] as const;
+export const THREAD_FONTS = ['ui', 'system', 'inter', 'jakarta', 'mono'] as const;
 export type ThreadFont = (typeof THREAD_FONTS)[number];
 export const TIME_FORMATS = ['auto', '24h', '12h'] as const;
 export type TimeFormat = (typeof TIME_FORMATS)[number];
@@ -925,7 +910,7 @@ export type ClientMessage =
   /** changes some of the settings */
   | { t: 'preferences'; preferences: Partial<Preferences> }
   /** the end of the onboarding: who the user is, and their settings */
-  | { t: 'onboard'; self: { name: string; look: Look; birthday?: string }; preferences: Preferences }
+  | { t: 'onboard'; preferences: Preferences }
   /** the folders worth offering at the onboarding */
   | { t: 'suggestRoots' }
   /** reads the forges' CLIs again (answered with `forges`) */
@@ -933,7 +918,6 @@ export type ClientMessage =
   /** stops watching a session's pull request (`unlink`: also takes it off the session) */
   | { t: 'pullRequest'; sessionId: string; url: string; watched: false; unlink?: true }
   /** the user's bust as a PNG (base64), drawn by the page from their look: the macOS app's icon (scripts/macos-app.py) */
-  | { t: 'avatar'; png: string }
   | { t: 'close'; sessionId: string }
   | { t: 'rename'; sessionId: string; name: string }
   /** the session's tags, all of them (an empty list takes them all off) */
@@ -1025,13 +1009,10 @@ export type ClientMessage =
   /** reconnects, turns on or off, or signs in to one of a session's MCP servers; the MCP view follows */
   | { t: 'mcpAction'; sessionId: string; server: string; action: McpAction }
   /** adds a crew member (previousName null) or updates the one called previousName */
-  | { t: 'saveMember'; previousName: string | null; name: string; look: Look; birthday?: string; jobs?: Job[] }
-  | { t: 'removeMember'; name: string }
   | { t: 'saveAgent'; agent: Agent }
   | { t: 'removeAgent'; id: string }
   | { t: 'resetAgent'; id: string }
   /** someone of the crew becomes the user */
-  | { t: 'becomeSelf'; name: string }
   /** the notes of the whiteboard (the journal folder) */
   | { t: 'notes' }
   | { t: 'readNote'; name: string }

@@ -27,6 +27,8 @@ class FakeProcess implements ProcessHandle {
   interrupts = 0;
   remoteCalls: boolean[] = [];
   remoteTitles: string[] = [];
+  static title = '';
+  titleRequests: Record<string, unknown>[] = [];
   controls: Record<string, unknown>[] = [];
   /** the get_usage answer: none by default, so the header keeps rate_limit_event's windows */
   usage: Record<string, unknown> = {};
@@ -48,6 +50,7 @@ class FakeProcess implements ProcessHandle {
   interrupt() { this.interrupts++; }
   /** answers the control requests like Claude Code would (Remote Control, the MCP servers) */
   control(request: Record<string, unknown>) {
+    if (request.subtype === 'generate_session_title') { this.titleRequests.push(request); return Promise.resolve({ title: FakeProcess.title }); }
     this.controls.push(request);
     if (this.refused.has(String(request.subtype))) return Promise.reject(new Error('refused'));
     if (request.subtype === 'remote_control') { this.remoteCalls.push(request.enabled === true); if (request.name) this.remoteTitles.push(String(request.name)); }
@@ -390,6 +393,23 @@ describe('usage', () => {
 });
 
 describe('names', () => {
+  it('asks Claude Code for a title on the first message, shows it, and drops it on a rename', async () => {
+    FakeProcess.title = 'Connexion Google';
+    const { manager, processes, find } = setup();
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'corrige la connexion google' });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(processes[0].titleRequests, [{ subtype: 'generate_session_title', description: 'corrige la connexion google', persist: false }]);
+    assert.equal(find(id).title, 'Connexion Google');
+    processes[0].feed('simple-turn');
+    manager.send(id, 'et la page de connexion ?');
+    assert.equal(processes[0].titleRequests.length, 1);
+    manager.rename(id, 'Zéphyrin');
+    assert.equal(find(id).title, undefined);
+    FakeProcess.title = '';
+    await manager.shutdown();
+  });
+
   it('a new session learns its name from the system prompt; after a rename, the next plain message tells the new one', async () => {
     const { manager, processes, find } = setup();
     await manager.init();

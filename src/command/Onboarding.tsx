@@ -1,15 +1,10 @@
 import { useEffect, useState } from 'react';
-import { DEFAULT_LOOK } from '../design/people-palette.ts';
-import type { Look } from '../../shared/look.ts';
-import { DEFAULT_PET } from '../../shared/pets.ts';
 import { DEFAULT_DEVICE_PERMISSIONS } from '../../shared/devices.ts';
 import { DEFAULT_PUSH_DETAIL } from '../../shared/push.ts';
 import type { Preferences } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
-import { chibiHead } from '../room/chibi.ts';
 import { useSessions } from '../state/sessions.ts';
-import { LookEditor } from './CrewDialog.tsx';
-import { FoldersPicker, HabitsFields, LanguagePicker, PetPicker } from './PreferenceFields.tsx';
+import { FoldersPicker, HabitsFields, LanguagePicker } from './PreferenceFields.tsx';
 import { ShowcaseArt } from './ShowcaseArt.tsx';
 import { ONBOARDING_SLIDES, Tour } from './Tour.tsx';
 import { markNewsSeen } from './WhatsNewDialog.tsx';
@@ -28,17 +23,12 @@ export function Onboarding() {
   const send = useSessions((s) => s.send);
   const language = useSessions((s) => s.language);
   const saveLanguage = useSessions((s) => s.setPreferences);
-  // a crew file copied in before the first start: the user may be in it already
-  const crew = useSessions((s) => s.crew).filter((member) => !member.self);
   const steps = t.settings.onboarding.steps;
   const [step, setStep] = useState(0);
   const [slide, setSlide] = useState(0);
-  const [name, setName] = useState('');
-  const [look, setLook] = useState<Look>(DEFAULT_LOOK);
-  const [birthday, setBirthday] = useState('');
   const [roots, setRoots] = useState<string[]>([]);
   const [preferences, setPreferences] = useState<Omit<Preferences, 'roots'>>({
-    notifications: true, defaultFolder: '', model: 'opus', permissionMode: 'auto', agentNote: '', festivals: true, officeLife: true, theme: 'office', pet: DEFAULT_PET, isolate: 'busy', autoPip: true, agentCursor: true, autoTag: false, autoTagRule: '', pipelineNews: true,
+    notifications: true, defaultFolder: '', model: 'opus', permissionMode: 'auto', agentNote: '', isolate: 'busy', autoPip: true, agentCursor: true, autoTag: false, autoTagRule: '', pipelineNews: true,
     // empty: the server's default (~/Journal), and no numbers file; changed later in the settings
     journalFolder: '',
     favoriteNotes: [],
@@ -56,12 +46,12 @@ export function Onboarding() {
 
   const welcome = t.settings.onboarding.welcome;
   const chosenRoots = rootsLocked ? lockedRoots : roots;
-  const canGoOn = step === 1 ? name.trim() !== '' : step === 2 ? chosenRoots.length > 0 : true;
+  const canGoOn = step === 1 ? chosenRoots.length > 0 : true;
   const finish = () => {
     const defaultFolder = chosenRoots.includes(preferences.defaultFolder) ? preferences.defaultFolder : chosenRoots[0] ?? '';
     // the news of this version would only repeat the tour
     markNewsSeen();
-    send({ t: 'onboard', self: { name: name.trim(), look, ...(birthday ? { birthday } : {}) }, preferences: { ...preferences, language, defaultFolder, roots: chosenRoots } });
+    send({ t: 'onboard', preferences: { ...preferences, language, defaultFolder, roots: chosenRoots } });
   };
   const touring = step === steps.length - 1;
   const lastSlide = slide === ONBOARDING_SLIDES.length - 1;
@@ -98,32 +88,6 @@ export function Onboarding() {
 
         {step === 1 && (
           <section className="cp-onboarding__page">
-            <h1 id="onboarding-title">{t.settings.onboarding.you.title}</h1>
-            <p className="cp-muted">{t.settings.onboarding.you.intro}</p>
-            {crew.length > 0 && (
-              <div className="cp-onboarding__crew">
-                <p>{t.settings.onboarding.you.alreadyInCrew}</p>
-                <div role="radiogroup" aria-label={t.settings.onboarding.you.youInCrew}>
-                  {crew.map((member) => (
-                    <button
-                      key={member.name} type="button" role="radio" aria-checked={name.trim() === member.name} className="cp-crew__member"
-                      onClick={() => { setName(member.name); setLook(member.look ?? DEFAULT_LOOK); setBirthday(member.birthday ?? ''); }}
-                    >
-                      <img src={chibiHead(member.look ?? DEFAULT_LOOK)} alt="" width={27} height={27} />
-                      <span>{member.name}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-            <div className="cp-crew" data-solo="true">
-              <LookEditor look={look} onLook={setLook} name={name} onName={setName} birthday={birthday} onBirthday={setBirthday} />
-            </div>
-          </section>
-        )}
-
-        {step === 2 && (
-          <section className="cp-onboarding__page">
             <h1 id="onboarding-title">{t.settings.onboarding.folders.title}</h1>
             <p className="cp-muted">{t.settings.onboarding.folders.intro}</p>
             <FoldersPicker
@@ -133,15 +97,14 @@ export function Onboarding() {
           </section>
         )}
 
-        {step === 3 && (
+        {step === 2 && (
           <section className="cp-onboarding__page">
             <h1 id="onboarding-title">{t.settings.onboarding.habits.title}</h1>
-            <PetPicker pet={preferences.pet} onPet={(pet) => setPreferences({ ...preferences, pet })} />
             <HabitsFields habits={preferences} onHabits={(habits) => setPreferences({ ...preferences, ...habits })} />
           </section>
         )}
 
-        {touring && <Tour index={slide} onIndex={setSlide} look={look} slides={ONBOARDING_SLIDES} />}
+        {touring && <Tour index={slide} onIndex={setSlide} slides={ONBOARDING_SLIDES} />}
 
         <div className="cp-onboarding__actions">
           {touring && !lastSlide && <button type="button" className="cp-button cp-onboarding__skip" data-variant="quiet" onClick={finish}>{t.showcase.tour.skip}</button>}

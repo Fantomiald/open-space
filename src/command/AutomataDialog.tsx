@@ -1,10 +1,9 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { automatonPersonId, roleLabel, type AutomatonRun } from '../../shared/automata.ts';
 import { ACCOUNTS_BROWSERS, EFFORTS, PERMISSION_MODES, type PermissionMode } from '../../shared/protocol.ts';
-import { ALL_PLUGINS, ALLOW_PRESETS, DEFAULT_TRIGGER, hookUrl, inputOf, lastRuns, MAX_RUN_COST, MAX_RUN_MINUTES, parseTriggerInput, type AllowPreset, type Trigger, type TriggerInput, type TriggerRestrict } from '../../shared/triggers.ts';
+import { ALL_PLUGINS, ALLOW_PRESETS, DEFAULT_TRIGGER, hookUrl, inputOf, MAX_RUN_COST, MAX_RUN_MINUTES, parseTriggerInput, type AllowPreset, type Trigger, type TriggerInput, type TriggerRestrict } from '../../shared/triggers.ts';
 import { locale, t } from '../i18n/index.ts';
 import { capitalized, formatAgo, formatClock, formatDuration, homeRelative } from '../lib/format.ts';
-import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useNow } from '../lib/useNow.ts';
 import { allRuns, roleOf } from '../state/automata.ts';
 import { buildFeed } from '../state/feed.ts';
@@ -20,7 +19,6 @@ import {
   AutomatonIcon, BrandIcon, ChevronDownIcon, ChevronRightIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PauseIcon, PhoneIcon, PlanIcon, PlayIcon, SkillOffIcon,
   ItsMeIcon, MOD_ICONS, PluginOffIcon, PlusIcon, PowerIcon, RefreshIcon, RemoveIcon, RulesIcon, ServerOffIcon, SparklesIcon, StopIcon, TagIcon, PipelineIcon, TimerIcon, TuneIcon, WebhookIcon, WorkflowIcon,
 } from './Icons.tsx';
-import { Modal } from './Modal.tsx';
 import { PageHead } from './PageHead.tsx';
 import { TriggerKeys } from './SecretPrompt.tsx';
 import { EmptyState, Row } from './PrefsRow.tsx';
@@ -31,17 +29,6 @@ import { Switch } from './Switch.tsx';
 import { AccountMenu } from './Accounts.tsx';
 import { useAutosave } from './useAutosave.ts';
 
-/** What the panel shows: a trigger (null: a new one), or the external runs. */
-type Page = { trigger: string | null } | 'runs';
-
-export function AutomataDialog() {
-  const open = useSessions((s) => s.automataOpen && s.mode !== 'focus');
-  return open ? <Automata /> : null;
-}
-
-/** The list's groups: the scheduled triggers, then those a webhook starts. */
-const GROUPS = [{ kind: 'cron', title: () => t.automata.triggers.scheduled }, { kind: 'webhook', title: () => t.automata.triggers.hooked }] as const;
-
 export const KindIcon = ({ trigger }: { trigger: Pick<Trigger, 'kind'> }) => (trigger.kind === 'webhook' ? <WebhookIcon /> : <ClockIcon />);
 
 export function TriggerIcon({ trigger }: { trigger: Trigger }) {
@@ -51,98 +38,6 @@ export function TriggerIcon({ trigger }: { trigger: Trigger }) {
     return <Icon />;
   }
   return trigger.team ? <PipelineIcon /> : <KindIcon trigger={trigger} />;
-}
-
-/**
- * The Automates panel, laid out like the settings: the triggers down the side (made, changed, started here), then the
- * external runs other programs start (read only, when their folder is set) and the open-space MCP access.
- */
-function Automata() {
-  const openAutomata = useSessions((s) => s.openAutomata);
-  const picked = useSessions((s) => s.automatonId);
-  const state = useSessions((s) => s.triggers);
-  const external = useSessions((s) => s.preferences.automataFolder !== '' || s.automata.running.length + s.automata.recent.length > 0);
-  // a robot of an external run clicked in the room opens on its run
-  const fresh = useSessions((s) => s.automataFresh);
-  const sessions = useSessions((s) => s.sessions);
-  // a linked phone runs or stops the triggers the desktop lets it, it never makes nor changes one (server/device-scope.ts)
-  const manages = useCan('saveTrigger'), readsRuns = useCan('automatonLog');
-  const [page, setPage] = useState<Page>(() => (picked && readsRuns ? 'runs' : fresh && manages ? { trigger: null } : { trigger: state.triggers[0]?.id ?? null }));
-  const words = t.automata;
-  const close = () => openAutomata(false);
-  const last = useMemo(() => lastRuns(state.runs), [state.runs]);
-  const shown = typeof page === 'string' ? undefined : page.trigger;
-  const trigger = shown ? state.triggers.find((each) => each.id === shown) ?? null : null;
-  // the groups folded in this browser
-  const [folded, setFolded] = useState<Trigger['kind'][]>(() => readPreference<Trigger['kind'][]>('automataFolded', []));
-  const fold = (kind: Trigger['kind']) => {
-    const next = folded.includes(kind) ? folded.filter((each) => each !== kind) : [...folded, kind];
-    setFolded(next);
-    writePreference('automataFolded', next);
-  };
-
-  // a trigger just made shows once the server tells it; one removed gives way to the first left
-  const known = useRef(new Set(state.triggers.map((each) => each.id)));
-  useEffect(() => {
-    const added = state.triggers.find((each) => !known.current.has(each.id));
-    known.current = new Set(state.triggers.map((each) => each.id));
-    if (added) setPage({ trigger: added.id });
-    else if (shown && !state.triggers.some((each) => each.id === shown)) setPage({ trigger: state.triggers[0]?.id ?? null });
-  }, [state.triggers, shown]);
-
-  const body = (
-      <div className="cp-prefs cp-team">
-        <aside className="cp-prefs__side">
-          <div className="cp-prefs__brand"><AutomatonIcon /><span>{words.title}</span></div>
-          {manages && (
-            <button type="button" className="cp-button cp-team__add" aria-pressed={shown === null} onClick={() => setPage({ trigger: null })}>
-              <PlusIcon /><span className="cp-team__label">{words.triggers.add}</span>
-            </button>
-          )}
-          <nav className="cp-prefs__menu cp-automata__menu" aria-label={words.tabs.triggers}>
-            {GROUPS.map(({ kind, title }) => {
-              // the ones that run first, those paused under them
-              const group = state.triggers.filter((each) => each.kind === kind).sort((a, b) => Number(b.enabled) - Number(a.enabled));
-              if (!group.length) return null;
-              const isFolded = folded.includes(kind);
-              return (
-                <Fragment key={kind}>
-                  <button
-                    type="button" className="cp-automata__heading" aria-expanded={!isFolded}
-                    title={isFolded ? words.triggers.unfold(title()) : words.triggers.fold(title())} onClick={() => fold(kind)}
-                  >
-                    <span>{title()}</span><small>{group.length}</small><ChevronDownIcon />
-                  </button>
-                  {group.map((each) => {
-                    const run = last.get(each.id);
-                    return (
-                      <button key={each.id} type="button" aria-current={shown === each.id ? 'page' : undefined} data-off={!each.enabled || undefined} data-folded={(isFolded && shown !== each.id) || undefined} onClick={() => setPage({ trigger: each.id })}>
-                        <KindIcon trigger={each} />
-                        <span>{each.name}</span>
-                        {!each.enabled
-                          ? <small className="cp-automata__flag">{words.triggers.off}</small>
-                          : run && <RunDot status={runStatus(run, sessions[run.sessionId ?? ''])} />}
-                      </button>
-                    );
-                  })}
-                </Fragment>
-              );
-            })}
-          </nav>
-          <nav className="cp-prefs__menu cp-team__pet" aria-label={words.title}>
-            {external && readsRuns && <button type="button" aria-current={page === 'runs' ? 'page' : undefined} onClick={() => setPage('runs')}><AutomatonIcon /><span>{words.tabs.runs}</span></button>}
-            {/* they live in the settings, with the webhooks' address and the external runs' folder */}
-            {manages && <button type="button" onClick={() => { close(); useSessions.getState().openSettings(true, 'connections'); }}><MessageIcon /><span>{words.tabs.connections}</span></button>}
-          </nav>
-        </aside>
-        <div className="cp-prefs__main">
-          {page === 'runs' ? <RunsPage close={close} />
-            : !manages && !trigger ? <EmptyState icon={<AutomatonIcon />} title={t.common.empty.automata.title} text={t.common.empty.automata.text} />
-            : <TriggerPage key={trigger?.id ?? 'new'} trigger={trigger} close={close} />}
-        </div>
-      </div>
-  );
-  return <Modal title={words.title} onClose={close} look="panel">{body}</Modal>;
 }
 
 /** A list typed one name per line, sent as its lines that are not blank (a line being written stays as typed). */

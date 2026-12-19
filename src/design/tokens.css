@@ -2,8 +2,6 @@
  * Design tokens: every colour, font, size, spacing, radius and duration of Open Space lives here.
  * To change the look, edit the values below (components.css only uses these names, never raw values).
  *
- * One dark look only: night-blue neutrals tuned to the room's backdrop, and an indigo accent for
- * the primary action, the current selection and the focus (amber already means "waiting for a permission").
  * The room floats in the sky of its windows; the panels over it are frosted glass (--glass-*), so the sky and the room show through.
  */
 :root {
@@ -15,10 +13,8 @@
   --media-width: 24rem;
 
   /* Typography */
-  --font-ui: 'Plus Jakarta Sans Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-ui: 'Geist Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
-  --font-pixel: 'Pixelify Sans', 'Plus Jakarta Sans Variable', ui-monospace, monospace;
-  --font-round: 'Fredoka', 'Plus Jakarta Sans Variable', system-ui, sans-serif;
   /* the whiteboard's note titles, as written with a marker (Kalam, OFL, bundled from @fontsource/kalam) */
   --text-2xs: 0.6875rem;
   --text-xs: 0.75rem;
@@ -27,9 +23,9 @@
   --text-lg: 1rem;
   --text-xl: 1.25rem;
   --weight-regular: 400;
-  --weight-medium: 550;
+  --weight-medium: 500;
   --weight-semibold: 600;
-  --weight-bold: 700;
+  --weight-bold: 600;
   --leading: 1.5;
 
   /* Spacing scale */
@@ -102,17 +98,27 @@
   --glass-tint: rgb(255 255 255 / 0.05);
   --glass-edge: rgb(255 255 255 / 0.10);
   /* the floor a person or a pet stands on in the crew dialog: a soft spotlight */
-  --stage-light: radial-gradient(50% 20% at 50% 44%, rgb(154 168 255 / 0.2), transparent);
-  --piece-light: radial-gradient(circle at 50% 55%, rgb(154 168 255 / 0.3), transparent 72%);
+  --stage-light: radial-gradient(50% 20% at 50% 44%, rgb(255 255 255 / 0.12), transparent);
+  --piece-light: radial-gradient(circle at 50% 55%, rgb(255 255 255 / 0.16), transparent 72%);
   /* a slider's track, on glass */
   --track: rgb(255 255 255 / 0.22);
   --glass-shadow: inset 0 1px 0 rgb(255 255 255 / 0.07), 0 18px 50px rgb(4 5 14 / 0.45);
   /* what is chosen (the pressed option of a group): solid and light */
-  --selected: #eef1fa;
-  --selected-text: #11142a;
+  --selected: #e8e8ea;
+  --selected-text: #111113;
   /* the user's own messages: the accent through the glass; the agent's are plain glass */
-  --bubble-mine: rgb(154 168 255 / 0.22);
-  --bubble-mine-edge: rgb(154 168 255 / 0.38);
+  --bubble-mine: rgb(255 255 255 / 0.07);
+  --bubble-mine-edge: rgb(255 255 255 / 0.06);
+  --ink: 255 255 255;
+  --tint-1: rgb(var(--ink) / 0.04);
+  --tint-2: rgb(var(--ink) / 0.07);
+  --tint-3: rgb(var(--ink) / 0.11);
+  --tint-4: rgb(var(--ink) / 0.2);
+  --shade-1: rgb(0 0 0 / 0.18);
+  --shade-2: rgb(0 0 0 / 0.3);
+  --shade-3: rgb(0 0 0 / 0.5);
+  --knob: #ececee;
+  --knob-off: #c9cace;
   --color-bg: #0d0f13;
   --color-surface: #14171d;
   --color-surface-sunken: #0a0c10;
@@ -122,10 +128,10 @@
   --color-text-muted: #8a9099;
   --color-text-secondary: color-mix(in srgb, var(--color-text) 60%, var(--color-text-muted));
   --color-text-faint: color-mix(in srgb, var(--color-text-muted) 70%, var(--color-bg));
-  --color-accent: #9aa8ff;
-  --color-accent-text: #0d1230;
-  --color-accent-soft: rgb(154 168 255 / 0.28);
-  --color-focus: #b8c3ff;
+  --color-accent: #e8e8ea;
+  --color-accent-text: #111113;
+  --color-accent-soft: rgb(255 255 255 / 0.1);
+  --color-focus: #8b8b92;
   --color-overlay: rgb(8 9 12 / 0.55);
   /* behind a picture opened in large: dark enough for the picture alone to count */
   --color-overlay-strong: rgb(4 6 10 / 0.88);
@@ -192,7 +198,7 @@
   --mark: rgb(255 184 102 / 0.26);
   --mark-text: #ffd7a8;
   /* a setting row lit for a moment (picked in the search palette) */
-  --flash: rgb(154 168 255 / 0.16);
+  --flash: rgb(255 255 255 / 0.08);
 
 }
 
@@ -624,12 +630,11 @@
   --mark-text: #f6c177;
 }
 
-
 .cp-style-preview[data-window-style='classic'] {
   --color-bg: #0d0f13;
   --color-surface: #14171d;
   --color-border: #252a33;
   --color-text: #e7e9ec;
   --color-text-muted: #8a9099;
-  --color-accent: #9aa8ff;
+  --color-accent: #e8e8ea;
 }

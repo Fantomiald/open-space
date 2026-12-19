@@ -405,6 +405,7 @@ export const session: Dictionary['session'] = {
     replyLabel: 'Reply to the side question',
   },
   list: {
+    loading: 'Loading sessions…',
     subagents: (count) => (count === 1 ? '1 sub-agent at work' : `${count} sub-agents at work`),
     agentsMore: (count) => (count === 1 ? '+ 1 more' : `+ ${count} more`),
     agentsLess: 'Show less',
@@ -428,8 +429,6 @@ export const session: Dictionary['session'] = {
     waitingCount: (count: number) => (count > 1 ? `${count} sessions wait for you` : 'One session waits for you'),
     open: 'Click: open it beside the others, or go to it when open',
     collapse: (group: string) => `Fold or unfold: ${group}`,
-    fold: 'Fold the list',
-    unfold: 'Unfold the list',
     empty: 'No session yet: start the first one on the right.',
     /** the same, the launcher being under the list (the narrow layout) */
     emptyBelow: 'No session yet: start the first one below.',

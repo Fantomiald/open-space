@@ -419,6 +419,7 @@ export const session = {
   },
   /** focus mode's list of sessions, beside their windows */
   list: {
+    loading: 'Chargement des sessions…',
     subagents: (count: number) => (count === 1 ? '1 sous-agent au travail' : `${count} sous-agents au travail`),
     agentsMore: (count: number) => (count === 1 ? '+ 1 autre' : `+ ${count} autres`),
     agentsLess: 'Voir moins',
@@ -442,8 +443,6 @@ export const session = {
     waitingCount: (count: number) => (count > 1 ? `${count} sessions t’attendent` : 'Une session t’attend'),
     open: 'Clic : l’ouvrir à côté des autres, ou y aller si elle est ouverte',
     collapse: (group: string) => `Replier ou déplier : ${group}`,
-    fold: 'Replier la liste',
-    unfold: 'Déplier la liste',
     empty: 'Aucune session pour l’instant : lance la première à droite.',
     /** the same, the launcher being under the list (the narrow layout) */
     emptyBelow: 'Aucune session pour l’instant : lance la première ci-dessous.',

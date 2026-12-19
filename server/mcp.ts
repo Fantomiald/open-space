@@ -15,7 +15,6 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { Job } from '../shared/jobs.ts';
 import { keptSiteOf, MAX_KEPT_SITES } from '../shared/browser.ts';
 import { isKept } from './shared-browser.ts';
 import { ACCOUNTS_BROWSERS, EFFORTS, type AccountInfo, type Quota, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type SessionInfo } from '../shared/protocol.ts';
@@ -45,7 +44,7 @@ export const MCP_SERVER = MCP_SERVER_NAME;
 
 /** The settings the MCP server reads and changes: how the office looks and behaves, nothing about access or safety. */
 export const MCP_SETTINGS = [
-  'language', 'theme', 'pet', 'festivals', 'officeLife', 'notifications', 'autoTag', 'autoTagRule', 'pipelineNews', 'remoteByDefault', 'model', 'effort',
+  'language', 'notifications', 'autoTag', 'autoTagRule', 'pipelineNews', 'remoteByDefault', 'model', 'effort',
   'idleCompact', 'timeFormat', 'timestamps', 'turnDuration', 'detailedActions', 'reduceMotion', 'windowStyle', 'threadFont', 'terminalThread', 'tagColors',
   'copyOnSelect', 'autoPip', 'agentCursor', 'defaultAccount', 'accountFallback', 'automataAccount',
 ] as const satisfies readonly (keyof Preferences)[];
@@ -103,7 +102,6 @@ export interface OpenSpaceApi {
   accounts: () => { list: AccountInfo[]; defaultId: string };
   /** the session goes on on another account (its next message starts on it); throws when the session is unknown */
   setAccount: (sessionId: string, account: string) => boolean;
-  crew: () => { name: string; jobs: Job[] }[];
   agents: () => LibraryAgent[];
   createAgent: (fields: Omit<Agent, 'id' | 'look'>) => Promise<LibraryAgent | null>;
   roles: (cwd: string) => Promise<AgentRole[]>;
@@ -300,7 +298,6 @@ export const TOOLS: Tool[] = [
     annotations: write,
   },
   { name: 'list_roles', description: 'Lists the Claude Code roles (.claude/agents) a session of a folder can use.', inputSchema: { type: 'object', properties: { cwd: triggerFields.cwd } }, annotations: read },
-  { name: 'list_crew', description: 'Lists the Open Space crew: the names sessions are given, and their jobs.', inputSchema: { type: 'object', properties: {} }, annotations: read },
   { name: 'list_agents', description: 'Lists the agents of the Open Space library, the ones the pipelines (create_pipeline) use: id, name, role, model and skills; the built-in ones first.', inputSchema: { type: 'object', properties: {} }, annotations: read },
   {
     name: 'create_agent', description: 'Adds an agent to the Open Space library (like Agents > New agent), for the pipelines to use: a short name, their role, how they work (a system prompt), their model and skills. Gives back its id.',
@@ -876,7 +873,6 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       return text({ id: session.id, name: session.name, cwd: session.cwd, permissionMode: session.permissionMode, account: session.account || 'main', ...(session.restWhenDone ? { restsWhenDone: true } : {}), ...(session.hidden ? { hidden: true } : {}) });
     }
     case 'list_roles': return text(await api.roles(folder()));
-    case 'list_crew': return text(api.crew());
     case 'list_agents': return text(api.agents().map(shownAgent));
     case 'create_agent': {
       if (fromRun || fromTeam) return failure(st.teams.mcp.notFromTeam);

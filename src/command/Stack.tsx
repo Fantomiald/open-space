@@ -74,7 +74,6 @@ export function Stack() {
   const columns = useSessions((s) => s.columns);
   const openIds = useSessions((s) => s.openIds);
   const zoomedId = useSessions((s) => s.zoomedId);
-  const hidden = useSessions((s) => s.uiHidden);
   const view = useSessions((s) => s.view);
   // with only mods docked, the launcher stays among them
   const launcherOpen = useSessions((s) => s.launcherOpen || !s.openIds.length);
@@ -316,7 +315,7 @@ export function Stack() {
     <WindowDragContext value={movable ? start : null}>
       <div
         ref={element} className="cp-stack" data-placed={placed} data-gliding={gliding} data-dragging={drag !== null}
-        data-count={slots.length} data-columns={laidOut.length} data-rows={rows} data-zoomed={zoomed !== null} data-hidden={hidden} aria-hidden={hidden || undefined}
+        data-count={slots.length} data-columns={laidOut.length} data-rows={rows} data-zoomed={zoomed !== null}
       >
         {ordered.map(({ id, column, row, span }) => (
           <div

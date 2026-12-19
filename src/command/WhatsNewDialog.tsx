@@ -50,7 +50,6 @@ function act(action: Action) {
 
 /** A release: its drawing, its title, and what changed, each point with the button that leads to it when there is one. */
 function ReleaseNews({ release, onAction }: { release: Release; onAction: (action: Action) => void }) {
-  const self = useSessions((s) => s.crew.find((member) => member.self)?.look ?? undefined);
   const words = t.showcase.whatsNew;
   const news = words.releases[release];
   const items = news.items as Record<string, { title: string; text: string }>;
@@ -59,7 +58,7 @@ function ReleaseNews({ release, onAction }: { release: Release; onAction: (actio
   const look = LOOKS[release];
   return (
     <article className="cp-news__release" aria-labelledby={`news-${release}`}>
-      <ShowcaseArt art={look.art} look={self} />
+      <ShowcaseArt art={look.art} />
       <div className="cp-news__body">
         <p className="cp-news__version">{words.version(release)}</p>
         <h3 id={`news-${release}`}>{news.title}</h3>
@@ -109,12 +108,11 @@ function TourDialog({ onClose }: { onClose: () => void }) {
   const words = t.showcase.tour;
   const [index, setIndex] = useState(0);
   const last = index === SLIDES.length - 1;
-  const look = useSessions((s) => s.crew.find((member) => member.self)?.look ?? undefined);
   return (
     <Modal title={words.label} onClose={onClose} look="showcase">
       <div className="cp-news" data-tour="true">
         <button type="button" className="cp-icon-button cp-news__close cp-own-close" aria-label={t.settings.close} title={t.settings.close} onClick={onClose}><CloseIcon /></button>
-        <Tour index={index} onIndex={setIndex} look={look} inDialog />
+        <Tour index={index} onIndex={setIndex} inDialog />
         <footer className="cp-news__foot">
           {index > 0 && <button type="button" className="cp-button" onClick={() => setIndex(index - 1)}>{words.previous}</button>}
           <button type="button" className="cp-button" data-variant="primary" data-autofocus onClick={() => (last ? onClose() : setIndex(index + 1))}>{last ? words.done : words.next}</button>

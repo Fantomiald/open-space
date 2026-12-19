@@ -52,7 +52,7 @@ const refused: ClientMessage[] = [
   { t: 'accessRetry' },
   { t: 'deviceDecide', requestId: 'r', allow: true },
   { t: 'deviceRevokeAll' },
-  { t: 'onboard', self: { name: 'Me', look: {} as never }, preferences: {} as never },
+  { t: 'onboard', preferences: {} as never },
   { t: 'writeFile', sessionId: 's1', path: 'a.ts', text: '', version: '0123456789abcdef' },
   { t: 'fileAction', sessionId: 's1', action: { kind: 'delete', path: 'a.ts' } },
   { t: 'revealFile', sessionId: 's1', path: 'a.ts' },
@@ -120,8 +120,8 @@ describe('the settings a linked device may change', () => {
     assert.equal(deviceMay(message, NONE), false);
   });
 
-  it('never changes the room, which a phone does not show', () => {
-    for (const preferences of [{ theme: 'office' }, { festivals: false }, { reduceMotion: true }, { autoPip: false }]) {
+  it('never changes the settings a phone does not show', () => {
+    for (const preferences of [{ copyOnSelect: true }, { tagColors: true }, { reduceMotion: true }, { autoPip: false }]) {
       assert.equal(deviceMay(preferencesMessage(preferences), ALL), false, JSON.stringify(preferences));
     }
   });
@@ -146,7 +146,7 @@ describe('the settings a linked device may change', () => {
   it('stars a note with the notes alone, and nothing else of the settings', () => {
     const notesOnly = { ...NONE, notes: true };
     assert.equal(deviceMay(preferencesMessage({ favoriteNotes: ['a.md'] }), notesOnly), true);
-    assert.equal(deviceMay(preferencesMessage({ theme: 'office' }), notesOnly), false);
+    assert.equal(deviceMay(preferencesMessage({ windowStyle: 'classic' }), notesOnly), false);
     assert.deepEqual(deviceScope(notesOnly).preferences, ['favoriteNotes']);
   });
 });
@@ -242,8 +242,8 @@ describe('a linked device with full access', () => {
 
   it('never changes the devices’ permissions, which stay the computer’s', () => {
     assert.equal(deviceMay(preferencesMessage({ devicePermissions: NONE }), FULL), false);
-    assert.equal(deviceMay(preferencesMessage({ theme: 'office', devicePermissions: FULL }), FULL), false);
-    assert.equal(deviceMay({ t: 'onboard', self: { name: 'Me', look: {} as never }, preferences: {} as never }, FULL), false, 'the onboarding writes them all');
+    assert.equal(deviceMay(preferencesMessage({ language: 'fr', devicePermissions: FULL }), FULL), false);
+    assert.equal(deviceMay({ t: 'onboard', preferences: {} as never }, FULL), false, 'the onboarding writes them all');
   });
 
   it('gets every message as it is, the devices, the keys and the triggers’ tokens included', () => {

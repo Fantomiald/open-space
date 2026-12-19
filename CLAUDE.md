@@ -1,6 +1,6 @@
 # Open Space : notes pour Claude Code
 
-Open Space pilote plusieurs sessions Claude Code depuis un bureau en pixel art, dans le navigateur. Lis `docs/ARCHITECTURE.md` avant de toucher au serveur, au protocole ou à la salle.
+Open Space pilote plusieurs sessions Claude Code depuis le navigateur (un ADE : plus de bureau en pixel art depuis le 19/12). Lis `docs/ARCHITECTURE.md` avant de toucher au serveur ou au protocole.
 
 ## Commandes
 
@@ -12,13 +12,12 @@ Open Space pilote plusieurs sessions Claude Code depuis un bureau en pixel art, 
 - Le serveur reste lié à `127.0.0.1` et exige le cookie de session (secret de `OFFICE_DIR/secret`, posé par `/pair`), le Host et l'Origin (`server/security.ts`). Un téléphone passe par `tailscale serve`. Ce cookie maître ne vaut que sous `127.0.0.1`/`localhost` ; sous le nom Tailscale, seul un appareil lié entre (cookie d'appareil + preuve signée, `server/devices.ts`), et il n'envoie que les messages de la liste blanche de `server/device-scope.ts` : un nouveau type de message est refusé aux appareils tant qu'il n'y est pas ajouté. Seule exception, l'accès complet (`devicePermissions.full`, éteint par défaut, réglé depuis l'ordinateur) : l'appareil fait tout comme l'ordinateur, sauf changer les permissions des appareils. Ne jamais passer `--tools`. Le mode de permission est choisi par session, par défaut celui des réglages ; `bypassPermissions` et `dontAsk` ne sont pas proposés.
 - Un dossier dont les réglages font tourner du code (hooks, `.mcp.json`) n'est lancé qu'avec l'accord de l'utilisateur, sinon sans ses réglages (`server/trust.ts`) : `claude -p` saute la question de confiance de Claude Code. Ce contrôle reste côté serveur.
 - Les dossiers où les sessions travaillent sont choisis par l'utilisateur (onboarding, Réglages) ou fixés par `OFFICE_ROOTS`. Tout chemin venant du client passe par `server/paths.ts` (realpath). L'environnement de `claude` vient de `server/environment.ts` (liste blanche).
-- Aucun prénom, chemin ni réglage d'une personne en dur : tout vient de l'équipe (`crew.json`, le membre `self`) et des réglages (`settings.json`).
+- Aucun prénom, chemin ni réglage d'une personne en dur : tout vient des réglages (`settings.json`) et du prénom de l'utilisateur (`crew.json`, le membre `self`, seul lu).
 - Avant de toucher à l'interface, lire `docs/DESIGN.md` (design system du mode Focus : règles, familles, décisions déjà prises).
-- Le design vit dans `src/design/` (tokens, composants, palettes) ; `src/command/` n'a pas de style en ligne et les couleurs littérales n'existent que sous `design/`. La salle (`src/room/`) prend les siennes dans `room-palette.ts` et `people-palette.ts`. Les icônes passent par `src/command/Icons.tsx` (Lucide). Pas d'emoji comme marqueurs.
-- La salle : logique pure (`geometry`, `floor`, `paths`, `seats`, `cast`, `scene`, `bubbles`, `pet`, `visitors`, `outfits`, `shared/festivals.ts`) testée sans DOM dans `src/room/room.test.ts` ; le dessin des gens passe par `SpriteSource` (`src/room/sprites.ts`). ~15 images/s, pause quand l'onglet est caché, pas de flou animé.
-- Un look ou un réglage enregistré doit rester valable quand on en ajoute : un nouveau trait est facultatif dans le fichier, avec une valeur par défaut (`LATER_TRAITS` dans `shared/look.ts`).
-- La logique pure (états, file « à toi », fil d'événements) est testée sans DOM : `server/session-state.ts`, `src/state/*.ts`, `src/room/*.ts`.
-- Le serveur ne fait aucun appel réseau sortant (la salle est dessinée en code, sans image externe) ; garder ça. Seules exceptions : `api.telegram.org`, et seulement une fois que l'utilisateur a ajouté un bot (`server/telegram.ts`) ; les services de push de la liste blanche, et seulement une fois qu'un appareil s'est abonné aux notifications (`server/push.ts`) ; GitHub et Gitea / Forgejo, seulement à travers leurs CLI `gh` et `gt`, et seulement pour une forge activée dans les réglages (`server/forges.ts`).
+- Le design vit dans `src/design/` (tokens, composants, palettes) ; `src/command/` n'a pas de style en ligne et les couleurs littérales n'existent que sous `design/`. Les icônes passent par `src/command/Icons.tsx` (Lucide). Pas d'emoji comme marqueurs, pas de pixel art.
+- Un réglage enregistré doit rester valable quand on en ajoute : un nouveau champ est facultatif dans le fichier, avec une valeur par défaut ; un champ retiré est ignoré à la lecture.
+- La logique pure (états, file « à toi », fil d'événements) est testée sans DOM : `server/session-state.ts`, `src/state/*.ts`.
+- Le serveur ne fait aucun appel réseau sortant ; garder ça. Seules exceptions : `api.telegram.org`, et seulement une fois que l'utilisateur a ajouté un bot (`server/telegram.ts`) ; les services de push de la liste blanche, et seulement une fois qu'un appareil s'est abonné aux notifications (`server/push.ts`) ; GitHub et Gitea / Forgejo, seulement à travers leurs CLI `gh` et `gt`, et seulement pour une forge activée dans les réglages (`server/forges.ts`).
 - Les fixtures `server/fixtures/*.jsonl` sont de vraies sorties de `claude -p` (nettoyées) : les régénérer si le format du CLI change.
 
 ## L'app Mac (Electron)

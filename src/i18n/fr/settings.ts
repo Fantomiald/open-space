@@ -1,4 +1,3 @@
-import type { Job } from '../../../shared/jobs.ts';
 import { plural } from '../index.ts';
 import { IS_WINDOWS } from '../../lib/platform.ts';
 
@@ -10,11 +9,11 @@ export const settings = {
   close: 'Fermer',
   language: 'Langue / Language',
   onboarding: {
-    steps: ['Bienvenue', 'Toi', 'Tes dossiers', 'Tes habitudes', 'Découvrir'],
+    steps: ['Bienvenue', 'Tes dossiers', 'Tes habitudes', 'Découvrir'],
     stepsLabel: 'Étapes',
     welcome: {
       title: 'Bienvenue dans ton Open Space',
-      intro: 'Ici, tu lances et suis plusieurs sessions Claude Code en même temps, dans un petit bureau en pixel art : chaque session est un perso à son poste, qui lève la main quand il a besoin de toi.',
+      intro: 'Ici, tu lances et suis plusieurs sessions Claude Code en même temps : chacune a sa fenêtre et te prévient quand elle a besoin de toi.',
       // around <code>CLAUDE.md</code> and <code>claude</code>
       setup: ['Tes skills, tes plugins, ton ', ' et tes réglages de Claude Code s’appliquent comme dans ton terminal : Open Space ne fait que lancer le ', ' de ton ordinateur.'],
       claudeFound: (version = '') => `Claude Code ${version} est bien là.`,
@@ -198,7 +197,7 @@ export const settings = {
       accounts: 'Tes abonnements Claude et tes clés API, utilisables en même temps. Chaque session choisit le sien dans son réglage. Plugins, MCP, hooks, mémoire et conversations sont les mêmes pour tous.',
       external: 'Codex et Gemini, que tes sessions appellent pour une tâche ou une relecture: demande-le simplement, par exemple « fais relire par Codex ». Ils tournent sur leur propre abonnement.',
       folders: 'Les sessions ne peuvent travailler que dans ces dossiers et leurs sous-dossiers. Plus le dossier des notes du tableau.',
-      office: 'Les fenêtres, la salle en pixel art et ses habitants.',
+      office: 'Les fenêtres, les couleurs et le fil.',
       connections: 'Ce qui lance des sessions tout seul, tes bots de messagerie et les programmes qui pilotent Open Space.',
       devices: 'Les téléphones liés à Open Space : chacun a sa clé, se révoque seul et ne touche pas aux réglages. Chaque navigateur se lie séparément : un téléphone avec Firefox et Chrome compte deux fois.',
       keys: 'Collées une fois, données aux agents par leur nom. Personne ne voit leur valeur, toi compris.',
@@ -258,8 +257,8 @@ export const settings = {
       },
       copyOnSelect: { title: 'Copier à la sélection', hint: 'Le texte que tu sélectionnes dans une conversation ou le champ de message est copié tout de suite, comme dans un terminal.' },
       timeFormat: { title: 'Format de l’heure', hint: 'Dans les fils et les relevés.', options: { auto: 'Selon la langue', '24h': '24 h (14:05)', '12h': '12 h (2:05 PM)' } },
-      reduceMotion: { title: 'Réduire les animations', hint: 'Coupe les transitions et les animations de la page et fige la salle, même si le système les laisse.' },
-      threadFont: { title: 'Police des conversations', hint: 'Le texte du fil. Le reste de l’interface garde la sienne.', options: { ui: 'Plus Jakarta (par défaut)', system: 'Système (SF Pro)', inter: 'Inter', geist: 'Geist', mono: 'JetBrains Mono' } },
+      reduceMotion: { title: 'Réduire les animations', hint: 'Coupe les transitions et les animations de la page, même si le système les laisse.' },
+      threadFont: { title: 'Police des conversations', hint: 'Le texte du fil. Le reste de l’interface garde la sienne.', options: { ui: 'Geist (par défaut)', system: 'Système (SF Pro)', inter: 'Inter', jakarta: 'Plus Jakarta', mono: 'JetBrains Mono' } },
       windowStyle: { title: 'Style des fenêtres', hint: 'Les couleurs des fenêtres et du fil. Crée les tiens à partir de n’importe quel style.', options: { classic: 'Open Space', terminal: 'Pumpkin', catppuccin: 'Catppuccin', dracula: 'Dracula', tokyonight: 'Tokyo Night', nord: 'Nord', gruvbox: 'Gruvbox', rosepine: 'Rosé Pine', nightowl: 'Night Owl', onedark: 'One Dark Pro', github: 'GitHub Dark', monokai: 'Monokai', hacker: '1337', custom: 'Perso' }, colors: { bg: 'Fond', surface: 'Panneaux', border: 'Bordures', text: 'Texte', muted: 'Texte discret', accent: 'Accent' }, more: 'Toutes les couleurs', less: 'Moins de couleurs', colorsOf: (name: string) => `Couleurs de ${name}`, groups: { surfaces: 'Surfaces', text: 'Texte et accent', states: 'États' }, moreColors: { floor: 'Sol', nav: 'Navigation', work: 'Cartes', head: 'En-têtes', field: 'Champs et menus', canvas: 'Panneau et code', node: 'Tuiles', secondary: 'Texte secondaire', accentText: 'Texte sur l’accent', focus: 'Focus', permission: 'Attend toi', reply: 'Fini, à voir', working: 'Au travail', error: 'Erreur', idle: 'Au repos', peer: 'Autre session' }, new: 'Nouveau style', newName: 'Mon style', newHint: 'Part des couleurs du style choisi', full: 'Tu as atteint le nombre maximum de styles', name: 'Nom du style', duplicate: 'Dupliquer', remove: 'Supprimer', edited: 'Modifié', reset: 'Réinitialiser', copyOf: (name: string) => `${name} (copie)` },
       terminalThread: { title: 'Fil façon Claude Code', hint: '❯ devant tes messages et ● devant les réponses, comme dans le terminal.' },
       tagColors: { title: 'Couleur sur les tags', hint: 'Chaque tag a sa couleur, toujours la même pour le même nom. Coupé, ils gardent la couleur du style.' },
@@ -312,13 +311,6 @@ export const settings = {
       agentCursor: { title: 'Curseur de l’agent', hint: 'Quand un agent travaille dans un navigateur, son curseur et un liseré à sa couleur montrent où il agit.' },
       roots: { title: 'Dossiers autorisés', hint: 'Coche ceux où tu ranges tes projets.' },
       defaultFolder: { title: 'Dossier par défaut', hint: 'Maj+N lance une session dedans.' },
-      theme: { title: 'Thème du bureau', hint: 'Le bureau et la salle de repos changent de décor, meubles compris.', options: { office: 'Bureau', space: 'Navette spatiale', tokyo: 'Tokyo néon', dungeon: 'Donjon', beach: 'Plage', pirate: 'Bateau pirate', forest: 'Cabane en forêt', cellar: 'Cave de hackers' } },
-      festivals: { title: 'Fêtes', hint: 'Le bureau se décore pour Noël, Halloween, les anniversaires…' },
-      officeLife: { title: 'Vie au bureau', hint: 'Ton équipe libre passe prendre un café, lire, regarder par la fenêtre.' },
-      hideNames: { title: 'Cacher les prénoms', hint: 'Dans la salle, une session avec des tags ne montre qu’eux ; son prénom revient au survol, ou s’il n’y a pas de tag.' },
-      previewFestival: { title: 'Essayer une fête', hint: 'La salle décorée sans attendre le jour J. Rien n’est gardé au rechargement.' },
-      previewHour: { title: 'Essayer une heure', hint: 'Le ciel et la lumière à une autre heure. Rien n’est gardé au rechargement.' },
-      crew: { title: 'Ton perso, ton équipe et ton animal', hint: 'Prénoms, looks, anniversaires et métiers.', action: 'Ouvrir l’équipe' },
       automata: { title: 'Tes automates', hint: 'Leurs déclencheurs (heure fixe, webhook) et leurs derniers lancements.', action: 'Ouvrir les automates' },
       automataPaused: { title: 'Mettre les automates en pause', hint: 'Tant que c’est allumé, aucun déclencheur ne part : ni l’horaire, ni les webhooks, ni à la main.' },
       runPermissionMinutes: { title: 'Refus auto des demandes d’un run', hint: 'Une demande d’accord d’un run d’automate restée sans réponse ce temps-là est refusée toute seule, pour que le run ne reste pas bloqué.', off: 'Jamais', after: (minutes: number) => (minutes < 60 ? `Après ${minutes} min` : `Après ${minutes / 60} h`) },
@@ -541,6 +533,4 @@ export const settings = {
       },
     },
   },
-  /** What crew members do (shared/jobs.ts), by id. */
-  jobs: { cyber: 'Cyber', devops: 'DevOps', tech: 'Tech', product: 'Produit', design: 'Design', data: 'Data', marketing: 'Marketing', hr: 'RH' } satisfies Record<Job, string>,
 };

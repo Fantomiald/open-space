@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { LoggedEvent, OfficeEvent, Question, SessionInfo, SessionState, SlashCommand } from '../../shared/protocol.ts';
-import { availability, stillFree } from './availability.ts';
 import { backgroundLabel, backgroundWork, contextLevel, pauseLabel, stateLabel, toneOf } from './labels.ts';
 import { asideQuestion, commandSuggestions, findCommands, ownCommand, withOwnCommands, hintValues, nativeView, tuning, commandAt, typedName } from './commands.ts';
 import { diffRows } from './diff.ts';
@@ -10,7 +9,7 @@ import { answerFromEnd, buildFeed, conversationMarkdown, lastNewPage, publishedP
 import { matchFolders } from './folders.ts';
 import { appendLive, CLIENT_LOG_LIMIT, mergeLog } from './log.ts';
 import { attentionKind, attentionQueue, concernsUser, newlyWaiting, otherSessions, tabTitle } from './queue.ts';
-import { sessionStatus } from '../room/cast.ts';
+import { sessionStatus } from './status.ts';
 import { afterEvent, withPartial } from './partials.ts';
 import { questionAnswers } from './questions.ts';
 import { quotaWindowName, resetLabel, usageLevel } from '../lib/format.ts';
@@ -320,22 +319,6 @@ describe('buildFeed', () => {
   });
 });
 
-describe('who of the crew is free for a new session', () => {
-  const crew = [{ name: 'Max', look: null, self: true }, { name: 'Lina', look: null }, { name: 'Tom', look: null }, { name: 'Zoé', look: null }];
-  const people = availability(crew, [session('Lina', 'work'), session('Tom', 'wait', { resting: true })]);
-
-  it('lists the crew without the user, each at their desk, resting or free', () => {
-    assert.deepEqual(people.map(({ member, place }) => [member.name, place]), [['Lina', 'desk'], ['Tom', 'rest'], ['Zoé', 'free']]);
-  });
-
-  it('forgets someone asked for once they have a session', () => {
-    assert.equal(stillFree('Zoé', people), 'Zoé');
-    assert.equal(stillFree('Lina', people), null);
-    assert.equal(stillFree('Max', people), null, 'the user never takes a session');
-    assert.equal(stillFree(null, people), null);
-  });
-});
-
 describe('a file\'s diff', () => {
   it('numbers the lines kept, added and removed, hunk by hunk', () => {
     assert.deepEqual(diffRows('@@ -3,2 +3,3 @@ function main\n keep\n-old\n+new\n+more\n\\ No newline at end of file\n@@ -10 +11 @@\n-x\n'), [
@@ -449,9 +432,9 @@ describe('slash commands', () => {
   });
 
   it('offers its own commands before Claude Code’s, which they replace, and only those needing no session without one', () => {
-    const named = withOwnCommands([{ name: 'rename' }, { name: 'focus' }, { name: 'compact' }], false, '⌘K').map((c) => c.name);
-    assert.ok(named.includes('focus') && named.includes('compact') && !named.includes('rename') && !named.includes('tag'));
-    assert.equal(named.filter((name) => name === 'focus').length, 1);
+    const named = withOwnCommands([{ name: 'rename' }, { name: 'stats' }, { name: 'compact' }], false, '⌘K').map((c) => c.name);
+    assert.ok(named.includes('stats') && named.includes('compact') && !named.includes('rename') && !named.includes('tag'));
+    assert.equal(named.filter((name) => name === 'stats').length, 1);
     assert.ok(withOwnCommands([], true, '⌘K').some((c) => c.name === 'tag'));
   });
 
