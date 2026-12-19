@@ -137,7 +137,8 @@
 .cp-segmented { border-radius: var(--radius-md); }
 .cp-segmented button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); border-radius: calc(var(--radius-md) - 3px); line-height: 1.2; }
 .cp-prefs__row-control .cp-segmented { height: var(--control-height); padding: 3px; border: var(--border-width) solid var(--color-border); background: var(--color-surface-sunken); }
-.cp-prefs__row-control .cp-segmented button { flex: 1; height: 100%; padding-block: 0; }
+/* each choice as wide as its words, the room left shared out: equal thirds cut a long label ("Close when done") */
+.cp-prefs__row-control .cp-segmented button { flex: 1 1 auto; height: 100%; padding-block: 0; }
 
 .cp-empty { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-6) var(--space-4); text-align: center; }
 .cp-empty__icon { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; margin-bottom: var(--space-1); border-radius: var(--radius-md); border: var(--border-width) solid var(--color-border); background: var(--color-surface-sunken); color: var(--color-text-secondary); }
