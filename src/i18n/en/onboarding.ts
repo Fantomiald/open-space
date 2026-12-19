@@ -7,7 +7,7 @@ export const onboarding: Dictionary['onboarding'] = {
   next: 'Continue',
   intro: {
     name: 'Atrium',
-    tagline: 'Your Claude Code agents, side by side.',
+    tagline: 'Agentic coding, at full power.',
     skip: 'Skip',
   },
   check: {

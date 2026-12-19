@@ -5,7 +5,7 @@ export const onboarding = {
   next: 'Continuer',
   intro: {
     name: 'Atrium',
-    tagline: 'Tes agents Claude Code, côte à côte.',
+    tagline: 'L’agentique, à pleine puissance.',
     skip: 'Passer',
   },
   check: {
