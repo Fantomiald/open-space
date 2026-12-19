@@ -761,3 +761,16 @@ describe('Normalizer on an ACP agent\'s meter (agent_usage, server/workers/acp-s
     assert.deepEqual(spent, [[0.012, 'gpt-6-astra']]);
   });
 });
+
+describe('Normalizer on an agent\'s empty result', () => {
+  it('passes `quiet` from an ok tool_result with no output to the call\'s end, so the page shows no "(No content)"', () => {
+    const events: OfficeEvent[] = [];
+    const normalizer = new Normalizer({
+      emit: (event) => events.push(event), onInit: () => {}, onCommands: () => {}, onQuota: () => {}, onResult: () => {}, onRequest: () => {}, onCancel: () => {}, onPartial: () => {}, names: new Set(),
+    });
+    normalizer.handle({ type: 'assistant', message: { id: 'a1', content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'true' } }] } });
+    normalizer.handle({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: '', is_error: false, quiet: true }] } });
+    const done = events.find((event) => event.k === 'act_done');
+    assert.equal(done?.k === 'act_done' && done.quiet, true);
+  });
+});

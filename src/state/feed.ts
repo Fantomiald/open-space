@@ -9,7 +9,7 @@ export type FeedItem =
   | { id: number; kind: 'user'; at: number; text: string; images: string[]; files: UploadedFile[] }
   | { id: number; kind: 'assistant'; at: number; text: string; author: string | null; agent: string | null; /** said by Codex or Gemini, in a session that runs on it */ provider?: WorkerCli }
   /** `diff`: what an Edit, MultiEdit or Write call changed in its file; `output`: what another call gave back */
-  | { id: number; kind: 'tool'; at: number; tool: string; detail: string; author: string | null; agent: string | null; ok: boolean | null; callId: string; diff?: FileDiff; output?: ToolOutput }
+  | { id: number; kind: 'tool'; at: number; tool: string; detail: string; author: string | null; agent: string | null; ok: boolean | null; callId: string; diff?: FileDiff; output?: ToolOutput; quiet?: true }
   | { id: number; kind: 'subagent'; at: number; agentId: string; name: string; task: string; status: 'working' | 'done' | 'failed'; report: string }
   /** question: an AskUserQuestion call (allowed = answered) */
   | { id: number; kind: 'permission'; at: number; requestId: string; tool: string; detail: string; author: string | null; agent: string | null; question: boolean; status: 'pending' | 'allowed' | 'denied' | 'cancelled' }
@@ -81,7 +81,7 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
       }
       case 'act_done': {
         const item = tools.get(ev.id);
-        if (item) Object.assign(item, { ok: ev.ok }, ev.output ? { output: ev.output } : {});
+        if (item) Object.assign(item, { ok: ev.ok }, ev.output ? { output: ev.output } : {}, ev.quiet ? { quiet: true } : {});
         break;
       }
       case 'diff': {

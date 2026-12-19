@@ -52,7 +52,8 @@ export type OfficeEvent =
   | { k: 'hire'; id: string; type: string; name: string; task: string; prompt: string; workflow?: string; worker?: WorkerCli }
   | { k: 'act'; who: string; id: string; tool: string; detail: string }
   /** `output`: what it gave back, kept short (server/actions.ts); absent in logs of older versions */
-  | { k: 'act_done'; who: string; id: string; ok: boolean; output?: ToolOutput }
+  /** `quiet`: an agent's call that gave nothing back: the page shows no "(No content)" for it */
+  | { k: 'act_done'; who: string; id: string; ok: boolean; output?: ToolOutput; quiet?: true }
   /** what an Edit, MultiEdit or Write call (`id`, its act) changed in its file, as Claude Code made the diff */
   | { k: 'diff'; who: string; id: string; diff: FileDiff }
   /** the report a sub-agent hands back to the main agent */

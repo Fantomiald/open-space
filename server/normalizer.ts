@@ -593,7 +593,7 @@ export class Normalizer {
       // the result of a Task call whose sub-agent already left with its task_notification
       if (this.hired.has(id)) continue;
       const output = toolOutput(tool, block.content, asJson(message.tool_use_result));
-      this.options.emit({ k: 'act_done', who, id, ok: !block.is_error, ...(output ? { output } : {}) });
+      this.options.emit({ k: 'act_done', who, id, ok: !block.is_error, ...(output ? { output } : {}), ...(block.quiet === true && !output ? { quiet: true as const } : {}) });
     }
   }
 

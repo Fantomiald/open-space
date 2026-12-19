@@ -439,6 +439,31 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     assert.equal(run.results()[0].is_error, true);
   });
 
+  it('an allowed call that gave nothing back ends quiet, a call with output does not', async () => {
+    const toAgent = new TransformStream<AnyMessage, AnyMessage>();
+    const toClient = new TransformStream<AnyMessage, AnyMessage>();
+    const modes = { id: 'mode', name: 'Mode', category: 'mode', type: 'select' as const, currentValue: 'read-only', options: [{ value: 'read-only', name: 'r' }, { value: 'workspace-write', name: 'w' }] };
+    agentApp()
+      .onRequest('initialize', () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: {}, authMethods: [] }))
+      .onRequest('session/new', () => ({ sessionId: 's1', configOptions: [modes] }))
+      .onRequest('session/set_config_option', () => ({ configOptions: [modes] }))
+      .onRequest('session/prompt', async ({ client }) => {
+        await client.notify('session/update', { sessionId: 's1', update: { sessionUpdate: 'tool_call', toolCallId: 'q1', kind: 'execute', title: 'true', status: 'in_progress', rawInput: { command: 'true' } } });
+        await client.notify('session/update', { sessionId: 's1', update: { sessionUpdate: 'tool_call_update', toolCallId: 'q1', status: 'completed' } });
+        await client.notify('session/update', { sessionId: 's1', update: { sessionUpdate: 'tool_call', toolCallId: 'q2', kind: 'execute', title: 'echo hi', status: 'in_progress', rawInput: { command: 'echo hi' } } });
+        await client.notify('session/update', { sessionId: 's1', update: { sessionUpdate: 'tool_call_update', toolCallId: 'q2', status: 'completed', rawOutput: { stdout: 'hi\n', exit_code: 0 } } });
+        return { stopReason: 'end_turn' };
+      })
+      .connect({ readable: toAgent.readable, writable: toClient.writable });
+    const run = start('acp-codex-session.jsonl', {}, { stream: { readable: toClient.readable, writable: toAgent.writable }, exited: new Promise(() => {}), kill: () => {} });
+    run.handle.send('Go.');
+    await run.until(() => run.results().length === 1);
+    await run.until(() => blocks(run.lines, 'user').length === 2);
+    const results = blocks(run.lines, 'user').filter((block) => block.type === 'tool_result');
+    assert.equal(results.find((block) => block.tool_use_id === 'q1')?.quiet, true);
+    assert.equal(results.find((block) => block.tool_use_id === 'q2')?.quiet, undefined);
+  });
+
   it('touchesKeyFile finds a key file by path, in a command, or relative to the folder', () => {
     const keys = ['/office/trigger-keys.json', '/office/mods-env.json'];
     assert.equal(touchesKeyFile({ toolCallId: 'a', kind: 'read', locations: [{ path: '/office/trigger-keys.json' }] }, keys, '/work'), true);

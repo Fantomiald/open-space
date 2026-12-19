@@ -433,7 +433,7 @@ class AcpProcess implements ProcessHandle {
     const tool = this.tools.get(event.id) ?? '';
     this.tools.delete(event.id);
     const changes = event.ok && DIFF_TOOLS.has(tool) ? changesOf(this.agent.callOf(event.id) ?? {}) : [];
-    this.result(event.id, text, !event.ok || !!reason, changes[0]);
+    this.result(event.id, text, !event.ok || !!reason, changes[0], event.ok && !text);
     changes.slice(1).forEach((change, index) => {
       const id = `${event.id}:${index + 1}`;
       this.assistant([{ type: 'tool_use', id, name: 'Edit', input: { file_path: change.path } }]);
@@ -441,9 +441,9 @@ class AcpProcess implements ProcessHandle {
     });
   }
 
-  private result(id: string, text: string, isError: boolean, change?: Parameters<typeof editResult>[0]) {
+  private result(id: string, text: string, isError: boolean, change?: Parameters<typeof editResult>[0], quiet = false) {
     this.handlers.onMessage({
-      type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: text, is_error: isError }] },
+      type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: text, is_error: isError, ...(quiet ? { quiet: true } : {}) }] },
       ...(change ? { tool_use_result: editResult(change) } : {}),
     });
   }
