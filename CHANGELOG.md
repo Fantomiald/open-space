@@ -3,7 +3,7 @@
 ## 1.54.3
 
 - Téléphone: toucher un agent dans le Déroulé d'un pipeline ouvre enfin son réglage, dans une feuille en bas de l'écran.
-- Téléphone: l'en-tête d'un pipeline est aligné, les filtres des Automates défilent sur une ligne, les menus ont des lignes à la taille du pouce, et le + flottant se cache quand « au repos » est déplié.
+- Téléphone: l'en-tête d'un pipeline est aligné, les filtres des Automates défilent sur une ligne, les menus ont des lignes à la taille du pouce, le + flottant se cache quand « au repos » est déplié, et Nouvelle session a des marges plus fines.
 
 ## 1.54.2
 

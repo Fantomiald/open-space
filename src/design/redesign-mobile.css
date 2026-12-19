@@ -35,6 +35,9 @@
     display: grid; place-items: center; width: 3rem; height: 3rem; padding: 0; border: 0; border-radius: var(--float-radius);
     background: var(--color-accent); color: var(--color-accent-text); box-shadow: 0 6px 20px rgb(0 0 0 / 0.45);
   }
+  .cp-app[data-mode='focus'][data-view] .cp-launcher[data-redesign][data-expanded='true'] { padding: max(0.5rem, env(safe-area-inset-top, 0px)) 0.5rem 0; }
+  .cp-app[data-mode='focus'][data-view] .cp-launcher[data-redesign][data-expanded='true'] .cp-launcher__bar { margin-bottom: 0.25rem; }
+  .cp-app[data-mode='focus'][data-view] .cp-launcher[data-redesign][data-expanded='true'] .cp-launcher__page { padding: 0 0 1rem; }
   .cp-app[data-mode='focus'][data-view]:has(.cp-list__resting[data-open='true']) .cp-launcher__fab { display: none; }
   .cp-app[data-mode='focus'][data-view] .cp-launcher__fab .cp-icon { width: 1.25rem; height: 1.25rem; stroke-width: 2.25; }
   .cp-app[data-mode='focus'][data-view] .cp-detail__back { display: inline-grid; margin-left: -0.25rem; }
