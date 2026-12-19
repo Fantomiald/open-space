@@ -5,7 +5,7 @@ import type { TeamRun } from '../../shared/teams.ts';
 import { earlySpeech, pauseSpeech, speechOf, USER_SPEAKER } from '../state/speech.ts';
 import { VISIBLE_ROWS, bubbleText, earlyBubbleText, pruneBubbles, pushBubble, type Bubble } from './bubbles.ts';
 import type { SeenSequences } from '../state/queue.ts';
-import { decorOf, planRoom, roleTitle, roomSessions, stateGroups } from './cast.ts';
+import { decorOf, planRoom, restingSessions, roleTitle, roomSessions, stateGroups } from './cast.ts';
 import { OFFICE_PORTAL, SERVER_PORTAL, LOUNGE, METRICS_KINDS, METRICS_OBJECT, METRICS_PIECES, OFFICE, ORB, ROOM, SERVER_ROOM, blockedTiles, isMetricsPiece, podFacing, layoutOn, type MetricsKind } from '../../shared/room-layout.ts';
 import { FESTIVALS, easterSunday, festivalDay, festivalOn } from '../../shared/festivals.ts';
 import { outfitFor } from './outfits.ts';
@@ -125,6 +125,21 @@ describe('the break room', () => {
     assert.deepEqual(roomSessions(sessions, {}, 'lounge').flat().map(({ id }) => id), ['rests', 'gone']);
     assert.deepEqual(roomSessions(sessions, {}, 'office').flat().map(({ id }) => id), ['broken', 'idle'], 'an unseen error waits for the user at work');
     assert.deepEqual(roomSessions(sessions, { broken: 9 }, 'lounge').flat().map(({ id }) => id), ['rests', 'gone', 'broken']);
+  });
+
+  it('rests in the list without the sessions of a closed pipeline run nor the hidden ones, as the list itself', () => {
+    const team = (runId: string, member: string) => ({ team: { runId, teamId: 't', name: 'Team', member } });
+    const sessions = [
+      session('mine', 'closed', { resting: true }),
+      session('old-lead', 'closed', { resting: true, ...team('old', 'lead') }),
+      session('old-agent', 'wait', { resting: true, ...team('old', 'm1') }),
+      session('live-agent', 'closed', { resting: true, ...team('live', 'm2') }),
+      session('hidden', 'closed', { resting: true, hidden: true }),
+      session('automaton', 'closed', { resting: true, trigger: { id: 'x', name: 'x' } } as never),
+    ];
+    const runs = [{ id: 'old', ended: true }, { id: 'live' }];
+    assert.deepEqual(restingSessions(sessions, runs, {}).map(({ id }) => id), ['mine', 'live-agent']);
+    assert.deepEqual(restingSessions(sessions, runs, {}, new Set(['old'])).map(({ id }) => id), ['mine', 'old-lead', 'old-agent', 'live-agent'], 'a run filed in a section stays');
   });
 
   it('puts carved pumpkins in both rooms for Halloween only', () => {

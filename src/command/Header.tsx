@@ -5,12 +5,11 @@ import { plural, t } from '../i18n/index.ts';
 import { roomSessions, type RoomKind } from '../room/cast.ts';
 import { seatedRuns } from '../state/automata.ts';
 import { runState } from '../state/teams.ts';
-import { selectOutdatedCount, useSessions, type View } from '../state/sessions.ts';
+import { selectAttentionCount, selectOutdatedCount, useSessions, type View } from '../state/sessions.ts';
 import { AutomatonIcon, ColumnsIcon, DashboardIcon, DeskIcon, PhoneIcon, PixelArtIcon, SearchIcon, SessionsIcon, SettingsIcon, SofaIcon, PipelineIcon } from './Icons.tsx';
 import { ModsButton } from './ModsPanel.tsx';
 import { QuotaMeter } from './QuotaMeter.tsx';
 import { AccountSwitcher } from './Accounts.tsx';
-import { attentionQueue } from '../state/queue.ts';
 import { usePhone } from '../lib/phone.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { isDevice, isLimited } from '../state/scope.ts';
@@ -33,6 +32,8 @@ export function Header() {
   const automata = useSessions((s) => s.automata);
   const sessions = useSessions((s) => s.sessions);
   const seen = useSessions((s) => s.seen);
+  // the sessions waiting for the user, as the list and the badge count them: no closed pipeline run, no agent's finished turn
+  const waiting = useSessions(selectAttentionCount);
   // a linked phone opens the mods the computer made: without any, neither their button nor the dashboards
   const modsShown = useSessions((s) => !isLimited(s.scope) || !!s.mods?.length);
   // a mod on a dashboard has something new: a dot on the dashboards' button, until they are shown
@@ -44,7 +45,7 @@ export function Header() {
   const counts = useMemo(() => {
     const list = Object.values(sessions);
     // the server room: the triggers' runs, and every external run at work, with or without a capsule
-    return { waiting: attentionQueue(list, seen).length, office: roomSessions(list, seen, 'office').flat().length, lounge: roomSessions(list, seen, 'lounge').flat().length, automata: roomSessions(list, seen, 'automata').flat().length + seatedRuns(automata).length };
+    return { office: roomSessions(list, seen, 'office').flat().length, lounge: roomSessions(list, seen, 'lounge').flat().length, automata: roomSessions(list, seen, 'automata').flat().length + seatedRuns(automata).length };
   }, [sessions, seen, automata]);
 
   // the user's own shortcuts (Settings > Shortcuts), as App.tsx listens to them
@@ -70,7 +71,7 @@ export function Header() {
         )}
         <nav className="cp-header__tabs" aria-label={words.rooms}>
           {mode === 'focus' ? (
-            <Tab label={words.sessionsTab} pressed={view === 'focus' && !automataOpen && !teamsOpen} count={counts.waiting || counts.office} hot={counts.waiting > 0} onClick={() => setView('focus')}><SessionsIcon /></Tab>
+            <Tab label={words.sessionsTab} pressed={view === 'focus' && !automataOpen && !teamsOpen} count={waiting || counts.office} hot={waiting > 0} onClick={() => setView('focus')}><SessionsIcon /></Tab>
           ) : VIEWS.map(([id, ViewIcon, room]) => (
             <Tab key={id} label={room === 'automata' ? words.automataTab : words[room]} pressed={view === id} count={counts[room]}
               aria={words.roomSessions(words[room], room === 'automata' ? plural(counts[room], words.automaton, words.automatons) : plural(counts[room], words.session, words.sessions))}

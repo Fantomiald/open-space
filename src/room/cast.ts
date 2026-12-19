@@ -9,6 +9,7 @@ import type { SessionInfo, WorkerCli } from '../../shared/protocol.ts';
 import { LEAD, type TeamRun } from '../../shared/teams.ts';
 import { t } from '../i18n/index.ts';
 import { attentionKind, attentionQueue, isWorking, type AttentionKind, type SeenSequences } from '../state/queue.ts';
+import { outsideEndedRuns } from '../state/teams.ts';
 import { assignSeats } from './seats.ts';
 
 /** The icon above someone's head: an attention kind, at work, or nothing. */
@@ -90,6 +91,14 @@ export function stateGroups(all: readonly SessionInfo[], seen: SeenSequences, ro
     rest.filter(isWorking),
     rest.filter((session) => session.state === 'wait' && !isWorking(session)),
   ];
+}
+
+/**
+ * The list's resting section: the resting sessions but the automatons', and, as the list itself, none of a closed
+ * pipeline run (unless `kept`, a run filed in a section) nor a hidden one. A run of many agents would fill it otherwise.
+ */
+export function restingSessions(all: readonly SessionInfo[], runs: readonly Pick<TeamRun, 'id' | 'ended'>[], seen: SeenSequences, kept?: ReadonlySet<string>): SessionInfo[] {
+  return stateGroups(outsideEndedRuns(all.filter((session) => !session.trigger), runs, kept), seen, 'lounge')[0] ?? [];
 }
 
 /** Sessions that belong in a room, by priority (in the office: waiting for the user, then working, then idle; oldest first in each group). */
