@@ -62,8 +62,16 @@ export type AcpOpened = NewSessionResponse & { loaded: boolean; systemPromptTake
 interface Call {
   kind?: ToolKind | null; title?: string | null; name?: string | null; rawInput?: unknown; rawOutput?: unknown; locations?: ToolCallUpdate['locations'];
   content?: ToolCallUpdate['content']; done: boolean;
+  /** whether the thread was told of it: held until its input is known (OpenCode sends it in a later update) */
+  announced?: boolean;
   /** what its terminal printed, as codex-acp sends it (`_meta.terminal_output_delta`, in pieces): no `terminal` capability is announced */
   terminal?: string;
+}
+
+/** Whether a call says what it does: an input beyond its folder, or a diff (OpenCode's first message has only its folder or nothing). */
+function callKnown(call: Call): boolean {
+  const input = asJson(call.rawInput);
+  return Object.keys(input).some((key) => key !== 'cwd') || (call.content ?? []).some((each) => each.type === 'diff');
 }
 
 export function spawnTransport(file: string, args: string[], cwd: string, env: NodeJS.ProcessEnv): AcpTransport {
@@ -154,7 +162,8 @@ export function isMcpCall(rawInput: unknown): boolean {
  * arguments}, of kind execute: fixtures/acp-codex-key-files.jsonl) and titles it "<server>: <tool>"; for any other call
  * but a command (codex and agy title a command with its own text, so `open-space/set_pending` could pass for the tool),
  * a title in Claude's form, or a title or name that starts with one of the servers ("<server>: <tool>",
- * "<server>.<tool>", "<server>__<tool>", "mcp_<server>_<tool>"), its dashes maybe turned into underscores.
+ * "<server>.<tool>", "<server>__<tool>", "mcp_<server>_<tool>", and for a call of kind other "<server>_<tool>" as OpenCode gives
+ * it), its dashes maybe turned into underscores.
  */
 export function mcpToolName(call: { kind?: ToolKind | null; title?: string | null; name?: string | null; rawInput?: unknown }, servers: readonly string[]): string | null {
   const raw = asJson(call.rawInput);
@@ -168,7 +177,8 @@ export function mcpToolName(call: { kind?: ToolKind | null; title?: string | nul
   for (const label of labels) {
     for (const server of byLength) {
       for (const spelled of new Set([server, server.replace(/-/g, '_')])) {
-        const starts = [...SEPARATORS.map((separator) => `${spelled}${separator}`), `mcp_${spelled}_`];
+        // OpenCode titles its MCP call "<server>_<tool>" and gives it kind other (fixtures/acp-opencode-session.jsonl)
+        const starts = [...SEPARATORS.map((separator) => `${spelled}${separator}`), `mcp_${spelled}_`, ...(call.kind === 'other' ? [`${spelled}_`] : [])];
         const start = starts.find((each) => label.startsWith(each));
         const tool = start ? label.slice(start.length).trim() : '';
         if (tool && MCP_TOOL.test(tool)) return `mcp__${server}__${tool}`;
@@ -457,16 +467,25 @@ export class AcpAgent {
     if (!call) {
       call = { kind: update.kind, title: update.title, name: update.name, rawInput: update.rawInput, rawOutput: update.rawOutput, locations: update.locations, content: update.content, done: false };
       this.calls.set(id, call);
-      this.options.onActivity({ t: 'act', id, tool: this.toolName(call), detail: this.detail(call) });
     } else {
       Object.assign(call, Object.fromEntries(Object.entries({ kind: update.kind, title: update.title, rawInput: update.rawInput, rawOutput: update.rawOutput, locations: update.locations, content: update.content }).filter(([, value]) => value !== undefined && value !== null)));
     }
     const printed = terminalDelta(update);
     if (printed && (call.terminal?.length ?? 0) < TERMINAL_KEPT) call.terminal = ((call.terminal ?? '') + printed).slice(0, TERMINAL_KEPT);
+    if (callKnown(call)) this.announce(id);
     if (!call.done && (update.status === 'completed' || update.status === 'failed')) this.finishCall(id, call, update.status === 'completed');
   }
 
+  /** Tell the thread of a call now, with what is known of it (before the user is asked about it). */
+  announce(id: string) {
+    const call = this.calls.get(id);
+    if (!call || call.announced) return;
+    call.announced = true;
+    this.options.onActivity({ t: 'act', id, tool: this.toolName(call), detail: this.detail(call) });
+  }
+
   private finishCall(id: string, call: Call, ok: boolean) {
+    this.announce(id);
     call.done = true;
     if (ok && call.kind && WRITES.includes(call.kind)) {
       for (const file of callPaths(call)) if (insideFolder(this.options.cwd, file)) this.files.add(path.relative(this.options.cwd, path.resolve(this.options.cwd, file)));

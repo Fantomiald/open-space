@@ -446,6 +446,7 @@ class AcpProcess implements ProcessHandle {
     const tool = askedTool(this.agent.toolName(call), call);
     const input = inputOf(call, tool);
     if (this.allowedByRules(tool, call, input)) return Promise.resolve(choose(request.options, ['allow_once', 'allow_always']));
+    this.agent.announce(call.toolCallId);
     const requestId = randomUUID();
     return new Promise((resolve) => {
       this.asked.set(requestId, { resolve, options: request.options });

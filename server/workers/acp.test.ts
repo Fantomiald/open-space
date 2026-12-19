@@ -209,6 +209,18 @@ describe('what an external agent may do', () => {
     assert.equal(mcpToolName({ title: 'ls', name: 'run_command', rawInput: { CommandLine: 'ls' } }, servers), null);
     assert.equal(mcpToolName({ title: 'File ../office/trigger-keys.json', name: 'read_file' }, servers), null);
   });
+  it('names OpenCode\'s MCP call from its title <server>_<tool> and kind other, never a command', () => {
+    const servers = ['open-space', 'playwright'];
+    // fixtures/acp-opencode-session.jsonl: kind other, title "open-space_set_pending", no server in the raw input
+    assert.equal(mcpToolName({ kind: 'other', title: 'open-space_set_pending', rawInput: {} }, servers), 'mcp__open-space__set_pending');
+    assert.equal(mcpToolName({ kind: 'other', title: 'playwright_browser_click', rawInput: { pending: 'x' } }, servers), 'mcp__playwright__browser_click');
+    assert.equal(mcpToolName({ kind: 'other', title: 'open-space_set_pending' }, ['playwright']), null, 'a server Open Space did not give');
+    assert.equal(mcpToolName({ kind: 'execute', title: 'open-space_set_pending', rawInput: { command: 'open-space_set_pending' } }, servers), null);
+    assert.equal(mcpToolName({ kind: 'execute', title: 'open-space_set_pending' }, servers), null);
+    assert.equal(mcpToolName({ kind: 'other', title: 'open-space_set_pending', rawInput: { command: 'rm -rf ~' } }, servers), null);
+    assert.equal(mcpToolName({ kind: 'read', title: 'open-space_notes.txt' }, servers), null, 'only a call of kind other');
+    assert.equal(mcpToolName({ kind: 'other', title: 'open-space_' }, servers), null);
+  });
   it('never names a shell command as an MCP tool, whatever its title says', () => {
     const servers = ['open-space', 'playwright'];
     // codex-acp and agy title a command with the command itself (fixtures/acp-codex-session-permission.jsonl, acp-agy-session.jsonl)

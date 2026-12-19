@@ -260,6 +260,49 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     assert.equal(mode.value, AGENTS.codex.sessionModes.manual[0]);
   });
 
+  it('OpenCode: a plain answer, a command and an edit that ask, an open-space tool that does not, with its usage', async () => {
+    const run = start('acp-opencode-session.jsonl', { provider: 'opencode', permissionMode: 'manual', openSpaceMcpUrl: 'http://127.0.0.1:20000/mcp' });
+    run.handle.send('Reply with exactly the word pong and nothing else.');
+    await run.until(() => run.results().length === 1);
+    assert.deepEqual(blocks(run.lines, 'assistant').filter((block) => block.type === 'text').map((block) => block.text), ['pong']);
+    assert.deepEqual(run.lines.filter((line) => line.type === 'agent_usage')[0], { type: 'agent_usage', used: 6673, size: 200000 });
+    assert.equal(run.models[0][0], 'opencode');
+    assert.ok(run.models[0][1].some((model) => model.id === 'opencode/big-pickle'));
+    assert.equal(run.lines.find((line) => line.type === 'system' && line.subtype === 'init')?.model, 'opencode/big-pickle');
+    const commands = run.lines.find((line) => line.type === 'system' && line.subtype === 'commands_changed')?.commands as { name: string }[];
+    assert.ok(commands.length > 0 && commands.some((each) => each.name === 'customize-opencode'));
+    run.handle.send('Run the shell command: ls. Then answer in one short sentence with the file names.');
+    await run.until(() => run.lines.some((line) => line.type === 'control_request'));
+    const command = (run.lines.find((line) => line.type === 'control_request') as Json).request as Json;
+    assert.equal(command.tool_name, 'Bash');
+    assert.deepEqual(command.input, { command: 'ls' });
+    run.handle.answerPermission(String((run.lines.find((line) => line.type === 'control_request') as Json).request_id), { allow: true, input: command.input as Record<string, unknown> });
+    await run.until(() => run.results().length === 2);
+    const listed = blocks(run.lines, 'assistant').filter((block) => block.type === 'tool_use' && block.name === 'Bash');
+    assert.deepEqual(listed.map((block) => block.input), [{ command: 'ls' }], 'shown as typed, not as "bash"');
+    assert.equal(blocks(run.lines, 'user').find((block) => block.type === 'tool_result' && block.tool_use_id === listed[0].id)?.content, 'notes.txt');
+    run.handle.send('Replace the word hello with world in notes.txt, using your edit tool.');
+    const asks = () => run.lines.filter((line) => line.type === 'control_request');
+    await run.until(() => asks().length === 2);
+    run.handle.answerPermission(String((asks()[1] as Json).request_id), { allow: true, input: {} });
+    await run.until(() => asks().length === 3);
+    const edit = (asks()[2] as Json).request as Json;
+    assert.equal(edit.tool_name, 'Edit');
+    assert.deepEqual(edit.input, { file_path: '/work/app/notes.txt', old_string: 'hello\n', new_string: 'world\n' }, 'the diff of the permission request');
+    run.handle.answerPermission(String((asks()[2] as Json).request_id), { allow: true, input: edit.input as Record<string, unknown> });
+    await run.until(() => run.results().length === 3);
+    const edited = blocks(run.lines, 'assistant').filter((block) => block.type === 'tool_use' && block.name === 'Edit');
+    assert.deepEqual(edited.map((block) => block.input), [{ file_path: '/work/app/notes.txt' }]);
+    const shown = run.lines.filter((line) => line.type === 'user' && (line.tool_use_result as Json | undefined)?.filePath === '/work/app/notes.txt');
+    assert.equal(shown.length, 1, 'the edit\'s diff reaches the thread');
+    run.handle.send('Call the set_pending tool of the open-space server with pending set to review. Then say done.');
+    await run.until(() => run.results().length === 4);
+    assert.equal(asks().length, 3, 'set_pending is allowed by the session\'s tools: not asked');
+    const call = blocks(run.lines, 'assistant').find((block) => block.type === 'tool_use' && block.name === 'mcp__open-space__set_pending');
+    assert.deepEqual(call?.input, { pending: 'review' }, 'the arguments OpenCode sends after the request');
+    assert.deepEqual(run.answers.map((answer) => (answer.result as Json | undefined)?.outcome ?? 'error').slice(0, 1), [{ outcome: 'selected', optionId: 'once' }]);
+  });
+
   it('a refusal picks the reject option', async () => {
     const run = start('acp-agy-session-permission.jsonl', { provider: 'gemini', permissionMode: 'manual' });
     run.handle.send('Create a file named first.txt containing ok, with a shell command (echo ok > first.txt). If you are refused, say so in one sentence and stop.');
