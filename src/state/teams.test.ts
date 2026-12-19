@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { agentCopy, DEFAULT_TEAM, LEAD, parseTeamInput, type TeamInput, type TeamMember, type TeamRun } from '../../shared/teams.ts';
 import { FLOW_START, flowSpots, lastSentence, NODE_SIZE, runViewport, spotsBounds, uprightSpots, linkAfter, memberSpan, notHidden, outsideEndedRuns, placeMember, runState, withAgent, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, withoutMember } from './teams.ts';
-import { blankAgent, copyOfAgent, freeAgentName, variedLook } from './agents.ts';
+import { blankAgent, copyOfAgent, freeAgentName } from './agents.ts';
 import { AGENT_ID } from '../../shared/agents.ts';
 
 const member = (id: string, after: string[] = []): TeamMember => ({ id, name: id, job: '', command: '', prompt: '', model: '', effort: '', after });
@@ -47,10 +47,9 @@ test('an agent of the library joins a mission under its name, numbered when it i
   assert.equal(twice.id, twice.team.members[1].id);
 });
 
-test('a new agent gets an id the server takes and a monster, a copy a free name', () => {
+test('a new agent gets an id the server takes, a copy a free name', () => {
   const made = blankAgent('Zed');
   assert.match(made.id, AGENT_ID);
-  assert.ok(made.look.species);
   const library = [{ ...made, preset: true, modified: false }];
   const copy = copyOfAgent(library[0], library);
   assert.equal(copy.name, 'Zed 2');
@@ -59,13 +58,9 @@ test('a new agent gets an id the server takes and a monster, a copy a free name'
   assert.equal(freeAgentName([{ name: 'Zed' }, { name: 'zed 2' }], 'Zed'), 'Zed 3');
 });
 
-test('the second copy of an agent in a mission wears the next colour', () => {
+test('counts the copies of an agent in a mission', () => {
   const members = [{ name: 'Pico', agent: 'dev' }, { name: 'Rex', agent: 'rev' }, { name: 'Pico 2', agent: 'dev' }];
   assert.deepEqual(members.map((each) => agentCopy(members, each.name)), [0, 0, 1]);
-  const look = blankAgent('Pico', () => 0).look;
-  assert.equal(variedLook(look, 0), look);
-  assert.notEqual(variedLook(look, 1).skin, look.skin);
-  assert.equal(variedLook(look, 1).species, look.species);
 });
 
 test('a run with an interrupted agent waits for the user', () => {

@@ -20,6 +20,6 @@ html, body { margin: 0; min-height: 100%; background: var(--color-bg); color: va
 .ln__input, .ln__button { box-sizing: border-box; width: 100%; min-height: 2.75rem; border-radius: var(--radius-md); font: inherit; }
 .ln__input { padding: 0 var(--space-3); border: 1px solid var(--color-border-strong); background: var(--color-surface); color: var(--color-text); }
 .ln__input:focus-visible, .ln__button:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
-.ln__button { margin-top: var(--space-2); border: 0; background: var(--color-accent); color: var(--color-accent-text); font-weight: 600; }
+.ln__button { margin-top: var(--space-2); border: 0; background: var(--color-accent); color: var(--color-accent-text); font-weight: var(--weight-semibold); }
 .ln__button:disabled { background: var(--color-surface-raised); color: var(--color-text-muted); }
 .ln__code { display: block; padding: var(--space-4); border-radius: var(--radius-md); background: var(--color-surface); text-align: center; font-family: var(--font-mono); font-size: 2.25rem; letter-spacing: 0.1em; font-variant-numeric: tabular-nums; }

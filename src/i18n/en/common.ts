@@ -1,6 +1,12 @@
 import type { Dictionary } from '../index.ts';
 
 export const common: Dictionary['common'] = {
+  stack: {
+    resizeColumns: 'Column width',
+    resizeRows: 'Window height',
+    resizeStack: 'Width of the windows',
+    resizeTitle: 'Drag to resize, double-click to share out evenly',
+  },
   duration: {
     seconds: (seconds) => `${seconds}s`,
     minutes: (minutes) => `${minutes}m`,

@@ -4,7 +4,7 @@ import { MAX_MOD_DESCRIPTION, MAX_MOD_NAME, MAX_MOD_REQUEST, MOD_ICONS as ICON_N
 import { isSecretName, type SecretEntry } from '../../shared/secrets.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
-import { modsNews } from '../room/metrics.ts';
+import { modsNews } from '../state/mods-news.ts';
 import { useSessions } from '../state/sessions.ts';
 import { AlertIcon, BackIcon, CloseIcon, KeyIcon, MOD_ICONS, ModsIcon, RemoveIcon, SendIcon, SettingsIcon, SparklesIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';

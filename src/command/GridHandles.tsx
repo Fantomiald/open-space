@@ -43,7 +43,7 @@ function pull(event: ReactPointerEvent<HTMLElement>, onMove: (dx: number, dy: nu
  */
 export function GridHandles({ columns, boxes, area, tiling, sizes, onResize, edge, gap }: Props) {
   const hit = Math.max(gap, 8), lead = (hit - gap) / 2;
-  const words = t.room.stack;
+  const words = t.common.stack;
   const widths = widthsOf(columns, sizes);
   const heights = (column: number) => heightsOf(columns, sizes, column);
   const withRows = (column: number, next: number[] | null) => ({ columns: widths, rows: columns.map((_, at) => (at === column ? (next ?? []) : heights(at))) });

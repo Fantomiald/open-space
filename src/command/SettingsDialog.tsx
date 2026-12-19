@@ -10,7 +10,6 @@ import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { INBOUND_POLICIES, WORKFLOW_SIZES, type ClaudeSettings, type ClaudeSwitch } from '../../shared/claude-settings.ts';
 import { StylePicker } from './StylePicker.tsx';
 import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, THREAD_FONTS, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, type Preferences, type WorkerDetails, type WorkerLimit } from '../../shared/protocol.ts';
-import { ROOM_THEMES, type RoomTheme } from '../../shared/room-themes.ts';
 import { matchesAll } from '../../shared/search.ts';
 import { t } from '../i18n/index.ts';
 import { formatDollars, homeRelative, resetLabel } from '../lib/format.ts';
@@ -19,7 +18,7 @@ import { outdatedSessions, selectOutdatedCount, SETTINGS_SECTIONS, useSessions, 
 import { CONFIG_LABELS, rowShown, sectionsShown, settingEntries, type SettingRow } from '../state/settings-index.ts';
 import { can, changedSettings, isDevice, isLimited } from '../state/scope.ts';
 import {
-  ActivityIcon, AgentIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, CalendarIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CoffeeIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FestivalIcon, FolderIcon, GeminiIcon,
+  ActivityIcon, AgentIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FolderIcon, GeminiIcon,
   CompactIcon, FreeWindowsIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon,
   PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, WorkflowIcon,
 } from './Icons.tsx';
@@ -28,7 +27,6 @@ import { AccountsPanel } from './Accounts.tsx';
 import { AppUpdateAction, CheckButton } from './AppUpdateAction.tsx';
 import { AccountDialog } from './AccountDialog.tsx';
 import { FoldersPicker, LANGUAGE_NAMES } from './PreferenceFields.tsx';
-import { PreviewFestival, PreviewHour } from './PreviewFields.tsx';
 import { SaveNote } from './SaveNote.tsx';
 import { Shortcuts } from './Shortcuts.tsx';
 import { AccessGroup, ConnectionsGroups, ForgesGroup } from './ConnectionsPage.tsx';
@@ -74,8 +72,7 @@ const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group
     ['workflows', ['workflows', 'ultracodeKeyword', 'workflowSize']], ['together', ['inbound', 'artifacts']],
   ],
   folders: [['places', ['roots', 'defaultFolder']], ['files', ['journalFolder']]],
-  // what Open Space looks like: the windows, then the room and its people
-  office: [['appearance', ['windowStyle', 'threadFont', 'terminalThread', 'tagColors', 'reduceMotion']], ['life', ['theme', 'festivals', 'officeLife', 'hideNames', 'previewFestival', 'previewHour']], ['crew', ['crew']]],
+  office: [['appearance', ['windowStyle', 'threadFont', 'terminalThread', 'tagColors', 'reduceMotion']]],
   // what starts sessions without the user at the keyboard, and the chat bots and programs that reach Open Space (body())
   connections: [['automata', ['automata', 'automataPaused', 'runPermissionMinutes', 'hooksAddress', 'automataFolder']], ['phone', ['phoneAccess', 'tailscaleTrust']]],
   about: [['appearance', ['version', 'claude', 'links', 'dockApp']]],
@@ -579,43 +576,6 @@ function SettingsEditor() {
           <select aria-labelledby={`setting-${id}-title`} value={draft.roots.includes(draft.defaultFolder) ? draft.defaultFolder : draft.roots[0]} onChange={(e) => change({ defaultFolder: e.target.value })} disabled={draft.roots.length < 2}>
             {draft.roots.map((root) => <option key={root} value={root}>{homeRelative(root)}</option>)}
           </select>
-        </Row>
-      );
-      case 'theme': return (
-        <Row key={id} id={id} flash={flash} icon={<PaletteIcon />} title={rows.theme.title} hint={rows.theme.hint}>
-          <select aria-labelledby={`setting-${id}-title`} value={draft.theme} onChange={(e) => change({ theme: e.target.value as RoomTheme })}>
-            {ROOM_THEMES.map((theme) => <option key={theme} value={theme}>{rows.theme.options[theme]}</option>)}
-          </select>
-        </Row>
-      );
-      case 'festivals': return (
-        <Row key={id} id={id} flash={flash} icon={<FestivalIcon />} title={rows.festivals.title} hint={rows.festivals.hint}>
-          <Switch checked={draft.festivals} onChange={(festivals) => change({ festivals })} label={rows.festivals.title} />
-        </Row>
-      );
-      case 'officeLife': return (
-        <Row key={id} id={id} flash={flash} icon={<CoffeeIcon />} title={rows.officeLife.title} hint={rows.officeLife.hint}>
-          <Switch checked={draft.officeLife} onChange={(officeLife) => change({ officeLife })} label={rows.officeLife.title} />
-        </Row>
-      );
-      case 'hideNames': return (
-        <Row key={id} id={id} flash={flash} icon={<TagIcon />} title={rows.hideNames.title} hint={rows.hideNames.hint}>
-          <Switch checked={draft.hideNames === true} onChange={(hideNames) => change({ hideNames })} label={rows.hideNames.title} />
-        </Row>
-      );
-      case 'previewFestival': return (
-        <Row key={id} id={id} flash={flash} icon={<CalendarIcon />} title={rows.previewFestival.title} hint={rows.previewFestival.hint}>
-          <PreviewFestival labelledBy={`setting-${id}-title`} />
-        </Row>
-      );
-      case 'previewHour': return (
-        <Row key={id} id={id} flash={flash} icon={<ClockIcon />} title={rows.previewHour.title} hint={rows.previewHour.hint}>
-          <PreviewHour labelledBy={`setting-${id}-title`} />
-        </Row>
-      );
-      case 'crew': return (
-        <Row key={id} id={id} flash={flash} icon={<CrewIcon />} title={rows.crew.title} hint={rows.crew.hint}>
-          <button type="button" className="cp-button" onClick={() => { close(); store().openCrew(true); }}>{rows.crew.action}</button>
         </Row>
       );
       case 'automata': return (

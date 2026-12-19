@@ -2,7 +2,7 @@
 // who left something to finish, who is done, who rests), or by project with the states in that order inside each.
 // The triggers' runs stay apart, last.
 import { folderName } from '../lib/format.ts';
-import { stateGroups } from '../room/cast.ts';
+import { stateGroups } from './status.ts';
 import { pendingEntries } from './pending.ts';
 import { isPutOff } from './pending-later.ts';
 import { projectOf } from './projects.ts';
@@ -30,12 +30,12 @@ export function listGroups(
 ): ListGroup[] {
   const shown = new Set([...teamFronts(all, seen, filed).values()].map((session) => session.id));
   all = all.filter((session) => !session.team || shown.has(session.id));
-  const [stateQueue, stateWorking, stateIdle] = stateGroups(all, seen, 'office');
+  const [stateQueue, stateWorking, stateIdle] = stateGroups(all, seen, 'active');
   const asks = (session: SessionInfo) => !!session.team && asking.has(session.team.runId);
   const queue = [...stateQueue, ...stateWorking.filter(asks), ...stateIdle.filter(asks)];
   const working = stateWorking.filter((session) => !asks(session));
   const idle = stateIdle.filter((session) => !asks(session));
-  const [resting] = stateGroups(all, seen, 'lounge');
+  const [resting] = stateGroups(all, seen, 'resting');
   const automata = latestFirst(stateGroups(all, seen, 'automata').flat());
   const finishing = new Set(pendingEntries(idle).filter((entry) => !isPutOff(later, entry.session)).map((entry) => entry.session.id));
   // unlike the queue (the longest waiting first), the list shows the latest first, blocked sessions still on top

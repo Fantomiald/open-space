@@ -1,33 +1,26 @@
 import { useMemo, type ReactNode } from 'react';
 import { hasNews, unreadMods } from '../../shared/dashboards.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
-import { plural, t } from '../i18n/index.ts';
-import { roomSessions, type RoomKind } from '../room/cast.ts';
+import { t } from '../i18n/index.ts';
+import { stateGroups } from '../state/status.ts';
 import { seatedRuns } from '../state/automata.ts';
 import { runState } from '../state/teams.ts';
-import { selectOutdatedCount, useSessions, type View } from '../state/sessions.ts';
-import { AutomatonIcon, ColumnsIcon, DashboardIcon, DeskIcon, PhoneIcon, PixelArtIcon, SearchIcon, SessionsIcon, SettingsIcon, SofaIcon, PipelineIcon } from './Icons.tsx';
+import { selectOutdatedCount, useSessions } from '../state/sessions.ts';
+import { AutomatonIcon, DashboardIcon, PhoneIcon, SearchIcon, SessionsIcon, SettingsIcon, PipelineIcon, BrandMark } from './Icons.tsx';
 import { ModsButton } from './ModsPanel.tsx';
 import { QuotaMeter } from './QuotaMeter.tsx';
 import { AccountSwitcher } from './Accounts.tsx';
 import { attentionQueue } from '../state/queue.ts';
-import { usePhone } from '../lib/phone.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { isDevice, isLimited } from '../state/scope.ts';
 
-/** The rooms; the server room is always there, as the triggers are made from it (ServerRoomEmpty when it is empty, its orb after). */
-const VIEWS = [['salle', DeskIcon, 'office'], ['repos', SofaIcon, 'lounge'], ['automates', AutomatonIcon, 'automata']] as const satisfies readonly (readonly [View, () => unknown, RoomKind])[];
-
 export function Header() {
   const view = useSessions((s) => s.view);
-  const mode = useSessions((s) => s.mode);
-  const setMode = useSessions((s) => s.setMode);
   const automataOpen = useSessions((s) => s.automataOpen);
   const openAutomata = useSessions((s) => s.openAutomata);
   const teamsOpen = useSessions((s) => s.teamsOpen);
   const openTeams = useSessions((s) => s.openTeams);
   const teamsWorking = useSessions((s) => s.teams.runs.filter((run) => runState(run, s.sessions, s.seen) !== 'resting').length);
-  const phone = usePhone();
   const setView = useSessions((s) => s.setView);
   const connection = useSessions((s) => s.connection);
   const automata = useSessions((s) => s.automata);
@@ -40,45 +33,23 @@ export function Header() {
     const unread = unreadMods(s.mods);
     return s.view !== 'dashboards' && unread.size > 0 && (s.preferences.dashboards ?? []).some((dashboard) => hasNews(dashboard, unread));
   });
-  // how many sessions each room holds, the way the rooms themselves place them
   const counts = useMemo(() => {
     const list = Object.values(sessions);
-    // the server room: the triggers' runs, and every external run at work, with or without a capsule
-    return { waiting: attentionQueue(list, seen).length, office: roomSessions(list, seen, 'office').flat().length, lounge: roomSessions(list, seen, 'lounge').flat().length, automata: roomSessions(list, seen, 'automata').flat().length + seatedRuns(automata).length };
+    return { waiting: attentionQueue(list, seen).length, active: stateGroups(list, seen, 'active').flat().length, automata: stateGroups(list, seen, 'automata').flat().length + seatedRuns(automata).length };
   }, [sessions, seen, automata]);
 
-  // the user's own shortcuts (Settings > Shortcuts), as App.tsx listens to them
-  const focusKeys = useShortcutText('focus');
-
   const words = t.common.header;
-  const rail = mode === 'focus';
   return (
-    <header className="cp-header" data-rail={rail || undefined} data-tooltip-side={rail ? 'right' : undefined}>
+    <header className="cp-header" data-rail data-tooltip-side="right">
       <div className="cp-header__where">
         {/* only when something is wrong: a live connection is the normal state */}
         {connection !== 'live' && <span className="cp-header__signal" data-connection={connection} title={words.disconnected} />}
         <h1 className="cp-sr-only">Open Space</h1>
-        {!phone && (
-          <div className="cp-segmented cp-header__mode" data-icons role="radiogroup" aria-label={words.mode}>
-            <Tooltip text={words.pixelArtTitle(focusKeys)}>
-              <button type="button" role="radio" aria-checked={mode === 'pixel'} aria-label={words.pixelArt} onClick={() => setMode('pixel')}><PixelArtIcon /></button>
-            </Tooltip>
-            <Tooltip text={words.focusTitle(focusKeys)}>
-              <button type="button" role="radio" aria-checked={mode === 'focus'} aria-label={words.focus} onClick={() => setMode('focus')}><ColumnsIcon /></button>
-            </Tooltip>
-          </div>
-        )}
+        <BrandMark />
         <nav className="cp-header__tabs" aria-label={words.rooms}>
-          {mode === 'focus' ? (
-            <Tab label={words.sessionsTab} pressed={view === 'focus' && !automataOpen && !teamsOpen} count={counts.waiting || counts.office} hot={counts.waiting > 0} onClick={() => setView('focus')}><SessionsIcon /></Tab>
-          ) : VIEWS.map(([id, ViewIcon, room]) => (
-            <Tab key={id} label={room === 'automata' ? words.automataTab : words[room]} pressed={view === id} count={counts[room]}
-              aria={words.roomSessions(words[room], room === 'automata' ? plural(counts[room], words.automaton, words.automatons) : plural(counts[room], words.session, words.sessions))}
-              onClick={() => setView(id)}><ViewIcon /></Tab>
-          ))}
-          {mode !== 'focus' && <Tab label={words.teamsTab} pressed={teamsOpen} count={teamsWorking} onClick={() => openTeams(true)}><PipelineIcon /></Tab>}
-          {mode === 'focus' && <Tab label={words.teamsTab} pressed={teamsOpen} count={teamsWorking} onClick={() => openTeams(true)}><PipelineIcon /></Tab>}
-          {mode === 'focus' && <Tab label={words.automataTab} pressed={automataOpen} count={counts.automata} onClick={() => openAutomata(true)}><AutomatonIcon /></Tab>}
+          <Tab label={words.sessionsTab} pressed={view === 'focus' && !automataOpen && !teamsOpen} count={counts.waiting || counts.active} hot={counts.waiting > 0} onClick={() => setView('focus')}><SessionsIcon /></Tab>
+          <Tab label={words.teamsTab} pressed={teamsOpen} count={teamsWorking} onClick={() => openTeams(true)}><PipelineIcon /></Tab>
+          <Tab label={words.automataTab} pressed={automataOpen} count={counts.automata} onClick={() => openAutomata(true)}><AutomatonIcon /></Tab>
           {modsShown && (
             <Tab label={words.dashboards} title={dashboardsNews ? words.dashboardsNews : words.dashboardsTitle} pressed={view === 'dashboards'} news={dashboardsNews} onClick={() => setView('dashboards')}><DashboardIcon /></Tab>
           )}
@@ -125,14 +96,13 @@ function HeaderTools() {
 }
 
 function Tab({ label, title, aria, pressed, count = 0, hot, news, onClick, children }: { label: string; title?: string; aria?: string; pressed: boolean; count?: number; hot?: boolean; news?: boolean; onClick: () => void; children: ReactNode }) {
-  const rail = useSessions((s) => s.mode === 'focus');
   const settingsOpen = useSessions((s) => s.settingsOpen);
   const button = (
     <button type="button" className="cp-header__tab" aria-pressed={pressed && !settingsOpen} aria-label={aria ?? label} data-news={news || undefined} onClick={onClick}>
       {children}<span className="cp-header__tab-label">{label}</span>{count > 0 && <span className="cp-header__room-count" data-hot={hot || undefined} aria-hidden="true">{count}</span>}
     </button>
   );
-  return rail || title ? <Tooltip text={title ?? label}>{button}</Tooltip> : button;
+  return <Tooltip text={title ?? label}>{button}</Tooltip>;
 }
 
 /**

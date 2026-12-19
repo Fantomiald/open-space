@@ -328,6 +328,14 @@ describe('teams', () => {
     await teams.launch(saved.team.id, '');
   });
 
+  it('names the members of an agent after its role once first names are gone', async () => {
+    const { teams } = setup({ developer: { role: 'Développeur', prompt: '', model: '', effort: '', skills: [] } });
+    const saved = await teams.save(undefined, input({ members: [member('m1', 'Pico', { agent: 'developer' }), member('m2', 'Pico 2', { agent: 'developer' }), member('m3', 'Eva')] }));
+    assert.ok('team' in saved);
+    await teams.renameAgents(new Map([['developer', { from: 'Pico', to: 'Développeur' }]]));
+    assert.deepEqual(teams.get(saved.team.id)!.members.map((each) => each.name), ['Développeur', 'Développeur 2', 'Eva']);
+  });
+
   it('finds mentions by the longest name, spaces and brackets included', () => {
     assert.deepEqual(taggedNames('@Pico 2 can you check, @pico?', ['Pico', 'Pico 2']), ['Pico 2', 'Pico']);
     assert.deepEqual(taggedNames('ping @Zoé (design) now', ['Zoé (design)', 'Zoé']), ['Zoé (design)']);

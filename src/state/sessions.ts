@@ -23,13 +23,8 @@ import { isRunning } from './labels.ts';
 import { wentToPage } from './pip.ts';
 import type { ClaudeDefaults } from '../../shared/claude-settings.ts';
 import { setClockFormat } from '../lib/format.ts';
-import type { Festival } from '../../shared/festivals.ts';
 import { languageOf, type Language } from '../../shared/i18n.ts';
-import type { Job } from '../../shared/jobs.ts';
 import type { EditorChoice, TerminalChoice } from '../../shared/terminal.ts';
-import { DEFAULT_PET } from '../../shared/pets.ts';
-import { startTrip, type PetTrip } from '../room/pet-trip.ts';
-import type { Look } from '../../shared/look.ts';
 import { MAX_SERVER_LOG } from '../../shared/protocol.ts';
 import type { AccountInfo, AppUpdate, Aside, BranchRow, WorkerCli, WorkerDetails, WorkerSignIn, FolderRepo, LogEntry, ClaudeAccount, ClaudeInfo, ClaudeUpdate, ClientMessage, ForgeStatus, Note, NoteFile, NoteMatch, Preferences, RootSuggestion, Conversation, CrewMember, FolderCode, ImageUpload, ContextUsage, InspectView, LoggedEvent, McpServer, UsageReport, PermissionDecision, SearchHit, Quota, ServerMessage, SessionChanges, SessionInfo, SessionOptions, SlashCommand, ModelChoice } from '../../shared/protocol.ts';
 import type { CostReport } from '../../shared/usage.ts';
@@ -48,7 +43,6 @@ import { projectOf } from './projects.ts';
 import { CACHE_PREFERENCES } from '../../shared/cache.ts';
 import { openOut } from '../net/out.ts';
 import { outKey, outSize, outTarget, parseOut, type OutTarget } from './out.ts';
-import { announceSpeech, answerSpeech, earlySpeech, pauseSpeech, replySpeech, speechOf } from './speech.ts';
 import { deferring } from './batch.ts';
 
 /** The open windows, kept in this browser so a reload finds them as they were. */
@@ -57,12 +51,7 @@ const writeLayout = (columns: Columns, selectedId: string | null) => writePrefer
 
 /** stopped: the bridge does not answer; unpaired: it answers but this browser has no valid session cookie */
 export type Connection = 'connecting' | 'live' | 'stopped' | 'unpaired';
-/** The office, the break room, or focus mode: the sessions listed beside their windows, without the room. */
-/** the rooms, the dashboards of mods (src/command/Dashboards.tsx), and focus mode */
-export type View = 'salle' | 'repos' | 'automates' | 'dashboards' | 'focus';
-export type Mode = 'pixel' | 'focus';
-type Room = 'salle' | 'repos' | 'automates';
-const isRoom = (view: View): view is Room => view === 'salle' || view === 'repos' || view === 'automates';
+export type View = 'dashboards' | 'focus';
 
 export const tilingOf = (view: View) => (view === 'focus' ? FOCUS_TILING : ROOM_TILING);
 export const arrangementOf = (view: View): Arrangement => (view === 'focus' ? 'focus' : 'room');
@@ -87,7 +76,7 @@ export interface Toast { id: number; kind: 'info' | 'error'; text: string }
 /** What the palette or the "new session" dialog starts with. */
 /** What the launcher starts with: a command in its field, someone of the crew to take it (a click on a visitor). */
 /** `resumeIn`: the launcher opens on that folder's conversations (/resume); `folder`: the folder it starts in (a project's +) */
-export interface NewSessionDraft { command?: string; person?: string; resumeIn?: string; folder?: string }
+export interface NewSessionDraft { command?: string; resumeIn?: string; folder?: string }
 
 /** What the session panel shows under its header: the conversation, what the session changed, its browser, or one of the views of Claude Code. */
 export type PanelView = 'thread' | 'changes' | 'browser' | 'files' | 'pages' | 'flow' | 'agents' | InspectView;
@@ -109,8 +98,6 @@ export interface CommandPostState {
   roots: string[];
   /** the people sessions are named after, with their look; one of them is the user (`self`) */
   crew: CrewMember[];
-  crewOpen: boolean;
-  crewPerson: string | null;
   /** the news of the versions not seen yet, or the tour of the features, asked for from the settings (WhatsNewDialog.tsx) */
   showcase: 'whatsNew' | 'tour' | null;
   settingsOpen: boolean;
@@ -237,8 +224,6 @@ export interface CommandPostState {
   openIds: string[];
   /** one of several open sessions shown alone for a while, the others kept in their place (as tmux's zoom) */
   zoomedId: string | null;
-  /** Tab: everything but the room steps aside (header, status, sessions, launcher, mods), to see and click it */
-  uiHidden: boolean;
   /** the grid's columns and rows resized by hand, for each arrangement (null: shared out evenly) */
   gridSizes: Record<Arrangement, GridSizes | null>;
   /** the grid each arrangement had last: switching back finds it as it was */
@@ -248,16 +233,8 @@ export interface CommandPostState {
   /** the sessions' windows floating over the grid, by arrangement */
   free: Record<Arrangement, FreeLayout>;
   view: View;
-  mode: Mode;
-  room: Room;
   /** the folder whose sessions the header's filter keeps in sight ('' = all): the others are ghosts in the room, out of the list */
   project: string;
-  /** false until the user changes room: they then come in through the door instead of sitting at their desk */
-  enteredThroughDoor: boolean;
-  /** the user came into the room shown through the teleporter (src/room/portal.ts), in its column of light */
-  arrivedByPortal: boolean;
-  /** where the pet is, from room to room (src/room/pet-trip.ts) */
-  petTrip: PetTrip;
   /** the user's settings (kept by the server) */
   preferences: Preferences;
   /** the language the page is shown in: the one chosen in the settings, else the browser's (the App is mounted again when it changes) */
@@ -296,9 +273,6 @@ export interface CommandPostState {
   searchOpen: boolean;
   /** what the thread's search bar starts with (a match picked in the search palette), '' for nothing */
   searchSeed: string;
-  /** what the room shows instead of today's festival (null: none) and the hour now, to try them; undefined: the real ones */
-  preview: { festival?: Festival | null; hour?: number };
-  setPreview: (preview: { festival?: Festival | null; hour?: number }) => void;
   newSession: NewSessionDraft | null;
   /** focus mode: the launcher shown as one more window beside the open sessions, rather than in their place */
   launcherOpen: boolean;
@@ -352,7 +326,6 @@ export interface CommandPostState {
   /** every floating window of the current arrangement docked, while the grid has room */
   tidyWindows: () => void;
   raiseWindow: (sessionId: string) => void;
-  hideUi: (hidden: boolean) => void;
   /** after the window shrank: the column that no longer fits closes */
   fitOpen: () => void;
   /** shows a view in the open session's panel; one of Claude Code's is asked for at once */
@@ -390,11 +363,6 @@ export interface CommandPostState {
   /** the user is looking at this session: what it shows now is no longer news */
   markSeen: (sessionId: string) => void;
   setView: (view: View) => void;
-  setMode: (mode: Mode) => void;
-  /** to the other room through the teleporter: the user comes in on its twin */
-  teleport: (view: View) => void;
-  /** the pet went on to another room (or the room shown moved it on by the clock) */
-  movePet: (trip: PetTrip) => void;
   setProject: (project: string) => void;
   toggleNotifications: () => void;
   toggleSound: () => void;
@@ -404,7 +372,6 @@ export interface CommandPostState {
   searchThreads: (query: string) => void;
   /** asks for what Claude Code spent (`fresh`: read its transcripts again now) */
   loadCosts: (fresh?: boolean) => void;
-  openCrew: (open: boolean, person?: string) => void;
   openShowcase: (showcase: 'whatsNew' | 'tour' | null) => void;
   openSettings:(open: boolean, section?: SettingsSection, row?: string) => void;
   /** runs `claude update` on the server */
@@ -459,14 +426,9 @@ export interface CommandPostState {
   /** the open-space MCP access for other programs: on with a new key, or off */
   setExternalMcp: (enabled: boolean) => void;
   /** false when the message could not leave (not connected) */
-  /** `birthday`: "MM-DD", or undefined for none */
-  saveMember: (previousName: string | null, name: string, look: Look, birthday?: string, jobs?: readonly Job[]) => boolean;
   saveAgent: (agent: Agent) => boolean;
   removeAgent: (id: string) => boolean;
   resetAgent: (id: string) => boolean;
-  removeMember: (name: string) => boolean;
-  /** someone of the crew becomes the user (their perso in the room) */
-  becomeSelf: (name: string) => boolean;
   openNewSession: (draft: NewSessionDraft | null) => void;
   closeLauncher: () => void;
   /** `fromServer`: a toast the server sent, which it keeps among its own lines (so the page does not) */
@@ -527,8 +489,6 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   claude: null,
   roots: [],
   crew: [],
-  crewOpen: false,
-  crewPerson: null,
   showcase: null,
   settingsOpen: false,
   settingsSection: 'general',
@@ -596,22 +556,15 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   columns: [],
   openIds: [],
   zoomedId: null,
-  uiHidden: false,
   gridSizes: savedWindows.sizes,
   grids: savedWindows.grids,
   stackWidth: savedWindows.stackWidth,
   free: savedWindows.free,
-  // 'bureau' (the old pixel office) and anything unknown open the meeting room
-  view: (['repos', 'automates', 'dashboards', 'focus'] as const).find((view) => view === readPreference<string>('view', 'salle')) ?? 'salle',
-  mode: readPreference<string>('mode', readPreference<string>('view', 'salle') === 'focus' ? 'focus' : 'pixel') === 'focus' ? 'focus' : 'pixel',
-  room: (['repos', 'automates'] as const).find((room) => room === readPreference<string>('room', 'salle')) ?? 'salle',
+  view: readPreference<string>('view', 'focus') === 'dashboards' ? 'dashboards' : 'focus',
   project: readPreference('project', ''),
-  enteredThroughDoor: false,
-  arrivedByPortal: false,
-  petTrip: startTrip(Date.now()),
   // the server's setting, given with its hello
   // the server's settings, given with its hello
-  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', festivals: true, officeLife: true, theme: 'office', pet: DEFAULT_PET, journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, tagColors: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', pipelineNews: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, automataPaused: false, runPermissionMinutes: 10, codexWorker: true, codexModel: '', geminiWorker: true, geminiModel: '', ...CACHE_PREFERENCES },
+  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, tagColors: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', pipelineNews: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, automataPaused: false, runPermissionMinutes: 10, codexWorker: true, codexModel: '', geminiWorker: true, geminiModel: '', ...CACHE_PREFERENCES },
   onboarded: true,
   language: initialLanguage,
   rootsLocked: false,
@@ -632,7 +585,6 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   trustRequest: null,
   searchOpen: false,
   searchSeed: '',
-  preview: {},
   newSession: null,
   launcherOpen: false,
   toasts: [],
@@ -698,8 +650,6 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'session': {
         const previous = s.sessions;
         set({ sessions: { ...previous, [message.session.id]: message.session } });
-        const paused = pauseSpeech(previous[message.session.id], message.session, new Date());
-        if (paused) announceSpeech(paused);
         if (s.awaitingNew && !previous[message.session.id]) {
           // a new session with several open joins them when there is room, else takes the place of the one in use
           // in focus mode it opens where the launcher's window was (the same place in the grid) and that window closes
@@ -752,14 +702,10 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         break;
       }
       case 'partial': {
-        const speech = earlySpeech(message.sessionId, message.who, message.text);
-        if (speech) announceSpeech(speech);
         set({ partials: withPartial(s.partials, message.sessionId, message.who, message.text) });
         break;
       }
       case 'ev': {
-        const speech = speechOf(message.sessionId, message.ev);
-        if (speech) announceSpeech(speech);
         const partials = afterEvent(s.partials, message.sessionId, message.ev);
         if (partials !== s.partials) set({ partials });
         const current = s.logs[message.sessionId];
@@ -862,8 +808,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   },
 
   select: (sessionId) => {
-    set({ uiHidden: false });
-    // the other sessions close, docked or floating; the docked mods stay
+        // the other sessions close, docked or floating; the docked mods stay
     const s = get(), mods = modsOnly(s.columns);
     set({ free: { room: { boxes: {}, order: [] }, focus: { boxes: {}, order: [] } } });
     get().arrange(sessionId ? (addTo(mods, sessionId, maxColumnsIn(s.view), tilingOf(s.view)) ?? [[sessionId]]) : mods, { boxes: {}, order: [] });
@@ -873,7 +818,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
 
   clearDesk: () => {
     const s = get();
-    set({ uiHidden: false, zoomedId: null });
+    set({ zoomedId: null });
     for (const id of modsIn(s.columns)) s.closeMod(id);
     get().arrange([]);
     const open = get().openIds;
@@ -884,8 +829,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   show: (sessionId) => {
     const s = get();
     if (s.outKeys.includes(outKey({ kind: 'session', sessionId }))) { s.popOut({ kind: 'session', sessionId }); return; }
-    set({ uiHidden: false });
-    const runId = s.sessions[sessionId]?.team?.runId;
+        const runId = s.sessions[sessionId]?.team?.runId;
     const salon = runId && (s.teamView[runId] ?? 'salon') === 'salon' ? s.openIds.find((id) => s.sessions[id]?.team?.runId === runId) : undefined;
     if (salon) sessionId = salon;
     if (s.openIds.includes(sessionId)) { if (s.zoomedId && s.zoomedId !== sessionId) s.zoom(null); s.focus(sessionId); return; }
@@ -903,8 +847,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     const s = get();
     if (s.outKeys.includes(outKey({ kind: 'session', sessionId }))) { s.popOut({ kind: 'session', sessionId }); return; }
     if (!s.selectedId) { s.select(sessionId); return; }
-    set({ uiHidden: false });
-    if (s.openIds.includes(sessionId)) {
+        if (s.openIds.includes(sessionId)) {
       if (s.openIds.length > 1) s.closeOpen(sessionId);
       return;
     }
@@ -1012,7 +955,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     const outKeys = new Set(s.outKeys);
     const floatingMods = s.openMods.filter((id) => !docked.has(id) && !outKeys.has(outKey({ kind: 'mod', modId: id })) && s.mods?.some((mod) => mod.id === id)).map(modSlot);
     const tidied = tidyAll(s.columns, s.free[arrangement], floatingMods, maxColumnsIn(s.view), tilingOf(s.view));
-    set({ zoomedId: null, uiHidden: false });
+    set({ zoomedId: null });
     s.arrange(tidied.columns, tidied.free);
   },
 
@@ -1024,7 +967,6 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     writeWindows(get());
   },
 
-  hideUi: (hidden) => set({ uiHidden: hidden }),
 
   fitOpen: () => {
     const s = get();
@@ -1162,31 +1104,14 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     writePreference('project', project);
     set({ project });
   },
-  teleport: (view) => {
-    get().setView(view);
-    set({ arrivedByPortal: true });
-  },
-  movePet: (petTrip) => set({ petTrip }),
-  setMode: (mode) => {
-    const s = get();
-    if (mode === 'focus') s.setView('focus');
-    else if (s.view === 'focus' || s.view === 'dashboards') s.setView(s.room);
-    else { writePreference('mode', mode); set({ mode }); }
-  },
 
   setView: (view) => {
     const s = get();
-    if (s.automataOpen && s.mode === 'focus') set({ automataOpen: false });
-    if (s.teamsOpen && s.mode === 'focus') set({ teamsOpen: false });
+    if (s.automataOpen) set({ automataOpen: false });
+    if (s.teamsOpen) set({ teamsOpen: false });
     writePreference('view', view);
-    const mode: Mode = view === 'focus' ? 'focus' : isRoom(view) ? 'pixel' : s.mode;
-    writePreference('mode', mode);
-    if (isRoom(view)) writePreference('room', view);
-    set({ mode, ...(isRoom(view) ? { room: view } : {}) });
     if (view !== 'focus') set({ launcherOpen: false });
-    // from one room to the other the user walks through the door; out of focus mode or the dashboards they are back at their desk
-    const room = (each: View) => each !== 'focus' && each !== 'dashboards';
-    set({ view, arrivedByPortal: false, enteredThroughDoor: room(s.view) && room(view) ? true : s.enteredThroughDoor });
+    set({ view });
     if (tilingOf(view) === tilingOf(s.view)) return;
     const here = s.free[arrangementOf(s.view)], there = s.free[arrangementOf(view)];
     const columns = switchArrangement(s.columns, here, there, s.grids[arrangementOf(view)], maxColumnsIn(view), tilingOf(view));
@@ -1219,8 +1144,6 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   openSearch: (open, seed = '') => set({ searchOpen: open, searchSeed: seed }),
   searchThreads: (query) => { get().send({ t: 'search', id: ++searchId, query }); },
   loadCosts: (fresh) => { get().send({ t: 'costs', ...(fresh ? { fresh } : {}) }); },
-  setPreview: (preview) => set({ preview }),
-  openCrew: (open, person) => set({ crewOpen: open, crewPerson: open ? person ?? null : null }),
   openShowcase: (showcase) => set({ showcase }),
   updateClaude: () => { get().send({ t: 'updateClaude' }); },
   claudeLogin: () => { get().send({ t: 'claudeLogin' }); },
@@ -1240,14 +1163,14 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   openSettings: (open, section, row) => set((state) => ({ settingsOpen: open, settingsRow: row ?? null, settingsSection: section ?? (open && !state.settingsOpen ? 'general' : state.settingsSection) })),
   openBoard: (open) => set({ boardOpen: open, ...(open ? {} : { lastNote: null }) }),
   openAutomata: (open, runId = null, agent = null, fresh = false) => {
-    if (open && get().mode === 'focus' && get().view !== 'focus') get().setView('focus');
+    if (open && get().view !== 'focus') get().setView('focus');
     if (open && get().teamsOpen) set({ teamsOpen: false });
     // a thread is read again each time it is shown: what was kept may have missed events while the page was away
     set((state) => ({ automataOpen: open, automataFresh: open && fresh, automatonId: open ? runId : null, automatonAgent: open && runId ? agent : null, automatonLogs: !open ? {} : runId ? Object.fromEntries(Object.entries(state.automatonLogs).filter(([id]) => id !== runId)) : state.automatonLogs }));
     if (open && runId && can(get().scope, 'automatonLog')) get().send({ t: 'automatonLog', runId });
   },
   openTeams: (open, teamId = null) => {
-    if (open && get().mode === 'focus' && get().view !== 'focus') get().setView('focus');
+    if (open && get().view !== 'focus') get().setView('focus');
     if (open && get().automataOpen) set({ automataOpen: false });
     set({ teamsOpen: open, teamId: open ? teamId : null, teamError: null });
   },
@@ -1292,18 +1215,15 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   saveAgent: (agent) => get().send({ t: 'saveAgent', agent }),
   removeAgent: (id) => get().send({ t: 'removeAgent', id }),
   resetAgent: (id) => get().send({ t: 'resetAgent', id }),
-  saveMember: (previousName, name, look, birthday, jobs = []) => get().send({ t: 'saveMember', previousName, name, look, ...(birthday ? { birthday } : {}), ...(jobs.length ? { jobs: [...jobs] } : {}) }),
-  removeMember: (name) => get().send({ t: 'removeMember', name }),
-  becomeSelf: (name) => get().send({ t: 'becomeSelf', name }),
   /**
    * The launcher shows when no session is open: a draft closes the open one and goes to the launcher's field. In focus
    * mode the open ones stay, and the launcher opens beside them.
    */
   openNewSession: (draft) => {
     const s = get();
-    if (draft && s.view === 'focus' && s.openIds.length) set({ launcherOpen: true, zoomedId: null, uiHidden: false });
+    if (draft && s.view === 'focus' && s.openIds.length) set({ launcherOpen: true, zoomedId: null });
     else if (draft) s.select(null);
-    set({ newSession: draft, uiHidden: false });
+    set({ newSession: draft });
   },
   closeLauncher: () => set({ launcherOpen: false }),
   openBranches: (cwd) => {
@@ -1333,7 +1253,6 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   sendText: (sessionId, text, images, files) => get().send({ t: 'send', sessionId, text, ...(images?.length ? { images } : {}), ...(files?.length ? { files } : {}) }),
   answerPermission: (sessionId, requestId, decision) => {
     const sent = answerAllowed() && get().send({ t: 'answer', sessionId, requestId, decision });
-    if (sent) announceSpeech(answerSpeech(sessionId, decision));
     return sent;
   },
   giveSecrets: (sessionId, requestId, entries, consent) => get().send({ t: 'secrets', sessionId, ...(requestId ? { requestId } : {}), entries, ...(consent?.stored.length ? { stored: consent.stored } : {}), ...(consent?.always ? { always: true as const } : {}) }),
@@ -1343,7 +1262,6 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   forgetSecrets: (sessionId, names) => { get().send({ t: 'forgetSecrets', sessionId, ...(names ? { names } : {}) }); },
   answerQuestions: (sessionId, requestId, answers) => {
     const sent = answerAllowed() && get().send({ t: 'reply', sessionId, requestId, answers });
-    if (sent) announceSpeech(replySpeech(sessionId, answers));
     return sent;
   },
 })));
