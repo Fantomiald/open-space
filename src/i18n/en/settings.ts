@@ -21,7 +21,6 @@ export const settings: Dictionary['settings'] = {
     hooksAddressInvalid: 'The webhooks\' public address must start with https://, without ? or #, or stay empty.',
     keptSiteInvalid: (site: string) => `“${site}” is not a site name: type its host alone, like example.org (no https://, path, port or *).`,
     automataFolderInvalid: `The external runs folder must be a full path (${FULL_PATH}), or stay empty.`,
-    elsewhere: ['Your first name, your character and birthdays are changed in Crew. On a Mac, the Dock app is created (or takes your new character as its icon) with ', '.'],
   },
   logs: {
     refresh: 'Refresh',
@@ -175,7 +174,7 @@ export const settings: Dictionary['settings'] = {
     },
     groups: {
       appearance: 'Display', alerts: 'Alerts', text: 'Threads', reasoning: 'Thinking and answers', autonomy: 'Autonomy', workflows: 'Workflows', together: 'Between sessions',
-      defaults: 'Defaults', agents: 'Agents', branches: 'Branches', browser: 'Browser', places: 'Work folders', system: 'System', life: 'Ambience', crew: 'Crew', automata: 'Automatons', phone: 'Phone', files: 'Files', cache: 'Cache', workers: 'Command line',
+      defaults: 'Defaults', agents: 'Agents', branches: 'Branches', browser: 'Browser', places: 'Work folders', system: 'System', automata: 'Automatons', phone: 'Phone', files: 'Files', cache: 'Cache', workers: 'Command line',
     },
     inherit: (value: string) => `As in Claude Code (${value})`,
     inheritAction: 'As in Claude Code',
@@ -204,7 +203,7 @@ export const settings: Dictionary['settings'] = {
     rows: {
       terminalMode: {
         title: 'Terminal',
-        hint: 'Where the terminal of your character’s monitor, Ctrl+Alt+T and a session’s menu opens: a window of your computer, or tabs at the bottom of the session’s window.',
+        hint: 'Where the terminal started by Ctrl+Alt+T or a session’s menu opens: a window of your computer, or tabs at the bottom of the session’s window.',
         options: { external: 'In a window', internal: 'In Atrium' },
         unavailable: 'The integrated terminal could not start on this computer.',
       },
@@ -241,7 +240,7 @@ export const settings: Dictionary['settings'] = {
       autoCompact: { title: 'Auto-compact', hint: 'Sums up the conversation when the context is nearly full.' },
       idleCompact: {
         title: 'Compact when idle',
-        hint: 'A long conversation (over 100k tokens) left without a message for this long, at its desk or on a break, is compacted on its own. It comes back lighter, with nothing flagged for you to read.',
+        hint: 'A long conversation (over 100k tokens) left without a message for this long, open or at rest, is compacted on its own. It comes back lighter, with nothing flagged for you to read.',
         off: 'Never',
         after: (minutes: number) => (minutes < 60 ? `After ${minutes} min` : `After ${minutes / 60} h`),
       },
@@ -300,7 +299,7 @@ export const settings: Dictionary['settings'] = {
         open: 'Open Devices',
       },
       journalFolder: { title: 'Notes folder', hint: 'One .md file per project, which your sessions can fill too. The folder is created with the first note.' },
-      automataFolder: { title: 'External runs folder', hint: 'Optional: the folder where another program describes the claude -p runs it starts (runs/<id>.json, and its roles in .claude/agents). Atrium shows them in the server room and never writes there. Empty: nothing.' },
+      automataFolder: { title: 'External runs folder', hint: 'Optional: the folder where another program describes the claude -p runs it starts (runs/<id>.json, and its roles in .claude/agents). Atrium shows them in the External runs tab of the automatons and never writes there. Empty: nothing.' },
       version: { title: 'Atrium', hint: 'The app downloads new versions and restarts on them as soon as no session is working.' },
       claude: { title: 'Claude Code', found: (version: string) => `Version ${version}`, missing: 'Not found on this computer.' },
       account: {
@@ -323,7 +322,6 @@ export const settings: Dictionary['settings'] = {
     shortcuts: {
       search: 'Search everywhere',
       settings: 'Open settings',
-      focus: 'Focus mode',
       terminal: 'Open a terminal',
       threadSearch: 'Search the open session',
       newSession: 'Write a new request',
@@ -331,12 +329,10 @@ export const settings: Dictionary['settings'] = {
       projectSession: 'New request in the 1st, 2nd… project',
       command: 'A command, at the start of a message',
       interrupt: 'Interrupt the working session',
-      hide: 'Hide everything but the room',
-      move: 'Move the room or a window',
-      zoom: 'Zoom the room',
+      move: 'Move a window',
       magnets: 'Without magnets, while moving',
-      groups: { everywhere: 'Everywhere', sessions: 'Sessions', windows: 'Room and windows' },
-      drag: 'drag', wheel: 'wheel',
+      groups: { everywhere: 'Everywhere', sessions: 'Sessions', windows: 'Windows' },
+      drag: 'drag',
       change: (label: string, keys: string) => `${label}: ${keys}. Change`,
       changeHint: 'Click, then press the keys you want (Escape cancels)',
       listening: 'Press the keys…',

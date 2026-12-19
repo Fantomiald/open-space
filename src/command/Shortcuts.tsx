@@ -60,7 +60,7 @@ export function Shortcuts() {
       { action: 'newSession' }, { action: 'quickSession' }, { label: words.projectSession, keys: [OPTION, '1…9'] }, { label: words.command, keys: ['/'] },
       { action: 'threadSearch' }, { label: words.interrupt, keys: ['esc'] },
     ]],
-    [words.groups.windows, [{ label: words.move, keys: [OPTION, words.drag] }, { label: words.zoom, keys: [OPTION, words.wheel] }, { label: words.magnets, keys: [MODIFIER] }]],
+    [words.groups.windows, [{ label: words.move, keys: [OPTION, words.drag] }, { label: words.magnets, keys: [MODIFIER] }]],
   ];
 
   const kbds = (keys: readonly string[]) => keys.map((key) => <kbd key={key} className="cp-kbd">{key}</kbd>);

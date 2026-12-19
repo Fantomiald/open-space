@@ -5,9 +5,9 @@ export const showcase = {
     /** the slides, in their order (Tour.tsx `SLIDES`) */
     slides: {
       room: {
-        kicker: 'La salle',
-        title: 'Chaque session est un perso',
-        text: 'Il tape quand il travaille, lève la main quand il a besoin de toi et sourit quand il a fini. Un clic sur lui ouvre sa conversation.',
+        kicker: 'La liste',
+        title: 'Chaque session dit où elle en est',
+        text: 'Au travail, en attente de toi ou finie : tu le vois d’un coup d’œil. Un clic ouvre sa conversation.',
       },
       parallel: {
         kicker: 'Les sessions',
@@ -22,7 +22,7 @@ export const showcase = {
       mods: {
         kicker: 'Les mods',
         title: 'Une fenêtre sur mesure, en une phrase',
-        text: 'Décris ce qu’il te faut, « un minuteur », « mes coûts de la semaine » : un agent la fabrique et elle s’ouvre sur ton bureau.',
+        text: 'Décris ce qu’il te faut, « un minuteur », « mes coûts de la semaine » : un agent la fabrique et elle s’ouvre à côté de tes sessions.',
       },
       browser: {
         kicker: 'Le navigateur',
@@ -32,7 +32,7 @@ export const showcase = {
       layout: {
         kicker: 'Ton écran',
         title: 'Range tout comme tu veux',
-        text: (modifier: string) => `Tab cache tout sauf la salle, ${modifier} . passe en mode focus, et une conversation peut sortir dans sa propre fenêtre, au-dessus de tes autres apps.`,
+        text: 'Une conversation peut sortir dans sa propre fenêtre, au-dessus de tes autres apps, et tu ranges les fenêtres comme tu veux.',
       },
     },
     /** the people of the drawings: no one's name, only roles */
@@ -48,8 +48,6 @@ export const showcase = {
       address: 'localhost:3000/inscription',
       signUp: 'Créer mon compte',
       popOut: 'Au-dessus des autres apps',
-      hide: 'tout cacher',
-      focus: 'mode focus',
       search: 'chercher',
       newSession: 'nouvelle conv',
       pipelineLead: 'Lou',

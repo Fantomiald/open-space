@@ -5,9 +5,9 @@ export const showcase: Dictionary['showcase'] = {
     label: 'What you can do',
     slides: {
       room: {
-        kicker: 'The room',
-        title: 'Each session is a character',
-        text: 'They type while they work, raise a hand when they need you and smile when they’re done. Click one to open their conversation.',
+        kicker: 'The list',
+        title: 'Each session shows where it stands',
+        text: 'Working, waiting for you or done: you see it at a glance. Click one to open its conversation.',
       },
       parallel: {
         kicker: 'Sessions',
@@ -22,7 +22,7 @@ export const showcase: Dictionary['showcase'] = {
       mods: {
         kicker: 'Mods',
         title: 'A window made for you, in one sentence',
-        text: 'Describe what you need, “a timer”, “my costs this week”: an agent builds it and it opens on your desk.',
+        text: 'Describe what you need, “a timer”, “my costs this week”: an agent builds it and it opens beside your sessions.',
       },
       browser: {
         kicker: 'The browser',
@@ -32,7 +32,7 @@ export const showcase: Dictionary['showcase'] = {
       layout: {
         kicker: 'Your screen',
         title: 'Lay it out your way',
-        text: (modifier: string) => `Tab hides everything but the room, ${modifier} . switches to focus mode, and a conversation can pop out into its own window, above your other apps.`,
+        text: 'A conversation can pop out into its own window, above your other apps, and you tidy the windows the way you like.',
       },
     },
     cast: { working: 'working', waiting: 'needs you', done: 'done' },
@@ -47,8 +47,6 @@ export const showcase: Dictionary['showcase'] = {
       address: 'localhost:3000/signup',
       signUp: 'Create my account',
       popOut: 'Above other apps',
-      hide: 'hide all',
-      focus: 'focus mode',
       search: 'search',
       newSession: 'new chat',
       pipelineLead: 'Lou',

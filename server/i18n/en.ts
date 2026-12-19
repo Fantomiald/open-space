@@ -185,13 +185,6 @@ export const en: ServerDictionary = {
     ruleCommand: (command: string) => `the command “${command}”`,
     ruleToolOn: (tool: string, content: string) => `${tool} on “${content}”`,
   },
-  crew: {
-    giveYourName: 'Enter your first name.',
-    giveName: 'Enter a first name.',
-    notInCrew: (name: string) => `${name} isn’t in the crew.`,
-    alreadyInCrew: (name: string) => `${name} is already in the crew.`,
-    selfNotRemovable: 'Your own avatar can’t be removed, change its look instead.',
-  },
   notifier: {
     testTitle: 'Atrium',
     testBody: 'Notifications work. You will know when an agent needs you.',
@@ -287,8 +280,8 @@ export const en: ServerDictionary = {
   },
   teams: {
     errors: {
-      invalid: 'Unreadable pipeline.', name: 'The pipeline needs a name.', folder: 'Folder not found or outside the allowed folders.', lead: 'The pipeline needs a lead (a first name).',
-      member: 'Each agent has a first name, different from the others.', after: 'An agent waits for someone not in the pipeline.', cycle: 'Two agents wait for each other.',
+      invalid: 'Unreadable pipeline.', name: 'The pipeline needs a name.', folder: 'Folder not found or outside the allowed folders.', lead: 'The pipeline needs a lead (a name).',
+      member: 'Each agent has a name, different from the others.', after: 'An agent waits for someone not in the pipeline.', cycle: 'Two agents wait for each other.',
       model: 'Unknown model.', effort: 'Unknown effort.', mode: 'Unknown mode.', command: 'Invalid command (e.g. review).', tooMany: 'Too many pipelines or agents.', unknown: 'Unknown pipeline.',
       role: 'Invalid role (the name of a file of .claude/agents).', rules: 'Invalid permission rule (e.g. Bash(git push *)).', restrict: 'Invalid restriction.',
     },
