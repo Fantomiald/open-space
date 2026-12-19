@@ -56,7 +56,7 @@ import { attachmentsFolder } from './attachments.ts';
 import { saveUpload, uploadsFolder } from './uploads.ts';
 import { Messengers } from './messengers.ts';
 import { createTranscriber } from './voice.ts';
-import { Forges, PULL_REQUEST_POLL_MS, PullRequests } from './forges.ts';
+import { Forges, PULL_REQUEST_POLL_MS, PullRequests, runCli } from './forges.ts';
 import { createMessengerAgent } from './messenger-agent.ts';
 import { notify, notifyText } from './notifier.ts';
 import { setServerLanguage, st } from './i18n/index.ts';
@@ -1337,6 +1337,13 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'tags': sessions.setTags(message.sessionId, message.tags); break;
     case 'dismissPending': sessions.dismissPending(message.sessionId, message.id); break;
     case 'forges': await detectForges(); break;
+    case 'checkSetup': {
+      await Promise.all([checkAccount(), detectForges()]);
+      const git = await runCli('git', ['--version']);
+      send({ t: 'setup', git: git.code === 0 ? git.stdout.trim().replace(/^git version /, '').split(/\s/)[0] ?? null : null });
+      break;
+    }
+    case 'testNotification': notifyText(st.notifier.testTitle, st.notifier.testBody, log); break;
     case 'pullRequest': pullRequests.setWatched(message.sessionId, message.url, message.watched, message.unlink === true); break;
     case 'accountsBrowser': sessions.setAccountsBrowser(message.sessionId, message.browser); break;
     case 'rest': await sessions.rest(message.sessionId); browsers.stopSession(message.sessionId); break;

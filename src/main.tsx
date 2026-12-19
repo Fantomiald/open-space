@@ -13,6 +13,7 @@ import './design/redesign-dashboards.css';
 import './design/redesign-pipelines.css';
 import './design/redesign-automata.css';
 import './design/redesign-mobile.css';
+import './design/onboarding.css';
 import { App } from './App.tsx';
 import { ErrorBoundary } from './command/ErrorBoundary.tsx';
 import { OutApp } from './command/OutApp.tsx';

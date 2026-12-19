@@ -113,12 +113,12 @@ describe('an isolated session', () => {
     assert.equal(created.queued?.length, 1);
     const session = find(id);
     const worktree = session.worktree!;
-    assert.equal(worktree.branch, 'os/lina-apple-pay-checkout');
+    assert.equal(worktree.branch, 'os/apple-pay-checkout');
     assert.equal(worktree.base, 'main');
     assert.equal(worktree.home, repo);
-    assert.equal(session.cwd, path.join(repo, '.claude/worktrees/os-lina-apple-pay-checkout'));
+    assert.equal(session.cwd, path.join(repo, '.claude/worktrees/os-apple-pay-checkout'));
     assert.equal(processes[0].launch.cwd, session.cwd);
-    assert.equal(processes[0].launch.worktree?.branch, 'os/lina-apple-pay-checkout');
+    assert.equal(processes[0].launch.worktree?.branch, 'os/apple-pay-checkout');
     assert.deepEqual(processes[0].sent, ['Ajoute Apple Pay au checkout']);
     assert.ok(events(id).some((ev) => ev.k === 'note' && ev.text === 'Préparation de la branche…'));
     // the main checkout sees nothing of it
@@ -266,10 +266,10 @@ describe('an isolated session', () => {
     assert.equal(info?.branch, 'main');
     assert.equal(info?.merged, 1);
     const { branches } = await manager.branches(repo);
-    assert.deepEqual(branches.map((row) => row.branch).sort(), ['os/lina-apple-pay-checkout', 'os/old-merged']);
+    assert.deepEqual(branches.map((row) => row.branch).sort(), ['os/apple-pay-checkout', 'os/old-merged']);
     const chosen = branches.map(({ branch, folder, head, dirty }) => ({ branch, folder, head, dirty }));
     // at work: left alone
-    assert.deepEqual(await manager.cleanBranches(repo, chosen), ['os/lina-apple-pay-checkout']);
+    assert.deepEqual(await manager.cleanBranches(repo, chosen), ['os/apple-pay-checkout']);
     assert.ok(find(id).worktree);
     processes[0].turn(id);
     const failed = await manager.cleanBranches(repo, chosen);
@@ -473,7 +473,7 @@ describe('the cases asked for', () => {
   it('11. its terminal opens in its worktree', async () => {
     const { manager, find, id } = await isolated();
     assert.equal(manager.folderOf(id), find(id).cwd);
-    assert.ok(manager.folderOf(id)?.split(path.sep).join('/').includes('/.claude/worktrees/os-lina-'));
+    assert.ok(manager.folderOf(id)?.split(path.sep).join('/').includes('/.claude/worktrees/os-apple-pay-checkout'));
     await manager.shutdown();
   });
 
@@ -490,9 +490,9 @@ describe('the cases asked for', () => {
     assert.equal(context.find(id).queued?.length, 1);
     await context.manager.shutdown();
     const repo = repository();
-    git(repo, 'branch', 'os/lina-apple-pay-checkout');
+    git(repo, 'branch', 'os/apple-pay-checkout');
     const taken = await isolated('Ajoute Apple Pay au checkout', repo);
-    assert.equal(taken.find(taken.id).worktree?.branch, 'os/lina-apple-pay-checkout-2');
+    assert.equal(taken.find(taken.id).worktree?.branch, 'os/apple-pay-checkout-2');
     await taken.manager.shutdown();
   });
 });

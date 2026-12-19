@@ -915,6 +915,8 @@ export type ClientMessage =
   | { t: 'suggestRoots' }
   /** reads the forges' CLIs again (answered with `forges`) */
   | { t: 'forges' }
+  | { t: 'checkSetup' }
+  | { t: 'testNotification' }
   /** stops watching a session's pull request (`unlink`: also takes it off the session) */
   | { t: 'pullRequest'; sessionId: string; url: string; watched: false; unlink?: true }
   /** the user's bust as a PNG (base64), drawn by the page from their look: the macOS app's icon (scripts/macos-app.py) */
@@ -1129,6 +1131,7 @@ export type ServerMessage =
   /** the settings changed (from any tab); `roots`: the folders in effect */
   | { t: 'preferences'; preferences: Preferences; roots: string[]; onboarded: boolean; claudeDefaults: ClaudeDefaults }
   | { t: 'rootSuggestions'; suggestions: RootSuggestion[] }
+  | { t: 'setup'; git: string | null }
   /** what the forges' CLIs say (on connect and after `forges`) */
   | { t: 'forges'; forges: ForgeStatus[] }
   | { t: 'terminals'; choices: TerminalChoice[] }

@@ -81,7 +81,6 @@ export function FoldersPicker({ roots, onRoots, defaultFolder, onDefaultFolder, 
 type Habits = Pick<Preferences, 'model' | 'permissionMode' | 'notifications' | 'agentNote'>;
 
 
-/** How the user likes to work: default model and permissions, sound, notifications, festivals, a note for every agent. */
 export function HabitsFields({ habits, onHabits }: { habits: Habits; onHabits: (habits: Habits) => void }) {
   const sound = useSessions((s) => s.sound);
   const toggleSound = useSessions((s) => s.toggleSound);

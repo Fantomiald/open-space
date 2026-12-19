@@ -6,8 +6,6 @@ import { ShowcaseArt } from './ShowcaseArt.tsx';
 /** The features the tour shows, in its order: what the room is, then what a newcomer would not find alone. */
 export const SLIDES = ['room', 'parallel', 'automata', 'mods', 'browser', 'layout'] as const;
 export type Slide = (typeof SLIDES)[number];
-/** The onboarding's welcome already draws the room: its tour starts with the rest. */
-export const ONBOARDING_SLIDES = SLIDES.filter((slide) => slide !== 'room');
 
 /**
  * One feature at a time: its drawing beside a title and a sentence, and the dots to jump to another. The buttons to

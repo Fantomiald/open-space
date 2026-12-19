@@ -198,10 +198,6 @@ export async function branchNotes(mainRoot: string): Promise<Map<string, BranchN
 
 export interface NewWorktree { root: string; branch: string }
 
-/**
- * A worktree and its branch for a session: os/<name>-<slug> from `base`, in <repo>/.claude/worktrees/os-<name>-<slug>,
- * with -2, -3… when either is taken.
- */
 export async function createWorktree(options: { mainRoot: string; name: string; about: string; base: string; note: BranchNote }): Promise<NewWorktree> {
   const { mainRoot } = options;
   let names = worktreeNames(options.name, options.about);

@@ -249,6 +249,8 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'preferences': return { t: 'preferences', preferences: parsePreferences(raw.preferences) };
     case 'suggestRoots': return { t: 'suggestRoots' };
     case 'forges': return { t: 'forges' };
+    case 'checkSetup': return { t: 'checkSetup' };
+    case 'testNotification': return { t: 'testNotification' };
     case 'onboard': {
       return { t: 'onboard', preferences: { ...DEFAULT_PREFERENCES, ...parsePreferences(raw.preferences) } };
     }

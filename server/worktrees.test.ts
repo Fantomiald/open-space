@@ -76,12 +76,12 @@ test('a folder outside git is no repository; inside, its root, branch, branches 
 test('a worktree is made in .claude/worktrees on its own branch, excluded from git, named again when taken', async () => {
   const root = repository();
   const made = await createWorktree({ mainRoot: root, name: 'Lina', about: 'Ajoute Apple Pay au checkout', base: 'main', note: { name: 'Lina', sub: '' } });
-  assert.deepEqual(made, { root: path.join(root, '.claude/worktrees/os-lina-apple-pay-checkout'), branch: 'os/lina-apple-pay-checkout' });
-  assert.equal(sh(made.root, 'branch', '--show-current').trim(), 'os/lina-apple-pay-checkout');
+  assert.deepEqual(made, { root: path.join(root, '.claude/worktrees/os-apple-pay-checkout'), branch: 'os/apple-pay-checkout' });
+  assert.equal(sh(made.root, 'branch', '--show-current').trim(), 'os/apple-pay-checkout');
   // the main checkout does not see the folder
   assert.equal(sh(root, 'status', '--porcelain'), '');
   const again = await createWorktree({ mainRoot: root, name: 'Lina', about: 'Ajoute Apple Pay au checkout', base: 'main', note: {} });
-  assert.equal(again.branch, 'os/lina-apple-pay-checkout-2');
+  assert.equal(again.branch, 'os/apple-pay-checkout-2');
   const exclude = readFileSync(path.join(root, '.git/info/exclude'), 'utf8');
   assert.equal(exclude.split('\n').filter((line) => line === '.claude/worktrees/').length, 1);
   assert.deepEqual((await branchNotes(root)).get(made.branch), { name: 'Lina', base: 'main' });
@@ -200,18 +200,18 @@ test('the branches of a repository: worktrees of Open Space and Claude Code, os/
   await setBranchNote(root, 'os/old-one', { name: 'Zoé' });
   const rows = await listBranches(root);
   const by = new Map(rows.map((row) => [row.branch, row]));
-  assert.deepEqual([...by.keys()].sort(), ['os/hugo-migration', 'os/nora-links', 'os/old-one', 'os/tom-dark-mode', 'worktree-spike']);
-  assert.equal(by.get('os/hugo-migration')?.merged, true);
-  assert.equal(by.get('os/hugo-migration')?.name, 'Hugo');
-  assert.deepEqual([by.get('os/tom-dark-mode')?.ahead, by.get('os/tom-dark-mode')?.merged], [2, false]);
-  assert.deepEqual([by.get('os/nora-links')?.dirty, by.get('os/nora-links')?.merged], [1, false]);
+  assert.deepEqual([...by.keys()].sort(), ['os/dark-mode', 'os/links', 'os/migration', 'os/old-one', 'worktree-spike']);
+  assert.equal(by.get('os/migration')?.merged, true);
+  assert.equal(by.get('os/migration')?.name, 'Hugo');
+  assert.deepEqual([by.get('os/dark-mode')?.ahead, by.get('os/dark-mode')?.merged], [2, false]);
+  assert.deepEqual([by.get('os/links')?.dirty, by.get('os/links')?.merged], [1, false]);
   assert.deepEqual([by.get('os/old-one')?.folder, by.get('os/old-one')?.name], [null, 'Zoé']);
   assert.equal(by.get('worktree-spike')?.claude, true);
-  assert.ok((by.get('os/hugo-migration')?.at ?? 0) > 0);
+  assert.ok((by.get('os/migration')?.at ?? 0) > 0);
   await dropBranch(root, { branch: merged.branch, folder: merged.root });
   await dropBranch(root, { branch: dirty.branch, folder: dirty.root });
   assert.ok(!existsSync(dirty.root));
-  assert.deepEqual((await listBranches(root)).map((row) => row.branch).sort(), ['os/old-one', 'os/tom-dark-mode', 'worktree-spike']);
+  assert.deepEqual((await listBranches(root)).map((row) => row.branch).sort(), ['os/dark-mode', 'os/old-one', 'worktree-spike']);
 });
 
 test("a conversation's transcripts move from one folder's key to another's, sub-agents included", async () => {

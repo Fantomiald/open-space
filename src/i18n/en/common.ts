@@ -4,7 +4,6 @@ export const common: Dictionary['common'] = {
   stack: {
     resizeColumns: 'Column width',
     resizeRows: 'Window height',
-    resizeStack: 'Width of the windows',
     resizeTitle: 'Drag to resize, double-click to share out evenly',
   },
   duration: {
@@ -115,10 +114,7 @@ export const common: Dictionary['common'] = {
     dashboardsTitle: 'Dashboards: your mods laid out on a grid',
     dashboardsNews: 'Dashboards: something new in a mod',
     focus: 'Focus',
-    focusTitle: (keys) => `Focus mode ${keys}`,
     mode: 'View',
-    pixelArt: 'Pixel art',
-    pixelArtTitle: (keys) => `Pixel art mode ${keys}`,
     automataTab: 'Automatons',
     teamsTab: 'Pipelines',
     sessionsTab: 'Sessions',
@@ -126,7 +122,6 @@ export const common: Dictionary['common'] = {
     allProjects: 'All',
     allProjectsTitle: 'The sessions of every project',
     projectTitle: (folder, waiting) => `${folder}: its sessions in sight, the others as ghosts${waiting ? ' (one waits for you)' : ''}`,
-    roomSessions: (room, sessions) => `${room}: ${sessions}`,
     session: 'session',
     sessions: 'sessions',
     automaton: 'automaton at work',
