@@ -3,7 +3,7 @@ import type { BackgroundTask, PermissionMode, SessionInfo } from '../../shared/p
 import { KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL } from '../../shared/triggers.ts';
 import { t } from '../i18n/index.ts';
 import { clockTime, resetLabel } from '../lib/format.ts';
-import { type AttentionKind, isWorking } from './queue.ts';
+import { displayName, type AttentionKind, isWorking } from './queue.ts';
 
 /** Drives the colour of badges and cards (see --tone-* in design/tokens.css). */
 export type Tone = 'permission' | 'reply' | 'work' | 'error' | 'idle';
@@ -93,9 +93,9 @@ export const permissionTitle = (tool: string) => (tool === SWITCH_BROWSER_TOOL ?
 /** What the user has to do for a session, as a to-do line ("Répondre à Lina", "Autoriser Bash pour Iris"). */
 export function todoLabel(session: SessionInfo, kind: AttentionKind): string {
   switch (kind) {
-    case 'permission': return session.permissions[0]?.tool === SWITCH_BROWSER_TOOL ? t.session.todo.switchBrowser(session.name) : t.session.todo.allow(session.permissions[0] && permissionTitle(session.permissions[0].tool), session.name);
-    case 'question': return t.session.todo.answer(session.name);
-    case 'finished': return t.session.todo.read(session.name);
-    case 'error': return t.session.todo.error(session.name);
+    case 'permission': return session.permissions[0]?.tool === SWITCH_BROWSER_TOOL ? t.session.todo.switchBrowser(displayName(session)) : t.session.todo.allow(session.permissions[0] && permissionTitle(session.permissions[0].tool), displayName(session));
+    case 'question': return t.session.todo.answer(displayName(session));
+    case 'finished': return t.session.todo.read(displayName(session));
+    case 'error': return t.session.todo.error(displayName(session));
   }
 }

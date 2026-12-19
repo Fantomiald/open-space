@@ -9,6 +9,7 @@ import { useSessions } from '../state/sessions.ts';
 import { AlertIcon, CloseIcon, KeyIcon, PlusIcon, RemoveIcon, UndoIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { useAnswerButtons } from './useAnswerButtons.ts';
+import { displayName } from '../state/queue.ts';
 
 const emptyRow = (name = ''): SecretEntry => ({ name, value: '' });
 const filled = (rows: readonly SecretEntry[]) => rows.filter((row) => row.name.trim() || row.value);
@@ -252,7 +253,7 @@ export function SecretsDialog({ session, name = '', group, onClose }: { session:
     </div>
   );
   return (
-    <Modal title={words.title(group?.name ?? session.name)} onClose={onClose}>
+    <Modal title={words.title(group?.name ?? displayName(session))} onClose={onClose}>
       <div className="cp-secrets">
         {given.length > 0 && held(given, words.given)}
         {inherited.length > 0 && held(inherited, words.inherited)}

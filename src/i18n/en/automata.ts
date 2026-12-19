@@ -246,7 +246,6 @@ export const automata: Dictionary['automata'] = {
   },
 
   runs: {
-    head: 'The claude -p runs started outside Atrium, read only.',
     intro: 'Read only: the claude -p runs another program starts outside Atrium, read from the folder set in Settings > Notes.',
     off: 'No external runs folder is set: name it in the Settings to see here the claude -p runs another program starts.',
     missing: (folder: string) => `The external runs folder (${folder}) cannot be found.`,

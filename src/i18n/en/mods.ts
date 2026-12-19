@@ -20,8 +20,6 @@ export const mods: Dictionary['mods'] = {
   confirmRemove: 'Confirm',
   newHeading: 'New mod',
   newPlaceholder: 'Describe the mod you want',
-  ideas: ['My Claude costs this week', 'A pomodoro timer', 'The sessions waiting for me'],
-  ideasLabel: 'Ideas to start with',
   create: 'Create',
   newHint: 'An agent writes it in a session; it opens here once ready.',
   windowLabel: (name) => `Mod ${name}`,

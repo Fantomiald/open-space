@@ -6,6 +6,7 @@ import { useSessions } from '../state/sessions.ts';
 import { BranchName } from './BranchCard.tsx';
 import { KeepIcon, MergeIcon, RemoveIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
+import { displayName } from '../state/queue.ts';
 
 /**
  * Switching off a session whose branch has work on it: what is there, and three ways out. Merge then switch off (the
@@ -29,14 +30,14 @@ export function SwitchOffDialog({ session, onClose }: { session: SessionInfo; on
   };
   const busy = backgroundWork(session);
   return (
-    <Modal title={words.title(session.name)} onClose={onClose}>
+    <Modal title={words.title(displayName(session))} onClose={onClose}>
       <p className="cp-muted">{words.branch} <BranchName name={worktree.branch} />{words.has(status?.ahead ?? 0, status?.dirty ?? 0)}</p>
       {busy.length > 0 && <p className="cp-muted">{t.session.detail.stopsWith(busy.join(', '))}</p>}
       {worktree.borrowed && <p className="cp-muted">{words.desktop}</p>}
       <div className="cp-choices">
         {branches && (
           <button type="button" className="cp-choice" data-variant="primary" data-autofocus onClick={() => switchOff('merge')}>
-            <MergeIcon /><strong>{words.merge}</strong><span>{words.mergeText(session.name, worktree.base)}</span>
+            <MergeIcon /><strong>{words.merge}</strong><span>{words.mergeText(displayName(session), worktree.base)}</span>
           </button>
         )}
         <button type="button" className="cp-choice" data-autofocus={!branches || undefined} onClick={() => switchOff('keep')}>

@@ -5,6 +5,7 @@ import { questionAnswers } from '../state/questions.ts';
 import { useSessions } from '../state/sessions.ts';
 import { SessionPin } from './SessionFace.tsx';
 import { useAnswerButtons } from './useAnswerButtons.ts';
+import { displayName } from '../state/queue.ts';
 
 /** How long a picked choice stays in view before the next question comes. */
 const ADVANCE_MS = 220;
@@ -69,7 +70,7 @@ export function QuestionPrompt({ sessionId, prompt, session }: { sessionId: stri
   const words = t.composer.question;
   return (
     <form ref={form} tabIndex={-1} className="cp-question" aria-label={words.formLabel} onKeyDown={onKeyDown} onSubmit={(e) => { e.preventDefault(); if (current && many) go(step + 1); else send(); }}>
-      {session && <div className="cp-ask__head"><SessionPin session={session} /><span>{words.asks(session.name)}</span></div>}
+      {session && <div className="cp-ask__head"><SessionPin session={session} /><span>{words.asks(displayName(session))}</span></div>}
       {prompt.declinable && prompt.detail && <div className="cp-question__intro"><span className="cp-question__topic">{prompt.tool}</span><p>{prompt.detail}</p></div>}
       {many && (
         <div className="cp-question__tabs" role="tablist" aria-label={words.tabs}>

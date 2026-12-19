@@ -16,6 +16,7 @@ import { Launcher } from './command/Launcher.tsx';
 import { AttentionAnnouncer, Notices } from './command/Notices.tsx';
 import { activeProject, projectsOf } from './state/projects.ts';
 import { SessionList } from './command/SessionList.tsx';
+import { Aquarium } from './command/Aquarium.tsx';
 import { usePageStyle } from './command/usePageStyle.ts';
 import { useCacheAlerts } from './command/useCacheAlerts.ts';
 import { followOutWindows } from './net/out.ts';
@@ -52,6 +53,7 @@ export function App() {
   }, [view, noMods]);
   const attention = useSessions(selectAttentionCount);
   const selectedId = useSessions((s) => s.selectedId);
+  const aquarium = useSessions((s) => s.preferences.aquarium);
   const openIds = useSessions((s) => s.openIds);
   const docked = useSessions((s) => s.columns.length > 0);
   const live = useSessions((s) => s.connection === 'live');
@@ -223,7 +225,7 @@ export function App() {
   if (known && !onboarded) return <div className="cp-app"><Notices /><Onboarding /></div>;
 
   return (
-    <div className="cp-app" data-view={view} data-mode="focus">
+    <div className="cp-app" data-view={view} data-mode="focus" data-aquarium={aquarium || undefined}>
       <Header />
       <Notices />
       {/* the dashboards show no session: one still selected must not take their place on a narrow screen */}
@@ -234,6 +236,7 @@ export function App() {
         {/* docked mods keep their place in the grid, the launcher beside them; the dashboards are the mods alone */}
         {view === 'dashboards' || automataPage || teamsPage ? null : openIds.length || docked ? <Stack /> : <Launcher />}
       </main>
+      {aquarium && <Aquarium />}
       {view !== 'dashboards' && <ModWindows />}
       <BrowserPip />
       <SearchPalette />

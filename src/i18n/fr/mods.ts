@@ -21,8 +21,6 @@ export const mods = {
   newHeading: 'Nouveau mod',
   newPlaceholder: 'Décris le mod que tu veux',
   /** ideas shown while there is no mod yet: a click puts one in the field */
-  ideas: ['Mes coûts Claude de la semaine', 'Un minuteur pomodoro', 'Les sessions qui m’attendent'],
-  ideasLabel: 'Des idées pour commencer',
   create: 'Créer',
   newHint: 'Un agent l’écrit dans une session, il s’ouvre ici quand il est prêt.',
   /** the numbers file of the preferences, listed with the mods */

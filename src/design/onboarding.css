@@ -195,7 +195,7 @@
   .cp-onb__modes { grid-template-columns: 1fr; width: 31rem; max-width: 100%; }
   .cp-onb__mode .cp-onb__icon { margin-bottom: 12px; }
   .cp-onb__card[data-wide] { width: 31rem; }
-  .cp-onb__step { place-content: start center; }
+  .cp-onb__step { place-content: start stretch; grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-height: 46rem) {
   .cp-onb__orb, .cp-onb__desk { display: none; }

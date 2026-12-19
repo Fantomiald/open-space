@@ -8,6 +8,7 @@ import { t } from '../i18n/index.ts';
 import { formatAgo, homeRelative } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
 import { modeLabel } from '../state/labels.ts';
+import { isWorking } from '../state/queue.ts';
 import { useSessions } from '../state/sessions.ts';
 import { folderChoices } from '../state/triggers.ts';
 import { failedMember, liveCounts, newTeamInput, runState, type RunState } from '../state/teams.ts';
@@ -221,7 +222,8 @@ function TeamDetail({ team, page = false, close, onDescribed, onAgent }: { team:
   const serverError = useSessions((s) => s.teamError);
   const runs = useSessions((s) => s.teams.runs);
   const accounts = useSessions((s) => s.accounts);
-  const { saveTeam, deleteTeam, launchTeam, createSession, send } = useSessions.getState();
+  const { saveTeam, deleteTeam, launchTeam, describeTeam, send } = useSessions.getState();
+  const describing = useSessions((s) => { const writer = s.sessions[s.teamWriters[team?.id ?? ''] ?? '']; return !!writer && isWorking(writer); });
   const manages = useCan('saveTeam'), launches = useCan('launchTeam');
   const words = t.teams;
   const [draft, setDraft] = useState<TeamInput>(() => (team ? inputOfTeam(team) : newTeamInput(defaultFolder(roots, defaults.defaultFolder), defaults.model, defaults.permissionMode)));
@@ -257,7 +259,7 @@ function TeamDetail({ team, page = false, close, onDescribed, onAgent }: { team:
   const describe = () => {
     const text = description.trim();
     if (!text) return;
-    if (createSession({ cwd: draft.cwd || defaultFolder(roots, defaults.defaultFolder), text: words.describe.prompt(text, team?.id ?? null), permissionMode: defaults.permissionMode, ...(defaults.model ? { model: defaults.model } : {}) })) {
+    if (describeTeam(team?.id ?? '', { cwd: draft.cwd || defaultFolder(roots, defaults.defaultFolder), text: words.describe.prompt(text, team?.id ?? null), permissionMode: defaults.permissionMode, ...(defaults.model ? { model: defaults.model } : {}) })) {
       setDescription('');
       onDescribed();
     }
@@ -307,11 +309,12 @@ function TeamDetail({ team, page = false, close, onDescribed, onAgent }: { team:
     </section>
   );
   const describer = manages && (
-    <div className="cp-teams__describe">
+    <div className="cp-teams__describe" data-busy={describing || undefined} aria-busy={describing || undefined}>
       <SparklesIcon />
       <input value={description} placeholder={words.describe.title} aria-label={words.describe.title}
         onChange={(e) => setDescription(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); describe(); } }} />
       {description.trim() && <button type="button" className="cp-icon-button cp-teams__send" aria-label={words.describe.send} title={words.describe.send} onClick={describe}><SendIcon /></button>}
+      {describing && !description.trim() && <span className="cp-describe__busy" role="status" title={words.describe.busy}><StartingIcon /><span className="cp-sr-only">{words.describe.busy}</span></span>}
     </div>
   );
   return (

@@ -207,3 +207,7 @@ os-loading { display: grid; gap: var(--space-2); }
 @keyframes os-breathe { 50% { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) { .os-skeleton { animation: none; } * { transition: none !important; } }
 :root[data-reduced-motion] .os-skeleton { animation: none; }
+
+@media (pointer: coarse) {
+  :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']), textarea, select, [contenteditable]:not([contenteditable='false'])) { font-size: max(var(--text-lg), 1em) !important; }
+}

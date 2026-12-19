@@ -709,6 +709,7 @@ export interface Preferences {
   terminalThread: boolean;
   /** each session tag in a colour of its own, from its name (src/design/tag-colors.ts) */
   tagColors: boolean;
+  aquarium: boolean;
   /** minutes without a message after which a long conversation is compacted on its own (0 : never) */
   idleCompact: number;
   /** when the launcher offers to put a new session on a branch of its own (see IsolateMode) */

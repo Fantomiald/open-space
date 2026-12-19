@@ -66,11 +66,6 @@ function ModsContent() {
           <input id="cp-mods-request" className="cp-mods__input" value={request} maxLength={MAX_MOD_REQUEST} placeholder={words.newPlaceholder} onChange={(event) => setRequest(event.target.value)} autoComplete="off" />
           <button type="submit" className="cp-icon-button cp-mods__send" aria-label={words.create} title={words.create} disabled={!request.trim()}><SendIcon /></button>
         </div>
-        {mods.length === 0 && (
-          <div className="cp-mods__ideas" role="group" aria-label={words.ideasLabel}>
-            {words.ideas.map((idea) => <button key={idea} type="button" className="cp-mods__idea" onClick={() => setRequest(idea)}>{idea}</button>)}
-          </div>
-        )}
         <p className="cp-mods__hint">{words.newHint}</p>
       </form>}
       {/* a linked phone is told where mods are made, in place of the field that makes one */}

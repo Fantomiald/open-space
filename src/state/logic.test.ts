@@ -8,7 +8,7 @@ import { addTo, fitColumns, FOCUS_TILING, isFull, maxColumns, nextFocus, placeme
 import { answerFromEnd, buildFeed, conversationMarkdown, lastNewPage, publishedPages, threadOf, currentTurn, turnPhase, turnWord, runningShells, type FeedItem } from './feed.ts';
 import { matchFolders } from './folders.ts';
 import { appendLive, CLIENT_LOG_LIMIT, mergeLog } from './log.ts';
-import { attentionKind, attentionQueue, concernsUser, newlyWaiting, otherSessions, tabTitle } from './queue.ts';
+import { attentionKind, attentionQueue, concernsUser, newlyWaiting, otherSessions, sessionsSignal, tabTitle } from './queue.ts';
 import { sessionStatus } from './status.ts';
 import { afterEvent, withPartial } from './partials.ts';
 import { questionAnswers } from './questions.ts';
@@ -645,4 +645,16 @@ it('an agent of a pipeline ending its turn does not call the user, its lead and 
   assert.equal(concernsUser({ session: of('m1'), kind: 'question' }), true);
   assert.equal(concernsUser({ session: of('lead'), kind: 'finished' }), true);
   assert.equal(concernsUser({ session: of(), kind: 'finished' }), true);
+});
+
+describe('sessionsSignal', () => {
+  const item = (kind: 'question' | 'permission' | 'finished' | 'error') => ({ session: session(kind, 'wait'), kind });
+  it('puts a question or a permission first, then an error, then a finished turn, then work', () => {
+    assert.equal(sessionsSignal([item('finished'), item('error'), item('permission')], true), 'ask');
+    assert.equal(sessionsSignal([item('finished'), item('question')], false), 'ask');
+    assert.equal(sessionsSignal([item('finished'), item('error')], true), 'error');
+    assert.equal(sessionsSignal([item('finished')], true), 'finished');
+    assert.equal(sessionsSignal([], true), 'working');
+    assert.equal(sessionsSignal([], false), null);
+  });
 });

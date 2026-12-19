@@ -8,7 +8,7 @@ import { backgroundWork, isRunning, stateLabel } from '../state/labels.ts';
 import { useMedia } from '../lib/media.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { BackgroundTasks } from './BackgroundTasks.tsx';
-import { attentionKind, isWorking } from '../state/queue.ts';
+import { displayName, attentionKind, isWorking } from '../state/queue.ts';
 import { type PanelView, useSessions } from '../state/sessions.ts';
 import { openTerminal, useTerminals } from '../state/terminals.ts';
 import { DropOverlay } from './Attachments.tsx';
@@ -216,16 +216,17 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const [first, ...others] = session.permissions;
   const tags = session.tags ?? [];
   const setTags = (next: string[]) => send({ t: 'tags', sessionId: session.id, tags: next });
+  const shownName = displayName(session).slice(0, 40);
   const field = () => (
     <form className="cp-detail__edit" data-kind="name" onSubmit={(e) => {
       e.preventDefault();
       const value = String(new FormData(e.currentTarget).get('value') ?? '').trim();
-      if (value) send({ t: 'rename', sessionId: session.id, name: value });
+      if (value && value !== shownName) send({ t: 'rename', sessionId: session.id, name: value });
       setEditing(null);
     }}>
       <label className="cp-sr-only" htmlFor="name-field">{t.session.detail.newName}</label>
       <input
-        id="name-field" name="value" autoFocus defaultValue={session.name} maxLength={40}
+        id="name-field" name="value" autoFocus defaultValue={shownName} maxLength={40}
         onBlur={() => setEditing(null)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setEditing(null); } }}
       />
     </form>
@@ -249,7 +250,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const tabs = <SessionTabs view={panelView} pages={pages.length} driving={driving} agents={agents} agent={agent} setAgent={setAgent} flow={team} changes={changes?.files.length ?? 0} />;
   return (
     <aside
-      ref={panel} className="cp-detail" data-active={active} data-working={isWorking(session) || undefined} data-view={panelView} data-split={split || undefined} data-attention={attentionKind(session, seen) ?? undefined} aria-label={t.session.detail.label(session.name)} {...attachments.dropTarget}
+      ref={panel} className="cp-detail" data-active={active} data-working={isWorking(session) || undefined} data-view={panelView} data-split={split || undefined} data-attention={attentionKind(session, seen) ?? undefined} aria-label={t.session.detail.label(displayName(session))} {...attachments.dropTarget}
       onPointerDownCapture={() => focus(session.id)} onFocusCapture={() => focus(session.id)}
       onClickCapture={(event) => {
         const link = (event.target as Element).closest('.cp-prose a[href], a.cp-artifact__title');
@@ -324,7 +325,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
         {session.untrusted && <p className="cp-detail__meta cp-detail__untrusted" title={t.session.detail.untrustedTitle}>{t.session.detail.untrusted}</p>}
         {switchingOff && asksBeforeSwitchingOff(session) && <SwitchOffDialog session={session} onClose={() => setSwitchingOff(false)} />}
         {switchingOff && !asksBeforeSwitchingOff(session) && (
-          <Modal title={t.session.detail.switchOffQuestion(session.name)} onClose={() => setSwitchingOff(false)}>
+          <Modal title={t.session.detail.switchOffQuestion(displayName(session))} onClose={() => setSwitchingOff(false)}>
             <p className="cp-muted">{t.session.detail.switchOffText}</p>
             {backgroundWork(session).length > 0 && <p className="cp-muted">{t.session.detail.stopsWith(backgroundWork(session).join(', '))}</p>}
             {session.worktree?.borrowed && <p className="cp-muted">{t.branches.switchOff.desktop}</p>}
@@ -336,7 +337,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
         )}
         {secretsOpen && <SecretsDialog session={session} name={secretsOpen.name} onClose={() => openSecrets(null)} />}
         {restAsked && (
-          <Modal title={t.session.detail.restQuestion(session.name)} onClose={() => setRestAsked(false)}>
+          <Modal title={t.session.detail.restQuestion(displayName(session))} onClose={() => setRestAsked(false)}>
             <p className="cp-muted">{t.session.detail.stopsWith(backgroundWork(session).join(', '))}</p>
             <div className="cp-form__actions">
               <button type="button" className="cp-button" onClick={() => setRestAsked(false)}>{t.session.detail.cancel}</button>
@@ -352,7 +353,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
           <div className="cp-detail__thread">
             {agent && <button type="button" className="cp-button cp-detail__agent-back" data-variant="quiet" onClick={() => setAgent(null)}><BackIcon />{t.focus.tabs.thread}</button>}
             <CodeRunContext value={session.id}>
-              <Feed feed={feed} sessionId={session.id} loading={!loaded} speaker={session.name} working={isRunning(session) && session.state !== 'perm'} drafts={drafts} agent={agent} setAgent={setAgent} />
+              <Feed feed={feed} sessionId={session.id} loading={!loaded} speaker={displayName(session)} working={isRunning(session) && session.state !== 'perm'} drafts={drafts} agent={agent} setAgent={setAgent} />
             </CodeRunContext>
             {bottom}
           </div>
@@ -368,7 +369,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
             : panelView === 'usage' ? <UsageView sessionId={session.id} onBack={back} />
               : (
                 <CodeRunContext value={session.id}>
-                  <Feed feed={feed} sessionId={session.id} loading={!loaded} speaker={session.name} working={isRunning(session) && session.state !== 'perm'} drafts={drafts} agent={agent} setAgent={setAgent} />
+                  <Feed feed={feed} sessionId={session.id} loading={!loaded} speaker={displayName(session)} working={isRunning(session) && session.state !== 'perm'} drafts={drafts} agent={agent} setAgent={setAgent} />
                 </CodeRunContext>
               )}
       <CodeRunContext value={session.id}><AsidePanel session={session} /></CodeRunContext>

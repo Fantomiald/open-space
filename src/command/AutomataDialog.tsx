@@ -18,7 +18,6 @@ import {
   AutomatonIcon, BrandIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PhoneIcon, PlanIcon, SkillOffIcon,
   ItsMeIcon, MOD_ICONS, PluginOffIcon, RefreshIcon, RemoveIcon, RulesIcon, ServerOffIcon, SparklesIcon, TagIcon, PipelineIcon, TimerIcon, TuneIcon, WebhookIcon, WorkflowIcon,
 } from './Icons.tsx';
-import { PageHead } from './PageHead.tsx';
 import { TriggerKeys } from './SecretPrompt.tsx';
 import { EmptyState, Row } from './PrefsRow.tsx';
 import { SpawnedRow } from './SpawnedRow.tsx';
@@ -365,7 +364,7 @@ export function dayLabel(at: number, now: number): string {
 const roleName = (run: AutomatonRun) => roleLabel(run.role || run.task || run.id);
 
 /** The external runs, read only: those at work and the last ended, and for the one picked its role, task and thread. */
-export function RunsPage({ close }: { close: () => void }) {
+export function RunsPage() {
   const state = useSessions((s) => s.automata);
   const picked = useSessions((s) => s.automatonId);
   const pickedAgent = useSessions((s) => s.automatonAgent);
@@ -378,7 +377,6 @@ export function RunsPage({ close }: { close: () => void }) {
   useEffect(() => { if (run && run.id !== picked) openAutomata(true, run.id); }, [run, picked, openAutomata]);
   return (
     <>
-      <PageHead picture={<AutomatonIcon />} title={t.automata.tabs.runs} intro={words.head} close={close} />
       {state.folder !== 'ok' ? (
         <div className="cp-prefs__content"><EmptyState icon={<FolderIcon />} title={t.common.empty.externalRuns} text={state.folder === 'off' ? words.off : words.missing(homeRelative(folder))} /></div>
       ) : (
