@@ -502,6 +502,8 @@ export interface SessionInfo {
   pendingHandoff?: { from: 'claude' | WorkerCli; since: number | null };
   /** epoch ms when Claude's limit resets, for a session that left it (limitHandoff) */
   claudeBackAt?: number;
+  /** the user put it on that account by hand: the fallback (Preferences.accountFallback) no longer moves it, it waits for that account's reset */
+  accountChosen?: true;
   /** it works on a branch of its own, in a worktree */
   worktree?: WorktreeInfo;
   /**
@@ -708,6 +710,8 @@ export interface Preferences extends WorkerPreferences {
   autoTag: boolean;
   /** the user's own rule for that tag ("the ticket key when there is one"), given to the model ('' : none) */
   autoTagRule: string;
+  /** a session tagged like one of the user's sections goes in it, before where it was put by hand (shared/list-sections.ts) */
+  sectionsByTag: boolean;
   pipelineNews: boolean;
   /** Remote Control turned on for each new session, as long as live slots are left (server/sessions.ts) */
   remoteByDefault: boolean;
@@ -884,7 +888,7 @@ export const RUN_PERMISSION_MINUTES = [0, 5, 10, 30, 60] as const;
 export const IDLE_COMPACT_MINUTES = [0, 15, 30, 60, 120, 240] as const;
 
 /** How the windows and the thread are dressed, whatever the room's theme: only a skin, every control stays (tokens.css, components.css). */
-export const WINDOW_STYLES = ['classic', 'terminal', 'catppuccin', 'dracula', 'tokyonight', 'nord', 'gruvbox', 'rosepine', 'nightowl', 'onedark', 'github', 'monokai', 'hacker', 'custom'] as const;
+export const WINDOW_STYLES = ['classic', 'terminal', 'catppuccin', 'dracula', 'tokyonight', 'nord', 'gruvbox', 'rosepine', 'nightowl', 'onedark', 'github', 'monokai', 'hacker', 'light', 'custom'] as const;
 export type WindowStyle = (typeof WINDOW_STYLES)[number];
 export const THREAD_FONTS = ['ui', 'system', 'inter', 'geist', 'mono'] as const;
 export type ThreadFont = (typeof THREAD_FONTS)[number];
@@ -1111,6 +1115,8 @@ export type ClientMessage =
   /** adds a trigger (no `id`) or changes one (answered with `triggers`, or a `triggerError`) */
   | { t: 'saveTrigger'; id?: string; trigger: TriggerInput }
   | { t: 'deleteTrigger'; id: string }
+  /** puts back a version of a trigger's history (`at`: when it was replaced), or a trigger deleted at `at` */
+  | { t: 'restoreTrigger'; id: string; at: number }
   | { t: 'saveTeam'; id?: string; team: TeamInput }
   | { t: 'deleteTeam'; id: string }
   /** `account`: the Claude account of this run (an id, 'main' for the main one, '' for the default one); absent: the pipeline's */

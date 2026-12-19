@@ -1513,9 +1513,10 @@ export class Session {
     this.publish();
   }
 
-  /** The Claude account it runs on from its next launch; undefined: the main one. */
-  setAccount(account: string | undefined) {
+  /** The Claude account it runs on from its next launch; undefined: the main one. `chosen`: the user picked it by hand. */
+  setAccount(account: string | undefined, chosen = false) {
     this.info.account = account;
+    this.info.accountChosen = chosen || undefined;
     this.publish();
   }
 

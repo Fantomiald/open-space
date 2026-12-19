@@ -2,6 +2,8 @@
 // order, each session placed in one by hand; the others wait in "to sort". Kept in the settings
 // (Preferences.listSections), so every browser and the phone see the same ones.
 
+import { foldTag } from './tags.ts';
+
 export interface ListSection { id: string; name: string }
 export interface ListSections { sections: ListSection[]; placed: Record<string, string> }
 
@@ -71,8 +73,20 @@ export function moveSection(current: ListSections, id: string, before: string | 
   return { ...current, sections: [...rest.slice(0, at < 0 ? rest.length : at), moving, ...rest.slice(at < 0 ? rest.length : at)] };
 }
 
-export function placementOf(current: ListSections, session: { id: string; team?: { runId: string } }): string | undefined {
-  return (session.team && current.placed[runKey(session.team.runId)]) || current.placed[session.id];
+/** The sections' names, one per spelling: the tags the automatic tag picks from when sessions are filed by tag. */
+export function sectionTags(current: ListSections): string[] {
+  const seen = new Set<string>();
+  return current.sections.map((section) => section.name).filter((name) => !seen.has(foldTag(name)) && seen.add(foldTag(name)));
+}
+
+/**
+ * Where a session is shown. `byTag` (Preferences.sectionsByTag): the section named like one of its tags, case and
+ * accents aside, wins over where it was put by hand.
+ */
+export function placementOf(current: ListSections, session: { id: string; team?: { runId: string }; tags?: readonly string[] }, byTag = false): string | undefined {
+  const own = new Set(byTag ? (session.tags ?? []).map(foldTag) : []);
+  const tagged = own.size ? current.sections.find((section) => own.has(foldTag(section.name))) : undefined;
+  return tagged?.id ?? ((session.team && current.placed[runKey(session.team.runId)]) || current.placed[session.id]);
 }
 
 export function filedRuns(current: ListSections): Set<string> {

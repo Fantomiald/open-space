@@ -15,7 +15,7 @@ import './design/redesign-launcher.css';
 import './design/redesign-dashboards.css';
 import './design/redesign-pipelines.css';
 import './design/redesign-automata.css';
-import './design/redesign-phone.css';
+import './design/redesign-mobile.css';
 import './room/room.css';
 import { App } from './App.tsx';
 import { ErrorBoundary } from './command/ErrorBoundary.tsx';

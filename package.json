@@ -1,6 +1,6 @@
 {
   "name": "open-space",
-  "version": "1.54.1",
+  "version": "1.54.5",
   "private": true,
   "description": "Un bureau en pixel art pour piloter plusieurs sessions d'agents de code, Claude Code d'abord, depuis le navigateur.",
   "author": "Fantomiald",

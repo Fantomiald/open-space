@@ -123,7 +123,7 @@ export function forDevice(message: ServerMessage, permissions: DevicePermissions
   switch (message.t) {
     case 'triggers': {
       const { state } = message;
-      return { t: 'triggers', state: { ...state, externalMcp: null, messengers: state.messengers.map((messenger) => ({ ...messenger, linkCode: null })), triggers: state.triggers.map((trigger) => ({ ...trigger, token: '' })) } };
+      return { t: 'triggers', state: { ...state, externalMcp: null, messengers: state.messengers.map((messenger) => ({ ...messenger, linkCode: null })), triggers: state.triggers.map((trigger) => ({ ...trigger, token: '' })), history: {}, deleted: [] } };
     }
     case 'teams': {
       const { state } = message;

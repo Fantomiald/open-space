@@ -26,7 +26,7 @@ const latestFirst = (list: readonly SessionInfo[]) => [...list].sort(byLatest);
 /** `later`: the leftovers the user put off (pending-later.ts), whose sessions go with the done ones. */
 export function listGroups(
   all: readonly SessionInfo[], seen: SeenSequences, grouping: ListGrouping, kept: Kept | null = null, later: Readonly<Record<string, string>> = {},
-  sections: ListSections = NO_SECTIONS, asking: ReadonlySet<string> = new Set(), filed: ReadonlySet<string> = new Set(),
+  sections: ListSections = NO_SECTIONS, asking: ReadonlySet<string> = new Set(), filed: ReadonlySet<string> = new Set(), byTag = false,
 ): ListGroup[] {
   const shown = new Set([...teamFronts(all, seen, filed).values()].map((session) => session.id));
   all = all.filter((session) => !session.team || shown.has(session.id));
@@ -64,7 +64,7 @@ export function listGroups(
     const byId = new Map(own.map((group) => [group.section, group]));
     for (const [, list] of states) {
       for (const session of list) {
-        const placed = placementOf(sections, session);
+        const placed = placementOf(sections, session, byTag);
         const group = (placed && known.has(placed) ? byId.get(placed) : undefined) ?? unsorted;
         group.sessions.push(session);
         if (attentionKind(session, seen) !== null) group.waiting += 1;

@@ -1,5 +1,31 @@
 # Versions
 
+## 1.54.5
+
+- Style clair: GitHub Light rejoint les styles des fenêtres, sur toutes les pages, en Focus comme en Pixel art.
+- Styles des fenêtres: chaque thème a maintenant ses propres fonds (cartes, liste, sol, champs) au lieu du gris d'Open Space, et le texte de Gruvbox, Tokyo Night, Rosé Pine, Catppuccin, Night Owl et One Dark Pro est plus net. Gruvbox passe à un accent orange.
+- Usage: Opus et Sonnet n'ont plus le même bleu dans le graphique avec les styles GitHub.
+- Notifications: elles flottent toujours en haut de l'écran, même sur téléphone, et un même message ne s'empile plus plusieurs fois.
+
+## 1.54.4
+
+- Sections: un réglage « Ranger par tag » range chaque session dans la section qui porte le nom de son tag.
+- Automates: une session peut modifier ou supprimer un déclencheur. Chaque changement va dans un historique, et un automate supprimé se restaure.
+- Téléphone: « Ranger dans… » dans le menu ⋯ d’une session, des boutons plus faciles à toucher, le geste retour referme la session, plus de rebond sur iOS et un onboarding qui guide mieux. Le groupe « Terminées » s’appelle maintenant « Prêtes ».
+- Comptes: une session remise à la main sur un compte y reste, le repli automatique ne la renvoie plus ailleurs.
+
+## 1.54.3
+
+- Téléphone: toucher un agent dans le Déroulé d'un pipeline ouvre enfin son réglage, dans une feuille en bas de l'écran.
+- Téléphone: l'en-tête d'un pipeline est aligné, les filtres des Automates défilent sur une ligne, les menus ont des lignes à la taille du pouce, le + flottant se cache quand « au repos » est déplié, et Nouvelle session a des marges plus fines.
+
+## 1.54.2
+
+- Téléphone: plus de version à part. C'est le design de l'ordinateur en une colonne, avec la navigation dans un en-tête en haut, qui disparaît dans une conversation (← pour revenir). Les champs ne font plus zoomer Safari.
+- Téléphone: un + flottant en bas à droite ouvre « Nouvelle session » avec le clavier déjà ouvert, et le bouton Lancer reste au-dessus du clavier.
+- Téléphone: Pipelines s'ouvre en deux temps (la liste, puis le pipeline avec Déroulé, Lancements et Réglages), les filtres des Automates passent à la ligne, les onglets des Dashboards sont un segmenté, et les réglages d'une session s'ouvrent dans une carte en bas de l'écran.
+- Fenêtre étroite: le bouton d'envoi ne déborde plus du champ, et le champ suit la liste sans grand vide.
+
 ## 1.54.1
 
 - En-tête de session: une seule taille pour les onglets et les pastilles, moins d'espace entre les deux lignes, un filet qui le sépare du fil. Les pastilles (PR, diff, branche, clés, tâches en fond) ont un ordre fixe et le « +0 −0 » disparaît quand il n'y a rien. À plusieurs sessions, le surplus part dans « +N », une liste avec les libellés. En pleine largeur avec le panneau ouvert, les pastilles montent sur la ligne du nom.

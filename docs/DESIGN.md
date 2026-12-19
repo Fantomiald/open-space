@@ -60,12 +60,12 @@ Chaque règle vient d'un retour de Julien. Entre guillemets: ses mots.
 | `redesign-automata.css` | Automates |
 | `redesign-dashboards.css` | Dashboards |
 | `redesign-settings.css` | Réglages (base) |
-| `redesign-phone.css` | le téléphone (`.cp-app[data-device='phone'][data-view]`): mêmes tokens `--float-*`, cibles de 44 px, mise en page en une colonne. Chargé en dernier |
+| `redesign-mobile.css` | les petites largeurs: en-tête en haut sous 40 rem, une colonne, champs en 16 px, zones sûres. Media queries seules, chargé en dernier |
 | `public/mod-kit/kit.css` | le kit des mods, aligné sur les mêmes familles |
 
 Règles d'écriture:
 - `src/command/*.tsx` ne porte que des `className` et des `data-*`. **Aucun style en ligne, aucun commentaire.**
-- Les ajouts du mode flottant se font **en fin de fichier**. Une règle de **famille** (bouton, menu, champ, segmenté, fil, question, panneau de droite, pages) vaut bureau et téléphone: préfixe `.cp-app[data-mode='focus'][data-view]` (même poids que l'ancien `:not([data-device='phone'])`). Une règle de **mise en page du bureau** (rail, colonnes, largeurs) garde `.cp-app[data-mode='focus']:not([data-device='phone'])`. Le téléphone ne recopie jamais une famille: il ne change que la taille des cibles et la mise en page, dans `redesign-phone.css`.
+- Les ajouts du mode flottant se font **en fin de fichier**. Préfixe des règles du mode flottant: `.cp-app[data-mode='focus'][data-view]`. Il n'y a plus de mode téléphone (`data-device`, retiré le 19/12): les petites largeurs ne changent que la mise en page, par media query dans `redesign-mobile.css`, jamais une famille. `usePhone()` ne sert plus qu'aux comportements tactiles (Entrée fait un retour à la ligne, pas de focus automatique, pas de mode Pixel art).
 - Utiliser les variables (`--float-*`, `--color-accent`, `--tone-*`), jamais la couleur du thème de Julien en dur: l'accent change avec le style de fenêtre (défaut `classic` = `#9aa8ff`; le style « terminal » de Julien = corail `#e58f78`).
 
 ### Pièges déjà rencontrés
@@ -84,7 +84,7 @@ Règles d'écriture:
 
 ## 4. Tokens
 
-### Surfaces flottantes (déclarées sur `.cp-app[data-mode='focus']:not([data-device='phone'])`)
+### Surfaces flottantes (déclarées sur `.cp-app[data-mode='focus'][data-view]`)
 
 | Variable | Valeur | Sert à |
 |---|---|---|
@@ -103,6 +103,12 @@ Règles d'écriture:
 | `--float-radius` | `.625rem` (10 px) | rayon de toute carte |
 
 Les sept surfaces se règlent par style de fenêtre: chaque `--float-x` vaut `var(--theme-x, <valeur ci-dessus>)`, et un style peut poser `--theme-*` (Réglages > Apparence > « Toutes les couleurs »). Sans réglage, les valeurs du tableau restent.
+
+Chaque style connu (sauf Open Space et Pumpkin, neutres) pose `--theme-base`, le fond officiel de son thème: les cartes le prennent, le sol (noir 55 %), la navigation (noir 30 %) et le panneau (noir 12 %) en sont plus sombres, en-têtes, tuiles (blanc 3 %) et champs (blanc 5 %) plus clairs (`tokens.css`). Avant le 19/12 tous les styles avaient les surfaces grises d'Open Space et seul le texte changeait: le crème de Gruvbox sur du gris neutre faisait « trop jaune ». Gruvbox a depuis un texte presque neutre (`#ddd7cb`) et l'accent orange.
+
+Les blancs transparents (survols, filets, bords) s'écrivent `rgb(var(--ink) / x)`, jamais `rgb(255 255 255 / x)`: `--ink` vaut `255 255 255`, et `0 0 0` dans le style clair **GitHub Light** (`light`, 19/12, à l'essai), qui pose aussi `color-scheme: light` et toutes ses surfaces. Une surface en dur dans un fichier `redesign-*` casse le style clair: passer par `--float-*`. Les fonds creusés (segmentés, pistes, champs) en noir transparent s'écrivent `rgb(0 0 0 / calc(x * var(--shade)))` (`--shade` = 1, 0,25 en clair), les poignées d'interrupteur et de curseur prennent `--thumb` et `--thumb-off`, et un mélange qui éclaircit une surface s'écrit `color-mix(…, rgb(var(--ink)) x%)`, jamais `white x%`. Audit du 19/12: une sonde parcourt chaque écran en clair et liste les fonds sombres et gris moyens restants (aucun hors accent, points d'état et aperçus des styles).
+
+Texte des styles teintés éclairci le 19/12 (Tokyo Night `#e1e5f7`, Rosé Pine `#eceaf5`, Catppuccin `#e0e5f6`, Night Owl `#e4e9f1`, One Dark Pro `#d3d7de`, Gruvbox `#ebe6dd`): Julien avait déjà forcé du blanc sur trois d'entre eux. GitHub Dark et GitHub Light ont un orange en 2e série du graphique d'Usage (sinon Opus et Sonnet étaient du même bleu).
 
 Les cartes de travail ont en plus `box-shadow: inset 0 1px 0 rgb(255 255 255 / .04)` (lumière du haut).
 
@@ -202,16 +208,22 @@ Barre latérale de rubriques à gauche (pas collée au rail, même gap, sans tra
 - Usage: les blocs (coût par jour, totaux, par modèle, par projet) sont des sections séparées par un filet, pas des cartes; seules les 3 tuiles du haut sont des tuiles plates.
 
 ### Téléphone et fenêtre étroite
-Le téléphone est **le même design que le bureau**, en une colonne: pas de « mode mobile » à part (« le design actuel desktop… juste un responsive parfait »). Décidé le 19/12.
-- **Sol et cartes**: `--float-floor` derrière tout, chaque partie est une carte flottante à 8 px des bords et des autres (`--phone-top` = zone sûre du haut + 8 px), rayon 10, mêmes surfaces que le bureau: liste et barre d'onglets en `--float-nav`, conversation, lanceur et pages en `--float-work`, en-têtes en `--float-head`, champs en `--float-field`.
-- **Barre d'onglets**: une carte `--float-nav` flottante en bas (Sessions, Pipelines, Automates, Dashboards), onglet ouvert en fond `.075` comme le rail, nombres en pastille de 18 px (rayon 4), jamais d'accent pour l'onglet ouvert. Cachée quand une conversation est ouverte.
-- **Liste**: en-tête « Sessions » 20 / 650, outils en icônes discrètes de 44 px, « + » en petit primaire de 36 px. Lignes du bureau en plus grand (nom 15 px, message 13 px), réponses rapides en boutons secondaires de 36 px. Le champ « Décris la tâche » est une carte sous la liste (il était caché sous la barre d'onglets).
-- **Conversation**: même en-tête que le bureau: retour ←, tête, nom, point d'état seul (libellé caché), « ⋯ » à droite; puces et tags sur la ligne 2; onglets en segmenté à icônes seules sur toute la largeur (40 px). Le champ, la question et la permission sont ceux du bureau (un seul bloc); sur téléphone, Autoriser et Refuser se partagent la ligne, « Toujours dans cette session » en discret dessous, et la liste « À finir » se cache tant qu'une question ou une permission attend.
-- **Lanceur, Réglages, mods, fenêtres de dialogue, feuille de réglage**: une carte flottante plein écran, titre à gauche sur `--float-head`, **croix à droite** (jamais à gauche). Les menus ont des items de 44 px en 15 px.
-- **Pages**: les outils (recherche, compte, mods, réglages) sur le sol en haut, puis les cartes du bureau en une colonne (en-tête de page en carte `--float-head`, tuiles, tables).
-- **Cibles**: 44 px minimum (`--phone-target`), texte 15 px (`--phone-text`) et 13 px (`--phone-small`), champs de saisie en 16 px (sinon iOS zoome).
-- **Fenêtre étroite du bureau** (sous 60 rem): rail vertical gardé, une colonne: liste puis le champ, ou la conversation pleine largeur. Les anciennes règles d'avant le rail (en-tête en grille, lanceur aplati en `display: contents`) sont neutralisées en fin de `redesign-focus.css`.
-- Pièges: la page des Dashboards est en `position: absolute` (inset 0): sa marge se donne par `left`/`right`. La règle qui retire les barres colorées (cartes de branche, messages d'une autre session) doit viser `[data-view]`, sinon elles reviennent sur téléphone.
+Le téléphone est **le design du bureau en responsive**: aucun mode à part, aucun JSX propre au téléphone, mêmes tailles que le bureau. Décidé le 19/12 (« si on la vire et qu'on utilise juste le responsive »).
+- **Sous 60 rem**: rail vertical gardé, une colonne: liste puis le champ « Décris la tâche » collé dessous, ou la conversation pleine largeur. Le bouton envoyer du champ replié reste dans la carte (marge de 6 px).
+- **Sous 40 rem**: le rail devient un **en-tête en haut**, carte `--float-nav` à 8 px des bords (zone sûre du haut en plus): onglets à gauche, outils (recherche, mods, compte, réglages) à droite, boutons de 40 px rayon 7, sélecteur Pixel art caché. Les menus compte et quota s'ouvrent vers le bas.
+- **Nouvelle session** (sous 40 rem): pas de champ en bas de la liste, un **+ flottant** en bas à droite (48 px, rayon 10, accent, à 16 px du bord de la liste et du pied « au repos ») qui ouvre le lanceur clavier ouvert, caché quand « au repos » est déplié (il couvrait la liste). Le champ reste dans la page, caché, pour que le + lui donne le focus dans le geste (sinon iOS n'ouvre pas le clavier).
+- **Conversation** (sous 40 rem): l'en-tête de l'app disparaît, la conversation prend tout l'écran; ← retour à la place de la croix.
+- **Lanceur ouvert**: plein écran, 8 px de marge sur les côtés (pas 32: « trop de padding partout »), le bouton envoyer dans la rangée d'outils du champ (jamais en pied de page: le clavier iOS le cache).
+- **Pipelines**: liste, puis le pipeline seul avec ← et un segmenté Déroulé / Lancements / Réglages pleine largeur. En-tête à 8 px partout, ← aligné sur le segmenté. Toucher un agent du Déroulé ouvre son réglage en feuille en bas (72 % de haut au plus), ← pour la fermer.
+- **Automates**: l'en-tête passe à la ligne (pastille « Tout est en pause » dessous), les filtres restent sur une ligne qui défile, fondu à droite (à la ligne, la 2e ligne collait au bord).
+- **Dashboards**: en-tête en carte `--float-head`, onglets en segmenté (choix 28 px rayon 5, actif `.075`).
+- **Feuille de réglage de session** (modèle, effort, permissions): carte flottante en bas, à 8 px des bords, tailles du bureau. **Fenêtres de dialogue**: largeur de l'écran moins 8 px, croix en haut à droite.
+- **Menus** (« + » du champ, ⋯): lignes de 44 px, texte 15 px, icônes 18 px, pour le pouce.
+- **Champs** en 16 px (sinon Safari iOS zoome). Testé au simulateur iPhone, clavier ouvert: lanceur, conversation, recherche.
+- Pièges: la page des Dashboards est en `position: absolute` (inset 0): sa marge se donne par `left`/`right`. Une règle d'une page (Automates, Pipelines) a souvent un sélecteur doublé côté bureau: la règle mobile doit être au moins aussi lourde.
+
+### Notifications
+Une seule pile flottante en haut, centrée, **fixée à l'écran** (`.cp-notices` en `position: fixed`, sous la zone sûre du haut): avant le 19/12 elle était dans la grille de `.cp-app` et tombait sous l'app en responsive. Un même message (même ton, même texte) ne s'empile jamais: le nouveau remplace l'ancien et relance son délai (`toast`, `state/sessions.ts`).
 
 ## 7. Ce qui a été essayé et refusé
 - Une colonne de cartes pour les réglages d'un pipeline: « ultra vide ». Remplacé par le panneau permanent à droite.
@@ -230,6 +242,7 @@ Le téléphone est **le même design que le bureau**, en une colonne: pas de « 
 - « Enregistrement… » écrit en toutes lettres dans un en-tête: faisait passer le titre à la ligne, remplacé par une icône.
 - Un champ dans un cadre (recherche « Ajouter un agent »): un champ = un seul cadre, l'icône dedans.
 - Un téléphone « app native » à part (fond plein bord à bord, en-têtes à gros titre, boutons ronds, styles propres): refusé le 19/12, le téléphone reprend les cartes et les familles du bureau.
+- Le mode téléphone (`data-device='phone'`: barre d'onglets en bas, cibles de 44 px, texte 15 px, gros « + »): « hideux », retiré le 19/12 au profit du responsive du bureau.
 - Trois hauteurs dans l'en-tête de session (onglets, `+0 −0`, clé en tag) et 18 px entre ses lignes: « pas pro », remplacés par une seule forme de pastille le 19/12.
 
 ## 8. Dettes connues (à nettoyer sans changer le rendu)
