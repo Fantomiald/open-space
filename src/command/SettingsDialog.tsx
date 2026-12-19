@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { LANGUAGES, type Language } from '../../shared/i18n.ts';
 import { isAutomataFolder } from '../../shared/automata.ts';
 import { isFullPath } from '../../shared/paths.ts';
@@ -38,7 +38,7 @@ import { DevicesPanel } from './DevicesPanel.tsx';
 import { PushPhoneRow } from './PushPhoneRow.tsx';
 import { useAutosave } from './useAutosave.ts';
 import { useCan } from './useCan.ts';
-import { EmptyState, Row } from './PrefsRow.tsx';
+import { Choice, EmptyState, Row } from './PrefsRow.tsx';
 
 export const REPOSITORY = 'https://github.com/Fantomiald/open-space';
 /** The page runs in the Mac app (its window is Electron's), not in a browser. */
@@ -53,6 +53,8 @@ function workerLimit(details: WorkerDetails | undefined): WorkerLimit | null {
 const SECTION_ICONS: Record<SettingsSection, () => ReactNode> = {
   general: SettingsIcon, sessions: TuneIcon, claude: TerminalIcon, accounts: ItsMeIcon, external: AgentIcon, folders: FolderIcon, office: PaletteIcon, connections: AutomatonIcon, devices: PhoneIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, logs: LogsIcon, about: InfoIcon,
 };
+
+const WIDE_SECTIONS: ReadonlySet<SettingsSection> = new Set(['usage', 'keys', 'logs']);
 
 const NAV: readonly (readonly [keyof typeof t.settings.prefs.navGroups | null, readonly SettingsSection[]])[] = [
   [null, ['general', 'office', 'shortcuts']],
@@ -121,19 +123,38 @@ function UpdateBanner() {
 
 const EFFORT_STEPS = ['', ...EFFORTS] as const;
 
-function EffortSlider({ labelledBy, value, auto, onChange }: { labelledBy: string; value: Preferences['effort']; auto: string; onChange: (effort: Preferences['effort']) => void }) {
-  const at = Math.max(0, EFFORT_STEPS.indexOf(value));
-  const name = (step: (typeof EFFORT_STEPS)[number]) => (step ? t.composer.tune.effortSteps[step] : auto);
+const TOC_HEADINGS = '.cp-prefs__content :is(h4.cp-prefs__group-title, .cp-devices__step)';
+
+function SettingsToc({ scroller, section }: { scroller: RefObject<HTMLDivElement | null>; section: string }) {
+  const [heads, setHeads] = useState<readonly { text: string; id: string }[]>([]);
+  const [at, setAt] = useState(0);
+  useEffect(() => {
+    const root = scroller.current;
+    if (!root) return;
+    const found = () => [...root.querySelectorAll<HTMLElement>(TOC_HEADINGS)];
+    const read = () => {
+      const texts = found().map((head) => [...head.childNodes].filter((node) => !(node instanceof HTMLElement && node.matches('.cp-devices__step-number'))).map((node) => node.textContent).join('').trim());
+      const next = texts.map((text, at) => ({ text, id: `${text}#${texts.slice(0, at).filter((other) => other === text).length}` }));
+      setHeads((current) => (current.map((head) => head.id).join('\n') === next.map((head) => head.id).join('\n') ? current : next));
+    };
+    const follow = () => {
+      const line = root.getBoundingClientRect().top + 96;
+      setAt(found().reduce((last, head, index) => (head.getBoundingClientRect().top < line ? index : last), 0));
+    };
+    read();
+    setAt(0);
+    const watch = new MutationObserver(read);
+    watch.observe(root, { subtree: true, childList: true, characterData: true });
+    root.addEventListener('scroll', follow, { passive: true });
+    return () => { watch.disconnect(); root.removeEventListener('scroll', follow); };
+  }, [scroller, section]);
+  if (!heads.length) return null;
+  const go = (index: number) => scroller.current?.querySelectorAll<HTMLElement>(TOC_HEADINGS)[index]?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   return (
-    <div className="cp-settings__effort" style={{ '--at': at / (EFFORT_STEPS.length - 1) } as CSSProperties}>
-      <input
-        type="range" min={0} max={EFFORT_STEPS.length - 1} step={1} value={at} aria-labelledby={labelledBy} aria-valuetext={EFFORT_STEPS[at] ? t.composer.tune.efforts[EFFORT_STEPS[at]] : auto}
-        data-effort={EFFORT_STEPS[at] || 'auto'} onChange={(e) => onChange(EFFORT_STEPS[Number(e.target.value)] as Preferences['effort'])}
-      />
-      <span className="cp-settings__effort-labels" aria-hidden="true">
-        {EFFORT_STEPS.map((step, index) => <span key={step || 'auto'} data-on={index === at || undefined}>{name(step)}</span>)}
-      </span>
-    </div>
+    <nav className="cp-settings__toc" aria-label={t.settings.prefs.onThisPage}>
+      <span className="cp-settings__toc-title">{t.settings.prefs.onThisPage}</span>
+      {heads.map((head, index) => <button key={head.id} type="button" aria-current={index === at || undefined} onClick={() => go(index)}>{head.text}</button>)}
+    </nav>
   );
 }
 
@@ -282,7 +303,7 @@ function SettingsEditor() {
       const { title, hint } = rows[id as keyof typeof rows] as { title: string; hint: string };
       const value = draft.claude[key] ?? claudeDefaults[key] ?? true;
       return (
-        <Row key={id} id={id} flash={flash} icon={<Icon />} title={title} hint={hint} config={config} extra={inheritButton(key, onOff(claudeDefaults[key]))}>
+        <Row key={id} id={id} flash={flash} sub={id === 'ultracodeKeyword'} icon={<Icon />} title={title} hint={hint} config={config} extra={inheritButton(key, onOff(claudeDefaults[key]))}>
           <Switch checked={value} onChange={(next) => setClaude(key, next)} label={title} />
         </Row>
       );
@@ -292,9 +313,10 @@ function SettingsEditor() {
         const mode = draft.terminalMode ?? 'external';
         return (
           <Row key={id} id={id} flash={flash} icon={<TerminalIcon />} title={rows.terminalMode.title} hint={terminalsAvailable ? rows.terminalMode.hint : `${rows.terminalMode.hint} ${rows.terminalMode.unavailable}`}>
-            <select aria-labelledby={`setting-${id}-title`} value={mode} onChange={(e) => change({ terminalMode: e.target.value as TerminalMode })}>
-              {TERMINAL_MODES.map((option) => <option key={option} value={option} disabled={option === 'internal' && !terminalsAvailable && mode !== 'internal'}>{rows.terminalMode.options[option]}</option>)}
-            </select>
+            <Choice
+              labelledBy={`setting-${id}-title`} value={mode} onChange={(terminalMode: TerminalMode) => change({ terminalMode })}
+              options={TERMINAL_MODES.map((option) => [option, rows.terminalMode.options[option], option === 'internal' && !terminalsAvailable && mode !== 'internal'] as const)}
+            />
           </Row>
         );
       }
@@ -315,9 +337,7 @@ function SettingsEditor() {
       );
       case 'timeFormat': return (
         <Row key={id} id={id} flash={flash} icon={<ClockIcon />} title={rows.timeFormat.title} hint={rows.timeFormat.hint} config={config}>
-          <select aria-labelledby={`setting-${id}-title`} value={draft.timeFormat} onChange={(e) => change({ timeFormat: e.target.value as Preferences['timeFormat'] })}>
-            {TIME_FORMATS.map((format) => <option key={format} value={format}>{rows.timeFormat.options[format]}</option>)}
-          </select>
+          <Choice labelledBy={`setting-${id}-title`} value={draft.timeFormat} onChange={(timeFormat) => change({ timeFormat })} options={TIME_FORMATS.map((format) => [format, rows.timeFormat.options[format]] as const)} />
         </Row>
       );
       case 'reduceMotion': return (
@@ -364,7 +384,10 @@ function SettingsEditor() {
       );
       case 'effort': return (
         <Row key={id} id={id} flash={flash} icon={<GaugeIcon />} title={rows.effort.title} hint={rows.effort.hint}>
-          <EffortSlider labelledBy={`setting-${id}-title`} value={draft.effort} auto={t.composer.tune.defaultEffort} onChange={(effort) => change({ effort })} />
+          <Choice
+            labelledBy={`setting-${id}-title`} value={draft.effort} onChange={(effort) => change({ effort })} mono
+            options={EFFORT_STEPS.map((step) => [step, step ? t.composer.tune.effortSteps[step] : t.composer.tune.defaultEffort] as const)}
+          />
         </Row>
       );
       case 'outputStyle': {
@@ -407,35 +430,31 @@ function SettingsEditor() {
       );
       // the timer's own choices, off while it is
       case 'cacheTtl': return (
-        <Row key={id} id={id} flash={flash} icon={<TimerIcon />} title={rows.cacheTtl.title} hint={rows.cacheTtl.hint}>
-          <select aria-labelledby={`setting-${id}-title`} disabled={!draft.cacheTimer} value={draft.cacheTtl} onChange={(e) => change({ cacheTtl: e.target.value as Preferences['cacheTtl'] })}>
-            {CACHE_TTL_CHOICES.map((ttl) => <option key={ttl} value={ttl}>{rows.cacheTtl.options[ttl]}</option>)}
-          </select>
+        <Row key={id} id={id} flash={flash} sub icon={<TimerIcon />} title={rows.cacheTtl.title} hint={rows.cacheTtl.hint}>
+          <Choice labelledBy={`setting-${id}-title`} disabled={!draft.cacheTimer} value={draft.cacheTtl} onChange={(cacheTtl) => change({ cacheTtl })} options={CACHE_TTL_CHOICES.map((ttl) => [ttl, rows.cacheTtl.options[ttl]] as const)} />
         </Row>
       );
       case 'cacheLead': return (
-        <Row key={id} id={id} flash={flash} icon={<BellIcon muted={false} />} title={rows.cacheLead.title} hint={rows.cacheLead.hint}>
+        <Row key={id} id={id} flash={flash} sub icon={<BellIcon muted={false} />} title={rows.cacheLead.title} hint={rows.cacheLead.hint}>
           <select aria-labelledby={`setting-${id}-title`} disabled={!draft.cacheTimer} value={draft.cacheLead} onChange={(e) => change({ cacheLead: Number(e.target.value) })}>
             {CACHE_LEADS.map((minutes) => <option key={minutes} value={minutes}>{minutes ? rows.cacheLead.before(minutes) : rows.cacheLead.auto}</option>)}
           </select>
         </Row>
       );
       case 'cacheCostLimit': return (
-        <Row key={id} id={id} flash={flash} icon={<CostIcon />} title={rows.cacheCostLimit.title} hint={rows.cacheCostLimit.hint}>
+        <Row key={id} id={id} flash={flash} sub icon={<CostIcon />} title={rows.cacheCostLimit.title} hint={rows.cacheCostLimit.hint}>
           <select aria-labelledby={`setting-${id}-title`} disabled={!draft.cacheTimer} value={draft.cacheCostLimit} onChange={(e) => change({ cacheCostLimit: Number(e.target.value) })}>
             {CACHE_COST_LIMITS.map((dollars) => <option key={dollars} value={dollars}>{formatDollars(dollars)}</option>)}
           </select>
         </Row>
       );
       case 'cacheCostStyle': return (
-        <Row key={id} id={id} flash={flash} icon={<GaugeIcon />} title={rows.cacheCostStyle.title} hint={rows.cacheCostStyle.hint}>
-          <select aria-labelledby={`setting-${id}-title`} disabled={!draft.cacheTimer} value={draft.cacheCostStyle} onChange={(e) => change({ cacheCostStyle: e.target.value as Preferences['cacheCostStyle'] })}>
-            {CACHE_COST_STYLES.map((style) => <option key={style} value={style}>{rows.cacheCostStyle.options[style]}</option>)}
-          </select>
+        <Row key={id} id={id} flash={flash} sub icon={<GaugeIcon />} title={rows.cacheCostStyle.title} hint={rows.cacheCostStyle.hint}>
+          <Choice labelledBy={`setting-${id}-title`} disabled={!draft.cacheTimer} value={draft.cacheCostStyle} onChange={(cacheCostStyle) => change({ cacheCostStyle })} options={CACHE_COST_STYLES.map((style) => [style, rows.cacheCostStyle.options[style]] as const)} />
         </Row>
       );
       case 'workflowSize': return (
-        <Row key={id} id={id} flash={flash} icon={<CrewIcon />} title={rows.workflowSize.title} hint={rows.workflowSize.hint} config={config}>
+        <Row key={id} id={id} flash={flash} sub icon={<CrewIcon />} title={rows.workflowSize.title} hint={rows.workflowSize.hint} config={config}>
           <select aria-labelledby={`setting-${id}-title`} value={draft.claude.workflowSizeGuideline ?? ''} onChange={(e) => setClaude('workflowSizeGuideline', (e.target.value || undefined) as ClaudeSettings['workflowSizeGuideline'])}>
             <option value="">{words.inherit(rows.workflowSize.options[claudeDefaults.workflowSizeGuideline ?? 'medium'])}</option>
             {WORKFLOW_SIZES.map((size) => <option key={size} value={size}>{rows.workflowSize.options[size]}</option>)}
@@ -475,7 +494,7 @@ function SettingsEditor() {
       );
       case 'permissions': return (
         <Row key={id} id={id} flash={flash} icon={<TuneIcon />} title={rows.permissions.title} hint={rows.permissions.hint} config={config}>
-          <div className="cp-segmented cp-settings__modes" role="radiogroup" aria-labelledby={`setting-${id}-title`}>
+          <div className="cp-segmented cp-settings__choice cp-settings__modes" role="radiogroup" aria-labelledby={`setting-${id}-title`}>
             {PERMISSION_MODES.map((mode) => <button key={mode} type="button" role="radio" aria-checked={draft.permissionMode === mode} title={modeLabel(mode)} onClick={() => change({ permissionMode: mode })}>{t.composer.tune.modes[mode]}</button>)}
           </div>
         </Row>
@@ -503,7 +522,7 @@ function SettingsEditor() {
         const worker = id === 'codexModel' ? 'codexWorker' : 'geminiWorker';
         const models = workerDetails[id === 'codexModel' ? 'codex' : 'gemini']?.models ?? [];
         return !draft[worker] || !workerStatus[id === 'codexModel' ? 'codex' : 'gemini'] ? null : (
-          <Row key={id} id={id} flash={flash} icon={<ThinkingIcon />} title={rows[id].title} hint={rows[id].hint}>
+          <Row key={id} id={id} flash={flash} sub icon={<ThinkingIcon />} title={rows[id].title} hint={rows[id].hint}>
             {models.length ? (
               <select aria-labelledby={`setting-${id}-title`} value={draft[id]} onChange={(e) => change({ [id]: e.target.value })}>
                 <option value="">{rows[id].placeholder}</option>
@@ -525,7 +544,7 @@ function SettingsEditor() {
         </Row>
       );
       case 'autoTagRule': return !draft.autoTag ? null : (
-        <Row key={id} id={id} flash={flash} wide icon={<TagIcon />} title={rows.autoTagRule.title} hint={rows.autoTagRule.hint}>
+        <Row key={id} id={id} flash={flash} wide sub icon={<TagIcon />} title={rows.autoTagRule.title} hint={rows.autoTagRule.hint}>
           <textarea aria-labelledby={`setting-${id}-title`} rows={2} maxLength={300} value={draft.autoTagRule} onChange={(e) => change({ autoTagRule: e.target.value })} placeholder={rows.autoTagRule.placeholder} />
         </Row>
       );
@@ -543,9 +562,7 @@ function SettingsEditor() {
       );
       case 'accountsBrowser': return (
         <Row key={id} id={id} flash={flash} icon={<GlobeIcon />} title={rows.accountsBrowser.title} hint={rows.accountsBrowser.hint}>
-          <select aria-labelledby={`setting-${id}-title`} value={draft.accountsBrowser} onChange={(e) => change({ accountsBrowser: e.target.value as Preferences['accountsBrowser'] })}>
-            {ACCOUNTS_BROWSERS.map((browser) => <option key={browser} value={browser}>{rows.accountsBrowser.options[browser]}</option>)}
-          </select>
+          <Choice labelledBy={`setting-${id}-title`} value={draft.accountsBrowser} onChange={(accountsBrowser) => change({ accountsBrowser })} options={ACCOUNTS_BROWSERS.map((browser) => [browser, rows.accountsBrowser.options[browser]] as const)} />
         </Row>
       );
       case 'keptSites': return (
@@ -694,8 +711,10 @@ function SettingsEditor() {
   const head = (shown: SettingsSection) => (shown === 'accounts' && !limited ? <button type="button" className="cp-button" data-variant="primary" onClick={() => setAdding(true)}><PlusIcon />{t.common.accounts.add}</button> : null);
   const navigate = (next: SettingsSection) => { goTo(next); setStep('section'); };
   const searching = !!matches;
+  const rows = words.rows;
+  const crumb = NAV.find(([, ids]) => ids.includes(section))?.[0];
   return (
-    <div className="cp-settings" data-step={searching ? 'search' : step} role="region" aria-label={t.settings.dialog.title}>
+    <div className="cp-settings" data-step={searching ? 'search' : step} data-wide={searching || WIDE_SECTIONS.has(section) || undefined} role="region" aria-label={t.settings.dialog.title}>
       <aside className="cp-settings__side">
         <div className="cp-settings__phone-bar">
           <button type="button" className="cp-icon-button" aria-label={words.close} title={words.close} onClick={close}><CloseIcon /></button>
@@ -731,7 +750,8 @@ function SettingsEditor() {
           })}
         </nav>
         <div className="cp-settings__foot">
-          <SaveNote status={status} />
+          <span>{rows.version.title} <b>{__APP_VERSION__}</b></span>
+          {claude?.found && claude.version && <span>{rows.claude.title} <b>{claude.version}</b></span>}
         </div>
       </aside>
       <div className="cp-settings__main" ref={content}>
@@ -742,8 +762,12 @@ function SettingsEditor() {
         </div>
         <div className="cp-settings__page">
           <header className="cp-settings__head">
+            <span className="cp-settings__crumb">{!searching && crumb && words.navGroups[crumb]}</span>
             <h2>{searching ? words.search : words.sections[section]}</h2>
-            {!searching && head(section)}
+            <span className="cp-settings__actions">
+              {!searching && head(section)}
+              <SaveNote status={status} />
+            </span>
           </header>
           {!searching && <p className="cp-settings__intro">{words.intros[section]}</p>}
           <div className="cp-prefs__content" data-section={searching ? 'search' : section}>
@@ -767,6 +791,7 @@ function SettingsEditor() {
               }) : <EmptyState icon={<SearchIcon />} title={words.noMatch(query.trim())} text={t.common.empty.settings} />
             ) : body(section)}
           </div>
+          {!searching && !WIDE_SECTIONS.has(section) && <SettingsToc scroller={content} section={section} />}
         </div>
       </div>
       {adding && <AccountDialog onClose={() => setAdding(false)} />}

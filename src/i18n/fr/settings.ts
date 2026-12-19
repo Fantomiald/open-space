@@ -147,6 +147,7 @@ export const settings = {
   prefs: {
     open: 'Ouvrir',
     search: 'Chercher un réglage',
+    onThisPage: 'Sur cette page',
     noMatch: (query: string) => `Aucun réglage pour « ${query} ».`,
     menu: 'Rubriques',
     navGroups: { sessions: 'Sessions', access: 'Comptes et accès', follow: 'Suivi' },
