@@ -1,5 +1,12 @@
 # Versions
 
+## 1.54.4
+
+- Sections: un réglage « Ranger par tag » range chaque session dans la section qui porte le nom de son tag.
+- Automates: une session peut modifier ou supprimer un déclencheur. Chaque changement va dans un historique, et un automate supprimé se restaure.
+- Téléphone: « Ranger dans… » dans le menu ⋯ d’une session, des boutons plus faciles à toucher, le geste retour referme la session, plus de rebond sur iOS et un onboarding qui guide mieux. Le groupe « Terminées » s’appelle maintenant « Prêtes ».
+- Comptes: une session remise à la main sur un compte y reste, le repli automatique ne la renvoie plus ailleurs.
+
 ## 1.54.3
 
 - Téléphone: toucher un agent dans le Déroulé d'un pipeline ouvre enfin son réglage, dans une feuille en bas de l'écran.
