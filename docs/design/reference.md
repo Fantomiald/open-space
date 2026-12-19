@@ -2,7 +2,7 @@
 
 Relevé fait le 18/12/2026 dans le CSS. Les numéros de ligne vieillissent: chercher le sélecteur. Lire `../DESIGN.md` d'abord.
 
-Scope: `.cp-app[data-mode='focus']:not([data-device='phone'])`. Sans `[data-device=phone]`. Lignes = `src/design/…`. F = redesign-focus.css, C = components.css, T = tokens.css, L = redesign-launcher.css, P = redesign-pipelines.css, A = redesign-automata.css, D = redesign-dashboards.css, S = redesign-settings.css.
+Scope: `.cp-app[data-mode='focus'][data-view]`. Lignes = `src/design/…`. F = redesign-focus.css, C = components.css, T = tokens.css, L = redesign-launcher.css, P = redesign-pipelines.css, A = redesign-automata.css, D = redesign-dashboards.css, S = redesign-settings.css.
 Les règles de F:356+ gagnent sur F:1-340 et C (spécificité + ordre). Valeurs marquées `~` = calculées (color-mix), pas lues.
 
 ## 0. Tokens littéraux

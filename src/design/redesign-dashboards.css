@@ -165,7 +165,6 @@
 }
 
 .cp-app[data-view='dashboards'] .cp-header .cp-header__dashboards:empty { display: none; }
-.cp-app[data-device='phone'] .cp-header__where .cp-header__tab[data-news]::after { top: 0.35rem; right: auto; left: calc(50% + 0.45rem); }
 
 .cp-app[data-mode='focus'][data-view] .cp-dashboards .cp-dashboards__row { min-height: 2rem; gap: 0.625rem; padding: 0.25rem 0.5rem; border-radius: 6px; font-size: 0.8125rem; }
 .cp-app[data-mode='focus'][data-view] .cp-dashboards .cp-dashboards__row:hover { background: rgb(255 255 255 / 0.04); }

@@ -24,8 +24,6 @@ import { useProjects } from '../state/useProjects.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { addSection, filedRuns, moveSection, NO_SECTIONS, placeRun, placeSession, removeSection, renameSection, type ListSections } from '../../shared/list-sections.ts';
 import { useShortcutText } from './useShortcut.ts';
-import { HeaderTools } from './Header.tsx';
-import { usePhone } from '../lib/phone.ts';
 import { BranchMark } from './BranchCard.tsx';
 import { PullRequestMark } from './PullRequestBadge.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
@@ -60,7 +58,6 @@ export function SessionList() {
   };
   // the launcher beside the list, or under it in the one-column layout: where the empty list says to start one
   const wide = useMedia(WIDE_LAYOUT);
-  const phone = usePhone();
   const [narrow, setNarrow] = useState(() => readPreference('listNarrow', false));
   const slim = narrow && wide;
   const toggleNarrow = () => {
@@ -202,12 +199,9 @@ export function SessionList() {
   return (
     <nav ref={list} className="cp-list" aria-label={words.title} data-narrow={slim}>
       {wide && <ResizeHandle className="cp-list__resize" label={words.resize} onMove={dragTo} onEnd={endDrag} onReset={resetWidth} />}
-      {phone && <div className="cp-list__toolbar"><HeaderTools part="extra" /></div>}
       <div className="cp-list__head">
         <h2 className="cp-list__heading">{words.title}</h2>
         <GroupingMenu grouping={grouping} onPick={groupBy} agentsShown={agentsShown} onToggleAgents={toggleAgents} onNewSection={sorting ? newSection : undefined} />
-        {phone && <HeaderTools part="main" />}
-        {phone && <button type="button" className="cp-icon-button cp-list__plus" aria-label={t.focus.newSession} title={t.focus.newSession} onClick={() => openNewSession({})}><PlusIcon /></button>}
         {wide && <button type="button" className="cp-icon-button" aria-expanded={!slim} aria-label={slim ? words.unfold : words.fold} title={slim ? words.unfold : words.fold} onClick={toggleNarrow}>
           {slim ? <UnfoldListIcon /> : <FoldListIcon />}
         </button>}
