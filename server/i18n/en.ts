@@ -193,6 +193,8 @@ export const en: ServerDictionary = {
     selfNotRemovable: 'Your own avatar can’t be removed, change its look instead.',
   },
   notifier: {
+    testTitle: 'Atrium',
+    testBody: 'Notifications work. You will know when an agent needs you.',
     finished: 'is done',
     permission: 'needs your permission',
     question: 'has a question for you',

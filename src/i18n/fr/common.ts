@@ -2,7 +2,6 @@ export const common = {
   stack: {
     resizeColumns: 'Largeur des colonnes',
     resizeRows: 'Hauteur des fenêtres',
-    resizeStack: 'Largeur des fenêtres',
     resizeTitle: 'Tirer pour redimensionner, double-clic pour répartir',
   },
   duration: {
@@ -113,10 +112,7 @@ export const common = {
     dashboardsTitle: 'Dashboards : tes mods rangés sur une grille',
     dashboardsNews: 'Dashboards : du nouveau dans un mod',
     focus: 'Focus',
-    focusTitle: (keys: string) => `Mode focus ${keys}`,
     mode: 'Affichage',
-    pixelArt: 'Pixel art',
-    pixelArtTitle: (keys: string) => `Mode pixel art ${keys}`,
     automataTab: 'Automates',
     teamsTab: 'Pipelines',
     sessionsTab: 'Sessions',
@@ -124,7 +120,6 @@ export const common = {
     allProjects: 'Tout',
     allProjectsTitle: 'Les sessions de tous les projets',
     projectTitle: (folder: string, waiting: boolean) => `${folder}: ses sessions en clair, les autres en fantôme${waiting ? ' (une t’attend)' : ''}`,
-    roomSessions: (room: string, sessions: string) => `${room} : ${sessions}`,
     session: 'session',
     sessions: 'sessions',
     automaton: 'automate au travail',

@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import type { ApiProvider } from '../../shared/api-accounts.ts';
 import type { ModIcon } from '../../shared/mods.ts';
 import {
-  AppWindow, Crown, Hand, Archive, ShieldCheck, Cpu, Eraser, FileDiff, GitBranch, GitMerge, GitPullRequest, GitPullRequestDraft, GitPullRequestClosed, EyeOff, ArrowLeft, Check, ArrowRight, Bell, BellOff, CalendarHeart, ChevronDown, ChevronUp, ChevronsUpDown, CircleAlert, CircleStop, Command, Download, Ellipsis, ExternalLink, File, Link, FileText, Image, Info, LayoutGrid, Maximize2, Minimize2, ListMusic, MessagesSquare, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Paperclip, Pause, CirclePause, Pencil, Palette, Play, Plus, Power, CircleDollarSign, Keyboard, NotebookPen, MessageSquareText, ChartColumn,
+  AppWindow, Crown, Hand, Archive, ShieldCheck, Cpu, Eraser, FileDiff, GitBranch, GitMerge, GitPullRequest, GitPullRequestDraft, GitPullRequestClosed, EyeOff, ArrowLeft, Check, ArrowRight, Bell, BellOff, ChevronDown, ChevronUp, ChevronsUpDown, CircleAlert, CircleStop, Command, Download, Ellipsis, ExternalLink, File, Link, FileText, Image, Info, LayoutGrid, Maximize2, Minimize2, ListMusic, MessagesSquare, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Paperclip, Pause, CirclePause, Pencil, Palette, Play, Plus, Power, CircleDollarSign, Keyboard, NotebookPen, MessageSquareText, ChartColumn,
   Clock, Calendar1, Repeat, Minus, Folder, FolderOpen, FolderPlus, FilePlus, Save, FileCode, FileBraces, FileImage, FileCog, FileLock, FileArchive, FilePlay, FileMusic, FileSpreadsheet, Copy, Languages, Activity, Webhook, TrendingUp, CalendarDays, Bot, CornerDownLeft, ArrowUpDown, ScrollText, Gauge, Timer, Hourglass, Sparkles, ChevronLeft, ChevronRight, RotateCw, CopyPlus, Brain, Shrink, ListChecks, Workflow, Inbox, Search, Settings, SkipBack, SlidersHorizontal, SkipForward, Smartphone, SquareTerminal, Star, Type, Tag, Trash2, User, UserCheck, Users, Volume2, RotateCcw, VolumeX, X, Zap, Globe, KeyRound, PictureInPicture2, Pin, PinOff, SquareArrowOutUpRight, SquareArrowDownLeft,CodeXml, Eye, FolderSearch, type LucideIcon, List, Puzzle, Coins, ChartLine, Heart,
   Rocket, Scale, FlaskConical, Columns2, AtSign, ArrowUp, Square, CircleHelp, CircleX, Wrench, Plug, ListFilter, MousePointer2, LayoutDashboard, GripVertical, FastForward, Unplug, ServerOff, FileX, BookX, LightbulbOff, Lock, LockOpen, Undo2, Redo2, Logs, LoaderCircle, Circle, CircleCheck, CircleOff, Cloud, PanelRight, Trophy, MessageCircle, SquareSlash, Mic,
 } from 'lucide-react';
@@ -127,8 +127,6 @@ export const TuneIcon = icon(SlidersHorizontal);
 export const UltracodeIcon = icon(Zap);
 /** Claude Code's fast mode, in the model's menu. */
 export const FastIcon = icon(FastForward);
-/** The festivals and the hour of the room, to try them. */
-export const CalendarIcon = icon(CalendarHeart);
 export const SettingsIcon = icon(Settings);
 /** A message from another session, when its sender is not someone of the crew. */
 export const PeerIcon = icon(MessagesSquare);

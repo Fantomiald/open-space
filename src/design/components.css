@@ -1374,18 +1374,6 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 /* turning the perso and drawing one at random: one height { height: var(--control-height); }
 
 /* ── The first start ── */
-.cp-onboarding { min-height: 100%; overflow: auto; display: grid; place-items: center; padding: var(--space-6) max(16px, var(--space-4)); }
-.cp-onboarding__card { width: min(100%, 56rem); display: grid; gap: var(--space-4); padding: var(--space-5); border-radius: var(--radius-lg); background: var(--glass-strong); border: var(--border-width) solid var(--color-border-strong); box-shadow: var(--shadow-overlay); }
-.cp-onboarding__steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); font-size: var(--text-xs); color: var(--color-text-muted); }
-.cp-onboarding__steps li { padding: 0.2em 0.7em; border-radius: 999px; border: var(--border-width) solid var(--color-border); }
-.cp-onboarding__steps li[aria-current='step'] { color: var(--color-accent-text); background: var(--color-accent); border-color: var(--color-accent); font-weight: var(--weight-semibold); }
-.cp-onboarding__steps li[data-done='true'] { color: var(--color-text); border-color: var(--color-accent-soft); }
-.cp-onboarding__page { display: grid; gap: var(--space-3); }
-.cp-onboarding__page h1 { margin: 0; font-size: var(--text-lg); text-wrap: balance; }
-.cp-onboarding__page p { margin: 0; max-width: 65ch; line-height: 1.5; }
-.cp-onboarding__check { padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface-sunken); }
-.cp-onboarding__check[data-ok='false'] { border-color: color-mix(in srgb, var(--tone-error) 55%, transparent); }
-.cp-onboarding__check[data-ok='true'] { border-color: color-mix(in srgb, var(--color-accent) 55%, transparent); }
 .cp-onboarding__folders { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
 .cp-onboarding__folders label { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--color-surface-sunken); cursor: pointer; }
 .cp-onboarding__folder { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; }
@@ -1395,7 +1383,6 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-onboarding__field { display: grid; gap: var(--space-1); font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .cp-onboarding__field :is(select, textarea) { padding: var(--space-2); border-radius: var(--radius-sm); border: var(--border-width) solid var(--color-border-strong); background: var(--color-surface); color: var(--color-text); font: inherit; font-weight: var(--weight-regular); }
 .cp-settings__heading { margin: var(--space-2) 0 0; font-size: var(--text-md); }
-.cp-onboarding__actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 /* the parts in one row, scrolled sideways when the window is narrow */
 /* the parts stay in reach while the pieces scroll under them { position: sticky; top: calc(-1 * var(--space-4)); z-index: 1; display: grid; margin-block: calc(-1 * var(--space-4)) calc(-1 * var(--space-2)); padding-block: var(--space-4) var(--space-2); background: var(--glass-solid); }
 /* each choice worn by the see-through dummy { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr)); gap: var(--space-2); }
@@ -3312,10 +3299,6 @@ a.cp-button { text-decoration: none; }
 @keyframes cp-tour-in { from { opacity: 0; translate: 12px 0; } }
 
 /* the onboarding around them: the room drawn on the welcome, a quiet way out of the tour */
-.cp-onboarding__hero { position: relative; }
-.cp-onboarding__hero .cp-onboarding__field { position: absolute; top: var(--space-2); right: var(--space-2); grid-auto-flow: column; align-items: center; gap: var(--space-2); font-size: var(--text-xs); color: var(--color-text-muted); }
-.cp-onboarding__page .cp-onboarding__lead { font-size: var(--text-md); }
-.cp-onboarding__skip { margin-right: auto; }
 
 /* the news: a sheet of releases, each its drawing beside what changed */
 .cp-modal[data-look='showcase'] { width: min(52rem, calc(100vw - 2 * var(--gutter))); max-height: calc(100dvh - 2 * var(--gutter)); overflow: hidden; }

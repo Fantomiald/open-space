@@ -219,6 +219,8 @@ export const fr = {
   },
   /** macOS notifications: "<name> <what>" */
   notifier: {
+    testTitle: 'Atrium',
+    testBody: 'Les notifications marchent. Tu seras prévenu quand un agent t’attend.',
     finished: 'a terminé',
     permission: 'demande une autorisation',
     question: 'te pose une question',

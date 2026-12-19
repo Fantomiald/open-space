@@ -1,6 +1,3 @@
-// How an isolated session's branch and folder are named, the same for the server (which makes them) and the
-// launcher (which shows the name before): os/<first name>-<slug>, in <repo>/.claude/worktrees/os-<first name>-<slug>.
-// Pure functions, no I/O.
 
 /** Where Open Space and Claude Code (claude --worktree) keep worktrees, from the root of the repository. */
 export const WORKTREES_FOLDER = '.claude/worktrees';
@@ -50,7 +47,7 @@ export function workSlug(about: string): string {
 
 /** The branch and the folder of a session (`suffix` 2, 3… when the first ones are taken). */
 export function worktreeNames(name: string, about: string, suffix = 1): { branch: string; folder: string } {
-  const stem = [personSlug(name), workSlug(about)].filter(Boolean).join('-') + (suffix > 1 ? `-${suffix}` : '');
+  const stem = (workSlug(about) || personSlug(name)) + (suffix > 1 ? `-${suffix}` : '');
   return { branch: `${BRANCH_PREFIX}${stem}`, folder: `os-${stem}` };
 }
 

@@ -33,10 +33,10 @@ import { readPreference, writePreference } from '../lib/preferences.ts';
 import { keepDrafts, writeDraft } from './drafts.ts';
 import { language as initialLanguage, setLanguage } from '../i18n/index.ts';
 import { appendLive, mergeLog, releaseLogs } from './log.ts';
-import { addTo, fitColumns, FOCUS_TILING, maxColumns, moveIn, nextFocus, removeFrom, replaceIn, ROOM_TILING, type Columns, type DropSlot } from './stack.ts';
+import { addTo, fitColumns, FOCUS_TILING, maxColumns, moveIn, nextFocus, removeFrom, replaceIn, type Columns, type DropSlot } from './stack.ts';
 import { afterEvent, withPartial, type Partials } from './partials.ts';
-import { keepSizes, sanitizeWindows, withoutWindow, type Arrangement, type FreeLayout, type GridSizes, type WindowsPreference } from './windows.ts';
-import { dock, float, modOfSlot, modSlot, modsIn, modsOnly, openSessions, sessionsIn, switchArrangement, tidyAll, unfloat } from './docking.ts';
+import { keepSizes, sanitizeWindows, withoutWindow, type FreeLayout, type GridSizes, type WindowsPreference } from './windows.ts';
+import { dock, float, modOfSlot, modSlot, modsIn, modsOnly, openSessions, sessionsIn, tidyAll, unfloat } from './docking.ts';
 import type { Box } from './room-frame.ts';
 import { attentionQueue, concernsUser, newlyWaiting, type SeenSequences } from './queue.ts';
 import { projectOf } from './projects.ts';
@@ -53,16 +53,13 @@ const writeLayout = (columns: Columns, selectedId: string | null) => writePrefer
 export type Connection = 'connecting' | 'live' | 'stopped' | 'unpaired';
 export type View = 'dashboards' | 'focus';
 
-export const tilingOf = (view: View) => (view === 'focus' ? FOCUS_TILING : ROOM_TILING);
-export const arrangementOf = (view: View): Arrangement => (view === 'focus' ? 'focus' : 'room');
-export type { Arrangement };
+export const TILING = FOCUS_TILING;
 
-// the windows open before a reload: an arrangement saved in free mode finds them floating (sanitizeWindows)
 const savedLayout = readLayout();
 const savedWindows = sanitizeWindows(readPreference('windows', null), Array.isArray(savedLayout?.columns) ? savedLayout.columns.flat() : []);
 const writeWindows = (state: CommandPostState) =>
-  writePreference('windows', { version: 2, free: state.free, sizes: state.gridSizes, grids: state.grids, stackWidth: state.stackWidth } satisfies WindowsPreference);
-export const maxColumnsIn = (view: View) => maxColumns(window.innerWidth, tilingOf(view));
+  writePreference('windows', { version: 3, free: state.free, sizes: state.gridSizes } satisfies WindowsPreference);
+export const maxColumnsHere = () => maxColumns(window.innerWidth, TILING);
 
 /** The parts of the settings dialog, in the order of its menu. */
 export const SETTINGS_SECTIONS = ['general', 'office', 'sessions', 'claude', 'accounts', 'external', 'folders', 'connections', 'devices', 'keys', 'usage', 'shortcuts', 'logs', 'about'] as const;
@@ -220,18 +217,11 @@ export interface CommandPostState {
    * others, see stack.ts): sessions, and `mod:<id>` for the mods docked there (docking.ts)
    */
   columns: Columns;
-  /** the sessions open: the docked ones, then the ones floating in the current arrangement */
   openIds: string[];
   /** one of several open sessions shown alone for a while, the others kept in their place (as tmux's zoom) */
   zoomedId: string | null;
-  /** the grid's columns and rows resized by hand, for each arrangement (null: shared out evenly) */
-  gridSizes: Record<Arrangement, GridSizes | null>;
-  /** the grid each arrangement had last: switching back finds it as it was */
-  grids: Record<Arrangement, Columns>;
-  /** the width of the windows over the room pulled by hand, in fractions of the page's (null: as many columns as they need) */
-  stackWidth: number | null;
-  /** the sessions' windows floating over the grid, by arrangement */
-  free: Record<Arrangement, FreeLayout>;
+  gridSizes: GridSizes | null;
+  free: FreeLayout;
   view: View;
   /** the folder whose sessions the header's filter keeps in sight ('' = all): the others are ghosts in the room, out of the list */
   project: string;
@@ -257,6 +247,7 @@ export interface CommandPostState {
   appUpdate: AppUpdate | null;
   /** folders offered at the onboarding, once asked for */
   rootSuggestions: RootSuggestion[] | null;
+  setupGit: string | null | undefined;
   terminals: TerminalChoice[];
   /** what the forges' CLIs (gh, gt) say, once the server has told (null until then) */
   forges: ForgeStatus[] | null;
@@ -307,23 +298,16 @@ export interface CommandPostState {
   follow: (sessionId: string) => void;
   /** takes one of the open sessions out */
   closeOpen: (sessionId: string) => void;
-  /**
-   * sets the docked windows (stack.ts makes them) and, when given, the floating ones of the current arrangement, kept
-   * for the next visit; each open session follows its conversation
-   */
   arrange: (columns: Columns, free?: FreeLayout) => void;
   /** a docked window (a session, or `mod:<id>`) dragged to another place of the grid */
   moveWindow: (id: string, to: DropSlot) => void;
-  /** the grid of the current arrangement resized by hand */
   resizeGrid: (sizes: GridSizes | null) => void;
-  setStackWidth: (width: number | null) => void;
   /** a session's window floating, moved or resized (in fractions of its area): out of the grid, in front of the others */
   placeWindow: (sessionId: string, box: Box) => void;
   /** a floating window (a session, or `mod:<id>`) docked at `to`, or the first place with room; false when there is none (it stays floating) */
   dockWindow: (id: string, to: DropSlot | null) => boolean;
   /** a docked mod's window out of the grid (ModWindows places it where it was dropped) */
   undockMod: (id: string) => void;
-  /** every floating window of the current arrangement docked, while the grid has room */
   tidyWindows: () => void;
   raiseWindow: (sessionId: string) => void;
   /** after the window shrank: the column that no longer fits closes */
@@ -557,8 +541,6 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   openIds: [],
   zoomedId: null,
   gridSizes: savedWindows.sizes,
-  grids: savedWindows.grids,
-  stackWidth: savedWindows.stackWidth,
   free: savedWindows.free,
   view: readPreference<string>('view', 'focus') === 'dashboards' ? 'dashboards' : 'focus',
   project: readPreference('project', ''),
@@ -576,6 +558,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   accounts: [],
   appUpdate: null,
   rootSuggestions: null,
+  setupGit: undefined,
   terminals: [],
   forges: null,
   // a window out stays quiet: Open Space's page rings already
@@ -631,8 +614,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
           const boxes = Object.fromEntries(Object.entries(layout.boxes).filter(([id]) => kept && sessions[id]));
           return { boxes, order: layout.order.filter((id) => id in boxes) };
         };
-        const free = { room: prune(s.free.room), focus: prune(s.free.focus) };
-        const floating = free[arrangementOf(s.view)];
+        const free = prune(s.free);
+        const floating = free;
         const keeps = (id: string) => { const mod = modOfSlot(id); return mod !== null ? s.openMods.includes(mod) : !!sessions[id] && !floating.boxes[id]; };
         const columns = (Array.isArray(kept?.columns) ? kept.columns : []).map((column) => (Array.isArray(column) ? column.filter((id) => typeof id === 'string' && keeps(id)) : [])).filter((column) => column.length > 0);
         set({ free });
@@ -657,7 +640,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
           // started in another project than the one in sight: the filter follows it, so it does not arrive as a ghost
           const project = projectOf(message.session);
           if (s.project && s.project !== project) get().setProject(project);
-          const fits = s.openIds.length > 1 && addTo(s.columns, message.session.id, maxColumnsIn(s.view), tilingOf(s.view));
+          const fits = s.openIds.length > 1 && addTo(s.columns, message.session.id, maxColumnsHere(), TILING);
           if (fits) get().toggleOpen(message.session.id);
           else get().show(message.session.id);
         }
@@ -671,6 +654,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'workerStatus': set({ workerStatus: message.workers, ...(message.details ? { workerDetails: message.details } : {}) }); break;
       case 'preferences': set({ ...languageState(message.preferences), preferences: message.preferences, roots: message.roots, onboarded: message.onboarded, claudeDefaults: message.claudeDefaults }); break;
       case 'rootSuggestions': set({ rootSuggestions: message.suggestions }); break;
+      case 'setup': set({ setupGit: message.git }); break;
       case 'terminals': set({ terminals: message.choices }); break;
       case 'forges': set({ forges: message.forges }); break;
       case 'trustNeeded': if (lastCreate) set({ trustRequest: { cwd: message.cwd, code: message.code, options: lastCreate } }); break;
@@ -810,8 +794,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   select: (sessionId) => {
         // the other sessions close, docked or floating; the docked mods stay
     const s = get(), mods = modsOnly(s.columns);
-    set({ free: { room: { boxes: {}, order: [] }, focus: { boxes: {}, order: [] } } });
-    get().arrange(sessionId ? (addTo(mods, sessionId, maxColumnsIn(s.view), tilingOf(s.view)) ?? [[sessionId]]) : mods, { boxes: {}, order: [] });
+    set({ free: { boxes: {}, order: [] } });
+    get().arrange(sessionId ? (addTo(mods, sessionId, maxColumnsHere(), TILING) ?? [[sessionId]]) : mods, { boxes: {}, order: [] });
     if (sessionId) get().focus(sessionId);
     else set({ selectedId: null, searchOpen: false, panelView: 'thread' });
   },
@@ -833,7 +817,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     const salon = runId && (s.teamView[runId] ?? 'salon') === 'salon' ? s.openIds.find((id) => s.sessions[id]?.team?.runId === runId) : undefined;
     if (salon) sessionId = salon;
     if (s.openIds.includes(sessionId)) { if (s.zoomedId && s.zoomedId !== sessionId) s.zoom(null); s.focus(sessionId); return; }
-    const beside = s.selectedId && addTo(s.columns, sessionId, maxColumnsIn(s.view), tilingOf(s.view));
+    const beside = s.selectedId && addTo(s.columns, sessionId, maxColumnsHere(), TILING);
     if (beside) { set({ zoomedId: null }); s.arrange(beside); s.focus(sessionId); return; }
     // no room left: it takes the place of the window in use, or of the first docked session when that one floats
     const replaced = s.selectedId && s.columns.flat().includes(s.selectedId) ? s.selectedId : sessionsIn(s.columns)[0];
@@ -851,7 +835,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       if (s.openIds.length > 1) s.closeOpen(sessionId);
       return;
     }
-    const columns = addTo(s.columns, sessionId, maxColumnsIn(s.view), tilingOf(s.view));
+    const columns = addTo(s.columns, sessionId, maxColumnsHere(), TILING);
     if (!columns) return;
     set({ zoomedId: null });
     s.arrange(columns);
@@ -886,7 +870,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       ? ((sessionsIn(docked).includes(sessionId) ? nextFocus(docked, sessionId) : null) ?? s.openIds.filter((id) => id !== sessionId).at(-1) ?? null)
       : s.selectedId;
     set({ free: withoutWindow(s.free, sessionId) });
-    s.arrange(removeFrom(s.columns, sessionId, tilingOf(s.view)), get().free[arrangementOf(s.view)]);
+    s.arrange(removeFrom(s.columns, sessionId, TILING), get().free);
     if (next) s.focus(next);
     else s.select(null);
     const { [sessionId]: _closed, ...keptViews } = get().keptViews;
@@ -894,13 +878,11 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   },
 
   arrange: (columns, free) => {
-    const arrangement = arrangementOf(get().view);
-    const floating = free ?? get().free[arrangement];
+    const floating = free ?? get().free;
     const openIds = openSessions(columns, floating);
     set((state) => ({
-      gridSizes: { ...state.gridSizes, [arrangement]: keepSizes(state.columns, columns, state.gridSizes[arrangement]) },
-      free: { ...state.free, [arrangement]: floating },
-      grids: { ...state.grids, [arrangement]: columns },
+      gridSizes: keepSizes(state.columns, columns, state.gridSizes),
+      free: floating,
       columns, openIds, zoomedId: state.zoomedId && openIds.includes(state.zoomedId) && openIds.length > 1 ? state.zoomedId : null,
       launcherOpen: state.launcherOpen && openIds.length > 0,
     }));
@@ -917,60 +899,54 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
 
   moveWindow: (id, to) => {
     const s = get();
-    s.arrange(moveIn(s.columns, id, to, maxColumnsIn(s.view), tilingOf(s.view)));
+    s.arrange(moveIn(s.columns, id, to, maxColumnsHere(), TILING));
   },
 
   resizeGrid: (sizes) => {
-    set((state) => ({ gridSizes: { ...state.gridSizes, [arrangementOf(state.view)]: sizes } }));
-    writeWindows(get());
-  },
-
-  setStackWidth: (width) => {
-    set({ stackWidth: width });
+    set({ gridSizes: sizes });
     writeWindows(get());
   },
 
   placeWindow: (sessionId, box) => {
-    const s = get(), arrangement = arrangementOf(s.view);
-    const placed = float(s.columns, s.free[arrangement], sessionId, box, tilingOf(s.view));
+    const s = get();
+    const placed = float(s.columns, s.free, sessionId, box, TILING);
     s.arrange(placed.columns, placed.free);
   },
 
   dockWindow: (id, to) => {
-    const s = get(), arrangement = arrangementOf(s.view);
-    const columns = dock(s.columns, id, to, maxColumnsIn(s.view), tilingOf(s.view));
+    const s = get();
+    const columns = dock(s.columns, id, to, maxColumnsHere(), TILING);
     if (!columns) return false;
-    s.arrange(columns, unfloat(s.free[arrangement], id));
+    s.arrange(columns, unfloat(s.free, id));
     return true;
   },
 
   undockMod: (id) => {
     const s = get();
-    if (s.columns.flat().includes(modSlot(id))) s.arrange(removeFrom(s.columns, modSlot(id), tilingOf(s.view)));
+    if (s.columns.flat().includes(modSlot(id))) s.arrange(removeFrom(s.columns, modSlot(id), TILING));
   },
 
   tidyWindows: () => {
-    const s = get(), arrangement = arrangementOf(s.view);
+    const s = get();
     const docked = new Set(modsIn(s.columns));
     const outKeys = new Set(s.outKeys);
     const floatingMods = s.openMods.filter((id) => !docked.has(id) && !outKeys.has(outKey({ kind: 'mod', modId: id })) && s.mods?.some((mod) => mod.id === id)).map(modSlot);
-    const tidied = tidyAll(s.columns, s.free[arrangement], floatingMods, maxColumnsIn(s.view), tilingOf(s.view));
+    const tidied = tidyAll(s.columns, s.free, floatingMods, maxColumnsHere(), TILING);
     set({ zoomedId: null });
     s.arrange(tidied.columns, tidied.free);
   },
 
   raiseWindow: (sessionId) => {
-    const arrangement = arrangementOf(get().view);
-    const { boxes, order } = get().free[arrangement];
+    const { boxes, order } = get().free;
     if (order.at(-1) === sessionId || !boxes[sessionId]) return;
-    set((state) => ({ free: { ...state.free, [arrangement]: { boxes, order: [...order.filter((id) => id !== sessionId), sessionId] } } }));
+    set({ free: { boxes, order: [...order.filter((id) => id !== sessionId), sessionId] } });
     writeWindows(get());
   },
 
 
   fitOpen: () => {
     const s = get();
-    const max = maxColumnsIn(s.view), tiling = tilingOf(s.view);
+    const max = maxColumnsHere(), tiling = TILING;
     const columns = fitColumns(s.columns, max, tiling);
     if (JSON.stringify(columns) === JSON.stringify(s.columns)) return;
     // the sessions with no room left close; the mods float instead
@@ -1112,22 +1088,6 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     writePreference('view', view);
     if (view !== 'focus') set({ launcherOpen: false });
     set({ view });
-    if (tilingOf(view) === tilingOf(s.view)) return;
-    const here = s.free[arrangementOf(s.view)], there = s.free[arrangementOf(view)];
-    const columns = switchArrangement(s.columns, here, there, s.grids[arrangementOf(view)], maxColumnsIn(view), tilingOf(view));
-    // the other arrangement keeps the sizes it was given: the windows are laid out again, not changed
-    const sizes = s.gridSizes;
-    s.arrange(columns, there);
-    // the sessions with no room left there close
-    const open = get().openIds;
-    let free = get().free;
-    for (const id of s.openIds.filter((id) => !open.includes(id))) free = withoutWindow(free, id);
-    set({ gridSizes: sizes, free });
-    writeWindows(get());
-    if (s.selectedId && !open.includes(s.selectedId)) {
-      if (open[0]) s.focus(open[0]);
-      else s.select(null);
-    }
   },
 
   toggleSound: () => {

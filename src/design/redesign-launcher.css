@@ -459,12 +459,12 @@
 .cp-app[data-mode][data-view] .cp-list .cp-list__meta:not(:has(> .cp-list__tags)) > .cp-pr > :is(.cp-pr__number, .cp-pr__more) { display: inline; font-size: var(--text-xs); font-variant-numeric: tabular-nums; color: var(--color-text-secondary); }
 
 .cp-title { display: block; }
-.cp-title__track { display: inline-block; transform: translateX(0); transition: transform 320ms var(--easing); }
+.cp-title__track { display: inline-block; }
 .cp-title[data-overflow] { text-overflow: clip; mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent); transition: mask-position 200ms var(--easing); }
-:is(.cp-list__item:hover, .cp-detail__name:hover) .cp-title[data-overflow] { mask-image: linear-gradient(to right, transparent, #000 1rem); }
-:is(.cp-list__item:hover, .cp-detail__name:hover) .cp-title[data-overflow] .cp-title__track { transform: translateX(var(--shift)); transition: transform var(--scroll) cubic-bezier(0.45, 0, 0.55, 1) 350ms; }
-@media (prefers-reduced-motion: reduce) { .cp-title__track { transition: none; } }
-:root[data-motion='reduced'] .cp-title__track { transition: none; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='reduced']) :is(.cp-list__item:hover, .cp-detail__name:hover) .cp-title[data-overflow] .cp-title__track { animation: cp-title-scroll var(--scroll) cubic-bezier(0.45, 0, 0.55, 1) 350ms both; }
+}
+@keyframes cp-title-scroll { 0% { transform: translateX(0); } 35%, 65% { transform: translateX(var(--shift)); } 100% { transform: translateX(0); } }
 
 .cp-brand { flex: none; width: 1.25rem; height: 1.25rem; color: var(--color-text); }
 .cp-header:not([data-rail]) .cp-brand { margin-inline: 0.25rem 0.5rem; }

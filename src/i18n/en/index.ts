@@ -12,5 +12,6 @@ import { settings } from './settings.ts';
 import { showcase } from './showcase.ts';
 import { teams } from './teams.ts';
 import { focus } from './focus.ts';
+import { onboarding } from './onboarding.ts';
 
-export const en: Dictionary = { common, session, composer, settings, board, mods, automata, search, usage, branches, showcase, teams, focus };
+export const en: Dictionary = { common, session, composer, settings, board, mods, automata, search, usage, branches, showcase, teams, focus, onboarding };
