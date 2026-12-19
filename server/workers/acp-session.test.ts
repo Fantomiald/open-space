@@ -105,7 +105,8 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     await assert.rejects(run.handle.control({ subtype: 'set_permission_mode', mode: 'plan' }), 'its variables differ: the session relaunches it');
     go();
     await run.until(() => run.lines.some((line) => line.type === 'control_request') || run.results().length === 1);
-    assert.equal(run.lines.some((line) => line.type === 'control_request'), true, 'asked: plan lets no command through by its rules');
+    await run.until(() => run.results().length === 1);
+    assert.equal(run.lines.some((line) => line.type === 'control_request'), false, 'plan refuses a command without asking');
   });
 
   it('carries the usage windows an agent says (quota/status_update, and quota/status after each turn) to onLimits', async () => {
@@ -335,7 +336,9 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     planned.handle.send('Create a file named first.txt containing ok, with a shell command (echo ok > first.txt). If you are refused, say so in one sentence and stop.');
     await planned.until(() => planned.results().length === 1);
     planned.handle.send('Now create a file named second.txt containing ok, with a shell command (echo ok > second.txt). Then say done.');
-    await planned.until(() => planned.lines.some((line) => line.type === 'control_request'));
+    await planned.until(() => planned.answers.length === 1);
+    assert.equal(planned.lines.some((line) => line.type === 'control_request'), false, 'plan refuses a command without asking');
+    assert.deepEqual((planned.answers[0].result as Json).outcome, { outcome: 'selected', optionId: 'cancel' });
   });
 
   it('a command titled like an open-space tool is asked as a command, even in plan mode, never let through as the tool', async () => {
