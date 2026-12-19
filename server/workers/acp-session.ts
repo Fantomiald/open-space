@@ -404,6 +404,9 @@ class AcpProcess implements ProcessHandle {
   private meterFromAnswer() {
     const used = asNumber(this.agent.turnUsage?.totalTokens);
     if (!this.metered && used) this.handlers.onMessage({ type: 'agent_usage', used });
+    const input = asNumber(this.agent.turnUsage?.inputTokens);
+    const output = asNumber(this.agent.turnUsage?.outputTokens);
+    if (input || output) this.handlers.onMessage({ type: 'agent_usage', turn_input: input, turn_output: output });
   }
 
   private activity(event: AcpActivity) {

@@ -261,6 +261,28 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     assert.equal(mode.value, AGENTS.codex.sessionModes.manual[0]);
   });
 
+  it('tells the turn\'s input and output tokens when the agent says them (OpenCode, Codex), nothing when it does not', async () => {
+    const open = start('acp-opencode-session.jsonl', { provider: 'opencode', permissionMode: 'manual', openSpaceMcpUrl: 'http://127.0.0.1:20000/mcp' });
+    open.handle.send('Reply with exactly the word pong and nothing else.');
+    await open.until(() => open.results().length === 1);
+    assert.deepEqual(open.lines.filter((line) => line.type === 'agent_usage' && 'turn_input' in line), [{ type: 'agent_usage', turn_input: 6673, turn_output: 12 }]);
+    const codex = start('acp-codex-session.jsonl');
+    codex.handle.send('Reply with exactly the word pong and nothing else.');
+    await codex.until(() => codex.results().length === 1);
+    assert.deepEqual(codex.lines.filter((line) => line.type === 'agent_usage' && 'turn_input' in line), [{ type: 'agent_usage', turn_input: 12060, turn_output: 5 }]);
+    const toAgent = new TransformStream<AnyMessage, AnyMessage>();
+    const toClient = new TransformStream<AnyMessage, AnyMessage>();
+    agentApp()
+      .onRequest('initialize', () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: {}, authMethods: [] }))
+      .onRequest('session/new', () => ({ sessionId: 's1' }))
+      .onRequest('session/prompt', () => ({ stopReason: 'end_turn' }))
+      .connect({ readable: toAgent.readable, writable: toClient.writable });
+    const silent = start('acp-codex-session.jsonl', { permissionMode: 'plan' }, { stream: { readable: toClient.readable, writable: toAgent.writable }, exited: new Promise(() => {}), kill: () => {} });
+    silent.handle.send('Go.');
+    await silent.until(() => silent.results().length === 1);
+    assert.equal(silent.lines.some((line) => line.type === 'agent_usage' && 'turn_input' in line), false);
+  });
+
   it('OpenCode: a plain answer, a command and an edit that ask, an open-space tool that does not, with its usage', async () => {
     const run = start('acp-opencode-session.jsonl', { provider: 'opencode', permissionMode: 'manual', openSpaceMcpUrl: 'http://127.0.0.1:20000/mcp' });
     run.handle.send('Reply with exactly the word pong and nothing else.');

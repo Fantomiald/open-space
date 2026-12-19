@@ -2946,7 +2946,22 @@ describe('a session handed over to another provider (Codex, Gemini)', () => {
     assert.equal(turns.length, 2);
     assert.deepEqual({ provider: turns[0].provider, project: turns[0].project, costUsd: turns[0].costUsd }, { provider: 'codex', project: projectA(), costUsd: 0.4 });
     assert.equal(turns[1].costUsd, undefined, 'the cost is counted once');
+    assert.equal(turns[0].tokens, undefined, 'no tokens when the agent said none');
     assert.ok(id);
+    await manager.shutdown();
+  });
+
+  it('the tokens an agent says for a turn go to the ledger with that turn only', async () => {
+    const { agents, deps } = withAgents();
+    const turns: AgentTurn[] = [];
+    const { manager } = setup({}, undefined, undefined, undefined, undefined, { ...deps, agentsReady: () => ['codex'], agentTurn: (entry) => turns.push(entry) });
+    await manager.init();
+    await manager.create({ cwd: projectA(), text: 'Fix the login form', provider: 'codex' });
+    await until(() => agents.length === 1);
+    agents[0].handlers.onMessage({ type: 'agent_usage', turn_input: 900, turn_output: 100 });
+    agents[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'ok', duration_ms: 5 });
+    agents[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'again', duration_ms: 5 });
+    assert.deepEqual(turns.map((entry) => entry.tokens), [1000, undefined]);
     await manager.shutdown();
   });
 

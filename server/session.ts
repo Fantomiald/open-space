@@ -100,7 +100,7 @@ export interface SessionDeps {
    */
   onTurnEnd?: (session: SessionInfo, how: TurnEnd) => void;
   /** every turn that ends on a session run on another agent than Claude Code, queued messages or not (the usage ledger) */
-  onAgentTurn?: () => void;
+  onAgentTurn?: (tokens?: number) => void;
   /** a compaction asked by autoCompact ended without compacting (the session limit reached, most often) */
   onAutoCompactFailed?: () => void;
   /** /clear started a new conversation: its tags are gone, its first plain message may name new ones */
@@ -691,6 +691,7 @@ export class Session {
       onCommands: (commands) => { if (this.info.provider) { this.info.commands = commands; this.publish(); } else this.deps.onCommandDetails(commands); },
       onQuota: (quota) => { this.deps.onQuota(quota); this.askUsage(); },
       onSpend: (dollars, model) => this.onSpend(dollars, model),
+      onTurnTokens: (tokens) => { this.agentTokens += tokens; },
       // kept whether the cache timer is shown or not: turned on, it has the session's last answers at once
       onAnswer: (request, reset) => { this.info.cache = addRequest(this.info.cache, request, reset); this.publish(); },
       onCompacting: () => { this.info.compacting ??= 'auto'; this.publish(); },
@@ -1248,6 +1249,9 @@ export class Session {
     this.capLeft = Math.max(0, this.capDeadline - this.now());
   }
 
+  /** what the agent said its running turn used (input plus output), for the usage ledger */
+  private agentTokens = 0;
+
   private onSpend(dollars: number, model: string) {
     const free = !!this.deps.costless?.();
     if (free) dollars = 0;
@@ -1280,7 +1284,8 @@ export class Session {
     this.info.compacting = undefined;
     this.apply({ type: 'turn_result' });
     this.info.providerSeen = { ...this.info.providerSeen, [this.info.provider ?? 'claude']: this.deps.log.lastSeq };
-    if (this.info.provider) this.deps.onAgentTurn?.();
+    if (this.info.provider) this.deps.onAgentTurn?.(this.agentTokens || undefined);
+    this.agentTokens = 0;
     if (this.context.state !== 'wait') return;
     if (this.pendingSwitch && this.canHandOver()) {
       this.handOver(this.pendingSwitch.to, this.pendingSwitch.reason);

@@ -788,7 +788,7 @@ export class SessionManager {
       knownReset: () => this.knownReset(this.accountOf(info.id)),
       onPauseChanged: () => { this.armLimitTimer(); this.fallBack(info.id); },
       onCleared: () => this.awaitingTag.add(info.id),
-      onAgentTurn: () => this.recordAgentTurn(info.id),
+      onAgentTurn: (tokens) => this.recordAgentTurn(info.id, tokens),
       allowedDirectory: (cwd) => resolveAllowedDirectory(cwd, this.roots()),
       saveImage: (image) => saveAttachment(attachmentsFolder(this.deps.config.dataDir), image),
       uploadPath: (id) => uploadPath(uploadsFolder(this.deps.config.dataDir), id),
@@ -1365,12 +1365,12 @@ export class SessionManager {
   }
 
   /** A turn on an agent goes to the usage ledger with the dollars the agent reported since the last one; a Claude Code turn is read from its transcripts instead. */
-  private recordAgentTurn(id: string) {
+  private recordAgentTurn(id: string, tokens?: number) {
     const costUsd = this.agentSpent.get(id);
     this.agentSpent.delete(id);
     const info = this.sessions.get(id)?.snapshot();
     if (!info?.provider || !this.deps.agentTurn) return;
-    this.deps.agentTurn({ at: Date.now(), provider: info.provider, model: info.providerModels?.[info.provider] ?? '', project: info.cwd, ...(costUsd ? { costUsd } : {}) });
+    this.deps.agentTurn({ at: Date.now(), provider: info.provider, model: info.providerModels?.[info.provider] ?? '', project: info.cwd, ...(tokens ? { tokens } : {}), ...(costUsd ? { costUsd } : {}) });
   }
 
   /** A turn of an isolated session is over: the merge it was asked for is checked and done, or its branch looked at again. */

@@ -762,6 +762,19 @@ describe('Normalizer on an ACP agent\'s meter (agent_usage, server/workers/acp-s
   });
 });
 
+describe('Normalizer on an agent\'s turn tokens (agent_usage turn_input, turn_output)', () => {
+  it('hands the turn\'s input plus output to onTurnTokens, and nothing when the agent said none', () => {
+    const tokens: number[] = [];
+    const normalizer = new Normalizer({
+      emit: () => {}, onInit: () => {}, onCommands: () => {}, onQuota: () => {}, onResult: () => {}, onRequest: () => {}, onCancel: () => {}, onPartial: () => {}, names: new Set(),
+      onTurnTokens: (count) => tokens.push(count),
+    });
+    normalizer.handle({ type: 'agent_usage', used: 5000, size: 200000 });
+    normalizer.handle({ type: 'agent_usage', turn_input: 6673, turn_output: 12 });
+    assert.deepEqual(tokens, [6685]);
+  });
+});
+
 describe('Normalizer on an agent\'s empty result', () => {
   it('passes `quiet` from an ok tool_result with no output to the call\'s end, so the page shows no "(No content)"', () => {
     const events: OfficeEvent[] = [];
