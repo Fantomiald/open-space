@@ -6,6 +6,8 @@ import { locale, t } from '../i18n/index.ts';
 import { formatDollars, formatDuration, homeRelative, resetLabel, usageLevel } from '../lib/format.ts';
 import { providerCan } from '../../shared/providers.ts';
 import { contextLevel } from '../state/labels.ts';
+import { limitWindowName, liveLimits } from '../state/agent-usage.ts';
+import { useNow } from '../lib/useNow.ts';
 import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { LineCounts } from './Changes.tsx';
@@ -145,6 +147,8 @@ export function ContextMeter({ sessionId, context }: { sessionId: string; contex
   // a session on an agent: what Open Space knows, the bridge's meter and what the agent said it spent, never Claude Code asked
   const asks = useSessions((s) => providerCan(s.sessions[sessionId]?.provider, 'views'));
   const spent = useSessions((s) => s.sessions[sessionId]?.agentCostUsd);
+  const limits = useSessions((s) => { const provider = s.sessions[sessionId]?.provider; return provider ? s.workerDetails[provider]?.limits : undefined; });
+  const now = useNow(60_000);
   const level = contextLevel(context) ?? 'calm';
   const words = t.session.context;
   const percent = Math.min(100, Math.round(share(context.used, context.max) * 100));
@@ -163,8 +167,14 @@ export function ContextMeter({ sessionId, context }: { sessionId: string; contex
       {open && (
         <div ref={panel} className="cp-detail__menu cp-context-meter__panel" popover="manual" role="dialog" aria-label={words.label}>
           <p className="cp-context-meter__head"><strong>{words.label}</strong><span>{tokens(context.used)}/{tokens(context.max)} ({t.common.percent(percent)})</span></p>
-          {!asks ? spent ? <p className="cp-panel-view__note">{words.agentSpent(formatDollars(spent))}</p> : null
-            : usage ? <ContextBody usage={usage} /> : <p className="cp-panel-view__note">{words.asking}</p>}
+          {!asks ? (
+            <>
+              {spent ? <p className="cp-panel-view__note">{words.agentSpent(formatDollars(spent))}</p> : null}
+              {liveLimits(limits ?? [], now).map((limit) => (
+                <p key={limit.windowMinutes} className="cp-panel-view__note">{words.agentLimit(limitWindowName(limit.windowMinutes), t.common.percent(Math.round(limit.percent)), resetLabel(limit.resetsAt, new Date(now)))}</p>
+              ))}
+            </>
+          ) : usage ? <ContextBody usage={usage} /> : <p className="cp-panel-view__note">{words.asking}</p>}
         </div>
       )}
     </div>

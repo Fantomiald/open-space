@@ -196,6 +196,7 @@ export const session = {
   context: {
     label: 'Contexte',
     asking: 'Je demande à Claude Code…',
+    agentLimit: (window: string, percent: string, reset: string) => `${window} : ${percent}, repart à zéro ${reset}`,
     agentSpent: (dollars: string) => `Dépensé par l’agent dans cette session : ${dollars}`,
     summary: (used: string, max: string, percent: string) => `${used} sur ${max} jetons · ${percent}`,
     windowLabel: (percent: string) => `Fenêtre de contexte remplie à ${percent}`,

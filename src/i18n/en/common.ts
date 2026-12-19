@@ -23,6 +23,10 @@ export const common: Dictionary['common'] = {
     windows: {
       five_hour: '5 hours', seven_day: '7 days', seven_day_opus: '7 days, Opus', seven_day_sonnet: '7 days, Sonnet', seven_day_fable: '7 days, Fable',
     },
+    hours: (count) => (count === 1 ? '1 hour' : `${count} hours`),
+    days: (count) => (count === 1 ? '1 day' : `${count} days`),
+    minutes: (count) => `${count} minutes`,
+    agent: (name, plan) => (plan ? `${name} · ${plan}` : name),
     resetsAt: (when) => `Resets ${when}`,
     resetUnknown: 'Reset time unknown',
     note: 'Claude Code sends these numbers while a session is working: these are the latest received.',

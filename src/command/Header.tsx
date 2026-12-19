@@ -111,7 +111,7 @@ export function HeaderTools({ part }: { part: 'all' | 'main' | 'extra' }) {
           </button>
         </Tooltip>
       )}
-      {extra && quota && <QuotaMeter quota={quota} />}
+      {extra && <QuotaMeter quota={quota} />}
       {main && <AccountSwitcher />}
       {extra && <PhoneAccessAlert />}
       {extra && modsShown && <ModsButton />}

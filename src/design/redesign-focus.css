@@ -22,6 +22,16 @@
   .cp-app:not([data-device='phone']) .cp-quota__trigger:has(.cp-quota__label) .cp-quota__value { display: inline; }
 }
 
+/* an agent's ring is an extra: it never crowds a narrow header, a phone or the rail (Claude's rings, or the first agent's alone, stay) */
+@media (max-width: 68rem) {
+  .cp-quota__trigger:has(.cp-quota__ring:not([data-agent])) .cp-quota__ring[data-agent], .cp-quota__ring[data-agent] ~ .cp-quota__ring[data-agent] { display: none; }
+}
+.cp-app[data-device='phone'] .cp-quota__trigger:has(.cp-quota__ring:not([data-agent])) .cp-quota__ring[data-agent], .cp-app[data-device='phone'] .cp-quota__ring[data-agent] ~ .cp-quota__ring[data-agent],
+.cp-app .cp-header[data-rail] .cp-quota__trigger:has(.cp-quota__ring:not([data-agent])) .cp-quota__ring[data-agent], .cp-app .cp-header[data-rail] .cp-quota__ring[data-agent] ~ .cp-quota__ring[data-agent] { display: none; }
+.cp-quota__agent { margin-top: var(--space-3); padding-top: var(--space-3); border-top: var(--border-width) solid var(--color-border); }
+.cp-quota__agent .cp-quota__windows { margin-top: var(--space-2); }
+.cp-quota__details > .cp-quota__agent:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+
 .cp-list > .cp-list__new { margin: var(--space-2) var(--space-2) var(--space-1); justify-content: flex-start; gap: var(--space-2); height: 2.4rem; border-radius: var(--radius-md); }
 .cp-list > .cp-list__new .cp-kbd { margin-left: auto; flex: none; }
 .cp-list > .cp-list__new { min-width: 0; overflow: hidden; }

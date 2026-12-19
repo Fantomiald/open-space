@@ -21,6 +21,10 @@ export const common = {
     windows: {
       five_hour: '5 heures', seven_day: '7 jours', seven_day_opus: '7 jours, Opus', seven_day_sonnet: '7 jours, Sonnet', seven_day_fable: '7 jours, Fable',
     } as Readonly<Record<string, string>>,
+    hours: (count: number) => (count === 1 ? '1 heure' : `${count} heures`),
+    days: (count: number) => (count === 1 ? '1 jour' : `${count} jours`),
+    minutes: (count: number) => `${count} minutes`,
+    agent: (name: string, plan?: string) => (plan ? `${name} · ${plan}` : name),
     resetsAt: (when: string) => `Repart à zéro ${when}`,
     resetUnknown: 'Heure de remise à zéro inconnue',
     note: 'Claude Code donne ces chiffres pendant qu’une session travaille : ce sont les derniers reçus.',
