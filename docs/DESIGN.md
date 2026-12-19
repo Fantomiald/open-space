@@ -134,6 +134,7 @@ Chaque famille a **une seule forme**, partout. Détails et sélecteurs dans `des
 |---|---|
 | **Bouton** | 28 px, padding 0 10 px, rayon 7, texte 12 px / 550. Secondaire: fond `.06` + liseré intérieur 1 px `.08`. Primaire: accent + texte foncé + reflet `inset 0 1px 0 rgb(255 255 255/.25)`. Discret: sans fond. Danger: rouge sur rouge 12 %. Petit 24 px rayon 6. Icône seule: carré 28 (32 dans le rail). Désactivé: opacité .4 |
 | **Segmenté** | conteneur noir `.25`, padding 2, rayon 7; choix 24 px, rayon 5, 12 px / 500; actif = blanc `.075` + texte normal. Même forme pour les onglets de l'en-tête de session, du panneau de droite, des pipelines, des filtres d'automates, de la question |
+| **Anneau d'usage** | `QuotaMeter` : un anneau de 28 px par fenêtre (cinq heures de Claude, sa plus pleine plus longue à partir de 80 %), son pourcentage au centre ; l'étiquette (« 5 h · 37 % ») remplace le chiffre en fenêtre large. Un agent en service ajoute l'anneau de sa fenêtre la plus courte, étiquette « Codex 5 h · 37 % » ; il se cache avant d'étrangler l'en-tête (fenêtre étroite, rail, téléphone) et son détail reste au survol, un bloc par agent sous celui de Claude, mêmes lignes (nom, pourcentage, jauge, remise à zéro) |
 | **Interrupteur** | 26 × 16, piste `.12`, pastille 12 px `#c9cace`; allumé = accent, pastille blanche |
 | **kbd** | 18 px, rayon 4, fond `.04` + liseré `.1` et ombre basse `.07`, 11 px / 500 |
 | **Badge / pastille** | 18 px, padding 0 6, rayon 4, 11 px / 550, texte du ton sur ton 12-16 % (modèle, tag, « en erreur », PR, CI) |

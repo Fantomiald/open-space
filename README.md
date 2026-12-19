@@ -63,7 +63,9 @@ Alt (Option on Mac) + drag moves the room; Alt + scroll or pinch zooms it. Sizes
 - **Let sessions talk to each other** by first name ("ask Margot where things stand").
 - **Hand a task to Codex, Gemini, Kimi or OpenCode**: "have Codex review it", and the session passes the work or a review to the other agent, on its own subscription (Settings > External agents). A session can also run on one of them from the start.
 - **Bring your own agent**: any agent that speaks ACP fits the Custom agent slot (Settings > External agents): type its command, for example `goose acp`, `copilot --acp --stdio` or `qwen --acp`. Its own API key (`OPENAI_API_KEY`...) is not passed on by default: list its name in `OFFICE_ENV_PASSTHROUGH`.
-- **Local models**: add an Ollama or LM Studio account (Settings > Accounts, no key, no cost) to run Claude Code on a model of your computer, or use an agent that drives them itself (OpenCode with its own config, or the Custom agent).
+- **Usage windows**: next to Claude's, the header's usage meter shows an agent's own windows (Codex: 5 hours and the week) when it reports them, with the same rings and details, and the context gauge of a session on that agent lists them. Codex's come from its own session files and from ACP's `quota/status`; Gemini, Kimi and OpenCode report none, so nothing is shown for them.
+
+**Local models**: add an Ollama or LM Studio account (Settings > Accounts, no key, no cost) to run Claude Code on a model of your computer, or use an agent that drives them itself (OpenCode with its own config, or the Custom agent).
 - **Send a session to the break room**: it lets go of its process and comes back with your next message. **Duplicate** one to try another direction while the original carries on.
 
 ## A branch per session
