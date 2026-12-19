@@ -72,6 +72,7 @@ import { AutomataWatch } from './automata-watch.ts';
 import { rolesFor } from './agent-roles.ts';
 import { clockOf, runFirstMessage, runRefusal, Triggers } from './triggers.ts';
 import { Teams } from './teams.ts';
+import { ModelMemory } from './worker-models.ts';
 import { Seats, SeatTimeout } from './seats.ts';
 import { KeyFile } from './key-file.ts';
 import { migrateShelf, pruneShelf, readVaultOwners, Vault, VaultShelf, writeVaultOwners, type KeyShelf } from './vault.ts';
@@ -470,6 +471,7 @@ const setWorkerStatus = (cli: WorkerCli, state: WorkerSignIn) => {
 /** what codex-info read, and the models each agent offered its sessions (ACP's `model` option), which the model menu lists */
 let codexDetails: Partial<Record<WorkerCli, WorkerDetails>> = {};
 const agentModels: Partial<Record<WorkerCli, WorkerModel[]>> = {};
+const modelMemory = new ModelMemory(path.join(config.dataDir, 'worker-models.json'));
 const tellWorkerDetails = () => {
   const details = { ...codexDetails, ...Object.fromEntries(Object.entries(agentModels).map(([cli, models]) => [cli, { limits: [], ...codexDetails[cli as WorkerCli], models }])) };
   if (JSON.stringify(details) === JSON.stringify(workerDetails)) return;
@@ -499,6 +501,9 @@ const refreshCustomAgent = async () => {
     delete workerLaunches.custom;
     delete workerDrivers.custom;
     delete workerStatus.custom;
+    delete agentModels.custom;
+    modelMemory.forget('custom');
+    tellWorkerDetails();
   }
   broadcast({ t: 'workerStatus', workers: { ...workerStatus }, details: workerDetails });
   if (launch) checkWorkersSignIn().catch((error: unknown) => log('cannot read the external agents sign-in', error));
@@ -511,6 +516,8 @@ const checkWorkersSignIn = async () => {
 };
 setCustomName(settings.preferences.customName ?? '');
 await refreshCustomAgent();
+Object.assign(agentModels, await modelMemory.load(workersFound()));
+tellWorkerDetails();
 const workerChosen = (cli: WorkerCli) => ({ on: settings.preferences[workerKey(cli)], model: settings.preferences[workerModelKey(cli)] });
 const workers = new Workers({
   host: (sessionId) => sessions.workerHost(sessionId),
@@ -519,7 +526,7 @@ const workers = new Workers({
   onFinished: refreshUsageOf,
 });
 sessions.attachWorkers(workers);
-const spawnAgent = createAcpProcessFactory({ launches: workerLaunches, client: workerClient, onModels: (cli, models) => { agentModels[cli] = models; tellWorkerDetails(); } });
+const spawnAgent = createAcpProcessFactory({ launches: workerLaunches, client: workerClient, onModels: (cli, models) => { agentModels[cli] = models; modelMemory.set(cli, models); tellWorkerDetails(); } });
 agentsReady = () => workersFound().filter((cli) => workerStatus[cli] === 'ready');
 agentsFound = () => workersFound();
 sessions.attachAgents(spawnAgent, (cli) => workerChosen(cli).model);
