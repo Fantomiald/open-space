@@ -1695,7 +1695,8 @@ a.cp-artifact__title:hover { text-decoration: underline; }
    gives way first (its name cut with an ellipsis), before the tags and the chips beside it are squeezed */
 .cp-tag.cp-provider { flex: none; max-width: 9rem; border-color: transparent; background: color-mix(in srgb, var(--provider) 14%, transparent); color: var(--provider); }
 .cp-provider__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.cp-detail__title > .cp-tag.cp-provider { flex: 0 1000 auto; min-width: 2.25rem; }
+/* the agent's tag keeps its name while the tags and the chips beside it can still give room (they shrink first), then gives way with an ellipsis, a few letters at least */
+.cp-detail__title > .cp-tag.cp-provider { flex: 0 0.01 auto; min-width: 2.25rem; }
 .cp-provider[data-provider='codex'] { --provider: var(--color-text-secondary); }
 .cp-provider[data-provider='gemini'] { --provider: var(--tone-work); }
 .cp-provider[data-provider='kimi'] { --provider: var(--tone-reply); }
