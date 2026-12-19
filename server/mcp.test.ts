@@ -427,6 +427,17 @@ describe('the open-space MCP server', () => {
     assert.equal(preferences().listSections!.placed.s5, undefined, 'back to To sort');
   });
 
+  it('tells a move a tag holds elsewhere', async () => {
+    const { api, preferences } = fakeApi();
+    const live = [{ id: 's7', name: 'EX-12', state: 'work', tags: ['lyrics'], permissions: [] }] as unknown as SessionInfo[];
+    const tagged: OpenSpaceApi = { ...api, sessions: () => live };
+    await tool(tagged, 'move_to_section', { section: 'Lyrics', create: true, sessionId: 's7' }, EXTERNAL);
+    assert.doesNotMatch((await tool(tagged, 'move_to_section', { section: 'Lyrics', sessionId: 's7' }, EXTERNAL)).text, /heldByTag/);
+    const held = JSON.parse((await tool(tagged, 'move_to_section', { section: 'À MEP', create: true, sessionId: 's7' }, EXTERNAL)).text);
+    assert.match(held.heldByTag, /^Lyrics: /);
+    assert.equal(preferences().listSections!.sections.length, 2);
+  });
+
   it('moves a pipeline run as one, and lists what a section holds', async () => {
     const { api, preferences } = fakeApi();
     const team = (member: string) => ({ runId: 'abcdefgh12', teamId: 'team1234', name: 'Ship', member });

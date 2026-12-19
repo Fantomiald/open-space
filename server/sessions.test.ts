@@ -746,6 +746,18 @@ describe('automatic tags', () => {
     await manager.shutdown();
   });
 
+  it('gives the tagger the tags of the user\'s sections', async () => {
+    const given: (readonly string[] | undefined)[] = [];
+    const tagger = (_message: string, _rule?: string, choices?: readonly string[]) => { given.push(choices); return Promise.resolve('Pro'); };
+    const { manager, find } = setup({}, undefined, undefined, undefined, undefined, { tagger, autoTag: () => true, tagChoices: () => ['Pro', 'Perso'] });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'refais le paywall' });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(given, [['Pro', 'Perso']]);
+    assert.deepEqual(find(id).tags, ['Pro']);
+    await manager.shutdown();
+  });
+
   it('keeps a tag the user put meanwhile, waits for a message with words, and asks nothing when off', async () => {
     const tags = tagging(true);
     const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, tags.deps);
