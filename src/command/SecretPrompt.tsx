@@ -94,16 +94,16 @@ export function SecretRows({ rows, setRows, fixed, kept, hints, scopes, addLabel
   );
 }
 
-/** Keys of the vault offered to a session: its name and where it is kept, and, when `skipped` is given, a button to leave it out or take it back. */
+/** Keys of the vault offered to a session: its name and where it is kept (or the API account it is the key of), and, when `skipped` is given, a button to leave it out or take it back. */
 function StoredChips({ stored, skipped, toggle }: { stored: readonly StoredOffer[]; skipped?: ReadonlySet<string>; toggle?: (name: string) => void }) {
   const words = t.composer.secrets;
   return (
     <ul className="cp-secrets__stored">
-      {stored.map(({ name, scope }) => {
+      {stored.map(({ name, scope, account }) => {
         const off = skipped?.has(name) ?? false;
         return (
           <li key={name} data-off={off}>
-            <Tooltip text={name}><code>{name}</code></Tooltip><small>{words.scopes[scope]}</small>
+            <Tooltip text={name}><code>{name}</code></Tooltip><small>{scope === 'account' ? words.fromAccount(account ?? '') : words.scopes[scope]}</small>
             {toggle && (
               <button type="button" className="cp-icon-button" data-size="small" aria-label={off ? words.giveBack(name) : words.dontGive(name)} title={off ? words.giveBack(name) : words.dontGive(name)} aria-pressed={off} onClick={() => toggle(name)}>
                 {off ? <UndoIcon /> : <CloseIcon />}

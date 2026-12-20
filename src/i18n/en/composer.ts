@@ -199,6 +199,7 @@ export const composer: Dictionary['composer'] = {
     toPaste: 'To paste',
     replaceGroup: 'Replace',
     scopes: { session: 'This session', project: 'This project', all: 'Everywhere' },
+    fromAccount: (account: string) => `Account ${account}`,
     keepFor: (name: string) => `Keep ${name} for`,
     scopesHint: (project: string) => `This session: forgotten when it closes. This project: ${project} only. Everywhere: every session, each new project asks you once.`,
     dontGive: (name: string) => `Do not give ${name}`,

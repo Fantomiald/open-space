@@ -201,6 +201,7 @@ export const composer = {
     toPaste: 'À coller',
     replaceGroup: 'Remplacer',
     scopes: { session: 'Cette session', project: 'Ce projet', all: 'Partout' },
+    fromAccount: (account: string) => `Compte ${account}`,
     keepFor: (name: string) => `Garder ${name} pour`,
     scopesHint: (project: string) => `Cette session: oubliée à la fermeture. Ce projet: ${project} seulement. Partout: toutes les sessions, chaque nouveau projet te demande une fois.`,
     dontGive: (name: string) => `Ne pas donner ${name}`,

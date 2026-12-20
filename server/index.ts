@@ -20,7 +20,7 @@ import { CAPABILITIES } from '../shared/capabilities.ts';
 import { repoMatches } from '../shared/teams.ts';
 import { keepOpenSessions, NO_SECTIONS, sectionTags } from '../shared/list-sections.ts';
 import { isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
-import { runsClaude } from '../shared/api-accounts.ts';
+import { KEY_NAMES, runsClaude } from '../shared/api-accounts.ts';
 import { Accounts } from './accounts.ts';
 import { ACCESS_CHECK_MS, ACCESS_RETRY_MS, accessNews, serveAgain, tailscaleState, type AccessState, type AccessWatch, type TailscaleSeen } from '../shared/access.ts';
 import { createAsideRunner } from './aside.ts';
@@ -74,7 +74,7 @@ import { clockOf, runFirstMessage, Triggers } from './triggers.ts';
 import { Teams } from './teams.ts';
 import { Seats, SeatTimeout } from './seats.ts';
 import { KeyFile } from './key-file.ts';
-import { migrateShelf, pruneShelf, readVaultOwners, Vault, VaultShelf, writeVaultOwners, type KeyShelf } from './vault.ts';
+import { ACCOUNT_KEY, migrateShelf, pruneShelf, readVaultOwners, Vault, VaultShelf, writeVaultOwners, type KeyShelf } from './vault.ts';
 import { projectOf } from './worktrees.ts';
 import { ExternalKey, handleMcp, MCP_SERVER, MCP_SETTINGS, messengerMcpKey, openSpaceMcpConfig, sessionMcpKey, type OpenSpaceApi } from './mcp.ts';
 import { changedFields, inputOf, parseTriggerInput, ROLE_NAME, type Trigger, type TriggersState } from '../shared/triggers.ts';
@@ -263,6 +263,11 @@ const secretStore = new SecretStore((sessionId) => sessions.secretsChanged(sessi
     // a session an agent or a program started gets the box every time, like one of a folder not trusted
     return place && { name: place.name, project: place.project ?? projectOf(place.cwd), trigger: place.trigger, untrusted: place.untrusted || place.spawned };
   },
+  // the API accounts of Settings > Accounts, offered under the variable their provider's programs read (accounts: below, read at each ask)
+  accounts: () => accounts.list().flatMap((account) => {
+    const envName = account.api && KEY_NAMES[account.api.provider];
+    return envName ? [{ envName, account: account.id, name: account.name }] : [];
+  }),
 });
 keyStores.secretStore = secretStore;
 setInterval(() => secretStore.sweep(), 60_000).unref();
@@ -311,7 +316,6 @@ const agentsMessage = (): ServerMessage => ({ t: 'agents', agents: agents.list()
 
 const accountKeys = await keyShelf('account', 'account-keys.json');
 keyStores.accountKeys = accountKeys;
-const ACCOUNT_KEY = 'API_KEY';
 const accountKey = (id: string) => accountKeys.entries(id).find((entry) => entry.name === ACCOUNT_KEY)?.value ?? '';
 const accounts = new Accounts({ dataDir: config.dataDir, env: process.env, keyOf: accountKey });
 await accounts.load();
