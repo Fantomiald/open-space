@@ -9,6 +9,7 @@ import { useSessions } from '../state/sessions.ts';
 import { AlertIcon, CloseIcon, KeyIcon, PlusIcon, RemoveIcon, UndoIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { useAnswerButtons } from './useAnswerButtons.ts';
+import { displayName } from '../state/queue.ts';
 
 const emptyRow = (name = ''): SecretEntry => ({ name, value: '' });
 const filled = (rows: readonly SecretEntry[]) => rows.filter((row) => row.name.trim() || row.value);
@@ -54,9 +55,7 @@ export function SecretRows({ rows, setRows, fixed, kept, hints, scopes, addLabel
           // biome-ignore lint/suspicious/noArrayIndexKey: rows have no identity of their own, a name can be edited
           <div className="cp-secrets__row" key={index} data-held={held} data-scoped={!!scopes}>
             {named ? (
-              <Tooltip text={row.name}>
-                <input className="cp-secrets__name" value={row.name} readOnly aria-label={words.name} spellCheck={false} />
-              </Tooltip>
+              <input className="cp-secrets__name" value={row.name} readOnly aria-label={words.name} spellCheck={false} tabIndex={-1} />
             ) : (
               <input
                 className="cp-secrets__name" value={row.name} aria-invalid={wrongName} aria-label={words.name} placeholder={words.namePlaceholder}
@@ -95,16 +94,16 @@ export function SecretRows({ rows, setRows, fixed, kept, hints, scopes, addLabel
   );
 }
 
-/** Keys of the vault offered to a session: its name and where it is kept, and, when `skipped` is given, a button to leave it out or take it back. */
+/** Keys of the vault offered to a session: its name and where it is kept (or the API account it is the key of), and, when `skipped` is given, a button to leave it out or take it back. */
 function StoredChips({ stored, skipped, toggle }: { stored: readonly StoredOffer[]; skipped?: ReadonlySet<string>; toggle?: (name: string) => void }) {
   const words = t.composer.secrets;
   return (
     <ul className="cp-secrets__stored">
-      {stored.map(({ name, scope }) => {
+      {stored.map(({ name, scope, account }) => {
         const off = skipped?.has(name) ?? false;
         return (
           <li key={name} data-off={off}>
-            <Tooltip text={name}><code>{name}</code></Tooltip><small>{words.scopes[scope]}</small>
+            <Tooltip text={name}><code>{name}</code></Tooltip><small>{scope === 'account' ? words.fromAccount(account ?? '') : words.scopes[scope]}</small>
             {toggle && (
               <button type="button" className="cp-icon-button" data-size="small" aria-label={off ? words.giveBack(name) : words.dontGive(name)} title={off ? words.giveBack(name) : words.dontGive(name)} aria-pressed={off} onClick={() => toggle(name)}>
                 {off ? <UndoIcon /> : <CloseIcon />}
@@ -252,7 +251,7 @@ export function SecretsDialog({ session, name = '', group, onClose }: { session:
     </div>
   );
   return (
-    <Modal title={words.title(group?.name ?? session.name)} onClose={onClose}>
+    <Modal title={words.title(group?.name ?? displayName(session))} onClose={onClose}>
       <div className="cp-secrets">
         {given.length > 0 && held(given, words.given)}
         {inherited.length > 0 && held(inherited, words.inherited)}

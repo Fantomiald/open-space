@@ -1,5 +1,5 @@
 // Turns a session's event log into the thread shown in the detail panel. Pure function.
-import { isSubagentHandback } from '../../shared/activity.ts';
+import { isSubagentHandback, subagentName } from '../../shared/activity.ts';
 import type { BranchNews, FileDiff, LoggedEvent, PlanItem, SentFile, ToolOutput, UploadedFile } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 
@@ -57,7 +57,8 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
       case 'say': items.push({ id: seq, kind: 'assistant', at, text: ev.text, author: author(ev.who), agent: agent(ev.who) }); break;
       case 'plan': plan = ev.items; break;
       case 'hire': {
-        const item = { id: seq, kind: 'subagent' as const, at, agentId: ev.id, name: ev.name, task: ev.task, status: 'working' as const, report: '' };
+        const name = subagentName(ev);
+        const item = { id: seq, kind: 'subagent' as const, at, agentId: ev.id, name, task: ev.task === name ? '' : ev.task, status: 'working' as const, report: '' };
         subagents.set(ev.id, item);
         items.push(item);
         break;

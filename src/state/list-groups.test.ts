@@ -34,6 +34,13 @@ describe('the list in groups', () => {
     assert.deepEqual(keys(listGroups([read], seen, 'sections', null, {}, { sections: [{ id: 'review', name: 'En review' }], placed: { b: 'review' } })), [['section:review', ['b']]]);
   });
 
+  it('inside a section, the latest first whatever is left to finish, the resting ones last', () => {
+    const leftover = session('e', '/code/app', { stateSince: 3, pending: [{ id: 'p', text: 'Mettre la clé', since: 1 }] } as Partial<SessionInfo>);
+    const fresh = session('f', '/code/app', { stateSince: 9 });
+    const sections = { sections: [{ id: 'mine', name: 'Moi' }], placed: { e: 'mine', f: 'mine', d: 'mine' } };
+    assert.deepEqual(keys(listGroups([leftover, resting, fresh], { e: 1, f: 1, d: 1 }, 'sections', null, {}, sections)), [['section:mine', ['f', 'e', 'd']]]);
+  });
+
   it('by the user\'s sections, filed by tag: a session goes where its tag is, wherever it was put', () => {
     const sections = { sections: [{ id: 'blog', name: 'Blog' }, { id: 'app', name: 'Pipou' }], placed: { a: 'blog', d: 'blog' } };
     assert.deepEqual(keys(listGroups([unseen, read, other, resting], seen, 'sections', null, {}, sections, new Set(), new Set(), true)), [['section:blog', ['c', 'd']], ['section:app', ['a', 'b']]]);

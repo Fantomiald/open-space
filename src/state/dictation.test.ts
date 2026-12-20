@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { DICTATION_LEVELS, elapsedLabel, levelOf, loudness, withDictated } from './dictation.ts';
+import { elapsedLabel, installCommand, loudness, pushSample, waveHeight, withDictated } from './dictation.ts';
 
 describe('dictation', () => {
   it('puts the dictated words after what is typed, with one space between', () => {
@@ -10,15 +10,26 @@ describe('dictation', () => {
     assert.equal(withDictated('regarde', '  '), 'regarde');
   });
 
-  it('turns the loudness into 0 to 4 bars, silence at 0 and a shout at the top', () => {
+  it('turns the loudness into a bar height from 0 to 1, silence flat and a shout at the top', () => {
     assert.equal(loudness([]), 0);
     assert.equal(loudness([0.5, -0.5]), 0.5);
-    assert.equal(levelOf(0), 0);
-    assert.equal(levelOf(0.005), 0);
-    assert.equal(levelOf(0.012), 1);
-    assert.equal(levelOf(0.9), DICTATION_LEVELS);
-    const levels = [0.01, 0.03, 0.08, 0.2, 0.5].map(levelOf);
-    assert.deepEqual(levels, [...levels].sort((a, b) => a - b));
+    assert.equal(waveHeight(0), 0);
+    assert.equal(waveHeight(0.004), 0);
+    assert.ok(waveHeight(0.01) > 0);
+    assert.equal(waveHeight(0.9), 1);
+    const heights = [0.01, 0.03, 0.08, 0.2, 0.5].map(waveHeight);
+    assert.deepEqual(heights, [...heights].sort((a, b) => a - b));
+  });
+
+  it('keeps the last samples of the wave, the newest at the end', () => {
+    assert.deepEqual(pushSample([], 0.5, 3), [0.5]);
+    assert.deepEqual(pushSample([0.1, 0.2, 0.3], 0.4, 3), [0.2, 0.3, 0.4]);
+    assert.deepEqual(pushSample([0.1, 0.2, 0.3, 0.4], 0.5, 2), [0.4, 0.5]);
+  });
+
+  it('gives one install command for the missing tools', () => {
+    assert.equal(installCommand(['whisper-cpp']), 'brew install whisper-cpp');
+    assert.equal(installCommand(['ffmpeg', 'whisper-cpp']), 'brew install ffmpeg whisper-cpp');
   });
 
   it('writes the time spent as minutes and seconds', () => {

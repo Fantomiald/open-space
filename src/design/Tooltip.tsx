@@ -92,7 +92,7 @@ export function Tooltip({ text, children }: { text: string; children: ReactEleme
         onPointerLeave: (event: PointerEvent<HTMLElement>) => { trigger.onPointerLeave?.(event); hide(); },
         onPointerDown: (event: PointerEvent<HTMLElement>) => { trigger.onPointerDown?.(event); hide(); },
         onClick: (event: MouseEvent<HTMLElement>) => { trigger.onClick?.(event); hide(); },
-        onFocus: (event: FocusEvent<HTMLElement>) => { trigger.onFocus?.(event); if (event.currentTarget.matches(':focus-visible')) showSoon(); },
+        onFocus: (event: FocusEvent<HTMLElement>) => { trigger.onFocus?.(event); if (event.currentTarget.matches(':focus-visible') && !matchMedia('(hover: none)').matches) showSoon(); },
         onBlur: (event: FocusEvent<HTMLElement>) => { trigger.onBlur?.(event); hide(); },
       })}
       {createPortal(<div ref={bubble} id={id} className="cp-tooltip" role="tooltip" popover="manual">{text}</div>, document.body)}

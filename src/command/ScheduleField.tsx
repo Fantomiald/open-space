@@ -15,6 +15,10 @@ const frequencyOf = (schedule: Schedule): Frequency =>
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
+const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
+const MINUTES = Array.from({ length: 12 }, (_, step) => step * 5);
+const minutesWith = (minute: number) => (MINUTES.includes(minute) ? MINUTES : [...MINUTES, minute].sort((a, b) => a - b));
+
 export function ScheduleField({ cron, onCron }: { cron: string; onCron: (cron: string) => void }) {
   const words = t.automata.triggers.fields;
   const schedule = scheduleOf(cron);
@@ -47,7 +51,15 @@ export function ScheduleField({ cron, onCron }: { cron: string; onCron: (cron: s
           {FREQUENCIES.map((each) => <option key={each} value={each}>{words.frequencies[each]}</option>)}
         </select>
         {(frequency === 'daily' || frequency === 'days') && (
-          <input type="time" value={`${pad(at.hour)}:${pad(at.minute)}`} aria-label={words.at} onChange={(e) => setTime(e.target.value)} />
+          <span className="cp-trigger__time" role="group" aria-label={words.at}>
+            <select value={at.hour} aria-label={words.at} onChange={(e) => setTime(`${pad(Number(e.target.value))}:${pad(at.minute)}`)}>
+              {HOURS.map((hour) => <option key={hour} value={hour}>{pad(hour)}</option>)}
+            </select>
+            <span aria-hidden="true">:</span>
+            <select value={at.minute} aria-label={words.at} onChange={(e) => setTime(`${pad(at.hour)}:${pad(Number(e.target.value))}`)}>
+              {minutesWith(at.minute).map((minute) => <option key={minute} value={minute}>{pad(minute)}</option>)}
+            </select>
+          </span>
         )}
       </div>
       {frequency === 'days' && (

@@ -13,11 +13,11 @@ export function HaltButton({ run, iconOnly = false }: { run: TeamRun; iconOnly?:
   if (run.ended || !halts) return null;
   const words = t.teams.run;
   const label = run.halted ? words.continue : words.stop;
-  const hint = run.halted ? words.continueHint : words.stopHint;
+  const hint = run.halted ? label : words.stopHint;
   const act = (event: MouseEvent) => { event.stopPropagation(); if (run.halted) continueTeamRun(run.id); else haltTeamRun(run.id); };
   if (iconOnly) return <Tooltip text={hint}><button type="button" className="cp-icon-button" data-tone={run.halted ? undefined : 'danger'} aria-label={label} onClick={act}>{run.halted ? <PlayIcon /> : <StopIcon />}</button></Tooltip>;
   return (
-    <button type="button" className="cp-button cp-halt" data-size="small" aria-label={label} data-variant={run.halted ? 'primary' : undefined} data-tone={run.halted ? undefined : 'danger'} title={hint} onClick={act}>
+    <button type="button" className="cp-button cp-halt" data-size="small" aria-label={label} data-variant={run.halted ? 'primary' : undefined} data-tone={run.halted ? undefined : 'danger'} title={run.halted ? undefined : hint} onClick={act}>
       {run.halted ? <PlayIcon /> : <StopIcon />}<span className="cp-halt__label">{label}</span>
     </button>
   );

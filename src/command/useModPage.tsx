@@ -184,10 +184,9 @@ export function useModPage(mod: ModInfo, paced: boolean) {
     };
     window.addEventListener('message', onMessage);
     const stopStore = onModStore(mod.id, (name, value) => post({ openSpace: 'store', name, value }));
-    // the look changes with the window style, the theme, the glass and the language
     const restyle = useSessions.subscribe((s, before) => {
       const now = s.preferences, then = before.preferences;
-      if (now.windowStyle !== then.windowStyle || now.theme !== then.theme || now.language !== then.language || now.reduceMotion !== then.reduceMotion) requestAnimationFrame(tellTheme);
+      if (now.windowStyle !== then.windowStyle || now.customStyleId !== then.customStyleId || now.customStyles !== then.customStyles || now.styleOverrides !== then.styleOverrides || now.language !== then.language || now.reduceMotion !== then.reduceMotion) requestAnimationFrame(tellTheme);
     });
     const costsTimer = setInterval(() => { if (watched.has('costs')) askCosts(); }, COSTS_EVERY_MS);
     return () => {

@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { SUBAGENT_NAMES } from '../../shared/activity.ts';
 import type { OfficeEvent, WorkerCli, WorkerInfo, WorkerKind } from '../../shared/protocol.ts';
 import { st } from '../i18n/index.ts';
 import { isGitRef } from './git.ts';
@@ -28,7 +27,6 @@ export interface WorkersDeps {
   controlFiles?: (cwd: string) => Promise<Map<string, string>>;
   now?: () => number;
   newId?: () => string;
-  pickName?: (taken: string[]) => string;
 }
 
 export interface DelegateRequest { worker: WorkerCli; kind: WorkerKind; task: string; model?: string; scope: WorkerScope }
@@ -68,7 +66,7 @@ export function parseDelegate(args: Record<string, unknown>): DelegateRequest | 
 export function workerReport(input: { name: string; cli: WorkerCli; kind: WorkerKind; ok: boolean; text: string; error?: string; files: string[]; denied: number; moved: boolean; control?: string[]; cost?: { amount: number; currency: string } }): string {
   const body = input.text.trim();
   const sections = [
-    st.workers.reportTitle(input.name, CLI_LABEL[input.cli], st.workers.kind[input.kind]),
+    st.workers.reportTitle(input.name, st.workers.kind[input.kind]),
     input.control?.length ? st.workers.controlFiles(input.control) : '',
     input.moved ? st.workers.moved : '',
     input.ok ? '' : st.workers.reportFailed(input.error || st.workers.failed),
@@ -98,8 +96,11 @@ function startRun(driver: WorkerDriver, options: WorkerRunOptions): WorkerRun {
   }
 }
 
-const defaultPickName =(taken: string[]) =>
-  SUBAGENT_NAMES.find((name) => !taken.includes(name)) ?? SUBAGENT_NAMES[Math.floor(Math.random() * SUBAGENT_NAMES.length)];
+function freeName(label: string, taken: string[]) {
+  let name = label;
+  for (let copy = 2; taken.includes(name); copy++) name = `${label} ${copy}`;
+  return name;
+}
 
 /** The Codex and Gemini workers the sessions delegated to, at most `MAX_WORKERS` per session and one writing task at a time. */
 export class Workers {
@@ -127,7 +128,7 @@ export class Workers {
 
     const taken = [...(info.names ?? []), ...(info.workers ?? []).map((worker) => worker.name), ...mine.map((entry) => entry.info.name)];
     const id = (this.deps.newId ?? (() => `w${randomUUID().slice(0, 8)}`))();
-    const name = (this.deps.pickName ?? defaultPickName)(taken);
+    const name = freeName(CLI_LABEL[request.worker], taken);
     const entry: Entry = { sessionId, info: { id, name, worker: request.worker, kind: request.kind, since: this.now() }, stopped: false };
     this.entries.set(id, entry);
     this.publish(sessionId);

@@ -17,6 +17,7 @@ import path from 'node:path';
 import { type FollowMode, MAX_MESSENGERS, MESSENGER_ID, type Messenger, type MessengerInput, type MessengerProblem } from '../shared/messengers.ts';
 import type { LoggedEvent, PermissionDecision, PermissionPrompt, SessionInfo } from '../shared/protocol.ts';
 import type { SecretEntry } from '../shared/secrets.ts';
+import { displayName } from '../shared/session-names.ts';
 import { KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL, type Trigger, type TriggerRun } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
 import * as telegram from './telegram.ts';
@@ -139,7 +140,7 @@ export function questionKeyboard(choice: string, question: Question, picked: rea
 /** What a session waits for, as a message and its buttons (`choice`: the random id the buttons carry). */
 export function waitMessage(session: SessionInfo, wait: PermissionPrompt, choice: string): { text: string; buttons: Button[][] } {
   const words = st.messengers;
-  const who = session.trigger ? `${session.name} (${session.trigger.name})` : session.name;
+  const who = session.trigger ? `${displayName(session)} (${session.trigger.name})` : displayName(session);
   // no buttons: the values come as a reply to this message (Messengers.takeKeys); keys of the vault are handed over in the page only
   if (wait.secrets?.length) return { text: telegram.fit(words.keys(who, wait.secrets, wait.detail ?? '')), buttons: [] };
   if (wait.secrets) return { text: telegram.fit(words.keysInPage(who, (wait.keys?.stored ?? []).map((each) => each.name))), buttons: [] };
@@ -295,7 +296,7 @@ export class Messengers {
     const session = this.deps.sessions().find((each) => each.id === sessionId);
     if (!bot?.chatId) throw new Error(st.messengers.notLinked);
     if (!session) throw new Error(st.messengers.sessionGone);
-    const sent = await this.say(bot, `${session.name} : ${text.slice(0, MAX_NOTIFY)}`);
+    const sent = await this.say(bot, `${displayName(session)} : ${text.slice(0, MAX_NOTIFY)}`);
     if (!sent.length) throw new Error(st.messengers.notSent);
     for (const message of sent) this.remember(bot, message.message_id, session.id);
   }
@@ -439,7 +440,7 @@ export class Messengers {
       this.awaitReply(bot.id, session.id);
       this.deps.send(session.id, text, files);
       this.replied.add(`${bot.id}|${session.id}`);
-      return void await this.say(bot, st.messengers.passed(session.name), message.message_id);
+      return void await this.say(bot, st.messengers.passed(displayName(session)), message.message_id);
     }
     if (command) return this.onCommand(bot, command[0], command[1], message);
     if (!text && !files.length) return;
@@ -495,7 +496,7 @@ export class Messengers {
     const clean = (value: string) => value.replace(/[<>]/g, ' ').trim();
     const sessions = this.deps.sessions().filter((session) => session.state !== 'closed').map((session) => {
       const state = st.messengers.states[session.state] ?? session.state;
-      return `- ${clean(session.name)} · ${clean(session.cwd)} · ${state}${session.remoteSession ? ' · RC' : ''}${session.trigger ? ` · ${clean(session.trigger.name)}` : ''}`;
+      return `- ${clean(displayName(session))} · ${clean(session.cwd)} · ${state}${session.remoteSession ? ' · RC' : ''}${session.trigger ? ` · ${clean(session.trigger.name)}` : ''}`;
     });
     const folders = this.deps.folders().slice(0, MAX_CONTEXT_FOLDERS).map((folder) => `- ${clean(folder)}`);
     return [
@@ -595,12 +596,13 @@ export class Messengers {
   private async onCommand(bot: Stored, command: string, rest: string, message: TelegramMessage) {
     const words = st.messengers;
     const sessions = this.deps.sessions().filter((session) => session.state !== 'closed');
+    const nameOf = (session: SessionInfo) => (sessions.some((other) => other.id !== session.id && displayName(other) === displayName(session)) ? session.name : displayName(session));
     const reply = (text: string) => this.say(bot, text, message.message_id);
     switch (command) {
       case 'start': case 'help': return reply(words.help);
       case 'sessions': {
         if (!sessions.length) return reply(words.noSessions);
-        return reply(sessions.map((session) => `${session.name} · ${words.states[session.state] ?? session.state} · ${path.basename(session.cwd)}${session.trigger ? ` · ${session.trigger.name}` : ''}${session.remoteSession ? ' · RC' : ''}`).join('\n'));
+        return reply(sessions.map((session) => `${nameOf(session)} · ${words.states[session.state] ?? session.state} · ${path.basename(session.cwd)}${session.trigger ? ` · ${session.trigger.name}` : ''}${session.remoteSession ? ' · RC' : ''}`).join('\n'));
       }
       case 'run': {
         const found = matchByName(this.deps.triggers(), (trigger) => trigger.name, rest);
@@ -615,23 +617,23 @@ export class Messengers {
         try {
           const session = await this.deps.startSession(found.item, found.rest);
           this.started.add(`${bot.id}|${session.id}`);
-          return reply(words.sessionStarted(session.name, path.basename(found.item)));
+          return reply(words.sessionStarted(displayName(session), path.basename(found.item)));
         } catch (error) {
           return reply(error instanceof Error ? error.message : String(error));
         }
       }
       case 'stop': case 'remote': {
-        const found = matchByName(sessions, (session) => session.name, rest);
-        if (!found) return reply(words.whichSession(sessions.map((session) => session.name)));
+        const found = matchByName(sessions, nameOf, rest);
+        if (!found) return reply(words.whichSession(sessions.map(nameOf)));
         if (command === 'stop') this.deps.interrupt(found.item.id);
         else this.deps.remote(found.item.id, true);
-        return reply(command === 'stop' ? words.stopped(found.item.name) : words.remoteOn(found.item.name));
+        return reply(command === 'stop' ? words.stopped(nameOf(found.item)) : words.remoteOn(nameOf(found.item)));
       }
       case 'follow': case 'unfollow': case 'mute': {
-        const found = matchByName(sessions, (session) => session.name, rest);
-        if (!found) return reply(words.whichSession(sessions.map((session) => session.name)));
+        const found = matchByName(sessions, nameOf, rest);
+        if (!found) return reply(words.whichSession(sessions.map(nameOf)));
         this.setFollow(bot.id, found.item.id, command);
-        return reply(command === 'follow' ? words.following(found.item.name) : command === 'mute' ? words.muted(found.item.name) : words.unfollowed(found.item.name));
+        return reply(command === 'follow' ? words.following(nameOf(found.item)) : command === 'mute' ? words.muted(nameOf(found.item)) : words.unfollowed(nameOf(found.item)));
       }
       case 'reset':
         bot.conversation = null;
@@ -816,7 +818,7 @@ export class Messengers {
       if (!mentions(said, user)) continue;
       for (const bot of this.bots) {
         if (bot.chatId === null || this.follows(bot, session, triggers)?.done) continue;
-        await this.tell(bot, session, st.messengers.mentioned(session.team.name, session.name, said));
+        await this.tell(bot, session, st.messengers.mentioned(session.team.name, displayName(session), said));
       }
     }
     for (const id of [...this.mentioned.keys()]) if (!sessions.some((session) => session.id === id)) this.mentioned.delete(id);
@@ -852,7 +854,7 @@ export class Messengers {
     const answered = this.answered(key, session.id);
     if (answered) this.seen.set(key, { seq, busy: false, state: session.state });
     if (!before) {
-      if (answered) await this.tell(bot, session, st.messengers.done(session.name, this.deps.lastWords(session.id)));
+      if (answered) await this.tell(bot, session, st.messengers.done(displayName(session), this.deps.lastWords(session.id)));
       return;
     }
     for (const { ev } of events) {
@@ -860,7 +862,7 @@ export class Messengers {
       for (const file of ev.files) {
         const stored = file.stored && this.deps.attachment(file.stored);
         if (!stored) continue;
-        const message = await this.api.sendFile(bot.token, bot.chatId!, stored, `${session.name} : ${ev.caption ?? file.title}`).catch((error: unknown) => {
+        const message = await this.api.sendFile(bot.token, bot.chatId!, stored, `${displayName(session)} : ${ev.caption ?? file.title}`).catch((error: unknown) => {
           this.deps.log('messengers: cannot send a file', error);
           return null;
         });
@@ -869,9 +871,9 @@ export class Messengers {
     }
     if (session.state === 'error' && before.state !== 'error') {
       this.awaited.delete(key);
-      await this.tell(bot, session, st.messengers.failed(session.name));
+      await this.tell(bot, session, st.messengers.failed(displayName(session)));
     } else if (answered || (tellDone && before.busy && session.state === 'wait' && !this.deps.quiet?.(session.id))) {
-      await this.tell(bot, session, st.messengers.done(session.name, this.deps.lastWords(session.id)));
+      await this.tell(bot, session, st.messengers.done(displayName(session), this.deps.lastWords(session.id)));
     }
   }
 

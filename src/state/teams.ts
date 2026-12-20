@@ -107,10 +107,10 @@ function pulledRight(members: readonly TeamMember[], depthOf: (id: string) => nu
   return (id) => pulled.get(id) ?? depthOf(id);
 }
 
-export const NODE_SIZE = { width: 208, height: 80, lead: 56, start: 40 };
+export const NODE_SIZE = { width: 240, height: 96, lead: 64, start: 40 };
 const UPRIGHT_SIZE = { height: 66, lead: 52 };
-export const EDIT_SIZE = { height: 80, lead: NODE_SIZE.lead, row: 64 };
-const UPRIGHT_GAP = { x: 20, lead: 16, start: 24, row: 72 };
+export const EDIT_SIZE = { height: 96, lead: NODE_SIZE.lead, row: 64 };
+const UPRIGHT_GAP = { x: 20, lead: 16, start: 40, row: 72 };
 
 export function uprightSpots(team: Pick<TeamInput, 'members'>, size: { height: number; lead: number; row?: number } = UPRIGHT_SIZE): Map<string, TeamSpot> {
   const depthOf = pulledRight(team.members, depthsOf(team.members));
@@ -185,11 +185,10 @@ export function editViewport(bounds: Bounds, size: { width: number; height: numb
   const across = (size.width - RUN_PADDING.x * 2) / bounds.width;
   const down = (size.height - RUN_PADDING.top - RUN_PADDING.bottom) / bounds.height;
   const zoom = Math.max(EDIT_ZOOM.least, Math.min(EDIT_ZOOM.most, across, down));
-  const wide = bounds.width * zoom > size.width - RUN_PADDING.x * 2;
   const tall = bounds.height * zoom > size.height - RUN_PADDING.top - RUN_PADDING.bottom;
   return {
     zoom,
-    x: Math.round((wide ? RUN_PADDING.x : (size.width - bounds.width * zoom) / 2) - bounds.left * zoom),
+    x: Math.round((size.width - bounds.width * zoom) / 2 - bounds.left * zoom),
     y: Math.round((tall ? RUN_PADDING.top : (size.height - bounds.height * zoom) / 2) - bounds.top * zoom),
   };
 }

@@ -28,14 +28,14 @@ export function findMentions(text: string, names: readonly string[]): Mention[] 
 }
 
 /** What "@" can name a session by: its name, and each of its tags. */
-export function mentionNames(sessions: Iterable<{ name: string; tags?: readonly string[] }>): string[] {
-  return [...sessions].flatMap((session) => [session.name, ...(session.tags ?? [])]);
+export function mentionNames(sessions: Iterable<{ name: string; title?: string; tags?: readonly string[] }>): string[] {
+  return [...sessions].flatMap((session) => [session.name, session.title ?? '', ...(session.tags ?? [])]).filter(Boolean);
 }
 
 /** Whether a mention found by findMentions names this session, by its name or one of its tags. */
-export function isNamedBy(mention: string, session: { name: string; tags?: readonly string[] }): boolean {
+export function isNamedBy(mention: string, session: { name: string; title?: string; tags?: readonly string[] }): boolean {
   const wanted = mention.toLowerCase();
-  return session.name.toLowerCase() === wanted || !!session.tags?.some((tag) => tag.toLowerCase() === wanted);
+  return session.name.toLowerCase() === wanted || session.title?.toLowerCase() === wanted || !!session.tags?.some((tag) => tag.toLowerCase() === wanted);
 }
 
 /**

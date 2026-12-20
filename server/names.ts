@@ -1,16 +1,12 @@
-// First names given to sessions: one per session, assigned at creation, stored with the session.
-const SESSION_NAMES = [
-  'Camille', 'Théo', 'Jade', 'Hugo', 'Léna', 'Nolan', 'Inès', 'Louis', 'Manon', 'Raphaël', 'Clara', 'Jules', 'Alice', 'Gabin', 'Zoé', 'Arthur',
-  'Lina', 'Maël', 'Rose', 'Elliot', 'Anna', 'Sacha', 'Marius', 'Eva', 'Basile', 'Lola', 'Oscar', 'Mila', 'Victor', 'Iris', 'Paul', 'Léa',
-  'Noé', 'Alma', 'Simon', 'Emma', 'Axel', 'Romane', 'Timéo', 'Salomé',
-];
+export function pickSessionName(taken: ReadonlySet<string>): string {
+  for (let number = 1; ; number++) if (!taken.has(`Session ${number}`)) return `Session ${number}`;
+}
 
-/** A name not used by another session. When the list is exhausted, numbers are appended ("Camille 2"). */
-export function pickSessionName(taken: ReadonlySet<string>, random: () => number = Math.random): string {
-  const free = SESSION_NAMES.filter((name) => !taken.has(name));
-  if (free.length) return free[Math.floor(random() * free.length)];
-  for (let round = 2; ; round++) {
-    const numbered = SESSION_NAMES.filter((name) => !taken.has(`${name} ${round}`));
-    if (numbered.length) return `${numbered[Math.floor(random() * numbered.length)]} ${round}`;
-  }
+const DRAFT_MAX = 30;
+
+export function draftTitle(prompt: string): string {
+  const line = prompt.split('\n').map((part) => part.replace(/\s+/g, ' ').trim()).find(Boolean) ?? '';
+  if (!line) return '';
+  const cut = line.length <= DRAFT_MAX ? line : `${line.slice(0, line.lastIndexOf(' ', DRAFT_MAX) > DRAFT_MAX / 2 ? line.lastIndexOf(' ', DRAFT_MAX) : DRAFT_MAX).replace(/[\s,.;:!?-]+$/, '')}…`;
+  return cut.charAt(0).toLocaleUpperCase() + cut.slice(1);
 }

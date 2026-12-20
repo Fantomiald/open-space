@@ -31,7 +31,7 @@ describe('the keys a trigger hands its runs', () => {
     assert.deepEqual(new KeyFile(path.join(base, 'none.json')).all(), {});
   });
 
-  it('keeps the sessions’ file tools off Open Space’s key files', () => {
+  it('keeps the sessions’ file tools off Atrium’s key files', () => {
     assert.deepEqual(hiddenRules(['/Users/me/.open-space/trigger-keys.json']), ['Read(//Users/me/.open-space/trigger-keys.json)', 'Edit(//Users/me/.open-space/trigger-keys.json)']);
   });
 

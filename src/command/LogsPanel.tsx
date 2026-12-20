@@ -15,37 +15,16 @@ export function LogsPanel() {
   const shown = useSessions((s) => s.shownToasts);
   const server = useSessions((s) => s.serverLogs);
   const send = useSessions((s) => s.send);
-  const clear = useSessions((s) => s.clearLogs);
-  const [copied, setCopied] = useState(false);
   const words = t.settings.logs;
   const lines = useMemo(() => logLines(shown, server ?? []), [shown, server]);
-  const refresh = () => send({ t: 'getLogs' });
 
   // asked once open (and again on a reconnection: `send` changes); the server's new lines come on their own (logEntry)
   useEffect(() => {
     send({ t: 'getLogs' });
     return () => { send({ t: 'stopLogs' }); };
   }, [send]);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), COPIED_MS);
-    return () => clearTimeout(timer);
-  }, [copied]);
-
-  const describe = (line: LogEntry) => `${formatLogTime(line.at)}  ${words.levels[line.level]}  ${words.sources[line.source]}  ${line.text}`;
-  const copy = () => { void navigator.clipboard.writeText(lines.map(describe).join('\n')).then(() => setCopied(true), () => {}); };
-
   return (
     <section className="cp-prefs__group cp-logs" aria-label={t.settings.prefs.sections.logs}>
-      <div className="cp-logs__tools">
-        <button type="button" className="cp-button" data-size="small" onClick={refresh}><RefreshIcon />{words.refresh}</button>
-        {lines.length > 0 && (
-          <>
-            <button type="button" className="cp-button" data-size="small" onClick={copy}><CopyIcon />{copied ? words.copied : words.copy}</button>
-            <button type="button" className="cp-button" data-size="small" data-variant="danger" onClick={clear}><CleanIcon />{words.clear}</button>
-          </>
-        )}
-      </div>
       {lines.length ? (
         <ol className="cp-prefs__card cp-logs__list">
           {lines.map((line, index) => (
@@ -62,5 +41,36 @@ export function LogsPanel() {
         <EmptyState icon={<LogsIcon />} title={t.common.empty.logs.title} text={t.common.empty.logs.text} />
       )}
     </section>
+  );
+}
+
+export function LogsTools() {
+  const shown = useSessions((s) => s.shownToasts);
+  const server = useSessions((s) => s.serverLogs);
+  const send = useSessions((s) => s.send);
+  const clear = useSessions((s) => s.clearLogs);
+  const [copied, setCopied] = useState(false);
+  const words = t.settings.logs;
+  const lines = useMemo(() => logLines(shown, server ?? []), [shown, server]);
+  const refresh = () => send({ t: 'getLogs' });
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), COPIED_MS);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  const describe = (line: LogEntry) => `${formatLogTime(line.at)}  ${words.levels[line.level]}  ${words.sources[line.source]}  ${line.text}`;
+  const copy = () => { void navigator.clipboard.writeText(lines.map(describe).join('\n')).then(() => setCopied(true), () => {}); };
+
+  return (
+    <div className="cp-logs__tools">
+      <button type="button" className="cp-button" data-size="small" onClick={refresh}><RefreshIcon />{words.refresh}</button>
+      {lines.length > 0 && (
+        <>
+          <button type="button" className="cp-button" data-size="small" onClick={copy}><CopyIcon />{copied ? words.copied : words.copy}</button>
+          <button type="button" className="cp-button" data-size="small" data-variant="danger" onClick={clear}><CleanIcon />{words.clear}</button>
+        </>
+      )}
+    </div>
   );
 }

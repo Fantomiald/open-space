@@ -6,7 +6,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-export const FILTER_SCRIPT = String.raw`// Open Space's filter around a Playwright MCP server (server/playwright-filter.ts), rewritten at each start of Open Space.
+export const FILTER_SCRIPT = String.raw`// Atrium's filter around a Playwright MCP server (server/playwright-filter.ts), rewritten at each start of Atrium.
 import { spawn } from 'node:child_process';
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';

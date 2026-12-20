@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
-import { PowerIcon, RefreshIcon } from './Icons.tsx';
+import { LogoutIcon, LoginIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 
 export function AccountActionItems({ onPick, onLogout }: { onPick: () => void; onLogout: () => void }) {
@@ -12,11 +12,11 @@ export function AccountActionItems({ onPick, onLogout }: { onPick: () => void; o
   return (
     <>
       <button type="button" role="menuitem" disabled={busy} aria-busy={account.busy === 'login' || undefined} onClick={() => { onPick(); useSessions.getState().claudeLogin(); }}>
-        <RefreshIcon />{account.busy === 'login' ? words.waiting : account.loggedIn ? words.switch : words.login}
+        <LoginIcon />{account.busy === 'login' ? words.waiting : account.loggedIn ? words.switch : words.login}
       </button>
       {account.loggedIn && (
         <button type="button" role="menuitem" disabled={busy} onClick={() => { onPick(); onLogout(); }}>
-          <PowerIcon />{words.logout}
+          <LogoutIcon />{words.logout}
         </button>
       )}
     </>
