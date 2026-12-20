@@ -1522,6 +1522,8 @@ export class SessionManager {
   }
 
   setTags(id: string, tags: readonly string[]) { this.session(id).setTags(tags); }
+  /** The user saw the session up to `seq`, on one of their screens (SessionInfo.seenSeq); nothing for a session gone meanwhile. */
+  markSeen(id: string, seq: number) { this.sessions.get(id)?.markSeen(seq); }
   setPending(id: string, items: readonly unknown[]): string[] { return this.session(id).setPending(items); }
   dismissPending(id: string, itemId: string) { this.session(id).dismissPending(itemId); }
   /** the pull requests linked to a session (server/forges.ts); nothing for a session gone meanwhile */
@@ -1685,6 +1687,7 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     context: isJson(raw.context) && asNumber(raw.context.max) > 0 ? { used: asNumber(raw.context.used), max: asNumber(raw.context.max) } : undefined,
     cache: parseCache(raw.cache),
     tags: storedTags(raw).length ? storedTags(raw) : undefined,
+    seenSeq: typeof raw.seenSeq === 'number' && Number.isInteger(raw.seenSeq) && raw.seenSeq > 0 ? raw.seenSeq : undefined,
     pending: parsePending(raw.pending),
     dismissedPending: parseDismissed(raw.dismissedPending),
     pullRequests: parsePullRequestLinks(raw.pullRequests),
