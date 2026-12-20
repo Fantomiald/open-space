@@ -34,7 +34,7 @@ export function Modal({ title, onClose, children, wide, look }: { title: string;
         <h2 className="cp-modal__title">{title}</h2>
         {children}
       </div>
-      {full && <button type="button" className="cp-icon-button cp-modal__close" aria-label={t.settings.close} title={t.settings.close} onClick={onClose}><CloseIcon /></button>}
+      {(full || !look) && <button type="button" className="cp-icon-button cp-modal__close" aria-label={t.settings.close} title={t.settings.close} onClick={onClose}><CloseIcon /></button>}
     </dialog>
   );
 }

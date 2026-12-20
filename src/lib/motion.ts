@@ -22,3 +22,39 @@ export function useReducedMotion(force: boolean) {
   }, []);
   return force || system;
 }
+
+export type Stillness = 'awake' | 'idle' | 'away';
+
+const IDLE_MS = 30_000;
+const ACTIVITY = ['pointermove', 'pointerdown', 'keydown', 'wheel'] as const;
+
+export function watchStillness(onChange: (stillness: Stillness) => void): () => void {
+  let lastActivity = performance.now();
+  let current: Stillness | null = null;
+  let idleTimer = 0;
+  const update = () => {
+    const next: Stillness = document.hidden || !document.hasFocus() ? 'away' : performance.now() - lastActivity >= IDLE_MS ? 'idle' : 'awake';
+    if (next === current) return;
+    current = next;
+    onChange(next);
+  };
+  const wake = () => {
+    lastActivity = performance.now();
+    clearTimeout(idleTimer);
+    idleTimer = window.setTimeout(update, IDLE_MS);
+    if (current !== 'awake') update();
+  };
+  document.addEventListener('visibilitychange', update);
+  window.addEventListener('blur', update);
+  window.addEventListener('focus', wake);
+  for (const type of ACTIVITY) window.addEventListener(type, wake, { passive: true });
+  wake();
+  update();
+  return () => {
+    clearTimeout(idleTimer);
+    document.removeEventListener('visibilitychange', update);
+    window.removeEventListener('blur', update);
+    window.removeEventListener('focus', wake);
+    for (const type of ACTIVITY) window.removeEventListener(type, wake);
+  };
+}

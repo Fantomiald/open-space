@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { AgentList, AgentPage } from './AgentsView.tsx';
 import type { Agent } from '../../shared/agents.ts';
 import { PERMISSION_MODES } from '../../shared/protocol.ts';
@@ -8,6 +8,7 @@ import { t } from '../i18n/index.ts';
 import { formatAgo, homeRelative } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
 import { modeLabel } from '../state/labels.ts';
+import { isWorking } from '../state/queue.ts';
 import { useSessions } from '../state/sessions.ts';
 import { folderChoices } from '../state/triggers.ts';
 import { failedMember, liveCounts, newTeamInput, runState, type RunState } from '../state/teams.ts';
@@ -21,7 +22,7 @@ import { EmptyState, Row } from './PrefsRow.tsx';
 import { SpawnedRow } from './SpawnedRow.tsx';
 import { UNSET_SPAWNED } from '../../shared/triggers.ts';
 import { TeamFlow } from './TeamFlow.tsx';
-import { CheckIcon, ChevronLeftIcon, CloseIcon, CrewIcon, DuplicateIcon, FolderIcon, MessageIcon, MoreIcon, SendIcon, PlayIcon, PlusIcon, RemoveIcon, ResetIcon, SparklesIcon, StartingIcon, TagIcon, PipelineIcon, TuneIcon, TypeIcon, ItsMeIcon } from './Icons.tsx';
+import { CheckIcon, ChevronLeftIcon, CloseIcon, DuplicateIcon, FolderIcon, MessageIcon, MoreIcon, PlayIcon, PlusIcon, RemoveIcon, ResetIcon, SparklesIcon, StartingIcon, TagIcon, PipelineIcon, TuneIcon, TypeIcon, ItsMeIcon, AgentIcon, SendUpIcon } from './Icons.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { useMenuBelow } from './useMenuBelow.ts';
 import { Modal } from './Modal.tsx';
@@ -33,11 +34,6 @@ import { useUndo } from './useUndo.ts';
 type Shown = string | 'new' | null;
 
 const SAVED_SHOWN_MS = 1600;
-
-export function TeamsDialog() {
-  const open = useSessions((s) => s.teamsOpen && s.mode !== 'focus');
-  return open ? <Teams /> : null;
-}
 
 export function TeamsPage() {
   return <Teams page />;
@@ -84,7 +80,7 @@ function Teams({ page = false }: { page?: boolean }) {
   );
   const shownAgent = agent && (agents.some((each) => each.id === agent) || fresh?.id === agent) ? agent : null;
   const agentPage = shownAgent === null ? null : (
-    <AgentPage key={`${visit}:${shownAgent}`} id={shownAgent} fresh={fresh?.id === shownAgent ? fresh : null} onPick={(id, made) => openAgent(id ?? agents.find((each) => each.id !== shownAgent)?.id ?? null, made)} onMission={pickMission} close={page ? undefined : close} />
+    <AgentPage key={`${visit}:${shownAgent}`} id={shownAgent} fresh={fresh?.id === shownAgent ? fresh : null} onPick={(id, made) => openAgent(id ?? agents.find((each) => each.id !== shownAgent)?.id ?? null, made)} onMission={pickMission} close={page ? undefined : close} back={page ? () => setAgent(null) : undefined} />
   );
   const detail = shown === null ? null : <TeamDetail key={shown} team={team} close={close} onDescribed={() => openTeams(false)} onAgent={pickAgent} />;
   if (page) {
@@ -99,11 +95,11 @@ function Teams({ page = false }: { page?: boolean }) {
         <aside className="cp-pipes__side">
           <div className="cp-segmented cp-pipes__views" role="group" aria-label={words.title}>
             <button type="button" aria-pressed={view === 'missions'} onClick={() => switchTo('missions')}><PipelineIcon />{words.views.missions}</button>
-            <button type="button" aria-pressed={view === 'agents'} onClick={() => switchTo('agents')}><CrewIcon />{words.views.agents}</button>
+            <button type="button" aria-pressed={view === 'agents'} onClick={() => switchTo('agents')}><AgentIcon />{words.views.agents}</button>
           </div>
           {manages && (view === 'agents'
-            ? <button type="button" className="cp-button cp-pipes__new" onClick={() => pickAgent('new')}><PlusIcon />{words.agents.add}</button>
-            : <button type="button" className="cp-button cp-pipes__new" aria-pressed={shown === 'new'} onClick={() => setShown('new')}><PlusIcon />{words.add}</button>)}
+            ? <button type="button" className="cp-button cp-pipes__new" data-variant="create" onClick={() => pickAgent('new')}><PlusIcon />{words.agents.add}</button>
+            : <button type="button" className="cp-button cp-pipes__new" data-variant="create" aria-pressed={shown === 'new'} onClick={() => setShown('new')}><PlusIcon />{words.add}</button>)}
           {view === 'agents' ? <AgentList shown={shownAgent} onPick={openAgent} /> : (
             <nav className="cp-pipes__list" aria-label={words.title}>
               {state.teams.map((each) => <PipelineRow key={each.id} team={each} current={current === each.id} onPick={() => setShown(each.id)} />)}
@@ -181,7 +177,7 @@ function Heads({ team }: { team: Team }) {
   const people = [{ name: team.lead.name, agent: undefined }, ...team.members].filter((each) => each.name);
   return (
     <span className="cp-teams__heads">
-      {people.slice(0, 6).map((each) => <img key={each.name} src={face(each.name, each.agent)} alt="" width={24} height={24} title={each.name} />)}
+      {people.slice(0, 6).map((each) => <Fragment key={each.name}>{face(each.name, each.agent, 'sm')}</Fragment>)}
     </span>
   );
 }
@@ -226,7 +222,8 @@ function TeamDetail({ team, page = false, close, onDescribed, onAgent }: { team:
   const serverError = useSessions((s) => s.teamError);
   const runs = useSessions((s) => s.teams.runs);
   const accounts = useSessions((s) => s.accounts);
-  const { saveTeam, deleteTeam, launchTeam, createSession, send } = useSessions.getState();
+  const { saveTeam, deleteTeam, launchTeam, describeTeam, send } = useSessions.getState();
+  const describing = useSessions((s) => { const writer = s.sessions[s.teamWriters[team?.id ?? ''] ?? '']; return !!writer && isWorking(writer); });
   const manages = useCan('saveTeam'), launches = useCan('launchTeam');
   const words = t.teams;
   const [draft, setDraft] = useState<TeamInput>(() => (team ? inputOfTeam(team) : newTeamInput(defaultFolder(roots, defaults.defaultFolder), defaults.model, defaults.permissionMode)));
@@ -262,7 +259,7 @@ function TeamDetail({ team, page = false, close, onDescribed, onAgent }: { team:
   const describe = () => {
     const text = description.trim();
     if (!text) return;
-    if (createSession({ cwd: draft.cwd || defaultFolder(roots, defaults.defaultFolder), text: words.describe.prompt(text, team?.id ?? null), permissionMode: defaults.permissionMode, ...(defaults.model ? { model: defaults.model } : {}) })) {
+    if (describeTeam(team?.id ?? '', { cwd: draft.cwd || defaultFolder(roots, defaults.defaultFolder), text: words.describe.prompt(text, team?.id ?? null), permissionMode: defaults.permissionMode, ...(defaults.model ? { model: defaults.model } : {}) })) {
       setDescription('');
       onDescribed();
     }
@@ -312,11 +309,12 @@ function TeamDetail({ team, page = false, close, onDescribed, onAgent }: { team:
     </section>
   );
   const describer = manages && (
-    <div className="cp-teams__describe">
+    <div className="cp-teams__describe" data-busy={describing || undefined} aria-busy={describing || undefined}>
       <SparklesIcon />
       <input value={description} placeholder={words.describe.title} aria-label={words.describe.title}
         onChange={(e) => setDescription(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); describe(); } }} />
-      {description.trim() && <button type="button" className="cp-icon-button cp-teams__send" aria-label={words.describe.send} title={words.describe.send} onClick={describe}><SendIcon /></button>}
+      {description.trim() && <button type="button" className="cp-icon-button cp-teams__send" aria-label={words.describe.send} title={words.describe.send} onClick={describe}><SendUpIcon /></button>}
+      {describing && !description.trim() && <span className="cp-describe__busy" role="status" title={words.describe.busy}><StartingIcon /><span className="cp-sr-only">{words.describe.busy}</span></span>}
     </div>
   );
   return (
@@ -361,17 +359,16 @@ function TeamDetail({ team, page = false, close, onDescribed, onAgent }: { team:
           </div>
         </Modal>
       )}
-      {view === 'flow' && <TeamFlow draft={draft} change={change} history={history} face={face} manages={manages} open={open} setOpen={setOpen} onAgent={onAgent} side={(
+      {view === 'flow' && <TeamFlow draft={draft} change={change} history={history} face={face} manages={manages} open={open} setOpen={setOpen} onAgent={onAgent} prompt={describer} side={(
         <aside className="cp-flow__inspector cp-pipes__panel" aria-label={draft.name.trim() || words.newTeam}>
           {team && (
             <header>
-              <div className="cp-segmented" role="group" aria-label={words.title}>
+              <div className="cp-segmented cp-pipes__views" role="group" aria-label={words.title}>
                 {(['settings', 'runs'] as const).map((each) => <button key={each} type="button" aria-pressed={side === each} onClick={() => setSide(each)}>{words.pipes.views[each]}</button>)}
               </div>
             </header>
           )}
           <div className="cp-pipes__panel-body">
-            {side === 'settings' && describer}
             {side === 'settings' && settings}
             {side === 'runs' && team && <TeamRuns runs={runs.filter((run) => run.teamId === team.id)} />}
           </div>
@@ -485,8 +482,8 @@ function TeamRunRow({ run, reopenable }: { run: TeamRun; reopenable: boolean }) 
       </span>
       <span className="cp-teams__run-actions">
         {!run.ended && !finished && <HaltButton run={run} iconOnly />}
-        {!run.ended && stops && <Tooltip text={words.closeHint}><button type="button" className="cp-icon-button" aria-label={words.close} onClick={() => stopTeamRun(run.id)}><CheckIcon /></button></Tooltip>}
-        {run.ended && !run.error && reopenable && reopens && <button type="button" className="cp-button" data-size="small" title={words.reopenHint} onClick={() => reopenTeamRun(run.id)}><ResetIcon />{words.reopen}</button>}
+        {!run.ended && stops && <Tooltip text={words.close}><button type="button" className="cp-icon-button" aria-label={words.close} onClick={() => stopTeamRun(run.id)}><CheckIcon /></button></Tooltip>}
+        {run.ended && !run.error && reopenable && reopens && <button type="button" className="cp-button" data-size="small" onClick={() => reopenTeamRun(run.id)}><ResetIcon />{words.reopen}</button>}
         {lead && <button type="button" className="cp-button" data-size="small" data-variant={waiting ? 'primary' : undefined} onClick={() => { openTeams(false); show(lead); }}><MessageIcon />{waiting ? words.answer : words.conversation}</button>}
       </span>
     </li>

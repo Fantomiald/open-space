@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 const [maj, min] = process.versions.node.split('.').map(Number);
 if (maj < 22 || (maj === 22 && min < 18)) {
-  console.error(`\n  Open Space demande Node.js 22.18 ou plus récent (tu as ${process.versions.node}).`);
+  console.error(`\n  Atrium demande Node.js 22.18 ou plus récent (tu as ${process.versions.node}).`);
   console.error('  Installe la dernière version sur https://nodejs.org, puis relance « npm start ».\n');
   process.exit(1);
 }

@@ -71,7 +71,7 @@ describe('the filter around a session’s Playwright server', { skip: process.pl
     assert.match(asked[0], /^POST \/secrets\/s\/key\/values no origin$/);
   });
 
-  it('passes everything through outside Open Space', async () => {
+  it('passes everything through outside Atrium', async () => {
     const { code, stdout } = await run('outside', {});
     assert.equal(code, 3);
     assert.match(stdout, /hunter2-staging/);

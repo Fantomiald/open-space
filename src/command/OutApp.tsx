@@ -37,7 +37,7 @@ export function OutApp({ target }: { target: OutTarget }) {
     return useSessions.subscribe((s, before) => { if (s.seen[target.sessionId] !== before.seen[target.sessionId]) tellSeen(target.sessionId); });
   }, [target]);
   const name = session?.name ?? mod?.name;
-  useEffect(() => { document.title = name ? `${name} · Open Space` : 'Open Space'; }, [name]);
+  useEffect(() => { document.title = name ? `${name} · Atrium` : 'Atrium'; }, [name]);
 
   // Escape, as in Open Space: back to the conversation from another view, then interrupts the session at work
   useEffect(() => {

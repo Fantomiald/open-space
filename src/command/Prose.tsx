@@ -8,6 +8,16 @@ import { RUN_ICON_HTML } from './Icons.tsx';
 
 const RUN = { icon: RUN_ICON_HTML };
 
+let namedFrom: object | null = null;
+let named = '';
+const sessionNames = (sessions: Record<string, { name: string; title?: string; tags?: readonly string[] }>) => {
+  if (sessions !== namedFrom) {
+    namedFrom = sessions;
+    named = mentionNames(Object.values(sessions)).join('\n');
+  }
+  return named;
+};
+
 const LANGUAGE_CLASS = 'language-';
 
 /**
@@ -34,10 +44,10 @@ function highlightBlocks(root: HTMLElement) {
  * In a session's conversation (CodeRunContext), its shell code blocks can be pasted into the session's terminal.
  */
 export function Prose({ text, className, mentions }: { text: string; className: string; mentions?: readonly string[] }) {
-  const sessions = useSessions((s) => s.sessions);
+  const names = useSessions((s) => sessionNames(s.sessions));
   const runIn = use(CodeRunContext);
   const runs = useTerminals((s) => s.available) && runIn !== null;
-  const html = useMemo(() => mdToHtml(text, [...new Set([...mentionNames(Object.values(sessions)), ...(mentions ?? [])])], runs ? RUN : undefined), [text, sessions, runs, mentions]);
+  const html = useMemo(() => mdToHtml(text, [...new Set([...names.split('\n').filter(Boolean), ...(mentions ?? [])])], runs ? RUN : undefined), [text, names, runs, mentions]);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => { if (root.current) highlightBlocks(root.current); }, [html]);
   // biome-ignore lint/security/noDangerouslySetInnerHtml: mdToHtml escapes raw HTML (see src/lib/markdown.ts)
