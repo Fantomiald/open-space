@@ -22,7 +22,7 @@ describe('projects', () => {
     assert.deepEqual(projectsOf([session('a', '/code/app'), branch], {}).map(({ name, count }) => [name, count]), [['app', 2]]);
   });
 
-  it('counts a session in a worktree made outside Open Space in its main checkout', () => {
+  it('counts a session in a worktree made outside Atrium in its main checkout', () => {
     const outside = session('c', '/code/app-feature', { checkout: '/code/app' });
     assert.equal(projectOf(outside), '/code/app');
     assert.deepEqual(projectsOf([session('a', '/code/app'), outside], {}).map(({ name, count }) => [name, count]), [['app', 2]]);

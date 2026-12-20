@@ -1,11 +1,28 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { CUSTOM_STYLE_KEYS, MAX_SAVED_STYLES, MAX_STYLE_NAME, styleName, type CustomStyle, type SavedStyle } from '../../shared/custom-style.ts';
+import { CUSTOM_STYLE_KEYS, MAX_SAVED_STYLES, MAX_STYLE_NAME, styleName, type CustomStyle, type MoreStyleKey, type SavedStyle } from '../../shared/custom-style.ts';
 import { WINDOW_STYLES, type Preferences, type WindowStyle } from '../../shared/protocol.ts';
 import { applyCustomStyle, builtInColors, showStyle } from '../design/custom-style.ts';
+import { shownColors, themeOf } from '../design/themes.ts';
 import { t } from '../i18n/index.ts';
-import { DuplicateIcon, PlusIcon, RemoveIcon, ResetIcon } from './Icons.tsx';
+import { ChevronDownIcon, DuplicateIcon, PlusIcon, RemoveIcon, ResetIcon } from './Icons.tsx';
 
 const BUILT_IN = WINDOW_STYLES.filter((style) => style !== 'custom');
+
+const MORE_GROUPS: { group: 'surfaces' | 'text' | 'states'; keys: MoreStyleKey[] }[] = [
+  { group: 'surfaces', keys: ['floor', 'nav', 'work', 'head', 'field', 'canvas', 'node'] },
+  { group: 'text', keys: ['secondary', 'accentText', 'focus'] },
+  { group: 'states', keys: ['permission', 'reply', 'working', 'error', 'idle', 'peer', 'compact'] },
+];
+
+function Swatch({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <label className="cp-style-swatch">
+      <input type="color" value={value} onChange={(e) => onChange(e.target.value)} />
+      <span className="cp-style-swatch__label">{label}</span>
+      <code className="cp-style-swatch__hex">{value}</code>
+    </label>
+  );
+}
 
 type Overrides = NonNullable<Preferences['styleOverrides']>;
 type Changes = Partial<Pick<Preferences, 'windowStyle' | 'customStyles' | 'customStyleId' | 'styleOverrides'>>;
@@ -20,9 +37,9 @@ interface Props {
 
 function Preview({ builtIn, colors }: { builtIn?: WindowStyle; colors?: CustomStyle }) {
   const box = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => { if (box.current) applyCustomStyle(colors ?? null, box.current); }, [colors]);
+  useLayoutEffect(() => { if (box.current) applyCustomStyle(themeOf(builtIn ?? 'custom', colors ?? null), box.current); }, [builtIn, colors]);
   return (
-    <span ref={box} className="cp-style-preview" data-window-style={builtIn}>
+    <span ref={box} className="cp-style-preview">
       <span className="cp-style-preview__side" />
       <span className="cp-style-preview__body">
         <span className="cp-style-preview__line" />
@@ -41,6 +58,7 @@ export function StylePicker({ windowStyle, customStyles, customStyleId, styleOve
   const colors = saved?.colors ?? override ?? builtInColors(builtIn ?? 'classic');
   const [name, setName] = useState(saved?.name ?? '');
   const [named, setNamed] = useState(saved?.id);
+  const [more, setMore] = useState(false);
   if (named !== saved?.id) {
     setNamed(saved?.id);
     setName(saved?.name ?? '');
@@ -62,12 +80,14 @@ export function StylePicker({ windowStyle, customStyles, customStyleId, styleOve
     onChange({ customStyles: customStyles.filter((each) => each.id !== style.id), customStyleId: undefined, windowStyle: 'classic' });
   };
 
-  const recolor = (key: keyof CustomStyle, value: string) => {
-    const next = { ...colors, [key]: value };
-    applyCustomStyle(next);
+  const save = (next: CustomStyle) => {
+    showStyle(windowStyle, next);
     if (saved) replace({ ...saved, colors: next });
     else if (builtIn) onChange({ styleOverrides: { ...styleOverrides, [builtIn]: next } });
   };
+  const recolor = (key: Exclude<keyof CustomStyle, 'more'>, value: string) => save({ ...colors, [key]: value });
+  const recolorMore = (key: MoreStyleKey, value: string) => save({ ...colors, more: { ...colors.more, [key]: value } });
+  const shown = more ? shownColors(themeOf(windowStyle, colors)) : null;
 
   const reset = (style: WindowStyle) => {
     const { [style]: _dropped, ...rest } = styleOverrides;
@@ -82,7 +102,7 @@ export function StylePicker({ windowStyle, customStyles, customStyleId, styleOve
     <div className="cp-styles">
       <div className="cp-styles__grid" role="radiogroup" aria-label={words.title}>
         {BUILT_IN.map((style) => (
-          <button key={style} type="button" role="radio" aria-checked={windowStyle === style} className="cp-style-option" onClick={() => { showStyle(style, styleOverrides[style] ?? null); onChange({ windowStyle: style }); }}>
+          <button key={style} type="button" role="radio" aria-checked={windowStyle === style} className="cp-style-option" title={styleOverrides[style] ? `${words.options[style]} · ${words.edited}` : undefined} onClick={() => { showStyle(style, styleOverrides[style] ?? null); onChange({ windowStyle: style }); }}>
             <Preview builtIn={style} colors={styleOverrides[style]} />
             <span className="cp-style-option__name">
               {words.options[style]}
@@ -111,7 +131,7 @@ export function StylePicker({ windowStyle, customStyles, customStyleId, styleOve
             />
           ) : (
             <span className="cp-style-editor__name">
-              {label}
+              {words.colorsOf(label)}
               {override && <span className="cp-style-editor__badge">{words.edited}</span>}
             </span>
           )}
@@ -122,16 +142,21 @@ export function StylePicker({ windowStyle, customStyles, customStyleId, styleOve
           {saved && <button type="button" className="cp-icon-button" aria-label={words.remove} title={words.remove} onClick={() => remove(saved)}><RemoveIcon /></button>}
         </div>
         <div className="cp-style-editor__colors">
-          {CUSTOM_STYLE_KEYS.map((key) => (
-            <label key={key} className="cp-style-swatch">
-              <input type="color" value={colors[key]} onChange={(e) => recolor(key, e.target.value)} />
-              <span className="cp-style-swatch__text">
-                <span>{words.colors[key]}</span>
-                <code>{colors[key]}</code>
-              </span>
-            </label>
-          ))}
+          {CUSTOM_STYLE_KEYS.map((key) => <Swatch key={key} label={words.colors[key]} value={colors[key]} onChange={(value) => recolor(key, value)} />)}
         </div>
+        {shown && (
+          <div className="cp-style-editor__more-grid">
+            {MORE_GROUPS.map(({ group, keys }) => (
+              <div key={group} className="cp-style-editor__group">
+                <p className="cp-style-editor__group-title">{words.groups[group]}</p>
+                {keys.map((key) => <Swatch key={key} label={words.moreColors[key]} value={colors.more?.[key] ?? shown[key]} onChange={(value) => recolorMore(key, value)} />)}
+              </div>
+            ))}
+          </div>
+        )}
+        <button type="button" className="cp-button cp-style-editor__more" data-variant="quiet" data-size="small" aria-expanded={more} onClick={() => setMore(!more)}>
+          <ChevronDownIcon />{more ? words.less : words.more}
+        </button>
       </div>
     </div>
   );

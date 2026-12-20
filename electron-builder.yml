@@ -5,7 +5,7 @@
 # platform being built, its binaries unpacked from the asar (a .node and the helpers run from real files, and on
 # Windows the conout worker script); its JavaScript stays in the asar, under its integrity check.
 appId: io.github.fantomiald.open-space
-productName: Open Space
+productName: Atrium
 copyright: Fantomiald
 directories:
   output: release
@@ -46,9 +46,10 @@ mac:
   entitlementsInherit: desktop/build/entitlements.mac.plist
   extendInfo:
     # asked once, the first time Open Space opens a terminal
-    NSAppleEventsUsageDescription: Open Space ouvre ton terminal.
+    NSAppleEventsUsageDescription: Atrium ouvre ton terminal.
+    NSMicrophoneUsageDescription: Atrium écoute ta voix quand tu dictes un message, et la transcrit sur ton Mac.
 dmg:
-  artifactName: Open Space-${version}-${arch}.${ext}
+  artifactName: Atrium-${version}-${arch}.${ext}
 win:
   asarUnpack:
     - node_modules/node-pty/prebuilds/**/*
@@ -58,7 +59,7 @@ win:
   target:
     - target: nsis
       arch: [x64]
-  artifactName: Open Space-Setup-${version}-${arch}.${ext}
+  artifactName: Atrium-Setup-${version}-${arch}.${ext}
 # one click, per user (no UAC): electron-updater runs it again silently for each update
 nsis:
   oneClick: true

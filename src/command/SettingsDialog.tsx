@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { LANGUAGES, type Language } from '../../shared/i18n.ts';
 import { isAutomataFolder } from '../../shared/automata.ts';
 import { isFullPath } from '../../shared/paths.ts';
@@ -10,38 +10,34 @@ import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { INBOUND_POLICIES, WORKFLOW_SIZES, type ClaudeSettings, type ClaudeSwitch } from '../../shared/claude-settings.ts';
 import { StylePicker } from './StylePicker.tsx';
 import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, THREAD_FONTS, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, type Preferences, type WorkerDetails, type WorkerLimit } from '../../shared/protocol.ts';
-import { ROOM_THEMES, type RoomTheme } from '../../shared/room-themes.ts';
 import { matchesAll } from '../../shared/search.ts';
 import { t } from '../i18n/index.ts';
-import { capitalized, formatDollars, homeRelative, resetLabel } from '../lib/format.ts';
+import { formatDollars, homeRelative, resetLabel } from '../lib/format.ts';
 import { modeLabel, models } from '../state/labels.ts';
-import { outdatedSessions, SETTINGS_SECTIONS, useSessions, type SettingsSection } from '../state/sessions.ts';
+import { outdatedSessions, selectOutdatedCount, SETTINGS_SECTIONS, useSessions, type SettingsSection } from '../state/sessions.ts';
 import { CONFIG_LABELS, rowShown, sectionsShown, settingEntries, type SettingRow } from '../state/settings-index.ts';
 import { can, changedSettings, isDevice, isLimited } from '../state/scope.ts';
 import {
-  ActivityIcon, AgentIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, CalendarIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CoffeeIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FestivalIcon, FolderIcon, GeminiIcon,
-  CompactIcon, FreeWindowsIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon,
-  PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, WorkflowIcon,
+  ActivityIcon, AgentIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FolderIcon, GeminiIcon, OpenAIIcon, BrandMark, ClaudeIcon, CompactIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon, PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, PagesIcon,
 } from './Icons.tsx';
-import { Ring } from './QuotaMeter.tsx';
 import { Copyable } from './Copyable.tsx';
 import { AccountsPanel } from './Accounts.tsx';
 import { AppUpdateAction, CheckButton } from './AppUpdateAction.tsx';
-import { Modal } from './Modal.tsx';
+import { AccountDialog } from './AccountDialog.tsx';
 import { FoldersPicker, LANGUAGE_NAMES } from './PreferenceFields.tsx';
-import { PreviewFestival, PreviewHour } from './PreviewFields.tsx';
 import { SaveNote } from './SaveNote.tsx';
 import { Shortcuts } from './Shortcuts.tsx';
 import { AccessGroup, ConnectionsGroups, ForgesGroup } from './ConnectionsPage.tsx';
 import { Switch } from './Switch.tsx';
 import { UsagePanel } from './UsagePanel.tsx';
 import { KeysPanel } from './KeysPanel.tsx';
-import { LogsPanel } from './LogsPanel.tsx';
+import { LogsPanel, LogsTools } from './LogsPanel.tsx';
 import { DevicesPanel } from './DevicesPanel.tsx';
 import { PushPhoneRow } from './PushPhoneRow.tsx';
 import { useAutosave } from './useAutosave.ts';
 import { useCan } from './useCan.ts';
-import { Row } from './PrefsRow.tsx';
+import { Choice, EmptyState, Row } from './PrefsRow.tsx';
+import { IntroReplay } from './Intro.tsx';
 
 export const REPOSITORY = 'https://github.com/Fantomiald/open-space';
 /** The page runs in the Mac app (its window is Electron's), not in a browser. */
@@ -54,22 +50,30 @@ function workerLimit(details: WorkerDetails | undefined): WorkerLimit | null {
 }
 
 const SECTION_ICONS: Record<SettingsSection, () => ReactNode> = {
-  general: SettingsIcon, sessions: TuneIcon, claude: TerminalIcon, accounts: ItsMeIcon, external: AgentIcon, folders: FolderIcon, office: PaletteIcon, connections: MessageIcon, devices: PhoneIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, logs: LogsIcon, about: InfoIcon,
+  general: SettingsIcon, sessions: TuneIcon, claude: TerminalIcon, accounts: ItsMeIcon, external: AgentIcon, folders: FolderIcon, office: PaletteIcon, connections: AutomatonIcon, devices: PhoneIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, logs: LogsIcon, about: InfoIcon,
 };
+
+const WIDE_SECTIONS: ReadonlySet<SettingsSection> = new Set(['usage', 'keys', 'logs']);
+
+const NAV: readonly (readonly [keyof typeof t.settings.prefs.navGroups | null, readonly SettingsSection[]])[] = [
+  [null, ['general', 'office', 'shortcuts']],
+  ['sessions', ['sessions', 'claude', 'external', 'folders']],
+  ['access', ['accounts', 'keys', 'devices', 'connections']],
+  ['follow', ['usage', 'logs', 'about']],
+];
 
 type Group = keyof typeof t.settings.prefs.groups;
 /** The rows of each section, by group, in the order shown. */
 const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group, readonly SettingRow[]])[]>>> = {
   general: [['appearance', ['language', 'timeFormat']], ['system', IS_WINDOWS ? ['terminalMode', 'terminal'] : ['terminalMode']], ['text', ['timestamps', 'turnDuration', 'detailedActions', 'copyOnSelect']], ['alerts', ['sound', 'notifications', 'pushPhone']]],
-  sessions: [['defaults', ['model', 'effort', 'permissions', 'remoteByDefault']], ['agents', ['agentNote', 'autoTag', 'autoTagRule', 'pipelineNews']], ['branches', ['isolate']], ['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']]],
+  sessions: [['defaults', ['model', 'effort', 'permissions', 'remoteByDefault']], ['agents', ['agentNote', 'autoTag', 'autoTagRule', 'sectionsByTag', 'pipelineNews']], ['branches', ['isolate']], ['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']]],
   external: [['workers', ['codexWorker', 'codexModel', 'geminiWorker', 'geminiModel']]],
   claude: [
     ['reasoning', ['thinking', 'outputStyle', 'responseLanguage', 'promptSuggestions']], ['autonomy', ['autoCompact', 'idleCompact', 'autoContinue', 'autoModeInPlan']],
     ['workflows', ['workflows', 'ultracodeKeyword', 'workflowSize']], ['together', ['inbound', 'artifacts']],
   ],
   folders: [['places', ['roots', 'defaultFolder']], ['files', ['journalFolder']]],
-  // what Open Space looks like: the windows, then the room and its people
-  office: [['appearance', ['windowStyle', 'threadFont', 'terminalThread', 'tagColors', 'reduceMotion']], ['life', ['theme', 'festivals', 'officeLife', 'hideNames', 'previewFestival', 'previewHour']], ['crew', ['crew']]],
+  office: [['appearance', ['windowStyle', 'threadFont', 'terminalThread', 'aquarium', 'reduceMotion']]],
   // what starts sessions without the user at the keyboard, and the chat bots and programs that reach Open Space (body())
   connections: [['automata', ['automata', 'automataPaused', 'runPermissionMinutes', 'hooksAddress', 'automataFolder']], ['phone', ['phoneAccess', 'tailscaleTrust']]],
   about: [['appearance', ['version', 'claude', 'links', 'dockApp']]],
@@ -116,6 +120,43 @@ function UpdateBanner() {
   );
 }
 
+const EFFORT_STEPS = ['', ...EFFORTS] as const;
+
+const TOC_HEADINGS = '.cp-prefs__content :is(h4.cp-prefs__group-title, .cp-devices__step)';
+
+function SettingsToc({ scroller, section }: { scroller: RefObject<HTMLDivElement | null>; section: string }) {
+  const [heads, setHeads] = useState<readonly { text: string; id: string }[]>([]);
+  const [at, setAt] = useState(0);
+  useEffect(() => {
+    const root = scroller.current;
+    if (!root) return;
+    const found = () => [...root.querySelectorAll<HTMLElement>(TOC_HEADINGS)];
+    const read = () => {
+      const texts = found().map((head) => [...head.childNodes].filter((node) => !(node instanceof HTMLElement && node.matches('.cp-devices__step-number'))).map((node) => node.textContent).join('').trim());
+      const next = texts.map((text, at) => ({ text, id: `${text}#${texts.slice(0, at).filter((other) => other === text).length}` }));
+      setHeads((current) => (current.map((head) => head.id).join('\n') === next.map((head) => head.id).join('\n') ? current : next));
+    };
+    const follow = () => {
+      const line = root.getBoundingClientRect().top + 96;
+      setAt(found().reduce((last, head, index) => (head.getBoundingClientRect().top < line ? index : last), 0));
+    };
+    read();
+    setAt(0);
+    const watch = new MutationObserver(read);
+    watch.observe(root, { subtree: true, childList: true, characterData: true });
+    root.addEventListener('scroll', follow, { passive: true });
+    return () => { watch.disconnect(); root.removeEventListener('scroll', follow); };
+  }, [scroller, section]);
+  if (!heads.length) return null;
+  const go = (index: number) => scroller.current?.querySelectorAll<HTMLElement>(TOC_HEADINGS)[index]?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  return (
+    <nav className="cp-settings__toc" aria-label={t.settings.prefs.onThisPage}>
+      <span className="cp-settings__toc-title">{t.settings.prefs.onThisPage}</span>
+      {heads.map((head, index) => <button key={head.id} type="button" aria-current={index === at || undefined} onClick={() => go(index)}>{head.text}</button>)}
+    </nav>
+  );
+}
+
 export function SettingsDialog() {
   const open = useSessions((s) => s.settingsOpen);
   return open ? <SettingsEditor /> : null;
@@ -124,8 +165,8 @@ export function SettingsDialog() {
 /** Each row of the Claude Code section, by the settings key it sets. */
 const CLAUDE_SWITCH_ROWS: Readonly<Partial<Record<SettingRow, readonly [ClaudeSwitch, () => ReactNode]>>> = {
   thinking: ['alwaysThinkingEnabled', ThinkingIcon], autoCompact: ['autoCompactEnabled', CompactIcon], autoContinue: ['autoContinueAtUsageLimit', RefreshIcon],
-  autoModeInPlan: ['useAutoModeDuringPlan', PlanIcon], workflows: ['enableWorkflows', WorkflowIcon], ultracodeKeyword: ['workflowKeywordTriggerEnabled', UltracodeIcon],
-  artifacts: ['enableArtifact', FreeWindowsIcon],
+  autoModeInPlan: ['useAutoModeDuringPlan', PlanIcon], workflows: ['enableWorkflows', PipelineIcon], ultracodeKeyword: ['workflowKeywordTriggerEnabled', UltracodeIcon],
+  artifacts: ['enableArtifact', PagesIcon],
 };
 
 
@@ -163,7 +204,17 @@ function SettingsEditor() {
   const sections = useMemo(() => sectionsShown(scope, SETTINGS_SECTIONS), [scope]);
   const store = useSessions.getState;
   const [query, setQuery] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [replaying, setReplaying] = useState(false);
+  const [step, setStep] = useState<'menu' | 'section'>(() => (section !== 'general' || flashRow ? 'section' : 'menu'));
   const content = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const accountCount = useSessions((s) => s.accounts.length);
+  const keyCount = useSessions((s) => s.keys.keys.length);
+  const deviceCount = useSessions((s) => s.devices.devices.length);
+  const outdated = useSessions(selectOutdatedCount);
+  const news = appUpdate?.state === 'ready' || appUpdate?.state === 'downloading' || outdated > 0;
+  const counts: Partial<Record<SettingsSection, number>> = { accounts: accountCount, keys: keyCount, devices: deviceCount };
   // the notes and automatons' folders as the page shows paths ("~/Journal"): the server expands "~"
   const [draft, setDraft] = useState<Preferences>(() => ({
     ...preferences, roots: rootsLocked ? roots : preferences.roots, journalFolder: homeRelative(preferences.journalFolder), automataFolder: homeRelative(preferences.automataFolder),
@@ -177,6 +228,37 @@ function SettingsEditor() {
   useEffect(() => { if (!sections.includes(section)) store().openSettings(true, sections[0]); }, [sections, section, store]);
 
   const close = () => store().openSettings(false);
+
+  useEffect(() => useSessions.subscribe((now, before) => {
+    if (now.settingsSection !== before.settingsSection || (now.settingsRow && now.settingsRow !== before.settingsRow)) setStep('section');
+  }), []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== 'f' || !(IS_MAC ? event.metaKey : event.ctrlKey) || event.shiftKey || event.altKey || document.querySelector('dialog[open]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setStep('menu');
+      search.current?.focus();
+      search.current?.select();
+    };
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || document.querySelector('dialog[open]')) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (target?.id === 'settings-search' && search.current?.value) return;
+      if (target?.matches('input, textarea, select') && target.id !== 'settings-search') { target.blur(); return; }
+      event.preventDefault();
+      event.stopPropagation();
+      useSessions.getState().openSettings(false);
+    };
+    const onHeader = (event: MouseEvent) => {
+      if (event.target instanceof Element && event.target.closest('.cp-header :is(.cp-header__tabs, .cp-header__mode) button')) useSessions.getState().openSettings(false);
+    };
+    window.addEventListener('keydown', onKey, true);
+    document.addEventListener('keydown', onEscape);
+    document.addEventListener('click', onHeader, true);
+    return () => { window.removeEventListener('keydown', onKey, true); document.removeEventListener('keydown', onEscape); document.removeEventListener('click', onHeader, true); };
+  }, []);
   const words = t.settings.prefs;
   const { status } = useAutosave(draft, (next) => {
     if (!next.roots.length) return t.settings.dialog.noFolder;
@@ -206,7 +288,7 @@ function SettingsEditor() {
   const setClaude = <K extends keyof ClaudeSettings>(key: K, value: ClaudeSettings[K]) => change({ claude: withSetting(draft.claude, key, value, claudeDefaults[key]) });
   /** Under a Claude Code row that Open Space sets: Claude Code's own value, and the way back to it. */
   const inheritButton = (key: keyof ClaudeSettings, shown: string) => draft.claude[key] !== undefined && (
-    <button type="button" className="cp-prefs__inherit" title={words.inheritTitle} onClick={() => setClaude(key, undefined)}>{words.inherit(shown)}</button>
+    <button type="button" className="cp-prefs__inherit" onClick={() => setClaude(key, undefined)}>{words.inherit(shown)}</button>
   );
   const onOff = (value: boolean | undefined) => (value === false ? words.off : words.on);
 
@@ -214,14 +296,14 @@ function SettingsEditor() {
     if (!rowShown(scope, id)) return null;
     const rows = words.rows;
     const flash = flashRow === id;
-    const config = CONFIG_LABELS[id];
+    const config = !matches && section === 'claude' ? undefined : CONFIG_LABELS[id];
     const claudeSwitch = CLAUDE_SWITCH_ROWS[id];
     if (claudeSwitch) {
       const [key, Icon] = claudeSwitch;
       const { title, hint } = rows[id as keyof typeof rows] as { title: string; hint: string };
       const value = draft.claude[key] ?? claudeDefaults[key] ?? true;
       return (
-        <Row key={id} id={id} flash={flash} icon={<Icon />} title={title} hint={hint} config={config} extra={inheritButton(key, onOff(claudeDefaults[key]))}>
+        <Row key={id} id={id} flash={flash} sub={id === 'ultracodeKeyword'} icon={<Icon />} title={title} hint={hint} config={config} extra={inheritButton(key, onOff(claudeDefaults[key]))}>
           <Switch checked={value} onChange={(next) => setClaude(key, next)} label={title} />
         </Row>
       );
@@ -231,9 +313,10 @@ function SettingsEditor() {
         const mode = draft.terminalMode ?? 'external';
         return (
           <Row key={id} id={id} flash={flash} icon={<TerminalIcon />} title={rows.terminalMode.title} hint={terminalsAvailable ? rows.terminalMode.hint : `${rows.terminalMode.hint} ${rows.terminalMode.unavailable}`}>
-            <select aria-labelledby={`setting-${id}-title`} value={mode} onChange={(e) => change({ terminalMode: e.target.value as TerminalMode })}>
-              {TERMINAL_MODES.map((option) => <option key={option} value={option} disabled={option === 'internal' && !terminalsAvailable && mode !== 'internal'}>{rows.terminalMode.options[option]}</option>)}
-            </select>
+            <Choice
+              labelledBy={`setting-${id}-title`} value={mode} onChange={(terminalMode: TerminalMode) => change({ terminalMode })}
+              options={TERMINAL_MODES.map((option) => [option, rows.terminalMode.options[option], option === 'internal' && !terminalsAvailable && mode !== 'internal'] as const)}
+            />
           </Row>
         );
       }
@@ -254,9 +337,7 @@ function SettingsEditor() {
       );
       case 'timeFormat': return (
         <Row key={id} id={id} flash={flash} icon={<ClockIcon />} title={rows.timeFormat.title} hint={rows.timeFormat.hint} config={config}>
-          <select aria-labelledby={`setting-${id}-title`} value={draft.timeFormat} onChange={(e) => change({ timeFormat: e.target.value as Preferences['timeFormat'] })}>
-            {TIME_FORMATS.map((format) => <option key={format} value={format}>{rows.timeFormat.options[format]}</option>)}
-          </select>
+          <Choice labelledBy={`setting-${id}-title`} value={draft.timeFormat} onChange={(timeFormat) => change({ timeFormat })} options={TIME_FORMATS.map((format) => [format, rows.timeFormat.options[format]] as const)} />
         </Row>
       );
       case 'reduceMotion': return (
@@ -281,9 +362,9 @@ function SettingsEditor() {
           <Switch checked={draft.terminalThread} onChange={(terminalThread) => change({ terminalThread })} label={rows.terminalThread.title} />
         </Row>
       );
-      case 'tagColors': return (
-        <Row key={id} id={id} flash={flash} icon={<TagIcon />} title={rows.tagColors.title} hint={rows.tagColors.hint}>
-          <Switch checked={draft.tagColors} onChange={(tagColors) => change({ tagColors })} label={rows.tagColors.title} />
+      case 'aquarium': return (
+        <Row key={id} id={id} flash={flash} icon={<SparklesIcon />} title={rows.aquarium.title} hint={rows.aquarium.hint}>
+          <Switch checked={draft.aquarium} onChange={(aquarium) => change({ aquarium })} label={rows.aquarium.title} />
         </Row>
       );
       case 'timestamps': return (
@@ -303,10 +384,10 @@ function SettingsEditor() {
       );
       case 'effort': return (
         <Row key={id} id={id} flash={flash} icon={<GaugeIcon />} title={rows.effort.title} hint={rows.effort.hint}>
-          <select aria-labelledby={`setting-${id}-title`} value={draft.effort} onChange={(e) => change({ effort: e.target.value as Preferences['effort'] })}>
-            <option value="">{rows.effort.auto}</option>
-            {EFFORTS.map((effort) => <option key={effort} value={effort}>{capitalized(t.composer.tune.efforts[effort])}</option>)}
-          </select>
+          <Choice
+            labelledBy={`setting-${id}-title`} value={draft.effort} onChange={(effort) => change({ effort })} mono
+            options={EFFORT_STEPS.map((step) => [step, step ? t.composer.tune.effortSteps[step] : t.composer.tune.defaultEffort] as const)}
+          />
         </Row>
       );
       case 'outputStyle': {
@@ -349,35 +430,31 @@ function SettingsEditor() {
       );
       // the timer's own choices, off while it is
       case 'cacheTtl': return (
-        <Row key={id} id={id} flash={flash} icon={<TimerIcon />} title={rows.cacheTtl.title} hint={rows.cacheTtl.hint}>
-          <select aria-labelledby={`setting-${id}-title`} disabled={!draft.cacheTimer} value={draft.cacheTtl} onChange={(e) => change({ cacheTtl: e.target.value as Preferences['cacheTtl'] })}>
-            {CACHE_TTL_CHOICES.map((ttl) => <option key={ttl} value={ttl}>{rows.cacheTtl.options[ttl]}</option>)}
-          </select>
+        <Row key={id} id={id} flash={flash} sub icon={<TimerIcon />} title={rows.cacheTtl.title} hint={rows.cacheTtl.hint}>
+          <Choice labelledBy={`setting-${id}-title`} disabled={!draft.cacheTimer} value={draft.cacheTtl} onChange={(cacheTtl) => change({ cacheTtl })} options={CACHE_TTL_CHOICES.map((ttl) => [ttl, rows.cacheTtl.options[ttl]] as const)} />
         </Row>
       );
       case 'cacheLead': return (
-        <Row key={id} id={id} flash={flash} icon={<BellIcon muted={false} />} title={rows.cacheLead.title} hint={rows.cacheLead.hint}>
+        <Row key={id} id={id} flash={flash} sub icon={<BellIcon muted={false} />} title={rows.cacheLead.title} hint={rows.cacheLead.hint}>
           <select aria-labelledby={`setting-${id}-title`} disabled={!draft.cacheTimer} value={draft.cacheLead} onChange={(e) => change({ cacheLead: Number(e.target.value) })}>
             {CACHE_LEADS.map((minutes) => <option key={minutes} value={minutes}>{minutes ? rows.cacheLead.before(minutes) : rows.cacheLead.auto}</option>)}
           </select>
         </Row>
       );
       case 'cacheCostLimit': return (
-        <Row key={id} id={id} flash={flash} icon={<CostIcon />} title={rows.cacheCostLimit.title} hint={rows.cacheCostLimit.hint}>
+        <Row key={id} id={id} flash={flash} sub icon={<CostIcon />} title={rows.cacheCostLimit.title} hint={rows.cacheCostLimit.hint}>
           <select aria-labelledby={`setting-${id}-title`} disabled={!draft.cacheTimer} value={draft.cacheCostLimit} onChange={(e) => change({ cacheCostLimit: Number(e.target.value) })}>
             {CACHE_COST_LIMITS.map((dollars) => <option key={dollars} value={dollars}>{formatDollars(dollars)}</option>)}
           </select>
         </Row>
       );
       case 'cacheCostStyle': return (
-        <Row key={id} id={id} flash={flash} icon={<GaugeIcon />} title={rows.cacheCostStyle.title} hint={rows.cacheCostStyle.hint}>
-          <select aria-labelledby={`setting-${id}-title`} disabled={!draft.cacheTimer} value={draft.cacheCostStyle} onChange={(e) => change({ cacheCostStyle: e.target.value as Preferences['cacheCostStyle'] })}>
-            {CACHE_COST_STYLES.map((style) => <option key={style} value={style}>{rows.cacheCostStyle.options[style]}</option>)}
-          </select>
+        <Row key={id} id={id} flash={flash} sub icon={<GaugeIcon />} title={rows.cacheCostStyle.title} hint={rows.cacheCostStyle.hint}>
+          <Choice labelledBy={`setting-${id}-title`} disabled={!draft.cacheTimer} value={draft.cacheCostStyle} onChange={(cacheCostStyle) => change({ cacheCostStyle })} options={CACHE_COST_STYLES.map((style) => [style, rows.cacheCostStyle.options[style]] as const)} />
         </Row>
       );
       case 'workflowSize': return (
-        <Row key={id} id={id} flash={flash} icon={<CrewIcon />} title={rows.workflowSize.title} hint={rows.workflowSize.hint} config={config}>
+        <Row key={id} id={id} flash={flash} sub icon={<CrewIcon />} title={rows.workflowSize.title} hint={rows.workflowSize.hint} config={config}>
           <select aria-labelledby={`setting-${id}-title`} value={draft.claude.workflowSizeGuideline ?? ''} onChange={(e) => setClaude('workflowSizeGuideline', (e.target.value || undefined) as ClaudeSettings['workflowSizeGuideline'])}>
             <option value="">{words.inherit(rows.workflowSize.options[claudeDefaults.workflowSizeGuideline ?? 'medium'])}</option>
             {WORKFLOW_SIZES.map((size) => <option key={size} value={size}>{rows.workflowSize.options[size]}</option>)}
@@ -417,9 +494,9 @@ function SettingsEditor() {
       );
       case 'permissions': return (
         <Row key={id} id={id} flash={flash} icon={<TuneIcon />} title={rows.permissions.title} hint={rows.permissions.hint} config={config}>
-          <select aria-labelledby={`setting-${id}-title`} value={draft.permissionMode} onChange={(e) => change({ permissionMode: e.target.value as Preferences['permissionMode'] })}>
-            {PERMISSION_MODES.map((mode) => <option key={mode} value={mode}>{modeLabel(mode)}</option>)}
-          </select>
+          <div className="cp-segmented cp-settings__choice cp-settings__modes" role="radiogroup" aria-labelledby={`setting-${id}-title`}>
+            {PERMISSION_MODES.map((mode) => <button key={mode} type="button" role="radio" aria-checked={draft.permissionMode === mode} title={modeLabel(mode)} onClick={() => change({ permissionMode: mode })}>{t.composer.tune.modes[mode]}</button>)}
+          </div>
         </Row>
       );
       case 'remoteByDefault': return (
@@ -435,8 +512,7 @@ function SettingsEditor() {
         const plan = workerDetails[cli]?.plan;
         const ready = [rows[id].hint, plan && rows.codexWorker.plan(plan), limit && rows.codexWorker.usage(Math.round(limit.percent), rows.codexWorker.window(limit.windowMinutes), resetLabel(limit.resetsAt, new Date()))].filter(Boolean).join(' ');
         return (
-          <Row key={id} id={id} flash={flash} icon={cli === 'gemini' ? <GeminiIcon /> : <AgentIcon />} title={rows[id].title} hint={!status ? rows[id].missing : status === 'signedOut' ? rows[id].signedOut : ready}>
-            {limit && <Ring name={rows[id].title} utilization={limit.percent / 100} />}
+          <Row key={id} id={id} flash={flash} icon={cli === 'gemini' ? <GeminiIcon /> : <OpenAIIcon />} title={rows[id].title} hint={!status ? rows[id].missing : status === 'signedOut' ? rows[id].signedOut : ready}>
             {status && <Switch checked={draft[id]} onChange={(on) => change({ [id]: on })} label={rows[id].title} />}
           </Row>
         );
@@ -446,7 +522,7 @@ function SettingsEditor() {
         const worker = id === 'codexModel' ? 'codexWorker' : 'geminiWorker';
         const models = workerDetails[id === 'codexModel' ? 'codex' : 'gemini']?.models ?? [];
         return !draft[worker] || !workerStatus[id === 'codexModel' ? 'codex' : 'gemini'] ? null : (
-          <Row key={id} id={id} flash={flash} icon={<ThinkingIcon />} title={rows[id].title} hint={rows[id].hint}>
+          <Row key={id} id={id} flash={flash} sub icon={<ThinkingIcon />} title={rows[id].title} hint={rows[id].hint}>
             {models.length ? (
               <select aria-labelledby={`setting-${id}-title`} value={draft[id]} onChange={(e) => change({ [id]: e.target.value })}>
                 <option value="">{rows[id].placeholder}</option>
@@ -467,8 +543,13 @@ function SettingsEditor() {
           <Switch checked={draft.autoTag} onChange={(autoTag) => change({ autoTag })} label={rows.autoTag.title} />
         </Row>
       );
+      case 'sectionsByTag': return (
+        <Row key={id} id={id} flash={flash} icon={<InboxIcon />} title={rows.sectionsByTag.title} hint={rows.sectionsByTag.hint}>
+          <Switch checked={draft.sectionsByTag} onChange={(sectionsByTag) => change({ sectionsByTag })} label={rows.sectionsByTag.title} />
+        </Row>
+      );
       case 'autoTagRule': return !draft.autoTag ? null : (
-        <Row key={id} id={id} flash={flash} wide icon={<TagIcon />} title={rows.autoTagRule.title} hint={rows.autoTagRule.hint}>
+        <Row key={id} id={id} flash={flash} wide sub icon={<TagIcon />} title={rows.autoTagRule.title} hint={rows.autoTagRule.hint}>
           <textarea aria-labelledby={`setting-${id}-title`} rows={2} maxLength={300} value={draft.autoTagRule} onChange={(e) => change({ autoTagRule: e.target.value })} placeholder={rows.autoTagRule.placeholder} />
         </Row>
       );
@@ -486,9 +567,7 @@ function SettingsEditor() {
       );
       case 'accountsBrowser': return (
         <Row key={id} id={id} flash={flash} icon={<GlobeIcon />} title={rows.accountsBrowser.title} hint={rows.accountsBrowser.hint}>
-          <select aria-labelledby={`setting-${id}-title`} value={draft.accountsBrowser} onChange={(e) => change({ accountsBrowser: e.target.value as Preferences['accountsBrowser'] })}>
-            {ACCOUNTS_BROWSERS.map((browser) => <option key={browser} value={browser}>{rows.accountsBrowser.options[browser]}</option>)}
-          </select>
+          <Choice labelledBy={`setting-${id}-title`} value={draft.accountsBrowser} onChange={(accountsBrowser) => change({ accountsBrowser })} options={ACCOUNTS_BROWSERS.map((browser) => [browser, rows.accountsBrowser.options[browser]] as const)} />
         </Row>
       );
       case 'keptSites': return (
@@ -519,43 +598,6 @@ function SettingsEditor() {
           <select aria-labelledby={`setting-${id}-title`} value={draft.roots.includes(draft.defaultFolder) ? draft.defaultFolder : draft.roots[0]} onChange={(e) => change({ defaultFolder: e.target.value })} disabled={draft.roots.length < 2}>
             {draft.roots.map((root) => <option key={root} value={root}>{homeRelative(root)}</option>)}
           </select>
-        </Row>
-      );
-      case 'theme': return (
-        <Row key={id} id={id} flash={flash} icon={<PaletteIcon />} title={rows.theme.title} hint={rows.theme.hint}>
-          <select aria-labelledby={`setting-${id}-title`} value={draft.theme} onChange={(e) => change({ theme: e.target.value as RoomTheme })}>
-            {ROOM_THEMES.map((theme) => <option key={theme} value={theme}>{rows.theme.options[theme]}</option>)}
-          </select>
-        </Row>
-      );
-      case 'festivals': return (
-        <Row key={id} id={id} flash={flash} icon={<FestivalIcon />} title={rows.festivals.title} hint={rows.festivals.hint}>
-          <Switch checked={draft.festivals} onChange={(festivals) => change({ festivals })} label={rows.festivals.title} />
-        </Row>
-      );
-      case 'officeLife': return (
-        <Row key={id} id={id} flash={flash} icon={<CoffeeIcon />} title={rows.officeLife.title} hint={rows.officeLife.hint}>
-          <Switch checked={draft.officeLife} onChange={(officeLife) => change({ officeLife })} label={rows.officeLife.title} />
-        </Row>
-      );
-      case 'hideNames': return (
-        <Row key={id} id={id} flash={flash} icon={<TagIcon />} title={rows.hideNames.title} hint={rows.hideNames.hint}>
-          <Switch checked={draft.hideNames === true} onChange={(hideNames) => change({ hideNames })} label={rows.hideNames.title} />
-        </Row>
-      );
-      case 'previewFestival': return (
-        <Row key={id} id={id} flash={flash} icon={<CalendarIcon />} title={rows.previewFestival.title} hint={rows.previewFestival.hint}>
-          <PreviewFestival labelledBy={`setting-${id}-title`} />
-        </Row>
-      );
-      case 'previewHour': return (
-        <Row key={id} id={id} flash={flash} icon={<ClockIcon />} title={rows.previewHour.title} hint={rows.previewHour.hint}>
-          <PreviewHour labelledBy={`setting-${id}-title`} />
-        </Row>
-      );
-      case 'crew': return (
-        <Row key={id} id={id} flash={flash} icon={<CrewIcon />} title={rows.crew.title} hint={rows.crew.hint}>
-          <button type="button" className="cp-button" onClick={() => { close(); store().openCrew(true); }}>{rows.crew.action}</button>
         </Row>
       );
       case 'automata': return (
@@ -620,15 +662,13 @@ function SettingsEditor() {
         </Row>
       );
       case 'version': return (
-        <Row key={id} id={id} flash={flash} icon={<SparklesIcon />} title={rows.version.title} hint={limited ? undefined : rows.version.hint}>
-          <span className="cp-prefs__value">{__APP_VERSION__}</span>
+        <Row key={id} id={id} flash={flash} icon={<BrandMark />} title={rows.version.title} badge={__APP_VERSION__} hint={limited ? undefined : rows.version.hint}>
           {/* a phone with full access drives the Mac app's update, when the server runs in it (it says how its update goes) */}
           {(IN_APP || (onDevice && !limited && appUpdate)) && <AppUpdateAction />}
         </Row>
       );
       case 'claude': return (
-        <Row key={id} id={id} flash={flash} icon={<TerminalIcon />} title={rows.claude.title} hint={claude?.found ? claude.path && homeRelative(claude.path) : rows.claude.missing}>
-          <span className="cp-prefs__value">{claude?.found ? rows.claude.found(claude.version ?? '') : '-'}</span>
+        <Row key={id} id={id} flash={flash} icon={<ClaudeIcon />} title={rows.claude.title} badge={claude?.found ? claude.version : undefined} hint={claude?.found ? claude.path && <code>{homeRelative(claude.path)}</code> : rows.claude.missing}>
           {claude?.found && can(scope, 'updateClaude') && (
             <CheckButton
               busy={claudeUpdate?.state === 'checking'}
@@ -641,16 +681,15 @@ function SettingsEditor() {
       case 'links': return (
         <Row key={id} id={id} flash={flash} icon={<ChangelogIcon />} title={rows.links.title}>
           <span className="cp-prefs__links">
+            <a className="cp-link" href={REPOSITORY} target="_blank" rel="noreferrer">{rows.links.source}<ExternalLinkIcon /></a>
             <button type="button" className="cp-button" onClick={() => { close(); store().openShowcase('whatsNew'); }}>{t.showcase.whatsNew.reopen}</button>
-            {/* the tour shows the computer's layout */}
-            {!onDevice && <button type="button" className="cp-button" onClick={() => { close(); store().openShowcase('tour'); }}>{t.showcase.whatsNew.tour}</button>}
-            <a className="cp-button" href={`${REPOSITORY}/releases`} target="_blank" rel="noreferrer">{rows.links.changelog} <ExternalLinkIcon /></a>
-            <a className="cp-button" href={REPOSITORY} target="_blank" rel="noreferrer">{rows.links.source} <ExternalLinkIcon /></a>
+            <button type="button" className="cp-button" onClick={() => setReplaying(true)}>{rows.links.intro}</button>
+            {replaying && <IntroReplay onDone={() => setReplaying(false)} />}
           </span>
         </Row>
       );
-      case 'dockApp': return IN_APP || !IS_MAC ? null : (
-        <Row key={id} id={id} flash={flash} icon={<DeskIcon />} title={rows.dockApp.title} hint={rows.dockApp.hint}>{null}</Row>
+      case 'dockApp': return IN_APP || !IS_MAC || onDevice ? null : (
+        <Row key={id} id={id} flash={flash} icon={<DeskIcon />} title={rows.dockApp.title} hint={<>{rows.dockApp.hint} <code>{rows.dockApp.command}</code></>}>{null}</Row>
       );
     }
   };
@@ -665,53 +704,77 @@ function SettingsEditor() {
     if (shown === 'logs') return <LogsPanel />;
     const groups = (LAYOUT[shown] ?? []).filter(([, rows]) => rows.some((id) => rowShown(scope, id))).map(([group, rows]) => (
       <section key={group} className="cp-prefs__group" aria-label={words.groups[group]}>
-        {((LAYOUT[shown]?.length ?? 0) > 1 || shown === 'connections') && <h4 className="cp-prefs__group-title">{words.groups[group]}</h4>}
+        {shown !== 'about' && <h4 className="cp-prefs__group-title">{words.groups[group]}</h4>}
         <div className="cp-prefs__card">{rows.map(row)}</div>
       </section>
     ));
     return shown === 'connections' && !limited ? <>{groups}<ConnectionsGroups /><ForgesGroup /><AccessGroup /></> : groups;
   };
 
-  const SectionIcon = SECTION_ICONS[section];
+  const head = (shown: SettingsSection) => (shown === 'accounts' && !limited ? <button type="button" className="cp-button" data-variant="primary" onClick={() => setAdding(true)}><PlusIcon />{t.common.accounts.add}</button> : shown === 'logs' ? <LogsTools /> : null);
+  const navigate = (next: SettingsSection) => { goTo(next); setStep('section'); };
+  const searching = !!matches;
+  const rows = words.rows;
+  const crumb = NAV.find(([, ids]) => ids.includes(section))?.[0];
   return (
-    <Modal title={t.settings.dialog.title} onClose={close} look="panel">
-      <div className="cp-prefs">
-        <aside className="cp-prefs__side">
-          <div className="cp-prefs__brand"><SettingsIcon /><span>{t.settings.dialog.title}</span></div>
-          <label className="cp-prefs__search">
-            <SearchIcon />
-            <span className="cp-sr-only">{words.search}</span>
-            <input id="settings-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={words.search} spellCheck={false} />
-          </label>
-          <nav className="cp-prefs__menu" aria-label={words.menu}>
-            {sections.map((id) => {
-              const Icon = SECTION_ICONS[id];
-              return (
-                <button key={id} type="button" aria-current={!matches && id === section ? 'page' : undefined} onClick={() => goTo(id)}>
-                  <Icon /><span>{words.sections[id]}</span>
-                </button>
-              );
-            })}
-          </nav>
-          <div className="cp-prefs__foot">
-            <SaveNote status={status} />
-            <span className="cp-prefs__version">Open Space {__APP_VERSION__}</span>
-          </div>
-        </aside>
-        <div className="cp-prefs__main">
-          <header className="cp-prefs__head">
-            {matches ? (
-              <div><h3>{words.search}</h3></div>
-            ) : (
-              <>
-                <span className="cp-prefs__head-icon"><SectionIcon /></span>
-                <div><h3>{words.sections[section]}</h3><p>{words.intros[section]}</p></div>
-              </>
-            )}
-            <button type="button" className="cp-icon-button cp-prefs__close cp-own-close" aria-label={t.settings.close} title={t.settings.close} onClick={close}><CloseIcon /></button>
+    <div className="cp-settings" data-step={searching ? 'search' : step} data-wide={searching || WIDE_SECTIONS.has(section) || undefined} role="region" aria-label={t.settings.dialog.title}>
+      <aside className="cp-settings__side">
+        <div className="cp-settings__phone-bar">
+          <button type="button" className="cp-icon-button" aria-label={words.close} title={words.close} onClick={close}><CloseIcon /></button>
+          <h2>{t.settings.dialog.title}</h2>
+        </div>
+        <label className="cp-settings__search">
+          <SearchIcon />
+          <span className="cp-sr-only">{words.search}</span>
+          <input id="settings-search" ref={search} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={words.search} spellCheck={false} />
+          {!query && <kbd className="cp-kbd">{IS_MAC ? '⌘F' : 'Ctrl+F'}</kbd>}
+        </label>
+        <nav className="cp-settings__nav" aria-label={words.menu}>
+          {NAV.map(([group, ids]) => {
+            const shown = ids.filter((id) => sections.includes(id));
+            if (!shown.length) return null;
+            return (
+              <div key={group ?? 'top'} className="cp-settings__nav-group">
+                {group && <h3 className="cp-settings__nav-title">{words.navGroups[group]}</h3>}
+                {shown.map((id) => {
+                  const Icon = SECTION_ICONS[id];
+                  const count = counts[id];
+                  return (
+                    <button key={id} type="button" aria-current={!searching && id === section ? 'page' : undefined} onClick={() => navigate(id)}>
+                      <Icon /><span>{words.sections[id]}</span>
+                      {count ? <span className="cp-settings__count">{count}</span> : null}
+                      {id === 'about' && news && <span className="cp-settings__dot" aria-hidden="true" />}
+                      <ChevronRightIcon />
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </nav>
+        <div className="cp-settings__foot">
+          <span>{rows.version.title} <b>{__APP_VERSION__}</b></span>
+          {claude?.found && claude.version && <span>{rows.claude.title} <b>{claude.version}</b></span>}
+        </div>
+      </aside>
+      <div className="cp-settings__main" ref={content}>
+        <div className="cp-settings__phone-bar" data-section>
+          <button type="button" className="cp-icon-button" aria-label={words.back} title={words.back} onClick={() => { setQuery(''); setStep('menu'); }}><ChevronLeftIcon /></button>
+          <h2>{searching ? words.search : words.sections[section]}</h2>
+          {!searching && section === 'accounts' && !limited && <button type="button" className="cp-icon-button cp-settings__add" aria-label={t.common.accounts.add} title={t.common.accounts.add} onClick={() => setAdding(true)}><PlusIcon /></button>}
+        </div>
+        <div className="cp-settings__page">
+          <header className="cp-settings__head">
+            <span className="cp-settings__crumb">{!searching && crumb && words.navGroups[crumb]}</span>
+            <h2>{searching ? words.search : words.sections[section]}</h2>
+            <span className="cp-settings__actions">
+              {!searching && head(section)}
+              <SaveNote status={status} />
+            </span>
           </header>
-          <div className="cp-prefs__content" ref={content} data-section={matches ? 'search' : section}>
-            {!matches && <>{section !== 'about' && <AppUpdateBanner />}<UpdateBanner /></>}
+          {!searching && <p className="cp-settings__intro">{words.intros[section]}</p>}
+          <div className="cp-prefs__content" data-section={searching ? 'search' : section}>
+            {!searching && <>{section !== 'about' && <AppUpdateBanner />}<UpdateBanner /></>}
             {matches ? (
               matches.length ? sections.filter((id) => matches.some((entry) => entry.section === id)).map((id) => {
                 const found = matches.filter((entry) => entry.section === id);
@@ -722,17 +785,19 @@ function SettingsEditor() {
                     {whole ? (
                       <div className="cp-prefs__card">
                         <Row id={id} icon={(() => { const Icon = SECTION_ICONS[id]; return <Icon />; })()} title={words.sections[id]} hint={words.intros[id]}>
-                          <button type="button" className="cp-button" onClick={() => goTo(id)}>{words.open}</button>
+                          <button type="button" className="cp-button" onClick={() => navigate(id)}>{words.open}</button>
                         </Row>
                       </div>
                     ) : <div className="cp-prefs__card">{found.map((entry) => row(entry.row as SettingRow))}</div>}
                   </section>
                 );
-              }) : <p className="cp-prefs__empty">{words.noMatch(query.trim())}</p>
+              }) : <EmptyState icon={<SearchIcon />} title={words.noMatch(query.trim())} text={t.common.empty.settings} />
             ) : body(section)}
           </div>
+          {!searching && !WIDE_SECTIONS.has(section) && <SettingsToc scroller={content} section={section} />}
         </div>
       </div>
-    </Modal>
+      {adding && <AccountDialog onClose={() => setAdding(false)} />}
+    </div>
   );
 }

@@ -1,14 +1,14 @@
 import type { ReactNode } from 'react';
 
 /** One setting: its icon, title and what it does, and its control on the right (below it for a wide one). `config`: its name in Claude Code's /config. */
-export function Row({ id, icon, title, hint, config, extra, wide, flash, children }: {
-  id: string; icon: ReactNode; title: string; hint?: ReactNode; config?: string; extra?: ReactNode; wide?: boolean; flash?: boolean; children: ReactNode;
+export function Row({ id, icon, title, badge, hint, config, extra, wide, sub, flash, children }: {
+  id: string; icon: ReactNode; title: string; badge?: string; hint?: ReactNode; config?: string; extra?: ReactNode; wide?: boolean; sub?: boolean; flash?: boolean; children: ReactNode;
 }) {
   return (
-    <div className="cp-prefs__row" id={`setting-${id}`} data-wide={wide} data-flash={flash}>
+    <div className="cp-prefs__row" id={`setting-${id}`} data-wide={wide} data-sub={sub || undefined} data-flash={flash}>
       <span className="cp-prefs__row-icon">{icon}</span>
       <div className="cp-prefs__row-text">
-        <span className="cp-prefs__row-title" id={`setting-${id}-title`} title={config && `/config: ${config}`}>{title}</span>
+        <span className="cp-prefs__row-title" id={`setting-${id}-title`} title={config && `/config: ${config}`}>{title}{badge && <span className="cp-prefs__badge">{badge}</span>}{config && <code className="cp-prefs__config">/config</code>}</span>
         {hint && <span className="cp-prefs__row-hint">{hint}</span>}
         {extra}
       </div>
@@ -17,12 +17,33 @@ export function Row({ id, icon, title, hint, config, extra, wide, flash, childre
   );
 }
 
-export function EmptyCard({ icon, text, children }: { icon: ReactNode; text: string; children?: ReactNode }) {
+export function EmptyState({ icon, title, text, children }: { icon: ReactNode; title: string; text?: string; children?: ReactNode }) {
+  return (
+    <div className="cp-empty">
+      <span className="cp-empty__icon">{icon}</span>
+      <strong className="cp-empty__title">{title}</strong>
+      {text && <p>{text}</p>}
+      {children}
+    </div>
+  );
+}
+
+export function EmptyCard({ icon, title, text, children }: { icon: ReactNode; title: string; text: string; children?: ReactNode }) {
   return (
     <div className="cp-prefs__card cp-prefs__empty-card">
-      <span className="cp-prefs__empty-icon">{icon}</span>
-      <p>{text}</p>
-      {children}
+      <EmptyState icon={icon} title={title} text={text}>{children}</EmptyState>
+    </div>
+  );
+}
+
+export function Choice<T extends string>({ labelledBy, value, options, onChange, disabled, mono }: {
+  labelledBy: string; value: T; options: readonly (readonly [T, string, boolean?])[]; onChange: (value: T) => void; disabled?: boolean; mono?: boolean;
+}) {
+  return (
+    <div className="cp-segmented cp-settings__choice" role="radiogroup" aria-labelledby={labelledBy} aria-disabled={disabled || undefined} data-mono={mono || undefined}>
+      {options.map(([option, label, off]) => (
+        <button key={option || 'auto'} type="button" role="radio" aria-checked={value === option} disabled={disabled || off} onClick={() => onChange(option)}>{label}</button>
+      ))}
     </div>
   );
 }

@@ -19,7 +19,7 @@ import { isDevice } from '../state/scope.ts';
 import { useSessions } from '../state/sessions.ts';
 import { AlertIcon, AutomatonIcon, BellIcon, BranchIcon, FolderIcon, GlobeIcon, KeyIcon, LockIcon, NotesIcon, OffIcon, PaletteIcon, PhoneIcon, PlusIcon, ReadyIcon, RefreshIcon, StartingIcon } from './Icons.tsx';
 import { Copyable } from './Copyable.tsx';
-import { EmptyCard, Row } from './PrefsRow.tsx';
+import { Choice, EmptyCard, Row } from './PrefsRow.tsx';
 import { QrCode } from './QrCode.tsx';
 import { Switch } from './Switch.tsx';
 
@@ -89,7 +89,7 @@ export function DevicesPanel({ wanted, change }: { wanted: Wanted; change: (chan
           </table>
         </div>
       ) : (
-        <EmptyCard icon={<PhoneIcon />} text={words.empty}>
+        <EmptyCard icon={<PhoneIcon />} title={words.emptyTitle} text={words.empty}>
           {!pairing && <button type="button" className="cp-button" onClick={add}><PlusIcon />{words.add}</button>}
         </EmptyCard>
       )}
@@ -110,9 +110,7 @@ function PushDetailChoice({ detail, onChange }: { detail: PushDetail; onChange: 
       <h4 className="cp-devices__step">{words.title}</h4>
       <div className="cp-prefs__card">
         <Row id="device-push-detail" icon={<BellIcon muted={false} />} title={words.level} hint={words.hint} extra={<span className="cp-prefs__row-hint">{words.examples[detail]}</span>}>
-          <select aria-labelledby="setting-device-push-detail-title" value={detail} onChange={(e) => onChange(e.target.value as PushDetail)}>
-            {PUSH_DETAILS.map((choice) => <option key={choice} value={choice}>{words.options[choice]}</option>)}
-          </select>
+          <Choice labelledBy="setting-device-push-detail-title" value={detail} onChange={onChange} options={PUSH_DETAILS.map((choice) => [choice, words.options[choice]] as const)} />
         </Row>
       </div>
     </>
@@ -275,8 +273,8 @@ function DeviceRow({ device }: { device: DeviceInfo }) {
   return (
     <tr>
       <td className="cp-keys__name">{device.name}</td>
-      <td className="cp-keys__scope">{new Date(device.createdAt).toLocaleDateString(locale())}</td>
-      <td className="cp-keys__when">{device.lastAddress ? formatAgo(now - device.lastSeenAt) : words.never}</td>
+      <td className="cp-keys__scope"><span className="cp-devices__label">{words.columns.added} </span>{new Date(device.createdAt).toLocaleDateString(locale())}</td>
+      <td className="cp-keys__when"><span className="cp-devices__label">{words.columns.seen} </span>{device.lastAddress ? formatAgo(now - device.lastSeenAt) : words.never}</td>
       <td className="cp-keys__used"><code>{device.lastAddress}</code></td>
       <td className="cp-devices__push" data-on={device.notifications}><BellIcon muted={!device.notifications} />{device.notifications ? words.notificationsOn : words.notificationsOff}</td>
       <td className="cp-keys__actions">

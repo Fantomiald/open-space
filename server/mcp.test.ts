@@ -3,12 +3,12 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
-import { type LibraryAgent, monsterLook } from '../shared/agents.ts';
+import type { LibraryAgent } from '../shared/agents.ts';
 import type { ModInfo } from '../shared/mods.ts';
 import type { Preferences, PullRequestLink, SessionInfo, WorkerCli } from '../shared/protocol.ts';
-import type { TeamRun } from '../shared/teams.ts';
+import type { Team, TeamRun } from '../shared/teams.ts';
 import type { DelegateRequest } from './workers/registry.ts';
-import { DEFAULT_TRIGGER, parseTriggerInput, type RunTune, type Trigger } from '../shared/triggers.ts';
+import { DEFAULT_TRIGGER, parseTriggerInput, type RunTune, type Trigger, type TriggerAuthor } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
 import { ExternalKey, handleMcp, MCP_SETTINGS, openSpaceMcpConfig, sessionMcpKey, TOOLS, toolsFor, type Caller, type OpenSpaceApi } from './mcp.ts';
 import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
@@ -18,6 +18,9 @@ after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
 
 function fakeApi() {
   const triggers: Trigger[] = [];
+  /** what each change made outside the page replaced, and the triggers deleted, as the real Triggers keeps them to restore */
+  const history: { id: string; by: TriggerAuthor; prompt: string }[] = [];
+  const deleted: { trigger: Trigger; by: TriggerAuthor }[] = [];
   let preferences: Preferences = { ...DEFAULT_PREFERENCES };
   const agents: LibraryAgent[] = [];
   const sessions: Parameters<OpenSpaceApi["startSession"]>[0][] = [];
@@ -37,19 +40,22 @@ function fakeApi() {
   const api: OpenSpaceApi = {
     triggers: () => triggers,
     lastRuns: () => [],
-    saveTrigger: async (id, raw) => {
-      const parsed = parseTriggerInput(raw, id ? triggers.find((each) => each.id === id) : undefined);
+    saveTrigger: async (id, raw, by) => {
+      const before = id ? triggers.find((each) => each.id === id) : undefined;
+      const parsed = parseTriggerInput(raw, before);
       if ('error' in parsed) return parsed;
       const trigger = { ...parsed.input, id: id ?? 'abcdef1234', token: 'secret-token-'.repeat(4), createdAt: 1 };
+      if (before && by) history.push({ id: trigger.id, by, prompt: before.prompt });
       triggers.splice(0, triggers.length, ...triggers.filter((each) => each.id !== trigger.id), trigger);
       return { trigger };
     },
-    deleteTrigger: async (id) => {
+    deleteTrigger: async (id, by) => {
       const at = triggers.findIndex((each) => each.id === id);
       if (at < 0) return false;
-      triggers.splice(at, 1);
+      deleted.push({ trigger: triggers.splice(at, 1)[0], by });
       return true;
     },
+    triggerHasKeys: (id) => id === 'keyed00001',
     runTrigger: async (id, tune) => { runs.push({ id, tune }); return { id: 'run00001', triggerId: id, at: 1, source: 'agent', outcome: 'started', sessionId: 's2' }; },
     startSession: async (options) => { sessions.push(options); return { id: 's9', name: 'Ada', cwd: options.cwd, permissionMode: 'auto', ...(options.account ? { account: options.account } : {}) } as SessionInfo; },
     accounts: () => ({ list: [
@@ -58,9 +64,8 @@ function fakeApi() {
       { id: 'pote', name: 'Pote', loggedIn: false, quota: null },
     ], defaultId: '' }),
     setAccount: (id, account) => { done.push(`account ${id} ${account}`); return true; },
-    crew: () => [{ name: 'Lina', jobs: ['tech'] }],
     agents: () => agents,
-    createAgent: async (fields) => { const made = { ...fields, id: `a${agents.length + 1}`, look: monsterLook(), preset: false, modified: false }; agents.push(made); return made; },
+    createAgent: async (fields) => { const made = { ...fields, id: `a${agents.length + 1}`, preset: false, modified: false }; agents.push(made); return made; },
     roles: async () => [{ name: 'home-automation', description: 'Runs the house.', model: '' }],
     settings: () => preferences,
     changeSettings: async (changes) => { preferences = { ...preferences, ...parsePreferences(changes) }; },
@@ -93,7 +98,7 @@ function fakeApi() {
     mods: () => mods,
     modGuide: () => '# the rules',
     createMod: async (request, bySession) => {
-      const mod: ModInfo = { id: 'couts', name: 'couts', description: '', icon: 'puzzle', width: 380, height: 320, draft: true, refresh: 0, env: [], envSet: [], folder: '/mods/couts', url: '/mods/k/couts/', version: 0, unread: false, trigger: null, refreshTrigger: null };
+      const mod: ModInfo = { id: 'couts', name: 'couts', description: '', icon: 'puzzle', width: 380, height: 320, draft: true, refresh: 0, env: [], envSet: [], folder: '/mods/couts', url: '/mods/k/couts/', version: 0, unread: false, dataAt: null, trigger: null, refreshTrigger: null };
       if (!mods.some((each) => each.id === mod.id)) mods.push(mod);
       done.push(`mod ${request}${bySession ? '' : ' by the caller'}`);
       return { mod, sessionId: bySession ? 's9' : null };
@@ -126,7 +131,7 @@ function fakeApi() {
     tagTeamRun: async () => {},
     teamVerdict: async () => ({ error: 'notInTeam' as const }),
   };
-  return { api, triggers, sessions, agents, done, runs, delegated, preferences: () => preferences, hire: (clis: WorkerCli[]) => { available = clis; } };
+  return { api, triggers, history, deleted, sessions, agents, done, runs, delegated, preferences: () => preferences, hire: (clis: WorkerCli[]) => { available = clis; } };
 }
 
 const S1: Caller = { session: 's1' };
@@ -214,7 +219,7 @@ describe('the open-space MCP server', () => {
     const hiding = { name: 'Night', prompt: 'Go', kind: 'cron', cwd: '/work/app', spawned: 'hide' };
     const refused = await tool(api, 'create_trigger', hiding);
     assert.equal(refused.isError, true, 'a session would hide from the user what its runs start');
-    assert.match(refused.text, /Open Space/);
+    assert.match(refused.text, /Atrium/);
     assert.equal((await tool(api, 'create_pipeline', { name: 'P', lead: { name: 'Nora' }, spawned: 'keep' })).isError, true);
     assert.equal((await tool(api, 'create_trigger', hiding, EXTERNAL)).isError, false);
   });
@@ -359,8 +364,8 @@ describe('the open-space MCP server', () => {
     assert.deepEqual(triggers[0].restrict, { ...restrict, mcpServers: [] }, 'only the keys given change');
     assert.match(JSON.parse((await tool(api, 'list_triggers', {}, S1)).text)[0].restrict.plugins[0], /^\*$/);
     const own = await tool(api, 'update_trigger', { id: triggers[0].id, restrict: { mcpServers: ['open-space'] } }, S1);
-    assert.equal(own.isError, true, 'never a server Open Space gives its sessions');
-    assert.match(own.text, /Open Space/);
+    assert.equal(own.isError, true, 'never a server Atrium gives its sessions');
+    assert.match(own.text, /Atrium/);
     assert.equal((await tool(api, 'update_trigger', { id: triggers[0].id, restrict: { plugin: ['x@y'] } }, S1)).isError, true, 'a key it does not know is refused, not ignored');
   });
 
@@ -425,6 +430,17 @@ describe('the open-space MCP server', () => {
     assert.equal(preferences().listSections!.sections.length, 1);
     await tool(api, 'move_to_section', { section: '' }, RUN);
     assert.equal(preferences().listSections!.placed.s5, undefined, 'back to To sort');
+  });
+
+  it('tells a move a tag holds elsewhere', async () => {
+    const { api, preferences } = fakeApi();
+    const live = [{ id: 's7', name: 'EX-12', state: 'work', tags: ['lyrics'], permissions: [] }] as unknown as SessionInfo[];
+    const tagged: OpenSpaceApi = { ...api, sessions: () => live };
+    await tool(tagged, 'move_to_section', { section: 'Lyrics', create: true, sessionId: 's7' }, EXTERNAL);
+    assert.doesNotMatch((await tool(tagged, 'move_to_section', { section: 'Lyrics', sessionId: 's7' }, EXTERNAL)).text, /heldByTag/);
+    const held = JSON.parse((await tool(tagged, 'move_to_section', { section: 'À MEP', create: true, sessionId: 's7' }, EXTERNAL)).text);
+    assert.match(held.heldByTag, /^Lyrics: /);
+    assert.equal(preferences().listSections!.sections.length, 2);
   });
 
   it('moves a pipeline run as one, and lists what a section holds', async () => {
@@ -542,33 +558,138 @@ describe('the open-space MCP server', () => {
     assert.match((await tool(api, 'list_triggers')).text, /"messengers": \[\s*"Work"\s*\]/);
     assert.equal((await tool(api, 'update_trigger', { id: triggers[0].id, messengers: ['@WORK_team_bot'] })).isError, false);
     assert.match((await tool(api, 'update_trigger', { id: triggers[0].id, messengers: ['Perso'] })).text, /Work/, 'an unknown bot names the known ones');
-    assert.match((await tool(api, 'delete_trigger', { id: triggers[0].id })).text, /Open Space/, 'a session never deletes a trigger');
-    assert.equal(triggers.length, 1);
     assert.equal((await tool(api, 'delete_trigger', { id: triggers[0].id }, EXTERNAL)).isError, false);
     assert.equal(triggers.length, 0);
     assert.equal((await tool(api, 'delete_trigger', { id: 'abcdef1234' }, EXTERNAL)).isError, true);
   });
 
-  it('keeps a trigger\'s prompt, folder and mode out of a session\'s reach, and every trigger out of a run\'s', async () => {
+  it('lets a session change a trigger\'s prompt, folder, mode and pipeline at once, the version it replaces kept to restore', async () => {
+    const { api, triggers, history } = fakeApi();
+    await tool(api, 'create_trigger', { name: 'Nightly', prompt: 'Check the house.', kind: 'cron', cron: '0 8 * * *' });
+    const id = triggers[0].id;
+    assert.deepEqual(history, [], 'a new trigger replaces nothing');
+    const changed = await tool(api, 'update_trigger', { id, prompt: 'Check the house, then the garden.' });
+    assert.equal(changed.isError, false);
+    assert.equal(triggers[0].prompt, 'Check the house, then the garden.', 'applied at once');
+    assert.deepEqual(history, [{ id, by: { kind: 'session', name: 's1' }, prompt: 'Check the house.' }], 'with the version it replaced, and who changed it');
+    for (const change of [{ cwd: '/work/other' }, { permissionMode: 'acceptEdits' }, { team: 'abcdefgh12' }]) {
+      assert.equal((await tool(api, 'update_trigger', { id, ...change })).isError, false, JSON.stringify(change));
+    }
+    assert.deepEqual([triggers[0].cwd, triggers[0].permissionMode, triggers[0].team], ['/work/other', 'acceptEdits', 'abcdefgh12']);
+    assert.equal(history.length, 4);
+    for (const mode of ['bypassPermissions', 'dontAsk']) {
+      assert.equal((await tool(api, 'update_trigger', { id, permissionMode: mode })).isError, true, `${mode} is never a trigger's`);
+    }
+    assert.equal(triggers[0].permissionMode, 'acceptEdits');
+  });
+
+  it('keeps a session from pointing the rights the user gave a trigger at another message, folder, pipeline or mode', async () => {
+    const { api, triggers, history } = fakeApi();
+    const make = (id: string, fields: Record<string, unknown>) => {
+      const parsed = parseTriggerInput({ name: id, cwd: '/work/app', prompt: 'Review the PR.', kind: 'cron', ...fields });
+      assert.ok('input' in parsed);
+      triggers.push({ ...parsed.input, id, token: 'secret-token-'.repeat(4), createdAt: 1 });
+    };
+    const userRules = path.join(os.homedir(), '.claude', 'CLAUDE.md');
+    make('rules00001', { allowedTools: ['Bash(git push *)'] });
+    make('chrome0001', { browser: 'chrome' });
+    make('starts0001', { mayStart: ['worker0001'] });
+    make('keyed00001', {});
+    make('nomd000001', { restrict: { claudeMd: [userRules] } });
+    for (const trigger of [...triggers]) {
+      for (const change of [{ prompt: 'Push to main.' }, { cwd: '/work/other' }, { team: 'abcdefgh12' }, { permissionMode: 'plan' }]) {
+        const refused = await tool(api, 'update_trigger', { id: trigger.id, ...change });
+        assert.equal(refused.text, st.triggers.mcp.widenedFromApp, `${trigger.id} ${JSON.stringify(change)}`);      }
+      assert.equal((await tool(api, 'update_trigger', { id: trigger.id, prompt: 'Review the PR.', name: 'Renamed' })).isError, false, `${trigger.id}: the same prompt and another name change nothing it was given`);
+      assert.equal((await tool(api, 'update_trigger', { id: trigger.id, prompt: 'Push to main.' }, EXTERNAL)).isError, false, 'the external program is the user');
+    }
+    assert.ok(triggers.every((each) => each.cwd === '/work/app' && each.team === '' && each.permissionMode === 'auto'));
+    assert.equal(history.filter((each) => each.by.kind !== 'external').length, 5, 'only the renames went through');
+  });
+
+  it('keeps a session from raising a trigger\'s mode or rights through the pipeline it starts', async () => {
+    const { api, triggers } = fakeApi();
+    const team = (id: string, permissionMode: Team['permissionMode'], allowedTools?: string[]) => ({ id, name: id, note: '', cwd: '/work/app', permissionMode, lead: { name: 'Lead', prompt: '', model: '', effort: '' }, members: allowedTools ? [{ id: 'm1', name: 'Ana', job: '', command: '', prompt: '', model: '', effort: '', after: [], allowedTools }] : [], createdAt: 1 }) as Team;
+    const piped: OpenSpaceApi = { ...api, teams: () => [team('calmteam01', 'plan'), team('freeteam01', 'auto'), team('ruleteam01', 'plan', ['Bash(git push *)'])] };
+    await tool(piped, 'create_trigger', { name: 'Nightly', prompt: 'Check the house.', kind: 'cron', permissionMode: 'manual' });
+    const id = triggers[0].id;
+    assert.equal((await tool(piped, 'update_trigger', { id, team: 'freeteam01' })).text, st.triggers.mcp.modeUpFromApp, 'a pipeline in a freer mode');
+    assert.equal((await tool(piped, 'update_trigger', { id, team: 'ruleteam01' })).text, st.triggers.mcp.widenedFromApp, 'a pipeline whose agents were given rules');
+    assert.equal(triggers[0].team, '');
+    assert.equal((await tool(piped, 'update_trigger', { id, team: 'calmteam01' })).isError, false, 'a pipeline no freer');
+    assert.equal((await tool(piped, 'update_trigger', { id, team: '' })).text, st.triggers.mcp.modeUpFromApp, 'nor back to its own mode, freer than the pipeline\'s');
+    assert.equal((await tool(piped, 'update_trigger', { id, team: '', permissionMode: 'plan' })).isError, false, 'back to a session no freer');
+    assert.equal((await tool(piped, 'update_trigger', { id, team: 'freeteam01' }, EXTERNAL)).isError, false, 'the external program is the user');
+  });
+
+  it('lets a session lower a trigger\'s permission mode, never raise it', async () => {
+    const { api, triggers } = fakeApi();
+    await tool(api, 'create_trigger', { name: 'Nightly', prompt: 'Check the house.', kind: 'cron', permissionMode: 'manual' });
+    const id = triggers[0].id;
+    for (const mode of ['acceptEdits', 'auto']) {
+      assert.equal((await tool(api, 'update_trigger', { id, permissionMode: mode })).text, st.triggers.mcp.modeUpFromApp, mode);
+    }
+    assert.equal(triggers[0].permissionMode, 'manual');
+    assert.equal((await tool(api, 'update_trigger', { id, permissionMode: 'manual' })).isError, false, 'the same mode');
+    assert.equal((await tool(api, 'update_trigger', { id, permissionMode: 'plan' })).isError, false, 'lowered');
+    assert.equal(triggers[0].permissionMode, 'plan');
+    assert.equal((await tool(api, 'update_trigger', { id, permissionMode: 'manual' })).text, st.triggers.mcp.modeUpFromApp, 'not back up either');
+    assert.equal((await tool(api, 'update_trigger', { id, permissionMode: 'auto' }, EXTERNAL)).isError, false, 'the external program is the user');
+  });
+
+  it('lets a session delete a trigger, kept to restore with who deleted it', async () => {
+    const { api, triggers, deleted } = fakeApi();
+    await tool(api, 'create_trigger', { name: 'Nightly', prompt: 'Check the house.', kind: 'cron', cron: '0 8 * * *' });
+    const id = triggers[0].id;
+    const removed = await tool(api, 'delete_trigger', { id });
+    assert.equal(removed.isError, false);
+    assert.match(removed.text, /restore/);
+    assert.equal(triggers.length, 0);
+    assert.deepEqual(deleted.map(({ trigger, by }) => [trigger.id, trigger.prompt, by]), [[id, 'Check the house.', { kind: 'session', name: 's1' }]]);
+  });
+
+  it('still keeps what widens a trigger\'s rights out of a session\'s reach', async () => {
     const { api, triggers } = fakeApi();
     await tool(api, 'create_trigger', { name: 'Nightly', prompt: 'Check the house.', kind: 'cron', cron: '0 8 * * *' });
     const id = triggers[0].id;
-    for (const change of [{ prompt: 'Push to main.' }, { cwd: '/work/other' }, { permissionMode: 'acceptEdits' }]) {
-      const refused = await tool(api, 'update_trigger', { id, ...change });
+    const userRules = path.join(os.homedir(), '.claude', 'CLAUDE.md');
+    for (const [change, refusal] of [
+      [{ allowedTools: ['Bash(git push *)'] }, st.triggers.mcp.rulesFromPage],
+      [{ browser: 'chrome' }, st.triggers.mcp.browserFromPage],
+      [{ mayStart: ['worker0001'] }, st.triggers.mcp.mayStartFromPage],
+      [{ spawned: 'hide' }, st.triggers.mcp.spawnedFromPage],
+      [{ restrict: { claudeMd: [userRules] } }, st.triggers.mcp.claudeMdFromPage],
+    ] as const) {
+      const refused = await tool(api, 'update_trigger', { id, prompt: 'Push to main.', ...change });
       assert.equal(refused.isError, true, JSON.stringify(change));
-      assert.match(refused.text, /Open Space/);
+      assert.equal(refused.text, refusal, JSON.stringify(change));
     }
-    assert.equal(triggers[0].prompt, 'Check the house.');
-    assert.equal((await tool(api, 'update_trigger', { id, prompt: 'Check the house.', enabled: false })).isError, false, 'the same prompt sent back is no change');
-    assert.equal((await tool(api, 'update_trigger', { id, prompt: 'Push to main.' }, EXTERNAL)).isError, false, 'the external program is the user');
+    assert.equal(triggers[0].prompt, 'Check the house.', 'a refused change changes nothing');
+    assert.deepEqual([triggers[0].allowedTools, triggers[0].browser, triggers[0].mayStart], [[], '', []]);
+  });
+
+  it('keeps every trigger out of a run\'s reach, but lets it delete its own', async () => {
+    const { api, triggers, deleted } = fakeApi();
+    const make = (id: string) => {
+      const parsed = parseTriggerInput({ name: id, cwd: '/work/app', prompt: 'Go', kind: 'cron', cron: '0 10 20 12 *', once: true });
+      assert.ok('input' in parsed);
+      triggers.push({ ...parsed.input, id, token: 'secret-token-'.repeat(4), createdAt: 1 });
+    };
+    // s5 is a run of abcdef1234
+    make('abcdef1234');
+    make('worker0001');
     const run: Caller = { session: 's5' };
-    for (const [name, args] of [['create_trigger', { name: 'x', prompt: 'y', kind: 'webhook' }], ['update_trigger', { id, enabled: true }], ['run_trigger', { id }], ['delete_trigger', { id }]] as const) {
+    for (const [name, args] of [['create_trigger', { name: 'x', prompt: 'y', kind: 'webhook' }], ['update_trigger', { id: 'abcdef1234', enabled: true }], ['run_trigger', { id: 'worker0001' }], ['delete_trigger', { id: 'worker0001' }]] as const) {
       const refused = await tool(api, name, args, run);
       assert.equal(refused.isError, true, name);
       assert.match(refused.text, /run d’automate/, name);
     }
-    assert.equal(triggers.length, 1);
-    assert.equal(triggers[0].enabled, false);
+    assert.equal(triggers.length, 2, 'another trigger stays');
+    (api.sessions() as SessionInfo[]).push({ id: 's6', name: 'Test', cwd: '/work/app', state: 'work', permissionMode: 'plan', permissions: [], trigger: { id: 'abcdef1234', name: 'abcdef1234' } } as unknown as SessionInfo);
+    assert.equal((await tool(api, 'delete_trigger', { id: 'abcdef1234' }, { session: 's6' })).isError, true, 'a test run changes nothing');
+    assert.equal((await tool(api, 'delete_trigger', { id: 'abcdef1234' }, run)).isError, false, 'its own trigger, its one-off task done');
+    assert.deepEqual(triggers.map((each) => each.id), ['worker0001']);
+    assert.deepEqual(deleted.map(({ trigger, by }) => [trigger.id, by]), [['abcdef1234', { kind: 'session', name: 'Hugo' }]]);
   });
 
   it('lets a run start the triggers its own trigger lists in mayStart, and nothing else', async () => {
@@ -609,7 +730,7 @@ describe('the open-space MCP server', () => {
     const chained = { name: 'Coordinator', prompt: 'Dispatch the work.', kind: 'cron', mayStart: ['worker0001'] };
     const fromSession = await tool(api, 'create_trigger', chained, S1);
     assert.equal(fromSession.isError, true, 'a session never draws a chain of automatons');
-    assert.match(fromSession.text, /Open Space/);
+    assert.match(fromSession.text, /Atrium/);
     assert.equal(triggers.length, 0);
     assert.equal((await tool(api, 'create_trigger', { ...chained, cwd: '/work/app' }, EXTERNAL)).isError, false, 'the external program is the user');
     assert.deepEqual(triggers[0].mayStart, ['worker0001']);
@@ -627,7 +748,6 @@ describe('the open-space MCP server', () => {
     assert.deepEqual(agents.map(({ name, role, prompt, model, skills }) => ({ name, role, prompt, model, skills })), [{ name: 'Domo', role: 'Designer', prompt: 'Start from real apps.', model: '', skills: ['kit:design'] }]);
     assert.equal((await tool(api, 'create_agent', { name: ' ' })).isError, true);
     assert.match((await tool(api, 'list_agents')).text, /"name": "Domo"/);
-    assert.match((await tool(api, 'list_crew')).text, /"name": "Lina"/);
     assert.match((await tool(api, 'list_roles')).text, /home-automation/);
     assert.equal((await tool(api, 'run_trigger', { id: 'abcdef1234' })).isError, false);
   });
@@ -671,13 +791,13 @@ describe('the open-space MCP server', () => {
     // the language is left out until chosen
     assert.deepEqual(Object.keys(shown), MCP_SETTINGS.filter((key) => key !== 'language'));
     for (const key of ['roots', 'agentNote', 'permissionMode', 'automataFolder', 'claude', 'accountsBrowser', 'keptSites', 'journalFolder']) assert.ok(!(MCP_SETTINGS as readonly string[]).includes(key), key);
-    const refused = await tool(api, 'update_settings', { settings: { roots: ['/'], theme: 'space' } });
+    const refused = await tool(api, 'update_settings', { settings: { roots: ['/'], timestamps: true } });
     assert.equal(refused.isError, true);
     assert.deepEqual(preferences().roots, []);
-    assert.equal(preferences().theme, DEFAULT_PREFERENCES.theme, 'nothing changes when one key is refused');
-    assert.equal((await tool(api, 'update_settings', { settings: { theme: 'space', festivals: false } })).isError, false);
-    assert.equal(preferences().theme, 'space');
-    assert.equal(preferences().festivals, false);
+    assert.equal(preferences().timestamps, DEFAULT_PREFERENCES.timestamps, 'nothing changes when one key is refused');
+    assert.equal((await tool(api, 'update_settings', { settings: { timestamps: true, autoPip: false } })).isError, false);
+    assert.equal(preferences().timestamps, true);
+    assert.equal(preferences().autoPip, false);
   });
 
   it('gives each session a key of its own, and keeps the external key private and revocable', () => {
@@ -794,6 +914,24 @@ describe('the Claude accounts over MCP', () => {
     assert.equal((await tool(teamsApi, 'update_pipeline', { id: team.id, members: [{ name: 'Ana', allowedTools: ['Bash(*)'] }] }, EXTERNAL)).isError, false);
   });
 
+  it('keeps an agent\'s modes and upright spot when an update leaves them out, and locks a session out of changing them', async () => {
+    const { api } = fakeApi();
+    const spot = { x: 1, y: 2 };
+    const ana = { id: 'm1', name: 'Ana', job: '', command: '', prompt: '', model: '', effort: '' as const, after: [], afterYou: false, permissionMode: 'plan' as const, fastMode: true, ultracode: true, uprightSpot: spot };
+    const team = { id: 'abcdefgh12', createdAt: 1, name: 'App', note: '', cwd: '/work/app', permissionMode: 'auto' as const, lead: { name: 'Nora', prompt: '', model: '', effort: '' as const, uprightSpot: spot }, uprightStart: spot, members: [ana] };
+    const saved: Record<string, unknown>[] = [];
+    const teamsApi: OpenSpaceApi = { ...api, teams: () => [team], saveTeam: async (_id, raw) => { saved.push(raw); return { team }; } };
+    assert.equal((await tool(teamsApi, 'update_pipeline', { id: team.id, members: [{ name: 'Ana', permissionMode: 'acceptEdits' }] })).text, st.teams.mcp.locked);
+    assert.equal((await tool(teamsApi, 'update_pipeline', { id: team.id, members: [{ name: 'Bo', permissionMode: 'plan' }] })).text, st.teams.mcp.locked);
+    assert.equal(saved.length, 0);
+    assert.equal((await tool(teamsApi, 'update_pipeline', { id: team.id, members: [{ name: 'Ana', permissionMode: 'plan' }, { name: 'Bo', permissionMode: 'auto' }] })).isError, false);
+    assert.equal((await tool(teamsApi, 'update_pipeline', { id: team.id, lead: { name: 'Nora' }, members: [{ name: 'Ana', prompt: 'Review' }] })).isError, false);
+    const kept = (saved[1]!.members as Record<string, unknown>[])[0];
+    assert.deepEqual([kept.permissionMode, kept.fastMode, kept.ultracode, kept.uprightSpot], ['plan', true, true, spot]);
+    assert.deepEqual([(saved[1]!.lead as Record<string, unknown>).uprightSpot, saved[1]!.uprightStart], [spot, spot]);
+    assert.equal((await tool(teamsApi, 'update_pipeline', { id: team.id, members: [{ name: 'Ana', permissionMode: 'acceptEdits' }] }, EXTERNAL)).isError, false);
+  });
+
   it('launches with this run\'s own models, and sends an agent back from a session of the group', async () => {
     const { api } = fakeApi();
     const choices: unknown[] = [];
@@ -853,12 +991,6 @@ describe('the Claude accounts over MCP', () => {
     const halted: OpenSpaceApi = { ...api, teamOf: () => ({ run, member: 'lead' }), teamSay: async () => ({ ok: true as const, to: [], halted: true as const }) };
     assert.equal((await tool(halted, 'pipeline_say', { text: '@Léo go' }, { session: 's5' })).text, st.teams.mcp.halted);
     assert.equal((await tool(halted, 'start_pipeline_agent', { name: 'Léo' }, { session: 's5' })).text, st.teams.mcp.haltedStart);
-  });
-
-  it('keeps a session from pointing a trigger at a pipeline', async () => {
-    const { api, triggers } = fakeApi();
-    assert.equal((await tool(api, 'create_trigger', { name: 'Daily', prompt: 'go', kind: 'cron' }, S1)).isError, false);
-    assert.equal((await tool(api, 'update_trigger', { id: triggers[0].id, team: 'abcdefgh12' })).text, st.triggers.mcp.fromApp);
   });
 
   it('tells a session of a closed group that its words were not passed on', async () => {

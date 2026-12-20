@@ -23,6 +23,7 @@ import { applySchedule, noSchedules, pendingSchedules, scheduledUntil, type Sche
 import type { SessionLog } from './session-log.ts';
 import { initialContext, reduce, type MachineContext, type MachineInput } from './session-state.ts';
 import { checkoutHome } from './worktrees.ts';
+import { draftTitle } from './names.ts';
 
 export interface SessionDeps {
   spawnProcess: ProcessFactory;
@@ -74,6 +75,7 @@ export interface SessionDeps {
   mentioned?: (text: string) => string;
   /** the user's first name and the note for every new agent (Preferences.agentNote), read when a conversation starts */
   identity?: () => { user: string; note: string };
+  agentWays?: (id: string) => { prompt: string; skills: readonly string[] } | undefined;
   /** the Claude Code settings chosen for Open Space's sessions (Preferences.claude), read at each launch */
   claudeSettings?: () => ClaudeSettings;
   /** files the session may not read nor change: Open Space's keys (claude-process.ts hiddenRules) */
@@ -123,12 +125,13 @@ export type StoredInfo = Omit<SessionInfo, 'permissions' | 'lastSeq' | 'remote' 
 const FINISH_DELAY_MS = 5000;
 const RUN_LEFT_MS = 60 * 60_000;
 const LAST_MESSAGE_LENGTH = 400;
+const LAST_WORDS_LENGTH = 240;
 const REASON_LENGTH = 600;
 const GRACE_MS = 3000;
 /** The text being written is sent at most this often: one message per chunk would flood the clients. */
-const PARTIAL_EVERY_MS = 80;
+const PARTIAL_EVERY_MS = 150;
 const PARTIAL_LONG = 4000;
-const PARTIAL_LONG_EVERY_MS = 250;
+const PARTIAL_LONG_EVERY_MS = 500;
 /** get_usage calls claude.ai: asked at most this often per session (see askUsage) */
 const USAGE_EVERY_MS = 5 * 60_000;
 /** How long a session stopped by a limit whose reset is unknown is paused at most. */
@@ -533,6 +536,11 @@ export class Session {
       }
       this.info.error = undefined;
     }
+    if (!this.info.title && !this.info.named && !command && clean.trim()) {
+      this.info.title = draftTitle(clean) || undefined;
+      this.drafted = true;
+      this.askTitle(clean);
+    }
     let outgoing = clean;
     // a slash command must stay first in its message: the new name and the commands run with "!" then go with the next plain message
     if (this.info.introducedAs !== this.info.name && !command) {
@@ -638,7 +646,7 @@ export class Session {
       now: () => this.now(),
     });
     const handle: ProcessHandle = this.deps.spawnProcess(
-      { cwd, sessionId: this.conversationId, resume: this.info.resumable, model: this.info.model, ...(this.info.effort ? { effort: this.info.effort } : {}), ...(this.info.ultracode ? { ultracode: true } : {}), ...(this.info.fastMode ? { fastMode: true } : {}), permissionMode: this.info.permissionMode, name: this.info.name, ...this.deps.identity?.(), ...(this.info.untrusted ? { untrusted: true } : {}), ...(this.deps.claudeSettings ? { settings: this.deps.claudeSettings() } : {}), ...(this.deps.promptSuggestions?.() && !this.info.trigger ? { promptSuggestions: true } : {}), ...(this.info.forkOf ? { forkOf: this.info.forkOf } : {}), ...(this.info.worktree ? { worktree: this.info.worktree } : {}), ...(this.info.role ? { agent: this.info.role } : {}), ...(this.info.trigger ? { run: true, runOf: this.info.trigger.name } : {}), ...(this.info.allowedTools?.length ? { allowedTools: this.info.allowedTools } : {}), ...(this.info.restrict ? { restrict: this.info.restrict } : {}), ...(this.deps.hidden?.length ? { hidden: this.deps.hidden } : {}) },
+      { cwd, sessionId: this.conversationId, resume: this.info.resumable, model: this.info.model, ...(this.info.effort ? { effort: this.info.effort } : {}), ...(this.info.ultracode ? { ultracode: true } : {}), ...(this.info.fastMode ? { fastMode: true } : {}), permissionMode: this.info.permissionMode, name: this.info.name, ...this.deps.identity?.(), ...(this.info.agent && this.deps.agentWays?.(this.info.agent) ? { ways: this.deps.agentWays(this.info.agent) } : {}), ...(this.info.untrusted ? { untrusted: true } : {}), ...(this.deps.claudeSettings ? { settings: this.deps.claudeSettings() } : {}), ...(this.deps.promptSuggestions?.() && !this.info.trigger ? { promptSuggestions: true } : {}), ...(this.info.forkOf ? { forkOf: this.info.forkOf } : {}), ...(this.info.worktree ? { worktree: this.info.worktree } : {}), ...(this.info.role ? { agent: this.info.role } : {}), ...(this.info.trigger ? { run: true, runOf: this.info.trigger.name } : {}), ...(this.info.allowedTools?.length ? { allowedTools: this.info.allowedTools } : {}), ...(this.info.restrict ? { restrict: this.info.restrict } : {}), ...(this.deps.hidden?.length ? { hidden: this.deps.hidden } : {}) },
       {
         onMessage: (message) => {
           if (this.process !== handle) return; // a previous process still talking
@@ -918,7 +926,7 @@ export class Session {
     // waits for the user)
     const own = (ev.k === 'say' || ev.k === 'act' || ev.k === 'think') ? ev.who === 'chef' : ev.k === 'hire' && ev.workflow === undefined;
     if (this.context.state === 'wait' && own) this.apply({ type: 'activity' });
-    if (ev.k === 'say' && ev.who === 'chef') this.info.lastMessage = tail(ev.text, LAST_MESSAGE_LENGTH);
+    if (ev.k === 'say' && ev.who === 'chef') { this.info.lastMessage = cut(ev.text, LAST_MESSAGE_LENGTH); this.info.lastWords = tail(ev.text, LAST_WORDS_LENGTH); }
     if (ev.k === 'say') this.lastSay.set(ev.who, { text: ev.text, acts: 0 });
     if (ev.k === 'act') { const said = this.lastSay.get(ev.who); if (said) said.acts++; }
     if (ev.k === 'start') this.lastSay.clear();
@@ -939,7 +947,7 @@ export class Session {
     const said = this.lastSay.get(request.who);
     const reason = said && said.acts <= 1 ? cut(said.text.trim(), REASON_LENGTH) : '';
     const described = describeRequest(request, this.folder);
-    const ask: AskEvent = { ...described, ...(reason || described.reason ? { reason: reason || described.reason } : {}) };
+    const ask: AskEvent = { ...described, ...(described.reason || reason ? { reason: described.reason || reason } : {}) };
     const prompt: PermissionPrompt = { requestId: ask.requestId, who: ask.who, tool: ask.tool, detail: ask.detail, canAlways: ask.canAlways, ...(ask.always ? { always: ask.always } : {}), ...(ask.questions ? { questions: ask.questions } : {}), ...(ask.diff ? { diff: ask.diff } : {}), ...(ask.reason ? { reason: ask.reason } : {}) };
     this.requests.set(request.requestId, { input: request.input, suggestions: request.suggestions, prompt });
     this.expireUnanswered(request.requestId);
@@ -1065,6 +1073,7 @@ export class Session {
     this.cancelRequests();
     const stopped = this.interrupted;
     this.record({ k: 'end', ok: result.ok, text: result.text.slice(0, 20000), ms: result.ms, stopped: stopped || undefined });
+    this.info.turnFailed = !result.ok && !stopped ? true : undefined;
     this.interrupted = false;
     this.endTurn(!stopped, stopped ? 'interrupted' : result.ok ? 'done' : 'failed');
   }
@@ -1307,8 +1316,30 @@ export class Session {
     if (this.process?.alive) await this.process.control({ subtype: 'apply_flag_settings', settings: changes });
   }
 
+  private titling = false;
+  private drafted = false;
+
+  private askTitle(text: string) {
+    const process = this.process;
+    if (this.titling || !process?.alive) return;
+    this.titling = true;
+    const request = { subtype: 'generate_session_title', description: text.slice(0, 4000) };
+    process.control({ ...request, persist: false })
+      .then((answer) => {
+        const title = asString(answer.title).trim().slice(0, 120);
+        if (!title || this.info.named || (this.info.title && !this.drafted)) return;
+        this.info.title = title;
+        this.drafted = false;
+        this.publish();
+      })
+      .catch(() => {})
+      .finally(() => { this.titling = false; });
+  }
+
   rename(name: string) {
     this.info.name = name;
+    this.info.title = undefined;
+    this.info.named = true;
     this.publish();
   }
 
@@ -1364,9 +1395,10 @@ export class Session {
     this.publish();
   }
 
-  /** The Claude account it runs on from its next launch; undefined: the main one. */
-  setAccount(account: string | undefined) {
+  /** The Claude account it runs on from its next launch; undefined: the main one. `chosen`: the user picked it by hand. */
+  setAccount(account: string | undefined, chosen = false) {
     this.info.account = account;
+    this.info.accountChosen = chosen || undefined;
     this.publish();
   }
 

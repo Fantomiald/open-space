@@ -1,12 +1,13 @@
-import type { PermissionDecision, PermissionPrompt as Prompt } from '../../shared/protocol.ts';
+import type { PermissionDecision, PermissionPrompt as Prompt, SessionInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { permissionTitle } from '../state/labels.ts';
 import { useSessions } from '../state/sessions.ts';
 import { EditDiff } from './DiffBlock.tsx';
+import { SessionPin } from './SessionFace.tsx';
 import { useAnswerButtons } from './useAnswerButtons.ts';
 
 /** A tool call waiting for yes / no / always, with the exact command or path it is about. Mount with `key={prompt.requestId}`. */
-export function PermissionPrompt({ sessionId, prompt, more }: { sessionId: string; prompt: Prompt; more?: number }) {
+export function PermissionPrompt({ sessionId, prompt, more, session }: { sessionId: string; prompt: Prompt; more?: number; session?: SessionInfo }) {
   const answerPermission = useSessions((s) => s.answerPermission);
   const buttons = useAnswerButtons();
   const words = t.composer.permission;
@@ -15,6 +16,7 @@ export function PermissionPrompt({ sessionId, prompt, more }: { sessionId: strin
   return (
     <div className="cp-permission" role="group" aria-label={words.label(permissionTitle(prompt.tool))}>
       <div className="cp-permission__what">
+        {session && <SessionPin session={session} />}
         <strong>{permissionTitle(prompt.tool)}</strong>
         {more ? <span className="cp-muted">{words.morePending(more)}</span> : null}
       </div>

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { TEXT_EXTENSIONS, type SentFile, type UploadedFile } from '../../shared/protocol.ts';
 import { previewOf } from '../state/files.ts';
-import { DEFAULT_LOOK } from '../design/people-palette.ts';
 import { t } from '../i18n/index.ts';
 import { permissionTitle } from '../state/labels.ts';
 import { formatClock, formatDuration, formatSize } from '../lib/format.ts';
@@ -9,9 +8,6 @@ import { reducedMotion } from '../lib/motion.ts';
 import { copyCodeOnClick } from './copyCode.ts';
 import { copyWithLinks } from './copyLinks.ts';
 import { useNow } from '../lib/useNow.ts';
-import { chibiHead, lookOfStranger } from '../room/chibi.ts';
-import { robotHead, robotLook } from '../room/robot.ts';
-import { runOfPerson } from '../../shared/automata.ts';
 import { AgentIcon, ChevronDownIcon, CompactIcon, DownloadIcon, ExternalLinkIcon, FailedIcon, FileIcon, FileTextIcon, GlobeIcon, McpIcon, NewFileIcon, PauseIcon, PeerIcon, PencilIcon, PlanIcon, PlayIcon, QuestionIcon, ReadyIcon, RevealIcon, SearchIcon, SendIcon, StartingIcon, TerminalIcon, ToolIcon } from './Icons.tsx';
 import { Viewer, type Viewed } from './Viewer.tsx';
 import { Prose } from './Prose.tsx';
@@ -24,16 +20,14 @@ import { useSessions } from '../state/sessions.ts';
 import { FeedSearch } from './FeedSearch.tsx';
 import { BranchCardView, BranchNewsItem } from './BranchCard.tsx';
 import { pageTitle } from './PagesView.tsx';
+import { FeedSkeleton } from './Skeleton.tsx';
 
 export type Subagent = FeedItem & { kind: 'subagent' };
 
-/** A sub-agent's face, the one it has in the room (next to its session's name), with how it is doing. */
-export function AgentFace({ sessionId, agent }: { sessionId: string; agent: Subagent }) {
-  // an automaton's sub-agent is a robot of its role, as in the room (its name is its role's)
-  const head = useMemo(() => (runOfPerson(sessionId) ? robotHead(robotLook(agent.name)) : chibiHead(lookOfStranger(`${sessionId}/${agent.agentId}`))), [sessionId, agent.agentId, agent.name]);
+export function AgentFace({ agent }: { agent: Subagent }) {
   return (
     <span className="cp-agent-face" data-status={agent.status}>
-      <img src={head} alt="" width={22} height={22} />
+      <AgentIcon />
       <span className="cp-feed__agent-dot" aria-hidden="true" />
     </span>
   );
@@ -296,7 +290,7 @@ function Item({ item, sessionId, speaker, openAgent, onView }: { item: ThreadEnt
         </li>
       );
     case 'subagent':
-      return <SubagentLine item={item} sessionId={sessionId} openAgent={openAgent} />;
+      return <SubagentLine item={item} openAgent={openAgent} />;
     case 'permission':
       return (
         <li className="cp-feed__item" data-kind="permission" data-status={item.status}>
@@ -311,6 +305,7 @@ function Item({ item, sessionId, speaker, openAgent, onView }: { item: ThreadEnt
     case 'peer':
       return <PeerMessage item={item} speaker={speaker} />;
     case 'turn':
+      if (!item.ok && !item.stopped) return <li className="cp-feed__item" data-kind="turn" data-failed><FailedIcon />{turnLine(item)}</li>;
       return turnDuration ? <li className="cp-feed__item" data-kind="turn">{turnLine(item)}</li> : null;
     case 'notice':
       return <li className="cp-feed__item" data-kind="notice">{item.text}</li>;
@@ -345,14 +340,14 @@ function Item({ item, sessionId, speaker, openAgent, onView }: { item: ThreadEnt
   }
 }
 
-function SubagentLine({ item, sessionId, openAgent }: { item: Subagent; sessionId: string; openAgent: (agentId: string) => void }) {
+function SubagentLine({ item, openAgent }: { item: Subagent; openAgent: (agentId: string) => void }) {
   const now = useNow(item.status === 'working' ? 1000 : 60_000);
   return (
     <li className="cp-feed__item" data-kind="subagent" data-status={item.status}>
       <div className="cp-act" data-status={item.status === 'working' ? 'running' : item.status === 'done' ? 'done' : 'failed'}>
         <span className="cp-act__icon">{item.status === 'working' ? <StartingIcon /> : item.status === 'done' ? <ReadyIcon /> : <FailedIcon />}</span>
         <button type="button" className="cp-feed__agent" onClick={() => openAgent(item.agentId)}>
-          <AgentFace sessionId={sessionId} agent={item} />
+          <AgentFace agent={item} />
           <span className="cp-feed__agent-name">{item.name}</span>
           <span className="cp-feed__agent-task">{item.task}</span>
         </button>
@@ -368,9 +363,7 @@ function SubagentLine({ item, sessionId, openAgent }: { item: Subagent; sessionI
   );
 }
 
-/** A message another session sent this one: the sender's face when they are of the crew, and who it went to. */
 function PeerMessage({ item, speaker }: { item: FeedItem & { kind: 'peer' }; speaker: string }) {
-  const member = useSessions((s) => s.crew.find((candidate) => candidate.name === item.from));
   // a sub-agent telling how far it got: folded, the user unfolds it if they want to read it
   if (item.subagent) {
     return (
@@ -385,7 +378,7 @@ function PeerMessage({ item, speaker }: { item: FeedItem & { kind: 'peer' }; spe
   return (
     <li className="cp-feed__item" data-kind="peer">
       <span className="cp-feed__peer">
-        {member ? <img src={chibiHead(member.look ?? DEFAULT_LOOK)} alt="" /> : <PeerIcon />}
+        <PeerIcon />
         {item.from}<SendIcon /><span className="cp-feed__peer-to">{speaker}</span>
       </span>
       <Prose className="cp-feed__text" text={item.text} />
@@ -512,7 +505,7 @@ export function Feed({ feed, sessionId, loading, speaker, working, drafts, agent
     <div className="cp-thread">
       {searching && <FeedSearch key={searchSeed} thread={scroller} version={entries} />}
       <div className="cp-feed" ref={scroller} onClick={(e) => copyCodeOnClick(e.target)} onCopy={copyWithLinks} onScroll={(e) => onScroll(e.currentTarget)} onWheel={onGesture} onTouchMove={onGesture} onKeyDown={onGesture} onPointerDown={onGesture} tabIndex={0} role="region" aria-label={t.session.feed.region}>
-        {loading ? <p className="cp-muted">{t.session.feed.loading}</p> : entries.length === 0 && !shownAgent ? <p className="cp-muted">{t.session.feed.empty}</p> : (
+        {loading ? <FeedSkeleton label={t.session.feed.loading} /> : entries.length === 0 && !shownAgent ? <p className="cp-muted">{t.session.feed.empty}</p> : (
           <ul ref={list}>
             {shownAgent && (
               <li className="cp-feed__item" data-kind="brief"><span className="cp-feed__who">{t.session.feed.mission}</span><p>{shownAgent.task}</p></li>

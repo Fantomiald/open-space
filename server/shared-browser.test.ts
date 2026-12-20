@@ -357,7 +357,7 @@ describe('the relay to the shared browser', () => {
 });
 
 describe('the sites left to clear', () => {
-  it('outlive Open Space: kept in a file, read back whole, nothing from a missing or broken one', async () => {
+  it('outlive Atrium: kept in a file, read back whole, nothing from a missing or broken one', async () => {
     const folder = mkdtempSync(path.join(os.tmpdir(), 'open-space-sites-'));
     const file = path.join(folder, 'sites.json');
     assert.deepEqual(await readSites(file), []);

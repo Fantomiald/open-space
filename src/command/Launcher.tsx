@@ -3,34 +3,30 @@ import { BRANCH_PREFIX, workSlug } from '../../shared/worktrees.ts';
 import type { Effort, PermissionMode, TuneChange } from '../../shared/protocol.ts';
 import { useDefaultAccount } from './Accounts.tsx';
 import { defaultFolder, folderName, formatAge, homeRelative } from '../lib/format.ts';
-import { availability, stillFree } from '../state/availability.ts';
 import { useProjects } from '../state/useProjects.ts';
 import { useSessions } from '../state/sessions.ts';
+import { can } from '../state/scope.ts';
 import { LAUNCHER_DRAFT, readDraft, writeDraft } from '../state/drafts.ts';
-import { branchPreview, isolationOffer, occupants } from '../state/worktrees.ts';
+import { isolationOffer, occupants } from '../state/worktrees.ts';
 import { BranchName } from './BranchCard.tsx';
 import { Switch } from './Switch.tsx';
-import { AttachButton, AttachmentStrip, DropOverlay } from './Attachments.tsx';
+import { AddMenu, AttachmentStrip, DropOverlay } from './Attachments.tsx';
 import { CommandField, useMentionable } from './CommandField.tsx';
 import { t } from '../i18n/index.ts';
 import { useAttachments } from './useAttachments.ts';
 import { useShortcutText } from './useShortcut.ts';
-import { BranchIcon, CleanIcon, CloseIcon, KeepIcon, SendIcon, TagIcon } from './Icons.tsx';
+import { BrandMark, BranchIcon, CleanIcon, CloseIcon, KeepIcon, PlusIcon, SearchIcon, SendIcon, SendUpIcon, TagIcon } from './Icons.tsx';
+import { Tooltip } from '../design/Tooltip.tsx';
 import { sessionTagHues } from '../design/tag-colors.ts';
-import { FolderPicker } from './FolderPicker.tsx';
+import { FolderMenu } from './FolderMenu.tsx';
 import { Snippet } from './Snippet.tsx';
-import { PersonPicker } from './PersonPicker.tsx';
+import { AUTO, type Who, WhoPicker } from './PersonPicker.tsx';
 import { TuneMenu } from './TuneMenu.tsx';
-import { isPhone, usePhone } from '../lib/phone.ts';
+import { ResumeSkeleton } from './Skeleton.tsx';
+import { SPLIT_HOME, useMedia, WIDE_LAYOUT } from '../lib/media.ts';
 
+const RESUME_SHOWN = 6;
 
-/**
- * Where a session starts when none is open: a message field at the bottom, with its folder (the default one when left empty),
- * model, effort, permissions, ultracode and fast mode; above it, the folder's Claude Code conversations when resuming one. Enter starts the session,
- * which opens in its place. N puts the focus here; Shift+N starts a session at once (see App.tsx). `onClose`: shown as
- * a window beside the open sessions (focus mode), it can be closed; `replacing`: the session the new one will take the
- * place of, when no room is left.
- */
 export function Launcher({ onClose, replacing }: { onClose?: () => void; replacing?: string }) {
   const roots = useSessions((s) => s.roots);
   const directories = useSessions((s) => s.directories);
@@ -38,17 +34,21 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const draft = useSessions((s) => s.newSession);
   const openNewSession = useSessions((s) => s.openNewSession);
   const createSession = useSessions((s) => s.createSession);
+  const launchTeam = useSessions((s) => s.launchTeam);
   const send = useSessions((s) => s.send);
   const live = useSessions((s) => s.connection === 'live');
-  const crew = useSessions((s) => s.crew);
   const sessions = useSessions((s) => s.sessions);
-  const people = useMemo(() => availability(crew, Object.values(sessions)), [crew, sessions]);
+  const agents = useSessions((s) => s.agents);
+  const scope = useSessions((s) => s.scope);
+  const allTeams = useSessions((s) => s.teams.teams);
+  const teams = useMemo(() => (can(scope, 'launchTeam') ? allTeams : []), [allTeams, scope]);
+  const recent = useMemo(() => [...new Set(Object.values(sessions).sort((a, b) => b.createdAt - a.createdAt).map((session) => session.cwd))], [sessions]);
   const mentionable = useMentionable();
-  // someone asked for who got a session meanwhile is not asked for any more
-  const [asked, setAsked] = useState<string | null>(null);
-  const person = stillFree(asked, people);
+  const [asked, setAsked] = useState<Who>(AUTO);
+  const team = asked.kind === 'pipeline' ? teams.find((each) => each.id === asked.id) : undefined;
+  const agent = asked.kind === 'agent' ? agents.find((each) => each.id === asked.id) : undefined;
+  const who: Who = team || agent ? asked : AUTO;
 
-  const [resuming, setResuming] = useState(false);
   const [folder, setFolder] = useState('');
   const preferences = useSessions((s) => s.preferences);
   const [model, setModel] = useState(preferences.model);
@@ -66,14 +66,19 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const [resumeId, setResumeId] = useState<string | null>(null);
   // words to find in the folder's conversations (their messages, not only their titles)
   const [query, setQuery] = useState('');
+  const [allShown, setAllShown] = useState(false);
   const wanted = query.trim();
   const field = useRef<HTMLTextAreaElement>(null);
-  const attachments = useAttachments();
+  const attachments = useAttachments('launcher');
   // a project picked in the header is where a new session goes, while it is one the sessions may work in
   const { project } = useProjects();
   const startFolder = defaultFolder(roots, project || preferences.defaultFolder);
-  const cwd = folder.trim() || startFolder;
+  const cwd = team ? team.cwd : folder.trim() || startFolder;
   const conversations = found && found.cwd === cwd && found.query === wanted ? found.list : null;
+  const wide = useMedia(WIDE_LAYOUT);
+  const split = useMedia(SPLIT_HOME);
+  const folded = !wide && !onClose && !split;
+  const [expanded, setExpanded] = useState(false);
 
   // the folder's repository, asked for once the user stops typing it: whether to offer a branch of its own
   const repo = useSessions((s) => s.folderRepos[cwd]);
@@ -85,11 +90,11 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   }, [cwd, live, send]);
   const taken = useMemo(() => (repo ? occupants(Object.values(sessions), repo) : []), [repo, sessions]);
   const offer = isolationOffer(preferences.isolate, repo, taken.length);
-  // the user's own choice for this folder (the line's switch or the panel's Shared / Isolated), else the setting's
   const [isolateChoice, setIsolateChoice] = useState<{ cwd: string; isolated: boolean } | null>(null);
   const [base, setBase] = useState<{ cwd: string; branch: string } | null>(null);
   const [choosingBase, setChoosingBase] = useState(false);
-  const canIsolate = !resuming && !!repo?.branch;
+  const resuming = resumeId !== null;
+  const canIsolate = !resuming && !team && !!repo?.branch;
   const isolated = canIsolate && (isolateChoice?.cwd === cwd ? isolateChoice.isolated : offer.checked);
   const startBase = base?.cwd === cwd && repo?.branches.includes(base.branch) ? base.branch : repo?.branch ?? '';
   const chooseIsolated = (next: boolean) => setIsolateChoice({ cwd, isolated: next });
@@ -99,21 +104,20 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   // a request for a new session (N, the palette, the room) lands here: the field takes the focus and the command asked for
   useEffect(() => {
     if (!draft) return;
-    setResuming(draft.resumeIn !== undefined);
     if (draft.resumeIn || draft.folder) setFolder(draft.resumeIn || draft.folder || '');
     if (draft.command) setText(draft.command);
-    if (draft.person) setAsked(draft.person);
-    if (!isPhone()) field.current?.focus();
+    if (folded) setExpanded(true);
+    else field.current?.focus();
     openNewSession(null);
-  }, [draft, openNewSession, setText]);
+  }, [draft, folded, openNewSession, setText]);
 
   // the folder's conversations, asked for once the user stops typing it or the words to find
   useEffect(() => {
-    if (!resuming || !cwd || !live) return;
+    if (!cwd || !live || team) return;
     setResumeId(null);
     const timer = window.setTimeout(() => send({ t: 'conversations', cwd, ...(wanted ? { query: wanted } : {}) }), 250);
     return () => window.clearTimeout(timer);
-  }, [resuming, cwd, wanted, live, send]);
+  }, [cwd, wanted, live, send, team]);
 
   const tune = (change: TuneChange) => {
     if (change.model !== undefined) setModel(change.model);
@@ -123,90 +127,66 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
     if (change.permissionMode !== undefined) setPermissionMode(change.permissionMode);
   };
 
-  const ready = (resuming ? resumeId !== null : true) && !attachments.preparing;
+  const message = text.trim();
+  const ready = team ? message !== '' : !attachments.preparing;
+  const chooseWho = (next: Who) => {
+    setAsked(next);
+    const chosen = next.kind === 'agent' ? agents.find((each) => each.id === next.id) : undefined;
+    if (chosen?.model) setModel(chosen.model);
+    if (chosen?.effort) setEffort(chosen.effort);
+  };
+  const done = () => { setText(''); attachments.clear(); setResumeId(null); setAsked(AUTO); setExpanded(false); };
   const start = () => {
     if (!ready || !cwd) return;
-    const message = text.trim();
+    if (team) { if (!live) return; if (launchTeam(team.id, message)) done(); return; }
     const images = attachments.uploads;
     const files = attachments.files;
     const isolate = isolated ? { isolate: startBase && startBase !== repo?.branch ? { base: startBase } : {} } : {};
+    const name = agent ? { agent: agent.id } : {};
     // the text and the pictures stay when they could not leave (too long, not connected)
-    if (!createSession({ cwd, model, ...(effort ? { effort } : {}), ...(ultracode ? { ultracode } : {}), ...(fastMode ? { fastMode } : {}), permissionMode, ...(person ? { name: person } : {}), ...(message ? { text: message } : {}), ...(images.length ? { images } : {}), ...(files.length ? { files } : {}), ...(resuming && resumeId ? { resumeId } : {}), ...isolate, account: account ?? defaultAccount })) return;
-    setText('');
-    attachments.clear();
-    setResumeId(null);
-    setAsked(null);
+    if (!createSession({ cwd, model, ...(effort ? { effort } : {}), ...(ultracode ? { ultracode } : {}), ...(fastMode ? { fastMode } : {}), permissionMode, ...name, ...(message ? { text: message } : {}), ...(images.length ? { images } : {}), ...(files.length ? { files } : {}), ...(resumeId ? { resumeId } : {}), ...isolate, account: account ?? defaultAccount })) return;
+    done();
   };
 
   const words = t.composer.launcher;
-  const phone = usePhone();
-  const newKeys = useShortcutText('newSession');
   const quickKeys = useShortcutText('quickSession');
   const branchWords = t.branches.launcher;
   // the branch it will get: with someone asked for, the name the server will give; else the work's part only
   const slug = workSlug(text);
-  const preview = person ? branchPreview(person, text) : `${BRANCH_PREFIX}…${slug ? `-${slug}` : ''}`;
-  const tidy = !resuming && repo && repo.merged >= 3;
-  return (
-    <aside className="cp-launcher" aria-label={words.label} {...attachments.dropTarget}>
-      <DropOverlay attachments={attachments} />
-      <div className="cp-launcher__head">
-        <div className="cp-segmented" role="group" aria-label={words.conversation}>
-          <button type="button" aria-pressed={!resuming} onClick={() => setResuming(false)}>{words.newConversation}</button>
-          <button type="button" aria-pressed={resuming} onClick={() => setResuming(true)}>{words.resume}</button>
-        </div>
-        {onClose && <button type="button" className="cp-icon-button cp-launcher__close" data-variant="outlined" aria-label={words.close} title={words.close} onClick={onClose}><CloseIcon /></button>}
-      </div>
+  const preview = `${BRANCH_PREFIX}…${slug ? `-${slug}` : ''}`;
+  const tidy = !resuming && !team && repo && repo.merged >= 3;
+  const startLabel = team ? words.startPipeline : resuming ? words.resume : words.start;
+  const pickConversation = (id: string) => {
+    if (resumeId === id) { setResumeId(null); return; }
+    setResumeId(id);
+    field.current?.focus();
+  };
+  const shown = !folded || expanded;
+  const insert = (mark: string) => {
+    setText(mark === '/' ? (text.startsWith('/') ? text : `/${text}`) : text === '' || /\s$/.test(text) ? `${text}${mark}` : `${text} ${mark}`);
+    requestAnimationFrame(() => field.current?.focus());
+  };
+  const sendButton = folded && !expanded ? (
+    <button type="submit" className="cp-launcher__send" disabled={!ready} title={team && !message ? words.pipelineTask : undefined}>
+      <span className="cp-launcher__send-label">{startLabel}</span><SendIcon />
+    </button>
+  ) : team || resuming ? (
+    <button type="submit" className="cp-launcher__send" data-labelled disabled={!ready} title={team && !message ? words.pipelineTask : undefined}>
+      <span className="cp-launcher__send-label">{startLabel}</span><SendUpIcon />
+    </button>
+  ) : (
+    <Tooltip text={`${startLabel} ↵`}>
+      <button type="submit" className="cp-launcher__send cp-composer__send" aria-label={startLabel} disabled={!ready}><SendUpIcon /></button>
+    </Tooltip>
+  );
 
-      <div className="cp-launcher__body">
-        {!resuming ? (
-          <div className="cp-launcher__intro">
-            <h2>{words.title}</h2>
-            <p>{replacing ? words.replaces(replacing) : words.intro}</p>
-            <ul className="cp-launcher__keys">
-              <li><kbd className="cp-kbd">{newKeys}</kbd> {words.newRequest}</li>
-              <li><kbd className="cp-kbd">{quickKeys}</kbd> {words.startNow(homeRelative(startFolder))}</li>
-              <li><kbd className="cp-kbd">/</kbd> {words.commandKey}</li>
-            </ul>
-          </div>
-        ) : (
-          <div className="cp-resume">
-            {!conversations ? (
-              <div className="cp-resume__loading" role="status">
-                <span className="cp-resume__spinner" aria-hidden="true" />
-                <p className="cp-muted">{wanted ? words.searchingWords(homeRelative(cwd)) : words.searching(homeRelative(cwd))}</p>
-              </div>
-            )
-              : conversations.length === 0 ? <p className="cp-muted">{wanted ? words.noMatch(wanted, homeRelative(cwd)) : words.noConversation(homeRelative(cwd))}</p>
-                : (
-                  <ul className="cp-resume__list" aria-label={words.conversationsOf(homeRelative(cwd))}>
-                    {conversations.map((conversation) => (
-                      <li key={conversation.id}>
-                        <button type="button" className="cp-resume__item" aria-pressed={resumeId === conversation.id} onClick={() => { setResumeId(conversation.id); if (conversation.name) setAsked(conversation.name); field.current?.focus(); }}>
-                          <span className="cp-resume__title">{conversation.title}</span>
-                          <span className="cp-resume__when">
-                            {conversation.tags && <ResumeTags tags={conversation.tags} />}
-                            {conversation.archived && <span className="cp-tag cp-resume__archived" title={words.archivedTitle}><KeepIcon />{words.archived}</span>}
-                            {formatAge(Date.now() - conversation.updatedAt)}
-                          </span>
-                          {conversation.match ? <span className="cp-resume__preview"><Snippet {...conversation.match} /></span>
-                            : conversation.preview && conversation.preview !== conversation.title && <span className="cp-resume__preview">{conversation.preview}</span>}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-            {/* last, so it sits right above the composer whatever the list's height */}
-            <input
-              className="cp-resume__search" type="search" value={query} placeholder={words.searchConversations} aria-label={words.searchConversations}
-              autoComplete="off" spellCheck={false} onChange={(e) => setQuery(e.target.value)}
-            />
-          </div>
-        )}
-      </div>
-
-      <form className="cp-launcher__composer" onSubmit={(e) => { e.preventDefault(); start(); }}>
-        {repo && canIsolate && (offer.shown || isolated) && (
+  const folderMenu = (
+    <FolderMenu
+      directories={directories} recent={recent} value={team ? team.cwd : folder} startFolder={team ? team.cwd : startFolder} quickKeys={quickKeys}
+      onChange={setFolder} disabled={!!team} title={team ? words.pipelineFolder : undefined}
+    />
+  );
+  const isolateRow = repo && (
           <section className="cp-isolate" data-on={isolated} aria-label={branchWords.title}>
             <span className="cp-isolate__icon" aria-hidden="true"><BranchIcon /></span>
             <div className="cp-isolate__text">
@@ -214,7 +194,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
               <p>
                 {taken.length ? branchWords.busy(taken[0].name, taken.length - 1, folderName(repo.root)) : branchWords.alone}
                 {isolated && (
-                  <> {branchWords.startsOn(person)} <BranchName name={preview} />{branchWords.from}{' '}
+                  <> {branchWords.startsOn(null)} <BranchName name={preview} />{branchWords.from}{' '}
                     {choosingBase ? (
                       <span className="cp-chip" data-select>
                         <select aria-label={branchWords.base} value={startBase} autoFocus onChange={(e) => { setBase({ cwd, branch: e.target.value }); setChoosingBase(false); }} onBlur={() => setChoosingBase(false)}>
@@ -230,30 +210,115 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
             </div>
             <Switch checked={isolated} onChange={chooseIsolated} label={branchWords.title} />
           </section>
+  );
+
+  return (
+    <aside className="cp-launcher" data-redesign aria-label={words.label} data-expanded={folded ? expanded : undefined} {...attachments.dropTarget}>
+      <DropOverlay attachments={attachments} />
+      {folded && expanded && (
+        <div className="cp-launcher__bar">
+          <button type="button" className="cp-icon-button" aria-label={words.close} onClick={() => setExpanded(false)}><CloseIcon /></button>
+          <h2>{words.label}</h2>
+        </div>
+      )}
+      {onClose && !folded && <button type="button" className="cp-icon-button cp-launcher__close" aria-label={words.close} title={words.close} onClick={onClose}><CloseIcon /></button>}
+
+      <form className="cp-launcher__page" onSubmit={(e) => { e.preventDefault(); start(); }}>
+        {!folded && (
+          <div className="cp-launcher__intro">
+            <span className="cp-launcher__mark" aria-hidden="true"><BrandMark /></span>
+            <h2>{words.title}</h2>
+            {replacing && <p>{words.replaces(replacing)}</p>}
+          </div>
         )}
-        {tidy && (
+
+        <div className="cp-launcher__box" onFocus={() => { if (folded) setExpanded(true); }}>
+          <AttachmentStrip attachments={attachments} />
+          <CommandField
+            ref={field} id="launcher-field" label={words.fieldLabel} value={text} onChange={setText} onSubmit={() => { if (message || attachments.items.length || resuming) start(); }}
+            onPaste={attachments.onPaste} people={mentionable} paths={{ cwd }}
+            placeholder={resuming ? words.placeholderResume : words.placeholder}
+          />
+          {shown && (
+            <div className="cp-launcher__options">
+              {!team && <AddMenu attachments={attachments} onCommands={() => insert('/')} onMention={() => insert('@')} />}
+              {folded ? folderMenu : <span className="cp-launcher__where-inline">{folderMenu}</span>}
+              {(agents.length > 0 || teams.length > 0) && <WhoPicker agents={agents} teams={teams} chosen={who} onChoose={chooseWho} />}
+              {!team && (
+                <TuneMenu
+                  tuning={{ model, effort, ultracode, fastMode, permissionMode }} cwd={cwd} onChange={tune}
+                  isolation={canIsolate && !(repo && (offer.shown || isolated)) ? { isolated, onChange: chooseIsolated } : undefined} account={{ id: account ?? defaultAccount, onChange: setAccount }}
+                />
+              )}
+              {sendButton}
+            </div>
+          )}
+          {folded && !expanded && sendButton}
+        </div>
+        {folded && !expanded && <button type="button" className="cp-launcher__fab" aria-label={words.label} onClick={() => field.current?.focus()}><PlusIcon /></button>}
+
+        {!folded && (
+          <div className="cp-launcher__under">
+            <div className="cp-launcher__where">
+              {folderMenu}
+              {repo?.branch && <span className="cp-launcher__branch"><BranchIcon />{repo.branch}</span>}
+            </div>
+            {shown && repo && canIsolate && (offer.shown || isolated) && isolateRow}
+            <p className="cp-launcher__hint"><kbd className="cp-kbd">{quickKeys}</kbd> {words.startNowShort}</p>
+          </div>
+        )}
+        {folded && shown && repo && canIsolate && (offer.shown || isolated) && isolateRow}
+        {shown && tidy && (
           <p className="cp-launcher__tidy">
             <CleanIcon />{branchWords.tidy(repo.merged, folderName(repo.root))} <button type="button" className="cp-link" onClick={() => openBranches(cwd)}>{branchWords.tidyAction}</button>
           </p>
         )}
-        <div className="cp-launcher__box">
-        <AttachmentStrip attachments={attachments} />
-        <CommandField
-          ref={field} id="launcher-field" label={words.fieldLabel} value={text} onChange={setText} onSubmit={() => { if (text.trim() || attachments.items.length) start(); }}
-          onPaste={attachments.onPaste} people={mentionable} paths={{ cwd }}
-          placeholder={resuming ? (resumeId ? words.placeholderResume : words.placeholderPickFirst) : phone ? words.placeholderShort : words.placeholder}
-        />
-        <div className="cp-launcher__options">
-          {people.length > 0 && <PersonPicker people={people} chosen={person} onChoose={setAsked} />}
-          <TuneMenu tuning={{ model, effort, ultracode, fastMode, permissionMode }} cwd={cwd} onChange={tune} isolation={canIsolate ? { isolated, onChange: chooseIsolated } : undefined} account={{ id: account ?? defaultAccount, onChange: setAccount }} compact />
-          <FolderPicker directories={directories} value={folder} onChange={setFolder} placeholder={homeRelative(startFolder)} />
-          <AttachButton attachments={attachments} className="cp-icon-button cp-launcher__attach" />
-          <button type="submit" className="cp-launcher__send" disabled={!ready}><span className="cp-launcher__send-label">{resuming ? words.resume : words.start}</span><SendIcon /></button>
-        </div>
-        </div>
+
+        {shown && !team && (
+          <section className="cp-resume" aria-label={words.conversationsOf(homeRelative(cwd))}>
+            <div className="cp-resume__head">
+              <h3>{words.resume}</h3>
+              <label className="cp-resume__find">
+                <SearchIcon />
+                <input type="search" value={query} placeholder={words.searchMessages} aria-label={words.searchConversations} autoComplete="off" spellCheck={false} onChange={(e) => setQuery(e.target.value)} />
+              </label>
+            </div>
+            {!conversations ? (
+              <ResumeSkeleton label={wanted ? words.searchingWords(homeRelative(cwd)) : words.searching(homeRelative(cwd))} />
+            ) : conversations.length === 0 ? (
+              <p className="cp-resume__status cp-muted">{wanted ? words.noMatch(wanted, homeRelative(cwd)) : words.noConversation(homeRelative(cwd))}</p>
+            ) : (
+              <ul className="cp-resume__list">
+                {(allShown || wanted ? conversations : conversations.slice(0, RESUME_SHOWN)).map((conversation) => {
+                  const heading = resumeHeading(conversation);
+                  return (
+                  <li key={conversation.id}>
+                    <button type="button" className="cp-resume__item" aria-pressed={resumeId === conversation.id} onClick={() => pickConversation(conversation.id)}>
+                      <span className="cp-resume__title">{heading}</span>
+                      <span className="cp-resume__when">
+                        {conversation.tags && <ResumeTags tags={conversation.tags} />}
+                        {conversation.archived && <span className="cp-tag cp-resume__archived" title={words.archivedTitle}><KeepIcon />{words.archived}</span>}
+                        {formatAge(Date.now() - conversation.updatedAt)}
+                      </span>
+                      {conversation.match && <span className="cp-resume__preview"><Snippet {...conversation.match} /></span>}
+                    </button>
+                  </li>
+                  );
+                })}
+              </ul>
+            )}
+            {conversations && !allShown && !wanted && conversations.length > RESUME_SHOWN && (
+              <button type="button" className="cp-link cp-resume__more" onClick={() => setAllShown(true)}>{words.seeOthers(conversations.length - RESUME_SHOWN)}</button>
+            )}
+          </section>
+        )}
       </form>
     </aside>
   );
+}
+
+function resumeHeading({ name, title }: { name?: string; title: string }): string {
+  return name && title.startsWith(`${name} · `) ? title.slice(name.length + 3) : title;
 }
 
 /** The tags a conversation's session had when it left, as its session showed them. */

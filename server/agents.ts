@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import {
-  type Agent, agentFields, isPreset, libraryOf, type LibraryAgent, MAX_AGENTS, monsterLook, parseAgent,
-  presetAgents, sameAgent,
+  type Agent, agentFields, isPreset, PRESETS, libraryOf, type LibraryAgent, MAX_AGENTS, parseAgent,
+  presetAgents, sameAgent, withoutFirstName,
 } from '../shared/agents.ts';
 import { st } from './i18n/index.ts';
 import { asArray, isJson } from './json.ts';
@@ -12,6 +12,7 @@ export interface LegacyAgent { name: string; agent: unknown }
 export class Agents {
   private saved: Agent[] = [];
   private file: string;
+  readonly renamed = new Map<string, { from: string; to: string }>();
   private writes: Promise<unknown> = Promise.resolve();
 
   constructor(file: string) {
@@ -27,9 +28,17 @@ export class Agents {
         const agent = parseAgent(entry);
         if (!agent || seen.has(agent.id)) return [];
         seen.add(agent.id);
-        return [agent];
+        const named = withoutFirstName(agent);
+        if (named.name !== agent.name) this.renamed.set(agent.id, { from: agent.name, to: named.name });
+        return [named];
       });
     } catch { /* none yet */ }
+    for (const preset of PRESETS) {
+      if (this.renamed.has(preset.id) || this.saved.some((each) => each.id === preset.id)) continue;
+      const to = presetAgents(st.agents.presets).find((each) => each.id === preset.id)?.name;
+      if (to && to !== preset.formerName) this.renamed.set(preset.id, { from: preset.formerName, to });
+    }
+    if ([...this.renamed.keys()].some((id) => this.saved.some((each) => each.id === id))) await this.store();
   }
 
   list(): LibraryAgent[] { return libraryOf(presetAgents(st.agents.presets), this.saved); }
@@ -51,9 +60,9 @@ export class Agents {
     return true;
   }
 
-  async create(fields: Omit<Agent, 'id' | 'look'>): Promise<LibraryAgent | null> {
+  async create(fields: Omit<Agent, 'id'>): Promise<LibraryAgent | null> {
     const id = randomBytes(6).toString('hex');
-    return (await this.save({ ...fields, id, look: monsterLook() })) ? this.get(id) ?? null : null;
+    return (await this.save({ ...fields, id })) ? this.get(id) ?? null : null;
   }
 
   async remove(id: string) {
@@ -68,11 +77,11 @@ export class Agents {
     await this.store();
   }
 
-  async adopt(legacy: readonly LegacyAgent[], random: () => number = Math.random): Promise<Map<string, string>> {
+  async adopt(legacy: readonly LegacyAgent[]): Promise<Map<string, string>> {
     const ids = new Map<string, string>();
     for (const { name, agent } of legacy) {
       const id = randomBytes(6).toString('hex');
-      const parsed = parseAgent({ ...(isJson(agent) ? agent : {}), id, name, look: monsterLook(random) });
+      const parsed = parseAgent({ ...(isJson(agent) ? agent : {}), id, name });
       if (!parsed) continue;
       this.saved.push(parsed);
       ids.set(name, id);

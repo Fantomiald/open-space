@@ -1,5 +1,63 @@
 # Versions
 
+## 2.0.1
+
+- Intro: elle a maintenant son propre son, et un bouton « Revoir l'intro » dans Réglages > À propos la rejoue.
+- Aquarium: un clic dedans lâche une gerbe de bulles et fait fuir les poissons, chacun du côté opposé.
+- Sessions: une nouvelle session prend tout de suite les premiers mots de son premier message comme titre, au lieu de « Session 1 », en attendant le titre de Claude.
+- Tags: toujours en couleur, le réglage « Couleur sur les tags » disparaît.
+- Polish sur ordinateur et téléphone: le + flottant est centré, les + ont un trait plus fin, marges alignées, Automates, Pipelines, Dashboards, palette ⌘K et Réglages repassés. Le titre d'une session ne rejoue plus son apparition à chaque retour à la liste.
+- README refait, avec de nouvelles captures.
+
+## 2.0.0
+
+- Open Space devient Atrium: un ADE pour piloter des sessions Claude Code, avec un nouveau logo, de nouvelles icônes d'app et une interface refaite de bout en bout (rail à gauche, liste des sessions, lanceur, en-tête de session sur deux lignes). Le bureau en pixel art disparaît, seul l'aquarium reste en bas de l'écran, avec la lumière du jour et de la nuit.
+- Nouvel onboarding: vérification de l'ordinateur, dossiers de travail, façon de travailler des agents, puis l'accueil. Il s'affiche une fois pour tout le monde et repart des réglages déjà en place, qu'il garde.
+- Thèmes refaits, avec un vrai thème clair. Réglages refaits: en-tête, sommaire de la page, choix segmentés, et sur téléphone des pages Appareils, Clés et À propos plus lisibles.
+- Automates: un éditeur par étapes avec un aperçu, les alertes se ferment, et une flèche ramène à la liste. Pipelines et Automates partagent les mêmes contrôles segmentés.
+- Sections: dans chacune, ce qui t'attend puis ce qui travaille passent en tête, le reste suit du plus récent au plus ancien.
+- Les fenêtres flottantes (navigateur, mods) ne passent plus sous l'aquarium et se déplacent à nouveau. Les pièces jointes d'un message restent quand on change de page. Textes de l'app plus sobres, infobulles réduites au nom.
+
+## 1.54.5
+
+- Style clair: GitHub Light rejoint les styles des fenêtres, sur toutes les pages, en Focus comme en Pixel art.
+- Styles des fenêtres: chaque thème a maintenant ses propres fonds (cartes, liste, sol, champs) au lieu du gris d'Open Space, et le texte de Gruvbox, Tokyo Night, Rosé Pine, Catppuccin, Night Owl et One Dark Pro est plus net. Gruvbox passe à un accent orange.
+- Usage: Opus et Sonnet n'ont plus le même bleu dans le graphique avec les styles GitHub.
+- Notifications: elles flottent toujours en haut de l'écran, même sur téléphone, et un même message ne s'empile plus plusieurs fois.
+
+## 1.54.4
+
+- Sections: un réglage « Ranger par tag » range chaque session dans la section qui porte le nom de son tag.
+- Automates: une session peut modifier ou supprimer un déclencheur. Chaque changement va dans un historique, et un automate supprimé se restaure.
+- Téléphone: « Ranger dans… » dans le menu ⋯ d’une session, des boutons plus faciles à toucher, le geste retour referme la session, plus de rebond sur iOS et un onboarding qui guide mieux. Le groupe « Terminées » s’appelle maintenant « Prêtes ».
+- Comptes: une session remise à la main sur un compte y reste, le repli automatique ne la renvoie plus ailleurs.
+
+## 1.54.3
+
+- Téléphone: toucher un agent dans le Déroulé d'un pipeline ouvre enfin son réglage, dans une feuille en bas de l'écran.
+- Téléphone: l'en-tête d'un pipeline est aligné, les filtres des Automates défilent sur une ligne, les menus ont des lignes à la taille du pouce, le + flottant se cache quand « au repos » est déplié, et Nouvelle session a des marges plus fines.
+
+## 1.54.2
+
+- Téléphone: plus de version à part. C'est le design de l'ordinateur en une colonne, avec la navigation dans un en-tête en haut, qui disparaît dans une conversation (← pour revenir). Les champs ne font plus zoomer Safari.
+- Téléphone: un + flottant en bas à droite ouvre « Nouvelle session » avec le clavier déjà ouvert, et le bouton Lancer reste au-dessus du clavier.
+- Téléphone: Pipelines s'ouvre en deux temps (la liste, puis le pipeline avec Déroulé, Lancements et Réglages), les filtres des Automates passent à la ligne, les onglets des Dashboards sont un segmenté, et les réglages d'une session s'ouvrent dans une carte en bas de l'écran.
+- Fenêtre étroite: le bouton d'envoi ne déborde plus du champ, et le champ suit la liste sans grand vide.
+
+## 1.54.1
+
+- En-tête de session: une seule taille pour les onglets et les pastilles, moins d'espace entre les deux lignes, un filet qui le sépare du fil. Les pastilles (PR, diff, branche, clés, tâches en fond) ont un ordre fixe et le « +0 −0 » disparaît quand il n'y a rien. À plusieurs sessions, le surplus part dans « +N », une liste avec les libellés. En pleine largeur avec le panneau ouvert, les pastilles montent sur la ligne du nom.
+- Demande d'autorisation: la ligne au-dessus de la commande est la description que l'agent lui donne, et non plus son dernier message, qui pouvait n'avoir aucun rapport.
+
+## 1.54.0
+
+- Mode Focus redessiné: des cartes sombres qui flottent sur un sol presque noir, toutes séparées du même espace, et un seul jeu de boutons, menus, champs et badges sur toutes les pages, dans les fenêtres et dans les mods.
+- Dictée vocale dans le champ de message: un clic pour dicter, un autre pour transcrire, ou maintenir pour parler. Le texte s'ajoute au champ et ne part jamais seul.
+- Automates refaits: une vue d'ensemble avec les chiffres de la semaine (une barre par jour) et une frise de 24 h avant à 24 h après, les filtres dans l'en-tête de la liste, un détail avec le prochain départ et les 5 derniers runs, et « Tout est en pause » dans l'en-tête au lieu d'un bandeau.
+- Dashboards: la liste se masque pour laisser toute la largeur aux mods, les dashboards passent alors en onglets. Réglages: chaque rubrique a un en-tête simple, sa description vient en tête du contenu.
+- Liste des sessions: l'aperçu montre le début du dernier message, les tags passent avant le prénom quand la place manque, et les durées sont au format court (« < 1m », « 42m », « 3j »). « À finir » au-dessus du champ a une ligne par tâche avec son icône.
+- Téléphone et fenêtre étroite: le même design que l'ordinateur, en une colonne. Thèmes: 16 couleurs avancées en plus des 6 de base (surfaces, texte, états).
+
 ## 1.53.2
 
 - Automates et pipelines: quand les 12 places de sessions sont prises, un run ou un agent de pipeline attend son tour au lieu d'échouer (jusqu'à 2 h, réglable avec `OFFICE_SEAT_WAIT_MINUTES`). Le panneau Automates et la conversation du pipeline disent qui attend une place. Merci à Guillaume (#105).

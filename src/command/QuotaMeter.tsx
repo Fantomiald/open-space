@@ -3,6 +3,7 @@ import { t } from '../i18n/index.ts';
 import { liveQuota, quotaWindowName, resetLabel, usageLevel } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
 
+const LONGER_SHOWN_FROM = 0.8;
 const percent = (utilization: number) => Math.min(100, Math.max(0, Math.round(utilization * 100)));
 
 /**
@@ -23,8 +24,8 @@ export function QuotaMeter({ quota: reported }: { quota: Quota }) {
         type="button" className="cp-quota__trigger" aria-describedby="quota-details"
         onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); e.currentTarget.blur(); } }}
       >
-        {five && <Ring name={five.name} utilization={five.utilization} />}
-        {longer && <Ring name={longer.name} utilization={longer.utilization} />}
+        {five && <><Ring name={five.name} utilization={five.utilization} /><QuotaLabel window={five} /></>}
+        {longer && (!five || longer.utilization >= LONGER_SHOWN_FROM) && <><Ring name={longer.name} utilization={longer.utilization} /><QuotaLabel window={longer} /></>}
       </button>
       <div className="cp-quota__details" id="quota-details" role="tooltip">
         <p className="cp-quota__heading">{words.heading}</p>
@@ -42,6 +43,10 @@ export function QuotaMeter({ quota: reported }: { quota: Quota }) {
       </div>
     </div>
   );
+}
+
+function QuotaLabel({ window }: { window: QuotaWindow }) {
+  return <span className="cp-quota__label" aria-hidden="true">{t.focus.quotaLabel(t.focus.quotaShort[window.name] ?? quotaWindowName(window.name), percent(window.utilization))}</span>;
 }
 
 /** One usage window as a ring, its percentage in the middle (its name for screen readers and on hover). */

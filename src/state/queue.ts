@@ -23,7 +23,7 @@ const unseen = (session: SessionInfo, seen: SeenSequences) => (session.quietFrom
 export function attentionKind(session: SessionInfo, seen: SeenSequences = {}): AttentionKind | null {
   if (session.state === 'perm') return session.permissions[0]?.questions || session.permissions[0]?.secrets ? 'question' : 'permission';
   if (session.state === 'error') return unseen(session, seen) ? 'error' : null;
-  if (session.state === 'wait' && session.turns > 0 && !isPaused(session) && unseen(session, seen)) return 'finished';
+  if (session.state === 'wait' && session.turns > 0 && !isPaused(session) && unseen(session, seen)) return session.turnFailed ? 'error' : 'finished';
   return null;
 }
 
@@ -71,6 +71,18 @@ export function newlyWaiting(before: Readonly<Record<string, SessionInfo>>, afte
   });
 }
 
-export function tabTitle(count: number, base = 'Open Space'): string {
+export function tabTitle(count: number, base = 'Atrium'): string {
   return count > 0 ? `(${count}) ${base}` : base;
 }
+
+export type SessionsSignal = 'ask' | 'error' | 'finished' | 'working';
+
+export function sessionsSignal(queue: readonly AttentionItem[], working: boolean): SessionsSignal | null {
+  const kinds = new Set(queue.map((item) => item.kind));
+  if (kinds.has('question') || kinds.has('permission')) return 'ask';
+  if (kinds.has('error')) return 'error';
+  if (kinds.has('finished')) return 'finished';
+  return working ? 'working' : null;
+}
+
+export const displayName = (session: Pick<SessionInfo, 'name' | 'title'>) => session.title || session.name;

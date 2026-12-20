@@ -5,6 +5,7 @@ import { placement, type Columns, type Tiling } from './stack.ts';
 
 /** --gutter */
 export const GAP = 12;
+export const FOCUS_GAP = 8;
 /** smaller, a window's thread and message field no longer fit */
 export const MIN_WINDOW = { width: 320, height: 192 };
 
@@ -207,26 +208,14 @@ export function cascade(last: Box | null, size: Size, surface: Size): Box {
   return next.left + size.width > surface.width - GAP || next.top + size.height > surface.height - GAP ? corner : next;
 }
 
-/** The two ways the windows are laid out: over the rooms (the office and the break room share it), and in focus mode. */
-export type Arrangement = 'room' | 'focus';
 /**
- * The windows floating in an arrangement (each window is docked in its grid otherwise): their boxes in fractions of the
+ * The windows floating (each window is docked in the grid otherwise): their boxes in fractions of the
  * area they float in, and their order, the front one last. Only open windows have a box here.
  */
 export interface FreeLayout { boxes: Record<string, Box>; order: string[] }
 /** How the windows were arranged by hand, kept in this browser. */
-export interface WindowsPreference {
-  /** 2 since each window docks or floats on its own; before, a whole arrangement was a grid or free (`mode`) */
-  version: 2;
-  free: Record<Arrangement, FreeLayout>;
-  sizes: Record<Arrangement, GridSizes | null>;
-  /** the grid each arrangement had last, found again when coming back to it */
-  grids: Record<Arrangement, Columns>;
-  /** the width of the windows over the room, in fractions of the page's */
-  stackWidth: number | null;
-}
+export interface WindowsPreference { version: 3; free: FreeLayout; sizes: GridSizes | null }
 
-const ARRANGEMENTS = ['room', 'focus'] as const;
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 const isFraction = (value: unknown): value is number => Number.isFinite(value);
 /** shares of a whole: each above 0, adding up to 1 */
@@ -244,42 +233,22 @@ function readFree(raw: unknown): FreeLayout {
   return { boxes, order: Array.isArray(order) ? order.filter((id): id is string => typeof id === 'string' && id in boxes) : [] };
 }
 
-const readGrid = (raw: unknown): string[][] =>
-  Array.isArray(raw) ? raw.map((column) => (Array.isArray(column) ? column.filter((id): id is string => typeof id === 'string') : [])).filter((column) => column.length > 0) : [];
-
 function readSizes(raw: unknown): GridSizes | null {
   const columns = field(raw, 'columns'), rows = field(raw, 'rows');
   if (!isFractions(columns) || !Array.isArray(rows)) return null;
   return { columns, rows: rows.map((column) => (isFractions(column) ? column : [])) };
 }
 
-/**
- * What this browser kept, without whatever an older version or a broken value left there. Saved before windows docked
- * one by one (no `version`), an arrangement in free mode has its open windows (`open`) floating where they were, one in
- * the grid has them all docked.
- */
 export function sanitizeWindows(raw: unknown, open: readonly string[] = []): WindowsPreference {
-  const per = <T>(key: string, read: (value: unknown, arrangement: Arrangement) => T) =>
-    Object.fromEntries(ARRANGEMENTS.map((arrangement) => [arrangement, read(field(field(raw, key), arrangement), arrangement)])) as Record<Arrangement, T>;
-  const stackWidth = field(raw, 'stackWidth');
-  const older = field(raw, 'version') !== 2;
-  const migrated = (layout: FreeLayout, arrangement: Arrangement): FreeLayout => {
-    if (!older) return layout;
-    if (field(field(raw, 'mode'), arrangement) !== 'free') return { boxes: {}, order: [] };
-    const boxes = Object.fromEntries(Object.entries(layout.boxes).filter(([id]) => open.includes(id)));
-    return { boxes, order: layout.order.filter((id) => id in boxes) };
-  };
-  return {
-    version: 2,
-    free: per('free', (value, arrangement) => migrated(readFree(value), arrangement)),
-    sizes: per('sizes', readSizes),
-    grids: per('grids', readGrid),
-    stackWidth: isFraction(stackWidth) ? stackWidth : null,
-  };
+  const version = field(raw, 'version');
+  const of = (key: string) => (version === 3 ? field(raw, key) : field(field(raw, key), 'focus'));
+  const free = readFree(of('free'));
+  const floats = version === 3 || version === 2 || field(field(raw, 'mode'), 'focus') === 'free';
+  const boxes = floats ? (version === undefined ? Object.fromEntries(Object.entries(free.boxes).filter(([id]) => open.includes(id))) : free.boxes) : {};
+  return { version: 3, free: { boxes, order: free.order.filter((id) => id in boxes) }, sizes: readSizes(of('sizes')) };
 }
 
-/** A window closed or a session forgotten: it floats nowhere any more. */
-export function withoutWindow(free: Record<Arrangement, FreeLayout>, id: string): Record<Arrangement, FreeLayout> {
-  const without = ({ boxes: { [id]: _gone, ...boxes }, order }: FreeLayout) => ({ boxes, order: order.filter((other) => other !== id) });
-  return { room: without(free.room), focus: without(free.focus) };
+export function withoutWindow({ boxes: { ...boxes }, order }: FreeLayout, id: string): FreeLayout {
+  delete boxes[id];
+  return { boxes, order: order.filter((other) => other !== id) };
 }

@@ -31,7 +31,7 @@ const ALWAYS: readonly MessageType[] = [
   'modSeen',
   // its own notifications (server/push.ts): its subscription, or none (the detail level stays the computer's)
   'pushSubscribe', 'pushUnsubscribe', 'apnsRegister', 'apnsUnregister',
-  'teamSay', 'approveTeamMember', 'stopTeamRun', 'haltTeamRun', 'continueTeamRun', 'reopenTeamRun', 'relaunchTeamMember', 'forgetTeamRun', 'renameTeamRun', 'tagTeamRun',
+  'teamSay', 'approveTeamMember', 'sendBackTeamMember', 'stopTeamRun', 'haltTeamRun', 'continueTeamRun', 'reopenTeamRun', 'relaunchTeamMember', 'forgetTeamRun', 'renameTeamRun', 'tagTeamRun',
 ];
 
 /** What each permission of Settings > Devices opens: the messages, then what the server answers them with (DEVICE_SEES). */
@@ -109,6 +109,7 @@ const DEVICE_SEES = {
   terminalTabs: 'deny', terminalOpened: 'deny', terminalOutput: 'deny',
   // the forges' CLI and the accounts they are signed in to: Settings > Connections, the computer's only
   forges: 'deny',
+  setup: 'deny',
 } as const satisfies Record<ServerMessage['t'], 'send' | 'redact' | 'deny' | DevicePermission>;
 
 /** A message as a device gets it under the permissions in effect: without what it may not have; null when it gets nothing of it (any type not listed above). */
@@ -120,7 +121,7 @@ export function forDevice(message: ServerMessage, permissions: DevicePermissions
   switch (message.t) {
     case 'triggers': {
       const { state } = message;
-      return { t: 'triggers', state: { ...state, externalMcp: null, messengers: state.messengers.map((messenger) => ({ ...messenger, linkCode: null })), triggers: state.triggers.map((trigger) => ({ ...trigger, token: '' })) } };
+      return { t: 'triggers', state: { ...state, externalMcp: null, messengers: state.messengers.map((messenger) => ({ ...messenger, linkCode: null })), triggers: state.triggers.map((trigger) => ({ ...trigger, token: '' })), history: {}, deleted: [] } };
     }
     case 'teams': {
       const { state } = message;

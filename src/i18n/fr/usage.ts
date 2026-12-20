@@ -5,8 +5,8 @@ export const usage = {
   note: 'Estimation au prix public de l’API, à partir des relevés locaux de Claude Code. Avec un abonnement Pro ou Max, ce n’est pas ce que tu paies. Les appels que Claude Code fait en arrière-plan, hors conversation, n’apparaissent pas dans ses relevés et ne sont pas comptés ici.',
   refresh: 'Relire les relevés',
   updated: (time: string) => `Relevés lus à ${time}`,
-  scanning: 'Première lecture des relevés de Claude Code… ça peut prendre une minute.',
-  loading: 'Je lis les relevés…',
+  scanning: 'Première lecture des relevés de Claude Code, jusqu’à une minute.',
+  loading: 'Lecture des relevés…',
   empty: 'Aucune session de Claude Code sur cet ordinateur ces 90 derniers jours.',
   tabs: { overview: 'Vue d’ensemble', rewind: 'Récap de la semaine' },
   tabsLabel: 'Vue',
@@ -66,7 +66,6 @@ export const usage = {
     heatmap: 'Activité heure par heure',
     heatmapLabel: 'Minutes d’activité par jour et par heure',
     models: 'Modèles de la semaine',
-    quiet: 'Semaine calme : aucune activité.',
     hours: (from: number, to: number) => `${from} h - ${to} h`,
   },
 };

@@ -5,22 +5,23 @@ import { locale, t } from '../i18n/index.ts';
 import { defaultFolder, folderName, formatClock, plainText } from '../lib/format.ts';
 import { shownFolder } from '../state/worktrees.ts';
 import { nativeView, ownCommand, typedName, withOwnCommands } from '../state/commands.ts';
-import { attentionKind } from '../state/queue.ts';
 import { FILTERS, filterCounts, isCommandQuery, searchResults, type Action, type Filter, type Group, type Result } from '../state/search.ts';
 import { commandsIn, useSessions } from '../state/sessions.ts';
 import { usePhone } from '../lib/phone.ts';
 import { can, canSet, isLimited } from '../state/scope.ts';
 import type { DeviceScope } from '../../shared/devices.ts';
+import { MODIFIER } from '../lib/platform.ts';
 import { openTerminal } from '../state/terminals.ts';
 import { settingEntries } from '../state/settings-index.ts';
 import {
-  AutomatonIcon, BellIcon, BranchIcon, ChartIcon, CommandIcon, CostIcon, CrewIcon, DeskIcon, EnterIcon, FocusIcon, KeyboardIcon, MOD_ICONS, ModsIcon, NotesIcon, PlusIcon, SearchIcon, SettingsIcon, SofaIcon, SoundIcon, TerminalIcon, TidyIcon, WeekIcon,
+  AutomatonIcon, BellIcon, BranchIcon, ChartIcon, CostIcon, EnterIcon, KeyboardIcon, MOD_ICONS, ModsIcon, NotesIcon, PipelineIcon, PlusIcon, SearchIcon, SettingsIcon, SoundIcon, TerminalIcon, TidyIcon, WeekIcon,
 } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { runOwnCommand } from './ownCommands.ts';
-import { SessionFace } from './SessionFace.tsx';
+import { SessionPin } from './SessionFace.tsx';
+import { SessionTitle } from './SessionTitle.tsx';
+import { Segmented } from './Segmented.tsx';
 import { Snippet } from './Snippet.tsx';
-import { StateBadge } from './StateBadge.tsx';
 import { TagChips } from './TagChips.tsx';
 import { useShortcutText } from './useShortcut.ts';
 
@@ -31,12 +32,14 @@ const MOD_ACTION = 'mod:';
 const TYPING_PAUSE_MS = 140;
 
 /** Everything the palette can do on its own, in the order shown when nothing is typed. */
-const ACTION_IDS = ['newSession', 'mods', 'usage', 'rewind', 'settings', 'crew', 'board', 'focus', 'tidyWindows', 'office', 'lounge', 'automata', 'newAutomaton', 'shortcuts', 'terminal', 'branches', 'sound', 'notifications'] as const;
+const ACTION_IDS = ['newSession', 'mods', 'usage', 'rewind', 'settings', 'board', 'tidyWindows', 'automata', 'newAutomaton', 'shortcuts', 'terminal', 'branches', 'sound', 'notifications'] as const;
 type ActionId = (typeof ACTION_IDS)[number];
+
+const DESKTOP_ONLY: ReadonlySet<ActionId> = new Set(['tidyWindows', 'shortcuts', 'terminal']);
 
 /** What an action sends, for those a linked phone may lack (src/state/scope.ts): the others only open a view of this page. */
 const ACTION_NEEDS: Partial<Record<ActionId, (scope: DeviceScope | null) => boolean>> = {
-  newSession: (scope) => can(scope, 'create'), usage: (scope) => can(scope, 'costs'), rewind: (scope) => can(scope, 'costs'), crew: (scope) => can(scope, 'saveMember'),
+  newSession: (scope) => can(scope, 'create'), usage: (scope) => can(scope, 'costs'), rewind: (scope) => can(scope, 'costs'),
   board: (scope) => can(scope, 'notes'), automata: (scope) => can(scope, 'saveTrigger') || can(scope, 'runTrigger'), newAutomaton: (scope) => can(scope, 'saveTrigger'),
   terminal: (scope) => can(scope, 'openTerminal'), branches: (scope) => can(scope, 'branches'), notifications: (scope) => canSet(scope, 'notifications'),
   // the keyboard's shortcuts mean nothing on a linked phone, unless it has full access (a tablet with a keyboard)
@@ -44,8 +47,8 @@ const ACTION_NEEDS: Partial<Record<ActionId, (scope: DeviceScope | null) => bool
 };
 
 const ACTION_ICONS: Record<ActionId, () => ReactNode> = {
-  newSession: PlusIcon, mods: ModsIcon, usage: ChartIcon, rewind: WeekIcon, settings: SettingsIcon, crew: CrewIcon, board: NotesIcon, focus: FocusIcon, tidyWindows: TidyIcon,
-  office: DeskIcon, lounge: SofaIcon, automata: AutomatonIcon, newAutomaton: PlusIcon, shortcuts: KeyboardIcon, terminal: TerminalIcon, branches: BranchIcon, sound: () => <SoundIcon muted={false} />, notifications: () => <BellIcon muted={false} />,
+  newSession: PlusIcon, mods: ModsIcon, usage: ChartIcon, rewind: WeekIcon, settings: SettingsIcon, board: NotesIcon, tidyWindows: TidyIcon,
+  automata: AutomatonIcon, newAutomaton: PlusIcon, shortcuts: KeyboardIcon, terminal: TerminalIcon, branches: BranchIcon, sound: () => <SoundIcon muted={false} />, notifications: () => <BellIcon muted={false} />,
 };
 
 /** The search over everything (⌘K): sessions, what was said in their threads, commands, actions and settings. */
@@ -66,7 +69,6 @@ function when(at: number, now: Date) {
 function PaletteContent() {
   const sessions = useSessions((s) => s.sessions);
   const selected = useSessions((s) => (s.selectedId ? s.sessions[s.selectedId] : undefined));
-  const seen = useSessions((s) => s.seen);
   const sound = useSessions((s) => s.sound);
   const notifications = useSessions((s) => s.preferences.notifications);
   const mods = useSessions((s) => s.mods) ?? NO_MODS;
@@ -102,7 +104,7 @@ function PaletteContent() {
   const searching = threadQuery !== '' && searchResultsState?.query !== threadQuery;
 
   // a linked phone without a mod has no mods to open (Header.tsx hides their button)
-  const actions = useMemo<Action[]>(() => ACTION_IDS.filter((id) => (ACTION_NEEDS[id]?.(scope) ?? true) && (id !== 'newSession' || !phone) && (id !== 'mods' || !isLimited(scope) || mods.length > 0)).map((id): Action => {
+  const actions = useMemo<Action[]>(() => ACTION_IDS.filter((id) => (ACTION_NEEDS[id]?.(scope) ?? true) && !(phone && DESKTOP_ONLY.has(id)) && (id !== 'mods' || !isLimited(scope) || mods.length > 0)).map((id): Action => {
     const label = id === 'sound' ? (sound ? words.actions.soundOff : words.actions.soundOn)
       : id === 'notifications' ? (notifications ? words.actions.notificationsOff : words.actions.notificationsOn) : words.actions[id];
     const more = id === 'sound' ? words.actionWords.soundOn : id === 'notifications' ? words.actionWords.notificationsOn : words.actionWords[id];
@@ -110,15 +112,17 @@ function PaletteContent() {
     // each mod opens or comes to the front by its name
   }).concat(mods.map((mod) => ({ id: `${MOD_ACTION}${mod.id}`, label: mod.name, words: `mod ${mod.description}` }))), [sound, notifications, words, mods, scope, phone]);
   const settings = useMemo(() => settingEntries(scope), [scope]);
+  const teams = useSessions((s) => s.teams.teams);
+  const pipelines = useMemo(() => (can(scope, 'launchTeam') ? teams.map((team) => ({ id: team.id, name: team.name, agents: team.members.length })) : []), [teams, scope]);
 
   const everything = useMemo(
-    () => searchResults({ query, filter: 'all', sessions: Object.values(sessions), hits, commands, actions, settings }),
-    [query, sessions, hits, commands, actions, settings],
+    () => searchResults({ query, filter: 'all', sessions: Object.values(sessions), hits, commands, actions, settings, pipelines }),
+    [query, sessions, hits, commands, actions, settings, pipelines],
   );
-  const counts = filterCounts(everything);
-  const groups: Group[] = typed && !commandMode
+  const counts = { ...filterCounts(everything), pipeline: typed && !commandMode ? Math.min(pipelines.length, 8) : 0 };
+  const groups: Group[] = typed && !commandMode && filter !== 'pipeline'
     ? everything.filter((group) => filter === 'all' || group.id === filter || (filter === 'action' && group.id === 'setting'))
-    : searchResults({ query, filter, sessions: Object.values(sessions), hits, commands, actions, settings });
+    : searchResults({ query, filter, sessions: Object.values(sessions), hits, commands, actions, settings, pipelines });
   const flat = groups.flatMap((group) => group.results);
   const current = flat[Math.min(active, flat.length - 1)];
 
@@ -152,12 +156,8 @@ function PaletteContent() {
       case 'usage': s.openSettings(true, 'usage'); break;
       case 'rewind': s.openSettings(true, 'usage', 'rewind'); break;
       case 'settings': s.openSettings(true); break;
-      case 'crew': s.openCrew(true); break;
       case 'board': s.openBoard(true); break;
-      case 'focus': s.setView('focus'); break;
       case 'tidyWindows': s.tidyWindows(); break;
-      case 'office': s.setView('salle'); break;
-      case 'lounge': s.setView('repos'); break;
       case 'automata': s.openAutomata(true); break;
       case 'newAutomaton': s.openAutomata(true, null, null, true); break;
       case 'shortcuts': s.openSettings(true, 'shortcuts'); break;
@@ -180,6 +180,11 @@ function PaletteContent() {
       case 'message': close(); s.show(result.session.id); s.openSearch(true, typed); break;
       case 'setting': close(); s.openSettings(true, result.section, result.row); break;
       case 'action': runAction(result.action); break;
+      case 'pipeline':
+        if (!result.request) { setQuery(`${result.pipeline.name} `); field.current?.focus(); break; }
+        close();
+        s.launchTeam(result.pipeline.id, result.request);
+        break;
       case 'command': {
         const name = `/${typedName(result.command)}`;
         // a command that takes arguments waits for them in the field
@@ -197,6 +202,7 @@ function PaletteContent() {
       event.preventDefault();
       // "/command its arguments" goes as typed, even when the list shows another command
       if (commandMode && /\s/.test(typed)) runCommand(typed);
+      else if (current?.kind === 'pipeline' && !(event.metaKey || event.ctrlKey)) return;
       else if (current) pick(current);
     } else if (event.key === 'Tab' && commandMode) {
       event.preventDefault();
@@ -217,12 +223,11 @@ function PaletteContent() {
     switch (result.kind) {
       case 'session': return (
         <div key={result.key} {...attributes}>
-          <SessionFace session={result.session} signed={false} />
+          <SessionPin session={result.session} resting={result.session.resting === true} tile />
           <span className="cp-find__text">
             <span className="cp-find__line">
-              <span className="cp-find__name">{result.session.name}</span>
+              <SessionTitle session={result.session} className="cp-find__name" />
               <TagChips tags={result.session.tags} />
-              <StateBadge session={result.session} kind={attentionKind(result.session, seen)} />
               <span className="cp-find__when">{when(result.session.stateSince, now)}</span>
             </span>
             <span className="cp-find__detail"><span className="cp-find__folder">{folderName(shownFolder(result.session))}</span>{result.session.lastMessage && <> · {plainText(result.session.lastMessage)}</>}</span>
@@ -231,10 +236,10 @@ function PaletteContent() {
       );
       case 'message': return (
         <div key={result.key} {...attributes}>
-          <SessionFace session={result.session} />
+          <SessionPin session={result.session} resting={result.session.resting === true} tile />
           <span className="cp-find__text">
             <span className="cp-find__line">
-              <span className="cp-find__name">{result.session.name}</span>
+              <SessionTitle session={result.session} className="cp-find__name" />
               {result.hit.who !== 'agent' && <span className="cp-find__who" data-who={result.hit.who}>{result.hit.who === 'user' ? words.you : words.peer}</span>}
               <span className="cp-find__when">{when(result.hit.at, now)}</span>
             </span>
@@ -242,9 +247,21 @@ function PaletteContent() {
           </span>
         </div>
       );
+      case 'pipeline': return (
+        <div key={result.key} {...attributes}>
+          <span className="cp-find__icon"><PipelineIcon /></span>
+          <span className="cp-find__text">
+            <span className="cp-find__line">
+              <span className="cp-find__name">{words.launchPipeline(result.pipeline.name)}</span>
+              <span className="cp-find__hint">{result.request ? words.asRequest(result.request) : words.typeRequest}</span>
+              <span className="cp-find__when">{words.agents(result.pipeline.agents)}</span>
+              {result.request && <kbd className="cp-kbd">{MODIFIER}<EnterIcon /></kbd>}
+            </span>
+          </span>
+        </div>
+      );
       case 'command': return (
         <div key={result.key} {...attributes}>
-          <span className="cp-find__icon"><CommandIcon /></span>
           <span className="cp-find__text">
             <span className="cp-find__line"><span className="cp-find__name cp-find__mono">/{typedName(result.command)}</span>{result.command.argumentHint && <span className="cp-find__hint">{result.command.argumentHint}</span>}</span>
             {result.command.description && <span className="cp-find__detail">{result.command.description}</span>}
@@ -283,7 +300,6 @@ function PaletteContent() {
             onChange={(event) => setQuery(event.target.value)}
             role="combobox" aria-expanded="true" aria-controls="palette-list" aria-activedescendant={current ? `palette-${flat.indexOf(current)}` : undefined}
           />
-          <kbd className="cp-kbd">esc</kbd>
         </div>
         {commandMode ? (
           <div className="cp-find__bar">
@@ -294,12 +310,10 @@ function PaletteContent() {
             </div>
           </div>
         ) : typed ? (
-          <div className="cp-find__bar" role="tablist" aria-label={words.filtersLabel}>
-            {FILTERS.filter((id) => id === 'all' || counts[id] > 0 || id === filter).map((id) => (
-              <button key={id} type="button" role="tab" className="cp-find__filter" aria-selected={filter === id} onClick={() => { setFilter(id); field.current?.focus(); }}>
-                {words.filters[id]} <span className="cp-find__count">{counts[id]}</span>
-              </button>
-            ))}
+          <div className="cp-find__bar">
+            <Segmented label={words.filtersLabel} value={filter} onChange={(id) => { setFilter(id); field.current?.focus(); }} items={FILTERS.filter((id) => id === 'all' || counts[id] > 0 || id === filter).map((id) => ({
+              key: id, label: <>{words.filters[id]} <span className="cp-find__count">{counts[id]}</span></>,
+            }))} />
             {searching && <span className="cp-find__busy" role="status">{words.searching}</span>}
           </div>
         ) : null}
@@ -317,11 +331,6 @@ function PaletteContent() {
             </div>
           )}
         </div>
-        {phone && can(scope, 'create') && (
-          <footer className="cp-find__new">
-            <button type="button" className="cp-button" data-variant="primary" onClick={() => runAction('newSession')}><PlusIcon />{words.actions.newSession}</button>
-          </footer>
-        )}
         <footer className="cp-find__keys">
           <span><kbd className="cp-kbd">↑</kbd><kbd className="cp-kbd">↓</kbd> {words.keys.navigate}</span>
           <span><kbd className="cp-kbd"><EnterIcon /></kbd> {words.keys.open}</span>

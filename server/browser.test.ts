@@ -208,7 +208,7 @@ describe('the profiles swept', () => {
   it('keeps the shared browser’s', async () => {
     const folder = mkdtempSync(path.join(os.tmpdir(), 'open-space-profiles-'));
     for (const name of ['_shared', 'gone', 's1']) mkdirSync(path.join(folder, name));
-    await new Browsers({ chrome: null, folder, sessionAlive: () => false, onState: () => {}, log: () => {} }).sweepProfiles(new Set(['s1']));
+    await new Browsers({ chrome: null, folder, onState: () => {}, log: () => {} }).sweepProfiles(new Set(['s1']));
     assert.deepEqual(['_shared', 'gone', 's1'].map((name) => existsSync(path.join(folder, name))), [true, false, true]);
     rmSync(folder, { recursive: true, force: true, maxRetries: 10 });
   });
@@ -238,7 +238,7 @@ describe('the Chrome launched', () => {
 
 describe('the browser a key opens', () => {
   it('is never the shared one, nor a tester that does not exist', async () => {
-    const browsers = new Browsers({ chrome: null, folder: os.tmpdir(), sessionAlive: () => false, onState: () => {}, log: () => {} });
+    const browsers = new Browsers({ chrome: null, folder: os.tmpdir(), onState: () => {}, log: () => {} });
     await assert.rejects(browsers.version('s1', SHARED_LANE), /no such browser/);
     await assert.rejects(browsers.version('s1', TESTERS + 1), /no such browser/);
   });

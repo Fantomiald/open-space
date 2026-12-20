@@ -2,7 +2,7 @@
 // without a DOM.
 import { nextCronRun, parseCron } from '../../shared/cron.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
-import { MCP_SERVER_NAME, type RunEnd, type TriggerInput, type TriggerRun, type TriggerRunOutcome } from '../../shared/triggers.ts';
+import { changedFields, MCP_SERVER_NAME, type RunEnd, type TriggerInput, type TriggerRun, type TriggerRunOutcome } from '../../shared/triggers.ts';
 import { isWorking } from './queue.ts';
 
 /** When a cron trigger starts next: a time, null when its schedule never comes, undefined when it is not a valid cron (or a webhook). */
@@ -27,6 +27,17 @@ export const runsOf = (runs: readonly TriggerRun[], triggerId: string, max = 8) 
 /** The folders a trigger is likely to be made for: those of the sessions, then the allowed roots, each once. */
 export function folderChoices(sessions: readonly Pick<SessionInfo, 'cwd' | 'worktree'>[], roots: readonly string[]): string[] {
   return [...new Set([...sessions.filter((session) => !session.worktree).map((session) => session.cwd), ...roots])].sort((a, b) => a.localeCompare(b));
+}
+
+const NAMED_FIELDS = ['name', 'cwd', 'prompt', 'kind', 'cron', 'permissionMode', 'team', 'model', 'effort', 'role', 'once'] as const;
+/** A field of a trigger as the history names it; the others together as `other`. */
+export type NamedField = (typeof NAMED_FIELDS)[number] | 'other';
+
+/** What a version of a trigger's history differs in from the trigger as it is now, the fields the page names first. */
+export function versionChanges(version: TriggerInput, current: TriggerInput): NamedField[] {
+  const changed = changedFields(version, current);
+  const named: NamedField[] = NAMED_FIELDS.filter((key) => changed.includes(key));
+  return changed.length > named.length ? [...named, 'other'] : named;
 }
 
 /** What another program puts in its MCP configuration to reach Open Space. */
@@ -70,6 +81,26 @@ export function scheduleOf(cron: string): Schedule {
   const days = daysOf(week ?? '');
   if (!days || !/^\d{1,2}$/.test(hour ?? '') || Number(hour) > 23) return { kind: 'custom' };
   return { kind: 'days', days, hour: Number(hour), minute: Number(minute) };
+}
+
+export function dayGroups(days: readonly number[]): number[][] {
+  const set = new Set(days.map((day) => day % 7));
+  if (set.size === 7) return [[...EVERY_DAY]];
+  const groups: number[][] = [];
+  for (const start of [1, 2, 3, 4, 5, 6, 0]) {
+    if (!set.has(start) || set.has((start + 6) % 7)) continue;
+    const group = [start];
+    while (group.length < 7 && set.has((group[group.length - 1] + 1) % 7)) group.push((group[group.length - 1] + 1) % 7);
+    groups.push(group);
+  }
+  return groups;
+}
+
+export function monthlyOf(cron: string): { day: number; hour: number; minute: number } | null {
+  const match = /^(\d{1,2}) (\d{1,2}) (\d{1,2}) \* \*$/.exec(cron.trim().replace(/\s+/g, ' '));
+  if (!match) return null;
+  const [minute, hour, day] = match.slice(1).map(Number);
+  return minute < 60 && hour < 24 && day >= 1 && day <= 31 ? { day, hour, minute } : null;
 }
 
 /** The cron expression of a schedule ('custom' has none of its own). The days are written as ranges where they follow. */

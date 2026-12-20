@@ -25,9 +25,9 @@ test('a first name goes into the branch without accents', () => {
 });
 
 test('the branch and the folder share one stem, with a suffix when taken', () => {
-  assert.deepEqual(worktreeNames('Lina', 'apple pay'), { branch: 'os/lina-apple-pay', folder: 'os-lina-apple-pay' });
+  assert.deepEqual(worktreeNames('Lina', 'apple pay'), { branch: 'os/apple-pay', folder: 'os-apple-pay' });
   assert.deepEqual(worktreeNames('Lina', ''), { branch: 'os/lina', folder: 'os-lina' });
-  assert.deepEqual(worktreeNames('Lina', 'apple pay', 2), { branch: 'os/lina-apple-pay-2', folder: 'os-lina-apple-pay-2' });
+  assert.deepEqual(worktreeNames('Lina', 'apple pay', 2), { branch: 'os/apple-pay-2', folder: 'os-apple-pay-2' });
 });
 
 test('a folder is inside a root, not beside it', () => {

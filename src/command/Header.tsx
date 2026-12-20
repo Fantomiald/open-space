@@ -1,41 +1,31 @@
 import { useMemo, type ReactNode } from 'react';
 import { hasNews, unreadMods } from '../../shared/dashboards.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
-import { plural, t } from '../i18n/index.ts';
-import { roomSessions, type RoomKind } from '../room/cast.ts';
+import { t } from '../i18n/index.ts';
+import { stateGroups } from '../state/status.ts';
 import { seatedRuns } from '../state/automata.ts';
 import { runState } from '../state/teams.ts';
-import { selectOutdatedCount, useSessions, type View } from '../state/sessions.ts';
-import { AutomatonIcon, ColumnsIcon, DashboardIcon, DeskIcon, PhoneIcon, PixelArtIcon, SearchIcon, SessionsIcon, SettingsIcon, SofaIcon, PipelineIcon } from './Icons.tsx';
+import { selectOutdatedCount, useSessions } from '../state/sessions.ts';
+import { AutomatonIcon, DashboardIcon, PhoneIcon, SearchIcon, SessionsIcon, SettingsIcon, PipelineIcon, BrandMark } from './Icons.tsx';
 import { ModsButton } from './ModsPanel.tsx';
 import { QuotaMeter } from './QuotaMeter.tsx';
 import { AccountSwitcher } from './Accounts.tsx';
+import { attentionQueue, isWorking, sessionsSignal, type SessionsSignal } from '../state/queue.ts';
 import { useShortcutText } from './useShortcut.ts';
-import { usePhone } from '../lib/phone.ts';
 import { isDevice, isLimited } from '../state/scope.ts';
-
-/** The rooms; the server room is always there, as the triggers are made from it (ServerRoomEmpty when it is empty, its orb after). */
-const VIEWS = [['salle', DeskIcon, 'office'], ['repos', SofaIcon, 'lounge'], ['automates', AutomatonIcon, 'automata']] as const satisfies readonly (readonly [View, () => unknown, RoomKind])[];
-export const DASHBOARDS_BAR = 'cp-dashboards-bar';
+import { usePhone } from '../lib/phone.ts';
 
 export function Header() {
   const view = useSessions((s) => s.view);
-  const mode = useSessions((s) => s.mode);
-  const setMode = useSessions((s) => s.setMode);
   const automataOpen = useSessions((s) => s.automataOpen);
   const openAutomata = useSessions((s) => s.openAutomata);
   const teamsOpen = useSessions((s) => s.teamsOpen);
   const openTeams = useSessions((s) => s.openTeams);
   const teamsWorking = useSessions((s) => s.teams.runs.filter((run) => runState(run, s.sessions, s.seen) !== 'resting').length);
-  const phone = usePhone();
   const setView = useSessions((s) => s.setView);
-  const quota = useSessions((s) => s.quota);
+  const phone = usePhone();
   const connection = useSessions((s) => s.connection);
-  const openPalette = useSessions((s) => s.openPalette);
-  const openSettings = useSessions((s) => s.openSettings);
   const automata = useSessions((s) => s.automata);
-  const outdated = useSessions(selectOutdatedCount);
-  const appReady = useSessions((s) => s.appUpdate?.state === 'ready');
   const sessions = useSessions((s) => s.sessions);
   const seen = useSessions((s) => s.seen);
   // a linked phone opens the mods the computer made: without any, neither their button nor the dashboards
@@ -45,84 +35,80 @@ export function Header() {
     const unread = unreadMods(s.mods);
     return s.view !== 'dashboards' && unread.size > 0 && (s.preferences.dashboards ?? []).some((dashboard) => hasNews(dashboard, unread));
   });
-  // how many sessions each room holds, the way the rooms themselves place them
   const counts = useMemo(() => {
     const list = Object.values(sessions);
-    // the server room: the triggers' runs, and every external run at work, with or without a capsule
-    return { office: roomSessions(list, seen, 'office').flat().length, lounge: roomSessions(list, seen, 'lounge').flat().length, automata: roomSessions(list, seen, 'automata').flat().length + seatedRuns(automata).length };
+    const queue = attentionQueue(list, seen);
+    const active = stateGroups(list, seen, 'active').flat();
+    return { waiting: queue.length, active: active.length, signal: sessionsSignal(queue, active.some(isWorking)), automata: stateGroups(list, seen, 'automata').flat().length + seatedRuns(automata).length };
   }, [sessions, seen, automata]);
 
-  // the user's own shortcuts (Settings > Shortcuts), as App.tsx listens to them
-  const paletteKeys = useShortcutText('search');
-  const focusKeys = useShortcutText('focus');
-  const settingsKeys = useShortcutText('settings');
-
   const words = t.common.header;
+  const sessionsShown = view === 'focus' && !automataOpen && !teamsOpen;
   return (
-    <header className="cp-header">
+    <header className="cp-header" data-rail data-tooltip-side="right">
       <div className="cp-header__where">
         {/* only when something is wrong: a live connection is the normal state */}
         {connection !== 'live' && <span className="cp-header__signal" data-connection={connection} title={words.disconnected} />}
-        <h1 className="cp-sr-only">Open Space</h1>
-        {!phone && (
-          <div className="cp-segmented cp-header__mode" data-icons role="radiogroup" aria-label={words.mode}>
-            <Tooltip text={words.pixelArtTitle(focusKeys)}>
-              <button type="button" role="radio" aria-checked={mode === 'pixel'} aria-label={words.pixelArt} onClick={() => setMode('pixel')}><PixelArtIcon /></button>
-            </Tooltip>
-            <Tooltip text={words.focusTitle(focusKeys)}>
-              <button type="button" role="radio" aria-checked={mode === 'focus'} aria-label={words.focus} onClick={() => setMode('focus')}><ColumnsIcon /></button>
-            </Tooltip>
-          </div>
-        )}
-        <nav className="cp-header__tabs" data-icons={phone || undefined} aria-label={words.rooms}>
-          {mode === 'focus' ? (
-            <Tab label={words.sessionsTab} pressed={view === 'focus' && !automataOpen && !teamsOpen} onClick={() => setView('focus')}><SessionsIcon /></Tab>
-          ) : VIEWS.map(([id, ViewIcon, room]) => (
-            <Tab key={id} label={room === 'automata' ? words.automataTab : words[room]} pressed={view === id} count={counts[room]}
-              aria={words.roomSessions(words[room], room === 'automata' ? plural(counts[room], words.automaton, words.automatons) : plural(counts[room], words.session, words.sessions))}
-              onClick={() => setView(id)}><ViewIcon /></Tab>
-          ))}
-          {mode !== 'focus' && <Tab label={words.teamsTab} pressed={teamsOpen} count={teamsWorking} onClick={() => openTeams(true)}><PipelineIcon /></Tab>}
-          {mode === 'focus' && <Tab label={words.teamsTab} pressed={teamsOpen} count={teamsWorking} onClick={() => openTeams(true)}><PipelineIcon /></Tab>}
-          {mode === 'focus' && <Tab label={words.automataTab} pressed={automataOpen} count={counts.automata} onClick={() => openAutomata(true)}><AutomatonIcon /></Tab>}
+        <h1 className="cp-sr-only">Atrium</h1>
+        <BrandMark />
+        <nav className="cp-header__tabs" aria-label={words.rooms}>
+          <Tab label={words.sessionsTab} pressed={sessionsShown} count={counts.waiting || counts.active} hot={sessionsShown && counts.waiting > 0} signal={sessionsShown ? null : counts.signal} onClick={() => { const { selectedId, closeOpen } = useSessions.getState(); if (phone && view === 'focus' && selectedId) closeOpen(selectedId); setView('focus'); }}><SessionsIcon /></Tab>
+          <Tab label={words.teamsTab} pressed={teamsOpen} count={teamsWorking} signal={!teamsOpen && teamsWorking > 0 ? 'working' : null} onClick={() => openTeams(true)}><PipelineIcon /></Tab>
+          <Tab label={words.automataTab} pressed={automataOpen} count={counts.automata} signal={!automataOpen && counts.automata > 0 ? 'working' : null} onClick={() => openAutomata(true)}><AutomatonIcon /></Tab>
           {modsShown && (
-            <Tab label={words.dashboards} title={dashboardsNews ? words.dashboardsNews : words.dashboardsTitle} pressed={view === 'dashboards'} news={dashboardsNews} onClick={() => setView('dashboards')}><DashboardIcon /></Tab>
+            <Tab label={words.dashboards} title={dashboardsNews ? words.dashboardsNews : undefined} pressed={view === 'dashboards'} news={dashboardsNews} onClick={() => setView('dashboards')}><DashboardIcon /></Tab>
           )}
         </nav>
       </div>
       {/* the dashboards' tabs and buttons, put here by Dashboards.tsx: the grid keeps the whole page under the header */}
-      {view === 'dashboards' && <div className="cp-header__dashboards" id={DASHBOARDS_BAR} />}
-      <div className="cp-header__tools">
-        <AccountSwitcher />
-        {quota && <QuotaMeter quota={quota} />}
-        <PhoneAccessAlert />
-        {modsShown && <ModsButton />}
-        <Tooltip text={words.searchTitle}>
-          <button type="button" className="cp-button cp-header__search" data-variant="quiet" onClick={() => openPalette(true)} aria-label={words.search}>
-            <SearchIcon /><kbd className="cp-kbd">{paletteKeys}</kbd>
-          </button>
-        </Tooltip>
-        <Tooltip text={appReady ? words.settingsAppUpdate : outdated ? words.settingsUpdate : words.settingsTitle(settingsKeys)}>
-          <button
-            type="button" className="cp-icon-button cp-header__settings" data-alert={appReady || outdated > 0} onClick={() => openSettings(true)}
-            aria-label={appReady ? words.settingsAppUpdate : outdated ? words.settingsUpdate : words.settings}
-          >
-            <SettingsIcon />
-          </button>
-        </Tooltip>
-      </div>
+      <div className="cp-header__tools"><HeaderTools /></div>
     </header>
   );
 }
 
-function Tab({ label, title, aria, pressed, count = 0, news, onClick, children }: { label: string; title?: string; aria?: string; pressed: boolean; count?: number; news?: boolean; onClick: () => void; children: ReactNode }) {
-  const phone = usePhone();
+function HeaderTools() {
+  const quota = useSessions((s) => s.quota);
+  const severalAccounts = useSessions((s) => s.accounts.length > 1);
+  const openPalette = useSessions((s) => s.openPalette);
+  const openSettings = useSessions((s) => s.openSettings);
+  const settingsOpen = useSessions((s) => s.settingsOpen);
+  const outdated = useSessions(selectOutdatedCount);
+  const appReady = useSessions((s) => s.appUpdate?.state === 'ready');
+  const modsShown = useSessions((s) => !isLimited(s.scope) || !!s.mods?.length);
+  const paletteKeys = useShortcutText('search');
+  const settingsKeys = useShortcutText('settings');
+  const words = t.common.header;
+  return (
+    <>
+      <Tooltip text={words.searchTitle(paletteKeys)}>
+        <button type="button" className="cp-button cp-header__search" data-variant="quiet" onClick={() => openPalette(true)} aria-label={words.search}>
+          <SearchIcon /><span className="cp-header__search-label">{t.focus.searchEverywhere}</span><kbd className="cp-kbd">{paletteKeys}</kbd>
+        </button>
+      </Tooltip>
+      {quota && !severalAccounts && <QuotaMeter quota={quota} />}
+      <AccountSwitcher />
+      <PhoneAccessAlert />
+      {modsShown && <ModsButton />}
+      <Tooltip text={appReady ? words.settingsAppUpdate : outdated ? words.settingsUpdate : words.settingsTitle(settingsKeys)}>
+        <button
+          type="button" className="cp-icon-button cp-header__settings" data-alert={appReady || outdated > 0} aria-pressed={settingsOpen} onClick={() => openSettings(!settingsOpen)}
+          aria-label={appReady ? words.settingsAppUpdate : outdated ? words.settingsUpdate : words.settings}
+        >
+          <SettingsIcon />
+        </button>
+      </Tooltip>
+    </>
+  );
+}
+
+function Tab({ label, title, aria, pressed, count = 0, hot, signal, news, onClick, children }: { label: string; title?: string; aria?: string; pressed: boolean; count?: number; hot?: boolean; signal?: SessionsSignal | null; news?: boolean; onClick: () => void; children: ReactNode }) {
+  const settingsOpen = useSessions((s) => s.settingsOpen);
   const button = (
-    <button type="button" className="cp-header__tab" aria-pressed={pressed} aria-label={aria ?? label} data-news={news || undefined} onClick={onClick}>
-      {children}{!phone && <span className="cp-header__tab-label">{label}</span>}{count > 0 && <span className="cp-header__room-count" aria-hidden="true">{count}</span>}
+    <button type="button" className="cp-header__tab" aria-pressed={pressed && !settingsOpen} aria-label={aria ?? label} data-news={news || undefined} onClick={onClick}>
+      {children}<span className="cp-header__tab-label">{label}</span>{count > 0 && <span className="cp-header__room-count" data-hot={hot || undefined} data-signal={signal ?? undefined} aria-hidden="true">{signal === 'ask' ? '!' : count}</span>}
     </button>
   );
-  return phone || title ? <Tooltip text={title ?? label}>{button}</Tooltip> : button;
+  return <Tooltip text={title ?? label}>{button}</Tooltip>;
 }
 
 /**

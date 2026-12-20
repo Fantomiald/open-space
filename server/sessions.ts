@@ -53,7 +53,7 @@ import { orphanWorkerIds, type WorkerHost, type Workers } from './workers/regist
 const codeOf = (folder: string) => { const { hooks, mcpServers, settings } = folderCode(folder); return JSON.stringify({ hooks, mcpServers, settings }); };
 
 const STATES: ReadonlySet<string> = new Set(['starting', 'work', 'perm', 'wait', 'done', 'closed', 'error']);
-const SAVE_DELAY_MS = 500;
+const SAVE_DELAY_MS = 5_000;
 const GIT_READS_AT_ONCE = 2;
 const LOG_RELEASE_EVERY_MS = 60_000;
 const LOG_IDLE_MS = 10 * 60_000;
@@ -98,6 +98,7 @@ export interface SessionManagerDeps {
   beforeWorktreeRemoval?: (sessionId: string) => void;
   /** the user's first name and their note for every agent */
   identity?: SessionDeps['identity'];
+  agentWays?: SessionDeps['agentWays'];
   claudeSettings?: SessionDeps['claudeSettings'];
   hidden?: SessionDeps['hidden'];
   /** Preferences.promptSuggestions */
@@ -109,6 +110,8 @@ export interface SessionManagerDeps {
   autoTag?: () => boolean;
   /** Preferences.autoTagRule */
   tagRule?: () => string;
+  /** the tags of the user's sections (shared/list-sections.ts), the automatic tag picks one when it fits */
+  tagChoices?: () => string[];
   /** Preferences.remoteByDefault */
   remoteByDefault?: () => boolean;
   /** runs a command typed with "!" (see shell.ts) */
@@ -399,7 +402,8 @@ export class SessionManager {
    */
   private fallBack(id: string) {
     const session = this.sessions.get(id);
-    if (!session?.paused || !this.deps.accountFallback?.()) return;
+    // an account the user chose by hand is kept: the session waits for its reset, as with the setting off
+    if (!session?.paused || !this.deps.accountFallback?.() || session.snapshot().accountChosen) return;
     const current = this.accountOf(id);
     const spare = this.spareAccount(current);
     if (spare === null) return;
@@ -424,7 +428,7 @@ export class SessionManager {
   setAccount(id: string, account: string, forced = false): boolean {
     if (account && !this.deps.accounts?.has(account)) return false;
     if (!forced && !this.canMove(id, account)) return false;
-    this.session(id).setAccount(account || undefined);
+    this.session(id).setAccount(account || undefined, !forced);
     this.switchBrowsers(id);
     return true;
   }
@@ -578,6 +582,7 @@ export class SessionManager {
       stopWorkers: () => this.workers?.stopSession(info.id),
       ...(this.deps.secrets?.store.lasting ? { inheritedSecrets: () => this.deps.secrets?.store.inherited(info.id) ?? [] } : {}),
       identity: this.deps.identity,
+      agentWays: this.deps.agentWays,
       claudeSettings: this.deps.claudeSettings,
       hidden: this.deps.hidden,
       promptSuggestions: this.deps.promptSuggestions,
@@ -647,7 +652,6 @@ export class SessionManager {
   list(): SessionInfo[] { return [...this.sessions.values()].map((session) => session.snapshot()); }
 
   /** the session has a Claude Code process running */
-  isAlive(sessionId: string): boolean { return !!this.sessions.get(sessionId)?.alive; }
 
   /** Whether the session's process was given the shared browser (server/shared-browser.ts). */
   hasSharedBrowser(sessionId: string): boolean { return hasSharedBrowser(this.launchedBrowsers.get(sessionId)?.mcpConfig); }
@@ -669,7 +673,7 @@ export class SessionManager {
     const kept = (this.quotaOf(account)?.windows ?? []).filter((window) => window.name !== HIDDEN_WINDOW && !windows.some((fresh) => fresh.name === window.name)
       && (quota.fiveHour !== null || window.name !== FIVE_HOUR)
       && (window.resetsAt === null || (window.resetsAt < 1e12 ? window.resetsAt * 1000 : window.resetsAt) > now));
-    const merged = { ...quota, windows: [...windows, ...kept] };
+    const merged = { ...quota, windows: [...windows, ...kept], seenAt: now };
     if (account) this.quotas.set(account, merged);
     else this.quota = merged;
     if (account === (this.deps.defaultAccount?.() ?? MAIN_ACCOUNT)) this.deps.broadcast({ t: 'quota', quota: merged });
@@ -688,7 +692,7 @@ export class SessionManager {
     const windows = asArray(raw.windows).flatMap((entry) => (isJson(entry) && typeof entry.name === 'string' && typeof entry.utilization === 'number'
       ? [{ name: entry.name, utilization: entry.utilization, resetsAt: typeof entry.resetsAt === 'number' ? entry.resetsAt : null }] : []));
     if (raw.fiveHour === null ? windows.every((window) => passed(window.resetsAt)) : passed(resetsAt)) return null;
-    return { fiveHour: raw.fiveHour, resetsAt, windows };
+    return { fiveHour: raw.fiveHour, resetsAt, windows, ...(typeof raw.seenAt === 'number' ? { seenAt: raw.seenAt } : {}) };
   }
   /** The folder a session works in, or null when there is no such session. */
   folderOf(id: string): string | null { return this.sessions.get(id)?.snapshot().cwd ?? null; }
@@ -715,7 +719,8 @@ export class SessionManager {
     ]);
     return found.map((conversation) => {
       const tags = this.conversationTags.get(conversation.id);
-      return { ...conversation, ...(tags ? { tags } : {}), ...(archived.has(conversation.id) ? { archived: true } : {}) };
+      const title = this.conversationTags.title(conversation.id);
+      return { ...conversation, ...(title ? { title, name: undefined } : {}), ...(tags ? { tags } : {}), ...(archived.has(conversation.id) ? { archived: true } : {}) };
     });
   }
 
@@ -889,10 +894,13 @@ export class SessionManager {
     const name = options.name?.trim().slice(0, MAX_NAME) || formerName || pickSessionName(taken);
     // a resumed conversation keeps its id: the session goes on with it through --resume
     const info = newSessionInfo({ id: options.resumeId ?? randomUUID(), name, cwd, model: options.model ?? '', permissionMode: options.permissionMode ?? DEFAULT_PERMISSION_MODE }, this.now());
+    if (options.name?.trim() || formerName) info.named = true;
     if (options.resumeId) info.resumable = true;
     if (formerName) info.introducedAs = formerName;
     const formerTags = resumeId && this.conversationTags.get(resumeId);
     if (formerTags) info.tags = [...formerTags];
+    const formerTitle = resumeId && this.conversationTags.title(resumeId);
+    if (formerTitle) info.title = formerTitle;
     // switched off, its session left its thread aside (see forget): it comes back whole
     const restored = options.resumeId ? await rename(this.switchedOffLog(options.resumeId), path.join(this.logsDir, `${options.resumeId}.jsonl`)).then(() => true, () => false) : false;
     if (options.effort) info.effort = options.effort;
@@ -908,6 +916,7 @@ export class SessionManager {
     if (started.afterwards === 'hide') info.hidden = true;
     if (started.trigger) info.trigger = started.trigger;
     if (started.team) info.team = started.team;
+    if (options.agent) info.agent = options.agent;
     if (started.role) info.role = started.role;
     if (started.allowedTools?.length) info.allowedTools = [...started.allowedTools];
     if (started.restrict && isRestricted(started.restrict)) info.restrict = started.restrict;
@@ -1422,7 +1431,7 @@ export class SessionManager {
     if (!subject) return;
     this.awaitingTag.delete(info.id);
     if (!tagger || !this.deps.autoTag?.() || info.tags?.length) return;
-    void tagger(subject, this.deps.tagRule?.()).then((tag) => {
+    void tagger(subject, this.deps.tagRule?.(), this.deps.tagChoices?.()).then((tag) => {
       const current = this.sessions.get(info.id);
       if (!tag || !current || current.snapshot().tags?.length) return;
       current.setTags([tag]);
@@ -1559,7 +1568,7 @@ export class SessionManager {
     await mkdir(switchedOffFolder(this.logsDir), { recursive: true, mode: 0o700 });
     await rename(path.join(this.logsDir, `${id}.jsonl`), this.switchedOffLog(session.conversationId))
       .catch(() => rm(path.join(this.logsDir, `${id}.jsonl`), { force: true }));
-    await this.conversationTags.set(session.conversationId, session.snapshot().tags ?? [])
+    await this.conversationTags.set(session.conversationId, session.snapshot().tags ?? [], session.snapshot().title)
       .catch((error) => this.deps.log('cannot keep the tags of a conversation', error));
     this.deps.broadcast({ t: 'forgotten', sessionId: id });
     this.save();
@@ -1663,6 +1672,7 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     // sessions saved before the mode was selectable were all launched in manual mode
     permissionMode: isPermissionMode(raw.permissionMode) ? raw.permissionMode : 'manual',
     introducedAs: asString(raw.introducedAs) || undefined,
+    title: asString(raw.title).trim().slice(0, 120) || undefined,
     forkOf: /^[\w-]{1,100}$/.test(asString(raw.forkOf)) ? asString(raw.forkOf) : undefined,
     quietFrom: typeof raw.quietFrom === 'number' && Number.isInteger(raw.quietFrom) && raw.quietFrom >= 0 ? raw.quietFrom : undefined,
     conversationId: /^[\w-]{1,100}$/.test(asString(raw.conversationId)) ? asString(raw.conversationId) : undefined,
@@ -1690,6 +1700,7 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     toldChrome: raw.toldChrome === true || undefined,
     accountsBrowser: raw.accountsBrowser === 'chrome' || raw.accountsBrowser === 'shared' ? raw.accountsBrowser : undefined,
     account: typeof raw.account === 'string' && raw.account && ACCOUNT_ID.test(raw.account) ? raw.account : undefined,
+    accountChosen: raw.accountChosen === true || undefined,
     toldSecrets: raw.toldSecrets === true || undefined,
     toldWorkers: raw.toldWorkers === true || undefined,
     trigger: parseTriggerTag(raw.trigger),
@@ -1700,7 +1711,7 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     restrict: storedRestrict(raw.restrict),
     // fields of older versions (restricted, permissions, lastSeq) are ignored: they are not stored any more, or recomputed
     stateSince: asNumber(raw.stateSince), createdAt: asNumber(raw.createdAt), turns: asNumber(raw.turns),
-    subagents: [], command: asString(raw.command), lastMessage: asString(raw.lastMessage), error: asString(raw.error) || undefined, resumable: raw.resumable === true,
+    subagents: [], command: asString(raw.command), lastMessage: asString(raw.lastMessage), lastWords: asString(raw.lastWords) || undefined, error: asString(raw.error) || undefined, resumable: raw.resumable === true,
   };
 }
 

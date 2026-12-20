@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { SessionInfo } from '../../shared/protocol.ts';
-import type { TriggerRun } from '../../shared/triggers.ts';
-import { claudeMcpCommand, cronOf, externalMcpConfig, folderChoices, nextStart, runStatus, runsOf, scheduleOf } from './triggers.ts';
+import { DEFAULT_TRIGGER, type TriggerRun } from '../../shared/triggers.ts';
+import { claudeMcpCommand, cronOf, dayGroups, externalMcpConfig, folderChoices, monthlyOf, nextStart, runStatus, runsOf, scheduleOf, versionChanges } from './triggers.ts';
 
 describe('the triggers in the Automates panel', () => {
   it('says when a cron trigger starts next, and nothing for a webhook or a bad schedule', () => {
@@ -26,6 +26,22 @@ describe('the triggers in the Automates panel', () => {
     assert.equal(cronOf({ kind: 'days', days: [0, 1, 2, 3, 4, 5, 6], hour: 7, minute: 0 }), '0 7 * * *');
   });
 
+  it('groups the days of a schedule into runs of days that follow, the week starting on Monday', () => {
+    assert.deepEqual(dayGroups([0, 1, 2, 3, 4]), [[0, 1, 2, 3, 4]]);
+    assert.deepEqual(dayGroups([1, 2, 3, 4, 5]), [[1, 2, 3, 4, 5]]);
+    assert.deepEqual(dayGroups([1, 3, 5]), [[1], [3], [5]]);
+    assert.deepEqual(dayGroups([0, 6]), [[6, 0]]);
+    assert.deepEqual(dayGroups([0, 1, 3]), [[3], [0, 1]]);
+    assert.deepEqual(dayGroups([0, 1, 2, 3, 4, 5, 6]), [[0, 1, 2, 3, 4, 5, 6]]);
+    assert.deepEqual(dayGroups([]), []);
+  });
+
+  it('reads a monthly cron, and nothing else', () => {
+    assert.deepEqual(monthlyOf('0 7 1 * *'), { day: 1, hour: 7, minute: 0 });
+    assert.deepEqual(monthlyOf('30  18 15 * *'), { day: 15, hour: 18, minute: 30 });
+    for (const cron of ['0 7 * * *', '0 7 1 1 *', '0 7 1 * 1', '0 7 32 * *', '0 */2 1 * *', 'nope']) assert.equal(monthlyOf(cron), null, cron);
+  });
+
   it('lists a trigger\'s runs, the folders to pick, and what another program pastes', () => {
     const runs: TriggerRun[] = [
       { triggerId: 'a', at: 3, source: 'cron', outcome: 'started', sessionId: 's3' },
@@ -36,6 +52,13 @@ describe('the triggers in the Automates panel', () => {
     assert.deepEqual(folderChoices([{ cwd: '/p/app' }, { cwd: '/p/app' }, { cwd: '/p/wt', worktree: {} as never }], ['/p']), ['/p', '/p/app']);
     assert.deepEqual(JSON.parse(externalMcpConfig('http://127.0.0.1:1/mcp/external/k')).mcpServers['open-space'].type, 'http');
     assert.equal(claudeMcpCommand('http://u'), 'claude mcp add --transport http open-space http://u');
+  });
+
+  it('names what a version of the history differs in, the main fields first and the rest as one', () => {
+    const current = { ...DEFAULT_TRIGGER, name: 'Recap', cwd: '/p/app', prompt: 'Sum up.' };
+    assert.deepEqual(versionChanges(current, { ...current, enabled: false }), [], 'turning it off is no change');
+    assert.deepEqual(versionChanges({ ...current, prompt: 'Old.', cwd: '/p/old' }, current), ['cwd', 'prompt']);
+    assert.deepEqual(versionChanges({ ...current, prompt: 'Old.', maxCost: 2, remote: false }, current), ['prompt', 'other']);
   });
 });
 

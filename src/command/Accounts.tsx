@@ -1,14 +1,15 @@
 // The Claude accounts: the header's switch of the account new sessions start on, and Settings > Accounts, where they
 // are added (signed in in the browser), made the default, signed in again or removed (server/accounts.ts).
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { MODEL_ALIASES, type ApiModels } from '../../shared/api-accounts.ts';
-import { accountMoved, MAIN_ACCOUNT, type AccountInfo, type Quota } from '../../shared/protocol.ts';
+import { accountMoved, MAIN_ACCOUNT, type AccountInfo, type Quota, type QuotaWindow } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
-import { formatDollars, liveQuota } from '../lib/format.ts';
+import { capitalized, formatAgo, formatDollars, liveQuota, quotaWindowName, resetLabel, usageLevel } from '../lib/format.ts';
+import { useNow } from '../lib/useNow.ts';
 import { useSessions } from '../state/sessions.ts';
-import { AccountAction } from './AccountAction.tsx';
+import { AccountActionItems, LogoutWarning } from './AccountAction.tsx';
 import { AccountDialog } from './AccountDialog.tsx';
-import { AutomatonIcon, CheckIcon, ChevronDownIcon, PencilIcon, PlusIcon, PROVIDER_ICONS, RefreshIcon, RemoveIcon } from './Icons.tsx';
+import { AutomatonIcon, ChartIcon, CheckIcon, ChevronDownIcon, ClockIcon, ItsMeIcon, KeyIcon, MoreIcon, PencilIcon, PROVIDER_ICONS, RefreshIcon, RemoveIcon, SettingsIcon, StarIcon, LoginIcon } from './Icons.tsx';
 import { Row } from './PrefsRow.tsx';
 import { Ring } from './QuotaMeter.tsx';
 import { Switch } from './Switch.tsx';
@@ -20,7 +21,7 @@ export const accountName = (account: Pick<AccountInfo, 'name'>) => account.name 
 const percent = (utilization: number) => Math.min(100, Math.max(0, Math.round(utilization * 100)));
 
 /** Its five hours (none on a plan without them) and fullest longer window, in percent; null before Claude Code sent any. */
-function usageOf(account: AccountInfo): { fiveHour: number | null; week: number | null } | null {
+export function usageOf(account: AccountInfo): { fiveHour: number | null; week: number | null } | null {
   if (!account.quota) return null;
   const quota = liveQuota(account.quota, Date.now());
   const longer = quota.windows.filter((window) => window.name !== 'five_hour').reduce((most, window) => Math.max(most, window.utilization), -1);
@@ -36,6 +37,69 @@ function MainRing({ quota: reported }: { quota: Quota }) {
   return fullest ? <Ring name={fullest.name} utilization={fullest.utilization} /> : null;
 }
 
+const STALE_MS = 60 * 60_000;
+
+const fullestOf = (windows: QuotaWindow[]) => windows.reduce<QuotaWindow | null>((most, window) => (!most || window.utilization > most.utilization ? window : most), null);
+
+function windowsOf(quota: Quota): { five: QuotaWindow | null; longer: QuotaWindow | null } {
+  const five = quota.windows.find((window) => window.name === 'five_hour') ?? (quota.fiveHour === null ? null : { name: 'five_hour', utilization: quota.fiveHour, resetsAt: quota.resetsAt });
+  return { five, longer: fullestOf(quota.windows.filter((window) => window.name !== 'five_hour')) };
+}
+
+function UsageMeter({ label, value, note }: { label: string; value: number; note?: string }) {
+  return (
+    <span className="cp-account__meter" data-level={value >= 90 ? 'high' : value >= 70 ? 'rising' : undefined}>
+      <span className="cp-account__meter-top"><span>{label}</span><b>{t.common.percent(value)}</b></span>
+      <span className="cp-account__meter-bar" style={{ '--fill': `${value}%` } as CSSProperties} />
+      {note && <span className="cp-account__meter-note">{note}</span>}
+    </span>
+  );
+}
+
+function AccountUsage({ account }: { account: AccountInfo }) {
+  const now = useNow(60_000);
+  const words = t.common.accounts;
+  if (account.api) {
+    const budget = account.api.budget;
+    if (!budget) return null;
+    return <span className="cp-account__usage" data-single><UsageMeter label={words.thisMonth} value={Math.min(100, Math.round(((account.spent ?? 0) / budget) * 100))} /></span>;
+  }
+  if (!account.loggedIn) return null;
+  if (!account.quota) return <span className="cp-account__usage-none">{words.noUsage}</span>;
+  const quota = liveQuota(account.quota, now);
+  const { five, longer } = windowsOf(quota);
+  const date = new Date(now);
+  const reset = (window: QuotaWindow) => (window.resetsAt ? resetLabel(window.resetsAt, date) : t.common.quota.resetUnknown);
+  const seenAt = account.quota.seenAt;
+  const stale = seenAt !== undefined && now - seenAt > STALE_MS;
+  const details = [...quota.windows.map((window) => `${quotaWindowName(window.name)}: ${t.common.percent(percent(window.utilization))}`), t.common.quota.note].join('\n');
+  return (
+    <span className="cp-account__usage" title={details}>
+      {five && <UsageMeter label={words.fiveHour} value={percent(five.utilization)} note={reset(five)} />}
+      {longer && <UsageMeter label={longer.name === 'seven_day' ? capitalized(words.week) : t.focus.quotaShort[longer.name] ?? quotaWindowName(longer.name)} value={percent(longer.utilization)} note={reset(longer)} />}
+      {stale && <span className="cp-account__seen" title={words.seenHint}><ClockIcon />{words.seen(formatAgo(now - seenAt))}</span>}
+    </span>
+  );
+}
+
+function RingedBadge({ account }: { account: AccountInfo }) {
+  const now = useNow(60_000);
+  const quota = account.quota && !account.api ? liveQuota(account.quota, now) : null;
+  const { five, longer } = quota ? windowsOf(quota) : { five: null, longer: null };
+  const shown = five ?? longer;
+  return (
+    <span className="cp-account__ringed" data-level={shown ? usageLevel(shown.utilization) : undefined}>
+      {shown && (
+        <svg viewBox="0 0 30 30" aria-hidden="true">
+          <circle cx="15" cy="15" r="13.5" pathLength={100} />
+          <circle cx="15" cy="15" r="13.5" pathLength={100} strokeDasharray={`${percent(shown.utilization)} 100`} />
+        </svg>
+      )}
+      <AccountBadge account={account} />
+    </span>
+  );
+}
+
 export function keyModels(models: ApiModels): (readonly [string, string])[] {
   const seen = new Set<string>();
   return MODEL_ALIASES.flatMap((alias) => {
@@ -46,15 +110,9 @@ export function keyModels(models: ApiModels): (readonly [string, string])[] {
   });
 }
 
-function spentText(account: AccountInfo) {
+export function spentText(account: AccountInfo) {
   const budget = account.api?.budget;
   return t.common.accounts.spent(formatDollars(account.spent ?? 0), budget ? formatDollars(budget) : null);
-}
-
-function usageText(account: AccountInfo) {
-  if (account.api) return spentText(account);
-  const usage = usageOf(account);
-  return usage ? t.common.accounts.usage(usage.fiveHour, usage.week) : t.common.accounts.noUsage;
 }
 
 /** The default account while it is still there, else the main one. */
@@ -78,21 +136,24 @@ function defaultFirst(accounts: AccountInfo[], chosen: string): AccountInfo[] {
 export function AccountSwitcher() {
   const chosen = useDefaultAccount();
   const store = useSessions.getState;
-  return <AccountMenu value={chosen} onChange={(id) => store().setPreferences({ defaultAccount: id })} />;
+  return <AccountMenu usage value={chosen} onChange={(id) => store().setPreferences({ defaultAccount: id })} />;
 }
 
 const storedOf = (id: string) => (id === MAIN_ACCOUNT ? 'main' : id);
 const idOf = (stored: string) => (stored === 'main' ? MAIN_ACCOUNT : stored);
 
-export function AccountMenu({ value, onChange, compact = false, field = false, inherit, allowed, heading = t.common.accounts.heading, label = t.common.accounts.button }: {
-  value: string; onChange: (id: string) => void; compact?: boolean; field?: boolean; inherit?: string; allowed?: (account: AccountInfo) => boolean;
+export function AccountMenu({ value, onChange, compact = false, field = false, usage = false, inherit, allowed, heading = t.common.accounts.heading, label = t.common.accounts.button }: {
+  value: string; onChange: (id: string) => void; compact?: boolean; field?: boolean; usage?: boolean; inherit?: string; allowed?: (account: AccountInfo) => boolean;
   heading?: string; label?: (name: string) => string;
 }) {
   const accounts = defaultFirst(useSessions((s) => s.accounts), useDefaultAccount());
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const usageOpen = useSessions((s) => s.usageOpen);
+  const open = usage ? usageOpen : ownOpen;
+  const setOpen = usage ? useSessions.getState().openUsage : setOwnOpen;
   const box = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const close = useCallback(() => setOpen(false), []);
+  const close = useCallback(() => setOpen(false), [setOpen]);
   useDismiss(open, box, close);
   useMenuBelow(open && field, box, menu);
   if (accounts.length < 2) return null;
@@ -101,11 +162,14 @@ export function AccountMenu({ value, onChange, compact = false, field = false, i
   const words = t.common.accounts;
   const store = useSessions.getState;
   const shown = current ? accountName(current) : inherit!;
+  const signedOut = !!current && !current.loggedIn;
+  const used = usage && current ? usageOf(current) : null;
+  const title = [label(shown), signedOut && words.signedOut, used && words.usage(used.fiveHour, used.week)].filter(Boolean).join(' · ');
   const choose = (id: string) => { onChange(inherit === undefined ? id : storedOf(id)); setOpen(false); };
   return (
-    <div className="cp-account" data-compact={compact || undefined} data-field={field || undefined} ref={box}>
-      <button type="button" className="cp-account__trigger" aria-expanded={open} aria-haspopup="menu" aria-label={label(shown)} title={label(shown)} onClick={() => setOpen(!open)}>
-        {current ? <AccountBadge account={current} /> : <span className="cp-account__badge" data-inherit aria-hidden="true" />}
+    <div className="cp-account" data-compact={compact || undefined} data-field={field || undefined} data-usage={usage || undefined} ref={box}>
+      <button type="button" className="cp-account__trigger" aria-expanded={open} aria-haspopup="menu" aria-label={title} title={title} data-signed-out={signedOut || undefined} onClick={() => setOpen(!open)}>
+        {current ? (usage ? <RingedBadge account={current} /> : <AccountBadge account={current} />) : <span className="cp-account__badge" data-inherit aria-hidden="true"><ItsMeIcon /></span>}
         {!compact && <span className="cp-account__name">{shown}</span>}
         <ChevronDownIcon />
       </button>
@@ -114,8 +178,9 @@ export function AccountMenu({ value, onChange, compact = false, field = false, i
           <p className="cp-account__heading">{heading}</p>
           {inherit !== undefined && (
             <button type="button" role="menuitemradio" aria-checked={inherited} className="cp-account__item" onClick={() => { onChange(''); setOpen(false); }}>
-              <span className="cp-account__badge" data-inherit aria-hidden="true" />
+              <span className="cp-account__badge" data-inherit aria-hidden="true"><ItsMeIcon /></span>
               <span className="cp-account__text"><span className="cp-account__title">{inherit}</span></span>
+              {inherited && <CheckIcon />}
             </button>
           )}
           {accounts.map((account) => (
@@ -128,11 +193,14 @@ export function AccountMenu({ value, onChange, compact = false, field = false, i
                 <span className="cp-account__title">{accountName(account)}</span>
                 <span className="cp-account__meta">{accountMoved(account) ? words.movedShort : account.api ? [accountName(account) !== words.providers[account.api.provider] && words.providers[account.api.provider], spentText(account)].filter(Boolean).join(' · ') : account.loggedIn ? [account.plan, account.email].filter(Boolean).join(' · ') : words.signedOut}</span>
               </span>
-              {account.quota && <MainRing quota={account.quota} />}
+              {!usage && account.quota && <MainRing quota={account.quota} />}
+              {!inherited && account.id === current?.id && <CheckIcon />}
+              {usage && <AccountUsage account={account} />}
             </button>
           ))}
           <div className="cp-account__separator" />
-          <button type="button" className="cp-account__link" onClick={() => { setOpen(false); store().openSettings(true, 'accounts'); }}>{words.manage}</button>
+          {usage && <button type="button" className="cp-account__link" onClick={() => { setOpen(false); store().openSettings(true, 'usage'); }}><ChartIcon />{words.detailedUsage}</button>}
+          <button type="button" className="cp-account__link" onClick={() => { setOpen(false); store().openSettings(true, 'accounts'); }}>{usage && <SettingsIcon />}{words.manage}</button>
         </div>
       )}
     </div>
@@ -151,80 +219,139 @@ export function AccountsPanel() {
   const chosen = useDefaultAccount();
   const fallback = useSessions((s) => s.preferences.accountFallback);
   const automata = useSessions((s) => s.preferences.automataAccount);
-  const [dialog, setDialog] = useState<{ account?: AccountInfo } | null>(null);
-  const [removing, setRemoving] = useState<string | null>(null);
-  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  const [editing, setEditing] = useState<AccountInfo | null>(null);
   const words = t.common.accounts;
   const store = useSessions.getState;
-  const rename = () => {
-    if (!renaming) return;
-    const trimmed = renaming.name.trim();
-    if (trimmed || renaming.id === MAIN_ACCOUNT) store().renameAccount(renaming.id, trimmed);
-    setRenaming(null);
-  };
+  const sorted = defaultFirst(accounts, chosen);
+  const subscriptions = sorted.filter((account) => !account.api);
+  const keys = sorted.filter((account) => account.api);
+  const rows = (list: AccountInfo[]) => list.map((account) => (
+    <AccountRow key={account.id} account={account} isDefault={account.id === chosen} count={counts[account.id] ?? 0} onEdit={() => setEditing(account)} />
+  ));
   return (
-    <section className="cp-prefs__group cp-accounts" aria-label={t.settings.prefs.sections.accounts}>
-      <div className="cp-prefs__card">
-        {defaultFirst(accounts, chosen).map((account) => (
-          <div key={account.id} className="cp-prefs__row cp-accounts__row" data-default={account.id === chosen || undefined}>
-            <AccountBadge account={account} />
-            <div className="cp-prefs__row-text">
-              {renaming?.id === account.id ? (
-                <form className="cp-accounts__rename" onSubmit={(event) => { event.preventDefault(); rename(); }}>
-                  <input
-                    value={renaming.name} maxLength={40} aria-label={words.name} placeholder={account.id === MAIN_ACCOUNT ? words.main : words.namePlaceholder} autoFocus
-                    onChange={(event) => setRenaming({ id: account.id, name: event.target.value })} onBlur={rename}
-                    onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); setRenaming(null); } }}
-                  />
-                </form>
-              ) : (
-                <span className="cp-prefs__row-title">
-                  {accountName(account)}{account.api ? accountName(account) !== words.providers[account.api.provider] && <span className="cp-accounts__plan">{words.providers[account.api.provider]}</span> : account.plan && <span className="cp-accounts__plan">{account.plan}</span>}
-                  <button type="button" className="cp-icon-button cp-accounts__rename-button" aria-label={`${words.rename} ${accountName(account)}`} title={words.rename} onClick={() => setRenaming({ id: account.id, name: account.name })}><PencilIcon /></button>
-                </span>
-              )}
-              <span className="cp-prefs__row-hint">
-                {account.api ? [account.loggedIn ? words.kinds.api : words.noKey, words.sessions(counts[account.id] ?? 0), spentText(account)].join(' · ') : account.busy === 'login' ? words.signingIn : account.loggedIn ? [account.email, words.sessions(counts[account.id] ?? 0), usageText(account)].filter(Boolean).join(' · ') : words.signedOut}
-              </span>
-              {account.failed && <span className="cp-accounts__failed" role="status">{account.failed}</span>}
-            </div>
-            <div className="cp-prefs__row-control cp-accounts__actions">
-              {account.id === MAIN_ACCOUNT && <AccountAction />}
-              {account.loggedIn && (account.id === chosen
-                ? <span className="cp-accounts__default"><CheckIcon />{words.isDefault}</span>
-                : <button type="button" className="cp-button" data-size="small" onClick={() => store().setPreferences({ defaultAccount: account.id })}>{words.makeDefault}</button>)}
-              {account.api && <button type="button" className="cp-button" data-size="small" onClick={() => setDialog({ account })}>{words.edit}</button>}
-              {account.id !== MAIN_ACCOUNT && !account.api && !account.loggedIn && (
-                <button type="button" className="cp-button" data-size="small" disabled={!!account.busy} aria-busy={account.busy === 'login' || undefined} onClick={() => store().accountLogin(account.id)}>
-                  {account.busy === 'login' && <RefreshIcon />}{words.login}
-                </button>
-              )}
-              {account.id !== MAIN_ACCOUNT && (removing === account.id
-                ? <button type="button" className="cp-button" data-size="small" data-variant="danger" onClick={() => { setRemoving(null); store().removeAccount(account.id); }}>{words.confirmRemove}</button>
-                : <button type="button" className="cp-icon-button" aria-label={`${words.remove} ${accountName(account)}`} title={words.remove} disabled={!!account.busy} onClick={() => setRemoving(account.id)}><RemoveIcon /></button>)}
-            </div>
-            {accountMoved(account) && (
-              <div className="cp-accounts__moved" role="alert">
-                <span>{words.moved(account.pinnedEmail ?? '', account.email ?? '')}</span>
-                <button type="button" className="cp-button" data-size="small" onClick={() => store().confirmAccount(account.id)}>{words.confirmMoved}</button>
-              </div>
-            )}
-          </div>
-        ))}
-        <button type="button" className="cp-accounts__add" onClick={() => setDialog({})}><PlusIcon />{words.add}</button>
-      </div>
-      {dialog && <AccountDialog account={dialog.account} onClose={() => setDialog(null)} />}
-      {accounts.length > 1 && (
-        <div className="cp-prefs__card">
-          <Row id="accountFallback" icon={<RefreshIcon />} title={words.fallback} hint={words.fallbackHint}>
-            <Switch checked={fallback} label={words.fallback} onChange={(checked) => store().setPreferences({ accountFallback: checked })} />
-          </Row>
-          <Row id="automataAccount" icon={<AutomatonIcon />} title={words.automata} hint={words.automataHint}>
-            <AccountMenu field value={automata} inherit={words.automataDefault} heading={words.automata} label={(name) => `${words.automata}: ${name}`} onChange={(id) => store().setPreferences({ automataAccount: id })} />
-          </Row>
-        </div>
+    <>
+      <section className="cp-prefs__group cp-accounts" aria-label={words.subscriptions}>
+        <h4 className="cp-prefs__group-title">{words.subscriptions}</h4>
+        <div className="cp-prefs__card">{rows(subscriptions)}</div>
+      </section>
+      {keys.length > 0 && (
+        <section className="cp-prefs__group cp-accounts" aria-label={words.apiKeys}>
+          <h4 className="cp-prefs__group-title">{words.apiKeys}</h4>
+          <div className="cp-prefs__card">{rows(keys)}</div>
+        </section>
       )}
-    </section>
+      {editing && <AccountDialog account={editing} onClose={() => setEditing(null)} />}
+      {accounts.length > 1 && (
+        <section className="cp-prefs__group" aria-label={words.atLimit}>
+          <h4 className="cp-prefs__group-title">{words.atLimit}</h4>
+          <div className="cp-prefs__card">
+            <Row id="accountFallback" icon={<RefreshIcon />} title={words.fallback} hint={words.fallbackHint}>
+              <Switch checked={fallback} label={words.fallback} onChange={(checked) => store().setPreferences({ accountFallback: checked })} />
+            </Row>
+            <Row id="automataAccount" icon={<AutomatonIcon />} title={words.automata} hint={words.automataHint}>
+              <AccountMenu field value={automata} inherit={words.automataDefault} heading={words.automata} label={(name) => `${words.automata}: ${name}`} onChange={(id) => store().setPreferences({ automataAccount: id })} />
+            </Row>
+          </div>
+        </section>
+      )}
+    </>
   );
 }
 
+function Meter({ label, value, shown }: { label: string; value: number | null; shown?: string }) {
+  return (
+    <span className="cp-accounts__meter" data-level={value === null ? undefined : value >= 90 ? 'high' : value >= 70 ? 'mid' : undefined}>
+      <span className="cp-accounts__meter-text"><span>{label}</span><span>{shown ?? (value === null ? '-' : `${value} %`)}</span></span>
+      <span className="cp-accounts__meter-bar" style={{ '--fill': `${value ?? 0}%` } as CSSProperties} />
+    </span>
+  );
+}
+
+function AccountRow({ account, isDefault, count, onEdit }: { account: AccountInfo; isDefault: boolean; count: number; onEdit: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [warned, setWarned] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => { setOpen(false); setRemoving(false); }, []);
+  useDismiss(open, box, close);
+  useMenuBelow(open, box, menu);
+  const words = t.common.accounts;
+  const store = useSessions.getState;
+  const name = accountName(account);
+  const main = account.id === MAIN_ACCOUNT;
+  const usage = account.api ? null : usageOf(account);
+  const near = !!usage && Math.max(usage.fiveHour ?? 0, usage.week ?? 0) >= 90;
+  const budget = account.api?.budget;
+  const spent = account.spent ?? 0;
+  const rename = () => {
+    if (renaming === null) return;
+    const trimmed = renaming.trim();
+    if (trimmed || main) store().renameAccount(account.id, trimmed);
+    setRenaming(null);
+  };
+  const pick = (action: () => void) => () => { close(); action(); };
+  const hint = account.api
+    ? [account.loggedIn ? words.kinds.api : words.noKey, words.payAsYouGo, count > 0 && words.sessions(count)]
+    : account.busy === 'login' ? [words.signingIn] : account.loggedIn ? [account.plan && words.plan(capitalized(account.plan)), account.email, count > 0 && words.sessions(count)] : [words.signedOut];
+  return (
+    <div className="cp-prefs__row cp-accounts__row" data-default={isDefault || undefined}>
+      <AccountBadge account={account} />
+      <div className="cp-prefs__row-text">
+        {renaming !== null ? (
+          <form className="cp-accounts__rename" onSubmit={(event) => { event.preventDefault(); rename(); }}>
+            <input
+              value={renaming} maxLength={40} aria-label={words.name} placeholder={main ? words.main : words.namePlaceholder} autoFocus
+              onChange={(event) => setRenaming(event.target.value)} onBlur={rename}
+              onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); setRenaming(null); } }}
+            />
+          </form>
+        ) : (
+          <span className="cp-prefs__row-title">
+            {name}
+            {account.api && name !== words.providers[account.api.provider] && <span className="cp-accounts__plan">{words.providers[account.api.provider]}</span>}
+            {isDefault && account.loggedIn && <span className="cp-accounts__tag">{words.isDefault}</span>}
+            {near && <span className="cp-accounts__tag" data-tone="error">{words.nearLimit}</span>}
+          </span>
+        )}
+        <span className="cp-prefs__row-hint">{hint.filter(Boolean).join(' · ')}</span>
+        {account.failed && <span className="cp-accounts__failed" role="status">{account.failed}</span>}
+      </div>
+      <div className="cp-accounts__meters">
+        {account.api ? (
+          <Meter label={spentText(account)} value={budget ? Math.min(100, Math.round((spent / budget) * 100)) : null} shown={budget ? undefined : ''} />
+        ) : usage ? (
+          <>
+            <Meter label={words.fiveHour} value={usage.fiveHour} />
+            <Meter label={words.week} value={usage.week} />
+          </>
+        ) : account.loggedIn && <span className="cp-accounts__no-usage">{words.noUsage}</span>}
+      </div>
+      <div className="cp-accounts__more" ref={box}>
+        <button type="button" className="cp-icon-button" aria-expanded={open} aria-haspopup="menu" aria-label={words.more(name)} title={words.more(name)} onClick={() => (open ? close() : setOpen(true))}><MoreIcon /></button>
+        {open && (
+          <div className="cp-detail__menu cp-accounts__menu" role="menu" aria-label={words.more(name)} ref={menu} popover="manual">
+            {account.loggedIn && !isDefault && <button type="button" role="menuitem" onClick={pick(() => store().setPreferences({ defaultAccount: account.id }))}><StarIcon />{words.makeDefault}</button>}
+            <button type="button" role="menuitem" onClick={pick(() => setRenaming(account.name))}><PencilIcon />{words.rename}</button>
+            {account.api && <button type="button" role="menuitem" onClick={pick(onEdit)}><KeyIcon />{words.edit}</button>}
+            {main && <AccountActionItems onPick={close} onLogout={() => setWarned(true)} />}
+            {!main && !account.api && !account.loggedIn && (
+              <button type="button" role="menuitem" disabled={!!account.busy} onClick={pick(() => store().accountLogin(account.id))}><LoginIcon />{words.login}</button>
+            )}
+            {!main && (removing
+              ? <button type="button" role="menuitem" data-variant="danger" onClick={pick(() => store().removeAccount(account.id))}><RemoveIcon />{words.confirmRemove}</button>
+              : <button type="button" role="menuitem" data-variant="danger" disabled={!!account.busy} onClick={() => setRemoving(true)}><RemoveIcon />{words.remove}</button>)}
+          </div>
+        )}
+      </div>
+      {accountMoved(account) && (
+        <div className="cp-accounts__moved" role="alert">
+          <span>{words.moved(account.pinnedEmail ?? '', account.email ?? '')}</span>
+          <button type="button" className="cp-button" data-size="small" onClick={() => store().confirmAccount(account.id)}>{words.confirmMoved}</button>
+        </div>
+      )}
+      {warned && <LogoutWarning onClose={() => setWarned(false)} />}
+    </div>
+  );
+}

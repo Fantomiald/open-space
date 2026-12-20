@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { placeTooltip } from './tooltip-position.ts';
+import { placeTooltip, placeTooltipBeside } from './tooltip-position.ts';
 
 const screen = { width: 1000, height: 800 };
 const bubble = { width: 100, height: 30 };
@@ -33,4 +33,9 @@ test('with room on neither side, a tooltip takes the roomier one and stays insid
   assert.deepEqual(placeTooltip({ left: 400, top: 420, width: 40, height: 30 }, tall, screen, 6, 8), { left: 370, top: 8, side: 'above' });
   const taller = placeTooltip({ left: 400, top: 380, width: 40, height: 30 }, { width: 100, height: 900 }, screen, 6, 8);
   assert.equal(taller.top, 8);
+});
+
+test('beside a rail button, a tooltip sits on its right, centred on it, inside the window', () => {
+  assert.deepEqual(placeTooltipBeside({ left: 8, top: 100, width: 36, height: 36 }, bubble, screen, 6, 8), { left: 50, top: 103, side: 'right' });
+  assert.equal(placeTooltipBeside({ left: 8, top: 0, width: 36, height: 10 }, bubble, screen, 6, 8).top, 8);
 });
