@@ -73,6 +73,13 @@ const savedLayout = readLayout();
 const savedWindows = sanitizeWindows(readPreference('windows', null), Array.isArray(savedLayout?.columns) ? savedLayout.columns.flat() : []);
 const writeWindows = (state: CommandPostState) =>
   writePreference('windows', { version: 2, free: state.free, sizes: state.gridSizes, grids: state.grids, stackWidth: state.stackWidth } satisfies WindowsPreference);
+/** `next` floating where `previous` floated, in its place in front-to-back order; the layout as it is when `previous` was docked. */
+export function withBoxOf(free: FreeLayout, previous: string, next: string): FreeLayout {
+  const box = free.boxes[previous];
+  if (!box) return free;
+  const { [previous]: _, ...others } = free.boxes;
+  return { boxes: { ...others, [next]: box }, order: free.order.map((id) => (id === previous ? next : id)) };
+}
 export const maxColumnsIn = (view: View) => maxColumns(window.innerWidth, tilingOf(view));
 
 /** The parts of the settings dialog, in the order of its menu. */
@@ -1274,8 +1281,19 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   teamTab: (runId, from, to, lead) => {
     const target = to ?? lead;
     set((state) => ({ teamView: { ...state.teamView, [runId]: to === null ? 'salon' : 'agent' } }));
-    if (target === from && get().openIds.includes(target)) { get().focus(target); return; }
-    get().show(target);
+    const s = get();
+    // already open (behind a window enlarged over the others, it may not show): that one goes back to its size, as show() does
+    if (target === from && s.openIds.includes(target)) { if (s.zoomedId && s.zoomedId !== target) s.zoom(null); s.focus(target); return; }
+    // the run keeps its window: the group's conversation and an agent's take each other's place in it, docked or
+    // floating, zoomed or not (show() would find the run's open window, the one about to close, and close it with it)
+    if (s.openIds.includes(from) && !s.openIds.includes(target)) {
+      const zoomed = s.zoomedId === from;
+      s.arrange(replaceIn(s.columns, from, target), withBoxOf(s.free[arrangementOf(s.view)], from, target));
+      if (zoomed) s.zoom(target);
+      s.focus(target);
+      return;
+    }
+    s.show(target);
     if (from !== target && get().openIds.includes(from)) get().closeOpen(from);
   },
   saveTrigger: (id, trigger) => {

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { Activity, useEffect } from 'react';
 import { BoardDialog } from './command/BoardDialog.tsx';
 import { BranchesDialog } from './command/BranchesDialog.tsx';
 import { AutomataDialog } from './command/AutomataDialog.tsx';
@@ -285,11 +285,16 @@ export function App() {
       {/* the dashboards show no session: one still selected must not take their place on a narrow screen */}
       <main className="cp-main" data-detail={view !== 'dashboards' && !automataPage && !teamsPage && selectedId !== null} data-view={view} data-page={automataPage || teamsPage ? 'automata' : undefined}>
         <div className="cp-main__content">
-          {teamsPage ? <TeamsPage /> : automataPage ? <AutomataPage /> : view === 'focus' ? <SessionList /> : view === 'dashboards' ? <Dashboards /> : <RoomView key={`${room}:${theme}:${day.festival}:${day.guests.join()}`} room={room} day={day} />}
+          {teamsPage ? <TeamsPage /> : automataPage ? <AutomataPage /> : view === 'dashboards' ? <Dashboards /> : view === 'focus' ? null : <RoomView key={`${room}:${theme}:${day.festival}:${day.guests.join()}`} room={room} day={day} />}
+          {/* in focus mode the list stays mounted, hidden, behind the mods and the pages: drawing it again for every session froze the page for a moment on the way back */}
+          {mode === 'focus' && <Activity mode={view === 'focus' && !teamsPage && !automataPage ? 'visible' : 'hidden'}><SessionList /></Activity>}
           {room === 'automata' && view !== 'focus' && <ServerRoomEmpty />}
         </div>
         {/* docked mods keep their place in the grid, the launcher beside them; the dashboards are the mods alone */}
-        {view === 'dashboards' || automataPage || teamsPage ? null : openIds.length || docked ? <Stack /> : <Launcher />}
+        {/* the open windows stay mounted, hidden, behind the mods and the pages: their conversations are not built again on the way back */}
+        {openIds.length || docked
+          ? <Activity mode={view === 'dashboards' || automataPage || teamsPage ? 'hidden' : 'visible'}><Stack /></Activity>
+          : view === 'dashboards' || automataPage || teamsPage ? null : <Launcher />}
       </main>
       {view !== 'focus' && view !== 'dashboards' && <StatusPanel />}
       {view !== 'dashboards' && <ModWindows />}
