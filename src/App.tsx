@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { Activity, useEffect } from 'react';
 import { BoardDialog } from './command/BoardDialog.tsx';
 import { BranchesDialog } from './command/BranchesDialog.tsx';
 import { AutomataPage } from './command/AutomataBoard.tsx';
@@ -68,6 +68,7 @@ export function App() {
   const onDevice = useSessions((s) => s.device !== null);
   const automataPage = useSessions((s) => s.automataOpen && s.view === 'focus');
   const teamsPage = useSessions((s) => s.teamsOpen && s.view === 'focus');
+  const covered = view === 'dashboards' || automataPage || teamsPage;
   usePageStyle();
   useCacheAlerts();
 
@@ -241,10 +242,11 @@ export function App() {
       {/* the dashboards show no session: one still selected must not take their place on a narrow screen */}
       <main className="cp-main" data-detail={view !== 'dashboards' && !automataPage && !teamsPage && selectedId !== null} data-view={view} data-page={automataPage || teamsPage ? 'automata' : undefined}>
         <div className="cp-main__content">
-          {teamsPage ? <TeamsPage /> : automataPage ? <AutomataPage /> : view === 'dashboards' ? <Dashboards /> : <SessionList />}
+          {teamsPage ? <TeamsPage /> : automataPage ? <AutomataPage /> : view === 'dashboards' ? <Dashboards /> : null}
+          <Activity mode={covered ? 'hidden' : 'visible'}><SessionList /></Activity>
         </div>
         {/* docked mods keep their place in the grid, the launcher beside them; the dashboards are the mods alone */}
-        {view === 'dashboards' || automataPage || teamsPage ? null : openIds.length || docked ? <Stack /> : <Launcher />}
+        {openIds.length || docked ? <Activity mode={covered ? 'hidden' : 'visible'}><Stack /></Activity> : covered ? null : <Launcher />}
       </main>
       {aquarium && <Aquarium />}
       {view !== 'dashboards' && <ModWindows />}
