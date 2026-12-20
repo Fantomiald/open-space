@@ -15,68 +15,68 @@
 
 <p align="center"><a href="#install"><b>Download</b></a> · <a href="#run-from-source">Run from source</a> · <a href="docs/guide/README.md">User guide</a> · <a href="CHANGELOG.md">Changelog</a> (in French)</p>
 
-![Sessions grouped by what they need on the left, a session at work in the middle, the files it changed on the right](docs/images/sessions.png)
+![Sessions grouped by state on the left, a session at work in the middle, the changed files on the right](docs/images/sessions.png)
 
-An agentic development environment: run a dozen agents side by side, see at a glance which one needs you, chain them into pipelines, put them on a schedule, and follow it all from your phone. It runs the `claude` already installed on your machine, so your skills, plugins, `CLAUDE.md` and settings work as they do in the terminal. Nothing to migrate.
+Atrium is an agentic development environment. Agents run side by side, and the list shows at a glance which one is waiting for an answer. Tasks chain into pipelines, run on a schedule, and can be followed from a phone. Atrium runs the `claude` already installed on the machine, so skills, plugins, `CLAUDE.md` and settings apply exactly as in the terminal. Nothing to migrate.
 
 ## Sessions
 
-- **Who needs you comes first.** The list groups sessions by state: waiting on you, working, ready. Sort them by project or into your own sections, with tags.
-- **Answer without a terminal.** Permissions and Claude's questions show as cards in the thread: Allow, Deny, Always this session, or pick an option.
-- **Write while it works.** Your message joins the running turn. Paste a screenshot, drop a file, dictate, type `/` for a command or a skill.
-- **See what changed**: `+X −Y` in the header, each file with its diff, the context gauge, the sub-agents and their reports.
-- **A branch per session.** When another session already works in the folder, the new one starts in its own git worktree. When it's done: Merge, or Open a PR.
-- **A browser per session**, driven through Playwright and shown live. Click in it when the agent is stuck on a login.
-- **Give a key without showing it.** A box opens in the thread, you paste the value, the agent only ever sees its name.
+- **Waiting sessions first.** The list groups them by state (waiting, working, ready), by project or into custom sections, with tags.
+- **No terminal needed.** Permissions and Claude's questions arrive as cards in the thread: Allow, Deny, Always this session, or one of the options.
+- **Messages mid-turn.** A message sent while the agent works joins the running turn. Screenshots paste, files drop in, dictation works, and `/` opens commands and skills.
+- **Every change in view**: `+X −Y` in the header, a diff per file, the context gauge, sub-agents and their reports.
+- **A branch per session.** When another session already works in the folder, the new one starts in its own git worktree. When done, Merge or Open a PR.
+- **A browser per session**, driven by Playwright and shown live. One click inside it unblocks an agent stuck on a login.
+- **Keys never exposed.** A box opens in the thread for the value, and the agent only ever sees its name.
 - Several Claude accounts or API keys, with a switch when one hits its limit. Codex and Gemini can take a task or a review. Cmd+K searches everything.
 
-![A permission card in the thread: the command, why the agent wants it, and Allow, Deny, Always this session](docs/images/thread.png)
+![A permission card in the thread: the command, the agent's reason for it, and Allow, Deny, Always this session](docs/images/thread.png)
 
 ## Pipelines
 
-A chef and up to 12 agents on one task: a dev, a reviewer, a QA tester… You draw who waits for whom on a canvas.
+A chef and a crew of agents on one task, for example a dev, a reviewer and a QA tester. The canvas shows who waits for whom.
 
-- Each agent starts when the ones before it say OK, after your go, or when a pull request is opened, green or merged.
-- A KO sends the work back to the right agent with a note, or stops everything and tells you.
-- The agents talk in one group thread and tag each other. Their questions and reports reach you in one place.
+- Each agent starts when the previous ones say OK, after a manual go, or when a pull request is opened, green or merged.
+- A KO sends the work back to the right agent with a note, or stops the pipeline and sends an alert.
+- Agents talk in one group thread and tag each other. Questions and reports land in one place.
 
-![A pipeline on its canvas: a chef, then dev, review and QA, and a pause for your go before the PR](docs/images/pipelines.png)
+![A pipeline on its canvas: a chef, then dev, review and QA, and a pause before the PR waiting for a go](docs/images/pipelines.png)
 
 ## Automations
 
-A trigger starts a session or a pipeline on its own: on a schedule (cron) or when something calls its webhook.
+A trigger starts a session or a pipeline unattended, on a schedule (cron) or when its webhook is called.
 
-- Runs are normal sessions: you answer and resume them like the others.
-- You set what it may do without asking, a ceiling in dollars and minutes, and the keys it can use.
-- "Run now" to test it. From Telegram, approve, reply or start a run.
+- A run is a regular session, open to replies and resumable like any other.
+- Each trigger has its own bounds: what it may do without asking, a ceiling in dollars and minutes, the keys it may use.
+- "Run now" serves as a test. From Telegram, runs can be approved, answered or started.
 
 ![The Automations page: six triggers with their latest runs, one opened with its next start and history](docs/images/automations.png)
 
 ## Mods and dashboards
 
-Ask a session for "a mod that shows my App Store reviews with a reply ready for each": it codes a small window with the numbers you care about. Keep it open, pop it out, or pin it on a dashboard. Mods are plain HTML pages that a script or a session refreshes.
+A request like "a mod that shows my App Store reviews with a reply ready for each" is enough: the session codes a small window with the numbers that matter. It stays open, pops out into its own window, or pins to a dashboard. A mod is a plain HTML page that a script or a session keeps up to date.
 
 ![A dashboard: sales, reviews, uptime and deploys on a grid](docs/images/dashboards.png)
 
-## On your phone
+## On a phone
 
-Link your phone through Tailscale with a QR code: the same app in one column, with notifications. Answer a permission from the couch.
+A QR code links the phone through Tailscale. The same app fits in one column, with notifications, so a permission can be answered from the couch.
 
 <p align="center"><img src="docs/images/mobile.png" width="720" alt="The session list and a thread with a question card, on a phone"></p>
 
 ## Install
 
-You need **Claude Code installed and signed in** ([docs](https://code.claude.com/docs)).
+Requires **Claude Code, installed and signed in** ([docs](https://code.claude.com/docs)).
 
-**Mac**: download the `.dmg` from the [latest release](https://github.com/Fantomiald/open-space/releases/latest) (`arm64` for Apple Silicon, `x64` for Intel), drag the app into Applications. Signed, notarized, updates itself.
+**Mac**: the `.dmg` from the [latest release](https://github.com/Fantomiald/open-space/releases/latest) (`arm64` for Apple Silicon, `x64` for Intel), dragged into Applications. Signed and notarized, the app updates itself.
 
-**Windows**: download the `Setup-<version>-x64.exe` installer from the [latest release](https://github.com/Fantomiald/open-space/releases/latest) and run it. It isn't signed yet: if SmartScreen warns, **More info** then **Run anyway**.
+**Windows**: the `Setup-<version>-x64.exe` installer from the [latest release](https://github.com/Fantomiald/open-space/releases/latest). It isn't signed yet: if SmartScreen shows a warning, **More info** then **Run anyway**.
 
-Closing the window keeps your sessions running. Quitting stops them, and they resume at the next launch.
+Closing the window keeps sessions running. Quitting the app stops them, and they resume at the next launch.
 
 ### Run from source
 
-Node.js 22.18 or later, and Git.
+Requires Node.js 22.18 or later, and Git.
 
 ```bash
 git clone https://github.com/Fantomiald/open-space.git
@@ -85,18 +85,18 @@ npm ci --ignore-scripts
 npm start
 ```
 
-It opens **http://127.0.0.1:4848** along with a one-time "Allow a browser" link. The interface is in English or French.
+The server opens **http://127.0.0.1:4848** with a one-time "Allow a browser" link. The interface comes in English and French.
 
 ## Security
 
-- The server only listens on `127.0.0.1` and refuses any browser without its cookie. A phone only gets in once linked.
-- Sessions only work in the folders you chose. A folder whose settings run code (hooks, MCP servers) only starts with your agreement.
-- Your shell secrets aren't passed to sessions, and the server makes no call to the internet (except Telegram, push notifications and `gh`, once you turn them on).
+- The server only listens on `127.0.0.1` and refuses any browser without its cookie. A phone gets in only once linked.
+- Sessions only work in allowed folders. A folder whose settings run code (hooks, MCP servers) waits for approval before it starts.
+- Shell secrets are never passed to sessions, and the server calls no online service, except Telegram, push notifications and `gh` once turned on.
 
 ## Good to know
 
 - The [user guide](docs/guide/README.md) covers sessions, automations, Telegram, secrets, the MCP server and mods.
-- It relies on `claude -p` in stream-json mode, partly undocumented: a newer Claude Code may break something. [Open an issue](https://github.com/Fantomiald/open-space/issues) if it does.
+- Atrium relies on `claude -p` in stream-json mode, partly undocumented. A newer Claude Code may break a feature: [issues](https://github.com/Fantomiald/open-space/issues) are the place to report it.
 - The changelog, code comments and internal docs ([ARCHITECTURE.md](docs/ARCHITECTURE.md), [DESIGN.md](docs/DESIGN.md), [CLAUDE.md](CLAUDE.md)) are partly in French.
 
 <details>
@@ -105,7 +105,7 @@ It opens **http://127.0.0.1:4848** along with a one-time "Allow a browser" link.
 | Variable | Purpose | Default |
 |---|---|---|
 | `OFFICE_ROOTS` | Allowed folders, separated by `:` (`;` on Windows). Replaces the ones chosen in the app | from onboarding |
-| `OFFICE_DIR` | Where your data lives | `~/.open-space` |
+| `OFFICE_DIR` | Data folder | `~/.open-space` |
 | `PORT` | Server port | `4848` |
 | `OFFICE_MAX_LIVE` | Sessions running at the same time | `12` |
 | `OFFICE_SEAT_WAIT_MINUTES` | How long a run waits for a free place before it fails | `120` |
@@ -136,6 +136,6 @@ How it works inside: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Rules for cha
 
 - Started from [bureau-des-agents](https://github.com/devlikemasta/bureau-des-agents) (MIT). Server, protocol and interface were rewritten since. The original copyright stays in [LICENSE](LICENSE).
 - Fonts [Geist](https://vercel.com/font), [Inter](https://rsms.me/inter/), [Plus Jakarta Sans](https://fonts.google.com/specimen/Plus+Jakarta+Sans) and [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (OFL), icons [Lucide](https://lucide.dev) (ISC).
-- Not an Anthropic product. Claude and Claude Code are trademarks of Anthropic.
+- Atrium is not an Anthropic product. Claude and Claude Code are trademarks of Anthropic.
 
 MIT licence, by [Fantomiald](https://github.com/Fantomiald).

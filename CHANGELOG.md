@@ -7,6 +7,7 @@
 - Sessions: une nouvelle session prend tout de suite les premiers mots de son premier message comme titre, au lieu de « Session 1 », en attendant le titre de Claude.
 - Tags: toujours en couleur, le réglage « Couleur sur les tags » disparaît.
 - Polish sur ordinateur et téléphone: le + flottant est centré, les + ont un trait plus fin, marges alignées, Automates, Pipelines, Dashboards, palette ⌘K et Réglages repassés. Le titre d'une session ne rejoue plus son apparition à chaque retour à la liste.
+- Carte d'une action: marges revues, une commande sur plusieurs lignes garde ses retours à la ligne, et l'image lue par un Read s'affiche. Les anneaux du quota et du contexte montrent leur pourcentage, la croix du visualiseur se pose près de l'image, et l'éditeur de pipeline comme l'onboarding sont recalés (merci @gcazin).
 - README refait, avec de nouvelles captures.
 
 ## 2.0.0
