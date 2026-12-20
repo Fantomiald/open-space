@@ -22,6 +22,9 @@ interface Kept { value: string; at: number }
  */
 export interface KeyPlace { name: string; project: string; trigger: boolean; untrusted: boolean }
 
+/** An API account connected in Settings > Accounts whose key is offered under its provider's variable (`envName`, shared/api-accounts.ts KEY_NAMES). */
+export interface AccountKey { envName: string; account: string; name: string }
+
 /** What the user answered in a box: the keys of the vault they hand over, and whether their project may have them without asking from now on. */
 export interface KeyConsent { stored: readonly string[]; always: boolean }
 
@@ -38,11 +41,13 @@ export class SecretStore {
   private now: () => number;
   private vault: Vault | null;
   private place: (sessionId: string) => KeyPlace | null;
+  private accounts: () => readonly AccountKey[];
 
-  constructor(onChange: (sessionId: string) => void, now: () => number = Date.now, options: { vault?: Vault | null; place?: (sessionId: string) => KeyPlace | null } = {}) {
+  constructor(onChange: (sessionId: string) => void, now: () => number = Date.now, options: { vault?: Vault | null; place?: (sessionId: string) => KeyPlace | null; accounts?: () => readonly AccountKey[] } = {}) {
     this.onChange = onChange;
     this.now = now;
     this.vault = options.vault ?? null;
+    this.accounts = options.accounts ?? (() => []);
     this.place = options.place ?? (() => null);
   }
 
@@ -120,7 +125,7 @@ export class SecretStore {
       const found = this.offered(sessionId, name);
       if (!found) missing.push(name);
       else if (found.allowed && !place?.untrusted) silent.push(name);
-      else stored.push({ name, scope: found.scope });
+      else stored.push({ name, scope: found.scope, ...('account' in found && found.account ? { account: found.account } : {}) });
     }
     return { silent, stored, missing };
   }
@@ -139,7 +144,9 @@ export class SecretStore {
   scopeOf(sessionId: string, name: string): PasteScope | null {
     const own = this.kept.get(sessionId)?.get(name);
     if (own && this.now() - own.at < SECRET_TTL_MS) return 'session';
-    return this.stored(sessionId, name)?.scope ?? null;
+    // an account's key is replaced in Settings > Accounts, not where a pasted one is kept
+    const scope = this.stored(sessionId, name)?.scope;
+    return scope === 'account' ? null : scope ?? null;
   }
 
   /** Every key the session holds. */
@@ -152,7 +159,9 @@ export class SecretStore {
     const place = this.place(sessionId);
     if (!place || place.trigger || !this.vault) return [];
     const held = this.names(sessionId);
-    return this.vault.namesFor(place.project).filter((name) => !held.includes(name));
+    const vault = this.vault;
+    const fromAccounts = this.accounts().filter((each) => vault.accountKey(each.account, place.project)).map((each) => each.envName);
+    return [...new Set([...vault.namesFor(place.project), ...fromAccounts])].filter((name) => !held.includes(name)).sort();
   }
 
   /** The keys given to the session alone. */
@@ -210,10 +219,18 @@ export class SecretStore {
     this.granted.set(sessionId, names);
   }
 
-  /** The vault's key a session would be offered under `name`: its project's, else every session's (none for a trigger's run). */
+  /**
+   * The vault's key a session would be offered under `name`: its project's, else every session's, else the key of an API
+   * account of the provider that reads it (none for a trigger's run).
+   */
   private offered(sessionId: string, name: string) {
     const place = this.place(sessionId);
-    return place && !place.trigger ? (this.vault?.lookup(name, place.project) ?? null) : null;
+    if (!place || place.trigger || !this.vault) return null;
+    const saved = this.vault.lookup(name, place.project);
+    if (saved) return saved;
+    const connected = this.accounts().find((each) => each.envName === name);
+    const found = connected ? this.vault.accountKey(connected.account, place.project) : null;
+    return found && connected ? { ...found, account: connected.name } : null;
   }
 
   /** The vault's entry the session was handed under `name`, while it still is one for its project or every session. */
