@@ -28,7 +28,7 @@
   border: 0; border-radius: var(--radius-md, 8px); background: transparent; color: var(--color-text); font: inherit; font-size: var(--text-sm); text-align: start; cursor: pointer;
 }
 :is(.cp-tune, .cp-detail .cp-composer .cp-composer__tools .cp-tune) :is(.cp-tune__account:hover, .cp-tune__account[aria-expanded='true'], .cp-tune__model:hover, .cp-tune__model[aria-checked='true'], .cp-tune__account-row[aria-checked='true']) { background: var(--color-surface-raised); }
-:is(.cp-tune, .cp-detail .cp-composer .cp-composer__tools .cp-tune) .cp-tune__account-row:hover:not(:disabled) { background: color-mix(in srgb, var(--color-surface-raised), white 7%); }
+:is(.cp-tune, .cp-detail .cp-composer .cp-composer__tools .cp-tune) .cp-tune__account-row:hover:not(:disabled) { background: color-mix(in srgb, var(--color-surface-raised), rgb(var(--ink)) 7%); }
 .cp-tune__account-row[aria-checked='true'] .cp-tune__account-name { font-weight: var(--weight-medium); }
 .cp-tune__account-row:disabled { opacity: 0.45; cursor: not-allowed; }
 .cp-tune__account-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

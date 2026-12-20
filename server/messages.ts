@@ -447,6 +447,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return id !== null && 'input' in parsed ? { t: 'saveTrigger', ...(id ? { id } : {}), trigger: parsed.input } : null;
     }
     case 'deleteTrigger': return typeof raw.id === 'string' && TRIGGER_ID.test(raw.id) ? { t: raw.t, id: raw.id } : null;
+    case 'restoreTrigger': return typeof raw.id === 'string' && TRIGGER_ID.test(raw.id) && typeof raw.at === 'number' && Number.isFinite(raw.at) ? { t: raw.t, id: raw.id, at: raw.at } : null;
     case 'saveTeam': {
       const id = raw.id === undefined ? undefined : typeof raw.id === 'string' && TEAM_ID.test(raw.id) ? raw.id : null;
       const parsed = parseTeamInput(raw.team);

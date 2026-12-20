@@ -6,6 +6,9 @@
 *, *::before, *::after { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
 @media not ((hover: none) and (pointer: coarse)) { html, body { overflow: hidden; } }
+/* a touch screen keeps the page scrollable for the keyboard (src/lib/viewport.ts), but a swipe that reaches the end of
+   a list stops there: carried on to the page, iOS bounced it, resized Safari's bars and fought viewport.ts */
+@media (hover: none) and (pointer: coarse) { html, body { overscroll-behavior: none; } }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   background: var(--color-bg);
@@ -265,7 +268,7 @@ select, input:not([type='checkbox']):not([type='radio']):not([type='range']), te
   background: var(--color-surface-sunken); color: var(--color-text); min-width: 0;
   transition: border-color var(--duration) var(--easing), box-shadow var(--duration) var(--easing);
 }
-:is(input, textarea)::placeholder { color: var(--color-text-faint); opacity: 1; }
+:is(input, textarea)::placeholder { color: var(--color-text-muted); opacity: 1; }
 :is(select, input:not([type='checkbox']):not([type='radio']):not([type='range']), textarea):hover:not(:disabled):not(:focus) { border-color: color-mix(in srgb, var(--color-border-strong) 55%, var(--color-text-muted)); }
 :where(select, input:not([type='checkbox']):not([type='radio']):not([type='range']), textarea):focus-visible { outline: 3px solid var(--color-accent-soft); outline-offset: 0; }
 :is(select, input:not([type='checkbox']):not([type='radio']):not([type='range']), textarea):focus-visible { border-color: var(--color-accent); }
@@ -306,9 +309,9 @@ input[type='range']:focus-visible { outline-offset: 4px; border-radius: 999px; }
 @media (prefers-reduced-motion: reduce) { .cp-badge[data-tone='work']::before { animation: none; } }
 
 /* ── Banners and toasts ── */
-.cp-notices { position: relative; z-index: 30; height: 0; display: flex; justify-content: center; pointer-events: none; }
+.cp-notices { position: fixed; inset: 0 0 auto; z-index: 1000; height: 0; display: flex; justify-content: center; pointer-events: none; }
 .cp-notices__stack, .cp-notices__toasts { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); }
-.cp-notices__stack { position: absolute; top: var(--space-2); width: min(28rem, calc(100vw - 2 * var(--space-3))); }
+.cp-notices__stack { position: absolute; top: calc(env(safe-area-inset-top) + var(--space-2)); width: min(28rem, calc(100vw - 2 * var(--space-3))); }
 .cp-notice { pointer-events: auto; max-width: 100%; margin: 0; text-align: center; padding: var(--space-2) var(--space-4); border-radius: var(--radius-lg); border: var(--border-width) solid var(--glass-edge); font-size: var(--text-sm); background: var(--menu-solid); color: var(--color-text); box-shadow: var(--glass-shadow); animation: cp-notice-in 180ms ease-out; }
 .cp-notice[data-tone='work'] { background: linear-gradient(var(--tone-work-soft), var(--tone-work-soft)), var(--menu-solid); color: var(--tone-work); }
 .cp-notice[data-tone='error'] { background: linear-gradient(var(--tone-error-soft), var(--tone-error-soft)), var(--menu-solid); color: var(--tone-error); }
@@ -1021,6 +1024,7 @@ button.cp-tag:hover { border-color: var(--color-accent); }
 .cp-detail__menu button:hover, .cp-detail__menu button:focus-visible { background: var(--color-surface); }
 .cp-detail__menu button[data-variant='danger'] { color: var(--tone-error); }
 .cp-detail__menu .cp-kbd { margin-left: auto; }
+.cp-detail__menu-check { display: flex; margin-left: auto; padding-left: var(--space-3); color: var(--color-accent); }
 /* a menu item that opens its own menu beside it (Submenu.tsx), on the side where it fits */
 .cp-submenu { display: grid; }
 .cp-submenu > button > .cp-icon:last-child { margin-left: auto; color: var(--color-text-muted); }

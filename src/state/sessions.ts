@@ -403,6 +403,8 @@ export interface CommandPostState {
   /** the team's window goes to the feed (`to` null) or to one of its sessions, in the place of `from` */
   teamTab: (runId: string, from: string, to: string | null, lead: string) => void;
   deleteTrigger: (id: string) => void;
+  /** puts back a version of a trigger's history, or a deleted trigger (`at`: when it was replaced or deleted) */
+  restoreTrigger: (id: string, at: number) => void;
   /** `test`: in plan mode, nothing changed; `body`: posing as a webhook's */
   runTrigger: (id: string, run?: { test?: boolean; body?: string }) => void;
   cancelTriggerRun: (id: string) => void;
@@ -553,7 +555,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   project: readPreference('project', ''),
   // the server's setting, given with its hello
   // the server's settings, given with its hello
-  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, tagColors: false, aquarium: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', pipelineNews: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, automataPaused: false, runPermissionMinutes: 10, codexWorker: true, codexModel: '', geminiWorker: true, geminiModel: '', ...CACHE_PREFERENCES },
+  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, tagColors: false, aquarium: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', sectionsByTag: true, pipelineNews: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, automataPaused: false, runPermissionMinutes: 10, codexWorker: true, codexModel: '', geminiWorker: true, geminiModel: '', ...CACHE_PREFERENCES },
   onboarded: true,
   language: initialLanguage,
   rootsLocked: false,
@@ -591,7 +593,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
 
   toast: (kind, text, fromServer = false) => {
     const id = ++toastId;
-    set((s) => ({ toasts: [...s.toasts, { id, kind, text }].slice(-4), ...(fromServer ? {} : { shownToasts: keepToast(s.shownToasts, kind, text, Date.now()) }) }));
+    set((s) => ({ toasts: [...s.toasts.filter((toast) => toast.kind !== kind || toast.text !== text), { id, kind, text }].slice(-4), ...(fromServer ? {} : { shownToasts: keepToast(s.shownToasts, kind, text, Date.now()) }) }));
     setTimeout(() => get().dismissToast(id), kind === 'error' ? 8000 : 4500);
   },
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((toast) => toast.id !== id) })),
@@ -1190,6 +1192,10 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     return get().send({ t: 'saveTrigger', ...(id ? { id } : {}), trigger });
   },
   deleteTrigger: (id) => get().send({ t: 'deleteTrigger', id }),
+  restoreTrigger: (id, at) => {
+    set({ triggerError: null });
+    get().send({ t: 'restoreTrigger', id, at });
+  },
   runTrigger: (id, run) => get().send({ t: 'runTrigger', id, ...run }),
   cancelTriggerRun: (id) => get().send({ t: 'cancelTriggerRun', id }),
   saveMessenger: (id, messenger) => get().send({ t: 'saveMessenger', ...(id ? { id } : {}), messenger }),

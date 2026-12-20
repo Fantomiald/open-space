@@ -6,8 +6,10 @@
   :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']), textarea, select, [contenteditable]:not([contenteditable='false'])) { font-size: max(var(--text-lg), 1em) !important; }
   :where(button:not(.cp-browser__lanes > button, .cp-notice, .cp-tag[data-hue]), [role='tab']:not(input, .cp-browser__lanes > button), [role='switch']:not(input)) { position: relative; }
   :is(button:not(.cp-browser__lanes > button, .cp-notice, .cp-tag[data-hue]), [role='tab']:not(input, .cp-browser__lanes > button), [role='switch']:not(input))::before {
-    content: ''; position: absolute; top: 50%; left: 50%; width: max(100%, 2.5rem); height: max(100%, 2.5rem); transform: translate(-50%, -50%);
+    content: ''; position: absolute; top: 50%; left: 50%; width: max(100%, 2.75rem); height: max(100%, 2.75rem); transform: translate(-50%, -50%);
   }
+  .cp-app :is([role='menuitem'], [role='menuitemradio'], [role='menuitemcheckbox']) { min-height: 2.75rem; }
+  .cp-app[data-mode='focus'] .cp-main .cp-list .cp-list__title > .cp-list__add.cp-list__add { opacity: 1; }
 }
 
 @media (max-width: 60rem) {

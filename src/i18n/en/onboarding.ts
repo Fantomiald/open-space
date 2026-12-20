@@ -49,6 +49,7 @@ export const onboarding: Dictionary['onboarding'] = {
     pathPlaceholder: 'Full path, then Enter',
     browseFailed: 'The folder picker would not open. Type the full path.',
     locked: 'The folders are set by OFFICE_ROOTS.',
+    needOne: 'Pick at least one folder to continue.',
   },
   work: {
     title: 'How your agents work',

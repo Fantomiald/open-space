@@ -34,6 +34,8 @@ import { isRunning } from './state/labels.ts';
 import { selectAttentionCount, useSessions } from './state/sessions.ts';
 import { keyForShell, openTerminal } from './state/terminals.ts';
 import { tabTitle } from './state/queue.ts';
+import { usePhone } from './lib/phone.ts';
+import { usePhoneBack } from './command/usePhoneBack.ts';
 import { actionOf, comboOf, resolveShortcuts, type ShortcutAction } from '../shared/shortcuts.ts';
 
 /** What tells that the user is at this computer's page, reported every 30 s at most (presence `input`). */
@@ -49,6 +51,7 @@ export function App() {
   // Alt held shows the grab cursors over the room and the windows (drag.ts)
   useAltKey();
   const view = useSessions((s) => s.view);
+  usePhoneBack(usePhone());
   useEffect(() => { document.documentElement.dataset.mode = 'focus'; }, []);
   const noMods = useSessions((s) => isLimited(s.scope) && !s.mods?.length);
   useEffect(() => {

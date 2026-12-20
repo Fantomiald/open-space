@@ -20,6 +20,16 @@ describe('automatic tag', () => {
     assert.ok(!tagPrompt('').includes('rule'));
   });
 
+  it('picks among the tags of the user\'s sections, spelled as theirs', () => {
+    const prompt = tagPrompt('', ['Pro', 'Icarus Media']);
+    assert.match(prompt, /"Pro", "Icarus Media"/);
+    assert.ok(!tagPrompt('').includes('sections'));
+    assert.ok(buildTagArgs('fix the paywall', '', ['Pro', 'Icarus Media']).includes(prompt));
+    assert.equal(readTagOutput(JSON.stringify({ result: '"icarus média".' }), false, ['Pro', 'Icarus Media']), 'Icarus Media');
+    assert.equal(readTagOutput(JSON.stringify({ result: 'Icarus Media Digital' }), false, ['Icarus Media Digital']), 'Icarus Media Digital', 'a section\'s tag may be longer than two words');
+    assert.equal(readTagOutput(JSON.stringify({ result: 'Paywall' }), false, ['Pro']), 'paywall', 'none fits: a tag of its own, lowercase');
+  });
+
   it('reads the answer of claude -p, and nothing from an error', () => {
     assert.equal(readTagOutput(JSON.stringify({ type: 'result', is_error: false, result: 'listagents' })), 'listagents');
     assert.equal(readTagOutput(JSON.stringify({ type: 'result', is_error: true, result: 'Not logged in' })), null);

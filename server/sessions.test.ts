@@ -781,6 +781,18 @@ describe('automatic tags', () => {
     await manager.shutdown();
   });
 
+  it('gives the tagger the tags of the user\'s sections', async () => {
+    const given: (readonly string[] | undefined)[] = [];
+    const tagger = (_message: string, _rule?: string, choices?: readonly string[]) => { given.push(choices); return Promise.resolve('Pro'); };
+    const { manager, find } = setup({}, undefined, undefined, undefined, undefined, { tagger, autoTag: () => true, tagChoices: () => ['Pro', 'Perso'] });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'refais le paywall' });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(given, [['Pro', 'Perso']]);
+    assert.deepEqual(find(id).tags, ['Pro']);
+    await manager.shutdown();
+  });
+
   it('keeps a tag the user put meanwhile, waits for a message with words, and asks nothing when off', async () => {
     const tags = tagging(true);
     const { manager, processes, find } = setup({}, undefined, undefined, undefined, undefined, tags.deps);
@@ -2736,6 +2748,27 @@ describe('the Claude accounts', () => {
     assert.equal(find(id).pausedUntil, undefined);
     assert.equal(configDir(processes[1]), '/accounts/taf');
     assert.match(processes[1].sent[0] ?? '', /^La limite est repartie à zéro/);
+    await manager.shutdown();
+  });
+
+  it('a session the user moved to an account by hand stays on it at the limit: the fallback never moves it again', async () => {
+    const { manager, processes, find } = setup({}, undefined, () => RESET - 3_600_000, undefined, undefined, { accounts: accounts(), accountFallback: () => true });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('rate-limit-hit');
+    await until(() => processes.length === 2);
+    assert.equal(find(id).account, 'taf', 'the fallback moved it');
+    assert.equal(find(id).accountChosen, undefined, 'a move of the fallback is not a choice');
+    processes[1].feed('simple-turn');
+    assert.ok(manager.setAccount(id, ''), 'the user moves it back to the main account');
+    assert.equal(find(id).accountChosen, true);
+    manager.send(id, 'again');
+    await until(() => processes.length === 3);
+    assert.equal(configDir(processes[2]), undefined, 'it starts on the main account');
+    processes[2].feed('rate-limit-hit');
+    assert.equal(find(id).pausedUntil, RESET, 'it waits for the main account to reset');
+    assert.equal(find(id).account, undefined);
+    assert.equal(processes.length, 3, 'nothing started on another account');
     await manager.shutdown();
   });
 

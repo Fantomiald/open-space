@@ -189,6 +189,7 @@
 .cp-settings .cp-prefs__links .cp-button { color: var(--color-text); padding-block: 0; }
 
 .cp-usage { --series-0: var(--color-accent); --series-1: var(--tone-work); --series-2: var(--tone-compact); --series-3: var(--tone-reply); --series-others: var(--tone-idle); --series-neutral: var(--color-text-muted); }
+:root[data-window-style='github'] .cp-usage { --series-1: #db6d28; }
 .cp-usage .cp-usage__tile .cp-icon { color: var(--color-text-muted); }
 :is(.cp-usage__parts, .cp-usage__parts-legend) [data-part='input'] { background: var(--tone-work); }
 :is(.cp-usage__parts, .cp-usage__parts-legend) [data-part='cacheWrite'] { background: var(--tone-permission); }

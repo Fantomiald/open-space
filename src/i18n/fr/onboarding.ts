@@ -47,6 +47,7 @@ export const onboarding = {
     pathPlaceholder: 'Chemin complet, puis Entrée',
     browseFailed: 'Impossible d’ouvrir le sélecteur. Saisis le chemin complet.',
     locked: 'Les dossiers sont fixés par OFFICE_ROOTS.',
+    needOne: 'Choisis au moins un dossier pour continuer.',
   },
   work: {
     title: 'Comment tes agents travaillent',

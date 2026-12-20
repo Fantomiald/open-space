@@ -1,4 +1,5 @@
 import type { AsideExchange, Forge } from '../../shared/protocol.ts';
+import type { TriggerAuthor } from '../../shared/triggers.ts';
 import type { ServerDictionary } from './index.ts';
 
 /** how a worker answers a review, whatever it reads the changes from */
@@ -372,6 +373,9 @@ export const en: ServerDictionary = {
     ends: { succeeded: 'finished', errored: 'failed', limited: 'was cut by the usage limit', capped: 'was cut by its cap', unfinished: 'stopped without finishing (finish_run not called)' },
     endNotice: (name: string, end: string, detail: string) => `Automaton "${name}": it ${end}.${detail ? `\n${detail}` : ''}`,
     missedNotice: (name: string, at: string, caughtUp: boolean) => `Automaton "${name}": run of ${at} missed (Mac asleep or Atrium closed).${caughtUp ? ' Started now to catch up.' : ''}`,
+    changedNotice: (name: string, who: string) => `Automaton "${name}" changed by ${who}. Its previous version can be restored from the Automatons panel.`,
+    deletedNotice: (name: string, who: string) => `Automaton "${name}" deleted by ${who}. It can be restored from the Automatons panel.`,
+    author: (by: TriggerAuthor) => (by.kind === 'session' ? `the session ${by.name}` : by.kind === 'messenger' ? `the bot ${by.name}` : by.kind === 'external' ? 'the external program' : 'you'),
     noTest: 'A pipeline cannot be simulated: start it for real.',
     keysElsewhere: 'This trigger’s keys are in the Atrium app’s vault, which this server started outside the app cannot read: start Atrium from its app for this run.',
     trustNeeded: (folder: string) => `The folder ${folder} runs code of its own (hooks, MCP servers) and was never approved: open a session in it once from Atrium to approve it.`,
@@ -406,8 +410,9 @@ export const en: ServerDictionary = {
       whichBot: (known: string[]) => `Which bot? Your bots: ${known.join(', ')}.`,
       unknownBot: (name: string, known: string[]) => `No bot "${name}". ${known.length ? `Your bots: ${known.join(', ')}.` : 'Add one in Atrium, Connections page.'}`,
       notARun: 'Only an automaton\'s run ends this way: a session opened by hand is closed in Atrium.',
-      notFromRun: 'An automaton\'s run never creates, changes or deletes a trigger, and only starts those its own trigger lists in mayStart (set in Atrium).',
-      fromApp: 'Deleting a trigger, or changing its message, folder or permission mode, is done in Atrium (Automatons panel), not from a session.',
+      notFromRun: 'An automaton\'s run never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Atrium).',
+      widenedFromApp: 'This trigger has rights the user gave it for its task (allowedTools rules, their Chrome, mayStart, keys, their CLAUDE.md left out): changing its message, folder, pipeline or mode is done in Atrium (Automatons panel), not from a session.',
+      modeUpFromApp: 'From a session, a trigger\'s permission mode only goes down (plan, manual, acceptEdits, auto): raising it is done in Atrium (Automatons panel).',
       noName: 'Give a name.',
       noTag: 'Give `tag`, a word or two your session does not have yet.',
       tooManyTags: (max: number) => `Your session already has ${max} tags, the most it may have.`,

@@ -103,6 +103,7 @@
 
 .cp-onb__list { max-height: min(19rem, 38vh); overflow-y: auto; scrollbar-width: thin; }
 .cp-onb__note { margin: 8px 10px; font-size: 12.5px; color: var(--onb-muted); }
+.cp-onb__why { margin: 14px 0 0; font-size: 12.5px; text-align: center; color: var(--onb-muted); }
 .cp-onb__folder { display: grid; grid-template-columns: 20px 28px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px; border-radius: 10px; animation: cp-onb-rise 500ms var(--easing) both; animation-delay: calc(250ms + var(--order) * 140ms); }
 .cp-onb__folder:hover { background: var(--tint-1); }
 @keyframes cp-onb-rise { from { opacity: 0; transform: translateY(6px); } }

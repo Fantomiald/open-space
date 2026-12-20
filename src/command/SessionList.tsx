@@ -21,7 +21,7 @@ import { usePendingLater } from '../state/pending-later.ts';
 import { inProject, projectDigit, projectsOf } from '../state/projects.ts';
 import { useSessions } from '../state/sessions.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
-import { addSection, filedRuns, moveSection, NO_SECTIONS, placeRun, placeSession, removeSection, renameSection, type ListSections } from '../../shared/list-sections.ts';
+import { addSection, filedRuns, moveSection, NO_SECTIONS, placementOf, placeRun, placeSession, removeSection, renameSection, type ListSections } from '../../shared/list-sections.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { BranchMark } from './BranchCard.tsx';
 import { PullRequestMark } from './PullRequestBadge.tsx';
@@ -102,7 +102,9 @@ export function SessionList() {
   const sections = useSessions((s) => s.preferences.listSections ?? NO_SECTIONS);
   const grouping: ListGrouping = picked ?? (sections.sections.length ? 'sections' : 'state');
   const setPreferences = useSessions((s) => s.setPreferences);
+  const toast = useSessions((s) => s.toast);
   const saveSections = (next: ListSections) => { if (next !== sections) setPreferences({ listSections: next }); };
+  const byTag = useSessions((s) => s.preferences.sectionsByTag ?? true);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [carried, setCarried] = useState<Carried | null>(null);
   const [over, setOver] = useState<string | null>(null);
@@ -112,9 +114,9 @@ export function SessionList() {
   const listed = useMemo(
     () => {
       const filed = sorting ? filedRuns(sections) : new Set<string>();
-      return listGroups(outsideEndedRuns(Object.values(sessions), runs, filed).filter((session) => inProject(session, project)), seen, grouping, keptNow, later, sections, asking, filed);
+      return listGroups(outsideEndedRuns(Object.values(sessions), runs, filed).filter((session) => inProject(session, project)), seen, grouping, keptNow, later, sections, asking, filed, byTag);
     },
-    [sessions, runs, seen, project, grouping, keptNow, later, sections, asking, sorting],
+    [sessions, runs, seen, project, grouping, keptNow, later, sections, asking, sorting, byTag],
   );
   const resting = useMemo(() => stateGroups(Object.values(sessions).filter((session) => !session.trigger && inProject(session, project)), seen, 'resting')[0] ?? [], [sessions, seen, project]);
   const shownGroups = useMemo(() => {
@@ -153,7 +155,13 @@ export function SessionList() {
       if (!carried || !accepts(group)) return;
       event.preventDefault();
       if (carried.runId) saveSections(placeRun(sections, carried.runId, membersOf(carried.runId), group.section ?? null));
-      else if (carried.kind === 'session') saveSections(placeSession(sections, carried.id, group.section ?? null));
+      else if (carried.kind === 'session') {
+        const next = placeSession(sections, carried.id, group.section ?? null);
+        saveSections(next);
+        const moved = sessions[carried.id];
+        const holder = moved && next.sections.find((section) => section.id === placementOf(next, moved, byTag));
+        if (holder && holder.id !== group.section) toast('info', words.heldByTag(holder.name));
+      }
       else saveSections(moveSection(sections, carried.id, group.section ?? null));
       endCarry();
     },

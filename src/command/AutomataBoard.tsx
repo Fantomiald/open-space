@@ -11,7 +11,7 @@ import { useSessions } from '../state/sessions.ts';
 import { boardStats, dayTones, FILTERS, lastFive, lastTones, matchesFilter, sortTriggers, toneOf, WATCH_ORDER, watchOf, type BoardFilter, type BoardSort, type RunTone, type WatchKind } from '../state/trigger-board.ts';
 import { nextStart, runsOf as allRunsOf, runStatus, type RunStatus } from '../state/triggers.ts';
 import { accountName } from './Accounts.tsx';
-import { dayLabel, familyOf, folderName, KindIcon, RunsPage, scheduleLabel, TriggerForm, TriggerIcon } from './AutomataDialog.tsx';
+import { dayLabel, DeletedTriggers, familyOf, folderName, KindIcon, RunsPage, scheduleLabel, TriggerForm, TriggerIcon } from './AutomataDialog.tsx';
 import {
   AgentIcon, AlertIcon, ArrowsIcon, AutomatonIcon, BackIcon, ClockIcon, CloseIcon, CopyIcon, FailedIcon, ItsMeIcon, MessageIcon, MoreIcon, PauseIcon, PencilIcon, PipelineIcon, PlayIcon, PlusIcon, ReadyIcon, RefreshIcon, RemoveIcon, SearchIcon, StartingIcon, StopIcon, TestIcon, WebhookIcon,
 } from './Icons.tsx';
@@ -98,6 +98,7 @@ export function AutomataPage() {
   const pickedId = chosen && state.triggers.some((each) => each.id === chosen) ? chosen : narrow ? null : sorted[0]?.id ?? null;
   const trigger = pickedId ? state.triggers.find((each) => each.id === pickedId) ?? null : null;
   const edited = editing?.id ? state.triggers.find((each) => each.id === editing.id) ?? null : null;
+  const changedAt = edited ? state.history[edited.id]?.[0]?.at ?? 0 : 0;
 
   const known = useRef(new Set(state.triggers.map((each) => each.id)));
   useEffect(() => {
@@ -140,7 +141,7 @@ export function AutomataPage() {
           {manages && <button type="button" className="cp-button cp-autos__new" data-variant="create" aria-pressed={!!editing && !editing.id} onClick={create}><PlusIcon /><span>{words.add}</span></button>}
           <PageMenu />
         </header>
-        {editing ? <TriggerForm key={editing.id ?? 'new'} trigger={edited} focus={editing.focus} onCancel={() => setEditing(null)} />
+        {editing ? <TriggerForm key={`${editing.id ?? 'new'}:${changedAt}`} trigger={edited} focus={editing.focus} onCancel={() => setEditing(null)} />
           : view === 'external' ? <div className="cp-autos__external"><RunsPage /></div> : <>
             {view === 'list' && <Watch now={now} onPick={pick} />}
             {view === 'history' ? <History onPick={(id) => pick(id, 'runs')} /> : (
@@ -161,6 +162,7 @@ export function AutomataPage() {
                         {manages && <button type="button" className="cp-button" data-variant="primary" onClick={create}><PlusIcon />{t.automata.room.add}</button>}
                       </EmptyState>)}
                   {rows.map((each) => <TriggerRow key={each.id} trigger={each} now={now} current={pickedId === each.id} onPick={() => pick(each.id)} onToggle={manages ? () => toggle(each) : undefined} />)}
+                  <DeletedTriggers />
                 </div>
               </div>
             )}

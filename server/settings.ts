@@ -46,6 +46,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   idleCompact: 0,
   autoTag: false,
   autoTagRule: '',
+  sectionsByTag: true,
   pipelineNews: true,
   remoteByDefault: false,
   phoneAccess: false,
