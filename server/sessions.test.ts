@@ -1145,6 +1145,46 @@ describe('mentions', () => {
     assert.match(asking!.sent[0], /\n\n@paywall: la session « PL » d’Atrium, taguée « paywall »[\s\S]*to: "PL"/);
     await manager.shutdown();
   });
+
+  it('calls a session by its title, with the name its process still answers to', async () => {
+    FakeProcess.title = 'Kit des mods';
+    const { manager, processes } = setup();
+    await manager.init();
+    const { id, name } = await manager.create({ cwd: projectA(), text: 'refais le kit' });
+    await new Promise((resolve) => setImmediate(resolve));
+    FakeProcess.title = '';
+    processes[0].feed('simple-turn');
+    const asking = await manager.create({ cwd: projectA(), name: 'Iris', text: 'demande à @Kit des mods' });
+    const iris = processes.find((process) => process.sent.some((text) => text.startsWith('demande')))!;
+    assert.match(iris.sent[0], /\n\n@Kit des mods: la session « Kit des mods » d’Atrium \(/);
+    assert.ok(iris.sent[0].includes(`to: "${name}"`), 'the running process keeps the name it was launched with');
+    manager.send(id, 'continue');
+    assert.match(processes[0].sent.at(-1)!, /« Kit des mods »[\s\S]*continue$/);
+    processes[0].feed('simple-turn');
+    await manager.rest(id);
+    iris.feed('simple-turn');
+    manager.send(asking.id, `redemande à @${name}`);
+    assert.equal(processes.at(-1)!.launch.name, 'Kit des mods');
+    assert.match(iris.sent.at(-1)!, /« Kit des mods » d’Atrium \([\s\S]*to: "Kit des mods"/);
+    await manager.shutdown();
+  });
+
+  it('two sessions with the same title keep their own names as addresses', async () => {
+    FakeProcess.title = 'Salut';
+    const { manager, processes } = setup();
+    await manager.init();
+    const first = await manager.create({ cwd: projectA(), text: 'salut' });
+    const second = await manager.create({ cwd: projectA(), text: 'salut' });
+    await new Promise((resolve) => setImmediate(resolve));
+    FakeProcess.title = '';
+    for (const process of processes) process.feed('simple-turn');
+    await manager.rest(first.id);
+    await manager.rest(second.id);
+    manager.send(first.id, 'encore');
+    manager.send(second.id, 'encore');
+    assert.deepEqual(processes.slice(-2).map((each) => each.launch.name), [first.name, second.name]);
+    await manager.shutdown();
+  });
 });
 
 describe('the prompt cache of a session', () => {

@@ -532,7 +532,7 @@ export class SessionManager {
       return mention ? [{ session, info, mention: mention.name }] : [];
     });
     for (const { session } of found) session.wake();
-    return found.map(({ info, mention }) => st.prompt.mention(mention, info.name, info.cwd.replace(os.homedir(), '~'))).join('\n');
+    return found.map(({ session, info, mention }) => st.prompt.mention(mention, session.shownName, info.cwd.replace(os.homedir(), '~'), session.addressName, !isNamedBy(mention, { name: info.name, title: info.title }))).join('\n');
   }
 
   private createSession(info: StoredInfo, log: SessionLog): Session {
@@ -587,6 +587,10 @@ export class SessionManager {
       hidden: this.deps.hidden,
       promptSuggestions: this.deps.promptSuggestions,
       peerName: (address) => this.peerName(address),
+      nameTaken: (name) => [...this.sessions.values()].some((session) => {
+        const other = session.snapshot();
+        return other.id !== info.id && [other.name, session.shownName, session.liveName].some((each) => each?.toLowerCase() === name.toLowerCase());
+      }),
       liveCount: () => this.liveCount(),
       makeRoom: () => this.makeRoom(info.id),
       maxLive: this.deps.config.maxLive,
@@ -605,8 +609,9 @@ export class SessionManager {
    * one of ours answered at its socket by its name, any other socket as "another session" (st.normalizer.recipientUnknown).
    */
   private peerName(address: string): string {
-    if (!address.startsWith('uds:') && !address.startsWith('/')) return address;
-    return [...this.sessions.values()].find((session) => session.answersAt(address))?.snapshot().name ?? st.normalizer.recipientUnknown;
+    const sessions = [...this.sessions.values()];
+    if (!address.startsWith('uds:') && !address.startsWith('/')) return sessions.find((session) => session.addressName === address)?.shownName ?? address;
+    return sessions.find((session) => session.answersAt(address))?.shownName ?? st.normalizer.recipientUnknown;
   }
 
   // ── read side ──
@@ -1671,6 +1676,7 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     permissionMode: isPermissionMode(raw.permissionMode) ? raw.permissionMode : 'manual',
     introducedAs: asString(raw.introducedAs) || undefined,
     title: asString(raw.title).trim().slice(0, 120) || undefined,
+    titleDraft: raw.titleDraft === true ? true : undefined,
     forkOf: /^[\w-]{1,100}$/.test(asString(raw.forkOf)) ? asString(raw.forkOf) : undefined,
     quietFrom: typeof raw.quietFrom === 'number' && Number.isInteger(raw.quietFrom) && raw.quietFrom >= 0 ? raw.quietFrom : undefined,
     conversationId: /^[\w-]{1,100}$/.test(asString(raw.conversationId)) ? asString(raw.conversationId) : undefined,

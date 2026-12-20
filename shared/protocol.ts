@@ -378,6 +378,7 @@ export interface SessionInfo {
   /** the short labels the user put on the session ("Pro", "PDF"), shown next to its name (shared/tags.ts); absent: none */
   tags?: string[];
   title?: string;
+  titleDraft?: true;
   named?: true;
   /** runs without its folder's own settings (hooks, MCP servers): the folder was not trusted */
   untrusted?: boolean;
