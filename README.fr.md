@@ -148,7 +148,6 @@ Le fonctionnement interne: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Les rè
 
 ## Crédits
 
-- Parti de [bureau-des-agents](https://github.com/devlikemasta/bureau-des-agents) (MIT). Serveur, protocole et interface ont été réécrits depuis. Le copyright d'origine reste dans [LICENSE](LICENSE).
 - Polices [Geist](https://vercel.com/font), [Inter](https://rsms.me/inter/), [Plus Jakarta Sans](https://fonts.google.com/specimen/Plus+Jakarta+Sans) et [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (OFL), icônes [Lucide](https://lucide.dev) (ISC).
 - Atrium n'est pas un produit d'Anthropic. Claude et Claude Code sont des marques d'Anthropic.
 

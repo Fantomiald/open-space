@@ -2,7 +2,7 @@
 // `who` is "chef" (the main agent of the session) or the tool_use id of the Task/Agent call that
 // started a sub-agent (every message of that sub-agent carries it as parent_tool_use_id).
 import path from 'node:path';
-import { actDetail, isSubagentHandback, permissionDetail, SUBAGENT_NAMES, cut } from '../shared/activity.ts';
+import { actDetail, isSubagentHandback, permissionDetail, cut } from '../shared/activity.ts';
 import { cacheRequest } from '../shared/cache.ts';
 import { type BackgroundTask, type CacheRequest, type ImageType, type ImageUpload, type OfficeEvent, type PlanItem, type Question, type Quota, quotaOf, type SlashCommand } from '../shared/protocol.ts';
 import { ALWAYS_ASKED_TOOLS } from '../shared/triggers.ts';
@@ -148,8 +148,6 @@ export interface NormalizerOptions {
   onSuggestion?: (suggestion: string) => void;
   /** the turn stopped on the usage limit: told once per turn, from the answer's error or the result's text */
   onLimitHit?: (hit: LimitHit) => void;
-  /** first names already taken by sub-agents of this session (shared across resumes) */
-  names: Set<string>;
   /** the name of the session a SendMessage call goes to: its `to` is a name, or a socket address when answering one */
   peerName?: (address: string) => string;
   /** how a sub-agent was launched, by its agentId: one woken up again may come from an earlier process of the conversation */
@@ -216,13 +214,6 @@ export class Normalizer {
 
   /** A message of the user's went to Claude Code now: the next answer's request is taken to start here. */
   prompted() { this.askedAt = this.now(); }
-
-  private pickName() {
-    const { names } = this.options;
-    const name = SUBAGENT_NAMES.find((candidate) => !names.has(candidate)) ?? st.normalizer.extraSubagent(names.size + 1);
-    names.add(name);
-    return name;
-  }
 
   /** Handles one line of the stream. Returns the id of a control request that must be refused (unknown kind), else null. */
   handle(message: Json): string | null {
@@ -405,7 +396,8 @@ export class Normalizer {
   private hire(id: string, type: string, task: string, prompt: string, workflow?: string) {
     this.present.add(id);
     this.hired.add(id);
-    this.options.emit({ k: 'hire', id, type, name: this.pickName(), task: cut(task || type, 48), prompt: cut(prompt, 2000), ...(workflow === undefined ? {} : { workflow: cut(workflow, 90) }) });
+    const title = cut(task || type, 48);
+    this.options.emit({ k: 'hire', id, type, name: title, task: title, prompt: cut(prompt, 2000), ...(workflow === undefined ? {} : { workflow: cut(workflow, 90) }) });
   }
 
   /** One agent of a workflow, as its row stands: hired when first listed, gone once done or failed, with its result. */

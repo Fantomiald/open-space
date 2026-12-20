@@ -150,8 +150,6 @@ export class Session {
   private requests = new Map<string, PendingRequest>();
   /** the real path the current process runs in, used to shorten paths in permission texts */
   private folder = '';
-  /** first names of sub-agents already used in this session, kept across resumes */
-  private subagentNames = new Set<string>();
   private idleTimer: NodeJS.Timeout | null = null;
   /** wake-ups and cron jobs the process holds (they die with it) */
   private schedules: Schedules = noSchedules();
@@ -641,7 +639,6 @@ export class Session {
         const bundle = stored && Object.keys(artifact.files).length ? await this.deps.bundlePage?.(stored, artifact.files).catch(() => null) : null;
         this.onEvent({ k: 'artifact', who, title: artifact.title || path.basename(artifact.path), url: artifact.url, stored, ...(bundle ? { bundle } : {}) });
       }),
-      names: this.subagentNames,
       peerName: this.deps.peerName,
       agentLaunch: (agentId) => agentLaunch(cwd, this.conversationId, agentId),
       cwd,

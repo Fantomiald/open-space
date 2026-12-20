@@ -26,7 +26,7 @@ import { useShortcutText } from './useShortcut.ts';
 import { BranchMark } from './BranchCard.tsx';
 import { PullRequestMark } from './PullRequestBadge.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, FilterIcon, PlayIcon, MessageIcon, MoreIcon, PlusIcon, SessionsIcon } from './Icons.tsx';
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, FilterIcon, PlayIcon, MoreIcon, PlusIcon, SessionsIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { outsideEndedRuns } from '../state/teams.ts';
@@ -265,7 +265,7 @@ export function SessionList() {
                         ) : null}
                       </span>
                     </button>
-                    <QuickAnswers session={session} onOpen={() => open(session.id)} />
+                    <QuickAnswers session={session} />
                     {agentsShown && session.subagents.length > 0 && (
                       <ul className="cp-list__subagents" onClick={() => open(session.id)}>
                         {(unfolded.has(session.id) ? session.subagents : session.subagents.slice(0, AGENTS_SHOWN)).map((agent) => (
@@ -485,9 +485,7 @@ function TeamEntry({ front, elapsed, selectedId, openIds, onOpen }: {
   );
 }
 
-const QUICK_ANSWERS = 3;
-
-function QuickAnswers({ session, onOpen }: { session: SessionInfo; onOpen: () => void }) {
+function QuickAnswers({ session }: { session: SessionInfo }) {
   const answerQuestions = useSessions((s) => s.answerQuestions);
   const prompt = session.permissions[0];
   const question = prompt?.questions?.length === 1 ? prompt.questions[0] : undefined;
@@ -495,10 +493,9 @@ function QuickAnswers({ session, onOpen }: { session: SessionInfo; onOpen: () =>
   const words = t.focus;
   return (
     <div className="cp-list__answers">
-      {question.options.slice(0, QUICK_ANSWERS).map((option) => (
-        <button key={option.label} type="button" className="cp-button" data-size="small" title={words.quickAnswer(option.label)} onClick={() => answerQuestions(session.id, prompt.requestId, { [question.question]: option.label })}>{option.label}</button>
+      {question.options.map((option) => (
+        <button key={option.label} type="button" className="cp-button" data-size="small" title={words.quickAnswer(option.label)} onClick={() => answerQuestions(session.id, prompt.requestId, { [question.question]: option.label })}><span>{option.label}</span></button>
       ))}
-      <button type="button" className="cp-button" data-size="small" aria-label={words.reply} title={words.reply} onClick={onOpen}><MessageIcon /></button>
     </div>
   );
 }
