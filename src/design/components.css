@@ -3801,9 +3801,6 @@ details.cp-prefs__fold > summary:hover { color: var(--color-text); }
 .cp-project-menu__count[data-waiting] { color: var(--tone-permission); }
 .cp-app .cp-list__entry { border-radius: var(--radius-md); }
 .cp-list__subagents { cursor: pointer; }
-.cp-app .cp-list__entry:has(> .cp-list__subagents):hover { background: var(--color-surface-raised); }
-.cp-app .cp-list__entry:has(> .cp-list__subagents):has(> .cp-list__item[data-active='true']) { background: var(--panel-selected); }
-.cp-app .cp-list__entry:has(> .cp-list__subagents) > .cp-list__item:is(:hover, [data-active='true'], [aria-current='true']) { background: none; box-shadow: none; }
 .cp-app[data-mode] .cp-list__entry > .cp-list__subagents { margin-bottom: 0; padding-bottom: 0.375rem; }
 .cp-app .cp-list__subagent { min-width: 0; }
 .cp-app .cp-list__subagent-name { flex: none; font-weight: var(--weight-semibold); color: var(--color-text-secondary); }
