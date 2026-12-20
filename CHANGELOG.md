@@ -1,5 +1,17 @@
 # Versions
 
+## 2.0.2
+
+- Sessions: le titre donné par Claude est maintenant le nom de la session partout, à la reprise, dans la recherche ⌘K, sur Telegram, dans les mods et pour les autres sessions, à la place de « Session 2 ».
+- États: bleu au travail, ambre quand une session t'attend, gris en pause.
+- Sous-agents: plus de prénoms, chacun porte le nom de sa tâche. En haut d'une session, leur bouton devient un robot avec le nombre au travail, et dans la liste un seul cadre entoure la session et ses sous-agents.
+- Liste des sessions: espacements revus, et les réponses à une question tiennent sur une ligne qui défile, avec toutes les options.
+- Nouvelle session: « Auto » devient « Par défaut » (Claude, sans agent). Le champ de message est recalé et son texte raccourci pendant que la session travaille.
+- Pipelines: un agent qui te nomme dans son message te prévient sur Telegram, passer d'un agent au groupe garde la fenêtre, et un pipeline terminé quitte la section au repos. Revenir des mods ou des pipelines ne fige plus la page (merci @JbPons).
+- Clés: quand un agent demande la clé d'un fournisseur déjà ajouté dans tes comptes, Atrium propose de donner celle du compte (merci @JbPons).
+- App mobile: le serveur est prêt pour une app iPhone native, avec ses notifications, ses mises à jour et l'état lu partagé entre l'ordinateur et le téléphone (merci @gcazin).
+- Mods: le kit suit la police, le thème et les composants d'Atrium.
+
 ## 2.0.1
 
 - Intro: elle a maintenant son propre son, et un bouton « Revoir l'intro » dans Réglages > À propos la rejoue.
