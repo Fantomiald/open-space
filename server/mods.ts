@@ -203,10 +203,12 @@ export class Mods {
       if (!existsSync(manifest)) continue;
       let raw: unknown = null;
       try { raw = JSON.parse(readFileSync(manifest, 'utf8')); } catch { /* being written */ }
+      const dataAt = changedAt(path.join(own, MOD_DATA_FOLDER));
       mods.push({
         ...readManifest(raw, id), id, folder: own, url: modUrl(secret, id, this.options.port),
         version: changedAt(own) ?? 0,
-        unread: hasNewData(changedAt(path.join(own, MOD_DATA_FOLDER)), this.seen[id]),
+        unread: hasNewData(dataAt, this.seen[id]),
+        dataAt,
         envSet: this.options.keys.names(id),
       });
     }

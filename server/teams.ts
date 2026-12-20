@@ -5,9 +5,8 @@
 import { randomBytes } from 'node:crypto';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { isLanguage, type Language } from '../shared/i18n.ts';
-import { parseLook } from '../shared/look.ts';
 import { storedTags } from '../shared/tags.ts';
-import { isPermissionMode, type ImageUpload, type PullRequestLink, type SentFile, type SessionInfo } from '../shared/protocol.ts';
+import { isPermissionMode, type ImageUpload, type PermissionMode, type PullRequestLink, type SentFile, type SessionInfo } from '../shared/protocol.ts';
 import {
   agentCopy, canRelaunch, canSendBack, effortOf, heldByKo, isRecord, koPolicyOf, KEPT_ENDED_POSTS, KEPT_POSTS, KEPT_TEAM_RUNS, LEAD, MAX_CHATTER, MAX_POST, MAX_TEAMS, MAX_VERDICT, MEMBER_ENDS, MEMBER_STEPS, MODEL_NAME, nextSteps,
   membersWithout, parseTeamInput, POST_KINDS, repoMatches, startsAtLaunch, STUCK_STEPS, TEAM_ID, taggedNames, waitsForUser,
@@ -48,6 +47,9 @@ export interface StartAsked {
   allowedTools?: string[];
   account?: string;
   restrict?: TriggerRestrict;
+  permissionMode?: PermissionMode;
+  fastMode?: boolean;
+  ultracode?: boolean;
 }
 
 const MAX_POST_FILES = 10;
@@ -116,10 +118,9 @@ function parseCrew(raw: unknown): TeamRunCrew | undefined {
   const agents: Record<string, TeamRunAgent> = {};
   for (const [id, entry] of Object.entries(isJson(raw.agents) ? raw.agents : {})) {
     if (!isRecord(entry)) continue;
-    const look = parseLook(entry.look);
     agents[id] = {
       role: asString(entry.role), prompt: asString(entry.prompt), model: asString(entry.model), effort: effortOf(entry.effort) ?? '',
-      skills: asArray(entry.skills).filter((each): each is string => typeof each === 'string'), ...(look ? { look } : {}),
+      skills: asArray(entry.skills).filter((each): each is string => typeof each === 'string'),
     };
   }
   return { cwd: parsed.input.cwd, permissionMode: parsed.input.permissionMode, language: raw.language, lead: parsed.input.lead, members: parsed.input.members, agents };
@@ -367,7 +368,7 @@ export class Teams {
     for (const member of members) {
       const found = member.agent ? this.options.agent?.(member.agent) : undefined;
       if (!member.agent || !found || agents[member.agent]) continue;
-      agents[member.agent] = { role: found.role, prompt: found.prompt, skills: [...found.skills], model: found.model, effort: found.effort, ...(found.look ? { look: structuredClone(found.look) } : {}) };
+      agents[member.agent] = { role: found.role, prompt: found.prompt, skills: [...found.skills], model: found.model, effort: found.effort };
     }
     return agents;
   }
@@ -936,6 +937,7 @@ export class Teams {
         team: plan, run, member: own.id, name: own.name, model: own.model || agent?.model || '', effort: own.effort || agent?.effort || '', prompt: this.memberPrompt(plan, run, own),
         ...(agent && own.agent ? { agent: own.agent } : {}), ...(agentCopy(plan.members, own.name) ? { copy: agentCopy(plan.members, own.name) } : {}),
         cwd: own.cwd || plan.cwd, ...(own.role ? { role: own.role } : {}), ...(own.allowedTools?.length ? { allowedTools: own.allowedTools } : {}), ...(own.restrict ? { restrict: own.restrict } : {}), ...(own.account ? { account: own.account } : {}),
+        ...(own.permissionMode ? { permissionMode: own.permissionMode } : {}), ...(own.fastMode ? { fastMode: true } : {}), ...(own.ultracode ? { ultracode: true } : {}),
       }, onWait);
       member.sessionId = session.id;
       if (!this.drop(run, session.id) && run.halted) { run.cut = [...new Set([...(run.cut ?? []), own.id])]; this.cutTurn(session.id); }
@@ -964,6 +966,20 @@ export class Teams {
       const id = member.agent && ids.get(member.agent);
       if (!id) continue;
       member.agent = id;
+      changed = true;
+    }
+    if (changed) await this.store();
+  }
+
+  async renameAgents(renamed: ReadonlyMap<string, { from: string; to: string }>) {
+    let changed = false;
+    for (const team of this.teams) for (const member of team.members) {
+      const name = member.agent && renamed.get(member.agent);
+      if (!name || member.name.replace(/ \d+$/, '') !== name.from) continue;
+      const taken = new Set([team.lead.name, ...team.members.filter((other) => other !== member).map((other) => other.name)].map((each) => each.toLowerCase()));
+      let next = name.to;
+      for (let count = 2; taken.has(next.toLowerCase()); count++) next = `${name.to} ${count}`;
+      member.name = next.slice(0, 40);
       changed = true;
     }
     if (changed) await this.store();

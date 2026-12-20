@@ -1,9 +1,11 @@
-import { useRef, useState, type KeyboardEvent } from 'react';
-import type { PermissionPrompt, Question } from '../../shared/protocol.ts';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import type { PermissionPrompt, Question, SessionInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { questionAnswers } from '../state/questions.ts';
 import { useSessions } from '../state/sessions.ts';
+import { SessionPin } from './SessionFace.tsx';
 import { useAnswerButtons } from './useAnswerButtons.ts';
+import { displayName } from '../state/queue.ts';
 
 /** How long a picked choice stays in view before the next question comes. */
 const ADVANCE_MS = 220;
@@ -13,7 +15,7 @@ const ADVANCE_MS = 220;
  * them, Previous and Next (or the arrow keys) in between. Picking the one choice of a question goes on to the next;
  * a question with several choices, or a free answer, goes on with Next. Mount with `key={prompt.requestId}`.
  */
-export function QuestionPrompt({ sessionId, prompt }: { sessionId: string; prompt: PermissionPrompt }) {
+export function QuestionPrompt({ sessionId, prompt, session }: { sessionId: string; prompt: PermissionPrompt; session?: SessionInfo }) {
   const answerQuestions = useSessions((s) => s.answerQuestions);
   const answerPermission = useSessions((s) => s.answerPermission);
   const buttons = useAnswerButtons();
@@ -22,6 +24,8 @@ export function QuestionPrompt({ sessionId, prompt }: { sessionId: string; promp
   const [other, setOther] = useState<Record<string, string>>({});
   const [step, setStep] = useState(0);
   const advancing = useRef<number | undefined>(undefined);
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => { if (document.activeElement === document.body) form.current?.focus({ preventScroll: true }); }, []);
   const answers = questionAnswers(questions, chosen, other);
   const missing = questions.filter(({ question }) => !answers[question]).length;
   // with several questions, the step after the last one is the summary, where they are sent
@@ -50,14 +54,23 @@ export function QuestionPrompt({ sessionId, prompt }: { sessionId: string; promp
 
   // the arrows move between questions, except while a free answer is being typed
   const onKeyDown = (event: KeyboardEvent) => {
-    if (!many || event.target instanceof HTMLInputElement) return;
+    if (event.target instanceof HTMLInputElement || event.metaKey || event.ctrlKey || event.altKey) return;
+    const index = Number(event.key) - 1;
+    if (current && Number.isInteger(index) && index >= 0) {
+      const option = current.options[index];
+      if (option) { event.preventDefault(); pick(step, current, option.label); }
+      else if (index === current.options.length) { event.preventDefault(); (event.currentTarget as HTMLFormElement).querySelector<HTMLInputElement>('.cp-question__other input')?.focus(); }
+      return;
+    }
+    if (!many) return;
     if (event.key === 'ArrowRight') { event.preventDefault(); go(step + 1); }
     if (event.key === 'ArrowLeft') { event.preventDefault(); go(step - 1); }
   };
 
   const words = t.composer.question;
   return (
-    <form className="cp-question" aria-label={words.formLabel} onKeyDown={onKeyDown} onSubmit={(e) => { e.preventDefault(); if (current && many) go(step + 1); else send(); }}>
+    <form ref={form} tabIndex={-1} className="cp-question" aria-label={words.formLabel} onKeyDown={onKeyDown} onSubmit={(e) => { e.preventDefault(); if (current && many) go(step + 1); else send(); }}>
+      {session && <div className="cp-ask__head"><SessionPin session={session} /><span>{words.asks(displayName(session))}</span></div>}
       {prompt.declinable && prompt.detail && <div className="cp-question__intro"><span className="cp-question__topic">{prompt.tool}</span><p>{prompt.detail}</p></div>}
       {many && (
         <div className="cp-question__tabs" role="tablist" aria-label={words.tabs}>
@@ -121,15 +134,17 @@ function QuestionStep({ item, picked, written, onPick, onWrite }: {
       {item.hint && <p className="cp-question__hint">{item.hint}</p>}
       {item.multiSelect && <p className="cp-question__hint">{words.several}</p>}
       <div className="cp-question__options" data-multiple={item.multiSelect === true}>
-        {item.options.map((option) => (
+        {item.options.map((option, index) => (
           <button key={option.label} type="button" className="cp-question__option" aria-pressed={picked.includes(option.label)} onClick={() => onPick(option.label)}>
             <span className="cp-question__mark" aria-hidden="true" />
+            <span className="cp-kbd cp-question__key" aria-hidden="true">{index + 1}</span>
             <span className="cp-question__label">{option.label}</span>
             {option.description && <span className="cp-question__description">{option.description}</span>}
           </button>
         ))}
         <label className="cp-question__other" data-filled={written.trim() !== ''}>
           <span className="cp-question__mark" aria-hidden="true" />
+          <span className="cp-kbd cp-question__key" aria-hidden="true">{item.options.length + 1}</span>
           <span className="cp-sr-only">{words.other}</span>
           <input value={written} onChange={(e) => onWrite(e.target.value)} placeholder={words.otherPlaceholder} />
         </label>

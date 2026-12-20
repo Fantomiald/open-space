@@ -1,9 +1,7 @@
-/**
- * The version whose news the "What's new" window tells, as major.minor: a patch shows its minor's news. A new minor
- * replaces it here, in i18n (`whatsNew.releases`) and in WhatsNewDialog.tsx (`LOOKS`): only the latest is ever shown.
- */
-export const RELEASES = ['1.53'] as const;
+export const RELEASES = ['2.0'] as const;
 export type Release = (typeof RELEASES)[number];
+
+export const captureOf = (release: string) => `/whats-new/${release}.webp`;
 
 /** "1.30.1" → [1, 30]; nothing for a version that is not one. */
 function minorOf(version: string): readonly [number, number] | null {
@@ -25,4 +23,29 @@ export function releaseToShow(current: string, seen: string | null, releases: re
   if (!latest) return null;
   const last = seen === null ? null : minorOf(seen);
   return last && compare(minorOf(latest)!, last) <= 0 ? null : latest;
+}
+
+export interface PatchNotes { version: string; items: string[] }
+export interface MinorNotes { minor: string; patches: PatchNotes[] }
+
+export function parseChangelog(text: string, upTo?: string): MinorNotes[] {
+  const minors: MinorNotes[] = [];
+  let patch: PatchNotes | null = null;
+  for (const line of text.split('\n')) {
+    const heading = /^##\s+(\d+\.\d+\.\d+)/.exec(line);
+    if (heading) {
+      const version = heading[1];
+      const minor = version.split('.').slice(0, 2).join('.');
+      patch = { version, items: [] };
+      const last = minors.at(-1);
+      if (last?.minor === minor) last.patches.push(patch);
+      else minors.push({ minor, patches: [patch] });
+      continue;
+    }
+    if (!patch || line.startsWith('#') || !line.trim()) continue;
+    if (/^\s+\S/.test(line) && patch.items.length > 0) patch.items[patch.items.length - 1] += ` ${line.trim()}`;
+    else patch.items.push(line.replace(/^-\s+/, '').trim());
+  }
+  const limit = upTo === undefined ? null : minorOf(upTo);
+  return limit ? minors.filter(({ minor }) => compare(minorOf(minor)!, limit) <= 0) : minors;
 }

@@ -1,31 +1,27 @@
-import { useState, type ComponentType } from 'react';
+import { Fragment, useEffect, useState, type ComponentType } from 'react';
 import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useSessions } from '../state/sessions.ts';
-import { releaseToShow, type Release } from '../state/whats-new.ts';
-import { AlertIcon, CheckIcon, CloseIcon, ExternalLinkIcon, MergeIcon, SparklesIcon, TimerIcon, WorkflowIcon } from './Icons.tsx';
+import { captureOf, type MinorNotes, parseChangelog, releaseToShow, type Release } from '../state/whats-new.ts';
+import { AutomatonIcon, BackIcon, ChevronRightIcon, CloseIcon, ExternalLinkIcon, PaletteIcon, PhoneIcon, SessionsIcon, SparklesIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
-import { type Art, ShowcaseArt } from './ShowcaseArt.tsx';
-import { SLIDES, Tour } from './Tour.tsx';
 
 /** The last version the news were closed on, in this browser: the next start shows only what came after. */
 export const SEEN_KEY = 'whats-new';
 export const markNewsSeen = () => writePreference(SEEN_KEY, __APP_VERSION__);
 
-type Action = 'automata' | 'mods' | 'settings' | 'tour' | 'dashboards' | 'keys' | 'accounts' | 'devices' | 'shortcuts' | 'look' | 'pipelines' | 'external' | 'connections';
+type Action = 'automata' | 'mods' | 'settings' | 'dashboards' | 'keys' | 'accounts' | 'devices' | 'shortcuts' | 'look' | 'pipelines' | 'external' | 'connections';
 interface Item { id: string; icon: ComponentType; action?: Action }
 
-/** Each release's drawing and its points, in the order told; their words are in i18n (`showcase.whatsNew.releases`). */
-const LOOKS: Record<Release, { art: Art; items: readonly Item[] }> = {
-  '1.53': {
-    art: 'waits',
+const LOOKS: Record<Release, { items: readonly Item[] }> = {
+  '2.0': {
     items: [
-      { id: 'wait', icon: MergeIcon, action: 'pipelines' },
-      { id: 'ko', icon: AlertIcon },
-      { id: 'finish', icon: CheckIcon },
-      { id: 'limit', icon: TimerIcon },
-      { id: 'layout', icon: WorkflowIcon },
+      { id: 'atrium', icon: SparklesIcon },
+      { id: 'theme', icon: PaletteIcon, action: 'look' },
+      { id: 'automata', icon: AutomatonIcon, action: 'automata' },
+      { id: 'sections', icon: SessionsIcon },
+      { id: 'phone', icon: PhoneIcon, action: 'devices' },
     ],
   },
 };
@@ -34,7 +30,6 @@ function act(action: Action) {
   const store = useSessions.getState();
   if (action === 'automata') store.openAutomata(true);
   else if (action === 'mods') store.openModsPanel(true);
-  else if (action === 'tour') store.openShowcase('tour');
   else if (action === 'dashboards') store.setView('dashboards');
   else if (action === 'keys') store.openSettings(true, 'keys');
   else if (action === 'accounts') store.openSettings(true, 'accounts');
@@ -47,55 +42,96 @@ function act(action: Action) {
   else store.openSettings(true, 'sessions', 'autoTag');
 }
 
-/** A release: its drawing, its title, and what changed, each point with the button that leads to it when there is one. */
-function ReleaseNews({ release, onAction }: { release: Release; onAction: (action: Action) => void }) {
-  const self = useSessions((s) => s.crew.find((member) => member.self)?.look ?? undefined);
+function Inline({ text }: { text: string }) {
+  let offset = 0;
+  const parts = text.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').split('`').map((part, at) => {
+    const start = offset;
+    offset += part.length + 1;
+    return { start, part, code: at % 2 === 1 };
+  });
+  return <>{parts.map(({ start, part, code }) => (code ? <code key={start}>{part}</code> : <Fragment key={start}>{part}</Fragment>))}</>;
+}
+
+function ReleaseNews({ release, fresh, onAction }: { release: Release; fresh: boolean; onAction: (action: Action) => void }) {
   const words = t.showcase.whatsNew;
   const news = words.releases[release];
   const items = news.items as Record<string, { title: string; text: string }>;
   // the people to thank, when a release came from their pull requests
   const thanks = (news as { thanks?: string }).thanks;
-  const look = LOOKS[release];
+  const [lead, ...rest] = LOOKS[release].items;
   return (
-    <article className="cp-news__release" aria-labelledby={`news-${release}`}>
-      <ShowcaseArt art={look.art} look={self} />
-      <div className="cp-news__body">
-        <p className="cp-news__version">{words.version(release)}</p>
-        <h3 id={`news-${release}`}>{news.title}</h3>
-        <ul className="cp-news__items">
-          {look.items.map(({ id, icon: Icon, action }) => (
-            <li key={id}>
-              <span className="cp-news__icon"><Icon /></span>
-              <div>
-                <strong>{items[id].title}</strong>
-                <p>{items[id].text}</p>
-                {action && <button type="button" className="cp-news__action" onClick={() => onAction(action)}>{words.actions[action]}</button>}
-              </div>
-            </li>
-          ))}
-        </ul>
-        {thanks && <p className="cp-news__thanks">{thanks}</p>}
-      </div>
+    <article className="cp-news__scroll" aria-labelledby={`news-${release}`}>
+      <figure className="cp-news__shot"><img src={captureOf(release)} alt={items[lead.id].title} /></figure>
+      <header className="cp-news__head">
+        <p className="cp-news__kicker">{fresh && <span className="cp-news__fresh">{words.fresh}</span>}{words.kicker(release)}</p>
+        <h2 id={`news-${release}`}>{news.title}</h2>
+        <p>{items[lead.id].text}</p>
+        {lead.action && <button type="button" className="cp-button" data-size="small" onClick={() => onAction(lead.action!)}>{words.actions[lead.action]}</button>}
+      </header>
+      <ul className="cp-news__items">
+        {rest.map(({ id, icon: Icon, action }) => (
+          <li key={id}>
+            <span className="cp-news__icon"><Icon /></span>
+            <div>
+              <strong>{items[id].title}</strong>
+              <p>{items[id].text}</p>
+              {action && <button type="button" className="cp-news__action" onClick={() => onAction(action)}>{words.actions[action]}<ChevronRightIcon /></button>}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {thanks && <p className="cp-news__thanks">{thanks}</p>}
     </article>
   );
 }
 
-function NewsDialog({ release, onClose }: { release: Release; onClose: () => void }) {
+function History({ release }: { release: Release }) {
   const words = t.showcase.whatsNew;
+  const [minors, setMinors] = useState<MinorNotes[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    void import('../../CHANGELOG.md?raw').then(({ default: text }) => { if (live) setMinors(parseChangelog(text, __APP_VERSION__)); });
+    return () => { live = false; };
+  }, []);
+  return (
+    <div className="cp-news__scroll" data-history="true">
+      {minors?.map(({ minor, patches }, at) => (
+        <details key={minor} className="cp-news__version" open={at === 0}>
+          <summary>
+            <ChevronRightIcon />
+            <b>{minor}</b>
+            {minor === release && <span>{words.releases[release].title}</span>}
+          </summary>
+          {patches.map(({ version, items }) => (
+            <section key={version}>
+              {patches.length > 1 && <h3>{version}</h3>}
+              <ul>{items.map((item) => <li key={item}><Inline text={item} /></li>)}</ul>
+            </section>
+          ))}
+        </details>
+      ))}
+    </div>
+  );
+}
+
+function NewsDialog({ release, fresh, onClose }: { release: Release; fresh: boolean; onClose: () => void }) {
+  const words = t.showcase.whatsNew;
+  const [history, setHistory] = useState(false);
   return (
     <Modal title={words.title} onClose={onClose} look="showcase">
       <div className="cp-news">
-        <header className="cp-news__head">
-          <p className="cp-news__kicker"><SparklesIcon />{words.kicker(__APP_VERSION__)}</p>
-          <h2>{words.title}</h2>
-          <p className="cp-muted">{words.intro}</p>
-          <button type="button" className="cp-icon-button cp-news__close cp-own-close" aria-label={words.close} title={words.close} onClick={onClose}><CloseIcon /></button>
-        </header>
-        <div className="cp-news__list">
-          <ReleaseNews release={release} onAction={(action) => { onClose(); act(action); }} />
-        </div>
+        {history && (
+          <header className="cp-news__bar">
+            <button type="button" className="cp-icon-button" aria-label={words.back} title={words.back} onClick={() => setHistory(false)}><BackIcon /></button>
+            <h2>{words.history}</h2>
+          </header>
+        )}
+        <button type="button" className="cp-icon-button cp-news__close cp-own-close" aria-label={words.close} title={words.close} onClick={onClose}><CloseIcon /></button>
+        {history ? <History release={release} /> : <ReleaseNews release={release} fresh={fresh} onAction={(action) => { onClose(); act(action); }} />}
         <footer className="cp-news__foot">
-          <a className="cp-button" href={`${REPOSITORY}/releases`} target="_blank" rel="noreferrer">{words.allNotes} <ExternalLinkIcon /></a>
+          {history
+            ? <a className="cp-button" data-variant="quiet" href={`${REPOSITORY}/releases`} target="_blank" rel="noreferrer">{words.onGitHub}<ExternalLinkIcon /></a>
+            : <button type="button" className="cp-button" data-variant="quiet" onClick={() => setHistory(true)}>{words.history}</button>}
           <button type="button" className="cp-button" data-variant="primary" data-autofocus onClick={onClose}>{words.close}</button>
         </footer>
       </div>
@@ -103,37 +139,12 @@ function NewsDialog({ release, onClose }: { release: Release; onClose: () => voi
   );
 }
 
-/** The onboarding's tour, again: its own buttons, as the onboarding's are gone. */
-function TourDialog({ onClose }: { onClose: () => void }) {
-  const words = t.showcase.tour;
-  const [index, setIndex] = useState(0);
-  const last = index === SLIDES.length - 1;
-  const look = useSessions((s) => s.crew.find((member) => member.self)?.look ?? undefined);
-  return (
-    <Modal title={words.label} onClose={onClose} look="showcase">
-      <div className="cp-news" data-tour="true">
-        <button type="button" className="cp-icon-button cp-news__close cp-own-close" aria-label={t.settings.close} title={t.settings.close} onClick={onClose}><CloseIcon /></button>
-        <Tour index={index} onIndex={setIndex} look={look} inDialog />
-        <footer className="cp-news__foot">
-          {index > 0 && <button type="button" className="cp-button" onClick={() => setIndex(index - 1)}>{words.previous}</button>}
-          <button type="button" className="cp-button" data-variant="primary" data-autofocus onClick={() => (last ? onClose() : setIndex(index + 1))}>{last ? words.done : words.next}</button>
-        </footer>
-      </div>
-    </Modal>
-  );
-}
-
-/**
- * The latest release's news, once per new version (closing it marks it seen); and, asked for from the settings, those
- * news again or the tour. Mounted once the user is known and onboarded (App.tsx).
- */
 export function WhatsNew() {
   const showcase = useSessions((s) => s.showcase);
   const openShowcase = useSessions((s) => s.openShowcase);
   const [unseen, setUnseen] = useState(() => releaseToShow(__APP_VERSION__, readPreference<string | null>(SEEN_KEY, null)) as Release | null);
   const latest = releaseToShow(__APP_VERSION__, null) as Release | null;
   const close = () => { markNewsSeen(); setUnseen(null); openShowcase(null); };
-  if (showcase === 'tour') return <TourDialog onClose={() => openShowcase(null)} />;
   const release = showcase === 'whatsNew' ? latest : unseen;
-  return release ? <NewsDialog release={release} onClose={close} /> : null;
+  return release ? <NewsDialog release={release} fresh={showcase !== 'whatsNew'} onClose={close} /> : null;
 }

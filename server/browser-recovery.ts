@@ -85,7 +85,7 @@ export async function recoverWindowsBrowser(profile: string, chrome: string): Pr
       $browser = Get-CimInstance Win32_Process -Filter ('ProcessId = ' + $env:OPEN_SPACE_BROWSER_PID)
       if ($browser -and $browser.ExecutablePath -eq $env:OPEN_SPACE_BROWSER_EXE -and $browser.CommandLine -ceq $env:OPEN_SPACE_BROWSER_COMMAND -and $browser.CreationDate.ToUniversalTime().Ticks.ToString() -eq $env:OPEN_SPACE_BROWSER_CREATED) {
         & "$env:SystemRoot\\System32\\taskkill.exe" /PID $browser.ProcessId /T /F | Out-Null
-        if ($LASTEXITCODE -ne 0 -and (Get-Process -Id $browser.ProcessId -ErrorAction SilentlyContinue)) { throw 'Cannot stop previous Open Space browser' }
+        if ($LASTEXITCODE -ne 0 -and (Get-Process -Id $browser.ProcessId -ErrorAction SilentlyContinue)) { throw 'Cannot stop previous Atrium browser' }
       }`, { OPEN_SPACE_BROWSER_PID: String(pid), OPEN_SPACE_BROWSER_EXE: executable, OPEN_SPACE_BROWSER_COMMAND: command, OPEN_SPACE_BROWSER_CREATED: created });
   }
 }

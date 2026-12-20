@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { t } from '../i18n/index.ts';
-import { isPhone, usePhone } from '../lib/phone.ts';
+import { isPhone } from '../lib/phone.ts';
+import { SMALL_SCREEN, useMedia } from '../lib/media.ts';
 import { CloseIcon } from './Icons.tsx';
 
 /**
@@ -12,7 +13,7 @@ import { CloseIcon } from './Icons.tsx';
 export function Modal({ title, onClose, children, wide, look }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; look?: 'palette' | 'panel' | 'sheet' | 'showcase' }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const keepsFocus = useRef(look === 'palette');
-  const full = usePhone();
+  const full = useMedia(SMALL_SCREEN);
   useEffect(() => {
     const element = dialog.current;
     if (element && !element.open) element.showModal();
@@ -33,7 +34,7 @@ export function Modal({ title, onClose, children, wide, look }: { title: string;
         <h2 className="cp-modal__title">{title}</h2>
         {children}
       </div>
-      {full && <button type="button" className="cp-icon-button cp-modal__close" aria-label={t.settings.close} title={t.settings.close} onClick={onClose}><CloseIcon /></button>}
+      {(full || !look) && <button type="button" className="cp-icon-button cp-modal__close" aria-label={t.settings.close} title={t.settings.close} onClick={onClose}><CloseIcon /></button>}
     </dialog>
   );
 }

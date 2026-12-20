@@ -1,5 +1,5 @@
 import { folderName } from '../lib/format.ts';
-import { stateGroups } from '../room/cast.ts';
+import { stateGroups } from './status.ts';
 import { attentionKind, type SeenSequences } from './queue.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import type { TeamRun } from '../../shared/teams.ts';
@@ -19,7 +19,7 @@ export function projectsOf(all: readonly SessionInfo[], seen: SeenSequences, run
   const sessions = outsideEndedRuns(all, runs);
   const byFolder = new Map<string, Project>();
   // a trigger's finished run is in no room: counted, it would make the pills disagree with the rooms
-  const placed = (['office', 'lounge', 'automata'] as const).flatMap((room) => stateGroups(sessions, seen, room).flat());
+  const placed = (['active', 'resting', 'automata'] as const).flatMap((room) => stateGroups(sessions, seen, room).flat());
   for (const session of placed) {
     const folder = projectOf(session);
     const project = byFolder.get(folder) ?? { folder, name: folderName(folder), count: 0, waiting: false };

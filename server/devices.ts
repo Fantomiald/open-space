@@ -302,7 +302,7 @@ export class Devices {
     try {
       this.save();
     } catch (error) {
-      console.error('Open Space: cannot write the devices file', error);
+      console.error('Atrium: cannot write the devices file', error);
     }
     return first;
   }

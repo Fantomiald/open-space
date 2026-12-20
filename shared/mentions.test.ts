@@ -45,4 +45,13 @@ describe('mentions', () => {
     assert.ok(isNamedBy('iris', iris));
     assert.ok(!isNamedBy('PL', iris));
   });
+
+  it('names a session by its title too', () => {
+    const landing = { name: 'PL', title: 'Landing page, nom à changer', tags: ['landing'] };
+    const names = mentionNames([landing, { name: 'Iris' }]);
+    assert.deepEqual(names, ['PL', 'Landing page, nom à changer', 'landing', 'Iris']);
+    assert.deepEqual(findMentions('demande à @landing page, nom à changer puis @iris', names).map((mention) => mention.name), ['Landing page, nom à changer', 'Iris']);
+    assert.ok(isNamedBy('landing page, nom à changer', landing));
+    assert.ok(!isNamedBy('Landing page', landing));
+  });
 });

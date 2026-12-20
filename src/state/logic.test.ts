@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { LoggedEvent, OfficeEvent, Question, SessionInfo, SessionState, SlashCommand } from '../../shared/protocol.ts';
-import { availability, stillFree } from './availability.ts';
 import { backgroundLabel, backgroundWork, contextLevel, pauseLabel, stateLabel, toneOf } from './labels.ts';
 import { asideQuestion, commandSuggestions, findCommands, ownCommand, withOwnCommands, hintValues, nativeView, tuning, commandAt, typedName } from './commands.ts';
 import { diffRows } from './diff.ts';
@@ -9,8 +8,8 @@ import { addTo, fitColumns, FOCUS_TILING, isFull, maxColumns, nextFocus, placeme
 import { answerFromEnd, buildFeed, conversationMarkdown, lastNewPage, publishedPages, threadOf, currentTurn, turnPhase, turnWord, runningShells, type FeedItem } from './feed.ts';
 import { matchFolders } from './folders.ts';
 import { appendLive, CLIENT_LOG_LIMIT, mergeLog } from './log.ts';
-import { attentionKind, attentionQueue, concernsUser, newlyWaiting, otherSessions, tabTitle } from './queue.ts';
-import { sessionStatus } from '../room/cast.ts';
+import { attentionKind, attentionQueue, concernsUser, newlyWaiting, otherSessions, sessionsSignal, tabTitle } from './queue.ts';
+import { sessionStatus } from './status.ts';
 import { afterEvent, withPartial } from './partials.ts';
 import { questionAnswers } from './questions.ts';
 import { quotaWindowName, resetLabel, usageLevel } from '../lib/format.ts';
@@ -64,6 +63,10 @@ describe('attention queue', () => {
     assert.equal(attentionKind(session('a', 'wait', { lastMessage: 'Tu veux que je continue ?' })), 'finished');
     assert.equal(attentionKind(session('a', 'error')), 'error');
     assert.equal(attentionKind(session('a', 'wait', { turns: 0 })), null);
+    const failed = session('a', 'wait', { turnFailed: true });
+    assert.equal(attentionKind(failed), 'error', 'a turn that ended on an error waits to be seen as an error');
+    assert.equal(toneOf(failed, attentionKind(failed)), 'error');
+    assert.equal(stateLabel(failed, attentionKind(failed)), stateLabel(failed, null), 'seen or not, it reads as failed');
     for (const state of ['work', 'starting', 'closed', 'done'] as const) assert.equal(attentionKind(session('a', state)), null);
     // what Open Space's own compaction wrote after a turn the user read is nothing new; one they had not read still is
     assert.equal(attentionKind(session('a', 'wait', { lastSeq: 9, quietFrom: 5 }), { a: 5 }), null);
@@ -142,8 +145,8 @@ describe('attention queue', () => {
   });
 
   it('puts the count in the tab title', () => {
-    assert.equal(tabTitle(0), 'Open Space');
-    assert.equal(tabTitle(3), '(3) Open Space');
+    assert.equal(tabTitle(0), 'Atrium');
+    assert.equal(tabTitle(3), '(3) Atrium');
   });
 });
 
@@ -198,7 +201,7 @@ describe('buildFeed', () => {
   it('puts a message from another session at the top of the turn it started, though it comes with its end', () => {
     const turns: OfficeEvent[] = [
       { k: 'start', text: 'Salut' }, { k: 'say', who: 'chef', text: 'Salut !' }, { k: 'end', ok: true, text: '', ms: 1 },
-      { k: 'init', model: 'm' }, { k: 'act', who: 'chef', id: 'c1', tool: 'SendMessage', detail: '→ Margot : ça va' }, { k: 'say', who: 'chef', text: 'Je lui ai répondu.' },
+      { k: 'init', model: 'm' }, { k: 'act', who: 'chef', id: 'c1', tool: 'SendMessage', detail: '→ Margot: ça va' }, { k: 'say', who: 'chef', text: 'Je lui ai répondu.' },
       { k: 'peer', from: 'Margot', text: 'Comment tu vas ?' }, { k: 'end', ok: true, text: '', ms: 1 },
     ];
     const items = buildFeed(turns.map((ev, index) => logged(index + 1, ev))).items;
@@ -274,7 +277,7 @@ describe('buildFeed', () => {
   it('tells a compaction in the thread', () => {
     const items = buildFeed([logged(1, { k: 'compact', auto: false, before: 29998, after: 5250 })]).items;
     assert.equal(items.length, 1);
-    assert.match(items[0]?.kind === 'notice' ? items[0].text : '', /^Conversation compactée : 30\sk → 5,3\sk jetons$/);
+    assert.match(items[0]?.kind === 'notice' ? items[0].text : '', /^Conversation compactée: 30\sk → 5,3\sk jetons$/);
   });
 
   it('empties the thread on a new conversation (/clear), leaving its notice and what comes after', () => {
@@ -289,7 +292,7 @@ describe('buildFeed', () => {
       logged(8, { k: 'start', text: 'On repart de zéro' }),
     ]);
     assert.deepEqual(feed.items.map((item) => item.kind), ['notice', 'turn', 'user']);
-    assert.equal(feed.items[0]?.kind === 'notice' ? feed.items[0].text : '', 'Nouvelle conversation : Claude repart de zéro (/clear).');
+    assert.equal(feed.items[0]?.kind === 'notice' ? feed.items[0].text : '', 'Nouvelle conversation: Claude repart de zéro (/clear).');
     assert.deepEqual(feed.plan, [], 'the plan went with the old conversation');
   });
 
@@ -313,22 +316,6 @@ describe('buildFeed', () => {
   it('survives an empty log and events about unknown sub-agents', () => {
     assert.deepEqual(buildFeed([]), { items: [], plan: [] });
     assert.doesNotThrow(() => buildFeed([logged(1, { k: 'report', who: 'ghost', text: 'x' }), logged(2, { k: 'act_done', who: 'chef', id: 'nope', ok: true })]));
-  });
-});
-
-describe('who of the crew is free for a new session', () => {
-  const crew = [{ name: 'Max', look: null, self: true }, { name: 'Lina', look: null }, { name: 'Tom', look: null }, { name: 'Zoé', look: null }];
-  const people = availability(crew, [session('Lina', 'work'), session('Tom', 'wait', { resting: true })]);
-
-  it('lists the crew without the user, each at their desk, resting or free', () => {
-    assert.deepEqual(people.map(({ member, place }) => [member.name, place]), [['Lina', 'desk'], ['Tom', 'rest'], ['Zoé', 'free']]);
-  });
-
-  it('forgets someone asked for once they have a session', () => {
-    assert.equal(stillFree('Zoé', people), 'Zoé');
-    assert.equal(stillFree('Lina', people), null);
-    assert.equal(stillFree('Max', people), null, 'the user never takes a session');
-    assert.equal(stillFree(null, people), null);
   });
 });
 
@@ -379,7 +366,7 @@ describe('slash commands', () => {
   it('suggests commands only while a command name is being typed', () => {
     assert.deepEqual(commandSuggestions(commands, '/').map((c) => c.name), ['kit:new', 'kit:status', 'web-test', 'compact', 'clear']);
     assert.deepEqual(commandSuggestions(commands, '/kit').map((c) => c.name), ['kit:new', 'kit:status']);
-    assert.deepEqual(commandSuggestions(commands, '/cle').map((c) => c.name), ['clear'], '/clear works: Open Space follows the new conversation');
+    assert.deepEqual(commandSuggestions(commands, '/cle').map((c) => c.name), ['clear'], '/clear works: Atrium follows the new conversation');
     assert.deepEqual(commandSuggestions(commands, '/kit:new mon idée'), []);
     assert.deepEqual(commandSuggestions(commands, 'kit'), []);
     assert.deepEqual(commandSuggestions(commands, ' /kit'), []);
@@ -445,9 +432,9 @@ describe('slash commands', () => {
   });
 
   it('offers its own commands before Claude Code’s, which they replace, and only those needing no session without one', () => {
-    const named = withOwnCommands([{ name: 'rename' }, { name: 'focus' }, { name: 'compact' }], false, '⌘K').map((c) => c.name);
-    assert.ok(named.includes('focus') && named.includes('compact') && !named.includes('rename') && !named.includes('tag'));
-    assert.equal(named.filter((name) => name === 'focus').length, 1);
+    const named = withOwnCommands([{ name: 'rename' }, { name: 'stats' }, { name: 'compact' }], false, '⌘K').map((c) => c.name);
+    assert.ok(named.includes('stats') && named.includes('compact') && !named.includes('rename') && !named.includes('tag'));
+    assert.equal(named.filter((name) => name === 'stats').length, 1);
     assert.ok(withOwnCommands([], true, '⌘K').some((c) => c.name === 'tag'));
   });
 
@@ -658,4 +645,16 @@ it('an agent of a pipeline ending its turn does not call the user, its lead and 
   assert.equal(concernsUser({ session: of('m1'), kind: 'question' }), true);
   assert.equal(concernsUser({ session: of('lead'), kind: 'finished' }), true);
   assert.equal(concernsUser({ session: of(), kind: 'finished' }), true);
+});
+
+describe('sessionsSignal', () => {
+  const item = (kind: 'question' | 'permission' | 'finished' | 'error') => ({ session: session(kind, 'wait'), kind });
+  it('puts a question or a permission first, then an error, then a finished turn, then work', () => {
+    assert.equal(sessionsSignal([item('finished'), item('error'), item('permission')], true), 'ask');
+    assert.equal(sessionsSignal([item('finished'), item('question')], false), 'ask');
+    assert.equal(sessionsSignal([item('finished'), item('error')], true), 'error');
+    assert.equal(sessionsSignal([item('finished')], true), 'finished');
+    assert.equal(sessionsSignal([], true), 'working');
+    assert.equal(sessionsSignal([], false), null);
+  });
 });

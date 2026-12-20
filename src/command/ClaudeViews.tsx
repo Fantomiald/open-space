@@ -1,6 +1,6 @@
 // The session panel's own views of what its Claude Code knows, opened by /mcp, /context and /usage: Claude Code only
 // answers them with a line of text in -p (or not at all for /mcp), so Open Space asks it directly (server/inspect.ts).
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ContextCategory, ContextUsage, McpAction, McpServer, McpState, UsageLimit, UsageReport, UsageShare } from '../../shared/protocol.ts';
 import { locale, t } from '../i18n/index.ts';
 import { formatDuration, homeRelative, resetLabel, usageLevel } from '../lib/format.ts';
@@ -8,8 +8,10 @@ import { contextLevel } from '../state/labels.ts';
 import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { LineCounts } from './Changes.tsx';
-import { AlertIcon } from './Icons.tsx';
 import { PanelFrame } from './PanelFrame.tsx';
+import { Tooltip } from '../design/Tooltip.tsx';
+import { useDismiss } from './useDismiss.ts';
+import { useMenuBelow } from './useMenuBelow.ts';
 
 interface ViewProps { sessionId: string; onBack: () => void }
 
@@ -113,7 +115,7 @@ export function McpView({ sessionId, cwd, onBack }: ViewProps & { cwd: string })
                         : <button type="button" className="cp-button" data-size="small" disabled={busy} onClick={() => act(server, 'authenticate')}>{words.signIn}</button>)}
                       {server.state === 'disabled'
                         ? <button type="button" className="cp-button" data-size="small" disabled={busy} onClick={() => act(server, 'enable')}>{words.enable}</button>
-                        : server.state !== 'pending' && <button type="button" className="cp-button" data-size="small" data-variant="quiet" disabled={busy} title={words.disableTitle} onClick={() => act(server, 'disable')}>{words.disable}</button>}
+                        : server.state !== 'pending' && <button type="button" className="cp-button" data-size="small" data-variant="quiet" disabled={busy} onClick={() => act(server, 'disable')}>{words.disable}</button>}
                     </div>}
                   </li>
                 );
@@ -129,23 +131,41 @@ export function McpView({ sessionId, cwd, onBack }: ViewProps & { cwd: string })
 
 /* Context */
 
-/**
- * How full the session's context is, in its header: a meter that turns orange then red with a "!", what to do in its
- * tooltip; a click opens the /context view.
- */
-export function ContextChip({ context, onOpen }: { context: { used: number; max: number }; onOpen: () => void }) {
-  const level = contextLevel(context);
-  if (!level) return null;
+export function ContextMeter({ sessionId, context }: { sessionId: string; context: { used: number; max: number } }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(open, box, close);
+  useMenuBelow(open, button, panel);
+  const { answer: usage, refresh } = useInspection(sessionId, 'context');
+  const level = contextLevel(context) ?? 'calm';
   const words = t.session.context;
   const percent = Math.min(100, Math.round(share(context.used, context.max) * 100));
+  const label = words.chip(t.common.percent(percent));
+  const toggle = () => { if (!open) refresh(); setOpen(!open); };
   return (
-    <button type="button" className="cp-context-chip" data-level={level} aria-label={words.chip(t.common.percent(percent))} title={words.advice[level]} onClick={onOpen}>
-      {level === 'high' && <AlertIcon />}
-      <progress className="cp-meter" data-level={level} value={percent} max={100} aria-hidden="true" />
-      <span>{t.common.percent(percent)}</span>
-    </button>
+    <div className="cp-context-meter" ref={box}>
+      <Tooltip text={label}>
+        <button ref={button} type="button" className="cp-icon-button cp-context-meter__button" data-level={level} aria-label={label} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
+          <svg className="cp-context-meter__ring" viewBox="0 0 20 20" aria-hidden="true">
+            <circle className="cp-context-meter__track" cx="10" cy="10" r="7.5" />
+            <circle className="cp-context-meter__fill" cx="10" cy="10" r="7.5" strokeDasharray={`${(Math.max(percent, 3) / 100) * RING} ${RING}`} transform="rotate(-90 10 10)" />
+          </svg>
+        </button>
+      </Tooltip>
+      {open && (
+        <div ref={panel} className="cp-detail__menu cp-context-meter__panel" popover="manual" role="dialog" aria-label={words.label}>
+          <p className="cp-context-meter__head"><strong>{words.label}</strong><span>{tokens(context.used)}/{tokens(context.max)} ({t.common.percent(percent)})</span></p>
+          {usage ? <ContextBody usage={usage} /> : <p className="cp-panel-view__note">{words.asking}</p>}
+        </div>
+      )}
+    </div>
   );
 }
+
+const RING = 2 * Math.PI * 7.5;
 
 /** The colour of a category of the context, by its place among those that count (data-chart, see --chart-* in tokens.css). */
 const chart = (index: number) => String((index % 8) + 1);
@@ -166,7 +186,7 @@ export function ContextView({ sessionId, onBack }: ViewProps) {
         <div className="cp-context__advice" data-level={level} role="note">
           <p>{words.advice[level]}</p>
           <div className="cp-context__actions">
-            <button type="button" className="cp-button" data-size="small" title={words.compactTitle} onClick={() => run(words.compactCommand)}>{words.compact}</button>
+            <button type="button" className="cp-button" data-size="small" onClick={() => run(words.compactCommand)}>{words.compact}</button>
             <button type="button" className="cp-button" data-size="small" data-variant="quiet" onClick={() => run('/clear')}>{words.clear}</button>
           </div>
         </div>

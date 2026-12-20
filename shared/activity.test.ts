@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { actDetail, permissionDetail } from './activity.ts';
+import { actDetail, fromSentence, permissionDetail } from './activity.ts';
 
 describe('actDetail', () => {
   it('keeps the useful part of the usual tools and never throws on odd input', () => {
@@ -22,5 +22,14 @@ describe('permissionDetail', () => {
 
   it('clips a long tool input', () => {
     assert.equal(permissionDetail('mcp__x__y', { text: 'x'.repeat(3000) }, '/work').length, 1500);
+  });
+});
+
+describe('fromSentence', () => {
+  it('starts a text cut at its start on its next sentence', () => {
+    assert.equal(fromSentence('…s pu le tester. Regarde-le chez toi.'), 'Regarde-le chez toi.');
+    assert.equal(fromSentence('…pull/1261: la CI tourne'), 'la CI tourne');
+    assert.equal(fromSentence('…sans fin de phrase'), '…sans fin de phrase');
+    assert.equal(fromSentence('Un message entier. Deux phrases.'), 'Un message entier. Deux phrases.');
   });
 });

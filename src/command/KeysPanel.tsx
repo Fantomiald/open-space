@@ -43,12 +43,12 @@ export function KeysPanel() {
         </div>
       ) : (
         !editing && (
-          <EmptyCard icon={<KeyIcon />} text={storage === 'memory' ? words.emptyMemory : words.empty}>
+          <EmptyCard icon={<KeyIcon />} title={words.emptyTitle} text={storage !== 'memory' ? words.empty : unreachable ? words.emptySession : words.emptyMemory}>
             {storage !== 'memory' && <button type="button" className="cp-button" onClick={() => setEditing({ kind: 'add' })}><PlusIcon />{words.add}</button>}
           </EmptyCard>
         )
       )}
-      <p className="cp-keys__storage" data-storage={storage}><LockIcon />{words.storage[storage]}</p>
+      {storage !== 'memory' && <p className="cp-keys__storage" data-storage={storage}><LockIcon />{words.storage[storage]}</p>}
     </section>
   );
 }

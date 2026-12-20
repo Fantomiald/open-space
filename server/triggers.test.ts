@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -380,6 +380,125 @@ describe('the triggers', () => {
   });
 });
 
+describe('a trigger\'s history and the deleted triggers', () => {
+  const SESSION = { kind: 'session', name: 'Hugo' } as const;
+
+  it('keeps the version a change from outside the page replaces, never one of the page nor a switch on or off', async () => {
+    const { triggers } = setup();
+    const saved = await triggers.save(undefined, input(), SESSION);
+    assert.ok('trigger' in saved);
+    const id = saved.trigger.id;
+    assert.deepEqual(triggers.versions(), {}, 'a new trigger replaces nothing');
+    await triggers.save(id, input({ prompt: 'Typed in the page.' }));
+    await triggers.save(id, input({ prompt: 'Typed in the page.', enabled: false }), SESSION);
+    assert.deepEqual(triggers.versions(), {});
+    await triggers.save(id, input({ prompt: 'Sum up the week.', enabled: false }), SESSION);
+    assert.deepEqual(triggers.versions()[id].map(({ by, input: kept }) => [by, kept.prompt]), [[SESSION, 'Typed in the page.']]);
+    for (let count = 0; count < 12; count++) await triggers.save(id, input({ prompt: `Version ${count}` }), { kind: 'external' });
+    assert.equal(triggers.versions()[id].length, 10, 'ten versions at most');
+    assert.equal(triggers.versions()[id][0].input.prompt, 'Version 10', 'newest first');
+  });
+
+  it('restores a version in one go, the one it replaces kept in turn, checked like any save', async () => {
+    const { triggers, setNow } = setup();
+    const saved = await triggers.save(undefined, input());
+    assert.ok('trigger' in saved);
+    const id = saved.trigger.id;
+    setNow(1000);
+    await triggers.save(id, input({ prompt: 'Push to main.', cwd: '/work/other' }), SESSION);
+    const [version] = triggers.versions()[id];
+    const restored = await triggers.restore(id, version.at);
+    assert.ok('trigger' in restored);
+    assert.deepEqual([restored.trigger.prompt, restored.trigger.cwd, restored.trigger.token], ['Sum up yesterday.', '/work/app', saved.trigger.token]);
+    assert.deepEqual(triggers.versions()[id].map(({ by, input: kept }) => [by.kind, kept.prompt]), [['restore', 'Push to main.']], 'the restored one leaves the history, the replaced one comes in');
+    assert.deepEqual(await triggers.restore(id, 42), { error: 'unknown' });
+    const outside = setup();
+    const kept = await outside.triggers.save(undefined, input());
+    assert.ok('trigger' in kept);
+    await outside.triggers.save(kept.trigger.id, input({ cwd: '/work/app2' }), SESSION);
+    (outside.triggers as unknown as { options: { allowedFolder: (cwd: string) => string | null } }).options.allowedFolder = () => null;
+    assert.deepEqual(await outside.triggers.restore(kept.trigger.id, outside.triggers.versions()[kept.trigger.id][0].at), { error: 'folder' }, 'a folder no longer allowed is refused');
+  });
+
+  it('keeps a deleted trigger with who deleted it, restorable with its id and webhook address, its token never shown', async () => {
+    const { triggers } = setup();
+    const saved = await triggers.save(undefined, input({ kind: 'webhook' }));
+    assert.ok('trigger' in saved);
+    await triggers.save(saved.trigger.id, input({ kind: 'webhook', prompt: 'Changed.' }), SESSION);
+    assert.equal(await triggers.remove(saved.trigger.id, SESSION), true);
+    assert.deepEqual(triggers.list(), []);
+    const [entry] = triggers.removed();
+    assert.deepEqual([entry.by, entry.trigger.id, entry.trigger.prompt], [SESSION, saved.trigger.id, 'Changed.']);
+    assert.ok(!('token' in entry.trigger), 'the page never gets its token');
+    assert.equal(triggers.versions()[saved.trigger.id].length, 1, 'its history goes with it');
+    const restored = await triggers.restore(saved.trigger.id, entry.at);
+    assert.ok('trigger' in restored);
+    assert.deepEqual([restored.trigger.id, restored.trigger.token, restored.trigger.prompt], [saved.trigger.id, saved.trigger.token, 'Changed.']);
+    assert.ok(triggers.hook(saved.trigger.id, saved.trigger.token), 'its webhook address still works');
+    assert.deepEqual(triggers.removed(), []);
+    for (let count = 0; count < 12; count++) {
+      const made = await triggers.save(undefined, input({ name: `T${count}` }));
+      assert.ok('trigger' in made);
+      await triggers.remove(made.trigger.id);
+    }
+    assert.equal(triggers.removed().length, 10, 'ten deleted triggers at most');
+    assert.deepEqual(triggers.removed()[0].by, { kind: 'page' });
+  });
+
+  it('keeps the history and the deleted triggers across a restart, and reads a file from before without them', async () => {
+    const { triggers, file } = setup();
+    const saved = await triggers.save(undefined, input());
+    const gone = await triggers.save(undefined, input({ name: 'Gone' }));
+    assert.ok('trigger' in saved && 'trigger' in gone);
+    await triggers.save(saved.trigger.id, input({ prompt: 'New.' }), SESSION);
+    await triggers.remove(gone.trigger.id, { kind: 'external' });
+    const reload = async () => {
+      const again = new Triggers({ file, start: async () => ({}) as SessionInfo, sessionState: () => null, allowedFolder: (cwd) => cwd, onChange: () => {}, log: () => {} });
+      await again.load();
+      return again;
+    };
+    const again = await reload();
+    assert.deepEqual(again.versions(), triggers.versions());
+    assert.deepEqual(again.removed(), triggers.removed());
+    const stored = JSON.parse(readFileSync(file, 'utf8'));
+    delete stored.history;
+    delete stored.deleted;
+    for (const each of stored.triggers) delete each.once;
+    writeFileSync(file, JSON.stringify(stored));
+    const before = await reload();
+    assert.deepEqual([before.versions(), before.removed(), before.list()[0].once], [{}, [], false]);
+  });
+});
+
+describe('a trigger that runs once', () => {
+  it('turns itself off as its run starts, so a dated schedule does not come back next year', async () => {
+    const { triggers, started, setNow } = setup(new Date(2026, 11, 20, 10, 0, 5).getTime());
+    const saved = await triggers.save(undefined, input({ cron: '0 10 20 12 *', once: true }));
+    assert.ok('trigger' in saved);
+    triggers.tick();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(started.length, 1);
+    assert.equal(triggers.get(saved.trigger.id)?.enabled, false);
+    setNow(new Date(2027, 11, 20, 10, 0, 5).getTime());
+    triggers.tick();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(started.length, 1, 'not a year later');
+    assert.deepEqual(triggers.versions(), {}, 'turning itself off is no new version');
+  });
+
+  it('stays on after a test run, and starts nothing more once a webhook call has run', async () => {
+    const { triggers, started } = setup();
+    const saved = await triggers.save(undefined, input({ kind: 'webhook', once: true }));
+    assert.ok('trigger' in saved);
+    await triggers.fire(saved.trigger.id, 'test', '{}');
+    assert.equal(triggers.get(saved.trigger.id)?.enabled, true, 'a test changes nothing');
+    await triggers.fire(saved.trigger.id, 'webhook', '{}');
+    assert.equal(triggers.get(saved.trigger.id)?.enabled, false);
+    assert.equal(triggers.hook(saved.trigger.id, saved.trigger.token), null, 'its webhook is closed');
+    assert.equal(started.length, 2);
+  });
+});
+
 describe('what became of a run', () => {
   it('takes the real end of its session, and tells the user once of a run that went wrong', async () => {
     const { triggers, ends, told } = setup();
@@ -571,7 +690,7 @@ describe('a run when every live place is taken', () => {
     assert.deepEqual(told, [run.error]);
   });
 
-  it('a run still waiting when Open Space stopped is read back as lost', async () => {
+  it('a run still waiting when Atrium stopped is read back as lost', async () => {
     const { triggers, file } = seatedSetup();
     const saved = await triggers.save(undefined, input());
     assert.ok('trigger' in saved);

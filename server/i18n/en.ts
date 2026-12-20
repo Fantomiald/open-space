@@ -1,4 +1,5 @@
 import type { AsideExchange, Forge } from '../../shared/protocol.ts';
+import type { TriggerAuthor } from '../../shared/triggers.ts';
 import type { ServerDictionary } from './index.ts';
 
 /** how a worker answers a review, whatever it reads the changes from */
@@ -12,33 +13,33 @@ type Place = { branch: string; base: string; root: string; mainRoot: string };
 const worktreeNote = ({ branch, base, root, mainRoot }: Place) =>
   `You work on a branch of your own, "${branch}", started from "${base}", in a folder of your own: ${root} (a git worktree). ` +
   `The project's main folder, ${mainRoot}, belongs to the other sessions: never write in it, and run no git command there. ` +
-  `Commit on your branch when it helps; Open Space merges into "${base}" when the user asks. ` +
+  `Commit on your branch when it helps; Atrium merges into "${base}" when the user asks. ` +
   `A dev server started from the main folder may already hold its port: check before starting one (lsof -i :<port>), take another port if needed, and never start a second Metro.`;
 
 export const en: ServerDictionary = {
   prompt: {
-    pending: (user: string) => `When your turn ends on something only ${user || 'the user'} can settle for your task (a key or an access to give, a step to do by hand, a decision to make), say it with the set_pending tool of open-space, one short line per item. Not the state of git (Open Space reads it itself), not what you could do next, not suggestions: when in doubt, leave it out. Call it again with an empty list once all is settled.`,
-    pullRequests: 'When you create a pull request or push to one, link it to your session with the link_pull_request tool of open-space (its address, or its number): Open Space shows it with its checks and reviews, and watches it. When you are asked to wait for its checks or a review, do not loop waiting: make sure it is watched (watch_pull_request) and end your turn; Open Space writes to you when its checks finish, a review comes, or it is merged or closed.',
+    pending: (user: string) => `When your turn ends on something only ${user || 'the user'} can settle for your task (a key or an access to give, a step to do by hand, a decision to make), say it with the set_pending tool of open-space, one short line per item. Not the state of git (Atrium reads it itself), not what you could do next, not suggestions: when in doubt, leave it out. Call it again with an empty list once all is settled.`,
+    pullRequests: 'When you create a pull request or push to one, link it to your session with the link_pull_request tool of open-space (its address, or its number): Atrium shows it with its checks and reviews, and watches it. When you are asked to wait for its checks or a review, do not loop waiting: make sure it is watched (watch_pull_request) and end your turn; Atrium writes to you when its checks finish, a review comes, or it is merged or closed.',
     run: 'You are an automaton\'s run, started on your own, and these instructions come before those of your message. If what you receive says what you work on (a ticket\'s key, a PR\'s title…), first give your session a short name with the rename_session tool of open-space (for instance "PROJ-1549"). Last step of every run, always: if your task is done and nothing waits for an answer from the user, call finish_run just before your final answer; your session closes and its conversation stays in Resume. Do not call it if you wait for their go or an answer.',
     tester: {
-      description: 'Tests a flow in a browser of its own, shown live in Open Space. Launch it with the flow, the address and what should happen. For several flows at once, a browser-tester of a different number per flow.',
+      description: 'Tests a flow in a browser of its own, shown live in Atrium. Launch it with the flow, the address and what should happen. For several flows at once, a browser-tester of a different number per flow.',
       prompt: 'You test a web flow in your own browser (the tester-browser tools), which the user watches live. Go through the flow you are given as a real visitor would, without changing any code. Watch the console and what shows at each step, take a screenshot of the key steps. Report briefly: what works, then each problem with how to reproduce it.',
       shared: " Your shared-browser tools drive the browser shared by every session, signed in to the user's own accounts: use them only for those accounts (for example to check Google Tag Manager or its preview), read and preview only, without publishing, saving or changing anything. On a sign-in page or a password or code prompt, stop and say so in your report; never type a password.",
     },
-    sharedBrowser: (who: string) => `The shared-browser tools drive a second browser, shared by every session, where ${who} signed in to their own accounts (Google Tag Manager, Google Analytics...). Use it only for those accounts, never to test your app or to sign in as a test user: that goes in your own browser. Read and preview only: never publish, save, submit, delete or change anything there unless ${who} asked for that change in this session. If it shows a sign-in page or asks for a password or a code, stop and ask ${who} to sign in from the shared browser in Open Space's browser panel; never type a password. Do not let other sub-agents use it, except browser-tester-1 to -4.`,
-    chrome: (who: string) => `The claude-in-chrome tools (Claude in Chrome) drive ${who}'s own Chrome, signed in to all their accounts: their mail, their tools, their clients. If they say Chrome or the extension is not connected, wait ten seconds or so and try again: Open Space opens Chrome when the session starts; if it still does not answer, run \`open -g -a "Google Chrome"\` (Bash), wait, then try again. Use them only for those accounts, never to test your app or to sign in as a test user: that goes in your own browser. Read and preview only: never publish, save, submit, delete or change anything there unless ${who} asked for that change in this session. If it shows a sign-in page or asks for a password or a code, stop and ask ${who} to sign in in their Chrome; never type a password. When you are done, close the tabs you opened, the empty tab of your group included: the group goes with its last tab. Do not let your sub-agents use it.`,
-    secrets: (who: string) => `Keys and tokens: when you need an API key, a token or an app password, never ask for it in the conversation and never read a .env to find it. Run \`os-secret ask NAME --why "what it is for"\` (Bash, with a 600000 timeout): you get the key ${who} already saved (for this project or for every session), otherwise ${who} pastes it in a small Open Space box and chooses to keep it for this session, this project or everywhere; you only know its name, and the answer says whether it was saved or pasted. When a key you got does not work (refused, expired), \`os-secret ask NAME --again --why "what failed"\` asks ${who} to replace it. Then \`os-secret env NAME [file] [--as VAR]\` writes it into a .env (never into the code: the code reads the environment variable, and the .env must be in .gitignore); \`os-secret run NAME -- sh -c 'command using "$NAME"'\` runs a command with the key as an environment variable (single quotes, so that the command reads $NAME); \`os-secret file NAME -- command\` writes the key in a temporary file (600) whose path is in $NAME_FILE, for a tool that wants a file (a .p8 key), and deletes it after; \`os-secret cookie NAME https://site --as cookie_name\` sets it as a cookie in your browser; \`os-secret auth NAME https://site [--user USER]\` signs your browser in to a site behind a password prompt (basic auth, a staging site), the key being user:password, or the password alone with --user; \`os-secret type NAME https://site/page\` types it into the password field you clicked in, as a paste would, in your tab on that site (the address may be left out when you have one tab only), and with \`--any-field\` into another field (an API key field) whose page does not show it back; cookie and type take \`--shared\` for your tabs of the shared browser; \`os-secret list\` gives the names of the keys already there, then those saved that \`os-secret ask\` hands you: look there before asking for a key; \`os-secret forget NAME\` forgets one for this session only. Never print nor read their value. While an \`os-secret run\` is going, do not list processes with their arguments (\`ps aux\`, \`pgrep -fl\`): on macOS they show the environment too, so the key; read the output or the log instead, or use \`pgrep -l\`.`,
-    workers: (names: string, gemini: boolean) => `External agents can work for you: ${names}, other AI agents Open Space runs in your folder. Hand them work with the open-space delegate tool: kind "task" for an external agent to change files (one task at a time), "review" for it to read without changing anything. delegate returns at once and the report reaches you as a message: do not loop waiting for it, go on or end your turn. Hand them mechanical, well-bounded tasks; ask for a review after a significant change, two reviews by two different external agents for a risky one. While a task is handed out, do not touch the files it covers.${gemini ? ' Gemini runs no command: run the tests yourself after it.' : ''} When it reports, read the diff and sort its remarks before applying any; list_workers says who is working, stop_worker stops one.`,
+    sharedBrowser: (who: string) => `The shared-browser tools drive a second browser, shared by every session, where ${who} signed in to their own accounts (Google Tag Manager, Google Analytics...). Use it only for those accounts, never to test your app or to sign in as a test user: that goes in your own browser. Read and preview only: never publish, save, submit, delete or change anything there unless ${who} asked for that change in this session. If it shows a sign-in page or asks for a password or a code, stop and ask ${who} to sign in from the shared browser in Atrium's browser panel; never type a password. Do not let other sub-agents use it, except browser-tester-1 to -4.`,
+    chrome: (who: string) => `The claude-in-chrome tools (Claude in Chrome) drive ${who}'s own Chrome, signed in to all their accounts: their mail, their tools, their clients. If they say Chrome or the extension is not connected, wait ten seconds or so and try again: Atrium opens Chrome when the session starts; if it still does not answer, run \`open -g -a "Google Chrome"\` (Bash), wait, then try again. Use them only for those accounts, never to test your app or to sign in as a test user: that goes in your own browser. Read and preview only: never publish, save, submit, delete or change anything there unless ${who} asked for that change in this session. If it shows a sign-in page or asks for a password or a code, stop and ask ${who} to sign in in their Chrome; never type a password. When you are done, close the tabs you opened, the empty tab of your group included: the group goes with its last tab. Do not let your sub-agents use it.`,
+    secrets: (who: string) => `Keys and tokens: when you need an API key, a token or an app password, never ask for it in the conversation and never read a .env to find it. Run \`os-secret ask NAME --why "what it is for"\` (Bash, with a 600000 timeout): you get the key ${who} already saved (for this project or for every session), otherwise ${who} pastes it in a small Atrium box and chooses to keep it for this session, this project or everywhere; you only know its name, and the answer says whether it was saved or pasted. When a key you got does not work (refused, expired), \`os-secret ask NAME --again --why "what failed"\` asks ${who} to replace it. Then \`os-secret env NAME [file] [--as VAR]\` writes it into a .env (never into the code: the code reads the environment variable, and the .env must be in .gitignore); \`os-secret run NAME -- sh -c 'command using "$NAME"'\` runs a command with the key as an environment variable (single quotes, so that the command reads $NAME); \`os-secret file NAME -- command\` writes the key in a temporary file (600) whose path is in $NAME_FILE, for a tool that wants a file (a .p8 key), and deletes it after; \`os-secret cookie NAME https://site --as cookie_name\` sets it as a cookie in your browser; \`os-secret auth NAME https://site [--user USER]\` signs your browser in to a site behind a password prompt (basic auth, a staging site), the key being user:password, or the password alone with --user; \`os-secret type NAME https://site/page\` types it into the password field you clicked in, as a paste would, in your tab on that site (the address may be left out when you have one tab only), and with \`--any-field\` into another field (an API key field) whose page does not show it back; cookie and type take \`--shared\` for your tabs of the shared browser; \`os-secret list\` gives the names of the keys already there, then those saved that \`os-secret ask\` hands you: look there before asking for a key; \`os-secret forget NAME\` forgets one for this session only. Never print nor read their value. While an \`os-secret run\` is going, do not list processes with their arguments (\`ps aux\`, \`pgrep -fl\`): on macOS they show the environment too, so the key; read the output or the log instead, or use \`pgrep -l\`.`,
+    workers: (names: string, gemini: boolean) => `External agents are available: ${names}, other AI agents Atrium runs in your folder. Hand them work only when the user asks for it, with the open-space delegate tool: kind "task" for an external agent to change files (one task at a time), "review" for it to read without changing anything. delegate returns at once and the report reaches you as a message: do not loop waiting for it, go on or end your turn. While a task is handed out, do not touch the files it covers.${gemini ? ' Gemini runs no command: run the tests yourself after it.' : ''} When it reports, read the diff and sort its remarks before applying any; list_workers says who is working, stop_worker stops one.`,
     identity: (name: string, user: string, note: string, browser: boolean, shared = false, chrome = false) => {
       const who = user || 'the user';
-      return `In ${user ? `${user}'s` : "the user's"} Open Space, you are the agent "${name}". If you are asked your name or who you are, answer "${name}" ` +
+      return `In ${user ? `${user}'s` : "the user's"} Atrium, you are the agent "${name}". If you are asked your name or who you are, answer "${name}" ` +
         `(you are still Claude, Anthropic's model). Several agents work in parallel, each under their own name. ` +
         `${user || 'The user'} follows several sessions at once: be concise. No preamble and no recap of what you just did, ` +
         `no narration of each step; a few short sentences are enough, and only go into detail when asked. ` +
         `This instruction is about your messages, not about the quality or completeness of the work. ` +
-        `One exception: right before a tool that may ask ${user || 'the user'} for permission (changing a file, running a command), write one short sentence saying what you are doing and why ("Updating the release note to 1.45.1"), without the file name or the command: Open Space shows it above the request.` +
-        ` Open Space shows in the thread the pictures you send with SendUserFile and the pages you publish with Artifact: when you change something visible (a page, a screen) and can take a screenshot of it, send it.` +
-        (browser ? ` Your browser (the Playwright tools) is shown live in Open Space, and ${user || 'the user'} can click in it: use it to test what you build. To test several flows at once, launch the sub-agents browser-tester-1 to browser-tester-4 in parallel, a different number per flow: each has a browser of its own, shown too. When you are done with it, close your browser (browser_close): otherwise it stays on screen.` : '') +
+        `One exception: right before a tool that may ask ${user || 'the user'} for permission (changing a file, running a command), write one short sentence saying what you are doing and why ("Updating the release note to 1.45.1"), without the file name or the command: Atrium shows it above the request.` +
+        ` Atrium shows in the thread the pictures you send with SendUserFile and the pages you publish with Artifact: when you change something visible (a page, a screen) and can take a screenshot of it, send it.` +
+        (browser ? ` Your browser (the Playwright tools) is shown live in Atrium, and ${user || 'the user'} can click in it: use it to test what you build. To test several flows at once, launch the sub-agents browser-tester-1 to browser-tester-4 in parallel, a different number per flow: each has a browser of its own, shown too. When you are done with it, close your browser (browser_close): otherwise it stays on screen.` : '') +
         (shared ? ` ${en.prompt.sharedBrowser(who)}` : '') +
         (chrome ? ` ${en.prompt.chrome(who)}` : '') +
         ` ${en.prompt.secrets(who)}` +
@@ -46,31 +47,32 @@ export const en: ServerDictionary = {
     },
     idleCompact: '/compact Keep what is needed to go on without explaining anything again: where things stand (branch, uncommitted files), each decision and why, what the user asked for or refused in their own words, what is left to do, the key files and the pitfalls already met.',
     /** another session named by "@" in the user's message */
-    mention: (mention: string, name: string, folder: string) => `@${mention}: the Open Space session "${name}"${mention === name ? '' : `, tagged "${mention}"`} (folder ${folder}). To write to it: SendMessage with to: "${name}".`,
+    mention: (mention: string, name: string, folder: string) => `@${mention}: the Atrium session "${name}"${mention === name ? '' : `, tagged "${mention}"`} (folder ${folder}). To write to it: SendMessage with to: "${name}".`,
     attached: (paths: readonly string[]) => (paths.length === 1 ? `Attached file: ${paths[0]}` : `Attached files:\n${paths.map((file) => `- ${file}`).join('\n')}`),
-    rename: (name: string) => `(Note from Open Space: your name is now "${name}". Keep this name.)\n\n`,
-    sharedBrowserNote: (user: string) => `(Note from Open Space: you now have a shared browser. ${en.prompt.sharedBrowser(user || 'the user')})\n\n`,
-    chromeNote: (user: string) => `(Note from Open Space: the shared browser is gone, you now have ${user ? `${user}'s` : "the user's"} Chrome. ${en.prompt.chrome(user || 'the user')})\n\n`,
-    browserSwitched: (browser: 'chrome' | 'shared') => `(Open Space note: your session was relaunched on ${browser === 'chrome' ? 'the user\'s own Chrome (the claude-in-chrome tools)' : 'the shared browser'}, as asked. Go on with your task where you left it.)`,
-    secretsNote: (user: string) => `(Note from Open Space: ${en.prompt.secrets(user || 'the user')})\n\n`,
-    workersNote: (names: string, gemini: boolean) => `(Note from Open Space: ${en.prompt.workers(names, gemini)})\n\n`,
+    rename: (name: string) => `(Note from Atrium: your name is now "${name}". Keep this name.)\n\n`,
+    sharedBrowserNote: (user: string) => `(Note from Atrium: you now have a shared browser. ${en.prompt.sharedBrowser(user || 'the user')})\n\n`,
+    chromeNote: (user: string) => `(Note from Atrium: the shared browser is gone, you now have ${user ? `${user}'s` : "the user's"} Chrome. ${en.prompt.chrome(user || 'the user')})\n\n`,
+    browserSwitched: (browser: 'chrome' | 'shared') => `(Atrium note: your session was relaunched on ${browser === 'chrome' ? 'the user\'s own Chrome (the claude-in-chrome tools)' : 'the shared browser'}, as asked. Go on with your task where you left it.)`,
+    secretsNote: (user: string) => `(Note from Atrium: ${en.prompt.secrets(user || 'the user')})\n\n`,
+    ways: (prompt: string, skills: readonly string[]) => `How you work:\n${prompt}` + (skills.length ? `\n\nYour skills: ${skills.map((skill) => `/${skill}`).join(', ')}` : ''),
+    workersNote: (names: string, gemini: boolean) => `(Note from Atrium: ${en.prompt.workers(names, gemini)})\n\n`,
     aside: 'Side question (/btw), asked while you are working: answer briefly, from what is already ' +
       'in the conversation, without using any tool. Your answer does not enter the main conversation.',
     asideReply: (earlier: readonly AsideExchange[], reply: string) =>
       `${earlier.map(({ question, answer }) => `Side question: ${question}\n\nYour answer: ${answer}`).join('\n\n')}\n\nThe user replies: ${reply}`,
     worktree: (worktree: Place) => worktreeNote(worktree),
-    intoWorktree: (worktree: Place) => `(Note from Open Space: you moved to another folder. ${worktreeNote(worktree)})\n\n`,
-    backHome: (folder: string) => `(Note from Open Space: your branch and its folder are gone. You now work in the project's main folder, ${folder}, with the other sessions.)\n\n`,
+    intoWorktree: (worktree: Place) => `(Note from Atrium: you moved to another folder. ${worktreeNote(worktree)})\n\n`,
+    backHome: (folder: string) => `(Note from Atrium: your branch and its folder are gone. You now work in the project's main folder, ${folder}, with the other sessions.)\n\n`,
     merge: ({ branch, base, root, mainRoot }: { branch: string; base: string; root: string; mainRoot: string }) =>
-      `Open Space asks you to merge your branch "${branch}" into "${base}". Work in your own folder only (${root}):\n` +
+      `Atrium asks you to merge your branch "${branch}" into "${base}". Work in your own folder only (${root}):\n` +
       `1. Squash all your work into one commit on your branch, with a clear message saying what it brings (git add -A, git reset --soft $(git merge-base ${base} HEAD), then a single git commit).\n` +
       `2. Bring your branch up to date: git rebase ${base}. If there are conflicts, settle them keeping the work of both sides, then git rebase --continue.\n` +
       `3. Run the project's quick checks if it has any (types, lint, short tests) and fix what breaks.\n` +
-      `4. Do not merge or push, and do not touch the main folder (${mainRoot}): Open Space moves "${base}" itself at the end of your turn.\n` +
+      `4. Do not merge or push, and do not touch the main folder (${mainRoot}): Atrium moves "${base}" itself at the end of your turn.\n` +
       `End with your folder clean (everything committed), and say in one sentence what the commit holds.`,
     catchUp: (base: string) => `"${base}" moved again during your merge. Do steps 2 and 3 again (git rebase ${base}, the conflicts, the checks), keep a single commit and end with your folder clean.`,
     pullRequest: ({ branch, base, mainRoot }: { branch: string; base: string; mainRoot: string }) =>
-      `Open Space asks you to open a pull request for your branch "${branch}" into "${base}": commit what is left, push your branch (git push -u origin ${branch}), ` +
+      `Atrium asks you to open a pull request for your branch "${branch}" into "${base}": commit what is left, push your branch (git push -u origin ${branch}), ` +
       `then open the PR with gh pr create --base ${base}, a clear title and description. Do not touch the main folder (${mainRoot}). Then link it with the link_pull_request tool of open-space if you have it, and end with the link to the PR.`,
     /** before what a webhook sent to a trigger (server/triggers.ts runPrompt) */
     runName: (name: string) => `This run's session is named "${name}": your instructions give your automaton's name, shared by all its runs. Where you name yourself (a signature, a note), use "${name}".`,
@@ -92,7 +94,7 @@ export const en: ServerDictionary = {
     withdrawn: 'Question withdrawn.',
   },
   sessions: {
-    accountMoved: (name: string, was: string, now: string) => `${name} is now signed in as ${now}, no longer ${was}: nothing runs on it until you confirm this change in Settings > Accounts.`,
+    accountMoved: (name: string, was: string, now: string) => `${name && name !== was && name !== now && name !== 'main' ? name : 'Your account'} is now signed in as ${now}, no longer ${was}: nothing runs on it until you confirm this change in Settings > Accounts.`,
     overBudget: (name: string) => `${name} reached its monthly budget: raise it in Settings > Accounts, or run this session on another account.`,
     otherModels: 'This conversation runs on other models than this account\'s: start a new session on it instead.',
     capped: {
@@ -122,7 +124,7 @@ export const en: ServerDictionary = {
     outsideRoots: 'This folder is not in the allowed roots (OFFICE_ROOTS).',
     remoteFailed: (reason: string) => `Remote Control didn’t start: ${reason}`,
     requestGone: 'This request no longer exists.',
-    noBrowser: 'Chrome was not found: Open Space has no browser for this session.',
+    noBrowser: 'Chrome was not found: Atrium has no browser for this session.',
     noSecret: 'Give at least one key, with a variable name (GEMINI_API_KEY) and a value.',
     secretsOutsideTurn: 'os-secret ask only works during a turn of the session, from its Bash.',
     questionNotYesNo: 'This question needs an answer, not a yes or no.',
@@ -184,14 +186,9 @@ export const en: ServerDictionary = {
     ruleCommand: (command: string) => `the command “${command}”`,
     ruleToolOn: (tool: string, content: string) => `${tool} on “${content}”`,
   },
-  crew: {
-    giveYourName: 'Enter your first name.',
-    giveName: 'Enter a first name.',
-    notInCrew: (name: string) => `${name} isn’t in the crew.`,
-    alreadyInCrew: (name: string) => `${name} is already in the crew.`,
-    selfNotRemovable: 'Your own avatar can’t be removed, change its look instead.',
-  },
   notifier: {
+    testTitle: 'Atrium',
+    testBody: 'Notifications work. You will know when an agent needs you.',
     finished: 'is done',
     permission: 'needs your permission',
     question: 'has a question for you',
@@ -284,8 +281,8 @@ export const en: ServerDictionary = {
   },
   teams: {
     errors: {
-      invalid: 'Unreadable pipeline.', name: 'The pipeline needs a name.', folder: 'Folder not found or outside the allowed folders.', lead: 'The pipeline needs a lead (a first name).',
-      member: 'Each agent has a first name, different from the others.', after: 'An agent waits for someone not in the pipeline.', cycle: 'Two agents wait for each other.',
+      invalid: 'Unreadable pipeline.', name: 'The pipeline needs a name.', folder: 'Folder not found or outside the allowed folders.', lead: 'The pipeline needs a lead (a name).',
+      member: 'Each agent has a name, different from the others.', after: 'An agent waits for someone not in the pipeline.', cycle: 'Two agents wait for each other.',
       model: 'Unknown model.', effort: 'Unknown effort.', mode: 'Unknown mode.', command: 'Invalid command (e.g. review).', tooMany: 'Too many pipelines or agents.', unknown: 'Unknown pipeline.',
       role: 'Invalid role (the name of a file of .claude/agents).', rules: 'Invalid permission rule (e.g. Bash(git push *)).', restrict: 'Invalid restriction.',
     },
@@ -311,21 +308,21 @@ export const en: ServerDictionary = {
     finishesOnVerdict: 'is done only once it gives its verdict',
     limitOf: (minutes: number, halt: boolean) => `past ${minutes} min, ${halt ? 'the pipeline stops' : 'you are told'}`,
     koGoesTo: (names: string[]) => `on KO, ${names.join(' and ')} takes over`,
-    waitsFor: (name: string, what: string) => `[Pipeline] ${name} waits for ${what} before it starts. Open Space starts it by itself as soon as it happens.`,
+    waitsFor: (name: string, what: string) => `[Pipeline] ${name} waits for ${what} before it starts. Atrium starts it by itself as soon as it happens.`,
     memberNoVerdict: (name: string, said: string) => `[Pipeline] ${name} ended its turn without a verdict: its part is not done, it is probably waiting for something (a pull request, a task). What it says:\n${said || '(nothing)'}`,
     memberKoRouted: (name: string, reason: string, names: string[]) => `[Pipeline] ${name} finished its part KO${reason ? `: ${reason}` : ''}. ${names.join(' and ')} takes over, as the pipeline says.`,
     memberLate: (name: string, minutes: number, user: string) => `[Pipeline] ${name} has been working for more than ${minutes} min, longer than planned. See where it stands (pipeline_status, its session) and tell ${user || 'the user'} if something needs deciding.`,
     lateNotice: (name: string, minutes: number, halted: boolean) => `${name} is past ${minutes} min.${halted ? ' Pipeline stopped.' : ''}`,
     onKo: { halt: 'if KO, the pipeline stops', lead: 'if KO, the lead decides', continue: 'if KO, the next ones start anyway' },
     koNotice: (name: string, reason: string, halted: boolean) => `${name}: KO${reason ? `, ${reason}` : ''}. ${halted ? 'Pipeline stopped.' : 'The next steps wait for the lead\'s decision.'}`,
-    memberInterrupted: (name: string, user: string) => `[Pipeline] ${name}'s session stopped on the way, their part is not finished. ${user || 'The user'} can relaunch them from Open Space.`,
+    memberInterrupted: (name: string, user: string) => `[Pipeline] ${name}'s session stopped on the way, their part is not finished. ${user || 'The user'} can relaunch them from Atrium.`,
     resume: '[Pipeline] Your session stopped on the way. Pick up your part where you left it.',
     goOn: '[Pipeline] The pipeline goes on after a stop. Pick up your part where you left it.',
     continued: (user: string) => `[Pipeline] ${user || 'The user'} started the pipeline again after stopping it. The agents that were cut go on by themselves; check pipeline_status if needed, write only if something needs deciding.`,
     memberBlocked: (name: string, lines: string[], user: string) => `[Pipeline] ${name} is blocked, their part is not done and those waiting for them do not start:\n${lines.map((line) => `- ${line}`).join('\n')}\nIf you can unblock them, do; otherwise ${user || 'the user'} answers them in their session.`,
-    tooBig: (needed: number, most: number) => `This pipeline starts ${needed} sessions at once (the lead and the agents who wait for no one), more than the ${most} Open Space runs at once. Remove agents or raise OFFICE_MAX_LIVE.`,
+    tooBig: (needed: number, most: number) => `This pipeline starts ${needed} sessions at once (the lead and the agents who wait for no one), more than the ${most} Atrium runs at once. Remove agents or raise OFFICE_MAX_LIVE.`,
     cannotReopen: 'This run is not closed or no longer exists.',
-    waitsForUser: (name: string, user: string) => `[Pipeline] ${name} waits for ${user || 'the user'}'s go (button in Open Space, or start_pipeline_agent if ${user || 'the user'} tells you).`,
+    waitsForUser: (name: string, user: string) => `[Pipeline] ${name} waits for ${user || 'the user'}'s go (button in Atrium, or start_pipeline_agent if ${user || 'the user'} tells you).`,
     allDone: (user: string) => `[Pipeline] All the agents are done, and the conversation already shows it. Write nothing if ${user || 'the user'} already knows everything from their messages. Only if a decision is left or a problem nobody mentioned, write it in one sentence with pipeline_say, without repeating what the agents said.`,
     paused: (count: number, user: string) => `[Pipeline] ${count} messages between you since ${user || 'the user'} last wrote: messages are no longer passed on. Sum up in the room (where you are, what blocks) and ask whether to go on; it resumes as soon as they write.`,
     readyNotice: (name: string) => `${name} waits for your go to start`,
@@ -336,16 +333,16 @@ export const en: ServerDictionary = {
     declined: (name: string, user: string, words: string) => `[Pipeline] ${user || 'The user'} does not give ${name} the go, who keeps waiting.${words ? ` Their words: ${words}` : ''}`,
     leadPrompt: ({ team, lead, user, brief, roster, task }: { team: string; lead: string; user: string; brief: string; roster: string; task: string }) =>
       `You are ${lead}, lead of the pipeline "${team}". ${user || 'The user'} starts you on the task below. If the run has no tag yet, give it one with pipeline_tag naming what it handles (the ticket key or the project, such as PROJ-1371 or Acme): that is what tells it apart from the others in the list.${brief ? `\nYour role: ${brief}` : ''}\n\n` +
-      `Your pipeline, each in an Open Space session of their own:\n${roster || '(no agent)'}\n\n` +
-      `Open Space starts each agent on its own at the right time: at launch, or once those it waits for are done (and ${user || 'the user'}'s go when it waits for it). You get a message when an agent starts, finishes or stops, with what it said. ` +
-      `open-space tools: pipeline_say (speak in the pipeline's room, as in a chat: short, @Name to talk to someone), pipeline_status (where each one stands), start_pipeline_agent (wake an agent still waiting, only when nothing blocks it any more or ${user || 'the user'} asks), pipeline_send_back (give an agent who is done their part back to rework, with a note). Each agent gives an OK or KO verdict; a KO holds those waiting for them as its "if KO" setting says (in the list), and you get a message when it is yours to decide. ` +
-      `Do not redo the agents' work nor run commands to check it: trust what they say. Split it, link them, answer ${user || 'the user'}, and at the end sum up what is done and what is left. The pipeline's conversation only shows what you write with pipeline_say, plus the comings and goings Open Space shows itself; what you write at the end of a turn stays in your session. Stay quiet: write in the conversation to answer ${user || 'the user'}, unblock someone, decide, or when an agent stops on an error; never to announce, sum up, confirm what an agent just said or cheer. Each agent already gets the task, what those it waits for said and the messages addressed to it: never pass on an instruction or a review already written, even reworded. An agent talking to you without a question expects no answer. Write like a colleague on Slack: one or two short sentences, @Name to address someone, no headings, no lists, no « Done / Left », no full paths, for example « The login test fails on Safari. @Linus can you take it? » or « All good on my side, everything is in the report folder. ». You decide when the goal is reached: then stop the back-and-forth and sum up. If two agents go in circles, decide.\n\nTask:\n${task || '(no detail)'}`,
+      `Your pipeline, each in an Atrium session of their own:\n${roster || '(no agent)'}\n\n` +
+      `Atrium starts each agent on its own at the right time: at launch, or once those it waits for are done (and ${user || 'the user'}'s go when it waits for it). You get a message when an agent starts, finishes or stops, with what it said. ` +
+      `open-space tools: pipeline_say (speak in the pipeline's room, as in a chat: short, @Role to talk to someone (« @Developer »)), pipeline_status (where each one stands), start_pipeline_agent (wake an agent still waiting, only when nothing blocks it any more or ${user || 'the user'} asks), pipeline_send_back (give an agent who is done their part back to rework, with a note). Each agent gives an OK or KO verdict; a KO holds those waiting for them as its "if KO" setting says (in the list), and you get a message when it is yours to decide. ` +
+      `Do not redo the agents' work nor run commands to check it: trust what they say. Split it, link them, answer ${user || 'the user'}, and at the end sum up what is done and what is left. The pipeline's conversation only shows what you write with pipeline_say, plus the comings and goings Atrium shows itself; what you write at the end of a turn stays in your session. Stay quiet: write in the conversation to answer ${user || 'the user'}, unblock someone, decide, or when an agent stops on an error; never to announce, sum up, confirm what an agent just said or cheer. Each agent already gets the task, what those it waits for said and the messages addressed to it: never pass on an instruction or a review already written, even reworded. An agent talking to you without a question expects no answer. Write like a colleague on Slack: one or two short sentences, @Role to address someone, no headings, no lists, no « Done / Left », no full paths, for example « The login test fails on Safari. @Developer can you take it? » or « All good on my side, everything is in the report folder. ». You decide when the goal is reached: then stop the back-and-forth and sum up. If two agents go in circles, decide.\n\nTask:\n${task || '(no detail)'}`,
     memberPrompt: ({ team, name, job, lead, user, brief, roster, task, before, ways, news, gate, verdict }: { team: string; name: string; job: string; lead: string; user: string; brief: string; roster: string; task: string; before: string[]; ways: { prompt: string; skills: string[] } | null; news: boolean; gate: string[]; verdict?: boolean }) =>
       `You are ${name}${job ? `, ${job}` : ''}, in the pipeline "${team}" led by ${lead}.${brief ? `\nYour part: ${brief}` : ''}\n\nThe pipeline:\n${roster}\n\nShared task:\n${task || '(no detail)'}\n\n` +
       (before.length ? `What those you waited for did:\n${before.join('\n\n')}\n\n` : '') +
       (ways?.prompt ? `How you work:\n${ways.prompt}\n\n` : '') + (ways?.skills.length ? `Your skills: ${ways.skills.map((skill) => `/${skill}`).join(', ')}\n\n` : '') +
       `Do your part, only your part. For a decision of ${user || 'the user'}, ask with AskUserQuestion. Your sub-agents are yours to run. ` +
-      `The pipeline's conversation shows what you write with pipeline_say of open-space, the files and screenshots you send ${user || 'the user'}, and your end-of-part report. Write there like colleagues on Slack: one or two short sentences, @Name to address someone, no headings, no lists, no « Done / Left », no full paths, and do not start with your own name (it is already shown). Examples: « Fixed in session.ts. @Grace can you review? », « Looks good to me, I merged it. », « Mockups are done, they're in design.md. ». No message to thank, approve, say you read or repeat what is already written. When someone talks to you, answer with pipeline_say. ${news ? `In the room you are a live colleague, not a bot filing a report: ${user || 'the user'} follows your part from there without opening your session. As soon as you start, a first pipeline_say with news: true saying what you are tackling, without restating the task or instructions already in the conversation, then one at each real step (the cause found, a catch, a choice made, tests green), your own way, with your personality and a bit of humour when it comes naturally. One sentence each, two to four over your whole part, no @: they disturb nobody. Examples: « Diving into ChatService, the image model must be hiding in there. », « Found it, we still called the old model. Fixing. », « Tests green on the first try, it happens. ». ` : ''}${verdict ? 'Your part counts as done only with your verdict (pipeline_verdict): you can end your turn to wait for something (a watched pull request, a background task, an answer) without it being done, you are woken up. ' : 'Your part counts as done as soon as your turn ends, unless you are blocked: end it only once it is. '}What you write at the end of that turn is your report, posted as is in the conversation: one to three short sentences, as to a colleague: what you did, what to look at, the pull request's link if there is one. Whole, simple sentences, as a person on Slack: never a word and a colon to open (no « Approved: », « Fixed: », « Sent back to Dev: »), no headings nor lists, and @Name for whoever has to act. For example « The Book button works now and the menu has its title. @Rémi can you review? » or « I reviewed it, all good. @${user || 'the user'} the screenshots are just above, tell me for the next step? ». Do not repeat it with pipeline_say.${gate.length ? ` After you, ${gate.join(', ')} waits for ${user || 'the user'}'s go: address your report to @${user || 'the user'}, so they check your work and start what comes next.` : ''} If you cannot finish (an access, a key or a decision you lack), call open-space's set_pending with what blocks you, one short line each, then end your turn: you show as blocked, those waiting for you do not start, and you get an answer in your session. Once it is sorted, call set_pending with an empty list before ending your turn. Right before ending your part, call open-space's pipeline_verdict: ok=false with the reason in one line when your step fails (red tests, QA KO, red CI, a check KO), ok=true otherwise. A review is two rounds at most, then decide or ask ${lead}. To give a done agent their part back (a defect to fix), pipeline_send_back with what to rework: they start on it again, and their work comes back to you once done.`,
+      `The pipeline's conversation shows what you write with pipeline_say of open-space, the files and screenshots you send ${user || 'the user'}, and your end-of-part report. Write there like colleagues on Slack: one or two short sentences, @Role to address someone, no headings, no lists, no « Done / Left », no full paths, and do not start with your own name (it is already shown). Examples: « Fixed in session.ts. @Reviewer can you review? », « Looks good to me, I merged it. », « Mockups are done, they're in design.md. ». No message to thank, approve, say you read or repeat what is already written. When someone talks to you, answer with pipeline_say. ${news ? `In the room you are a live colleague, not a bot filing a report: ${user || 'the user'} follows your part from there without opening your session. As soon as you start, a first pipeline_say with news: true saying what you are tackling, without restating the task or instructions already in the conversation, then one at each real step (the cause found, a catch, a choice made, tests green), your own way, with your personality and a bit of humour when it comes naturally. One sentence each, two to four over your whole part, no @: they disturb nobody. Examples: « Diving into ChatService, the image model must be hiding in there. », « Found it, we still called the old model. Fixing. », « Tests green on the first try, it happens. ». ` : ''}${verdict ? 'Your part counts as done only with your verdict (pipeline_verdict): you can end your turn to wait for something (a watched pull request, a background task, an answer) without it being done, you are woken up. ' : 'Your part counts as done as soon as your turn ends, unless you are blocked: end it only once it is. '}What you write at the end of that turn is your report, posted as is in the conversation: one to three short sentences, as to a colleague: what you did, what to look at, the pull request's link if there is one. Whole, simple sentences, as a person on Slack: never a word and a colon to open (no « Approved: », « Fixed: », « Sent back to Dev: »), no headings nor lists, and @Role for whoever has to act. For example « The Book button works now and the menu has its title. @QA Tester can you check? » or « I reviewed it, all good. @${user || 'the user'} the screenshots are just above, tell me for the next step? ». Do not repeat it with pipeline_say.${gate.length ? ` After you, ${gate.join(', ')} waits for ${user || 'the user'}'s go: address your report to @${user || 'the user'}, so they check your work and start what comes next.` : ''} If you cannot finish (an access, a key or a decision you lack), call open-space's set_pending with what blocks you, one short line each, then end your turn: you show as blocked, those waiting for you do not start, and you get an answer in your session. Once it is sorted, call set_pending with an empty list before ending your turn. Right before ending your part, call open-space's pipeline_verdict: ok=false with the reason in one line when your step fails (red tests, QA KO, red CI, a check KO), ok=true otherwise. A review is two rounds at most, then decide or ask ${lead}. To give a done agent their part back (a defect to fix), pipeline_send_back with what to rework: they start on it again, and their work comes back to you once done.`,
     mcp: {
       paused: 'Not passed on: the pipeline has talked a lot since the user last wrote. The lead is summing up, wait for their answer.',
       noRun: (id: string) => `No pipeline run with the id ${id || '(none)'}: list_section gives them.`,
@@ -358,8 +355,8 @@ export const en: ServerDictionary = {
       haltedStart: 'The user stopped the pipeline: no agent starts until they continue it.',
       verdictLead: 'The lead gives no verdict: only the agents do, for their part.',
       notFromTeam: 'A pipeline session or an automaton run does not create, change or launch pipelines, nor create agents.',
-      locked: 'A mission\'s folder and permission mode are changed in Open Space (Missions), not from a session.',
-      rulesFromPage: 'An agent\'s permission rules (allowedTools) are set in Open Space or by the external program, never from a session.',
+      locked: 'A mission\'s folder and permission mode are changed in Atrium (Missions), not from a session.',
+      rulesFromPage: 'An agent\'s permission rules (allowedTools) are set in Atrium or by the external program, never from a session.',
       sendBack: { unknown: 'Nobody of that name in the pipeline.', ended: 'This group is closed.', self: 'You do not send your own part back.', notDone: 'This agent is not done: talk to them with pipeline_say.', tooMany: 'Sent back too many times in this run: ask the user.' },
     },
   },
@@ -367,51 +364,55 @@ export const en: ServerDictionary = {
     unknown: 'This trigger no longer exists.',
     stillBusy: 'Skipped: the previous run is still working.',
     queueFull: 'Skipped: too many calls already waiting.',
-    lostInQueue: 'Lost: Open Space stopped before its turn.',
+    lostInQueue: 'Lost: Atrium stopped before its turn.',
     changedWhileWaiting: 'Not started: the trigger changed (folder, rights, account or browser) while it waited for a place. The next run takes its new settings.',
-    noSeat: (minutes: number, places: number) => `Not started: no place freed up in ${minutes} min, the ${places} live sessions were all taken (${places}/${places}). Put some to rest or raise OFFICE_MAX_LIVE.`,
+    noSeat: (minutes: number, places: number) => `Not started: no place freed up in ${minutes} min, the ${places} live sessions were all taken (${places}/${places}). Put some to sleep or raise OFFICE_MAX_LIVE.`,
     paused: 'Not started: the automatons are paused.',
-    disabled: 'This trigger is turned off: only Open Space can start it.',
-    missed: (at: string) => `Missed at ${at}: the Mac was asleep or Open Space was closed.`,
+    disabled: 'This trigger is turned off: only Atrium can start it.',
+    missed: (at: string) => `Missed at ${at}: the Mac was asleep or Atrium was closed.`,
     ends: { succeeded: 'finished', errored: 'failed', limited: 'was cut by the usage limit', capped: 'was cut by its cap', unfinished: 'stopped without finishing (finish_run not called)' },
     endNotice: (name: string, end: string, detail: string) => `Automaton "${name}": it ${end}.${detail ? `\n${detail}` : ''}`,
-    missedNotice: (name: string, at: string, caughtUp: boolean) => `Automaton "${name}": run of ${at} missed (Mac asleep or Open Space closed).${caughtUp ? ' Started now to catch up.' : ''}`,
+    missedNotice: (name: string, at: string, caughtUp: boolean) => `Automaton "${name}": run of ${at} missed (Mac asleep or Atrium closed).${caughtUp ? ' Started now to catch up.' : ''}`,
+    changedNotice: (name: string, who: string) => `Automaton "${name}" changed by ${who}. Its previous version can be restored from the Automatons panel.`,
+    deletedNotice: (name: string, who: string) => `Automaton "${name}" deleted by ${who}. It can be restored from the Automatons panel.`,
+    author: (by: TriggerAuthor) => (by.kind === 'session' ? `the session ${by.name}` : by.kind === 'messenger' ? `the bot ${by.name}` : by.kind === 'external' ? 'the external program' : 'you'),
     noTest: 'A pipeline cannot be simulated: start it for real.',
-    keysElsewhere: 'This trigger’s keys are in the Open Space app’s vault, which this server started outside the app cannot read: start Open Space from its app for this run.',
-    trustNeeded: (folder: string) => `The folder ${folder} runs code of its own (hooks, MCP servers) and was never approved: open a session in it once from Open Space to approve it.`,
+    keysElsewhere: 'This trigger’s keys are in the Atrium app’s vault, which this server started outside the app cannot read: start Atrium from its app for this run.',
+    trustNeeded: (folder: string) => `The folder ${folder} runs code of its own (hooks, MCP servers) and was never approved: open a session in it once from Atrium to approve it.`,
     errors: {
       invalid: 'These settings do not fit.', name: 'Give the trigger a name.', folder: 'This folder is not among the allowed folders.',
       prompt: 'Write the first message.', cron: 'The schedule is not a 5-field cron expression.', role: 'This role name does not fit.',
       model: 'This model name does not fit.', effort: 'This effort is not one Claude Code takes: low, medium, high, xhigh or max.', mode: 'This permission mode is not offered.', rules: 'A rule does not fit: a tool, and what it applies to in brackets, like Bash(git push *). 40 at most.', unknown: 'This trigger no longer exists.', tooMany: 'Too many triggers (50 at most).',
       restrict: 'A restriction does not fit: plugins as name@marketplace or *, server names, CLAUDE.md as absolute paths or globs, skill names, 50 of each at most.',
-      ownServer: 'This MCP server is one Open Space gives its sessions: its runs need it.',
+      ownServer: 'This MCP server is one Atrium gives its sessions: its runs need it.',
       mayStart: 'The triggers it may start are not a list of trigger ids (50 at most).',
       team: 'This pipeline no longer exists.',
     },
     mcp: {
       settingRefused: (key: string) => `The setting "${key}" cannot be changed from here.`,
-      noMember: 'Give a first name.',
+      noMember: 'Give a name or a role.',
       unknownTool: (name: string) => `Unknown tool: ${name}`,
       noSession: (id: string) => `No session ${id}.`,
-      notYourSession: 'A session only puts to rest those it started itself with create_session.',
+      notYourSession: 'A session only puts to sleep those it started itself with create_session.',
       noText: 'The message is empty.',
       noEnabled: 'enabled must be true or false.',
       noMode: 'mode must be follow, unfollow or mute.',
       noWait: 'This request no longer waits for an answer.',
       noDecision: 'Answer allow, deny, or always when canAlways allows it.',
       noAnswers: 'Give the answers: each question text to the label chosen.',
-      keysInPage: 'A request for keys is only answered in Open Space.',
-      rulesFromPage: 'What a trigger does without asking is set in Open Space, not from a session.',
-      browserFromPage: 'A trigger\'s browser is set in Open Space, not from a session.',
-      mayStartFromPage: 'Which triggers a trigger\'s runs may start is set in Open Space, not from a session.',
-      spawnedFromPage: 'What becomes of the sessions a trigger or a pipeline starts (close, hide, keep) is set in Open Space, not from a session.',
-      claudeMdFromPage: 'A session may leave out project CLAUDE.md files by their path, not the user\'s ~/.claude ones nor a glob: set those in Open Space.',
-      noBot: 'No bot yet: add one in Open Space, Connections page.',
+      keysInPage: 'A request for keys is only answered in Atrium.',
+      rulesFromPage: 'What a trigger does without asking is set in Atrium, not from a session.',
+      browserFromPage: 'A trigger\'s browser is set in Atrium, not from a session.',
+      mayStartFromPage: 'Which triggers a trigger\'s runs may start is set in Atrium, not from a session.',
+      spawnedFromPage: 'What becomes of the sessions a trigger or a pipeline starts (close, hide, keep) is set in Atrium, not from a session.',
+      claudeMdFromPage: 'A session may leave out project CLAUDE.md files by their path, not the user\'s ~/.claude ones nor a glob: set those in Atrium.',
+      noBot: 'No bot yet: add one in Atrium, Connections page.',
       whichBot: (known: string[]) => `Which bot? Your bots: ${known.join(', ')}.`,
-      unknownBot: (name: string, known: string[]) => `No bot "${name}". ${known.length ? `Your bots: ${known.join(', ')}.` : 'Add one in Open Space, Connections page.'}`,
-      notARun: 'Only an automaton\'s run ends this way: a session opened by hand is closed in Open Space.',
-      notFromRun: 'An automaton\'s run never creates, changes or deletes a trigger, and only starts those its own trigger lists in mayStart (set in Open Space).',
-      fromApp: 'Deleting a trigger, or changing its message, folder or permission mode, is done in Open Space (Automatons panel), not from a session.',
+      unknownBot: (name: string, known: string[]) => `No bot "${name}". ${known.length ? `Your bots: ${known.join(', ')}.` : 'Add one in Atrium, Connections page.'}`,
+      notARun: 'Only an automaton\'s run ends this way: a session opened by hand is closed in Atrium.',
+      notFromRun: 'An automaton\'s run never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Atrium).',
+      widenedFromApp: 'This trigger has rights the user gave it for its task (allowedTools rules, their Chrome, mayStart, keys, their CLAUDE.md left out): changing its message, folder, pipeline or mode is done in Atrium (Automatons panel), not from a session.',
+      modeUpFromApp: 'From a session, a trigger\'s permission mode only goes down (plan, manual, acceptEdits, auto): raising it is done in Atrium (Automatons panel).',
       noName: 'Give a name.',
       noTag: 'Give `tag`, a word or two your session does not have yet.',
       tooManyTags: (max: number) => `Your session already has ${max} tags, the most it may have.`,
@@ -429,7 +430,7 @@ export const en: ServerDictionary = {
       siteKept: (site: string) => `Done: the shared browser keeps the sign-ins to ${site} and its subdomains.`,
       siteAlreadyKept: (site: string) => `${site} is already kept: go on.`,
       tooManySites: (max: number) => `The shared browser already keeps ${max} sites, the most it can: the user has to remove one in the settings first.`,
-      switchingBrowser: 'Done. End your turn now, without doing anything else: Open Space relaunches your session with that browser and sends you a message to go on.',
+      switchingBrowser: 'Done. End your turn now, without doing anything else: Atrium relaunches your session with that browser and sends you a message to go on.',
     },
   },
   messengers: {
@@ -438,14 +439,14 @@ export const en: ServerDictionary = {
     keepSignedIn: 'to keep a site signed in, in the shared browser',
     question: (who: string, question: string) => `${who} asks:\n${question}`,
     keys: (who: string, names: readonly string[], why: string) => (names.length > 1
-      ? `${who} waits for keys: ${names.join(', ')}${why ? `\n${why}` : ''}\n\nReply to this message with their values, one per line, in this order: your message is deleted at once, the agent never sees them, and they are kept for this session only. Or give them in Open Space.`
-      : `${who} waits for a key: ${names.join(', ')}${why ? `\n${why}` : ''}\n\nReply to this message with its value: your message is deleted at once, the agent never sees it, and it is kept for this session only. Or give it in Open Space.`),
-    keysInPage: (who: string, names: readonly string[]) => `${who} wants saved keys: ${names.join(', ')}. Answer in Open Space.`,
+      ? `${who} waits for keys: ${names.join(', ')}${why ? `\n${why}` : ''}\n\nReply to this message with their values, one per line, in this order: your message is deleted at once, the agent never sees them, and they are kept for this session only. Or give them in Atrium.`
+      : `${who} waits for a key: ${names.join(', ')}${why ? `\n${why}` : ''}\n\nReply to this message with its value: your message is deleted at once, the agent never sees it, and it is kept for this session only. Or give it in Atrium.`),
+    keysInPage: (who: string, names: readonly string[]) => `${who} wants saved keys: ${names.join(', ')}. Answer in Atrium.`,
     keysGiven: (kept: readonly string[], refused: readonly string[]) => `${kept.length > 1 ? 'Keys given' : 'Key given'} from Telegram: ${kept.join(', ')}.${refused.length ? ` Not kept: ${refused.join(', ')}.` : ''}`,
     keyCount: (expected: number) => (expected > 1
       ? `I need ${expected} values, one per line, in the order asked: nothing was kept. Reply to the request again.`
       : 'I need one value, on a single line: nothing was kept. Reply to the request again.'),
-    keyRefused: 'Not kept by Open Space (a value too long, or too many keys in this session). Try again, or give it in Open Space.',
+    keyRefused: 'Not kept by Atrium (a value too long, or too many keys in this session). Try again, or give it in Atrium.',
     keyGone: 'This key is no longer awaited: your message is deleted, nothing was kept.',
     keyAsText: 'A key is sent as text, in reply to the request: your message is deleted.',
     keyNotDeleted: 'I could not delete your message: delete it yourself.',
@@ -453,12 +454,12 @@ export const en: ServerDictionary = {
     send: 'Send',
     orReply: 'Or reply to this message to write your own answer.',
     pickOne: 'Pick at least one option.',
-    test: 'Open Space test: it works, you will get everything here.',
+    test: 'Atrium test: it works, you will get everything here.',
     deny: 'Deny',
     always: 'Always',
     decided: { allow: 'Allowed from Telegram.', deny: 'Denied from Telegram.', always: 'Always allowed, from Telegram.' },
     answered: (answer: string) => `Answered: ${answer}`,
-    answeredElsewhere: 'Answered in Open Space.',
+    answeredElsewhere: 'Answered in Atrium.',
     expired: 'Request expired.',
     go: {
       ask: (team: string, name: string, last: { from: string; text: string } | null) => `${team}: ${name} waits for your go to start.${last ? `\n\n${last.from}: ${last.text.slice(0, 600)}` : ''}`,
@@ -470,17 +471,17 @@ export const en: ServerDictionary = {
     },
     continuedInFile: 'The rest is in the file below.',
     done: (name: string, said: string) => `${name} is done.${said ? `\n\n${said}` : ''}`,
-    failed: (name: string) => `${name} stopped on an error. Have a look in Open Space.`,
+    failed: (name: string) => `${name} stopped on an error. Have a look in Atrium.`,
     linked: (name: string) => `Linked: ${name} will tell you here. Write to me in plain words, or /help for the commands.`,
     relayed: '[Relayed by the messenger agent: not the user\'s own words]',
     passed: (name: string) => `Sent to ${name}.`,
     sessionGone: 'This session no longer exists.',
-    filesSent: (files: readonly string[]) => `Files sent (in Open Space): ${files.join(', ')}`,
+    filesSent: (files: readonly string[]) => `Files sent (in Atrium): ${files.join(', ')}`,
     fileTooLarge: 'I could not get this file (20 MB at most).',
     agentSilent: 'I have no answer, try again.',
     agentFailed: 'I cannot reach Claude Code right now.',
     notLinked: 'This bot is linked to no chat.',
-    fileRefused: 'This file is not in Open Space\'s folders.',
+    fileRefused: 'This file is not in Atrium\'s folders.',
     noSessions: 'No session open.',
     states: { starting: 'starting', work: 'at work', perm: 'waits for you', wait: 'ready', done: 'done', closed: 'closed', error: 'error' } as Record<string, string>,
     whichTrigger: (names: readonly string[]) => (names.length ? `Which one? /run <name> [text]\n${names.join('\n')}` : 'No trigger yet.'),
@@ -502,11 +503,11 @@ export const en: ServerDictionary = {
     voiceUnavailable: (missing: readonly string[]) => `Voice messages unavailable: install ${missing.join(' and ')} on the Mac (${missing.map((tool) => `brew install ${tool}`).join(', ')}).`,
     context: { locale: 'en-GB', time: 'Time', sessions: 'Open sessions', folders: 'Project folders', quote: 'Message they reply to', none: 'none' },
     agentPrompt: [
-      "You are the Telegram assistant of Open Space, the app running the user's Claude Code sessions on their computer. They write to you from their phone.",
+      "You are the Telegram assistant of Atrium, the app running the user's Claude Code sessions on their computer. They write to you from their phone.",
       "You act through the open-space tools only:",
       "- list_sessions: the sessions, their state (work: at work; perm: waits for the user; wait: done with its turn), what they wait for, what they said last.",
       "- send_message: passes a message to a session. Its answer comes to the chat by itself at the end of its turn: say it was passed, do not watch for it.",
-      "- stop_session (interrupts its turn), rest_session (puts it to rest, frees its place), set_remote (Remote Control, enabled true or false).",
+      "- stop_session (interrupts its turn), rest_session (puts it to sleep, frees its place), set_remote (Remote Control, enabled true or false).",
       "- create_session: starts a session in an absolute folder from the folders of the context, never a parent folder; remote true to follow it in the Claude app.",
       "- list_triggers, run_trigger: the automations.",
       "- follow_session: follow (tell me everything), mute (only what it waits for), unfollow (nothing).",
@@ -522,7 +523,7 @@ export const en: ServerDictionary = {
     commands: { sessions: 'Who does what', run: 'Start a trigger', new: 'New session', stop: 'Stop a session', remote: 'Turn Remote Control on', follow: 'Follow a session', mute: 'Only what a session waits for', unfollow: 'Stop following a session', reset: 'Forget the conversation', help: 'Help' },
   },
   devices: {
-    title: 'Open Space: devices',
+    title: 'Atrium: devices',
     asks: (name: string) => `${name} asks to link to this computer: check the code in Settings > Devices.`,
     twice: 'Pairing cancelled: another device used the code, or tried it too many times. Nothing is linked. Make a new code.',
     linked: (name: string) => `${name} is linked to this computer.`,
@@ -545,7 +546,7 @@ export const en: ServerDictionary = {
   },
   forges: {
     names: { github: 'GitHub', gitea: 'Forgejo / Gitea' },
-    off: (forge: Forge) => `${en.forges.names[forge]} is off in Open Space’s settings: ask the user to turn it on.`,
+    off: (forge: Forge) => `${en.forges.names[forge]} is off in Atrium’s settings: ask the user to turn it on.`,
     missing: (cli: string) => `${cli} is not installed on this computer.`,
     signedOut: (cli: string, host: string) => `${cli} is signed in to no account on ${host}: run ${cli} auth login.`,
     unknownHost: (host: string) => `${host} is not GitHub, and gt has no account on such a Forgejo / Gitea (gt auth login).`,
@@ -560,7 +561,7 @@ export const en: ServerDictionary = {
     ended: 'This PR is already merged or closed: nothing to watch.',
     news: { checksPassed: 'checks passed', checksFailed: 'checks failed', approved: 'approved', changesRequested: 'changes requested', commented: 'commented', merged: 'merged', closed: 'closed without merging' },
     summary: (number: number, repo: string, news: readonly string[], url: string) => `PR #${number} (${repo}): ${news.join(', ')}. ${url}`,
-    wake: (summary: string) => `(Open Space note: ${summary} Look at what happened and go on with your task if it asks for it.)`,
+    wake: (summary: string) => `(Atrium note: ${summary} Look at what happened and go on with your task if it asks for it.)`,
     told: (name: string, summary: string) => (name ? `${name}: ${summary}` : summary),
   },
   server: {
@@ -568,7 +569,7 @@ export const en: ServerDictionary = {
     nameTaken: (asked: string, name: string) => `${asked} wasn’t free: ${name} is on it.`,
   },
   console: {
-    portTaken: (port: number) => `  Port ${port} is already taken: Open Space may already be running.`,
+    portTaken: (port: number) => `  Port ${port} is already taken: Atrium may already be running.`,
     cannotStart: '  The server won’t start:',
     devBridge: '  (bridge only, the UI is served by Vite)',
     bookmark: '  (bookmark it)',
@@ -592,7 +593,7 @@ export const en: ServerDictionary = {
     timeout: (minutes: number) => `timeout: the external agent was stopped after ${minutes} min`,
     signedOut: (cli: string, login: string) => `${cli} is not signed in. Ask the user to run \`${login}\` in a terminal, then try again.`,
     noReadOnly: (cli: string, mode: string) => `${cli} does not offer its read-only mode ("${mode}"): no review without it`,
-    noModelChoice: (cli: string) => `${cli} does not know this model or does not let Open Space choose it: try again without model`,
+    noModelChoice: (cli: string) => `${cli} does not know this model or does not let Atrium choose it: try again without model`,
     stopReason: (reason: string) => (reason === 'cancelled' ? 'the external agent stopped its turn (often after a refused action)' : `the external agent stopped: ${reason}`),
     kind: { review: 'review', task: 'task' },
     reportTitle: (name: string, cli: string, kind: string) => `Report from ${name} (${cli}, ${kind}):`,

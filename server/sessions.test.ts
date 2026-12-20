@@ -27,6 +27,8 @@ class FakeProcess implements ProcessHandle {
   interrupts = 0;
   remoteCalls: boolean[] = [];
   remoteTitles: string[] = [];
+  static title = '';
+  titleRequests: Record<string, unknown>[] = [];
   controls: Record<string, unknown>[] = [];
   /** the get_usage answer: none by default, so the header keeps rate_limit_event's windows */
   usage: Record<string, unknown> = {};
@@ -48,6 +50,7 @@ class FakeProcess implements ProcessHandle {
   interrupt() { this.interrupts++; }
   /** answers the control requests like Claude Code would (Remote Control, the MCP servers) */
   control(request: Record<string, unknown>) {
+    if (request.subtype === 'generate_session_title') { this.titleRequests.push(request); return Promise.resolve({ title: FakeProcess.title }); }
     this.controls.push(request);
     if (this.refused.has(String(request.subtype))) return Promise.reject(new Error('refused'));
     if (request.subtype === 'remote_control') { this.remoteCalls.push(request.enabled === true); if (request.name) this.remoteTitles.push(String(request.name)); }
@@ -336,7 +339,7 @@ describe('usage', () => {
     await manager.shutdown();
   });
 
-  it("shows another provider's run at Open Space's own list price, as Claude Code prices every answer as Claude", async () => {
+  it("shows another provider's run at Atrium's own list price, as Claude Code prices every answer as Claude", async () => {
     const { manager, processes } = setup();
     await manager.init();
     const { id } = await manager.create({ cwd: projectA(), text: 'ping' });
@@ -379,7 +382,7 @@ describe('usage', () => {
     assert.equal(first.manager.getQuota()?.fiveHour, 0.02);
     first.manager.send(id, 'again');
     first.processes[0].feed('simple-turn-weekly-only');
-    const weekly = { fiveHour: null, resetsAt: null, windows: [{ name: 'seven_day', utilization: 0.04, resetsAt: 1797840000 }] };
+    const weekly = { fiveHour: null, resetsAt: null, windows: [{ name: 'seven_day', utilization: 0.04, resetsAt: 1797840000 }], seenAt: beforeReset() };
     assert.deepEqual(first.manager.getQuota(), weekly, 'no five hours left over from the plan before');
     await first.manager.shutdown();
     const second = setup({}, dataDir, beforeReset);
@@ -390,6 +393,38 @@ describe('usage', () => {
 });
 
 describe('names', () => {
+  it('asks Claude Code for a title on the first message, shows it, and drops it on a rename', async () => {
+    FakeProcess.title = 'Connexion Google';
+    const { manager, processes, find } = setup();
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'corrige la connexion google' });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(processes[0].titleRequests, [{ subtype: 'generate_session_title', description: 'corrige la connexion google', persist: false }]);
+    assert.equal(find(id).title, 'Connexion Google');
+    processes[0].feed('simple-turn');
+    manager.send(id, 'et la page de connexion ?');
+    assert.equal(processes[0].titleRequests.length, 1);
+    manager.rename(id, 'Zéphyrin');
+    assert.equal(find(id).title, undefined);
+    processes[0].feed('simple-turn');
+    manager.send(id, 'et le bouton ?');
+    assert.equal(processes[0].titleRequests.length, 1);
+    FakeProcess.title = '';
+    await manager.shutdown();
+  });
+
+  it('a session given a name keeps it: no title is asked for', async () => {
+    FakeProcess.title = 'Connexion Google';
+    const { manager, processes, find } = setup();
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), name: 'Redesign', text: 'corrige la connexion google' });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(processes[0].titleRequests, []);
+    assert.equal(find(id).title, undefined);
+    FakeProcess.title = '';
+    await manager.shutdown();
+  });
+
   it('a new session learns its name from the system prompt; after a rename, the next plain message tells the new one', async () => {
     const { manager, processes, find } = setup();
     await manager.init();
@@ -743,6 +778,18 @@ describe('automatic tags', () => {
     turn(processes[0], id);
     manager.send(id, 'et le bouton aussi');
     assert.equal(tags.asked.length, 1);
+    await manager.shutdown();
+  });
+
+  it('gives the tagger the tags of the user\'s sections', async () => {
+    const given: (readonly string[] | undefined)[] = [];
+    const tagger = (_message: string, _rule?: string, choices?: readonly string[]) => { given.push(choices); return Promise.resolve('Pro'); };
+    const { manager, find } = setup({}, undefined, undefined, undefined, undefined, { tagger, autoTag: () => true, tagChoices: () => ['Pro', 'Perso'] });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'refais le paywall' });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(given, [['Pro', 'Perso']]);
+    assert.deepEqual(find(id).tags, ['Pro']);
     await manager.shutdown();
   });
 
@@ -1109,7 +1156,7 @@ describe('mentions', () => {
     assert.equal(processes[0].alive, false);
     await manager.create({ cwd: projectA(), name: 'Iris', text: 'va demander à @pl comment elle a fait' });
     const asking = processes.find((process) => process.sent.some((text) => text.startsWith('va demander')));
-    assert.match(asking!.sent[0], /^va demander à @pl comment elle a fait\n\n@PL : la session « PL »[\s\S]*to: "PL"/);
+    assert.match(asking!.sent[0], /^va demander à @pl comment elle a fait\n\n@PL: la session « PL »[\s\S]*to: "PL"/);
     assert.equal(processes.filter((process) => process.alive).length, 2, 'PL started again, waiting for the message');
     await manager.shutdown();
   });
@@ -1121,7 +1168,7 @@ describe('mentions', () => {
     manager.setTags(pl.id, ['Pro', 'paywall']);
     await manager.create({ cwd: projectA(), name: 'Iris', text: 'demande à @Paywall où il en est' });
     const asking = processes.find((process) => process.sent.some((text) => text.startsWith('demande')));
-    assert.match(asking!.sent[0], /\n\n@paywall : la session « PL » de l’Open Space, taguée « paywall »[\s\S]*to: "PL"/);
+    assert.match(asking!.sent[0], /\n\n@paywall: la session « PL » d’Atrium, taguée « paywall »[\s\S]*to: "PL"/);
     await manager.shutdown();
   });
 });
@@ -1179,6 +1226,7 @@ describe('a normal turn', () => {
     const session = find(id);
     assert.equal(session.turns, 1);
     assert.equal(session.lastMessage, 'pong');
+    assert.equal(session.lastWords, 'pong');
     assert.equal(session.activeModel, 'claude-haiku-5-5');
     assert.equal(session.resumable, true);
     const seqs = messages.flatMap((m) => (m.t === 'ev' && m.sessionId === id ? [m.seq] : []));
@@ -1211,7 +1259,7 @@ describe('a normal turn', () => {
     const id = saveUpload(path.join(dataDir, 'uploads'), 'notes.zip', Buffer.from('PK'));
     const session = await manager.create({ cwd: projectA(), text: 'look at this', files: [id, 'ffffffffffffffff/gone.zip'] });
     const file = path.join(dataDir, 'uploads', id);
-    assert.deepEqual(processes[0].sent, [`look at this\n\nFichier joint : ${file}`]);
+    assert.deepEqual(processes[0].sent, [`look at this\n\nFichier joint: ${file}`]);
     const start = messages.flatMap((m) => (m.t === 'ev' && m.sessionId === session.id && m.ev.k === 'start' ? [m.ev] : []))[0];
     assert.deepEqual(start.files, [{ id, name: 'notes.zip', size: 2 }], 'a file gone since is left out');
     await manager.shutdown();
@@ -1822,7 +1870,7 @@ describe('keys asked with os-secret', () => {
 
 describe('the usage limit', () => {
   const RESET = 1794002400_000;
-  const RESUME = /^La limite est repartie à zéro : reprends où tu en étais\./;
+  const RESUME = /^La limite est repartie à zéro: reprends où tu en étais\./;
   const sentTo = (processes: FakeProcess[]) => processes.flatMap((process) => process.sent);
 
   it('pauses until the reset, keeps what is sent meanwhile, then its timer resumes with the queue after it', async () => {
@@ -1871,7 +1919,7 @@ describe('the usage limit', () => {
     manager.resumeNow(id);
     const resumes = sentTo(processes).filter((text) => RESUME.test(text));
     assert.equal(resumes.length, 1);
-    assert.match(resumes[0], /Tu avais 1 réveil prévu \(CronCreate, \/loop\) : recrée ceux qui servent encore\.$/);
+    assert.match(resumes[0], /Tu avais 1 réveil prévu \(CronCreate, \/loop\): recrée ceux qui servent encore\.$/);
     await manager.shutdown();
   });
 
@@ -1929,7 +1977,7 @@ describe('the usage limit', () => {
     processes[0].handlers.onMessage({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'w1', content: 'ok' }] } });
     processes[0].feed('rate-limit-hit', 1);
     manager.resumeNow(id);
-    assert.equal(sentTo(processes).at(-1), 'La limite est repartie à zéro : reprends où tu en étais.');
+    assert.equal(sentTo(processes).at(-1), 'La limite est repartie à zéro: reprends où tu en étais.');
     await manager.shutdown();
   });
 
@@ -2535,10 +2583,16 @@ describe('persistence and resynchronisation', () => {
 
   it('marks a session found in a running state as closed (its process died with the server)', async () => {
     const first = setup();
+    mock.timers.enable({ apis: ['setTimeout'] });
     await first.manager.init();
     const { id } = await first.manager.create({ cwd: projectA(), text: 'hi' });
     first.processes[0].feed('simple-turn', 0, 3);
-    await new Promise((resolve) => setTimeout(resolve, 700)); // the debounced save writes the "work" state; no shutdown() = a crash
+    for (let second = 0; second < 6; second++) {
+      await new Promise((resolve) => setImmediate(resolve));
+      mock.timers.tick(1_000);
+    }
+    mock.timers.reset();
+    await new Promise((resolve) => setTimeout(resolve, 100)); // the debounced save writes the "work" state; no shutdown() = a crash
     const second = setup({}, first.dataDir);
     await second.manager.init();
     assert.equal(second.find(id).state, 'closed');
@@ -2723,6 +2777,27 @@ describe('the Claude accounts', () => {
     await manager.shutdown();
   });
 
+  it('a session the user moved to an account by hand stays on it at the limit: the fallback never moves it again', async () => {
+    const { manager, processes, find } = setup({}, undefined, () => RESET - 3_600_000, undefined, undefined, { accounts: accounts(), accountFallback: () => true });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('rate-limit-hit');
+    await until(() => processes.length === 2);
+    assert.equal(find(id).account, 'taf', 'the fallback moved it');
+    assert.equal(find(id).accountChosen, undefined, 'a move of the fallback is not a choice');
+    processes[1].feed('simple-turn');
+    assert.ok(manager.setAccount(id, ''), 'the user moves it back to the main account');
+    assert.equal(find(id).accountChosen, true);
+    manager.send(id, 'again');
+    await until(() => processes.length === 3);
+    assert.equal(configDir(processes[2]), undefined, 'it starts on the main account');
+    processes[2].feed('rate-limit-hit');
+    assert.equal(find(id).pausedUntil, RESET, 'it waits for the main account to reset');
+    assert.equal(find(id).account, undefined);
+    assert.equal(processes.length, 3, 'nothing started on another account');
+    await manager.shutdown();
+  });
+
   it('stays paused when no other account is signed in', async () => {
     const { manager, processes, find } = setup({}, undefined, () => RESET - 3_600_000, undefined, undefined, { accounts: accounts(['']), accountFallback: () => true });
     await manager.init();
@@ -2882,7 +2957,7 @@ describe('workers (Codex, Gemini) a session delegated to', () => {
     await context.manager.init();
     context.manager.attachWorkers(hiring);
     context.manager.send('chef-1', 'go');
-    assert.match(context.processes[0].sent[0], /^\(Note d'Open Space : [\s\S]*delegate[\s\S]*\n\ngo$/);
+    assert.match(context.processes[0].sent[0], /^\(Note d'Atrium: [\s\S]*delegate[\s\S]*\n\ngo$/);
     assert.equal(context.find('chef-1').toldWorkers, true);
     chefTurn(context.processes[0], 'chef-1');
     context.manager.send('chef-1', 'encore');

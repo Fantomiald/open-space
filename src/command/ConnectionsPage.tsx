@@ -80,7 +80,7 @@ export function ForgesGroup() {
     <section className="cp-prefs__group" aria-label={words.title}>
       <div className="cp-connections__title">
         <h4 className="cp-prefs__group-title">{words.title}</h4>
-        <button type="button" className="cp-button" data-size="small" title={words.refreshHint} onClick={() => send({ t: 'forges' })}><RefreshIcon />{words.refresh}</button>
+        <button type="button" className="cp-button" data-size="small" onClick={() => send({ t: 'forges' })}><RefreshIcon />{words.refresh}</button>
       </div>
       <p className="cp-trigger__note">{words.intro}</p>
       <div className="cp-prefs__card">
@@ -163,6 +163,7 @@ function BotCard({ bot }: { bot: Messenger }) {
         <BrandIcon brand={bot.kind} />
         <div><strong>{bot.name}</strong>{bot.username && <small>@{bot.username}</small>}</div>
         <span className="cp-connections__state" data-state={bot.problem ? 'problem' : bot.linked ? 'linked' : 'waiting'}>{bot.problem ? words.problem : bot.linked ? words.linked : words.waiting}</span>
+        <button type="button" className="cp-icon-button cp-connections__remove" data-size="small" aria-label={words.remove} title={words.remove} onClick={() => setConfirming(true)}><RemoveIcon /></button>
       </div>
       {bot.problem === 'token' ? <ReplaceToken bot={bot} replace={(token) => change({ token })} />
         : bot.problem ? <p className="cp-trigger__error" role="alert">{words.problems[bot.problem]}</p>
@@ -190,7 +191,7 @@ function BotCard({ bot }: { bot: Messenger }) {
           {AGENT_MODELS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </Row>
-      {confirming ? (
+      {confirming && (
         <div className="cp-connections__confirm" role="alertdialog" aria-label={words.confirmTitle(bot.name)}>
           <strong>{words.confirmTitle(bot.name)}</strong>
           <p>{words.confirm}</p>
@@ -198,10 +199,6 @@ function BotCard({ bot }: { bot: Messenger }) {
             <button type="button" className="cp-button" data-autofocus onClick={() => setConfirming(false)}>{words.cancel}</button>
             <button type="button" className="cp-button" data-variant="danger" onClick={() => deleteMessenger(bot.id)}><RemoveIcon />{words.confirmRemove}</button>
           </div>
-        </div>
-      ) : (
-        <div className="cp-connections__actions">
-          <button type="button" className="cp-button" data-size="small" data-variant="quiet" data-tone="danger" onClick={() => setConfirming(true)}><RemoveIcon />{words.remove}</button>
         </div>
       )}
     </div>
