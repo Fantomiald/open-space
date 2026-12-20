@@ -413,7 +413,9 @@ button.cp-notice { font: inherit; font-size: var(--text-sm); cursor: pointer; }
 /* a small window keeps its height for the thread: a one-line field and a tighter head */
 .cp-stack__slot[data-compact='true'] .cp-composer textarea { height: 2.5rem; min-height: 0; resize: none; overflow-y: auto; }
 /* a long hint stays on the field's one line, cut short, rather than wrap under it */
+.cp-stack__slot[data-compact='true'] .cp-composer textarea:placeholder-shown,
 .cp-stack__slot[data-compact='true'] .cp-composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cp-stack__slot[data-compact='true'] .cp-composer textarea:placeholder-shown:focus { mask-image: linear-gradient(to right, #000 calc(100% - 3rem), transparent calc(100% - 0.875rem)); }
 .cp-stack__slot[data-compact='true'] .cp-detail__controls { flex: none; }
 .cp-stack__slot[data-compact='true'] .cp-detail__title { min-width: 0; }
 .cp-stack[data-rows='3'] > [data-compact='true'] .cp-detail__line:not(:has(.cp-detail__edit, .cp-plan)) { display: none; }
