@@ -84,6 +84,7 @@ export interface SessionDeps {
   promptSuggestions?: () => boolean;
   /** the name of the session a SendMessage call goes to (see Normalizer) */
   peerName?: (address: string) => string;
+  nameTaken?: (name: string) => boolean;
   /** time source, replaceable in tests */
   now?: () => number;
   /** runs a command typed with "!" (see shell.ts) */
@@ -538,14 +539,14 @@ export class Session {
     }
     if (!this.info.title && !this.info.named && !command && clean.trim()) {
       this.info.title = draftTitle(clean) || undefined;
-      this.drafted = true;
+      this.info.titleDraft = this.info.title ? true : undefined;
       this.askTitle(clean);
     }
     let outgoing = clean;
     // a slash command must stay first in its message: the new name and the commands run with "!" then go with the next plain message
-    if (this.info.introducedAs !== this.info.name && !command) {
-      outgoing = renameNote(this.info.name) + clean;
-      this.info.introducedAs = this.info.name;
+    if (this.info.introducedAs !== this.shownName && !command) {
+      outgoing = renameNote(this.shownName) + clean;
+      this.info.introducedAs = this.shownName;
     }
     // moved since it last worked (into its worktree, back to the main checkout): told where it now is
     if (this.info.toldPlace !== undefined && this.info.toldPlace !== this.info.cwd && !command) {
@@ -646,8 +647,9 @@ export class Session {
       cwd,
       now: () => this.now(),
     });
+    this.launchedName = this.launchName;
     const handle: ProcessHandle = this.deps.spawnProcess(
-      { cwd, sessionId: this.conversationId, resume: this.info.resumable, model: this.info.model, ...(this.info.effort ? { effort: this.info.effort } : {}), ...(this.info.ultracode ? { ultracode: true } : {}), ...(this.info.fastMode ? { fastMode: true } : {}), permissionMode: this.info.permissionMode, name: this.info.name, ...this.deps.identity?.(), ...(this.info.agent && this.deps.agentWays?.(this.info.agent) ? { ways: this.deps.agentWays(this.info.agent) } : {}), ...(this.info.untrusted ? { untrusted: true } : {}), ...(this.deps.claudeSettings ? { settings: this.deps.claudeSettings() } : {}), ...(this.deps.promptSuggestions?.() && !this.info.trigger ? { promptSuggestions: true } : {}), ...(this.info.forkOf ? { forkOf: this.info.forkOf } : {}), ...(this.info.worktree ? { worktree: this.info.worktree } : {}), ...(this.info.role ? { agent: this.info.role } : {}), ...(this.info.trigger ? { run: true, runOf: this.info.trigger.name } : {}), ...(this.info.allowedTools?.length ? { allowedTools: this.info.allowedTools } : {}), ...(this.info.restrict ? { restrict: this.info.restrict } : {}), ...(this.deps.hidden?.length ? { hidden: this.deps.hidden } : {}) },
+      { cwd, sessionId: this.conversationId, resume: this.info.resumable, model: this.info.model, ...(this.info.effort ? { effort: this.info.effort } : {}), ...(this.info.ultracode ? { ultracode: true } : {}), ...(this.info.fastMode ? { fastMode: true } : {}), permissionMode: this.info.permissionMode, name: this.launchedName, ...this.deps.identity?.(), ...(this.info.agent && this.deps.agentWays?.(this.info.agent) ? { ways: this.deps.agentWays(this.info.agent) } : {}), ...(this.info.untrusted ? { untrusted: true } : {}), ...(this.deps.claudeSettings ? { settings: this.deps.claudeSettings() } : {}), ...(this.deps.promptSuggestions?.() && !this.info.trigger ? { promptSuggestions: true } : {}), ...(this.info.forkOf ? { forkOf: this.info.forkOf } : {}), ...(this.info.worktree ? { worktree: this.info.worktree } : {}), ...(this.info.role ? { agent: this.info.role } : {}), ...(this.info.trigger ? { run: true, runOf: this.info.trigger.name } : {}), ...(this.info.allowedTools?.length ? { allowedTools: this.info.allowedTools } : {}), ...(this.info.restrict ? { restrict: this.info.restrict } : {}), ...(this.deps.hidden?.length ? { hidden: this.deps.hidden } : {}) },
       {
         onMessage: (message) => {
           if (this.process !== handle) return; // a previous process still talking
@@ -1318,7 +1320,12 @@ export class Session {
   }
 
   private titling = false;
-  private drafted = false;
+  private launchedName = '';
+
+  get shownName() { return (!this.info.titleDraft && this.info.title) || this.info.name; }
+  private get launchName() { return this.deps.nameTaken?.(this.shownName) ? this.info.name : this.shownName; }
+  get liveName() { return this.process?.alive ? this.launchedName : undefined; }
+  get addressName() { return this.liveName ?? this.launchName; }
 
   private askTitle(text: string) {
     const process = this.process;
@@ -1328,9 +1335,9 @@ export class Session {
     process.control({ ...request, persist: false })
       .then((answer) => {
         const title = asString(answer.title).trim().slice(0, 120);
-        if (!title || this.info.named || (this.info.title && !this.drafted)) return;
+        if (!title || this.info.named || (this.info.title && !this.info.titleDraft)) return;
         this.info.title = title;
-        this.drafted = false;
+        this.info.titleDraft = undefined;
         this.publish();
       })
       .catch(() => {})
@@ -1340,6 +1347,7 @@ export class Session {
   rename(name: string) {
     this.info.name = name;
     this.info.title = undefined;
+    this.info.titleDraft = undefined;
     this.info.named = true;
     this.publish();
   }

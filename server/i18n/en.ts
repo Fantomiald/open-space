@@ -47,7 +47,7 @@ export const en: ServerDictionary = {
     },
     idleCompact: '/compact Keep what is needed to go on without explaining anything again: where things stand (branch, uncommitted files), each decision and why, what the user asked for or refused in their own words, what is left to do, the key files and the pitfalls already met.',
     /** another session named by "@" in the user's message */
-    mention: (mention: string, name: string, folder: string) => `@${mention}: the Atrium session "${name}"${mention === name ? '' : `, tagged "${mention}"`} (folder ${folder}). To write to it: SendMessage with to: "${name}".`,
+    mention: (mention: string, name: string, folder: string, address: string, tagged: boolean) => `@${mention}: the Atrium session "${name}"${!tagged ? '' : `, tagged "${mention}"`} (folder ${folder}). To write to it: SendMessage with to: "${address}".`,
     attached: (paths: readonly string[]) => (paths.length === 1 ? `Attached file: ${paths[0]}` : `Attached files:\n${paths.map((file) => `- ${file}`).join('\n')}`),
     rename: (name: string) => `(Note from Atrium: your name is now "${name}". Keep this name.)\n\n`,
     sharedBrowserNote: (user: string) => `(Note from Atrium: you now have a shared browser. ${en.prompt.sharedBrowser(user || 'the user')})\n\n`,

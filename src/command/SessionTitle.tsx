@@ -33,7 +33,7 @@ export function SessionTitle({ session, className }: { session: Pick<SessionInfo
   }, []);
   const style = shift ? ({ '--shift': `${-shift}px`, '--scroll': `${Math.round(Math.max(600, shift * 22) / 0.35)}ms` } as CSSProperties) : undefined;
   return (
-    <span ref={box} className={`${className} cp-title`} data-overflow={shift > 0 || undefined} style={style} title={session.title ? session.name : undefined}>
+    <span ref={box} className={`${className} cp-title`} data-overflow={shift > 0 || undefined} style={style}>
       <span ref={track} className="cp-title__track">
         {changed ? (
           <span key={text} className="cp-title-reveal" onAnimationEnd={(event) => { if (event.target !== event.currentTarget.lastElementChild) return; shownFirst.current = text; settle((count) => count + 1); }}>
