@@ -13,7 +13,7 @@ import { CacheDot } from './CacheDot.tsx';
 import { OPTION } from '../lib/platform.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useNow } from '../lib/useNow.ts';
-import { sessionStatus, stateGroups } from '../state/status.ts';
+import { restingSessions, sessionStatus } from '../state/status.ts';
 import { stateLabel } from '../state/labels.ts';
 import { attentionKind, isWorking } from '../state/queue.ts';
 import { LIST_GROUPINGS, listGroups, type Kept, type ListGroup, type ListGrouping } from '../state/list-groups.ts';
@@ -118,7 +118,10 @@ export function SessionList() {
     },
     [sessions, runs, seen, project, grouping, keptNow, later, sections, asking, sorting, byTag],
   );
-  const resting = useMemo(() => stateGroups(Object.values(sessions).filter((session) => !session.trigger && inProject(session, project)), seen, 'resting')[0] ?? [], [sessions, seen, project]);
+  const resting = useMemo(
+    () => restingSessions(Object.values(sessions).filter((session) => inProject(session, project)), runs, seen, sorting ? filedRuns(sections) : undefined),
+    [sessions, runs, seen, project, sorting, sections],
+  );
   const shownGroups = useMemo(() => {
     const away = new Set(resting.map((session) => session.id));
     return listed.flatMap((group) => {
