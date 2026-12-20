@@ -1,7 +1,7 @@
 import type { SessionInfo } from '../../shared/protocol.ts';
-import { attentionKind, attentionQueue, isWorking, type AttentionKind, type SeenSequences } from './queue.ts';
+import { attentionKind, attentionQueue, isPaused, isWorking, type AttentionKind, type SeenSequences } from './queue.ts';
 
-export type Status = AttentionKind | 'working' | 'compacting' | null;
+export type Status = AttentionKind | 'working' | 'compacting' | 'paused' | null;
 
 export type SessionPlace = 'active' | 'resting' | 'automata';
 
@@ -9,6 +9,7 @@ export function sessionStatus(session: SessionInfo, seen: SeenSequences): Status
   const kind = attentionKind(session, seen);
   if (kind) return kind;
   if (session.compacting) return 'compacting';
+  if (isPaused(session)) return 'paused';
   return isWorking(session) ? 'working' : null;
 }
 

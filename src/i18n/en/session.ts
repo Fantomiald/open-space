@@ -481,6 +481,7 @@ export const session: Dictionary['session'] = {
     starting: 'Starting',
     compacting: { auto: 'Auto-compacting', manual: 'Compacting' },
     work: 'Working',
+    paused: 'Paused (usage limit)',
     wait: 'Ready',
     failed: 'Failed',
     closed: 'Asleep',

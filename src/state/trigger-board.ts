@@ -5,13 +5,13 @@ import { nextStart, runStatus, type RunStatus } from './triggers.ts';
 export const DAY = 86_400_000;
 const WEEK = 7 * DAY;
 
-export type RunTone = 'ok' | 'capped' | 'bad' | 'live' | 'idle';
+export type RunTone = 'ok' | 'capped' | 'bad' | 'ask' | 'live' | 'idle';
 
 const TONES: Record<RunStatus, RunTone> = {
   succeeded: 'ok', done: 'ok',
   capped: 'capped', limited: 'capped',
   errored: 'bad', failed: 'bad', missed: 'bad', unfinished: 'bad',
-  working: 'live', asking: 'live',
+  working: 'live', asking: 'ask',
   queued: 'idle', seat: 'idle', cancelled: 'idle', skipped: 'idle',
 };
 
@@ -86,7 +86,7 @@ export function matchesFilter(filter: BoardFilter, trigger: Trigger, tone: RunTo
   return true;
 }
 
-const WORST: RunTone[] = ['bad', 'capped', 'live', 'ok'];
+const WORST: RunTone[] = ['bad', 'capped', 'ask', 'live', 'ok'];
 
 export function dayTones(runs: readonly TriggerRun[], triggerId: string, sessions: Sessions, now: number, days = 14): (RunTone | null)[] {
   const today = new Date(now).setHours(0, 0, 0, 0);

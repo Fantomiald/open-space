@@ -3,14 +3,14 @@
 .cp-app .cp-detail > .cp-detail__head { position: relative; }
 .cp-app .cp-detail[data-working] > .cp-detail__head::after {
   content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; pointer-events: none;
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--tone-permission) 70%, white) 50%, transparent) no-repeat;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--tone-work) 70%, rgb(var(--ink))) 50%, transparent) no-repeat;
   background-size: 22% 100%; background-position: -30% 0; opacity: 0.85;
 }
 
 .cp-pin[data-tile]:is([data-status='working'], [data-status='compacting']) { isolation: isolate; }
 .cp-pin[data-tile]:is([data-status='working'], [data-status='compacting'])::before {
   content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; padding: 1px; pointer-events: none;
-  background: conic-gradient(from var(--beam-angle), transparent 0 64%, color-mix(in srgb, var(--pin) 30%, transparent) 76%, color-mix(in srgb, var(--pin) 60%, white) 86%, transparent 94%);
+  background: conic-gradient(from var(--beam-angle), transparent 0 64%, color-mix(in srgb, var(--pin) 30%, transparent) 76%, color-mix(in srgb, var(--pin) 60%, rgb(var(--ink))) 86%, transparent 94%);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
 }
 

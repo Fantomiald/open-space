@@ -13,7 +13,7 @@ import { nextStart, runsOf as allRunsOf, runStatus, type RunStatus } from '../st
 import { accountName } from './Accounts.tsx';
 import { dayLabel, DeletedTriggers, familyOf, folderName, KindIcon, RunsPage, scheduleLabel, TriggerForm, TriggerIcon } from './AutomataDialog.tsx';
 import {
-  AgentIcon, AlertIcon, ArrowsIcon, AutomatonIcon, BackIcon, ClockIcon, CloseIcon, CopyIcon, FailedIcon, ItsMeIcon, MessageIcon, MoreIcon, PauseIcon, PencilIcon, PipelineIcon, PlayIcon, PlusIcon, ReadyIcon, RefreshIcon, RemoveIcon, SearchIcon, StartingIcon, StopIcon, TestIcon, WebhookIcon,
+  AgentIcon, AlertIcon, ArrowsIcon, AutomatonIcon, BackIcon, ClockIcon, CloseIcon, CopyIcon, FailedIcon, ItsMeIcon, MessageIcon, MoreIcon, PauseIcon, PencilIcon, PipelineIcon, PlayIcon, PlusIcon, QuestionIcon, ReadyIcon, RefreshIcon, RemoveIcon, SearchIcon, StartingIcon, StopIcon, TestIcon, WebhookIcon,
 } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { Segmented } from './Segmented.tsx';
@@ -55,6 +55,7 @@ function ToneIcon({ tone }: { tone: RunTone }) {
   if (tone === 'ok') return <ReadyIcon />;
   if (tone === 'capped') return <AlertIcon />;
   if (tone === 'bad') return <FailedIcon />;
+  if (tone === 'ask') return <QuestionIcon />;
   if (tone === 'live') return <StartingIcon />;
   return <ClockIcon />;
 }
@@ -236,16 +237,16 @@ function TriggerRow({ trigger, now, current, onPick, onToggle }: { trigger: Trig
   const words = t.automata;
   const { busy } = busyOf(state.runs, sessions, trigger.id);
   return (
-    <div className="cp-autos__row" role="listitem" aria-current={current || undefined} data-off={!trigger.enabled || undefined} data-live={busy ? true : undefined} onClick={onPick}>
+    <div className="cp-autos__row" role="listitem" aria-current={current || undefined} data-off={!trigger.enabled || undefined} data-live={busy ? (busy.state === 'perm' ? 'ask' : 'work') : undefined} onClick={onPick}>
       <span className="cp-autos__tile"><TriggerIcon trigger={trigger} /></span>
       <span className="cp-autos__name">
         <button type="button" onClick={(event) => { event.stopPropagation(); onPick(); }}>{trigger.name}</button>
         <small>{trigger.team ? <><PipelineIcon />{team ?? words.triggers.errors.team}</> : <><AgentIcon />{familyOf(trigger.model)}{trigger.effort ? ` · ${trigger.effort}` : ''}</>}</small>
       </span>
-      <span className="cp-autos__when"><KindIcon trigger={trigger} />{scheduleLabel(trigger)}</span>
+      <span className="cp-autos__when" title={scheduleLabel(trigger)}><KindIcon trigger={trigger} /><span>{scheduleLabel(trigger)}</span></span>
       <Squares statuses={lastFive(state.runs, trigger.id, sessions)} />
       <span className="cp-autos__next">
-        {busy ? <><b className="cp-autos__live"><span className="cp-autos__live-dot" aria-hidden="true" />{words.board.live}</b><small>{words.board.since(formatDuration(now - (busy.busySince ?? busy.stateSince)))}</small></>
+        {busy ? <><b className="cp-autos__live"><span className="cp-autos__live-dot" aria-hidden="true" />{busy.state === 'perm' ? capitalized(words.triggers.outcome.asking) : words.board.live}</b><small>{busy.state === 'perm' ? formatDuration(now - busy.stateSince) : words.board.since(formatDuration(now - (busy.busySince ?? busy.stateSince)))}</small></>
           : <NextLabel trigger={trigger} now={now} paused={paused} />}
       </span>
       <span className="cp-autos__switch" onClick={(event) => event.stopPropagation()}>
@@ -307,7 +308,7 @@ function Squares({ statuses }: { statuses: (RunStatus | null)[] }) {
 function NextLabel({ trigger, now, paused }: { trigger: Trigger; now: number; paused: boolean }) {
   const words = t.automata.board;
   if (!trigger.enabled) return <span className="cp-autos__chip"><PauseIcon />{words.filters.paused}</span>;
-  if (trigger.kind === 'webhook') return <span className="cp-autos__chip"><WebhookIcon />{words.onCall}</span>;
+  if (trigger.kind === 'webhook') return <span className="cp-autos__chip" data-kind="webhook"><WebhookIcon />{words.onCall}</span>;
   if (paused) return <small>-</small>;
   const next = nextStart(trigger, now);
   if (!next) return null;
@@ -447,7 +448,7 @@ function Inspector({ trigger, tab, onTab, narrow, onBack, onEdit }: { trigger: T
       <header className="cp-autos__head">
         <div className="cp-autos__title">
           {narrow && <button type="button" className="cp-icon-button" aria-label={detail.back} title={detail.back} onClick={onBack}><BackIcon /></button>}
-          <span className="cp-autos__tile" data-size="large" data-live={busy ? true : undefined}><TriggerIcon trigger={trigger} /></span>
+          <span className="cp-autos__tile" data-size="large" data-live={busy ? (busy.state === 'perm' ? 'ask' : 'work') : undefined}><TriggerIcon trigger={trigger} /></span>
           <div>
             <h3>{trigger.name}</h3>
             <p><KindIcon trigger={trigger} />{scheduleLabel(trigger)}<i aria-hidden="true" />{trigger.team ? team?.name ?? words.errors.team : familyOf(trigger.model)}</p>

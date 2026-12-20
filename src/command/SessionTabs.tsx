@@ -79,7 +79,7 @@ function AgentsMenu({ agents, shown, onOpen }: { agents: readonly Subagent[]; sh
                 <AgentFace agent={each} />
                 <span className="cp-feed__agent-name">{each.name}</span>
                 <span className="cp-feed__agent-task">{each.task}</span>
-                <span className="cp-feed__agent-status">{words.subagentStatus[each.status]}</span>
+                <span className="cp-feed__agent-status" data-status={each.status}>{words.subagentStatus[each.status]}</span>
               </button>
             </li>
           ))}
