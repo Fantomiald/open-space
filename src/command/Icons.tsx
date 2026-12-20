@@ -12,7 +12,7 @@ import {
   SlidersHorizontal, SkipForward, Smartphone, SquareTerminal, Star, Type, Tag, Trash2, User, Users, Volume2, RotateCcw, VolumeX, X, Zap, Globe, KeyRound, PictureInPicture2, Pin, PinOff,
   SquareArrowOutUpRight, SquareArrowDownLeft, CodeXml, Eye, FolderSearch, List, Puzzle, Blocks, Coins, ChartLine, Heart, Rocket, Scale, FlaskConical, Columns2, AtSign, ArrowUp, Square, CircleHelp, CircleX,
   Wrench, Plug, ListFilter, MousePointer2, LayoutDashboard, GripVertical, FastForward, Unplug, ServerOff, FileX, BookX, LightbulbOff, Lock, LockOpen, Undo2, Redo2, Logs, LoaderCircle, Circle,
-  CircleCheck, CircleOff, Cloud, PanelRight, Trophy, MessageCircle, SquareSlash, Mic, CalendarCheck, ArchiveRestore, CircleUserRound, CornerUpLeft, TriangleAlert, ShieldQuestionMark, CircleDashed, LogIn, LogOut, Scan, Repeat2, type LucideIcon,
+  CircleCheck, CircleOff, Cloud, PanelRight, Trophy, MessageCircle, SquareSlash, Mic, MicOff, CalendarCheck, ArchiveRestore, CircleUserRound, CornerUpLeft, TriangleAlert, ShieldQuestionMark, CircleDashed, LogIn, LogOut, Scan, CalendarClock, type LucideIcon,
 } from 'lucide-react';
 
 const icon = (Shape: LucideIcon) => () => <Shape className="cp-icon" size={16} strokeWidth={1.75} aria-hidden="true" />;
@@ -27,6 +27,7 @@ export const MOD_ICONS: Record<ModIcon, () => ReactNode> = {
 
 export const PlusIcon = icon(Plus);
 export const MicIcon = icon(Mic);
+export const MicOffIcon = icon(MicOff);
 /** The dashboards of mods, beside the rooms. */
 export const DashboardIcon = icon(LayoutDashboard);
 /** The corner that resizes a dashboard's tile. */
@@ -175,7 +176,7 @@ export const TrendIcon = icon(TrendingUp);
 export const WeekIcon = icon(CalendarDays);
 export const AgentIcon = icon(Bot);
 /** an automaton: a headless agent of the user's orchestrator, watched read-only (shared/automata.ts) */
-export const AutomatonIcon = icon(Repeat2);
+export const AutomatonIcon = icon(CalendarClock);
 export const WebhookIcon = icon(Webhook);
 export const EnterIcon = icon(CornerDownLeft);
 export const ArrowsIcon = icon(ArrowUpDown);

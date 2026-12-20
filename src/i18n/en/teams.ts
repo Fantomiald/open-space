@@ -12,7 +12,7 @@ export const teams: Dictionary['teams'] = {
   liveRuns: (count: number) => `${count} launch${count > 1 ? 'es' : ''}`,
   liveAsking: (count: number, asking: number) => (count === asking ? `${asking} waiting for you` : `${count} running, ${asking} waiting for you`),
   never: 'Never launched',
-  states: { working: 'At work', asking: 'Waits for you', failed: 'Failed', resting: 'At rest', halted: 'Stopped' },
+  states: { working: 'At work', asking: 'Waits for you', failed: 'Failed', resting: 'Asleep', halted: 'Stopped' },
   saved: 'Pipeline · saved',
   newTeam: 'New pipeline',
   describe: {
@@ -132,7 +132,7 @@ export const teams: Dictionary['teams'] = {
     privateSessions: 'Open the session of',
     settings: 'Group',
     editFlow: 'Edit the flow',
-    restTitle: 'Stops its agents. The group can be reopened.',
+    restTitle: 'Puts its agents to sleep and frees their places. The group can be reopened.',
     switchOffQuestion: (name: string) => `Switch off ${name}?`,
     switchOffText: 'Its agents stop and their conversations leave Atrium. The group cannot be reopened.',
     send: 'Send',

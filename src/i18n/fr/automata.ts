@@ -5,7 +5,7 @@ export const automata = {
   /** what becomes of the sessions a run or a pipeline's agents start (create_session), for triggers and pipelines alike */
   spawned: {
     title: 'Sessions lancées',
-    hint: 'Sessions lancées par ses agents (create_session). Fermées, elles passent au repos une fois leur travail fini, libèrent leur place et reprennent si on leur écrit.',
+    hint: 'Sessions lancées par ses agents (create_session). Fermées, elles passent en veille une fois leur travail fini, libèrent leur place et reprennent si on leur écrit.',
     options: { close: 'Fermer à la fin', hide: 'Masquer', keep: 'Garder' },
     hideHint: 'Masquées, elles n’apparaissent dans la liste que si elles attendent une réponse.',
   },

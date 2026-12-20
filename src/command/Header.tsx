@@ -53,8 +53,8 @@ export function Header() {
         <BrandMark />
         <nav className="cp-header__tabs" aria-label={words.rooms}>
           <Tab label={words.sessionsTab} pressed={sessionsShown} count={counts.waiting || counts.active} hot={sessionsShown && counts.waiting > 0} signal={sessionsShown ? null : counts.signal} onClick={() => { const { selectedId, closeOpen } = useSessions.getState(); if (phone && view === 'focus' && selectedId) closeOpen(selectedId); setView('focus'); }}><SessionsIcon /></Tab>
-          <Tab label={words.teamsTab} pressed={teamsOpen} count={teamsWorking} onClick={() => openTeams(true)}><PipelineIcon /></Tab>
-          <Tab label={words.automataTab} pressed={automataOpen} count={counts.automata} onClick={() => openAutomata(true)}><AutomatonIcon /></Tab>
+          <Tab label={words.teamsTab} pressed={teamsOpen} count={teamsWorking} signal={!teamsOpen && teamsWorking > 0 ? 'working' : null} onClick={() => openTeams(true)}><PipelineIcon /></Tab>
+          <Tab label={words.automataTab} pressed={automataOpen} count={counts.automata} signal={!automataOpen && counts.automata > 0 ? 'working' : null} onClick={() => openAutomata(true)}><AutomatonIcon /></Tab>
           {modsShown && (
             <Tab label={words.dashboards} title={dashboardsNews ? words.dashboardsNews : undefined} pressed={view === 'dashboards'} news={dashboardsNews} onClick={() => setView('dashboards')}><DashboardIcon /></Tab>
           )}

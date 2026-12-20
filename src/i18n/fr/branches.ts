@@ -103,7 +103,7 @@ export const branches = {
       ahead: (count: number) => plural(count, 'commit non fusionné', 'commits non fusionnés'),
       dirty: 'modifs non commitées',
     },
-    sessions: { working: 'au travail', ready: 'prête', resting: 'au repos', off: 'éteinte' },
+    sessions: { working: 'au travail', ready: 'prête', resting: 'en veille', off: 'éteinte' },
     ahead: (count: number) => `${plural(count, 'commit', 'commits')} d’avance`,
     rebranched: (base: string) => `sera rebranchée sur ${base}`,
     nobody: 'sans session',

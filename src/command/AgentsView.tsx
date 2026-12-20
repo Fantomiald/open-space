@@ -39,7 +39,7 @@ export function AgentList({ shown, onPick }: { shown: string | null; onPick: (id
 
 const draftKey = (agent: Agent) => JSON.stringify(agentFields(agent));
 
-export function AgentPage({ id, fresh, onPick, onMission, close }: { id: string; fresh: Agent | null; onPick: (id: string | null, fresh?: Agent) => void; onMission: (teamId: string) => void; close?: () => void }) {
+export function AgentPage({ id, fresh, onPick, onMission, close, back }: { id: string; fresh: Agent | null; onPick: (id: string | null, fresh?: Agent) => void; onMission: (teamId: string) => void; close?: () => void; back?: () => void }) {
   const agents = useSessions((s) => s.agents);
   const teams = useSessions((s) => s.teams.teams);
   const { saveAgent, removeAgent, resetAgent } = useSessions.getState();
@@ -80,7 +80,7 @@ export function AgentPage({ id, fresh, onPick, onMission, close }: { id: string;
 
   return (
     <>
-      <PageHead picture={<AgentMark name={draft.name} about={[draft.role]} size="lg" />} title={draft.name.trim() || words.newName} intro={draft.role !== draft.name ? draft.role : ''} close={close}>
+      <PageHead picture={<AgentMark name={draft.name} about={[draft.role]} size="lg" />} title={draft.name.trim() || words.newName} intro={draft.role !== draft.name ? draft.role : ''} close={close} back={back}>
         <SaveNote status={status} />
         <button type="button" className="cp-button" data-size="small" onClick={duplicate}><DuplicateIcon />{words.duplicate}</button>
         {stored?.preset && stored.modified && (

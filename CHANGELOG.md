@@ -1,5 +1,14 @@
 # Versions
 
+## 2.0.0
+
+- Open Space devient Atrium: un ADE pour piloter des sessions Claude Code, avec un nouveau logo, de nouvelles icônes d'app et une interface refaite de bout en bout (rail à gauche, liste des sessions, lanceur, en-tête de session sur deux lignes). Le bureau en pixel art disparaît, seul l'aquarium reste en bas de l'écran, avec la lumière du jour et de la nuit.
+- Nouvel onboarding: vérification de l'ordinateur, dossiers de travail, façon de travailler des agents, puis l'accueil. Il s'affiche une fois pour tout le monde et repart des réglages déjà en place, qu'il garde.
+- Thèmes refaits, avec un vrai thème clair. Réglages refaits: en-tête, sommaire de la page, choix segmentés, et sur téléphone des pages Appareils, Clés et À propos plus lisibles.
+- Automates: un éditeur par étapes avec un aperçu, les alertes se ferment, et une flèche ramène à la liste. Pipelines et Automates partagent les mêmes contrôles segmentés.
+- Sections: dans chacune, ce qui t'attend puis ce qui travaille passent en tête, le reste suit du plus récent au plus ancien.
+- Les fenêtres flottantes (navigateur, mods) ne passent plus sous l'aquarium et se déplacent à nouveau. Les pièces jointes d'un message restent quand on change de page. Textes de l'app plus sobres, infobulles réduites au nom.
+
 ## 1.54.5
 
 - Style clair: GitHub Light rejoint les styles des fenêtres, sur toutes les pages, en Focus comme en Pixel art.

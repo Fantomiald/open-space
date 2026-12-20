@@ -96,7 +96,7 @@ export const branches: Dictionary['branches'] = {
       ahead: (count) => plural(count, 'commit not merged', 'commits not merged'),
       dirty: 'uncommitted changes',
     },
-    sessions: { working: 'at work', ready: 'ready', resting: 'resting', off: 'switched off' },
+    sessions: { working: 'at work', ready: 'ready', resting: 'asleep', off: 'switched off' },
     ahead: (count) => `${plural(count, 'commit', 'commits')} ahead`,
     rebranched: (base) => `will be moved back to ${base}`,
     nobody: 'no session',

@@ -10,7 +10,7 @@ export const teams = {
   liveRuns: (count: number) => `${count} lancement${count > 1 ? 's' : ''}`,
   liveAsking: (count: number, asking: number) => (count === asking ? `${asking} t’attend${asking > 1 ? 'ent' : ''}` : `${count} en cours, ${asking} t’attend${asking > 1 ? 'ent' : ''}`),
   never: 'Jamais lancée',
-  states: { working: 'Au travail', asking: 'T’attend', failed: 'En erreur', resting: 'Au repos', halted: 'Arrêté' },
+  states: { working: 'Au travail', asking: 'T’attend', failed: 'En erreur', resting: 'En veille', halted: 'Arrêté' },
   saved: 'Pipeline · enregistré',
   newTeam: 'Nouveau pipeline',
   describe: {
@@ -130,7 +130,7 @@ export const teams = {
     privateSessions: 'Ouvrir la session de',
     settings: 'Groupe',
     editFlow: 'Modifier le déroulé',
-    restTitle: 'Arrête ses agents. Le groupe peut être rouvert.',
+    restTitle: 'Met ses agents en veille et libère leurs places. Le groupe peut être rouvert.',
     switchOffQuestion: (name: string) => `Éteindre ${name} ?`,
     switchOffText: 'Ses agents s’arrêtent et leurs conversations quittent Atrium. Le groupe ne pourra plus être rouvert.',
     send: 'Envoyer',

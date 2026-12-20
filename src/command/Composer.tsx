@@ -14,7 +14,7 @@ import { AddMenu, AttachmentStrip } from './Attachments.tsx';
 import { CacheBand } from './CacheBand.tsx';
 import { ContextMeter } from './ClaudeViews.tsx';
 import { CommandField, useMentionable } from './CommandField.tsx';
-import { Dictation } from './Dictation.tsx';
+import { Dictation, DictationNote, useDictation } from './Dictation.tsx';
 import { AlertIcon, CloseIcon, FileIcon, ImageIcon, PauseIcon, PencilIcon, SendUpIcon, SquareStopIcon } from './Icons.tsx';
 import { PendingStrip } from './PendingStrip.tsx';
 import { useCan } from './useCan.ts';
@@ -118,10 +118,11 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
     setText((current) => withDictated(current, heard));
     requestAnimationFrame(() => document.getElementById(fieldId)?.focus());
   };
+  const dictation = useDictation(dictated);
   const tools = (
     <div className="cp-composer__tools">
       <AddMenu attachments={attachments} onCommands={() => openPalette(true, '/')} onMention={mention} />
-      <Dictation onText={dictated} />
+      <Dictation dictation={dictation} />
       <TuneMenu tuning={session} cwd={session.cwd} onChange={(change) => send({ t: 'tune', sessionId: session.id, ...change })} title={t.composer.tune.sheet(displayName(session))} account={{ id: session.account ?? MAIN_ACCOUNT, onChange: (account) => send({ t: 'sessionAccount', sessionId: session.id, account }), started: session.resumable }} />
       {inspects && session.context?.max ? <ContextMeter sessionId={session.id} context={session.context} /> : null}
     </div>
@@ -162,6 +163,7 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
       {paused && <PauseBanner session={session} until={session.pausedUntil!} />}
       <CompactHint session={session} />
       <CacheBand session={session} />
+      <DictationNote dictation={dictation} />
       <AttachmentStrip attachments={attachments} />
       {field}
       <div className="cp-composer__actions">

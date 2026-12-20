@@ -4,12 +4,18 @@
 @media (pointer: coarse) {
   /* biome-ignore lint/complexity/noImportantStyles: Safari iOS zoome sur un champ sous 16 px, quelle que soit la règle du composant */
   :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']), textarea, select, [contenteditable]:not([contenteditable='false'])) { font-size: max(var(--text-lg), 1em) !important; }
-  :where(button:not(.cp-browser__lanes > button, .cp-notice, .cp-tag[data-hue]), [role='tab']:not(input, .cp-browser__lanes > button), [role='switch']:not(input)) { position: relative; }
-  :is(button:not(.cp-browser__lanes > button, .cp-notice, .cp-tag[data-hue]), [role='tab']:not(input, .cp-browser__lanes > button), [role='switch']:not(input))::before {
+  :where(button:not(.cp-browser__lanes > button, .cp-notice, .cp-tag[data-hue], .cp-autos__watch-name), [role='tab']:not(input, .cp-browser__lanes > button), [role='switch']:not(input)) { position: relative; }
+  :is(button:not(.cp-browser__lanes > button, .cp-notice, .cp-tag[data-hue], .cp-autos__watch-name), [role='tab']:not(input, .cp-browser__lanes > button), [role='switch']:not(input))::before {
     content: ''; position: absolute; top: 50%; left: 50%; width: max(100%, 2.75rem); height: max(100%, 2.75rem); transform: translate(-50%, -50%);
   }
   .cp-app :is([role='menuitem'], [role='menuitemradio'], [role='menuitemcheckbox']) { min-height: 2.75rem; }
   .cp-app[data-mode='focus'] .cp-main .cp-list .cp-list__title > .cp-list__add.cp-list__add { opacity: 1; }
+  .cp-app[data-mode='focus'][data-view] .cp-detail .cp-question .cp-question__label { font-size: var(--text-lg); }
+  .cp-app[data-mode='focus'][data-view] .cp-detail .cp-question .cp-question__description { font-size: var(--text-md); }
+  .cp-app[data-mode='focus'][data-view] .cp-detail .cp-question .cp-question__option { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; column-gap: 0.75rem; row-gap: 0.125rem; padding-block: 0.5rem; }
+  .cp-app[data-mode='focus'][data-view] .cp-detail .cp-question .cp-question__option .cp-question__key { grid-row: span 2; margin-top: 0.0625rem; }
+  .cp-app[data-mode='focus'][data-view] .cp-detail .cp-question .cp-question__other .cp-question__key { align-self: center; }
+  .cp-app[data-mode='focus'][data-view] .cp-detail .cp-question .cp-question__other input { height: 2.25rem; padding-inline: 0.625rem; }
 }
 
 @media (max-width: 60rem) {
@@ -27,7 +33,13 @@
   .cp-app[data-mode='focus'][data-view] .cp-main .cp-pipes__detail.cp-pipes__detail { display: flex; flex-direction: column; }
   .cp-app[data-mode='focus'][data-view] .cp-main .cp-pipes__head.cp-pipes__head { flex-wrap: wrap; height: auto; padding: 0.5rem; gap: 0.5rem 0.25rem; }
   .cp-app[data-mode='focus'][data-view] .cp-main .cp-pipes__head .cp-pipes__back { width: 2rem; height: 2rem; }
+  .cp-app[data-mode='focus'][data-view] .cp-main .cp-pipes__head .cp-pipes__launch { position: static; }
+  .cp-app[data-mode='focus'][data-view] .cp-pipes .cp-agents__content > .cp-agents__page { grid-template-columns: minmax(0, 1fr); }
+  .cp-app[data-mode='focus'][data-view] .cp-pipes .cp-agents__page > .cp-agents__main { grid-template-columns: minmax(0, 1fr); }
+  .cp-app[data-mode='focus'][data-view] .cp-pipes .cp-agents__main textarea { min-height: 12rem; }
+  .cp-app[data-mode='focus'][data-view] .cp-main .cp-pipes__head .cp-pipes__launch-box { left: 0.5rem; right: 0.5rem; width: auto; }
   .cp-app[data-mode='focus'][data-view] .cp-pipes__head .cp-pipes__back { display: inline-grid; }
+  .cp-app[data-mode='focus'][data-view] .cp-pipes .cp-team__head > .cp-pipes__back { display: inline-grid; flex: none; width: 2rem; height: 2rem; margin-right: -0.25rem; }
   .cp-app[data-mode='focus'][data-view] .cp-pipes__head h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cp-app[data-mode='focus'][data-view] .cp-pipes__head :is(.cp-pipes__meta, .cp-pipes__grow) { display: none; }
   .cp-app[data-mode='focus'][data-view] .cp-main .cp-pipes__detail .cp-pipes__switch-view.cp-pipes__switch-view { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); order: 5; width: 100%; }
@@ -73,7 +85,16 @@
   .cp-app[data-mode='focus'][data-view] .cp-launcher[data-redesign][data-expanded='true'] { padding: max(0.5rem, env(safe-area-inset-top, 0px)) 0.5rem 0; }
   .cp-app[data-mode='focus'][data-view] .cp-launcher[data-redesign][data-expanded='true'] .cp-launcher__bar { margin-bottom: 0.25rem; }
   .cp-app[data-mode='focus'][data-view] .cp-launcher[data-redesign][data-expanded='true'] .cp-launcher__page { padding: 0 0 1rem; }
-  .cp-app[data-mode='focus'][data-view]:has(.cp-list__resting[data-open='true']) .cp-launcher__fab { display: none; }
+  .cp-app[data-mode='focus'][data-view] .cp-launcher__fab { display: none; }
+  .cp-app[data-mode='focus'][data-view] .cp-stack__slot:has(> .cp-launcher[data-expanded='true']) { display: contents; }
+  .cp-app[data-mode='focus'][data-view] .cp-list > .cp-list__new.cp-list__new {
+    position: fixed; z-index: 20; right: calc(var(--float-gap) + 1rem); bottom: calc(env(safe-area-inset-bottom, 0px) + 5rem);
+    display: grid; place-items: center; gap: 0; width: 3rem; height: 3rem; margin: 0; padding: 0; border: 0; border-radius: var(--float-radius);
+    background: var(--color-accent); color: var(--color-accent-text); box-shadow: 0 6px 20px var(--shade-3);
+  }
+  .cp-app[data-mode='focus'][data-view] .cp-list > .cp-list__new :is(.cp-list__new-label, .cp-kbd) { display: none; }
+  .cp-app[data-mode='focus'][data-view] .cp-list > .cp-list__new.cp-list__new > .cp-icon { width: 1.25rem; height: 1.25rem; margin: 0; background: none; box-shadow: none; stroke-width: 1.75; }
+  .cp-app[data-mode='focus'][data-view]:has(.cp-list__resting[data-open='true']) .cp-list > .cp-list__new { display: none; }
   .cp-app[data-mode='focus'][data-view] .cp-launcher__fab .cp-icon { width: 1.25rem; height: 1.25rem; stroke-width: 1.75; }
   .cp-app[data-mode='focus'][data-view] .cp-detail__back { display: inline-grid; margin-left: -0.25rem; }
   .cp-app[data-mode='focus'][data-view] .cp-detail__controls .cp-detail__hide { display: none; }
