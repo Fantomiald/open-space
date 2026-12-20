@@ -618,6 +618,7 @@ export class Session {
       onBackground: (tasks) => this.onBackground(tasks),
       onSchedule: (change) => this.onSchedule(change),
       onLimitHit: (hit) => this.onLimitHit(hit),
+      saveImage: (image) => this.deps.saveImage(image),
       onContext: ({ used, max }) => { this.info.context = { used: used ?? this.info.context?.used ?? 0, max: max ?? this.info.context?.max ?? 0 }; },
       onFiles: (who, caption, files, display) => this.afterCopies(async () => {
         const stored = await Promise.all(files.map((file) => this.deps.copyFile?.(file.path) ?? null));

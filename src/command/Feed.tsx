@@ -260,7 +260,7 @@ function Item({ item, sessionId, speaker, openAgent, onView }: { item: ThreadEnt
     case 'diff':
       return item.call.diff ? <DiffBlock diff={item.call.diff} /> : null;
     case 'action':
-      return <ActionBlock call={item.call} />;
+      return <ActionBlock call={item.call} onView={onView} />;
     case 'user':
       return (
         <li className="cp-feed__item" data-kind="user">

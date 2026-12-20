@@ -35,6 +35,37 @@ function replay(fixture: string, agentLaunch?: (agentId: string) => AgentLaunch 
   return { ...created, refused };
 }
 
+describe('Normalizer on a Read of a picture', () => {
+  const readPicture = (saveImage?: (image: { mediaType: string; data: string }) => string) => {
+    const events: OfficeEvent[] = [];
+    const saved: { mediaType: string; data: string }[] = [];
+    const normalizer = new Normalizer({
+      emit: (event) => events.push(event), onInit: () => {}, onCommands: () => {}, onQuota: () => {}, onResult: () => {}, onRequest: () => {}, onCancel: () => {}, onPartial: () => {},
+      names: new Set(), ...(saveImage ? { saveImage: (image) => { saved.push(image); return saveImage(image); } } : {}),
+    });
+    normalizer.handle(asJson({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'read-1', name: 'Read', input: { file_path: '/tmp/shot.png' } }] } }));
+    normalizer.handle(asJson({
+      type: 'user',
+      message: { content: [{ type: 'tool_result', tool_use_id: 'read-1', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } }] }] },
+      tool_use_result: { type: 'image', file: { base64: 'iVBORw0KGgo=', type: 'image/png', originalSize: 8 } },
+    }));
+    return { done: events.find((event) => event.k === 'act_done'), saved };
+  };
+
+  it('stores the picture and names it in the call’s end', () => {
+    const { done, saved } = readPicture(() => 'a.png');
+    assert.deepEqual(saved, [{ mediaType: 'image/png', data: 'iVBORw0KGgo=' }]);
+    assert.ok(done?.k === 'act_done');
+    assert.deepEqual(done.output, { lines: [], total: 0, image: 'a.png' });
+  });
+
+  it('gives nothing to show without a place to store it', () => {
+    const { done } = readPicture();
+    assert.ok(done?.k === 'act_done');
+    assert.equal(done.output, undefined);
+  });
+});
+
 describe('Normalizer on fast mode', () => {
   const blocks = (messages: Record<string, unknown>[]) => {
     const seen: (string | undefined)[] = [];
