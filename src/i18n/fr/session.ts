@@ -322,6 +322,8 @@ export const session = {
     acting: 'Travaille',
     lanes: 'Navigateurs',
     tester: (lane: number) => `Testeur ${lane}`,
+    own: 'Session',
+    ownTitle: 'Navigateur de cette session, pour ses tests',
     shared: 'Partagé',
     sharedTitle: 'Navigateur commun à toutes les sessions, connecté à tes comptes',
     chrome: 'Mon Chrome',

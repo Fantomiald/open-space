@@ -12,7 +12,6 @@ import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, CursorIcon, DeskIcon, GlobeIcon, PhoneIcon, PipIcon, PowerIcon, RefreshIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
-import { displayName } from '../state/queue.ts';
 
 const BUTTONS = ['left', 'middle', 'right'] as const;
 /** pointer moves sent at most this often: enough for hovers, without flooding the socket */
@@ -52,8 +51,8 @@ export function useLanes(session: SessionInfo, liveOnly = false) {
   const words = t.session.browser;
   return browserLanes(running, accounts).map((lane) => ({
     lane,
-    name: lane === SHARED_LANE ? words.shared : lane === CHROME_LANE ? words.chrome : lane ? words.tester(lane) : displayName(session),
-    title: lane === SHARED_LANE ? words.sharedTitle : lane === CHROME_LANE ? words.chromeTitle : undefined,
+    name: lane === SHARED_LANE ? words.shared : lane === CHROME_LANE ? words.chrome : lane ? words.tester(lane) : words.own,
+    title: lane === SHARED_LANE ? words.sharedTitle : lane === CHROME_LANE ? words.chromeTitle : lane ? undefined : words.ownTitle,
     running: running.includes(lane) || (lane === CHROME_LANE && !!session.chrome),
     live: atWork.includes(lane),
     current: accounts.includes(lane) && lane === used,
@@ -62,6 +61,8 @@ export function useLanes(session: SessionInfo, liveOnly = false) {
 
 /** The browser of the user's accounts the session uses: its own choice, else the setting's. */
 const useAccountsBrowser = (session: SessionInfo) => useSessions((s) => session.accountsBrowser ?? s.preferences.accountsBrowser);
+
+const tabTitle = (title: string) => (title && title !== 'about:blank' ? title : t.session.browser.untitled);
 
 /** The session's browsers as buttons, the one shown pressed. */
 export function LanePicker({ lanes, shown, onPick }: { lanes: ReturnType<typeof useLanes>; shown: number | null; onPick: (lane: number) => void }) {
@@ -200,8 +201,8 @@ function BrowserPane({ session, lane, children }: { session: SessionInfo; lane: 
         <div className="cp-browser__tabs" role="tablist" aria-label={words.tabs}>
           {browser.tabs.map((each) => (
             <div key={each.id} className="cp-browser__tab" data-active={each.id === browser.active}>
-              <button type="button" role="tab" aria-selected={each.id === browser.active} title={each.url} onClick={() => act({ kind: 'tab', id: each.id })}>{each.title || words.untitled}</button>
-              <button type="button" className="cp-browser__tab-close" aria-label={words.closeTab(each.title || words.untitled)} onClick={() => act({ kind: 'closeTab', id: each.id })}><CloseIcon /></button>
+              <button type="button" role="tab" aria-selected={each.id === browser.active} title={each.url} onClick={() => act({ kind: 'tab', id: each.id })}>{tabTitle(each.title)}</button>
+              <button type="button" className="cp-browser__tab-close" aria-label={words.closeTab(tabTitle(each.title))} onClick={() => act({ kind: 'closeTab', id: each.id })}><CloseIcon /></button>
             </div>
           ))}
         </div>

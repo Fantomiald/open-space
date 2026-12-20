@@ -309,6 +309,8 @@ export const session: Dictionary['session'] = {
     acting: 'Working',
     lanes: 'Browsers',
     tester: (lane) => `Tester ${lane}`,
+    own: 'Session',
+    ownTitle: 'This session’s browser, for its tests',
     shared: 'Shared',
     sharedTitle: 'Browser shared by every session, signed in to your accounts',
     chrome: 'My Chrome',
