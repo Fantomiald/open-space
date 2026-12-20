@@ -19,6 +19,7 @@ export function SessionTitle({ session, className }: { session: Pick<SessionInfo
   const box = useRef<HTMLSpanElement>(null);
   const track = useRef<HTMLSpanElement>(null);
   const [shift, setShift] = useState(0);
+  const [, settle] = useState(0);
   useLayoutEffect(() => {
     const outer = box.current;
     const inner = track.current;
@@ -35,7 +36,7 @@ export function SessionTitle({ session, className }: { session: Pick<SessionInfo
     <span ref={box} className={`${className} cp-title`} data-overflow={shift > 0 || undefined} style={style} title={session.title ? session.name : undefined}>
       <span ref={track} className="cp-title__track">
         {changed ? (
-          <span key={text} className="cp-title-reveal">
+          <span key={text} className="cp-title-reveal" onAnimationEnd={(event) => { if (event.target !== event.currentTarget.lastElementChild) return; shownFirst.current = text; settle((count) => count + 1); }}>
             {wordsOf(text).map((piece) => <span key={piece.at} style={{ '--word': piece.order } as CSSProperties}>{piece.order ? ` ${piece.word}` : piece.word}</span>)}
           </span>
         ) : text}

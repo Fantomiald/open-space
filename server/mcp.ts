@@ -45,7 +45,7 @@ export const MCP_SERVER = MCP_SERVER_NAME;
 /** The settings the MCP server reads and changes: how the office looks and behaves, nothing about access or safety. */
 export const MCP_SETTINGS = [
   'language', 'notifications', 'autoTag', 'autoTagRule', 'sectionsByTag', 'pipelineNews', 'remoteByDefault', 'model', 'effort',
-  'idleCompact', 'timeFormat', 'timestamps', 'turnDuration', 'detailedActions', 'reduceMotion', 'windowStyle', 'threadFont', 'terminalThread', 'tagColors', 'aquarium',
+  'idleCompact', 'timeFormat', 'timestamps', 'turnDuration', 'detailedActions', 'reduceMotion', 'windowStyle', 'threadFont', 'terminalThread', 'aquarium',
   'copyOnSelect', 'autoPip', 'agentCursor', 'defaultAccount', 'accountFallback', 'automataAccount',
 ] as const satisfies readonly (keyof Preferences)[];
 

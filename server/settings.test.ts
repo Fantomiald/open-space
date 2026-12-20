@@ -27,7 +27,7 @@ describe('settings', () => {
     assert.deepEqual(parsePreferences({ remoteByDefault: true }), { remoteByDefault: true });
     assert.deepEqual(parsePreferences({ forges: { github: true, gitea: 'yes', gitlab: true } }), { forges: { github: true } }, 'only the forges known, on or off');
     assert.deepEqual(parsePreferences({ remoteByDefault: 'yes' }), {});
-    assert.deepEqual(parsePreferences({ tagColors: true }), { tagColors: true });
+    assert.deepEqual(parsePreferences({ tagColors: true }), {}, 'a removed setting is ignored');
     assert.deepEqual(parsePreferences({ detailedActions: true }), { detailedActions: true });
     assert.deepEqual(parsePreferences({ detailedActions: 'yes' }), {});
     assert.deepEqual(parsePreferences({ promptSuggestions: false }), { promptSuggestions: false });

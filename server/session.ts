@@ -23,6 +23,7 @@ import { applySchedule, noSchedules, pendingSchedules, scheduledUntil, type Sche
 import type { SessionLog } from './session-log.ts';
 import { initialContext, reduce, type MachineContext, type MachineInput } from './session-state.ts';
 import { checkoutHome } from './worktrees.ts';
+import { draftTitle } from './names.ts';
 
 export interface SessionDeps {
   spawnProcess: ProcessFactory;
@@ -535,7 +536,11 @@ export class Session {
       }
       this.info.error = undefined;
     }
-    if (!this.info.title && !this.info.named && !command && clean.trim()) this.askTitle(clean);
+    if (!this.info.title && !this.info.named && !command && clean.trim()) {
+      this.info.title = draftTitle(clean) || undefined;
+      this.drafted = true;
+      this.askTitle(clean);
+    }
     let outgoing = clean;
     // a slash command must stay first in its message: the new name and the commands run with "!" then go with the next plain message
     if (this.info.introducedAs !== this.info.name && !command) {
@@ -1312,6 +1317,7 @@ export class Session {
   }
 
   private titling = false;
+  private drafted = false;
 
   private askTitle(text: string) {
     const process = this.process;
@@ -1321,8 +1327,9 @@ export class Session {
     process.control({ ...request, persist: false })
       .then((answer) => {
         const title = asString(answer.title).trim().slice(0, 120);
-        if (!title || this.info.title || this.info.named) return;
+        if (!title || this.info.named || (this.info.title && !this.drafted)) return;
         this.info.title = title;
+        this.drafted = false;
         this.publish();
       })
       .catch(() => {})

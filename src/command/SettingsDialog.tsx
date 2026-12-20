@@ -37,6 +37,7 @@ import { PushPhoneRow } from './PushPhoneRow.tsx';
 import { useAutosave } from './useAutosave.ts';
 import { useCan } from './useCan.ts';
 import { Choice, EmptyState, Row } from './PrefsRow.tsx';
+import { IntroReplay } from './Intro.tsx';
 
 export const REPOSITORY = 'https://github.com/Fantomiald/open-space';
 /** The page runs in the Mac app (its window is Electron's), not in a browser. */
@@ -72,7 +73,7 @@ const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group
     ['workflows', ['workflows', 'ultracodeKeyword', 'workflowSize']], ['together', ['inbound', 'artifacts']],
   ],
   folders: [['places', ['roots', 'defaultFolder']], ['files', ['journalFolder']]],
-  office: [['appearance', ['windowStyle', 'threadFont', 'terminalThread', 'tagColors', 'aquarium', 'reduceMotion']]],
+  office: [['appearance', ['windowStyle', 'threadFont', 'terminalThread', 'aquarium', 'reduceMotion']]],
   // what starts sessions without the user at the keyboard, and the chat bots and programs that reach Open Space (body())
   connections: [['automata', ['automata', 'automataPaused', 'runPermissionMinutes', 'hooksAddress', 'automataFolder']], ['phone', ['phoneAccess', 'tailscaleTrust']]],
   about: [['appearance', ['version', 'claude', 'links', 'dockApp']]],
@@ -204,6 +205,7 @@ function SettingsEditor() {
   const store = useSessions.getState;
   const [query, setQuery] = useState('');
   const [adding, setAdding] = useState(false);
+  const [replaying, setReplaying] = useState(false);
   const [step, setStep] = useState<'menu' | 'section'>(() => (section !== 'general' || flashRow ? 'section' : 'menu'));
   const content = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -358,11 +360,6 @@ function SettingsEditor() {
       case 'terminalThread': return (
         <Row key={id} id={id} flash={flash} icon={<TerminalIcon />} title={rows.terminalThread.title} hint={rows.terminalThread.hint}>
           <Switch checked={draft.terminalThread} onChange={(terminalThread) => change({ terminalThread })} label={rows.terminalThread.title} />
-        </Row>
-      );
-      case 'tagColors': return (
-        <Row key={id} id={id} flash={flash} icon={<TagIcon />} title={rows.tagColors.title} hint={rows.tagColors.hint}>
-          <Switch checked={draft.tagColors} onChange={(tagColors) => change({ tagColors })} label={rows.tagColors.title} />
         </Row>
       );
       case 'aquarium': return (
@@ -686,6 +683,8 @@ function SettingsEditor() {
           <span className="cp-prefs__links">
             <a className="cp-link" href={REPOSITORY} target="_blank" rel="noreferrer">{rows.links.source}<ExternalLinkIcon /></a>
             <button type="button" className="cp-button" onClick={() => { close(); store().openShowcase('whatsNew'); }}>{t.showcase.whatsNew.reopen}</button>
+            <button type="button" className="cp-button" onClick={() => setReplaying(true)}>{rows.links.intro}</button>
+            {replaying && <IntroReplay onDone={() => setReplaying(false)} />}
           </span>
         </Row>
       );

@@ -7,6 +7,8 @@
 }
 .cp-onb kbd { font-family: var(--font-mono); font-size: 11px; padding: 1px 6px; border-radius: 5px; background: var(--tint-2); box-shadow: inset 0 0 0 1px var(--onb-edge); color: var(--onb-muted); }
 
+.cp-onb[data-replay] { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: none; }
+.cp-onb[data-replay]::backdrop { background: none; }
 .cp-intro { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; cursor: default; background: radial-gradient(120% 90% at 50% 45%, #0e1015 0%, #07080a 60%, #040405 100%); transition: opacity 900ms var(--easing); }
 .cp-intro__threads { position: absolute; inset: 0; width: 100%; height: 100%; }
 .cp-intro__strand { fill: none; stroke: rgb(200 212 255 / 0.1); stroke-width: 1; stroke-linecap: round; }

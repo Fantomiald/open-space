@@ -2736,21 +2736,20 @@ dl.cp-keys { gap: 0; }
 
 /* ── The office-theme window styles: their tokens (tokens.css), and the names and titles that carry them ── */
 
-/* ── Preferences.tagColors: each tag in the colour of its name (--tag-*, set by src/design/tag-colors.ts) ── */
-:root[data-tag-colors='true'] .cp-tag[data-hue='0'] { --tag-color: var(--tag-0); }
-:root[data-tag-colors='true'] .cp-tag[data-hue='1'] { --tag-color: var(--tag-1); }
-:root[data-tag-colors='true'] .cp-tag[data-hue='2'] { --tag-color: var(--tag-2); }
-:root[data-tag-colors='true'] .cp-tag[data-hue='3'] { --tag-color: var(--tag-3); }
-:root[data-tag-colors='true'] .cp-tag[data-hue='4'] { --tag-color: var(--tag-4); }
-:root[data-tag-colors='true'] .cp-tag[data-hue='5'] { --tag-color: var(--tag-5); }
-:root[data-tag-colors='true'] .cp-tag[data-hue='6'] { --tag-color: var(--tag-6); }
-:root[data-tag-colors='true'] .cp-tag[data-hue='7'] { --tag-color: var(--tag-7); }
-:root[data-tag-colors='true'] .cp-tag[data-hue='8'] { --tag-color: var(--tag-8); }
-:root[data-tag-colors='true'] .cp-tag[data-hue='9'] { --tag-color: var(--tag-9); }
-:root[data-tag-colors='true'] .cp-tag[data-hue='10'] { --tag-color: var(--tag-10); }
-:root[data-tag-colors='true'] .cp-tag[data-hue='11'] { --tag-color: var(--tag-11); }
-:root[data-tag-colors='true'] .cp-tag[data-hue] { border-color: color-mix(in srgb, var(--tag-color) 45%, transparent); background: color-mix(in srgb, var(--tag-color) 20%, transparent); color: var(--tag-color); }
-:root[data-tag-colors='true'] button.cp-tag[data-hue]:hover { border-color: var(--tag-color); }
+:root .cp-tag[data-hue='0'] { --tag-color: var(--tag-0); }
+:root .cp-tag[data-hue='1'] { --tag-color: var(--tag-1); }
+:root .cp-tag[data-hue='2'] { --tag-color: var(--tag-2); }
+:root .cp-tag[data-hue='3'] { --tag-color: var(--tag-3); }
+:root .cp-tag[data-hue='4'] { --tag-color: var(--tag-4); }
+:root .cp-tag[data-hue='5'] { --tag-color: var(--tag-5); }
+:root .cp-tag[data-hue='6'] { --tag-color: var(--tag-6); }
+:root .cp-tag[data-hue='7'] { --tag-color: var(--tag-7); }
+:root .cp-tag[data-hue='8'] { --tag-color: var(--tag-8); }
+:root .cp-tag[data-hue='9'] { --tag-color: var(--tag-9); }
+:root .cp-tag[data-hue='10'] { --tag-color: var(--tag-10); }
+:root .cp-tag[data-hue='11'] { --tag-color: var(--tag-11); }
+:root .cp-tag[data-hue] { border-color: color-mix(in srgb, var(--tag-color) 45%, transparent); background: color-mix(in srgb, var(--tag-color) 20%, transparent); color: var(--tag-color); }
+:root button.cp-tag[data-hue]:hover { border-color: var(--tag-color); }
 
 /* The automatons (AutomataDialog.tsx): the runs on the left, the one picked on the right, its thread below its facts. Read only. */
 .cp-automata__note { margin: 0; font-size: var(--text-xs); color: var(--color-text-muted); }
@@ -3852,7 +3851,6 @@ details.cp-prefs__fold > summary:hover { color: var(--color-text); }
 .cp-app[data-mode] :is(.cp-status__tags, .cp-list__tags) .cp-fit-tags > .cp-tag:first-child { flex: 0 1 auto; min-width: 0; }
 .cp-app[data-mode] :is(.cp-status__tags, .cp-list__tags) .cp-tag[data-more] { color: var(--color-text-secondary); background: color-mix(in srgb, currentColor 14%, transparent); }
 .cp-app[data-mode] :is(.cp-status__tags, .cp-list__tags) .cp-tag { min-width: 0; }
-.cp-app[data-mode] :is(.cp-status__tags, .cp-list__tags) .cp-fit-tags > .cp-tag:first-child { min-width: 2.5rem; }
 .cp-app[data-mode] :is(.cp-status__tags, .cp-list__tags) .cp-tag[data-more] { flex: none; max-width: none; }
 .cp-app[data-mode] :is(.cp-status__tags, .cp-list__tags) .cp-fit-tags > .cp-tag[data-cut] { display: none; }
 .cp-app[data-mode='focus'] .cp-list .cp-list__line > .cp-list__tags { flex: 0 1 auto; }

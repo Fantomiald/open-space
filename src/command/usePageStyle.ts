@@ -4,17 +4,15 @@ import { showStyle } from '../design/custom-style.ts';
 import { watchStillness } from '../lib/motion.ts';
 import { useSessions } from '../state/sessions.ts';
 
-/** The look the settings give the page: motion, glass, tag colours and window style (Open Space's page and the windows out). */
 export function usePageStyle() {
   const reduceMotion = useSessions((s) => s.preferences.reduceMotion);
   const windowStyle = useSessions((s) => s.preferences.windowStyle);
   const customColors = useSessions((s) => (s.preferences.windowStyle === 'custom' ? s.preferences.customStyles?.find((style) => style.id === s.preferences.customStyleId)?.colors : s.preferences.styleOverrides?.[s.preferences.windowStyle]));
-  const tagColors = useSessions((s) => s.preferences.tagColors);
   const threadFont = useSessions((s) => s.preferences.threadFont);
   const terminalThread = useSessions((s) => s.preferences.terminalThread);
   useEffect(() => { document.documentElement.dataset.motion = reduceMotion ? 'reduced' : 'full'; }, [reduceMotion]);
   useEffect(() => watchStillness((stillness) => { document.documentElement.dataset.still = stillness; }), []);
-  useEffect(() => { applyTagColors(tagColors); }, [tagColors]);
+  useEffect(() => { applyTagColors(); }, []);
   useEffect(() => { document.documentElement.dataset.threadFont = threadFont; }, [threadFont]);
   useEffect(() => { document.documentElement.dataset.thread = terminalThread ? 'terminal' : 'bubbles'; }, [terminalThread]);
   useEffect(() => {

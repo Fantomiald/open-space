@@ -712,8 +712,6 @@ export interface Preferences {
   styleOverrides?: Partial<Record<WindowStyle, CustomStyle>>;
   threadFont: ThreadFont;
   terminalThread: boolean;
-  /** each session tag in a colour of its own, from its name (src/design/tag-colors.ts) */
-  tagColors: boolean;
   aquarium: boolean;
   /** minutes without a message after which a long conversation is compacted on its own (0 : never) */
   idleCompact: number;

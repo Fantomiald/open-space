@@ -418,8 +418,7 @@ function FlowTools({ canvas }: { canvas: RefObject<HTMLDivElement | null> }) {
   }, [canvasWidth, getViewport, setViewport]);
   useEffect(() => {
     if (!editFrame || !ready || placed.current) return;
-    placed.current = true;
-    const shown = requestAnimationFrame(() => { void setViewport(editViewport(editFrame.bounds, editFrame.size)); });
+    const shown = requestAnimationFrame(() => { placed.current = true; void setViewport(editViewport(editFrame.bounds, editFrame.size)); });
     return () => cancelAnimationFrame(shown);
   }, [editFrame, ready, setViewport]);
   const placeRun = () => {

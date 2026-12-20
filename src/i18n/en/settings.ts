@@ -231,7 +231,6 @@ export const settings: Dictionary['settings'] = {
       windowStyle: { title: 'Window style', hint: 'The colours of the windows and the thread. Make your own from any style.', options: { classic: 'Atrium', light: 'Light', terminal: 'Pumpkin', catppuccin: 'Catppuccin', dracula: 'Dracula', tokyonight: 'Tokyo Night', nord: 'Nord', gruvbox: 'Gruvbox', rosepine: 'Rosé Pine', nightowl: 'Night Owl', onedark: 'One Dark Pro', github: 'GitHub Dark', monokai: 'Monokai', hacker: '1337', custom: 'Custom' }, colors: { bg: 'Background', surface: 'Panels', border: 'Borders', text: 'Text', muted: 'Quiet text', accent: 'Accent' }, more: 'All colors', less: 'Fewer colors', colorsOf: (name: string) => `${name} colors`, groups: { surfaces: 'Surfaces', text: 'Text and accent', states: 'States' }, moreColors: { floor: 'Floor', nav: 'Navigation', work: 'Cards', head: 'Headers', field: 'Fields and menus', canvas: 'Panel and code', node: 'Tiles', secondary: 'Secondary text', accentText: 'Text on accent', focus: 'Focus', permission: 'Waits for you', reply: 'Done, to review', working: 'At work', error: 'Error', idle: 'Asleep', peer: 'Other session', compact: 'Compacting' }, new: 'New style', newName: 'My style', newHint: 'Starts from the colours of the chosen style', full: 'You reached the maximum number of styles', name: 'Style name', duplicate: 'Duplicate', remove: 'Delete', edited: 'Edited', reset: 'Reset', copyOf: (name: string) => `${name} (copy)` },
       terminalThread: { title: 'Claude Code thread', hint: '❯ before your messages and ● before the answers, as in the terminal.' },
       aquarium: { title: 'Show the aquarium', hint: 'Animated scene at the bottom of the page.' },
-      tagColors: { title: 'Colour on tags', hint: 'Each tag gets its own colour, always the same for the same name. Off, they keep the colour of the style.' },
       turnDuration: { title: 'Turn duration', hint: 'The line at the end of a turn: how long it took and when it ended.' },
       detailedActions: { title: 'Detailed actions in the thread', hint: 'Each action on its own, as Claude Code shows it: start of a command, search results, added and removed lines. Off, they stay gathered in “N actions”.' },
       effort: { title: 'Default effort', hint: 'How hard new sessions think. Each session can change it.', auto: 'The model’s own' },
@@ -319,7 +318,7 @@ export const settings: Dictionary['settings'] = {
         failed: (reason: string) => `Failed: ${reason}`,
         failedOnComputer: 'Failed: details on the computer.',
       },
-      links: { title: 'The project', source: 'Source code' },
+      links: { title: 'The project', source: 'Source code', intro: 'Replay the intro' },
       dockApp: { title: 'Dock app (browser)', hint: 'Without the Mac app, make a Dock app with', command: 'python3 scripts/macos-app.py' },
     },
     shortcuts: {

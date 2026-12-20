@@ -185,11 +185,10 @@ export function editViewport(bounds: Bounds, size: { width: number; height: numb
   const across = (size.width - RUN_PADDING.x * 2) / bounds.width;
   const down = (size.height - RUN_PADDING.top - RUN_PADDING.bottom) / bounds.height;
   const zoom = Math.max(EDIT_ZOOM.least, Math.min(EDIT_ZOOM.most, across, down));
-  const wide = bounds.width * zoom > size.width - RUN_PADDING.x * 2;
   const tall = bounds.height * zoom > size.height - RUN_PADDING.top - RUN_PADDING.bottom;
   return {
     zoom,
-    x: Math.round((wide ? RUN_PADDING.x : (size.width - bounds.width * zoom) / 2) - bounds.left * zoom),
+    x: Math.round((size.width - bounds.width * zoom) / 2 - bounds.left * zoom),
     y: Math.round((tall ? RUN_PADDING.top : (size.height - bounds.height * zoom) / 2) - bounds.top * zoom),
   };
 }

@@ -1,7 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { type PointerEvent, useEffect, useRef } from 'react';
 import { type Stillness, watchStillness } from '../lib/motion.ts';
 import { useSessions } from '../state/sessions.ts';
-import { createAquarium } from './aquarium.ts';
+import { type AquariumScene, createAquarium } from './aquarium.ts';
 import { daylight, hourOf } from './daylight.ts';
 import '../design/aquarium.css';
 
@@ -19,11 +19,13 @@ const forcedHour = (): number | null => {
 export function Aquarium() {
   const frameRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const sceneRef = useRef<AquariumScene | null>(null);
   const reduceMotion = useSessions((s) => s.preferences.reduceMotion);
 
   useEffect(() => {
     const frame = frameRef.current!;
     const scene = createAquarium(canvasRef.current!, ROWS, SEED);
+    sceneRef.current = scene;
     const system = matchMedia('(prefers-reduced-motion: reduce)');
     let clock = 0;
     let last = 0;
@@ -69,11 +71,17 @@ export function Aquarium() {
       observer.disconnect();
       system.removeEventListener('change', start);
       unwatch();
+      sceneRef.current = null;
     };
   }, [reduceMotion]);
 
+  const poke = (event: PointerEvent<HTMLDivElement>) => {
+    const box = canvasRef.current!.getBoundingClientRect();
+    sceneRef.current?.poke(event.clientX - box.left, event.clientY - box.top);
+  };
+
   return (
-    <div ref={frameRef} className="cp-aquarium" aria-hidden="true">
+    <div ref={frameRef} className="cp-aquarium" aria-hidden="true" onPointerDown={poke}>
       <canvas ref={canvasRef} />
     </div>
   );
