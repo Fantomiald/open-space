@@ -27,6 +27,12 @@ export const PRESETS: Readonly<Record<ApiProvider, Preset>> = {
   custom: { url: '', models: CLAUDE_MODELS, key: 'token' },
 };
 
+/**
+ * The variable a program reads its key from, by provider: an agent asking for it (`os-secret ask DEEPSEEK_API_KEY`) is
+ * offered the key of an account of that provider (server/secrets.ts). None for Bedrock (a bearer token) nor a custom endpoint.
+ */
+export const KEY_NAMES: Readonly<Partial<Record<ApiProvider, string>>> = { anthropic: 'ANTHROPIC_API_KEY', deepseek: 'DEEPSEEK_API_KEY', openrouter: 'OPENROUTER_API_KEY' };
+
 export const runsClaude = (api: AccountApi | undefined) => !api || api.provider === 'anthropic' || api.provider === 'bedrock';
 
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/@~[\]-]{0,119}$/;

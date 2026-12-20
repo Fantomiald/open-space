@@ -3,16 +3,16 @@
 // that one instead, and quitting the app leaves it running. Closing the window keeps the sessions going: the Dock
 // or Windows tray icon brings it back, and the notifications still come.
 import { execFile } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, watch, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BrowserWindow, Menu, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, safeStorage, screen, session, shell, utilityProcess, type NativeImage, type UtilityProcess } from 'electron';
+import { BrowserWindow, Menu, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, safeStorage, screen, session, shell, utilityProcess, type UtilityProcess } from 'electron';
 import electronUpdater from 'electron-updater';
 import type { AppMessage, AppNews } from '../server/app-port.ts';
 import type { AppUpdate } from '../shared/protocol.ts';
 import { loadConfig } from '../server/config.ts';
-import { ROOM_PALETTE } from '../src/design/room-palette.ts';
+import { APP_PALETTE } from '../src/design/app-palette.ts';
 import { attentionBadge } from './badge.ts';
 
 const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -22,9 +22,7 @@ const UPDATE_CHECK_MS = 60 * 60 * 1000;
 /** a bridge that stops sooner than this after it started is broken: it is not started again */
 const STEADY_AFTER_MS = 10_000;
 /** the room behind the page while it loads, so the window does not flash white */
-const BACKGROUND = ROOM_PALETTE.icon.bottom;
-/** the share of a macOS icon's width its squircle covers (824 of 1024 on Apple's grid), as the other Dock icons do */
-const MACOS_ICON_TILE = 824 / 1024;
+const BACKGROUND = APP_PALETTE.background;
 
 const config = loadConfig(process.env, os.homedir());
 const address = `http://127.0.0.1:${config.port}`;
@@ -44,7 +42,6 @@ const outWindows = new Map<string, BrowserWindow>();
 /** which are open (opened again at the next launch), where each was, and the ones the user let go behind */
 interface OutSaved { open: string[]; bounds: Record<string, Electron.Rectangle>; behind: string[] }
 let tray: Tray | null = null;
-let avatarIcon: NativeImage | null = null;
 let bridge: UtilityProcess | null = null;
 
 /** SIGTERM, or a message on Windows, where kill() ends the bridge at once, before it closes its sessions. */
@@ -112,7 +109,7 @@ async function answerVault(child: UtilityProcess, message: Extract<AppMessage, {
 /** Starts the bridge; resolves with its /pair link once it listens. It is started again if it stops on its own. */
 function startBridge(environment: NodeJS.ProcessEnv): Promise<string> {
   const startedAt = Date.now();
-  const child = utilityProcess.fork(BRIDGE, [], { env: environment, cwd: os.homedir(), stdio: 'pipe', serviceName: 'Open Space' });
+  const child = utilityProcess.fork(BRIDGE, [], { env: environment, cwd: os.homedir(), stdio: 'pipe', serviceName: 'Atrium' });
   bridge = child;
   child.stdout?.on('data', (chunk: Buffer) => log(chunk.toString().trimEnd()));
   child.stderr?.on('data', (chunk: Buffer) => log(chunk.toString().trimEnd()));
@@ -138,8 +135,8 @@ function startBridge(environment: NodeJS.ProcessEnv): Promise<string> {
 }
 
 function showBroken() {
-  const text = `<body style="background:${BACKGROUND};color:${ROOM_PALETTE.furniture.paper};font:15px -apple-system;padding:48px">`
-    + `<h2>Open Space n’a pas pu démarrer</h2><p>Le détail est dans ${logFile}.</p></body>`;
+  const text = `<body style="background:${BACKGROUND};color:${APP_PALETTE.text};font:15px -apple-system;padding:48px">`
+    + `<h2>Atrium n’a pas pu démarrer</h2><p>Le détail est dans ${logFile}.</p></body>`;
   showWindow();
   void window?.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(text)}`);
 }
@@ -172,10 +169,11 @@ function showWindow() {
   const { maximized, ...bounds } = readBounds() ?? {};
   window = new BrowserWindow({
     width: 1440, height: 900, ...bounds, minWidth: 380, minHeight: 520,
-    title: 'Open Space', backgroundColor: BACKGROUND, show: false,
-    ...(process.platform === 'win32' ? { icon: avatarIcon ?? path.join(OUT, 'desktop', 'icon.png') } : {}),
+    title: 'Atrium', backgroundColor: BACKGROUND, show: false,
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 16, y: 7 } } : {}),
+    ...(process.platform === 'win32' ? { icon: path.join(OUT, 'desktop', 'icon.png') } : {}),
     // plugins: Chromium's PDF viewer, for the PDFs the files explorer shows (the only plugin left)
-    webPreferences: { contextIsolation: true, sandbox: true, spellcheck: true, plugins: true, webviewTag: true, preload: path.join(OUT, 'desktop', 'preload.cjs') },
+    webPreferences: { contextIsolation: true, sandbox: true, spellcheck: true, plugins: true, webviewTag: true, autoplayPolicy: 'no-user-gesture-required', preload: path.join(OUT, 'desktop', 'preload.cjs') },
   });
   const current = window;
   // given again once the window exists: on Windows, a place on a screen scaled unlike the main one gets a wrong size
@@ -336,10 +334,10 @@ function openOut(key: string, size?: { width: number; height: number }) {
   const saved = readOut();
   const current = new BrowserWindow({
     ...(size ?? { width: 520, height: 720 }), ...saved.bounds[key], minWidth: 280, minHeight: 160,
-    title: 'Open Space', backgroundColor: BACKGROUND, show: false, fullscreenable: false,
+    title: 'Atrium', backgroundColor: BACKGROUND, show: false, fullscreenable: false,
     // the page's head carries it (-webkit-app-region in components.css); its own close button closes it
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' as const } : {}),
-    ...(process.platform === 'win32' ? { icon: avatarIcon ?? path.join(OUT, 'desktop', 'icon.png') } : {}),
+    ...(process.platform === 'win32' ? { icon: path.join(OUT, 'desktop', 'icon.png') } : {}),
     webPreferences: { contextIsolation: true, sandbox: true, spellcheck: true, plugins: true, webviewTag: true, preload: path.join(OUT, 'desktop', 'preload.cjs') },
   });
   if (process.platform === 'darwin') current.setWindowButtonVisibility(false);
@@ -410,85 +408,18 @@ function openLink(hash: string) {
   else open();
 }
 
-/**
- * The Dock icon: the user's bust (OFFICE_DIR/avatar.png, saved by the page from their look) on the squircle of the
- * room at night, as src/room/chibi.ts draws the favicon, at 18 screen pixels per art pixel so the pixels stay sharp.
- * The squircle itself is cut at full size, smooth like the other Dock icons'; the bitmap is BGRA, like the bust's.
- */
-function dockIcon(avatar: string, scale = 18): NativeImage | null {
-  const bust = nativeImage.createFromPath(avatar);
-  if (bust.isEmpty()) return null;
-  const { width, height } = bust.getSize();
-  const pixels = bust.toBitmap();
-  const grid = 28;
-  const margin = 3;
-  const tile = (grid - 2 * margin) * scale;
-  const size = Math.round(tile / MACOS_ICON_TILE);
-  const offset = Math.floor((size - tile) / 2);
-  const channels = (hex: string) => [1, 3, 5].map((start) => Number.parseInt(hex.slice(start, start + 2), 16));
-  const [top, bottom] = [channels(ROOM_PALETTE.icon.top), channels(ROOM_PALETTE.icon.bottom)];
-  const left = Math.floor((grid - width) / 2);
-  const above = grid - height;
-  const artColour = (x: number, y: number) => {
-    const bx = x - left;
-    const by = y - above;
-    if (bx >= 0 && bx < width && by >= 0 && by < height && pixels[(by * width + bx) * 4 + 3]! > 0) {
-      const at = (by * width + bx) * 4;
-      return [pixels[at]!, pixels[at + 1]!, pixels[at + 2]!];
-    }
-    return [2, 1, 0].map((channel) => top[channel]! + (bottom[channel]! - top[channel]!) * y / (grid - 1));
-  };
-  const image = Buffer.alloc(size * size * 4);
-  for (let py = 0; py < size; py++) for (let px = 0; px < size; px++) {
-    const coverage = squircleCoverage(px + 0.5 - size / 2, py + 0.5 - size / 2, tile / 2);
-    if (coverage === 0) continue;
-    const colour = artColour(margin + Math.floor((px - offset) / scale), margin + Math.floor((py - offset) / scale));
-    const at = (py * size + px) * 4;
-    image[at] = Math.round(colour[0]! * coverage);
-    image[at + 1] = Math.round(colour[1]! * coverage);
-    image[at + 2] = Math.round(colour[2]! * coverage);
-    image[at + 3] = Math.round(255 * coverage);
-  }
-  return nativeImage.createFromBitmap(image, { width: size, height: size });
-}
-
-/** How much of the pixel at (x, y) from the middle lies inside a macOS squircle of that radius, from 0 to 1. */
-function squircleCoverage(x: number, y: number, radius: number): number {
-  const reach = (Math.abs(x) ** 5 + Math.abs(y) ** 5) ** (1 / 5);
-  return Math.min(1, Math.max(0, radius - reach + 0.5));
-}
-
-/** The Dock icon follows the user's look: the page saves a new bust whenever it changes. */
-function followAvatar() {
-  const avatar = path.join(config.dataDir, 'avatar.png');
-  const apply = () => {
-    if (!existsSync(avatar)) return;
-    avatarIcon = dockIcon(avatar);
-    if (avatarIcon) app.dock?.setIcon(avatarIcon);
-    if (avatarIcon && process.platform === 'win32') window?.setIcon(avatarIcon);
-    // one screen pixel per pixel of the bust: a smoothed downscale blurs it
-    const small = tray && dockIcon(avatar, 1);
-    if (small) tray?.setImage(small);
-  };
-  apply();
-  try {
-    mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
-    watch(config.dataDir, (_event, name) => { if (name === 'avatar.png') apply(); });
-  } catch { /* the bundle's icon stays */ }
-}
-
 function createWindowsTray() {
   if (process.platform !== 'win32') return;
   tray = new Tray(nativeImage.createFromPath(path.join(OUT, 'desktop', 'icon.png')).resize({ width: 32, height: 32 }));
-  tray.setToolTip('Open Space');
+  tray.setToolTip('Atrium');
   tray.on('click', () => showWindow());
   tray.on('right-click', () => {
     let english = false;
     try { english = JSON.parse(readFileSync(path.join(config.dataDir, 'settings.json'), 'utf8')).language === 'en'; } catch { /* French by default */ }
     tray?.popUpContextMenu(Menu.buildFromTemplate([
-      { label: english ? 'Open Open Space' : 'Ouvrir Open Space', click: () => showWindow() },
+      { label: english ? 'Open Atrium' : 'Ouvrir Atrium', click: () => showWindow() },
       { type: 'separator' },
-      { label: english ? 'Quit Open Space' : 'Quitter Open Space', click: () => app.quit() },
+      { label: english ? 'Quit Atrium' : 'Quitter Atrium', click: () => app.quit() },
     ]));
   });
 }
@@ -572,11 +503,10 @@ async function start() {
   // the page is always dark: the title bar and the menus too
   nativeTheme.themeSource = 'dark';
   Menu.setApplicationMenu(process.platform === 'win32' ? null : Menu.buildFromTemplate([
-    ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : [{ label: 'Open Space', submenu: [{ role: 'quit' as const }] }]),
+    ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : [{ label: 'Atrium', submenu: [{ role: 'quit' as const }] }]),
     { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
   ]));
   createWindowsTray();
-  followAvatar();
   showWindow();
   if (await alreadyRunning()) {
     // the bridge started by npm start: same data folder, so same secret

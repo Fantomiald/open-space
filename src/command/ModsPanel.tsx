@@ -4,9 +4,9 @@ import { MAX_MOD_DESCRIPTION, MAX_MOD_NAME, MAX_MOD_REQUEST, MOD_ICONS as ICON_N
 import { isSecretName, type SecretEntry } from '../../shared/secrets.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
-import { modsNews } from '../room/metrics.ts';
+import { modsNews } from '../state/mods-news.ts';
 import { useSessions } from '../state/sessions.ts';
-import { AlertIcon, BackIcon, CloseIcon, KeyIcon, MOD_ICONS, ModsIcon, RemoveIcon, SendIcon, SettingsIcon, SparklesIcon } from './Icons.tsx';
+import { AlertIcon, BackIcon, CloseIcon, KeyIcon, MOD_ICONS, ModsIcon, RemoveIcon, SettingsIcon, SparklesIcon, SendUpIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { SecretRows } from './SecretPrompt.tsx';
 import { useCan } from './useCan.ts';
@@ -21,7 +21,7 @@ export function ModsButton() {
   const words = t.mods;
   return (
     <div className="cp-mods">
-      <Tooltip text={news ? words.news : words.buttonTitle}>
+      <Tooltip text={news ? words.news : words.title}>
         <button type="button" className="cp-button" data-variant="quiet" aria-haspopup="dialog" aria-expanded={open} data-news={news} aria-label={words.title} onClick={() => openModsPanel(true)}>
           <ModsIcon />
         </button>
@@ -48,12 +48,10 @@ export function ModsDialog() {
 
 function ModsContent() {
   const mods = useSessions((s) => s.mods) ?? NO_MODS;
-  const { openModsPanel } = useSessions.getState();
   const [request, setRequest] = useState('');
   // a linked phone opens the mods, never makes nor changes one (server/device-scope.ts)
   const creates = useCan('createMod');
   const words = t.mods;
-  const close = () => openModsPanel(false);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (request.trim() && useSessions.getState().createMod(request.trim())) setRequest('');
@@ -62,15 +60,11 @@ function ModsContent() {
     <div className="cp-mods__list">
       {creates && <form className="cp-mods__new" onSubmit={submit}>
         <label className="cp-mods__heading" htmlFor="cp-mods-request">{words.newHeading}</label>
-        <div className="cp-mods__field">
-          <input id="cp-mods-request" className="cp-mods__input" value={request} maxLength={MAX_MOD_REQUEST} placeholder={words.newPlaceholder} onChange={(event) => setRequest(event.target.value)} autoComplete="off" />
-          <button type="submit" className="cp-icon-button cp-mods__send" aria-label={words.create} title={words.create} disabled={!request.trim()}><SendIcon /></button>
+        <div className="cp-teams__describe cp-mods__field">
+          <SparklesIcon />
+          <input id="cp-mods-request" value={request} maxLength={MAX_MOD_REQUEST} placeholder={words.newPlaceholder} onChange={(event) => setRequest(event.target.value)} autoComplete="off" />
+          {request.trim() && <button type="submit" className="cp-icon-button cp-teams__send" aria-label={words.create} title={words.create}><SendUpIcon /></button>}
         </div>
-        {mods.length === 0 && (
-          <div className="cp-mods__ideas" role="group" aria-label={words.ideasLabel}>
-            {words.ideas.map((idea) => <button key={idea} type="button" className="cp-mods__idea" onClick={() => setRequest(idea)}>{idea}</button>)}
-          </div>
-        )}
         <p className="cp-mods__hint">{words.newHint}</p>
       </form>}
       {/* a linked phone is told where mods are made, in place of the field that makes one */}
@@ -80,9 +74,6 @@ function ModsContent() {
           {mods.map((mod) => <ModCard key={mod.id} mod={mod} />)}
         </ul>
       )}
-      <div className="cp-form__actions">
-        <button type="button" className="cp-button cp-own-close" onClick={close}>{t.settings.close}</button>
-      </div>
     </div>
   );
 }

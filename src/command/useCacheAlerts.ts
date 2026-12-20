@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { t } from '../i18n/index.ts';
 import { formatDuration } from '../lib/format.ts';
 import { dueCacheAlerts, type CacheAlert } from '../state/cache.ts';
+import { displayName } from '../state/queue.ts';
 import { useSessions } from '../state/sessions.ts';
 
 /** The alerts already given, kept while the page lives (the App is mounted again when the language changes). */
@@ -9,10 +10,11 @@ const fired = new Set<string>();
 
 const textOf = (alert: CacheAlert) => {
   const words = t.session.cache;
+  const name = displayName(alert.session);
   if (alert.kind === 'expiring') {
-    return alert.remainingMs > 0 ? words.expiring(alert.session.name, formatDuration(alert.remainingMs), alert.cost) : words.expiredAlert(alert.session.name, alert.cost);
+    return alert.remainingMs > 0 ? words.expiring(name, formatDuration(alert.remainingMs), alert.cost) : words.expiredAlert(name, alert.cost);
   }
-  return words.rebuilt(alert.session.name, words.causes[alert.cause], alert.cost);
+  return words.rebuilt(name, words.causes[alert.cause], alert.cost);
 };
 
 /**

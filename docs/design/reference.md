@@ -1,26 +1,26 @@
-# Référence des valeurs, mode Focus flottant (bureau)
+# Référence des valeurs, interface d'Atrium (mode Focus flottant, bureau)
 
-Relevé fait le 18/12/2026 dans le CSS. Les numéros de ligne vieillissent: chercher le sélecteur. Lire `../DESIGN.md` d'abord.
+Section 0 revue le 20/12. Sections 1 à 13: relevé du 18/12/2026, avant le nettoyage du 19/12 (alphas `.06`/`.075`/`.11` devenus `--tint-2`/`--tint-3`, rayons 7 et 10 devenus 8 et 12, graisses 550 et 650 devenues 500 et 600, badge d’état devenu point + texte, accent neutre, tokens `--tint-*` et `--shade-*`, rayons 6, 8, 12 px, texte 11 à 20 px, Geist, plus de pixel art ni de salle): en cas de doute, `DESIGN.md` (section 4) et le CSS font foi. Les numéros de ligne vieillissent: chercher le sélecteur. Lire `../DESIGN.md` d'abord.
 
 Scope: `.cp-app[data-mode='focus'][data-view]`. Lignes = `src/design/…`. F = redesign-focus.css, C = components.css, T = tokens.css, L = redesign-launcher.css, P = redesign-pipelines.css, A = redesign-automata.css, D = redesign-dashboards.css, S = redesign-settings.css.
 Les règles de F:356+ gagnent sur F:1-340 et C (spécificité + ordre). Valeurs marquées `~` = calculées (color-mix), pas lues.
 
 ## 0. Tokens littéraux
 
-### Échelles
+### Échelles (revu le 20/12 dans le CSS)
 | Échelle | Valeurs |
 |---|---|
-| Texte (T:--text-*) | 2xs .6875rem=11px, xs .75rem=12, sm .8125rem=13, md .875rem=14, lg 1rem=16, xl 1.25rem=20. `--text-2xl` n'existe pas (fallback 1.75rem dans L:153, écrasé ensuite) |
-| Graisses | regular 400, medium **550**, semibold 600 (ajouté le 18/12, utilisé par la liste), bold 700. Littéraux utilisés en plus: 500, 550, 600, 650 |
-| Espaces | space-1 .25rem(4), 2 .5rem(8), 3 .75rem(12), 4 1rem(16), 5 1.5rem(24), 6 2.5rem(40) |
-| Rayons tokens | xs 4px, sm 6px, md 8px, lg 12px, xl 16px |
-| Rayons littéraux en focus | 3px, 4px, 5px, 6px, .3125rem(5), .375rem(6), .4375rem(7), 8px, .5rem(8), .625rem(10 = --float-radius), .75rem(12, modales), 999px (base badge/tag/switch) |
-| Hauteurs | --control-height 2rem; --badge-height 1.5rem; --count-height 1.25rem; --pill-height 2.5rem. Dans composer et launcher box: `--control-height: 1.75rem` (L:435). Hauteurs littérales fréquentes: 1rem, 1.125rem, 1.375rem, 1.5rem, 1.75rem, 2rem, 2.125rem, 2.5rem, 2.75rem, 3rem |
+| Texte (T:--text-*) | 2xs .6875rem=11px, xs .75rem=12, sm .8125rem=13, md .875rem=14, lg 1rem=16, xl 1.25rem=20. Littéraux restants: .9375rem (15, titres d'en-tête) et .78125rem (12,5, deux fois) |
+| Graisses | regular 400, medium 500, semibold 600, bold 600. Littéraux restants: `550` trois fois |
+| Espaces | space-1 .25rem(4), 2 .5rem(8), 3 .75rem(12), 4 1rem(16), 5 1.5rem(24), 6 2.5rem(40); grille de 2 px |
+| Rayons tokens | sm 6px, md 8px, lg 12px (= --float-radius). xs 4px et xl 16px restent pour de rares cas (champ du lanceur, cases à cocher) |
+| Teintes | --ink (255 255 255, inversé en Clair); --tint-1 4 %, -2 7 %, -3 11 %, -4 20 %; --shade-1 18 %, -2 30 %, -3 50 % de noir; --knob #ececee, --knob-off #c9cace |
+| Hauteurs | 24 px (petit, choix segmenté), 28 px (boutons, items, champs de réglage, contrôles d'en-tête de page), 32 px (champs de modale), 36 px (bouton de création en barre latérale). Tokens anciens: --control-height 2rem, --badge-height 1.5rem, --count-height 1.25rem, --pill-height 2.5rem |
 | Bordure | --border-width 1px |
-| Police | --font-ui 'Plus Jakarta Sans Variable', system-ui…; --font-mono ui-monospace, SF Mono…; (pixel Fredoka etc hors focus) |
+| Police | --font-ui 'Geist Variable', system-ui…; --font-mono ui-monospace, SF Mono… |
 
 ### Palette « classic » (défaut)
-- **Accent affiché par défaut: `--color-accent: #9aa8ff`** (T:124, bloc `:root`), `--color-accent-text: #0d1230`, `--color-accent-soft: rgb(154 168 255 / .28)`, `--color-focus: #b8c3ff`.
+- **Relevé du 18/12 (périmé): accent `#9aa8ff`.** Depuis le 19/12 l'accent par défaut est neutre: `--color-accent: #e8e8ea`, texte `#111113` (bloc `:root` de `tokens.css`). Les autres valeurs de cette liste (`-soft`, `--color-focus`) sont à relire dans le CSS.
 - Pas redéfini par le mode focus. Redéfini seulement par `:root[data-window-style=…]` (T:216 nightowl #82aaff, 253 #61afef, 290 #2f81f7, 327 #a6e22e, 368 #5ff08f, 394 #e58f78, 421 #cba6f7, 458 #bd93f9, 495 #7aa2f7, 532 #88c0d0, 569 #fabd2f, 606 #c4a7e7, 633 = classic en preview) et par `custom-style.ts:46` (style custom: `--color-accent` = style.accent, `-text` auto, `-soft` alpha .24). Valeur par défaut `preferences.windowStyle: 'classic'` (state/sessions.ts:614).
 - Texte: `--color-text #e7e9ec`, `--color-text-muted #8a9099`, `--color-text-secondary` = mix(text 60%, muted) ~`#c2c5cb`, `--color-text-faint` = mix(muted 70%, bg) ~`#646971`.
 - Base: bg #0d0f13, surface #14171d, surface-sunken #0a0c10, surface-raised #1b1f26, border #252a33, border-strong #2f343e.
@@ -28,25 +28,22 @@ Les règles de F:356+ gagnent sur F:1-340 et C (spécificité + ordre). Valeurs 
 - Verre: --glass-rgb 16 18 23, --glass-dense-rgb 27 30 37, --glass-edge rgb(255 255 255/.10), --menu-solid rgb(27 30 37).
 - `--panel` = rgb(16 18 23) (#101217). Dérivés (C:~4084): active ~rgb(21 23 28) (blanc 2%), input ~(3%), line ~rgb(26 28 32) (4%), bubble (5%), raised ~rgb(24 26 31) (3.5%), divider ~rgb(38 39 44) (9%), selected ~rgb(35 37 42) (8%), edge ~rgb(50 51 56) (14%), sunken ~rgb(12 14 17) (noir 25%).
 
-### Variables flottantes (F:356-368 et F:432-436)
-| Var | Valeur | Rôle |
+### Variables flottantes (F:278-287, F:356-358)
+Chaque surface vaut `var(--theme-x, repli)`: `themeVariables` (`themes.ts`) pose toujours les `--theme-*`. Replis:
+| Var | Repli | Rôle |
 |---|---|---|
-| --float-floor | #08080a | sol (fond de .cp-app) |
-| --float-nav | #0f1013 | rail, liste, côté pipelines/dashboards |
-| --float-work | #17181b | cartes principales (cp-detail, launcher, main pages, groupes réglages) |
+| --float-floor | #08080a | sol |
+| --float-nav | #0f1013 | rail, liste, barres latérales |
+| --float-work | #17181b | cartes de travail, fenêtres de dialogue |
 | --float-head | #1b1c20 | en-têtes de carte |
-| --float-head-active | #1e1f23 | en-tête carte active en multi-fenêtres |
-| --float-field | #1f2024 | champs, composer, menus, popovers, toasts |
-| --float-edge | rgb(255 255 255/.08) | bordure cartes de travail |
-| --float-nav-edge | rgb(255 255 255/.05) | bordure rail/liste |
-| --float-gap | .5rem (8) | gap entre cartes + padding du cadre |
-| --float-radius | .625rem (10) | rayon des cartes |
-| --float-canvas | #141518 | code, shell, diff, canvas flow, panneau droit |
-| --float-node | #1b1c1f | cartes internes, nœuds, groupes cp-prefs__card |
-| --float-line | rgb(255 255 255/.11) | bordures menus/champs, séparateurs forts |
-| (modales) | mêmes valeurs redéclarées sur `dialog.cp-modal` F:789 |
-
-Alphas blancs récurrents (non tokenisés): .03 (hunk, row hover pipelines), .04 (hover léger, icône fond), .045, .05, .06 (hover/ bouton défaut / séparateurs), .065, .07 (bord discret interne), .075 (sélectionné), .08 (bord cartes, bouton inset), .09 (hover bouton), .11 (bord champs), .18 (bord champ focus); noir .18/.2/.25 (fond de champ imbriqué / segmenté).
+| --float-head-active | mix(head 97 %, encre) | en-tête de la carte active |
+| --float-field | #1f2024 | champs, menus, popovers, notifications |
+| --float-canvas | #141518 | panneau de droite, code, canevas |
+| --float-node | #1b1c1f | tuiles plates |
+| --float-edge, --float-nav-edge | --theme-edge, sinon --tint-2 | bord des cartes |
+| --float-line | --theme-line, sinon --tint-3 | bord des menus et champs |
+| --float-gap | .5rem | le seul gap |
+| --float-radius | --radius-lg (12px) | cartes et menus |
 
 ## 1. Surfaces et cadre
 Grille `.cp-app` : `grid-template-columns: 3.5rem minmax(0,1fr)`, bg --float-floor (F:367). (F:262/267 disaient 3.25rem: **mort**, écrasé par F:367/369.)
@@ -226,7 +223,7 @@ Aucun liseré sur les cartes de session, les messages assistant ou les listes de
 | Agents page | main: padding 1rem 1.125rem 1.125rem, bord .08, radius .625rem, bg #17181b; box: bord .08, radius .625rem, bg #1b1c1f (F:718) ou #17181b (P:350) **(deux sources, la dernière P gagne si chargé après)** |
 | Contenu prefs pipelines (`.cp-prefs__content`) | padding 1.5rem 1.5rem 2rem, gap 1.75rem, centré largeur min(100%, 48rem) |
 
-**Automates** (A:197-240 + base A:1-190; `.cp-autos`)
+**Automates** (relevé du 18/12, **périmé**: la page a été refaite le 19/12, commit ab4c78a; les valeurs ci-dessous ne valent plus. Source de vérité: `redesign-automata.css`, classes `.cp-autos*`, et la section « Automates » de `DESIGN.md`)
 - `.cp-autos` gap .5rem, bg none; side et main = cartes #17181b bord .08 radius .625rem inset .04 (P:283). Side width 25rem (22rem <70rem). Main `gap .5rem, padding 0, sans bord` (A:225); head/filtres = cartes #1b1c20, min-height 3rem, padding 0 .5rem 0 1.125rem (filtres padding-left .5rem); h2 .9375rem/650, p .75rem.
 - Stats: grille 4 col, gap .5rem, carte bg #17181b bord .08 radius .625rem, label .6875rem muted, valeur 1.25rem/650, small .6875rem. Table: radius .625rem, bg #17181b, row border-top .05, .78125rem; head row .6875rem bg #1b1c20; hover bg .03; courant .05 + liseré; icône 1.75rem radius 6px bg .04 inset .08 (large 2.25rem radius 8px). Prompt bg #141518 radius 8px inset .07 .71875rem mono. Facts: carte radius .625rem bg #1b1c1f, rows min-height 2rem border-top .06 .75rem; dans side: sans carte, bords haut/bas .06. Détail head min-height 3rem padding .75rem 1.125rem bg #1b1c20; actions padding .75rem 1.125rem bg #1b1c20 border-bottom .06. Runs: li min-height 2rem .75rem.
 

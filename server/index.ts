@@ -16,10 +16,11 @@ import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
 import type { WebSocket } from 'ws';
 import { defaultFolder } from '../shared/folders.ts';
+import { CAPABILITIES } from '../shared/capabilities.ts';
 import { repoMatches } from '../shared/teams.ts';
 import { keepOpenSessions, NO_SECTIONS, sectionTags } from '../shared/list-sections.ts';
 import { isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
-import { runsClaude } from '../shared/api-accounts.ts';
+import { KEY_NAMES, runsClaude } from '../shared/api-accounts.ts';
 import { Accounts } from './accounts.ts';
 import { ACCESS_CHECK_MS, ACCESS_RETRY_MS, accessNews, serveAgain, tailscaleState, type AccessState, type AccessWatch, type TailscaleSeen } from '../shared/access.ts';
 import { createAsideRunner } from './aside.ts';
@@ -37,11 +38,13 @@ import { AGENTS, type AgentLaunch, agyLaunch, codexAcpScript, codexLaunch, creat
 import type { WorkerCli, WorkerDetails, WorkerSignIn } from '../shared/protocol.ts';
 import type { WorkerDriver } from './workers/types.ts';
 import { createWebServer } from './http.ts';
+import { mobileUpdatesFolder } from './mobile-updates.ts';
 import { parseClientMessage } from './messages.ts';
 import { allowPhone, forgetPhone, loopbackPolicy, readOrCreateSecret, type Principal } from './security.ts';
 import { Devices } from './devices.ts';
 import { deviceMay, deviceScope, forDevice } from './device-scope.ts';
-import { deniable, parsePushSubscription, PushSender, readOrCreateVapidKeys, type VapidKeys } from './push.ts';
+import { http2Transport, readApnsConfig } from './apns.ts';
+import { allowable, deniable, parsePushSubscription, PushSender, readOrCreateVapidKeys, type VapidKeys } from './push.ts';
 import { isJson } from './json.ts';
 import { MAX_DEVICES, type DeviceVia } from '../shared/devices.ts';
 import { bridgeServed, findTailscale, readTailscale, serveBridge, serveMods, stopServing } from './tailscale.ts';
@@ -56,7 +59,7 @@ import { attachmentsFolder } from './attachments.ts';
 import { saveUpload, uploadsFolder } from './uploads.ts';
 import { Messengers } from './messengers.ts';
 import { createTranscriber } from './voice.ts';
-import { Forges, PULL_REQUEST_POLL_MS, PullRequests } from './forges.ts';
+import { Forges, PULL_REQUEST_POLL_MS, PullRequests, runCli } from './forges.ts';
 import { createMessengerAgent } from './messenger-agent.ts';
 import { notify, notifyText } from './notifier.ts';
 import { setServerLanguage, st } from './i18n/index.ts';
@@ -71,13 +74,12 @@ import { clockOf, runFirstMessage, Triggers } from './triggers.ts';
 import { Teams } from './teams.ts';
 import { Seats, SeatTimeout } from './seats.ts';
 import { KeyFile } from './key-file.ts';
-import { migrateShelf, pruneShelf, readVaultOwners, Vault, VaultShelf, writeVaultOwners, type KeyShelf } from './vault.ts';
+import { ACCOUNT_KEY, migrateShelf, pruneShelf, readVaultOwners, Vault, VaultShelf, writeVaultOwners, type KeyShelf } from './vault.ts';
 import { projectOf } from './worktrees.ts';
 import { ExternalKey, handleMcp, MCP_SERVER, MCP_SETTINGS, messengerMcpKey, openSpaceMcpConfig, sessionMcpKey, type OpenSpaceApi } from './mcp.ts';
 import { changedFields, inputOf, parseTriggerInput, ROLE_NAME, type Trigger, type TriggersState } from '../shared/triggers.ts';
 import { parsePreferences } from './settings.ts';
 import { modKey, Mods, modsFolder } from './mods.ts';
-import { saveAvatar } from './crew.ts';
 import { appCipher, appPort, vaultPlace } from './app-port.ts';
 import { installFilter } from './playwright-filter.ts';
 import { answerSecrets, installScript, SecretStore, secretsKey } from './secrets.ts';
@@ -228,7 +230,6 @@ function sendTo(targets: Iterable<WebSocket>, message: ServerMessage, to: 'all' 
 const browsers = new Browsers({
   chrome: findChrome(process.env),
   folder: path.join(config.dataDir, 'browsers'),
-  sessionAlive: (sessionId) => sessions.isAlive(sessionId),
   onState: (id, browser) => broadcast({ t: 'browser', sessionId: sessionOfBrowser(id), lane: laneOf(id), browser }),
   log,
   keptSites: () => settings.preferences.keptSites,
@@ -262,6 +263,11 @@ const secretStore = new SecretStore((sessionId) => sessions.secretsChanged(sessi
     // a session an agent or a program started gets the box every time, like one of a folder not trusted
     return place && { name: place.name, project: place.project ?? projectOf(place.cwd), trigger: place.trigger, untrusted: place.untrusted || place.spawned };
   },
+  // the API accounts of Settings > Accounts, offered under the variable their provider's programs read (accounts: below, read at each ask)
+  accounts: () => accounts.list().flatMap((account) => {
+    const envName = account.api && KEY_NAMES[account.api.provider];
+    return envName ? [{ envName, account: account.id, name: account.name }] : [];
+  }),
 });
 keyStores.secretStore = secretStore;
 setInterval(() => secretStore.sweep(), 60_000).unref();
@@ -310,7 +316,6 @@ const agentsMessage = (): ServerMessage => ({ t: 'agents', agents: agents.list()
 
 const accountKeys = await keyShelf('account', 'account-keys.json');
 keyStores.accountKeys = accountKeys;
-const ACCOUNT_KEY = 'API_KEY';
 const accountKey = (id: string) => accountKeys.entries(id).find((entry) => entry.name === ACCOUNT_KEY)?.value ?? '';
 const accounts = new Accounts({ dataDir: config.dataDir, env: process.env, keyOf: accountKey });
 await accounts.load();
@@ -442,7 +447,7 @@ const sessions = new SessionManager({
 await sessions.init();
 const WORKER_DETAILS_EVERY_MS = 60_000;
 const workerEnv = withoutClaudeOnly(buildClaudeEnvironment(process.env, config.passthrough));
-const workerClient = { name: 'Open Space', version: VERSION };
+const workerClient = { name: 'Atrium', version: VERSION };
 const [codexCli, agyCli, nodeRuntime] = await Promise.all([findCli('codex', workerEnv), findCli('agy', workerEnv), process.versions.electron ? findCli('node', workerEnv) : Promise.resolve(process.execPath)]);
 const codexScript = codexAcpScript(ROOT);
 const workerLaunches: Partial<Record<WorkerCli, AgentLaunch>> = {
@@ -499,18 +504,12 @@ const notesMessage = async (): Promise<ServerMessage> => ({ t: 'notes', folder: 
 const automata = new AutomataWatch({ folder: () => settings.preferences.automataFolder, broadcast, log });
 automata.start();
 
-/**
- * Starts a session the way the page does: someone of the crew without a session (the one asked for when free, else one
- * whose job fits the first message, else a name of the pool), in an allowed folder, under the folder's trust rules
- * (sessions.create). `started`: what a trigger adds (server/triggers.ts). Returns the session and the name asked for
- * when it was taken.
- */
 async function startSession(options: SessionOptions, started: Parameters<typeof sessions.create>[1] = {}) {
   const taken = new Set(sessions.list().map((session) => session.name));
   const asked = options.name?.trim();
   // a name asked for and taken (a second run of the same trigger) gets a number: "Chiffres 2"
   const free = (base: string) => { for (let count = 1; ; count++) { const name = count === 1 ? base : `${base} ${count}`; if (!taken.has(name)) return name; } };
-  const name = asked ? free(asked) : crew.freeNameFor(options.text ?? '', taken);
+  const name = asked ? free(asked) : undefined;
   // a trigger's run: its identity gives the trigger's name (one system prompt for all its runs), its first message its own
   const text = started.trigger && name && options.text ? runFirstMessage(name, options.text) : options.text;
   const session = await sessions.create({ ...options, text, name: name || undefined }, started);
@@ -728,6 +727,7 @@ async function forgetTeamSessions(ids: readonly string[]) {
 }
 await teams.load();
 await teams.relinkAgents(adoptedAgents);
+await teams.renameAgents(agents.renamed);
 teams.start();
 teamsLater = teams;
 
@@ -783,8 +783,20 @@ const vapidKeys = () => { vapid ??= readOrCreateVapidKeys(path.join(config.dataD
 function vapidOrNull(): VapidKeys | null {
   try { return vapidKeys(); } catch (error) { log('cannot make the notification keys', error); return null; }
 }
+/**
+ * The native app's APNs settings (OFFICE_DIR/apns.json, server/apns.ts), read at start and again when a device
+ * registers: without them, nothing goes to Apple.
+ */
+const apnsFile = path.join(config.dataDir, 'apns.json');
+let apnsConfig = readApnsConfig(apnsFile);
 /** The notifications to the subscribed phones (server/push.ts): outgoing calls to the push services of the allowlist only. */
 const pushSender = new PushSender({
+  apns: {
+    config: () => apnsConfig,
+    targets: () => devices.apnsTargets(),
+    drop: (deviceId, token) => { devices.dropApns(deviceId, token); pushChanged(deviceId); },
+    transport: http2Transport(),
+  },
   keys: vapidKeys,
   targets: () => devices.pushTargets(),
   pages: () => [...presence].map(([socket, page]) => {
@@ -812,6 +824,22 @@ function denyFromDevice(deviceId: string, sessionId: string, requestId: string, 
   if (!deniable(sessions.list().find((session) => session.id === sessionId), requestId)) return false;
   try {
     sessions.answer(sessionId, requestId, 'deny');
+  } catch {
+    return false;
+  }
+  devices.touch(deviceId, address);
+  return true;
+}
+/**
+ * "Autoriser" on the native app's Live Activity (POST /device/allow, already checked: its cookie, its proof, which the
+ * app can only sign while the phone is unlocked): the request must still wait, be a permission that asks for no keys,
+ * and the device must be allowed to answer; it is allowed this once, never always.
+ */
+function allowFromDevice(deviceId: string, sessionId: string, requestId: string, address: string): boolean {
+  if (!deviceMay({ t: 'answer', sessionId, requestId, decision: 'allow' }, devicePermissions())) return false;
+  if (!allowable(sessions.list().find((session) => session.id === sessionId), requestId)) return false;
+  try {
+    sessions.answer(sessionId, requestId, 'allow');
   } catch {
     return false;
   }
@@ -921,8 +949,7 @@ async function applyPreferences(changes: Partial<typeof settings.preferences>) {
 /** A new mod's folder, and the session that writes it in there. */
 async function makeMod(request: string) {
   const mod = mods.create(request);
-  const taken = new Set(sessions.list().map((session) => session.name));
-  const session = await sessions.create({ cwd: mod.folder, name: crew.freeNameFor(request, taken), text: st.mods.request(request) });
+  const session = await sessions.create({ cwd: mod.folder, text: st.mods.request(request) });
   return { mod, sessionId: session.id };
 }
 
@@ -939,8 +966,7 @@ const mcpApi: OpenSpaceApi = {
       sessions.send(open.id, st.mods.change(request));
       return { sessionId: open.id };
     }
-    const taken = new Set(sessions.list().map((session) => session.name));
-    const session = await sessions.create({ cwd: mod.folder, name: crew.freeNameFor(mod.name, taken), text: st.mods.change(request) });
+    const session = await sessions.create({ cwd: mod.folder, text: st.mods.change(request) });
     return { sessionId: session.id };
   },
   deleteMod: async (id) => {
@@ -984,7 +1010,6 @@ const mcpApi: OpenSpaceApi = {
       throw error;
     }
   },
-  crew: () => crew.list().filter((member) => !member.self).map((member) => ({ name: member.name, jobs: member.jobs ?? [] })),
   agents: () => agents.list(),
   createAgent: async (fields) => {
     const made = await agents.create(fields);
@@ -1128,7 +1153,7 @@ function browserOf(sessionId: string, shared: boolean) {
   if (shared && !sessions.hasSharedBrowser(sessionId)) throw new Error('this session has no shared browser');
 }
 
-const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: DIST, soundsDir: soundsFolder(config.dataDir), attachmentsDir: attachmentsFolder(config.dataDir), uploadsDir: uploadsFolder(config.dataDir), dev: DEV, devPort: DEV_PORT, log, onConnection, transcribe,
+const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: DIST, soundsDir: soundsFolder(config.dataDir), attachmentsDir: attachmentsFolder(config.dataDir), uploadsDir: uploadsFolder(config.dataDir), mobileUpdatesDir: mobileUpdatesFolder(config.dataDir), dev: DEV, devPort: DEV_PORT, log, onConnection, transcribe,
   devices: {
     authenticate: (cookie, via) => devices.authenticate(cookie, via)?.id ?? null,
     challenge: (deviceId) => devices.challenge(deviceId),
@@ -1157,6 +1182,7 @@ const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: D
       return outcome;
     },
     deny: denyFromDevice,
+    allow: allowFromDevice,
     resubscribe: (deviceId, subscription) => { devices.setPush(deviceId, subscription); pushChanged(deviceId); },
   },
   devicePermissions,
@@ -1231,7 +1257,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
   const keys = device ? vapidOrNull() : null;
   send({
     t: 'hello', claude: claudeInfo(), roots: config.roots,
-    sessions: sessions.list(), commands: sessions.getCommands(), folderCommands: sessions.getFolderCommands(), models: sessions.getModels(), quota: sessions.getQuota(), build: BUILD, crew: crew.list(),
+    sessions: sessions.list(), commands: sessions.getCommands(), folderCommands: sessions.getFolderCommands(), models: sessions.getModels(), quota: sessions.getQuota(), build: BUILD, capabilities: [...CAPABILITIES], crew: crew.list(),
     preferences: settings.preferences, onboarded: settings.onboarded, rootsLocked: config.rootsLocked, claudeDefaults, appUpdate, workerStatus: { ...workerStatus }, workerDetails,
     browsers: browsers.states(), browserAvailable: browsers.available, mods: mods.list(), editors: installedEditors().map(({ id, name }) => ({ id, name })),
     ...(device ? { device: { id: device.id, name: device.name, scope: deviceScope(devicePermissions()), ...(keys ? { push: { key: keys.publicKey, on: devices.pushOn(device.id) } } : {}) } } : {}),
@@ -1284,6 +1310,13 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
       pushChanged(caller.deviceId);
       return;
     }
+    if (message.t === 'apnsRegister' || message.t === 'apnsUnregister') {
+      if (caller.kind !== 'device') { send({ t: 'toast', kind: 'error', text: st.push.onlyDevice }); return; }
+      if (message.t === 'apnsRegister') apnsConfig = readApnsConfig(apnsFile);
+      devices.setApns(caller.deviceId, message.t === 'apnsRegister' ? { token: message.token, sandbox: message.sandbox } : null);
+      pushChanged(caller.deviceId);
+      return;
+    }
     handle(message, send, terminalListener, caller.kind === 'device' && !devicePermissions().full).catch((error: unknown) => send({ t: 'toast', kind: 'error', text: error instanceof Error ? error.message : String(error) }));
   });
 }
@@ -1313,9 +1346,6 @@ function filesRoot(sessionId: string): string {
 async function handle(message: ClientMessage, send: (message: ServerMessage) => void, terminalListener: TerminalListener, fromDevice = false) {
   switch (message.t) {
     case 'create': {
-      // unnamed sessions take someone of the crew without a session, whose job fits the first message if possible;
-      // someone asked for by name who already has a session (at work or resting) is not free: another free one comes
-      // instead, and once the crew is all taken, a stranger with a name drawn from the pool (and a look of their own)
       try {
         const { session, takenName } = await startSession(asAgent(message.options));
         if (takenName) send({ t: 'toast', kind: 'info', text: st.server.nameTaken(takenName, session.name) });
@@ -1339,9 +1369,9 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'asideClose': sessions.closeAside(message.sessionId); break;
     case 'preferences': await applyPreferences(message.preferences); break;
     case 'onboard': {
-      await crew.setSelf(message.self.name, message.self.look, message.self.birthday);
       const { roots, ...rest } = message.preferences;
-      await settings.update({ ...rest, ...(!config.rootsLocked ? { roots } : {}) }, true);
+      const chosen = settings.returning ? { defaultFolder: rest.defaultFolder, model: rest.model, permissionMode: rest.permissionMode, isolate: rest.isolate, language: rest.language } : rest;
+      await settings.update({ ...chosen, ...(!config.rootsLocked ? { roots } : {}) }, true);
       setServerLanguage(settings.preferences.language ?? 'fr');
       applyRoots();
       broadcast({ t: 'crew', crew: crew.list() });
@@ -1350,14 +1380,21 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       break;
     }
     case 'suggestRoots': send({ t: 'rootSuggestions', suggestions: suggestRoots(os.homedir(), process.platform === 'win32' ? await windowsKnownFolders(os.homedir(), process.env.OPEN_SPACE_KNOWN_FOLDERS) : undefined) }); break;
-    case 'avatar': await saveAvatar(path.join(config.dataDir, 'avatar.png'), Buffer.from(message.png, 'base64')); break;
-    case 'presence': case 'pushSubscribe': case 'pushUnsubscribe': break;
+    case 'presence': case 'pushSubscribe': case 'pushUnsubscribe': case 'apnsRegister': case 'apnsUnregister': break;
     case 'close': await sessions.close(message.sessionId); break;
     case 'tune': await sessions.tune(message.sessionId, { model: message.model, effort: message.effort, ultracode: message.ultracode, fastMode: message.fastMode, permissionMode: message.permissionMode }); break;
     case 'rename': sessions.rename(message.sessionId, message.name); break;
     case 'tags': sessions.setTags(message.sessionId, message.tags); break;
+    case 'seen': sessions.markSeen(message.sessionId, message.seq); break;
     case 'dismissPending': sessions.dismissPending(message.sessionId, message.id); break;
     case 'forges': await detectForges(); break;
+    case 'checkSetup': {
+      await Promise.all([checkAccount(), detectForges()]);
+      const git = await runCli('git', ['--version']);
+      send({ t: 'setup', git: git.code === 0 ? git.stdout.trim().replace(/^git version /, '').split(/\s/)[0] ?? null : null });
+      break;
+    }
+    case 'testNotification': notifyText(st.notifier.testTitle, st.notifier.testBody, log); break;
     case 'pullRequest': pullRequests.setWatched(message.sessionId, message.url, message.watched, message.unlink === true); break;
     case 'accountsBrowser': sessions.setAccountsBrowser(message.sessionId, message.browser); break;
     case 'rest': await sessions.rest(message.sessionId); browsers.stopSession(message.sessionId); break;
@@ -1392,9 +1429,8 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'clearLogs': serverLog.clear(); broadcast({ t: 'logs', entries: [], cleared: true }); break;
     case 'directories': send({ t: 'directories', directories: await sessions.directories() }); break;
     case 'duplicate': {
-      const taken = new Set(sessions.list().map((session) => session.name));
       // a device's copy goes through the roots and the trust again, as a new session would
-      await sessions.duplicate(message.sessionId, crew.freeNameFor('', taken), fromDevice);
+      await sessions.duplicate(message.sessionId, undefined, fromDevice);
       break;
     }
     case 'updateClaude': {
@@ -1508,10 +1544,6 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       if (action.kind === 'newFile') send({ t: 'file', sessionId: message.sessionId, file: await readSessionFile(root, action.folder ? `${action.folder}/${action.name}` : action.name), outcome: 'read' });
       break;
     }
-    case 'saveMember':
-      await crew.save(message.previousName, message.name, message.look, message.birthday, message.jobs);
-      broadcast({ t: 'crew', crew: crew.list() });
-      break;
     case 'saveAgent':
       if (await agents.save(message.agent)) broadcast(agentsMessage());
       break;
@@ -1522,14 +1554,6 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'resetAgent':
       await agents.reset(message.id);
       broadcast(agentsMessage());
-      break;
-    case 'removeMember':
-      await crew.remove(message.name);
-      broadcast({ t: 'crew', crew: crew.list() });
-      break;
-    case 'becomeSelf':
-      await crew.becomeSelf(message.name);
-      broadcast({ t: 'crew', crew: crew.list() });
       break;
     case 'remoteControl': await sessions.remoteControl(message.sessionId, message.enabled); break;
     case 'shell': await sessions.shell(message.sessionId, message.command); break;
@@ -1778,7 +1802,7 @@ function applyPhoneAccess(): Promise<void> {
       // only what is still ours: another program may hold 443 now
       if (stopper) {
         await stopServing(stopper, previous, config.port, config.modsPort)
-          .then((left) => { if (left.length) log(`tailscale serve: https ports ${left.join(', ')} are not Open Space's, left as they are`); })
+          .then((left) => { if (left.length) log(`tailscale serve: https ports ${left.join(', ')} are not Atrium's, left as they are`); })
           .catch((error: unknown) => log('cannot stop tailscale serve', error));
       }
     }
@@ -1795,7 +1819,7 @@ function applyPhoneAccess(): Promise<void> {
         const again = serveAgain(serveAgainTimes, Date.now());
         serveAgainTimes = again.times;
         if (again.serve) {
-          log(`tailscale serve no longer hands https://${wanted} to Open Space: served again`);
+          log(`tailscale serve no longer hands https://${wanted} to Atrium: served again`);
           forgetPhone(policy, wanted);
           phoneName = null;
         } else {
@@ -1841,7 +1865,7 @@ server.listen(config.port, HOST, () => {
   const address = `http://${HOST}:${DEV ? DEV_PORT : config.port}`;
   const pairLink = `${address}/pair?secret=${secret}`;
   console.log('');
-  console.log('  Open Space');
+  console.log('  Atrium');
   console.log(`  ->  ${address}${DEV ? st.console.devBridge : st.console.bookmark}`);
   console.log(st.console.pair(pairLink));
   console.log(st.console.folders(config.roots.join(path.delimiter)));

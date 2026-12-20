@@ -3,7 +3,7 @@ import { t } from '../i18n/index.ts';
 import { permissionTitle } from '../state/labels.ts';
 import { useSessions } from '../state/sessions.ts';
 import { EditDiff } from './DiffBlock.tsx';
-import { SessionHead } from './SessionFace.tsx';
+import { SessionPin } from './SessionFace.tsx';
 import { useAnswerButtons } from './useAnswerButtons.ts';
 
 /** A tool call waiting for yes / no / always, with the exact command or path it is about. Mount with `key={prompt.requestId}`. */
@@ -16,7 +16,7 @@ export function PermissionPrompt({ sessionId, prompt, more, session }: { session
   return (
     <div className="cp-permission" role="group" aria-label={words.label(permissionTitle(prompt.tool))}>
       <div className="cp-permission__what">
-        {session && <SessionHead session={session} />}
+        {session && <SessionPin session={session} />}
         <strong>{permissionTitle(prompt.tool)}</strong>
         {more ? <span className="cp-muted">{words.morePending(more)}</span> : null}
       </div>

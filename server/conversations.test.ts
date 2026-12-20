@@ -93,7 +93,7 @@ describe('Claude Code conversations on disk', () => {
     assert.deepEqual(await searchConversations(searched, 'ex-1576', new Set([A, B]), home, tags), []);
   });
 
-  it('puts the name of an Open Space session (its custom title) before what it was asked', async () => {
+  it('puts the name of an Atrium session (its custom title) before what it was asked', async () => {
     const named = '/Users/me/code/named';
     mkdirSync(projectFolder(named, home), { recursive: true });
     writeFileSync(path.join(projectFolder(named, home), `${A}.jsonl`), [
@@ -101,6 +101,11 @@ describe('Claude Code conversations on disk', () => {
       line({ type: 'user', message: { role: 'user', content: 'Corrige le bug du login' } }),
     ].join('\n'));
     assert.deepEqual((await listConversations(named, new Set(), home)).map(({ title }) => title), ['Margot · Corrige le bug du login']);
+    writeFileSync(path.join(projectFolder(named, home), `${A}.jsonl`), [
+      line({ type: 'custom-title', customTitle: 'Session 1', sessionId: A }),
+      line({ type: 'user', message: { role: 'user', content: 'Corrige le bug du login' } }),
+    ].join('\n'));
+    assert.deepEqual((await listConversations(named, new Set(), home)).map(({ title, name }) => [title, name]), [['Corrige le bug du login', undefined]]);
   });
 
   it('lists the conversations of the folder\'s worktrees (Claude Desktop\'s), and copies one to the folder to reopen it', async () => {

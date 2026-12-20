@@ -173,35 +173,31 @@ describe('new windows placed by hand', () => {
 describe('how the windows were arranged, read back', () => {
   const box = { left: 0.1, top: 0.2, width: 0.3, height: 0.4 };
   it('nothing saved has every window docked', () => {
-    assert.deepEqual(sanitizeWindows(undefined), {
-      version: 2, free: { room: { boxes: {}, order: [] }, focus: { boxes: {}, order: [] } }, sizes: { room: null, focus: null }, grids: { room: [], focus: [] }, stackWidth: null,
-    });
+    assert.deepEqual(sanitizeWindows(undefined), { version: 3, free: { boxes: {}, order: [] }, sizes: null });
   });
   it('keeps what is sound and drops the rest', () => {
-    const read = sanitizeWindows({ version: 2, free: { room: { boxes: { a: { left: Number.NaN }, b: box }, order: ['b', 7] } }, stackWidth: 'wide' });
-    assert.deepEqual(read.free.room, { boxes: { b: box }, order: ['b'] });
-    assert.equal(read.stackWidth, null);
+    const read = sanitizeWindows({ version: 3, free: { boxes: { a: { left: Number.NaN }, b: box }, order: ['b', 7] } });
+    assert.deepEqual(read.free, { boxes: { b: box }, order: ['b'] });
   });
-  it('an arrangement saved in free mode has its open windows floating, one in the grid has them docked', () => {
-    const read = sanitizeWindows({ mode: { room: 'free', focus: 'grid' }, free: { room: { boxes: { a: box, gone: box }, order: ['gone', 'a'] }, focus: { boxes: { a: box }, order: ['a'] } } }, ['a', 'b']);
-    assert.deepEqual(read.free, { room: { boxes: { a: box }, order: ['a'] }, focus: { boxes: {}, order: [] } });
+  it('an older preference keeps the focus arrangement only', () => {
+    const read = sanitizeWindows({ version: 2, free: { room: { boxes: { r: box }, order: ['r'] }, focus: { boxes: { a: box }, order: ['a'] } }, sizes: { focus: { columns: [0.5, 0.5], rows: [[1], [1]] } } });
+    assert.deepEqual(read, { version: 3, free: { boxes: { a: box }, order: ['a'] }, sizes: { columns: [0.5, 0.5], rows: [[1], [1]] } });
+  });
+  it('before version 2, focus saved in free mode has its open windows floating, in the grid has them docked', () => {
+    const free = { focus: { boxes: { a: box, gone: box }, order: ['gone', 'a'] } };
+    assert.deepEqual(sanitizeWindows({ mode: { focus: 'free' }, free }, ['a', 'b']).free, { boxes: { a: box }, order: ['a'] });
+    assert.deepEqual(sanitizeWindows({ mode: { focus: 'grid' }, free }, ['a', 'b']).free, { boxes: {}, order: [] });
   });
   it('a broken old preference never throws', () => {
-    for (const raw of [null, 7, 'x', [], { mode: 'free', free: [] }, { mode: { room: 'free' }, free: { room: 'x' } }, { version: 2, free: { focus: { boxes: { a: 3 } } } }]) {
-      assert.deepEqual(sanitizeWindows(raw, ['a']).free.focus, { boxes: {}, order: [] });
+    for (const raw of [null, 7, 'x', [], { mode: 'free', free: [] }, { mode: { focus: 'free' }, free: { focus: 'x' } }, { version: 3, free: { boxes: { a: 3 } } }]) {
+      assert.deepEqual(sanitizeWindows(raw, ['a']).free, { boxes: {}, order: [] });
     }
   });
-  it('keeps each arrangement’s grid, without what is not a window', () => {
-    assert.deepEqual(sanitizeWindows({ version: 2, grids: { room: [['a', 7], [], 'x'], focus: 'x' } }).grids, { room: [['a']], focus: [] });
-  });
-  it('keeps sizes that are fractions', () => {
-    assert.deepEqual(sanitizeWindows({ sizes: { room: { columns: [0.5, 0.5], rows: [[1], [1]] }, focus: { columns: 'x' } } }).sizes, { room: { columns: [0.5, 0.5], rows: [[1], [1]] }, focus: null });
-  });
   it('drops sizes that are not shares of the whole', () => {
-    assert.deepEqual(sanitizeWindows({ sizes: { room: { columns: [1.5, -0.5], rows: [] }, focus: { columns: [0.5, 0.5], rows: [[0, 1], [0.5, 0.5]] } } }).sizes, { room: null, focus: { columns: [0.5, 0.5], rows: [[], [0.5, 0.5]] } });
+    assert.equal(sanitizeWindows({ version: 3, sizes: { columns: [1.5, -0.5], rows: [] } }).sizes, null);
+    assert.deepEqual(sanitizeWindows({ version: 3, sizes: { columns: [0.5, 0.5], rows: [[0, 1], [0.5, 0.5]] } }).sizes, { columns: [0.5, 0.5], rows: [[], [0.5, 0.5]] });
   });
   it('a window closed floats nowhere any more', () => {
-    const free = { room: { boxes: { a: { left: 0, top: 0, width: 0.5, height: 0.5 } }, order: ['a'] }, focus: { boxes: {}, order: [] } };
-    assert.deepEqual(withoutWindow(free, 'a'), { room: { boxes: {}, order: [] }, focus: { boxes: {}, order: [] } });
+    assert.deepEqual(withoutWindow({ boxes: { a: box }, order: ['a'] }, 'a'), { boxes: {}, order: [] });
   });
 });

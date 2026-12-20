@@ -2,7 +2,7 @@
 // `who` is "chef" (the main agent of the session) or the tool_use id of the Task/Agent call that
 // started a sub-agent (every message of that sub-agent carries it as parent_tool_use_id).
 import path from 'node:path';
-import { actDetail, isSubagentHandback, permissionDetail, SUBAGENT_NAMES, cut } from '../shared/activity.ts';
+import { actDetail, isSubagentHandback, permissionDetail, cut } from '../shared/activity.ts';
 import { cacheRequest } from '../shared/cache.ts';
 import { type BackgroundTask, type CacheRequest, type ImageType, type ImageUpload, type OfficeEvent, type PlanItem, type Question, type Quota, quotaOf, type SlashCommand } from '../shared/protocol.ts';
 import { ALWAYS_ASKED_TOOLS } from '../shared/triggers.ts';
@@ -69,10 +69,15 @@ export function chromeSight(content: unknown): ChromeSight | null {
   if (!tab) return null;
   const line = new RegExp(`tabId ${tab}: "(.*)" \\("(.*)"\\)\\s*$`, 'm').exec(text);
   if (!line?.[2]) return null;
-  const image = blocks.map((block) => asJson(block.source)).find((source) => source.type === 'base64' && asString(source.data));
-  const mediaType = asString(image?.media_type);
-  const picture = image && Object.hasOwn(IMAGE_EXTENSIONS, mediaType) ? { mediaType: mediaType as ImageType, data: asString(image.data) } : undefined;
+  const picture = pictureOf(content);
   return { url: line[2], title: line[1], ...(picture ? { picture } : {}) };
+}
+
+/** The first picture of a tool result (an image block in base64 of a type the thread shows), or null. */
+export function pictureOf(content: unknown): ImageUpload | null {
+  const image = asArray(content).map(asJson).map((block) => asJson(block.source)).find((source) => source.type === 'base64' && asString(source.data));
+  const mediaType = asString(image?.media_type);
+  return image && Object.hasOwn(IMAGE_EXTENSIONS, mediaType) ? { mediaType: mediaType as ImageType, data: asString(image.data) } : null;
 }
 
 /**
@@ -122,6 +127,8 @@ export interface NormalizerOptions {
   onPartial: (who: string, text: string) => void;
   /** files Claude sent the user (SendUserFile, see claude-process.ts): their paths as Claude Code checked them */
   onFiles?: (who: string, caption: string, files: readonly { path: string; size: number; image: boolean }[], display: string) => void;
+  /** stores a picture a Read call gave back and returns its name; left out, the thread only says the call gave nothing to show */
+  saveImage?: (image: ImageUpload) => string;
   /**
    * a page Claude published with its Artifact tool: its claude.ai address, the local HTML file it came from, and the local
    * files it loads by the path it names them with (its own files, and the assets uploaded to it as "_blob/<id>")
@@ -141,8 +148,6 @@ export interface NormalizerOptions {
   onSuggestion?: (suggestion: string) => void;
   /** the turn stopped on the usage limit: told once per turn, from the answer's error or the result's text */
   onLimitHit?: (hit: LimitHit) => void;
-  /** first names already taken by sub-agents of this session (shared across resumes) */
-  names: Set<string>;
   /** the name of the session a SendMessage call goes to: its `to` is a name, or a socket address when answering one */
   peerName?: (address: string) => string;
   /** how a sub-agent was launched, by its agentId: one woken up again may come from an earlier process of the conversation */
@@ -209,13 +214,6 @@ export class Normalizer {
 
   /** A message of the user's went to Claude Code now: the next answer's request is taken to start here. */
   prompted() { this.askedAt = this.now(); }
-
-  private pickName() {
-    const { names } = this.options;
-    const name = SUBAGENT_NAMES.find((candidate) => !names.has(candidate)) ?? st.normalizer.extraSubagent(names.size + 1);
-    names.add(name);
-    return name;
-  }
 
   /** Handles one line of the stream. Returns the id of a control request that must be refused (unknown kind), else null. */
   handle(message: Json): string | null {
@@ -398,7 +396,8 @@ export class Normalizer {
   private hire(id: string, type: string, task: string, prompt: string, workflow?: string) {
     this.present.add(id);
     this.hired.add(id);
-    this.options.emit({ k: 'hire', id, type, name: this.pickName(), task: cut(task || type, 48), prompt: cut(prompt, 2000), ...(workflow === undefined ? {} : { workflow: cut(workflow, 90) }) });
+    const title = cut(task || type, 48);
+    this.options.emit({ k: 'hire', id, type, name: title, task: title, prompt: cut(prompt, 2000), ...(workflow === undefined ? {} : { workflow: cut(workflow, 90) }) });
   }
 
   /** One agent of a workflow, as its row stands: hired when first listed, gone once done or failed, with its result. */
@@ -581,7 +580,8 @@ export class Normalizer {
       }
       // the result of a Task call whose sub-agent already left with its task_notification
       if (this.hired.has(id)) continue;
-      const output = toolOutput(tool, block.content, asJson(message.tool_use_result));
+      const picture = tool === 'Read' && this.options.saveImage ? pictureOf(block.content) : null;
+      const output = picture && this.options.saveImage ? { lines: [], total: 0, image: this.options.saveImage(picture) } : toolOutput(tool, block.content, asJson(message.tool_use_result));
       this.options.emit({ k: 'act_done', who, id, ok: !block.is_error, ...(output ? { output } : {}) });
     }
   }
