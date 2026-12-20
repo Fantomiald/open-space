@@ -32,6 +32,11 @@ export function AgentFace({ agent }: { agent: Subagent }) {
   );
 }
 
+export function AgentTitle({ agent }: { agent: Subagent }) {
+  if (!agent.task) return <span className="cp-feed__agent-name" data-alone="true" title={agent.name}>{agent.name}</span>;
+  return <><span className="cp-feed__agent-name">{agent.name}</span><span className="cp-feed__agent-task">{agent.task}</span></>;
+}
+
 const ACTION_ICONS: Record<string, () => ReactNode> = {
   Read: FileTextIcon, Edit: PencilIcon, MultiEdit: PencilIcon, NotebookEdit: PencilIcon, Write: NewFileIcon, Bash: TerminalIcon, Grep: SearchIcon, Glob: RevealIcon,
   WebFetch: GlobeIcon, WebSearch: GlobeIcon, TodoWrite: PlanIcon, Task: AgentIcon, Agent: AgentIcon,
@@ -347,8 +352,7 @@ function SubagentLine({ item, openAgent }: { item: Subagent; openAgent: (agentId
         <span className="cp-act__icon">{item.status === 'working' ? <StartingIcon /> : item.status === 'done' ? <ReadyIcon /> : <FailedIcon />}</span>
         <button type="button" className="cp-feed__agent" onClick={() => openAgent(item.agentId)}>
           <AgentFace agent={item} />
-          <span className="cp-feed__agent-name">{item.name}</span>
-          <span className="cp-feed__agent-task">{item.task}</span>
+          <AgentTitle agent={item} />
         </button>
         <span className="cp-act__result">{item.status === 'working' ? formatDuration(now - item.at) : t.session.feed.subagentStatus[item.status]}</span>
       </div>

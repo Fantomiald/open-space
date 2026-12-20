@@ -592,7 +592,7 @@ function RunDetail({ run }: { run: AutomatonRun }) {
       {subagents.length > 0 && (
         <Segmented className="cp-automata__tabs" label={words.subagents} value={agent ?? ''} onChange={(key) => setAgent(key || null)} items={[
           { key: '', label: words.conversation },
-          ...subagents.map((item) => ({ key: item.agentId, label: `${item.name} · ${item.task}`, title: item.task })),
+          ...subagents.map((item) => ({ key: item.agentId, label: item.task ? `${item.name} · ${item.task}` : item.name, title: item.task || item.name })),
         ]} />
       )}
       {agentRole?.description && <p className="cp-automata__note">{agentRole.description}</p>}

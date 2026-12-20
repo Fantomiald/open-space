@@ -149,7 +149,6 @@ How it works inside: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Rules for cha
 
 ## Credits
 
-- Started from [bureau-des-agents](https://github.com/devlikemasta/bureau-des-agents) (MIT). Server, protocol and interface were rewritten since. The original copyright stays in [LICENSE](LICENSE).
 - Fonts [Geist](https://vercel.com/font), [Inter](https://rsms.me/inter/), [Plus Jakarta Sans](https://fonts.google.com/specimen/Plus+Jakarta+Sans) and [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (OFL), icons [Lucide](https://lucide.dev) (ISC).
 - Atrium is not an Anthropic product. Claude and Claude Code are trademarks of Anthropic.
 

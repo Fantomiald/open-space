@@ -181,7 +181,7 @@ describe('buildFeed', () => {
   it('builds the thread in order, updating tools, sub-agents and permissions in place', () => {
     assert.deepEqual(feed.items.map((item) => item.kind), ['user', 'assistant', 'subagent', 'tool', 'permission', 'notice', 'notice', 'turn']);
     const tool = feed.items.find((item) => item.kind === 'tool');
-    assert.ok(tool && tool.kind === 'tool' && tool.ok === true && tool.author === 'Bob');
+    assert.ok(tool && tool.kind === 'tool' && tool.ok === true && tool.author === 'look');
     const sub = feed.items.find((item) => item.kind === 'subagent');
     assert.ok(sub && sub.kind === 'subagent' && sub.status === 'done' && sub.report === 'found');
     const permission = feed.items.find((item) => item.kind === 'permission');

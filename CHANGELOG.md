@@ -1034,5 +1034,3 @@ Première version publique d'Open Space.
 - Persos à composer (coiffures, barbes, vêtements, chapeaux, peaux), un animal au choix, 14 fêtes et les anniversaires de l'équipe.
 - App du Dock pour macOS, mini-fenêtre au-dessus des autres apps.
 - Serveur limité à la machine, dossiers autorisés choisis par toi, accord demandé avant de lancer un dossier qui exécute du code.
-
-Open Space est parti de [bureau-des-agents](https://github.com/devlikemasta/bureau-des-agents) v0.1.0 (MIT).

@@ -38,8 +38,6 @@ export function useDriver(session: SessionInfo, lane: number): Driver | null {
   }, [events, running, lane, name, subagents]);
 }
 
-/** each tester's first name by browserId, kept once it has finished (its browser stays to look at) */
-const testerNames = new Map<string, string>();
 
 /**
  * The lanes of the session's browsers to pick from (its own always, that of the user's accounts with it), each with its
@@ -51,14 +49,13 @@ export function useLanes(session: SessionInfo, liveOnly = false) {
   const accounts = accountsLanes(!!session.untrusted, useSessions((s) => s.browserAvailable)).filter((lane) => !liveOnly || lane !== CHROME_LANE);
   const running = lanes ? lanes.split(',').map(Number) : [];
   const atWork = testersAtWork(session.subagents);
-  for (const [lane, name] of Object.entries(atWork)) testerNames.set(browserId(session.id, Number(lane)), name);
   const words = t.session.browser;
   return browserLanes(running, accounts).map((lane) => ({
     lane,
-    name: lane === SHARED_LANE ? words.shared : lane === CHROME_LANE ? words.chrome : lane ? (testerNames.get(browserId(session.id, lane)) ?? words.tester(lane)) : displayName(session),
+    name: lane === SHARED_LANE ? words.shared : lane === CHROME_LANE ? words.chrome : lane ? words.tester(lane) : displayName(session),
     title: lane === SHARED_LANE ? words.sharedTitle : lane === CHROME_LANE ? words.chromeTitle : undefined,
     running: running.includes(lane) || (lane === CHROME_LANE && !!session.chrome),
-    live: lane > 0 && lane in atWork,
+    live: atWork.includes(lane),
     current: accounts.includes(lane) && lane === used,
   }));
 }
