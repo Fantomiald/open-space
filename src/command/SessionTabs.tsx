@@ -101,12 +101,14 @@ export function WorkTabs({ view, pages, driving, agents, flow, changes, onClose 
     </button>
   );
   return (
-    <div className="cp-work__tabs" role="tablist" aria-label={t.focus.panelTabs}>
-      {tab('changes', words.changes, <DiffIcon />, changes)}
-      {browsesFiles && tab('files', words.files, <FolderIcon />)}
-      {browserAvailable && tab('browser', words.browser, <GlobeIcon />, 0, driving)}
-      {(pages > 0 || !!window.openSpaceDesktop) && tab('pages', words.pages, <PagesIcon />, pages)}
-      {flow ? tab('flow', words.flow, <PipelineIcon />) : tab('agents', words.agents, <AgentIcon />, working || agents.length)}
+    <div className="cp-work__tabs">
+      <div className="cp-segmented" role="tablist" aria-label={t.focus.panelTabs}>
+        {tab('changes', words.changes, <DiffIcon />, changes)}
+        {browsesFiles && tab('files', words.files, <FolderIcon />)}
+        {browserAvailable && tab('browser', words.browser, <GlobeIcon />, 0, driving)}
+        {(pages > 0 || !!window.openSpaceDesktop) && tab('pages', words.pages, <PagesIcon />, pages)}
+        {flow ? tab('flow', words.flow, <PipelineIcon />) : tab('agents', words.agents, <AgentIcon />, working || agents.length)}
+      </div>
       <button type="button" className="cp-icon-button cp-work__close" aria-label={t.focus.panelClose} title={t.focus.panelClose} onClick={onClose}><CloseIcon /></button>
     </div>
   );

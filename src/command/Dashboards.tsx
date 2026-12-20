@@ -88,11 +88,11 @@ export function Dashboards() {
   }, [made]);
   const canCreate = edits && dashboards.length < MAX_DASHBOARDS;
   const manage: MenuItem[] = [
-    ...(canCreate ? [{ label: words.create, title: words.create, icon: <PlusIcon />, run: create }] : []),
+    ...(canCreate ? [{ label: words.create, icon: <PlusIcon />, run: create }] : []),
     ...(shown ? [
-      { label: words.rename, title: words.renameTitle, icon: <PencilIcon />, run: () => setRenaming(true) },
-      { label: words.allMods, title: words.allModsTitle, icon: <ModsIcon />, run: () => openModsPanel(true), apart: true },
-      { label: words.remove, title: words.removeTitle, icon: <RemoveIcon />, run: () => setRemoving(true), danger: true },
+      { label: words.rename, icon: <PencilIcon />, run: () => setRenaming(true) },
+      { label: words.allMods, icon: <ModsIcon />, run: () => openModsPanel(true), apart: true },
+      { label: words.remove, icon: <RemoveIcon />, run: () => setRemoving(true), danger: true },
     ] : []),
   ];
   const renameFrom = (id: string) => { if (!edits) return; choose(id); setRenaming(true); };
@@ -160,14 +160,14 @@ function useModMenu(mod: ModInfo, placed: boolean, onPlace?: (here: boolean) => 
   const removes = useCan('deleteMod');
   const [removing, setRemoving] = useState(false);
   const items: MenuItem[] = [
-    ...(configures ? [{ label: words.settings, title: words.settingsTitle(mod.name), icon: <SettingsIcon />, run: () => openModSettings(mod.id) }] : []),
+    ...(configures ? [{ label: words.settings, icon: <SettingsIcon />, run: () => openModSettings(mod.id) }] : []),
     isOpen
-      ? { label: words.dashboards.closeWindow, title: words.dashboards.closeWindow, icon: <CloseIcon />, run: () => closeMod(mod.id) }
-      : { label: words.dashboards.openWindow, title: words.openTitle, icon: <PopOutIcon />, run: () => openMod(mod.id) },
+      ? { label: words.dashboards.closeWindow, icon: <CloseIcon />, run: () => closeMod(mod.id) }
+      : { label: words.dashboards.openWindow, icon: <PopOutIcon />, run: () => openMod(mod.id) },
     ...(onPlace ? [placed
-      ? { label: words.dashboards.takeOff, title: words.dashboards.takeOffTitle(mod.name), icon: <CloseIcon />, run: () => onPlace(false) }
-      : { label: words.dashboards.putHere, title: words.dashboards.putHere, icon: <PlusIcon />, run: () => onPlace(true) }] : []),
-    ...(removes ? [{ label: words.dashboards.removeMod, title: words.removeTitle(mod.name), icon: <RemoveIcon />, run: () => setRemoving(true), danger: true }] : []),
+      ? { label: words.dashboards.takeOff, icon: <CloseIcon />, run: () => onPlace(false) }
+      : { label: words.dashboards.putHere, icon: <PlusIcon />, run: () => onPlace(true) }] : []),
+    ...(removes ? [{ label: words.dashboards.removeMod, icon: <RemoveIcon />, run: () => setRemoving(true), danger: true }] : []),
   ];
   const confirm = removing && (
     <Modal title={words.dashboards.removeModQuestion(mod.name)} onClose={() => setRemoving(false)}>
@@ -198,13 +198,13 @@ function NewMod({ open, onOpen: setOpen }: { open: boolean; onOpen: (open: boole
     <div className="cp-dashboards__new" ref={box}>
       <button
         type="button" className="cp-button" data-variant="create" aria-expanded={open} aria-haspopup="dialog" data-busy={building || undefined}
-        title={building ? words.building(null) : words.newHint} onClick={() => setOpen(!open)}
+        title={building ? words.building(null) : undefined} onClick={() => setOpen(!open)}
       >
         {building ? <StartingIcon /> : <PlusIcon />}<span className="cp-action-text">{words.dashboards.newMod}</span>
       </button>
       {open && (
         <form className="cp-dashboards__pop" role="dialog" aria-label={words.newHeading} onSubmit={submit}>
-          <div className="cp-dashboards__describe" title={words.newHint}>
+          <div className="cp-dashboards__describe">
             <SparklesIcon />
             <textarea
               autoFocus value={request} maxLength={MAX_MOD_REQUEST} rows={1} placeholder={words.dashboards.describe} aria-label={words.newHeading}
@@ -245,11 +245,11 @@ function AddMod({ placed, onAdd, onCreate }: { placed: readonly DashboardTile[];
   const add = (mod: ModInfo) => onAdd(addTile(placed, mod.id, ...cellsFor(mod)));
   return (
     <ActionMenu
-      trigger={{ label: words.addTitle, icon: <ModsIcon />, text: words.add }}
+      trigger={{ label: words.add, icon: <ModsIcon />, text: words.add }}
       items={[
-        ...left.map((mod) => { const Icon = MOD_ICONS[mod.icon]; return { label: mod.name, title: mod.description || mod.name, icon: <Icon />, run: () => add(mod) }; }),
-        ...(mods?.length && !left.length ? [{ label: words.allPlaced, title: words.allPlaced, icon: <ReadyIcon />, run: () => {} }] : []),
-        ...(creates && onCreate ? [{ label: words.newMod, title: words.newModTitle, icon: <SparklesIcon />, run: onCreate, apart: true }] : []),
+        ...left.map((mod) => { const Icon = MOD_ICONS[mod.icon]; return { label: mod.name, title: mod.description || undefined, icon: <Icon />, run: () => add(mod) }; }),
+        ...(mods?.length && !left.length ? [{ label: words.allPlaced, icon: <ReadyIcon />, run: () => {} }] : []),
+        ...(creates && onCreate ? [{ label: words.newMod, icon: <SparklesIcon />, run: onCreate, apart: true }] : []),
       ]}
     />
   );

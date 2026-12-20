@@ -25,13 +25,13 @@ export function ProjectMenu() {
     <div className="cp-project-menu" ref={box}>
       <button
         type="button" className="cp-project-menu__button" data-picked={shown ? true : undefined} data-waiting={waiting || undefined}
-        aria-expanded={open} aria-haspopup="menu" aria-label={words.projects} title={shown ? shown.name : words.allProjectsTitle} onClick={() => setOpen(!open)}
+        aria-expanded={open} aria-haspopup="menu" aria-label={words.projects} title={shown ? shown.name : words.projects} onClick={() => setOpen(!open)}
       >
         <FolderIcon />{shown && <span>{shown.name}</span>}
       </button>
       {open && (
         <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={words.projects}>
-          <button type="button" role="menuitemradio" aria-checked={project === ''} title={words.allProjectsTitle} onClick={() => pick('')}>
+          <button type="button" role="menuitemradio" aria-checked={project === ''} onClick={() => pick('')}>
             <span className="cp-list__check">{project === '' && <CheckIcon />}</span>{words.allProjects}<span className="cp-project-menu__count">{total}</span>
           </button>
           {projects.map(({ folder, name, count, waiting: asks }) => (

@@ -55,7 +55,7 @@ export function AttachButton({ attachments, className }: { attachments: Attachme
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
-      <Tooltip text={t.composer.attachments.attachTitle}>
+      <Tooltip text={t.composer.attachments.attach}>
         <button type="button" className={className ?? 'cp-icon-button'} aria-label={t.composer.attachments.attach} onClick={() => input.current?.click()}>
           <PaperclipIcon />
         </button>

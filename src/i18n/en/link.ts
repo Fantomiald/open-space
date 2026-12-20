@@ -27,7 +27,7 @@ export const link: typeof fr = {
     key: 'This browser lost its key (its data was cleared) or the device was revoked: it is no longer linked.',
     how: 'To link it: on the computer, open Settings > Devices, tap “Add a phone”, then open the QR code’s link in this browser.',
     otherBrowser: 'The camera opens the phone’s default browser. To link another browser, copy the link from the camera or scanner app, then paste it into this browser.',
-    installed: 'The home screen app keeps its own data, apart from the browser: it links on its own. On the computer, open Settings > Devices, tap “Add a phone”, then “Show the link” and copy it: it lands in the phone’s clipboard. Paste it here.',
+    installed: 'The home screen app keeps its own data, apart from the browser: it is linked separately. On the computer, open Settings > Devices, tap “Add a phone”, then “Show the link” and copy it: it lands in the phone’s clipboard. Paste it here.',
   },
   paste: {
     label: 'QR code link',

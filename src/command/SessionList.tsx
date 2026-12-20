@@ -238,7 +238,7 @@ export function SessionList() {
                   >
                     <button
                       type="button" className="cp-list__item" data-status={status ?? 'idle'} data-active={session.id === selectedId} aria-current={openIds.includes(session.id)}
-                      title={words.open} onClick={() => open(session.id)}
+                      onClick={() => open(session.id)}
                     >
                       <SessionPin session={session} resting={session.resting === true || group.state === 'resting'} label={stateLabel(session, kind)} tile />
                       <span className="cp-list__text">
@@ -305,7 +305,7 @@ export function SessionList() {
                 <li key={session.id} className="cp-list__entry">
                   <button
                     type="button" className="cp-list__item" data-status="idle" data-active={session.id === selectedId} aria-current={openIds.includes(session.id)}
-                    title={words.open} onClick={() => open(session.id)}
+                    onClick={() => open(session.id)}
                   >
                     <SessionPin session={session} resting tile />
                     <span className="cp-list__text">
@@ -398,7 +398,7 @@ function SectionTitle({ group, title, hint, folded, onFold, renaming, onStartRen
   return (
     <h2 className="cp-list__title" ref={box} draggable onDragStart={onCarry} onDragEnd={onCarryEnd} data-carried={carried || undefined}>
       <button
-        type="button" aria-expanded={!folded} aria-controls={`list-${group.key}`} title={words.sectionTitle(title)} onClick={onFold}
+        type="button" aria-expanded={!folded} aria-controls={`list-${group.key}`} title={words.sectionTitle} onClick={onFold}
         onDoubleClick={(event) => { event.preventDefault(); onStartRename(); }}
       >
         <ChevronDownIcon /> <span>{title}</span>
@@ -449,7 +449,6 @@ function TeamEntry({ front, elapsed, selectedId, openIds, onOpen }: {
     <button
       type="button" className="cp-list__item" data-status={status ?? 'idle'}
       data-active={own.some((session) => session.id === selectedId)} aria-current={own.some((session) => openIds.includes(session.id))}
-      title={t.session.list.open}
       onClick={() => { if (run) useSessions.getState().teamTab(run.id, target.id, null, target.id); else onOpen(target.id); }}
     >
       <StatusPin status={status} label={state} tile />

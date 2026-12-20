@@ -18,7 +18,7 @@ export const search: Dictionary['search'] = {
   searching: 'Searching the threads…',
   noResult: (query: string) => `Nothing for “${query}”.`,
   noResultHint: 'Try another word, or type / for commands.',
-  noCommand: 'No command known yet: they arrive as soon as a session has started.',
+  noCommand: 'No commands known yet: they load when a session starts.',
   sendTo: 'Send to',
   newSession: 'New session',
   moreCommands: (count: number) => `and ${plural(count, 'other command', 'other commands')}: narrow the search`,
@@ -26,7 +26,7 @@ export const search: Dictionary['search'] = {
   states: { work: 'Working', waiting: 'For you', ready: 'Ready', resting: 'Resting', closed: 'Resting', error: 'Error' },
   actions: {
     newSession: 'New session',
-    mods: 'Your mods',
+    mods: 'Mods',
     settings: 'Open settings',
     usage: 'Usage and costs',
     rewind: 'Weekly rewind',

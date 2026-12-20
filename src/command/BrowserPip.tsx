@@ -56,7 +56,7 @@ function Pip({ session, lane }: { session: SessionInfo; lane: number }) {
   const words = t.session.browser;
   const format = browser ? shownFormat(browser) : 'desktop';
   const [placement, setPlacement] = useState<Placement>(() => readPreference<Placement>('pip-placement', { box: null, folded: false }));
-  const box = placement.box ?? fitPip(null, format, floatingSurface());
+  const box = placement.box ? placePip(placement.box, floatingSurface()) : fitPip(null, format, floatingSurface());
   const place = (next: Placement) => { setPlacement(next); writePreference('pip-placement', next); };
   const carried = useRef<{ start: Box; x: number; y: number; edge: Edge | null; started: boolean } | null>(null);
   const [moving, setMoving] = useState(false);
@@ -119,8 +119,8 @@ function Pip({ session, lane }: { session: SessionInfo; lane: number }) {
         <button type="button" className="cp-icon-button" data-size="small" aria-label={placement.folded ? words.unfold : words.fold} title={placement.folded ? words.unfold : words.fold} onClick={() => place({ ...placement, folded: !placement.folded })}>
           {placement.folded ? <ChevronDownIcon /> : <ChevronUpIcon />}
         </button>
-        <button type="button" className="cp-icon-button" data-size="small" aria-label={t.common.out.popOut} title={t.common.out.popOutTitle} onClick={() => popOut({ kind: 'browser', sessionId: session.id, lane })}><PopOutIcon /></button>
-        <button type="button" className="cp-icon-button" data-size="small" aria-label={words.dock} title={words.dockTitle(displayName(session))} onClick={dockPip}><PutBackIcon /></button>
+        <button type="button" className="cp-icon-button" data-size="small" aria-label={t.common.out.popOut} title={t.common.out.popOut} onClick={() => popOut({ kind: 'browser', sessionId: session.id, lane })}><PopOutIcon /></button>
+        <button type="button" className="cp-icon-button" data-size="small" aria-label={words.dock} title={words.dock} onClick={dockPip}><PutBackIcon /></button>
         <button type="button" className="cp-icon-button" data-size="small" aria-label={words.pipClose} title={words.pipClose} onClick={dismissPip}><CloseIcon /></button>
       </header>
       {!placement.folded && <BrowserScreen key={browserId(session.id, lane)} session={session} lane={lane} />}

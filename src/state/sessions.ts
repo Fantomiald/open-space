@@ -95,8 +95,7 @@ export interface CommandPostState {
   roots: string[];
   /** the people sessions are named after, with their look; one of them is the user (`self`) */
   crew: CrewMember[];
-  /** the news of the versions not seen yet, or the tour of the features, asked for from the settings (WhatsNewDialog.tsx) */
-  showcase: 'whatsNew' | 'tour' | null;
+  showcase: 'whatsNew' | null;
   settingsOpen: boolean;
   /** the part of the settings shown */
   settingsSection: SettingsSection;
@@ -363,7 +362,7 @@ export interface CommandPostState {
   searchThreads: (query: string) => void;
   /** asks for what Claude Code spent (`fresh`: read its transcripts again now) */
   loadCosts: (fresh?: boolean) => void;
-  openShowcase: (showcase: 'whatsNew' | 'tour' | null) => void;
+  openShowcase: (showcase: 'whatsNew' | null) => void;
   openSettings:(open: boolean, section?: SettingsSection, row?: string) => void;
   /** runs `claude update` on the server */
   updateClaude: () => void;

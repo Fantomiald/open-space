@@ -70,6 +70,8 @@ export function listGroups(
         if (attentionKind(session, seen) !== null) group.waiting += 1;
       }
     }
+    const first = (session: SessionInfo) => (attentionKind(session, seen) !== null || session.id === moved?.id ? 0 : working.includes(session) ? 1 : resting.includes(session) ? 3 : 2);
+    for (const group of [unsorted, ...own]) group.sessions.sort((a, b) => first(a) - first(b) || byLatest(a, b));
     return [...(unsorted.sessions.length ? [unsorted] : []), ...own, ...tail];
   }
   const byKey = new Map<string, ListGroup>();

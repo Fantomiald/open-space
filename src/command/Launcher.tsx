@@ -69,7 +69,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const [allShown, setAllShown] = useState(false);
   const wanted = query.trim();
   const field = useRef<HTMLTextAreaElement>(null);
-  const attachments = useAttachments();
+  const attachments = useAttachments('launcher');
   // a project picked in the header is where a new session goes, while it is one the sessions may work in
   const { project } = useProjects();
   const startFolder = defaultFolder(roots, project || preferences.defaultFolder);

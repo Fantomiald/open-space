@@ -9,8 +9,8 @@ export const onboarding = {
     skip: 'Passer',
   },
   check: {
-    title: 'On vérifie ton Mac',
-    ready: 'Ton Mac est prêt',
+    title: 'On vérifie cet ordinateur',
+    ready: 'Cet ordinateur est prêt',
     missing: 'Il manque Claude Code',
     lead: 'Atrium pilote le Claude Code installé sur cet ordinateur, avec ton propre compte. Rien ne part ailleurs.',
     checking: 'Vérification…',
@@ -37,7 +37,7 @@ export const onboarding = {
   },
   folders: {
     title: 'Où tes agents peuvent travailler',
-    lead: 'Ils n’ouvrent que ces dossiers et ce qu’ils contiennent. On a repéré ceux où tu as le plus de projets.',
+    lead: 'Ils n’accèdent qu’à ces dossiers et à leur contenu. Ceux qui contiennent le plus de projets sont présélectionnés.',
     searching: 'Recherche de tes projets…',
     projects: (count: number) => (count === 1 ? '1 projet git' : `${count} projets git`),
     added: 'Ajouté par toi',
@@ -54,7 +54,7 @@ export const onboarding = {
     recommended: 'Conseillé',
     modes: {
       manual: { title: 'Me demander', text: 'Chaque modification et chaque commande attend ton accord.' },
-      acceptEdits: { title: 'Modifier sans demander', text: 'Ils modifient les fichiers seuls et te demandent pour les commandes.' },
+      acceptEdits: { title: 'Modifier sans demander', text: 'Les fichiers sont modifiés directement, chaque commande attend ton accord.' },
       auto: { title: 'Auto', text: 'Un contrôle laisse passer ce qui est sûr et te demande pour le reste.' },
     },
     model: 'Modèle par défaut',
@@ -63,8 +63,8 @@ export const onboarding = {
     isolateHint: 'Quand un agent travaille déjà dans le même dossier, le nouveau part sur sa propre branche',
   },
   notify: {
-    title: 'Ne rate pas un agent qui t’attend',
-    lead: 'Quand une session a fini ou a une question, tu es prévenu, même si Atrium est derrière une autre fenêtre.',
+    title: 'Sois prévenu quand une session t’attend',
+    lead: 'Une notification quand une session a fini ou a une question, même si Atrium est derrière une autre fenêtre.',
     sample: { title: 'Testeur QA t’attend', when: 'maintenant', text: '3 tests échouent sur le paiement. Je corrige ou tu veux regarder ?', reply: 'Répondre', open: 'Ouvrir' },
     notifications: 'Notifications',
     notificationsHint: 'macOS va te demander la permission',
@@ -75,10 +75,7 @@ export const onboarding = {
   },
   launch: {
     title: 'Tout est prêt',
-    lead: 'Lance ta première session. Elle s’ouvre à côté des suivantes, chacune avec son agent.',
-    placeholder: 'Décris ce que tu veux faire…',
-    start: 'Lancer',
-    later: 'Plus tard',
-    ideas: ['Explique-moi ce projet', 'Trouve les bugs évidents', 'Écris les tests qui manquent'],
+    lead: 'Tes réglages sont enregistrés. Lance ta première session depuis l’accueil: dossier, modèle et mode s’y choisissent pour chacune.',
+    open: 'Ouvrir Atrium',
   },
 };

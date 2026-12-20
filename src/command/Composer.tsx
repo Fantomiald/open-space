@@ -216,7 +216,7 @@ function CompactHint({ session }: { session: SessionInfo }) {
     <div className="cp-compact-hint" data-level={level} role="note">
       <AlertIcon />
       <span>{words.level(t.common.percent(percent))}</span>
-      <button type="button" className="cp-button" data-size="small" title={words.compactTitle} onClick={() => sendText(session.id, words.compactCommand)}>
+      <button type="button" className="cp-button" data-size="small" onClick={() => sendText(session.id, words.compactCommand)}>
         {words.compact}
       </button>
       <Tooltip text={words.hide}>

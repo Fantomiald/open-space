@@ -195,8 +195,8 @@ function BrowserPane({ session, lane, children }: { session: SessionInfo; lane: 
         </form>
         <FormatSwitch session={session} lane={lane} format={browser && shownFormat(browser)} />
         </>}
-        <button type="button" className="cp-icon-button" data-size="small" aria-label={words.pip} title={words.pipTitle} disabled={!available} onClick={() => openPip({ sessionId: session.id, lane })}><PipIcon /></button>
-        {drives && browser && <button type="button" className="cp-icon-button" aria-label={words.close} title={words.closeTitle} onClick={() => act({ kind: 'stop' })}><PowerIcon /></button>}
+        <button type="button" className="cp-icon-button" data-size="small" aria-label={words.pip} title={words.pip} disabled={!available} onClick={() => openPip({ sessionId: session.id, lane })}><PipIcon /></button>
+        {drives && browser && <button type="button" className="cp-icon-button" aria-label={words.close} title={words.close} onClick={() => act({ kind: 'stop' })}><PowerIcon /></button>}
       </header>
       {children}
       {drives && browser && browser.tabs.length > 1 && (

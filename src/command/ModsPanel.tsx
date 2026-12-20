@@ -21,7 +21,7 @@ export function ModsButton() {
   const words = t.mods;
   return (
     <div className="cp-mods">
-      <Tooltip text={news ? words.news : words.buttonTitle}>
+      <Tooltip text={news ? words.news : words.title}>
         <button type="button" className="cp-button" data-variant="quiet" aria-haspopup="dialog" aria-expanded={open} data-news={news} aria-label={words.title} onClick={() => openModsPanel(true)}>
           <ModsIcon />
         </button>

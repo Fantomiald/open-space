@@ -26,6 +26,7 @@ import { TrustDialog } from './command/TrustDialog.tsx';
 import { WhatsNew } from './command/WhatsNewDialog.tsx';
 import { useAltKey } from './lib/drag.ts';
 import { defaultFolder } from './lib/format.ts';
+import { readPreference, writePreference } from './lib/preferences.ts';
 import { runningShells } from './state/feed.ts';
 import { runSessions } from './state/teams.ts';
 import { can, isLimited } from './state/scope.ts';
@@ -41,6 +42,8 @@ const TOUCH_REPORT_MS = 30_000;
 
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+
+const ONBOARDED_BEFORE = readPreference('onboarded-2', false);
 
 export function App() {
   // Alt held shows the grab cursors over the room and the windows (drag.ts)
@@ -222,6 +225,9 @@ export function App() {
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
+  useEffect(() => { if (known && onboarded) writePreference('onboarded-2', true); }, [known, onboarded]);
+
+  if (!known && !ONBOARDED_BEFORE) return <div className="cp-app" />;
   // the first start: nothing else until the user said who they are and where sessions may work
   if (known && !onboarded) return <div className="cp-app"><Notices /><Onboarding /></div>;
 
