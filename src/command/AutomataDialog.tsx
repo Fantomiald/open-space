@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { automatonPersonId, roleLabel, type AutomatonRun } from '../../shared/automata.ts';
-import { ACCOUNTS_BROWSERS, EFFORTS, PERMISSION_MODES, providerCan, type PermissionMode } from '../../shared/protocol.ts';
+import { ACCOUNTS_BROWSERS, EFFORTS, PERMISSION_MODES, providerCan, providerName, type PermissionMode } from '../../shared/protocol.ts';
 import { ALL_PLUGINS, ALLOW_PRESETS, DEFAULT_TRIGGER, hookUrl, inputOf, MAX_RUN_COST, MAX_RUN_MINUTES, parseTriggerInput, type AllowPreset, type Trigger, type TriggerAuthor, type TriggerInput, type TriggerRestrict } from '../../shared/triggers.ts';
 import { locale, t } from '../i18n/index.ts';
 import { capitalized, formatAgo, formatClock, formatDuration, homeRelative } from '../lib/format.ts';
@@ -109,6 +109,7 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
   const nextLabel = next === undefined ? fields.scheduleHint
     : next === null ? fields.noNext
     : fields.next(`${new Date(next).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' })} ${formatClock(next)}`);
+  const runsOn = draft.provider ? [providerName(draft.provider, defaults), draft.model].filter(Boolean).join(' ') : familyOf(draft.model || defaults.model || 'Claude');
   const sections: Section[] = draft.team ? ['what', 'when'] : providerCan(draft.provider, 'restrict') ? ['what', 'when', 'how', 'rules', 'restrict', 'options'] : ['what', 'when', 'how', 'rules', 'options'];
 
   useEffect(() => {
@@ -133,7 +134,7 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
   const hints: Record<Section, string> = {
     what: [draft.name.trim(), draft.team ? team?.name : homeRelative(draft.cwd) || folderName(draft.cwd)].filter(Boolean).join(', '),
     when: scheduleLabel(draft),
-    how: [familyOf(draft.model || defaults.model || 'Claude'), draft.effort, modeLabel(draft.permissionMode, 'short')].filter(Boolean).join(' · '),
+    how: [runsOn, draft.effort, modeLabel(draft.permissionMode, 'short')].filter(Boolean).join(' · '),
     rules: detail.toolsCount(draft.allowedTools.length),
     restrict: offCount ? editor.off(offCount) : editor.nothingOff,
     options: bots.length ? bots.join(', ') : editor.nobody,
@@ -395,7 +396,7 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
         </div>
         <h4>{editor.what}</h4>
         <dl className="cp-autos__facts">
-          <div><dt>{detail.launches}</dt><dd>{draft.team ? team?.name ?? words.errors.team : detail.session(familyOf(draft.model || defaults.model || 'Claude'))}</dd></div>
+          <div><dt>{detail.launches}</dt><dd>{draft.team ? team?.name ?? words.errors.team : detail.session(runsOn)}</dd></div>
           {!draft.team && <div><dt>{detail.folder}</dt><dd className="cp-autos__mono" title={draft.cwd}>{homeRelative(draft.cwd) || folderName(draft.cwd) || '-'}</dd></div>}
           {!draft.team && <div><dt>{detail.mode}</dt><dd>{modeLabel(draft.permissionMode, 'short')}</dd></div>}
           <div><dt>{detail.cap}</dt><dd>{caps || detail.noCap}</dd></div>
