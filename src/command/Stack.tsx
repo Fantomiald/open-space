@@ -76,26 +76,27 @@ export function Stack() {
   const zoomedId = useSessions((s) => s.zoomedId);
   const hidden = useSessions((s) => s.uiHidden);
   const view = useSessions((s) => s.view);
+  const mode = useSessions((s) => s.mode);
   // with only mods docked, the launcher stays among them
   const launcherOpen = useSessions((s) => s.launcherOpen || !s.openIds.length);
   const closeLauncher = useSessions((s) => s.closeLauncher);
   const moveWindow = useSessions((s) => s.moveWindow);
   const dockWindow = useSessions((s) => s.dockWindow);
   const undockMod = useSessions((s) => s.undockMod);
-  const sizes = useSessions((s) => s.gridSizes[arrangementOf(s.view)]);
+  const sizes = useSessions((s) => s.gridSizes[arrangementOf(s.view, s.mode)]);
   const resizeGrid = useSessions((s) => s.resizeGrid);
   const stackWidth = useSessions((s) => (s.view === 'focus' ? null : s.stackWidth));
   const setStackWidth = useSessions((s) => s.setStackWidth);
-  const free = useSessions((s) => s.free[arrangementOf(s.view)]);
+  const free = useSessions((s) => s.free[arrangementOf(s.view, s.mode)]);
   const placeWindow = useSessions((s) => s.placeWindow);
   const raiseWindow = useSessions((s) => s.raiseWindow);
   const active = useSessions((s) => (s.selectedId ? s.sessions[s.selectedId]?.name : undefined));
   // the mods floating, which the stack's drag carries too (it may dock them)
   const floatingMods = useSessions((s) => s.openMods.filter((id) => !s.columns.some((column) => column.includes(modSlot(id))) && !s.outKeys.includes(outKey({ kind: 'mod', modId: id }))).map(modSlot).join(' '));
-  const tiling = tilingOf(view);
+  const tiling = tilingOf(view, mode);
   const [element, area] = useArea(view);
   const placed = area !== null;
-  const max = maxColumnsIn(view);
+  const max = maxColumnsIn(view, mode);
   const withLauncherOf = (grid: Columns) => (launcherOpen ? addTo(grid, LAUNCHER, max, tiling) : null);
   const docked = columns.flat();
   const floatingSessions = openIds.filter((id) => free.boxes[id] && !docked.includes(id));

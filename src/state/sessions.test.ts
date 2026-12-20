@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import type { ClientMessage, Preferences, ServerMessage, SessionInfo } from '../../shared/protocol.ts';
 
 const stored = new Map<string, string>();
@@ -86,5 +86,46 @@ describe('the logs of the sessions', () => {
     assert.equal(state.logLoaded.s4, undefined);
     assert.equal(state.asides.s4, undefined);
     assert.ok(!state.closedLogIds.includes('s4'));
+  });
+});
+
+describe('the mods and back', () => {
+  // 1000 pixels wide: focus mode fits two columns of two windows, the rooms one column of three
+  before(() => { Object.defineProperty(globalThis, 'window', { configurable: true, value: { innerWidth: 1000, innerHeight: 900 } }); });
+  after(() => { Reflect.deleteProperty(globalThis, 'window'); });
+  const ids = ['a', 'b', 'c', 'd'];
+  const openFour = (view: 'focus' | 'salle') => {
+    useSessions.setState({ send: () => true, sessions: Object.fromEntries(ids.map((id) => [id, session(id)])), view, mode: view === 'focus' ? 'focus' : 'pixel', zoomedId: null });
+    useSessions.getState().select('a');
+    for (const id of ids.slice(1)) useSessions.getState().show(id);
+  };
+
+  it('leaves the windows of focus mode as they were: none closes, none moves', () => {
+    openFour('focus');
+    const before = useSessions.getState().columns;
+    assert.equal(before.flat().length, 4);
+    useSessions.getState().setView('dashboards');
+    assert.deepEqual(useSessions.getState().columns, before, 'not laid out again for the room while the mods show');
+    useSessions.getState().setView('focus');
+    assert.deepEqual(useSessions.getState().columns, before);
+    assert.deepEqual([...useSessions.getState().openIds].sort(), ids);
+  });
+
+  it('leaves the windows of the office as they were too', () => {
+    openFour('salle');
+    const before = useSessions.getState().columns;
+    useSessions.getState().setView('dashboards');
+    useSessions.getState().setView('salle');
+    assert.deepEqual(useSessions.getState().columns, before);
+  });
+
+  it('still lays the windows out for the room when the office is reached from the mods opened in focus mode', () => {
+    openFour('focus');
+    const focusGrid = useSessions.getState().columns;
+    useSessions.getState().setView('dashboards');
+    useSessions.getState().setView('salle');
+    assert.equal(useSessions.getState().mode, 'pixel');
+    assert.ok(useSessions.getState().columns.length <= 1 && useSessions.getState().columns.flat().length <= 3, 'one column of three at most in the room');
+    assert.deepEqual(useSessions.getState().grids.focus, focusGrid, 'focus mode keeps its grid for the way back');
   });
 });
