@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import type { ClientMessage, Preferences, ServerMessage, SessionInfo } from '../../shared/protocol.ts';
 
 const stored = new Map<string, string>();
@@ -86,5 +86,56 @@ describe('the logs of the sessions', () => {
     assert.equal(state.logLoaded.s4, undefined);
     assert.equal(state.asides.s4, undefined);
     assert.ok(!state.closedLogIds.includes('s4'));
+  });
+});
+
+describe('a pipeline run in its window', () => {
+  // how many windows fit side by side reads the page's width
+  before(() => { Object.defineProperty(globalThis, 'window', { configurable: true, value: { innerWidth: 1600, innerHeight: 1000 } }); });
+  after(() => { Reflect.deleteProperty(globalThis, 'window'); });
+  const team = (member: string) => ({ team: { runId: 'run', teamId: 't', name: 'Team', member } });
+  const setUp = () => {
+    useSessions.setState({
+      send: () => true, teamView: {}, zoomedId: null,
+      sessions: { lead: { ...session('lead'), ...team('lead') }, dev: { ...session('dev'), ...team('m1') }, other: session('other') },
+      teams: { ...useSessions.getState().teams, runs: [{ id: 'run', teamId: 't', teamName: 'Team', at: 0, task: '', members: [], leadSessionId: 'lead' }] },
+    });
+  };
+
+  it('goes from an agent back to the group conversation in the same window, which stays open', () => {
+    setUp();
+    useSessions.getState().select('lead');
+    useSessions.getState().teamTab('run', 'lead', 'dev', 'lead');
+    assert.deepEqual(useSessions.getState().openIds, ['dev']);
+    useSessions.getState().teamTab('run', 'dev', null, 'lead');
+    assert.deepEqual(useSessions.getState().openIds, ['lead']);
+    assert.equal(useSessions.getState().selectedId, 'lead');
+    assert.equal(useSessions.getState().teamView.run, 'salon');
+  });
+
+  it('shows the pipeline chosen in the list over an enlarged conversation, which goes back to its size', () => {
+    setUp();
+    useSessions.getState().select('other');
+    useSessions.getState().show('lead');
+    useSessions.getState().zoom('other');
+    assert.equal(useSessions.getState().zoomedId, 'other');
+    useSessions.getState().teamTab('run', 'lead', null, 'lead');
+    assert.equal(useSessions.getState().zoomedId, null);
+    assert.equal(useSessions.getState().selectedId, 'lead');
+  });
+
+  it('keeps its place beside another window, and its zoom', () => {
+    setUp();
+    useSessions.getState().select('other');
+    useSessions.getState().show('lead');
+    const before = useSessions.getState().columns.flat().indexOf('lead');
+    useSessions.getState().zoom('lead');
+    useSessions.getState().teamTab('run', 'lead', 'dev', 'lead');
+    assert.equal(useSessions.getState().columns.flat().indexOf('dev'), before);
+    assert.equal(useSessions.getState().zoomedId, 'dev');
+    useSessions.getState().teamTab('run', 'dev', null, 'lead');
+    assert.deepEqual([...useSessions.getState().openIds].sort(), ['lead', 'other']);
+    assert.equal(useSessions.getState().columns.flat().indexOf('lead'), before);
+    assert.equal(useSessions.getState().zoomedId, 'lead');
   });
 });
