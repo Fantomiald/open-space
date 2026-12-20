@@ -3,6 +3,8 @@
 // the last event sequence number shown to the user.
 import type { AttentionKind, SessionInfo } from '../../shared/protocol.ts';
 
+export { displayName } from '../../shared/session-names.ts';
+
 export type { AttentionKind };
 
 export interface AttentionItem { session: SessionInfo; kind: AttentionKind }
@@ -78,5 +80,3 @@ export function sessionsSignal(queue: readonly AttentionItem[], working: boolean
   if (kinds.has('finished')) return 'finished';
   return working ? 'working' : null;
 }
-
-export const displayName = (session: Pick<SessionInfo, 'name' | 'title'>) => session.title || session.name;
