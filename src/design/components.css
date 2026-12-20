@@ -1119,7 +1119,7 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-file[data-missing='true'] .cp-file__icon { background: var(--tint-2); color: var(--color-text-muted); }
 .cp-file__size { flex: none; font-size: var(--text-xs); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
 
-/* ── A picture in large over the page: the picture, its caption and the original, a cross in the corner ── */
+/* ── A picture in large over the page: the picture, its caption and the original, a cross at the picture's corner ── */
 .cp-viewer { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: var(--space-6) var(--space-4) var(--space-4); border: 0; background: transparent; display: grid; place-items: center; overflow: hidden; }
 .cp-viewer::backdrop { background: var(--color-overlay-strong); }
 .cp-viewer__figure { margin: 0; display: grid; gap: var(--space-2); justify-items: center; max-width: 100%; max-height: 100%; min-height: 0; }
@@ -1139,7 +1139,12 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-viewer__figure iframe { width: 100%; height: 100%; border: 0; border-radius: var(--radius-md); box-shadow: var(--shadow-overlay); background: var(--color-surface-sunken); }
 .cp-viewer__bar { display: flex; align-items: center; gap: var(--space-3); max-width: min(92vw, 60rem); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); border-radius: var(--radius-md); background: var(--color-overlay-strong); color: var(--color-text); font-size: var(--text-sm); }
 .cp-viewer__caption { min-width: 0; overflow-wrap: anywhere; }
-.cp-viewer__close { position: fixed; top: calc(var(--space-3) + env(safe-area-inset-top, 0px)); right: calc(var(--space-3) + env(safe-area-inset-right, 0px)); background: var(--color-overlay-strong); }
+.cp-viewer__stage { position: relative; display: grid; justify-items: center; min-width: 0; min-height: 0; max-width: 100%; }
+.cp-viewer__figure:is([data-kind='page'], [data-kind='pdf'], [data-kind='markdown'], [data-kind='text']) > .cp-viewer__stage { justify-items: stretch; height: 100%; }
+/* beside the picture's top right corner, in the room the viewer keeps on its sides; inside the corner on a small screen */
+.cp-viewer__close { position: absolute; top: 0; left: calc(100% + var(--space-2)); background: var(--color-overlay-strong); }
+@media (min-width: 40.01rem) { .cp-viewer { padding-inline: 3.5rem; } }
+@media (max-width: 40rem) { .cp-viewer__close { top: var(--space-2); left: auto; right: var(--space-2); } }
 .cp-feed__item[data-kind='user'] .cp-feed__text { background: var(--bubble-mine); border: var(--border-width) solid var(--bubble-mine-edge); color: var(--color-text); padding: var(--space-2) var(--space-3); border-radius: var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg); justify-self: end; max-width: 90%; }
 .cp-feed__item[data-kind='assistant'] .cp-feed__text { background: var(--tint-2); border: var(--border-width) solid var(--color-border); padding: var(--space-2) var(--space-3); border-radius: var(--radius-lg) var(--radius-lg) var(--radius-lg) var(--radius-sm); }
 /* a message from another session: its own colour, the sender's face, and who it goes to */
