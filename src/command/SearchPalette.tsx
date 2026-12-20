@@ -35,6 +35,9 @@ const TYPING_PAUSE_MS = 140;
 const ACTION_IDS = ['newSession', 'mods', 'usage', 'rewind', 'settings', 'crew', 'board', 'focus', 'tidyWindows', 'office', 'lounge', 'automata', 'newAutomaton', 'shortcuts', 'terminal', 'branches', 'sound', 'notifications'] as const;
 type ActionId = (typeof ACTION_IDS)[number];
 
+/** The actions a phone has no use for: windows, rooms, a keyboard, a terminal of the computer. */
+const DESKTOP_ONLY: ReadonlySet<ActionId> = new Set(['focus', 'tidyWindows', 'office', 'lounge', 'shortcuts', 'terminal']);
+
 /** What an action sends, for those a linked phone may lack (src/state/scope.ts): the others only open a view of this page. */
 const ACTION_NEEDS: Partial<Record<ActionId, (scope: DeviceScope | null) => boolean>> = {
   newSession: (scope) => can(scope, 'create'), usage: (scope) => can(scope, 'costs'), rewind: (scope) => can(scope, 'costs'), crew: (scope) => can(scope, 'saveMember'),
@@ -103,7 +106,7 @@ function PaletteContent() {
   const searching = threadQuery !== '' && searchResultsState?.query !== threadQuery;
 
   // a linked phone without a mod has no mods to open (Header.tsx hides their button)
-  const actions = useMemo<Action[]>(() => ACTION_IDS.filter((id) => (ACTION_NEEDS[id]?.(scope) ?? true) && (id !== 'newSession' || !phone) && (id !== 'mods' || !isLimited(scope) || mods.length > 0)).map((id): Action => {
+  const actions = useMemo<Action[]>(() => ACTION_IDS.filter((id) => (ACTION_NEEDS[id]?.(scope) ?? true) && !(phone && DESKTOP_ONLY.has(id)) && (id !== 'mods' || !isLimited(scope) || mods.length > 0)).map((id): Action => {
     const label = id === 'sound' ? (sound ? words.actions.soundOff : words.actions.soundOn)
       : id === 'notifications' ? (notifications ? words.actions.notificationsOff : words.actions.notificationsOn) : words.actions[id];
     const more = id === 'sound' ? words.actionWords.soundOn : id === 'notifications' ? words.actionWords.notificationsOn : words.actionWords[id];
@@ -337,11 +340,6 @@ function PaletteContent() {
             </div>
           )}
         </div>
-        {phone && can(scope, 'create') && (
-          <footer className="cp-find__new">
-            <button type="button" className="cp-button" data-variant="primary" onClick={() => runAction('newSession')}><PlusIcon />{words.actions.newSession}</button>
-          </footer>
-        )}
         <footer className="cp-find__keys">
           <span><kbd className="cp-kbd">↑</kbd><kbd className="cp-kbd">↓</kbd> {words.keys.navigate}</span>
           <span><kbd className="cp-kbd"><EnterIcon /></kbd> {words.keys.open}</span>

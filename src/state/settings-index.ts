@@ -14,7 +14,7 @@ export type SettingRow = keyof typeof t.settings.prefs.rows;
 export const ROWS: Readonly<Record<SettingRow, SettingsSection>> = {
   language: 'general', timeFormat: 'general', reduceMotion: 'office', windowStyle: 'office', threadFont: 'office', terminalThread: 'office', tagColors: 'office', sound: 'general', notifications: 'general', pushPhone: 'general', terminalMode: 'general', terminal: 'general',
   timestamps: 'general', turnDuration: 'general', detailedActions: 'general', copyOnSelect: 'general',
-  model: 'sessions', effort: 'sessions', permissions: 'sessions', agentNote: 'sessions', autoTag: 'sessions', autoTagRule: 'sessions', pipelineNews: 'sessions', remoteByDefault: 'sessions', isolate: 'sessions', accountsBrowser: 'sessions', keptSites: 'sessions', autoPip: 'sessions', agentCursor: 'sessions',
+  model: 'sessions', effort: 'sessions', permissions: 'sessions', agentNote: 'sessions', autoTag: 'sessions', autoTagRule: 'sessions', sectionsByTag: 'sessions', pipelineNews: 'sessions', remoteByDefault: 'sessions', isolate: 'sessions', accountsBrowser: 'sessions', keptSites: 'sessions', autoPip: 'sessions', agentCursor: 'sessions',
   cacheTimer: 'sessions', cacheTtl: 'sessions', cacheLead: 'sessions', cacheCostLimit: 'sessions', cacheCostStyle: 'sessions',
   ...(Object.fromEntries(WORKER_CLIS.flatMap((cli) => [[workerKey(cli), 'external'], [workerModelKey(cli), 'external']])) as Record<`${WorkerCli}${'Worker' | 'Model'}`, SettingsSection>),
   providerFallback: 'external', providerFallbackOrder: 'external', customName: 'external', customCommand: 'external', defaultProvider: 'external',
@@ -46,7 +46,7 @@ const ROW_NEEDS: Readonly<Record<SettingRow, RowNeed>> = {
   language: { set: 'language' }, timeFormat: { set: 'timeFormat' }, reduceMotion: { set: 'reduceMotion' }, windowStyle: { set: 'windowStyle' }, threadFont: { set: 'threadFont' }, terminalThread: { set: 'terminalThread' },
   tagColors: { set: 'tagColors' }, sound: null, notifications: { set: 'notifications' }, pushPhone: PHONE, terminal: { set: 'terminal' }, timestamps: { set: 'timestamps' },
   turnDuration: { set: 'turnDuration' }, detailedActions: { set: 'detailedActions' }, copyOnSelect: { set: 'copyOnSelect' },
-  model: { set: 'model' }, effort: { set: 'effort' }, permissions: { set: 'permissionMode' }, agentNote: { set: 'agentNote' }, autoTag: { set: 'autoTag' }, autoTagRule: { set: 'autoTagRule' }, pipelineNews: { set: 'pipelineNews' },
+  model: { set: 'model' }, effort: { set: 'effort' }, permissions: { set: 'permissionMode' }, agentNote: { set: 'agentNote' }, autoTag: { set: 'autoTag' }, autoTagRule: { set: 'autoTagRule' }, sectionsByTag: { set: 'sectionsByTag' }, pipelineNews: { set: 'pipelineNews' },
   remoteByDefault: { set: 'remoteByDefault' }, isolate: { set: 'isolate' }, accountsBrowser: { set: 'accountsBrowser' }, keptSites: { set: 'keptSites' }, autoPip: { set: 'autoPip' }, agentCursor: { set: 'agentCursor' },
   thinking: CLAUDE, outputStyle: CLAUDE, responseLanguage: CLAUDE, promptSuggestions: { set: 'promptSuggestions' }, autoCompact: CLAUDE, idleCompact: { set: 'idleCompact' },
   autoContinue: CLAUDE, autoModeInPlan: CLAUDE, workflows: CLAUDE, ultracodeKeyword: CLAUDE, workflowSize: CLAUDE, inbound: CLAUDE, artifacts: CLAUDE,

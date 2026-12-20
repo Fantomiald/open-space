@@ -23,10 +23,8 @@ import { useSessions } from '../state/sessions.ts';
 import { useProjects } from '../state/useProjects.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { ProviderChip } from './StateBadge.tsx';
-import { addSection, filedRuns, moveSection, NO_SECTIONS, placeRun, placeSession, removeSection, renameSection, type ListSections } from '../../shared/list-sections.ts';
+import { addSection, filedRuns, moveSection, NO_SECTIONS, placementOf, placeRun, placeSession, removeSection, renameSection, type ListSections } from '../../shared/list-sections.ts';
 import { useShortcutText } from './useShortcut.ts';
-import { HeaderTools } from './Header.tsx';
-import { usePhone } from '../lib/phone.ts';
 import { BranchMark } from './BranchCard.tsx';
 import { PullRequestMark } from './PullRequestBadge.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
@@ -61,7 +59,6 @@ export function SessionList() {
   };
   // the launcher beside the list, or under it in the one-column layout: where the empty list says to start one
   const wide = useMedia(WIDE_LAYOUT);
-  const phone = usePhone();
   const [narrow, setNarrow] = useState(() => readPreference('listNarrow', false));
   const slim = narrow && wide;
   const toggleNarrow = () => {
@@ -118,7 +115,9 @@ export function SessionList() {
   const sections = useSessions((s) => s.preferences.listSections ?? NO_SECTIONS);
   const grouping: ListGrouping = picked ?? (sections.sections.length ? 'sections' : 'state');
   const setPreferences = useSessions((s) => s.setPreferences);
+  const toast = useSessions((s) => s.toast);
   const saveSections = (next: ListSections) => { if (next !== sections) setPreferences({ listSections: next }); };
+  const byTag = useSessions((s) => s.preferences.sectionsByTag ?? true);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [carried, setCarried] = useState<Carried | null>(null);
   const [over, setOver] = useState<string | null>(null);
@@ -128,9 +127,9 @@ export function SessionList() {
   const listed = useMemo(
     () => {
       const filed = sorting ? filedRuns(sections) : new Set<string>();
-      return listGroups(outsideEndedRuns(Object.values(sessions), runs, filed).filter((session) => inProject(session, project)), seen, grouping, keptNow, later, sections, asking, filed);
+      return listGroups(outsideEndedRuns(Object.values(sessions), runs, filed).filter((session) => inProject(session, project)), seen, grouping, keptNow, later, sections, asking, filed, byTag);
     },
-    [sessions, runs, seen, project, grouping, keptNow, later, sections, asking, sorting],
+    [sessions, runs, seen, project, grouping, keptNow, later, sections, asking, sorting, byTag],
   );
   const resting = useMemo(() => stateGroups(Object.values(sessions).filter((session) => !session.trigger && inProject(session, project)), seen, 'lounge')[0] ?? [], [sessions, seen, project]);
   const shownGroups = useMemo(() => {
@@ -169,7 +168,13 @@ export function SessionList() {
       if (!carried || !accepts(group)) return;
       event.preventDefault();
       if (carried.runId) saveSections(placeRun(sections, carried.runId, membersOf(carried.runId), group.section ?? null));
-      else if (carried.kind === 'session') saveSections(placeSession(sections, carried.id, group.section ?? null));
+      else if (carried.kind === 'session') {
+        const next = placeSession(sections, carried.id, group.section ?? null);
+        saveSections(next);
+        const moved = sessions[carried.id];
+        const holder = moved && next.sections.find((section) => section.id === placementOf(next, moved, byTag));
+        if (holder && holder.id !== group.section) toast('info', words.heldByTag(holder.name));
+      }
       else saveSections(moveSection(sections, carried.id, group.section ?? null));
       endCarry();
     },
@@ -203,12 +208,9 @@ export function SessionList() {
   return (
     <nav ref={list} className="cp-list" aria-label={words.title} data-narrow={slim}>
       {wide && <ResizeHandle className="cp-list__resize" label={words.resize} onMove={dragTo} onEnd={endDrag} onReset={resetWidth} />}
-      {phone && <div className="cp-list__toolbar"><HeaderTools part="extra" /></div>}
       <div className="cp-list__head">
         <h2 className="cp-list__heading">{words.title}</h2>
         <GroupingMenu grouping={grouping} onPick={groupBy} agentsShown={agentsShown} onToggleAgents={toggleAgents} onNewSection={sorting ? newSection : undefined} />
-        {phone && <HeaderTools part="main" />}
-        {phone && <button type="button" className="cp-icon-button cp-list__plus" aria-label={t.focus.newSession} title={t.focus.newSession} onClick={() => openNewSession({})}><PlusIcon /></button>}
         {wide && <button type="button" className="cp-icon-button" aria-expanded={!slim} aria-label={slim ? words.unfold : words.fold} title={slim ? words.unfold : words.fold} onClick={toggleNarrow}>
           {slim ? <UnfoldListIcon /> : <FoldListIcon />}
         </button>}

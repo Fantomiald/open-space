@@ -220,3 +220,5 @@
 .cp-settings .cp-devices > .cp-devices__step:not(:first-child) { margin-top: var(--space-3); }
 .cp-usage__split > .cp-usage__card { align-content: start; }
 .cp-settings .cp-devices .cp-keys__storage .cp-icon { color: var(--color-text-muted); }
+:root[data-window-style='light'] .cp-usage { --series-1: #bc4c00; }
+:root[data-window-style='github'] .cp-usage { --series-1: #db6d28; }

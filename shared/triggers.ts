@@ -69,6 +69,8 @@ export interface TriggerInput {
   /** a run is stopped after this many minutes (0: no cap) */
   maxMinutes: number;
   catchUp: boolean;
+  /** turns itself off once a run of it starts (a one-off task at a set time); a trigger saved before: false */
+  once: boolean;
   /** what becomes of the sessions its runs start with create_session (a trigger saved before: close) */
   spawned: SpawnedPolicy;
   /**
@@ -137,6 +139,41 @@ export interface TriggerRun {
   places?: number;
 }
 
+/**
+ * Who changed or deleted a trigger: a session or a bot's agent (by name), the external program, the user in the page,
+ * or the page putting an older version back (`restore`).
+ */
+export type TriggerAuthor = { kind: 'session' | 'messenger'; name: string } | { kind: 'external' | 'page' | 'restore' };
+
+/** A trigger as it was before a change made outside the page (or a restore), newest first in its history. */
+export interface TriggerVersion { at: number; by: TriggerAuthor; input: TriggerInput }
+
+/** A trigger deleted lately, restorable; the page never gets its token (the server keeps it, so its webhook address stays). */
+export interface DeletedTrigger { at: number; by: TriggerAuthor; trigger: Omit<Trigger, 'token'> }
+
+/** The versions kept by trigger, and the deleted triggers kept, all together. */
+export const KEPT_VERSIONS = 10;
+export const KEPT_DELETED = 10;
+
+/** The fields a trigger may leave out (absent: the default), compared like the others. */
+const OPTIONAL_FIELDS: (keyof TriggerInput)[] = ['provider'];
+
+/** The fields of two versions that differ, `enabled` aside (turning a trigger on or off is no new version). */
+export function changedFields(before: TriggerInput, after: TriggerInput): (keyof TriggerInput)[] {
+  return [...(Object.keys(DEFAULT_TRIGGER) as (keyof TriggerInput)[]), ...OPTIONAL_FIELDS].filter((key) => key !== 'enabled' && JSON.stringify(before[key]) !== JSON.stringify(after[key]));
+}
+
+const AUTHOR_KINDS = ['session', 'messenger', 'external', 'page', 'restore'] as const;
+
+/** An author from the file; null when it does not fit. */
+export function parseAuthor(raw: unknown): TriggerAuthor | null {
+  if (!isRecord(raw)) return null;
+  const kind = AUTHOR_KINDS.find((known) => known === raw.kind);
+  if (!kind) return null;
+  if (kind !== 'session' && kind !== 'messenger') return { kind };
+  return typeof raw.name === 'string' ? { kind, name: raw.name.slice(0, MAX_TRIGGER_NAME) } : null;
+}
+
 /** What a session started by a trigger keeps of it (SessionInfo.trigger): its robot's colour and its link back. */
 export interface TriggerTag { id: string; name: string; role?: string }
 
@@ -154,9 +191,13 @@ export interface TriggersState {
   hooksPort: number | null;
   /** the MCP address another program of this computer uses, with its key; null while that access is off */
   externalMcp: string | null;
+  /** the versions each trigger had before a change made outside the page, by trigger id, newest first */
+  history: Record<string, TriggerVersion[]>;
+  /** the triggers deleted lately, newest first */
+  deleted: DeletedTrigger[];
 }
 
-export const NO_TRIGGERS: TriggersState = { triggers: [], runs: [], messengers: [], keys: {}, hookBase: '', hooksPort: null, externalMcp: null };
+export const NO_TRIGGERS: TriggersState = { triggers: [], runs: [], messengers: [], keys: {}, hookBase: '', hooksPort: null, externalMcp: null, history: {}, deleted: [] };
 
 export const MAX_TRIGGERS = 50;
 export const MAX_TRIGGER_NAME = 60;
@@ -243,7 +284,7 @@ export function parseRestrict(raw: unknown, base: TriggerRestrict = NO_RESTRICT)
 }
 
 export const DEFAULT_TRIGGER: TriggerInput = {
-  name: '', cwd: '', prompt: '', kind: 'cron', cron: '0 8 * * 1-5', enabled: true, role: '', model: '', effort: '', permissionMode: 'auto', remote: true, browser: '', account: '', allowedTools: [], mayStart: [], team: '', messengers: [], notifyDone: true, maxCost: 0, maxMinutes: 0, catchUp: false, spawned: DEFAULT_SPAWNED, restrict: NO_RESTRICT,
+  name: '', cwd: '', prompt: '', kind: 'cron', cron: '0 8 * * 1-5', enabled: true, role: '', model: '', effort: '', permissionMode: 'auto', remote: true, browser: '', account: '', allowedTools: [], mayStart: [], team: '', messengers: [], notifyDone: true, maxCost: 0, maxMinutes: 0, catchUp: false, once: false, spawned: DEFAULT_SPAWNED, restrict: NO_RESTRICT,
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -309,6 +350,7 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
     maxCost: cap('maxCost', base.maxCost, MAX_RUN_COST, 0.01),
     maxMinutes: cap('maxMinutes', base.maxMinutes, MAX_RUN_MINUTES, 1),
     catchUp: flag('catchUp', base.catchUp ?? false),
+    once: flag('once', base.once ?? false),
     spawned: spawnedPolicyOf(raw.spawned) ?? base.spawned ?? DEFAULT_SPAWNED,
     restrict,
     ...(provider ? { provider } : {}),

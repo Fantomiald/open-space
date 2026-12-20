@@ -4,7 +4,7 @@ import { accountMoved, EFFORTS, PERMISSION_MODES, providerCan, providerName, WOR
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { usageLevel } from '../lib/format.ts';
-import { usePhone } from '../lib/phone.ts';
+import { SMALL_SCREEN, useMedia } from '../lib/media.ts';
 import { modeLabel, models } from '../state/labels.ts';
 import { useSessions } from '../state/sessions.ts';
 import { BackIcon, BranchIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, FastIcon, PlusIcon, SearchIcon, TuneIcon, UltracodeIcon } from './Icons.tsx';
@@ -32,7 +32,7 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
   const agents = WORKER_CLIS.filter((cli) => workerStatus[cli]);
   const catalog = useSessions((s) => s.models);
   const accounts = useSessions((s) => s.accounts);
-  const phone = usePhone();
+  const sheeted = useMedia(SMALL_SCREEN);
   const who = provider?.value;
   const agent = who && who !== 'claude' ? who : null;
   const agentModels = useSessions((s) => (agent ? s.workerDetails[agent]?.models : undefined)) ?? NO_MODELS;
@@ -49,14 +49,14 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
   const panel = useRef<HTMLDivElement>(null);
   const close = useCallback(() => { setOpen(false); setSide(null); }, []);
   useDismiss(open, box, close);
-  usePanelAbove(open && !phone, box, panel);
+  usePanelAbove(open && !sheeted, box, panel);
   const sheet = useRef<HTMLDivElement>(null);
   const accountRow = useRef<HTMLButtonElement>(null);
   const modelRow = useRef<HTMLButtonElement>(null);
   const sideBox = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const list = sideBox.current, row = (side === 'model' ? modelRow : accountRow).current, frame = panel.current;
-    if (!side || phone || !list || !row || !frame) return;
+    if (!side || sheeted || !list || !row || !frame) return;
     const place = () => {
       const gap = 8, screen = document.documentElement;
       const box = frame.getBoundingClientRect(), line = row.getBoundingClientRect();
@@ -69,8 +69,8 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
     const observer = new ResizeObserver(place);
     observer.observe(list);
     return () => observer.disconnect();
-  }, [side, phone]);
-  useLayoutEffect(() => { if (open && phone) sheet.current?.showPopover?.(); }, [open, phone]);
+  }, [side, sheeted]);
+  useLayoutEffect(() => { if (open && sheeted) sheet.current?.showPopover?.(); }, [open, sheeted]);
   const panelId = useId();
   const words = t.composer.tune;
   const agentChosen = tuning.model || settingModel;
@@ -100,7 +100,7 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
   const fill = { '--fill': `${(steps.indexOf(effort) / Math.max(1, steps.length - 1)) * 100}%` } as CSSProperties;
   const allowed = (each: AccountInfo) => !account?.started || each.id === account.id || runsClaude(each.api) === runsClaude(api);
   const chooseAccount = (id: string) => { account?.onChange(id); setSide(null); };
-  const back = phone ? () => setSide(null) : undefined;
+  const back = sheeted ? () => setSide(null) : undefined;
   const sideList = side === 'account' && account && accounts.length > 1
     ? <AccountList box={sideBox} current={account.id} allowed={allowed} onChoose={chooseAccount} onBack={back} onAdd={close} />
     : side === 'model' && (!agent || agentModels.length > 0) ? (
@@ -123,7 +123,7 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
 
   const settings = (
     <div className="cp-tune__main">
-      {phone && <p className="cp-tune__title">{title ?? words.sheetNew}</p>}
+      {sheeted && <p className="cp-tune__title">{title ?? words.sheetNew}</p>}
       {accountShown && (
         <section className="cp-tune__section">
           <p className="cp-tune__heading">{words.account}</p>
@@ -235,13 +235,13 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
           <ChevronDownIcon />
         </button>
       )}
-      {open && !phone && (
+      {open && !sheeted && (
         <div ref={panel} className="cp-tune__panel cp-popup" popover="manual" id={panelId} role="group" aria-label={words.title} data-accounts={sideList ? true : undefined}>
           {settings}
           {sideList}
         </div>
       )}
-      {open && phone && (
+      {open && sheeted && (
         <div ref={sheet} className="cp-tune__overlay" popover="manual" onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
           <div className="cp-tune__sheet" id={panelId} role="dialog" aria-label={title ?? words.sheetNew}>
             {sideList ?? settings}

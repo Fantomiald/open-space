@@ -17,7 +17,7 @@ import { CommandField, useMentionable } from './CommandField.tsx';
 import { t } from '../i18n/index.ts';
 import { useAttachments } from './useAttachments.ts';
 import { useShortcutText } from './useShortcut.ts';
-import { BranchIcon, CleanIcon, CloseIcon, KeepIcon, SearchIcon, SendIcon, SendUpIcon, TagIcon } from './Icons.tsx';
+import { BranchIcon, CleanIcon, CloseIcon, KeepIcon, PlusIcon, SearchIcon, SendIcon, SendUpIcon, TagIcon } from './Icons.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { sessionTagHues } from '../design/tag-colors.ts';
 import { FolderMenu } from './FolderMenu.tsx';
@@ -25,7 +25,6 @@ import { Snippet } from './Snippet.tsx';
 import { AUTO, type Who, WhoPicker } from './PersonPicker.tsx';
 import { CrewFaces, NameFace } from './SessionFace.tsx';
 import { TuneMenu } from './TuneMenu.tsx';
-import { usePhone } from '../lib/phone.ts';
 import { useMedia, WIDE_LAYOUT } from '../lib/media.ts';
 
 const RESUME_SHOWN = 6;
@@ -91,9 +90,8 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const startFolder = defaultFolder(roots, project || preferences.defaultFolder);
   const cwd = team ? team.cwd : folder.trim() || startFolder;
   const conversations = found && found.cwd === cwd && found.query === wanted ? found.list : null;
-  const phone = usePhone();
   const wide = useMedia(WIDE_LAYOUT);
-  const folded = phone || (!wide && !onClose);
+  const folded = !wide && !onClose;
   const [expanded, setExpanded] = useState(false);
 
   // the folder's repository, asked for once the user stops typing it: whether to offer a branch of its own
@@ -184,7 +182,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
     setText(mark === '/' ? (text.startsWith('/') ? text : `/${text}`) : text === '' || /\s$/.test(text) ? `${text}${mark}` : `${text} ${mark}`);
     requestAnimationFrame(() => field.current?.focus());
   };
-  const sendButton = folded ? (
+  const sendButton = folded && !expanded ? (
     <button type="submit" className="cp-launcher__send" disabled={!ready} title={team && !message ? words.pipelineTask : undefined}>
       <span className="cp-launcher__send-label">{startLabel}</span><SendIcon />
     </button>
@@ -235,7 +233,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
       <DropOverlay attachments={attachments} />
       {folded && expanded && (
         <div className="cp-launcher__bar">
-          <button type="button" className="cp-icon-button" data-variant={phone ? 'outlined' : undefined} aria-label={words.close} onClick={() => setExpanded(false)}><CloseIcon /></button>
+          <button type="button" className="cp-icon-button" aria-label={words.close} onClick={() => setExpanded(false)}><CloseIcon /></button>
           <h2>{words.label}</h2>
         </div>
       )}
@@ -270,11 +268,12 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
                   provider={resuming ? undefined : { value: provider, onChange: chooseProvider }}
                 />
               )}
-              {!folded && sendButton}
+              {sendButton}
             </div>
           )}
           {folded && !expanded && sendButton}
         </div>
+        {folded && !expanded && <button type="button" className="cp-launcher__fab" aria-label={words.label} onClick={() => field.current?.focus()}><PlusIcon /></button>}
 
         {!folded && (
           <div className="cp-launcher__under">
@@ -333,7 +332,6 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
             )}
           </section>
         )}
-        {folded && expanded && <div className="cp-launcher__foot">{sendButton}</div>}
       </form>
     </aside>
   );

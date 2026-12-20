@@ -1,4 +1,5 @@
 import type { AsideExchange, Forge } from '../../shared/protocol.ts';
+import type { TriggerAuthor } from '../../shared/triggers.ts';
 
 /** how a worker answers a review, whatever it reads the changes from */
 const REVIEW_ANSWER =
@@ -440,6 +441,9 @@ export const fr = {
     ends: { succeeded: 'a fini', errored: 'a échoué', limited: 'est coupé par la limite d’usage', capped: 'est coupé par son plafond', unfinished: 's’est arrêté sans avoir fini (finish_run pas appelé)' },
     endNotice: (name: string, end: string, detail: string) => `Automate « ${name} » : il ${end}.${detail ? `\n${detail}` : ''}`,
     missedNotice: (name: string, at: string, caughtUp: boolean) => `Automate « ${name} » : run de ${at} manqué (Mac en veille ou Open Space fermé).${caughtUp ? ' Lancé maintenant pour rattraper.' : ''}`,
+    changedNotice: (name: string, who: string) => `Automate « ${name} » modifié par ${who}. L’ancienne version se restaure depuis le panneau Automates.`,
+    deletedNotice: (name: string, who: string) => `Automate « ${name} » supprimé par ${who}. Il se restaure depuis le panneau Automates.`,
+    author: (by: TriggerAuthor) => (by.kind === 'session' ? `la session ${by.name}` : by.kind === 'messenger' ? `le bot ${by.name}` : by.kind === 'external' ? 'le programme externe' : 'toi'),
     noTest: 'Un pipeline ne se simule pas: lance-le pour de vrai.',
     keysElsewhere: 'Les clés de ce déclencheur sont dans le coffre de l’app Open Space, que ce serveur lancé hors de l’app ne peut pas lire : lance Open Space depuis son app pour ce run.',
     trustNeeded: (folder: string) => `Le dossier ${folder} fait tourner du code à lui (hooks, serveurs MCP) et n’a jamais été approuvé : ouvre une fois une session dans ce dossier depuis Open Space pour l’approuver.`,
@@ -475,8 +479,9 @@ export const fr = {
       whichBot: (known: string[]) => `Quel bot ? Tes bots : ${known.join(', ')}.`,
       unknownBot: (name: string, known: string[]) => `Pas de bot « ${name} ». ${known.length ? `Tes bots : ${known.join(', ')}.` : 'Ajoute-en un dans Open Space, page Connexions.'}`,
       notARun: 'Seul un run d’automate se termine ainsi : une session ouverte à la main se ferme dans Open Space.',
-      notFromRun: 'Un run d’automate ne crée, ne change ni ne supprime de déclencheur, et ne lance que ceux que le sien liste dans mayStart (réglé dans Open Space).',
-      fromApp: 'Supprimer un déclencheur, ou changer son message, son dossier ou son mode de permission, se fait dans Open Space (panneau Automates), pas depuis une session.',
+      notFromRun: 'Un run d’automate ne crée ni ne change de déclencheur, ne supprime que le sien (sauf en mode plan), et ne lance que ceux que le sien liste dans mayStart (réglé dans Open Space).',
+      widenedFromApp: 'Ce déclencheur a des droits que l’utilisateur lui a donnés pour sa tâche (règles allowedTools, son Chrome, mayStart, des clés, ses CLAUDE.md écartés, un autre agent) : changer son message, son dossier, son pipeline ou son mode se fait dans Open Space (panneau Automates), pas depuis une session.',
+      modeUpFromApp: 'Depuis une session, le mode de permission d’un déclencheur ne fait que baisser (plan, manual, acceptEdits, auto) : le monter se fait dans Open Space (panneau Automates).',
       noName: 'Donne un nom.',
       noTag: 'Donne `tag`, un mot ou deux que ta session n’a pas encore.',
       tooManyTags: (max: number) => `Ta session a déjà ${max} tags, le maximum.`,

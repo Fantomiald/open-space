@@ -13,9 +13,9 @@ import { readFile, rename, writeFile } from 'node:fs/promises';
 import { cronMatches, minuteOf, nextCronRun, parseCron } from '../shared/cron.ts';
 import type { SessionInfo } from '../shared/protocol.ts';
 import {
-  DEFAULT_TRIGGER, UNSET_SPAWNED,
+  changedFields, DEFAULT_TRIGGER, inputOf, KEPT_DELETED, KEPT_VERSIONS, parseAuthor, UNSET_SPAWNED,
   isBadEnd, KEPT_RUNS, MAX_HOOK_BODY, MAX_QUEUED, MAX_TRIGGERS, PARALLEL_HOOK_RUNS, parseTriggerInput, RUN_ENDS, RUN_OUTCOMES, RUN_SOURCES, TRIGGER_ID, tunedTrigger,
-  type RunEnd, type RunTune, type Trigger, type TriggerError, type TriggerInput, type TriggerRun, type TriggerRunSource,
+  type DeletedTrigger, type RunEnd, type RunTune, type Trigger, type TriggerAuthor, type TriggerError, type TriggerInput, type TriggerRun, type TriggerRunSource, type TriggerVersion,
 } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
 import { asArray, asNumber, asString, isJson } from './json.ts';
@@ -72,14 +72,49 @@ export function lastMissed(expression: string, from: number, to: number): number
   return found;
 }
 
-function parseStored(raw: unknown): { triggers: Trigger[]; runs: TriggerRun[]; checkedAt: number } {
-  if (!isJson(raw)) return { triggers: [], runs: [], checkedAt: 0 };
-  const triggers = asArray(raw.triggers).flatMap((entry): Trigger[] => {
-    if (!isJson(entry) || !TRIGGER_ID.test(asString(entry.id))) return [];
-    const parsed = parseTriggerInput(entry, { ...DEFAULT_TRIGGER, spawned: UNSET_SPAWNED });
-    const token = asString(entry.token);
-    return 'input' in parsed ? [{ ...parsed.input, id: asString(entry.id), token: token.length >= 32 ? token : newToken(), createdAt: asNumber(entry.createdAt) }] : [];
-  }).slice(0, MAX_TRIGGERS);
+const STORED_BASE: TriggerInput = { ...DEFAULT_TRIGGER, spawned: UNSET_SPAWNED };
+
+function parseStoredTrigger(entry: unknown): Trigger | null {
+  if (!isJson(entry) || !TRIGGER_ID.test(asString(entry.id))) return null;
+  const parsed = parseTriggerInput(entry, STORED_BASE);
+  const token = asString(entry.token);
+  return 'input' in parsed ? { ...parsed.input, id: asString(entry.id), token: token.length >= 32 ? token : newToken(), createdAt: asNumber(entry.createdAt) } : null;
+}
+
+/** The versions kept of each trigger (a file from before has none); those of a trigger neither kept nor deleted are dropped. */
+function parseHistory(raw: unknown, known: ReadonlySet<string>): Map<string, TriggerVersion[]> {
+  const history = new Map<string, TriggerVersion[]>();
+  if (!isJson(raw)) return history;
+  for (const [id, entries] of Object.entries(raw)) {
+    if (!known.has(id)) continue;
+    const versions = asArray(entries).flatMap((entry): TriggerVersion[] => {
+      if (!isJson(entry)) return [];
+      const by = parseAuthor(entry.by);
+      const parsed = parseTriggerInput(entry.input, STORED_BASE);
+      return by && 'input' in parsed ? [{ at: asNumber(entry.at), by, input: parsed.input }] : [];
+    }).slice(0, KEPT_VERSIONS);
+    if (versions.length) history.set(id, versions);
+  }
+  return history;
+}
+
+type KeptDeleted = Omit<DeletedTrigger, 'trigger'> & { trigger: Trigger };
+
+function parseDeleted(raw: unknown, kept: ReadonlySet<string>): KeptDeleted[] {
+  return asArray(raw).flatMap((entry): KeptDeleted[] => {
+    if (!isJson(entry)) return [];
+    const by = parseAuthor(entry.by);
+    const trigger = parseStoredTrigger(entry.trigger);
+    return by && trigger && !kept.has(trigger.id) ? [{ at: asNumber(entry.at), by, trigger }] : [];
+  }).slice(0, KEPT_DELETED);
+}
+
+function parseStored(raw: unknown): { triggers: Trigger[]; runs: TriggerRun[]; checkedAt: number; history: Map<string, TriggerVersion[]>; deleted: KeptDeleted[] } {
+  if (!isJson(raw)) return { triggers: [], runs: [], checkedAt: 0, history: new Map(), deleted: [] };
+  const triggers = asArray(raw.triggers).flatMap((entry) => parseStoredTrigger(entry) ?? []).slice(0, MAX_TRIGGERS);
+  const ids = new Set(triggers.map((trigger) => trigger.id));
+  const deleted = parseDeleted(raw.deleted, ids);
+  const history = parseHistory(raw.history, new Set([...ids, ...deleted.map((entry) => entry.trigger.id)]));
   const runs = asArray(raw.runs).flatMap((entry): TriggerRun[] => {
     if (!isJson(entry) || !TRIGGER_ID.test(asString(entry.triggerId))) return [];
     const source = RUN_SOURCES.find((known) => known === entry.source);
@@ -96,7 +131,7 @@ function parseStored(raw: unknown): { triggers: Trigger[]; runs: TriggerRun[]; c
       ...(/^[\w-]{1,100}$/.test(sessionId) ? { sessionId } : {}), ...(error ? { error } : {}), ...(end ? { end } : {}), ...(entry.told === true ? { told: true } : {}),
     }];
   }).slice(0, KEPT_RUNS);
-  return { triggers, runs, checkedAt: asNumber(raw.checkedAt) };
+  return { triggers, runs, checkedAt: asNumber(raw.checkedAt), history, deleted };
 }
 
 /**
@@ -140,6 +175,10 @@ export interface TriggersOptions {
 export class Triggers {
   private triggers: Trigger[] = [];
   private runs: TriggerRun[] = [];
+  /** the versions each trigger had before a change made outside the page, newest first */
+  private history = new Map<string, TriggerVersion[]>();
+  /** the triggers deleted lately, newest first, with their token */
+  private deleted: KeptDeleted[] = [];
   private readonly options: TriggersOptions;
   private readonly now: () => number;
   /** the minute each cron trigger last fired in */
@@ -160,7 +199,7 @@ export class Triggers {
   }
 
   async load() {
-    try { ({ triggers: this.triggers, runs: this.runs, checkedAt: this.checkedAt } = parseStored(JSON.parse(await readFile(this.options.file, 'utf8')))); } catch { /* none yet */ }
+    try { ({ triggers: this.triggers, runs: this.runs, checkedAt: this.checkedAt, history: this.history, deleted: this.deleted } = parseStored(JSON.parse(await readFile(this.options.file, 'utf8')))); } catch { /* none yet */ }
   }
 
   start() {
@@ -175,30 +214,72 @@ export class Triggers {
   list(): Trigger[] { return this.triggers.map((trigger) => ({ ...trigger })); }
   recentRuns(): TriggerRun[] { return this.runs.map((run) => ({ ...run })); }
   get(id: string): Trigger | undefined { return this.triggers.find((trigger) => trigger.id === id); }
+  versions(): Record<string, TriggerVersion[]> { return Object.fromEntries([...this.history].map(([id, versions]) => [id, versions.map((version) => ({ ...version }))])); }
+  /** the triggers deleted lately, without their token */
+  removed(): DeletedTrigger[] { return this.deleted.map(({ trigger: { token: _token, ...trigger }, ...entry }) => ({ ...entry, trigger })); }
 
   /**
    * Adds a trigger (`id` undefined) or changes one; its folder must lie in the allowed roots. Of the triggers its runs may
-   * start, only the other ones that exist are kept.
+   * start, only the other ones that exist are kept. A change made by `by` (anyone but the user in the page) keeps the
+   * version it replaces in the trigger's history, unless it only turns the trigger on or off.
    */
-  async save(id: string | undefined, input: TriggerInput): Promise<{ trigger: Trigger } | { error: TriggerError }> {
-    if (input.team && !this.options.hasTeam?.(input.team)) return { error: 'team' };
-    const cwd = input.team ? '' : this.options.allowedFolder(input.cwd);
-    if (cwd === null || (!cwd && !input.team)) return { error: 'folder' };
-    const others = new Set(this.triggers.filter((trigger) => trigger.id !== id).map((trigger) => trigger.id));
-    const checked = { ...input, cwd, mayStart: input.mayStart.filter((each) => others.has(each)) };
+  async save(id: string | undefined, input: TriggerInput, by?: TriggerAuthor): Promise<{ trigger: Trigger } | { error: TriggerError }> {
+    const checked = this.checked(id, input);
+    if ('error' in checked) return checked;
     let trigger: Trigger;
     if (id === undefined) {
       if (this.triggers.length >= MAX_TRIGGERS) return { error: 'tooMany' };
-      trigger = { ...checked, id: newTriggerId(), token: newToken(), createdAt: this.now() };
+      trigger = { ...checked.input, id: newTriggerId(), token: newToken(), createdAt: this.now() };
       this.triggers.push(trigger);
     } else {
       const index = this.triggers.findIndex((candidate) => candidate.id === id);
       if (index < 0) return { error: 'unknown' };
-      trigger = { ...this.triggers[index], ...checked };
+      const before = this.triggers[index];
+      // a field left out goes back to its default: without an agent, the trigger runs on Claude again
+      const { provider: _provider, ...kept } = before;
+      trigger = { ...kept, ...checked.input };
       this.triggers[index] = trigger;
+      if (by && changedFields(inputOf(before), inputOf(trigger)).length) this.keepVersion(id, { at: this.now(), by, input: inputOf(before) });
     }
     await this.store();
     return { trigger: { ...trigger } };
+  }
+
+  /** Puts back a version from a trigger's history, or a deleted trigger (with its id and webhook token), checked as when saved. */
+  async restore(id: string, at: number): Promise<{ trigger: Trigger } | { error: TriggerError }> {
+    if (this.get(id)) {
+      const version = this.history.get(id)?.find((each) => each.at === at);
+      if (!version) return { error: 'unknown' };
+      const restored = await this.save(id, version.input, { kind: 'restore' });
+      if ('trigger' in restored) {
+        this.history.set(id, (this.history.get(id) ?? []).filter((each) => each !== version));
+        await this.store();
+      }
+      return restored;
+    }
+    const entry = this.deleted.find((each) => each.trigger.id === id && each.at === at);
+    if (!entry) return { error: 'unknown' };
+    if (this.triggers.length >= MAX_TRIGGERS) return { error: 'tooMany' };
+    const checked = this.checked(id, inputOf(entry.trigger));
+    if ('error' in checked) return checked;
+    const trigger: Trigger = { ...entry.trigger, ...checked.input };
+    this.triggers.push(trigger);
+    this.deleted = this.deleted.filter((each) => each !== entry);
+    await this.store();
+    return { trigger: { ...trigger } };
+  }
+
+  /** What a trigger says once its folder is resolved in the roots and its pipeline and the triggers it starts exist. */
+  private checked(id: string | undefined, input: TriggerInput): { input: TriggerInput } | { error: TriggerError } {
+    if (input.team && !this.options.hasTeam?.(input.team)) return { error: 'team' };
+    const cwd = input.team ? '' : this.options.allowedFolder(input.cwd);
+    if (cwd === null || (!cwd && !input.team)) return { error: 'folder' };
+    const others = new Set(this.triggers.filter((trigger) => trigger.id !== id).map((trigger) => trigger.id));
+    return { input: { ...input, cwd, mayStart: input.mayStart.filter((each) => others.has(each)) } };
+  }
+
+  private keepVersion(id: string, version: TriggerVersion) {
+    this.history.set(id, [version, ...(this.history.get(id) ?? [])].slice(0, KEPT_VERSIONS));
   }
 
   async pauseLaunchesOf(teamId: string) {
@@ -211,10 +292,14 @@ export class Triggers {
     if (changed) await this.store();
   }
 
-  async remove(id: string) {
-    const before = this.triggers.length;
-    this.triggers = this.triggers.filter((trigger) => trigger.id !== id);
-    if (this.triggers.length === before) return false;
+  /** Deletes a trigger, kept among the deleted ones (restorable) along with its history; the oldest of them go for good. */
+  async remove(id: string, by: TriggerAuthor = { kind: 'page' }) {
+    const gone = this.get(id);
+    if (!gone) return false;
+    this.triggers = this.triggers.filter((trigger) => trigger !== gone);
+    this.deleted = [{ at: this.now(), by, trigger: gone }, ...this.deleted.filter((entry) => entry.trigger.id !== id)].slice(0, KEPT_DELETED);
+    const kept = new Set([...this.triggers, ...this.deleted.map((entry) => entry.trigger)].map((trigger) => trigger.id));
+    for (const known of this.history.keys()) if (!kept.has(known)) this.history.delete(known);
     // no run may start it any more
     this.triggers = this.triggers.map((trigger) => (trigger.mayStart.includes(id) ? { ...trigger, mayStart: trigger.mayStart.filter((each) => each !== id) } : trigger));
     this.runs = this.runs.filter((run) => run.triggerId !== id);
@@ -289,7 +374,7 @@ export class Triggers {
     for (const [id, queue] of this.queues) {
       const trigger = this.get(id);
       if (!trigger) { this.queues.delete(id); continue; }
-      while (trigger.enabled && queue.length && this.room(trigger) > 0) {
+      while (this.get(id)?.enabled && queue.length && this.room(trigger) > 0) {
         const { run, payload, tune } = queue.shift()!;
         void this.launch(trigger, run, payload, tune);
       }
@@ -344,6 +429,7 @@ export class Triggers {
     // a test changes nothing: plan mode, and none of the rules that let it act without asking
     const trigger = run.source === 'test' ? { ...tuned, permissionMode: 'plan' as const, allowedTools: [] } : tuned;
     this.firing.set(trigger.id, (this.firing.get(trigger.id) ?? 0) + 1);
+    if (run.source !== 'test') this.turnOffIfOnce(trigger.id);
     try {
       if (run.source === 'test' && trigger.team) throw new Error(st.triggers.noTest);
       const session = await this.options.start(trigger, runPrompt(trigger.prompt, payload), (places) => this.waitsForSeat(run, places), tune);
@@ -358,6 +444,13 @@ export class Triggers {
     if (this.runs.includes(run)) await this.store();
     else await this.record(run);
     return run;
+  }
+
+  /** A one-off trigger turns itself off as its run starts (saved with the run): it never comes back on its own. */
+  private turnOffIfOnce(id: string) {
+    const index = this.triggers.findIndex((trigger) => trigger.id === id);
+    const trigger = this.triggers[index];
+    if (trigger?.once && trigger.enabled) this.triggers[index] = { ...trigger, enabled: false };
   }
 
   /** A run whose session waits for a place among the live ones: shown as such until it starts or gives up. */
@@ -377,7 +470,7 @@ export class Triggers {
     this.clockSavedAt = this.now();
     const write = this.writes.then(async () => {
       const temporary = `${this.options.file}.${process.pid}.tmp`;
-      await writeFile(temporary, JSON.stringify({ triggers: this.triggers, runs: this.runs, checkedAt: this.checkedAt }, null, 2), { mode: 0o600 });
+      await writeFile(temporary, JSON.stringify({ triggers: this.triggers, runs: this.runs, checkedAt: this.checkedAt, history: Object.fromEntries(this.history), deleted: this.deleted }, null, 2), { mode: 0o600 });
       await rename(temporary, this.options.file);
     });
     this.writes = write.catch((error: unknown) => this.options.log('cannot save the triggers', error));

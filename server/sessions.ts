@@ -118,6 +118,8 @@ export interface SessionManagerDeps {
   autoTag?: () => boolean;
   /** Preferences.autoTagRule */
   tagRule?: () => string;
+  /** the tags of the user's sections (shared/list-sections.ts), the automatic tag picks one when it fits */
+  tagChoices?: () => string[];
   /** Preferences.remoteByDefault */
   remoteByDefault?: () => boolean;
   /** runs a command typed with "!" (see shell.ts) */
@@ -615,7 +617,9 @@ export class SessionManager {
     const session = this.sessions.get(id);
     if (!session?.paused) return;
     const current = this.accountOf(id);
-    const spare = this.deps.accountFallback?.() && !session.snapshot().provider ? this.spareAccount(current) : null;
+    // an account the user chose by hand is kept: the session waits for its reset (or goes to an agent), as with the setting off
+    const { provider, accountChosen } = session.snapshot();
+    const spare = this.deps.accountFallback?.() && !provider && !accountChosen ? this.spareAccount(current) : null;
     if (spare !== null) {
       session.setAccount(spare || undefined);
       if (session.resumeElsewhere(st.sessions.stopped.fallback(this.deps.accounts?.nameOf(spare) ?? ''))) return;
@@ -642,7 +646,7 @@ export class SessionManager {
     if (account && !this.deps.accounts?.has(account)) return false;
     if (!providerCan(this.session(id).snapshot().provider, 'account')) return false;
     if (!forced && !this.canMove(id, account)) return false;
-    this.session(id).setAccount(account || undefined);
+    this.session(id).setAccount(account || undefined, !forced);
     this.switchBrowsers(id);
     return true;
   }
@@ -1686,7 +1690,7 @@ export class SessionManager {
     if (!subject) return;
     this.awaitingTag.delete(info.id);
     if (!tagger || !this.deps.autoTag?.() || info.tags?.length) return;
-    void tagger(subject, this.deps.tagRule?.()).then((tag) => {
+    void tagger(subject, this.deps.tagRule?.(), this.deps.tagChoices?.()).then((tag) => {
       const current = this.sessions.get(info.id);
       if (!tag || !current || current.snapshot().tags?.length) return;
       current.setTags([tag]);
@@ -1982,6 +1986,7 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
       ? { from: raw.pendingHandoff.from, since: typeof raw.pendingHandoff.since === 'number' && raw.pendingHandoff.since >= 0 ? raw.pendingHandoff.since : null }
       : undefined,
     claudeBackAt: typeof raw.claudeBackAt === 'number' && raw.claudeBackAt > 0 ? raw.claudeBackAt : undefined,
+    accountChosen: raw.accountChosen === true || undefined,
     toldSecrets: raw.toldSecrets === true || undefined,
     toldWorkers: raw.toldWorkers === true || undefined,
     trigger: parseTriggerTag(raw.trigger),
