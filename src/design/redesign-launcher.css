@@ -327,8 +327,9 @@
 }
 .cp-app .cp-stack:not([data-count='1']) .cp-launcher[data-redesign] .cp-launcher__intro h2 { font-size: var(--text-lg); }
 .cp-context-meter { position: relative; flex: none; display: inline-flex; }
-.cp-app .cp-context-meter__button { width: var(--control-height); height: var(--control-height); padding: 0; }
-.cp-context-meter__ring { width: 1.0625rem; height: 1.0625rem; }
+.cp-app .cp-context-meter__button { position: relative; width: var(--control-height); height: var(--control-height); padding: 0; }
+.cp-context-meter__ring { width: 1.625rem; height: 1.625rem; }
+.cp-context-meter__value { position: absolute; inset: 0; display: grid; place-items: center; font-size: 0.5625rem; font-weight: var(--weight-semibold); line-height: 1; font-variant-numeric: tabular-nums; color: var(--color-text-secondary); pointer-events: none; }
 .cp-context-meter__ring circle { fill: none; stroke-width: 2.25; }
 .cp-context-meter__track { stroke: color-mix(in srgb, var(--color-text) 14%, transparent); }
 .cp-context-meter__fill { stroke: var(--color-text-secondary); stroke-linecap: round; transition: stroke-dasharray 300ms ease; }
@@ -373,6 +374,9 @@
 .cp-app[data-mode='focus'][data-view] .cp-main .cp-composer.cp-composer .cp-composer__tools { gap: 0.25rem; }
 .cp-app[data-mode='focus'][data-view] .cp-main .cp-composer.cp-composer .cp-tune > .cp-button.cp-tune__chip { min-height: 1.75rem; height: 1.75rem; }
 .cp-app[data-mode='focus'][data-view] .cp-main .cp-composer.cp-composer textarea { padding: 0.75rem 0.875rem 0.25rem; font-size: var(--text-md); line-height: 1.375rem; }
+:root[data-thread='terminal'] .cp-app[data-mode='focus'][data-view] .cp-main .cp-composer.cp-composer .cp-command-field { padding-left: 0; }
+:root[data-thread='terminal'] .cp-app[data-mode='focus'][data-view] .cp-main .cp-composer.cp-composer .cp-command-field[data-shell='false']::before { top: 0.75rem; left: 0.875rem; line-height: 1.375rem; }
+:root[data-thread='terminal'] .cp-app[data-mode='focus'][data-view] .cp-main .cp-composer.cp-composer .cp-command-field[data-shell='false'] textarea { padding-left: 2rem; }
 .cp-app[data-mode='focus'][data-view] :is(.cp-main .cp-composer.cp-composer, .cp-launcher[data-redesign] .cp-launcher__box) .cp-composer__send { border-radius: var(--radius-md); }
 .cp-app[data-mode='focus'][data-view] :is(.cp-composer, .cp-launcher__box) .cp-tune__chip.cp-button { gap: 0.375rem; padding: 0 0.5rem; font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .cp-app[data-mode='focus'][data-view] :is(.cp-composer, .cp-launcher__box) .cp-tune__chip .cp-account__badge { width: 1rem; height: 1rem; min-width: 0; margin: 0; font-size: var(--text-2xs); }
@@ -608,6 +612,7 @@
 }
 @media (max-height: 34rem) {
   .cp-app .cp-header[data-rail] :is(.cp-header__tab, .cp-icon-button, .cp-header__search, .cp-account__trigger, .cp-quota__trigger, .cp-mods > .cp-button) { height: 1.875rem; }
+  .cp-app .cp-header[data-rail] .cp-quota__trigger .cp-quota__ring { width: 1.625rem; height: 1.625rem; }
   .cp-app .cp-header[data-rail] .cp-header__mode.cp-segmented button { height: 1.625rem; }
   .cp-app .cp-header[data-rail] .cp-header__tabs::before { margin: 0.125rem 0 0.25rem; }
   .cp-header[data-rail] .cp-brand { margin-block: 0.125rem 0.375rem; }

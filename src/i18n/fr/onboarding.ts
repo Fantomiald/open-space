@@ -68,7 +68,7 @@ export const onboarding = {
     lead: 'Une notification quand une session a fini ou a une question, même si Atrium est derrière une autre fenêtre.',
     sample: { title: 'Testeur QA t’attend', when: 'maintenant', text: '3 tests échouent sur le paiement. Je corrige ou tu veux regarder ?', reply: 'Répondre', open: 'Ouvrir' },
     notifications: 'Notifications',
-    notificationsHint: 'macOS va te demander la permission',
+    notificationsHint: 'La permission te sera demandée',
     allow: 'Autoriser',
     allowed: 'Autorisées',
     sound: 'Un son quand une session a fini',
