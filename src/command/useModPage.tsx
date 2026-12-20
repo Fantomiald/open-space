@@ -186,7 +186,7 @@ export function useModPage(mod: ModInfo, paced: boolean) {
     const stopStore = onModStore(mod.id, (name, value) => post({ openSpace: 'store', name, value }));
     const restyle = useSessions.subscribe((s, before) => {
       const now = s.preferences, then = before.preferences;
-      if (now.windowStyle !== then.windowStyle || now.language !== then.language || now.reduceMotion !== then.reduceMotion) requestAnimationFrame(tellTheme);
+      if (now.windowStyle !== then.windowStyle || now.customStyleId !== then.customStyleId || now.customStyles !== then.customStyles || now.styleOverrides !== then.styleOverrides || now.language !== then.language || now.reduceMotion !== then.reduceMotion) requestAnimationFrame(tellTheme);
     });
     const costsTimer = setInterval(() => { if (watched.has('costs')) askCosts(); }, COSTS_EVERY_MS);
     return () => {
