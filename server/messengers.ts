@@ -61,6 +61,8 @@ export interface MessengersDeps {
   /** the run said its turn has nothing for the user (finish_run with quiet): its end is not told, its files and an error still are */
   quiet?: (sessionId: string) => boolean;
   triggers: () => Trigger[];
+  /** the user's name, as the agents of a pipeline mention them (@Name): such a message goes to the linked chats */
+  user?: () => string;
   answer: (sessionId: string, requestId: string, decision: PermissionDecision) => void;
   reply: (sessionId: string, requestId: string, answers: Record<string, string>) => void;
   send: (sessionId: string, text: string, files: string[]) => void;
@@ -103,6 +105,13 @@ type Question = NonNullable<PermissionPrompt['questions']>[number];
 const linkCode = () => String(randomInt(100_000, 1_000_000));
 const choiceId = () => randomBytes(9).toString('base64url');
 const busy = (session: SessionInfo) => session.state === 'work' || session.state === 'starting';
+
+/** `@name` in a text, any case, not inside a longer name (`@Sam` but not `@Samuel` nor `me@sam.dev`). */
+export function mentions(text: string, name: string): boolean {
+  if (!name.trim()) return false;
+  const escaped = name.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|[^\\p{L}\\p{N}_.@-])@${escaped}(?![\\p{L}\\p{N}_-])`, 'iu').test(text);
+}
 /** Lowercase without accents, to match what is typed on a phone. */
 const plain = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
 
@@ -148,6 +157,10 @@ export class Messengers {
   private readonly api: typeof telegram;
   private readonly transcribe: Transcriber;
   private bots: Stored[] = [];
+  /** by pipeline session, the last turn whose mention of the user was looked at (tellMentions) */
+  private mentioned = new Map<string, number>();
+  /** when the bots started: a session there before has its earlier mentions not sent again */
+  private since = Date.now();
   private readonly problems = new Map<string, MessengerProblem>();
   private readonly polling = new Map<string, AbortController>();
   private readonly sent = new Map<string, Sent>();
@@ -780,6 +793,33 @@ export class Messengers {
         if (key.startsWith(`${bot.id}|`) && !pending.has(key)) await this.settle(bot, key, st.messengers.answeredElsewhere);
       }
     }
+    await this.tellMentions(sessions, triggers);
+  }
+
+  /**
+   * A pipeline's agent or lead that ends a turn naming the user (`@Name`) wants them: its message goes to every linked
+   * chat, as a pipeline's KO does, and a reply to it goes back to that agent. Nobody follows a pipeline's sessions
+   * otherwise. A chat that follows the session already has the end of the turn; a turn is sent once.
+   */
+  private async tellMentions(sessions: readonly SessionInfo[], triggers: readonly Trigger[]) {
+    const user = this.deps.user?.().trim() ?? '';
+    if (!user) return;
+    for (const session of sessions) {
+      if (!session.team || session.state !== 'wait') continue;
+      const told = this.mentioned.get(session.id);
+      // there before the bots started: what it said then is not news
+      if (told === undefined && session.createdAt < this.since) { this.mentioned.set(session.id, session.lastSeq); continue; }
+      if (told !== undefined && told >= session.lastSeq) continue;
+      this.mentioned.set(session.id, session.lastSeq);
+      // the start and the end of its last text: a mention is at the one or the other
+      const said = [session.lastMessage, this.deps.lastWords(session.id)].filter(Boolean).join('\n');
+      if (!mentions(said, user)) continue;
+      for (const bot of this.bots) {
+        if (bot.chatId === null || this.follows(bot, session, triggers)?.done) continue;
+        await this.tell(bot, session, st.messengers.mentioned(session.team.name, session.name, said));
+      }
+    }
+    for (const id of [...this.mentioned.keys()]) if (!sessions.some((session) => session.id === id)) this.mentioned.delete(id);
   }
 
   private async sendWait(bot: Stored, session: SessionInfo, wait: PermissionPrompt, key: string) {

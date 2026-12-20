@@ -530,6 +530,8 @@ const messengers = new Messengers({
   file: path.join(config.dataDir, 'messengers.json'),
   sessions: () => sessions.list(),
   events: (sessionId, after) => sessions.logSince(sessionId, after).events,
+  // the name the pipelines know the user by (their prompts): a mention of it goes to the chats
+  user: () => crew.selfName ?? '',
   lastWords: (sessionId) => mcpApi.lastWords(sessionId),
   quiet: (sessionId) => sessions.finishesQuietly(sessionId),
   triggers: () => triggers.list(),
