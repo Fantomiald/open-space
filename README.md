@@ -27,7 +27,6 @@ Atrium is an agentic development environment. Agents run side by side, and the l
 - **Every change in view**: `+X −Y` in the header, a diff per file, the context gauge, sub-agents and their reports.
 - **A branch per session.** When another session already works in the folder, the new one starts in its own git worktree. When done, Merge or Open a PR.
 - **A browser per session**, driven by Playwright and shown live. One click inside it unblocks an agent stuck on a login.
-- **Keys never exposed.** A box opens in the thread for the value, and the agent only ever sees its name.
 - Several Claude accounts or API keys, with a switch when one hits its limit. Codex and Gemini can take a task or a review. Cmd+K searches everything.
 
 ![A permission card in the thread: the command, the agent's reason for it, and Allow, Deny, Always this session](docs/images/thread.png)
@@ -57,6 +56,22 @@ A trigger starts a session or a pipeline unattended, on a schedule (cron) or whe
 A request like "a mod that shows my App Store reviews with a reply ready for each" is enough: the session codes a small window with the numbers that matter. It stays open, pops out into its own window, or pins to a dashboard. A mod is a plain HTML page that a script or a session keeps up to date.
 
 ![A dashboard: sales, reviews, uptime and deploys on a grid](docs/images/dashboards.png)
+
+## MCP server
+
+Every session gets the `open-space` MCP server, which hands it control of Atrium itself.
+
+- **Agents that organize their own work.** A session starts other sessions, creates and fires automations, codes mods, lays out dashboards and files it all into a section.
+- **External access**, opt-in: an address to add with `claude mcp add`, to follow sessions from another tool, message them or answer their questions.
+- **Hard limits.** No tool reaches keys, allowed folders or security settings, and every call goes through Claude Code's permissions.
+
+## Keys and `os-secret`
+
+The agent never sees a key's value, only its name. It uses keys through `os-secret`, a command placed on every session's `PATH`.
+
+- **Asked for when needed.** `os-secret ask STRIPE_KEY` opens a box in the thread. The pasted value applies to the session, the project or everywhere, and a whole `.env` block or `.p8` file pastes in one go.
+- **Used without being read.** `os-secret run` runs a command with the key as an environment variable and masks its value in the output. `os-secret env` writes it to a git-ignored `.env`, `os-secret type` types it into the browser's password field.
+- **Stored encrypted** by the macOS Keychain or the Windows account. A saved key only goes to allowed projects, otherwise a card asks for approval.
 
 ## On a phone
 

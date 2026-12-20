@@ -27,7 +27,6 @@ Atrium est un environnement de développement agentique. Des agents tournent cô
 - **Chaque changement visible**: `+X −Y` dans l'en-tête, le diff de chaque fichier, la jauge de contexte, les sous-agents et leurs comptes rendus.
 - **Une branche par session.** Quand une autre session occupe déjà le dossier, la nouvelle démarre dans son propre worktree git. À la fin, Fusionner ou Ouvrir une PR.
 - **Un navigateur par session**, piloté par Playwright et affiché en direct. Un clic dedans débloque l'agent coincé sur une connexion.
-- **Des clés jamais exposées.** Une boîte s'ouvre dans le fil pour coller la valeur, et l'agent n'en voit que le nom.
 - Plusieurs comptes Claude ou clés d'API, avec bascule quand l'un atteint sa limite. Codex et Gemini peuvent prendre une tâche ou une relecture. Cmd+K cherche partout.
 
 ![Une demande d'autorisation dans le fil: la commande, la raison donnée par l'agent, et Autoriser, Refuser, Toujours dans cette session](docs/images/thread.png)
@@ -57,6 +56,22 @@ Un déclencheur lance une session ou un pipeline sans intervention, à heure fix
 Une demande comme « un mod qui montre mes avis App Store avec une réponse prête pour chacun » suffit: la session code une petite fenêtre avec les chiffres voulus. Elle reste ouverte, sort dans sa propre fenêtre ou s'épingle sur un dashboard. Un mod est une simple page HTML qu'un script ou une session tient à jour.
 
 ![Un dashboard: ventes, avis, disponibilité et déploiements sur une grille](docs/images/dashboards.png)
+
+## Serveur MCP
+
+Chaque session reçoit le serveur MCP `open-space`, qui lui donne la main sur Atrium lui-même.
+
+- **Des agents qui organisent leur propre travail.** Une session lance d'autres sessions, crée et déclenche des automates, code des mods, compose des dashboards et range le tout dans une section.
+- **Un accès externe**, sur option: une adresse à ajouter avec `claude mcp add` pour suivre les sessions depuis un autre outil, leur écrire ou répondre à leurs questions.
+- **Des limites fixes.** Aucun outil n'atteint les clés, les dossiers autorisés ni les réglages de sécurité, et chaque appel passe par les permissions de Claude Code.
+
+## Clés et `os-secret`
+
+L'agent ne voit jamais la valeur d'une clé, seulement son nom. Il s'en sert par `os-secret`, une commande placée dans le `PATH` de chaque session.
+
+- **Demandée au bon moment.** `os-secret ask STRIPE_KEY` ouvre une boîte dans le fil. La valeur collée vaut pour la session, le projet ou partout, et un bloc `.env` ou un fichier `.p8` se collent d'un coup.
+- **Utilisée sans être lue.** `os-secret run` lance une commande avec la clé en variable d'environnement et masque sa valeur dans la sortie. `os-secret env` l'écrit dans un `.env` ignoré par git, `os-secret type` la tape dans le champ mot de passe du navigateur.
+- **Gardée chiffrée** par le Trousseau macOS ou le compte Windows. Une clé enregistrée ne va qu'aux projets autorisés, sinon une carte demande l'accord.
 
 ## Sur téléphone
 
