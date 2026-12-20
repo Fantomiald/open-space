@@ -38,7 +38,7 @@ import { afterEvent, withPartial, type Partials } from './partials.ts';
 import { keepSizes, sanitizeWindows, withoutWindow, type FreeLayout, type GridSizes, type WindowsPreference } from './windows.ts';
 import { dock, float, modOfSlot, modSlot, modsIn, modsOnly, openSessions, sessionsIn, tidyAll, unfloat } from './docking.ts';
 import type { Box } from './room-frame.ts';
-import { attentionQueue, concernsUser, newlyWaiting, type SeenSequences } from './queue.ts';
+import { adoptSeen, attentionQueue, concernsUser, newlyWaiting, type SeenSequences } from './queue.ts';
 import { projectOf } from './projects.ts';
 import { CACHE_PREFERENCES } from '../../shared/cache.ts';
 import { openOut } from '../net/out.ts';
@@ -609,6 +609,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'hello': {
         const sessions = Object.fromEntries(message.sessions.map((session) => [session.id, session]));
         keepDrafts(Object.keys(sessions));
+        const seenElsewhere = adoptSeen(s.seen, message.sessions);
+        if (seenElsewhere !== s.seen) { writePreference('seen', seenElsewhere); set({ seen: seenElsewhere }); }
         // the browser's language becomes the setting until the user picks one: the server speaks it too (a device may not set it)
         if (!message.preferences.language && !message.device) s.send({ t: 'preferences', preferences: { language: languageOf(navigator.languages) } });
         set({
@@ -646,7 +648,9 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       }
       case 'session': {
         const previous = s.sessions;
-        set({ sessions: { ...previous, [message.session.id]: message.session } });
+        const seenElsewhere = adoptSeen(s.seen, [message.session]);
+        if (seenElsewhere !== s.seen) writePreference('seen', seenElsewhere);
+        set({ sessions: { ...previous, [message.session.id]: message.session }, seen: seenElsewhere });
         if (s.awaitingNew && !previous[message.session.id]) {
           // a new session with several open joins them when there is room, else takes the place of the one in use
           // in focus mode it opens where the launcher's window was (the same place in the grid) and that window closes
@@ -1101,6 +1105,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     const seen = { ...s.seen, [sessionId]: session.lastSeq };
     writePreference('seen', seen);
     set({ seen });
+    // the user's other screens count it as seen too (SessionInfo.seenSeq)
+    if ((session.seenSeq ?? 0) < session.lastSeq) s.send({ t: 'seen', sessionId, seq: session.lastSeq });
   },
 
   setProject: (project) => {

@@ -1456,6 +1456,14 @@ export class Session {
     this.publish();
   }
 
+  /** The user saw it up to `seq` on one of their screens: never back (another screen saw further), never past the last event. */
+  markSeen(seq: number) {
+    const seen = Math.min(seq, this.deps.log.lastSeq);
+    if (seen <= (this.info.seenSeq ?? 0)) return;
+    this.info.seenSeq = seen;
+    this.publish();
+  }
+
   /** Stops the process now (and Remote Control for good). A session without a process is simply marked closed. */
   async close(note = st.sessions.stopped.byUser) {
     // closed by the user (or its caps): it waits for the reset no more, what it queued goes with the next message
