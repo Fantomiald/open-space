@@ -55,7 +55,7 @@ export function Shortcuts() {
   };
 
   const groups: readonly (readonly [string, readonly Row[]])[] = [
-    [words.groups.everywhere, [{ action: 'search' }, { action: 'settings' }, { action: 'terminal' }]],
+    [words.groups.everywhere, [{ action: 'search' }, { action: 'settings' }, { action: 'usage' }, { action: 'terminal' }]],
     [words.groups.sessions, [
       { action: 'newSession' }, { action: 'quickSession' }, { label: words.projectSession, keys: [OPTION, '1…9'] }, { label: words.command, keys: ['/'] },
       { action: 'threadSearch' }, { label: words.interrupt, keys: ['esc'] },

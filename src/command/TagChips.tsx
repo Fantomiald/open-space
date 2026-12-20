@@ -32,12 +32,19 @@ export function FitTags({ tags, className, chipClass }: { tags: readonly string[
     const measure = () => {
       const chips = ([...element.children] as HTMLElement[]).filter((child) => child.classList.contains('cp-tag'));
       const more = element.nextElementSibling as HTMLElement | null;
+      const mark = () => {
+        for (const chip of chips) delete chip.dataset.cut;
+        const top = chips[0]?.offsetTop ?? 0;
+        const wrapped = chips.filter((chip) => chip.offsetTop > top);
+        for (const chip of wrapped) chip.dataset.cut = 'true';
+        return wrapped;
+      };
       if (more) more.style.display = 'none';
-      for (const chip of chips) delete chip.dataset.cut;
-      const top = chips[0]?.offsetTop ?? 0;
-      const cut = chips.filter((chip) => chip.offsetTop > top);
-      for (const chip of cut) chip.dataset.cut = 'true';
-      if (more) more.style.display = '';
+      let cut = mark();
+      if (more) {
+        more.style.display = '';
+        if (cut.length) cut = mark();
+      }
       setHidden(cut.length);
       const short = chips.filter((chip) => !chip.dataset.cut && chip.scrollWidth > chip.clientWidth).map((chip) => chip.dataset.tag ?? '');
       setCutShort((current) => (current.join('\n') === short.join('\n') ? current : short));

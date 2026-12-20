@@ -1,14 +1,16 @@
+import { AQUARIUM, SPECIES, type Species, type SpeciesName } from '../design/aquarium-palette.ts';
+import { type Daylight, daylight } from './daylight.ts';
 type Put = (x: number, y: number, c: number) => void;
 type Random = () => number;
 
 interface Grid { w: number; h: number; c: Uint32Array }
-interface Species { rows: string[]; colors: Record<string, string>; outline: string; wag: number; speed: number; minRows?: number }
 
 const hex = (h: string): number => {
   const n = parseInt(h.slice(1), 16);
   return ((255 << 24) | ((n & 255) << 16) | (((n >> 8) & 255) << 8) | ((n >> 16) & 255)) >>> 0;
 };
-const pal = (list: string[]): number[] => list.map(hex);
+const pal = (list: readonly string[]): number[] => list.map(hex);
+const hexes = (map: Readonly<Record<string, string>>): Record<string, number> => Object.fromEntries(Object.entries(map).map(([key, value]) => [key, hex(value)]));
 const clamp = (v: number, a: number, b: number): number => v < a ? a : v > b ? b : v;
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(v => (v + 0.5) / 16);
 const bay = (x: number, y: number): number => BAYER[((y & 3) << 2) | (x & 3)];
@@ -24,17 +26,18 @@ function rng(seed: number): Random {
   };
 }
 
-const WATER = pal(['#08080a', '#090c13', '#0a111d', '#0c1727', '#0e1d31', '#11243c', '#142c48', '#173454', '#1b3d60', '#20476c', '#275379', '#2f6087', '#3a6f96', '#4a82a8']);
-const SAND = pal(['#241c16', '#3d3127', '#5a4936', '#7a6449', '#9d8260', '#bea27a', '#d8c196']);
-const SLATE = pal(['#10141c', '#1e2532', '#2f3a4c', '#455468', '#617488', '#8698ad']);
-const STONE = pal(['#17120f', '#2e241d', '#4a3b30', '#6a5645', '#8d755d', '#b09679']);
-const GREEN = pal(['#0a1f17', '#113324', '#194a2f', '#22633a', '#2f7d42', '#46984a', '#6db457', '#a2d36a']);
-const DEEP_GREEN = pal(['#0b2124', '#0f3030', '#14403a', '#1b5043', '#24604b']);
-const RED_PLANT = pal(['#3a1018', '#6e1f28', '#a8343a', '#d6584a', '#f08c6a']);
-const CORAL_RED = pal(['#2e0a12', '#6e1824', '#a82a34', '#dc4a44', '#f5806a']);
-const CORAL_SUN = pal(['#2e180a', '#7a3a12', '#c0621e', '#ec9038', '#ffc56a']);
-const BRAIN = pal(['#1a1a0e', '#45431f', '#6d6a32', '#958f45', '#bcb466']);
-const PEBBLES = [SLATE, STONE, STONE, pal(['#1a0e0e', '#3c2220', '#5e3530', '#83504a', '#a8726a', '#c99a90'])];
+const WATER = pal(AQUARIUM.water);
+const SAND = pal(AQUARIUM.sand);
+const SLATE = pal(AQUARIUM.slate);
+const STONE = pal(AQUARIUM.stone);
+const GREEN = pal(AQUARIUM.green);
+const DEEP_GREEN = pal(AQUARIUM.deepGreen);
+const RED_PLANT = pal(AQUARIUM.redPlant);
+const CORAL_RED = pal(AQUARIUM.coralRed);
+const CORAL_SUN = pal(AQUARIUM.coralSun);
+const BRAIN = pal(AQUARIUM.brain);
+const PEBBLES = [SLATE, STONE, STONE, pal(AQUARIUM.pebble)];
+const PLANKTON = pal(AQUARIUM.plankton);
 
 function grid(w: number, h: number): Grid { return { w, h, c: new Uint32Array(w * h) }; }
 function gset(g: Grid, x: number, y: number, v: number): void { if (x >= 0 && y >= 0 && x < g.w && y < g.h) g.c[y * g.w + x] = v; }
@@ -81,115 +84,23 @@ function fishFrames(sp: Species): Grid[] {
   });
 }
 
-type SpeciesName = 'clown' | 'neon' | 'tang' | 'gold' | 'angel' | 'yellow' | 'barb';
-const SPECIES: Record<SpeciesName, Species> = {
-  clown: {
-    rows: [
-      'g....bw3bw...',
-      'gg.w2bw3bwe3.',
-      '2g2w2bw2bw221',
-      '11.x1bx1bx11.',
-      '1....bx1bx...'
-    ],
-    colors: { 1: '#b8461a', 2: '#ec7a2a', 3: '#ffa64c', w: '#ffffff', x: '#cdd6e0', b: '#16100e', e: '#07090c', g: '#ffb464' },
-    outline: '#3e1406', wag: 1, speed: 3.5
-  },
-  neon: {
-    rows: [
-      'f..ssse.',
-      '.fBBBBCC',
-      'f..RRww.'
-    ],
-    colors: { s: '#8a9cab', B: '#25b4f0', C: '#9af2ff', R: '#e2343e', w: '#e6ecf0', f: '#a8b8c4', e: '#04060a' },
-    outline: '#101c24', wag: 1, speed: 8
-  },
-  tang: {
-    rows: [
-      'Y.....24432....',
-      'Yy..2bbbbb32e..',
-      '.yy2b2222bb222.',
-      '..ybb22bb222221',
-      '.yy1bb11111111.',
-      'yy..111111111..',
-      'y.....11111....'
-    ],
-    colors: { 1: '#2048a8', 2: '#2f66d4', 3: '#4c8ef0', 4: '#a8d4ff', b: '#0a1024', y: '#e2ac1c', Y: '#ffe066', e: '#04060a' },
-    outline: '#0a1440', wag: 2, speed: 6.5
-  },
-  gold: {
-    rows: [
-      'T.....gGg....',
-      'TT....34332..',
-      'ttT.233333e3.',
-      '.tt2222222221',
-      'ttT.12222222.',
-      'TT....11111..',
-      'T............'
-    ],
-    colors: { 1: '#c4501a', 2: '#ee8226', 3: '#ffaa48', 4: '#ffe2a6', t: '#f59a48', T: '#ffd08a', g: '#ffbc6a', G: '#ffe4b0', e: '#120804' },
-    outline: '#4a1a06', wag: 2, speed: 3.2
-  },
-  angel: {
-    rows: [
-      '..fg......',
-      '..fgb.....',
-      '...gbf....',
-      '...gbff...',
-      'T...b43b..',
-      'Tt.3b43b3.',
-      'tt23b33be2',
-      'Tt.2b22b2.',
-      'T...b11b..',
-      '...gbff...',
-      '...gbf....',
-      '..fgb.....',
-      '..fg......'
-    ],
-    colors: { 1: '#7a8a9e', 2: '#a8b6c6', 3: '#d4dee8', 4: '#ffffff', b: '#141820', f: '#8495a8', g: '#c8d4e0', t: '#9aa9ba', T: '#d4dee8', e: '#d0482a' },
-    outline: '#1a2030', wag: 1, speed: 4.5, minRows: 36
-  },
-  yellow: {
-    rows: [
-      '....gGg.....',
-      '...g34433...',
-      'T.23333333..',
-      'Tw2333333e3.',
-      'tw2222222221',
-      't.12222221..',
-      '...g11111...',
-      '....ggg.....'
-    ],
-    colors: { 1: '#c99a12', 2: '#f0c42c', 3: '#ffdc4a', 4: '#fff4b0', w: '#ffffff', g: '#e0b020', G: '#fff0a0', t: '#e8b828', T: '#ffe070', e: '#120e04' },
-    outline: '#4a3a06', wag: 1, speed: 4
-  },
-  barb: {
-    rows: [
-      'T..2332..',
-      'TT2333e3.',
-      'tt1222221',
-      't..1111..'
-    ],
-    colors: { 1: '#9c1f26', 2: '#d6343a', 3: '#f2625a', e: '#120406', t: '#c03038', T: '#ff8a70' },
-    outline: '#3a0a0c', wag: 1, speed: 5.5
-  }
-};
-const CRAB_C = { L: hex('#f29062'), R: hex('#d24c36'), D: hex('#7e231d'), E: hex('#140a0a') };
+const CRAB_C = hexes(AQUARIUM.crab);
 const CRAB_TOP = ['.LR.......RL.', '.RD.E...E.DR.', '..DDLLLRRDD..', '..DLRRRRRRD..', '..DDDDDDDDD..'];
 const CRAB = [
   fromRows([...CRAB_TOP, '.D.D.....D.D.'], CRAB_C),
   fromRows([...CRAB_TOP, '..D.D...D.D..'], CRAB_C),
   fromRows(['L.R.......R.L', '.RD.E...E.DR.', ...CRAB_TOP.slice(2), '.D.D.....D.D.'], CRAB_C)
 ];
-const SNAIL_C = { s: hex('#3e2210'), S: hex('#8a4f22'), L: hex('#c98a3e'), H: hex('#f2c472'), b: hex('#9a8c70'), B: hex('#d2c8a8'), d: hex('#4e4636'), e: hex('#1a1612') };
+const SNAIL_C = hexes(AQUARIUM.snail);
 const SNAIL = [
   fromRows(['..sss......', '.sLHLs.....', 'sLSssLs.e..', 'sSsLsSs.B..', 'sSLLSs.BBb.', 'dbbbbbbbbBd'], SNAIL_C),
   fromRows(['..sss......', '.sLHLs.....', 'sLSssLs..e.', 'sSsLsSs..B.', 'sSLLSs..BBb', 'dbbbbbbbbbB'], SNAIL_C)
 ];
 const BUBBLES = [
-  fromRows(['a'], { a: hex('#8cc0e4') }),
-  fromRows(['hm', 'md'], { h: hex('#e2f4ff'), m: hex('#86bce2'), d: hex('#5a92c0') }),
-  fromRows(['.h.', 'h.m', '.m.'], { h: hex('#cdeaff'), m: hex('#6aa2cf') }),
-  fromRows(['.hh.', 'hw.m', 'm..m', '.mm.'], { h: hex('#cdeaff'), w: hex('#f4fbff'), m: hex('#6aa2cf') })
+  fromRows(['a'], hexes(AQUARIUM.bubbles[0])),
+  fromRows(['hm', 'md'], hexes(AQUARIUM.bubbles[1])),
+  fromRows(['.h.', 'h.m', '.m.'], hexes(AQUARIUM.bubbles[2])),
+  fromRows(['.hh.', 'hw.m', 'm..m', '.mm.'], hexes(AQUARIUM.bubbles[3]))
 ];
 
 function makeRock(R: Random, rw: number, rh: number, ramp: number[], moss: boolean): Grid {
@@ -233,7 +144,7 @@ function makeRock(R: Random, rw: number, rh: number, ramp: number[], moss: boole
   return g;
 }
 
-const SPONGE_PURPLE = pal(['#1e0c2a', '#4a2066', '#7a3a9a', '#a85ec4', '#d89cee']);
+const SPONGE_PURPLE = pal(AQUARIUM.spongePurple);
 function makeTubes(R: Random, h: number, ramp: number[]): Grid {
   const n = 3 + Math.floor(R() * 3);
   const g = grid(n * 5 + 4, h + 3);
@@ -290,6 +201,7 @@ interface Crab { x: number; dir: number; walk: number; pause: number; step: numb
 interface Snail { x: number; dir: number; t: number }
 interface Bubble { x: number; y: number; size: number; vy: number; ph: number; amp: number }
 interface Dust { x: number; y: number; vx: number; vy: number; ph: number }
+interface Spark { x: number; y: number; ph: number; sp: number }
 interface AquariumState {
   W: number; H: number; R: Random;
   fade: number; fadeAt: Float32Array;
@@ -297,7 +209,8 @@ interface AquariumState {
   rays: Ray[]; ground: Uint32Array; front: Uint32Array;
   back: Blade[]; mid: MidPlant[]; tufts: Blade[]; anemones: Anemone[]; sources: Source[]; openings: [number, number][];
   minSand: number; add: Float32Array;
-  fish: Fish[]; schools: School[]; farFish: FarFish[]; crabs: Crab[]; snails: Snail[]; bubbles: Bubble[]; dust: Dust[];
+  fish: Fish[]; schools: School[]; farFish: FarFish[]; crabs: Crab[]; snails: Snail[]; bubbles: Bubble[]; dust: Dust[]; sparks: Spark[];
+  light: Daylight;
 }
 
 function build(W: number, H: number, seed: number, card: boolean): AquariumState {
@@ -383,7 +296,7 @@ function build(W: number, H: number, seed: number, card: boolean): AquariumState
   const shells = Math.max(1, Math.round(W / 160));
   for (let i = 0; i < shells; i++) {
     const x = Math.floor(R() * (W - 4));
-    const g = fromRows(['.ab.', 'abcb', 'dddd'], { a: hex('#f2e2d2'), b: hex('#d8b4a0'), c: hex('#b88a78'), d: hex('#8a6458') });
+    const g = fromRows(['.ab.', 'abcb', 'dddd'], hexes(AQUARIUM.shell));
     stamp(S.ground, W, H, g, x, S.sandTop[x] - 1);
   }
 
@@ -484,6 +397,9 @@ function build(W: number, H: number, seed: number, card: boolean): AquariumState
   S.bubbles = [];
   S.dust = [];
   for (let i = 0; i < Math.round(W / 24); i++) S.dust.push({ x: R() * W, y: fade + R() * (sandBase - fade), vx: (R() - 0.5) * 0.6, vy: 0.2 + R() * 0.4, ph: R() * 6 });
+  S.sparks = [];
+  for (let i = 0; i < Math.round(W / 12); i++) S.sparks.push({ x: R() * W, y: fade + 1 + R() * (sandBase - fade - 1), ph: R() * 6.28, sp: 0.4 + R() * 0.8 });
+  S.light = daylight(13);
   return S;
 }
 
@@ -515,8 +431,9 @@ function startTurn(f: Fish): void { f.turn = 0; f.from = f.dir; f.dir = -f.dir; 
 
 function update(S: AquariumState, t: number, dt: number): void {
   const { W, R } = S;
+  const act = S.light.activity, rest = 1 - act;
   for (const f of S.fish) {
-    const sp = f.speed * (0.6 + 0.4 * Math.sin(t * 0.21 + f.ph));
+    const sp = f.speed * act * (0.6 + 0.4 * Math.sin(t * 0.21 + f.ph));
     if (f.turn >= 0) { f.turn += dt / 0.55; if (f.turn >= 1) f.turn = -1; }
     f.x += f.dir * sp * (f.turn >= 0 ? 0.3 : 1) * dt;
     f.tail += dt * (1.6 + sp * 0.45);
@@ -530,12 +447,12 @@ function update(S: AquariumState, t: number, dt: number): void {
       }
     }
     f.tyT -= dt;
-    if (f.tyT <= 0) { f.ty = f.yMin + R() * (f.yMax - f.yMin); f.tyT = 4 + R() * 9; }
-    f.y += clamp(f.ty - f.y, -1, 1) * 0.9 * dt;
+    if (f.tyT <= 0) { f.ty = f.yMin + (rest * 0.6 + R() * (1 - rest * 0.6)) * (f.yMax - f.yMin); f.tyT = 4 + R() * 9; }
+    f.y += clamp(f.ty - f.y, -1, 1) * 0.9 * (0.5 + 0.5 * act) * dt;
   }
   for (const sc of S.schools) {
     const l = sc.lead;
-    l.x += l.dir * l.speed * (0.75 + 0.25 * Math.sin(t * 0.3 + l.ph)) * dt;
+    l.x += l.dir * l.speed * act * (0.75 + 0.25 * Math.sin(t * 0.3 + l.ph)) * dt;
     const out = l.dir > 0 ? l.x > W + 14 : l.x < -14;
     if (out || R() < dt / 22) l.dir = -l.dir;
     l.tyT -= dt;
@@ -553,12 +470,12 @@ function update(S: AquariumState, t: number, dt: number): void {
     }
   }
   for (const f of S.farFish) {
-    f.x += f.dir * f.sp * dt;
+    f.x += f.dir * f.sp * act * dt;
     if (f.x > W + 20) f.x = -20; if (f.x < -20) f.x = W + 20;
   }
   for (const c of S.crabs) {
     if (c.pause > 0) {
-      c.pause -= dt;
+      c.pause -= dt * (1 + rest);
       if (c.snap > 0) c.snap -= dt;
       else if (R() < dt * 0.25) c.snap = 0.35;
       if (c.pause <= 0) { c.walk = 1 + R() * 2.5; if (R() < 0.5) c.dir = -c.dir; }
@@ -593,19 +510,23 @@ function update(S: AquariumState, t: number, dt: number): void {
     if (d.y > S.sandBase) { d.y = S.fade; d.x = R() * W; }
     if (d.x < 0) d.x += W; if (d.x >= W) d.x -= W;
   }
+  for (const p of S.sparks) {
+    p.x += 0.3 * Math.sin(t * 0.2 + p.ph) * dt;
+    p.y += 0.25 * Math.sin(t * 0.13 + p.ph * 2) * dt;
+  }
 }
 
 const TAIL = [1, 2, 1, 0];
 
 function render(S: AquariumState, buf: Uint32Array, t: number): void {
   const { W, H, fade, fadeAt } = S;
-  const { add } = S;
+  const { add, light } = S;
   const WN = WATER.length - 1;
   for (let y = 0; y < H; y++) {
     add.fill(0);
     const fall = (1 - 0.8 * (y / H)) * fadeAt[y];
     for (const r of S.rays) {
-      const inten = r.s * (0.55 + 0.45 * Math.sin(t * r.om + r.ph)) * fall;
+      const inten = r.s * light.rays * (0.55 + 0.45 * Math.sin(t * r.om + r.ph)) * fall;
       const c = r.x0 + y * r.slant + 2.5 * Math.sin(t * 0.05 + r.dp);
       const half = r.w / 2;
       const a = Math.max(0, Math.floor(c - half - 2)), b = Math.min(W - 1, Math.ceil(c + half + 2));
@@ -618,7 +539,7 @@ function render(S: AquariumState, buf: Uint32Array, t: number): void {
     const row = y * W;
     for (let x = 0; x < W; x++) {
       const fl = S.far[row + x];
-      const level = (fl >= 0 ? fl + add[x] * 0.5 : S.base[y] + add[x]);
+      const level = light.depth + (fl >= 0 ? fl + add[x] * 0.5 : S.base[y] + add[x]);
       let i = Math.floor(level);
       const q = (level - i - 0.38) / 0.24;
       if (q > bay(x, y)) i++;
@@ -687,6 +608,30 @@ function render(S: AquariumState, buf: Uint32Array, t: number): void {
     const g = BUBBLES[b.size];
     blit(g, Math.round(b.x + b.amp * Math.sin(b.ph)), Math.round(b.y), 1);
   }
+  shade(S, buf);
+  const shown = Math.round(S.sparks.length * light.plankton);
+  for (let i = 0; i < shown; i++) {
+    const p = S.sparks[i];
+    const tw = Math.sin(t * p.sp + p.ph);
+    if (tw > 0.2) put(Math.floor(p.x), Math.floor(p.y), PLANKTON[tw > 0.85 ? 2 : tw > 0.55 ? 1 : 0]);
+  }
+}
+
+function shade(S: AquariumState, buf: Uint32Array): void {
+  const { W, H, light } = S;
+  const [mr, mg, mb] = light.tint, [gr, gg, gb] = light.glow;
+  for (let y = 0; y < H; y++) {
+    const w = 1 - 0.7 * y / Math.max(1, H - 1);
+    const ar = gr * w, ag = gg * w, ab = gb * w;
+    const row = y * W;
+    for (let x = 0; x < W; x++) {
+      const v = buf[row + x];
+      const r = Math.min(255, (v & 255) * mr + ar);
+      const g = Math.min(255, ((v >> 8) & 255) * mg + ag);
+      const b = Math.min(255, ((v >> 16) & 255) * mb + ab);
+      buf[row + x] = ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
+    }
+  }
 }
 
 function drawBlade(p: Blade, put: Put, t: number): number {
@@ -754,8 +699,8 @@ function drawRosette(p: Rosette, put: Put, t: number): void {
   }
 }
 
-const ANEM_PINK = pal(['#4a1430', '#8a2a5a', '#c84a86', '#ec7ab0', '#ffc4de']);
-const ANEM_ORANGE = pal(['#4a1a0a', '#9a3a14', '#d8662a', '#f4964a', '#ffd09a']);
+const ANEM_PINK = pal(AQUARIUM.anemPink);
+const ANEM_ORANGE = pal(AQUARIUM.anemOrange);
 function drawAnemone(a: Anemone, put: Put, t: number): void {
   const r = a.orange ? ANEM_ORANGE : ANEM_PINK;
   const x0 = a.x - Math.floor(a.w / 2);
@@ -782,6 +727,7 @@ const PIXEL_SIZE = 2;
 export interface AquariumScene {
   setWidth(cssWidth: number): boolean;
   frame(t: number, dt: number): void;
+  setLight(light: Daylight): void;
 }
 
 export function createAquarium(canvas: HTMLCanvasElement, rows: number, seed: number): AquariumScene {
@@ -789,7 +735,8 @@ export function createAquarium(canvas: HTMLCanvasElement, rows: number, seed: nu
   let width = 0;
   let image: ImageData | null = null;
   let pixels: Uint32Array;
-  let state: AquariumState;
+  let state: AquariumState | null = null;
+  let light = daylight(13);
   return {
     setWidth(cssWidth) {
       const next = Math.ceil(cssWidth / PIXEL_SIZE);
@@ -803,14 +750,19 @@ export function createAquarium(canvas: HTMLCanvasElement, rows: number, seed: nu
       image = context.createImageData(width, rows);
       pixels = new Uint32Array(image.data.buffer);
       state = build(width, rows, seed, true);
+      state.light = light;
       for (let i = 0; i < 60; i++) update(state, i / 30, 1 / 30);
       return true;
     },
     frame(t, dt) {
-      if (!image) return;
+      if (!image || !state) return;
       update(state, t, dt);
       render(state, pixels, t);
       context.putImageData(image, 0, 0);
+    },
+    setLight(next) {
+      light = next;
+      if (state) state.light = next;
     }
   };
 }

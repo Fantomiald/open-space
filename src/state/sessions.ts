@@ -256,6 +256,7 @@ export interface CommandPostState {
   /** a ding when a session finishes or needs the user */
   sound: boolean;
   paletteOpen: boolean;
+  usageOpen: boolean;
   /** what the search palette's field starts with ("/" for the commands) */
   paletteQuery: string;
   /** a session asked for in a folder that runs code of its own and was never trusted, waiting for the user's answer */
@@ -274,6 +275,8 @@ export interface CommandPostState {
   serverLogs: LogEntry[] | null;
   /** a session was asked for: the next unknown one that appears gets selected */
   awaitingNew: boolean;
+  modHere: boolean;
+  madeHere: string | null;
   teamWriters: Record<string, string>;
   pendingTeamWriter: string | null;
   /** what the user has already seen of each session (kept in localStorage) */
@@ -330,7 +333,8 @@ export interface CommandPostState {
   openMod: (id: string) => void;
   closeMod: (id: string) => void;
   /** asks for a new mod: its folder is made and a session starts writing it, opened here */
-  createMod: (text: string) => boolean;
+  createMod: (text: string, here?: boolean) => boolean;
+  placedHere: () => void;
   deleteMod: (id: string) => void;
   /** shows the session that works in a mod's folder, or starts one there */
   editMod: (id: string) => void;
@@ -353,6 +357,7 @@ export interface CommandPostState {
   toggleNotifications: () => void;
   toggleSound: () => void;
   openPalette: (open: boolean, query?: string) => void;
+  openUsage: (open: boolean) => void;
   openSearch: (open: boolean, seed?: string) => void;
   /** asks the server for the events of every session that hold `query` */
   searchThreads: (query: string) => void;
@@ -567,6 +572,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   // a window out stays quiet: Open Space's page rings already
   sound: !outTarget && readPreference('sound', true),
   paletteOpen: false,
+  usageOpen: false,
   paletteQuery: '',
   trustRequest: null,
   searchOpen: false,
@@ -577,6 +583,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   shownToasts: [],
   serverLogs: null,
   awaitingNew: false,
+  modHere: false,
+  madeHere: null,
   teamWriters: {},
   pendingTeamWriter: null,
   seen: readPreference<SeenSequences>('seen', {}),
@@ -786,7 +794,10 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'paths': heardPaths(message.id, message.query, message.paths); break;
       case 'costs': set({ costs: message.report }); break;
       case 'mods': set({ mods: message.mods }); break;
-      case 'modCreated': get().openMod(message.id); break;
+      case 'modCreated':
+        if (s.modHere) set({ modHere: false, madeHere: message.id });
+        else get().openMod(message.id);
+        break;
       case 'modEnv': heardModEnv(message.id, message.env); break;
       case 'modStore': heardModStore(message.id, message.name, message.value); break;
       case 'toast': s.toast(message.kind, message.text, true); break;
@@ -984,9 +995,16 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
 
   openMod: (id) => {
     if (get().outKeys.includes(outKey({ kind: 'mod', modId: id }))) { get().popOut({ kind: 'mod', modId: id }); return; }
-    const openMods = [...get().openMods.filter((each) => each !== id), id];
+    const s = get(), opening = !s.openMods.includes(id);
+    const openMods = [...s.openMods.filter((each) => each !== id), id];
     set({ openMods });
     writePreference('mods-open', openMods);
+    if (!opening || s.columns.flat().includes(modSlot(id))) return;
+    const columns = addTo(s.columns, modSlot(id), maxColumnsHere(), TILING);
+    if (!columns) return;
+    if (s.view !== 'focus') s.setView('focus');
+    set({ zoomedId: null });
+    get().arrange(columns);
   },
 
   closeMod: (id) => {
@@ -996,11 +1014,13 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     get().undockMod(id);
   },
 
-  createMod: (text) => {
+  createMod: (text, here = false) => {
     if (!get().send({ t: 'createMod', text })) return false;
-    set({ awaitingNew: true, modsOpen: false });
+    set(here ? { modHere: true, modsOpen: false } : { awaitingNew: true, modsOpen: false });
     return true;
   },
+
+  placedHere: () => set({ madeHere: null }),
 
   deleteMod: (id) => {
     get().closeMod(id);
@@ -1107,6 +1127,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   setPreferences: (changes) => get().send({ t: 'preferences', preferences: changes }),
 
   openPalette: (open, query = '') => set({ paletteOpen: open, paletteQuery: query }),
+  openUsage: (open) => set({ usageOpen: open }),
   openSearch: (open, seed = '') => set({ searchOpen: open, searchSeed: seed }),
   searchThreads: (query) => { get().send({ t: 'search', id: ++searchId, query }); },
   loadCosts: (fresh) => { get().send({ t: 'costs', ...(fresh ? { fresh } : {}) }); },

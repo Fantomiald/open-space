@@ -19,10 +19,10 @@ export const search = {
   searching: 'Je cherche dans les fils…',
   noResult: (query: string) => `Rien pour « ${query} ».`,
   noResultHint: 'Essaie un autre mot, ou tape / pour les commandes.',
-  noCommand: 'Aucune commande connue : elles arrivent dès qu’une session a démarré.',
+  noCommand: 'Aucune commande connue: elles arrivent dès qu’une session a démarré.',
   sendTo: 'Envoyer à',
   newSession: 'Nouvelle session',
-  moreCommands: (count: number) => `et ${plural(count, 'autre commande', 'autres commandes')} : précise la recherche`,
+  moreCommands: (count: number) => `et ${plural(count, 'autre commande', 'autres commandes')}: précise la recherche`,
   keys: { navigate: 'naviguer', open: 'ouvrir', filter: 'filtrer', close: 'fermer', complete: 'compléter' },
   states: { work: 'Au travail', waiting: 'À toi', ready: 'Prête', resting: 'Au repos', closed: 'Au repos', error: 'Erreur' },
   actions: {

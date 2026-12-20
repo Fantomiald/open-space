@@ -1,11 +1,20 @@
 import { useEffect, useRef } from 'react';
+import { type Stillness, watchStillness } from '../lib/motion.ts';
 import { useSessions } from '../state/sessions.ts';
 import { createAquarium } from './aquarium.ts';
+import { daylight, hourOf } from './daylight.ts';
 import '../design/aquarium.css';
 
 const ROWS = 19;
 const SEED = 7;
 const FRAME_MS = 1000 / 24;
+const RELIGHT_MS = 60_000;
+
+const forcedHour = (): number | null => {
+  const value = new URLSearchParams(location.search).get('aquarium-hour');
+  const hour = value === null ? Number.NaN : Number.parseFloat(value);
+  return Number.isFinite(hour) ? hour : null;
+};
 
 export function Aquarium() {
   const frameRef = useRef<HTMLDivElement>(null);
@@ -19,6 +28,12 @@ export function Aquarium() {
     let clock = 0;
     let last = 0;
     let request = 0;
+    let stillness: Stillness = 'awake';
+    const relight = () => {
+      const light = getComputedStyle(frame).colorScheme === 'light';
+      scene.setLight(daylight(forcedHour() ?? hourOf(new Date()), light));
+      if (!request) scene.frame(clock, 0);
+    };
     const tick = (now: number) => {
       request = requestAnimationFrame(tick);
       if (now - last < FRAME_MS) return;
@@ -31,21 +46,29 @@ export function Aquarium() {
       cancelAnimationFrame(request);
       request = 0;
       if (!scene.setWidth(frame.clientWidth)) return;
-      if (reduceMotion || system.matches) {
-        scene.frame(clock, 0);
-        return;
-      }
-      last = performance.now();
       scene.frame(clock, 0);
+      if (reduceMotion || system.matches || stillness !== 'awake') return;
+      last = performance.now();
       request = requestAnimationFrame(tick);
     };
+    relight();
+    const timer = setInterval(relight, RELIGHT_MS);
+    const theme = new MutationObserver(relight);
+    theme.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'data-window-style'] });
     const observer = new ResizeObserver(start);
     observer.observe(frame);
     system.addEventListener('change', start);
+    const unwatch = watchStillness((next) => {
+      stillness = next;
+      start();
+    });
     return () => {
       cancelAnimationFrame(request);
+      clearInterval(timer);
+      theme.disconnect();
       observer.disconnect();
       system.removeEventListener('change', start);
+      unwatch();
     };
   }, [reduceMotion]);
 

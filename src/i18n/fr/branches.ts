@@ -24,7 +24,7 @@ export const branches = {
     sharedTitle: 'Dans le dossier, avec les autres sessions',
     isolatedTitle: 'Sur une branche et dans un dossier à elle',
   },
-  pill: (branch: string, base: string) => `Branche ${branch}, depuis ${base} : voir les branches du projet`,
+  pill: (branch: string, base: string) => `Branche ${branch}, depuis ${base}: voir les branches du projet`,
   /** the room's name tag and the lists: the icon after the name */
   icon: (branch: string) => `Sur la branche ${branch}`,
   card: {
@@ -45,7 +45,7 @@ export const branches = {
     discardText: (name: string, folder: string) => `Ses commits et ses modifs sont perdus pour de bon. ${name} continue dans ${folder}.`,
     discardConfirm: 'Jeter',
     /** a branch of a Claude Desktop session (WorktreeInfo.borrowed) */
-    desktop: 'Ce dossier et cette branche sont ceux d’une session Claude Desktop : fusionner ou jeter la branche les retire aussi à Desktop.',
+    desktop: 'Ce dossier et cette branche sont ceux d’une session Claude Desktop: fusionner ou jeter la branche les retire aussi à Desktop.',
     cancel: 'Annuler',
     moved: (base: string) => `${base} a bougé depuis`,
     movedText: (name: string, base: string, behind: number | undefined) =>
@@ -63,8 +63,8 @@ export const branches = {
       dirty: (name: string, count: number) => `${name} a laissé ${count === 1 ? 'un fichier non commité' : `${count} fichiers non commités`} sur sa branche.`,
       behind: (base: string) => `${base} a encore bougé pendant la fusion.`,
       overlap: (folder: string, count: number) => `Commit d’abord les modifs de ${folder} (${plural(count, 'fichier', 'fichiers')} en commun), puis Réessayer.`,
-      elsewhere: (base: string, folder: string) => `${base} est ouverte dans un autre dossier (${folder}) : Atrium ne peut pas l’avancer.`,
-      git: (text: string) => `Git a refusé : ${text}`,
+      elsewhere: (base: string, folder: string) => `${base} est ouverte dans un autre dossier (${folder}): Atrium ne peut pas l’avancer.`,
+      git: (text: string) => `Git a refusé: ${text}`,
       stopped: (name: string) => `${name} s’est arrêtée avant d’avoir fini.`,
     },
     retry: 'Réessayer',
@@ -85,13 +85,13 @@ export const branches = {
     keepText: 'Le travail reste sur la branche, le dossier est supprimé',
     discard: 'Tout jeter',
     discardText: 'Branche et dossier supprimés',
-    desktop: 'Cette branche vient de Claude Desktop : la fusionner, la garder ou tout jeter retire aussi son dossier à Desktop.',
+    desktop: 'Cette branche vient de Claude Desktop: la fusionner, la garder ou tout jeter retire aussi son dossier à Desktop.',
     cancel: 'Annuler',
   },
   panel: {
     title: (repo: string) => `Branches de ${repo}`,
     loading: 'Lecture des branches…',
-    empty: 'Rien à ranger : aucune branche de session dans ce projet.',
+    empty: 'Rien à ranger: aucune branche de session dans ce projet.',
     notRepo: 'Ce dossier n’est pas dans un repo git.',
     list: 'Branches et dossiers des sessions',
     noBranch: 'sans branche',
@@ -110,10 +110,10 @@ export const branches = {
     folders: (count: number) => plural(count, 'dossier', 'dossiers'),
     clean: (count: number) => `Nettoyer ${plural(count, 'branche', 'branches')}`,
     lost: (commits: number, files: number) => [commits ? `${plural(commits, 'commit perdu', 'commits perdus')}` : '', files ? `${plural(files, 'fichier perdu', 'fichiers perdus')}` : ''].filter(Boolean).join(', '),
-    failed: (names: string) => `Pas nettoyées (une session ou un terminal s’en sert, elles ont bougé depuis, ou git a refusé) : ${names}`,
+    failed: (names: string) => `Pas nettoyées (une session ou un terminal s’en sert, elles ont bougé depuis, ou git a refusé): ${names}`,
     check: (branch: string) => `Nettoyer ${branch}`,
-    locked: 'Une session y travaille : elle ne se nettoie pas.',
-    inUse: 'Verrouillé par un programme qui tourne encore (Claude Code dans un terminal) ou à la main : il ne se nettoie pas.',
+    locked: 'Une session y travaille: elle ne se nettoie pas.',
+    inUse: 'Verrouillé par un programme qui tourne encore (Claude Code dans un terminal) ou à la main: il ne se nettoie pas.',
     close: 'Fermer',
   },
 };

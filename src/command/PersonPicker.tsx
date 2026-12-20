@@ -28,7 +28,7 @@ export function WhoPicker({ agents, teams, chosen, onChoose }: { agents: readonl
   const groups = useMemo(() => {
     const matches = (option: Option) => !wanted || `${option.label} ${option.hint}`.toLowerCase().includes(wanted);
     const pipelines: Option[] = teams.map((team) => ({ key: `pipeline-${team.id}`, who: { kind: 'pipeline', id: team.id }, label: team.name, hint: words.agentCount(team.members.length) }));
-    const agentOptions: Option[] = agents.map((agent) => ({ key: `agent-${agent.id}`, who: { kind: 'agent', id: agent.id }, label: agent.name, hint: agent.role }));
+    const agentOptions: Option[] = agents.map((agent) => ({ key: `agent-${agent.id}`, who: { kind: 'agent', id: agent.id }, label: agent.name, hint: agent.role.trim().toLowerCase() === agent.name.trim().toLowerCase() ? '' : agent.role }));
     const auto: Option = { key: 'auto', who: AUTO, label: words.auto, hint: words.autoHint };
     return [
       { title: '', hint: '', options: [auto].filter(matches) },
@@ -89,7 +89,7 @@ export function WhoPicker({ agents, teams, chosen, onChoose }: { agents: readonl
                     <span className="cp-pick__name">
                       {option.label}
                     </span>
-                    <span className="cp-pick__hint">{option.hint}</span>
+                    {option.hint && <span className="cp-pick__hint">{option.hint}</span>}
                     {same(option.who, chosen) && <CheckIcon />}
                   </div>
                 ))}

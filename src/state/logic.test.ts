@@ -201,7 +201,7 @@ describe('buildFeed', () => {
   it('puts a message from another session at the top of the turn it started, though it comes with its end', () => {
     const turns: OfficeEvent[] = [
       { k: 'start', text: 'Salut' }, { k: 'say', who: 'chef', text: 'Salut !' }, { k: 'end', ok: true, text: '', ms: 1 },
-      { k: 'init', model: 'm' }, { k: 'act', who: 'chef', id: 'c1', tool: 'SendMessage', detail: '→ Margot : ça va' }, { k: 'say', who: 'chef', text: 'Je lui ai répondu.' },
+      { k: 'init', model: 'm' }, { k: 'act', who: 'chef', id: 'c1', tool: 'SendMessage', detail: '→ Margot: ça va' }, { k: 'say', who: 'chef', text: 'Je lui ai répondu.' },
       { k: 'peer', from: 'Margot', text: 'Comment tu vas ?' }, { k: 'end', ok: true, text: '', ms: 1 },
     ];
     const items = buildFeed(turns.map((ev, index) => logged(index + 1, ev))).items;
@@ -277,7 +277,7 @@ describe('buildFeed', () => {
   it('tells a compaction in the thread', () => {
     const items = buildFeed([logged(1, { k: 'compact', auto: false, before: 29998, after: 5250 })]).items;
     assert.equal(items.length, 1);
-    assert.match(items[0]?.kind === 'notice' ? items[0].text : '', /^Conversation compactée : 30\sk → 5,3\sk jetons$/);
+    assert.match(items[0]?.kind === 'notice' ? items[0].text : '', /^Conversation compactée: 30\sk → 5,3\sk jetons$/);
   });
 
   it('empties the thread on a new conversation (/clear), leaving its notice and what comes after', () => {
@@ -292,7 +292,7 @@ describe('buildFeed', () => {
       logged(8, { k: 'start', text: 'On repart de zéro' }),
     ]);
     assert.deepEqual(feed.items.map((item) => item.kind), ['notice', 'turn', 'user']);
-    assert.equal(feed.items[0]?.kind === 'notice' ? feed.items[0].text : '', 'Nouvelle conversation : Claude repart de zéro (/clear).');
+    assert.equal(feed.items[0]?.kind === 'notice' ? feed.items[0].text : '', 'Nouvelle conversation: Claude repart de zéro (/clear).');
     assert.deepEqual(feed.plan, [], 'the plan went with the old conversation');
   });
 

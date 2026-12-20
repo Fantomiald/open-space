@@ -12,7 +12,7 @@ import { modeLabel, models } from '../state/labels.ts';
 import { useSessions } from '../state/sessions.ts';
 import { type Bounds, EDIT_SIZE, editViewport, FLOW_ADD, FLOW_START, fitZoom, NODE_SIZE, RUN_ZOOM, runViewport, START_DROP, spotsBounds, spreadRows, uprightSpots, flowSpots, lastSentence, memberSpan, failedMember, runState, freeName, linkAfter, newMember, placeUpright, withoutMember, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, PAUSE_PREFIX } from '../state/teams.ts';
 import { agentOf, blankAgent, freeAgentName } from '../state/agents.ts';
-import { AlertIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, FastIcon, InfoIcon, MessageIcon, UltracodeIcon, ClockIcon, CloseIcon, CrewIcon, DuplicateIcon, FailedIcon, HandIcon, LeadIcon, LockIcon, MaximizeIcon, MergeIcon, MinusIcon, NextIcon, PauseIcon, PlayIcon, PlusIcon, RedoIcon, RemoveIcon, SearchIcon, ReadyIcon, StartingIcon, StopIcon, TurnLeftIcon, UndoIcon } from './Icons.tsx';
+import { AlertIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, FastIcon, InfoIcon, MessageIcon, UltracodeIcon, ClockIcon, CloseIcon, CrewIcon, DuplicateIcon, FailedIcon, HandIcon, LeadIcon, LockIcon, MergeIcon, MinusIcon, NextIcon, PauseIcon, PlayIcon, PlusIcon, RedoIcon, RemoveIcon, SearchIcon, ReadyIcon, StartingIcon, StopIcon, TurnLeftIcon, UndoIcon, FitIcon } from './Icons.tsx';
 import { AgentMark, type MarkSize } from './AgentMark.tsx';
 import { useNow } from '../lib/useNow.ts';
 import { formatDuration, since } from '../lib/format.ts';
@@ -300,7 +300,6 @@ function RunTab({ model, effort, account, empty, member, pipelineMode, edit, tea
   const flow = t.teams.flow;
   const efforts = t.composer.tune;
   const steps: (Effort | '')[] = ['', ...EFFORTS];
-  const fill = { '--fill': `${(steps.indexOf(effort) / (steps.length - 1)) * 100}%` } as CSSProperties;
   const mode = member?.permissionMode ?? pipelineMode;
   return (
     <div className="cp-flow__edit cp-tune cp-pipes__run" data-effort={effort || 'auto'} data-ultracode={member?.ultracode || undefined}>
@@ -314,11 +313,14 @@ function RunTab({ model, effort, account, empty, member, pipelineMode, edit, tea
         <span>{words.model}</span>
         <ModelChoice value={model} account={account} empty={empty} onChange={(next) => edit({ model: next })} />
       </div>
-      <label className="cp-popover-field cp-effort" style={fill}>
+      <div className="cp-flow__field">
         <span>{words.effort}</span>
-        <input type="range" min={0} max={steps.length - 1} step={1} value={steps.indexOf(effort)} onChange={(e) => edit({ effort: steps[Number(e.target.value)] })} />
-        <span className="cp-pipes__ticks" aria-hidden="true">{steps.map((step) => <small key={step || 'auto'} data-on={step === effort || undefined}>{step ? efforts.efforts[step].split(' ')[0] : efforts.defaultEffort}</small>)}</span>
-      </label>
+        <div className="cp-segmented cp-pipes__choices" data-count={steps.length} data-mono role="group" aria-label={words.effort}>
+          {steps.map((step) => (
+            <button key={step || 'auto'} type="button" aria-pressed={step === effort} onClick={() => edit({ effort: step })}>{step ? efforts.efforts[step].split(' ')[0] : efforts.defaultEffort}</button>
+          ))}
+        </div>
+      </div>
       {member && mode && (
         <div className="cp-flow__field">
           <span>{words.permissions}</span>
@@ -456,7 +458,7 @@ function FlowTools({ canvas }: { canvas: RefObject<HTMLDivElement | null> }) {
         )}
         <button type="button" className="cp-icon-button" aria-label={words.zoomOut} title={words.zoomOut} onClick={() => zoomOut({ duration: 150 })}><MinusIcon /></button>
         <button type="button" className="cp-icon-button" aria-label={words.zoomIn} title={words.zoomIn} onClick={() => zoomIn({ duration: 150 })}><PlusIcon /></button>
-        <button type="button" className="cp-icon-button" aria-label={words.fit} title={words.fit} onClick={placeRun}><MaximizeIcon /></button>
+        <button type="button" className="cp-icon-button" aria-label={words.fit} title={words.fit} onClick={placeRun}><FitIcon /></button>
       </Panel>
       {manages && !linked && draft.members.length > 1 && <Panel position="bottom-left" className="cp-flow__hint">{words.hint}</Panel>}
     </>
@@ -969,7 +971,7 @@ function RunStatus({ member, own, held }: { member: TeamRunMember; own: TeamMemb
     : member.step === 'started' ? { tone: 'work', icon: <StartingIcon />, label: steps.started }
     : member.step === 'ready' && own.wait && own.wait.kind !== 'you' ? { tone: 'wait', icon: <PauseIcon />, label: steps.waiting, title: words.flow.waitsOn(waitName(own.wait)) }
     : member.step === 'ready' || member.step === 'blocked' ? { tone: 'ask', icon: <AlertIcon />, label: steps[member.step] }
-    : member.step === 'failed' ? { tone: 'ko', icon: <AlertIcon />, label: steps.failed }
+    : member.step === 'failed' ? { tone: 'ko', icon: <FailedIcon />, label: steps.failed }
     : member.step === 'interrupted' ? { tone: 'ko', icon: <PauseIcon />, label: steps.interrupted }
     : null;
   if (!shown) return null;

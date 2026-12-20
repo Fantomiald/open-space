@@ -3,7 +3,7 @@ import { Tooltip } from '../design/Tooltip.tsx';
 import { locale, t } from '../i18n/index.ts';
 import { useNow } from '../lib/useNow.ts';
 import { DICTATION_LEVELS, elapsedLabel, HOLD_MS, levelOf, loudness, MAX_DICTATION_MS } from '../state/dictation.ts';
-import { AlertIcon, MicIcon, StartingIcon } from './Icons.tsx';
+import { MicIcon, StartingIcon, FailedIcon } from './Icons.tsx';
 
 type Phase = 'idle' | 'starting' | 'recording' | 'transcribing';
 
@@ -187,7 +187,7 @@ export function Dictation({ onText }: { onText: (text: string) => void }) {
           <span className="cp-dictation__time" aria-hidden="true">{elapsed}</span>
         </span>
       )}
-      {note && <span className="cp-dictation__note" role="alert" title={note.detail ?? note.text}><AlertIcon /><span>{note.text}</span>{note.detail ? <span className="cp-sr-only">{note.detail}</span> : null}</span>}
+      {note && <span className="cp-dictation__note" role="alert" title={note.detail ?? note.text}><FailedIcon /><span>{note.text}</span>{note.detail ? <span className="cp-sr-only">{note.detail}</span> : null}</span>}
     </div>
   );
 }

@@ -7,7 +7,7 @@ export const showcase = {
       room: {
         kicker: 'La liste',
         title: 'Chaque session dit où elle en est',
-        text: 'Au travail, en attente de toi ou finie : tu le vois d’un coup d’œil. Un clic ouvre sa conversation.',
+        text: 'Au travail, en attente de toi ou finie: tu le vois d’un coup d’œil. Un clic ouvre sa conversation.',
       },
       parallel: {
         kicker: 'Les sessions',
@@ -22,7 +22,7 @@ export const showcase = {
       mods: {
         kicker: 'Les mods',
         title: 'Une fenêtre sur mesure, en une phrase',
-        text: 'Décris ce qu’il te faut, « un minuteur », « mes coûts de la semaine » : un agent la fabrique et elle s’ouvre à côté de tes sessions.',
+        text: 'Décris ce qu’il te faut, « un minuteur », « mes coûts de la semaine »: un agent la fabrique et elle s’ouvre à côté de tes sessions.',
       },
       browser: {
         kicker: 'Le navigateur',
@@ -95,7 +95,7 @@ export const showcase = {
           cards: { title: 'Des cartes qui flottent', text: 'Chaque partie de l’écran est une carte sombre posée sur un sol presque noir, et les boutons, menus, champs et badges ont la même forme partout, mods compris.' },
           dictation: { title: 'Dicter un message', text: 'Le micro du champ: un clic pour dicter, un autre pour transcrire, ou maintiens-le pour parler. Le texte s’ajoute au champ, il ne part jamais seul.' },
           automata: { title: 'Des automates plus clairs', text: 'Les chiffres de la semaine et une frise de 24 h avant à 24 h après dans une seule carte, les filtres en tête de la liste, et un détail plus net.' },
-          dashboards: { title: 'Plus de place pour les mods', text: 'Masque la liste des dashboards: les mods prennent toute la largeur et les dashboards passent en onglets.' },
+          dashboards: { title: 'Plus de place pour les mods', text: 'Plus de barre latérale: les dashboards passent en onglets, les mods prennent toute la largeur et « Créer un mod » pose le nouveau mod sur le dashboard ouvert.' },
           phone: { title: 'Le même design sur téléphone', text: 'Le téléphone et la fenêtre étroite reprennent les cartes de l’ordinateur, en une colonne.' },
           theme: { title: 'Toutes les couleurs d’un thème', text: 'En plus des 6 couleurs de base, règle les surfaces, le texte et les couleurs d’état d’un style.' },
         },

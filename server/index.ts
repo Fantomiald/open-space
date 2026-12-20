@@ -227,7 +227,6 @@ function sendTo(targets: Iterable<WebSocket>, message: ServerMessage, to: 'all' 
 const browsers = new Browsers({
   chrome: findChrome(process.env),
   folder: path.join(config.dataDir, 'browsers'),
-  sessionAlive: (sessionId) => sessions.isAlive(sessionId),
   onState: (id, browser) => broadcast({ t: 'browser', sessionId: sessionOfBrowser(id), lane: laneOf(id), browser }),
   log,
   keptSites: () => settings.preferences.keptSites,
