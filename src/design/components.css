@@ -2695,7 +2695,7 @@ dl.cp-keys { gap: 0; }
   .cp-edit[data-status='running'] .cp-edit__head::before { color: var(--color-text-muted); animation: cp-terminal-pulse 1.2s infinite ease-in-out; }
   .cp-edit[data-status='failed'] .cp-edit__head::before { color: var(--tone-error); }
   .cp-edit__output { padding-left: calc(var(--space-2) + 1.25rem + 3ch); text-indent: -3ch; font-size: inherit; }
-  .cp-edit__output::before { content: '⎿  '; }
+  .cp-edit__output::before { content: '⎿'; display: inline-block; width: 3ch; text-indent: 0; }
   .cp-edit__more { padding-left: calc(var(--space-2) + 1.25rem + 3ch); }
   .cp-edit .cp-diff table { font-size: inherit; }
   .cp-edit .cp-diff tr[data-kind='hunk'] td { padding-block: 0; background: none; }

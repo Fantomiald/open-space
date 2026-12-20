@@ -55,7 +55,7 @@
 .cp-onb__lang select { appearance: none; height: 28px; padding: 0 26px 0 10px; border: 0; border-radius: var(--radius-md); background: var(--tint-1); box-shadow: inset 0 0 0 1px var(--onb-edge); color: inherit; font: inherit; font-size: 12.5px; cursor: pointer; }
 .cp-onb__lang .cp-icon { position: absolute; right: 8px; width: 12px; height: 12px; pointer-events: none; }
 
-.cp-onb__steps { position: absolute; inset: 56px 0 84px; overflow: auto; }
+.cp-onb__steps { position: absolute; inset: 56px 0 84px; overflow: hidden auto; }
 .cp-onb__step { position: absolute; inset: 0; padding: 24px 40px; display: grid; place-content: safe center; justify-items: center; opacity: 0; pointer-events: none; transform: translateX(18px); filter: blur(6px); transition: opacity 420ms var(--easing), transform 520ms var(--easing), filter 420ms var(--easing); }
 .cp-onb__step[data-past] { transform: translateX(-18px); }
 .cp-onb__step[data-here] { opacity: 1; pointer-events: auto; transform: none; filter: none; transition-delay: 120ms; }

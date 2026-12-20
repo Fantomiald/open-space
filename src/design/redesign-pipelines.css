@@ -361,7 +361,7 @@
 .cp-flow:has(.cp-flow__prompt) .cp-flow__hint { margin-bottom: 4.25rem; }
 .cp-flow:has(.cp-flow__prompt) .cp-flow__zoom.react-flow__panel { top: 0; bottom: auto; }
 
-.cp-app[data-mode][data-view] .cp-flow :is(.cp-flow__node, .react-flow__node-start > *) { width: 15rem; }
+.cp-app[data-mode][data-view] .cp-flow :is(.cp-flow__node, .react-flow__node-start > *, .cp-flow__add-card) { width: 15rem; }
 .cp-app[data-mode][data-view] .cp-flow[data-vertical] .cp-flow__node .cp-flow__card { gap: 0.75rem; min-height: 0; padding: 0.875rem 0.875rem 0.75rem; }
 .cp-app[data-mode][data-view] .cp-flow .cp-flow__node .cp-flow__text { gap: 0.125rem; }
 .cp-app[data-mode][data-view] .cp-flow .cp-flow__node .cp-flow__text b { font-size: var(--text-sm); }

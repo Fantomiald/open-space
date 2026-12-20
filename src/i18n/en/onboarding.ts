@@ -70,7 +70,7 @@ export const onboarding: Dictionary['onboarding'] = {
     lead: 'A notification when a session is done or has a question, even with Atrium behind another window.',
     sample: { title: 'QA Tester needs you', when: 'now', text: '3 payment tests fail. Should I fix them, or do you want a look?', reply: 'Reply', open: 'Open' },
     notifications: 'Notifications',
-    notificationsHint: 'macOS will ask for your permission',
+    notificationsHint: 'You will be asked for your permission',
     allow: 'Allow',
     allowed: 'Allowed',
     sound: 'A sound when a session is done',

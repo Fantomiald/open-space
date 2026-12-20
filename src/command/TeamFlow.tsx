@@ -806,11 +806,11 @@ function WaitInspector({ id }: { id: string }) {
 }
 
 function AddNode() {
-  const { adding, setAdding } = useFlow();
+  const { adding, setAdding, vertical } = useFlow();
   const words = t.teams.flow;
   return (
     <div className="cp-flow__add nodrag nopan">
-      <Handle type="target" position={Position.Left} className="cp-flow__handle" isConnectable={false} />
+      <Handle type="target" position={vertical ? Position.Top : Position.Left} className="cp-flow__handle" isConnectable={false} />
       <button type="button" className="cp-flow__add-card" aria-expanded={!!adding} onClick={() => setAdding({ from: FLOW_START })}>
         <span className="cp-flow__add-icon"><PlusIcon /></span>
         <span className="cp-flow__text"><b>{words.firstAgent}</b><small>{words.empty}</small></span>
