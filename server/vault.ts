@@ -50,6 +50,9 @@ function parseScope(raw: unknown): VaultScope | null {
   return null;
 }
 
+/** The name an API account's key is kept under (scope `account`, its id). */
+export const ACCOUNT_KEY = 'API_KEY';
+
 export class Vault {
   readonly storage: KeysStorage;
   private readonly file: string;
@@ -120,11 +123,18 @@ export class Vault {
     return [...new Set(usable.map((entry) => entry.name))].sort();
   }
 
-  /** An entry handed to a session of `project`, while it holds a value and is still for that project or every session. */
-  handed(id: string, project: string): { id: string; value: string; scope: 'project' | 'all' } | null {
+  /** An API account's key a session of `project` may be handed (server/secrets.ts), and whether the project gets it without asking. */
+  accountKey(account: string, project: string): { id: string; value: string; scope: 'account'; allowed: boolean } | null {
+    const found = this.entries.find((entry) => entry.name === ACCOUNT_KEY && sameScope(entry.scope, { kind: 'account', id: account }) && entry.value !== null);
+    return found?.value ? { id: found.id, value: found.value, scope: 'account', allowed: found.allowed.includes(project) } : null;
+  }
+
+  /** An entry handed to a session of `project`, while it holds a value and is still for that project or every session, or an account's key. */
+  handed(id: string, project: string): { id: string; value: string; scope: 'project' | 'all' | 'account' } | null {
     const found = this.entries.find((entry) => entry.id === id);
     if (!found?.value) return null;
     if (found.scope.kind === 'all') return { id, value: found.value, scope: 'all' };
+    if (found.scope.kind === 'account') return found.name === ACCOUNT_KEY ? { id, value: found.value, scope: 'account' } : null;
     return found.scope.kind === 'project' && found.scope.path === project ? { id, value: found.value, scope: 'project' } : null;
   }
 
