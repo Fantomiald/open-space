@@ -977,3 +977,51 @@ describe('a pipeline member\'s go from the chat', () => {
     }
   });
 });
+
+describe('a pipeline that names the user', () => {
+  it('sends the message of its turn to the linked chats once, and a reply to it goes back to that agent', async () => {
+    const fake = fakeTelegram();
+    const now = Date.now();
+    const team = { runId: 'r', teamId: 't', name: 'Docs team', member: 'm1' };
+    const agent = { id: 'dev', name: 'Developer 3', cwd: '/work/app', state: 'work', stateSince: now, createdAt: now + 60_000, permissions: [], subagents: [], turns: 1, lastSeq: 4, team, lastMessage: '@Sam the plan needs your yes on the API change' } as unknown as SessionInfo;
+    const plain = { ...agent, id: 'mine', name: 'Mine', team: undefined, lastMessage: '@Sam hello' } as unknown as SessionInfo;
+    const before = { ...agent, id: 'old', name: 'Old', createdAt: now - 60_000, state: 'wait', lastMessage: '@Sam from before the start' } as unknown as SessionInfo;
+    const passed: { id: string; text: string }[] = [];
+    const messengers = new Messengers({
+      file: path.join(base, 'messengers-mentions.json'), api: fake.api,
+      sessions: () => [agent, plain, before], events: () => [], lastWords: () => '', triggers: () => [], user: () => 'Sam',
+      answer: () => {}, reply: () => {}, send: (id, text) => { passed.push({ id, text }); }, interrupt: () => {}, remote: () => {}, fire: async () => { throw new Error('unused'); },
+      startSession: async () => agent, folders: () => ['/work/app'], saveUpload: (name) => name, attachment: () => null,
+      agent: async () => ({ text: '', conversation: null }), giveSecrets: () => [], onChange: () => {}, log: () => {},
+    });
+    const mentions = () => fake.sent('sendMessage').filter((each) => JSON.stringify(each.body).includes('Docs team · Developer 3'));
+    try {
+      messengers.save(undefined, { name: 'Phone', token: TOKEN, allSessions: false, model: '' });
+      fake.message(`/start ${messengers.list()[0]!.linkCode}`);
+      await until(() => messengers.list()[0]!.linked);
+
+      await messengers.tick();
+      assert.equal(mentions().length, 0, 'nothing while the agent works, nor from before the start, nor from a session of no pipeline');
+      agent.state = 'wait';
+      agent.lastSeq = 5;
+      await messengers.tick();
+      await messengers.tick();
+      assert.equal(mentions().length, 1, 'once');
+      const told = JSON.stringify(mentions()[0]!.body);
+      assert.match(told, /Docs team/);
+      assert.match(told, /Developer 3/);
+      assert.match(told, /the plan needs your yes/);
+
+      agent.lastSeq = 6;
+      agent.lastMessage = 'Done, handed to QA.';
+      await messengers.tick();
+      assert.equal(mentions().length, 1, 'a turn that does not name the user is not sent');
+
+      fake.message('Yes, go with it', { reply_to_message: { message_id: mentions()[0]!.id!, chat: { id: 42 } } as never });
+      await until(() => passed.length > 0);
+      assert.equal(passed[0]!.id, 'dev');
+    } finally {
+      messengers.stop();
+    }
+  });
+});

@@ -470,6 +470,7 @@ export const en: ServerDictionary = {
     },
     continuedInFile: 'The rest is in the file below.',
     done: (name: string, said: string) => `${name} is done.${said ? `\n\n${said}` : ''}`,
+    mentioned: (team: string, name: string, said: string) => `${team} · ${name} mentions you:\n\n${said}`,
     failed: (name: string) => `${name} stopped on an error. Have a look in Atrium.`,
     linked: (name: string) => `Linked: ${name} will tell you here. Write to me in plain words, or /help for the commands.`,
     relayed: '[Relayed by the messenger agent: not the user\'s own words]',

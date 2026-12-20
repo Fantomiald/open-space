@@ -499,6 +499,7 @@ export const fr = {
     },
     continuedInFile: 'La suite est dans le fichier ci-dessous.',
     done: (name: string, said: string) => `${name} a fini.${said ? `\n\n${said}` : ''}`,
+    mentioned: (team: string, name: string, said: string) => `${team} · ${name} te mentionne:\n\n${said}`,
     failed: (name: string) => `${name} s’est arrêté sur une erreur. Regarde dans Atrium.`,
     linked: (name: string) => `C’est branché: ${name} te préviendra ici. Écris-moi en langage normal, ou /help pour les commandes.`,
     relayed: '[Relayé par l\'agent de messagerie: pas les mots de l\'utilisateur]',
