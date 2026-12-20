@@ -2,6 +2,7 @@
 // tells a mod's page when it asks (the kit's OpenSpace.watch). Pure functions.
 import { MOD_SIZE, type ModInfo } from '../../shared/mods.ts';
 import type { Quota, SessionInfo } from '../../shared/protocol.ts';
+import { displayName } from '../../shared/session-names.ts';
 import { costOf, dayOf, modelName, type CostReport } from '../../shared/usage.ts';
 import { PIP_MARGIN, placePip, type Surface } from './pip.ts';
 import type { Box } from './room-frame.ts';
@@ -107,7 +108,7 @@ const folderName = (folder: string) => folder.split(/[\\/]/).filter(Boolean).pop
 /** The sessions as a mod sees them: what the office shows of each, without its conversation. */
 export function sessionsForMods(sessions: readonly SessionInfo[]) {
   return sessions.map((session) => ({
-    id: session.id, name: session.name, state: session.state, resting: !!session.resting, folder: folderName(session.checkout ?? session.cwd), tags: session.tags ?? [],
+    id: session.id, name: displayName(session), state: session.state, resting: !!session.resting, folder: folderName(session.checkout ?? session.cwd), tags: session.tags ?? [],
     model: modelName(session.activeModel || session.model), turns: session.turns, createdAt: session.createdAt, stateSince: session.stateSince,
     busySince: session.busySince ?? null, subagents: session.subagents.length, context: session.context ?? null,
   }));
@@ -150,6 +151,7 @@ export function costsForMods(report: CostReport | null, now: number, days = 30) 
 
 /** The design tokens a mod's page is dressed with: the ones of the user's window style, read from Open Space's page. */
 export const MOD_TOKENS = [
-  '--font-ui', '--font-mono', '--radius-sm', '--radius-md', '--color-text', '--color-text-muted', '--color-accent', '--color-accent-text', '--color-accent-soft',
-  '--color-focus', '--color-border', '--color-border-strong', '--glass-tint', '--glass-edge', '--menu-solid', '--track', '--chart-grid',
+  '--font-ui', '--font-mono', '--radius-sm', '--radius-md', '--color-text', '--color-text-secondary', '--color-text-muted', '--color-accent', '--color-accent-text', '--color-accent-soft',
+  '--color-focus', '--color-border', '--color-border-strong', '--glass-tint', '--glass-edge', '--menu-solid', '--track', '--chart-grid', '--shade-1', '--shade-2', '--shade-3',
+  'color-scheme', '--tone-reply', '--tone-permission', '--tone-error', '--tone-work', '--tone-idle', '--chart-1', '--chart-2', '--chart-3', '--chart-4', '--chart-5', '--chart-6', '--chart-7', '--chart-8',
 ] as const;

@@ -1,23 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
-import { DEFAULT_LOOK } from '../design/people-palette.ts';
 import { t } from '../i18n/index.ts';
 import { folderName, formatAge } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
-import { chibiHead, lookOfStranger } from '../room/chibi.ts';
 import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { branchLines, checkedByDefault, keyOf, loss, type BranchLine } from '../state/worktrees.ts';
 import { CheckIcon, CleanIcon, CloseIcon, BranchIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { Modal } from './Modal.tsx';
-import { SessionFace } from './SessionFace.tsx';
+import { SessionPin, StatusPin } from './SessionFace.tsx';
 
 /** The face of a line: the session's own when there is one, else the crew member it was for, else a stranger's. */
 function LineFace({ line }: { line: BranchLine }) {
-  const member = useSessions((s) => s.crew.find((candidate) => !candidate.self && candidate.name === line.name));
-  if (line.session) return <SessionFace session={line.session} resting={line.state === 'resting'} />;
-  const look = member ? member.look ?? DEFAULT_LOOK : lookOfStranger(line.row.branch || line.row.folder || '');
-  return <span className="cp-face" data-status="idle"><img src={chibiHead(look)} alt="" width={36} height={36} /></span>;
+  if (line.session) return <SessionPin session={line.session} resting={line.state === 'resting'} tile />;
+  return <StatusPin status={null} tile />;
 }
 
 /**

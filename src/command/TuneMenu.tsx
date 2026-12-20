@@ -1,4 +1,4 @@
-import { type CSSProperties, type RefObject, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type RefObject, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { runsClaude } from '../../shared/api-accounts.ts';
 import { accountMoved, EFFORTS, PERMISSION_MODES, type AccountInfo, type Effort, type PermissionMode, type TuneChange } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
@@ -79,8 +79,6 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
   const stepName = (value: Effort | '') => (value ? words.effortSteps[value] : words.defaultEffort);
   const mode = words.modes[tuning.permissionMode].toLowerCase();
   const summary = [accountShown && accountName(accountShown), shortModelName(model), model.efforts.length > 0 && effortName(effort), mode, tuning.ultracode && words.ultracode, tuning.fastMode && words.fast].filter(Boolean).join(' · ');
-  // how far the slider is filled, and how hot it glows (data-effort)
-  const fill = { '--fill': `${(steps.indexOf(effort) / Math.max(1, steps.length - 1)) * 100}%` } as CSSProperties;
   const allowed = (each: AccountInfo) => !account?.started || each.id === account.id || runsClaude(each.api) === runsClaude(api);
   const chooseAccount = (id: string) => { account?.onChange(id); setSide(null); };
   const back = sheeted ? () => setSide(null) : undefined;
@@ -127,11 +125,14 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
         </button>
       </section>
       {steps.length > 1 && (
-        <label className="cp-tune__section cp-effort" style={fill}>
-          <span className="cp-tune__heading">{words.effort} <output>{effortName(effort)}</output></span>
-          <input type="range" min={0} max={steps.length - 1} step={1} value={steps.indexOf(effort)} onChange={(e) => onChange({ effort: steps[Number(e.target.value)] })} />
-          <span className="cp-tune__steps" aria-hidden="true">{steps.map((step) => <span key={step || 'auto'} data-on={step === effort || undefined}>{stepName(step)}</span>)}</span>
-        </label>
+        <section className="cp-tune__section">
+          <p className="cp-tune__heading" id={`${panelId}-effort`}>{words.effort}</p>
+          <div className="cp-tune__modes cp-tune__efforts" role="radiogroup" aria-labelledby={`${panelId}-effort`}>
+            {steps.map((step) => (
+              <button key={step || 'auto'} type="button" role="radio" aria-checked={step === effort} onClick={() => onChange({ effort: step })}>{stepName(step)}</button>
+            ))}
+          </div>
+        </section>
       )}
       <section className="cp-tune__section">
         <p className="cp-tune__heading" id={`${panelId}-modes`}>{words.permissions}</p>

@@ -5,8 +5,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { keptSitesOf } from '../shared/browser.ts';
 import { isLanguage } from '../shared/i18n.ts';
-import { DEFAULT_PET, parsePet } from '../shared/pets.ts';
-import { DEFAULT_ROOM_THEME, isRoomTheme } from '../shared/room-themes.ts';
 import { isAutomataFolder } from '../shared/automata.ts';
 import { hooksAddressOf } from '../shared/triggers.ts';
 import { NOTE_NAME } from '../shared/journal.ts';
@@ -24,7 +22,7 @@ import { expandHomePath, isFullPath } from '../shared/paths.ts';
 import { TERMINAL_MODES, TERMINALS, type TerminalKind, type TerminalMode } from '../shared/terminal.ts';
 
 export const DEFAULT_PREFERENCES: Preferences = {
-  notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: DEFAULT_PERMISSION_MODE, agentNote: '', festivals: true, officeLife: true, pet: DEFAULT_PET, theme: DEFAULT_ROOM_THEME,
+  notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: DEFAULT_PERMISSION_MODE, agentNote: '',
   journalFolder: path.join(os.homedir(), 'Journal'),
   favoriteNotes: [],
   automataFolder: '',
@@ -43,7 +41,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   windowStyle: 'classic',
   threadFont: 'ui',
   terminalThread: false,
-  tagColors: false,
+  aquarium: true,
   idleCompact: 0,
   autoTag: false,
   autoTagRule: '',
@@ -86,9 +84,7 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (TERMINALS.includes(raw.terminal as TerminalKind)) found.terminal = raw.terminal as TerminalKind;
   if (TERMINAL_MODES.includes(raw.terminalMode as TerminalMode)) found.terminalMode = raw.terminalMode as TerminalMode;
   if (typeof raw.notifications === 'boolean') found.notifications = raw.notifications;
-  if (typeof raw.festivals === 'boolean') found.festivals = raw.festivals;
-  if (typeof raw.officeLife === 'boolean') found.officeLife = raw.officeLife;
-  for (const key of ['copyOnSelect', 'autoPip', 'agentCursor', 'timestamps', 'turnDuration', 'detailedActions', 'promptSuggestions', 'reduceMotion', 'autoTag', 'sectionsByTag', 'pipelineNews', 'remoteByDefault', 'phoneAccess', 'tailscaleTrust', 'tagColors', 'terminalThread', 'hideNames', 'automataPaused', 'accountFallback', 'cacheTimer', 'codexWorker', 'geminiWorker'] as const) if (typeof raw[key] === 'boolean') found[key] = raw[key];
+  for (const key of ['copyOnSelect', 'autoPip', 'agentCursor', 'timestamps', 'turnDuration', 'detailedActions', 'promptSuggestions', 'reduceMotion', 'autoTag', 'pipelineNews', 'remoteByDefault', 'phoneAccess', 'tailscaleTrust', 'aquarium', 'terminalThread', 'automataPaused', 'accountFallback', 'cacheTimer', 'codexWorker', 'geminiWorker'] as const) if (typeof raw[key] === 'boolean') found[key] = raw[key];
   if (raw.effort === '' || EFFORTS.some((effort) => effort === raw.effort)) found.effort = raw.effort as Preferences['effort'];
   if (RUN_PERMISSION_MINUTES.some((minutes) => minutes === raw.runPermissionMinutes)) found.runPermissionMinutes = raw.runPermissionMinutes as number;
   if (IDLE_COMPACT_MINUTES.some((minutes) => minutes === raw.idleCompact)) found.idleCompact = raw.idleCompact as number;
@@ -125,9 +121,6 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (typeof raw.agentNote === 'string') found.agentNote = raw.agentNote.trim().slice(0, MAX_AGENT_NOTE);
   if (typeof raw.autoTagRule === 'string') found.autoTagRule = raw.autoTagRule.trim().slice(0, MAX_TAG_RULE);
   for (const key of ['codexModel', 'geminiModel'] as const) if (typeof raw[key] === 'string') found[key] = raw[key].trim().slice(0, MAX_WORKER_MODEL);
-  if (isRoomTheme(raw.theme)) found.theme = raw.theme;
-  const pet = parsePet(raw.pet);
-  if (pet) found.pet = pet;
   if (isLanguage(raw.language)) found.language = raw.language;
   if (typeof raw.journalFolder === 'string' && isFullPath(raw.journalFolder.trim())) {
     const folder = expandHomePath(raw.journalFolder.trim(), home);
@@ -146,10 +139,13 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   return found;
 }
 
+export const ONBOARDING = 2;
+
 export class Settings {
   preferences: Preferences = { ...DEFAULT_PREFERENCES };
   /** false until the user went through the first start */
   onboarded = false;
+  returning = false;
   private file: string;
 
   constructor(file: string) {
@@ -160,7 +156,8 @@ export class Settings {
     try {
       const raw: unknown = JSON.parse(await readFile(this.file, 'utf8'));
       this.preferences = { ...DEFAULT_PREFERENCES, ...parsePreferences(raw) };
-      this.onboarded = isJson(raw) && raw.onboarded === true;
+      this.returning = isJson(raw) && raw.onboarded === true;
+      this.onboarded = this.returning && isJson(raw) && raw.onboarding === ONBOARDING;
     } catch { /* missing or unreadable: the defaults, and the onboarding */ }
   }
 
@@ -169,12 +166,13 @@ export class Settings {
   async update(changes: Partial<Preferences>, onboarded = this.onboarded) {
     this.preferences = { ...this.preferences, ...changes };
     this.onboarded = onboarded;
+    this.returning ||= onboarded;
     await this.save();
   }
 
   private async save() {
     const temporary = `${this.file}.${process.pid}.${Date.now()}.tmp`;
-    await writeFile(temporary, JSON.stringify({ onboarded: this.onboarded, ...this.preferences }, null, 2), { mode: 0o600 });
+    await writeFile(temporary, JSON.stringify({ onboarded: this.returning, ...(this.onboarded ? { onboarding: ONBOARDING } : {}), ...this.preferences }, null, 2), { mode: 0o600 });
     await rename(temporary, this.file);
   }
 }

@@ -61,12 +61,12 @@ describe('whether a session drives its browser', () => {
 });
 
 describe('the testers of a session', () => {
-  it('are named after the sub-agent at work in each lane', () => {
+  it('are found by the lane of each sub-agent at work', () => {
     assert.deepEqual(testersAtWork([
-      { id: 'a', name: 'Inès', type: 'browser-tester-2' },
-      { id: 'b', name: 'Tom', type: 'Explore' },
-      { id: 'c', name: 'Léa', type: 'browser-tester-1' },
-    ]), { 1: 'Léa', 2: 'Inès' });
+      { id: 'a', name: 'Checkout', type: 'browser-tester-2' },
+      { id: 'b', name: 'Search', type: 'Explore' },
+      { id: 'c', name: 'Sign up', type: 'browser-tester-1' },
+    ]), [2, 1]);
   });
 });
 
@@ -91,7 +91,7 @@ describe('the browsers of a session to pick from', () => {
 
   it('offers both browsers of the accounts to a trusted folder, and marks the one the session uses', () => {
     assert.deepEqual(accountsLanes(false, true), both);
-    assert.deepEqual(accountsLanes(false, false), [CHROME_LANE], 'no shared browser without a Chrome to run it; the user’s Chrome needs none of Open Space’s');
+    assert.deepEqual(accountsLanes(false, false), [CHROME_LANE], 'no shared browser without a Chrome to run it; the user’s Chrome needs none of Atrium’s');
     assert.deepEqual(accountsLanes(true, true), []);
     assert.equal(usedAccountsLane('chrome'), CHROME_LANE);
     assert.equal(usedAccountsLane('shared'), SHARED_LANE);

@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Conversation, SessionCache } from '../shared/protocol.ts';
 import { foldQuery, matchesAll, snippetOf } from '../shared/search.ts';
+import { isNumberedName } from '../shared/session-names.ts';
 import { asArray, asJson, asNumber, asString, isJson } from './json.ts';
 import type { AgentLaunch } from './normalizer.ts';
 import { followRecord, newTrail } from './usage.ts';
@@ -178,7 +179,8 @@ async function describe(id: string, file: string, updatedAt: number, worktree = 
   // a session of Open Space has its name as custom title (claude --name) and, run with -p, no title of Claude's:
   // "Margot · what it was asked"
   const about = aiTitle || preview.slice(0, 80);
-  return { id, title: customTitle && about ? `${customTitle} · ${about}` : customTitle || about, preview: preview.slice(0, 200), updatedAt, ...(customTitle ? { name: customTitle } : {}) };
+  const name = about && isNumberedName(customTitle) ? '' : customTitle;
+  return { id, title: name && about ? `${name} · ${about}` : name || about, preview: preview.slice(0, 200), updatedAt, ...(name ? { name } : {}) };
 }
 
 /** The folder's conversations, most recent first, without those already open here (`exclude`) and without empty ones. */

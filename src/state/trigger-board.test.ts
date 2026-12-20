@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { DEFAULT_TRIGGER, type Trigger, type TriggerRun } from '../../shared/triggers.ts';
-import { boardStats, DAY, dayMarks, dayTicks, lastFive, matchesFilter, sortTriggers, weekBars } from './trigger-board.ts';
+import { boardStats, DAY, dayMarks, dayTicks, dayTones, lastFive, matchesFilter, sortTriggers, watchOf, weekBars } from './trigger-board.ts';
 
 const now = new Date(2026, 11, 18, 1, 0).getTime();
 const trigger = (id: string, input: Partial<Trigger> = {}): Trigger => ({ ...DEFAULT_TRIGGER, name: id, cwd: '/work', prompt: 'go', cron: '0 8 * * *', enabled: true, id, token: 't', createdAt: 0, ...input });
@@ -42,5 +42,24 @@ describe('the Automates board', () => {
     assert.ok(marks.every((mark) => mark.left >= 0 && mark.left <= 1));
     const ticks = dayTicks(now, DAY);
     assert.deepEqual(ticks.map((tick) => tick.hour), [6, 12, 18, 0, 6, 12, 18, 0]);
+  });
+
+  it('gives each of the last 14 days the worst end of its runs, tests left out', () => {
+    const tones = dayTones(runs, 'daily', {}, now);
+    assert.equal(tones.length, 14);
+    assert.equal(tones[13], null);
+    assert.equal(tones[12], 'ok');
+    assert.equal(tones[11], 'bad');
+    assert.equal(tones[4], 'ok');
+    assert.equal(tones[3], 'bad');
+    assert.equal(dayTones(runs, 'hook', {}, now).every((tone) => tone === null), true);
+  });
+
+  it('puts a question first, then a bad last run, then a run at work', () => {
+    assert.equal(watchOf('perm', 'bad'), 'ask');
+    assert.equal(watchOf('work', 'capped'), 'check');
+    assert.equal(watchOf('work', 'ok'), 'work');
+    assert.equal(watchOf(null, 'ok'), null);
+    assert.equal(watchOf(null, undefined), null);
   });
 });

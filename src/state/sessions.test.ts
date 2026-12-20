@@ -7,7 +7,7 @@ Object.defineProperty(globalThis, 'localStorage', {
   configurable: true,
   value: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key) },
 });
-const { useSessions } = await import('./sessions.ts');
+const { selectAttentionCount, useSessions } = await import('./sessions.ts');
 
 const session = (id: string): SessionInfo => ({
   id, name: id, cwd: `/work/${id}`, model: '', activeModel: '', permissionMode: 'auto', state: 'wait', stateSince: 1000, createdAt: 0, turns: 1, permissions: [],
@@ -86,6 +86,34 @@ describe('the logs of the sessions', () => {
     assert.equal(state.logLoaded.s4, undefined);
     assert.equal(state.asides.s4, undefined);
     assert.ok(!state.closedLogIds.includes('s4'));
+  });
+});
+
+describe('what the user has seen, on every screen', () => {
+  it('tells the server what this page saw, and counts as seen what another screen saw', () => {
+    const sent: ClientMessage[] = [];
+    useSessions.setState({ send: (message) => { sent.push(message); return true; }, seen: {} });
+    useSessions.getState().receive(hello([{ ...session('phone'), lastSeq: 9, seenSeq: 7 }, session('mac')]));
+    assert.equal(useSessions.getState().seen.phone, 7, 'seen on the phone before this page opened');
+    useSessions.getState().receive({ t: 'session', session: { ...session('phone'), lastSeq: 9, seenSeq: 9 } });
+    assert.equal(useSessions.getState().seen.phone, 9, 'seen on the phone while this page is open');
+    useSessions.getState().markSeen('mac');
+    assert.deepEqual(sent.filter((message) => message.t === 'seen'), [{ t: 'seen', sessionId: 'mac', seq: 5 }]);
+    useSessions.getState().markSeen('mac');
+    assert.equal(sent.filter((message) => message.t === 'seen').length, 1, 'nothing new seen, nothing sent');
+  });
+});
+
+describe('the count of sessions waiting for the user (the Sessions tab, the badge)', () => {
+  it("leaves out a closed pipeline run and an agent's finished turn, as the list does", () => {
+    const base = { cwd: '/w', model: '', activeModel: '', permissionMode: 'auto', state: 'wait', stateSince: 1, createdAt: 0, turns: 1, permissions: [], subagents: [], command: '', lastMessage: '', resumable: true, lastSeq: 5 };
+    const team = (runId: string, member: string) => ({ team: { runId, teamId: 't', name: 'Team', member } });
+    const sessions = {
+      mine: { ...base, id: 'mine', name: 'mine' },
+      old: { ...base, id: 'old', name: 'old', ...team('old', 'lead') },
+      agent: { ...base, id: 'agent', name: 'agent', ...team('live', 'm1') },
+    };
+    assert.equal(selectAttentionCount({ sessions, teams: { runs: [{ id: 'old', ended: true }, { id: 'live' }] }, seen: {} } as never), 1);
   });
 });
 

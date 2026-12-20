@@ -2,7 +2,7 @@
 // floating (a box of its own over the rest, see windows.ts). The grid holds the sessions' ids and `mod:<id>` for the
 // mods docked in it; the floating sessions are the boxes of the arrangement's FreeLayout. Pure functions.
 import type { Box } from './room-frame.ts';
-import { addTo, dropAt, moveIn, removeFrom, retile, type Columns, type DropSlot, type Tiling } from './stack.ts';
+import { addTo, dropAt, moveIn, removeFrom, type Columns, type DropSlot, type Tiling } from './stack.ts';
 import type { FreeLayout } from './windows.ts';
 
 const MOD_SLOT = 'mod:';
@@ -72,24 +72,6 @@ export function tidyAll(columns: Columns, free: FreeLayout, mods: readonly strin
     left = unfloat(left, id);
   }
   return { columns: next, free: left };
-}
-
-/**
- * The grid of the other arrangement: the windows docked here and the ones floating here that do not float there. They
- * find the grid it had (`kept`), without the windows closed since, the ones opened since joining it; when that grid no
- * longer fits they are laid out again for it (stack.ts retile). The ones floating there stay out of its grid.
- */
-export function switchArrangement(columns: Columns, here: FreeLayout, there: FreeLayout, kept: Columns, max: number, tiling: Tiling): string[][] {
-  const floatingThere = new Set(Object.keys(there.boxes));
-  const landing = floatingIds(here).filter((id) => !floatingThere.has(id));
-  const docked = [...columns.map((column) => column.filter((id) => !floatingThere.has(id))), landing].filter((column) => column.length > 0);
-  const wanted = new Set(docked.flat());
-  let next = kept.flat().filter((id) => !wanted.has(id)).reduce<string[][]>((grid, id) => removeFrom(grid, id, tiling), copy(kept));
-  if (!next.length || next.length > max || next.some((column) => column.length > tiling.perColumn)) return retile(docked, max, tiling);
-  // the newest joins last: in focus mode it lands in the top left corner, over the room at the end
-  const opened = docked.flat().filter((id) => !next.flat().includes(id));
-  for (const id of tiling.spread ? opened : opened.reverse()) next = addTo(next, id, max, tiling) ?? next;
-  return next;
 }
 
 /** The grid of only its mods: the sessions closed, the mods docked where they were. */

@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react';
 /** Wide enough for the two-column layout (design/components.css's breakpoint): under it, one column, the launcher under the list. */
 export const WIDE_LAYOUT = '(min-width: 60.01rem)';
 
+export const SPLIT_HOME = '(min-width: 44.01rem) and (pointer: fine)';
+
 export const SMALL_SCREEN = '(max-width: 40rem)';
 
 /** Whether this media query matches, followed as it changes. */

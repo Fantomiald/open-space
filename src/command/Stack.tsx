@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { canArrange } from '../lib/drag.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
-import { dock, dockAt, FLOAT_AWAY, modOfSlot, modSlot, within } from '../state/docking.ts';
+import { dock, dockAt, modOfSlot, modSlot } from '../state/docking.ts';
 import { MOD_HEAD, modPlacementKey, NOT_PLACED, type ModPlacement } from '../state/mods.ts';
 import { outKey } from '../state/out.ts';
 import type { Box } from '../state/room-frame.ts';
-import { arrangementOf, maxColumnsIn, tilingOf, useSessions } from '../state/sessions.ts';
-import { addTo, dropAt, moveIn, placement, type Columns, type DropSlot } from '../state/stack.ts';
-import { clampBox, FOCUS_GAP, GAP, gridBoxes, resizeBox, snapMove, snapResize, zoneAt, zoneBox, type Edge, type Guide } from '../state/windows.ts';
+import { maxColumnsHere, TILING, useSessions } from '../state/sessions.ts';
+import { addTo, moveIn, placement, type Columns, type DropSlot } from '../state/stack.ts';
+import { clampBox, FOCUS_GAP, gridBoxes, resizeBox, snapMove, snapResize, zoneAt, zoneBox, type Edge, type Guide } from '../state/windows.ts';
 import { Detail } from './Detail.tsx';
 import { noteModPlaced, publishSlots, useDock } from './dock.ts';
 import { FreeHandles } from './FreeHandles.tsx';
@@ -74,7 +74,6 @@ export function Stack() {
   const columns = useSessions((s) => s.columns);
   const openIds = useSessions((s) => s.openIds);
   const zoomedId = useSessions((s) => s.zoomedId);
-  const hidden = useSessions((s) => s.uiHidden);
   const view = useSessions((s) => s.view);
   // with only mods docked, the launcher stays among them
   const launcherOpen = useSessions((s) => s.launcherOpen || !s.openIds.length);
@@ -82,58 +81,38 @@ export function Stack() {
   const moveWindow = useSessions((s) => s.moveWindow);
   const dockWindow = useSessions((s) => s.dockWindow);
   const undockMod = useSessions((s) => s.undockMod);
-  const sizes = useSessions((s) => s.gridSizes[arrangementOf(s.view)]);
+  const sizes = useSessions((s) => s.gridSizes);
   const resizeGrid = useSessions((s) => s.resizeGrid);
-  const stackWidth = useSessions((s) => (s.view === 'focus' ? null : s.stackWidth));
-  const setStackWidth = useSessions((s) => s.setStackWidth);
-  const free = useSessions((s) => s.free[arrangementOf(s.view)]);
+  const free = useSessions((s) => s.free);
   const placeWindow = useSessions((s) => s.placeWindow);
   const raiseWindow = useSessions((s) => s.raiseWindow);
   const active = useSessions((s) => (s.selectedId ? s.sessions[s.selectedId]?.name : undefined));
   // the mods floating, which the stack's drag carries too (it may dock them)
   const floatingMods = useSessions((s) => s.openMods.filter((id) => !s.columns.some((column) => column.includes(modSlot(id))) && !s.outKeys.includes(outKey({ kind: 'mod', modId: id }))).map(modSlot).join(' '));
-  const tiling = tilingOf(view);
+  const tiling = TILING;
   const [element, area] = useArea(view);
   const placed = area !== null;
-  const max = maxColumnsIn(view);
+  const max = maxColumnsHere();
   const withLauncherOf = (grid: Columns) => (launcherOpen ? addTo(grid, LAUNCHER, max, tiling) : null);
   const docked = columns.flat();
   const floatingSessions = openIds.filter((id) => free.boxes[id] && !docked.includes(id));
   const isFloating = (id: string) => (modOfSlot(id) !== null ? !docked.includes(id) : floatingSessions.includes(id));
 
-  // over the room the grid keeps to the right, as wide as its columns or as pulled by hand, clear of the status card
-  const widthRange = (count: number) => ({ min: count * tiling.minColumn + (count - 1) * GAP, max: window.innerWidth - 20 * 16 - 3 * GAP });
-  const gridArea = (count: number): Box | null => {
-    if (!area) return null;
-    if (view === 'focus') return { left: 0, top: 0, width: area.width, height: area.height };
-    const range = widthRange(count);
-    const natural = count <= 1 ? area.column : Math.min(count * area.column + (count - 1) * GAP, range.max);
-    const width = Math.min(stackWidth === null ? natural : Math.min(Math.max(stackWidth * window.innerWidth, range.min), range.max), area.width);
-    return { left: area.width - width, top: 0, width, height: area.height };
-  };
-  const gap = view === 'focus' ? FOCUS_GAP : GAP;
+  const gridArea: Box | null = area ? { left: 0, top: 0, width: area.width, height: area.height } : null;
+  const gap = FOCUS_GAP;
   const gridAt = (grid: Columns) => {
-    const box = gridArea(grid.length);
+    const box = gridArea;
     return box ? offset(gridBoxes(grid, sizes, box, tiling, gap), box) : null;
   };
   /** where the stack is on the page: the mods' windows are placed on the page */
   const origin = () => element.current?.getBoundingClientRect() ?? { left: 0, top: 0 };
 
-  // where the window carried would land, among the windows as they were when it was taken: in the grid (over the room,
-  // anywhere over it; in focus mode, where the grid fills everything, over the edge of a window), else floating
   const before = gridAt(withLauncherOf(columns) ?? columns);
   const landing = (drag: WindowDrag): Landing => {
-    const dockArea = gridArea(Math.max(columns.length, 1));
-    if (!before || !dockArea) return { dock: false };
+    if (!before || !gridArea) return { dock: false };
     const slots = columns.flatMap((ids, column) => ids.map((id, row) => ({ id, column, row, box: before[id] })));
-    if (view === 'focus') {
-      const to = dockAt(slots, drag.pointer, columns, tiling);
-      return to ? { dock: true, to } : { dock: false };
-    }
-    const floating = isFloating(drag.id);
-    // a docked window lets go of the grid a little away from it, a floating one docks only right over it
-    if (!within(dockArea, drag.pointer, floating ? 0 : FLOAT_AWAY)) return { dock: false };
-    return { dock: true, to: columns.length ? dropAt(slots, drag.pointer, columns, tiling) : { column: 0, row: 0 } };
+    const to = dockAt(slots, drag.pointer, columns, tiling);
+    return to ? { dock: true, to } : { dock: false };
   };
 
   // the sessions floating, in pixels
@@ -250,7 +229,7 @@ export function Stack() {
   const afloat = drag && carrying && (isFloating(drag.id) || !docking) && takenBoxes.current[drag.id]
     ? carriedBox(drag, takenBoxes.current[drag.id], { ...grid, ...placedFreely })
     : null;
-  const shownArea = gridArea(laidOut.length);
+  const shownArea = gridArea;
   const boxes: Record<string, Box> = {
     ...grid, ...placedFreely,
     ...(afloat && drag ? { [drag.id]: afloat.box } : {}), ...(resizing ? { [resizing.id]: resizing.box } : {}),
@@ -311,12 +290,11 @@ export function Stack() {
       : {};
     return { ...boxVariables(box), ...lift, ...(isFloating(id) ? { '--z': front(id) } : {}) } as CSSProperties;
   };
-  const edgeRange = widthRange(laidOut.length);
   return (
     <WindowDragContext value={movable ? start : null}>
       <div
         ref={element} className="cp-stack" data-placed={placed} data-gliding={gliding} data-dragging={drag !== null}
-        data-count={slots.length} data-columns={laidOut.length} data-rows={rows} data-zoomed={zoomed !== null} data-hidden={hidden} aria-hidden={hidden || undefined}
+        data-count={slots.length} data-columns={laidOut.length} data-rows={rows} data-zoomed={zoomed !== null}
       >
         {ordered.map(({ id, column, row, span }) => (
           <div
@@ -335,7 +313,6 @@ export function Stack() {
         {shownArea && grid && !drag && zoomed === null && laidOut.length > 0 && (
           <GridHandles
             columns={laidOut} boxes={grid} area={shownArea} tiling={tiling} sizes={sizes} onResize={resizeGrid} gap={gap}
-            edge={view === 'focus' ? undefined : { width: shownArea.width, ...edgeRange, onResize: (next) => setStackWidth(next === null ? null : next / window.innerWidth) }}
           />
         )}
         {zone && <div className="cp-stack__zone" style={boxVariables(zone)} aria-hidden="true" />}

@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
-import { type LibraryAgent, monsterLook } from '../shared/agents.ts';
+import type { LibraryAgent } from '../shared/agents.ts';
 import type { ModInfo } from '../shared/mods.ts';
 import type { Preferences, PullRequestLink, SessionInfo, WorkerCli } from '../shared/protocol.ts';
 import type { Team, TeamRun } from '../shared/teams.ts';
@@ -64,9 +64,8 @@ function fakeApi() {
       { id: 'pote', name: 'Pote', loggedIn: false, quota: null },
     ], defaultId: '' }),
     setAccount: (id, account) => { done.push(`account ${id} ${account}`); return true; },
-    crew: () => [{ name: 'Lina', jobs: ['tech'] }],
     agents: () => agents,
-    createAgent: async (fields) => { const made = { ...fields, id: `a${agents.length + 1}`, look: monsterLook(), preset: false, modified: false }; agents.push(made); return made; },
+    createAgent: async (fields) => { const made = { ...fields, id: `a${agents.length + 1}`, preset: false, modified: false }; agents.push(made); return made; },
     roles: async () => [{ name: 'home-automation', description: 'Runs the house.', model: '' }],
     settings: () => preferences,
     changeSettings: async (changes) => { preferences = { ...preferences, ...parsePreferences(changes) }; },
@@ -220,7 +219,7 @@ describe('the open-space MCP server', () => {
     const hiding = { name: 'Night', prompt: 'Go', kind: 'cron', cwd: '/work/app', spawned: 'hide' };
     const refused = await tool(api, 'create_trigger', hiding);
     assert.equal(refused.isError, true, 'a session would hide from the user what its runs start');
-    assert.match(refused.text, /Open Space/);
+    assert.match(refused.text, /Atrium/);
     assert.equal((await tool(api, 'create_pipeline', { name: 'P', lead: { name: 'Nora' }, spawned: 'keep' })).isError, true);
     assert.equal((await tool(api, 'create_trigger', hiding, EXTERNAL)).isError, false);
   });
@@ -365,8 +364,8 @@ describe('the open-space MCP server', () => {
     assert.deepEqual(triggers[0].restrict, { ...restrict, mcpServers: [] }, 'only the keys given change');
     assert.match(JSON.parse((await tool(api, 'list_triggers', {}, S1)).text)[0].restrict.plugins[0], /^\*$/);
     const own = await tool(api, 'update_trigger', { id: triggers[0].id, restrict: { mcpServers: ['open-space'] } }, S1);
-    assert.equal(own.isError, true, 'never a server Open Space gives its sessions');
-    assert.match(own.text, /Open Space/);
+    assert.equal(own.isError, true, 'never a server Atrium gives its sessions');
+    assert.match(own.text, /Atrium/);
     assert.equal((await tool(api, 'update_trigger', { id: triggers[0].id, restrict: { plugin: ['x@y'] } }, S1)).isError, true, 'a key it does not know is refused, not ignored');
   });
 
@@ -731,7 +730,7 @@ describe('the open-space MCP server', () => {
     const chained = { name: 'Coordinator', prompt: 'Dispatch the work.', kind: 'cron', mayStart: ['worker0001'] };
     const fromSession = await tool(api, 'create_trigger', chained, S1);
     assert.equal(fromSession.isError, true, 'a session never draws a chain of automatons');
-    assert.match(fromSession.text, /Open Space/);
+    assert.match(fromSession.text, /Atrium/);
     assert.equal(triggers.length, 0);
     assert.equal((await tool(api, 'create_trigger', { ...chained, cwd: '/work/app' }, EXTERNAL)).isError, false, 'the external program is the user');
     assert.deepEqual(triggers[0].mayStart, ['worker0001']);
@@ -749,7 +748,6 @@ describe('the open-space MCP server', () => {
     assert.deepEqual(agents.map(({ name, role, prompt, model, skills }) => ({ name, role, prompt, model, skills })), [{ name: 'Domo', role: 'Designer', prompt: 'Start from real apps.', model: '', skills: ['kit:design'] }]);
     assert.equal((await tool(api, 'create_agent', { name: ' ' })).isError, true);
     assert.match((await tool(api, 'list_agents')).text, /"name": "Domo"/);
-    assert.match((await tool(api, 'list_crew')).text, /"name": "Lina"/);
     assert.match((await tool(api, 'list_roles')).text, /home-automation/);
     assert.equal((await tool(api, 'run_trigger', { id: 'abcdef1234' })).isError, false);
   });
@@ -793,13 +791,13 @@ describe('the open-space MCP server', () => {
     // the language is left out until chosen
     assert.deepEqual(Object.keys(shown), MCP_SETTINGS.filter((key) => key !== 'language'));
     for (const key of ['roots', 'agentNote', 'permissionMode', 'automataFolder', 'claude', 'accountsBrowser', 'keptSites', 'journalFolder']) assert.ok(!(MCP_SETTINGS as readonly string[]).includes(key), key);
-    const refused = await tool(api, 'update_settings', { settings: { roots: ['/'], theme: 'space' } });
+    const refused = await tool(api, 'update_settings', { settings: { roots: ['/'], timestamps: true } });
     assert.equal(refused.isError, true);
     assert.deepEqual(preferences().roots, []);
-    assert.equal(preferences().theme, DEFAULT_PREFERENCES.theme, 'nothing changes when one key is refused');
-    assert.equal((await tool(api, 'update_settings', { settings: { theme: 'space', festivals: false } })).isError, false);
-    assert.equal(preferences().theme, 'space');
-    assert.equal(preferences().festivals, false);
+    assert.equal(preferences().timestamps, DEFAULT_PREFERENCES.timestamps, 'nothing changes when one key is refused');
+    assert.equal((await tool(api, 'update_settings', { settings: { timestamps: true, autoPip: false } })).isError, false);
+    assert.equal(preferences().timestamps, true);
+    assert.equal(preferences().autoPip, false);
   });
 
   it('gives each session a key of its own, and keeps the external key private and revocable', () => {

@@ -286,7 +286,7 @@ describe('the chat bots', () => {
     assert.equal(telegram.parseCommand('hello'), null);
   });
 
-  it('checks a bot from the page, and gives its agent only Open Space\'s tools', () => {
+  it('checks a bot from the page, and gives its agent only Atrium\'s tools', () => {
     assert.ok('error' in parseMessengerInput({ name: 'Phone', token: 'nope', allSessions: false, model: '' }, true));
     assert.ok('error' in parseMessengerInput({ name: 'Phone', allSessions: false, model: '' }, true), 'a token to add one');
     assert.ok('input' in parseMessengerInput({ name: 'Phone', allSessions: false, model: '' }, false));
@@ -500,7 +500,7 @@ describe('keys given by replying to the bot', () => {
     }
   });
 
-  it('deletes a reply to a request sent before Open Space restarted, and passes it to no one', async () => {
+  it('deletes a reply to a request sent before Atrium restarted, and passes it to no one', async () => {
     const { fake, given, elsewhere, session, messengers, deps, reply, leaked } = await keyWait('keys-restart.json', ['GEMINI_API_KEY']);
     messengers.stop();
     // the old poll ends its last getUpdates, or it would take the reply

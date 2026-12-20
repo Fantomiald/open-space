@@ -3,7 +3,7 @@ import type { BackgroundTask, PermissionMode, SessionInfo } from '../../shared/p
 import { KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL } from '../../shared/triggers.ts';
 import { t } from '../i18n/index.ts';
 import { clockTime, resetLabel } from '../lib/format.ts';
-import { type AttentionKind, isWorking } from './queue.ts';
+import { displayName, type AttentionKind, isPaused, isWorking } from './queue.ts';
 
 /** Drives the colour of badges and cards (see --tone-* in design/tokens.css). */
 export type Tone = 'permission' | 'reply' | 'work' | 'error' | 'idle';
@@ -12,7 +12,7 @@ export type Tone = 'permission' | 'reply' | 'work' | 'error' | 'idle';
 export function toneOf(session: SessionInfo, kind: AttentionKind | null): Tone {
   switch (session.state) {
     case 'perm': return 'permission';
-    case 'wait': return isWorking(session) ? 'work' : session.turnFailed ? 'error' : kind === 'finished' ? 'reply' : 'idle';
+    case 'wait': return isPaused(session) ? 'idle' : isWorking(session) ? 'work' : session.turnFailed ? 'error' : kind === 'finished' ? 'reply' : 'idle';
     case 'work': case 'starting': return 'work';
     case 'error': return 'error';
     default: return 'idle';
@@ -61,6 +61,7 @@ export function stateLabel(session: SessionInfo, kind: AttentionKind | null): st
   if (session.state === 'wait' && session.turnFailed && !isWorking(session)) return words.failed;
   if (kind) return words.attention[kind];
   if (session.compacting) return words.compacting[session.compacting];
+  if (isPaused(session)) return words.paused;
   switch (session.state) {
     case 'starting': return words.starting;
     case 'work': return words.work;
@@ -93,9 +94,9 @@ export const permissionTitle = (tool: string) => (tool === SWITCH_BROWSER_TOOL ?
 /** What the user has to do for a session, as a to-do line ("Répondre à Lina", "Autoriser Bash pour Iris"). */
 export function todoLabel(session: SessionInfo, kind: AttentionKind): string {
   switch (kind) {
-    case 'permission': return session.permissions[0]?.tool === SWITCH_BROWSER_TOOL ? t.session.todo.switchBrowser(session.name) : t.session.todo.allow(session.permissions[0] && permissionTitle(session.permissions[0].tool), session.name);
-    case 'question': return t.session.todo.answer(session.name);
-    case 'finished': return t.session.todo.read(session.name);
-    case 'error': return t.session.todo.error(session.name);
+    case 'permission': return session.permissions[0]?.tool === SWITCH_BROWSER_TOOL ? t.session.todo.switchBrowser(displayName(session)) : t.session.todo.allow(session.permissions[0] && permissionTitle(session.permissions[0].tool), displayName(session));
+    case 'question': return t.session.todo.answer(displayName(session));
+    case 'finished': return t.session.todo.read(displayName(session));
+    case 'error': return t.session.todo.error(displayName(session));
   }
 }
