@@ -10,7 +10,7 @@ import { AutomatonIcon, DashboardIcon, PhoneIcon, SearchIcon, SessionsIcon, Sett
 import { ModsButton } from './ModsPanel.tsx';
 import { QuotaMeter } from './QuotaMeter.tsx';
 import { AccountSwitcher } from './Accounts.tsx';
-import { attentionQueue, isWorking, sessionsSignal, type SessionsSignal } from '../state/queue.ts';
+import { attentionQueue, isPaused, isWorking, sessionsSignal, type SessionsSignal } from '../state/queue.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { isDevice, isLimited } from '../state/scope.ts';
 import { usePhone } from '../lib/phone.ts';
@@ -39,7 +39,7 @@ export function Header() {
     const list = Object.values(sessions);
     const queue = attentionQueue(list, seen);
     const active = stateGroups(list, seen, 'active').flat();
-    return { waiting: queue.length, active: active.length, signal: sessionsSignal(queue, active.some(isWorking)), automata: stateGroups(list, seen, 'automata').flat().length + seatedRuns(automata).length };
+    return { waiting: queue.length, active: active.length, signal: sessionsSignal(queue, active.some((each) => isWorking(each) && !isPaused(each))), automata: stateGroups(list, seen, 'automata').flat().length + seatedRuns(automata).length };
   }, [sessions, seen, automata]);
 
   const words = t.common.header;

@@ -489,9 +489,9 @@ function memberOf(team: TeamInput, agent: Picked): TeamMember {
 }
 
 export function ModelBadge({ model }: { model: string }) {
-  if (!model) return <span className="cp-pipes__badge">{t.teams.pipes.modelDefault}</span>;
+  if (!model) return <span className="cp-pipes__badge" title={t.teams.pipes.modelDefault}>{t.teams.pipes.modelDefault}</span>;
   const label = models().find(([value]) => value === model)?.[1] ?? model;
-  return <span className="cp-pipes__badge" data-model={model}>{label}</span>;
+  return <span className="cp-pipes__badge" data-model={model} title={label}>{label}</span>;
 }
 
 export function AgentPick({ agent, onPick, first = false }: { agent: LibraryAgent; onPick: () => void; first?: boolean }) {
@@ -919,6 +919,8 @@ function AgentNode({ id, selected }: NodeProps) {
   const ko = live?.step === 'done' && live.verdict === 'ko';
   const forwardKo = draft.members.some((each) => each.afterKo?.includes(id) && !isDownstream(draft.members, each.id, id));
   const sendsBack = draft.members.filter((each) => each.afterKo?.includes(id) && isDownstream(draft.members, each.id, id)).map((each) => each.name).join(', ');
+  const job = shownJob(member, agents);
+  const footed = !!member.command || anyMark || !!sendsBack || policy !== 'halt' || member.ultracode || member.fastMode;
   return (
     <div className="cp-flow__node" data-ultracode={member.ultracode || undefined} data-outs={forwardKo ? 2 : 1} data-selected={selected || undefined} data-open={expanded || undefined} data-step={live?.step} data-ko={ko || undefined} data-held={held.length > 0 || undefined} title={run ? words.flow.openOf(member.name) : undefined}>
       {member.wait && !gateOnLink(draft.members, member) ? <Gate member={member} wait={member.wait} live={live} /> : <Handle type="target" position={vertical ? Position.Top : Position.Left} className="cp-flow__handle" title={manages ? words.flow.linkTo : undefined} />}
@@ -930,12 +932,17 @@ function AgentNode({ id, selected }: NodeProps) {
       <div className="cp-flow__card">
         {face(member.name, member.agent, 'lg')}
         <span className="cp-flow__text">
-          <span className="cp-flow__title"><b>{member.name}</b>{live && <RunStatus member={live} own={member} held={held.map((other) => draft.members.find((each) => each.id === other)?.name ?? other)} />}</span>
-          {shownJob(member, agents) && <small>{shownJob(member, agents)}</small>}
+          <span className="cp-flow__title"><b title={run ? undefined : member.name}>{member.name}</b>{live && <RunStatus member={live} own={member} held={held.map((other) => draft.members.find((each) => each.id === other)?.name ?? other)} />}</span>
+          {run ? job && <small>{job}</small> : (
+            <span className="cp-flow__role">
+              {job && <small title={job}>{job}</small>}
+              <ModelBadge model={member.model || agentOf(agents, member.agent)?.model || ''} />
+            </span>
+          )}
           {run && live && <RunDetail run={run} member={live} />}
         </span>
       </div>
-      {!run && (
+      {!run && footed && (
         <div className="cp-pipes__foot">
           {member.command ? <code title={`/${member.command}`}>/{member.command}</code> : <span />}
           <span className="cp-pipes__marks">
@@ -944,7 +951,6 @@ function AgentNode({ id, selected }: NodeProps) {
             {!sendsBack && policy !== 'halt' && <span className="cp-flow__ko-mark" title={words.flow.koMarks[policy]}>{policy === 'lead' ? <CrewIcon /> : <NextIcon />}{words.flow.koShort[policy]}</span>}
             {member.ultracode && <span className="cp-pipes__mark" data-kind="ultracode" title={t.teams.pipes.ultracode}><UltracodeIcon /></span>}
             {member.fastMode && <span className="cp-pipes__mark" data-kind="fast" title={t.teams.pipes.fast}><FastIcon /></span>}
-            <ModelBadge model={member.model || agentOf(agents, member.agent)?.model || ''} />
           </span>
         </div>
       )}

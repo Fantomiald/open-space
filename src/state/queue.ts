@@ -15,7 +15,7 @@ const unseen = (session: SessionInfo, seen: SeenSequences) => (session.quietFrom
 
 /** The reason a session needs the user, or null. A question is an AskUserQuestion call waiting for its answers, or keys asked by os-secret. */
 export function attentionKind(session: SessionInfo, seen: SeenSequences = {}): AttentionKind | null {
-  if (session.state === 'perm') return session.permissions[0]?.questions || session.permissions[0]?.secrets ? 'question' : 'permission';
+  if (session.state === 'perm' || session.permissions.length) return session.permissions[0]?.questions || session.permissions[0]?.secrets ? 'question' : 'permission';
   if (session.state === 'error') return unseen(session, seen) ? 'error' : null;
   if (session.state === 'wait' && session.turns > 0 && !isPaused(session) && unseen(session, seen)) return session.turnFailed ? 'error' : 'finished';
   return null;

@@ -1,7 +1,7 @@
 import type { Dictionary } from '../index.ts';
 
 export const automata: Dictionary['automata'] = {
-  title: 'Automata',
+  title: 'Automatons',
   spawned: {
     title: 'Sessions it starts',
     hint: 'Sessions started by its agents (create_session). Closed, they go to sleep once their work is done, free their place and resume when written to.',
@@ -27,7 +27,7 @@ export const automata: Dictionary['automata'] = {
     },
     day: {
       title: '24 h before, 24 h after', now: 'now', hour: (hour: number) => `${hour}:00`,
-      legend: { ok: 'succeeded', capped: 'hit its cap', bad: 'failed', live: 'running', planned: 'planned' },
+      legend: { ok: 'succeeded', capped: 'hit its cap', bad: 'failed', ask: 'waiting for you', live: 'running', planned: 'planned' },
     },
     filters: { all: 'All', cron: 'On schedule', webhook: 'Webhook', paused: 'Paused', check: 'To check' },
     filtersLabel: 'Filter the automatons',

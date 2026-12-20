@@ -497,6 +497,7 @@ export const session = {
     starting: 'Démarre',
     compacting: { auto: 'Compactage auto', manual: 'Compactage' },
     work: 'Au travail',
+    paused: 'En pause (limite d’usage)',
     wait: 'Prête',
     failed: 'En échec',
     closed: 'En veille',

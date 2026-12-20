@@ -28,7 +28,6 @@ export function AgentFace({ agent }: { agent: Subagent }) {
   return (
     <span className="cp-agent-face" data-status={agent.status}>
       <AgentIcon />
-      <span className="cp-feed__agent-dot" aria-hidden="true" />
     </span>
   );
 }

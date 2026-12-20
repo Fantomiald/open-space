@@ -27,7 +27,7 @@ export const automata = {
     },
     day: {
       title: '24 h avant, 24 h après', now: 'maintenant', hour: (hour: number) => `${hour} h`,
-      legend: { ok: 'réussi', capped: 'coupé au plafond', bad: 'échoué', live: 'en cours', planned: 'prévu' },
+      legend: { ok: 'réussi', capped: 'coupé au plafond', bad: 'échoué', ask: 'attend ta réponse', live: 'en cours', planned: 'prévu' },
     },
     filters: { all: 'Tous', cron: 'À l’heure', webhook: 'Webhook', paused: 'En pause', check: 'À vérifier' },
     filtersLabel: 'Filtrer les automates',

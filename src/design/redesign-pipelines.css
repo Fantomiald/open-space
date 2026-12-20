@@ -373,3 +373,10 @@
 .cp-app[data-mode='focus'][data-view] .cp-pipes > .cp-pipes__main:has(> .cp-agents__content) > .cp-prefs__head > .cp-team__actions { flex: none; margin-left: auto; align-self: center; }
 .cp-app[data-mode='focus'][data-view] .cp-main .cp-pipes__detail .cp-flow__inspector > header:has(> .cp-pipes__views) { display: block; min-height: 0; padding: 0; border-bottom: 0; background: none; }
 .cp-app[data-mode='focus'][data-view] .cp-pipes > .cp-pipes__main:has(> .cp-agents__content) > .cp-prefs__head > .cp-team__actions .cp-button { height: 1.75rem; }
+
+.cp-flow__role { display: flex; align-items: center; gap: 0.5rem; min-width: 0; min-height: 1.25rem; }
+.cp-flow__role small { flex: 1 1 auto; }
+.cp-flow__role .cp-pipes__badge { flex: none; max-width: 60%; margin-left: auto; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-2xs); line-height: 1.125rem; }
+.cp-flow[data-vertical] .cp-flow__gate::before { height: 2.25rem; }
+.cp-app[data-mode='focus'][data-view] .cp-main .cp-pipes__main .cp-flow:not([data-run]) .react-flow__node:not(.selected) > .cp-flow__node[data-lead]:not([data-open]) { background: var(--float-canvas); box-shadow: none; }
+.cp-flow[data-vertical] .cp-flow__gate .cp-flow__gate-name { left: calc(100% + 0.15rem); padding: 0 0.25rem; border-radius: var(--radius-xs); background: var(--float-canvas, var(--panel)); }

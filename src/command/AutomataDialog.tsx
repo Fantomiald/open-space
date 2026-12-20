@@ -398,7 +398,7 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
 export function scheduleLabel(trigger: Pick<TriggerInput, 'kind' | 'cron'>): string {
   const words = t.automata.triggers, fields = words.fields;
   if (trigger.kind === 'webhook') return words.webhook;
-  const clock = (hour: number, minute: number) => `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  const clock = (hour: number, minute: number) => formatClock(new Date().setHours(hour, minute, 0, 0));
   const schedule = scheduleOf(trigger.cron);
   if (schedule.kind === 'custom') {
     const monthly = monthlyOf(trigger.cron);
