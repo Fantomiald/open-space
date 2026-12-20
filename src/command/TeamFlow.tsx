@@ -14,6 +14,7 @@ import { type Bounds, EDIT_SIZE, editViewport, FLOW_ADD, FLOW_START, fitZoom, NO
 import { agentOf, blankAgent, freeAgentName } from '../state/agents.ts';
 import { AlertIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, FastIcon, InfoIcon, MessageIcon, UltracodeIcon, ClockIcon, CloseIcon, CrewIcon, DuplicateIcon, FailedIcon, HandIcon, LeadIcon, LockIcon, MergeIcon, MinusIcon, NextIcon, PauseIcon, PlayIcon, PlusIcon, RedoIcon, RemoveIcon, SearchIcon, ReadyIcon, StartingIcon, StopIcon, TurnLeftIcon, UndoIcon, FitIcon } from './Icons.tsx';
 import { AgentMark, type MarkSize } from './AgentMark.tsx';
+import { Segmented } from './Segmented.tsx';
 import { useNow } from '../lib/useNow.ts';
 import { formatDuration, since } from '../lib/format.ts';
 import { shortcut } from '../lib/platform.ts';
@@ -612,9 +613,7 @@ function Inspector() {
           </>
         )}
       </header>
-      <div className="cp-pipes__tabs" role="tablist" aria-label={name}>
-        {(['step', 'run'] as const).map((each) => <button key={each} type="button" role="tab" aria-selected={tab === each} onClick={() => setTab(each)}>{words.pipes.tabs[each]}</button>)}
-      </div>
+      <Segmented className="cp-pipes__tabs" label={name} value={tab} onChange={setTab} items={(['step', 'run'] as const).map((each) => ({ key: each, label: words.pipes.tabs[each] }))} />
       {tab === 'run' ? (
         member
           ? <RunTab model={member.model} effort={member.effort} account={member.account} empty={chosen ? words.flow.modelOf(chosen.name) : undefined} member={member} pipelineMode={draft.permissionMode} edit={edit} teamFolder={draft.cwd} />
@@ -766,7 +765,7 @@ function WaitInspector({ id }: { id: string }) {
       <div className="cp-flow__edit">
         <div className="cp-segmented cp-flow__any cp-flow__kinds" role="group" aria-label={words.waitTitle}>
           {WAIT_KINDS.map((kind) => (
-            <button key={kind} type="button" aria-pressed={wait.kind === kind} title={words.waitHints[kind]} onClick={() => { if (kind !== wait.kind) set(newWait(draft, id, kind)); }}>{words.waitShort[kind]}</button>
+            <button key={kind} type="button" aria-pressed={wait.kind === kind} onClick={() => { if (kind !== wait.kind) set(newWait(draft, id, kind)); }}>{words.waitShort[kind]}</button>
           ))}
         </div>
         {wait.kind === 'pullRequest' && (
@@ -883,12 +882,12 @@ function Gate({ member, wait, live, linked }: { member: TeamMember; wait: TeamWa
 }
 
 function LeadNode({ selected }: NodeProps) {
-  const { draft, face, open, manages, run } = useFlow();
+  const { draft, face, open, run } = useFlow();
   const words = t.teams;
   const lead = draft.lead;
   const expanded = open === LEAD;
   return (
-    <div className="cp-flow__node" data-lead="true" data-selected={selected || undefined} data-open={expanded || undefined} title={run ? words.flow.openOf(lead.name) : manages && !expanded ? words.flow.nodeHint : undefined}>
+    <div className="cp-flow__node" data-lead="true" data-selected={selected || undefined} data-open={expanded || undefined} title={run ? words.flow.openOf(lead.name) : undefined}>
       <div className="cp-flow__card">
         {face(lead.name, undefined, 'lg')}
         <span className="cp-flow__text"><b>{lead.name || words.flow.lead}</b><small>{lead.name ? words.flow.lead : words.flow.unnamed}</small></span>
@@ -922,7 +921,7 @@ function AgentNode({ id, selected }: NodeProps) {
   const forwardKo = draft.members.some((each) => each.afterKo?.includes(id) && !isDownstream(draft.members, each.id, id));
   const sendsBack = draft.members.filter((each) => each.afterKo?.includes(id) && isDownstream(draft.members, each.id, id)).map((each) => each.name).join(', ');
   return (
-    <div className="cp-flow__node" data-ultracode={member.ultracode || undefined} data-outs={forwardKo ? 2 : 1} data-selected={selected || undefined} data-open={expanded || undefined} data-step={live?.step} data-ko={ko || undefined} data-held={held.length > 0 || undefined} title={run ? words.flow.openOf(member.name) : manages && !expanded ? words.flow.nodeHint : undefined}>
+    <div className="cp-flow__node" data-ultracode={member.ultracode || undefined} data-outs={forwardKo ? 2 : 1} data-selected={selected || undefined} data-open={expanded || undefined} data-step={live?.step} data-ko={ko || undefined} data-held={held.length > 0 || undefined} title={run ? words.flow.openOf(member.name) : undefined}>
       {member.wait && !gateOnLink(draft.members, member) ? <Gate member={member} wait={member.wait} live={live} /> : <Handle type="target" position={vertical ? Position.Top : Position.Left} className="cp-flow__handle" title={manages ? words.flow.linkTo : undefined} />}
       {run && anyMark && (
         <span className="cp-flow__marks">

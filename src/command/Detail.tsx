@@ -90,8 +90,8 @@ function SessionMenu({ session, searchOpen, onSearch, onKeys, onRest, onSwitchOf
           {session.resumable && (
             <button type="button" role="menuitem" title={words.duplicateTitle} onClick={pick(() => useSessions.getState().duplicateSession(session.id))}><DuplicateIcon />{words.duplicate}</button>
           )}
-          {zoom && <button type="button" role="menuitem" title={zoom.zoomed ? t.session.detail.unzoomTitle : t.session.detail.zoomTitle} onClick={pick(zoom.toggle)}>{zoom.zoomed ? <MinimizeIcon /> : <MaximizeIcon />}{zoom.zoomed ? t.session.detail.unzoom : t.session.detail.zoom}</button>}
-          {popOut && <button type="button" role="menuitem" title={t.common.out.popOutTitle} onClick={pick(popOut)}><PopOutIcon />{t.common.out.popOut}</button>}
+          {zoom && <button type="button" role="menuitem" title={zoom.zoomed ? t.session.detail.unzoomTitle : undefined} onClick={pick(zoom.toggle)}>{zoom.zoomed ? <MinimizeIcon /> : <MaximizeIcon />}{zoom.zoomed ? t.session.detail.unzoom : t.session.detail.zoom}</button>}
+          {popOut && <button type="button" role="menuitem" onClick={pick(popOut)}><PopOutIcon />{t.common.out.popOut}</button>}
           {(remotes || keys || opens || terminal) && <hr className="cp-list__menu-line" />}
           {remotes && (
             <button type="button" role="menuitemcheckbox" aria-checked={!!session.remote} title={session.remote ? t.session.remote.on(t.session.remote.states[session.remote.state]) : t.session.remote.off} onClick={pick(() => send({ t: 'remoteControl', sessionId: session.id, enabled: !session.remote }))}>
@@ -100,9 +100,9 @@ function SessionMenu({ session, searchOpen, onSearch, onKeys, onRest, onSwitchOf
           )}
           {keys && <button type="button" role="menuitem" title={words.keysTitle} onClick={pick(onKeys)}><KeyIcon />{words.keys}{session.secrets?.length ? <span className="cp-detail__menu-count">{session.secrets.length}</span> : null}</button>}
           {(opens || terminal) && (
-            <Submenu icon={<FolderOpenIcon />} label={words.openIn} title={words.openInTitle}>
+            <Submenu icon={<FolderOpenIcon />} label={words.openIn}>
               {opens && <button type="button" role="menuitem" onClick={pick(() => send({ t: 'openIn', sessionId: session.id, target: 'folder' }))}><FolderIcon />{fileManager}</button>}
-              {terminal && <button type="button" role="menuitem" title={words.terminalHereTitle} onClick={pick(() => openTerminal(session.id))}><TerminalIcon />{words.terminal}</button>}
+              {terminal && <button type="button" role="menuitem" onClick={pick(() => openTerminal(session.id))}><TerminalIcon />{words.terminal}</button>}
               {opens && editors.map((editor) => <button key={editor.id} type="button" role="menuitem" onClick={pick(() => send({ t: 'openIn', sessionId: session.id, target: editor.id }))}><CodeIcon />{editor.name}</button>)}
             </Submenu>
           )}
@@ -219,7 +219,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const [agent, setAgent] = useState<string | null>(null);
   // the pictures of the next message: dropped anywhere on the panel, pasted or picked in the composer (App keys the
   // panel by session, so another session starts without them)
-  const attachments = useAttachments();
+  const attachments = useAttachments(sessionId);
   if (!session) return null;
 
   const back = () => showPanel('thread');
@@ -327,7 +327,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
             />
             {detached ? <OutControls target={{ kind: 'session', sessionId: session.id }} variant="outlined" />
               : (
-                <Tooltip text={t.session.detail.hideTitle}>
+                <Tooltip text={t.session.detail.hide}>
                   <button type="button" className="cp-icon-button cp-detail__hide" aria-label={t.session.detail.hide} onClick={hide}><CloseIcon /></button>
                 </Tooltip>
               )}

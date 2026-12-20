@@ -115,7 +115,7 @@ export function McpView({ sessionId, cwd, onBack }: ViewProps & { cwd: string })
                         : <button type="button" className="cp-button" data-size="small" disabled={busy} onClick={() => act(server, 'authenticate')}>{words.signIn}</button>)}
                       {server.state === 'disabled'
                         ? <button type="button" className="cp-button" data-size="small" disabled={busy} onClick={() => act(server, 'enable')}>{words.enable}</button>
-                        : server.state !== 'pending' && <button type="button" className="cp-button" data-size="small" data-variant="quiet" disabled={busy} title={words.disableTitle} onClick={() => act(server, 'disable')}>{words.disable}</button>}
+                        : server.state !== 'pending' && <button type="button" className="cp-button" data-size="small" data-variant="quiet" disabled={busy} onClick={() => act(server, 'disable')}>{words.disable}</button>}
                     </div>}
                   </li>
                 );
@@ -186,7 +186,7 @@ export function ContextView({ sessionId, onBack }: ViewProps) {
         <div className="cp-context__advice" data-level={level} role="note">
           <p>{words.advice[level]}</p>
           <div className="cp-context__actions">
-            <button type="button" className="cp-button" data-size="small" title={words.compactTitle} onClick={() => run(words.compactCommand)}>{words.compact}</button>
+            <button type="button" className="cp-button" data-size="small" onClick={() => run(words.compactCommand)}>{words.compact}</button>
             <button type="button" className="cp-button" data-size="small" data-variant="quiet" onClick={() => run('/clear')}>{words.clear}</button>
           </div>
         </div>

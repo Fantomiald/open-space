@@ -19,6 +19,7 @@ import { Modal } from './Modal.tsx';
 import { runOwnCommand } from './ownCommands.ts';
 import { SessionPin } from './SessionFace.tsx';
 import { SessionTitle } from './SessionTitle.tsx';
+import { Segmented } from './Segmented.tsx';
 import { Snippet } from './Snippet.tsx';
 import { TagChips } from './TagChips.tsx';
 import { useShortcutText } from './useShortcut.ts';
@@ -305,12 +306,10 @@ function PaletteContent() {
             </div>
           </div>
         ) : typed ? (
-          <div className="cp-find__bar" role="tablist" aria-label={words.filtersLabel}>
-            {FILTERS.filter((id) => id === 'all' || counts[id] > 0 || id === filter).map((id) => (
-              <button key={id} type="button" role="tab" className="cp-find__filter" aria-selected={filter === id} onClick={() => { setFilter(id); field.current?.focus(); }}>
-                {words.filters[id]} <span className="cp-find__count">{counts[id]}</span>
-              </button>
-            ))}
+          <div className="cp-find__bar">
+            <Segmented label={words.filtersLabel} value={filter} onChange={(id) => { setFilter(id); field.current?.focus(); }} items={FILTERS.filter((id) => id === 'all' || counts[id] > 0 || id === filter).map((id) => ({
+              key: id, label: <>{words.filters[id]} <span className="cp-find__count">{counts[id]}</span></>,
+            }))} />
             {searching && <span className="cp-find__busy" role="status">{words.searching}</span>}
           </div>
         ) : null}

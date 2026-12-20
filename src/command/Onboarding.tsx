@@ -9,7 +9,7 @@ import { t } from '../i18n/index.ts';
 import { homeRelative } from '../lib/format.ts';
 import { useSessions } from '../state/sessions.ts';
 import {
-  AutomatonIcon, BranchIcon, BrandMark, CheckIcon, ChevronDownIcon, DashboardIcon, FolderIcon, HandIcon, PencilIcon, PersonIcon, PipelineIcon, PlusIcon, PullRequestIcon, SendUpIcon, SessionsIcon, TerminalIcon, TuneIcon, GuardIcon,
+  AutomatonIcon, BranchIcon, BrandMark, CheckIcon, ChevronDownIcon, DashboardIcon, FolderIcon, HandIcon, PencilIcon, PersonIcon, PipelineIcon, PlusIcon, PullRequestIcon, SessionsIcon, SearchIcon, ModsIcon, SettingsIcon, TerminalIcon, TuneIcon, GuardIcon,
 } from './Icons.tsx';
 import { Intro, introSkipped } from './Intro.tsx';
 import { LANGUAGE_NAMES } from './PreferenceFields.tsx';
@@ -44,14 +44,15 @@ export function Onboarding() {
   const lockedRoots = useSessions((s) => s.roots);
   const suggestions = useSessions((s) => s.rootSuggestions);
 
-  const [roots, setRoots] = useState<string[]>([]);
-  const [added, setAdded] = useState<string[]>([]);
-  const [defaultFolder, setDefaultFolder] = useState('');
-  const [mode, setMode] = useState<PermissionMode>('auto');
-  const [model, setModel] = useState('opus');
-  const [isolate, setIsolate] = useState<IsolateMode>('busy');
+  const [saved] = useState(() => useSessions.getState().preferences);
+  const returning = saved.roots.length > 0;
+  const [roots, setRoots] = useState<string[]>(saved.roots);
+  const [added, setAdded] = useState<string[]>(saved.roots);
+  const [defaultFolder, setDefaultFolder] = useState(saved.defaultFolder);
+  const [mode, setMode] = useState<PermissionMode>(returning ? saved.permissionMode : 'auto');
+  const [model, setModel] = useState(returning && MODELS.includes(saved.model) ? saved.model : 'opus');
+  const [isolate, setIsolate] = useState<IsolateMode>(returning ? saved.isolate : 'busy');
   const [allowed, setAllowed] = useState(false);
-  const [prompt, setPrompt] = useState('');
 
   useEffect(() => { send({ t: 'suggestRoots' }); send({ t: 'checkSetup' }); }, [send]);
   useEffect(() => {
@@ -62,7 +63,7 @@ export function Onboarding() {
   const home = chosen.includes(defaultFolder) ? defaultFolder : chosen[0] ?? '';
   const words = t.onboarding;
 
-  const finish = (text?: string) => {
+  const finish = () => {
     if (leaving) return;
     setLeaving(true);
     markNewsSeen();
@@ -73,15 +74,7 @@ export function Onboarding() {
       ...CACHE_PREFERENCES,
       language, roots: chosen,
     };
-    window.setTimeout(() => {
-      send({ t: 'onboard', preferences });
-      if (!text || !home) return;
-      const stop = useSessions.subscribe((state) => {
-        if (!state.onboarded) return;
-        stop();
-        state.createSession({ cwd: home, model, permissionMode: mode, text });
-      });
-    }, LEAVE_MS);
+    window.setTimeout(() => send({ t: 'onboard', preferences }), LEAVE_MS);
   };
 
   const ready = step !== 1 || chosen.length > 0;
@@ -92,7 +85,7 @@ export function Onboarding() {
     const onKey = (event: KeyboardEvent) => {
       const typing = event.target instanceof HTMLElement && event.target.closest('input, textarea, select');
       if (typing) return;
-      if (event.key === 'Enter') { event.preventDefault(); next(); }
+      if (event.key === 'Enter') { event.preventDefault(); if (step === STEPS.length - 1) finish(); else next(); }
       if (event.key === 'ArrowLeft') back();
     };
     window.addEventListener('keydown', onKey);
@@ -133,8 +126,14 @@ export function Onboarding() {
       {!introDone && <Intro onDone={() => setIntroDone(true)} />}
       <div className="cp-onb__app" data-on={introDone || undefined} data-leaving={leaving || undefined}>
         <nav className="cp-onb__rail" aria-hidden="true">
-          <BrandMark />
-          <i data-here><SessionsIcon /></i><i><PipelineIcon /></i><i><AutomatonIcon /></i><i><DashboardIcon /></i>
+          <div className="cp-onb__rail-card">
+            <BrandMark />
+            <hr />
+            <i data-here><SessionsIcon /></i><i><PipelineIcon /></i><i><AutomatonIcon /></i><i><DashboardIcon /></i>
+          </div>
+          <div className="cp-onb__rail-card">
+            <i><SearchIcon /></i><i><ModsIcon /></i><i><SettingsIcon /></i>
+          </div>
         </nav>
         <main className="cp-onb__stage" aria-labelledby="onboarding-title">
           <header className="cp-onb__top">
@@ -180,7 +179,7 @@ export function Onboarding() {
               <h1 id={step === 1 ? 'onboarding-title' : undefined}>{words.folders.title}</h1>
               <p className="cp-onb__lead">{words.folders.lead}</p>
               <Folders
-                active={step === 1} roots={chosen} locked={rootsLocked} added={added} home={home}
+                roots={chosen} locked={rootsLocked} added={added} home={home}
                 onToggle={(folder) => setRoots(roots.includes(folder) ? roots.filter((root) => root !== folder) : [...roots, folder])}
                 onAdd={(folder) => { setAdded((current) => (current.includes(folder) ? current : [...current, folder])); setRoots((current) => (current.includes(folder) ? current : [...current, folder])); }}
                 onHome={(folder) => { setDefaultFolder(folder); setRoots((current) => (current.includes(folder) ? current : [...current, folder])); }}
@@ -193,7 +192,7 @@ export function Onboarding() {
               <p className="cp-onb__lead">{words.work.lead}</p>
               <div className="cp-onb__modes" role="radiogroup" aria-label={words.work.title}>
                 {MODES.map(({ mode: each, icon }) => (
-                  <button key={each} type="button" role="radio" aria-checked={mode === each} className="cp-onb__mode" data-beam={mode === each || undefined} onClick={() => setMode(each)}>
+                  <button key={each} type="button" role="radio" aria-checked={mode === each} className="cp-onb__mode" onClick={() => setMode(each)}>
                     <span className="cp-onb__icon">{icon}</span>
                     <b>{words.work.modes[each as keyof typeof words.work.modes].title}{each === 'auto' && <em>{words.work.recommended}</em>}</b>
                     <p>{words.work.modes[each as keyof typeof words.work.modes].text}</p>
@@ -234,24 +233,6 @@ export function Onboarding() {
               <Orb><CheckIcon /></Orb>
               <h1 id={step === 4 ? 'onboarding-title' : undefined}>{words.launch.title}</h1>
               <p className="cp-onb__lead">{words.launch.lead}</p>
-              <form className="cp-onb__composer" data-beam onSubmit={(event) => { event.preventDefault(); if (prompt.trim()) finish(prompt.trim()); }}>
-                <textarea
-                  value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder={words.launch.placeholder} aria-label={words.launch.placeholder} rows={2}
-                  onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); if (prompt.trim()) finish(prompt.trim()); } }}
-                  ref={(field) => { if (field && step === 4 && document.activeElement !== field) window.setTimeout(() => field.focus(), 420); }}
-                />
-                <div className="cp-onb__composer-bar">
-                  <span className="cp-onb__chips">
-                    <span className="cp-onb__chip"><FolderIcon /><code>{home ? homeRelative(home) : '…'}</code></span>
-                    <span className="cp-onb__chip">{modelChoices.find((choice) => choice.value === model)?.label}</span>
-                    <span className="cp-onb__chip">{words.work.modes[mode as keyof typeof words.work.modes]?.title}</span>
-                  </span>
-                  <button type="submit" className="cp-onb__go" disabled={!prompt.trim() || !home} aria-label={words.launch.start}><SendUpIcon /></button>
-                </div>
-              </form>
-              <div className="cp-onb__ideas">
-                {words.launch.ideas.map((idea) => <button key={idea} type="button" className="cp-onb__idea" onClick={() => setPrompt(idea)}>{idea}</button>)}
-              </div>
             </Step>
           </div>
 
@@ -260,7 +241,7 @@ export function Onboarding() {
             <span className="cp-onb__dots" aria-hidden="true">{STEPS.map((name, index) => <i key={name} data-here={index === step || undefined} data-done={index < step || undefined} />)}</span>
             {step < STEPS.length - 1
               ? <button type="button" className="cp-onb__button" disabled={!ready || (step === 0 && !checked)} onClick={next}>{words.next} <kbd>⏎</kbd></button>
-              : <button type="button" className="cp-onb__button" data-quiet onClick={() => finish()}>{words.launch.later}</button>}
+              : <button type="button" className="cp-onb__button" onClick={finish}>{words.launch.open} <kbd>⏎</kbd></button>}
           </footer>
         </main>
       </div>
@@ -319,8 +300,8 @@ function Segmented({ value, choices, onChange, label, active }: { value: string;
   );
 }
 
-function Folders({ active, roots, locked, added, home, onToggle, onAdd, onHome }: {
-  active: boolean; roots: string[]; locked: boolean; added: string[]; home: string;
+function Folders({ roots, locked, added, home, onToggle, onAdd, onHome }: {
+  roots: string[]; locked: boolean; added: string[]; home: string;
   onToggle: (folder: string) => void; onAdd: (folder: string) => void; onHome: (folder: string) => void;
 }) {
   const suggestions = useSessions((s) => s.rootSuggestions);
@@ -345,7 +326,6 @@ function Folders({ active, roots, locked, added, home, onToggle, onAdd, onHome }
   };
   return (
     <div className="cp-onb__card cp-onb__folders">
-      <span className="cp-onb__scan" data-done={(active && suggestions !== null) || undefined} aria-hidden="true" />
       {suggestions === null && <p className="cp-onb__note">{words.searching}</p>}
       <div className="cp-onb__list">
       {listed.map((folder, index) => {

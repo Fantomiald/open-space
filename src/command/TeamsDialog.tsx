@@ -482,8 +482,8 @@ function TeamRunRow({ run, reopenable }: { run: TeamRun; reopenable: boolean }) 
       </span>
       <span className="cp-teams__run-actions">
         {!run.ended && !finished && <HaltButton run={run} iconOnly />}
-        {!run.ended && stops && <Tooltip text={words.closeHint}><button type="button" className="cp-icon-button" aria-label={words.close} onClick={() => stopTeamRun(run.id)}><CheckIcon /></button></Tooltip>}
-        {run.ended && !run.error && reopenable && reopens && <button type="button" className="cp-button" data-size="small" title={words.reopenHint} onClick={() => reopenTeamRun(run.id)}><ResetIcon />{words.reopen}</button>}
+        {!run.ended && stops && <Tooltip text={words.close}><button type="button" className="cp-icon-button" aria-label={words.close} onClick={() => stopTeamRun(run.id)}><CheckIcon /></button></Tooltip>}
+        {run.ended && !run.error && reopenable && reopens && <button type="button" className="cp-button" data-size="small" onClick={() => reopenTeamRun(run.id)}><ResetIcon />{words.reopen}</button>}
         {lead && <button type="button" className="cp-button" data-size="small" data-variant={waiting ? 'primary' : undefined} onClick={() => { openTeams(false); show(lead); }}><MessageIcon />{waiting ? words.answer : words.conversation}</button>}
       </span>
     </li>

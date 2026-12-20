@@ -93,6 +93,7 @@
   .cp-modal[data-full] .cp-kbd { display: none; }
   .cp-modal[data-full][data-look='palette'] :is(.cp-find__field, .cp-palette__field) { padding-right: 2.75rem; }
   .cp-modal[data-full][data-look='palette'] > .cp-modal__close { top: 0.625rem; }
+  .cp-modal[data-full][data-look='showcase'] > .cp-modal__close { display: none; }
 
   .cp-onb__stage { margin: calc(env(safe-area-inset-top, 0px) + 0.5rem) 0.5rem calc(env(safe-area-inset-bottom, 0px) + 0.5rem); }
   .cp-onb__top { padding: 0 1rem; }
@@ -106,3 +107,11 @@
   .cp-intro__skip { right: 1rem; bottom: calc(env(safe-area-inset-bottom, 0px) + 1rem); }
 }
 :root[data-keyboard] :is(.cp-app.cp-app, .cp-app[data-mode='focus'][data-view]) { padding-bottom: 0; }
+@media (max-width: 40rem) {
+  .cp-app .cp-header .cp-header__signal { display: none; }
+  .cp-app .cp-header .cp-header__where:has(.cp-header__signal) { padding-left: 0; }
+  .cp-app[data-mode='focus'][data-view] .cp-composer > .cp-queue .cp-queue__head { flex-direction: column; align-items: flex-start; gap: 0.375rem; padding-block: 0.125rem 0.25rem; }
+}
+@media (pointer: coarse) {
+  .cp-app[data-mode='focus'][data-view] .cp-composer > .cp-queue .cp-queue__item .cp-icon-button { opacity: 0.6; }
+}

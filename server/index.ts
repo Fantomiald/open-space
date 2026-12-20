@@ -1320,7 +1320,8 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'preferences': await applyPreferences(message.preferences); break;
     case 'onboard': {
       const { roots, ...rest } = message.preferences;
-      await settings.update({ ...rest, ...(!config.rootsLocked ? { roots } : {}) }, true);
+      const chosen = settings.returning ? { defaultFolder: rest.defaultFolder, model: rest.model, permissionMode: rest.permissionMode, isolate: rest.isolate, language: rest.language } : rest;
+      await settings.update({ ...chosen, ...(!config.rootsLocked ? { roots } : {}) }, true);
       setServerLanguage(settings.preferences.language ?? 'fr');
       applyRoots();
       broadcast({ t: 'crew', crew: crew.list() });

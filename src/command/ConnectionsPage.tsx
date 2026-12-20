@@ -80,7 +80,7 @@ export function ForgesGroup() {
     <section className="cp-prefs__group" aria-label={words.title}>
       <div className="cp-connections__title">
         <h4 className="cp-prefs__group-title">{words.title}</h4>
-        <button type="button" className="cp-button" data-size="small" title={words.refreshHint} onClick={() => send({ t: 'forges' })}><RefreshIcon />{words.refresh}</button>
+        <button type="button" className="cp-button" data-size="small" onClick={() => send({ t: 'forges' })}><RefreshIcon />{words.refresh}</button>
       </div>
       <p className="cp-trigger__note">{words.intro}</p>
       <div className="cp-prefs__card">

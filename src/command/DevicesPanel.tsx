@@ -273,8 +273,8 @@ function DeviceRow({ device }: { device: DeviceInfo }) {
   return (
     <tr>
       <td className="cp-keys__name">{device.name}</td>
-      <td className="cp-keys__scope">{new Date(device.createdAt).toLocaleDateString(locale())}</td>
-      <td className="cp-keys__when">{device.lastAddress ? formatAgo(now - device.lastSeenAt) : words.never}</td>
+      <td className="cp-keys__scope"><span className="cp-devices__label">{words.columns.added} </span>{new Date(device.createdAt).toLocaleDateString(locale())}</td>
+      <td className="cp-keys__when"><span className="cp-devices__label">{words.columns.seen} </span>{device.lastAddress ? formatAgo(now - device.lastSeenAt) : words.never}</td>
       <td className="cp-keys__used"><code>{device.lastAddress}</code></td>
       <td className="cp-devices__push" data-on={device.notifications}><BellIcon muted={!device.notifications} />{device.notifications ? words.notificationsOn : words.notificationsOff}</td>
       <td className="cp-keys__actions">

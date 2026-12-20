@@ -97,6 +97,24 @@ describe('settings', () => {
     assert.deepEqual(reloaded.preferences, { ...DEFAULT_PREFERENCES, notifications: false, roots: [path.resolve('/w')], agentNote: 'Tutoie-moi.' });
     assert.equal(JSON.parse(readFileSync(file, 'utf8')).onboarded, true);
   });
+
+  it('shows a new onboarding once to those who went through an older one, and keeps them returning meanwhile', async () => {
+    const file = path.join(folder, 'settings.json');
+    writeFileSync(file, JSON.stringify({ onboarded: true, agentNote: 'Tutoie-moi.' }));
+    const settings = new Settings(file);
+    await settings.load();
+    assert.equal(settings.onboarded, false);
+    assert.equal(settings.returning, true);
+    await settings.update({ model: 'opus' });
+    const meanwhile = new Settings(file);
+    await meanwhile.load();
+    assert.equal(meanwhile.returning, true);
+    await meanwhile.update({}, true);
+    const done = new Settings(file);
+    await done.load();
+    assert.equal(done.onboarded, true);
+    assert.equal(done.preferences.agentNote, 'Tutoie-moi.');
+  });
 });
 
 describe('saved window styles', () => {

@@ -18,7 +18,7 @@ import { outdatedSessions, selectOutdatedCount, SETTINGS_SECTIONS, useSessions, 
 import { CONFIG_LABELS, rowShown, sectionsShown, settingEntries, type SettingRow } from '../state/settings-index.ts';
 import { can, changedSettings, isDevice, isLimited } from '../state/scope.ts';
 import {
-  ActivityIcon, AgentIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FolderIcon, GeminiIcon, CompactIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon, PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, PagesIcon,
+  ActivityIcon, AgentIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FolderIcon, GeminiIcon, OpenAIIcon, BrandMark, ClaudeIcon, CompactIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon, PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, PagesIcon,
 } from './Icons.tsx';
 import { Copyable } from './Copyable.tsx';
 import { AccountsPanel } from './Accounts.tsx';
@@ -286,7 +286,7 @@ function SettingsEditor() {
   const setClaude = <K extends keyof ClaudeSettings>(key: K, value: ClaudeSettings[K]) => change({ claude: withSetting(draft.claude, key, value, claudeDefaults[key]) });
   /** Under a Claude Code row that Open Space sets: Claude Code's own value, and the way back to it. */
   const inheritButton = (key: keyof ClaudeSettings, shown: string) => draft.claude[key] !== undefined && (
-    <button type="button" className="cp-prefs__inherit" title={words.inheritTitle} onClick={() => setClaude(key, undefined)}>{words.inherit(shown)}</button>
+    <button type="button" className="cp-prefs__inherit" onClick={() => setClaude(key, undefined)}>{words.inherit(shown)}</button>
   );
   const onOff = (value: boolean | undefined) => (value === false ? words.off : words.on);
 
@@ -515,7 +515,7 @@ function SettingsEditor() {
         const plan = workerDetails[cli]?.plan;
         const ready = [rows[id].hint, plan && rows.codexWorker.plan(plan), limit && rows.codexWorker.usage(Math.round(limit.percent), rows.codexWorker.window(limit.windowMinutes), resetLabel(limit.resetsAt, new Date()))].filter(Boolean).join(' ');
         return (
-          <Row key={id} id={id} flash={flash} icon={cli === 'gemini' ? <GeminiIcon /> : <AgentIcon />} title={rows[id].title} hint={!status ? rows[id].missing : status === 'signedOut' ? rows[id].signedOut : ready}>
+          <Row key={id} id={id} flash={flash} icon={cli === 'gemini' ? <GeminiIcon /> : <OpenAIIcon />} title={rows[id].title} hint={!status ? rows[id].missing : status === 'signedOut' ? rows[id].signedOut : ready}>
             {status && <Switch checked={draft[id]} onChange={(on) => change({ [id]: on })} label={rows[id].title} />}
           </Row>
         );
@@ -660,15 +660,13 @@ function SettingsEditor() {
         </Row>
       );
       case 'version': return (
-        <Row key={id} id={id} flash={flash} icon={<SparklesIcon />} title={rows.version.title} hint={limited ? undefined : rows.version.hint}>
-          <span className="cp-prefs__value">{__APP_VERSION__}</span>
+        <Row key={id} id={id} flash={flash} icon={<BrandMark />} title={rows.version.title} badge={__APP_VERSION__} hint={limited ? undefined : rows.version.hint}>
           {/* a phone with full access drives the Mac app's update, when the server runs in it (it says how its update goes) */}
           {(IN_APP || (onDevice && !limited && appUpdate)) && <AppUpdateAction />}
         </Row>
       );
       case 'claude': return (
-        <Row key={id} id={id} flash={flash} icon={<TerminalIcon />} title={rows.claude.title} hint={claude?.found ? claude.path && <code>{homeRelative(claude.path)}</code> : rows.claude.missing}>
-          <span className="cp-prefs__value">{claude?.found ? rows.claude.found(claude.version ?? '') : '-'}</span>
+        <Row key={id} id={id} flash={flash} icon={<ClaudeIcon />} title={rows.claude.title} badge={claude?.found ? claude.version : undefined} hint={claude?.found ? claude.path && <code>{homeRelative(claude.path)}</code> : rows.claude.missing}>
           {claude?.found && can(scope, 'updateClaude') && (
             <CheckButton
               busy={claudeUpdate?.state === 'checking'}
@@ -681,14 +679,12 @@ function SettingsEditor() {
       case 'links': return (
         <Row key={id} id={id} flash={flash} icon={<ChangelogIcon />} title={rows.links.title}>
           <span className="cp-prefs__links">
-            {/* the tour shows the computer's layout */}
-            {!onDevice && <button type="button" className="cp-link" onClick={() => { close(); store().openShowcase('tour'); }}>{t.showcase.whatsNew.tour}</button>}
             <a className="cp-link" href={REPOSITORY} target="_blank" rel="noreferrer">{rows.links.source}<ExternalLinkIcon /></a>
             <button type="button" className="cp-button" onClick={() => { close(); store().openShowcase('whatsNew'); }}>{t.showcase.whatsNew.reopen}</button>
           </span>
         </Row>
       );
-      case 'dockApp': return IN_APP || !IS_MAC ? null : (
+      case 'dockApp': return IN_APP || !IS_MAC || onDevice ? null : (
         <Row key={id} id={id} flash={flash} icon={<DeskIcon />} title={rows.dockApp.title} hint={<>{rows.dockApp.hint} <code>{rows.dockApp.command}</code></>}>{null}</Row>
       );
     }

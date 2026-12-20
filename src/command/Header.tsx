@@ -54,7 +54,7 @@ export function Header() {
           <Tab label={words.teamsTab} pressed={teamsOpen} count={teamsWorking} onClick={() => openTeams(true)}><PipelineIcon /></Tab>
           <Tab label={words.automataTab} pressed={automataOpen} count={counts.automata} onClick={() => openAutomata(true)}><AutomatonIcon /></Tab>
           {modsShown && (
-            <Tab label={words.dashboards} title={dashboardsNews ? words.dashboardsNews : words.dashboardsTitle} pressed={view === 'dashboards'} news={dashboardsNews} onClick={() => setView('dashboards')}><DashboardIcon /></Tab>
+            <Tab label={words.dashboards} title={dashboardsNews ? words.dashboardsNews : undefined} pressed={view === 'dashboards'} news={dashboardsNews} onClick={() => setView('dashboards')}><DashboardIcon /></Tab>
           )}
         </nav>
       </div>
@@ -78,7 +78,7 @@ function HeaderTools() {
   const words = t.common.header;
   return (
     <>
-      <Tooltip text={words.searchTitle}>
+      <Tooltip text={words.searchTitle(paletteKeys)}>
         <button type="button" className="cp-button cp-header__search" data-variant="quiet" onClick={() => openPalette(true)} aria-label={words.search}>
           <SearchIcon /><span className="cp-header__search-label">{t.focus.searchEverywhere}</span><kbd className="cp-kbd">{paletteKeys}</kbd>
         </button>

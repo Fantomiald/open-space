@@ -4,7 +4,7 @@ import type { WindowStyle } from '../../shared/protocol.ts';
 export type BuiltInStyle = Exclude<WindowStyle, 'custom'>;
 
 export const THEMES: Record<BuiltInStyle, CustomStyle> = {
-  classic: { bg: '#08080a', surface: '#17181b', border: '#26272b', text: '#ededef', muted: '#8f9198', accent: '#e8e8ea' },
+  classic: { bg: '#07080b', surface: '#13151a', border: '#1f222a', text: '#eceef2', muted: '#8d93a0', accent: '#e8e9ee' },
   light: { bg: '#eeeef0', surface: '#ffffff', border: '#e4e4e7', text: '#18181b', muted: '#6e6e77', accent: '#18181b', more: { node: '#f7f7f8', canvas: '#f9f9fa', nav: '#f7f7f8' } },
   terminal: { bg: '#0b0c0e', surface: '#18191c', border: '#2a2c31', text: '#e6e6e6', muted: '#9a9ca3', accent: '#e58f78' },
   catppuccin: { bg: '#11111b', surface: '#1e1e2e', border: '#313244', text: '#cdd6f4', muted: '#9399b2', accent: '#cba6f7', more: { nav: '#181825', secondary: '#bac2de', permission: '#f9e2af', reply: '#a6e3a1', working: '#89b4fa', error: '#f38ba8', idle: '#9399b2', peer: '#f5c2e7', compact: '#b4befe' } },
@@ -151,6 +151,8 @@ export function themeVariables(style: CustomStyle): Record<string, string> {
     '--theme-canvas': c.canvas,
     '--theme-node': c.node,
     '--theme-edge': c.border,
+    '--theme-work-low': c.light ? c.work : mix(c.work, c.floor, 0.3),
+    '--theme-nav-low': c.light ? c.nav : mix(c.nav, c.floor, 0.3),
     '--theme-line': c.line,
     '--color-bg': c.floor,
     '--color-backdrop': c.floor,

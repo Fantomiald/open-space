@@ -139,10 +139,13 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   return found;
 }
 
+export const ONBOARDING = 2;
+
 export class Settings {
   preferences: Preferences = { ...DEFAULT_PREFERENCES };
   /** false until the user went through the first start */
   onboarded = false;
+  returning = false;
   private file: string;
 
   constructor(file: string) {
@@ -153,7 +156,8 @@ export class Settings {
     try {
       const raw: unknown = JSON.parse(await readFile(this.file, 'utf8'));
       this.preferences = { ...DEFAULT_PREFERENCES, ...parsePreferences(raw) };
-      this.onboarded = isJson(raw) && raw.onboarded === true;
+      this.returning = isJson(raw) && raw.onboarded === true;
+      this.onboarded = this.returning && isJson(raw) && raw.onboarding === ONBOARDING;
     } catch { /* missing or unreadable: the defaults, and the onboarding */ }
   }
 
@@ -162,12 +166,13 @@ export class Settings {
   async update(changes: Partial<Preferences>, onboarded = this.onboarded) {
     this.preferences = { ...this.preferences, ...changes };
     this.onboarded = onboarded;
+    this.returning ||= onboarded;
     await this.save();
   }
 
   private async save() {
     const temporary = `${this.file}.${process.pid}.${Date.now()}.tmp`;
-    await writeFile(temporary, JSON.stringify({ onboarded: this.onboarded, ...this.preferences }, null, 2), { mode: 0o600 });
+    await writeFile(temporary, JSON.stringify({ onboarded: this.returning, ...(this.onboarded ? { onboarding: ONBOARDING } : {}), ...this.preferences }, null, 2), { mode: 0o600 });
     await rename(temporary, this.file);
   }
 }

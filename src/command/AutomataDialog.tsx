@@ -15,16 +15,21 @@ import { Copyable } from './Copyable.tsx';
 import { Feed } from './Feed.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
 import {
-  AutomatonIcon, BrandIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PhoneIcon, SkillOffIcon, ItsMeIcon, MOD_ICONS, PluginOffIcon, RefreshIcon, RemoveIcon, ServerOffIcon, SparklesIcon, TagIcon, PipelineIcon, TimerIcon, TuneIcon, WebhookIcon, GuardIcon, TestIcon,
+  AutomatonIcon, BrandIcon, CheckIcon, ChevronLeftIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PhoneIcon, SkillOffIcon, ItsMeIcon, MOD_ICONS, PluginOffIcon, RefreshIcon, RemoveIcon, ServerOffIcon, SparklesIcon, TagIcon, PipelineIcon, PlusIcon, TimerIcon, TuneIcon, WebhookIcon, GuardIcon, TestIcon,
 } from './Icons.tsx';
 import { TriggerKeys } from './SecretPrompt.tsx';
 import { EmptyState, Row } from './PrefsRow.tsx';
 import { SpawnedRow } from './SpawnedRow.tsx';
 import { SaveNote } from './SaveNote.tsx';
 import { ScheduleField } from './ScheduleField.tsx';
+import { Segmented } from './Segmented.tsx';
 import { Switch } from './Switch.tsx';
 import { AccountMenu } from './Accounts.tsx';
 import { useAutosave } from './useAutosave.ts';
+
+const MODEL_FAMILIES = ['opus', 'sonnet', 'haiku', 'fable'];
+
+export const familyOf = (model: string) => capitalized(MODEL_FAMILIES.find((family) => model.toLowerCase().includes(family)) ?? model);
 
 export const KindIcon = ({ trigger }: { trigger: Pick<Trigger, 'kind'> }) => (trigger.kind === 'webhook' ? <WebhookIcon /> : <ClockIcon />);
 
@@ -46,7 +51,7 @@ export function LinesField({ value, label, placeholder, onChange }: { value: rea
 
 type Section = 'what' | 'when' | 'how' | 'rules' | 'restrict' | 'options';
 
-export function TriggerForm({ trigger, onCancel }: { trigger: Trigger | null; onCancel: () => void }) {
+export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | null; focus?: 'test'; onCancel: () => void }) {
   const sessions = useSessions((s) => s.sessions);
   const roots = useSessions((s) => s.roots);
   const defaults = useSessions((s) => s.preferences);
@@ -62,7 +67,7 @@ export function TriggerForm({ trigger, onCancel }: { trigger: Trigger | null; on
   const [testBody, setTestBody] = useState(t.automata.triggers.testBodyDefault);
   const [rulesText, setRulesText] = useState(draft.allowedTools.join('\n'));
   const [current, setCurrent] = useState<Section>('what');
-  const nav = useRef<HTMLElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   const now = useNow(30_000);
   const words = t.automata.triggers;
   const fields = words.fields;
@@ -105,17 +110,37 @@ export function TriggerForm({ trigger, onCancel }: { trigger: Trigger | null; on
   const sections: Section[] = draft.team ? ['what', 'when'] : ['what', 'when', 'how', 'rules', 'restrict', 'options'];
 
   useEffect(() => {
-    const body = nav.current?.closest('.cp-autos__body');
-    if (!body) return;
+    const scroller = body.current;
+    if (!scroller) return;
     const follow = () => {
-      const top = body.getBoundingClientRect().top + 72;
+      const top = scroller.getBoundingClientRect().top + 72;
+      const end = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 4;
       const passed = sections.filter((section) => (document.getElementById(`trigger-section-${section}`)?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY) <= top);
-      setCurrent(passed[passed.length - 1] ?? 'what');
+      setCurrent(end ? sections[sections.length - 1] : passed[passed.length - 1] ?? 'what');
     };
-    body.addEventListener('scroll', follow, { passive: true });
-    return () => body.removeEventListener('scroll', follow);
+    scroller.addEventListener('scroll', follow, { passive: true });
+    return () => scroller.removeEventListener('scroll', follow);
   });
+  useEffect(() => {
+    if (focus === 'test') setTimeout(() => document.getElementById('setting-trigger-test-body')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
+  }, [focus]);
+  const team = pipelines.find((each) => each.id === draft.team);
+  const offCount = draft.restrict.plugins.length + draft.restrict.mcpServers.length + draft.restrict.claudeMd.length + draft.restrict.skills.length + (draft.restrict.autoMemoryOff ? 1 : 0);
+  const bots = triggers.messengers.filter((bot) => draft.messengers.includes(bot.id)).map((bot) => bot.name);
+  const editor = t.automata.board.editor, detail = t.automata.board.detail;
+  const hints: Record<Section, string> = {
+    what: [draft.name.trim(), draft.team ? team?.name : homeRelative(draft.cwd) || folderName(draft.cwd)].filter(Boolean).join(', '),
+    when: scheduleLabel(draft),
+    how: [familyOf(draft.model || defaults.model || 'Claude'), draft.effort, modeLabel(draft.permissionMode, 'short')].filter(Boolean).join(' · '),
+    rules: detail.toolsCount(draft.allowedTools.length),
+    restrict: offCount ? editor.off(offCount) : editor.nothingOff,
+    options: bots.length ? bots.join(', ') : editor.nobody,
+  };
+  const upcoming: number[] = [];
+  if (draft.kind === 'cron') for (let at = now, n = 0; n < 3; n++) { const start = nextStart(draft, at); if (!start) break; upcoming.push(start); at = start + 60_000; }
+  const caps = [draft.maxMinutes ? `${draft.maxMinutes} min` : '', draft.maxCost ? `${draft.maxCost} $` : ''].filter(Boolean).join(' · ');
   const jump = (section: Section) => { setCurrent(section); document.getElementById(`trigger-section-${section}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  const reached = sections.indexOf(current);
   const group = (section: Section, children: ReactNode) => (
     <section className="cp-autos__group" id={`trigger-section-${section}`} aria-label={words.groups[section]}>
       <h4>{words.groups[section]}</h4>
@@ -125,12 +150,25 @@ export function TriggerForm({ trigger, onCancel }: { trigger: Trigger | null; on
 
   if (!manages) return null;
   return (
-    <div className="cp-autos__form">
-      <nav ref={nav} className="cp-autos__sections" aria-label={t.automata.board.detail.tabs.settings}>
-        {sections.map((section) => <button key={section} type="button" aria-current={current === section || undefined} onClick={() => jump(section)}>{words.groups[section]}</button>)}
-        <span className="cp-autos__grow" />
-        {trigger && <SaveNote status={status} />}
+    <div className="cp-autos__editor">
+      <nav className="cp-autos__steps" aria-label={t.automata.board.detail.tabs.settings}>
+        {sections.map((section, index) => (
+          <button key={section} type="button" aria-current={current === section || undefined} data-done={(!trigger && index < reached) || undefined} onClick={() => jump(section)}>
+            <i aria-hidden="true">{!trigger && index < reached ? <CheckIcon /> : index + 1}</i>
+            <span><b>{words.groups[section]}</b><small>{hints[section] || '-'}</small></span>
+          </button>
+        ))}
       </nav>
+      <div className="cp-autos__editing">
+        <header className="cp-autos__editing-head">
+          <button type="button" className="cp-icon-button cp-autos__back" aria-label={editor.back} title={editor.back} onClick={onCancel}><ChevronLeftIcon /></button>
+          <span className="cp-autos__tile">{trigger ? <TriggerIcon trigger={trigger} /> : <PlusIcon />}</span>
+          <h3>{trigger ? trigger.name || editor.untitled : editor.add}</h3>
+          <span className="cp-autos__editing-step">{words.groups[current]}</span>
+          <span className="cp-autos__grow" />
+          {trigger && <SaveNote status={status} />}
+        </header>
+        <div ref={body} className="cp-autos__form">
       {shownError && <p className="cp-trigger__error" role="alert">{shownError}</p>}
       {group('what', <>
         <Row id="trigger-name" icon={<TagIcon />} title={fields.name} hint={fields.nameHint}>
@@ -192,7 +230,7 @@ export function TriggerForm({ trigger, onCancel }: { trigger: Trigger | null; on
           <Row id="trigger-test-body" wide icon={<FileCodeIcon />} title={words.testBody} hint={words.testBodyHint}>
             <div className="cp-trigger__test">
               <textarea className="cp-trigger__body" rows={3} spellCheck={false} value={testBody} aria-label={words.testBody} onChange={(e) => setTestBody(e.target.value)} />
-              <button type="button" className="cp-button" title={words.testHint} onClick={test}><TestIcon />{words.test}</button>
+              <button type="button" className="cp-button" onClick={test}><TestIcon />{words.test}</button>
             </div>
           </Row>
         )}
@@ -327,11 +365,33 @@ export function TriggerForm({ trigger, onCancel }: { trigger: Trigger | null; on
           <button type="button" className="cp-button" data-variant="primary" onClick={create}>{words.create}</button>
         </footer>
       )}
+        </div>
+      </div>
+      <aside className="cp-autos__preview" aria-label={editor.preview}>
+        <h4>{editor.preview}</h4>
+        <div className="cp-autos__preview-row">
+          <span className="cp-autos__tile">{draft.team ? <PipelineIcon /> : <KindIcon trigger={draft} />}</span>
+          <span><b>{draft.name.trim() || editor.untitled}</b><small>{scheduleLabel(draft)}</small></span>
+          {upcoming[0] && <span className="cp-autos__preview-next"><b>{formatClock(upcoming[0])}</b><small>{dayLabel(upcoming[0], now).replace(` ${formatClock(upcoming[0])}`, '')}</small></span>}
+        </div>
+        <h4>{editor.what}</h4>
+        <dl className="cp-autos__facts">
+          <div><dt>{detail.launches}</dt><dd>{draft.team ? team?.name ?? words.errors.team : detail.session(familyOf(draft.model || defaults.model || 'Claude'))}</dd></div>
+          {!draft.team && <div><dt>{detail.folder}</dt><dd className="cp-autos__mono" title={draft.cwd}>{homeRelative(draft.cwd) || folderName(draft.cwd) || '-'}</dd></div>}
+          {!draft.team && <div><dt>{detail.mode}</dt><dd>{modeLabel(draft.permissionMode, 'short')}</dd></div>}
+          <div><dt>{detail.cap}</dt><dd>{caps || detail.noCap}</dd></div>
+        </dl>
+        {upcoming.length > 0 && <>
+          <h4>{editor.nexts}</h4>
+          <ul className="cp-autos__nexts">{upcoming.map((at) => <li key={at}>{capitalized(new Date(at).toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short' }))}, {formatClock(at)}</li>)}</ul>
+        </>}
+        {draft.kind === 'webhook' && <p className="cp-autos__note">{words.byHook}</p>}
+      </aside>
     </div>
   );
 }
 
-export function scheduleLabel(trigger: Trigger): string {
+export function scheduleLabel(trigger: Pick<TriggerInput, 'kind' | 'cron'>): string {
   const words = t.automata.triggers, fields = words.fields;
   if (trigger.kind === 'webhook') return words.webhook;
   const clock = (hour: number, minute: number) => `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
@@ -455,14 +515,10 @@ function RunDetail({ run }: { run: AutomatonRun }) {
       </dl>
       {log?.truncated && <p className="cp-automata__note">{words.truncated}</p>}
       {subagents.length > 0 && (
-        <div className="cp-automata__tabs" role="tablist" aria-label={words.subagents}>
-          <button type="button" role="tab" aria-selected={agent === null} onClick={() => setAgent(null)}>{words.conversation}</button>
-          {subagents.map((item) => (
-            <button key={item.agentId} type="button" role="tab" aria-selected={agent === item.agentId} data-status={item.status} title={item.task} onClick={() => setAgent(item.agentId)}>
-              {item.name} · {item.task}
-            </button>
-          ))}
-        </div>
+        <Segmented className="cp-automata__tabs" label={words.subagents} value={agent ?? ''} onChange={(key) => setAgent(key || null)} items={[
+          { key: '', label: words.conversation },
+          ...subagents.map((item) => ({ key: item.agentId, label: `${item.name} · ${item.task}`, title: item.task })),
+        ]} />
       )}
       {agentRole?.description && <p className="cp-automata__note">{agentRole.description}</p>}
       <div className="cp-automata__thread">

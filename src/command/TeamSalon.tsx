@@ -215,7 +215,7 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
               run={run} team={team} name={name} session={session} onOff={hide} onRename={() => setRenaming(true)} searching={searching} onSearch={() => openSearch(!searching)}
               zoom={several ? { zoomed, toggle: toggleZoom } : undefined} popOut={detached ? undefined : () => popOut({ kind: 'session', sessionId })}
             />
-            <Tooltip text={t.session.detail.hideTitle}>
+            <Tooltip text={t.session.detail.hide}>
               <button type="button" className="cp-icon-button" aria-label={t.session.detail.hide} onClick={hide}><CloseIcon /></button>
             </Tooltip>
           </div>
@@ -234,11 +234,13 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
             {bottom}
           </div>
           <section className="cp-work" aria-label={t.focus.panelTabs}>
-            <div className="cp-work__tabs" role="tablist" aria-label={t.focus.panelTabs}>
-              {sideTab('flow', t.session.feed.flowTab, <PipelineIcon />)}
-              {sideTab('changes', t.focus.tabs.changes, <DiffIcon />, changes?.files.length ?? 0)}
-              {browserAvailable && sideTab('browser', t.focus.tabs.browser, <GlobeIcon />, 0, driving)}
-              {(pages.length > 0 || !!window.openSpaceDesktop) && sideTab('pages', t.focus.tabs.pages, <PagesIcon />, pages.length)}
+            <div className="cp-work__tabs">
+              <div className="cp-segmented" role="tablist" aria-label={t.focus.panelTabs}>
+                {sideTab('flow', t.session.feed.flowTab, <PipelineIcon />)}
+                {sideTab('changes', t.focus.tabs.changes, <DiffIcon />, changes?.files.length ?? 0)}
+                {browserAvailable && sideTab('browser', t.focus.tabs.browser, <GlobeIcon />, 0, driving)}
+                {(pages.length > 0 || !!window.openSpaceDesktop) && sideTab('pages', t.focus.tabs.pages, <PagesIcon />, pages.length)}
+              </div>
             </div>
             {sideContent}
           </section>
@@ -329,13 +331,13 @@ function GroupMenu({ run, team, name, session, onOff, onRename, searching, onSea
       {open && (
         <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={more}>
           <button type="button" role="menuitem" title={detail.renameHint} onClick={pick(onRename)}><PencilIcon />{detail.rename}</button>
-          {zoom && <button type="button" role="menuitem" title={zoom.zoomed ? detail.unzoomTitle : detail.zoomTitle} onClick={pick(zoom.toggle)}>{zoom.zoomed ? <MinimizeIcon /> : <MaximizeIcon />}{zoom.zoomed ? detail.unzoom : detail.zoom}</button>}
-          {popOut && <button type="button" role="menuitem" title={t.common.out.popOutTitle} onClick={pick(popOut)}><PopOutIcon />{t.common.out.popOut}</button>}
+          {zoom && <button type="button" role="menuitem" title={zoom.zoomed ? detail.unzoomTitle : undefined} onClick={pick(zoom.toggle)}>{zoom.zoomed ? <MinimizeIcon /> : <MaximizeIcon />}{zoom.zoomed ? detail.unzoom : detail.zoom}</button>}
+          {popOut && <button type="button" role="menuitem" onClick={pick(popOut)}><PopOutIcon />{t.common.out.popOut}</button>}
           <button type="button" role="menuitem" onClick={pick(onSearch)}><SearchIcon />{searching ? detail.searchClose : detail.search}<kbd className="cp-kbd">{searchKeys}</kbd></button>
-          {keys && !run.ended && <button type="button" role="menuitem" title={words.keysTitle} onClick={pick(() => setKeysOpen(true))}><KeyIcon />{detail.keys}</button>}
+          {keys && !run.ended && <button type="button" role="menuitem" onClick={pick(() => setKeysOpen(true))}><KeyIcon />{detail.keys}</button>}
           {team && <button type="button" role="menuitem" onClick={pick(() => openTeams(true, team.id))}><PipelineIcon />{words.editFlow}</button>}
           {!run.ended && <button type="button" role="menuitem" title={words.restTitle} onClick={pick(() => { stopTeamRun(run.id); onOff(); })}><RestIcon />{detail.rest}</button>}
-          <button type="button" role="menuitem" data-variant="danger" title={words.switchOffTitle} onClick={pick(() => setAsking(true))}><PowerIcon />{detail.switchOff}</button>
+          <button type="button" role="menuitem" data-variant="danger" onClick={pick(() => setAsking(true))}><PowerIcon />{detail.switchOff}</button>
         </div>
       )}
       {keysOpen && <SecretsDialog session={lead} group={{ runId: run.id, name, sessionIds }} onClose={() => setKeysOpen(false)} />}
@@ -653,7 +655,7 @@ function GoCard({ run, person, people, face }: { run: TeamRun; person: Person; p
       <input className="cp-pipes__goword" value={word} maxLength={2000} placeholder={own.goWord(person.name)} aria-label={own.goWord(person.name)} onChange={(e) => setWord(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); go(); } }} />
       <div className="cp-pipes__goactions">
-        {previous && back && canSendBack(back) && <button type="button" className="cp-button" title={own.sendBackHint(previous.name)} onClick={() => { sendBackTeamMember(run.id, previous.id, word); setWord(''); }}><TurnLeftIcon />{own.sendBackTo(previous.name)}</button>}
+        {previous && back && canSendBack(back) && <button type="button" className="cp-button" onClick={() => { sendBackTeamMember(run.id, previous.id, word); setWord(''); }}><TurnLeftIcon />{own.sendBackTo(previous.name)}</button>}
         <button type="button" className="cp-button" title={own.noGoHint} onClick={() => { approveTeamMember(run.id, person.id, word, false); setWord(''); }}>{own.noGo}</button>
         <button type="button" className="cp-button cp-pipes__go-main" data-variant="primary" onClick={go}><PlayIcon />{t.teams.flow.go}</button>
       </div>
@@ -699,7 +701,7 @@ function GroupComposer({ run, people, sessions }: { run: TeamRun; people: Person
     return (
       <div className="cp-salon__ended">
         <span>{composer.groupEnded}</span>
-        {reopens && <button type="button" className="cp-button" data-size="small" title={words.reopenHint} onClick={() => reopenTeamRun(run.id)}><ResetIcon />{words.reopen}</button>}
+        {reopens && <button type="button" className="cp-button" data-size="small" onClick={() => reopenTeamRun(run.id)}><ResetIcon />{words.reopen}</button>}
       </div>
     );
   }

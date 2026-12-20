@@ -11,8 +11,8 @@ export const onboarding: Dictionary['onboarding'] = {
     skip: 'Skip',
   },
   check: {
-    title: 'Checking your Mac',
-    ready: 'Your Mac is ready',
+    title: 'Checking this computer',
+    ready: 'This computer is ready',
     missing: 'Claude Code is missing',
     lead: 'Atrium drives the Claude Code installed on this computer, with your own account. Nothing goes anywhere else.',
     checking: 'Checking…',
@@ -39,7 +39,7 @@ export const onboarding: Dictionary['onboarding'] = {
   },
   folders: {
     title: 'Where your agents can work',
-    lead: 'They only open these folders and what they hold. We found the ones with the most projects.',
+    lead: 'They only access these folders and their contents. The ones with the most projects are preselected.',
     searching: 'Looking for your projects…',
     projects: (count: number) => (count === 1 ? '1 git project' : `${count} git projects`),
     added: 'Added by you',
@@ -56,7 +56,7 @@ export const onboarding: Dictionary['onboarding'] = {
     recommended: 'Recommended',
     modes: {
       manual: { title: 'Ask me', text: 'Every change and every command waits for your go.' },
-      acceptEdits: { title: 'Edit freely', text: 'They change files on their own and ask you before commands.' },
+      acceptEdits: { title: 'Edit without asking', text: 'Files are edited directly, each command waits for your go.' },
       auto: { title: 'Auto', text: 'A check lets the safe things through and asks you about the rest.' },
     },
     model: 'Default model',
@@ -65,8 +65,8 @@ export const onboarding: Dictionary['onboarding'] = {
     isolateHint: 'When an agent already works in the same folder, the new one starts on a branch of its own',
   },
   notify: {
-    title: 'Never miss an agent that needs you',
-    lead: 'When a session is done or has a question, you know, even with Atrium behind another window.',
+    title: 'Get notified when a session needs you',
+    lead: 'A notification when a session is done or has a question, even with Atrium behind another window.',
     sample: { title: 'QA Tester needs you', when: 'now', text: '3 payment tests fail. Should I fix them, or do you want a look?', reply: 'Reply', open: 'Open' },
     notifications: 'Notifications',
     notificationsHint: 'macOS will ask for your permission',
@@ -77,10 +77,7 @@ export const onboarding: Dictionary['onboarding'] = {
   },
   launch: {
     title: 'All set',
-    lead: 'Start your first session. The next ones open beside it, each with its own agent.',
-    placeholder: 'Describe what you want to do…',
-    start: 'Start',
-    later: 'Later',
-    ideas: ['Explain this project to me', 'Find the obvious bugs', 'Write the missing tests'],
+    lead: 'Your settings are saved. Start your first session from the home screen: folder, model and mode are picked there for each one.',
+    open: 'Open Atrium',
   },
 };

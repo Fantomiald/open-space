@@ -614,7 +614,7 @@
 }
 @media (min-width: 44.01rem) and (max-width: 60rem) and (pointer: fine) {
   .cp-app[data-mode='focus'][data-view='focus'] > .cp-main.cp-main[data-view='focus'][data-detail='false']:not([data-page]) {
-    --list-width: 15rem; display: grid; grid-template-columns: var(--list-width) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: var(--float-gap, 0.5rem); min-height: 0; padding: 0 0.5rem 0 0;
+    --list-width: 15rem; display: grid; grid-template-columns: var(--list-width) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: var(--float-gap); min-height: 0; padding: 0 0.5rem 0 0;
   }
   .cp-app[data-mode='focus'][data-view='focus'] > .cp-main.cp-main[data-detail='false']:not([data-page]) > .cp-main__content { grid-area: 1 / 1; order: 0; min-height: 0; padding: 0; }
   .cp-app[data-mode='focus'][data-view='focus'] > .cp-main.cp-main[data-detail='false']:not([data-page]) > .cp-launcher { grid-area: 1 / 2; order: 0; min-height: 0; margin: 0; }
@@ -628,7 +628,6 @@
 .cp-agent-mark[data-size='xs'] { --mark-size: 1rem; }
 .cp-agent-mark[data-size='sm'] { --mark-size: 1.25rem; }
 .cp-agent-mark[data-size='lg'] { --mark-size: 2.25rem; }
-.cp-agent-mark[data-size='xl'] { --mark-size: 4.5rem; }
 .cp-agent-mark[data-hue='1'] { --mark: var(--tag-1); }
 .cp-agent-mark[data-hue='2'] { --mark: var(--tag-2); }
 .cp-agent-mark[data-hue='3'] { --mark: var(--tag-3); }
