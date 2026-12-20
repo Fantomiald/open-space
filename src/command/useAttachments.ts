@@ -34,8 +34,10 @@ async function uploadFile(file: File): Promise<string> {
  * The files waiting to go with the next message: added by pasting into the field, dropping on `dropTarget`'s element,
  * or picking them. `preparing`: pictures still being shrunk or files still being uploaded (the message waits for them).
  */
-export function useAttachments() {
-  const [items, setItems] = useState<Attachment[]>([]);
+const kept = new Map<string, Attachment[]>();
+
+export function useAttachments(key?: string) {
+  const [items, setItems] = useState<Attachment[]>(() => (key && kept.get(key)) || []);
   const [preparing, setPreparing] = useState(0);
   const [dragging, setDragging] = useState(false);
   const depth = useRef(0);
@@ -81,7 +83,12 @@ export function useAttachments() {
   // the previews still shown when the field goes away
   const shown = useRef(items);
   shown.current = items;
-  useEffect(() => () => { for (const item of shown.current) release(item); }, []);
+  useEffect(() => {
+    if (!key) return;
+    if (items.length) kept.set(key, items);
+    else kept.delete(key);
+  }, [key, items]);
+  useEffect(() => () => { if (!key) for (const item of shown.current) release(item); }, [key]);
 
   /** Pasting a screenshot or a copied file attaches it; pasting text stays ordinary. */
   const onPaste = useCallback((event: ClipboardEvent) => {

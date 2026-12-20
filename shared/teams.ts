@@ -3,7 +3,6 @@
 // it). The lead hears when each agent starts and finishes, and answers the user (server/teams.ts).
 import { findMentions } from './mentions.ts';
 import type { Language } from './i18n.ts';
-import type { Look } from './look.ts';
 import { ACCOUNT_ID, EFFORTS, isPermissionMode, type Effort, type PermissionMode, type SentFile } from './protocol.ts';
 import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, spawnedPolicyOf, type SpawnedPolicy, type TriggerRestrict } from './triggers.ts';
 
@@ -165,7 +164,6 @@ export interface TeamRunAgent {
   skills: string[];
   model: string;
   effort: Effort | '';
-  look?: Look;
 }
 
 export interface TeamRunCrew {
@@ -474,4 +472,3 @@ export function lastTeamRuns(runs: readonly TeamRun[]): Map<string, TeamRun> {
   return last;
 }
 
-export const teamLookKey = (teamId: string, name: string) => `team:${teamId}:${name}`;

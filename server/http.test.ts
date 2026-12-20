@@ -11,7 +11,7 @@ import WebSocket from 'ws';
 import { createWebServer } from './http.ts';
 import { allowPhone, loopbackPolicy } from './security.ts';
 import { Devices } from './devices.ts';
-import { deniable } from './push.ts';
+import { allowable, deniable } from './push.ts';
 import type { SessionInfo } from '../shared/protocol.ts';
 import { DEFAULT_DEVICE_PERMISSIONS, type DevicePermissions } from '../shared/devices.ts';
 import { VoiceUnavailable } from './voice.ts';
@@ -23,6 +23,7 @@ let server: ReturnType<typeof createWebServer>['server'];
 let hooksServer: ReturnType<typeof createWebServer>['hooksServer'];
 let port: number;
 let hooksPort: number;
+let updatesDir: string;
 let modsServer: ReturnType<typeof createWebServer>['modsServer'];
 let modsPort: number;
 let connections = 0;
@@ -108,6 +109,14 @@ before(async () => {
   mkdirSync(path.join(modDir, 'data'), { recursive: true });
   writeFileSync(path.join(modDir, 'index.html'), '<!doctype html><p>ventes</p>');
   writeFileSync(path.join(modDir, 'data', 'today.json'), '[]');
+  updatesDir = path.join(base, 'mobile-updates');
+  mkdirSync(path.join(updatesDir, 'updates', 'u-1'), { recursive: true });
+  writeFileSync(path.join(updatesDir, 'updates', 'u-1', 'manifest.json'), '{"id":"u-1"}');
+  writeFileSync(path.join(updatesDir, 'updates', 'u-1', 'signature.txt'), 'c2ln');
+  mkdirSync(path.join(updatesDir, 'runtimes', 'rt-1'), { recursive: true });
+  writeFileSync(path.join(updatesDir, 'runtimes', 'rt-1', 'latest.json'), '{"id":"u-1"}');
+  mkdirSync(path.join(updatesDir, 'assets'));
+  writeFileSync(path.join(updatesDir, 'assets', 'f'.repeat(64)), 'var bundle;');
   port = await freePort();
   hooksPort = await freePort();
   modsPort = await freePort();
@@ -130,6 +139,7 @@ before(async () => {
       handle: async (caller, body) => ({ status: 200, json: { caller, body } }),
     },
     mods: { kitDir, port: modsPort, key: (id) => `key-of-${id}`, file: (id, relative) => (id === 'ventes' ? resolveInside(modDir, relative || 'index.html') : null) },
+    mobileUpdatesDir: updatesDir,
   });
   ({ server, hooksServer, modsServer } = created);
   await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve));
@@ -165,6 +175,23 @@ describe('HTTP requests', () => {
     const { status } = await rawRequest('/%E0%A4%A');
     assert.equal(status, 400);
     assert.equal((await fetch(`http://127.0.0.1:${port}/`)).status, 200);
+  });
+
+  it('serves the mobile app\'s updates without a cookie: its signed manifest and its assets, under our names only', async () => {
+    const asked = { 'expo-platform': 'ios', 'expo-runtime-version': 'rt-1', 'expo-protocol-version': '1', 'expo-expect-signature': 'sig, keyid="main", alg="rsa-v1_5-sha256"' };
+    const manifest = await fetch(`http://127.0.0.1:${port}/mobile-updates/manifest`, { headers: asked });
+    assert.equal(manifest.status, 200);
+    assert.match(manifest.headers.get('content-type') ?? '', /^multipart\/mixed; boundary=/);
+    assert.match(await manifest.text(), /expo-signature: sig="c2ln", keyid="main"/);
+    assert.equal((await fetch(`http://127.0.0.1:${port}/mobile-updates/manifest`, { headers: { ...asked, 'expo-current-update-id': 'u-1' } })).status, 204);
+    assert.equal((await fetch(`http://127.0.0.1:${port}/mobile-updates/manifest`, { headers: { ...asked, 'expo-runtime-version': 'other' } })).status, 204);
+    assert.equal((await fetch(`http://127.0.0.1:${port}/mobile-updates/manifest`, { headers: { ...asked, 'expo-platform': 'android' } })).status, 204);
+    const asset = await fetch(`http://127.0.0.1:${port}/mobile-updates/assets/${'f'.repeat(64)}`);
+    assert.equal(asset.status, 200);
+    assert.equal(await asset.text(), 'var bundle;');
+    assert.equal((await fetch(`http://127.0.0.1:${port}/mobile-updates/assets/${'0'.repeat(64)}`)).status, 404);
+    assert.equal((await fetch(`http://127.0.0.1:${port}/mobile-updates/other`)).status, 404);
+    assert.equal((await rawRequest('/mobile-updates/manifest', 'rebind.attacker.example')).status, 403);
   });
 
   it('refuses a foreign Host header (DNS rebinding)', async () => {
@@ -206,14 +233,14 @@ describe('HTTP requests', () => {
     assert.equal(res.headers.get('content-disposition'), 'attachment; filename="rapport final.html"');
   });
 
-  it('shows a published page asked without a name in a sandbox of its own origin, framed by Open Space only', async () => {
+  it('shows a published page asked without a name in a sandbox of its own origin, framed by Atrium only', async () => {
     const res = await fetch(`http://127.0.0.1:${port}/attachments/${'b'.repeat(64)}.html`, { headers: { Cookie: COOKIE } });
     assert.equal(res.headers.get('content-type'), 'text/html; charset=utf-8');
     const csp = res.headers.get('content-security-policy') ?? '';
     assert.match(csp, /^sandbox allow-scripts /);
     assert.doesNotMatch(csp, /allow-same-origin/);
     assert.match(csp, /frame-ancestors 'self'/);
-    assert.match(await res.text(), /^<!doctype html>.*<script>alert\(1\)<\/script><script>addEventListener\('keydown'.*'open-space:escape'.*<\/script>$/s, 'wrapped like claude.ai does, Escape passed on to Open Space');
+    assert.match(await res.text(), /^<!doctype html>.*<script>alert\(1\)<\/script><script>addEventListener\('keydown'.*'open-space:escape'.*<\/script>$/s, 'wrapped like claude.ai does, Escape passed on to Atrium');
   });
 
   it('serves a published page with its files under its bundle, without the cookie its sandbox cannot send', async () => {
@@ -222,7 +249,7 @@ describe('HTTP requests', () => {
     assert.equal(res.status, 200);
     const csp = res.headers.get('content-security-policy') ?? '';
     assert.match(csp, /^sandbox allow-scripts /);
-    assert.match(csp, new RegExp(`default-src ${site} https:`), 'it may load its own files, nothing else of Open Space');
+    assert.match(csp, new RegExp(`default-src ${site} https:`), 'it may load its own files, nothing else of Atrium');
     assert.match(await res.text(), new RegExp(`<img src="/pages/${'9'.repeat(64)}/_blob/0a1b"><img src="img/cover.png"><script>.*open-space:escape.*</script>$`), 'an asset is found under the bundle');
     for (const file of ['_blob/0a1b', 'img/cover.png']) assert.equal(await (await fetch(`${site}${file}`)).text(), 'PNG');
     assert.equal((await fetch(`${site}away.txt`)).status, 404, 'only a stored file');
@@ -257,7 +284,7 @@ describe('HTTP requests', () => {
     assert.equal((await fetch(text)).status, 401);
   });
 
-  it('keeps a file sent from Open Space’s own page with the cookie, under its name, and refuses it from anywhere else', async () => {
+  it('keeps a file sent from Atrium’s own page with the cookie, under its name, and refuses it from anywhere else', async () => {
     const send = (headers: Record<string, string>) => fetch(`http://127.0.0.1:${port}/upload?name=${encodeURIComponent('../../rapport final.zip')}`, { method: 'POST', body: 'PK zip', headers });
     const own = { Cookie: COOKIE, Origin: `http://127.0.0.1:${port}` };
     assert.equal((await send({ Cookie: COOKIE, Origin: 'https://evil.example' })).status, 403);
@@ -271,7 +298,7 @@ describe('HTTP requests', () => {
     assert.equal((await fetch(`http://127.0.0.1:${port}/upload`, { headers: own })).status, 405);
   });
 
-  it('makes a recording from Open Space’s own page into text, and says which tool is missing', async () => {
+  it('makes a recording from Atrium’s own page into text, and says which tool is missing', async () => {
     const own = { Cookie: COOKIE, Origin: `http://127.0.0.1:${port}` };
     const send = (body: string, headers: Record<string, string>, locale = 'fr-FR') => fetch(`http://127.0.0.1:${port}/transcribe?locale=${locale}`, { method: 'POST', body, headers });
     assert.equal((await send('bonjour', { Cookie: COOKIE, Origin: 'https://evil.example' })).status, 403);
@@ -320,7 +347,7 @@ describe('mods', () => {
     }).on('error', reject);
   });
 
-  it('serves a mod’s page under its own name to the key in its address only, sandboxed in that origin, framed by Open Space only', async () => {
+  it('serves a mod’s page under its own name to the key in its address only, sandboxed in that origin, framed by Atrium only', async () => {
     const page = await fetchMod('/mods/key-of-ventes/ventes/');
     assert.equal(page.status, 200);
     assert.match(page.body, /ventes/);
@@ -340,7 +367,7 @@ describe('mods', () => {
     }
   });
 
-  it('serves the kit to every mod, and lets Open Space’s page frame the mods', async () => {
+  it('serves the kit to every mod, and lets Atrium’s page frame the mods', async () => {
     const kit = await fetchMod('/mod-kit/kit.css');
     assert.equal(kit.status, 200);
     assert.equal((await rawRequest('/mod-kit/../secret.txt', ventes(), modsPort)).status, 404);
@@ -413,6 +440,7 @@ describe('a phone linked under the Tailscale name', () => {
   /** the sessions "Refuser" may answer (index.ts denyFromDevice), and the requests it denied */
   const asking = new Map<string, SessionInfo>();
   const denied: string[] = [];
+  const allowed: string[] = [];
 
   /** A request as `tailscale serve` hands it over: the phone's name as Host. */
   function request(method: string, target: string, headers: Record<string, string> = {}, body = ''): Promise<{ status: number; body: string; cookies: string[]; location?: string }> {
@@ -447,7 +475,7 @@ describe('a phone linked under the Tailscale name', () => {
     writeFileSync(path.join(phoneBase, 'dist', 'index.html'), '<!doctype html><title>shell</title>');
     writeFileSync(path.join(phoneBase, 'dist', 'photo.png'), 'png');
     writeFileSync(path.join(phoneBase, 'dist', 'sw.js'), 'self.addEventListener("fetch", () => {});');
-    writeFileSync(path.join(phoneBase, 'dist', 'manifest.webmanifest'), '{"name":"Open Space"}');
+    writeFileSync(path.join(phoneBase, 'dist', 'manifest.webmanifest'), '{"name":"Atrium"}');
     const policy = loopbackPolicy([0], SECRET);
     allowPhone(policy, NAME);
     phonePort = await freePort();
@@ -461,6 +489,12 @@ describe('a phone linked under the Tailscale name', () => {
         deny: (deviceId, sessionId, requestId) => {
           if (!deniable(asking.get(sessionId), requestId)) return false;
           denied.push(`${deviceId} ${sessionId} ${requestId}`);
+          asking.delete(sessionId);
+          return true;
+        },
+        allow: (deviceId, sessionId, requestId) => {
+          if (!allowable(asking.get(sessionId), requestId)) return false;
+          allowed.push(`${deviceId} ${sessionId} ${requestId}`);
           asking.delete(sessionId);
           return true;
         },
@@ -557,6 +591,31 @@ describe('a phone linked under the Tailscale name', () => {
     assert.equal(await deny({ ...request, proof: await proof() }), 409, 'already answered');
   });
 
+  it('allows a permission from the Live Activity with the device’s cookie and a fresh proof only, once, never one asking for keys', async () => {
+    asking.set('s3', { id: 's3', permissions: [{ requestId: 'r3', who: 'chef', tool: 'Bash', detail: 'npm test', canAlways: true }] } as unknown as SessionInfo);
+    asking.set('s4', { id: 's4', permissions: [{ requestId: 'k4', who: 'chef', tool: 'Bash', detail: 'deploy', canAlways: false, secrets: ['API_KEY'] }] } as unknown as SessionInfo);
+    asking.set('s5', { id: 's5', permissions: [{ requestId: 'q5', who: 'chef', tool: 'AskUserQuestion', detail: 'Which?', canAlways: false, questions: [{ question: 'Which?', header: 'Which', options: [], multiSelect: false }] }] } as unknown as SessionInfo);
+    const allow = async (body: Record<string, unknown>, from = cookie) => (await postJson('/device/allow', body, from)).status;
+    const request = { sessionId: 's3', requestId: 'r3' };
+
+    assert.equal(await allow({ ...request, proof: await proof() }, ''), 401, 'no cookie');
+    assert.equal(await allow(request), 401, 'no proof');
+    const used = await proof();
+    assert.equal(await allow({ sessionId: 's9', requestId: 'r9', proof: used }), 409);
+    assert.equal(await allow({ ...request, proof: used }), 401, 'a proof used once already');
+    assert.equal(await allow({ ...request, proof: `${(await proof()).split('.')[0]}.${'A'.repeat(86)}` }), 401, 'not signed by its key');
+    assert.equal(await allow({ ...request, proof: await proof(), decision: 'always' }), 400, 'never always');
+    assert.equal(await allow({ sessionId: 's4', requestId: 'k4', proof: await proof() }), 409, 'keys are answered on the computer');
+    assert.equal(await allow({ sessionId: 's5', requestId: 'q5', proof: await proof() }), 409, 'a question is not answered this way');
+    assert.deepEqual(allowed, []);
+
+    assert.equal(await allow({ ...request, proof: await proof() }), 204);
+    assert.equal(allowed.length, 1);
+    assert.match(allowed[0]!, / s3 r3$/);
+    assert.equal(await allow({ ...request, proof: await proof() }), 409, 'already answered');
+    assert.deepEqual(denied.filter((each) => each.includes(' s3 ')), [], 'never taken for a refusal');
+  });
+
   it('hands the installed app its worker and manifest with the device cookie only, always asked again', async () => {
     for (const [target, type] of [['/sw.js', 'text/javascript'], ['/manifest.webmanifest', 'application/manifest+json']] as const) {
       assert.equal((await request('GET', target)).status, 401, `${target} without a cookie`);
@@ -627,7 +686,7 @@ describe('the shared browser’s endpoints', () => {
 
   const version = (at: string, headers: Record<string, string> = {}) => fetch(`http://127.0.0.1:${sharedPort}/browser/s1/shared/${at}/json/version`, { headers });
 
-  it('sends each owner’s Playwright to a WebSocket of Open Space', async () => {
+  it('sends each owner’s Playwright to a WebSocket of Atrium', async () => {
     const own = await (await version(key('s1'))).json() as Record<string, unknown>;
     assert.equal(own.webSocketDebuggerUrl, `ws://127.0.0.1:${sharedPort}/browser/s1/shared/${key('s1')}/devtools`);
     assert.equal(own.Browser, 'Chrome');

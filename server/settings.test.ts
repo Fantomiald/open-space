@@ -17,17 +17,7 @@ describe('settings', () => {
     assert.deepEqual(parsePreferences({ model: 'claude-opus-5-5', permissionMode: 'plan', defaultFolder: '' }), { model: 'claude-opus-5-5', permissionMode: 'plan', defaultFolder: '' });
     assert.deepEqual(parsePreferences('nope'), {});
     assert.deepEqual(parsePreferences({ language: 'en' }), { language: 'en' });
-    assert.deepEqual(parsePreferences({ language: 'de' }), {}, 'a language Open Space does not speak');
-    assert.deepEqual(parsePreferences({ pet: { kind: 'dog', variant: 'pug', colors: { fur: '#7fd36a', belly: 'red', eyes: 3 } } }).pet, { kind: 'dog', variant: 'pug', colors: { fur: '#7fd36a' } }, 'only valid colours');
-    assert.deepEqual(parsePreferences({ pet: { kind: 'rocky', colors: {} } }).pet, { kind: 'rocky' });
-    assert.equal(parsePreferences({ pet: { kind: 'unicorn' } }).pet, undefined);
-    assert.deepEqual(parsePreferences({ pet: { kind: 'dragon', variant: 'red', colors: { fur: '#e8645a' } } }).pet, { kind: 'dragon', colors: { fur: '#e8645a' } }, 'a later pet, its colour kept');
-    assert.deepEqual(parsePreferences({ pet: { kind: 'cat', variant: 'grey' } }).pet, { kind: 'cat', variant: 'plain', colors: { fur: '#8b919c' } }, 'a coat named after its colour becomes a plain cat of that colour');
-    assert.deepEqual(parsePreferences({ pet: { kind: 'duck' } }).pet, { kind: 'duck' });
-    assert.deepEqual(parsePreferences({ pet: { kind: 'droid', variant: 'sphere', colors: { fur: '#e8742c' } } }).pet, { kind: 'droid', variant: 'sphere', colors: { fur: '#e8742c' } });
-    assert.equal(parsePreferences({ pet: { kind: 'droid', variant: 'wookiee' } }).pet, undefined);
-    assert.equal(parsePreferences({ theme: 'pirate' }).theme, 'pirate');
-    assert.equal(parsePreferences({ theme: 'moon' }).theme, undefined, 'an unknown theme is left out');
+    assert.deepEqual(parsePreferences({ language: 'de' }), {}, 'a language Atrium does not speak');
     assert.deepEqual(parsePreferences({ effort: 'xhigh', timeFormat: '12h', timestamps: true, turnDuration: false, reduceMotion: 'yes' }), { effort: 'xhigh', timeFormat: '12h', timestamps: true, turnDuration: false });
     assert.deepEqual(parsePreferences({ effort: 'ultra', timeFormat: 'swatch' }), {});
     assert.deepEqual(parsePreferences({ windowStyle: 'terminal' }), { windowStyle: 'terminal' });
@@ -37,7 +27,7 @@ describe('settings', () => {
     assert.deepEqual(parsePreferences({ remoteByDefault: true }), { remoteByDefault: true });
     assert.deepEqual(parsePreferences({ forges: { github: true, gitea: 'yes', gitlab: true } }), { forges: { github: true } }, 'only the forges known, on or off');
     assert.deepEqual(parsePreferences({ remoteByDefault: 'yes' }), {});
-    assert.deepEqual(parsePreferences({ tagColors: true }), { tagColors: true });
+    assert.deepEqual(parsePreferences({ tagColors: true }), {}, 'a removed setting is ignored');
     assert.deepEqual(parsePreferences({ detailedActions: true }), { detailedActions: true });
     assert.deepEqual(parsePreferences({ detailedActions: 'yes' }), {});
     assert.deepEqual(parsePreferences({ promptSuggestions: false }), { promptSuggestions: false });
@@ -58,7 +48,7 @@ describe('settings', () => {
     assert.deepEqual(parsePreferences({ cacheTimer: 'on', cacheTtl: '30m', cacheLead: 3, cacheCostLimit: 0.3, cacheCostStyle: 'eur' }), {}, 'a cache choice not offered is left out');
     assert.deepEqual(parsePreferences({ claude: { enableWorkflows: false, crossSessionInbound: 'hold', outputStyle: 'Concis', workflowSizeGuideline: 'huge', ultracode: true, env: { A: '1' } } }).claude, {
       enableWorkflows: false, crossSessionInbound: 'hold', outputStyle: 'Concis',
-    }, 'only the keys Open Space offers, with known values');
+    }, 'only the keys Atrium offers, with known values');
   });
 
   it('a settings file from before worktrees offers to isolate when the folder is taken', async () => {
@@ -106,6 +96,24 @@ describe('settings', () => {
     assert.equal(reloaded.onboarded, true);
     assert.deepEqual(reloaded.preferences, { ...DEFAULT_PREFERENCES, notifications: false, roots: [path.resolve('/w')], agentNote: 'Tutoie-moi.' });
     assert.equal(JSON.parse(readFileSync(file, 'utf8')).onboarded, true);
+  });
+
+  it('shows a new onboarding once to those who went through an older one, and keeps them returning meanwhile', async () => {
+    const file = path.join(folder, 'settings.json');
+    writeFileSync(file, JSON.stringify({ onboarded: true, agentNote: 'Tutoie-moi.' }));
+    const settings = new Settings(file);
+    await settings.load();
+    assert.equal(settings.onboarded, false);
+    assert.equal(settings.returning, true);
+    await settings.update({ model: 'opus' });
+    const meanwhile = new Settings(file);
+    await meanwhile.load();
+    assert.equal(meanwhile.returning, true);
+    await meanwhile.update({}, true);
+    const done = new Settings(file);
+    await done.load();
+    assert.equal(done.onboarded, true);
+    assert.equal(done.preferences.agentNote, 'Tutoie-moi.');
   });
 });
 

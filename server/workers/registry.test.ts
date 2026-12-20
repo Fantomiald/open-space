@@ -137,7 +137,7 @@ describe('Workers.delegate', () => {
   it('a worker writes hire, acts and leave into the host, and sends one report', async () => {
     const { workers, host, codex } = setup();
     const { id, name } = started(workers.delegate('s1', task()));
-    assert.equal(name, 'Bob');
+    assert.equal(name, 'Codex');
     assert.equal(host.workersNow.length, 1);
     await until(() => codex.runs.length === 1);
     const run = codex.runs[0];
@@ -313,9 +313,9 @@ describe('Workers.delegate', () => {
   });
 
   it('names skip the sub-agents and workers already in the session', () => {
-    const { workers } = setup({ host: fakeHost({ names: ['Bob'] }) });
-    assert.equal(started(workers.delegate('s1', review())).name, 'Lulu');
-    assert.equal(started(workers.delegate('s1', review())).name, 'Gaston');
+    const { workers } = setup({ host: fakeHost({ names: ['Codex'] }) });
+    assert.equal(started(workers.delegate('s1', review())).name, 'Codex 2');
+    assert.equal(started(workers.delegate('s1', review())).name, 'Codex 3');
   });
 });
 

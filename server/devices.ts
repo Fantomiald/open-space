@@ -10,13 +10,17 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'n
 import path from 'node:path';
 import { DEVICE_IDLE_MS, DEVICE_VIAS, deviceName, MAX_DEVICES, OFFER_TTL_MS, verificationCode, type DeviceInfo, type DeviceVia } from '../shared/devices.ts';
 import { isJson } from './json.ts';
+import { isApnsRegistration, type ApnsRegistration } from './apns.ts';
 import { isPushSubscription, type PushSubscription } from './push.ts';
 import { secretsMatch } from './security.ts';
 
 /** The public half of a device's key, as its browser exported it (JWK), nothing else of it. */
 export interface DeviceKey { kty: 'EC'; crv: 'P-256'; x: string; y: string }
-/** `push`: its subscription to notifications (server/push.ts), one at most: it goes with the device. */
-export interface Device extends Omit<DeviceInfo, 'notifications'> { tokenHash: string; publicKey: DeviceKey; scope: 'mobile'; push?: PushSubscription }
+/**
+ * `push`: its subscription to notifications (server/push.ts), one at most; `apns`: the native app's token for Apple's
+ * push service instead (server/apns.ts). Both go with the device.
+ */
+export interface Device extends Omit<DeviceInfo, 'notifications'> { tokenHash: string; publicKey: DeviceKey; scope: 'mobile'; push?: PushSubscription; apns?: ApnsRegistration }
 
 /** How long a nonce given before a WebSocket may be signed and used, once. */
 export const CHALLENGE_TTL_MS = 30_000;
@@ -103,7 +107,7 @@ const isDevice = (raw: unknown): raw is Device => isJson(raw) && typeof raw.id =
   && typeof raw.createdAt === 'number' && typeof raw.lastSeenAt === 'number' && typeof raw.lastAddress === 'string' && raw.scope === 'mobile'
   && (raw.via === undefined || DEVICE_VIAS.includes(raw.via as DeviceVia));
 
-const infoOf = ({ id, name, via, createdAt, lastSeenAt, lastAddress, push }: Device): DeviceInfo => ({ id, name, via, createdAt, lastSeenAt, lastAddress, notifications: !!push });
+const infoOf = ({ id, name, via, createdAt, lastSeenAt, lastAddress, push, apns }: Device): DeviceInfo => ({ id, name, via, createdAt, lastSeenAt, lastAddress, notifications: !!push || !!apns });
 
 export class Devices {
   private readonly file: string | null;
@@ -127,7 +131,9 @@ export class Devices {
     if (!isJson(raw) || !Array.isArray(raw.devices)) return;
     // a device linked before `via` existed came through Tailscale
     // a subscription that no longer checks out is dropped alone: the device stays linked
-    this.devices = raw.devices.filter(isDevice).slice(0, MAX_DEVICES).map(({ push, ...device }) => ({ ...device, via: device.via ?? 'tailscale', ...(isPushSubscription(push) ? { push } : {}) }));
+    this.devices = raw.devices.filter(isDevice).slice(0, MAX_DEVICES).map(({ push, apns, ...device }) => ({
+      ...device, via: device.via ?? 'tailscale', ...(isPushSubscription(push) ? { push } : {}), ...(isApnsRegistration(apns) ? { apns } : {}),
+    }));
   }
 
   list(): DeviceInfo[] {
@@ -296,7 +302,7 @@ export class Devices {
     try {
       this.save();
     } catch (error) {
-      console.error('Open Space: cannot write the devices file', error);
+      console.error('Atrium: cannot write the devices file', error);
     }
     return first;
   }
@@ -320,8 +326,33 @@ export class Devices {
     return true;
   }
 
-  /** Whether the server holds this device's subscription. */
-  pushOn(deviceId: string): boolean { return !!this.devices.find((each) => each.id === deviceId)?.push; }
+  /** The native app's APNs token for this device, replacing the one before (null: none any more); false for an unknown device. */
+  setApns(deviceId: string, registration: ApnsRegistration | null): boolean {
+    const device = this.devices.find((each) => each.id === deviceId);
+    if (!device) return false;
+    if (registration) device.apns = registration;
+    else delete device.apns;
+    this.save();
+    return true;
+  }
+
+  /** Apple no longer knows this token: it goes, unless the device registered anew meanwhile. */
+  dropApns(deviceId: string, token: string) {
+    const device = this.devices.find((each) => each.id === deviceId);
+    if (device?.apns?.token === token) this.setApns(deviceId, null);
+  }
+
+  /** The devices with an APNs token now (an idle one is unlinked first, and its token with it). */
+  apnsTargets(): { deviceId: string; registration: ApnsRegistration }[] {
+    this.forgetIdle();
+    return this.devices.flatMap((device) => (device.apns ? [{ deviceId: device.id, registration: device.apns }] : []));
+  }
+
+  /** Whether the server holds this device's subscription or its APNs token. */
+  pushOn(deviceId: string): boolean {
+    const device = this.devices.find((each) => each.id === deviceId);
+    return !!device?.push || !!device?.apns;
+  }
 
   /** The push service no longer knows this subscription: it goes, unless the device subscribed anew meanwhile. */
   dropPush(deviceId: string, endpoint: string) {

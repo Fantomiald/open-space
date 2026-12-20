@@ -43,10 +43,9 @@ export function AccountDialog({ account, onClose }: { account?: AccountInfo; onC
         </div>
       )}
       {step.kind === 'api' && step.provider && <ApiForm provider={step.provider} account={account} onBack={back} onDone={onClose} />}
-      {(step.kind === null || (step.kind === 'api' && !step.provider)) && (
+      {step.kind === 'api' && !step.provider && (
         <div className="cp-form__actions">
-          {step.kind === 'api' && <button type="button" className="cp-button" data-variant="quiet" onClick={back}>{words.back}</button>}
-          <button type="button" className="cp-button" data-variant="quiet" onClick={onClose}>{words.cancel}</button>
+          <button type="button" className="cp-button" data-variant="quiet" onClick={back}>{words.back}</button>
         </div>
       )}
     </Modal>,

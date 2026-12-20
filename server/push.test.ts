@@ -54,7 +54,7 @@ describe('the VAPID keys', () => {
   });
 });
 
-describe('the push services Open Space calls', () => {
+describe('the push services Atrium calls', () => {
   it('are the allowlist’s, over https on their own port, and nothing that looks like them', () => {
     for (const address of ['https://fcm.googleapis.com/fcm/send/x', 'https://updates.push.services.mozilla.com/wpush/v2/x', 'https://web.push.apple.com/QH', 'https://wns2-par02p.notify.windows.com/w/?token=x', 'https://fcm.googleapis.com:443/x']) {
       assert.ok(pushEndpoint(address), address);
@@ -96,7 +96,7 @@ describe('who gets a notification', () => {
     assert.deepEqual(pushRecipients(['a', 'b'], [{ deviceId: null, active: false, inputAt: now }], now), ['a', 'b'], 'touched, then left for another window');
   });
 
-  it('every subscribed device but one that has Open Space in front', () => {
+  it('every subscribed device but one that has Atrium in front', () => {
     assert.deepEqual(pushRecipients(['a', 'b'], [{ deviceId: 'a', active: true, inputAt: 0 }, { deviceId: 'b', active: false, inputAt: 0 }], now), ['b']);
   });
 });

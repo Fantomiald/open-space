@@ -211,7 +211,7 @@ export function TerminalDrawer({ sessionId }: { sessionId: string }) {
             );
           })}
         </div>
-        <button type="button" className="cp-icon-button" data-size="small" aria-label={words.newTab} title={words.newTabTitle} onClick={() => openTab(sessionId)}><PlusIcon /></button>
+        <button type="button" className="cp-icon-button" data-size="small" aria-label={words.newTab} title={words.newTab} onClick={() => openTab(sessionId)}><PlusIcon /></button>
         <button type="button" className="cp-icon-button" data-size="small" aria-label={words.hide} title={words.hide} onClick={() => show(sessionId, false)}><ChevronDownIcon /></button>
       </header>
       <div className="cp-terminal__body">

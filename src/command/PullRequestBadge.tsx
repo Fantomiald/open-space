@@ -6,12 +6,12 @@ import type { PullRequestLink, SessionInfo } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
-import { CheckIcon, CloseIcon, PullRequestClosedIcon, PullRequestDraftIcon, PullRequestIcon, MergeIcon, TimerIcon, UnwatchIcon } from './Icons.tsx';
+import { CheckIcon, CloseIcon, PullRequestClosedIcon, PullRequestDraftIcon, PullRequestIcon, MergeIcon, UnwatchIcon, PendingIcon } from './Icons.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
 
 const STATE_ICONS = { open: PullRequestIcon, draft: PullRequestDraftIcon, merged: MergeIcon, closed: PullRequestClosedIcon } as const;
-const CHECK_ICONS = { pending: TimerIcon, success: CheckIcon, failure: CloseIcon } as const;
+const CHECK_ICONS = { pending: PendingIcon, success: CheckIcon, failure: CloseIcon } as const;
 
 /** The latest of a session's pull requests (they come oldest first). */
 const latestPullRequest = (pullRequests: PullRequestLink[]) => pullRequests[pullRequests.length - 1]!;

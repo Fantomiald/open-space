@@ -198,10 +198,6 @@ export async function branchNotes(mainRoot: string): Promise<Map<string, BranchN
 
 export interface NewWorktree { root: string; branch: string }
 
-/**
- * A worktree and its branch for a session: os/<name>-<slug> from `base`, in <repo>/.claude/worktrees/os-<name>-<slug>,
- * with -2, -3… when either is taken.
- */
 export async function createWorktree(options: { mainRoot: string; name: string; about: string; base: string; note: BranchNote }): Promise<NewWorktree> {
   const { mainRoot } = options;
   let names = worktreeNames(options.name, options.about);
@@ -390,7 +386,7 @@ export async function commitWork(worktreeRoot: string, name: string): Promise<bo
   const first = await run(worktreeRoot, message);
   if (first.code === 0) return true;
   // no identity set up for git on this computer: Open Space signs it
-  await git(worktreeRoot, ['-c', 'user.name=Open Space', '-c', 'user.email=open-space@localhost', ...message]);
+  await git(worktreeRoot, ['-c', 'user.name=Atrium', '-c', 'user.email=open-space@localhost', ...message]);
   return true;
 }
 

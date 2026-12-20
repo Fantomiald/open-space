@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { LoggedEvent, OfficeEvent, Question, SessionInfo, SessionState, SlashCommand } from '../../shared/protocol.ts';
-import { availability, stillFree } from './availability.ts';
 import { backgroundLabel, backgroundWork, contextLevel, pauseLabel, stateLabel, toneOf } from './labels.ts';
 import { asideQuestion, commandSuggestions, findCommands, ownCommand, withOwnCommands, hintValues, nativeView, tuning, commandAt, typedName } from './commands.ts';
 import { diffRows } from './diff.ts';
@@ -9,8 +8,8 @@ import { addTo, fitColumns, FOCUS_TILING, isFull, maxColumns, nextFocus, placeme
 import { answerFromEnd, buildFeed, conversationMarkdown, lastNewPage, publishedPages, threadOf, currentTurn, turnPhase, turnWord, runningShells, type FeedItem } from './feed.ts';
 import { matchFolders } from './folders.ts';
 import { appendLive, CLIENT_LOG_LIMIT, mergeLog } from './log.ts';
-import { attentionKind, attentionQueue, concernsUser, newlyWaiting, otherSessions, tabTitle } from './queue.ts';
-import { sessionStatus } from '../room/cast.ts';
+import { attentionKind, attentionQueue, concernsUser, newlyWaiting, otherSessions, sessionsSignal, tabTitle } from './queue.ts';
+import { sessionStatus } from './status.ts';
 import { afterEvent, withPartial } from './partials.ts';
 import { questionAnswers } from './questions.ts';
 import { quotaWindowName, resetLabel, usageLevel } from '../lib/format.ts';
@@ -59,6 +58,7 @@ describe('attention queue', () => {
   it('knows why a session needs the user', () => {
     assert.equal(attentionKind(session('a', 'perm', { permissions: [{ requestId: 'r', who: 'chef', tool: 'Bash', detail: 'ls', canAlways: false }] })), 'permission');
     assert.equal(attentionKind(session('a', 'perm', { permissions: [{ requestId: 'q', who: 'chef', tool: 'AskUserQuestion', detail: 'Which?', canAlways: false, questions: [question] }] })), 'question');
+    assert.equal(attentionKind(session('a', 'wait', { permissions: [{ requestId: 'q', who: 't1', tool: 'AskUserQuestion', detail: 'Which?', canAlways: false, questions: [question] }] })), 'question', 'a background sub-agent asks after the turn ended');
     assert.equal(attentionKind(session('a', 'wait')), 'finished');
     // a message that ends with "?" is not a question any more: only AskUserQuestion is
     assert.equal(attentionKind(session('a', 'wait', { lastMessage: 'Tu veux que je continue ?' })), 'finished');
@@ -118,13 +118,14 @@ describe('attention queue', () => {
     assert.equal(attentionKind(rendering, {}), 'finished', 'what it said before going on still waits to be read');
   });
 
-  it('counts a session the usage limit paused as working, not as a turn to read, and says until when', () => {
+  it('lists a session the usage limit paused with those at work, shown as paused, not as a turn to read, and says until when', () => {
     const now = new Date(2026, 10, 13, 15, 20);
     const paused = session('p', 'wait', { turns: 3, lastSeq: 9, pausedUntil: new Date(2026, 10, 13, 19, 0).getTime() });
     assert.equal(attentionKind(paused, {}), null);
     assert.deepEqual(otherSessions([paused]).working.map((s) => s.id), ['p']);
-    assert.equal(sessionStatus(paused, {}), 'working');
-    assert.equal(toneOf(paused, null), 'work');
+    assert.equal(sessionStatus(paused, {}), 'paused');
+    assert.equal(toneOf(paused, null), 'idle');
+    assert.equal(stateLabel(paused, null), 'En pause (limite d’usage)');
     assert.equal(pauseLabel(paused.pausedUntil!, now), 'en pause jusqu’à 19:00');
     assert.equal(pauseLabel(new Date(2026, 10, 14, 8, 5).getTime(), now), 'en pause jusqu’à demain à 08:05');
   });
@@ -146,8 +147,8 @@ describe('attention queue', () => {
   });
 
   it('puts the count in the tab title', () => {
-    assert.equal(tabTitle(0), 'Open Space');
-    assert.equal(tabTitle(3), '(3) Open Space');
+    assert.equal(tabTitle(0), 'Atrium');
+    assert.equal(tabTitle(3), '(3) Atrium');
   });
 });
 
@@ -180,7 +181,7 @@ describe('buildFeed', () => {
   it('builds the thread in order, updating tools, sub-agents and permissions in place', () => {
     assert.deepEqual(feed.items.map((item) => item.kind), ['user', 'assistant', 'subagent', 'tool', 'permission', 'notice', 'notice', 'turn']);
     const tool = feed.items.find((item) => item.kind === 'tool');
-    assert.ok(tool && tool.kind === 'tool' && tool.ok === true && tool.author === 'Bob');
+    assert.ok(tool && tool.kind === 'tool' && tool.ok === true && tool.author === 'look');
     const sub = feed.items.find((item) => item.kind === 'subagent');
     assert.ok(sub && sub.kind === 'subagent' && sub.status === 'done' && sub.report === 'found');
     const permission = feed.items.find((item) => item.kind === 'permission');
@@ -202,7 +203,7 @@ describe('buildFeed', () => {
   it('puts a message from another session at the top of the turn it started, though it comes with its end', () => {
     const turns: OfficeEvent[] = [
       { k: 'start', text: 'Salut' }, { k: 'say', who: 'chef', text: 'Salut !' }, { k: 'end', ok: true, text: '', ms: 1 },
-      { k: 'init', model: 'm' }, { k: 'act', who: 'chef', id: 'c1', tool: 'SendMessage', detail: '→ Margot : ça va' }, { k: 'say', who: 'chef', text: 'Je lui ai répondu.' },
+      { k: 'init', model: 'm' }, { k: 'act', who: 'chef', id: 'c1', tool: 'SendMessage', detail: '→ Margot: ça va' }, { k: 'say', who: 'chef', text: 'Je lui ai répondu.' },
       { k: 'peer', from: 'Margot', text: 'Comment tu vas ?' }, { k: 'end', ok: true, text: '', ms: 1 },
     ];
     const items = buildFeed(turns.map((ev, index) => logged(index + 1, ev))).items;
@@ -278,7 +279,7 @@ describe('buildFeed', () => {
   it('tells a compaction in the thread', () => {
     const items = buildFeed([logged(1, { k: 'compact', auto: false, before: 29998, after: 5250 })]).items;
     assert.equal(items.length, 1);
-    assert.match(items[0]?.kind === 'notice' ? items[0].text : '', /^Conversation compactée : 30\sk → 5,3\sk jetons$/);
+    assert.match(items[0]?.kind === 'notice' ? items[0].text : '', /^Conversation compactée: 30\sk → 5,3\sk jetons$/);
   });
 
   it('empties the thread on a new conversation (/clear), leaving its notice and what comes after', () => {
@@ -293,7 +294,7 @@ describe('buildFeed', () => {
       logged(8, { k: 'start', text: 'On repart de zéro' }),
     ]);
     assert.deepEqual(feed.items.map((item) => item.kind), ['notice', 'turn', 'user']);
-    assert.equal(feed.items[0]?.kind === 'notice' ? feed.items[0].text : '', 'Nouvelle conversation : Claude repart de zéro (/clear).');
+    assert.equal(feed.items[0]?.kind === 'notice' ? feed.items[0].text : '', 'Nouvelle conversation: Claude repart de zéro (/clear).');
     assert.deepEqual(feed.plan, [], 'the plan went with the old conversation');
   });
 
@@ -317,22 +318,6 @@ describe('buildFeed', () => {
   it('survives an empty log and events about unknown sub-agents', () => {
     assert.deepEqual(buildFeed([]), { items: [], plan: [] });
     assert.doesNotThrow(() => buildFeed([logged(1, { k: 'report', who: 'ghost', text: 'x' }), logged(2, { k: 'act_done', who: 'chef', id: 'nope', ok: true })]));
-  });
-});
-
-describe('who of the crew is free for a new session', () => {
-  const crew = [{ name: 'Max', look: null, self: true }, { name: 'Lina', look: null }, { name: 'Tom', look: null }, { name: 'Zoé', look: null }];
-  const people = availability(crew, [session('Lina', 'work'), session('Tom', 'wait', { resting: true })]);
-
-  it('lists the crew without the user, each at their desk, resting or free', () => {
-    assert.deepEqual(people.map(({ member, place }) => [member.name, place]), [['Lina', 'desk'], ['Tom', 'rest'], ['Zoé', 'free']]);
-  });
-
-  it('forgets someone asked for once they have a session', () => {
-    assert.equal(stillFree('Zoé', people), 'Zoé');
-    assert.equal(stillFree('Lina', people), null);
-    assert.equal(stillFree('Max', people), null, 'the user never takes a session');
-    assert.equal(stillFree(null, people), null);
   });
 });
 
@@ -383,7 +368,7 @@ describe('slash commands', () => {
   it('suggests commands only while a command name is being typed', () => {
     assert.deepEqual(commandSuggestions(commands, '/').map((c) => c.name), ['kit:new', 'kit:status', 'web-test', 'compact', 'clear']);
     assert.deepEqual(commandSuggestions(commands, '/kit').map((c) => c.name), ['kit:new', 'kit:status']);
-    assert.deepEqual(commandSuggestions(commands, '/cle').map((c) => c.name), ['clear'], '/clear works: Open Space follows the new conversation');
+    assert.deepEqual(commandSuggestions(commands, '/cle').map((c) => c.name), ['clear'], '/clear works: Atrium follows the new conversation');
     assert.deepEqual(commandSuggestions(commands, '/kit:new mon idée'), []);
     assert.deepEqual(commandSuggestions(commands, 'kit'), []);
     assert.deepEqual(commandSuggestions(commands, ' /kit'), []);
@@ -449,9 +434,9 @@ describe('slash commands', () => {
   });
 
   it('offers its own commands before Claude Code’s, which they replace, and only those needing no session without one', () => {
-    const named = withOwnCommands([{ name: 'rename' }, { name: 'focus' }, { name: 'compact' }], false, '⌘K').map((c) => c.name);
-    assert.ok(named.includes('focus') && named.includes('compact') && !named.includes('rename') && !named.includes('tag'));
-    assert.equal(named.filter((name) => name === 'focus').length, 1);
+    const named = withOwnCommands([{ name: 'rename' }, { name: 'stats' }, { name: 'compact' }], false, '⌘K').map((c) => c.name);
+    assert.ok(named.includes('stats') && named.includes('compact') && !named.includes('rename') && !named.includes('tag'));
+    assert.equal(named.filter((name) => name === 'stats').length, 1);
     assert.ok(withOwnCommands([], true, '⌘K').some((c) => c.name === 'tag'));
   });
 
@@ -662,4 +647,16 @@ it('an agent of a pipeline ending its turn does not call the user, its lead and 
   assert.equal(concernsUser({ session: of('m1'), kind: 'question' }), true);
   assert.equal(concernsUser({ session: of('lead'), kind: 'finished' }), true);
   assert.equal(concernsUser({ session: of(), kind: 'finished' }), true);
+});
+
+describe('sessionsSignal', () => {
+  const item = (kind: 'question' | 'permission' | 'finished' | 'error') => ({ session: session(kind, 'wait'), kind });
+  it('puts a question or a permission first, then an error, then a finished turn, then work', () => {
+    assert.equal(sessionsSignal([item('finished'), item('error'), item('permission')], true), 'ask');
+    assert.equal(sessionsSignal([item('finished'), item('question')], false), 'ask');
+    assert.equal(sessionsSignal([item('finished'), item('error')], true), 'error');
+    assert.equal(sessionsSignal([item('finished')], true), 'finished');
+    assert.equal(sessionsSignal([], true), 'working');
+    assert.equal(sessionsSignal([], false), null);
+  });
 });
