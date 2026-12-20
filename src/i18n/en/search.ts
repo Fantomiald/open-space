@@ -23,7 +23,7 @@ export const search: Dictionary['search'] = {
   newSession: 'New session',
   moreCommands: (count: number) => `and ${plural(count, 'other command', 'other commands')}: narrow the search`,
   keys: { navigate: 'navigate', open: 'open', filter: 'filter', close: 'close', complete: 'complete' },
-  states: { work: 'Working', waiting: 'For you', ready: 'Ready', resting: 'Resting', closed: 'Resting', error: 'Error' },
+  states: { work: 'Working', waiting: 'For you', ready: 'Ready', resting: 'Asleep', closed: 'Asleep', error: 'Error' },
   actions: {
     newSession: 'New session',
     mods: 'Mods',

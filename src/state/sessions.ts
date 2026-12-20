@@ -762,7 +762,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'note': set({ lastNote: { note: message.note, outcome: message.outcome } }); break;
       case 'noteMatches': set({ noteMatches: { query: message.query, matches: message.matches } }); break;
       case 'automata': set({ automata: message.state }); break;
-      case 'triggers': set({ triggers: message.state }); break;
+      case 'triggers': set({ triggers: { ...message.state, deleted: message.state.deleted ?? [], history: message.state.history ?? {} } }); break;
       case 'teams': {
         const before = new Set(get().teams.runs.map((run) => run.id));
         set({ teams: message.state });

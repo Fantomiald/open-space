@@ -210,7 +210,7 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
           </ChipLine>
           <div className="cp-detail__controls">
             <MembersMenu run={run} people={people} sessions={sessions} seen={seen} from={sessionId} />
-            <HaltButton run={run} iconOnly />
+            {runState(run, sessions, seen) !== 'resting' && <HaltButton run={run} iconOnly />}
             <GroupMenu
               run={run} team={team} name={name} session={session} onOff={hide} onRename={() => setRenaming(true)} searching={searching} onSearch={() => openSearch(!searching)}
               zoom={several ? { zoomed, toggle: toggleZoom } : undefined} popOut={detached ? undefined : () => popOut({ kind: 'session', sessionId })}

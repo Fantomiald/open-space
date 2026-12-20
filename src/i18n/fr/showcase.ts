@@ -10,15 +10,14 @@ export const showcase = {
     /** the button in the settings' About that opens it again */
     reopen: 'Voir les nouveautés',
     releases: {
-      '1.54': {
-        title: 'Atrium, redessiné',
+      '2.0': {
+        title: 'Open Space devient Atrium',
         items: {
-          cards: { title: 'Interface en cartes', text: 'Chaque zone de l’écran est une carte sombre sur un fond presque noir. Boutons, menus, champs et badges ont la même forme partout, mods compris.' },
-          dictation: { title: 'Dicter un message', text: 'Le micro du champ: un clic pour dicter, un autre pour transcrire, ou maintiens-le pour parler. Le texte s’ajoute au champ, il n’est jamais envoyé automatiquement.' },
-          automata: { title: 'Automates plus lisibles', text: 'Les chiffres de la semaine et une frise de -24 h à +24 h dans une seule carte, les filtres en tête de liste, un détail plus net.' },
-          dashboards: { title: 'Plus de place pour les mods', text: 'Sans barre latérale: les dashboards passent en onglets, les mods prennent toute la largeur et « Créer un mod » ajoute le mod au dashboard ouvert.' },
-          phone: { title: 'Le même design sur téléphone', text: 'Le téléphone et la fenêtre étroite reprennent les cartes de l’ordinateur, en une colonne.' },
-          theme: { title: 'Toutes les couleurs d’un thème', text: 'En plus des 6 couleurs de base, règle les surfaces, le texte et les couleurs d’état d’un style.' },
+          atrium: { title: 'Bienvenue dans Atrium', text: 'Un ADE pour piloter tes sessions Claude Code, avec une interface refaite de bout en bout et un nouveau logo. Le bureau en pixel art s’en va, seul l’aquarium reste en bas de l’écran.' },
+          theme: { title: 'Des thèmes refaits, et un vrai thème clair', text: 'Chaque thème a été repris, surfaces comprises, et le thème clair est enfin complet.' },
+          automata: { title: 'Un automate pas à pas', text: 'L’éditeur avance par étapes, avec un aperçu de ce que fera le run. Les alertes se ferment, et les versions précédentes restent restaurables.' },
+          sections: { title: 'Des sections mieux rangées', text: 'Une section range d’office les sessions de ses tags. Ce qui t’attend passe en tête, puis le plus récent.' },
+          phone: { title: 'Le téléphone, plus lisible', text: 'Des réglages hiérarchisés, des cibles à la taille du pouce, et un retour simple à la liste.' },
         },
       },
     },

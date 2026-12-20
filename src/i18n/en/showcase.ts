@@ -11,15 +11,14 @@ export const showcase: Dictionary['showcase'] = {
     close: 'Close',
     reopen: 'See what’s new',
     releases: {
-      '1.54': {
-        title: 'Atrium, redesigned',
+      '2.0': {
+        title: 'Open Space is now Atrium',
         items: {
-          cards: { title: 'Card-based interface', text: 'Each area of the screen is a dark card on an almost black background. Buttons, menus, fields and badges have the same shape everywhere, mods included.' },
-          dictation: { title: 'Dictate a message', text: 'The field’s microphone: click to dictate, click again to transcribe, or hold it to talk. The text is added to the field, it is never sent automatically.' },
-          automata: { title: 'Clearer automatons', text: 'The week’s numbers and a timeline from -24 h to +24 h in one card, the filters at the top of the list, a cleaner detail view.' },
-          dashboards: { title: 'More room for mods', text: 'No side list: dashboards become tabs, mods take the full width and “Create a mod” adds the mod to the open dashboard.' },
-          phone: { title: 'The same design on a phone', text: 'The phone and a narrow window use the computer’s cards, in one column.' },
-          theme: { title: 'All of a theme’s colors', text: 'On top of the 6 base colors, set a style’s surfaces, text and state colors.' },
+          atrium: { title: 'Welcome to Atrium', text: 'An ADE to drive your Claude Code sessions, with an interface rebuilt end to end and a new logo. The pixel art office is gone, only the aquarium stays at the bottom of the screen.' },
+          theme: { title: 'Themes redone, and a real light theme', text: 'Every theme was reworked, surfaces included, and the light theme is finally complete.' },
+          automata: { title: 'Automatons step by step', text: 'The editor moves in steps, with a preview of what the run will do. Alerts can be dismissed, and earlier versions stay restorable.' },
+          sections: { title: 'Better sorted sections', text: 'A section files the sessions of its tags on its own. What waits for you comes first, then the latest.' },
+          phone: { title: 'A clearer phone', text: 'Settings with a clear hierarchy, thumb-sized targets, and an easy way back to the list.' },
         },
       },
     },

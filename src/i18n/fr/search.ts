@@ -24,7 +24,7 @@ export const search = {
   newSession: 'Nouvelle session',
   moreCommands: (count: number) => `et ${plural(count, 'autre commande', 'autres commandes')}: précise la recherche`,
   keys: { navigate: 'naviguer', open: 'ouvrir', filter: 'filtrer', close: 'fermer', complete: 'compléter' },
-  states: { work: 'Au travail', waiting: 'À toi', ready: 'Prête', resting: 'Au repos', closed: 'Au repos', error: 'Erreur' },
+  states: { work: 'Au travail', waiting: 'À toi', ready: 'Prête', resting: 'En veille', closed: 'En veille', error: 'Erreur' },
   actions: {
     newSession: 'Nouvelle session',
     mods: 'Mods',

@@ -4,7 +4,7 @@ export const automata: Dictionary['automata'] = {
   title: 'Automata',
   spawned: {
     title: 'Sessions it starts',
-    hint: 'Sessions started by its agents (create_session). Closed, they go to rest once their work is done, free their place and resume when written to.',
+    hint: 'Sessions started by its agents (create_session). Closed, they go to sleep once their work is done, free their place and resume when written to.',
     options: { close: 'Close when done', hide: 'Hide', keep: 'Keep' },
     hideHint: 'Hidden, they only show in the list when they wait for an answer.',
   },
