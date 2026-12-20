@@ -15,68 +15,68 @@
 
 <p align="center"><a href="#installer"><b>Télécharger</b></a> · <a href="#lancer-depuis-le-code">Lancer depuis le code</a> · <a href="docs/guide/README.fr.md">Guide</a> · <a href="CHANGELOG.md">Nouveautés</a></p>
 
-![Les sessions rangées par ce qu'elles attendent à gauche, une session au travail au milieu, les fichiers qu'elle a modifiés à droite](docs/images/sessions.png)
+![Les sessions rangées par état à gauche, une session au travail au milieu, les fichiers modifiés à droite](docs/images/sessions.png)
 
-Un environnement de développement agentique: tu fais tourner une douzaine d'agents côte à côte, tu vois d'un coup d'œil lequel t'attend, tu les enchaînes en pipelines, tu les programmes, et tu suis tout depuis ton téléphone. L'app lance le `claude` déjà installé sur ta machine: tes skills, plugins, `CLAUDE.md` et réglages s'appliquent comme dans le terminal. Rien à migrer.
+Atrium est un environnement de développement agentique. Des agents tournent côte à côte et la liste montre d'un coup d'œil lequel attend une réponse. Les tâches s'enchaînent en pipelines, partent à heure fixe, et se suivent aussi sur téléphone. Atrium lance le `claude` déjà installé sur la machine: skills, plugins, `CLAUDE.md` et réglages s'appliquent comme dans le terminal, sans migration.
 
 ## Sessions
 
-- **Ce qui t'attend passe en premier.** La liste range les sessions par état: elles t'attendent, travaillent, sont prêtes. Ou par projet, ou dans tes propres sections, avec des tags.
-- **Réponds sans terminal.** Autorisations et questions de Claude arrivent en cartes dans le fil: Autoriser, Refuser, Toujours dans cette session, ou une option à choisir.
-- **Écris pendant qu'elle travaille.** Ton message rejoint le tour en cours. Colle une capture, glisse un fichier, dicte, tape `/` pour une commande ou un skill.
-- **Vois ce qui a changé**: `+X −Y` dans l'en-tête, chaque fichier avec son diff, la jauge de contexte, les sous-agents et leurs comptes rendus.
-- **Une branche par session.** Si une autre session travaille déjà dans le dossier, la nouvelle part dans son propre worktree git. Une fois fini: Fusionner, ou Ouvrir une PR.
-- **Un navigateur par session**, piloté par Playwright et affiché en direct. Clique dedans si l'agent bloque sur une connexion.
-- **Donne une clé sans la montrer.** Une boîte s'ouvre dans le fil, tu colles la valeur, l'agent n'en voit que le nom.
+- **Les sessions en attente d'abord.** La liste les range par état (en attente, au travail, prêtes), par projet ou dans des sections sur mesure, avec des tags.
+- **Aucun terminal à ouvrir.** Autorisations et questions de Claude arrivent en cartes dans le fil: Autoriser, Refuser, Toujours dans cette session, ou une option à choisir.
+- **Un message en plein travail** rejoint le tour en cours. Une capture se colle, un fichier se glisse, la dictée marche, et `/` ouvre les commandes et les skills.
+- **Chaque changement visible**: `+X −Y` dans l'en-tête, le diff de chaque fichier, la jauge de contexte, les sous-agents et leurs comptes rendus.
+- **Une branche par session.** Quand une autre session occupe déjà le dossier, la nouvelle démarre dans son propre worktree git. À la fin, Fusionner ou Ouvrir une PR.
+- **Un navigateur par session**, piloté par Playwright et affiché en direct. Un clic dedans débloque l'agent coincé sur une connexion.
+- **Des clés jamais exposées.** Une boîte s'ouvre dans le fil pour coller la valeur, et l'agent n'en voit que le nom.
 - Plusieurs comptes Claude ou clés d'API, avec bascule quand l'un atteint sa limite. Codex et Gemini peuvent prendre une tâche ou une relecture. Cmd+K cherche partout.
 
-![Une demande d'autorisation dans le fil: la commande, pourquoi l'agent la lance, et Autoriser, Refuser, Toujours dans cette session](docs/images/thread.png)
+![Une demande d'autorisation dans le fil: la commande, la raison donnée par l'agent, et Autoriser, Refuser, Toujours dans cette session](docs/images/thread.png)
 
 ## Pipelines
 
-Un chef et jusqu'à 12 agents sur une même tâche: un dev, un relecteur, un testeur QA… Sur un canvas, tu dessines qui attend qui.
+Un chef et son équipe d'agents sur une même tâche, par exemple un dev, un relecteur et un testeur QA. Le canvas dessine qui attend qui.
 
-- Chaque agent démarre quand ceux d'avant disent OK, après ton go, ou quand une pull request est ouverte, verte ou mergée.
-- Un KO renvoie le travail au bon agent avec une note, ou arrête tout et te prévient.
-- Les agents parlent dans une conversation de groupe et se taguent. Leurs questions et comptes rendus t'arrivent au même endroit.
+- Chaque agent démarre quand les précédents donnent leur OK, après un go manuel, ou quand une pull request est ouverte, verte ou mergée.
+- Un KO renvoie le travail au bon agent avec une note, ou arrête le pipeline et prévient.
+- Les agents échangent dans une conversation de groupe et se taguent. Questions et comptes rendus arrivent au même endroit.
 
-![Un pipeline sur son canvas: un chef, puis dev, relecture et QA, et une pause pour ton go avant la PR](docs/images/pipelines.png)
+![Un pipeline sur son canvas: un chef, puis dev, relecture et QA, et une pause avant la PR en attente d'un go](docs/images/pipelines.png)
 
 ## Automates
 
-Un déclencheur lance une session ou un pipeline tout seul: à heure fixe (cron) ou quand un programme appelle son webhook.
+Un déclencheur lance une session ou un pipeline sans intervention, à heure fixe (cron) ou à l'appel de son webhook.
 
-- Un run est une session normale: tu y réponds et la reprends comme les autres.
-- Tu fixes ce qu'il peut faire sans demander, un plafond en dollars et en minutes, et les clés qu'il peut utiliser.
-- « Lancer maintenant » pour le tester. Depuis Telegram, autorise, réponds ou lance un run.
+- Un run est une session comme les autres, qu'on reprend et à laquelle on répond.
+- Chaque déclencheur a son cadre: les actions permises sans demander, un plafond en dollars et en minutes, les clés autorisées.
+- « Lancer maintenant » sert de test. Depuis Telegram, un run s'autorise, se reprend ou se lance.
 
 ![La page Automates: six déclencheurs avec leurs derniers runs, l'un ouvert avec son prochain départ et son historique](docs/images/automations.png)
 
 ## Mods et dashboards
 
-Demande à une session « un mod qui montre mes avis App Store avec une réponse prête pour chacun »: elle code une petite fenêtre avec les chiffres qui t'intéressent. Garde-la ouverte, sors-la dans sa fenêtre, ou épingle-la sur un dashboard. Les mods sont de simples pages HTML qu'un script ou une session tient à jour.
+Une demande comme « un mod qui montre mes avis App Store avec une réponse prête pour chacun » suffit: la session code une petite fenêtre avec les chiffres voulus. Elle reste ouverte, sort dans sa propre fenêtre ou s'épingle sur un dashboard. Un mod est une simple page HTML qu'un script ou une session tient à jour.
 
 ![Un dashboard: ventes, avis, disponibilité et déploiements sur une grille](docs/images/dashboards.png)
 
-## Sur ton téléphone
+## Sur téléphone
 
-Lie ton téléphone par Tailscale avec un QR code: la même app sur une colonne, avec les notifications. Autorise une commande depuis le canapé.
+Un QR code lie le téléphone par Tailscale. La même app tient sur une colonne, avec les notifications, et une commande s'autorise depuis le canapé.
 
 <p align="center"><img src="docs/images/mobile.png" width="720" alt="La liste des sessions et un fil avec une question, sur un téléphone"></p>
 
 ## Installer
 
-Il faut **Claude Code installé et connecté** ([la doc](https://code.claude.com/docs)).
+Prérequis: **Claude Code installé et connecté** ([documentation](https://code.claude.com/docs)).
 
-**Mac**: télécharge le `.dmg` de la [dernière version](https://github.com/Fantomiald/open-space/releases/latest) (`arm64` pour Apple Silicon, `x64` pour Intel) et glisse l'app dans Applications. Signée, notarisée, elle se met à jour seule.
+**Mac**: le `.dmg` de la [dernière version](https://github.com/Fantomiald/open-space/releases/latest) (`arm64` pour Apple Silicon, `x64` pour Intel), à glisser dans Applications. Signée et notarisée, l'app se met à jour seule.
 
-**Windows**: télécharge l'installeur `Setup-<version>-x64.exe` de la [dernière version](https://github.com/Fantomiald/open-space/releases/latest) et lance-le. Il n'est pas encore signé: si SmartScreen prévient, **Informations complémentaires** puis **Exécuter quand même**.
+**Windows**: l'installeur `Setup-<version>-x64.exe` de la [dernière version](https://github.com/Fantomiald/open-space/releases/latest). Il n'est pas encore signé: si SmartScreen affiche un avertissement, **Informations complémentaires** puis **Exécuter quand même**.
 
-Fermer la fenêtre laisse tourner tes sessions. Quitter les arrête, elles reprennent au lancement suivant.
+Fermer la fenêtre laisse tourner les sessions. Quitter l'app les arrête, et elles reprennent au lancement suivant.
 
 ### Lancer depuis le code
 
-Node.js 22.18 ou plus récent, et Git.
+Prérequis: Node.js 22.18 ou plus récent, et Git.
 
 ```bash
 git clone https://github.com/Fantomiald/open-space.git
@@ -85,18 +85,18 @@ npm ci --ignore-scripts
 npm start
 ```
 
-Ça ouvre **http://127.0.0.1:4848** avec un lien « Autoriser un navigateur » à ouvrir une fois. L'interface est en français ou en anglais.
+Le serveur ouvre **http://127.0.0.1:4848** avec un lien « Autoriser un navigateur », à ouvrir une seule fois. L'interface existe en français et en anglais.
 
 ## Sécurité
 
-- Le serveur n'écoute que sur `127.0.0.1` et refuse tout navigateur sans son cookie. Un téléphone n'entre qu'une fois lié.
-- Les sessions ne travaillent que dans les dossiers choisis. Un dossier dont les réglages lancent du code (hooks, serveurs MCP) ne démarre qu'avec ton accord.
-- Les secrets de ton shell ne passent pas aux sessions, et le serveur n'appelle pas internet (sauf Telegram, les notifications push et `gh`, une fois activés).
+- Le serveur n'écoute que sur `127.0.0.1` et refuse tout navigateur sans son cookie. Un téléphone n'y accède qu'une fois lié.
+- Les sessions ne travaillent que dans les dossiers autorisés. Un dossier dont les réglages lancent du code (hooks, serveurs MCP) attend un accord avant de démarrer.
+- Les secrets du shell ne passent pas aux sessions, et le serveur n'appelle aucun service en ligne, sauf Telegram, les notifications push et `gh` une fois activés.
 
 ## Bon à savoir
 
 - Le [guide](docs/guide/README.fr.md) détaille les sessions, les automates, Telegram, les clés, le serveur MCP et les mods.
-- L'app repose sur `claude -p` en stream-json, en partie non documenté: un Claude Code plus récent peut casser quelque chose. [Ouvre une issue](https://github.com/Fantomiald/open-space/issues) si ça arrive.
+- Atrium repose sur `claude -p` en stream-json, en partie non documenté. Une version plus récente de Claude Code peut casser une fonction: les [issues](https://github.com/Fantomiald/open-space/issues) sont là pour le signaler.
 
 <details>
 <summary><b>Variables d'environnement</b></summary>
@@ -104,7 +104,7 @@ npm start
 | Variable | Rôle | Par défaut |
 |---|---|---|
 | `OFFICE_ROOTS` | Dossiers autorisés, séparés par `:` (`;` sous Windows). Remplace ceux choisis dans l'app | ceux de l'accueil |
-| `OFFICE_DIR` | Où vivent tes données | `~/.open-space` |
+| `OFFICE_DIR` | Dossier des données | `~/.open-space` |
 | `PORT` | Port du serveur | `4848` |
 | `OFFICE_MAX_LIVE` | Sessions qui tournent en même temps | `12` |
 | `OFFICE_SEAT_WAIT_MINUTES` | Combien de temps un run attend une place libre avant d'échouer | `120` |
@@ -135,6 +135,6 @@ Le fonctionnement interne: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Les rè
 
 - Parti de [bureau-des-agents](https://github.com/devlikemasta/bureau-des-agents) (MIT). Serveur, protocole et interface ont été réécrits depuis. Le copyright d'origine reste dans [LICENSE](LICENSE).
 - Polices [Geist](https://vercel.com/font), [Inter](https://rsms.me/inter/), [Plus Jakarta Sans](https://fonts.google.com/specimen/Plus+Jakarta+Sans) et [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (OFL), icônes [Lucide](https://lucide.dev) (ISC).
-- Ce n'est pas un produit d'Anthropic. Claude et Claude Code sont des marques d'Anthropic.
+- Atrium n'est pas un produit d'Anthropic. Claude et Claude Code sont des marques d'Anthropic.
 
 Licence MIT, par [Fantomiald](https://github.com/Fantomiald).
