@@ -192,12 +192,12 @@ interface Rosette { type: 'rosette'; x: number; y: number; leaves: Leaf[]; om: n
 type MidPlant = Blade | Stem | Rosette;
 interface Anemone { x: number; y: number; w: number; h: number; ph: number; orange: boolean }
 interface Source { x: number; y: number; next: number; burst: number }
-interface Fish { spec: Species; frames: Grid[]; w: number; h: number; x: number; y: number; dir: number; speed: number; turn: number; from: number; z: number; tail: number; ph: number; ty: number; tyT: number; yMin: number; yMax: number; home?: Anemone }
-interface Lead { x: number; y: number; dir: number; speed: number; ty: number; tyT: number; yMin: number; yMax: number; ph: number }
+interface Fish { spec: Species; frames: Grid[]; w: number; h: number; x: number; y: number; dir: number; speed: number; turn: number; from: number; z: number; tail: number; ph: number; ty: number; tyT: number; yMin: number; yMax: number; fright: number; home?: Anemone }
+interface Lead { x: number; y: number; dir: number; speed: number; ty: number; tyT: number; yMin: number; yMax: number; ph: number; fright: number }
 interface Member { ox: number; oy: number; x: number; y: number; vx: number; face: number; turn: number; from: number; tail: number; lag: number; frames: Grid[]; w: number; h: number; ph: number }
 interface School { lead: Lead; members: Member[] }
 interface FarFish { x: number; y: number; dir: number; sp: number; ph: number; big: boolean }
-interface Crab { x: number; dir: number; walk: number; pause: number; step: number; snap: number }
+interface Crab { x: number; dir: number; walk: number; pause: number; step: number; snap: number; fright: number }
 interface Snail { x: number; dir: number; t: number }
 interface Bubble { x: number; y: number; size: number; vy: number; ph: number; amp: number }
 interface Dust { x: number; y: number; vx: number; vy: number; ph: number }
@@ -390,7 +390,7 @@ function build(W: number, H: number, seed: number, card: boolean): AquariumState
   S.crabs = [];
   for (let i = 0; i < Math.max(1, Math.round(W / 560)); i++) {
     const o = S.openings[Math.floor(R() * S.openings.length)];
-    S.crabs.push({ x: clamp(o[0] + R() * Math.max(1, o[1] - o[0]), 8, W - 8), dir: R() < 0.5 ? -1 : 1, walk: 0, pause: 1 + R() * 3, step: 0, snap: 0 });
+    S.crabs.push({ x: clamp(o[0] + R() * Math.max(1, o[1] - o[0]), 8, W - 8), dir: R() < 0.5 ? -1 : 1, walk: 0, pause: 1 + R() * 3, step: 0, snap: 0, fright: 0 });
   }
   S.snails = [];
   for (let i = 0; i < Math.max(1, Math.round(W / 420)); i++) S.snails.push({ x: 10 + R() * (W - 20), dir: R() < 0.5 ? -1 : 1, t: R() * 5 });
@@ -410,7 +410,7 @@ function addFish(S: AquariumState, spec: Species, home?: Anemone): void {
   const w = frames[1].w, h = frames[1].h;
   const yMin = S.fade + h / 2 + (S.fade ? -1 : 2), yMax = S.sandBase - 3 - h / 2;
   if (yMax < yMin) return;
-  const f: Fish = { spec, frames, w, h, x: home ? home.x : R() * S.W, y: yMin + R() * (yMax - yMin), dir: R() < 0.5 ? -1 : 1, speed: spec.speed * (0.8 + R() * 0.4), turn: -1, from: 1, z: R() < 0.45 ? 0 : 1, tail: R() * 4, ph: R() * 6.28, ty: 0, tyT: 0, yMin, yMax, home };
+  const f: Fish = { spec, frames, w, h, x: home ? home.x : R() * S.W, y: yMin + R() * (yMax - yMin), dir: R() < 0.5 ? -1 : 1, speed: spec.speed * (0.8 + R() * 0.4), turn: -1, from: 1, z: R() < 0.45 ? 0 : 1, tail: R() * 4, ph: R() * 6.28, ty: 0, tyT: 0, yMin, yMax, fright: 0, home };
   if (home) { f.z = 1; f.speed = 2.2; f.yMin = Math.max(yMin, home.y - home.h - 10); f.yMax = Math.min(yMax, home.y - home.h - h / 2); f.y = f.yMax; }
   f.ty = f.y;
   S.fish.push(f);
@@ -421,7 +421,7 @@ function addSchool(S: AquariumState, n: number): void {
   const spec = SPECIES.neon;
   const frames = fishFrames(spec);
   const yMin = S.fade + 3, yMax = S.sandBase - 8;
-  const lead: Lead = { x: R() * S.W, y: yMin + R() * (yMax - yMin), dir: R() < 0.5 ? -1 : 1, speed: spec.speed, ty: 0, tyT: 0, yMin, yMax, ph: R() * 6 };
+  const lead: Lead = { x: R() * S.W, y: yMin + R() * (yMax - yMin), dir: R() < 0.5 ? -1 : 1, speed: spec.speed, ty: 0, tyT: 0, yMin, yMax, ph: R() * 6, fright: 0 };
   const members: Member[] = [];
   for (let i = 0; i < n; i++) members.push({ ox: -(i % 3) * 11 - R() * 5 - Math.floor(i / 3) * 6, oy: ((i % 3) - 1) * 5 + (R() - 0.5) * 2 + (Math.floor(i / 3) % 2 ? 2 : 0), x: lead.x, y: lead.y, vx: 0, face: lead.dir, turn: -1, from: lead.dir, tail: R() * 4, lag: 0.8 + R() * 0.8, frames, w: frames[1].w, h: frames[1].h, ph: R() * 6 });
   S.schools.push({ lead, members });
@@ -429,15 +429,52 @@ function addSchool(S: AquariumState, n: number): void {
 
 function startTurn(f: Fish): void { f.turn = 0; f.from = f.dir; f.dir = -f.dir; }
 
+const FRIGHT_S = 2.2;
+const DART = 42;
+const away = (from: number, at: number): number => (from >= at ? 1 : -1);
+
+function scare(S: AquariumState, x: number, y: number): void {
+  const { W, R } = S;
+  const reach = (from: number) => clamp(1 - Math.abs(from - x) / (W * 0.7), 0.4, 1);
+  for (const f of S.fish) {
+    if (f.home) { f.ty = f.yMax; f.tyT = 3; f.fright = FRIGHT_S * 0.6; continue; }
+    const side = away(f.x, x);
+    if (f.dir !== side) { if (f.turn < 0) startTurn(f); else f.dir = side; }
+    f.fright = FRIGHT_S * reach(f.x);
+    f.ty = clamp(f.y + away(f.y, y) * (3 + R() * 4), f.yMin, f.yMax);
+    f.tyT = 2.5;
+  }
+  for (const sc of S.schools) {
+    const l = sc.lead, side = away(l.x, x);
+    l.dir = side;
+    l.fright = FRIGHT_S * reach(l.x);
+    l.ty = clamp(l.y + away(l.y, y) * 5, l.yMin, l.yMax);
+    l.tyT = 2.5;
+    for (const m of sc.members) { m.vx += away(m.x, x) * (10 + R() * 10); m.y += away(m.y, y) * R() * 2; }
+  }
+  for (const c of S.crabs) {
+    if (Math.abs(c.x - x) > W * 0.3) continue;
+    c.dir = away(c.x, x); c.pause = 0; c.walk = 1 + R(); c.snap = 0; c.fright = 1.2;
+  }
+  for (let i = 0; i < 18; i++) {
+    const r = R();
+    S.bubbles.push({ x: x + (R() - 0.5) * 10, y: y + R() * 4, size: r < 0.2 ? 0 : r < 0.45 ? 1 : r < 0.75 ? 2 : 3, vy: 6 + R() * 14, ph: R() * 6, amp: 0.5 + R() * 1.2 });
+  }
+}
+
 function update(S: AquariumState, t: number, dt: number): void {
   const { W, R } = S;
   const act = S.light.activity, rest = 1 - act;
   for (const f of S.fish) {
-    const sp = f.speed * act * (0.6 + 0.4 * Math.sin(t * 0.21 + f.ph));
-    if (f.turn >= 0) { f.turn += dt / 0.55; if (f.turn >= 1) f.turn = -1; }
+    const panic = Math.min(1, f.fright);
+    if (f.fright > 0) f.fright -= dt;
+    const sp = f.speed * act * (0.6 + 0.4 * Math.sin(t * 0.21 + f.ph)) * (1 - panic) + (DART + f.speed * 2) * panic;
+    if (f.turn >= 0) { f.turn += dt / (panic ? 0.18 : 0.55); if (f.turn >= 1) f.turn = -1; }
     f.x += f.dir * sp * (f.turn >= 0 ? 0.3 : 1) * dt;
     f.tail += dt * (1.6 + sp * 0.45);
-    if (f.turn < 0) {
+    if (f.turn < 0 && panic && !f.home) {
+      if (f.dir > 0 ? f.x > W + f.w : f.x < -f.w) startTurn(f);
+    } else if (f.turn < 0) {
       if (f.home) {
         if ((f.dir > 0 && f.x > f.home.x + 9) || (f.dir < 0 && f.x < f.home.x - 9)) startTurn(f);
       } else {
@@ -448,19 +485,21 @@ function update(S: AquariumState, t: number, dt: number): void {
     }
     f.tyT -= dt;
     if (f.tyT <= 0) { f.ty = f.yMin + (rest * 0.6 + R() * (1 - rest * 0.6)) * (f.yMax - f.yMin); f.tyT = 4 + R() * 9; }
-    f.y += clamp(f.ty - f.y, -1, 1) * 0.9 * (0.5 + 0.5 * act) * dt;
+    f.y += clamp(f.ty - f.y, -1, 1) * 0.9 * (0.5 + 0.5 * act + 4 * panic) * dt;
   }
   for (const sc of S.schools) {
     const l = sc.lead;
-    l.x += l.dir * l.speed * act * (0.75 + 0.25 * Math.sin(t * 0.3 + l.ph)) * dt;
+    const panic = Math.min(1, l.fright);
+    if (l.fright > 0) l.fright -= dt;
+    l.x += l.dir * (l.speed * act * (0.75 + 0.25 * Math.sin(t * 0.3 + l.ph)) * (1 - panic) + DART * panic) * dt;
     const out = l.dir > 0 ? l.x > W + 14 : l.x < -14;
-    if (out || R() < dt / 22) l.dir = -l.dir;
+    if (out || (!panic && R() < dt / 22)) l.dir = -l.dir;
     l.tyT -= dt;
     if (l.tyT <= 0) { l.ty = l.yMin + R() * (l.yMax - l.yMin); l.tyT = 3 + R() * 6; }
     l.y += clamp(l.ty - l.y, -1, 1) * 2 * dt;
     for (const m of sc.members) {
       const tx = l.x + m.ox * l.dir, ty = l.y + m.oy + 0.8 * Math.sin(t * 0.9 + m.ph);
-      const vx = clamp((tx - m.x) * m.lag, -11, 11);
+      const vx = clamp((tx - m.x) * m.lag, -11 - 30 * panic, 11 + 30 * panic);
       m.vx += (vx - m.vx) * Math.min(1, dt * 2.5);
       m.x += m.vx * dt;
       m.y += clamp((ty - m.y) * 1.2, -3, 3) * dt;
@@ -481,8 +520,10 @@ function update(S: AquariumState, t: number, dt: number): void {
       if (c.pause <= 0) { c.walk = 1 + R() * 2.5; if (R() < 0.5) c.dir = -c.dir; }
     } else {
       c.walk -= dt;
-      c.x += c.dir * 4 * dt;
-      c.step += dt * 6;
+      if (c.fright > 0) c.fright -= dt;
+      const rush = c.fright > 0 ? 3 : 1;
+      c.x += c.dir * 4 * rush * dt;
+      c.step += dt * 6 * rush;
       if (c.x < 8 || c.x > W - 8) { c.dir = -c.dir; c.x = clamp(c.x, 8, W - 8); }
       if (c.walk <= 0) c.pause = 2 + R() * 5;
     }
@@ -728,6 +769,7 @@ export interface AquariumScene {
   setWidth(cssWidth: number): boolean;
   frame(t: number, dt: number): void;
   setLight(light: Daylight): void;
+  poke(x: number, y: number): void;
 }
 
 export function createAquarium(canvas: HTMLCanvasElement, rows: number, seed: number): AquariumScene {
@@ -763,6 +805,9 @@ export function createAquarium(canvas: HTMLCanvasElement, rows: number, seed: nu
     setLight(next) {
       light = next;
       if (state) state.light = next;
+    },
+    poke(x, y) {
+      if (state) scare(state, x / PIXEL_SIZE, y / PIXEL_SIZE);
     }
   };
 }

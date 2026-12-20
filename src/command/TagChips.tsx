@@ -4,8 +4,6 @@ import { sessionTagHues } from '../design/tag-colors.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 
 /**
- * A session's tags side by side, each in a colour of its own when the settings colour them (Preferences.tagColors,
- * sessionTagHues: two tags of a session never share one).
  * `short`: where room is tight, the first ones then "+N", as on the name tags of the room.
  */
 export function TagChips({ tags, className, short = false }: { tags: readonly string[] | undefined; className?: string; short?: boolean }) {

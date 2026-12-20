@@ -1,5 +1,14 @@
 # Versions
 
+## 2.0.1
+
+- Intro: elle a maintenant son propre son, et un bouton « Revoir l'intro » dans Réglages > À propos la rejoue.
+- Aquarium: un clic dedans lâche une gerbe de bulles et fait fuir les poissons, chacun du côté opposé.
+- Sessions: une nouvelle session prend tout de suite les premiers mots de son premier message comme titre, au lieu de « Session 1 », en attendant le titre de Claude.
+- Tags: toujours en couleur, le réglage « Couleur sur les tags » disparaît.
+- Polish sur ordinateur et téléphone: le + flottant est centré, les + ont un trait plus fin, marges alignées, Automates, Pipelines, Dashboards, palette ⌘K et Réglages repassés. Le titre d'une session ne rejoue plus son apparition à chaque retour à la liste.
+- README refait, avec de nouvelles captures.
+
 ## 2.0.0
 
 - Open Space devient Atrium: un ADE pour piloter des sessions Claude Code, avec un nouveau logo, de nouvelles icônes d'app et une interface refaite de bout en bout (rail à gauche, liste des sessions, lanceur, en-tête de session sur deux lignes). Le bureau en pixel art disparaît, seul l'aquarium reste en bas de l'écran, avec la lumière du jour et de la nuit.

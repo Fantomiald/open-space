@@ -173,7 +173,7 @@ function showWindow() {
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 16, y: 7 } } : {}),
     ...(process.platform === 'win32' ? { icon: path.join(OUT, 'desktop', 'icon.png') } : {}),
     // plugins: Chromium's PDF viewer, for the PDFs the files explorer shows (the only plugin left)
-    webPreferences: { contextIsolation: true, sandbox: true, spellcheck: true, plugins: true, webviewTag: true, preload: path.join(OUT, 'desktop', 'preload.cjs') },
+    webPreferences: { contextIsolation: true, sandbox: true, spellcheck: true, plugins: true, webviewTag: true, autoplayPolicy: 'no-user-gesture-required', preload: path.join(OUT, 'desktop', 'preload.cjs') },
   });
   const current = window;
   // given again once the window exists: on Windows, a place on a screen scaled unlike the main one gets a wrong size

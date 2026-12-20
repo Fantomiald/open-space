@@ -232,7 +232,6 @@ export const settings = {
       windowStyle: { title: 'Style des fenêtres', hint: 'Les couleurs des fenêtres et du fil. Crée les tiens à partir de n’importe quel style.', options: { classic: 'Atrium', light: 'Clair', terminal: 'Pumpkin', catppuccin: 'Catppuccin', dracula: 'Dracula', tokyonight: 'Tokyo Night', nord: 'Nord', gruvbox: 'Gruvbox', rosepine: 'Rosé Pine', nightowl: 'Night Owl', onedark: 'One Dark Pro', github: 'GitHub Dark', monokai: 'Monokai', hacker: '1337', custom: 'Perso' }, colors: { bg: 'Fond', surface: 'Panneaux', border: 'Bordures', text: 'Texte', muted: 'Texte discret', accent: 'Accent' }, more: 'Toutes les couleurs', less: 'Moins de couleurs', colorsOf: (name: string) => `Couleurs ${/^[aeiouyhàâéèêîôûAEIOUYHÀÂÉÈÊÎÔÛ]/.test(name) ? 'd’' : 'de '}${name}`, groups: { surfaces: 'Surfaces', text: 'Texte et accent', states: 'États' }, moreColors: { floor: 'Sol', nav: 'Navigation', work: 'Cartes', head: 'En-têtes', field: 'Champs et menus', canvas: 'Panneau et code', node: 'Tuiles', secondary: 'Texte secondaire', accentText: 'Texte sur l’accent', focus: 'Focus', permission: 'À toi', reply: 'Fini, à voir', working: 'Au travail', error: 'Erreur', idle: 'En veille', peer: 'Autre session', compact: 'Compactage' }, new: 'Nouveau style', newName: 'Mon style', newHint: 'Part des couleurs du style choisi', full: 'Tu as atteint le nombre maximum de styles', name: 'Nom du style', duplicate: 'Dupliquer', remove: 'Supprimer', edited: 'Modifié', reset: 'Réinitialiser', copyOf: (name: string) => `${name} (copie)` },
       terminalThread: { title: 'Fil style Claude Code', hint: '❯ devant tes messages et ● devant les réponses, comme dans le terminal.' },
       aquarium: { title: 'Afficher l’aquarium', hint: 'Scène animée en bas de la page.' },
-      tagColors: { title: 'Couleur sur les tags', hint: 'Chaque tag a sa couleur, toujours la même pour le même nom. Coupé, ils gardent la couleur du style.' },
       timestamps: { title: 'Heure des messages', hint: 'L’heure à côté de chaque message des fils.' },
       turnDuration: { title: 'Durée des tours', hint: 'La ligne en fin de tour: combien de temps ça a pris, et quand ça a fini.' },
       detailedActions: { title: 'Actions détaillées dans le fil', hint: 'Chaque action à part, comme Claude Code la montre: début d’une commande, résultat d’une recherche, lignes ajoutées et retirées. Coupé, elles restent groupées en « N actions ».' },
@@ -321,7 +320,7 @@ export const settings = {
         failed: (reason: string) => `Échec: ${reason}`,
         failedOnComputer: 'Échec: détail sur l’ordinateur.',
       },
-      links: { title: 'Le projet', source: 'Code source' },
+      links: { title: 'Le projet', source: 'Code source', intro: 'Revoir l’intro' },
       dockApp: { title: 'App du Dock (navigateur)', hint: 'Sans l’app Mac, crée une app du Dock avec', command: 'python3 scripts/macos-app.py' },
     },
     shortcuts: {
