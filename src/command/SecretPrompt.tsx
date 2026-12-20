@@ -55,9 +55,7 @@ export function SecretRows({ rows, setRows, fixed, kept, hints, scopes, addLabel
           // biome-ignore lint/suspicious/noArrayIndexKey: rows have no identity of their own, a name can be edited
           <div className="cp-secrets__row" key={index} data-held={held} data-scoped={!!scopes}>
             {named ? (
-              <Tooltip text={row.name}>
-                <input className="cp-secrets__name" value={row.name} readOnly aria-label={words.name} spellCheck={false} />
-              </Tooltip>
+              <input className="cp-secrets__name" value={row.name} readOnly aria-label={words.name} spellCheck={false} tabIndex={-1} />
             ) : (
               <input
                 className="cp-secrets__name" value={row.name} aria-invalid={wrongName} aria-label={words.name} placeholder={words.namePlaceholder}
