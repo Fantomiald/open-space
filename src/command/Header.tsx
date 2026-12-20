@@ -13,6 +13,7 @@ import { AccountSwitcher } from './Accounts.tsx';
 import { attentionQueue, isWorking, sessionsSignal, type SessionsSignal } from '../state/queue.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { isDevice, isLimited } from '../state/scope.ts';
+import { usePhone } from '../lib/phone.ts';
 
 export function Header() {
   const view = useSessions((s) => s.view);
@@ -22,6 +23,7 @@ export function Header() {
   const openTeams = useSessions((s) => s.openTeams);
   const teamsWorking = useSessions((s) => s.teams.runs.filter((run) => runState(run, s.sessions, s.seen) !== 'resting').length);
   const setView = useSessions((s) => s.setView);
+  const phone = usePhone();
   const connection = useSessions((s) => s.connection);
   const automata = useSessions((s) => s.automata);
   const sessions = useSessions((s) => s.sessions);
@@ -50,7 +52,7 @@ export function Header() {
         <h1 className="cp-sr-only">Atrium</h1>
         <BrandMark />
         <nav className="cp-header__tabs" aria-label={words.rooms}>
-          <Tab label={words.sessionsTab} pressed={sessionsShown} count={counts.waiting || counts.active} hot={sessionsShown && counts.waiting > 0} signal={sessionsShown ? null : counts.signal} onClick={() => setView('focus')}><SessionsIcon /></Tab>
+          <Tab label={words.sessionsTab} pressed={sessionsShown} count={counts.waiting || counts.active} hot={sessionsShown && counts.waiting > 0} signal={sessionsShown ? null : counts.signal} onClick={() => { const { selectedId, closeOpen } = useSessions.getState(); if (phone && view === 'focus' && selectedId) closeOpen(selectedId); setView('focus'); }}><SessionsIcon /></Tab>
           <Tab label={words.teamsTab} pressed={teamsOpen} count={teamsWorking} onClick={() => openTeams(true)}><PipelineIcon /></Tab>
           <Tab label={words.automataTab} pressed={automataOpen} count={counts.automata} onClick={() => openAutomata(true)}><AutomatonIcon /></Tab>
           {modsShown && (

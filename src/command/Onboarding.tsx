@@ -68,7 +68,7 @@ export function Onboarding() {
     setLeaving(true);
     markNewsSeen();
     const preferences: Preferences = {
-      notifications: true, defaultFolder: home, model, permissionMode: mode, agentNote: '', isolate, autoPip: true, agentCursor: true, autoTag: false, autoTagRule: '', pipelineNews: true,
+      notifications: true, defaultFolder: home, model, permissionMode: mode, agentNote: '', isolate, autoPip: true, agentCursor: true, autoTag: false, autoTagRule: '', sectionsByTag: true, pipelineNews: true,
       journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '',
       copyOnSelect: false, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, tagColors: false, aquarium: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, idleCompact: 0, accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', automataPaused: false, runPermissionMinutes: 10, codexWorker: true, codexModel: '', geminiWorker: true, geminiModel: '',
       ...CACHE_PREFERENCES,
@@ -184,6 +184,7 @@ export function Onboarding() {
                 onAdd={(folder) => { setAdded((current) => (current.includes(folder) ? current : [...current, folder])); setRoots((current) => (current.includes(folder) ? current : [...current, folder])); }}
                 onHome={(folder) => { setDefaultFolder(folder); setRoots((current) => (current.includes(folder) ? current : [...current, folder])); }}
               />
+              {!ready && step === 1 && <p className="cp-onb__why" role="status">{words.folders.needOne}</p>}
             </Step>
 
             <Step index={2} step={step}>

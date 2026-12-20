@@ -107,6 +107,8 @@ Règles d'écriture:
 
 Les sept surfaces viennent du style de fenêtre: chaque `--float-x` vaut `var(--theme-x, <valeur ci-dessus>)`, et `themeVariables` pose toujours les `--theme-*` (sol = Fond, cartes = Panneaux, les autres dérivées), plus `--theme-edge` (Bordures) et `--theme-line` pour les filets. Les valeurs du tableau ne servent plus que de repli.
 
+Les blancs transparents (survols, filets, bords) s'écrivent `rgb(var(--ink) / x)` ou `--tint-*`, jamais `rgb(255 255 255 / x)`, et un mélange qui éclaircit une surface `color-mix(…, rgb(var(--ink)) x%)`, jamais `white x%`: `themeVariables` pose `--ink` d'après le texte du style, sombre dans le style clair. Le style clair et les fonds propres à chaque thème de la 1.54.5 (`--theme-base`, `--shade`, `--thumb`) sont remplacés par `themes.ts`. GitHub Dark a un orange en 2e série du graphique d'Usage (`redesign-settings.css`): son accent et son « Au travail » sont deux bleus, Opus et Sonnet se confondaient.
+
 Les cartes de travail ont en plus `box-shadow: inset 0 1px 0 rgb(255 255 255 / .04)` (lumière du haut).
 
 ### Teintes (états)
@@ -272,8 +274,11 @@ Le téléphone est **le design du bureau en responsive**: aucun mode à part, au
 - **Menus** (« + » du champ, ⋯): lignes de 44 px, texte 15 px, icônes 18 px, pour le pouce.
 - **Clavier ouvert**: `trackViewport` pose `data-keyboard` sur `html` quand la zone visible est plus courte que la fenêtre de 120 px au moins (`keyboardOpen`), et la marge du bas de l'iPhone (zone sûre de la barre d'accueil) saute: sinon un trou de 40 px restait entre le champ et le clavier.
 - **Champs** en 16 px sur tout écran tactile (`@media (pointer: coarse)`, pas une largeur: un iPad ou un téléphone en paysage zoomaient aussi), pour tout `input`, `textarea`, `select` et `contenteditable`, fenêtres de dialogue, appairage (`link.css`) et mods (`kit.css`) compris. C'est le seul `!important` de l'app (directive Biome à côté): un champ de composant plus lourd passait sous 16 px. Le viewport n'a plus `maximum-scale=1`: on ne bloque jamais le zoom de la page (accessibilité).
-- **Cibles tactiles** (`pointer: coarse`): chaque bouton, onglet et interrupteur a une zone de 40 px au moins par un `::before` invisible centré, sans changer le dessin. Exclus parce qu'ils ont déjà un `::before`: lignes du navigateur, notifications, tags colorés, et les `input` (interrupteurs de la feuille de modèle). Un nouveau `::before` sur un bouton s'ajoute à cette liste.
+- **Cibles tactiles** (`pointer: coarse`): chaque bouton, onglet et interrupteur a une zone de 44 px au moins par un `::before` invisible centré, sans changer le dessin; les éléments de menu font 44 px de haut, et le menu d'une section reste visible (pas de survol au doigt). Exclus parce qu'ils ont déjà un `::before`: lignes du navigateur, notifications, tags colorés, et les `input` (interrupteurs de la feuille de modèle). Un nouveau `::before` sur un bouton s'ajoute à cette liste.
 - Pièges: un commentaire CSS non fermé avale toutes les règles jusqu'au `*/` suivant sans erreur de build (le nettoyage du pixel art en avait laissé 11 dans `components.css`: interrupteurs sans rond, quota, horaire des automates). La page des Dashboards est en `position: absolute` (inset 0): sa marge se donne par `left`/`right`. Une règle d'une page (Automates, Pipelines) a souvent un sélecteur doublé côté bureau: la règle mobile doit être au moins aussi lourde.
+
+### Notifications
+Une seule pile flottante en haut, centrée, **fixée à l'écran** (`.cp-notices` en `position: fixed`, sous la zone sûre du haut): avant le 19/12 elle était dans la grille de `.cp-app` et tombait sous l'app en responsive. Un même message (même ton, même texte) ne s'empile jamais: le nouveau remplace l'ancien et relance son délai (`toast`, `state/sessions.ts`).
 
 ## 7. Ce qui a été essayé et refusé
 - Une colonne de cartes pour les réglages d'un pipeline: « ultra vide ». Remplacé par le panneau permanent à droite.

@@ -41,6 +41,12 @@ describe('the list in groups', () => {
     assert.deepEqual(keys(listGroups([leftover, resting, fresh], { e: 1, f: 1, d: 1 }, 'sections', null, {}, sections)), [['section:mine', ['f', 'e', 'd']]]);
   });
 
+  it('by the user\'s sections, filed by tag: a session goes where its tag is, wherever it was put', () => {
+    const sections = { sections: [{ id: 'blog', name: 'Blog' }, { id: 'app', name: 'Pipou' }], placed: { a: 'blog', d: 'blog' } };
+    assert.deepEqual(keys(listGroups([unseen, read, other, resting], seen, 'sections', null, {}, sections, new Set(), new Set(), true)), [['section:blog', ['c', 'd']], ['section:app', ['a', 'b']]]);
+    assert.deepEqual(keys(listGroups([unseen, read, other, resting], seen, 'sections', null, {}, sections)), [['section:', ['b', 'c']], ['section:blog', ['a', 'd']], ['section:app', []]], 'the setting off: by hand only');
+  });
+
   it('by state: who works first, and a read session that left something to do goes to finish until put off', () => {
     const working = session('w', '/code/app', { state: 'work' });
     const leftover = session('f', '/code/app', { stateSince: 3, pending: [{ id: 'p', text: 'Mettre la clé', since: 1 }] } as Partial<SessionInfo>);

@@ -1,21 +1,21 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { automatonPersonId, roleLabel, type AutomatonRun } from '../../shared/automata.ts';
 import { ACCOUNTS_BROWSERS, EFFORTS, PERMISSION_MODES, type PermissionMode } from '../../shared/protocol.ts';
-import { ALL_PLUGINS, ALLOW_PRESETS, DEFAULT_TRIGGER, hookUrl, inputOf, MAX_RUN_COST, MAX_RUN_MINUTES, parseTriggerInput, type AllowPreset, type Trigger, type TriggerInput, type TriggerRestrict } from '../../shared/triggers.ts';
+import { ALL_PLUGINS, ALLOW_PRESETS, DEFAULT_TRIGGER, hookUrl, inputOf, MAX_RUN_COST, MAX_RUN_MINUTES, parseTriggerInput, type AllowPreset, type Trigger, type TriggerAuthor, type TriggerInput, type TriggerRestrict } from '../../shared/triggers.ts';
 import { locale, t } from '../i18n/index.ts';
-import { capitalized, formatClock, formatDuration, homeRelative } from '../lib/format.ts';
+import { capitalized, formatAgo, formatClock, formatDuration, homeRelative } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
 import { allRuns, roleOf } from '../state/automata.ts';
 import { buildFeed } from '../state/feed.ts';
 import { modeLabel, models } from '../state/labels.ts';
 import { canNow, useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
-import { dayGroups, folderChoices, monthlyOf, nextStart, scheduleOf } from '../state/triggers.ts';
+import { dayGroups, folderChoices, monthlyOf, nextStart, scheduleOf, versionChanges } from '../state/triggers.ts';
 import { Copyable } from './Copyable.tsx';
 import { Feed } from './Feed.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
 import {
-  AutomatonIcon, BrandIcon, CheckIcon, ChevronLeftIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PhoneIcon, SkillOffIcon, ItsMeIcon, MOD_ICONS, PluginOffIcon, RefreshIcon, RemoveIcon, ServerOffIcon, SparklesIcon, TagIcon, PipelineIcon, PlusIcon, TimerIcon, TuneIcon, WebhookIcon, GuardIcon, TestIcon,
+  AutomatonIcon, BrandIcon, CheckIcon, ChevronLeftIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, OnceIcon, RestoreIcon, UndoIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PhoneIcon, SkillOffIcon, ItsMeIcon, MOD_ICONS, PluginOffIcon, RefreshIcon, RemoveIcon, ServerOffIcon, SparklesIcon, TagIcon, PipelineIcon, PlusIcon, TimerIcon, TuneIcon, WebhookIcon, GuardIcon, TestIcon,
 } from './Icons.tsx';
 import { TriggerKeys } from './SecretPrompt.tsx';
 import { EmptyState, Row } from './PrefsRow.tsx';
@@ -209,6 +209,9 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
             <Switch checked={draft.catchUp} label={fields.catchUp} onChange={(catchUp) => change({ catchUp })} />
           </Row>
         )}
+        <Row id="trigger-once" icon={<OnceIcon />} title={fields.once} hint={fields.onceHint}>
+          <Switch checked={draft.once} label={fields.once} onChange={(once) => change({ once })} />
+        </Row>
         {!draft.team && <SpawnedRow value={draft.spawned} onChange={(spawned) => change({ spawned })} />}
         {draft.kind === 'webhook' && trigger?.kind !== 'webhook' && (
           <Row id="trigger-hook" wide icon={<LinkIcon />} title={words.hookUrl}>
@@ -352,6 +355,7 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
           </Row>
         </>)}
       </>}
+      {trigger && <TriggerHistory trigger={trigger} />}
       {trigger ? (
         <div className="cp-autos__danger">
           <p>{words.removeText}</p>
@@ -417,6 +421,77 @@ export function dayLabel(at: number, now: number): string {
   const days = Math.round((startOf(at) - startOf(now)) / 86_400_000);
   const day = days <= 1 ? new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' }).format(days, 'day') : new Date(at).toLocaleDateString(locale(), { weekday: 'long' });
   return `${day} ${formatClock(at)}`;
+}
+
+function authorName(by: TriggerAuthor): string {
+  const authors = t.automata.triggers.authors;
+  return by.kind === 'session' || by.kind === 'messenger' ? authors[by.kind](by.name) : authors[by.kind];
+}
+
+function TriggerHistory({ trigger }: { trigger: Trigger }) {
+  const versions = useSessions((s) => s.triggers.history[trigger.id]);
+  const restoreTrigger = useSessions((s) => s.restoreTrigger);
+  const now = useNow(30_000);
+  const words = t.automata.triggers.history;
+  const names = t.automata.triggers.fieldNames;
+  if (!versions?.length) return null;
+  const current = inputOf(trigger);
+  return (
+    <section className="cp-autos__group cp-autos__versions" aria-label={words.title}>
+      <h4>{words.title}</h4>
+      <p className="cp-autos__note">{words.hint}</p>
+      <ul>
+        {versions.map((version) => {
+          const changes = versionChanges(version.input, current);
+          return (
+            <li key={version.at}>
+              <span className="cp-autos__version-text">
+                <b>{words.replacedBy(authorName(version.by), formatAgo(now - version.at))}</b>
+                {changes.length > 0 && <small>{words.changed(changes.map((field) => names[field]).join(', '))}</small>}
+                {changes.includes('prompt') && (
+                  <details className="cp-autos__previous">
+                    <summary>{words.previousPrompt}</summary>
+                    <p>{version.input.prompt}</p>
+                  </details>
+                )}
+              </span>
+              <button type="button" className="cp-button" data-size="small" title={words.restoreHint} disabled={changes.length === 0} onClick={() => restoreTrigger(trigger.id, version.at)}>
+                <UndoIcon />{words.restore}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+export function DeletedTriggers() {
+  const deleted = useSessions((s) => s.triggers.deleted);
+  const restoreTrigger = useSessions((s) => s.restoreTrigger);
+  const manages = useCan('saveTrigger');
+  const now = useNow(30_000);
+  const words = t.automata.triggers.deleted;
+  if (!manages || !deleted.length) return null;
+  return (
+    <section className="cp-autos__deleted" aria-label={words.title}>
+      <h4>{words.title}</h4>
+      <ul>
+        {deleted.map(({ at, by, trigger }) => (
+          <li key={`${trigger.id}:${at}`}>
+            <span className="cp-autos__tile"><KindIcon trigger={trigger} /></span>
+            <span className="cp-autos__name">
+              <b>{trigger.name}</b>
+              <small>{words.by(authorName(by), formatAgo(now - at))}</small>
+            </span>
+            <button type="button" className="cp-icon-button" aria-label={`${words.restore} ${trigger.name}`} title={words.restoreHint(trigger.name)} onClick={() => restoreTrigger(trigger.id, at)}>
+              <RestoreIcon />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 /** A run's role, as people read it. */

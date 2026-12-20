@@ -101,8 +101,8 @@
   --stage-light: radial-gradient(50% 20% at 50% 44%, rgb(var(--ink) / 0.12), transparent);
   --piece-light: radial-gradient(circle at 50% 55%, rgb(var(--ink) / 0.16), transparent 72%);
   /* a slider's track, on glass */
-  --track: rgb(255 255 255 / 0.22);
-  --glass-shadow: inset 0 1px 0 rgb(255 255 255 / 0.07), 0 18px 50px rgb(4 5 14 / 0.45);
+  --track: rgb(var(--ink) / 0.22);
+  --glass-shadow: inset 0 1px 0 rgb(var(--ink) / 0.07), 0 18px 50px rgb(4 5 14 / 0.45);
   /* what is chosen (the pressed option of a group): solid and light */
   --selected: #e8e8ea;
   --selected-text: #111113;

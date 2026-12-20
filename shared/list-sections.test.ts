@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { addSection, filedRuns, keepOpenSessions, moveSection, NO_SECTIONS, parseListSections, placementOf, placeRun, placeSession, removeSection, renameSection, runKey } from './list-sections.ts';
+import { addSection, filedRuns, keepOpenSessions, moveSection, NO_SECTIONS, parseListSections, placementOf, placeRun, placeSession, removeSection, renameSection, runKey, sectionTags } from './list-sections.ts';
 
 describe('the user\'s sections of the list', () => {
   it('reads back only what is valid', () => {
@@ -55,6 +55,19 @@ describe('the user\'s sections of the list', () => {
     assert.equal(keepOpenSessions(placed, new Set(), new Map([['abcdefgh12', ['lead1', 'm1']]])), placed, 'no session open, the run still in the teams');
     assert.deepEqual([...filedRuns(placed)], ['abcdefgh12']);
     assert.deepEqual([...filedRuns(removeSection(placed, 'a'))], [], 'its section removed');
+  });
+
+  it('files a session under the section named like its tag, before where it was put by hand, when asked', () => {
+    const base = addSection(addSection(NO_SECTIONS, 'a', 'Facturation'), 'b', 'Perso');
+    assert.equal(placementOf(base, { id: 's1', tags: ['facturation'] }, true), 'a', 'whatever the case');
+    assert.equal(placementOf(base, { id: 's1', tags: ['PÉRSO'] }, true), 'b', 'accents left aside');
+    assert.equal(placementOf(placeSession(base, 's1', 'b'), { id: 's1', tags: ['Facturation'] }, true), 'a', 'the tag wins over the hand');
+    assert.equal(placementOf(placeSession(base, 's1', 'b'), { id: 's1', tags: ['autre'] }, true), 'b', 'no section of its tag: the hand');
+    assert.equal(placementOf(base, { id: 's1', tags: ['autre'] }, true), undefined);
+    assert.equal(placementOf(base, { id: 'lead1', team: { runId: 'abcdefgh12' }, tags: ['Perso'] }, true), 'b', 'a run, by its front\'s tags');
+    assert.equal(placementOf(placeSession(base, 's1', 'b'), { id: 's1', tags: ['Facturation'] }), 'b', 'the setting off: by hand only');
+    assert.equal(placementOf(renameSection(base, 'a', 'Clients'), { id: 's1', tags: ['Facturation'] }, true), undefined, 'renamed, its tag follows its name');
+    assert.deepEqual(sectionTags(addSection(base, 'c', 'perso')), ['Facturation', 'Perso'], 'one tag per spelling, for the automatic tag');
   });
 });
 

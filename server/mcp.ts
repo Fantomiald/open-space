@@ -17,13 +17,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { keptSiteOf, MAX_KEPT_SITES } from '../shared/browser.ts';
 import { isKept } from './shared-browser.ts';
-import { ACCOUNTS_BROWSERS, EFFORTS, type AccountInfo, type Quota, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type SessionInfo } from '../shared/protocol.ts';
+import { ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, type AccountInfo, type PermissionMode, type Quota, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type SessionInfo } from '../shared/protocol.ts';
 import type { AgentRole } from '../shared/automata.ts';
 import { MAX_MOD_REQUEST, type ModInfo } from '../shared/mods.ts';
 import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-grid.ts';
 import { DASHBOARD_COLUMNS, DASHBOARD_ROW, MAX_DASHBOARD_NAME, MAX_DASHBOARDS, type Dashboard } from '../shared/dashboards.ts';
 import { addSection, MAX_SECTIONS, NO_SECTIONS, placementOf, placeRun, placeSession, runKey, sectionName, type ListSections } from '../shared/list-sections.ts';
-import { KEEP_SIGNED_IN, UNSET_SPAWNED, MCP_SERVER_NAME, parseRunTune, SPAWNED_POLICIES, SWITCH_BROWSER, type RunTune, type SpawnedPolicy, type Trigger, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
+import { KEEP_SIGNED_IN, UNSET_SPAWNED, MCP_SERVER_NAME, parseRunTune, SPAWNED_POLICIES, SWITCH_BROWSER, type RunTune, type SpawnedPolicy, type Trigger, type TriggerAuthor, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
 import { asksUser, FINISHES, KO_POLICIES, LATE_ACTIONS, LEAD, PULL_REQUEST_EVENTS, WAIT_KINDS, newMemberId, type LaunchChoice, type Team, type TeamError, type TeamRun } from '../shared/teams.ts';
 import { type Agent, type LibraryAgent, parseAgentFields } from '../shared/agents.ts';
 import { st } from './i18n/index.ts';
@@ -44,7 +44,7 @@ export const MCP_SERVER = MCP_SERVER_NAME;
 
 /** The settings the MCP server reads and changes: how the office looks and behaves, nothing about access or safety. */
 export const MCP_SETTINGS = [
-  'language', 'notifications', 'autoTag', 'autoTagRule', 'pipelineNews', 'remoteByDefault', 'model', 'effort',
+  'language', 'notifications', 'autoTag', 'autoTagRule', 'sectionsByTag', 'pipelineNews', 'remoteByDefault', 'model', 'effort',
   'idleCompact', 'timeFormat', 'timestamps', 'turnDuration', 'detailedActions', 'reduceMotion', 'windowStyle', 'threadFont', 'terminalThread', 'tagColors', 'aquarium',
   'copyOnSelect', 'autoPip', 'agentCursor', 'defaultAccount', 'accountFallback', 'automataAccount',
 ] as const satisfies readonly (keyof Preferences)[];
@@ -91,10 +91,13 @@ const audienceOf = (caller: Caller): Audience => ('session' in caller ? 'session
 export interface OpenSpaceApi {
   triggers: () => Trigger[];
   lastRuns: () => TriggerRun[];
-  saveTrigger: (id: string | undefined, raw: Json) => Promise<{ trigger: Trigger } | { error: TriggerError }>;
+  /** `by`: who changes it; the version it replaces goes in its history, and the user is told */
+  saveTrigger: (id: string | undefined, raw: Json, by?: TriggerAuthor) => Promise<{ trigger: Trigger } | { error: TriggerError }>;
   runTrigger: (id: string, tune?: RunTune) => Promise<TriggerRun>;
-  /** removes the trigger and its keys; false when there is no such trigger */
-  deleteTrigger: (id: string) => Promise<boolean>;
+  /** removes the trigger and its keys, kept among the deleted ones (restorable) and told to the user; false when there is no such trigger */
+  deleteTrigger: (id: string, by: TriggerAuthor) => Promise<boolean>;
+  /** whether a trigger's runs are given keys (only their names are known here) */
+  triggerHasKeys: (id: string) => boolean;
   /** starts a session like the page (crew name, trust rules); `remote`: Remote Control on */
   /** `spawnedBy`: the session that asks; `afterwards`: what becomes of the new session once done (server/spawned.ts) */
   startSession: (options: { cwd: string; prompt: string; name?: string; model?: string; permissionMode?: string; role?: string; remote: boolean; account?: string; spawnedBy?: string; afterwards?: SpawnedPolicy }) => Promise<SessionInfo>;
@@ -263,11 +266,10 @@ const triggerFields: Json = {
   notifyDone: { type: 'boolean', description: 'Its bots are also told when a run finishes (default true)' },
   maxCost: { type: 'number', description: 'A run is stopped once it has spent this many dollars, estimated at list prices (0: no cap, the default)' },
   maxMinutes: { type: 'number', description: 'A run is stopped after this many minutes (0: no cap, the default)' },
+  once: { type: 'boolean', description: 'Turns itself off once a run of it starts: a one-off task at a set time, e.g. cron "0 10 20 12 *" (default false)' },
   spawned: spawnedField,
   restrict: restrictField,
 };
-
-const LOCKED_FIELDS = ['prompt', 'cwd', 'permissionMode', 'team'] as const;
 
 const read = { readOnlyHint: true, openWorldHint: false };
 /** the pull request tools read the forge through its CLI, and only change the calling session */
@@ -277,9 +279,9 @@ const write = { readOnlyHint: false, destructiveHint: false, openWorldHint: fals
 
 export const TOOLS: Tool[] = [
   { name: 'list_triggers', description: 'Lists Atrium triggers (scheduled or webhook-started sessions) and their latest runs. A trigger\'s mayStart: the ids of the triggers its runs may start with run_trigger.', inputSchema: { type: 'object', properties: {} }, annotations: read },
-  { name: 'create_trigger', description: 'Creates a trigger that starts an Atrium session on a schedule (cron) or from a webhook: for a task that comes back, never for a one-off one (to send the user a file now, send_file).', inputSchema: { type: 'object', properties: triggerFields, required: ['name', 'prompt', 'kind'] }, annotations: write },
-  { name: 'update_trigger', description: 'Changes an existing trigger; only the fields given change. From a session, its prompt, folder and permission mode are changed in Atrium only; never from an automaton\'s run.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...triggerFields }, required: ['id'] }, annotations: write },
-  { name: 'delete_trigger', description: 'Deletes a trigger for good (its past runs stay in their sessions). Not from a session: the user deletes it in Atrium.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: { ...write, destructiveHint: true } },
+  { name: 'create_trigger', description: 'Creates a trigger that starts an Atrium session on a schedule (cron) or from a webhook: for a task that comes back, or a one-off one at a later time with once; never for one to do now (to send the user a file now, send_file).', inputSchema: { type: 'object', properties: triggerFields, required: ['name', 'prompt', 'kind'] }, annotations: write },
+  { name: 'update_trigger', description: 'Changes an existing trigger; only the fields given change, at once. The user is told, and the version it replaces stays in the trigger\'s history, restorable from the Automatons panel. From a session, its permission mode only goes down, and the prompt, folder, pipeline and mode of a trigger the user gave rights to (allowedTools, browser, mayStart, keys) stay theirs. Never from an automaton\'s run.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...triggerFields }, required: ['id'] }, annotations: write },
+  { name: 'delete_trigger', description: 'Deletes a trigger (its past runs stay in their sessions). The user is told and can restore it from the Automatons panel. From an automaton\'s run, only its own trigger (a one-off task done).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: { ...write, destructiveHint: true } },
   { name: 'run_trigger', description: 'Starts a trigger\'s run now (a new session); never a trigger turned off. From an automaton\'s run, only a trigger its own trigger lists in mayStart (list_triggers), set by the user. A webhook trigger already running 3 queues it; a cron trigger whose previous run still works skips it. model and effort change this run only, never the trigger.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, model: { type: 'string', description: 'Model alias or name for this run only (optional; the trigger\'s otherwise)' }, effort: { type: 'string', enum: ['', ...EFFORTS], description: 'Effort for this run only (optional; the trigger\'s otherwise)' } }, required: ['id'] }, annotations: write },
   {
     name: 'create_session', description: 'Starts a new Atrium session in a project folder with a first message.',
@@ -320,7 +322,7 @@ export const TOOLS: Tool[] = [
   { name: 'tag_session', for: ['session'], description: `Puts a tag on your own session in Atrium, as the user does by hand: one or two words naming what it is about, e.g. "lyrics" for a ticket on a lyrics option. Added to its tags (${MAX_TAGS} at most, ${MAX_TAG} characters each), or taken off with remove: true; the answer lists them.`, inputSchema: { type: 'object', properties: { tag: { type: 'string' }, remove: { type: 'boolean', description: 'Takes this tag off instead (default false)' } }, required: ['tag'] }, annotations: read },
   {
     name: 'move_to_section',
-    description: 'Moves a session into one of the user\'s own sections of Atrium\'s session list ("My sections" grouping), e.g. "move it to À MEP". The section is matched by name, case and accents aside; with no match nothing moves and the answer lists the sections there are: pick the one the user meant (a typo, another wording) and call again, or ask them. Make a new section (create: true) only when the user asks for a new one in so many words. section "" sends it back to "To sort". From a session, sessionId left out moves your own. A pipeline run moves as one: a session of a run, or its runId, moves the whole run.',
+    description: 'Moves a session into one of the user\'s own sections of Atrium\'s session list ("My sections" grouping), e.g. "move it to À MEP". The section is matched by name, case and accents aside; with no match nothing moves and the answer lists the sections there are: pick the one the user meant (a typo, another wording) and call again, or ask them. Make a new section (create: true) only when the user asks for a new one in so many words. section "" sends it back to "To sort". From a session, sessionId left out moves your own. A pipeline run moves as one: a session of a run, or its runId, moves the whole run. With the user\'s "file by tag" setting on, a section also takes the sessions tagged with its name, and the tag wins: the answer says heldByTag when a tag keeps the session elsewhere.',
     inputSchema: { type: 'object', properties: { section: { type: 'string', description: 'The section\'s name, as the user\'s list has it; "" for To sort' }, create: { type: 'boolean', description: 'Make the section when none has that name: only when the user asked for a new section' }, sessionId: { type: 'string', description: 'The session to move (list_sessions, list_section); left out, your own' }, runId: { type: 'string', description: 'A pipeline run to move (list_section), instead of a session' } }, required: ['section'] },
     annotations: read,
   },
@@ -513,6 +515,42 @@ const shown = (api: OpenSpaceApi, { token: _token, ...trigger }: Trigger, runs: 
   const messengers = trigger.messengers.map((id) => bots.find((bot) => bot.id === id)?.name ?? id);
   return { ...trigger, messengers, lastRuns: runs.filter((run) => run.triggerId === trigger.id).slice(0, 3) };
 };
+
+/** What a trigger's runs do, from the most cautious mode to the freest: a session never moves a trigger up this scale. */
+const MODE_RANK: Record<PermissionMode, number> = { plan: 0, manual: 1, acceptEdits: 2, auto: 3 };
+const REWRITTEN_FIELDS = ['prompt', 'cwd', 'team', 'permissionMode'] as const;
+
+/** Whether the user gave a trigger rights beyond its mode: rules, their Chrome, triggers to start, keys, their CLAUDE.md left out. */
+const hasWidenedRights = (api: OpenSpaceApi, trigger: Trigger) => trigger.allowedTools.length > 0 || trigger.browser !== '' || trigger.mayStart.length > 0
+  || api.triggerHasKeys(trigger.id) || dropsUserRules(trigger.restrict);
+
+/**
+ * Why a session may not make this change to a trigger, null when it may: it would point rights the user gave for the
+ * trigger's own task at another message, folder or pipeline, or let its runs do more without asking.
+ */
+function rewriteRefusal(api: OpenSpaceApi, before: Trigger, fields: Record<string, unknown>): string | null {
+  const rewrites = REWRITTEN_FIELDS.some((key) => fields[key] !== undefined && fields[key] !== before[key]);
+  if (rewrites && hasWidenedRights(api, before)) return st.triggers.mcp.widenedFromApp;
+  if (isPermissionMode(fields.permissionMode) && MODE_RANK[fields.permissionMode] > MODE_RANK[before.permissionMode]) return st.triggers.mcp.modeUpFromApp;
+  const teamOf = (id: string) => (id ? api.teams().find((team) => team.id === id) : undefined);
+  const nextTeamId = typeof fields.team === 'string' ? fields.team : before.team;
+  const nextTeam = teamOf(nextTeamId);
+  if (nextTeamId !== before.team && nextTeam && hasWidenedTeam(nextTeam)) return st.triggers.mcp.widenedFromApp;
+  const ownMode = isPermissionMode(fields.permissionMode) ? fields.permissionMode : before.permissionMode;
+  const modeNow = teamOf(before.team)?.permissionMode ?? before.permissionMode;
+  const modeNext = nextTeam?.permissionMode ?? ownMode;
+  return MODE_RANK[modeNext] > MODE_RANK[modeNow] ? st.triggers.mcp.modeUpFromApp : null;
+}
+
+/** Whether the user gave a pipeline's agents rights beyond its mode: rules, or their CLAUDE.md left out. */
+const hasWidenedTeam = (team: Team) => team.members.some((member) => (member.allowedTools?.length ?? 0) > 0 || dropsUserRules(member.restrict));
+
+/** Who changes a trigger through the MCP server, as the user's notification and the trigger's history name them. */
+function authorOf(api: OpenSpaceApi, caller: Caller, calling: SessionInfo | undefined): TriggerAuthor {
+  if ('session' in caller) return { kind: 'session', name: calling?.name ?? caller.session };
+  if ('messenger' in caller) return { kind: 'messenger', name: api.bots().find((bot) => bot.id === caller.messenger)?.name ?? caller.messenger };
+  return { kind: 'external' };
+}
 
 /** A trigger's bots, named as the user knows them (name, @username) or by id. */
 function botIds(api: OpenSpaceApi, names: unknown): { ids: unknown } | { unknown: string } {
@@ -713,7 +751,9 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
         ? placeRun(sections, runOfMoved, api.sessions().filter((each) => each.team?.runId === runOfMoved).map((each) => each.id), section?.id ?? null)
         : placeSession(sections, target, section?.id ?? null);
       await api.saveListSections(placed);
-      return text({ movedTo: section?.name ?? 'To sort', ...(runOfMoved ? { run: runOfMoved } : {}), sections: sections.sections.map((each) => each.name) });
+      const shownIn = moved ? placed.sections.find((each) => each.id === placementOf(placed, moved, api.settings().sectionsByTag)) : undefined;
+      const heldByTag = shownIn && shownIn.id !== section?.id ? { heldByTag: `${shownIn.name}: a tag of the session files it there, the tag wins; take the tag off (tag_session remove) to move it` } : {};
+      return text({ movedTo: section?.name ?? 'To sort', ...(runOfMoved ? { run: runOfMoved } : {}), ...heldByTag, sections: sections.sections.map((each) => each.name) });
     }
     case 'list_section': {
       if (typeof args.section !== 'string') return failure(st.triggers.mcp.noSection);
@@ -736,7 +776,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
         entries.push({ id: run.id, kind: 'run', name: run.teamName, state, task: run.task.slice(0, 300), sessions: members.map((each) => ({ id: each.id, name: each.name, state: each.state })) });
       }
       for (const each of all) {
-        if (each.state === 'closed' || (each.team && runIds.has(each.team.runId)) || !inSection(placementOf(current, each))) continue;
+        if (each.state === 'closed' || (each.team && runIds.has(each.team.runId)) || !inSection(placementOf(current, each, api.settings().sectionsByTag))) continue;
         entries.push({ id: each.id, kind: 'session', name: each.name, state: each.state, ...(each.tags?.length ? { tags: each.tags } : {}), ...(each.worktree ? { branch: each.worktree.branch } : {}) });
       }
       return text({ section: section?.name ?? 'To sort', entries });
@@ -812,7 +852,10 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const { id: _id, ...given } = args;
       const fields: Record<string, unknown> = { ...given };
       const before = id ? api.triggers().find((trigger) => trigger.id === id) : undefined;
-      if ('session' in caller && before && LOCKED_FIELDS.some((key) => fields[key] !== undefined && fields[key] !== before[key])) return failure(st.triggers.mcp.fromApp);
+      if (!('external' in caller) && before) {
+        const refusal = rewriteRefusal(api, before, fields);
+        if (refusal) return failure(refusal);
+      }
       // an agent would widen its own rights through a trigger it starts
       if (!('external' in caller) && fields.allowedTools !== undefined) return failure(st.triggers.mcp.rulesFromPage);
       // nor reach the user's Chrome without the yes switch_browser asks for; its restrictions only take away, so a session may set them
@@ -828,13 +871,15 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
         if ('unknown' in bots) return failure(st.triggers.mcp.unknownBot(bots.unknown, api.bots().map((bot) => bot.name)));
         fields.messengers = bots.ids;
       }
-      const saved = await api.saveTrigger(id, name === 'create_trigger' ? { ...fields, cwd: folder() } : fields);
+      const saved = id === undefined ? await api.saveTrigger(id, { ...fields, cwd: folder() }) : await api.saveTrigger(id, fields, authorOf(api, caller, calling));
       return 'error' in saved ? failure(st.triggers.errors[saved.error]) : text(shown(api, saved.trigger, []));
     }
-    case 'delete_trigger':
-      if (fromRun) return failure(st.triggers.mcp.notFromRun);
-      if ('session' in caller) return failure(st.triggers.mcp.fromApp);
-      return (await api.deleteTrigger(asString(args.id))) ? text('deleted') : failure(st.triggers.errors.unknown);
+    case 'delete_trigger': {
+      const id = asString(args.id);
+      // a run may only delete its own trigger, its one-off task done; a test (plan mode) changes nothing
+      if (fromRun && !(calling?.trigger?.id === id && calling.permissionMode !== 'plan')) return failure(st.triggers.mcp.notFromRun);
+      return (await api.deleteTrigger(id, authorOf(api, caller, calling))) ? text('deleted: the user is told and can restore it from the Automatons panel') : failure(st.triggers.errors.unknown);
+    }
     case 'run_trigger': {
       const id = asString(args.id);
       // a run starts only what its own trigger lists (a coordinator and its workers)

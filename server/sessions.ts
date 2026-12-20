@@ -110,6 +110,8 @@ export interface SessionManagerDeps {
   autoTag?: () => boolean;
   /** Preferences.autoTagRule */
   tagRule?: () => string;
+  /** the tags of the user's sections (shared/list-sections.ts), the automatic tag picks one when it fits */
+  tagChoices?: () => string[];
   /** Preferences.remoteByDefault */
   remoteByDefault?: () => boolean;
   /** runs a command typed with "!" (see shell.ts) */
@@ -400,7 +402,8 @@ export class SessionManager {
    */
   private fallBack(id: string) {
     const session = this.sessions.get(id);
-    if (!session?.paused || !this.deps.accountFallback?.()) return;
+    // an account the user chose by hand is kept: the session waits for its reset, as with the setting off
+    if (!session?.paused || !this.deps.accountFallback?.() || session.snapshot().accountChosen) return;
     const current = this.accountOf(id);
     const spare = this.spareAccount(current);
     if (spare === null) return;
@@ -425,7 +428,7 @@ export class SessionManager {
   setAccount(id: string, account: string, forced = false): boolean {
     if (account && !this.deps.accounts?.has(account)) return false;
     if (!forced && !this.canMove(id, account)) return false;
-    this.session(id).setAccount(account || undefined);
+    this.session(id).setAccount(account || undefined, !forced);
     this.switchBrowsers(id);
     return true;
   }
@@ -1428,7 +1431,7 @@ export class SessionManager {
     if (!subject) return;
     this.awaitingTag.delete(info.id);
     if (!tagger || !this.deps.autoTag?.() || info.tags?.length) return;
-    void tagger(subject, this.deps.tagRule?.()).then((tag) => {
+    void tagger(subject, this.deps.tagRule?.(), this.deps.tagChoices?.()).then((tag) => {
       const current = this.sessions.get(info.id);
       if (!tag || !current || current.snapshot().tags?.length) return;
       current.setTags([tag]);
@@ -1694,6 +1697,7 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     toldChrome: raw.toldChrome === true || undefined,
     accountsBrowser: raw.accountsBrowser === 'chrome' || raw.accountsBrowser === 'shared' ? raw.accountsBrowser : undefined,
     account: typeof raw.account === 'string' && raw.account && ACCOUNT_ID.test(raw.account) ? raw.account : undefined,
+    accountChosen: raw.accountChosen === true || undefined,
     toldSecrets: raw.toldSecrets === true || undefined,
     toldWorkers: raw.toldWorkers === true || undefined,
     trigger: parseTriggerTag(raw.trigger),
