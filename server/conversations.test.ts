@@ -101,6 +101,11 @@ describe('Claude Code conversations on disk', () => {
       line({ type: 'user', message: { role: 'user', content: 'Corrige le bug du login' } }),
     ].join('\n'));
     assert.deepEqual((await listConversations(named, new Set(), home)).map(({ title }) => title), ['Margot · Corrige le bug du login']);
+    writeFileSync(path.join(projectFolder(named, home), `${A}.jsonl`), [
+      line({ type: 'custom-title', customTitle: 'Session 1', sessionId: A }),
+      line({ type: 'user', message: { role: 'user', content: 'Corrige le bug du login' } }),
+    ].join('\n'));
+    assert.deepEqual((await listConversations(named, new Set(), home)).map(({ title, name }) => [title, name]), [['Corrige le bug du login', undefined]]);
   });
 
   it('lists the conversations of the folder\'s worktrees (Claude Desktop\'s), and copies one to the folder to reopen it', async () => {

@@ -897,6 +897,22 @@ describe('resuming a conversation started elsewhere', () => {
     await manager.shutdown();
   });
 
+  it('resumes a session that only had a number under what it was about', async () => {
+    const home = path.join(base, `home-${++counter}`);
+    const id = '6d7a1f00-0000-4000-8000-000000000002';
+    const folder = projectFolder(projectA(), home);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(path.join(folder, `${id}.jsonl`), [JSON.stringify({ type: 'custom-title', customTitle: 'Session 1' }), JSON.stringify({ type: 'user', message: { content: 'Corrige le bug du login' } })].join('\n'));
+    const { manager, messages, find } = setup({}, undefined, undefined, home);
+    await manager.init();
+    await manager.create({ cwd: projectA(), resumeId: id });
+    assert.equal(find(id).title, 'Corrige le bug du login');
+    const notes = messages.flatMap((m) => (m.t === 'ev' && m.sessionId === id && m.ev.k === 'note' ? [m.ev.text] : []));
+    assert.ok(notes.some((text) => text.includes('« Corrige le bug du login »')));
+    assert.ok(notes.every((text) => !text.includes('Session 1')));
+    await manager.shutdown();
+  });
+
   it('gives a resumed conversation a new name when its former one was taken since', async () => {
     const home = path.join(base, `home-${++counter}`);
     const id = '6d7a1f00-0000-4000-8000-000000000001';

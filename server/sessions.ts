@@ -21,6 +21,7 @@ import type { KeyConsent, SecretStore } from './secrets.ts';
 import type { KeysCard, SecretEntry } from '../shared/secrets.ts';
 import type { ShellRunner } from './shell.ts';
 import { findMentions, isNamedBy, mentionNames } from '../shared/mentions.ts';
+import { isNumberedName } from '../shared/session-names.ts';
 import type { AccountsBrowser, Aside, SentFile, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import type { AsideRunner } from './aside.ts';
 import type { Tagger } from './auto-tag.ts';
@@ -37,7 +38,7 @@ import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
 import { parseCache } from '../shared/cache.ts';
 import { readGitPending } from './pending-git.ts';
 import { parsePullRequestLinks } from './forges.ts';
-import { pickSessionName } from './names.ts';
+import { draftTitle, pickSessionName } from './names.ts';
 import { sessionChanges } from './changes.ts';
 import { listProjectDirectories, resolveAllowedDirectory } from './paths.ts';
 import { lastConversationTimes, mostRecentFirst } from './recent-folders.ts';
@@ -899,13 +900,15 @@ export class SessionManager {
     const name = options.name?.trim().slice(0, MAX_NAME) || formerName || pickSessionName(taken);
     // a resumed conversation keeps its id: the session goes on with it through --resume
     const info = newSessionInfo({ id: options.resumeId ?? randomUUID(), name, cwd, model: options.model ?? '', permissionMode: options.permissionMode ?? DEFAULT_PERMISSION_MODE }, this.now());
-    if (options.name?.trim() || formerName) info.named = true;
+    if (options.name?.trim() || (formerName && !isNumberedName(formerName))) info.named = true;
     if (options.resumeId) info.resumable = true;
     if (formerName) info.introducedAs = formerName;
     const formerTags = resumeId && this.conversationTags.get(resumeId);
     if (formerTags) info.tags = [...formerTags];
     const formerTitle = resumeId && this.conversationTags.title(resumeId);
+    const found = resumeId ? (await listConversations(cwd, new Set(), this.deps.home)).find((conversation) => conversation.id === resumeId) : undefined;
     if (formerTitle) info.title = formerTitle;
+    else if (found && !info.named) info.title = (found.preview.startsWith(found.title) ? draftTitle(found.title) : found.title) || undefined;
     // switched off, its session left its thread aside (see forget): it comes back whole
     const restored = options.resumeId ? await rename(this.switchedOffLog(options.resumeId), path.join(this.logsDir, `${options.resumeId}.jsonl`)).then(() => true, () => false) : false;
     if (options.effort) info.effort = options.effort;
@@ -939,8 +942,7 @@ export class SessionManager {
     this.save();
     if (!this.folderCommands.has(cwd)) void this.probeFolder(cwd, !!info.untrusted);
     if (options.resumeId) {
-      const found = (await listConversations(cwd, new Set(), this.deps.home)).find((conversation) => conversation.id === options.resumeId);
-      session.showHistory(found?.title ?? st.sessions.untitledConversation, restored ? [] : await lastExchanges(cwd, options.resumeId, 8, this.deps.home));
+      session.showHistory(info.title ?? found?.title ?? st.sessions.untitledConversation, restored ? [] : await lastExchanges(cwd, options.resumeId, 8, this.deps.home));
       // its prompt cache as the conversation left it: the first message tells whether it expired meanwhile
       const { cache } = await lastUse(cwd, options.resumeId, this.deps.home);
       if (cache) session.recallCache(cache);
