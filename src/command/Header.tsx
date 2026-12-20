@@ -4,13 +4,13 @@ import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { stateGroups } from '../state/status.ts';
 import { seatedRuns } from '../state/automata.ts';
-import { runState } from '../state/teams.ts';
+import { outsideEndedRuns, runState } from '../state/teams.ts';
 import { selectOutdatedCount, useSessions } from '../state/sessions.ts';
 import { AutomatonIcon, DashboardIcon, PhoneIcon, SearchIcon, SessionsIcon, SettingsIcon, PipelineIcon, BrandMark } from './Icons.tsx';
 import { ModsButton } from './ModsPanel.tsx';
 import { QuotaMeter } from './QuotaMeter.tsx';
 import { AccountSwitcher } from './Accounts.tsx';
-import { attentionQueue, isPaused, isWorking, sessionsSignal, type SessionsSignal } from '../state/queue.ts';
+import { attentionQueue, concernsUser, isPaused, isWorking, sessionsSignal, type SessionsSignal } from '../state/queue.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { isDevice, isLimited } from '../state/scope.ts';
 import { usePhone } from '../lib/phone.ts';
@@ -35,12 +35,13 @@ export function Header() {
     const unread = unreadMods(s.mods);
     return s.view !== 'dashboards' && unread.size > 0 && (s.preferences.dashboards ?? []).some((dashboard) => hasNews(dashboard, unread));
   });
+  const runs = useSessions((s) => s.teams.runs);
   const counts = useMemo(() => {
     const list = Object.values(sessions);
-    const queue = attentionQueue(list, seen);
+    const queue = attentionQueue(outsideEndedRuns(list, runs), seen).filter(concernsUser);
     const active = stateGroups(list, seen, 'active').flat();
     return { waiting: queue.length, active: active.length, signal: sessionsSignal(queue, active.some((each) => isWorking(each) && !isPaused(each))), automata: stateGroups(list, seen, 'automata').flat().length + seatedRuns(automata).length };
-  }, [sessions, seen, automata]);
+  }, [sessions, seen, automata, runs]);
 
   const words = t.common.header;
   const sessionsShown = view === 'focus' && !automataOpen && !teamsOpen;

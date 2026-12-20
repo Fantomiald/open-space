@@ -1,5 +1,7 @@
 import type { SessionInfo } from '../../shared/protocol.ts';
+import type { TeamRun } from '../../shared/teams.ts';
 import { attentionKind, attentionQueue, isPaused, isWorking, type AttentionKind, type SeenSequences } from './queue.ts';
+import { outsideEndedRuns } from './teams.ts';
 
 export type Status = AttentionKind | 'working' | 'compacting' | 'paused' | null;
 
@@ -28,4 +30,8 @@ export function stateGroups(all: readonly SessionInfo[], seen: SeenSequences, pl
     rest.filter(isWorking),
     rest.filter((session) => session.state === 'wait' && !isWorking(session)),
   ];
+}
+
+export function restingSessions(all: readonly SessionInfo[], runs: readonly Pick<TeamRun, 'id' | 'ended'>[], seen: SeenSequences, kept?: ReadonlySet<string>): SessionInfo[] {
+  return stateGroups(outsideEndedRuns(all.filter((session) => !session.trigger), runs, kept), seen, 'resting')[0] ?? [];
 }
