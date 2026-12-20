@@ -93,7 +93,7 @@ export const showcase: Dictionary['showcase'] = {
           cards: { title: 'Floating cards', text: 'Each part of the screen is a dark card on an almost black floor, and buttons, menus, fields and badges have the same shape everywhere, mods included.' },
           dictation: { title: 'Dictate a message', text: 'The field’s microphone: click to dictate, click again to transcribe, or hold it to talk. The text is added to the field, it is never sent on its own.' },
           automata: { title: 'Clearer automatons', text: 'The week’s numbers and a timeline from 24 h before to 24 h after in one card, the filters at the top of the list, and a cleaner detail.' },
-          dashboards: { title: 'More room for mods', text: 'Hide the dashboards list: mods take the full width and dashboards become tabs.' },
+          dashboards: { title: 'More room for mods', text: 'No more side list: dashboards become tabs, mods take the full width and “Create a mod” puts the new mod on the open dashboard.' },
           phone: { title: 'The same design on a phone', text: 'The phone and a narrow window use the computer’s cards, in one column.' },
           theme: { title: 'All of a theme’s colors', text: 'On top of the 6 base colors, set a style’s surfaces, text and state colors.' },
         },

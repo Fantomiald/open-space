@@ -22,7 +22,7 @@ import { EmptyState, Row } from './PrefsRow.tsx';
 import { SpawnedRow } from './SpawnedRow.tsx';
 import { UNSET_SPAWNED } from '../../shared/triggers.ts';
 import { TeamFlow } from './TeamFlow.tsx';
-import { CheckIcon, ChevronLeftIcon, CloseIcon, CrewIcon, DuplicateIcon, FolderIcon, MessageIcon, MoreIcon, SendIcon, PlayIcon, PlusIcon, RemoveIcon, ResetIcon, SparklesIcon, StartingIcon, TagIcon, PipelineIcon, TuneIcon, TypeIcon, ItsMeIcon } from './Icons.tsx';
+import { CheckIcon, ChevronLeftIcon, CloseIcon, DuplicateIcon, FolderIcon, MessageIcon, MoreIcon, PlayIcon, PlusIcon, RemoveIcon, ResetIcon, SparklesIcon, StartingIcon, TagIcon, PipelineIcon, TuneIcon, TypeIcon, ItsMeIcon, AgentIcon, SendUpIcon } from './Icons.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { useMenuBelow } from './useMenuBelow.ts';
 import { Modal } from './Modal.tsx';
@@ -95,7 +95,7 @@ function Teams({ page = false }: { page?: boolean }) {
         <aside className="cp-pipes__side">
           <div className="cp-segmented cp-pipes__views" role="group" aria-label={words.title}>
             <button type="button" aria-pressed={view === 'missions'} onClick={() => switchTo('missions')}><PipelineIcon />{words.views.missions}</button>
-            <button type="button" aria-pressed={view === 'agents'} onClick={() => switchTo('agents')}><CrewIcon />{words.views.agents}</button>
+            <button type="button" aria-pressed={view === 'agents'} onClick={() => switchTo('agents')}><AgentIcon />{words.views.agents}</button>
           </div>
           {manages && (view === 'agents'
             ? <button type="button" className="cp-button cp-pipes__new" data-variant="create" onClick={() => pickAgent('new')}><PlusIcon />{words.agents.add}</button>
@@ -313,7 +313,7 @@ function TeamDetail({ team, page = false, close, onDescribed, onAgent }: { team:
       <SparklesIcon />
       <input value={description} placeholder={words.describe.title} aria-label={words.describe.title}
         onChange={(e) => setDescription(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); describe(); } }} />
-      {description.trim() && <button type="button" className="cp-icon-button cp-teams__send" aria-label={words.describe.send} title={words.describe.send} onClick={describe}><SendIcon /></button>}
+      {description.trim() && <button type="button" className="cp-icon-button cp-teams__send" aria-label={words.describe.send} title={words.describe.send} onClick={describe}><SendUpIcon /></button>}
       {describing && !description.trim() && <span className="cp-describe__busy" role="status" title={words.describe.busy}><StartingIcon /><span className="cp-sr-only">{words.describe.busy}</span></span>}
     </div>
   );
@@ -363,7 +363,7 @@ function TeamDetail({ team, page = false, close, onDescribed, onAgent }: { team:
         <aside className="cp-flow__inspector cp-pipes__panel" aria-label={draft.name.trim() || words.newTeam}>
           {team && (
             <header>
-              <div className="cp-segmented" role="group" aria-label={words.title}>
+              <div className="cp-segmented cp-pipes__views" role="group" aria-label={words.title}>
                 {(['settings', 'runs'] as const).map((each) => <button key={each} type="button" aria-pressed={side === each} onClick={() => setSide(each)}>{words.pipes.views[each]}</button>)}
               </div>
             </header>

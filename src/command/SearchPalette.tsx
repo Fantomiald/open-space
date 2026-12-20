@@ -5,7 +5,6 @@ import { locale, t } from '../i18n/index.ts';
 import { defaultFolder, folderName, formatClock, plainText } from '../lib/format.ts';
 import { shownFolder } from '../state/worktrees.ts';
 import { nativeView, ownCommand, typedName, withOwnCommands } from '../state/commands.ts';
-import { attentionKind } from '../state/queue.ts';
 import { FILTERS, filterCounts, isCommandQuery, searchResults, type Action, type Filter, type Group, type Result } from '../state/search.ts';
 import { commandsIn, useSessions } from '../state/sessions.ts';
 import { can, canSet, isLimited } from '../state/scope.ts';
@@ -21,7 +20,6 @@ import { runOwnCommand } from './ownCommands.ts';
 import { SessionPin } from './SessionFace.tsx';
 import { SessionTitle } from './SessionTitle.tsx';
 import { Snippet } from './Snippet.tsx';
-import { StateBadge } from './StateBadge.tsx';
 import { TagChips } from './TagChips.tsx';
 import { useShortcutText } from './useShortcut.ts';
 
@@ -67,7 +65,6 @@ function when(at: number, now: Date) {
 function PaletteContent() {
   const sessions = useSessions((s) => s.sessions);
   const selected = useSessions((s) => (s.selectedId ? s.sessions[s.selectedId] : undefined));
-  const seen = useSessions((s) => s.seen);
   const sound = useSessions((s) => s.sound);
   const notifications = useSessions((s) => s.preferences.notifications);
   const mods = useSessions((s) => s.mods) ?? NO_MODS;
@@ -221,12 +218,11 @@ function PaletteContent() {
     switch (result.kind) {
       case 'session': return (
         <div key={result.key} {...attributes}>
-          <SessionPin session={result.session} />
+          <SessionPin session={result.session} resting={result.session.resting === true} tile />
           <span className="cp-find__text">
             <span className="cp-find__line">
               <SessionTitle session={result.session} className="cp-find__name" />
               <TagChips tags={result.session.tags} />
-              <StateBadge session={result.session} kind={attentionKind(result.session, seen)} />
               <span className="cp-find__when">{when(result.session.stateSince, now)}</span>
             </span>
             <span className="cp-find__detail"><span className="cp-find__folder">{folderName(shownFolder(result.session))}</span>{result.session.lastMessage && <> · {plainText(result.session.lastMessage)}</>}</span>
@@ -235,7 +231,7 @@ function PaletteContent() {
       );
       case 'message': return (
         <div key={result.key} {...attributes}>
-          <SessionPin session={result.session} />
+          <SessionPin session={result.session} resting={result.session.resting === true} tile />
           <span className="cp-find__text">
             <span className="cp-find__line">
               <SessionTitle session={result.session} className="cp-find__name" />

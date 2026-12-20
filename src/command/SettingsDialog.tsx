@@ -18,9 +18,7 @@ import { outdatedSessions, selectOutdatedCount, SETTINGS_SECTIONS, useSessions, 
 import { CONFIG_LABELS, rowShown, sectionsShown, settingEntries, type SettingRow } from '../state/settings-index.ts';
 import { can, changedSettings, isDevice, isLimited } from '../state/scope.ts';
 import {
-  ActivityIcon, AgentIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FolderIcon, GeminiIcon,
-  CompactIcon, FreeWindowsIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon,
-  PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, WorkflowIcon,
+  ActivityIcon, AgentIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FolderIcon, GeminiIcon, CompactIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon, PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, PagesIcon,
 } from './Icons.tsx';
 import { Copyable } from './Copyable.tsx';
 import { AccountsPanel } from './Accounts.tsx';
@@ -33,7 +31,7 @@ import { AccessGroup, ConnectionsGroups, ForgesGroup } from './ConnectionsPage.t
 import { Switch } from './Switch.tsx';
 import { UsagePanel } from './UsagePanel.tsx';
 import { KeysPanel } from './KeysPanel.tsx';
-import { LogsPanel } from './LogsPanel.tsx';
+import { LogsPanel, LogsTools } from './LogsPanel.tsx';
 import { DevicesPanel } from './DevicesPanel.tsx';
 import { PushPhoneRow } from './PushPhoneRow.tsx';
 import { useAutosave } from './useAutosave.ts';
@@ -166,8 +164,8 @@ export function SettingsDialog() {
 /** Each row of the Claude Code section, by the settings key it sets. */
 const CLAUDE_SWITCH_ROWS: Readonly<Partial<Record<SettingRow, readonly [ClaudeSwitch, () => ReactNode]>>> = {
   thinking: ['alwaysThinkingEnabled', ThinkingIcon], autoCompact: ['autoCompactEnabled', CompactIcon], autoContinue: ['autoContinueAtUsageLimit', RefreshIcon],
-  autoModeInPlan: ['useAutoModeDuringPlan', PlanIcon], workflows: ['enableWorkflows', WorkflowIcon], ultracodeKeyword: ['workflowKeywordTriggerEnabled', UltracodeIcon],
-  artifacts: ['enableArtifact', FreeWindowsIcon],
+  autoModeInPlan: ['useAutoModeDuringPlan', PlanIcon], workflows: ['enableWorkflows', PipelineIcon], ultracodeKeyword: ['workflowKeywordTriggerEnabled', UltracodeIcon],
+  artifacts: ['enableArtifact', PagesIcon],
 };
 
 
@@ -713,7 +711,7 @@ function SettingsEditor() {
     return shown === 'connections' && !limited ? <>{groups}<ConnectionsGroups /><ForgesGroup /><AccessGroup /></> : groups;
   };
 
-  const head = (shown: SettingsSection) => (shown === 'accounts' && !limited ? <button type="button" className="cp-button" data-variant="primary" onClick={() => setAdding(true)}><PlusIcon />{t.common.accounts.add}</button> : null);
+  const head = (shown: SettingsSection) => (shown === 'accounts' && !limited ? <button type="button" className="cp-button" data-variant="primary" onClick={() => setAdding(true)}><PlusIcon />{t.common.accounts.add}</button> : shown === 'logs' ? <LogsTools /> : null);
   const navigate = (next: SettingsSection) => { goTo(next); setStep('section'); };
   const searching = !!matches;
   const rows = words.rows;

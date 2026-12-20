@@ -145,6 +145,7 @@ export function App() {
           case 'terminal': e.preventDefault(); openTerminal(state.selectedId); return true;
           case 'search': e.preventDefault(); state.openPalette(!state.paletteOpen); return true;
           case 'settings': e.preventDefault(); state.openSettings(!state.settingsOpen); return true;
+          case 'usage': e.preventDefault(); state.openUsage(!state.usageOpen); return true;
           // with a session open, its thread (the browser's own search does not see folded actions)
           case 'threadSearch':
             if (!state.selectedId || dialogOpen()) return false;

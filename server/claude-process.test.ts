@@ -43,7 +43,7 @@ describe('buildClaudeArgs', () => {
     const withTools = buildClaudeArgs({ ...base, openSpaceMcp: '{}' });
     assert.match(withTools[withTools.indexOf('--append-system-prompt') + 1], /set_pending/);
     assert.match(identityPrompt('Iris'), /sois concis/);
-    assert.match(identityPrompt('Iris', 'Max', 'tutoie-moi'), /Atrium de Max[\s\S]*Ce que Max demande à tous ses agents : tutoie-moi$/);
+    assert.match(identityPrompt('Iris', 'Max', 'tutoie-moi'), /Atrium de Max[\s\S]*Ce que Max demande à tous ses agents: tutoie-moi$/);
     assert.ok(!identityPrompt('Iris', 'Max').includes('demande à tous'));
   });
 
@@ -237,7 +237,7 @@ describe('isolated sessions', () => {
     const prompt = identityPrompt('Lina', 'Sam', '', worktree);
     assert.match(prompt, /« os\/lina-pay »/);
     assert.match(prompt, /\/w\/garden\/.claude\/worktrees\/os-lina-pay/);
-    assert.match(prompt, /\/w\/garden, est celui des autres sessions : n’y écris jamais/);
+    assert.match(prompt, /\/w\/garden, est celui des autres sessions: n’y écris jamais/);
     assert.match(prompt, /second Metro/);
     assert.doesNotMatch(identityPrompt('Lina', 'Sam', ''), /worktree/);
   });

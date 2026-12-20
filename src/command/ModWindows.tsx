@@ -138,7 +138,7 @@ export function ModWindow({ mod, depth, spot, detached = false }: { mod: ModInfo
   return (
     <section
       className="cp-mod" aria-label={words.windowLabel(mod.name)} data-folded={folded} data-building={mod.draft} data-moving={moving || !!lifted} data-detached={detached || undefined}
-      data-docked={(docked && !!slot) || undefined} data-covered={(docked && !!slot && covered) || undefined} data-carried={!!lifted || undefined}
+      data-docked={(docked && !!slot) || undefined} data-away={(docked && !slot && !lifted) || undefined} data-covered={(docked && !!slot && covered) || undefined} data-carried={!!lifted || undefined}
       style={detached ? undefined : ({ ...boxVariables(shownBox), '--depth': depth } as CSSProperties)}
       {...(detached ? {} : { onPointerMove: drag, onPointerUp: drop, onPointerCancel: drop, onPointerDownCapture: () => openMod(mod.id) })}
     >

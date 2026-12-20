@@ -6,7 +6,7 @@ import type { FeedItem } from '../state/feed.ts';
 import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { branchCard, branchSignature } from '../state/worktrees.ts';
-import { AlertIcon, BranchIcon, CheckIcon, MergeIcon, MoreIcon, PullRequestIcon, RefreshIcon, RemoveIcon, TimerIcon } from './Icons.tsx';
+import { BranchIcon, CheckIcon, MergeIcon, MoreIcon, PullRequestIcon, RefreshIcon, RemoveIcon, TimerIcon, FailedIcon } from './Icons.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { displayName } from '../state/queue.ts';
 
@@ -122,7 +122,7 @@ export function BranchCardView({ sessionId }: { sessionId: string }) {
     return (
       <li className="cp-feed__item" data-kind="branch">
         <section className="cp-branch-card" data-tone="failed" aria-live="polite">
-          <h3 className="cp-branch-card__title"><AlertIcon />{words.failed}</h3>
+          <h3 className="cp-branch-card__title"><FailedIcon />{words.failed}</h3>
           {problem && <p className="cp-branch-card__text">{problemText(problem, session)}</p>}
           {!discard && desktop}
           {discard ?? (

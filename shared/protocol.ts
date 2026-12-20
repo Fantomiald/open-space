@@ -140,9 +140,9 @@ export type ClaudeUpdate = { state: 'checking' } | { state: 'upToDate'; version:
 export interface QuotaWindow { name: string; utilization: number; resetsAt: number | null }
 /**
  * The five-hour window and every window reported, five-hour included. `fiveHour` and `resetsAt` (Unix seconds) are null on
- * a plan without one (Max Ultra: only the week).
+ * a plan without one (Max Ultra: only the week). `seenAt`: when the server last got it (milliseconds), absent before.
  */
-export interface Quota { fiveHour: number | null; resetsAt: number | null; windows: QuotaWindow[] }
+export interface Quota { fiveHour: number | null; resetsAt: number | null; windows: QuotaWindow[]; seenAt?: number }
 
 /** The quota of the windows Claude Code reported, its five hours taken out when there is one; none without a window. */
 export function quotaOf(windows: QuotaWindow[]): Quota | null {
@@ -377,6 +377,7 @@ export interface SessionInfo {
   /** the short labels the user put on the session ("Pro", "PDF"), shown next to its name (shared/tags.ts); absent: none */
   tags?: string[];
   title?: string;
+  named?: true;
   /** runs without its folder's own settings (hooks, MCP servers): the folder was not trusted */
   untrusted?: boolean;
   /** what its agent says it leaves pending (set_pending tool, shared/pending.ts), oldest first; absent: nothing */
@@ -826,7 +827,7 @@ export const RUN_PERMISSION_MINUTES = [0, 5, 10, 30, 60] as const;
 export const IDLE_COMPACT_MINUTES = [0, 15, 30, 60, 120, 240] as const;
 
 /** How the windows and the thread are dressed, whatever the room's theme: only a skin, every control stays (tokens.css, components.css). */
-export const WINDOW_STYLES = ['classic', 'terminal', 'catppuccin', 'dracula', 'tokyonight', 'nord', 'gruvbox', 'rosepine', 'nightowl', 'onedark', 'github', 'monokai', 'hacker', 'custom'] as const;
+export const WINDOW_STYLES = ['classic', 'light', 'terminal', 'catppuccin', 'dracula', 'tokyonight', 'nord', 'gruvbox', 'rosepine', 'nightowl', 'onedark', 'github', 'monokai', 'hacker', 'custom'] as const;
 export type WindowStyle = (typeof WINDOW_STYLES)[number];
 export const THREAD_FONTS = ['ui', 'system', 'inter', 'jakarta', 'mono'] as const;
 export type ThreadFont = (typeof THREAD_FONTS)[number];

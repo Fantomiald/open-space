@@ -128,9 +128,9 @@ const LAST_WORDS_LENGTH = 240;
 const REASON_LENGTH = 600;
 const GRACE_MS = 3000;
 /** The text being written is sent at most this often: one message per chunk would flood the clients. */
-const PARTIAL_EVERY_MS = 80;
+const PARTIAL_EVERY_MS = 150;
 const PARTIAL_LONG = 4000;
-const PARTIAL_LONG_EVERY_MS = 250;
+const PARTIAL_LONG_EVERY_MS = 500;
 /** get_usage calls claude.ai: asked at most this often per session (see askUsage) */
 const USAGE_EVERY_MS = 5 * 60_000;
 /** How long a session stopped by a limit whose reset is unknown is paused at most. */
@@ -535,7 +535,7 @@ export class Session {
       }
       this.info.error = undefined;
     }
-    if (!this.info.title && !command && clean.trim()) this.askTitle(clean);
+    if (!this.info.title && !this.info.named && !command && clean.trim()) this.askTitle(clean);
     let outgoing = clean;
     // a slash command must stay first in its message: the new name and the commands run with "!" then go with the next plain message
     if (this.info.introducedAs !== this.info.name && !command) {
@@ -1321,7 +1321,7 @@ export class Session {
     process.control({ ...request, persist: false })
       .then((answer) => {
         const title = asString(answer.title).trim().slice(0, 120);
-        if (!title || this.info.title) return;
+        if (!title || this.info.title || this.info.named) return;
         this.info.title = title;
         this.publish();
       })
@@ -1332,6 +1332,7 @@ export class Session {
   rename(name: string) {
     this.info.name = name;
     this.info.title = undefined;
+    this.info.named = true;
     this.publish();
   }
 

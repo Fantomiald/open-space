@@ -125,7 +125,7 @@ export function SessionList() {
       return kept.length || group.section !== undefined ? [{ ...group, sessions: kept }] : [];
     });
   }, [listed, resting]);
-  const groups = shownGroups.filter((group) => group.section === undefined || group.sessions.length > 0 || group.section === renaming);
+  const groups = shownGroups;
   const newSection = () => {
     const id = crypto.randomUUID().slice(0, 8);
     saveSections(addSection(sections, id, words.newSection));
@@ -290,7 +290,7 @@ export function SessionList() {
             onDrop={(event) => { if (carried?.kind !== 'section') return; event.preventDefault(); saveSections(moveSection(sections, carried.id, null)); endCarry(); }}
           ><PlusIcon /><span>{words.newSection}</span></button>
         )}
-        {known && groups.length === 0 && <EmptyState icon={<SessionsIcon />} title={t.common.empty.sessions} text={wide ? words.empty : words.emptyBelow} />}
+        {known && !groups.some((group) => group.sessions.length > 0) && <EmptyState icon={<SessionsIcon />} title={t.common.empty.sessions} text={wide ? words.empty : words.emptyBelow} />}
       </div>
       {resting.length > 0 && (
         <section className="cp-list__resting" data-open={restShown}>

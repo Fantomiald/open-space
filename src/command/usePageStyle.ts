@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { applyTagColors } from '../design/tag-colors.ts';
 import { showStyle } from '../design/custom-style.ts';
+import { watchStillness } from '../lib/motion.ts';
 import { useSessions } from '../state/sessions.ts';
 
 /** The look the settings give the page: motion, glass, tag colours and window style (Open Space's page and the windows out). */
@@ -12,6 +13,7 @@ export function usePageStyle() {
   const threadFont = useSessions((s) => s.preferences.threadFont);
   const terminalThread = useSessions((s) => s.preferences.terminalThread);
   useEffect(() => { document.documentElement.dataset.motion = reduceMotion ? 'reduced' : 'full'; }, [reduceMotion]);
+  useEffect(() => watchStillness((stillness) => { document.documentElement.dataset.still = stillness; }), []);
   useEffect(() => { applyTagColors(tagColors); }, [tagColors]);
   useEffect(() => { document.documentElement.dataset.threadFont = threadFont; }, [threadFont]);
   useEffect(() => { document.documentElement.dataset.thread = terminalThread ? 'terminal' : 'bubbles'; }, [terminalThread]);

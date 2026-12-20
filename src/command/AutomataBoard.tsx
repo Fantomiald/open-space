@@ -12,8 +12,7 @@ import { nextStart, runsOf as allRunsOf, runStatus, type RunStatus } from '../st
 import { accountName } from './Accounts.tsx';
 import { dayLabel, folderName, RunsPage, scheduleLabel, TriggerForm, TriggerIcon } from './AutomataDialog.tsx';
 import {
-  AlertIcon, ArrowsIcon, AutomatonIcon, BackIcon, ClockIcon, CloseIcon, CopyIcon, CursorIcon, FailedIcon, ItsMeIcon, MessageIcon, MoreIcon, PauseIcon, PlanIcon, PlayIcon, PlusIcon, PowerIcon,
-  ReadyIcon, RemoveIcon, SearchIcon, StartingIcon, StopIcon, WeekIcon,
+  AlertIcon, ArrowsIcon, AutomatonIcon, BackIcon, ClockIcon, CloseIcon, CopyIcon, FailedIcon, ItsMeIcon, MessageIcon, MoreIcon, PauseIcon, PlayIcon, PlusIcon, ReadyIcon, RemoveIcon, SearchIcon, StartingIcon, StopIcon, WebhookIcon, TestIcon,
 } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { Switch } from './Switch.tsx';
@@ -178,7 +177,7 @@ export function AutomataPage() {
                   <div className="cp-segmented cp-autos__segmented" data-size="small" role="tablist" aria-label={words.filtersLabel}>
                     {FILTERS.map((each) => (counts[each] || each === 'all' || each === filter) && (
                       <button key={each} type="button" role="tab" aria-selected={filter === each} onClick={() => setFilter(each)}>
-                        {each === 'cron' && <WeekIcon />}{each === 'webhook' && <CursorIcon />}{words.filters[each]}<small data-warn={(each === 'check' && counts[each] > 0) || undefined}>{counts[each]}</small>
+                        {each === 'cron' && <ClockIcon />}{each === 'webhook' && <WebhookIcon />}{words.filters[each]}<small data-warn={(each === 'check' && counts[each] > 0) || undefined}>{counts[each]}</small>
                       </button>
                     ))}
                   </div>
@@ -235,7 +234,7 @@ function PausedPill() {
   return (
     <>
       <span className="cp-autos__paused" role="status" title={words.allPaused}><PauseIcon />{words.allPausedShort}</span>
-      {sets && <button type="button" className="cp-button" onClick={() => useSessions.getState().setPreferences({ automataPaused: false })}><PowerIcon />{words.resumeAll}</button>}
+      {sets && <button type="button" className="cp-button" onClick={() => useSessions.getState().setPreferences({ automataPaused: false })}><PlayIcon />{words.resumeAll}</button>}
     </>
   );
 }
@@ -281,7 +280,7 @@ function Squares({ statuses }: { statuses: (RunStatus | null)[] }) {
 function NextLabel({ trigger, now, paused }: { trigger: Trigger; now: number; paused: boolean }) {
   const words = t.automata.board;
   if (!trigger.enabled) return <span className="cp-autos__chip"><PauseIcon />{words.filters.paused}</span>;
-  if (trigger.kind === 'webhook') return <span className="cp-autos__chip"><CursorIcon />{words.onCall}</span>;
+  if (trigger.kind === 'webhook') return <span className="cp-autos__chip"><WebhookIcon />{words.onCall}</span>;
   if (paused) return <small>-</small>;
   const next = nextStart(trigger, now);
   if (!next) return null;
@@ -460,7 +459,7 @@ function Inspector({ trigger, tab, onTab, narrow, onBack }: { trigger: Trigger; 
         </div>
         <div className="cp-autos__actions">
           {starts && <button type="button" className="cp-button" data-variant={busy ? undefined : 'primary'} title={words.runNowHint} disabled={!!busy} onClick={() => runTrigger(trigger.id)}><PlayIcon />{words.runNow}</button>}
-          {manages && hook && !trigger.team && <button type="button" className="cp-button" title={words.testHint} onClick={simulate}><PlanIcon />{words.test}</button>}
+          {manages && hook && !trigger.team && <button type="button" className="cp-button" title={words.testHint} onClick={simulate}><TestIcon />{words.test}</button>}
           <span className="cp-autos__grow" />
           {manages && (
             <div className="cp-autos__menu" ref={box}>

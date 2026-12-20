@@ -2,7 +2,7 @@ import { Children, type ReactNode, useCallback, useEffect, useRef, useState } fr
 import { t } from '../i18n/index.ts';
 import { type PanelView, useSessions } from '../state/sessions.ts';
 import { AgentFace, type Subagent } from './Feed.tsx';
-import { AgentIcon, ChevronDownIcon, CloseIcon, DiffIcon, FolderIcon, GlobeIcon, LinkIcon, MessageIcon, WorkflowIcon } from './Icons.tsx';
+import { AgentIcon, ChevronDownIcon, CloseIcon, DiffIcon, FolderIcon, GlobeIcon, MessageIcon, PipelineIcon, PagesIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { useCan } from './useCan.ts';
 import { useDismiss } from './useDismiss.ts';
@@ -30,8 +30,8 @@ export function SessionTabs({ view, pages, driving, agents, agent, setAgent, flo
         <button type="button" role="tab" aria-selected={view === 'changes'} aria-label={t.focus.tabs.changes} title={t.focus.tabs.changes} onClick={() => show('changes')}><DiffIcon /><span>{t.focus.tabs.changes}</span>{changes > 0 && <span className="cp-tabs__count" data-quiet="true" aria-hidden="true">{changes}</span>}</button>
         {browsesFiles && <button type="button" role="tab" aria-selected={view === 'files'} aria-label={words.filesTab} title={words.filesTab} onClick={() => show('files')}><FolderIcon /><span>{words.filesTab}</span></button>}
         {browserAvailable && <button type="button" role="tab" aria-selected={view === 'browser'} data-live={driving} aria-label={words.browserTab} title={driving ? words.browserLive : words.browserTab} onClick={() => show('browser')}><GlobeIcon /><span>{words.browserTab}</span></button>}
-        {(pages > 0 || !!window.openSpaceDesktop) && <button type="button" role="tab" aria-selected={view === 'pages'} aria-label={words.pagesTab} title={words.pagesTab} onClick={() => show('pages')}><LinkIcon /><span>{words.pagesTab}</span>{pages > 0 && <span className="cp-tabs__count" data-quiet="true" aria-hidden="true">{pages}</span>}</button>}
-        {flow && <button type="button" role="tab" aria-selected={view === 'flow'} aria-label={words.flowTab} title={words.flowTab} onClick={() => show('flow')}><WorkflowIcon /><span>{words.flowTab}</span></button>}
+        {(pages > 0 || !!window.openSpaceDesktop) && <button type="button" role="tab" aria-selected={view === 'pages'} aria-label={words.pagesTab} title={words.pagesTab} onClick={() => show('pages')}><PagesIcon /><span>{words.pagesTab}</span>{pages > 0 && <span className="cp-tabs__count" data-quiet="true" aria-hidden="true">{pages}</span>}</button>}
+        {flow && <button type="button" role="tab" aria-selected={view === 'flow'} aria-label={words.flowTab} title={words.flowTab} onClick={() => show('flow')}><PipelineIcon /><span>{words.flowTab}</span></button>}
       </div>
       {agents.length > 0 && <AgentsMenu agents={agents} shown={shownAgent} onOpen={(agentId) => { showPanel('thread'); setAgent(agentId); }} />}
     </div>
@@ -105,8 +105,8 @@ export function WorkTabs({ view, pages, driving, agents, flow, changes, onClose 
       {tab('changes', words.changes, <DiffIcon />, changes)}
       {browsesFiles && tab('files', words.files, <FolderIcon />)}
       {browserAvailable && tab('browser', words.browser, <GlobeIcon />, 0, driving)}
-      {(pages > 0 || !!window.openSpaceDesktop) && tab('pages', words.pages, <LinkIcon />, pages)}
-      {flow ? tab('flow', words.flow, <WorkflowIcon />) : tab('agents', words.agents, <AgentIcon />, working || agents.length)}
+      {(pages > 0 || !!window.openSpaceDesktop) && tab('pages', words.pages, <PagesIcon />, pages)}
+      {flow ? tab('flow', words.flow, <PipelineIcon />) : tab('agents', words.agents, <AgentIcon />, working || agents.length)}
       <button type="button" className="cp-icon-button cp-work__close" aria-label={t.focus.panelClose} title={t.focus.panelClose} onClick={onClose}><CloseIcon /></button>
     </div>
   );

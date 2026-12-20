@@ -9,8 +9,7 @@ import { t } from '../i18n/index.ts';
 import { homeRelative } from '../lib/format.ts';
 import { useSessions } from '../state/sessions.ts';
 import {
-  AutomatonIcon, BranchIcon, BrandMark, CheckIcon, ChevronDownIcon, DashboardIcon, FolderIcon, HandIcon, PencilIcon, PersonIcon, PipelineIcon,
-  PlusIcon, PullRequestIcon, SendUpIcon, SessionsIcon, TerminalIcon, TuneIcon, UltracodeIcon,
+  AutomatonIcon, BranchIcon, BrandMark, CheckIcon, ChevronDownIcon, DashboardIcon, FolderIcon, HandIcon, PencilIcon, PersonIcon, PipelineIcon, PlusIcon, PullRequestIcon, SendUpIcon, SessionsIcon, TerminalIcon, TuneIcon, GuardIcon,
 } from './Icons.tsx';
 import { Intro, introSkipped } from './Intro.tsx';
 import { LANGUAGE_NAMES } from './PreferenceFields.tsx';
@@ -20,7 +19,7 @@ const STEPS = ['check', 'folders', 'work', 'notify', 'launch'] as const;
 const MODES: { mode: PermissionMode; icon: ReactNode }[] = [
   { mode: 'manual', icon: <HandIcon /> },
   { mode: 'acceptEdits', icon: <PencilIcon /> },
-  { mode: 'auto', icon: <UltracodeIcon /> },
+  { mode: 'auto', icon: <GuardIcon /> },
 ];
 const MODELS = ['opus', 'sonnet', 'haiku'];
 const REVEAL_MS = 520;

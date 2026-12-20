@@ -15,8 +15,7 @@ import { Copyable } from './Copyable.tsx';
 import { Feed } from './Feed.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
 import {
-  AutomatonIcon, BrandIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PhoneIcon, PlanIcon, SkillOffIcon,
-  ItsMeIcon, MOD_ICONS, PluginOffIcon, RefreshIcon, RemoveIcon, RulesIcon, ServerOffIcon, SparklesIcon, TagIcon, PipelineIcon, TimerIcon, TuneIcon, WebhookIcon, WorkflowIcon,
+  AutomatonIcon, BrandIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PhoneIcon, SkillOffIcon, ItsMeIcon, MOD_ICONS, PluginOffIcon, RefreshIcon, RemoveIcon, ServerOffIcon, SparklesIcon, TagIcon, PipelineIcon, TimerIcon, TuneIcon, WebhookIcon, GuardIcon, TestIcon,
 } from './Icons.tsx';
 import { TriggerKeys } from './SecretPrompt.tsx';
 import { EmptyState, Row } from './PrefsRow.tsx';
@@ -193,7 +192,7 @@ export function TriggerForm({ trigger, onCancel }: { trigger: Trigger | null; on
           <Row id="trigger-test-body" wide icon={<FileCodeIcon />} title={words.testBody} hint={words.testBodyHint}>
             <div className="cp-trigger__test">
               <textarea className="cp-trigger__body" rows={3} spellCheck={false} value={testBody} aria-label={words.testBody} onChange={(e) => setTestBody(e.target.value)} />
-              <button type="button" className="cp-button" title={words.testHint} onClick={test}><PlanIcon />{words.test}</button>
+              <button type="button" className="cp-button" title={words.testHint} onClick={test}><TestIcon />{words.test}</button>
             </div>
           </Row>
         )}
@@ -242,7 +241,7 @@ export function TriggerForm({ trigger, onCancel }: { trigger: Trigger | null; on
           </Row>
         </>)}
         {group('rules', <>
-          <Row id="trigger-rules" wide icon={<RulesIcon />} title={fields.rules} hint={fields.rulesHint}>
+          <Row id="trigger-rules" wide icon={<GuardIcon />} title={fields.rules} hint={fields.rulesHint}>
             <div className="cp-trigger__rules">
               <div className="cp-trigger__presets" role="group" aria-label={fields.presets}>
                 {(Object.keys(ALLOW_PRESETS) as AllowPreset[]).map((preset) => (
@@ -255,7 +254,7 @@ export function TriggerForm({ trigger, onCancel }: { trigger: Trigger | null; on
             </div>
           </Row>
           {others.length > 0 && (
-            <Row id="trigger-may-start" wide icon={<WorkflowIcon />} title={fields.mayStart} hint={fields.mayStartHint}>
+            <Row id="trigger-may-start" wide icon={<PipelineIcon />} title={fields.mayStart} hint={fields.mayStartHint}>
               <div className="cp-trigger__presets" role="group" aria-label={fields.mayStart}>
                 {others.map((other) => (
                   <button key={other.id} type="button" className="cp-button" data-size="small" aria-pressed={draft.mayStart.includes(other.id)} onClick={() => toggleStart(other.id)}>

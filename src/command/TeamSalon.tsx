@@ -17,7 +17,7 @@ import { useSessions } from '../state/sessions.ts';
 import { failedMember, runSessions, runState } from '../state/teams.ts';
 import { AddMenu, AttachmentStrip } from './Attachments.tsx';
 import { CommandField, type Mentionable } from './CommandField.tsx';
-import { BranchIcon, DiffIcon, GlobeIcon, LinkIcon, CheckIcon, TurnLeftIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, KeyIcon, LockOpenIcon, MaximizeIcon, MessageIcon, MinimizeIcon, MoreIcon, PencilIcon, PlayIcon, PopOutIcon, PowerIcon, ResetIcon, RestIcon, SearchIcon, SendUpIcon, PersonIcon, PipelineIcon, WorkflowIcon } from './Icons.tsx';
+import { BranchIcon, DiffIcon, GlobeIcon, CheckIcon, TurnLeftIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, KeyIcon, LockOpenIcon, MaximizeIcon, MessageIcon, MinimizeIcon, MoreIcon, PencilIcon, PlayIcon, PopOutIcon, PowerIcon, ResetIcon, RestIcon, SearchIcon, SendUpIcon, PersonIcon, PipelineIcon, PagesIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { Modal } from './Modal.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
@@ -235,10 +235,10 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
           </div>
           <section className="cp-work" aria-label={t.focus.panelTabs}>
             <div className="cp-work__tabs" role="tablist" aria-label={t.focus.panelTabs}>
-              {sideTab('flow', t.session.feed.flowTab, <WorkflowIcon />)}
+              {sideTab('flow', t.session.feed.flowTab, <PipelineIcon />)}
               {sideTab('changes', t.focus.tabs.changes, <DiffIcon />, changes?.files.length ?? 0)}
               {browserAvailable && sideTab('browser', t.focus.tabs.browser, <GlobeIcon />, 0, driving)}
-              {(pages.length > 0 || !!window.openSpaceDesktop) && sideTab('pages', t.focus.tabs.pages, <LinkIcon />, pages.length)}
+              {(pages.length > 0 || !!window.openSpaceDesktop) && sideTab('pages', t.focus.tabs.pages, <PagesIcon />, pages.length)}
             </div>
             {sideContent}
           </section>
@@ -359,7 +359,7 @@ function SalonTabs({ flow }: { flow: boolean }) {
     <div className="cp-tabs">
       <div className="cp-tabs__list" role="tablist" aria-label={words.tabs}>
         <button type="button" role="tab" aria-selected={!flow} aria-label={words.conversation} title={words.conversation} onClick={() => showPanel('thread')}><MessageIcon /><span>{words.conversation}</span></button>
-        <button type="button" role="tab" aria-selected={flow} aria-label={words.flowTab} title={words.flowTab} onClick={() => showPanel('flow')}><WorkflowIcon /><span>{words.flowTab}</span></button>
+        <button type="button" role="tab" aria-selected={flow} aria-label={words.flowTab} title={words.flowTab} onClick={() => showPanel('flow')}><PipelineIcon /><span>{words.flowTab}</span></button>
       </div>
     </div>
   );

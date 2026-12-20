@@ -382,7 +382,7 @@ describe('usage', () => {
     assert.equal(first.manager.getQuota()?.fiveHour, 0.02);
     first.manager.send(id, 'again');
     first.processes[0].feed('simple-turn-weekly-only');
-    const weekly = { fiveHour: null, resetsAt: null, windows: [{ name: 'seven_day', utilization: 0.04, resetsAt: 1797840000 }] };
+    const weekly = { fiveHour: null, resetsAt: null, windows: [{ name: 'seven_day', utilization: 0.04, resetsAt: 1797840000 }], seenAt: beforeReset() };
     assert.deepEqual(first.manager.getQuota(), weekly, 'no five hours left over from the plan before');
     await first.manager.shutdown();
     const second = setup({}, dataDir, beforeReset);
@@ -405,6 +405,21 @@ describe('names', () => {
     manager.send(id, 'et la page de connexion ?');
     assert.equal(processes[0].titleRequests.length, 1);
     manager.rename(id, 'Zéphyrin');
+    assert.equal(find(id).title, undefined);
+    processes[0].feed('simple-turn');
+    manager.send(id, 'et le bouton ?');
+    assert.equal(processes[0].titleRequests.length, 1);
+    FakeProcess.title = '';
+    await manager.shutdown();
+  });
+
+  it('a session given a name keeps it: no title is asked for', async () => {
+    FakeProcess.title = 'Connexion Google';
+    const { manager, processes, find } = setup();
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), name: 'Redesign', text: 'corrige la connexion google' });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(processes[0].titleRequests, []);
     assert.equal(find(id).title, undefined);
     FakeProcess.title = '';
     await manager.shutdown();
@@ -1103,7 +1118,7 @@ describe('mentions', () => {
     assert.equal(processes[0].alive, false);
     await manager.create({ cwd: projectA(), name: 'Iris', text: 'va demander à @pl comment elle a fait' });
     const asking = processes.find((process) => process.sent.some((text) => text.startsWith('va demander')));
-    assert.match(asking!.sent[0], /^va demander à @pl comment elle a fait\n\n@PL : la session « PL »[\s\S]*to: "PL"/);
+    assert.match(asking!.sent[0], /^va demander à @pl comment elle a fait\n\n@PL: la session « PL »[\s\S]*to: "PL"/);
     assert.equal(processes.filter((process) => process.alive).length, 2, 'PL started again, waiting for the message');
     await manager.shutdown();
   });
@@ -1115,7 +1130,7 @@ describe('mentions', () => {
     manager.setTags(pl.id, ['Pro', 'paywall']);
     await manager.create({ cwd: projectA(), name: 'Iris', text: 'demande à @Paywall où il en est' });
     const asking = processes.find((process) => process.sent.some((text) => text.startsWith('demande')));
-    assert.match(asking!.sent[0], /\n\n@paywall : la session « PL » d’Atrium, taguée « paywall »[\s\S]*to: "PL"/);
+    assert.match(asking!.sent[0], /\n\n@paywall: la session « PL » d’Atrium, taguée « paywall »[\s\S]*to: "PL"/);
     await manager.shutdown();
   });
 });
@@ -1206,7 +1221,7 @@ describe('a normal turn', () => {
     const id = saveUpload(path.join(dataDir, 'uploads'), 'notes.zip', Buffer.from('PK'));
     const session = await manager.create({ cwd: projectA(), text: 'look at this', files: [id, 'ffffffffffffffff/gone.zip'] });
     const file = path.join(dataDir, 'uploads', id);
-    assert.deepEqual(processes[0].sent, [`look at this\n\nFichier joint : ${file}`]);
+    assert.deepEqual(processes[0].sent, [`look at this\n\nFichier joint: ${file}`]);
     const start = messages.flatMap((m) => (m.t === 'ev' && m.sessionId === session.id && m.ev.k === 'start' ? [m.ev] : []))[0];
     assert.deepEqual(start.files, [{ id, name: 'notes.zip', size: 2 }], 'a file gone since is left out');
     await manager.shutdown();
@@ -1817,7 +1832,7 @@ describe('keys asked with os-secret', () => {
 
 describe('the usage limit', () => {
   const RESET = 1794002400_000;
-  const RESUME = /^La limite est repartie à zéro : reprends où tu en étais\./;
+  const RESUME = /^La limite est repartie à zéro: reprends où tu en étais\./;
   const sentTo = (processes: FakeProcess[]) => processes.flatMap((process) => process.sent);
 
   it('pauses until the reset, keeps what is sent meanwhile, then its timer resumes with the queue after it', async () => {
@@ -1866,7 +1881,7 @@ describe('the usage limit', () => {
     manager.resumeNow(id);
     const resumes = sentTo(processes).filter((text) => RESUME.test(text));
     assert.equal(resumes.length, 1);
-    assert.match(resumes[0], /Tu avais 1 réveil prévu \(CronCreate, \/loop\) : recrée ceux qui servent encore\.$/);
+    assert.match(resumes[0], /Tu avais 1 réveil prévu \(CronCreate, \/loop\): recrée ceux qui servent encore\.$/);
     await manager.shutdown();
   });
 
@@ -1924,7 +1939,7 @@ describe('the usage limit', () => {
     processes[0].handlers.onMessage({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'w1', content: 'ok' }] } });
     processes[0].feed('rate-limit-hit', 1);
     manager.resumeNow(id);
-    assert.equal(sentTo(processes).at(-1), 'La limite est repartie à zéro : reprends où tu en étais.');
+    assert.equal(sentTo(processes).at(-1), 'La limite est repartie à zéro: reprends où tu en étais.');
     await manager.shutdown();
   });
 
@@ -2530,10 +2545,16 @@ describe('persistence and resynchronisation', () => {
 
   it('marks a session found in a running state as closed (its process died with the server)', async () => {
     const first = setup();
+    mock.timers.enable({ apis: ['setTimeout'] });
     await first.manager.init();
     const { id } = await first.manager.create({ cwd: projectA(), text: 'hi' });
     first.processes[0].feed('simple-turn', 0, 3);
-    await new Promise((resolve) => setTimeout(resolve, 700)); // the debounced save writes the "work" state; no shutdown() = a crash
+    for (let second = 0; second < 6; second++) {
+      await new Promise((resolve) => setImmediate(resolve));
+      mock.timers.tick(1_000);
+    }
+    mock.timers.reset();
+    await new Promise((resolve) => setTimeout(resolve, 100)); // the debounced save writes the "work" state; no shutdown() = a crash
     const second = setup({}, first.dataDir);
     await second.manager.init();
     assert.equal(second.find(id).state, 'closed');
@@ -2877,7 +2898,7 @@ describe('workers (Codex, Gemini) a session delegated to', () => {
     await context.manager.init();
     context.manager.attachWorkers(hiring);
     context.manager.send('chef-1', 'go');
-    assert.match(context.processes[0].sent[0], /^\(Note d'Atrium : [\s\S]*delegate[\s\S]*\n\ngo$/);
+    assert.match(context.processes[0].sent[0], /^\(Note d'Atrium: [\s\S]*delegate[\s\S]*\n\ngo$/);
     assert.equal(context.find('chef-1').toldWorkers, true);
     chefTurn(context.processes[0], 'chef-1');
     context.manager.send('chef-1', 'encore');

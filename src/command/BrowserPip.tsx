@@ -10,7 +10,7 @@ import type { Edge } from '../state/windows.ts';
 import { BrowserScreen, FormatSwitch, LanePicker, useLanes } from './BrowserView.tsx';
 import { boxVariables, floatingSurface } from './boxes.ts';
 import { FreeHandles } from './FreeHandles.tsx';
-import { ChevronDownIcon, ChevronUpIcon, CloseIcon, MaximizeIcon, PopOutIcon } from './Icons.tsx';
+import { ChevronDownIcon, ChevronUpIcon, CloseIcon, PopOutIcon, PutBackIcon } from './Icons.tsx';
 import { OutControls } from './OutControls.tsx';
 import { INTERACTIVE } from './useWindowDrag.ts';
 import { displayName } from '../state/queue.ts';
@@ -120,7 +120,7 @@ function Pip({ session, lane }: { session: SessionInfo; lane: number }) {
           {placement.folded ? <ChevronDownIcon /> : <ChevronUpIcon />}
         </button>
         <button type="button" className="cp-icon-button" data-size="small" aria-label={t.common.out.popOut} title={t.common.out.popOutTitle} onClick={() => popOut({ kind: 'browser', sessionId: session.id, lane })}><PopOutIcon /></button>
-        <button type="button" className="cp-icon-button" data-size="small" aria-label={words.dock} title={words.dockTitle(displayName(session))} onClick={dockPip}><MaximizeIcon /></button>
+        <button type="button" className="cp-icon-button" data-size="small" aria-label={words.dock} title={words.dockTitle(displayName(session))} onClick={dockPip}><PutBackIcon /></button>
         <button type="button" className="cp-icon-button" data-size="small" aria-label={words.pipClose} title={words.pipClose} onClick={dismissPip}><CloseIcon /></button>
       </header>
       {!placement.folded && <BrowserScreen key={browserId(session.id, lane)} session={session} lane={lane} />}
