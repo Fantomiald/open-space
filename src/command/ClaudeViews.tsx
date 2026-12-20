@@ -153,6 +153,7 @@ export function ContextMeter({ sessionId, context }: { sessionId: string; contex
             <circle className="cp-context-meter__track" cx="10" cy="10" r="7.5" />
             <circle className="cp-context-meter__fill" cx="10" cy="10" r="7.5" strokeDasharray={`${(Math.max(percent, 3) / 100) * RING} ${RING}`} transform="rotate(-90 10 10)" />
           </svg>
+          <span className="cp-context-meter__value" aria-hidden="true">{percent}</span>
         </button>
       </Tooltip>
       {open && (

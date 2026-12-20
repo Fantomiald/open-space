@@ -197,10 +197,11 @@
 }
 .cp-app .cp-header[data-rail] :is(.cp-header__tab, .cp-icon-button, .cp-header__search, .cp-account__trigger, .cp-quota__trigger, .cp-mods > .cp-button):hover { background: var(--panel-selected); color: var(--color-text); }
 .cp-app .cp-header[data-rail] .cp-header__tab[aria-pressed='true'] { background: var(--panel-selected); color: var(--color-text); }
-.cp-app .cp-header[data-rail] :is(.cp-header__tab-label, .cp-header__search-label, .cp-header__search .cp-kbd, .cp-account__name, .cp-account__trigger > .cp-icon:last-child, .cp-quota__label, .cp-quota__value) { display: none; }
+.cp-app .cp-header[data-rail] :is(.cp-header__tab-label, .cp-header__search-label, .cp-header__search .cp-kbd, .cp-account__name, .cp-account__trigger > .cp-icon:last-child, .cp-quota__label) { display: none; }
 .cp-app .cp-header[data-rail] .cp-header__room-count { position: absolute; top: 0.2rem; right: 0.15rem; min-width: 0; padding: 0; background: none; font-size: var(--text-2xs); font-weight: var(--weight-semibold); line-height: 1; color: var(--color-text-muted); }
 .cp-app .cp-header[data-rail] .cp-header__tab[data-news]::after { top: 0.4rem; right: 0.4rem; left: auto; }
-.cp-app .cp-header[data-rail] .cp-quota__trigger .cp-quota__ring { width: 1.125rem; height: 1.125rem; }
+.cp-app .cp-header[data-rail] .cp-quota__trigger .cp-quota__ring { width: 2rem; height: 2rem; }
+.cp-app .cp-header[data-rail] .cp-quota__trigger .cp-quota__value { display: inline; font-size: 0.625rem; line-height: 1; }
 .cp-app .cp-header[data-rail] .cp-header__tools > .cp-header__search { order: 1; }
 .cp-app .cp-header[data-rail] .cp-header__tools > .cp-mods { order: 2; }
 .cp-app .cp-header[data-rail] .cp-header__tools > .cp-quota { order: 3; }
