@@ -25,6 +25,7 @@ import { applySchedule, noSchedules, pendingSchedules, scheduledUntil, type Sche
 import type { SessionLog } from './session-log.ts';
 import { initialContext, reduce, type MachineContext, type MachineInput } from './session-state.ts';
 import { checkoutHome } from './worktrees.ts';
+import { draftTitle } from './names.ts';
 
 export interface SessionDeps {
   spawnProcess: ProcessFactory;
@@ -134,9 +135,9 @@ const LAST_WORDS_LENGTH = 240;
 const REASON_LENGTH = 600;
 const GRACE_MS = 3000;
 /** The text being written is sent at most this often: one message per chunk would flood the clients. */
-const PARTIAL_EVERY_MS = 80;
+const PARTIAL_EVERY_MS = 150;
 const PARTIAL_LONG = 4000;
-const PARTIAL_LONG_EVERY_MS = 250;
+const PARTIAL_LONG_EVERY_MS = 500;
 /** get_usage calls claude.ai: asked at most this often per session (see askUsage) */
 const USAGE_EVERY_MS = 5 * 60_000;
 /** How long a session stopped by a limit whose reset is unknown is paused at most. */
@@ -621,6 +622,11 @@ export class Session {
         this.info.toldChrome = this.deps.chrome?.() ? true : undefined;
       }
       this.info.error = undefined;
+    }
+    if (!this.info.title && !this.info.named && !command && clean.trim()) {
+      this.info.title = draftTitle(clean) || undefined;
+      this.drafted = true;
+      this.askTitle(clean);
     }
     let outgoing = clean;
     // a slash command must stay first in its message: the new name and the commands run with "!" then go with the next plain message
@@ -1456,8 +1462,30 @@ export class Session {
     if (this.process?.alive) await this.process.control({ subtype: 'apply_flag_settings', settings: changes });
   }
 
+  private titling = false;
+  private drafted = false;
+
+  private askTitle(text: string) {
+    const process = this.process;
+    if (this.titling || !process?.alive) return;
+    this.titling = true;
+    const request = { subtype: 'generate_session_title', description: text.slice(0, 4000) };
+    process.control({ ...request, persist: false })
+      .then((answer) => {
+        const title = asString(answer.title).trim().slice(0, 120);
+        if (!title || this.info.named || (this.info.title && !this.drafted)) return;
+        this.info.title = title;
+        this.drafted = false;
+        this.publish();
+      })
+      .catch(() => {})
+      .finally(() => { this.titling = false; });
+  }
+
   rename(name: string) {
     this.info.name = name;
+    this.info.title = undefined;
+    this.info.named = true;
     this.publish();
   }
 

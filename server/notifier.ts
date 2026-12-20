@@ -19,7 +19,7 @@ export function notificationText(session: SessionInfo, kind: AttentionKind): { t
   const body = kind === 'error' ? session.error ?? ''
     : kind === 'finished' ? session.lastMessage
       : asked?.questions?.[0]?.question ?? asked?.detail ?? '';
-  return { title: `${session.name} ${st.notifier[kind]}`, body: body.replace(/\s+/g, ' ').trim().slice(0, 180) };
+  return { title: `${session.title || session.name} ${st.notifier[kind]}`, body: body.replace(/\s+/g, ' ').trim().slice(0, 180) };
 }
 
 // the texts go as arguments, never inside the script, so nothing in them can be read as AppleScript; an app built

@@ -16,7 +16,7 @@ const repo = mkdtempSync(path.join(os.tmpdir(), 'open-space-acp-'));
 execFileSync('git', ['init', '-q'], { cwd: repo });
 
 const LAUNCH: AgentLaunch = { file: 'unused', args: [], env: {} };
-const CLIENT = { name: 'Open Space', version: 'test' };
+const CLIENT = { name: 'Atrium', version: 'test' };
 
 const collect = async (events: AsyncIterable<WorkerEvent>) => {
   const seen: WorkerEvent[] = [];

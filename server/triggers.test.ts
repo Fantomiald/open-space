@@ -769,7 +769,7 @@ describe('a run when every live place is taken', () => {
     assert.deepEqual(told, [run.error]);
   });
 
-  it('a run still waiting when Open Space stopped is read back as lost', async () => {
+  it('a run still waiting when Atrium stopped is read back as lost', async () => {
     const { triggers, file } = seatedSetup();
     const saved = await triggers.save(undefined, input());
     assert.ok('trigger' in saved);

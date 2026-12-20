@@ -43,7 +43,7 @@ describe('buildClaudeArgs', () => {
     const withTools = buildClaudeArgs({ ...base, openSpaceMcp: '{}' });
     assert.match(withTools[withTools.indexOf('--append-system-prompt') + 1], /set_pending/);
     assert.match(identityPrompt('Iris'), /sois concis/);
-    assert.match(identityPrompt('Iris', 'Max', 'tutoie-moi'), /Open Space de Max[\s\S]*Ce que Max demande à tous ses agents : tutoie-moi$/);
+    assert.match(identityPrompt('Iris', 'Max', 'tutoie-moi'), /Atrium de Max[\s\S]*Ce que Max demande à tous ses agents: tutoie-moi$/);
     assert.ok(!identityPrompt('Iris', 'Max').includes('demande à tous'));
   });
 
@@ -186,7 +186,7 @@ describe('parseCatalog', () => {
     assert.ok(!args.includes('--append-system-prompt'), 'the conversation has its prompt already; the new name is told in the next message');
   });
 
-  it('hands the Claude Code settings chosen in Open Space over as --settings, with ultracode', () => {
+  it('hands the Claude Code settings chosen in Atrium over as --settings, with ultracode', () => {
     const base = { sessionId: 'id', resume: false, model: '', permissionMode: 'auto' as const, name: 'Ana' };
     const args = buildClaudeArgs({ ...base, ultracode: true, settings: { alwaysThinkingEnabled: false, outputStyle: 'Concis' } });
     assert.deepEqual(JSON.parse(args[args.indexOf('--settings') + 1]), { alwaysThinkingEnabled: false, outputStyle: 'Concis', ultracode: true });
@@ -215,7 +215,7 @@ describe('a trigger\'s restrictions', () => {
   writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'docs@market': true, 'old@market': false, 'review@market': true }, model: 'opus' }));
   const settingsOf = (args: string[]) => JSON.parse(args[args.indexOf('--settings') + 1]);
 
-  it('merges what they turn off into the --settings Open Space already gives, keeping its keys', () => {
+  it('merges what they turn off into the --settings Atrium already gives, keeping its keys', () => {
     const restrict = { plugins: ['*', 'review@market', 'extra@market'], mcpServers: ['github', 'plugin:ecc:chrome-devtools'], claudeMd: ['/tmp/work/CLAUDE.md', '/tmp/notes/**'], skills: ['deploy', 'anthropic-skills:pdf'], autoMemoryOff: true };
     const args = buildClaudeArgs({ ...base, home, settings: { autoCompactEnabled: false }, fastMode: true, openSpaceMcp: '{"mcpServers":{"open-space":{}}}', restrict });
     assert.deepEqual(settingsOf(args), {
@@ -253,7 +253,7 @@ describe('isolated sessions', () => {
     const prompt = identityPrompt('Lina', 'Sam', '', worktree);
     assert.match(prompt, /« os\/lina-pay »/);
     assert.match(prompt, /\/w\/garden\/.claude\/worktrees\/os-lina-pay/);
-    assert.match(prompt, /\/w\/garden, est celui des autres sessions : n’y écris jamais/);
+    assert.match(prompt, /\/w\/garden, est celui des autres sessions: n’y écris jamais/);
     assert.match(prompt, /second Metro/);
     assert.doesNotMatch(identityPrompt('Lina', 'Sam', ''), /worktree/);
   });
@@ -267,8 +267,8 @@ describe('server language', () => {
   it('gives new agents their instructions in the language of the settings', () => {
     setServerLanguage('en');
     try {
-      assert.match(identityPrompt('Iris', 'Max', 'call me Max'), /^In Max's Open Space, you are the agent "Iris"[\s\S]*be concise[\s\S]*What Max asks of all their agents: call me Max$/);
-      assert.equal(renameNote('Iris'), '(Note from Open Space: your name is now "Iris". Keep this name.)\n\n');
+      assert.match(identityPrompt('Iris', 'Max', 'call me Max'), /^In Max's Atrium, you are the agent "Iris"[\s\S]*be concise[\s\S]*What Max asks of all their agents: call me Max$/);
+      assert.equal(renameNote('Iris'), '(Note from Atrium: your name is now "Iris". Keep this name.)\n\n');
     } finally {
       setServerLanguage('fr');
     }

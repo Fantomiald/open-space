@@ -12,6 +12,7 @@ import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, CursorIcon, DeskIcon, GlobeIcon, PhoneIcon, PipIcon, PowerIcon, RefreshIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
+import { displayName } from '../state/queue.ts';
 
 const BUTTONS = ['left', 'middle', 'right'] as const;
 /** pointer moves sent at most this often: enough for hovers, without flooding the socket */
@@ -54,7 +55,7 @@ export function useLanes(session: SessionInfo, liveOnly = false) {
   const words = t.session.browser;
   return browserLanes(running, accounts).map((lane) => ({
     lane,
-    name: lane === SHARED_LANE ? words.shared : lane === CHROME_LANE ? words.chrome : lane ? (testerNames.get(browserId(session.id, lane)) ?? words.tester(lane)) : session.name,
+    name: lane === SHARED_LANE ? words.shared : lane === CHROME_LANE ? words.chrome : lane ? (testerNames.get(browserId(session.id, lane)) ?? words.tester(lane)) : displayName(session),
     title: lane === SHARED_LANE ? words.sharedTitle : lane === CHROME_LANE ? words.chromeTitle : undefined,
     running: running.includes(lane) || (lane === CHROME_LANE && !!session.chrome),
     live: lane > 0 && lane in atWork,
@@ -194,8 +195,8 @@ function BrowserPane({ session, lane, children }: { session: SessionInfo; lane: 
         </form>
         <FormatSwitch session={session} lane={lane} format={browser && shownFormat(browser)} />
         </>}
-        <button type="button" className="cp-icon-button" data-size="small" aria-label={words.pip} title={words.pipTitle} disabled={!available} onClick={() => openPip({ sessionId: session.id, lane })}><PipIcon /></button>
-        {drives && browser && <button type="button" className="cp-icon-button" aria-label={words.close} title={words.closeTitle} onClick={() => act({ kind: 'stop' })}><PowerIcon /></button>}
+        <button type="button" className="cp-icon-button" data-size="small" aria-label={words.pip} title={words.pip} disabled={!available} onClick={() => openPip({ sessionId: session.id, lane })}><PipIcon /></button>
+        {drives && browser && <button type="button" className="cp-icon-button" aria-label={words.close} title={words.close} onClick={() => act({ kind: 'stop' })}><PowerIcon /></button>}
       </header>
       {children}
       {drives && browser && browser.tabs.length > 1 && (

@@ -5,7 +5,6 @@ import { locale, t } from '../i18n/index.ts';
 import { defaultFolder, folderName, formatClock, plainText } from '../lib/format.ts';
 import { shownFolder } from '../state/worktrees.ts';
 import { nativeView, ownCommand, typedName, withOwnCommands } from '../state/commands.ts';
-import { attentionKind } from '../state/queue.ts';
 import { FILTERS, filterCounts, isCommandQuery, searchResults, type Action, type Filter, type Group, type Result } from '../state/search.ts';
 import { commandsIn, useSessions } from '../state/sessions.ts';
 import { usePhone } from '../lib/phone.ts';
@@ -15,13 +14,14 @@ import { MODIFIER } from '../lib/platform.ts';
 import { openTerminal } from '../state/terminals.ts';
 import { settingEntries } from '../state/settings-index.ts';
 import {
-  AutomatonIcon, BellIcon, BranchIcon, ChartIcon, CostIcon, CrewIcon, DeskIcon, EnterIcon, FocusIcon, KeyboardIcon, MOD_ICONS, ModsIcon, NotesIcon, PipelineIcon, PlusIcon, SearchIcon, SettingsIcon, SofaIcon, SoundIcon, TerminalIcon, TidyIcon, WeekIcon,
+  AutomatonIcon, BellIcon, BranchIcon, ChartIcon, CostIcon, EnterIcon, KeyboardIcon, MOD_ICONS, ModsIcon, NotesIcon, PipelineIcon, PlusIcon, SearchIcon, SettingsIcon, SoundIcon, TerminalIcon, TidyIcon, WeekIcon,
 } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { runOwnCommand } from './ownCommands.ts';
-import { SessionFace } from './SessionFace.tsx';
+import { SessionPin } from './SessionFace.tsx';
+import { SessionTitle } from './SessionTitle.tsx';
+import { Segmented } from './Segmented.tsx';
 import { Snippet } from './Snippet.tsx';
-import { StateBadge } from './StateBadge.tsx';
 import { TagChips } from './TagChips.tsx';
 import { useShortcutText } from './useShortcut.ts';
 
@@ -32,15 +32,14 @@ const MOD_ACTION = 'mod:';
 const TYPING_PAUSE_MS = 140;
 
 /** Everything the palette can do on its own, in the order shown when nothing is typed. */
-const ACTION_IDS = ['newSession', 'mods', 'usage', 'rewind', 'settings', 'crew', 'board', 'focus', 'tidyWindows', 'office', 'lounge', 'automata', 'newAutomaton', 'shortcuts', 'terminal', 'branches', 'sound', 'notifications'] as const;
+const ACTION_IDS = ['newSession', 'mods', 'usage', 'rewind', 'settings', 'board', 'tidyWindows', 'automata', 'newAutomaton', 'shortcuts', 'terminal', 'branches', 'sound', 'notifications'] as const;
 type ActionId = (typeof ACTION_IDS)[number];
 
-/** The actions a phone has no use for: windows, rooms, a keyboard, a terminal of the computer. */
-const DESKTOP_ONLY: ReadonlySet<ActionId> = new Set(['focus', 'tidyWindows', 'office', 'lounge', 'shortcuts', 'terminal']);
+const DESKTOP_ONLY: ReadonlySet<ActionId> = new Set(['tidyWindows', 'shortcuts', 'terminal']);
 
 /** What an action sends, for those a linked phone may lack (src/state/scope.ts): the others only open a view of this page. */
 const ACTION_NEEDS: Partial<Record<ActionId, (scope: DeviceScope | null) => boolean>> = {
-  newSession: (scope) => can(scope, 'create'), usage: (scope) => can(scope, 'costs'), rewind: (scope) => can(scope, 'costs'), crew: (scope) => can(scope, 'saveMember'),
+  newSession: (scope) => can(scope, 'create'), usage: (scope) => can(scope, 'costs'), rewind: (scope) => can(scope, 'costs'),
   board: (scope) => can(scope, 'notes'), automata: (scope) => can(scope, 'saveTrigger') || can(scope, 'runTrigger'), newAutomaton: (scope) => can(scope, 'saveTrigger'),
   terminal: (scope) => can(scope, 'openTerminal'), branches: (scope) => can(scope, 'branches'), notifications: (scope) => canSet(scope, 'notifications'),
   // the keyboard's shortcuts mean nothing on a linked phone, unless it has full access (a tablet with a keyboard)
@@ -48,8 +47,8 @@ const ACTION_NEEDS: Partial<Record<ActionId, (scope: DeviceScope | null) => bool
 };
 
 const ACTION_ICONS: Record<ActionId, () => ReactNode> = {
-  newSession: PlusIcon, mods: ModsIcon, usage: ChartIcon, rewind: WeekIcon, settings: SettingsIcon, crew: CrewIcon, board: NotesIcon, focus: FocusIcon, tidyWindows: TidyIcon,
-  office: DeskIcon, lounge: SofaIcon, automata: AutomatonIcon, newAutomaton: PlusIcon, shortcuts: KeyboardIcon, terminal: TerminalIcon, branches: BranchIcon, sound: () => <SoundIcon muted={false} />, notifications: () => <BellIcon muted={false} />,
+  newSession: PlusIcon, mods: ModsIcon, usage: ChartIcon, rewind: WeekIcon, settings: SettingsIcon, board: NotesIcon, tidyWindows: TidyIcon,
+  automata: AutomatonIcon, newAutomaton: PlusIcon, shortcuts: KeyboardIcon, terminal: TerminalIcon, branches: BranchIcon, sound: () => <SoundIcon muted={false} />, notifications: () => <BellIcon muted={false} />,
 };
 
 /** The search over everything (⌘K): sessions, what was said in their threads, commands, actions and settings. */
@@ -70,7 +69,6 @@ function when(at: number, now: Date) {
 function PaletteContent() {
   const sessions = useSessions((s) => s.sessions);
   const selected = useSessions((s) => (s.selectedId ? s.sessions[s.selectedId] : undefined));
-  const seen = useSessions((s) => s.seen);
   const sound = useSessions((s) => s.sound);
   const notifications = useSessions((s) => s.preferences.notifications);
   const mods = useSessions((s) => s.mods) ?? NO_MODS;
@@ -158,12 +156,8 @@ function PaletteContent() {
       case 'usage': s.openSettings(true, 'usage'); break;
       case 'rewind': s.openSettings(true, 'usage', 'rewind'); break;
       case 'settings': s.openSettings(true); break;
-      case 'crew': s.openCrew(true); break;
       case 'board': s.openBoard(true); break;
-      case 'focus': s.setView('focus'); break;
       case 'tidyWindows': s.tidyWindows(); break;
-      case 'office': s.setView('salle'); break;
-      case 'lounge': s.setView('repos'); break;
       case 'automata': s.openAutomata(true); break;
       case 'newAutomaton': s.openAutomata(true, null, null, true); break;
       case 'shortcuts': s.openSettings(true, 'shortcuts'); break;
@@ -229,12 +223,11 @@ function PaletteContent() {
     switch (result.kind) {
       case 'session': return (
         <div key={result.key} {...attributes}>
-          <SessionFace session={result.session} signed={false} />
+          <SessionPin session={result.session} resting={result.session.resting === true} tile />
           <span className="cp-find__text">
             <span className="cp-find__line">
-              <span className="cp-find__name">{result.session.name}</span>
+              <SessionTitle session={result.session} className="cp-find__name" />
               <TagChips tags={result.session.tags} />
-              <StateBadge session={result.session} kind={attentionKind(result.session, seen)} />
               <span className="cp-find__when">{when(result.session.stateSince, now)}</span>
             </span>
             <span className="cp-find__detail"><span className="cp-find__folder">{folderName(shownFolder(result.session))}</span>{result.session.lastMessage && <> · {plainText(result.session.lastMessage)}</>}</span>
@@ -243,10 +236,10 @@ function PaletteContent() {
       );
       case 'message': return (
         <div key={result.key} {...attributes}>
-          <SessionFace session={result.session} />
+          <SessionPin session={result.session} resting={result.session.resting === true} tile />
           <span className="cp-find__text">
             <span className="cp-find__line">
-              <span className="cp-find__name">{result.session.name}</span>
+              <SessionTitle session={result.session} className="cp-find__name" />
               {result.hit.who !== 'agent' && <span className="cp-find__who" data-who={result.hit.who}>{result.hit.who === 'user' ? words.you : words.peer}</span>}
               <span className="cp-find__when">{when(result.hit.at, now)}</span>
             </span>
@@ -317,12 +310,10 @@ function PaletteContent() {
             </div>
           </div>
         ) : typed ? (
-          <div className="cp-find__bar" role="tablist" aria-label={words.filtersLabel}>
-            {FILTERS.filter((id) => id === 'all' || counts[id] > 0 || id === filter).map((id) => (
-              <button key={id} type="button" role="tab" className="cp-find__filter" aria-selected={filter === id} onClick={() => { setFilter(id); field.current?.focus(); }}>
-                {words.filters[id]} <span className="cp-find__count">{counts[id]}</span>
-              </button>
-            ))}
+          <div className="cp-find__bar">
+            <Segmented label={words.filtersLabel} value={filter} onChange={(id) => { setFilter(id); field.current?.focus(); }} items={FILTERS.filter((id) => id === 'all' || counts[id] > 0 || id === filter).map((id) => ({
+              key: id, label: <>{words.filters[id]} <span className="cp-find__count">{counts[id]}</span></>,
+            }))} />
             {searching && <span className="cp-find__busy" role="status">{words.searching}</span>}
           </div>
         ) : null}

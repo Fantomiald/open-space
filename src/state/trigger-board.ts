@@ -86,6 +86,29 @@ export function matchesFilter(filter: BoardFilter, trigger: Trigger, tone: RunTo
   return true;
 }
 
+const WORST: RunTone[] = ['bad', 'capped', 'live', 'ok'];
+
+export function dayTones(runs: readonly TriggerRun[], triggerId: string, sessions: Sessions, now: number, days = 14): (RunTone | null)[] {
+  const today = new Date(now).setHours(0, 0, 0, 0);
+  const found: RunTone[][] = Array.from({ length: days }, () => []);
+  for (const run of runs) {
+    if (run.triggerId !== triggerId || run.source === 'test') continue;
+    const index = days - 1 - Math.round((today - new Date(run.at).setHours(0, 0, 0, 0)) / DAY);
+    if (index >= 0 && index < days) found[index].push(toneOf(statusOf(run, sessions)));
+  }
+  return found.map((tones) => WORST.find((tone) => tones.includes(tone)) ?? null);
+}
+
+export type WatchKind = 'ask' | 'check' | 'work';
+
+export function watchOf(busy: 'perm' | 'work' | null, tone: RunTone | undefined): WatchKind | null {
+  if (busy === 'perm') return 'ask';
+  if (needsCheck(tone)) return 'check';
+  return busy === 'work' ? 'work' : null;
+}
+
+export const WATCH_ORDER: readonly WatchKind[] = ['ask', 'check', 'work'];
+
 export type BoardSort = 'next' | 'name';
 
 export function sortTriggers(triggers: readonly Trigger[], sort: BoardSort, now: number): Trigger[] {

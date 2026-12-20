@@ -152,4 +152,5 @@ export function costsForMods(report: CostReport | null, now: number, days = 30) 
 export const MOD_TOKENS = [
   '--font-ui', '--font-mono', '--radius-sm', '--radius-md', '--color-text', '--color-text-muted', '--color-accent', '--color-accent-text', '--color-accent-soft',
   '--color-focus', '--color-border', '--color-border-strong', '--glass-tint', '--glass-edge', '--menu-solid', '--track', '--chart-grid',
+  'color-scheme', '--tone-reply', '--tone-permission', '--tone-error', '--tone-work', '--tone-idle', '--chart-1', '--chart-2', '--chart-3', '--chart-4', '--chart-5', '--chart-6', '--chart-7', '--chart-8',
 ] as const;

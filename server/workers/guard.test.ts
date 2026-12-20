@@ -65,7 +65,7 @@ describe('controlFiles', () => {
     const changed = changedControlFiles(before, await controlFiles(repo));
     assert.deepEqual(changed, ['.claude/old.json', '.claude/settings.json', '.codex/config.toml', '.git/config', '.git/hooks/pre-commit']);
   });
-  it('ignores a commit, an ordinary file and the worktrees Open Space keeps under .claude', async () => {
+  it('ignores a commit, an ordinary file and the worktrees Atrium keeps under .claude', async () => {
     const repo = gitRepoWith({ 'a.txt': 'one\n' });
     const before = await controlFiles(repo);
     writeFileSync(join(repo, 'a.txt'), 'two\n');

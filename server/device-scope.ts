@@ -112,6 +112,7 @@ const DEVICE_SEES = {
   terminalTabs: 'deny', terminalOpened: 'deny', terminalOutput: 'deny',
   // the forges' CLI and the accounts they are signed in to: Settings > Connections, the computer's only
   forges: 'deny',
+  setup: 'deny',
 } as const satisfies Record<ServerMessage['t'], 'send' | 'redact' | 'deny' | DevicePermission>;
 
 /** A message as a device gets it under the permissions in effect: without what it may not have; null when it gets nothing of it (any type not listed above). */

@@ -15,7 +15,7 @@ import '../design/link.css';
 const language = languageOf(navigator.languages);
 const words = language === 'fr' ? fr : en;
 document.documentElement.lang = language;
-document.title = `${words.title} · Open Space`;
+document.title = `${words.title} · Atrium`;
 
 const POLL_MS = 1500;
 /** Network failures in a row before the page gives up asking. */

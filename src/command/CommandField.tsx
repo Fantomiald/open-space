@@ -10,7 +10,7 @@ import { commandAt, commandSuggestions, sessionCommands, typedName, withOwnComma
 import type { PathScope } from '../state/path-mentions.ts';
 import { commandsIn, useSessions } from '../state/sessions.ts';
 import { FileIcon, FolderIcon } from './Icons.tsx';
-import { SessionFace } from './SessionFace.tsx';
+import { SessionPin } from './SessionFace.tsx';
 import { usePanelAbove } from './usePanelAbove.ts';
 import { usePathMentions } from './usePathMentions.ts';
 import { useShortcutText } from './useShortcut.ts';
@@ -42,10 +42,10 @@ const MIRRORED = ['font-family', 'font-size', 'font-weight', 'font-style', 'lett
 function mentionSuggestions(people: readonly Mentionable[], typed: string): Suggestion[] {
   const word = foldQuery(typed);
   const line = (person: Mentionable, test: (folded: string) => boolean): Suggestion | null => {
-    const { name, session: { tags = [] } } = person;
-    const written = test(foldQuery(name)) ? name : tags.find((tag) => test(foldQuery(tag))) ?? null;
+    const { name, session: { title, tags = [] } } = person;
+    const written = (title && test(foldQuery(title)) ? title : null) ?? (test(foldQuery(name)) ? name : null) ?? tags.find((tag) => test(foldQuery(tag))) ?? null;
     if (!written) return null;
-    return { key: `session:${person.session.id}`, label: `@${name}`, aside: tags.join(', ') || undefined, description: person.detail, insert: `@${written} `, whole: `@${written}`, face: person.session };
+    return { key: `session:${person.session.id}`, label: `@${title || name}`, aside: tags.join(', ') || undefined, description: person.detail, insert: `@${written} `, whole: `@${written}`, face: person.session };
   };
   const starting = people.map((person) => line(person, (folded) => folded.startsWith(word)));
   const holding = people.map((person, index) => (starting[index] ? null : line(person, (folded) => folded.includes(word))));
@@ -223,7 +223,7 @@ export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function Comm
               key={suggestion.key} id={`${listId}-${index}`} role="option" aria-selected={suggestion === current} data-active={suggestion === current} data-face={!!suggestion.face} data-path={!!suggestion.icon}
               onMouseDown={(e) => e.preventDefault()} onClick={() => complete(suggestion)}
             >
-              {suggestion.face && <SessionFace session={suggestion.face} resting={suggestion.face.resting} />}
+              {suggestion.face && <SessionPin session={suggestion.face} resting={suggestion.face.resting} tile />}
               {suggestion.icon === 'folder' && <FolderIcon />}
               {suggestion.icon === 'file' && <FileIcon />}
               <strong>{suggestion.label.startsWith('@') ? <><span className="cp-at">@</span>{suggestion.label.slice(1)}</> : suggestion.label}{suggestion.aside && <span className="cp-composer__aside"> - {suggestion.aside}</span>}</strong>

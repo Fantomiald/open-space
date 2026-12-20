@@ -9,12 +9,9 @@ import { AGENT_ID, parseAgent } from '../shared/agents.ts';
 import { ACCOUNT_ID, ACCOUNTS_BROWSERS, BRANCH_ACTIONS, EFFORTS, isPermissionMode, MAX_SESSION_FILE, MAX_TEXT, type BranchAction, type CleanedBranch, type ClientMessage, type Effort, type FileAction, type ImageUpload, type InspectView, type McpAction, type PermissionDecision, type SessionOptions } from '../shared/protocol.ts';
 import { IMAGE_EXTENSIONS } from './attachments.ts';
 import { MAX_FILES, UPLOAD_ID } from './uploads.ts';
-import { parseBirthday } from '../shared/festivals.ts';
 import { MAX_NOTE, NOTE_NAME } from '../shared/journal.ts';
 import { isEntryName } from './files.ts';
-import { parseJobs } from '../shared/jobs.ts';
 import { isPasteScope, isSecretName, MAX_SECRET_LENGTH, MAX_SECRETS, type SecretEntry } from '../shared/secrets.ts';
-import { parseLook } from '../shared/look.ts';
 import { storedTags } from '../shared/tags.ts';
 import { isModId, isModStoreName, MAX_MOD_DESCRIPTION, MAX_MOD_ENV, MAX_MOD_NAME, MAX_MOD_REQUEST, MAX_MOD_STORE, MOD_ICONS, MOD_REFRESH, type ModSettings } from '../shared/mods.ts';
 import type { BrowserAction, BrowserInput, MouseButton } from '../shared/browser.ts';
@@ -202,8 +199,6 @@ function parseAnswers(raw: unknown): Record<string, string> | null {
 }
 
 /** The user's bust is 20 x 21 pixels: a few kilobytes at most. */
-const MAX_AVATAR = 40_000;
-const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 export function parseClientMessage(raw: unknown): ClientMessage | null {
   if (!isJson(raw) || typeof raw.t !== 'string') return null;
@@ -270,17 +265,10 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'preferences': return { t: 'preferences', preferences: parsePreferences(raw.preferences) };
     case 'suggestRoots': return { t: 'suggestRoots' };
     case 'forges': return { t: 'forges' };
-    case 'avatar': {
-      const png = boundedString(raw.png, MAX_AVATAR);
-      return png && /^[A-Za-z0-9+/]+=*$/.test(png) && Buffer.from(png, 'base64').subarray(0, 8).equals(PNG_SIGNATURE) ? { t: 'avatar', png } : null;
-    }
+    case 'checkSetup': return { t: 'checkSetup' };
+    case 'testNotification': return { t: 'testNotification' };
     case 'onboard': {
-      const self = isJson(raw.self) ? raw.self : {};
-      const name = boundedString(self.name, MAX_NAME)?.trim();
-      const look = parseLook(self.look);
-      const birthday = parseBirthday(self.birthday);
-      if (!name || !look) return null;
-      return { t: 'onboard', self: { name, look, ...(birthday ? { birthday } : {}) }, preferences: { ...DEFAULT_PREFERENCES, ...parsePreferences(raw.preferences) } };
+      return { t: 'onboard', preferences: { ...DEFAULT_PREFERENCES, ...parsePreferences(raw.preferences) } };
     }
     case 'close': return sessionId ? { t: 'close', sessionId } : null;
     case 'forget': {
@@ -439,29 +427,12 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const query = boundedString(raw.query, 200);
       return cwd ? { t: 'conversations', cwd, ...(query ? { query } : {}) } : null;
     }
-    case 'saveMember': {
-      const name = boundedString(raw.name, MAX_NAME);
-      const look = parseLook(raw.look);
-      const previousName = raw.previousName === null ? null : boundedString(raw.previousName, MAX_NAME);
-      const birthday = parseBirthday(raw.birthday);
-      const jobs = parseJobs(raw.jobs);
-      return name !== null && look !== null && (previousName !== null || raw.previousName === null)
-        ? { t: 'saveMember', previousName, name, look, ...(birthday ? { birthday } : {}), ...(jobs.length ? { jobs } : {}) } : null;
-    }
-    case 'removeMember': {
-      const name = boundedString(raw.name, MAX_NAME);
-      return name !== null ? { t: 'removeMember', name } : null;
-    }
     case 'saveAgent': {
       const agent = parseAgent(raw.agent);
       return agent ? { t: 'saveAgent', agent } : null;
     }
     case 'removeAgent': case 'resetAgent':
       return typeof raw.id === 'string' && AGENT_ID.test(raw.id) ? { t: raw.t === 'removeAgent' ? 'removeAgent' : 'resetAgent', id: raw.id } : null;
-    case 'becomeSelf': {
-      const name = boundedString(raw.name, MAX_NAME);
-      return name !== null ? { t: 'becomeSelf', name } : null;
-    }
     case 'notes': return { t: 'notes' };
     case 'readNote': {
       const name = noteName(raw.name);

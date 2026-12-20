@@ -4,15 +4,21 @@ import type { ReactNode } from 'react';
 import type { ApiProvider } from '../../shared/api-accounts.ts';
 import type { ModIcon } from '../../shared/mods.ts';
 import {
-  AppWindow, Crown, Hand, Archive, ShieldCheck, Cpu, Eraser, FileDiff, GitBranch, GitMerge, GitPullRequest, GitPullRequestDraft, GitPullRequestClosed, EyeOff, ArrowLeft, Check, ArrowRight, Bell, BellOff, CalendarHeart, ChevronDown, ChevronUp, ChevronsUpDown, CircleAlert, CircleStop, Command, Download, Ellipsis, ExternalLink, File, Link, FileText, Image, Info, LayoutGrid, Maximize2, Minimize2, ListMusic, MessagesSquare, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Paperclip, Pause, CirclePause, Pencil, Palette, Play, Plus, Power, CircleDollarSign, Keyboard, NotebookPen, MessageSquareText, ChartColumn,
-  Clock, Calendar1, Repeat, Minus, Folder, FolderOpen, FolderPlus, FilePlus, Save, FileCode, FileBraces, FileImage, FileCog, FileLock, FileArchive, FilePlay, FileMusic, FileSpreadsheet, Copy, Languages, PartyPopper, Activity, Webhook, TrendingUp, CalendarDays, Bot, CornerDownLeft, ArrowUpDown, ScrollText, Coffee, Gauge, Timer, Hourglass, Sparkles, ChevronLeft, ChevronRight, RotateCw, CopyPlus, Brain, Shrink, ListChecks, Workflow, Inbox, Search, Settings, Shuffle, SkipBack, SlidersHorizontal, SkipForward, Smartphone, Sofa, SquareTerminal, Star, Type, Tag, Trash2, User, UserCheck, Users, Volume2, PawPrint, RotateCcw, VolumeX, X, Zap, Globe, KeyRound, PictureInPicture2, Pin, PinOff, SquareArrowOutUpRight, SquareArrowDownLeft,CodeXml, Eye, FolderSearch, type LucideIcon, List, Puzzle, Coins, ChartLine, Heart,
-  CalendarCheck, ArchiveRestore, Focus, Columns2, AtSign, ArrowUp, Square, CircleHelp, CircleX, Wrench, Plug, ListFilter, MousePointer2, LayoutDashboard, GripVertical, FastForward, Unplug, ServerOff, FileX, BookX, LightbulbOff, Lock, LockOpen, Undo2, Redo2, Logs, LoaderCircle, Circle, CircleCheck, CircleOff, Cloud, PanelRight, Trophy, MessageCircle, SquareSlash, Mic,
+  AppWindow, Crown, Hand, Archive, ShieldCheck, ShieldOff, Eraser, FileDiff, GitBranch, GitMerge, GitPullRequest, GitPullRequestDraft, GitPullRequestClosed, EyeOff, ArrowLeft, Check, ArrowRight,
+  Bell, BellOff, ChevronDown, ChevronUp, CircleStop, Download, Ellipsis, ExternalLink, File, Link, FileText, Image, Info, LayoutGrid, Maximize2, Minimize2, MessagesSquare, Monitor, Moon,
+  PanelLeftClose, PanelLeftOpen, Paperclip, Pause, Pencil, Palette, Play, Plus, Power, CircleDollarSign, Keyboard, NotebookPen, MessageSquareText, ChartColumn, Clock, Minus, Folder, FolderOpen,
+  FolderPlus, FilePlus, Save, FileCode, FileBraces, FileImage, FileCog, FileLock, FileArchive, FilePlay, FileMusic, FileSpreadsheet, Copy, Languages, Activity, Webhook, TrendingUp, CalendarDays, Bot,
+  CornerDownLeft, ArrowUpDown, ScrollText, Gauge, Timer, Hourglass, Sparkles, ChevronLeft, ChevronRight, RotateCw, CopyPlus, Brain, Shrink, ListChecks, Workflow, Inbox, Search, Settings,
+  SlidersHorizontal, SkipForward, Smartphone, SquareTerminal, Star, Type, Tag, Trash2, User, Users, Volume2, RotateCcw, VolumeX, X, Zap, Globe, KeyRound, PictureInPicture2, Pin, PinOff,
+  SquareArrowOutUpRight, SquareArrowDownLeft, CodeXml, Eye, FolderSearch, List, Puzzle, Blocks, Coins, ChartLine, Heart, Rocket, Scale, FlaskConical, Columns2, AtSign, ArrowUp, Square, CircleHelp, CircleX,
+  Wrench, Plug, ListFilter, MousePointer2, LayoutDashboard, GripVertical, FastForward, Unplug, ServerOff, FileX, BookX, LightbulbOff, Lock, LockOpen, Undo2, Redo2, Logs, LoaderCircle, Circle,
+  CircleCheck, CircleOff, Cloud, Cpu, PanelRight, Trophy, MessageCircle, SquareSlash, Mic, MicOff, CalendarCheck, ArchiveRestore, CircleUserRound, CornerUpLeft, TriangleAlert, ShieldQuestionMark, CircleDashed, LogIn, LogOut, Scan, CalendarClock, type LucideIcon,
 } from 'lucide-react';
 
 const icon = (Shape: LucideIcon) => () => <Shape className="cp-icon" size={16} strokeWidth={1.75} aria-hidden="true" />;
 
 /** The mods (shared/mods.ts): the header's button and the pictures a mod may wear. */
-export const ModsIcon = icon(Puzzle);
+export const ModsIcon = icon(Blocks);
 export const MOD_ICONS: Record<ModIcon, () => ReactNode> = {
   puzzle: icon(Puzzle), chart: icon(ChartLine), bars: icon(ChartColumn), coins: icon(Coins), timer: icon(Timer), list: icon(List), bell: icon(Bell),
   calendar: icon(CalendarDays), star: icon(Star), heart: icon(Heart), bolt: icon(Zap), globe: icon(Globe), note: icon(NotebookPen), terminal: icon(SquareTerminal),
@@ -21,22 +27,13 @@ export const MOD_ICONS: Record<ModIcon, () => ReactNode> = {
 
 export const PlusIcon = icon(Plus);
 export const MicIcon = icon(Mic);
+export const MicOffIcon = icon(MicOff);
 /** The dashboards of mods, beside the rooms. */
 export const DashboardIcon = icon(LayoutDashboard);
 /** The corner that resizes a dashboard's tile. */
 export const GripIcon = icon(GripVertical);
 /** Each action of a session on its own in its thread, with its diff or what it gave back (Preferences.detailedActions). */
 export const DiffIcon = icon(FileDiff);
-/** Focus mode: the sessions as a list beside their windows. */
-export const FocusIcon = icon(Focus);
-const PIXEL_BODY = [[3, 0], [4, 0], [5, 0], [6, 0], [2, 1], [3, 1], [4, 1], [5, 1], [6, 1], [7, 1], [2, 2], [3, 2], [7, 2], [2, 3], [1, 6], [2, 6], [3, 6], [4, 6], [5, 6], [6, 6], [7, 6], [8, 6], [2, 7], [3, 7], [4, 7], [5, 7], [6, 7], [7, 7], [2, 8], [3, 8], [4, 8], [5, 8], [6, 8], [7, 8], [2, 9], [3, 9], [6, 9], [7, 9]] as const;
-const PIXEL_FACE = [[4, 2], [5, 2], [6, 2], [3, 3], [4, 3], [5, 3], [6, 3], [7, 3], [2, 4], [3, 4], [4, 4], [5, 4], [6, 4], [7, 4], [3, 5], [4, 5], [5, 5], [6, 5], [0, 7], [9, 7]] as const;
-export const PixelArtIcon = () => (
-  <svg className="cp-icon cp-icon--pixel" width={16} height={16} viewBox="-1 -1 12 12" fill="currentColor" shapeRendering="crispEdges" aria-hidden="true">
-    {PIXEL_BODY.map(([x, y]) => <rect key={`${x},${y}`} x={x} y={y} width={1.02} height={1.02} />)}
-    <g opacity={0.45}>{PIXEL_FACE.map(([x, y]) => <rect key={`${x},${y}`} x={x} y={y} width={1.02} height={1.02} />)}</g>
-  </svg>
-);
 export const ColumnsIcon = icon(Columns2);
 export const PanelRightIcon = icon(PanelRight);
 export const FailedIcon = icon(CircleX);
@@ -49,20 +46,17 @@ export const FilterIcon = icon(ListFilter);
 export const FoldListIcon = icon(PanelLeftClose);
 export const UnfoldListIcon = icon(PanelLeftOpen);
 export const InfoIcon = icon(Info);
-export const FreeWindowsIcon = icon(AppWindow);
+export const PagesIcon = icon(AppWindow);
 /** The floating windows docked back in the grid. */
 export const TidyIcon = icon(LayoutGrid);
 export const CrewIcon = icon(Users);
 export const PersonIcon = icon(User);
 export const PipelineIcon = icon(Workflow);
 export const LockOpenIcon = icon(LockOpen);
-export const PetIcon = icon(PawPrint);
 export const RemoveIcon = icon(Trash2);
-export const ItsMeIcon = icon(UserCheck);
-export const TurnLeftIcon = icon(RotateCcw);
+export const ItsMeIcon = icon(CircleUserRound);
+export const TurnLeftIcon = icon(CornerUpLeft);
 export const ResetIcon = icon(RotateCcw);
-export const TurnRightIcon = icon(RotateCw);
-export const CommandIcon = icon(Command);
 export const SlashCommandIcon = icon(SquareSlash);
 export const BellIcon = ({ muted }: { muted: boolean }) => (muted ? <BellOffIcon /> : <BellOnIcon />);
 const BellOnIcon = icon(Bell);
@@ -90,6 +84,7 @@ export const PutBackIcon = icon(SquareArrowDownLeft);
 export const PinIcon = icon(Pin);
 export const UnpinIcon = icon(PinOff);
 export const TagIcon = icon(Tag);
+export const ShieldOffIcon = icon(ShieldOff);
 export const KeyIcon = icon(KeyRound);
 export const LockIcon = icon(Lock);
 export const UndoIcon = icon(Undo2);
@@ -115,25 +110,24 @@ export const DownloadIcon = icon(Download);
 export const FileIcon = icon(File);
 export const FileTextIcon = icon(FileText);
 export const ExternalLinkIcon = icon(ExternalLink);
-/** The pages a session published on claude.ai. */
 export const LinkIcon = icon(Link);
-export const AlertIcon = icon(CircleAlert);
+export const AlertIcon = icon(TriangleAlert);
+export const PermissionIcon = icon(ShieldQuestionMark);
+export const PendingIcon = icon(CircleDashed);
+export const LoginIcon = icon(LogIn);
+export const LogoutIcon = icon(LogOut);
+export const FitIcon = icon(Scan);
 /** The office. */
 export const DeskIcon = icon(Monitor);
-/** The break room. */
-export const SofaIcon = icon(Sofa);
 /** Putting a session to rest. */
 export const RestIcon = icon(Moon);
 export const MoreIcon = icon(Ellipsis);
 export const PauseIcon = icon(Pause);
-export const GateIcon = icon(CirclePause);
 export const HandIcon = icon(Hand);
 export const LeadIcon = icon(Crown);
 export const PlayIcon = icon(Play);
 export const StopIcon = icon(CircleStop);
 export const NextIcon = icon(SkipForward);
-export const PreviousIcon = icon(SkipBack);
-export const LibraryIcon = icon(ListMusic);
 export const SendIcon = icon(ArrowRight);
 export const SendUpIcon = icon(ArrowUp);
 export const SquareStopIcon = icon(Square);
@@ -144,14 +138,9 @@ export const TuneIcon = icon(SlidersHorizontal);
 export const UltracodeIcon = icon(Zap);
 /** Claude Code's fast mode, in the model's menu. */
 export const FastIcon = icon(FastForward);
-/** The festivals and the hour of the room, to try them. */
-export const CalendarIcon = icon(CalendarHeart);
 export const SettingsIcon = icon(Settings);
 /** A message from another session, when its sender is not someone of the crew. */
 export const PeerIcon = icon(MessagesSquare);
-/** Whoever is free: the person picker's choice when nobody is asked for. */
-export const ShuffleIcon = icon(Shuffle);
-export const ChevronsUpDownIcon = icon(ChevronsUpDown);
 export const BackIcon = icon(ArrowLeft);
 export const RefreshIcon = icon(RotateCw);
 
@@ -182,21 +171,17 @@ export const FileAudioIcon = icon(FileMusic);
 export const FileTableIcon = icon(FileSpreadsheet);
 export const CopyIcon = icon(Copy);
 export const LanguageIcon = icon(Languages);
-export const FestivalIcon = icon(PartyPopper);
 export const ActivityIcon = icon(Activity);
 export const TrendIcon = icon(TrendingUp);
 export const WeekIcon = icon(CalendarDays);
-export const MonthIcon = icon(Calendar1);
-export const RepeatIcon = icon(Repeat);
 export const AgentIcon = icon(Bot);
 /** an automaton: a headless agent of the user's orchestrator, watched read-only (shared/automata.ts) */
-export const AutomatonIcon = icon(Cpu);
+export const AutomatonIcon = icon(CalendarClock);
 export const WebhookIcon = icon(Webhook);
 export const EnterIcon = icon(CornerDownLeft);
 export const ArrowsIcon = icon(ArrowUpDown);
 export const ChangelogIcon = icon(ScrollText);
 export const LogsIcon = icon(Logs);
-export const CoffeeIcon = icon(Coffee);
 export const GaugeIcon = icon(Gauge);
 export const TimerIcon = icon(Timer);
 /** The prompt cache of a conversation, counted down (src/command/CacheBand.tsx) */
@@ -207,14 +192,13 @@ export const ThinkingIcon = icon(Brain);
 export const DuplicateIcon = icon(CopyPlus);
 export const CompactIcon = icon(Shrink);
 export const PlanIcon = icon(ListChecks);
-export const RulesIcon = icon(ShieldCheck);
+export const GuardIcon = icon(ShieldCheck);
 /** What a trigger's runs start without (shared/triggers.ts TriggerRestrict): plugins, MCP servers, CLAUDE.md files, skills, auto memory. */
 export const PluginOffIcon = icon(Unplug);
 export const ServerOffIcon = icon(ServerOff);
 export const InstructionsOffIcon = icon(FileX);
 export const SkillOffIcon = icon(LightbulbOff);
 export const MemoryOffIcon = icon(BookX);
-export const WorkflowIcon = icon(Workflow);
 export const InboxIcon = icon(Inbox);
 export const PeakIcon = icon(Zap);
 export const ChevronLeftIcon = icon(ChevronLeft);
@@ -252,4 +236,17 @@ export const DeepSeekIcon = brand('M23.748 4.651c-.254-.124-.364.113-.512.233-.0
 export const OpenRouterIcon = brand('M16.778 1.844v1.919q-.569-.026-1.138-.032-.708-.008-1.415.037c-1.93.126-4.023.728-6.149 2.237-2.911 2.066-2.731 1.95-4.14 2.75-.396.223-1.342.574-2.185.798-.841.225-1.753.333-1.751.333v4.229s.768.108 1.61.333c.842.224 1.789.575 2.185.799 1.41.798 1.228.683 4.14 2.75 2.126 1.509 4.22 2.11 6.148 2.236.88.058 1.716.041 2.555.005v1.918l7.222-4.168-7.222-4.17v2.176c-.86.038-1.611.065-2.278.021-1.364-.09-2.417-.357-3.979-1.465-2.244-1.593-2.866-2.027-3.68-2.508.889-.518 1.449-.906 3.822-2.59 1.56-1.109 2.614-1.377 3.978-1.466.667-.044 1.418-.017 2.278.02v2.176L24 6.014Z');
 export const ClaudeIcon = brand('m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z');
 export const GeminiIcon = brand('M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81');
+export const OpenAIIcon = brand('M21.55 10.004a5.416 5.416 0 00-.478-4.501c-1.217-2.09-3.662-3.166-6.05-2.66A5.59 5.59 0 0010.831 1C8.39.995 6.224 2.546 5.473 4.838A5.553 5.553 0 001.76 7.496a5.487 5.487 0 00.691 6.5 5.416 5.416 0 00.477 4.502c1.217 2.09 3.662 3.165 6.05 2.66A5.586 5.586 0 0013.168 23c2.443.006 4.61-1.546 5.361-3.84a5.553 5.553 0 003.715-2.66 5.488 5.488 0 00-.693-6.497v.001zm-8.381 11.558a4.199 4.199 0 01-2.675-.954c.034-.018.093-.05.132-.074l4.44-2.53a.71.71 0 00.364-.623v-6.176l1.877 1.069c.02.01.033.029.036.05v5.115c-.003 2.274-1.87 4.118-4.174 4.123zM4.192 17.78a4.059 4.059 0 01-.498-2.763c.032.02.09.055.131.078l4.44 2.53c.225.13.504.13.73 0l5.42-3.088v2.138a.068.068 0 01-.027.057L9.9 19.288c-1.999 1.136-4.552.46-5.707-1.51h-.001zM3.023 8.216A4.15 4.15 0 015.198 6.41l-.002.151v5.06a.711.711 0 00.364.624l5.42 3.087-1.876 1.07a.067.067 0 01-.063.005l-4.489-2.559c-1.995-1.14-2.679-3.658-1.53-5.63h.001zm15.417 3.54l-5.42-3.088L14.896 7.6a.067.067 0 01.063-.006l4.489 2.557c1.998 1.14 2.683 3.662 1.529 5.633a4.163 4.163 0 01-2.174 1.807V12.38a.71.71 0 00-.363-.623zm1.867-2.773a6.04 6.04 0 00-.132-.078l-4.44-2.53a.731.731 0 00-.729 0l-5.42 3.088V7.325a.068.068 0 01.027-.057L14.1 4.713c2-1.137 4.555-.46 5.707 1.513.487.833.664 1.809.499 2.757h.001zm-11.741 3.81l-1.877-1.068a.065.065 0 01-.036-.051V6.559c.001-2.277 1.873-4.122 4.181-4.12.976 0 1.92.338 2.671.954-.034.018-.092.05-.131.073l-4.44 2.53a.71.71 0 00-.365.623l-.003 6.173v.002zm1.02-2.168L12 9.25l2.414 1.375v2.75L12 14.75l-2.415-1.375v-2.75z');
 export const PROVIDER_ICONS: Record<ApiProvider, () => ReactNode> = { anthropic: AnthropicIcon, deepseek: DeepSeekIcon, openrouter: OpenRouterIcon, bedrock: icon(Cloud), ollama: icon(Cpu), lmstudio: icon(Cpu), custom: icon(Globe) };
+
+export function BrandMark() {
+  return (
+    <svg className="cp-brand" viewBox="0 0 64 64" aria-hidden="true">
+      <path d="M14 57.2V24A18 18 0 0 1 26.859 6.75C28.186 6.44 28.733 7.044 28.299 8.338C26.12 15.368 24 27.358 24 40V57.2A0.8 0.8 0 0 1 23.2 58H14.8A0.8 0.8 0 0 1 14 57.2ZM50 57.2V24A18 18 0 0 0 37.141 6.75C35.814 6.44 35.267 7.044 35.701 8.338C37.88 15.368 40 27.358 40 40V57.2A0.8 0.8 0 0 0 40.8 58H49.2A0.8 0.8 0 0 0 50 57.2Z" fill="currentColor" />
+    </svg>
+  );
+}
+
+export const DeployIcon = icon(Rocket);
+export const LegalIcon = icon(Scale);
+export const TestIcon = icon(FlaskConical);

@@ -204,12 +204,12 @@ export function pushPayload(session: SessionInfo, kind: AttentionKind, detail: P
   const words = st.push;
   const asked = kind === 'permission' || kind === 'question' ? session.permissions.at(-1) : undefined;
   const base = { sessionId: session.id, kind, ...(kind === 'permission' && asked && !asked.questions ? { requestId: asked.requestId } : {}), labels: { allow: words.allow, deny: words.deny, denied: words.denied } };
-  if (detail === 'discreet') return { ...base, title: 'Open Space', body: words.discreet };
-  if (detail === 'name') return { ...base, title: 'Open Space', body: words.waiting[kind](cut(session.name, 60)) };
+  if (detail === 'discreet') return { ...base, title: 'Atrium', body: words.discreet };
+  if (detail === 'name') return { ...base, title: 'Atrium', body: words.waiting[kind](cut(session.title || session.name, 60)) };
   const summary = kind === 'error' ? session.error ?? ''
     : kind === 'finished' ? session.lastMessage
       : asked?.questions?.[0]?.question ?? (asked && SHOWN_DETAIL.has(asked.tool) ? words.tool(asked.tool, asked.detail) : asked?.tool ?? '');
-  return { ...base, title: cut(`${session.name} ${st.notifier[kind]}`, 100), body: cut(summary, SUMMARY) };
+  return { ...base, title: cut(`${session.title || session.name} ${st.notifier[kind]}`, 100), body: cut(summary, SUMMARY) };
 }
 
 export interface PushTarget { deviceId: string; subscription: PushSubscription }
@@ -259,7 +259,7 @@ export class PushSender {
     if (!this.deps.targets().length || !question.sessions.length) return;
     const words = st.push;
     const body = this.deps.detail() === 'discreet' ? words.discreet : limitQuestionText(question);
-    const payload: PushPayload = { title: 'Open Space', body: cut(body, SUMMARY), sessionId: question.sessions[0], kind: 'question', labels: { allow: words.allow, deny: words.deny, denied: words.denied } };
+    const payload: PushPayload = { title: 'Atrium', body: cut(body, SUMMARY), sessionId: question.sessions[0], kind: 'question', labels: { allow: words.allow, deny: words.deny, denied: words.denied } };
     this.send(payload, true).catch((error: unknown) => this.deps.log(`push failed: ${error instanceof Error ? error.message : String(error)}`));
   }
 

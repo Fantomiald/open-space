@@ -1,5 +1,5 @@
 import { nativeImage } from 'electron';
-import { ROOM_PALETTE } from '../src/design/room-palette.ts';
+import { APP_PALETTE } from '../src/design/app-palette.ts';
 
 const DIGITS = ['111101101101111', '010110010010111', '111001111100111', '111001111001111', '101101111001001', '111100111001111', '111100111101111', '111001001001001', '111101111101111', '111101111001111'];
 
@@ -9,8 +9,8 @@ export function attentionBadge(count: number) {
   const data = Buffer.alloc(size * size * 4);
   // the bitmap is BGRA
   const colour = (hex: string) => [5, 3, 1].map((start) => Number.parseInt(hex.slice(start, start + 2), 16));
-  const background = colour(ROOM_PALETTE.furniture.ledRed);
-  const foreground = colour(ROOM_PALETTE.furniture.paper);
+  const background = colour(APP_PALETTE.badge);
+  const foreground = colour(APP_PALETTE.text);
   const paint = (x: number, y: number, rgb: number[]) => {
     const offset = (y * size + x) * 4;
     data[offset] = rgb[0]!; data[offset + 1] = rgb[1]!; data[offset + 2] = rgb[2]!; data[offset + 3] = 255;

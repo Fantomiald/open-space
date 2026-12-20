@@ -65,8 +65,8 @@ describe('the limit questions (one per account and direction)', () => {
   });
 
   it('says who is at its limit: Claude, or the agent', () => {
-    assert.match(limitQuestionText({ id: 'q', account: '', direction: 'away', resetsAt: null, sessions: ['a', 'b'] }), /^Claude a atteint sa limite : 2 sessions/);
-    assert.match(limitQuestionText({ id: 'q', account: 'agent:codex', direction: 'away', resetsAt: null, sessions: ['a'], agent: 'codex' }), /^Codex a atteint sa limite : 1 session/);
+    assert.match(limitQuestionText({ id: 'q', account: '', direction: 'away', resetsAt: null, sessions: ['a', 'b'] }), /^Claude a atteint sa limite: 2 sessions/);
+    assert.match(limitQuestionText({ id: 'q', account: 'agent:codex', direction: 'away', resetsAt: null, sessions: ['a'], agent: 'codex' }), /^Codex a atteint sa limite: 1 session/);
     const questions = new LimitQuestions(() => 'q9');
     questions.add('agent:gemini', 'away', 's1', null, 'gemini');
     assert.equal(LimitQuestions.from(questions.toJSON()).open()[0].agent, 'gemini', 'kept across a restart');

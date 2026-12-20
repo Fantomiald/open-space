@@ -34,7 +34,7 @@ describe('isolating a new session', () => {
   });
 
   it('shows the branch the server will name', () => {
-    assert.equal(branchPreview('Lina', 'Ajoute Apple Pay au checkout'), 'os/lina-apple-pay-checkout');
+    assert.equal(branchPreview('Lina', 'Ajoute Apple Pay au checkout'), 'os/apple-pay-checkout');
     assert.equal(branchPreview('Zoé', ''), 'os/zoe');
   });
 });

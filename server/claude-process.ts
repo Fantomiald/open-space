@@ -504,7 +504,7 @@ class ClaudeProcess implements ProcessHandle {
 
   /** A control request we do not handle: answered at once so Claude Code does not wait for nothing. */
   refuseControl(requestId: string) {
-    this.write({ type: 'control_response', response: { subtype: 'error', request_id: requestId, error: 'Not supported by Open Space' } });
+    this.write({ type: 'control_response', response: { subtype: 'error', request_id: requestId, error: 'Not supported by Atrium' } });
   }
 
   interrupt() {

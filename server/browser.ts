@@ -32,7 +32,7 @@ const CHROMES = [
 ];
 const VIEWPORT = FORMATS.desktop;
 const START_TIMEOUT_MS = 15_000;
-/** a browser nobody watches, whose session has no process left (so no Playwright either), is closed after this */
+/** a browser nobody watches and no Playwright is connected to is closed after this */
 const IDLE_MS = 10 * 60_000;
 /** a page that does not read its pictures fast enough skips some rather than piling them up */
 const MAX_PENDING_BYTES = 2_000_000;
@@ -358,6 +358,7 @@ interface Live {
   pointer: BrowserPointer | null;
   typing: boolean;
   viewers: Set<http.ServerResponse>;
+  relays: number;
   idleSince: number;
 }
 
@@ -365,8 +366,6 @@ export interface BrowsersDeps {
   chrome: string | null;
   /** OFFICE_DIR/browsers: one profile per browser (shared/browser.ts browserId) */
   folder: string;
-  /** a session still has a process (its Playwright may come back to its browser) */
-  sessionAlive: (sessionId: string) => boolean;
   /** `id`: see browserId */
   onState: (id: string, state: BrowserState | null) => void;
   log: (message: string, error?: unknown) => void;
@@ -563,7 +562,10 @@ export class Browsers {
 
   /** A session's Playwright connected to its own browser (or a tester's), its mouse shown in the views. */
   connect(client: WebSocket, upstreamUrl: string, id: string) {
-    relayCdp(client, upstreamUrl, PASS_THROUGH, (message) => this.pointed(id, message));
+    const live = this.live.get(id);
+    if (!relayCdp(client, upstreamUrl, PASS_THROUGH, (message) => this.pointed(id, message)) || !live) return;
+    live.relays++;
+    client.once('close', () => { live.relays--; live.idleSince = this.now(); });
   }
 
   /** The agent's mouse moved or pressed in the shown page: the views draw its cursor there. */
@@ -676,7 +678,7 @@ export class Browsers {
 
   /** A view of `chrome`, showing nothing yet. */
   private view(chrome: Chrome, id: string): Live {
-    return { chrome, tabs: new Map(), active: null, attached: null, casting: false, following: Promise.resolve(), frame: null, format: this.formats.get(id) ?? 'desktop', pointer: null, typing: false, viewers: new Set(), idleSince: this.now() };
+    return { chrome, tabs: new Map(), active: null, attached: null, casting: false, following: Promise.resolve(), frame: null, format: this.formats.get(id) ?? 'desktop', pointer: null, typing: false, viewers: new Set(), relays: 0, idleSince: this.now() };
   }
 
   private async launch(id: string): Promise<Live> {
@@ -1103,7 +1105,7 @@ export class Browsers {
 
   private closeIdle() {
     for (const [id, live] of this.live) {
-      if (live.viewers.size || this.deps.sessionAlive(sessionOfBrowser(id))) { live.idleSince = this.now(); continue; }
+      if (live.viewers.size || live.relays) { live.idleSince = this.now(); continue; }
       if (this.now() - live.idleSince > IDLE_MS) this.stop(id);
     }
     // the shared Chrome goes when nobody watches it and no Playwright is connected to it

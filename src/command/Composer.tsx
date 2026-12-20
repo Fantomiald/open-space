@@ -6,7 +6,7 @@ import { asideQuestion, nativeView, ownCommand, tuning } from '../state/commands
 import { withDictated } from '../state/dictation.ts';
 import { readDraft, writeDraft } from '../state/drafts.ts';
 import { contextLevel, isRunning, pauseLabel } from '../state/labels.ts';
-import { isPaused, preferredAgent } from '../state/queue.ts';
+import { displayName, isPaused, preferredAgent } from '../state/queue.ts';
 import { closeCompact, compactClosed } from '../state/hints.ts';
 import { useSessions } from '../state/sessions.ts';
 import { useNow } from '../lib/useNow.ts';
@@ -14,7 +14,7 @@ import { AddMenu, AttachmentStrip } from './Attachments.tsx';
 import { CacheBand } from './CacheBand.tsx';
 import { ContextMeter } from './ClaudeViews.tsx';
 import { CommandField, useMentionable } from './CommandField.tsx';
-import { Dictation } from './Dictation.tsx';
+import { Dictation, DictationNote, useDictation } from './Dictation.tsx';
 import { AlertIcon, CloseIcon, FileIcon, ImageIcon, PauseIcon, PencilIcon, SendUpIcon, SquareStopIcon } from './Icons.tsx';
 import { PendingStrip } from './PendingStrip.tsx';
 import { useCan } from './useCan.ts';
@@ -101,14 +101,14 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
   const words = t.composer.composer;
   const placeholder = note ?? (shellCommand !== null ? words.placeholderShell : stopped ? words.placeholderStopped
     : session.state === 'perm' ? words.placeholderPermission
-      : busy ? words.placeholderBusy(session.name)
+      : busy ? words.placeholderBusy(displayName(session))
         : stacked || phone ? words.placeholderShort : words.placeholder);
 
   const sendLabel = shellCommand !== null ? words.run : providerCan(session.provider, 'aside') && asideQuestion(text) !== null ? words.askAside : stopped ? words.resumeAndSend : waits ? words.queue : words.send;
   const fieldId = `composer-field-${session.id}`;
   const field = (
     <CommandField
-      id={fieldId} label={words.fieldLabel(session.name)} value={text} onChange={setText} onSubmit={submit} placeholder={placeholder}
+      id={fieldId} label={words.fieldLabel(displayName(session))} value={text} onChange={setText} onSubmit={submit} placeholder={placeholder}
       onPaste={attachments.onPaste} shell={shells} cwd={session.cwd} agentCommands={session.provider ? session.commands ?? NO_COMMANDS : undefined} own provider={session.provider ?? 'claude'} people={people} paths={{ sessionId: session.id }}
       suggestion={suggesting && !busy && !stopped && !note && !attachments.items.length ? session.suggestion : undefined}
     />
@@ -121,11 +121,12 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
     setText((current) => withDictated(current, heard));
     requestAnimationFrame(() => document.getElementById(fieldId)?.focus());
   };
+  const dictation = useDictation(dictated);
   const tools = (
     <div className="cp-composer__tools">
       <AddMenu attachments={attachments} onCommands={() => openPalette(true, '/')} onMention={mention} />
-      <Dictation onText={dictated} />
-      <TuneMenu tuning={session.provider ? { ...session, model: session.providerModels?.[session.provider] ?? '' } : session} cwd={session.cwd} onChange={(change) => send({ t: 'tune', sessionId: session.id, ...change })} title={t.composer.tune.sheet(session.name)} account={{ id: session.account ?? MAIN_ACCOUNT, onChange: (account) => send({ t: 'sessionAccount', sessionId: session.id, account }), started: session.resumable }} provider={session.untrusted ? undefined : { value: session.provider ?? 'claude', onChange: (to) => send({ t: 'switchProvider', sessionId: session.id, to }), started: true }} />
+      <Dictation dictation={dictation} />
+      <TuneMenu tuning={session.provider ? { ...session, model: session.providerModels?.[session.provider] ?? '' } : session} cwd={session.cwd} onChange={(change) => send({ t: 'tune', sessionId: session.id, ...change })} title={t.composer.tune.sheet(displayName(session))} account={{ id: session.account ?? MAIN_ACCOUNT, onChange: (account) => send({ t: 'sessionAccount', sessionId: session.id, account }), started: session.resumable }} provider={session.untrusted ? undefined : { value: session.provider ?? 'claude', onChange: (to) => send({ t: 'switchProvider', sessionId: session.id, to }), started: true }} />
       {inspects && session.context?.max ? <ContextMeter sessionId={session.id} context={session.context} /> : null}
     </div>
   );
@@ -166,6 +167,7 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
       {session.provider && session.limitHandoff && <ProviderBanner session={session} />}
       {providerCan(session.provider, 'compact') && <CompactHint session={session} />}
       {providerCan(session.provider, 'cacheTimer') && <CacheBand session={session} />}
+      <DictationNote dictation={dictation} />
       <AttachmentStrip attachments={attachments} />
       {field}
       <div className="cp-composer__actions">
@@ -245,7 +247,7 @@ function CompactHint({ session }: { session: SessionInfo }) {
     <div className="cp-compact-hint" data-level={level} role="note">
       <AlertIcon />
       <span>{words.level(t.common.percent(percent))}</span>
-      <button type="button" className="cp-button" data-size="small" title={words.compactTitle} onClick={() => sendText(session.id, words.compactCommand)}>
+      <button type="button" className="cp-button" data-size="small" onClick={() => sendText(session.id, words.compactCommand)}>
         {words.compact}
       </button>
       <Tooltip text={words.hide}>

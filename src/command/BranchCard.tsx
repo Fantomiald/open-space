@@ -6,8 +6,9 @@ import type { FeedItem } from '../state/feed.ts';
 import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { branchCard, branchSignature } from '../state/worktrees.ts';
-import { AlertIcon, BranchIcon, CheckIcon, MergeIcon, MoreIcon, PullRequestIcon, RefreshIcon, RemoveIcon, TimerIcon } from './Icons.tsx';
+import { BranchIcon, CheckIcon, MergeIcon, MoreIcon, PullRequestIcon, RefreshIcon, RemoveIcon, TimerIcon, FailedIcon } from './Icons.tsx';
 import { useDismiss } from './useDismiss.ts';
+import { displayName } from '../state/queue.ts';
 
 /** "3 commits": the number in bold, the word as it is. */
 function Count({ text }: { text: string }) {
@@ -50,12 +51,12 @@ const problemText = (problem: MergeProblem, session: SessionInfo) => {
   const words = t.branches.card.problems;
   const base = session.worktree?.base ?? '';
   switch (problem.kind) {
-    case 'dirty': return words.dirty(session.name, problem.count);
+    case 'dirty': return words.dirty(displayName(session), problem.count);
     case 'behind': return words.behind(base);
     case 'overlap': return words.overlap(folderName(session.worktree?.home ?? session.cwd), problem.count);
     case 'elsewhere': return words.elsewhere(base, folderName(problem.folder));
     case 'git': return words.git(problem.text);
-    case 'stopped': return words.stopped(session.name);
+    case 'stopped': return words.stopped(displayName(session));
   }
 };
 
@@ -108,7 +109,7 @@ export function BranchCardView({ sessionId }: { sessionId: string }) {
   const desktop = worktree.borrowed ? <p className="cp-branch-card__text">{words.desktop}</p> : null;
   const discard = confirming ? (
     <div className="cp-branch-card__confirm" role="alert">
-      <p><b>{words.discardQuestion(worktree.branch)}</b> {words.discardText(session.name, folderName(worktree.home))}{worktree.borrowed ? ` ${words.desktop}` : ''}</p>
+      <p><b>{words.discardQuestion(worktree.branch)}</b> {words.discardText(displayName(session), folderName(worktree.home))}{worktree.borrowed ? ` ${words.desktop}` : ''}</p>
       <div className="cp-branch-card__actions">
         <button type="button" className="cp-button" data-size="small" onClick={() => setConfirming(false)}>{words.cancel}</button>
         <button type="button" className="cp-button" data-size="small" data-variant="danger" disabled={pending} autoFocus onClick={() => act('discard')}><RemoveIcon />{words.discardConfirm}</button>
@@ -121,7 +122,7 @@ export function BranchCardView({ sessionId }: { sessionId: string }) {
     return (
       <li className="cp-feed__item" data-kind="branch">
         <section className="cp-branch-card" data-tone="failed" aria-live="polite">
-          <h3 className="cp-branch-card__title"><AlertIcon />{words.failed}</h3>
+          <h3 className="cp-branch-card__title"><FailedIcon />{words.failed}</h3>
           {problem && <p className="cp-branch-card__text">{problemText(problem, session)}</p>}
           {!discard && desktop}
           {discard ?? (
@@ -150,8 +151,8 @@ export function BranchCardView({ sessionId }: { sessionId: string }) {
         {!discard && desktop}
         {discard ?? (
           <div className="cp-branch-card__actions">
-            <button type="button" className="cp-button" data-size="small" data-variant="primary" title={words.mergeTitle(session.name, worktree.base)} disabled={pending} onClick={() => act('merge')}><MergeIcon />{words.merge}</button>
-            {worktree.canPr && <button type="button" className="cp-button" data-size="small" title={words.pullRequestTitle(session.name, worktree.base)} disabled={pending} onClick={() => act('pr')}><PullRequestIcon />{words.pullRequest}</button>}
+            <button type="button" className="cp-button" data-size="small" data-variant="primary" title={words.mergeTitle(displayName(session), worktree.base)} disabled={pending} onClick={() => act('merge')}><MergeIcon />{words.merge}</button>
+            {worktree.canPr && <button type="button" className="cp-button" data-size="small" title={words.pullRequestTitle(displayName(session), worktree.base)} disabled={pending} onClick={() => act('pr')}><PullRequestIcon />{words.pullRequest}</button>}
             <CardMenu onLater={() => snooze(sessionId, branchSignature(status))} onDiscard={discardable} />
           </div>
         )}

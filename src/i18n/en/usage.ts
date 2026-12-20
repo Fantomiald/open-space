@@ -4,7 +4,7 @@ export const usage: Dictionary['usage'] = {
   note: 'An estimate at the API’s public prices, from Claude Code’s local records. On a Pro or Max plan, it is not what you pay. Calls Claude Code makes in the background, outside the conversation, are not in its records and are not counted here.',
   refresh: 'Read the records again',
   updated: (time: string) => `Records read at ${time}`,
-  scanning: 'Reading Claude Code’s records for the first time… this can take a minute.',
+  scanning: 'First read of Claude Code’s records, up to a minute.',
   loading: 'Reading the records…',
   empty: 'No Claude Code session on this computer in the last 90 days.',
   tabs: { overview: 'Overview', rewind: 'Weekly rewind' },
@@ -43,7 +43,7 @@ export const usage: Dictionary['usage'] = {
   unpriced: 'no known price',
   agents: {
     title: 'Other agents',
-    what: 'Only the sessions run in Open Space on these agents, from what each one reports (tokens and cost when it tells them). Claude Code\'s figures above are read from its own history on this computer instead, and include what ran outside Open Space.',
+    what: 'Only the sessions run in Atrium on these agents, from what each one reports (tokens and cost when it tells them). Claude Code\'s figures above are read from its own history on this computer instead, and include what ran outside Atrium.',
     noCost: '–',
   },
   today: 'Today',

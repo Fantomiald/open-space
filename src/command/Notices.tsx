@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { providerName, WORKER_CLIS } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
-import { attentionQueue } from '../state/queue.ts';
+import { displayName, attentionQueue } from '../state/queue.ts';
 import { onPhoneAddress } from '../net/connection.ts';
 import { useSessions } from '../state/sessions.ts';
 
@@ -52,7 +52,7 @@ export function AttentionAnnouncer() {
     const ids = new Set(queue.map((item) => item.session.id));
     if (known.current) {
       const added = queue.filter((item) => !known.current!.has(item.session.id));
-      if (added.length) setMessage(added.map((item) => t.common.notices.waitingForYou(item.session.name)).join('. '));
+      if (added.length) setMessage(added.map((item) => t.common.notices.waitingForYou(displayName(item.session))).join('. '));
     }
     known.current = ids;
   }, [sessions, seen]);

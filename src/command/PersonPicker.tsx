@@ -1,24 +1,19 @@
 import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LibraryAgent } from '../../shared/agents.ts';
-import type { Look } from '../../shared/look.ts';
 import type { Team } from '../../shared/teams.ts';
-import { DEFAULT_LOOK } from '../design/people-palette.ts';
 import { t } from '../i18n/index.ts';
-import { chibiHead } from '../room/chibi.ts';
-import type { Availability } from '../state/availability.ts';
-import { CheckIcon, ChevronDownIcon, PersonIcon, PipelineIcon, SearchIcon } from './Icons.tsx';
+import { AgentIcon, CheckIcon, ChevronDownIcon, PersonIcon, PipelineIcon, SearchIcon } from './Icons.tsx';
 import { useMenuUnder } from './FolderMenu.tsx';
 import { useDismiss } from './useDismiss.ts';
 
-export type Who = { kind: 'auto' } | { kind: 'person'; name: string } | { kind: 'agent'; id: string } | { kind: 'pipeline'; id: string };
+export type Who = { kind: 'auto' } | { kind: 'agent'; id: string } | { kind: 'pipeline'; id: string };
 
 export const AUTO: Who = { kind: 'auto' };
 
-interface Head { key: string; look: Look }
 
-interface Option { key: string; who: Who; label: string; hint: string; heads: Head[]; disabled?: boolean; present?: boolean }
+interface Option { key: string; who: Who; label: string; hint: string; disabled?: boolean }
 
-export function WhoPicker({ people, agents, teams, chosen, onChoose }: { people: readonly Availability[]; agents: readonly LibraryAgent[]; teams: readonly Team[]; chosen: Who; onChoose: (who: Who) => void }) {
+export function WhoPicker({ agents, teams, chosen, onChoose }: { agents: readonly LibraryAgent[]; teams: readonly Team[]; chosen: Who; onChoose: (who: Who) => void }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -32,20 +27,15 @@ export function WhoPicker({ people, agents, teams, chosen, onChoose }: { people:
 
   const groups = useMemo(() => {
     const matches = (option: Option) => !wanted || `${option.label} ${option.hint}`.toLowerCase().includes(wanted);
-    const pipelines: Option[] = teams.map((team) => ({ key: `pipeline-${team.id}`, who: { kind: 'pipeline', id: team.id }, label: team.name, hint: words.agentCount(team.members.length), heads: [] }));
-    const agentOptions: Option[] = agents.map((agent) => ({ key: `agent-${agent.id}`, who: { kind: 'agent', id: agent.id }, label: agent.name, hint: agent.role, heads: [{ key: agent.id, look: agent.look }] }));
-    const persons: Option[] = people.map(({ member, place }) => ({
-      key: `person-${member.name}`, who: { kind: 'person', name: member.name }, label: member.name, heads: [{ key: member.name, look: member.look ?? DEFAULT_LOOK }], disabled: place !== 'free', present: place === 'desk',
-      hint: place !== 'free' ? words.places[place] : member.jobs?.length ? member.jobs.map((job) => t.settings.jobs[job]).join(', ') : '',
-    }));
-    const auto: Option = { key: 'auto', who: AUTO, label: words.auto, hint: words.autoHint, heads: [] };
+    const pipelines: Option[] = teams.map((team) => ({ key: `pipeline-${team.id}`, who: { kind: 'pipeline', id: team.id }, label: team.name, hint: words.agentCount(team.members.length) }));
+    const agentOptions: Option[] = agents.map((agent) => ({ key: `agent-${agent.id}`, who: { kind: 'agent', id: agent.id }, label: agent.name, hint: agent.role.trim().toLowerCase() === agent.name.trim().toLowerCase() ? '' : agent.role }));
+    const auto: Option = { key: 'auto', who: AUTO, label: words.auto, hint: words.autoHint };
     return [
       { title: '', hint: '', options: [auto].filter(matches) },
       { title: words.pipelines, hint: words.pipelinesHint, options: pipelines.filter(matches) },
       { title: words.agents, hint: '', options: agentOptions.filter(matches) },
-      { title: words.people, hint: '', options: persons.filter(matches) },
     ].filter((group) => group.options.length);
-  }, [wanted, teams, agents, people, words]);
+  }, [wanted, teams, agents, words]);
   const flat = groups.flatMap((group) => group.options).filter((option) => !option.disabled);
   useEffect(() => { setActive(0); }, [wanted]);
   useEffect(() => { if (open) document.getElementById(`who-${flat[active]?.key}`)?.scrollIntoView({ block: 'nearest' }); }, [active, open, flat]);
@@ -65,16 +55,14 @@ export function WhoPicker({ people, agents, teams, chosen, onChoose }: { people:
 
   const team = chosen.kind === 'pipeline' ? teams.find((each) => each.id === chosen.id) : undefined;
   const agent = chosen.kind === 'agent' ? agents.find((each) => each.id === chosen.id) : undefined;
-  const person = chosen.kind === 'person' ? people.find((each) => each.member.name === chosen.name)?.member : undefined;
-  const label = team ? words.pipeline(team.name) : agent ? agent.name : person ? person.name : words.auto;
-  const face = agent?.look ?? (person ? person.look ?? DEFAULT_LOOK : null);
+  const label = team ? words.pipeline(team.name) : agent ? agent.name : words.auto;
   return (
     <div className="cp-pick" ref={box}>
       <button
         type="button" className="cp-pick__trigger" data-pipeline={team ? true : undefined} aria-expanded={open} aria-haspopup="listbox"
-        aria-label={words.triggerLabel(team ? team.name : agent ? agent.name : person ? person.name : words.autoLower)} title={chosen.kind === 'auto' ? words.autoTitle : label} onClick={() => (open ? close() : setOpen(true))}
+        aria-label={words.triggerLabel(team ? team.name : agent ? agent.name : words.autoLower)} title={chosen.kind === 'auto' ? words.autoTitle : label} onClick={() => (open ? close() : setOpen(true))}
       >
-        {team ? <PipelineIcon /> : face ? <img src={chibiHead(face)} alt="" /> : <PersonIcon />}
+        {team ? <PipelineIcon /> : agent ? <AgentIcon /> : <PersonIcon />}
         <span className="cp-pick__label">{label}</span><ChevronDownIcon />
       </button>
       {open && (
@@ -97,11 +85,11 @@ export function WhoPicker({ people, agents, teams, chosen, onChoose }: { people:
                     data-active={flat[active]?.key === option.key || undefined} className="cp-pick__option"
                     onPointerDown={(e) => e.preventDefault()} onClick={() => pick(option)} onPointerEnter={() => { const at = flat.indexOf(option); if (at >= 0) setActive(at); }}
                   >
-                    {option.who.kind === 'auto' ? <PersonIcon /> : option.who.kind === 'pipeline' ? <PipelineIcon /> : <img className="cp-pick__face" src={chibiHead(option.heads[0]?.look ?? DEFAULT_LOOK)} alt="" />}
+                    {option.who.kind === 'pipeline' ? <PipelineIcon /> : option.who.kind === 'agent' ? <AgentIcon /> : <PersonIcon />}
                     <span className="cp-pick__name">
                       {option.label}
                     </span>
-                    <span className="cp-pick__hint">{option.hint}{option.present && <span className="cp-pick__present" aria-hidden="true" />}</span>
+                    {option.hint && <span className="cp-pick__hint">{option.hint}</span>}
                     {same(option.who, chosen) && <CheckIcon />}
                   </div>
                 ))}
