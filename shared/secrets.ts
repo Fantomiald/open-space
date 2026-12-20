@@ -21,8 +21,8 @@ export const isPasteScope = (value: unknown): value is PasteScope => PASTE_SCOPE
 /** `scope`: where to keep it, this session only when absent. */
 export interface SecretEntry { name: string; value: string; scope?: PasteScope }
 
-/** A key of the vault offered to a session that does not hold it yet, and where it is kept. */
-export interface StoredOffer { name: string; scope: 'project' | 'all' }
+/** A key of the vault offered to a session that does not hold it yet, and where it is kept: `account`, the key of the API account named `account` (Settings > Accounts). */
+export interface StoredOffer { name: string; scope: 'project' | 'all' | 'account'; account?: string }
 
 /**
  * What an `os-secret ask` box shows besides the names to paste (PermissionPrompt.secrets). `stored`: keys of the vault it
