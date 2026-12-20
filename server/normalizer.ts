@@ -69,10 +69,15 @@ export function chromeSight(content: unknown): ChromeSight | null {
   if (!tab) return null;
   const line = new RegExp(`tabId ${tab}: "(.*)" \\("(.*)"\\)\\s*$`, 'm').exec(text);
   if (!line?.[2]) return null;
-  const image = blocks.map((block) => asJson(block.source)).find((source) => source.type === 'base64' && asString(source.data));
-  const mediaType = asString(image?.media_type);
-  const picture = image && Object.hasOwn(IMAGE_EXTENSIONS, mediaType) ? { mediaType: mediaType as ImageType, data: asString(image.data) } : undefined;
+  const picture = pictureOf(content);
   return { url: line[2], title: line[1], ...(picture ? { picture } : {}) };
+}
+
+/** The first picture of a tool result (an image block in base64 of a type the thread shows), or null. */
+export function pictureOf(content: unknown): ImageUpload | null {
+  const image = asArray(content).map(asJson).map((block) => asJson(block.source)).find((source) => source.type === 'base64' && asString(source.data));
+  const mediaType = asString(image?.media_type);
+  return image && Object.hasOwn(IMAGE_EXTENSIONS, mediaType) ? { mediaType: mediaType as ImageType, data: asString(image.data) } : null;
 }
 
 /**
@@ -122,6 +127,8 @@ export interface NormalizerOptions {
   onPartial: (who: string, text: string) => void;
   /** files Claude sent the user (SendUserFile, see claude-process.ts): their paths as Claude Code checked them */
   onFiles?: (who: string, caption: string, files: readonly { path: string; size: number; image: boolean }[], display: string) => void;
+  /** stores a picture a Read call gave back and returns its name; left out, the thread only says the call gave nothing to show */
+  saveImage?: (image: ImageUpload) => string;
   /**
    * a page Claude published with its Artifact tool: its claude.ai address, the local HTML file it came from, and the local
    * files it loads by the path it names them with (its own files, and the assets uploaded to it as "_blob/<id>")
@@ -581,7 +588,8 @@ export class Normalizer {
       }
       // the result of a Task call whose sub-agent already left with its task_notification
       if (this.hired.has(id)) continue;
-      const output = toolOutput(tool, block.content, asJson(message.tool_use_result));
+      const picture = tool === 'Read' && this.options.saveImage ? pictureOf(block.content) : null;
+      const output = picture && this.options.saveImage ? { lines: [], total: 0, image: this.options.saveImage(picture) } : toolOutput(tool, block.content, asJson(message.tool_use_result));
       this.options.emit({ k: 'act_done', who, id, ok: !block.is_error, ...(output ? { output } : {}) });
     }
   }

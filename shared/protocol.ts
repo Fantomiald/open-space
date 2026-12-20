@@ -243,7 +243,8 @@ export interface DiffHunk { oldStart: number; newStart: number; lines: string[] 
 export interface FileDiff { path: string; created: boolean; added: number; removed: number; hunks: DiffHunk[]; truncated?: true }
 
 /** What a tool call gave back, for the thread: its first lines and how many it had (`read`: a file read, only counted). */
-export interface ToolOutput { lines: string[]; total: number; read?: true }
+/** `image`: the stored name (server/attachments.ts) of the picture a Read call gave back, shown with the detailed actions. */
+export interface ToolOutput { lines: string[]; total: number; read?: true; image?: string }
 /** What a session changed: the files with changes not committed yet, the latest first; `touched`: all the files it wrote. */
 export interface SessionChanges { files: FileChange[]; added: number; removed: number; touched: number }
 
