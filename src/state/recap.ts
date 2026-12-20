@@ -24,8 +24,11 @@ export function periodRange(period: RecapPeriod, now: number): RecapRange {
 
 export type RecapWaitKind = 'permission' | 'question' | 'error' | 'pending';
 
-/** One thing a session waits for from the user: a permission or a question to answer, an error, or what it left pending. */
-export interface RecapWait { id: string; session: SessionInfo; kind: RecapWaitKind; text: string; at: number; prompt?: PermissionPrompt }
+/**
+ * One thing a session waits for from the user: a permission or a question to answer, an error, or what it left pending.
+ * `quick`: a permission the recap may answer itself, as it shows all of it (`answerableInRecap`).
+ */
+export interface RecapWait { id: string; session: SessionInfo; kind: RecapWaitKind; text: string; at: number; prompt?: PermissionPrompt; quick?: true }
 
 /** What a session did in the period: its agent's last words, and whether it still works or waits for an answer. */
 export interface RecapEntry { session: SessionInfo; text: string; at: number; working: boolean; waiting: boolean }
@@ -51,6 +54,15 @@ const WAIT_RANK: Record<RecapWaitKind, number> = { permission: 0, question: 0, e
 const CHECKS_RANK: Record<PullRequestLink['checks'], number> = { failure: 0, pending: 1, none: 2, success: 3 };
 const MAX_TEXT = 220;
 
+/**
+ * Whether a permission can be answered from the recap: only when its one line shows all it asks (no line break, nothing
+ * cut, no diff to read) and it is a plain yes or no (no question, keys or key card). Anything else opens the session.
+ */
+export function answerableInRecap(prompt: PermissionPrompt): boolean {
+  const detail = prompt.detail;
+  return !prompt.questions && !prompt.secrets && !prompt.keys && !prompt.diff && detail.trim() === detail && detail.length > 0 && detail.length <= MAX_TEXT && !/\s{2,}|[\n\r\t]/.test(detail);
+}
+
 const oneLine = (text: string) => {
   const line = text.replace(/\s+/g, ' ').trim();
   return line.length > MAX_TEXT ? `${line.slice(0, MAX_TEXT - 1)}…` : line;
@@ -64,7 +76,7 @@ function waitsOf(session: SessionInfo): RecapWait[] {
   const prompt = session.permissions[0];
   if (prompt) {
     const question = prompt.questions?.[0]?.question;
-    waits.push({ id: `${session.id}:${prompt.requestId}`, session, kind: question ? 'question' : 'permission', text: oneLine(question ?? prompt.detail), at: session.stateSince, prompt });
+    waits.push({ id: `${session.id}:${prompt.requestId}`, session, kind: question ? 'question' : 'permission', text: oneLine(question ?? prompt.detail), at: session.stateSince, prompt, ...(!question && answerableInRecap(prompt) ? { quick: true as const } : {}) });
   } else if (session.state === 'error') {
     waits.push({ id: `${session.id}:error`, session, kind: 'error', text: oneLine(session.error || session.lastMessage), at: session.stateSince });
   }

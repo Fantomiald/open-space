@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { PullRequestLink, SessionInfo } from '../../shared/protocol.ts';
 import type { TriggerRun } from '../../shared/triggers.ts';
-import { periodRange, recapMarkdown, recapOf, type RecapMarkdownWords } from './recap.ts';
+import { answerableInRecap, periodRange, recapMarkdown, recapOf, type RecapMarkdownWords } from './recap.ts';
 
 const NOW = new Date(2026, 11, 20, 16, 30).getTime();
 const TODAY = new Date(2026, 11, 20).getTime();
@@ -38,6 +38,17 @@ describe('the recap', () => {
     assert.deepEqual(recap.waiting.map((wait) => [wait.session.id, wait.kind, wait.text]), [
       ['asking', 'permission', 'npm publish'], ['question', 'question', 'Which tab?'], ['broken', 'error', 'API down'], ['pending', 'pending', 'Set the key'],
     ]);
+  });
+
+  it('answers from the recap only a permission it shows whole: one line, nothing cut, no diff, a plain yes or no', () => {
+    const prompt = (detail: string, extra = {}) => ({ requestId: 'r', who: 'chef', tool: 'Bash', detail, canAlways: false, ...extra });
+    assert.equal(answerableInRecap(prompt('npm test')), true);
+    assert.equal(answerableInRecap(prompt('npm test\nrm -rf ~')), false);
+    assert.equal(answerableInRecap(prompt(`echo ${'a'.repeat(300)}`)), false);
+    assert.equal(answerableInRecap(prompt('ls   && rm x')), false);
+    assert.equal(answerableInRecap(prompt('')), false);
+    assert.equal(answerableInRecap(prompt('src/a.ts', { diff: { path: 'src/a.ts', hunks: [] } })), false);
+    assert.equal(answerableInRecap(prompt('keys', { secrets: ['API_KEY'] })), false);
   });
 
   it('tells what each session active in the period did, by project, the latest first, and leaves the others out', () => {

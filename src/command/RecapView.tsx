@@ -3,6 +3,7 @@ import type { SessionInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { formatClock, liveQuota, quotaWindowName } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
+import { permissionTitle } from '../state/labels.ts';
 import { displayName } from '../state/queue.ts';
 import { RECAP_PERIODS, recapMarkdown, recapOf, type Recap, type RecapEntry, type RecapPeriod, type RecapWait } from '../state/recap.ts';
 import { useSessions } from '../state/sessions.ts';
@@ -150,16 +151,15 @@ const WAIT_ICONS = { permission: <PermissionIcon />, question: <QuestionIcon />,
 function WaitRow({ wait }: { wait: RecapWait }) {
   const words = t.recap;
   const { answerPermission } = useSessions.getState();
-  const answerable = wait.kind === 'permission' && wait.prompt && !wait.prompt.secrets && !wait.prompt.keys;
   return (
     <li className="cp-recap__row" data-kind={wait.kind}>
       <span className="cp-recap__icon" data-tone={wait.kind === 'error' ? 'failure' : 'waiting'} role="img" aria-label={words.kinds[wait.kind]}>{WAIT_ICONS[wait.kind]}</span>
       <span className="cp-recap__lines">
         <SessionLink session={wait.session} />
-        {wait.kind === 'permission' ? <code className="cp-recap__text">{wait.text}</code> : <span className="cp-recap__text">{wait.text}</span>}
+        {wait.kind === 'permission' && wait.prompt ? <code className="cp-recap__text">{permissionTitle(wait.prompt.tool)} · {wait.text}</code> : <span className="cp-recap__text">{wait.text}</span>}
       </span>
       <time className="cp-recap__time">{formatClock(wait.at)}</time>
-      {answerable && wait.prompt ? (
+      {wait.quick && wait.prompt ? (
         <span className="cp-recap__buttons">
           <button type="button" className="cp-button" onClick={() => answerPermission(wait.session.id, wait.prompt!.requestId, 'deny')}>{words.deny}</button>
           <button type="button" className="cp-button" data-variant="primary" onClick={() => answerPermission(wait.session.id, wait.prompt!.requestId, 'allow')}>{words.allow}</button>
