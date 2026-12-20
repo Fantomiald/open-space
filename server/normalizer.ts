@@ -21,7 +21,8 @@ export interface TurnResult { ok: boolean; text: string; ms: number }
 export interface InitInfo { model: string; commands: string[]; socket: string; conversationId: string; version: string }
 
 /** A can_use_tool control request: a tool call (or an AskUserQuestion call) waiting for the user. */
-export interface ToolRequest { requestId: string; who: string; tool: string; input: Record<string, unknown>; suggestions: Json[] }
+/** `callId`: the tool call the request is about (its tool_use_id), when Claude Code or the agent names it. */
+export interface ToolRequest { requestId: string; who: string; tool: string; input: Record<string, unknown>; suggestions: Json[]; callId?: string }
 
 export type AskEvent = Extract<OfficeEvent, { k: 'ask' }>;
 
@@ -307,6 +308,7 @@ export class Normalizer {
       tool: asString(request.tool_name),
       input: asJson(request.input) as Record<string, unknown>,
       suggestions: asArray(request.permission_suggestions).map(asJson).filter((s) => s.type === 'addRules'),
+      ...(asString(request.tool_use_id) ? { callId: asString(request.tool_use_id) } : {}),
     });
     return null;
   }
@@ -746,6 +748,11 @@ export function ruleText(rule: Json): string {
 
 /** The `ask` event shown for a request. An AskUserQuestion call with readable questions becomes a question, anything else a yes/no. */
 export function describeRequest(request: ToolRequest, folder: string): AskEvent {
+  const asked = describeAsk(request, folder);
+  return request.callId ? { ...asked, callId: request.callId } : asked;
+}
+
+function describeAsk(request: ToolRequest, folder: string): AskEvent {
   const { requestId, who, tool, input, suggestions } = request;
   const questions = tool === 'AskUserQuestion' ? parseQuestions(input) : null;
   if (questions) {

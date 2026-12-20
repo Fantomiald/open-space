@@ -175,6 +175,8 @@ export const ActivityIcon = icon(Activity);
 export const TrendIcon = icon(TrendingUp);
 export const WeekIcon = icon(CalendarDays);
 export const AgentIcon = icon(Bot);
+/** An agent without a logo of its own (Kimi, OpenCode, the custom one), shown where the agents' logos are. */
+export const AgentMarkIcon = () => <Bot className="cp-icon" data-brand size={16} strokeWidth={1.75} aria-hidden="true" />;
 /** an automaton: a headless agent of the user's orchestrator, watched read-only (shared/automata.ts) */
 export const AutomatonIcon = icon(CalendarClock);
 export const WebhookIcon = icon(Webhook);

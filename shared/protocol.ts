@@ -57,7 +57,7 @@ export type OfficeEvent =
   /** a sub-agent finished its work */
   | { k: 'leave'; who: string; ok: boolean; tokens: number; tools: number; ms: number }
   /** questions = an AskUserQuestion call, answered with a reply instead of yes/no */
-  | { k: 'ask'; who: string; requestId: string; tool: string; detail: string; canAlways: boolean; always?: string[]; questions?: Question[]; secrets?: string[]; keys?: KeysCard; declinable?: boolean; diff?: FileDiff; reason?: string }
+  | { k: 'ask'; who: string; requestId: string; tool: string; detail: string; canAlways: boolean; callId?: string; always?: string[]; questions?: Question[]; secrets?: string[]; keys?: KeysCard; declinable?: boolean; diff?: FileDiff; reason?: string }
   | { k: 'ask_done'; requestId: string; allow: boolean; cancelled?: boolean }
   /** a turn ended */
   | { k: 'end'; ok: boolean; text: string; ms: number; stopped?: boolean }

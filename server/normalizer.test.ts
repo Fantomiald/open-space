@@ -299,7 +299,13 @@ describe('AskUserQuestion', () => {
 });
 
 describe('Normalizer on a real permission request (denied by the host)', () => {
-  const { events, results } = replay('permission-denied');
+  const { events, results, requests } = replay('permission-denied');
+
+  it('names the tool call the request is about', () => {
+    const act = events.find((event) => event.k === 'act');
+    assert.ok(act && act.k === 'act');
+    assert.equal(requests[0]?.callId, act.id);
+  });
 
   it('marks the tool call as failed', () => {
     const done = events.find((event) => event.k === 'act_done');

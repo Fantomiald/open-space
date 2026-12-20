@@ -227,6 +227,20 @@ describe('buildFeed', () => {
     assert.equal(bob[0].kind === 'tools' && bob[0].tools.length, 1);
   });
 
+  it('shows a call waiting for the user\'s go or refused only by its permission line, and the call again once allowed', () => {
+    const asked = (allow: boolean | null): OfficeEvent[] => [
+      { k: 'start', text: 'go' },
+      { k: 'act', who: 'chef', id: 'c9', tool: 'Bash', detail: 'ls -la' },
+      { k: 'ask', who: 'chef', requestId: 'r9', tool: 'Bash', detail: 'ls -la', canAlways: false, callId: 'c9' },
+      ...(allow === null ? [] : [{ k: 'ask_done', requestId: 'r9', allow } as OfficeEvent, { k: 'act_done', who: 'chef', id: 'c9', ok: allow } as OfficeEvent]),
+    ];
+    const kinds = (events: OfficeEvent[], detailed = false) => threadOf(buildFeed(events.map((ev, index) => logged(index + 1, ev))).items, null, detailed).map((entry) => entry.kind);
+    assert.deepEqual(kinds(asked(null)), ['user', 'permission']);
+    assert.deepEqual(kinds(asked(false)), ['user', 'permission']);
+    assert.deepEqual(kinds(asked(false), true), ['user', 'permission']);
+    assert.deepEqual(kinds(asked(true)), ['user', 'tools', 'permission']);
+  });
+
   it('keeps the latest plan apart from the thread', () => {
     assert.deepEqual(feed.plan, [{ text: 'a', status: 'in_progress' }]);
   });

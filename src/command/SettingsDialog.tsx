@@ -19,7 +19,7 @@ import { outdatedSessions, selectOutdatedCount, SETTINGS_SECTIONS, useSessions, 
 import { CONFIG_LABELS, rowShown, sectionsShown, settingEntries, type SettingRow } from '../state/settings-index.ts';
 import { can, changedSettings, isDevice, isLimited } from '../state/scope.ts';
 import {
-  ActivityIcon, AgentIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FolderIcon, GeminiIcon, OpenAIIcon, BrandMark, ClaudeIcon, CompactIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon, PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, PagesIcon,
+  ActivityIcon, AgentIcon, AgentMarkIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FolderIcon, GeminiIcon, OpenAIIcon, BrandMark, ClaudeIcon, CompactIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon, PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, PagesIcon,
 } from './Icons.tsx';
 import { Copyable } from './Copyable.tsx';
 import { AccountsPanel } from './Accounts.tsx';
@@ -326,7 +326,7 @@ function SettingsEditor() {
       const missing = onOffAgent === 'custom' ? customStatus() : words.missing;
       const ready = [words.hint, plan && rows.codexWorker.plan(plan), limit && rows.codexWorker.usage(Math.round(limit.percent), rows.codexWorker.window(limit.windowMinutes), resetLabel(limit.resetsAt, new Date()))].filter(Boolean).join(' ');
       return (
-        <Row key={id} id={id} flash={flash} icon={onOffAgent === 'gemini' ? <GeminiIcon /> : onOffAgent === 'codex' ? <OpenAIIcon /> : <AgentIcon />} title={onOffAgent === 'custom' ? providerName('custom', draft) : words.title} hint={!status ? missing : status === 'signedOut' ? words.signedOut : ready}>
+        <Row key={id} id={id} flash={flash} icon={onOffAgent === 'gemini' ? <GeminiIcon /> : onOffAgent === 'codex' ? <OpenAIIcon /> : <AgentMarkIcon />} title={onOffAgent === 'custom' ? providerName('custom', draft) : words.title} hint={!status ? missing : status === 'signedOut' ? words.signedOut : ready}>
           {status && <Switch checked={draft[key]} onChange={(on) => change({ [key]: on })} label={words.title} />}
         </Row>
       );
@@ -338,7 +338,7 @@ function SettingsEditor() {
       const chosen = draft[key];
       const models = workerDetails[modelAgent]?.models ?? [];
       return !draft[workerKey(modelAgent)] || !workerStatus[modelAgent] ? null : (
-        <Row key={id} id={id} flash={flash} icon={<ThinkingIcon />} title={words.title} hint={words.hint}>
+        <Row key={id} id={id} flash={flash} sub icon={<ThinkingIcon />} title={words.title} hint={words.hint}>
           {models.length ? (
             <select aria-labelledby={`setting-${id}-title`} value={chosen} onChange={(e) => change({ [key]: e.target.value })}>
               <option value="">{words.placeholder}</option>
