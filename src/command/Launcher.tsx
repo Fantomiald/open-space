@@ -15,7 +15,7 @@ import { CommandField, useMentionable } from './CommandField.tsx';
 import { t } from '../i18n/index.ts';
 import { useAttachments } from './useAttachments.ts';
 import { useShortcutText } from './useShortcut.ts';
-import { BrandMark, BranchIcon, CleanIcon, CloseIcon, KeepIcon, PlusIcon, SearchIcon, SendIcon, SendUpIcon, TagIcon } from './Icons.tsx';
+import { BrandMark, BranchIcon, CleanIcon, CloseIcon, KeepIcon, PlusIcon, SearchIcon, SendIcon, SendUpIcon } from './Icons.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { sessionTagHues } from '../design/tag-colors.ts';
 import { FolderMenu } from './FolderMenu.tsx';
@@ -324,5 +324,5 @@ function resumeHeading({ name, title }: { name?: string; title: string }): strin
 /** The tags a conversation's session had when it left, as its session showed them. */
 function ResumeTags({ tags }: { tags: readonly string[] }) {
   const hues = sessionTagHues(tags);
-  return tags.map((tag, index) => <span key={tag} className="cp-tag cp-resume__tag" data-hue={hues[index]}><TagIcon />{tag}</span>);
+  return tags.map((tag, index) => <span key={tag} className="cp-tag cp-resume__tag" data-hue={hues[index]}>{tag}</span>);
 }

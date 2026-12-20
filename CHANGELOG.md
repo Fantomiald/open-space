@@ -1,5 +1,10 @@
 # Versions
 
+## 2.0.3
+
+- Boutons « Nouvelle session », « Nouvel automate » et les autres boutons de création: le + est à la même distance du haut, du bas et du bord gauche.
+- Accueil: les tags des conversations à reprendre montrent un point de couleur, plus une icône de tag.
+
 ## 2.0.2
 
 - Sessions: le titre donné par Claude est maintenant le nom de la session partout, à la reprise, dans la recherche ⌘K, sur Telegram, dans les mods et pour les autres sessions, à la place de « Session 2 ».
