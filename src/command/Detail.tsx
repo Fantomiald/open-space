@@ -1,5 +1,6 @@
 import { lazy, memo, Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SessionInfo } from '../../shared/protocol.ts';
+import { LEAD } from '../../shared/teams.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { drivesBrowser } from '../state/browser.ts';
@@ -179,7 +180,11 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const focus = useSessions((s) => s.focus);
   const closeOpen = useSessions((s) => s.closeOpen);
   const popOut = useSessions((s) => s.popOut);
-  const hide = detached ? () => window.close() : () => closeOpen(sessionId);
+  // an agent of a running pipeline goes back to its group's conversation, in the same window (TeamBar's back); any other session closes
+  const runOfAgent = useSessions((s) => (session?.team && session.team.member !== LEAD ? s.teams.runs.find((run) => run.id === session.team!.runId) : undefined));
+  const hide = detached ? () => window.close()
+    : runOfAgent ? () => useSessions.getState().teamTab(runOfAgent.id, sessionId, null, runOfAgent.leadSessionId ?? sessionId)
+    : () => closeOpen(sessionId);
   const several = useSessions((s) => s.openIds.length > 1);
   const zoomed = useSessions((s) => s.zoomedId === sessionId);
   const zoom = useSessions((s) => s.zoom);
