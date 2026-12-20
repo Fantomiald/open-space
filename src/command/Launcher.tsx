@@ -3,12 +3,11 @@ import { BRANCH_PREFIX, workSlug } from '../../shared/worktrees.ts';
 import type { Effort, PermissionMode, TuneChange } from '../../shared/protocol.ts';
 import { useDefaultAccount } from './Accounts.tsx';
 import { defaultFolder, folderName, formatAge, homeRelative } from '../lib/format.ts';
-import { availability, stillFree } from '../state/availability.ts';
 import { useProjects } from '../state/useProjects.ts';
 import { useSessions } from '../state/sessions.ts';
 import { can } from '../state/scope.ts';
 import { LAUNCHER_DRAFT, readDraft, writeDraft } from '../state/drafts.ts';
-import { branchPreview, isolationOffer, occupants } from '../state/worktrees.ts';
+import { isolationOffer, occupants } from '../state/worktrees.ts';
 import { BranchName } from './BranchCard.tsx';
 import { Switch } from './Switch.tsx';
 import { AddMenu, AttachmentStrip, DropOverlay } from './Attachments.tsx';
@@ -16,15 +15,15 @@ import { CommandField, useMentionable } from './CommandField.tsx';
 import { t } from '../i18n/index.ts';
 import { useAttachments } from './useAttachments.ts';
 import { useShortcutText } from './useShortcut.ts';
-import { BranchIcon, CleanIcon, CloseIcon, KeepIcon, PlusIcon, SearchIcon, SendIcon, SendUpIcon, TagIcon } from './Icons.tsx';
+import { BrandMark, BranchIcon, CleanIcon, CloseIcon, KeepIcon, PlusIcon, SearchIcon, SendIcon, SendUpIcon, TagIcon } from './Icons.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { sessionTagHues } from '../design/tag-colors.ts';
 import { FolderMenu } from './FolderMenu.tsx';
 import { Snippet } from './Snippet.tsx';
 import { AUTO, type Who, WhoPicker } from './PersonPicker.tsx';
-import { CrewFaces, NameFace } from './SessionFace.tsx';
 import { TuneMenu } from './TuneMenu.tsx';
-import { useMedia, WIDE_LAYOUT } from '../lib/media.ts';
+import { ResumeSkeleton } from './Skeleton.tsx';
+import { SPLIT_HOME, useMedia, WIDE_LAYOUT } from '../lib/media.ts';
 
 const RESUME_SHOWN = 6;
 
@@ -38,21 +37,17 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const launchTeam = useSessions((s) => s.launchTeam);
   const send = useSessions((s) => s.send);
   const live = useSessions((s) => s.connection === 'live');
-  const crew = useSessions((s) => s.crew);
   const sessions = useSessions((s) => s.sessions);
   const agents = useSessions((s) => s.agents);
   const scope = useSessions((s) => s.scope);
   const allTeams = useSessions((s) => s.teams.teams);
   const teams = useMemo(() => (can(scope, 'launchTeam') ? allTeams : []), [allTeams, scope]);
-  const people = useMemo(() => availability(crew, Object.values(sessions)), [crew, sessions]);
   const recent = useMemo(() => [...new Set(Object.values(sessions).sort((a, b) => b.createdAt - a.createdAt).map((session) => session.cwd))], [sessions]);
   const mentionable = useMentionable();
-  // someone asked for who got a session meanwhile is not asked for any more
   const [asked, setAsked] = useState<Who>(AUTO);
-  const freePerson = stillFree(asked.kind === 'person' ? asked.name : null, people);
   const team = asked.kind === 'pipeline' ? teams.find((each) => each.id === asked.id) : undefined;
   const agent = asked.kind === 'agent' ? agents.find((each) => each.id === asked.id) : undefined;
-  const who: Who = team || agent || freePerson ? asked : AUTO;
+  const who: Who = team || agent ? asked : AUTO;
 
   const [folder, setFolder] = useState('');
   const preferences = useSessions((s) => s.preferences);
@@ -74,14 +69,15 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const [allShown, setAllShown] = useState(false);
   const wanted = query.trim();
   const field = useRef<HTMLTextAreaElement>(null);
-  const attachments = useAttachments();
+  const attachments = useAttachments('launcher');
   // a project picked in the header is where a new session goes, while it is one the sessions may work in
   const { project } = useProjects();
   const startFolder = defaultFolder(roots, project || preferences.defaultFolder);
   const cwd = team ? team.cwd : folder.trim() || startFolder;
   const conversations = found && found.cwd === cwd && found.query === wanted ? found.list : null;
   const wide = useMedia(WIDE_LAYOUT);
-  const folded = !wide && !onClose;
+  const split = useMedia(SPLIT_HOME);
+  const folded = !wide && !onClose && !split;
   const [expanded, setExpanded] = useState(false);
 
   // the folder's repository, asked for once the user stops typing it: whether to offer a branch of its own
@@ -110,7 +106,6 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
     if (!draft) return;
     if (draft.resumeIn || draft.folder) setFolder(draft.resumeIn || draft.folder || '');
     if (draft.command) setText(draft.command);
-    if (draft.person) setAsked({ kind: 'person', name: draft.person });
     if (folded) setExpanded(true);
     else field.current?.focus();
     openNewSession(null);
@@ -147,7 +142,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
     const images = attachments.uploads;
     const files = attachments.files;
     const isolate = isolated ? { isolate: startBase && startBase !== repo?.branch ? { base: startBase } : {} } : {};
-    const name = agent ? { agent: agent.id } : freePerson ? { name: freePerson } : {};
+    const name = agent ? { agent: agent.id } : {};
     // the text and the pictures stay when they could not leave (too long, not connected)
     if (!createSession({ cwd, model, ...(effort ? { effort } : {}), ...(ultracode ? { ultracode } : {}), ...(fastMode ? { fastMode } : {}), permissionMode, ...name, ...(message ? { text: message } : {}), ...(images.length ? { images } : {}), ...(files.length ? { files } : {}), ...(resumeId ? { resumeId } : {}), ...isolate, account: account ?? defaultAccount })) return;
     done();
@@ -158,13 +153,12 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const branchWords = t.branches.launcher;
   // the branch it will get: with someone asked for, the name the server will give; else the work's part only
   const slug = workSlug(text);
-  const preview = freePerson ? branchPreview(freePerson, text) : `${BRANCH_PREFIX}…${slug ? `-${slug}` : ''}`;
+  const preview = `${BRANCH_PREFIX}…${slug ? `-${slug}` : ''}`;
   const tidy = !resuming && !team && repo && repo.merged >= 3;
   const startLabel = team ? words.startPipeline : resuming ? words.resume : words.start;
-  const pickConversation = (id: string, name?: string) => {
+  const pickConversation = (id: string) => {
     if (resumeId === id) { setResumeId(null); return; }
     setResumeId(id);
-    if (name && people.some((person) => person.member.name === name)) setAsked({ kind: 'person', name });
     field.current?.focus();
   };
   const shown = !folded || expanded;
@@ -200,7 +194,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
               <p>
                 {taken.length ? branchWords.busy(taken[0].name, taken.length - 1, folderName(repo.root)) : branchWords.alone}
                 {isolated && (
-                  <> {branchWords.startsOn(freePerson)} <BranchName name={preview} />{branchWords.from}{' '}
+                  <> {branchWords.startsOn(null)} <BranchName name={preview} />{branchWords.from}{' '}
                     {choosingBase ? (
                       <span className="cp-chip" data-select>
                         <select aria-label={branchWords.base} value={startBase} autoFocus onChange={(e) => { setBase({ cwd, branch: e.target.value }); setChoosingBase(false); }} onBlur={() => setChoosingBase(false)}>
@@ -232,7 +226,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
       <form className="cp-launcher__page" onSubmit={(e) => { e.preventDefault(); start(); }}>
         {!folded && (
           <div className="cp-launcher__intro">
-            <CrewFaces />
+            <span className="cp-launcher__mark" aria-hidden="true"><BrandMark /></span>
             <h2>{words.title}</h2>
             {replacing && <p>{words.replaces(replacing)}</p>}
           </div>
@@ -249,7 +243,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
             <div className="cp-launcher__options">
               {!team && <AddMenu attachments={attachments} onCommands={() => insert('/')} onMention={() => insert('@')} />}
               {folded ? folderMenu : <span className="cp-launcher__where-inline">{folderMenu}</span>}
-              {(people.length > 0 || agents.length > 0 || teams.length > 0) && <WhoPicker people={people} agents={agents} teams={teams} chosen={who} onChoose={chooseWho} />}
+              {(agents.length > 0 || teams.length > 0) && <WhoPicker agents={agents} teams={teams} chosen={who} onChoose={chooseWho} />}
               {!team && (
                 <TuneMenu
                   tuning={{ model, effort, ultracode, fastMode, permissionMode }} cwd={cwd} onChange={tune}
@@ -270,7 +264,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
               {repo?.branch && <span className="cp-launcher__branch"><BranchIcon />{repo.branch}</span>}
             </div>
             {shown && repo && canIsolate && (offer.shown || isolated) && isolateRow}
-            <p className="cp-launcher__hint"><kbd className="cp-kbd">{quickKeys}</kbd> {words.startNowShort(folderName(startFolder))}</p>
+            <p className="cp-launcher__hint"><kbd className="cp-kbd">{quickKeys}</kbd> {words.startNowShort}</p>
           </div>
         )}
         {folded && shown && repo && canIsolate && (offer.shown || isolated) && isolateRow}
@@ -290,7 +284,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
               </label>
             </div>
             {!conversations ? (
-              <p className="cp-resume__status cp-muted" role="status"><span className="cp-resume__spinner" aria-hidden="true" />{wanted ? words.searchingWords(homeRelative(cwd)) : words.searching(homeRelative(cwd))}</p>
+              <ResumeSkeleton label={wanted ? words.searchingWords(homeRelative(cwd)) : words.searching(homeRelative(cwd))} />
             ) : conversations.length === 0 ? (
               <p className="cp-resume__status cp-muted">{wanted ? words.noMatch(wanted, homeRelative(cwd)) : words.noConversation(homeRelative(cwd))}</p>
             ) : (
@@ -299,16 +293,14 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
                   const heading = resumeHeading(conversation);
                   return (
                   <li key={conversation.id}>
-                    <button type="button" className="cp-resume__item" aria-pressed={resumeId === conversation.id} onClick={() => pickConversation(conversation.id, conversation.name)}>
-                      <NameFace name={conversation.name ?? heading} stranger={conversation.id} />
+                    <button type="button" className="cp-resume__item" aria-pressed={resumeId === conversation.id} onClick={() => pickConversation(conversation.id)}>
                       <span className="cp-resume__title">{heading}</span>
                       <span className="cp-resume__when">
                         {conversation.tags && <ResumeTags tags={conversation.tags} />}
                         {conversation.archived && <span className="cp-tag cp-resume__archived" title={words.archivedTitle}><KeepIcon />{words.archived}</span>}
                         {formatAge(Date.now() - conversation.updatedAt)}
                       </span>
-                      {conversation.match ? <span className="cp-resume__preview"><Snippet {...conversation.match} /></span>
-                        : conversation.preview && !conversation.preview.startsWith(heading) && <span className="cp-resume__preview">{conversation.preview}</span>}
+                      {conversation.match && <span className="cp-resume__preview"><Snippet {...conversation.match} /></span>}
                     </button>
                   </li>
                   );
@@ -325,9 +317,8 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   );
 }
 
-function resumeHeading({ name, title, preview }: { name?: string; title: string; preview?: string }): string {
-  if (!name || !title.startsWith(`${name} · `)) return title;
-  return preview?.startsWith(title.slice(name.length + 3)) ? name : title;
+function resumeHeading({ name, title }: { name?: string; title: string }): string {
+  return name && title.startsWith(`${name} · `) ? title.slice(name.length + 3) : title;
 }
 
 /** The tags a conversation's session had when it left, as its session showed them. */

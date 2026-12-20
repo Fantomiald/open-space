@@ -2,7 +2,7 @@ import type { PointerEvent as ReactPointerEvent } from 'react';
 import { t } from '../i18n/index.ts';
 import type { Box } from '../state/room-frame.ts';
 import type { Columns, Tiling } from '../state/stack.ts';
-import { equal, GAP, heightsOf, MIN_WINDOW, resizeTrack, widthsOf, type GridSizes } from '../state/windows.ts';
+import { equal, heightsOf, MIN_WINDOW, resizeTrack, widthsOf, type GridSizes } from '../state/windows.ts';
 import { boxVariables } from './boxes.ts';
 
 interface Props {
@@ -14,8 +14,6 @@ interface Props {
   sizes: GridSizes | null;
   onResize: (sizes: GridSizes | null) => void;
   gap: number;
-  /** the edge of the windows on the room's side, pulled to make them wider (over the room only) */
-  edge?: { width: number; min: number; max: number; onResize: (width: number | null) => void };
 }
 
 /** Follows the pointer from a press on a gutter, giving how far it went from there. */
@@ -41,9 +39,9 @@ function pull(event: ReactPointerEvent<HTMLElement>, onMove: (dx: number, dy: nu
  * The gutters of the grid, pulled to share the room between two columns or two windows of a column; a double click
  * shares it out evenly again.
  */
-export function GridHandles({ columns, boxes, area, tiling, sizes, onResize, edge, gap }: Props) {
+export function GridHandles({ columns, boxes, area, tiling, sizes, onResize, gap }: Props) {
   const hit = Math.max(gap, 8), lead = (hit - gap) / 2;
-  const words = t.room.stack;
+  const words = t.common.stack;
   const widths = widthsOf(columns, sizes);
   const heights = (column: number) => heightsOf(columns, sizes, column);
   const withRows = (column: number, next: number[] | null) => ({ columns: widths, rows: columns.map((_, at) => (at === column ? (next ?? []) : heights(at))) });
@@ -83,14 +81,6 @@ export function GridHandles({ columns, boxes, area, tiling, sizes, onResize, edg
     <>
       {between}
       {within}
-      {edge && (
-        <div
-          className="cp-stack__gutter" data-axis="x" data-edge role="separator" aria-orientation="vertical" aria-label={words.resizeStack} title={words.resizeTitle}
-          style={boxVariables({ left: area.left - GAP, top: area.top, width: GAP, height: area.height })}
-          onPointerDown={(event) => pull(event, (dx) => edge.onResize(Math.min(Math.max(edge.width - dx, edge.min), edge.max)))}
-          onDoubleClick={() => edge.onResize(null)}
-        />
-      )}
     </>
   );
 }

@@ -6,6 +6,7 @@ import { copyCodeOnClick } from './copyCode.ts';
 import { copyWithLinks } from './copyLinks.ts';
 import { Prose } from './Prose.tsx';
 import { CloseIcon } from './Icons.tsx';
+import { displayName } from '../state/queue.ts';
 
 /**
  * The answer to the session's side question (/btw), above its message field: written as it comes, never part of the
@@ -37,7 +38,7 @@ export function AsidePanel({ session }: { session: SessionInfo }) {
       {earlier.length > 0 && <p className="cp-aside__reply">{aside.question}</p>}
       {aside.answer
         ? <Prose className="cp-aside__answer" text={aside.answer} />
-        : <span className="cp-feed__typing" role="img" aria-label={t.session.feed.thinking(session.name)}><span /><span /><span /></span>}
+        : <span className="cp-feed__typing" role="img" aria-label={t.session.feed.thinking(displayName(session))}><span /><span /><span /></span>}
       {aside.state === 'answered' && (
         <form className="cp-aside__form" onSubmit={(e) => {
           e.preventDefault();

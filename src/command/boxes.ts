@@ -13,6 +13,9 @@ export const boxVariables = ({ left, top, width, height }: Box) => {
 
 /** The page for the floating windows (mods, the browser out of its window): they stay under the header, which may wrap. */
 export function floatingSurface(): Surface {
-  const header = document.querySelector('.cp-header')?.getBoundingClientRect().bottom ?? 0;
-  return { width: window.innerWidth, height: window.innerHeight, top: Math.round(header) + PIP_MARGIN };
+  const head = document.querySelector('.cp-header');
+  const header = head && !head.hasAttribute('data-rail') ? head.getBoundingClientRect().bottom : 0;
+  const aquarium = document.querySelector('.cp-aquarium')?.getBoundingClientRect();
+  const bottom = aquarium?.height ? aquarium.top : window.innerHeight;
+  return { width: window.innerWidth, height: Math.round(bottom), top: Math.round(header) + PIP_MARGIN };
 }

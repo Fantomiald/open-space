@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { CUSTOM_STYLE_KEYS, MAX_SAVED_STYLES, MAX_STYLE_NAME, styleName, type CustomStyle, type MoreStyleKey, type SavedStyle } from '../../shared/custom-style.ts';
 import { WINDOW_STYLES, type Preferences, type WindowStyle } from '../../shared/protocol.ts';
-import { applyCustomStyle, builtInColors, readMoreColors, showStyle } from '../design/custom-style.ts';
+import { applyCustomStyle, builtInColors, showStyle } from '../design/custom-style.ts';
+import { shownColors, themeOf } from '../design/themes.ts';
 import { t } from '../i18n/index.ts';
 import { ChevronDownIcon, DuplicateIcon, PlusIcon, RemoveIcon, ResetIcon } from './Icons.tsx';
 
@@ -10,7 +11,7 @@ const BUILT_IN = WINDOW_STYLES.filter((style) => style !== 'custom');
 const MORE_GROUPS: { group: 'surfaces' | 'text' | 'states'; keys: MoreStyleKey[] }[] = [
   { group: 'surfaces', keys: ['floor', 'nav', 'work', 'head', 'field', 'canvas', 'node'] },
   { group: 'text', keys: ['secondary', 'accentText', 'focus'] },
-  { group: 'states', keys: ['permission', 'reply', 'working', 'error', 'idle', 'peer'] },
+  { group: 'states', keys: ['permission', 'reply', 'working', 'error', 'idle', 'peer', 'compact'] },
 ];
 
 function Swatch({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
@@ -36,9 +37,9 @@ interface Props {
 
 function Preview({ builtIn, colors }: { builtIn?: WindowStyle; colors?: CustomStyle }) {
   const box = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => { if (box.current) applyCustomStyle(colors ?? null, box.current); }, [colors]);
+  useLayoutEffect(() => { if (box.current) applyCustomStyle(themeOf(builtIn ?? 'custom', colors ?? null), box.current); }, [builtIn, colors]);
   return (
-    <span ref={box} className="cp-style-preview" data-window-style={builtIn}>
+    <span ref={box} className="cp-style-preview">
       <span className="cp-style-preview__side" />
       <span className="cp-style-preview__body">
         <span className="cp-style-preview__line" />
@@ -80,13 +81,13 @@ export function StylePicker({ windowStyle, customStyles, customStyleId, styleOve
   };
 
   const save = (next: CustomStyle) => {
-    applyCustomStyle(next);
+    showStyle(windowStyle, next);
     if (saved) replace({ ...saved, colors: next });
     else if (builtIn) onChange({ styleOverrides: { ...styleOverrides, [builtIn]: next } });
   };
   const recolor = (key: Exclude<keyof CustomStyle, 'more'>, value: string) => save({ ...colors, [key]: value });
   const recolorMore = (key: MoreStyleKey, value: string) => save({ ...colors, more: { ...colors.more, [key]: value } });
-  const shown = more ? readMoreColors() : null;
+  const shown = more ? shownColors(themeOf(windowStyle, colors)) : null;
 
   const reset = (style: WindowStyle) => {
     const { [style]: _dropped, ...rest } = styleOverrides;

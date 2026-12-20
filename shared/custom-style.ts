@@ -1,6 +1,6 @@
 export const CUSTOM_STYLE_KEYS = ['bg', 'surface', 'border', 'text', 'muted', 'accent'] as const;
 export type CustomStyleKey = (typeof CUSTOM_STYLE_KEYS)[number];
-export const MORE_STYLE_KEYS = ['floor', 'nav', 'work', 'head', 'field', 'canvas', 'node', 'secondary', 'accentText', 'focus', 'permission', 'reply', 'working', 'error', 'idle', 'peer'] as const;
+export const MORE_STYLE_KEYS = ['floor', 'nav', 'work', 'head', 'field', 'canvas', 'node', 'secondary', 'accentText', 'focus', 'permission', 'reply', 'working', 'error', 'idle', 'peer', 'compact'] as const;
 export type MoreStyleKey = (typeof MORE_STYLE_KEYS)[number];
 export type CustomStyle = Record<CustomStyleKey, string> & { more?: Partial<Record<MoreStyleKey, string>> };
 export interface SavedStyle { id: string; name: string; colors: CustomStyle }

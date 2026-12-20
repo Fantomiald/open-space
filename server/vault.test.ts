@@ -7,8 +7,8 @@ import { after, before, describe, it } from 'node:test';
 import type { KeysCard } from '../shared/secrets.ts';
 import { KeyFile } from './key-file.ts';
 import { parseClientMessage } from './messages.ts';
-import { answerSecrets, SecretStore, type KeyPlace, type SecretsApiDeps } from './secrets.ts';
-import { migrateShelf, pruneShelf, readVaultOwners, Vault, VaultShelf, writeVaultOwners, type Cipher } from './vault.ts';
+import { answerSecrets, SecretStore, type AccountKey, type KeyPlace, type SecretsApiDeps } from './secrets.ts';
+import { ACCOUNT_KEY, migrateShelf, pruneShelf, readVaultOwners, Vault, VaultShelf, writeVaultOwners, type Cipher } from './vault.ts';
 import { projectOf } from './worktrees.ts';
 
 let base: string;
@@ -24,8 +24,8 @@ let files = 0;
 const vaultFile = () => path.join(base, `vault-${files++}.json`);
 
 /** a store with a vault, and sessions placed where each test says */
-function storeWith(vault: Vault | null, places: Record<string, Partial<KeyPlace>>) {
-  return new SecretStore(() => {}, Date.now, { vault, place: (id) => (places[id] ? { name: id, project: '/repo/app', trigger: false, untrusted: false, ...places[id] } : null) });
+function storeWith(vault: Vault | null, places: Record<string, Partial<KeyPlace>>, accounts: readonly AccountKey[] = []) {
+  return new SecretStore(() => {}, Date.now, { vault, place: (id) => (places[id] ? { name: id, project: '/repo/app', trigger: false, untrusted: false, ...places[id] } : null), accounts: () => accounts });
 }
 
 describe('the keys vault', () => {
@@ -253,7 +253,7 @@ describe('the keys of triggers and mods', () => {
     assert.deepEqual(shelf.entries('t1').sort((a, b) => a.name.localeCompare(b.name)), [{ name: 'NEW', value: 'new-1' }, { name: 'TOKEN', value: 'in-the-vault' }]);
   });
 
-  it('leave their names beside the data, for Open Space started without its app', async () => {
+  it('leave their names beside the data, for Atrium started without its app', async () => {
     const vault = await Vault.open(vaultFile(), cipher, 'keychain');
     new VaultShelf(vault, 'trigger').set('t1', [{ name: 'TOKEN', value: 'tok-1' }]);
     new VaultShelf(vault, 'mod').set('my-mod', [{ name: 'API', value: 'api-1' }]);
@@ -281,6 +281,51 @@ describe('the keys of triggers and mods', () => {
     const vault = await Vault.open(vaultFile(), failing, 'keychain');
     await assert.rejects(migrateShelf(file, new KeyFile(file), new VaultShelf(vault, 'mod'), vault));
     assert.equal(existsSync(file), true);
+  });
+});
+
+describe('the key of an API account connected in Open Space', () => {
+  const DEEPSEEK: AccountKey = { envName: 'DEEPSEEK_API_KEY', account: 'ds', name: 'My DeepSeek' };
+  const withAccount = async () => {
+    const vault = await Vault.open(vaultFile(), cipher, 'keychain');
+    new VaultShelf(vault, 'account').set('ds', [{ name: ACCOUNT_KEY, value: 'sk-one' }]);
+    return vault;
+  };
+  const ask = (store: SecretStore, sessionId: string, answer?: (names: string[], card: KeysCard) => void) => answerSecrets({ sessionId, action: 'ask', form: new URLSearchParams({ names: DEEPSEEK.envName }) }, deps(store, answer));
+
+  it("is offered under its provider's variable, handed with the user's consent, and read from the account at each use", async () => {
+    const vault = await withAccount();
+    const store = storeWith(vault, { s: {} }, [DEEPSEEK]);
+    const cards: KeysCard[] = [];
+    const reply = await ask(store, 's', (_, card) => { cards.push(card); store.give('s', [], { stored: [DEEPSEEK.envName], always: false }); });
+    assert.equal(reply.status, 200);
+    assert.deepEqual(cards[0]?.stored, [{ name: 'DEEPSEEK_API_KEY', scope: 'account', account: 'My DeepSeek' }]);
+    assert.equal(cards[0]?.canAlways, true);
+    assert.equal(store.get('s', DEEPSEEK.envName), 'sk-one');
+    new VaultShelf(vault, 'account').set('ds', [{ name: ACCOUNT_KEY, value: 'sk-two' }]);
+    assert.equal(store.get('s', DEEPSEEK.envName), 'sk-two', 'a key replaced in Settings > Accounts is replaced for the session too');
+    assert.equal(vault.list().length, 0, 'the account key stays out of Settings > Keys');
+  });
+
+  it("goes without asking to a project the user allowed, never to a trigger's run, and a saved key of that name wins", async () => {
+    const vault = await withAccount();
+    const store = storeWith(vault, { s: {}, t: {}, run: { trigger: true } }, [DEEPSEEK]);
+    await ask(store, 's', () => { store.give('s', [], { stored: [DEEPSEEK.envName], always: true }); });
+    const asked: string[] = [];
+    assert.equal((await ask(store, 't', (names) => { asked.push(...names); })).status, 200, '"always" covers the next session of the project');
+    assert.deepEqual(asked, []);
+    assert.equal(store.get('t', DEEPSEEK.envName), 'sk-one');
+    assert.deepEqual(store.offer('run', [DEEPSEEK.envName]), { silent: [], stored: [], missing: ['DEEPSEEK_API_KEY'] });
+    vault.set(DEEPSEEK.envName, { kind: 'all' }, 'sk-saved');
+    assert.deepEqual(storeWith(vault, { u: { project: '/repo/other' } }, [DEEPSEEK]).offer('u', [DEEPSEEK.envName]).stored, [{ name: 'DEEPSEEK_API_KEY', scope: 'all' }]);
+  });
+
+  it('is listed as one to ask for, and nothing is offered for an account without a key', async () => {
+    const vault = await withAccount();
+    const store = storeWith(vault, { s: {} }, [DEEPSEEK, { envName: 'OPENROUTER_API_KEY', account: 'or', name: 'Router' }]);
+    const list = (await answerSecrets({ sessionId: 's', action: 'list', form: new URLSearchParams() }, deps(store))).text;
+    assert.equal(list, 'Saved, yours with `os-secret ask NAME`:\nDEEPSEEK_API_KEY');
+    assert.deepEqual(store.offer('s', ['OPENROUTER_API_KEY']).missing, ['OPENROUTER_API_KEY']);
   });
 });
 

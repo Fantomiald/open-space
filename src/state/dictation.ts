@@ -1,6 +1,6 @@
-export const DICTATION_LEVELS = 4;
 export const HOLD_MS = 400;
 export const MAX_DICTATION_MS = 5 * 60_000;
+export const WAVE_STEP_MS = 70;
 
 export function loudness(samples: ArrayLike<number>): number {
   if (!samples.length) return 0;
@@ -9,9 +9,14 @@ export function loudness(samples: ArrayLike<number>): number {
   return Math.sqrt(sum / samples.length);
 }
 
-export function levelOf(rms: number): number {
-  if (rms < 0.01) return 0;
-  return Math.min(DICTATION_LEVELS, 1 + Math.floor(Math.log2(rms / 0.01) / 1.5));
+export function waveHeight(rms: number): number {
+  if (rms <= 0.005) return 0;
+  return Math.min(1, Math.log2(rms / 0.005) / Math.log2(0.4 / 0.005));
+}
+
+export function pushSample(history: readonly number[], value: number, size: number): number[] {
+  const next = [...history, value];
+  return next.length > size ? next.slice(next.length - size) : next;
 }
 
 export function withDictated(current: string, dictated: string): string {
@@ -24,4 +29,8 @@ export function withDictated(current: string, dictated: string): string {
 export function elapsedLabel(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+export function installCommand(missing: readonly string[]): string {
+  return `brew install ${missing.join(' ')}`;
 }

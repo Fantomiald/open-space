@@ -293,7 +293,7 @@ describe('the os-secret command', { skip: process.platform === 'win32' }, () => 
     assert.deepEqual(typed, [{ value: 'pw-123456', url: '', shared: true, anyField: false }, { value: 'pw-123456', url: 'https://example.org/', shared: false, anyField: true }]);
   });
 
-  it('fails outside Open Space and on a refused request', async () => {
+  it('fails outside Atrium and on a refused request', async () => {
     const outside = await new Promise<number>((resolve) => execFile(path.join(base, 'office', 'bin', 'os-secret'), ['list'], { env: { PATH: process.env.PATH } }, (error) => resolve(error ? Number(error.code) : 0)));
     assert.equal(outside, 2);
     assert.equal((await run(['forget', 'MISSING'])).code, 1);

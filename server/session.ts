@@ -23,6 +23,7 @@ import { applySchedule, noSchedules, pendingSchedules, scheduledUntil, type Sche
 import type { SessionLog } from './session-log.ts';
 import { initialContext, reduce, type MachineContext, type MachineInput } from './session-state.ts';
 import { checkoutHome } from './worktrees.ts';
+import { draftTitle } from './names.ts';
 
 export interface SessionDeps {
   spawnProcess: ProcessFactory;
@@ -83,6 +84,7 @@ export interface SessionDeps {
   promptSuggestions?: () => boolean;
   /** the name of the session a SendMessage call goes to (see Normalizer) */
   peerName?: (address: string) => string;
+  nameTaken?: (name: string) => boolean;
   /** time source, replaceable in tests */
   now?: () => number;
   /** runs a command typed with "!" (see shell.ts) */
@@ -128,9 +130,9 @@ const LAST_WORDS_LENGTH = 240;
 const REASON_LENGTH = 600;
 const GRACE_MS = 3000;
 /** The text being written is sent at most this often: one message per chunk would flood the clients. */
-const PARTIAL_EVERY_MS = 80;
+const PARTIAL_EVERY_MS = 150;
 const PARTIAL_LONG = 4000;
-const PARTIAL_LONG_EVERY_MS = 250;
+const PARTIAL_LONG_EVERY_MS = 500;
 /** get_usage calls claude.ai: asked at most this often per session (see askUsage) */
 const USAGE_EVERY_MS = 5 * 60_000;
 /** How long a session stopped by a limit whose reset is unknown is paused at most. */
@@ -148,8 +150,6 @@ export class Session {
   private requests = new Map<string, PendingRequest>();
   /** the real path the current process runs in, used to shorten paths in permission texts */
   private folder = '';
-  /** first names of sub-agents already used in this session, kept across resumes */
-  private subagentNames = new Set<string>();
   private idleTimer: NodeJS.Timeout | null = null;
   /** wake-ups and cron jobs the process holds (they die with it) */
   private schedules: Schedules = noSchedules();
@@ -535,11 +535,16 @@ export class Session {
       }
       this.info.error = undefined;
     }
+    if (!this.info.title && !this.info.named && !command && clean.trim()) {
+      this.info.title = draftTitle(clean) || undefined;
+      this.info.titleDraft = this.info.title ? true : undefined;
+      this.askTitle(clean);
+    }
     let outgoing = clean;
     // a slash command must stay first in its message: the new name and the commands run with "!" then go with the next plain message
-    if (this.info.introducedAs !== this.info.name && !command) {
-      outgoing = renameNote(this.info.name) + clean;
-      this.info.introducedAs = this.info.name;
+    if (this.info.introducedAs !== this.shownName && !command) {
+      outgoing = renameNote(this.shownName) + clean;
+      this.info.introducedAs = this.shownName;
     }
     // moved since it last worked (into its worktree, back to the main checkout): told where it now is
     if (this.info.toldPlace !== undefined && this.info.toldPlace !== this.info.cwd && !command) {
@@ -612,6 +617,7 @@ export class Session {
       onBackground: (tasks) => this.onBackground(tasks),
       onSchedule: (change) => this.onSchedule(change),
       onLimitHit: (hit) => this.onLimitHit(hit),
+      saveImage: (image) => this.deps.saveImage(image),
       onContext: ({ used, max }) => { this.info.context = { used: used ?? this.info.context?.used ?? 0, max: max ?? this.info.context?.max ?? 0 }; },
       onFiles: (who, caption, files, display) => this.afterCopies(async () => {
         const stored = await Promise.all(files.map((file) => this.deps.copyFile?.(file.path) ?? null));
@@ -633,14 +639,14 @@ export class Session {
         const bundle = stored && Object.keys(artifact.files).length ? await this.deps.bundlePage?.(stored, artifact.files).catch(() => null) : null;
         this.onEvent({ k: 'artifact', who, title: artifact.title || path.basename(artifact.path), url: artifact.url, stored, ...(bundle ? { bundle } : {}) });
       }),
-      names: this.subagentNames,
       peerName: this.deps.peerName,
       agentLaunch: (agentId) => agentLaunch(cwd, this.conversationId, agentId),
       cwd,
       now: () => this.now(),
     });
+    this.launchedName = this.launchName;
     const handle: ProcessHandle = this.deps.spawnProcess(
-      { cwd, sessionId: this.conversationId, resume: this.info.resumable, model: this.info.model, ...(this.info.effort ? { effort: this.info.effort } : {}), ...(this.info.ultracode ? { ultracode: true } : {}), ...(this.info.fastMode ? { fastMode: true } : {}), permissionMode: this.info.permissionMode, name: this.info.name, ...this.deps.identity?.(), ...(this.info.agent && this.deps.agentWays?.(this.info.agent) ? { ways: this.deps.agentWays(this.info.agent) } : {}), ...(this.info.untrusted ? { untrusted: true } : {}), ...(this.deps.claudeSettings ? { settings: this.deps.claudeSettings() } : {}), ...(this.deps.promptSuggestions?.() && !this.info.trigger ? { promptSuggestions: true } : {}), ...(this.info.forkOf ? { forkOf: this.info.forkOf } : {}), ...(this.info.worktree ? { worktree: this.info.worktree } : {}), ...(this.info.role ? { agent: this.info.role } : {}), ...(this.info.trigger ? { run: true, runOf: this.info.trigger.name } : {}), ...(this.info.allowedTools?.length ? { allowedTools: this.info.allowedTools } : {}), ...(this.info.restrict ? { restrict: this.info.restrict } : {}), ...(this.deps.hidden?.length ? { hidden: this.deps.hidden } : {}) },
+      { cwd, sessionId: this.conversationId, resume: this.info.resumable, model: this.info.model, ...(this.info.effort ? { effort: this.info.effort } : {}), ...(this.info.ultracode ? { ultracode: true } : {}), ...(this.info.fastMode ? { fastMode: true } : {}), permissionMode: this.info.permissionMode, name: this.launchedName, ...this.deps.identity?.(), ...(this.info.agent && this.deps.agentWays?.(this.info.agent) ? { ways: this.deps.agentWays(this.info.agent) } : {}), ...(this.info.untrusted ? { untrusted: true } : {}), ...(this.deps.claudeSettings ? { settings: this.deps.claudeSettings() } : {}), ...(this.deps.promptSuggestions?.() && !this.info.trigger ? { promptSuggestions: true } : {}), ...(this.info.forkOf ? { forkOf: this.info.forkOf } : {}), ...(this.info.worktree ? { worktree: this.info.worktree } : {}), ...(this.info.role ? { agent: this.info.role } : {}), ...(this.info.trigger ? { run: true, runOf: this.info.trigger.name } : {}), ...(this.info.allowedTools?.length ? { allowedTools: this.info.allowedTools } : {}), ...(this.info.restrict ? { restrict: this.info.restrict } : {}), ...(this.deps.hidden?.length ? { hidden: this.deps.hidden } : {}) },
       {
         onMessage: (message) => {
           if (this.process !== handle) return; // a previous process still talking
@@ -1310,8 +1316,36 @@ export class Session {
     if (this.process?.alive) await this.process.control({ subtype: 'apply_flag_settings', settings: changes });
   }
 
+  private titling = false;
+  private launchedName = '';
+
+  get shownName() { return (!this.info.titleDraft && this.info.title) || this.info.name; }
+  private get launchName() { return this.deps.nameTaken?.(this.shownName) ? this.info.name : this.shownName; }
+  get liveName() { return this.process?.alive ? this.launchedName : undefined; }
+  get addressName() { return this.liveName ?? this.launchName; }
+
+  private askTitle(text: string) {
+    const process = this.process;
+    if (this.titling || !process?.alive) return;
+    this.titling = true;
+    const request = { subtype: 'generate_session_title', description: text.slice(0, 4000) };
+    process.control({ ...request, persist: false })
+      .then((answer) => {
+        const title = asString(answer.title).trim().slice(0, 120);
+        if (!title || this.info.named || (this.info.title && !this.info.titleDraft)) return;
+        this.info.title = title;
+        this.info.titleDraft = undefined;
+        this.publish();
+      })
+      .catch(() => {})
+      .finally(() => { this.titling = false; });
+  }
+
   rename(name: string) {
     this.info.name = name;
+    this.info.title = undefined;
+    this.info.titleDraft = undefined;
+    this.info.named = true;
     this.publish();
   }
 
@@ -1419,6 +1453,14 @@ export class Session {
   /** Puts these labels on the session (shared/tags.ts), or takes them all off (none). */
   setTags(tags: readonly string[]) {
     this.info.tags = tags.length ? [...tags] : undefined;
+    this.publish();
+  }
+
+  /** The user saw it up to `seq` on one of their screens: never back (another screen saw further), never past the last event. */
+  markSeen(seq: number) {
+    const seen = Math.min(seq, this.deps.log.lastSeq);
+    if (seen <= (this.info.seenSeq ?? 0)) return;
+    this.info.seenSeq = seen;
     this.publish();
   }
 

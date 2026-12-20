@@ -5,13 +5,13 @@ import { nextStart, runStatus, type RunStatus } from './triggers.ts';
 export const DAY = 86_400_000;
 const WEEK = 7 * DAY;
 
-export type RunTone = 'ok' | 'capped' | 'bad' | 'live' | 'idle';
+export type RunTone = 'ok' | 'capped' | 'bad' | 'ask' | 'live' | 'idle';
 
 const TONES: Record<RunStatus, RunTone> = {
   succeeded: 'ok', done: 'ok',
   capped: 'capped', limited: 'capped',
   errored: 'bad', failed: 'bad', missed: 'bad', unfinished: 'bad',
-  working: 'live', asking: 'live',
+  working: 'live', asking: 'ask',
   queued: 'idle', seat: 'idle', cancelled: 'idle', skipped: 'idle',
 };
 
@@ -85,6 +85,29 @@ export function matchesFilter(filter: BoardFilter, trigger: Trigger, tone: RunTo
   if (filter === 'check') return needsCheck(tone);
   return true;
 }
+
+const WORST: RunTone[] = ['bad', 'capped', 'ask', 'live', 'ok'];
+
+export function dayTones(runs: readonly TriggerRun[], triggerId: string, sessions: Sessions, now: number, days = 14): (RunTone | null)[] {
+  const today = new Date(now).setHours(0, 0, 0, 0);
+  const found: RunTone[][] = Array.from({ length: days }, () => []);
+  for (const run of runs) {
+    if (run.triggerId !== triggerId || run.source === 'test') continue;
+    const index = days - 1 - Math.round((today - new Date(run.at).setHours(0, 0, 0, 0)) / DAY);
+    if (index >= 0 && index < days) found[index].push(toneOf(statusOf(run, sessions)));
+  }
+  return found.map((tones) => WORST.find((tone) => tones.includes(tone)) ?? null);
+}
+
+export type WatchKind = 'ask' | 'check' | 'work';
+
+export function watchOf(busy: 'perm' | 'work' | null, tone: RunTone | undefined): WatchKind | null {
+  if (busy === 'perm') return 'ask';
+  if (needsCheck(tone)) return 'check';
+  return busy === 'work' ? 'work' : null;
+}
+
+export const WATCH_ORDER: readonly WatchKind[] = ['ask', 'check', 'work'];
 
 export type BoardSort = 'next' | 'name';
 

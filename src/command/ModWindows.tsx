@@ -138,7 +138,7 @@ export function ModWindow({ mod, depth, spot, detached = false }: { mod: ModInfo
   return (
     <section
       className="cp-mod" aria-label={words.windowLabel(mod.name)} data-folded={folded} data-building={mod.draft} data-moving={moving || !!lifted} data-detached={detached || undefined}
-      data-docked={(docked && !!slot) || undefined} data-covered={(docked && !!slot && covered) || undefined} data-carried={!!lifted || undefined}
+      data-docked={(docked && !!slot) || undefined} data-away={(docked && !slot && !lifted) || undefined} data-covered={(docked && !!slot && covered) || undefined} data-carried={!!lifted || undefined}
       style={detached ? undefined : ({ ...boxVariables(shownBox), '--depth': depth } as CSSProperties)}
       {...(detached ? {} : { onPointerMove: drag, onPointerUp: drop, onPointerCancel: drop, onPointerDownCapture: () => openMod(mod.id) })}
     >
@@ -149,9 +149,9 @@ export function ModWindow({ mod, depth, spot, detached = false }: { mod: ModInfo
           {!building && button(words.reload, refreshTitle, refreshNow, <RefreshIcon />, refreshing)}
           <ActionMenu
             items={[
-              ...(configures ? [{ label: words.settings, title: words.settingsTitle(mod.name), icon: <SettingsIcon />, run: () => openModSettings(mod.id) }] : []),
-              ...(!docked && !detached ? [{ label: placement.folded ? words.unfold : words.fold, title: placement.folded ? words.unfold : words.fold, icon: placement.folded ? <ChevronDownIcon /> : <ChevronUpIcon />, run: fold }] : []),
-              ...(detached ? [] : [{ label: t.common.out.popOut, title: t.common.out.popOutTitle, icon: <PopOutIcon />, run: () => popOut({ kind: 'mod', modId: mod.id }) }]),
+              ...(configures ? [{ label: words.settings, icon: <SettingsIcon />, run: () => openModSettings(mod.id) }] : []),
+              ...(!docked && !detached ? [{ label: placement.folded ? words.unfold : words.fold, icon: placement.folded ? <ChevronDownIcon /> : <ChevronUpIcon />, run: fold }] : []),
+              ...(detached ? [] : [{ label: t.common.out.popOut, icon: <PopOutIcon />, run: () => popOut({ kind: 'mod', modId: mod.id }) }]),
             ]}
           />
           {detached ? <OutControls target={{ kind: 'mod', modId: mod.id }} variant="outlined" /> : button(words.close, words.close, () => closeMod(mod.id), <CloseIcon />)}
@@ -172,7 +172,7 @@ export function ModWindow({ mod, depth, spot, detached = false }: { mod: ModInfo
 }
 
 /** An item of a menu (ActionMenu): `danger` in red, for what cannot be undone. */
-export interface MenuItem { label: string; title: string; icon: ReactNode; run: () => void; danger?: boolean; apart?: boolean }
+export interface MenuItem { label: string; title?: string; icon: ReactNode; run: () => void; danger?: boolean; apart?: boolean }
 
 /**
  * A menu under a round button: a mod's actions out of sight, as a session's window keeps its own (its settings,
@@ -188,7 +188,7 @@ export function ActionMenu({ items, trigger }: { items: readonly MenuItem[]; tri
   const label = trigger?.label ?? t.session.detail.more;
   return (
     <div className="cp-detail__more" ref={box}>
-      <button type="button" className={trigger?.text ? 'cp-button' : 'cp-icon-button'} aria-expanded={open} aria-haspopup="menu" aria-label={label} title={label} onClick={() => setOpen(!open)}>
+      <button type="button" className={trigger?.text ? 'cp-button' : 'cp-icon-button'} aria-expanded={open} aria-haspopup="menu" aria-label={label} title={trigger?.text ? undefined : label} onClick={() => setOpen(!open)}>
         {trigger?.icon ?? <MoreIcon />}{trigger?.text && <span className="cp-action-text">{trigger.text}</span>}
       </button>
       {open && (

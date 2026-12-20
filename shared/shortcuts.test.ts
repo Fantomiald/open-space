@@ -10,8 +10,8 @@ describe('the combo a key press makes', () => {
     assert.equal(press('k', 'KeyK', { meta: true }), DEFAULT_SHORTCUTS.search);
     assert.equal(press('k', 'KeyK', { ctrl: true }), DEFAULT_SHORTCUTS.search, 'Control is the modifier off a Mac');
     assert.equal(press(',', 'KeyM', { meta: true }), DEFAULT_SHORTCUTS.settings, 'the comma of a French keyboard, by what it types');
-    assert.equal(press('.', 'Comma', { meta: true, shift: true }), DEFAULT_SHORTCUTS.focus, 'the dot takes Shift on a French keyboard');
-    assert.equal(press('Tab', 'Tab'), DEFAULT_SHORTCUTS.hide);
+    assert.equal(press('.', 'Comma', { meta: true, shift: true }), 'Mod+.', 'the dot takes Shift on a French keyboard');
+    assert.equal(press('Tab', 'Tab'), 'Tab');
   });
 
   it('reads the key by its place when Option is held, as Option changes the character on a Mac', () => {
@@ -90,7 +90,7 @@ describe('changing a shortcut', () => {
   });
 
   it('stores only the combos that differ from the default', () => {
-    assert.deepEqual(withShortcut({ focus: 'Mod+j' }, 'search', 'Mod+p'), { focus: 'Mod+j', search: 'Mod+p' });
+    assert.deepEqual(withShortcut({ terminal: 'Mod+j' }, 'search', 'Mod+p'), { terminal: 'Mod+j', search: 'Mod+p' });
     assert.deepEqual(withShortcut({ search: 'Mod+p' }, 'search', DEFAULT_SHORTCUTS.search), {});
     assert.deepEqual(withShortcut({ search: 'Mod+p' }, 'search', null), {});
   });
@@ -100,6 +100,6 @@ describe('the action a combo does', () => {
   it('still opens the search with Shift held, as long as the search keeps its default', () => {
     assert.equal(actionOf(press('K', 'KeyK', { meta: true, shift: true }) ?? '', resolveShortcuts({})), 'search');
     assert.equal(actionOf('Mod+Shift+k', resolveShortcuts({ search: 'Mod+p' })), undefined, 'moved elsewhere, the search leaves it');
-    assert.equal(actionOf('Mod+Shift+k', resolveShortcuts({ focus: 'Mod+Shift+k' })), 'focus', 'given to another action, it goes there');
+    assert.equal(actionOf('Mod+Shift+k', resolveShortcuts({ terminal: 'Mod+Shift+k' })), 'terminal', 'given to another action, it goes there');
   });
 });
