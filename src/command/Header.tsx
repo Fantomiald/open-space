@@ -50,8 +50,8 @@ export function Header() {
         {/* only when something is wrong: a live connection is the normal state */}
         {connection !== 'live' && <span className="cp-header__signal" data-connection={connection} title={words.disconnected} />}
         <h1 className="cp-sr-only">Atrium</h1>
-        <Tooltip text={words.home}>
-          <button type="button" className="cp-header__home" aria-label={words.home} onClick={() => { setView('focus'); useSessions.getState().openNewSession({}); }}><BrandMark /></button>
+        <Tooltip text={words.recap}>
+          <button type="button" className="cp-header__home" aria-label={words.recap} aria-pressed={view === 'recap'} onClick={() => setView('recap')}><BrandMark /></button>
         </Tooltip>
         <nav className="cp-header__tabs" aria-label={words.rooms}>
           <Tab label={words.sessionsTab} pressed={sessionsShown} count={counts.waiting || counts.active} hot={sessionsShown && counts.waiting > 0} signal={sessionsShown ? null : counts.signal} onClick={() => { const { selectedId, closeOpen } = useSessions.getState(); if (phone && view === 'focus' && selectedId) closeOpen(selectedId); setView('focus'); }}><SessionsIcon /></Tab>

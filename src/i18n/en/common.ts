@@ -116,7 +116,7 @@ export const common: Dictionary['common'] = {
     automataTab: 'Automatons',
     teamsTab: 'Pipelines',
     sessionsTab: 'Sessions',
-    home: 'Home: a new session',
+    recap: 'Recap',
     projects: 'Projects',
     allProjects: 'All',
     projectTitle: (folder, waiting) => `${folder}${waiting ? ' (waiting)' : ''}`,

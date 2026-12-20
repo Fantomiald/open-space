@@ -51,7 +51,7 @@ const writeLayout = (columns: Columns, selectedId: string | null) => writePrefer
 
 /** stopped: the bridge does not answer; unpaired: it answers but this browser has no valid session cookie */
 export type Connection = 'connecting' | 'live' | 'stopped' | 'unpaired';
-export type View = 'dashboards' | 'focus';
+export type View = 'dashboards' | 'focus' | 'recap';
 
 export const TILING = FOCUS_TILING;
 
@@ -551,7 +551,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   zoomedId: null,
   gridSizes: savedWindows.sizes,
   free: savedWindows.free,
-  view: readPreference<string>('view', 'focus') === 'dashboards' ? 'dashboards' : 'focus',
+  view: (['dashboards', 'recap'] as const).find((view) => view === readPreference<string>('view', 'focus')) ?? 'focus',
   project: readPreference('project', ''),
   // the server's setting, given with its hello
   // the server's settings, given with its hello

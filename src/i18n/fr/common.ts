@@ -114,7 +114,7 @@ export const common = {
     automataTab: 'Automates',
     teamsTab: 'Pipelines',
     sessionsTab: 'Sessions',
-    home: 'Accueil: une nouvelle session',
+    recap: 'Récap',
     projects: 'Projets',
     allProjects: 'Tout',
     projectTitle: (folder: string, waiting: boolean) => `${folder}${waiting ? ' (en attente)' : ''}`,

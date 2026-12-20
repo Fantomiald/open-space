@@ -6,6 +6,7 @@ import { TeamsPage } from './command/TeamsDialog.tsx';
 import { ModsDialog } from './command/ModsPanel.tsx';
 import { ModWindows } from './command/ModWindows.tsx';
 import { Dashboards } from './command/Dashboards.tsx';
+import { RecapView } from './command/RecapView.tsx';
 import { BrowserPip } from './command/BrowserPip.tsx';
 import { SearchPalette } from './command/SearchPalette.tsx';
 import { CopyOnSelect } from './command/CopyOnSelect.tsx';
@@ -164,7 +165,7 @@ export function App() {
           case 'newSession': case 'quickSession': {
             e.preventDefault();
             const { preferences } = state;
-            if (state.view === 'dashboards') state.setView('focus');
+            if (state.view !== 'focus') state.setView('focus');
             if (what === 'quickSession') state.createSession({ cwd: defaultFolder(state.roots, activeProject(projectsOf(Object.values(state.sessions), state.seen, state.teams.runs), state.project) || preferences.defaultFolder), model: preferences.model, ...(preferences.effort ? { effort: preferences.effort } : {}), permissionMode: preferences.permissionMode });
             else state.openNewSession({});
             return true;
@@ -214,9 +215,9 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // a session or a mod's window opened from the dashboards (the search, the mods' dialog, a notification) is shown in the office
+  // a session or a mod's window opened from the dashboards or the recap (the search, the mods' dialog, a notification) is shown in the office
   useEffect(() => useSessions.subscribe((s, before) => {
-    if (s.view !== 'dashboards') return;
+    if (s.view === 'focus') return;
     const session = s.selectedId && s.selectedId !== before.selectedId;
     const mod = s.openMods.some((id) => !before.openMods.includes(id));
     if (session || mod) s.setView('focus');
@@ -239,15 +240,15 @@ export function App() {
       <Header />
       <Notices />
       {/* the dashboards show no session: one still selected must not take their place on a narrow screen */}
-      <main className="cp-main" data-detail={view !== 'dashboards' && !automataPage && !teamsPage && selectedId !== null} data-view={view} data-page={automataPage || teamsPage ? 'automata' : undefined}>
+      <main className="cp-main" data-detail={view === 'focus' && !automataPage && !teamsPage && selectedId !== null} data-view={view} data-page={automataPage || teamsPage ? 'automata' : undefined}>
         <div className="cp-main__content">
-          {teamsPage ? <TeamsPage /> : automataPage ? <AutomataPage /> : view === 'dashboards' ? <Dashboards /> : <SessionList />}
+          {teamsPage ? <TeamsPage /> : automataPage ? <AutomataPage /> : view === 'dashboards' ? <Dashboards /> : view === 'recap' ? <RecapView /> : <SessionList />}
         </div>
         {/* docked mods keep their place in the grid, the launcher beside them; the dashboards are the mods alone */}
-        {view === 'dashboards' || automataPage || teamsPage ? null : openIds.length || docked ? <Stack /> : <Launcher />}
+        {view !== 'focus' || automataPage || teamsPage ? null : openIds.length || docked ? <Stack /> : <Launcher />}
       </main>
       {aquarium && <Aquarium />}
-      {view !== 'dashboards' && <ModWindows />}
+      {view === 'focus' && <ModWindows />}
       <BrowserPip />
       <SearchPalette />
       <CopyOnSelect />
