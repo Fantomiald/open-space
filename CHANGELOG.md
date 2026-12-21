@@ -1,5 +1,11 @@
 # Versions
 
+## 2.0.4
+
+- Autorisations: chaque demande dit pourquoi Claude Code la fait, sur la carte et sur Telegram, même quand l'agent n'a rien expliqué. Quand une règle « deny » de tes réglages refuse une action, le fil le dit.
+- Pipelines et mods: Claude les crée ou les modifie en arrière-plan, sans quitter la page, et un message prévient à la fin.
+- Navigateur: l'onglet de la session s'appelle « Session », et une page vide n'affiche plus about:blank.
+
 ## 2.0.3
 
 - Boutons « Nouvelle session », « Nouvel automate » et les autres boutons de création: le + est à la même distance du haut, du bas et du bord gauche.
