@@ -24,7 +24,7 @@ import { fileSession, newSectionId, SessionMenuItems, useLeaving } from './Sessi
 import { useBelow } from './useBelow.ts';
 import { PullRequestMark } from './PullRequestBadge.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, FilterIcon, NewFolderIcon, PencilIcon, PinIcon, PlayIcon, PlusIcon, RemoveIcon, RestIcon, SessionsIcon } from './Icons.tsx';
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, FilterIcon, NewFolderIcon, PencilIcon, PinIcon, PlayIcon, PlusIcon, RemoveIcon, RestIcon, SessionsIcon, SparklesIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { useCanSet } from './useCan.ts';
 import { useDismiss } from './useDismiss.ts';
@@ -204,9 +204,10 @@ export function SessionList() {
               <span className="cp-list__time">{formatAge(elapsed)}</span>
               <CacheDot session={session} />
             </span>
-            {(session.tags?.length || session.worktree || session.pullRequests?.length || (!agentsShown && session.subagents.length > 0)) ? (
+            {(session.tags?.length || session.suggestedTag || session.worktree || session.pullRequests?.length || (!agentsShown && session.subagents.length > 0)) ? (
               <span className="cp-list__line cp-list__meta">
                 {session.tags?.length ? <FitTags tags={session.tags} className="cp-list__tags" chipClass="cp-list__tag" /> : null}
+                {!session.tags?.length && session.suggestedTag ? <span className="cp-list__suggested" title={t.session.detail.suggestedTitle}><SparklesIcon />{session.suggestedTag}</span> : null}
                 {session.worktree && <BranchMark branch={session.worktree.branch} />}
                 <PullRequestMark pullRequests={session.pullRequests} />
                 {!agentsShown && session.subagents.length > 0 && <span className="cp-list__agents" title={words.subagents(session.subagents.length)}>+{session.subagents.length}</span>}

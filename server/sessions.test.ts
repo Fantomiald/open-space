@@ -8,6 +8,7 @@ import { after, before, describe, it, mock } from 'node:test';
 import type { AccountsBrowser, GitPending, PullRequestLink, ServerMessage, SessionInfo, WorkerCli } from '../shared/protocol.ts';
 import type { CatalogProbe, ElicitationAnswer, LaunchOptions, PermissionAnswer, ProcessFactory, ProcessHandle, ProcessHandlers } from './claude-process.ts';
 import type { Config } from './config.ts';
+import type { SavedTag } from '../shared/tags.ts';
 import { asJson } from './json.ts';
 import { projectFolder } from './conversations.ts';
 import { ATTACHMENT_NAME } from './attachments.ts';
@@ -806,16 +807,34 @@ describe('automatic tags', () => {
     await manager.shutdown();
   });
 
-  it('gives the tagger the tags of the user\'s sections', async () => {
-    const given: (readonly string[] | undefined)[] = [];
-    const tagger = (_message: string, _rule?: string, choices?: readonly string[]) => { given.push(choices); return Promise.resolve('Pro'); };
-    const { manager, find } = setup({}, undefined, undefined, undefined, undefined, { tagger, autoTag: () => true, tagChoices: () => ['Pro', 'Perso'] });
+  it('gives the tagger the user\'s tags', async () => {
+    const given: (readonly SavedTag[] | undefined)[] = [];
+    const choices = [{ name: 'Pro', hint: 'le travail' }, { name: 'Perso', hint: '' }];
+    const tagger = (_message: string, _rule?: string, offered?: readonly SavedTag[]) => { given.push(offered); return Promise.resolve('Pro'); };
+    const { manager, find } = setup({}, undefined, undefined, undefined, undefined, { tagger, autoTag: () => true, tagChoices: () => choices, tagFallback: () => 'suggest' });
     await manager.init();
     const { id } = await manager.create({ cwd: projectA(), text: 'refais le paywall' });
     await new Promise((resolve) => setImmediate(resolve));
-    assert.deepEqual(given, [['Pro', 'Perso']]);
+    assert.deepEqual(given, [choices]);
     assert.deepEqual(find(id).tags, ['Pro']);
     await manager.shutdown();
+  });
+
+  it('suggests a tag outside the user\'s ones, or puts none, as set', async () => {
+    for (const fallback of ['suggest', 'none'] as const) {
+      const tagger = () => Promise.resolve('tilt');
+      const { manager, find } = setup({}, undefined, undefined, undefined, undefined, { tagger, autoTag: () => true, tagChoices: () => [{ name: 'Pro', hint: '' }], tagFallback: () => fallback });
+      await manager.init();
+      const { id } = await manager.create({ cwd: projectA(), text: 'les captures de Tilt' });
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(find(id).tags, undefined);
+      assert.equal(find(id).suggestedTag, fallback === 'suggest' ? 'tilt' : undefined);
+      if (fallback === 'suggest') {
+        manager.setTags(id, ['tilt']);
+        assert.equal(find(id).suggestedTag, undefined);
+      }
+      await manager.shutdown();
+    }
   });
 
   it('keeps a tag the user put meanwhile, waits for a message with words, and asks nothing when off', async () => {

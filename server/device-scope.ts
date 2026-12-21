@@ -22,7 +22,7 @@ const ALWAYS: readonly MessageType[] = [
   // answering and writing to a session
   'answer', 'reply', 'send', 'interrupt', 'unqueue', 'sendNow', 'resumeNow', 'aside', 'asideClose', 'stopTask', 'dismissPending',
   // a session's name, tags, model and mode (one Open Space offers, messages.ts), its rest, its end (a branch's fate: `branches`), a copy of it
-  'rename', 'tags', 'seen', 'tune', 'rest', 'wake', 'close', 'forget', 'duplicate',
+  'rename', 'tags', 'dismissSuggestedTag', 'seen', 'tune', 'rest', 'wake', 'close', 'forget', 'duplicate',
   // a new session in an allowed folder, or one going on from a past conversation (sessions.create checks the roots and the trust)
   'create', 'directories', 'folderInfo', 'conversations',
   // what a session changed, a folder's branches, what Claude Code spent: read only

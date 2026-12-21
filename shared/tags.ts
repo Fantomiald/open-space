@@ -39,3 +39,37 @@ export function storedTags(raw: { tags?: unknown; tag?: unknown }): string[] {
 export function roomTags(tags: readonly string[]): { shown: string[]; more: number } {
   return { shown: tags.slice(0, ROOM_TAGS), more: Math.max(0, tags.length - ROOM_TAGS) };
 }
+
+export interface SavedTag { name: string; hint: string }
+
+export const MAX_SAVED_TAGS = 30;
+export const MAX_TAG_HINT = 140;
+
+export const TAG_FALLBACKS = ['suggest', 'none'] as const;
+export type TagFallback = (typeof TAG_FALLBACKS)[number];
+
+export function parseSavedTags(raw: unknown): SavedTag[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const kept: SavedTag[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const { name, hint } = entry as { name?: unknown; hint?: unknown };
+    const tag = typeof name === 'string' ? name.trim().slice(0, MAX_TAG) : '';
+    if (!tag || kept.some((other) => sameTag(other.name, tag))) continue;
+    kept.push({ name: tag, hint: typeof hint === 'string' ? hint.trim().slice(0, MAX_TAG_HINT) : '' });
+  }
+  return kept.slice(0, MAX_SAVED_TAGS);
+}
+
+export const isSavedTag = (saved: readonly SavedTag[], tag: string) => saved.some((each) => foldTag(each.name) === foldTag(tag));
+
+export function usualTags(tagLists: readonly (readonly string[] | undefined)[], saved: readonly SavedTag[]): { name: string; count: number }[] {
+  const counts = new Map<string, { name: string; count: number }>();
+  for (const tag of tagLists.flatMap((tags) => tags ?? [])) {
+    if (isSavedTag(saved, tag)) continue;
+    const found = counts.get(foldTag(tag));
+    if (found) found.count += 1;
+    else counts.set(foldTag(tag), { name: tag, count: 1 });
+  }
+  return [...counts.values()].sort((a, b) => b.count - a.count);
+}

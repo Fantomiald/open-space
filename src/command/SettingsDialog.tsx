@@ -38,6 +38,8 @@ import { useAutosave } from './useAutosave.ts';
 import { useCan } from './useCan.ts';
 import { Choice, EmptyState, Row } from './PrefsRow.tsx';
 import { IntroReplay } from './Intro.tsx';
+import { SavedTags } from './SavedTags.tsx';
+import { TAG_FALLBACKS } from '../../shared/tags.ts';
 
 export const REPOSITORY = 'https://github.com/Fantomiald/open-space';
 /** The page runs in the Mac app (its window is Electron's), not in a browser. */
@@ -66,7 +68,7 @@ type Group = keyof typeof t.settings.prefs.groups;
 /** The rows of each section, by group, in the order shown. */
 const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group, readonly SettingRow[]])[]>>> = {
   general: [['appearance', ['language', 'timeFormat']], ['system', IS_WINDOWS ? ['terminalMode', 'terminal'] : ['terminalMode']], ['text', ['timestamps', 'turnDuration', 'detailedActions', 'copyOnSelect']], ['alerts', ['sound', 'notifications', 'pushPhone']]],
-  sessions: [['defaults', ['model', 'effort', 'permissions', 'remoteByDefault']], ['agents', ['agentNote', 'autoTag', 'autoTagRule', 'sectionsByTag', 'pipelineNews']], ['branches', ['isolate']], ['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']]],
+  sessions: [['defaults', ['model', 'effort', 'permissions', 'remoteByDefault']], ['agents', ['agentNote', 'pipelineNews']], ['tags', ['savedTags', 'autoTag', 'autoTagFallback', 'autoTagRule', 'sectionsByTag']], ['branches', ['isolate']], ['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']]],
   external: [['workers', ['codexWorker', 'codexModel', 'geminiWorker', 'geminiModel']]],
   claude: [
     ['reasoning', ['thinking', 'outputStyle', 'responseLanguage', 'promptSuggestions']], ['autonomy', ['autoCompact', 'idleCompact', 'autoContinue', 'autoModeInPlan']],
@@ -536,6 +538,16 @@ function SettingsEditor() {
       case 'pipelineNews': return (
         <Row key={id} id={id} flash={flash} icon={<PipelineIcon />} title={rows.pipelineNews.title} hint={rows.pipelineNews.hint}>
           <Switch checked={draft.pipelineNews} onChange={(pipelineNews) => change({ pipelineNews })} label={rows.pipelineNews.title} />
+        </Row>
+      );
+      case 'savedTags': return (
+        <Row key={id} id={id} flash={flash} wide icon={<TagIcon />} title={rows.savedTags.title} hint={rows.savedTags.hint}>
+          <SavedTags value={draft.savedTags ?? []} onChange={(savedTags) => change({ savedTags })} />
+        </Row>
+      );
+      case 'autoTagFallback': return !draft.autoTag || !draft.savedTags?.length ? null : (
+        <Row key={id} id={id} flash={flash} sub icon={<SparklesIcon />} title={rows.autoTagFallback.title} hint={rows.autoTagFallback.hint}>
+          <Choice labelledBy={`setting-${id}-title`} value={draft.autoTagFallback ?? 'suggest'} onChange={(autoTagFallback) => change({ autoTagFallback })} options={TAG_FALLBACKS.map((fallback) => [fallback, rows.autoTagFallback.options[fallback]] as const)} />
         </Row>
       );
       case 'autoTag': return (

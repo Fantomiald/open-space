@@ -21,6 +21,7 @@ import type { EditorChoice, OpenTarget, TerminalChoice, TerminalKind, TerminalMo
 import type { CostReport } from './usage.ts';
 import type { DevicePermissions, DeviceScope, DevicesState, DeviceVia } from './devices.ts';
 import type { PushDetail } from './push.ts';
+import type { SavedTag, TagFallback } from './tags.ts';
 
 /**
  * The longest text a message may carry (the server drops a longer one; the page refuses it first and keeps it in the
@@ -377,6 +378,7 @@ export interface SessionInfo {
   introducedAs?: string;
   /** the short labels the user put on the session ("Pro", "PDF"), shown next to its name (shared/tags.ts); absent: none */
   tags?: string[];
+  suggestedTag?: string;
   title?: string;
   titleDraft?: true;
   named?: true;
@@ -663,6 +665,8 @@ export interface Preferences {
   autoTag: boolean;
   /** the user's own rule for that tag ("the ticket key when there is one"), given to the model ('' : none) */
   autoTagRule: string;
+  savedTags: SavedTag[];
+  autoTagFallback: TagFallback;
   /** a session tagged like one of the user's sections goes in it, before where it was put by hand (shared/list-sections.ts) */
   sectionsByTag: boolean;
   pipelineNews: boolean;
@@ -940,6 +944,7 @@ export type ClientMessage =
   /** the user saw the session up to this event, on this screen: every other one counts it as seen too */
   | { t: 'seen'; sessionId: string; seq: number }
   | { t: 'dismissPending'; sessionId: string; id: string }
+  | { t: 'dismissSuggestedTag'; sessionId: string }
   /** the browser of the user's accounts this session uses, whatever the setting (the setting's own: it follows the setting again) */
   | { t: 'accountsBrowser'; sessionId: string; browser: AccountsBrowser }
   /** sends the session to the break room (its process is released; a message calls it back) */

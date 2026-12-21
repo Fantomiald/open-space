@@ -270,7 +270,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
               {session.untrusted && <span className="cp-detail__untrusted" role="img" aria-label={t.session.detail.untrusted} title={t.session.detail.untrustedTitle}><ShieldOffIcon /></span>}
             </h2>
           )}
-          <span className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={session.id} /></span>
+          <span className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={session.id} suggested={session.suggestedTag} onDropSuggested={() => send({ t: 'dismissSuggestedTag', sessionId: session.id })} /></span>
           <ChipLine compact={several || narrowScreen}>
             {[
               session.pullRequests?.length ? <PullRequestPill key="pr" session={session} /> : null,

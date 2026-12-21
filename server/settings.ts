@@ -12,6 +12,7 @@ import { parseClaudeSettings } from '../shared/claude-settings.ts';
 import { parseDashboards } from '../shared/dashboards.ts';
 import { parseListSections } from '../shared/list-sections.ts';
 import { parseRailMods } from '../shared/mods.ts';
+import { parseSavedTags, TAG_FALLBACKS } from '../shared/tags.ts';
 import { isStyleId, parseSavedStyles, parseStyleOverrides } from '../shared/custom-style.ts';
 import { CACHE_PREFERENCES } from '../shared/cache.ts';
 import { parseShortcuts } from '../shared/shortcuts.ts';
@@ -46,6 +47,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   idleCompact: 0,
   autoTag: false,
   autoTagRule: '',
+  savedTags: [],
+  autoTagFallback: 'suggest',
   sectionsByTag: true,
   pipelineNews: true,
   remoteByDefault: false,
@@ -122,6 +125,9 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (typeof raw.model === 'string' && /^[\w.:[\]-]{0,80}$/.test(raw.model)) found.model = raw.model;
   if (isPermissionMode(raw.permissionMode)) found.permissionMode = raw.permissionMode;
   if (typeof raw.agentNote === 'string') found.agentNote = raw.agentNote.trim().slice(0, MAX_AGENT_NOTE);
+  const savedTags = parseSavedTags(raw.savedTags);
+  if (savedTags) found.savedTags = savedTags;
+  if (TAG_FALLBACKS.some((fallback) => fallback === raw.autoTagFallback)) found.autoTagFallback = raw.autoTagFallback as Preferences['autoTagFallback'];
   if (typeof raw.autoTagRule === 'string') found.autoTagRule = raw.autoTagRule.trim().slice(0, MAX_TAG_RULE);
   for (const key of ['codexModel', 'geminiModel'] as const) if (typeof raw[key] === 'string') found[key] = raw[key].trim().slice(0, MAX_WORKER_MODEL);
   if (isLanguage(raw.language)) found.language = raw.language;

@@ -691,6 +691,7 @@ export class Session {
       this.info.toldSecrets = undefined;
       this.info.toldWorkers = undefined;
       this.info.tags = undefined;
+      this.info.suggestedTag = undefined;
       this.info.pending = undefined;
       this.info.dismissedPending = undefined;
       this.deps.onCleared?.();
@@ -1462,6 +1463,12 @@ export class Session {
   /** Puts these labels on the session (shared/tags.ts), or takes them all off (none). */
   setTags(tags: readonly string[]) {
     this.info.tags = tags.length ? [...tags] : undefined;
+    this.info.suggestedTag = undefined;
+    this.publish();
+  }
+
+  suggestTag(tag: string | undefined) {
+    this.info.suggestedTag = tag;
     this.publish();
   }
 

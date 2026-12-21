@@ -37,6 +37,7 @@ import { tabTitle } from './state/queue.ts';
 import { usePhone } from './lib/phone.ts';
 import { usePhoneBack } from './command/usePhoneBack.ts';
 import { actionOf, comboOf, resolveShortcuts, type ShortcutAction } from '../shared/shortcuts.ts';
+import { TAG_PICKER_EVENT } from './command/TagEditor.tsx';
 
 /** What tells that the user is at this computer's page, reported every 30 s at most (presence `input`). */
 const TOUCHES = ['pointerdown', 'keydown', 'wheel'] as const;
@@ -162,6 +163,11 @@ export function App() {
             return true;
           // quickSession: a session at once, in the project picked in the header (else the default folder) with the
           // default model and mode, opened to write to it; newSession: the launcher's field
+          case 'tagSession':
+            if (!state.selectedId) return false;
+            e.preventDefault();
+            window.dispatchEvent(new CustomEvent(TAG_PICKER_EVENT, { detail: state.selectedId }));
+            return true;
           case 'newSession': case 'quickSession': {
             e.preventDefault();
             const { preferences } = state;

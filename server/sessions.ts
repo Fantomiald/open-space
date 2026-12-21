@@ -33,7 +33,7 @@ import { st } from './i18n/index.ts';
 import { asArray, asJson, asNumber, asString, isJson } from './json.ts';
 import { mayRestWhenDone } from './spawned.ts';
 import { MAX_NAME } from './messages.ts';
-import { storedTags } from '../shared/tags.ts';
+import { isSavedTag, storedTags, type SavedTag, type TagFallback } from '../shared/tags.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
 import { parseCache } from '../shared/cache.ts';
 import { readGitPending } from './pending-git.ts';
@@ -112,8 +112,8 @@ export interface SessionManagerDeps {
   autoTag?: () => boolean;
   /** Preferences.autoTagRule */
   tagRule?: () => string;
-  /** the tags of the user's sections (shared/list-sections.ts), the automatic tag picks one when it fits */
-  tagChoices?: () => string[];
+  tagChoices?: () => SavedTag[];
+  tagFallback?: () => 'set' | TagFallback;
   /** Preferences.remoteByDefault */
   remoteByDefault?: () => boolean;
   /** runs a command typed with "!" (see shell.ts) */
@@ -1441,10 +1441,13 @@ export class SessionManager {
     if (!subject) return;
     this.awaitingTag.delete(info.id);
     if (!tagger || !this.deps.autoTag?.() || info.tags?.length) return;
-    void tagger(subject, this.deps.tagRule?.(), this.deps.tagChoices?.()).then((tag) => {
+    const choices = this.deps.tagChoices?.() ?? [];
+    void tagger(subject, this.deps.tagRule?.(), choices).then((tag) => {
       const current = this.sessions.get(info.id);
       if (!tag || !current || current.snapshot().tags?.length) return;
-      current.setTags([tag]);
+      const fallback = this.deps.tagFallback?.() ?? 'set';
+      if (fallback === 'set' || isSavedTag(choices, tag)) current.setTags([tag]);
+      else if (fallback === 'suggest') current.suggestTag(tag);
       this.save();
     });
   }
@@ -1529,6 +1532,7 @@ export class SessionManager {
   markSeen(id: string, seq: number) { this.sessions.get(id)?.markSeen(seq); }
   setPending(id: string, items: readonly unknown[]): string[] { return this.session(id).setPending(items); }
   dismissPending(id: string, itemId: string) { this.session(id).dismissPending(itemId); }
+  dismissSuggestedTag(id: string) { this.session(id).suggestTag(undefined); this.save(); }
   /** the pull requests linked to a session (server/forges.ts); nothing for a session gone meanwhile */
   setPullRequests(id: string, links: readonly PullRequestLink[]) { this.sessions.get(id)?.setPullRequests(links); }
   rest(id: string) { return this.session(id).rest(); }
@@ -1692,6 +1696,7 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     cache: parseCache(raw.cache),
     tags: storedTags(raw).length ? storedTags(raw) : undefined,
     seenSeq: typeof raw.seenSeq === 'number' && Number.isInteger(raw.seenSeq) && raw.seenSeq > 0 ? raw.seenSeq : undefined,
+    suggestedTag: storedTags({ tag: raw.suggestedTag })[0],
     pending: parsePending(raw.pending),
     dismissedPending: parseDismissed(raw.dismissedPending),
     pullRequests: parsePullRequestLinks(raw.pullRequests),

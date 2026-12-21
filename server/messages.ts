@@ -305,6 +305,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const url = boundedString(raw.url, 2000);
       return sessionId && url && raw.watched === false ? { t: 'pullRequest', sessionId, url, watched: false, ...(raw.unlink === true ? { unlink: true as const } : {}) } : null;
     }
+    case 'dismissSuggestedTag': return sessionId ? { t: 'dismissSuggestedTag', sessionId } : null;
     case 'dismissPending': {
       const id = boundedString(raw.id, 40);
       return sessionId && id ? { t: 'dismissPending', sessionId, id } : null;

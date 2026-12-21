@@ -19,6 +19,7 @@ import { defaultFolder } from '../shared/folders.ts';
 import { CAPABILITIES } from '../shared/capabilities.ts';
 import { repoMatches } from '../shared/teams.ts';
 import { keepOpenSessions, NO_SECTIONS, sectionTags } from '../shared/list-sections.ts';
+import { isSavedTag } from '../shared/tags.ts';
 import { isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
 import { KEY_NAMES, runsClaude } from '../shared/api-accounts.ts';
 import { Accounts } from './accounts.ts';
@@ -405,7 +406,12 @@ const sessions = new SessionManager({
   tagger: claude ? createTagger(claude, buildClaudeEnvironment(process.env, config.passthrough)) : null,
   autoTag: () => settings.preferences.autoTag,
   tagRule: () => settings.preferences.autoTagRule,
-  tagChoices: () => (settings.preferences.sectionsByTag ? sectionTags(settings.preferences.listSections ?? NO_SECTIONS) : []),
+  tagChoices: () => {
+    const { savedTags, sectionsByTag, listSections } = settings.preferences;
+    const fromSections = sectionsByTag ? sectionTags(listSections ?? NO_SECTIONS).filter((name) => !isSavedTag(savedTags, name)).map((name) => ({ name, hint: '' })) : [];
+    return [...savedTags, ...fromSections];
+  },
+  tagFallback: () => (settings.preferences.savedTags.length ? settings.preferences.autoTagFallback : 'set'),
   remoteByDefault: () => settings.preferences.remoteByDefault,
   accountsBrowser: () => settings.preferences.accountsBrowser,
   openUserChrome: () => openUserChrome(),
@@ -1393,6 +1399,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'tags': sessions.setTags(message.sessionId, message.tags); break;
     case 'seen': sessions.markSeen(message.sessionId, message.seq); break;
     case 'dismissPending': sessions.dismissPending(message.sessionId, message.id); break;
+    case 'dismissSuggestedTag': sessions.dismissSuggestedTag(message.sessionId); break;
     case 'forges': await detectForges(); break;
     case 'checkSetup': {
       await Promise.all([checkAccount(), detectForges()]);
