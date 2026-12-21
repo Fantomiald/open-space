@@ -40,7 +40,7 @@ export function hiddenPaths(dataDir: string): string[] {
 
 /** Whether a path is the one an entry names, its `*` as in Claude Code's rules (any part of one name). */
 function named(entry: string, target: string): boolean {
-  const pattern = path.resolve(entry).split('*').map((part) => part.replace(/[\\^$.|?+()[\]{}]/g, '\\$&')).join('[^/\\\\]*');
+  const pattern = entry.split('*').map((part) => part.replace(/[\\^$.|?+()[\]{}]/g, '\\$&')).join('[^/\\\\]*');
   return new RegExp(`^${pattern}$`).test(target);
 }
 
@@ -48,8 +48,8 @@ function named(entry: string, target: string): boolean {
 export function isHiddenPath(file: string, hidden: readonly string[]): boolean {
   const target = path.resolve(file).toLowerCase();
   return hidden.some((each) => {
-    const entry = each.toLowerCase();
-    return entry.endsWith(path.sep) ? isWithin(entry.slice(0, -1), target) : named(entry, target);
+    const entry = path.resolve(each).toLowerCase();
+    return each.endsWith(path.sep) ? isWithin(entry, target) : named(entry, target);
   });
 }
 

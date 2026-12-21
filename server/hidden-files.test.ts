@@ -33,12 +33,18 @@ describe('Atrium’s own folder, out of the sessions’ reach', () => {
 
   it('turns a hidden folder into a rule for all it holds', () => {
     const rules = hiddenRules(hiddenPaths(office));
-    const absolute = `//${office.replace(/^\/+/, '')}`;
+    const absolute = `//${office.replace(/\\/g, '/').replace(/^([A-Z]):/, (_, drive: string) => drive.toLowerCase()).replace(/^\/+/, '')}`;
     assert.ok(rules.includes(`Read(${absolute}/apns.json)`));
     assert.ok(rules.includes(`Read(${absolute}/logs/**)`));
     for (const file of ['.credentials.json*', '.claude.json*', 'backups/.claude.json*']) for (const tool of ['Read', 'Edit']) assert.ok(rules.includes(`${tool}(${absolute}/accounts/*/${file})`), `${tool} ${file}`);
     assert.ok(rules.includes(`Edit(${absolute}/triggers.json)`));
     assert.ok(!rules.some((rule) => /\/(?:uploads|mods|attachments)(?:\/|\))/.test(rule)));
+  });
+
+  it('writes the drive of a Windows path as Claude Code reads it, its letter alone', () => {
+    assert.deepEqual(hiddenRules(['C:\\Users\\ada\\.open-space\\secret', 'C:\\Users\\ada\\.open-space\\logs\\']), [
+      'Read(//c/Users/ada/.open-space/secret)', 'Edit(//c/Users/ada/.open-space/secret)', 'Read(//c/Users/ada/.open-space/logs/**)', 'Edit(//c/Users/ada/.open-space/logs/**)',
+    ]);
   });
 
   it('leaves a session on an added account its memory, plans, skills and kept results, never who is signed in there', () => {
@@ -66,7 +72,10 @@ describe('Atrium’s own folder, out of the sessions’ reach', () => {
   it('knows a path of OFFICE_DIR written in other letters, as the disk of a Mac reads it', () => {
     assert.equal(inDataDir(path.join(office.toUpperCase(), 'SECRET'), office, true), true);
     assert.equal(inDataDir(path.join(office.toUpperCase(), 'UPLOADS', 'photo.png'), office, true), false);
-    assert.equal(inDataDir(path.join(office.toUpperCase(), 'SECRET'), office, false), false, 'a disk that tells letters apart');
+  });
+
+  it('tells letters apart on a disk that does', { skip: process.platform === 'win32' }, () => {
+    assert.equal(inDataDir(path.join(office.toUpperCase(), 'SECRET'), office, false), false);
   });
 
   it('keeps a device’s file explorer out of OFFICE_DIR when a root holds it', async () => {

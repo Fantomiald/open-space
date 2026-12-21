@@ -30,7 +30,9 @@ function start(fixture: string, extra: Partial<AcpLaunch> = {}, transport?: AcpT
     onExit: (info) => { exits.push(info); wake?.(); },
   });
   const until = async (test: () => boolean) => {
-    while (!test()) await new Promise<void>((resolve) => { wake = resolve; setTimeout(resolve, 5); });
+    const deadline = Date.now() + 20_000;
+    while (!test() && Date.now() < deadline) await new Promise<void>((resolve) => { wake = resolve; setTimeout(resolve, 5); });
+    assert.ok(test(), 'what the test waits for never came');
   };
   const results = () => lines.filter((line) => line.type === 'result');
   return { handle, lines, exits, conversations, models, until, results, ...played };
