@@ -262,7 +262,7 @@ export class Session {
   snapshot(): SessionInfo {
     const secrets = this.deps.secretNames?.() ?? [];
     const inherited = this.deps.inheritedSecrets?.() ?? [];
-    return { ...this.info, permissions: [...this.requests.values()].map((request) => request.prompt), lastSeq: this.deps.log.lastSeq, ...(this.checkout && !this.info.worktree ? { checkout: this.checkout } : {}), ...(this.remote ? { remote: this.remote } : {}), ...(this.chrome ? { chrome: this.chrome } : {}), ...(this.suggestion ? { suggestion: this.suggestion } : {}), ...(secrets.length ? { secrets } : {}), ...(inherited.length ? { inheritedSecrets: inherited } : {}) };
+    return { ...this.info, permissions: [...this.requests.values()].map((request) => request.prompt), lastSeq: this.deps.log.lastSeq, ...(this.checkout && !this.info.worktree ? { checkout: this.checkout } : {}), ...(this.remote ? { remote: this.remote } : {}), ...(this.chrome ? { chrome: this.chrome } : {}), ...(this.suggestion ? { suggestion: this.suggestion } : {}), ...(secrets.length ? { secrets } : {}), ...(inherited.length ? { inheritedSecrets: inherited } : {}), ...(this.liveName && this.liveName !== this.info.name ? { address: this.liveName } : {}) };
   }
 
   private now() { return (this.deps.now ?? Date.now)(); }

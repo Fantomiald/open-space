@@ -1282,6 +1282,19 @@ describe('folders that run code of their own', () => {
 });
 
 describe('mentions', () => {
+  it('gives the name its running process answers SendMessage by, after a rename, until it is launched again', async () => {
+    const { manager, processes, find } = setup();
+    await manager.init();
+    const pl = await manager.create({ cwd: projectA(), name: 'PL', text: 'hi' });
+    processes[0].feed('simple-turn');
+    assert.equal(find(pl.id).address, undefined, 'none while it answers by its name');
+    manager.rename(pl.id, 'Paywall');
+    assert.equal(find(pl.id).address, 'PL');
+    await manager.rest(pl.id);
+    assert.equal(find(pl.id).address, undefined, 'its next launch takes the new name');
+    await manager.shutdown();
+  });
+
   it('introduces a session named by "@" to Claude, and wakes it up from the break room to be reached', async () => {
     const { manager, processes } = setup();
     await manager.init();
