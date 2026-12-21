@@ -7,6 +7,7 @@ import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
 import { CheckIcon, CloseIcon, PullRequestClosedIcon, PullRequestDraftIcon, PullRequestIcon, MergeIcon, UnwatchIcon, PendingIcon } from './Icons.tsx';
+import { ScrollingName } from './ScrollingName.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
 
@@ -77,7 +78,7 @@ export function PullRequestPill({ session }: { session: SessionInfo }) {
                 <StateIcon pr={pr} />
                 <span className="cp-pr__number">#{pr.number}</span>
                 <Checks checks={pr.checks} />
-                <span className="cp-pr-menu__title">{pr.title}</span>
+                <ScrollingName className="cp-pr-menu__title">{pr.title}</ScrollingName>
                 <span className="cp-pr-menu__repo">{pr.repo}</span>
               </a>
               {pr.watched && (

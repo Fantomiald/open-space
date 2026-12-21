@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { agentsAtLimit } from '../../shared/providers.ts';
 import { describe, it } from 'node:test';
 import type { LimitQuestion, LoggedEvent, OfficeEvent, Question, SessionInfo, SessionState, SlashCommand } from '../../shared/protocol.ts';
 import { backgroundLabel, backgroundWork, contextLevel, pauseLabel, stateLabel, toneOf } from './labels.ts';
@@ -8,7 +9,7 @@ import { addTo, fitColumns, FOCUS_TILING, isFull, maxColumns, nextFocus, placeme
 import { answerFromEnd, buildFeed, conversationMarkdown, lastNewPage, publishedPages, threadOf, currentTurn, turnPhase, turnWord, runningShells, type FeedItem } from './feed.ts';
 import { matchFolders } from './folders.ts';
 import { appendLive, CLIENT_LOG_LIMIT, mergeLog } from './log.ts';
-import { attentionKind, attentionQueue, claudeCanResume, concernsUser, limitQuestionLines, newlyWaiting, otherSessions, preferredAgent, sessionsSignal, tabTitle } from './queue.ts';
+import { attentionKind, attentionQueue, claudeCanResume, concernsUser, limitQuestionLines, newlyWaiting, otherSessions, relaysAtLimit, sessionsSignal, tabTitle } from './queue.ts';
 import { sessionStatus } from './status.ts';
 import { afterEvent, withPartial } from './partials.ts';
 import { questionAnswers } from './questions.ts';
@@ -160,18 +161,18 @@ describe('the usage limit questions in “your turn”', () => {
     assert.deepEqual(lines.map((line) => ({ id: line.question.id, sessions: line.sessions.map((each) => each.id) })), [{ id: 'q1', sessions: ['a', 'b'] }]);
   });
 
-  it('the agent offered is the first ready of the settings’ order', () => {
-    assert.equal(preferredAgent(['codex', 'gemini'], { codex: 'ready', gemini: 'ready' }), 'codex');
-    assert.equal(preferredAgent(['gemini', 'codex'], { codex: 'ready', gemini: 'ready' }), 'gemini');
-    assert.equal(preferredAgent(['codex', 'gemini'], { codex: 'signedOut', gemini: 'ready' }), 'gemini');
-    assert.equal(preferredAgent(['codex', 'gemini'], {}), null);
+  const relays = (extra: Partial<Parameters<typeof relaysAtLimit>[0]> = {}) => relaysAtLimit({ preferences: { providerFallbackOrder: ['claude', 'gemini', 'codex', 'kimi'], defaultProvider: 'codex' }, status: { codex: 'ready', gemini: 'ready', kimi: 'signedOut' }, limited: [], claude: true, from: 'claude', ...extra });
+
+  it('the default agent takes over first, then the settings’ order, only those signed in', () => {
+    assert.deepEqual(relays(), ['codex', 'gemini']);
+    assert.deepEqual(relays({ from: 'codex' }), ['claude', 'gemini']);
+    assert.deepEqual(relays({ from: 'gemini', claude: false }), ['codex']);
   });
 
-  it('never offers the agent that hit the limit, nor one switched off', () => {
-    assert.equal(preferredAgent(['codex', 'gemini'], { codex: 'ready', gemini: 'ready' }, {}, 'codex'), 'gemini');
-    assert.equal(preferredAgent(['codex'], { codex: 'ready' }, {}, 'codex'), null);
-    assert.equal(preferredAgent(['codex', 'gemini'], { codex: 'ready', gemini: 'ready' }, { codexWorker: false }), 'gemini');
-    assert.equal(preferredAgent(['codex', 'gemini'], { codex: 'ready', gemini: 'ready' }, { codexWorker: false }, 'gemini'), null);
+  it('never offers an agent at its limit too, nor one switched off', () => {
+    assert.deepEqual(relays({ limited: ['codex'] }), ['gemini']);
+    assert.deepEqual(relays({ preferences: { providerFallbackOrder: ['claude', 'codex', 'gemini'], geminiWorker: false } }), ['codex']);
+    assert.deepEqual(agentsAtLimit([{ provider: 'codex', pausedUntil: 20 }, { pausedUntil: 20 }, { limitOrigin: { agent: 'gemini', backAt: 20 } }, { limitOrigin: { agent: 'kimi', backAt: 5 } }], 10), ['codex', 'gemini']);
   });
 
   it('offers Claude back only when it is installed and has room', () => {
@@ -358,7 +359,7 @@ describe('buildFeed', () => {
       logged(8, { k: 'start', text: 'On repart de zéro' }),
     ]);
     assert.deepEqual(feed.items.map((item) => item.kind), ['notice', 'turn', 'user']);
-    assert.equal(feed.items[0]?.kind === 'notice' ? feed.items[0].text : '', 'Nouvelle conversation: Claude repart de zéro (/clear).');
+    assert.equal(feed.items[0]?.kind === 'notice' ? feed.items[0].text : '', 'Nouvelle conversation: l’agent repart de zéro (/clear).');
     assert.deepEqual(feed.plan, [], 'the plan went with the old conversation');
   });
 

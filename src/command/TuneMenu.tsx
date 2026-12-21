@@ -12,7 +12,7 @@ import { useDismiss } from './useDismiss.ts';
 import { AccountBadge, accountName, keyModels, spentText, useDefaultAccount, usageOf } from './Accounts.tsx';
 import { AgentBadge } from './AgentAccounts.tsx';
 import { workerLimit } from '../state/agent-accounts.ts';
-import { usePanelAbove, useSteadyPanel } from './usePanelAbove.ts';
+import { usePanelAbove } from './usePanelAbove.ts';
 import { agentOn } from '../state/queue.ts';
 import { agentName } from '../state/agent-name.ts';
 import { limitWindowShort, shortestLimit } from '../state/agent-usage.ts';
@@ -65,7 +65,6 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
   const sheet = useRef<HTMLDivElement>(null);
   const accountRow = useRef<HTMLButtonElement>(null);
   const modelRow = useRef<HTMLButtonElement>(null);
-  useSteadyPanel(open && !sheeted, panel);
   const sideBox = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const list = sideBox.current, row = (side === 'model' ? modelRow : accountRow).current, frame = panel.current;

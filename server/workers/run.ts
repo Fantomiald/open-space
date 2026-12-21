@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { lstat, open } from 'node:fs/promises';
+import { lstat, open, readdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -64,7 +64,37 @@ async function answersVersion(file: string): Promise<boolean> {
   }
 }
 
-export const NODE_BINARY: AgentSpec['binary'] = { name: 'node', windows: ['node.exe'], homeFolders: [] };
+const NODE_MIN = 18;
+const NODE_NAME = process.platform === 'win32' ? 'node.exe' : 'node';
+
+async function recentNode(file: string): Promise<boolean> {
+  try {
+    const { stdout } = await runFile(file, ['--version'], { timeout: VERSION_TIMEOUT_MS, windowsHide: true });
+    return Number(/^v(\d+)\./.exec(stdout.trim())?.[1] ?? 0) >= NODE_MIN;
+  } catch {
+    return false;
+  }
+}
+
+const versionFolders = (home: string): [folder: string, bin: string][] => [
+  [path.join(home, '.nvm', 'versions', 'node'), 'bin'],
+  [path.join(home, '.local', 'share', 'fnm', 'node-versions'), path.join('installation', 'bin')],
+  [path.join(home, 'Library', 'Application Support', 'fnm', 'node-versions'), path.join('installation', 'bin')],
+  [path.join(home, '.volta', 'tools', 'image', 'node'), 'bin'],
+  [path.join(home, '.asdf', 'installs', 'nodejs'), 'bin'],
+  [path.join(home, '.local', 'share', 'mise', 'installs', 'node'), 'bin'],
+];
+
+export async function findNode(env: NodeJS.ProcessEnv, home = os.homedir(), system: readonly string[] = ['/opt/homebrew/bin', '/usr/local/bin']): Promise<string | null> {
+  const onPath = [...(env.PATH ?? env.Path ?? '').split(path.delimiter), ...system].filter((folder) => path.isAbsolute(folder)).map((folder) => path.join(folder, NODE_NAME));
+  const installed = await Promise.all(versionFolders(home).map(async ([folder, bin]) => {
+    const versions = await readdir(folder).catch((): string[] => []);
+    return versions.filter((version) => /^v?\d+\.\d+\.\d+$/.test(version)).map((version) => ({ version: version.replace('v', ''), file: path.join(folder, version, bin, NODE_NAME) }));
+  }));
+  const newestFirst = installed.flat().sort((a, b) => b.version.localeCompare(a.version, 'en', { numeric: true })).map(({ file }) => file);
+  for (const file of new Set([...onPath, ...newestFirst])) if (existsSync(file) && (await recentNode(file))) return file;
+  return null;
+}
 
 export async function findCli(binary: AgentSpec['binary'], env: NodeJS.ProcessEnv = process.env, verify = true): Promise<string | null> {
   const names = process.platform === 'win32' ? binary.windows : [binary.name];

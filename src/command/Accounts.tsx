@@ -1,9 +1,10 @@
 // The Claude accounts: the header's switch of the account new sessions start on, and Settings > Accounts, where they
 // are added (signed in in the browser), made the default, signed in again or removed (server/accounts.ts).
-import { useCallback, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { WORKER_CLIS, type WorkerCli } from '../../shared/protocol.ts';
+import { ACCOUNT_COLORS } from '../../shared/account-colors.ts';
 import { isFreeApi, MODEL_ALIASES, type ApiModels } from '../../shared/api-accounts.ts';
-import { accountMoved, MAIN_ACCOUNT, type AccountInfo, type Quota, type QuotaWindow } from '../../shared/protocol.ts';
+import { accountMoved, MAIN_ACCOUNT, type AccountInfo, type Quota, type QuotaWindow, type WorkerDetails, type WorkerLimit } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { capitalized, formatAgo, formatDollars, liveQuota, quotaWindowName, resetLabel, usageLevel } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
@@ -11,13 +12,13 @@ import { useSessions } from '../state/sessions.ts';
 import { AccountActionItems, LogoutWarning } from './AccountAction.tsx';
 import { AccountDialog } from './AccountDialog.tsx';
 import { Meter } from './AccountMeter.tsx';
-import { AgentBadge, AgentLimitRow, AgentRows } from './AgentAccounts.tsx';
+import { AgentBadge, AgentLimitRow, AgentRows, RelayOrder } from './AgentAccounts.tsx';
 import { agentName } from '../state/agent-name.ts';
-import { limitWindowName, liveLimits, shortestLimit } from '../state/agent-usage.ts';
+import { limitWindowName, limitWindowShort, liveLimits, shortestLimit } from '../state/agent-usage.ts';
 import { agentOn } from '../state/queue.ts';
 import { isLimited } from '../state/scope.ts';
 import { agentDefault } from '../state/agent-accounts.ts';
-import { AutomatonIcon, ChartIcon, CheckIcon, ChevronDownIcon, ClockIcon, ItsMeIcon, KeyIcon, MoreIcon, PencilIcon, PROVIDER_ICONS, RefreshIcon, RemoveIcon, SettingsIcon, StarIcon, LoginIcon } from './Icons.tsx';
+import { AutomatonIcon, ChartIcon, CheckIcon, ChevronDownIcon, ClaudeIcon, ClockIcon, ItsMeIcon, KeyIcon, MoreIcon, PencilIcon, PROVIDER_ICONS, RefreshIcon, RemoveIcon, SettingsIcon, StarIcon, LoginIcon } from './Icons.tsx';
 import { Row } from './PrefsRow.tsx';
 import { Ring } from './QuotaMeter.tsx';
 import { Switch } from './Switch.tsx';
@@ -54,55 +55,157 @@ function windowsOf(quota: Quota): { five: QuotaWindow | null; longer: QuotaWindo
   return { five, longer: fullestOf(quota.windows.filter((window) => window.name !== 'five_hour')) };
 }
 
-function UsageMeter({ label, value, note }: { label: string; value: number; note?: string }) {
+interface UsageWindow { label: string; name: string; value: number; reset: string; tag?: string }
+interface UsageRow {
+  key: string; name: string; badge: ReactNode; checked: boolean; disabled: boolean; choose: () => void;
+  meta: string; five: UsageWindow | null; longer: UsageWindow | null; windows: UsageWindow[]; note?: string; hint?: string; seen?: string;
+  spent?: { amount: string; budget: string; value: number };
+}
+
+const meterLevel = (value: number) => (value >= 90 ? 'high' : value >= 70 ? 'rising' : undefined);
+
+function UsageCell({ value, wide = false, children }: { value: number; wide?: boolean; children: ReactNode }) {
   return (
-    <span className="cp-account__meter" data-level={value >= 90 ? 'high' : value >= 70 ? 'rising' : undefined}>
-      <span className="cp-account__meter-top"><span>{label}</span><b>{t.common.percent(value)}</b></span>
-      <span className="cp-account__meter-bar" style={{ '--fill': `${value}%` } as CSSProperties} />
-      {note && <span className="cp-account__meter-note">{note}</span>}
+    <span className="cp-usage-row__cell" data-wide={wide || undefined} data-level={meterLevel(value)}>
+      <b>{children}</b>
+      <span className="cp-usage-row__bar" style={{ '--fill': `${value}%` } as CSSProperties} />
     </span>
   );
 }
 
-function AccountUsage({ account }: { account: AccountInfo }) {
-  const now = useNow(60_000);
+function accountRow(account: AccountInfo, now: number): Omit<UsageRow, 'checked' | 'choose' | 'badge'> {
   const words = t.common.accounts;
+  const moved = accountMoved(account);
+  const row = { key: account.id, name: accountName(account), disabled: !account.loggedIn, five: null, longer: null, windows: [] };
   if (account.api) {
-    const budget = account.api.budget;
-    if (!budget) return null;
-    return <span className="cp-account__usage" data-single><UsageMeter label={words.thisMonth} value={Math.min(100, Math.round(((account.spent ?? 0) / budget) * 100))} /></span>;
+    const { provider, budget } = account.api;
+    const spent = account.spent ?? 0;
+    const meta = [row.name !== words.providers[provider] && words.providers[provider], spentText(account)].filter(Boolean).join(' · ');
+    if (!account.loggedIn) return { ...row, meta, note: words.noKey };
+    if (!budget) return { ...row, meta, note: words.spent(formatDollars(spent), null) };
+    return { ...row, meta, spent: { amount: formatDollars(spent), budget: formatDollars(budget), value: Math.min(100, Math.round((spent / budget) * 100)) } };
   }
-  if (!account.loggedIn) return null;
-  if (!account.quota) return <span className="cp-account__usage-none">{words.noUsage}</span>;
-  const quota = liveQuota(account.quota, now);
-  const { five, longer } = windowsOf(quota);
-  const date = new Date(now);
-  const reset = (window: QuotaWindow) => (window.resetsAt ? resetLabel(window.resetsAt, date) : t.common.quota.resetUnknown);
-  const seenAt = account.quota.seenAt;
-  const stale = seenAt !== undefined && now - seenAt > STALE_MS;
-  const details = [...quota.windows.map((window) => `${quotaWindowName(window.name)}: ${t.common.percent(percent(window.utilization))}`), t.common.quota.note].join('\n');
-  return (
-    <span className="cp-account__usage" title={details}>
-      {five && <UsageMeter label={words.fiveHour} value={percent(five.utilization)} note={reset(five)} />}
-      {longer && <UsageMeter label={longer.name === 'seven_day' ? capitalized(words.week) : t.focus.quotaShort[longer.name] ?? quotaWindowName(longer.name)} value={percent(longer.utilization)} note={reset(longer)} />}
-      {stale && <span className="cp-account__seen" title={words.seenHint}><ClockIcon />{words.seen(formatAgo(now - seenAt))}</span>}
-    </span>
-  );
+  const meta = [account.plan, account.email].filter(Boolean).join(' · ');
+  if (!account.loggedIn) return { ...row, meta, note: words.signedOut, hint: words.signInHint };
+  const quota = account.quota ? liveQuota(account.quota, now) : null;
+  const shown = (window: QuotaWindow): UsageWindow => ({
+    label: window.name === 'five_hour' ? words.fiveHour : window.name === 'seven_day' ? capitalized(words.week) : quotaWindowName(window.name),
+    name: window.name, value: percent(window.utilization), reset: window.resetsAt ? t.common.quota.resetsAt(resetLabel(window.resetsAt, new Date(now))) : t.common.quota.resetUnknown,
+  });
+  const { five, longer } = quota ? windowsOf(quota) : { five: null, longer: null };
+  const seenAt = account.quota?.seenAt;
+  return {
+    ...row, meta, five: five && shown(five), longer: longer && shown(longer), windows: [...(five ? [five] : []), ...(quota?.windows ?? []).filter((window) => window.name !== 'five_hour')].map(shown),
+    note: moved ? words.toConfirm : five || longer ? undefined : words.noUsageShort, hint: moved ? words.movedShort : undefined,
+    seen: seenAt !== undefined && now - seenAt > STALE_MS ? words.seen(formatAgo(now - seenAt)) : undefined,
+  };
 }
 
 const FIVE_HOURS = 300;
 const WEEK = 10_080;
 const agentWindow = (minutes: number) => (minutes === FIVE_HOURS ? t.common.accounts.fiveHour : capitalized(minutes === WEEK ? t.common.accounts.week : limitWindowName(minutes)));
 
-function AgentUsage({ cli }: { cli: WorkerCli }) {
-  const now = useNow(60_000);
-  const details = useSessions((s) => s.workerDetails[cli]);
+function agentRow(cli: WorkerCli, name: string, ready: boolean, details: WorkerDetails | undefined, now: number): Omit<UsageRow, 'checked' | 'choose' | 'badge'> {
+  const words = t.common.accounts;
+  if (!ready) return { key: cli, name, disabled: true, meta: words.agents.kind, five: null, longer: null, windows: [], note: words.signedOut, hint: words.signInHint };
   const limits = liveLimits(details?.limits ?? [], now);
-  if (!limits.length) return <span className="cp-account__usage-none">{t.common.accounts.noUsage}</span>;
+  const shown = (limit: WorkerLimit): UsageWindow => ({
+    label: agentWindow(limit.windowMinutes), name: String(limit.windowMinutes), value: Math.min(100, Math.max(0, Math.round(limit.percent))), reset: t.common.quota.resetsAt(resetLabel(limit.resetsAt, new Date(now))),
+    tag: limit.windowMinutes === FIVE_HOURS || limit.windowMinutes === WEEK ? undefined : limitWindowShort(limit.windowMinutes),
+  });
+  const five = limits.find((limit) => limit.windowMinutes === FIVE_HOURS);
+  const longer = limits.filter((limit) => limit !== five).reduce<WorkerLimit | null>((most, limit) => (!most || limit.percent > most.percent ? limit : most), null);
+  return {
+    key: cli, name, disabled: false, meta: words.agents.ready(details?.plan && capitalized(details.plan)), five: five ? shown(five) : null, longer: longer && shown(longer), windows: limits.map(shown),
+    note: limits.length ? undefined : words.noUsageShort,
+  };
+}
+
+/** The switcher's rows, accounts and agents alike: the default one first, those signed out last, the rest of each on hover. */
+function UsageRows({ accounts, value, agent, onChoose, onChooseAgent }: { accounts: AccountInfo[]; value: string; agent: WorkerCli | null; onChoose: (id: string) => void; onChooseAgent: (cli: WorkerCli) => void }) {
+  const now = useNow(60_000);
+  const status = useSessions((s) => s.workerStatus);
+  const details = useSessions((s) => s.workerDetails);
+  const preferences = useSessions((s) => s.preferences);
+  const limited = useSessions((s) => isLimited(s.scope));
+  const [pointed, setPointed] = useState<{ key: string; top: number } | null>(null);
+  const [edges, setEdges] = useState({ above: false, below: false });
+  const list = useRef<HTMLDivElement>(null);
+  const words = t.common.accounts;
+  const agents = limited ? NO_AGENTS : WORKER_CLIS.filter((cli) => status[cli] && agentOn(cli, preferences));
+  const rank = (row: UsageRow) => (row.checked ? 0 : row.disabled ? 2 : 1);
+  const rows: UsageRow[] = [
+    ...accounts.map((account) => ({ ...accountRow(account, now), badge: <AccountBadge account={account} />, checked: !agent && account.id === value, choose: () => onChoose(account.id) })),
+    ...agents.map((cli) => ({ ...agentRow(cli, agentName(cli, preferences), status[cli] === 'ready', details[cli], now), badge: <AgentBadge cli={cli} missing={false} />, checked: cli === agent, choose: () => onChooseAgent(cli) })),
+  ].sort((a, b) => rank(a) - rank(b));
+  const measure = useCallback(() => {
+    const element = list.current;
+    if (!element) return;
+    const above = element.scrollTop > 1, below = element.scrollHeight - element.scrollTop - element.clientHeight > 1;
+    setEdges((was) => (was.above === above && was.below === below ? was : { above, below }));
+  }, []);
+  useLayoutEffect(() => {
+    measure();
+    const observer = new ResizeObserver(measure);
+    if (list.current) observer.observe(list.current);
+    return () => observer.disconnect();
+  }, [measure, rows.length]);
+  const point = (key: string, element: HTMLElement) => {
+    const menu = element.closest('.cp-account__menu');
+    if (menu) setPointed({ key, top: element.getBoundingClientRect().top - menu.getBoundingClientRect().top });
+  };
+  const detailed = pointed && rows.find((row) => row.key === pointed.key);
   return (
-    <span className="cp-account__usage" data-single={limits.length === 1 || undefined}>
-      {limits.map((limit) => <UsageMeter key={limit.windowMinutes} label={agentWindow(limit.windowMinutes)} value={Math.round(limit.percent)} note={resetLabel(limit.resetsAt, new Date(now))} />)}
-    </span>
+    <div className="cp-usage-rows" onPointerLeave={() => setPointed(null)}>
+      <div className="cp-usage-rows__list" ref={list} data-above={edges.above || undefined} data-below={edges.below || undefined} onScroll={() => { measure(); setPointed(null); }}>
+        <p className="cp-usage-rows__head"><span>{words.heading}</span><span aria-hidden="true">{words.fiveHour}</span><span aria-hidden="true">{capitalized(words.week)}</span></p>
+        {rows.map((row) => (
+          <button
+            key={row.key} type="button" role="menuitemradio" aria-checked={row.checked} aria-disabled={row.disabled || undefined} className="cp-usage-row"
+            aria-label={[row.name, row.spent ? words.spent(row.spent.amount, row.spent.budget) : row.note, words.usage(row.five?.value ?? null, null), row.longer && `${row.longer.label} ${t.common.percent(row.longer.value)}`].filter(Boolean).join(' · ')}
+            onPointerEnter={(event) => { if (event.pointerType === 'mouse') point(row.key, event.currentTarget); }}
+            onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) point(row.key, event.currentTarget); }} onBlur={() => setPointed(null)}
+            onClick={() => { if (!row.disabled) row.choose(); }}
+          >
+            {row.badge}
+            <span className="cp-usage-row__name">{row.name}</span>
+            {row.note ? <span className="cp-usage-row__note">{row.note}</span>
+              : row.spent ? <UsageCell value={row.spent.value} wide>{row.spent.amount} <small>{words.ofBudget(row.spent.budget)}</small></UsageCell>
+              : (
+                <>
+                  {row.five ? <UsageCell value={row.five.value}>{t.common.percent(row.five.value)}</UsageCell> : <span />}
+                  {row.longer ? <UsageCell value={row.longer.value}>{row.longer.tag && <small>{row.longer.tag} · </small>}{t.common.percent(row.longer.value)}</UsageCell> : <span />}
+                </>
+              )}
+            {row.checked && <CheckIcon />}
+          </button>
+        ))}
+      </div>
+      {pointed && detailed && <UsageDetails row={detailed} top={pointed.top} />}
+    </div>
+  );
+}
+
+function UsageDetails({ row, top }: { row: UsageRow; top: number }) {
+  const card = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = card.current, menu = element?.closest('.cp-account__menu');
+    if (!element || !menu) return;
+    const room = document.documentElement.clientHeight - 8 - menu.getBoundingClientRect().top - element.offsetHeight;
+    element.style.top = `${Math.round(Math.min(top, room))}px`;
+  }, [top, row]);
+  return (
+    <div className="cp-usage-details" role="tooltip" ref={card}>
+      <strong>{row.name}</strong>
+      <span className="cp-usage-details__meta">{row.meta}</span>
+      {row.hint && <span className="cp-usage-details__meta">{row.hint}</span>}
+      {row.windows.length > 0 && (
+        <div className="cp-usage-details__windows">
+          {row.windows.map((window) => <Fragment key={window.name}><span>{window.label}</span><b data-level={meterLevel(window.value)}>{t.common.percent(window.value)}</b><span>{window.reset}</span></Fragment>)}
+        </div>
+      )}
+      {row.seen && <span className="cp-usage-details__seen"><ClockIcon />{row.seen}</span>}
+    </div>
   );
 }
 
@@ -156,12 +259,8 @@ export function useDefaultAccount(): string {
 }
 
 export function AccountBadge({ account }: { account: AccountInfo }) {
-  const Mark = account.api ? PROVIDER_ICONS[account.api.provider] : null;
-  return (
-    <span className="cp-account__badge" data-main={account.id === MAIN_ACCOUNT || undefined} data-provider={account.api?.provider} aria-hidden="true">
-      {Mark ? <Mark /> : (account.name || account.email || accountName(account)).slice(0, 1).toUpperCase()}
-    </span>
-  );
+  const Mark = account.api ? PROVIDER_ICONS[account.api.provider] : ClaudeIcon;
+  return <span className="cp-account__badge" data-color={account.api ? undefined : account.color ?? 'orange'} data-provider={account.api?.provider} aria-hidden="true"><Mark /></span>;
 }
 
 function defaultFirst(accounts: AccountInfo[], chosen: string): AccountInfo[] {
@@ -236,7 +335,7 @@ export function AccountMenu({ value, onChange, compact = false, field = false, u
       </button>
       {open && (
         <div className="cp-account__menu" role="menu" aria-label={heading} ref={menu} popover={field ? 'manual' : undefined}>
-          <p className="cp-account__heading">{heading}</p>
+          {usage ? <UsageRows accounts={accounts} value={value} agent={agent} onChoose={choose} onChooseAgent={(cli) => { onChooseAgent?.(cli); setOpen(false); }} /> : <p className="cp-account__heading">{heading}</p>}
           {inherit !== undefined && (
             <button type="button" role="menuitemradio" aria-checked={inherited} className="cp-account__item" onClick={() => { onChange(''); setOpen(false); }}>
               <span className="cp-account__badge" data-inherit aria-hidden="true"><ItsMeIcon /></span>
@@ -244,7 +343,7 @@ export function AccountMenu({ value, onChange, compact = false, field = false, u
               {inherited && <CheckIcon />}
             </button>
           )}
-          {accounts.map((account) => (
+          {!usage && accounts.map((account) => (
             <button
               key={account.id} type="button" role="menuitemradio" aria-checked={!inherited && account.id === current?.id} className="cp-account__item"
               disabled={!account.loggedIn || (allowed ? !allowed(account) : false)} onClick={() => choose(account.id)}
@@ -254,20 +353,8 @@ export function AccountMenu({ value, onChange, compact = false, field = false, u
                 <span className="cp-account__title">{accountName(account)}</span>
                 <span className="cp-account__meta">{accountMoved(account) ? words.movedShort : account.api ? [accountName(account) !== words.providers[account.api.provider] && words.providers[account.api.provider], spentText(account)].filter(Boolean).join(' · ') : account.loggedIn ? [account.plan, account.email].filter(Boolean).join(' · ') : words.signedOut}</span>
               </span>
-              {!usage && account.quota && <MainRing quota={account.quota} />}
+              {account.quota && <MainRing quota={account.quota} />}
               {!inherited && account.id === current?.id && <CheckIcon />}
-              {usage && <AccountUsage account={account} />}
-            </button>
-          ))}
-          {agents.map((cli) => (
-            <button key={cli} type="button" role="menuitemradio" aria-checked={cli === agent} className="cp-account__item" onClick={() => { onChooseAgent?.(cli); setOpen(false); }}>
-              <AgentBadge cli={cli} missing={false} />
-              <span className="cp-account__text">
-                <span className="cp-account__title">{agentName(cli, preferences)}</span>
-                <AgentPlan cli={cli} />
-              </span>
-              {cli === agent && <CheckIcon />}
-              {usage && <AgentUsage cli={cli} />}
             </button>
           ))}
           <div className="cp-account__separator" />
@@ -277,11 +364,6 @@ export function AccountMenu({ value, onChange, compact = false, field = false, u
       )}
     </div>
   );
-}
-
-function AgentPlan({ cli }: { cli: WorkerCli }) {
-  const plan = useSessions((s) => s.workerDetails[cli]?.plan);
-  return <span className="cp-account__meta">{t.common.accounts.agents.ready(plan && capitalized(plan))}</span>;
 }
 
 /** Settings > Accounts: each account with its usage, the default one, and the way to add, sign in again or remove one. */
@@ -332,6 +414,7 @@ export function AccountsPanel() {
           </div>
         </section>
       )}
+      <RelayOrder />
     </>
   );
 }
@@ -403,6 +486,12 @@ function AccountRow({ account, isDefault, count, onEdit }: { account: AccountInf
           <div className="cp-detail__menu cp-accounts__menu" role="menu" aria-label={words.more(name)} ref={menu} popover="manual">
             {account.loggedIn && !isDefault && <button type="button" role="menuitem" onClick={pick(() => store().setPreferences({ defaultAccount: account.id, defaultProvider: 'claude' }))}><StarIcon />{words.makeDefault}</button>}
             <button type="button" role="menuitem" onClick={pick(() => setRenaming(account.name))}><PencilIcon />{words.rename}</button>
+            {!account.api && (
+              <div className="cp-accounts__colors" role="group" aria-label={words.color}>
+                <span>{words.color}</span>
+                {ACCOUNT_COLORS.map((color) => <button key={color} type="button" role="menuitemradio" aria-checked={color === (account.color ?? 'orange')} aria-label={words.colors[color]} title={words.colors[color]} data-color={color} onClick={() => store().setAccountColor(account.id, color)} />)}
+              </div>
+            )}
             {account.api && <button type="button" role="menuitem" onClick={pick(onEdit)}><KeyIcon />{words.edit}</button>}
             {main && <AccountActionItems onPick={close} onLogout={() => setWarned(true)} />}
             {!main && !account.api && !account.loggedIn && (
