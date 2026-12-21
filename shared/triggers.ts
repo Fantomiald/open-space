@@ -5,7 +5,7 @@ import { CHROME_SERVER, PLAYWRIGHT_SERVER, SHARED_SERVER } from './browser.ts';
 import { isCron } from './cron.ts';
 import { parseMessengerIds, type Messenger } from './messengers.ts';
 import { TEAM_ID } from './teams.ts';
-import { ACCOUNT_ID, ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, type AccountsBrowser, type Effort, type PermissionMode } from './protocol.ts';
+import { ACCOUNT_ID, ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, isWorkerCli, type AccountsBrowser, type Effort, type PermissionMode, type WorkerCli } from './protocol.ts';
 
 export const TRIGGER_KINDS = ['cron', 'webhook'] as const;
 export type TriggerKind = (typeof TRIGGER_KINDS)[number];
@@ -60,6 +60,12 @@ export interface TriggerInput {
    * never by a session (it would let a run start what the user did not chain).
    */
   mayStart: string[];
+  /**
+   * Whether a webhook call may pick, for its run, the model, effort and account of some agents of its pipeline (a `members`
+   * list in the JSON body). Set from the page or the external program, never by a session: a call could otherwise move a
+   * run onto another account or a costlier model. Off by default; a trigger saved before: off.
+   */
+  launchChoices: boolean;
   team: string;
   /** the bots (shared/messengers.ts) told what its runs wait for, the files they send, and with `notifyDone` when they finish */
   messengers: string[];
@@ -78,6 +84,11 @@ export interface TriggerInput {
    * may set it through the MCP server, unlike allowedTools and browser.
    */
   restrict: TriggerRestrict;
+  /**
+   * the agent its runs work on instead of Claude Code (shared/providers.ts), over ACP; absent: Claude. On an agent, the
+   * role's file is read as text, and effort, restrict, remote and the user's Chrome do not apply.
+   */
+  provider?: WorkerCli;
 }
 
 /**
@@ -150,9 +161,12 @@ export interface DeletedTrigger { at: number; by: TriggerAuthor; trigger: Omit<T
 export const KEPT_VERSIONS = 10;
 export const KEPT_DELETED = 10;
 
+/** The fields a trigger may leave out (absent: the default), compared like the others. */
+const OPTIONAL_FIELDS: (keyof TriggerInput)[] = ['provider'];
+
 /** The fields of two versions that differ, `enabled` aside (turning a trigger on or off is no new version). */
 export function changedFields(before: TriggerInput, after: TriggerInput): (keyof TriggerInput)[] {
-  return (Object.keys(DEFAULT_TRIGGER) as (keyof TriggerInput)[]).filter((key) => key !== 'enabled' && JSON.stringify(before[key]) !== JSON.stringify(after[key]));
+  return [...(Object.keys(DEFAULT_TRIGGER) as (keyof TriggerInput)[]), ...OPTIONAL_FIELDS].filter((key) => key !== 'enabled' && JSON.stringify(before[key]) !== JSON.stringify(after[key]));
 }
 
 const AUTHOR_KINDS = ['session', 'messenger', 'external', 'page', 'restore'] as const;
@@ -232,7 +246,10 @@ export function parseAllowRules(raw: unknown): string[] | null {
   return rules.length <= MAX_ALLOW_RULES && rules.every((rule) => ALLOW_RULE.test(rule)) ? rules : null;
 }
 
-const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._[\]-]{0,79}$/;
+/** A model of Claude Code: an alias, a full id, or a local model's "name:tag" (an Ollama or LM Studio account). */
+const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,79}$/;
+/** A model of another agent: its own ids, such as "provider/model" or "name:tag". */
+const AGENT_MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/@[\]-]{0,79}$/;
 
 export const NO_RESTRICT: TriggerRestrict = { plugins: [], mcpServers: [], claudeMd: [], skills: [], autoMemoryOff: false };
 /** In TriggerRestrict.plugins: every plugin turned on in the user's ~/.claude/settings.json, read when a run starts. */
@@ -276,7 +293,7 @@ export function parseRestrict(raw: unknown, base: TriggerRestrict = NO_RESTRICT)
 }
 
 export const DEFAULT_TRIGGER: TriggerInput = {
-  name: '', cwd: '', prompt: '', kind: 'cron', cron: '0 8 * * 1-5', enabled: true, role: '', model: '', effort: '', permissionMode: 'auto', remote: true, browser: '', account: '', allowedTools: [], mayStart: [], team: '', messengers: [], notifyDone: true, maxCost: 0, maxMinutes: 0, catchUp: false, once: false, spawned: DEFAULT_SPAWNED, restrict: NO_RESTRICT,
+  name: '', cwd: '', prompt: '', kind: 'cron', cron: '0 8 * * 1-5', enabled: true, role: '', model: '', effort: '', permissionMode: 'auto', remote: true, browser: '', account: '', allowedTools: [], mayStart: [], launchChoices: false, team: '', messengers: [], notifyDone: true, maxCost: 0, maxMinutes: 0, catchUp: false, once: false, spawned: DEFAULT_SPAWNED, restrict: NO_RESTRICT,
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -318,6 +335,8 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
   // a trigger saved before restrictions has none
   const restrict = raw.restrict === undefined ? base.restrict ?? NO_RESTRICT : parseRestrict(raw.restrict, base.restrict ?? NO_RESTRICT);
   if (typeof restrict === 'string') return { error: restrict };
+  const provider = raw.provider === undefined ? base.provider : providerOf(raw.provider);
+  if (provider === null) return { error: 'invalid' };
   const input: TriggerInput = {
     name: text('name', base.name, MAX_TRIGGER_NAME),
     cwd: text('cwd', base.cwd, 1000),
@@ -334,6 +353,7 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
     account: typeof raw.account === 'string' && (raw.account === 'main' || ACCOUNT_ID.test(raw.account)) ? raw.account : base.account ?? '',
     allowedTools,
     mayStart,
+    launchChoices: flag('launchChoices', base.launchChoices ?? false),
     team,
     messengers,
     notifyDone: flag('notifyDone', base.notifyDone),
@@ -343,29 +363,53 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
     once: flag('once', base.once ?? false),
     spawned: spawnedPolicyOf(raw.spawned) ?? base.spawned ?? DEFAULT_SPAWNED,
     restrict,
+    ...(provider ? { provider } : {}),
   };
   if (!input.name) return { error: 'name' };
   if (!input.cwd && !input.team) return { error: 'folder' };
   if (!input.prompt.trim()) return { error: 'prompt' };
   if (input.kind === 'cron' && !isCron(input.cron)) return { error: 'cron' };
   if (input.role && !ROLE_NAME.test(input.role)) return { error: 'role' };
-  if (input.model && !MODEL_NAME.test(input.model)) return { error: 'model' };
+  if (input.model && !(input.provider ? AGENT_MODEL_NAME : MODEL_NAME).test(input.model)) return { error: 'model' };
   return { input };
 }
 
 /**
- * What the start of one run may change of its trigger, for that run only (run_trigger): its model and its effort. The
- * trigger stays as it is, so a coordinator picks each worker run's model without changing the trigger, which a run never does.
+ * The agent a run works on from outside: '' or "claude" for Claude Code (undefined), an agent of shared/providers.ts, or
+ * null when it names none.
  */
-export interface RunTune { model?: string; effort?: Effort }
+export function providerOf(raw: unknown): WorkerCli | undefined | null {
+  if (raw === undefined || raw === null || raw === '' || raw === 'claude') return undefined;
+  return isWorkerCli(raw) ? raw : null;
+}
 
-/** A run's model and effort from outside, the trigger's for one left out or empty; the error's key when one does not fit. */
-export function parseRunTune(raw: { model?: unknown; effort?: unknown }): RunTune | 'model' | 'effort' {
+/**
+ * What the start of one run may change of its trigger, for that run only (run_trigger): its model, its effort and the
+ * agent it works on ("claude" for Claude Code). The trigger stays as it is, so a coordinator picks each worker run's
+ * model without changing the trigger, which a run never does.
+ */
+export interface RunTune { model?: string; effort?: Effort; provider?: WorkerCli | 'claude' }
+
+/**
+ * A run's model, effort and agent from outside, the trigger's for one left out or empty; the error's key when one does
+ * not fit. With no agent named, the trigger's may be one: its model is checked as an agent's.
+ */
+export function parseRunTune(raw: { model?: unknown; effort?: unknown; provider?: unknown }): RunTune | 'model' | 'effort' | 'invalid' {
   const model = raw.model === undefined ? '' : typeof raw.model === 'string' ? raw.model.trim() : null;
-  if (model === null || (model && !MODEL_NAME.test(model))) return 'model';
+  const provider = raw.provider === undefined || raw.provider === '' ? undefined : raw.provider === 'claude' ? 'claude' : providerOf(raw.provider);
+  if (provider === null) return 'invalid';
+  if (model === null || (model && !(provider === 'claude' ? MODEL_NAME : AGENT_MODEL_NAME).test(model))) return 'model';
   const effort = raw.effort ?? '';
   if (effort !== '' && !(EFFORTS as readonly unknown[]).includes(effort)) return 'effort';
-  return { ...(model ? { model } : {}), ...(effort ? { effort: effort as Effort } : {}) };
+  return { ...(model ? { model } : {}), ...(effort ? { effort: effort as Effort } : {}), ...(provider ? { provider } : {}) };
+}
+
+/** A trigger with a run's own choices over it: "claude" puts the run back on Claude Code. */
+export function tunedTrigger<T extends TriggerInput>(trigger: T, tune: RunTune): T {
+  const { provider, ...rest } = tune;
+  const tuned = { ...trigger, ...rest };
+  if (provider === 'claude') { const { provider: _dropped, ...onClaude } = tuned; return onClaude as T; }
+  return provider ? { ...tuned, provider } : tuned;
 }
 
 export type TriggerError = 'invalid' | 'name' | 'folder' | 'prompt' | 'cron' | 'role' | 'model' | 'effort' | 'mode' | 'rules' | 'mayStart' | 'team' | 'restrict' | 'ownServer' | 'unknown' | 'tooMany';

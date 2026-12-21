@@ -178,3 +178,18 @@ describe('a pipeline run in its window', () => {
     assert.equal(useSessions.getState().zoomedId, 'lead');
   });
 });
+
+describe('what the page asks Claude Code of a session (inspect)', () => {
+  it('asks a session on Claude, never one on an agent: no refusal toast answers what the user did not do', () => {
+    const sent: ClientMessage[] = [];
+    useSessions.setState({ send: (message) => { sent.push(message); return true; } });
+    useSessions.getState().receive(hello([session('claude1'), { ...session('agent1'), provider: 'custom' }]));
+    sent.length = 0;
+    assert.equal(useSessions.getState().inspect('claude1', 'context'), true);
+    assert.equal(useSessions.getState().inspect('agent1', 'context'), false);
+    assert.equal(useSessions.getState().inspect('agent1', 'usage'), false);
+    useSessions.setState({ selectedId: 'agent1' });
+    useSessions.getState().showPanel('context');
+    assert.deepEqual(sent.map((message) => message.t === 'inspect' && message.sessionId), ['claude1']);
+  });
+});

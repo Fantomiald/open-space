@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { noticeShown, type NoticeFacts } from './notice-cards.ts';
 
-const quiet: NoticeFacts = { ready: null, updateDismissed: '', canRestart: true, phoneDone: false, phonePossible: true, devices: 0, looked: false, starDue: false };
+const quiet: NoticeFacts = { limit: false, blocked: false, ready: null, updateDismissed: '', canRestart: true, phoneDone: false, phonePossible: true, devices: 0, looked: false, starDue: false };
 
 describe('the notice cards', () => {
   it('shows a ready update at once, before anything else', () => {
@@ -28,6 +28,15 @@ describe('the notice cards', () => {
   it('never offers a phone already linked nor where a phone cannot be linked', () => {
     assert.equal(noticeShown({ ...quiet, looked: true, devices: 1 }), null);
     assert.equal(noticeShown({ ...quiet, looked: true, phonePossible: false }), null);
+  });
+
+  it('asks what the sessions a limit stopped do before anything else, even over a waiting permission', () => {
+    assert.equal(noticeShown({ ...quiet, limit: true, ready: '2.2.0' }), 'limit');
+    assert.equal(noticeShown({ ...quiet, limit: true, blocked: true }), 'limit');
+  });
+
+  it('shows nothing else while a session waits for a permission or an answer', () => {
+    assert.equal(noticeShown({ ...quiet, blocked: true, ready: '2.2.0' }), null);
   });
 
   it('asks for the star last', () => {

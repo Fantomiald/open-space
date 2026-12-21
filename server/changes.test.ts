@@ -4,7 +4,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFile
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
-import { editedFiles, parseNumstat, sessionChanges, splitPatch } from './changes.ts';
+import { editedFiles, loggedFiles, parseNumstat, sessionChanges, splitPatch } from './changes.ts';
 import { projectFolder } from './conversations.ts';
 
 const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'office-changes-')));
@@ -19,6 +19,19 @@ describe('changes', () => {
       toolUse('NotebookEdit', { notebook_path: '/repo/n.ipynb' }), toolUse('Edit', { file_path: 'relative.ts' }), 'not json "tool_use"', toolUse('MultiEdit', { file_path: '/repo/a.ts' }),
     ].join('\n');
     assert.deepEqual(editedFiles(transcript), ['/repo/c.ts', '/repo/n.ipynb', '/repo/a.ts']);
+  });
+
+  it('finds the files an agent wrote in Open Space’s own log, then shows the same git diff', async () => {
+    const repo = path.join(base, 'repo-agent');
+    mkdirSync(repo, { recursive: true });
+    execFileSync('git', ['init', '-q'], { cwd: repo });
+    writeFileSync(path.join(repo, 'a.txt'), 'x\n');
+    writeFileSync(path.join(repo, 'b.txt'), 'y\n');
+    const act = (tool: string, detail: string) => ({ ev: { k: 'act' as const, who: 'chef', id: tool + detail, tool, detail } });
+    const events = [act('Edit', path.join(repo, 'a.txt')), act('Read', path.join(repo, 'b.txt')), act('Bash', 'ls'), act('Edit', 'b.txt')];
+    assert.deepEqual(loggedFiles(events, repo), [path.join(repo, 'a.txt'), path.join(repo, 'b.txt')]);
+    const found = await sessionChanges(repo, 'no-transcript', () => true, path.join(base, 'home-agent'), undefined, loggedFiles(events, repo));
+    assert.deepEqual(found.files.map((file) => [path.basename(file.path), file.status, file.added]).sort(), [['a.txt', 'added', 1], ['b.txt', 'added', 1]]);
   });
 
   it('reads again only what a transcript added since the last look', async () => {

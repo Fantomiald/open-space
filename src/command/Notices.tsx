@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
+import { WORKER_CLIS } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
-import { displayName, attentionQueue } from '../state/queue.ts';
+import { agentOn, displayName, attentionQueue } from '../state/queue.ts';
 import { onPhoneAddress } from '../net/connection.ts';
 import { useSessions } from '../state/sessions.ts';
 import { notHidden } from '../state/teams.ts';
+import { agentDefault } from '../state/agent-accounts.ts';
+import { agentName } from '../state/agent-name.ts';
 
 export function Notices() {
   const toasts = useSessions((s) => s.toasts);
@@ -23,8 +26,13 @@ export function Notices() {
 function ConnectionNotice() {
   const connection = useSessions((s) => s.connection);
   const claude = useSessions((s) => s.claude);
+  const workerStatus = useSessions((s) => s.workerStatus);
+  const preferences = useSessions((s) => s.preferences);
+  const onboarded = useSessions((s) => s.onboarded);
   if (connection === 'live') {
-    return claude && !claude.found ? <Notice tone="error" text={t.common.notices.claudeMissing}/> : null;
+    if (!claude || claude.found || !onboarded || agentDefault(preferences, workerStatus)) return null;
+    const ready = WORKER_CLIS.filter((cli) => workerStatus[cli] === 'ready' && agentOn(cli, preferences)).map((cli) => agentName(cli, preferences));
+    return ready.length ? <Notice tone="work" text={t.common.notices.claudeMissingAgents(ready.join(', '))}/> : <Notice tone="error" text={t.common.notices.claudeMissing}/>;
   }
   // opened through Tailscale (the phone): the authorisation link is in the computer's settings, not in a terminal, and
   // a server out of reach may as well be a computer asleep or a Tailscale signed out as an Open Space stopped

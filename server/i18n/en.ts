@@ -30,6 +30,17 @@ export const en: ServerDictionary = {
     chrome: (who: string) => `The claude-in-chrome tools (Claude in Chrome) drive ${who}'s own Chrome, signed in to all their accounts: their mail, their tools, their clients. If they say Chrome or the extension is not connected, wait ten seconds or so and try again: Atrium opens Chrome when the session starts; if it still does not answer, run \`open -g -a "Google Chrome"\` (Bash), wait, then try again. Use them only for those accounts, never to test your app or to sign in as a test user: that goes in your own browser. Read and preview only: never publish, save, submit, delete or change anything there unless ${who} asked for that change in this session. If it shows a sign-in page or asks for a password or a code, stop and ask ${who} to sign in in their Chrome; never type a password. When you are done, close the tabs you opened, the empty tab of your group included: the group goes with its last tab. Do not let your sub-agents use it.`,
     secrets: (who: string) => `Keys and tokens: when you need an API key, a token or an app password, never ask for it in the conversation and never read a .env to find it. Run \`os-secret ask NAME --why "what it is for"\` (Bash, with a 600000 timeout): you get the key ${who} already saved (for this project or for every session), otherwise ${who} pastes it in a small Atrium box and chooses to keep it for this session, this project or everywhere; you only know its name, and the answer says whether it was saved or pasted. When a key you got does not work (refused, expired), \`os-secret ask NAME --again --why "what failed"\` asks ${who} to replace it. Then \`os-secret env NAME [file] [--as VAR]\` writes it into a .env (never into the code: the code reads the environment variable, and the .env must be in .gitignore); \`os-secret run NAME -- sh -c 'command using "$NAME"'\` runs a command with the key as an environment variable (single quotes, so that the command reads $NAME); \`os-secret file NAME -- command\` writes the key in a temporary file (600) whose path is in $NAME_FILE, for a tool that wants a file (a .p8 key), and deletes it after; \`os-secret cookie NAME https://site --as cookie_name\` sets it as a cookie in your browser; \`os-secret auth NAME https://site [--user USER]\` signs your browser in to a site behind a password prompt (basic auth, a staging site), the key being user:password, or the password alone with --user; \`os-secret type NAME https://site/page\` types it into the password field you clicked in, as a paste would, in your tab on that site (the address may be left out when you have one tab only), and with \`--any-field\` into another field (an API key field) whose page does not show it back; cookie and type take \`--shared\` for your tabs of the shared browser; \`os-secret list\` gives the names of the keys already there, then those saved that \`os-secret ask\` hands you: look there before asking for a key; \`os-secret forget NAME\` forgets one for this session only. Never print nor read their value. While an \`os-secret run\` is going, do not list processes with their arguments (\`ps aux\`, \`pgrep -fl\`): on macOS they show the environment too, so the key; read the output or the log instead, or use \`pgrep -l\`.`,
     workers: (names: string, gemini: boolean) => `External agents are available: ${names}, other AI agents Atrium runs in your folder. Hand them work only when the user asks for it, with the open-space delegate tool: kind "task" for an external agent to change files (one task at a time), "review" for it to read without changing anything. delegate returns at once and the report reaches you as a message: do not loop waiting for it, go on or end your turn. While a task is handed out, do not touch the files it covers.${gemini ? ' Gemini runs no command: run the tests yourself after it.' : ''} When it reports, read the diff and sort its remarks before applying any; list_workers says who is working, stop_worker stops one.`,
+    acpBrowser: (user: string, shared: boolean) => { const who = user || 'the user'; return `Your browser (the tools of its Playwright MCP server) is shown live in Atrium, and ${who} can click in it: use it to test what you build. When you are done with it, close it (browser_close): otherwise it stays on screen.` +
+      (shared ? ` The shared-browser tools drive a second browser, shared by every session, where ${who} signed in to their own accounts. Use it only for those accounts, never to test your app: read and preview only, never publish, save, submit, delete or change anything there unless ${who} asked for it in this session. On a sign-in page or a password or code prompt, stop and ask ${who} to sign in from Atrium's Browser panel; never type a password.` : ''); },
+    acpIdentity: (name: string, provider: string, user: string, note: string) => {
+      const who = user || 'the user';
+      return `In ${user ? `${user}’s` : 'the user’s'} Atrium, you are the agent “${name}”. If asked your name or who you are, answer “${name}” (you are still ${provider}). ` +
+        `Several agents work in parallel, each under its own name. ${user || 'The user'} follows several sessions at once: be concise. ` +
+        `No preamble nor recap, a few short sentences are enough. This is about your messages, not the quality or completeness of the work. ` +
+        `One exception: right before an action that may ask ${who}’s approval, write one short sentence saying what you do and why.` +
+        ` ${en.prompt.secrets(who)}` +
+        (note ? `\n\nWhat ${who} asks of all their agents: ${note}` : '');
+    },
     identity: (name: string, user: string, note: string, browser: boolean, shared = false, chrome = false) => {
       const who = user || 'the user';
       return `In ${user ? `${user}'s` : "the user's"} Atrium, you are the agent "${name}". If you are asked your name or who you are, answer "${name}" ` +
@@ -84,8 +95,20 @@ export const en: ServerDictionary = {
       + (crons > 0 ? ` You had ${crons} wake-up${crons > 1 ? 's' : ''} planned (CronCreate, /loop): create again those still useful.` : ''),
     paused: (name: string) => `${name} is paused until the usage limit resets: try again then, or resume it now.`,
   },
+  handoff: {
+    fresh: (from: string) => `You are taking over a session started with ${from}. Here is the conversation so far:`,
+    since: (from: string) => `While you were away, ${from} took over. Here is what happened:`,
+    shown: (provider: string) => `(Conversation handed to ${provider})`,
+    goOn: 'Go on from where it was.',
+    goOnSince: 'Go on from there.',
+    user: 'User',
+    ran: (command: string) => `ran ${command}`,
+    changed: (file: string) => `changed ${file}`,
+    read: (file: string) => `read ${file}`,
+    cut: (count: number) => `(${count} older messages cut; the folder and git show the work done)`,
+  },
   process: {
-    stopped: 'Claude Code stopped.',
+    stopped: 'The agent stopped.',
     refused: 'Claude Code refused.',
     timedOut: 'Claude Code took too long to answer.',
   },
@@ -106,10 +129,11 @@ export const en: ServerDictionary = {
     stopped: {
       byUser: 'Closed by you.',
       serverStopped: 'The server stopped while they were working.',
-      ended: 'Claude Code ended.',
+      ended: 'The agent ended.',
       idle: 'Process released after a while doing nothing.',
       released: 'Process released when the server stopped.',
       updated: 'Process released: the next message starts the new version of Claude Code.',
+      agentMode: 'Process released: the next message starts the agent again in its new mode.',
       browser: 'Process released: the next message starts with the other browser for your accounts.',
       relaunched: 'Browser switched: the session goes on with the other browser for your accounts.',
       account: (name: string) => `Account switched: the next message goes out on ${name}, same conversation.`,
@@ -132,8 +156,8 @@ export const en: ServerDictionary = {
     requestYesNo: 'This request needs a yes or no.',
     chooseAnswer: 'Pick an answer before sending.',
     notANumber: (label: string) => `“${label}” needs a number.`,
-    killed: (signal: string) => `Claude Code was stopped (${signal}).`,
-    exited: (code: number | null) => `Claude Code stopped (code ${code}).`,
+    killed: (signal: string) => `The agent was stopped (${signal}).`,
+    exited: (code: number | null) => `The agent stopped (code ${code}).`,
     resumed: (title: string) => `Resumed “${title}”.`,
     resumedWithHistory: (title: string) => `Resumed “${title}”: its last exchanges.`,
     nextMessageContinues: 'Your next message continues the conversation.',
@@ -144,6 +168,24 @@ export const en: ServerDictionary = {
     stoppingNoStart: 'The server is stopping: no session can start.',
     stoppingNoCreate: 'The server is stopping: no session can be created.',
     claudeMissing: 'Claude Code is not installed on this computer.',
+    providerMissing: (provider: string) => `${provider} is not installed on this computer.`,
+    providerOff: (provider: string) => `${provider} is turned off in Settings > Accounts: turn “Use ${provider}” back on to start a session on it.`,
+    providerTakes: (provider: string) => `${provider} takes over.`,
+    claudeOnly: (provider: string) => `${provider} cannot do this: only Claude Code can.`,
+    providerMode: (mode: string) => `The agent has no “${mode}” mode: nothing was run.`,
+    providerSignedOut: (provider: string, signIn: string) => `${provider} is signed in to no account: run \`${signIn}\` in a terminal, then try again.`,
+    agentRefused: 'This agent does not do that: only Claude Code does.',
+    agentModel: (model: string) => `The agent offers no “${model}” model.`,
+    agentModeAtStart: 'This mode changes the agent’s settings at its start: it takes it with the next message.',
+    planNoWrite: 'Plan mode does not write or run anything: the agent was refused.',
+    agentNoImages: (provider: string) => `${provider} takes no image: nothing was sent. Send the message again without the image.`,
+    agentUntrusted: (provider: string) => `This folder was never approved: nothing runs on ${provider} in it. Open a session in this folder once from Atrium to approve it.`,
+    agentUntrustedStart: (provider: string) => `${provider} does not run in a folder that was never approved: the session started on Claude.`,
+    agentUntrustedMoved: (provider: string) => `Its new folder was never approved: ${provider} does not run there, the session goes back to Claude.`,
+    agentBusy: (provider: string, seconds: number) => `${provider} is busy for a moment (rate limit): trying again in ${seconds} s.`,
+    agentKeyFile: 'The agent reached one of Atrium’s key files: its turn was stopped, nothing it read was shown, and its next message starts a new conversation.',
+    keyFileRefused: 'One of Atrium’s key files: stopped.',
+    agentForbiddenMode: (mode: string) => `The agent’s “${mode}” mode never asks before acting: Atrium does not run it.`,
     notFound: 'This session doesn’t exist.',
     alreadyOpen: 'This conversation is already open here.',
     emptyName: 'The name can’t be empty.',
@@ -187,10 +229,10 @@ export const en: ServerDictionary = {
     ruleToolOn: (tool: string, content: string) => `${tool} on “${content}”`,
     cause: {
       protectedFile: (file: string) => `Claude Code thinks this action may change a protected file: ${file}.`,
-      given: (reason: string) => `Claude Code’s reason: ${reason}`,
+      given: (reason: string) => `Reason given: ${reason}`,
       askRule: 'A rule in your settings asks for your approval of this action.',
       path: (file: string) => `This action touches ${file}.`,
-      unknown: 'Claude Code asks for your approval without saying why.',
+      unknown: 'The agent asks for your approval without saying why.',
     },
     refusedByRule: (tool: string) => `${tool} refused by a deny rule in your Claude Code settings. Claude Code does not say which one.`,
   },
@@ -292,7 +334,7 @@ export const en: ServerDictionary = {
       invalid: 'Unreadable pipeline.', name: 'The pipeline needs a name.', folder: 'Folder not found or outside the allowed folders.', lead: 'The pipeline needs a lead (a name).',
       member: 'Each agent has a name, different from the others.', after: 'An agent waits for someone not in the pipeline.', cycle: 'Two agents wait for each other.',
       model: 'Unknown model.', effort: 'Unknown effort.', mode: 'Unknown mode.', command: 'Invalid command (e.g. review).', tooMany: 'Too many pipelines or agents.', unknown: 'Unknown pipeline.',
-      role: 'Invalid role (the name of a file of .claude/agents).', rules: 'Invalid permission rule (e.g. Bash(git push *)).', restrict: 'Invalid restriction.',
+      role: 'Invalid role (the name of a file of .claude/agents).', rules: 'Invalid permission rule (e.g. Bash(git push *)).', restrict: 'Invalid restriction.', account: 'Invalid account.',
     },
     unknown: 'Unknown pipeline.',
     closedWhileWaiting: 'Not started: the pipeline was closed while it waited for a place.',
@@ -350,7 +392,7 @@ export const en: ServerDictionary = {
       (before.length ? `What those you waited for did:\n${before.join('\n\n')}\n\n` : '') +
       (ways?.prompt ? `How you work:\n${ways.prompt}\n\n` : '') + (ways?.skills.length ? `Your skills: ${ways.skills.map((skill) => `/${skill}`).join(', ')}\n\n` : '') +
       `Do your part, only your part. For a decision of ${user || 'the user'}, ask with AskUserQuestion. Your sub-agents are yours to run. ` +
-      `The pipeline's conversation shows what you write with pipeline_say of open-space, the files and screenshots you send ${user || 'the user'}, and your end-of-part report. Write there like colleagues on Slack: one or two short sentences, @Name to address someone, no headings, no lists, no « Done / Left », no full paths, and do not start with your own name (it is already shown). Examples: « Fixed in session.ts. @${mate} can you review? », « Looks good to me, I merged it. », « Mockups are done, they're in design.md. ». No message to thank, approve, say you read or repeat what is already written. When someone talks to you, answer with pipeline_say. ${news ? `In the room you are a live colleague, not a bot filing a report: ${user || 'the user'} follows your part from there without opening your session. As soon as you start, a first pipeline_say with news: true saying what you are tackling, without restating the task or instructions already in the conversation, then one at each moment that counts, as it happens: what you understood of the subject, the cause found, a catch, a choice made and why, a first result that works, tests green, what you check before handing in. Never work long in silence: when nothing went out for a good while, say where you are. Your own way, with your personality and a bit of humour when it comes naturally. One sentence each, four to eight over a normal part, fewer when it is short, no @: they disturb nobody. Examples: « Diving into ChatService, the image model must be hiding in there. », « Found it, we still called the old model. Fixing. », « Tests green on the first try, it happens. ». ` : ''}${verdict ? 'Your part counts as done only with your verdict (pipeline_verdict): you can end your turn to wait for something (a watched pull request, a background task, an answer) without it being done, you are woken up. ' : 'Your part counts as done as soon as your turn ends, unless you are blocked: end it only once it is. '}What you write at the end of that turn is your report, posted as is in the conversation: one to three short sentences, as to a colleague: what you did, what to look at, the pull request's link if there is one. Whole, simple sentences, as a person on Slack: never a word and a colon to open (no « Approved: », « Fixed: », « Sent back to Dev: »), no headings nor lists, and @Name for whoever has to act. For example « The Book button works now and the menu has its title. @QA Tester can you check? » or « I reviewed it, all good. @${user || 'the user'} the screenshots are just above, tell me for the next step? ». Do not repeat it with pipeline_say.${gate.length ? ` After you, ${gate.join(', ')} waits for ${user || 'the user'}'s go: address your report to @${user || 'the user'}, so they check your work and start what comes next.` : ''} If you cannot finish (an access, a key or a decision you lack), call open-space's set_pending with what blocks you, one short line each, then end your turn: you show as blocked, those waiting for you do not start, and you get an answer in your session. Once it is sorted, call set_pending with an empty list before ending your turn. Right before ending your part, call open-space's pipeline_verdict: ok=false with the reason in one line when your step fails (red tests, QA KO, red CI, a check KO), ok=true otherwise. A review is two rounds at most, then decide or ask ${lead}. To give a done agent their part back (a defect to fix), pipeline_send_back with what to rework: they start on it again, and their work comes back to you once done.`,
+      `The pipeline's conversation shows what you write with pipeline_say of open-space, the files and screenshots you send ${user || 'the user'}, and your end-of-part report. Write there like colleagues on Slack: one or two short sentences, @Name to address someone, no headings, no lists, no « Done / Left », no full paths, and do not start with your own name (it is already shown). Examples: « Fixed in session.ts. @${mate} can you review? », « Looks good to me, I merged it. », « Mockups are done, they're in design.md. ». No message to thank, approve, say you read or repeat what is already written. When someone talks to you, answer with pipeline_say. ${news ? `In the room you are a live colleague, not a bot filing a report: ${user || 'the user'} follows your part from there without opening your session. As soon as you start, a first pipeline_say with news: true saying what you are tackling, without restating the task or instructions already in the conversation, then one at each moment that counts, as it happens: what you understood of the subject, the cause found, a catch, a choice made and why, a first result that works, tests green, what you check before handing in. Never work long in silence: when nothing went out for a good while, say where you are. Your own way, with your personality and a bit of humour when it comes naturally. One sentence each, four to eight over a normal part, fewer when it is short, no @: they disturb nobody. Examples: « Diving into ChatService, the image model must be hiding in there. », « Found it, we still called the old model. Fixing. », « Tests green on the first try, it happens. ». ` : ''}${verdict ? 'Your part counts as done only with your verdict (pipeline_verdict): you can end your turn to wait for something (a watched pull request, a background task, an answer) without it being done, you are woken up. Then say what you wait for and anything new with pipeline_say: your end-of-turn text is not posted when you already gave an update during that turn. ' : 'Your part counts as done as soon as your turn ends, unless you are blocked: end it only once it is. '}What you write at the end of that turn is your report, posted as is in the conversation: one to three short sentences, as to a colleague: what you did, what to look at, the pull request's link if there is one. Whole, simple sentences, as a person on Slack: never a word and a colon to open (no « Approved: », « Fixed: », « Sent back to Dev: »), no headings nor lists, and @Name for whoever has to act. For example « The Book button works now and the menu has its title. @QA Tester can you check? » or « I reviewed it, all good. @${user || 'the user'} the screenshots are just above, tell me for the next step? ». Do not repeat it with pipeline_say.${gate.length ? ` After you, ${gate.join(', ')} waits for ${user || 'the user'}'s go: address your report to @${user || 'the user'}, so they check your work and start what comes next.` : ''} If you cannot finish (an access, a key or a decision you lack), call open-space's set_pending with what blocks you, one short line each, then end your turn: you show as blocked, those waiting for you do not start, and you get an answer in your session. Once it is sorted, call set_pending with an empty list before ending your turn. Right before ending your part, call open-space's pipeline_verdict: ok=false with the reason in one line when your step fails (red tests, QA KO, red CI, a check KO), ok=true otherwise. A review is two rounds at most, then decide or ask ${lead}. To give a done agent their part back (a defect to fix), pipeline_send_back with what to rework: they start on it again, and their work comes back to you once done.`,
     mcp: {
       paused: 'Not passed on: the pipeline has talked a lot since the user last wrote. The lead is summing up, wait for their answer.',
       noRun: (id: string) => `No pipeline run with the id ${id || '(none)'}: list_section gives them.`,
@@ -373,6 +415,10 @@ export const en: ServerDictionary = {
   },
   triggers: {
     unknown: 'This trigger no longer exists.',
+    hookChoices: {
+      members: 'Refused: "members" must be a list of objects, each with the first name of the lead or an agent and optionally model, effort and account. Nothing started.',
+      choice: (position: number) => `Refused: item ${position} of "members" needs a "name" and only text values for model, effort and account. Nothing started.`,
+    },
     stillBusy: 'Skipped: the previous run is still working.',
     queueFull: 'Skipped: too many calls already waiting.',
     lostInQueue: 'Lost: Atrium stopped before its turn.',
@@ -414,6 +460,9 @@ export const en: ServerDictionary = {
       keysInPage: 'A request for keys is only answered in Atrium.',
       rulesFromPage: 'What a trigger does without asking is set in Atrium, not from a session.',
       browserFromPage: 'A trigger\'s browser is set in Atrium, not from a session.',
+      launchChoicesFromPage: 'Whether a webhook call may pick the model, effort and account of a pipeline\'s agents is set in Atrium, not from a session.',
+      providerFromPage: 'The agent a trigger, one of its runs or a pipeline agent works on is set in Atrium or by the external program, not from a session.',
+      sessionProviderFromPage: 'A new session’s agent is chosen in Atrium or by the external program, not from a session or a chat: leave provider out, it starts on Claude.',
       mayStartFromPage: 'Which triggers a trigger\'s runs may start is set in Atrium, not from a session.',
       spawnedFromPage: 'What becomes of the sessions a trigger or a pipeline starts (close, hide, keep) is set in Atrium, not from a session.',
       claudeMdFromPage: 'A session may leave out project CLAUDE.md files by their path, not the user\'s ~/.claude ones nor a glob: set those in Atrium.',
@@ -422,7 +471,7 @@ export const en: ServerDictionary = {
       unknownBot: (name: string, known: string[]) => `No bot "${name}". ${known.length ? `Your bots: ${known.join(', ')}.` : 'Add one in Atrium, Connections page.'}`,
       notARun: 'Only an automaton\'s run ends this way: a session opened by hand is closed in Atrium.',
       notFromRun: 'An automaton\'s run never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Atrium).',
-      widenedFromApp: 'This trigger has rights the user gave it for its task (allowedTools rules, their Chrome, mayStart, keys, their CLAUDE.md left out): changing its message, folder, pipeline or mode is done in Atrium (Automatons panel), not from a session.',
+      widenedFromApp: 'This trigger has rights the user gave it for its task (allowedTools rules, their Chrome, mayStart, keys, their CLAUDE.md left out, another agent): changing its message, folder, pipeline or mode is done in Atrium (Automatons panel), not from a session.',
       modeUpFromApp: 'From a session, a trigger\'s permission mode only goes down (plan, manual, acceptEdits, auto): raising it is done in Atrium (Automatons panel).',
       noName: 'Give a name.',
       notYours: 'A session only changes those it started itself with create_session.',
@@ -487,6 +536,14 @@ export const en: ServerDictionary = {
     decided: { allow: 'Allowed from Telegram.', deny: 'Denied from Telegram.', always: 'Always allowed, from Telegram.' },
     answered: (answer: string) => `Answered: ${answer}`,
     answeredElsewhere: 'Answered in Atrium.',
+    limitTitle: (agent: string) => `${agent} hit its limit`,
+    limitBackTitle: (agent: string) => `${agent} is back`,
+    limitAway: (relays: readonly string[], count: number, name?: string) => `${name ? `“${name}” is stopped` : count > 1 ? `${count} sessions stopped` : '1 session stopped'}.${relays.length ? ` Go on with ${relays.length > 1 ? `${relays.slice(0, -1).join(', ')} or ${relays.at(-1)}` : relays[0]}?` : ''}`,
+    limitBack: (agent: string, running: readonly string[], count: number, name?: string) => `${name ? `“${name}” goes on` : count > 1 ? `${count} sessions go on` : '1 session goes on'} with ${running.join(' and ')}. Back to ${agent}?`,
+    limitDone: 'Noted.',
+    limitWait: 'Wait',
+    limitBackYes: (agent: string) => `Back to ${agent}`,
+    limitStay: 'Stay',
     expired: 'Request expired.',
     go: {
       ask: (team: string, name: string, last: { from: string; text: string } | null) => `${team}: ${name} waits for your go to start.${last ? `\n\n${last.from}: ${last.text.slice(0, 600)}` : ''}`,
@@ -610,10 +667,12 @@ export const en: ServerDictionary = {
     pair: (link: string) => `  Allow a browser (once): ${link}`,
     folders: (folders: string) => `  Folders: ${folders || 'to choose in the page, on first launch'}`,
     data: (folder: string) => `  Data: ${folder}`,
-    claudeMissing: '  Claude Code not found: sessions can’t be started.',
+    claudeMissing: '  No agent ready: install Claude Code, Codex or another agent to start sessions.',
+    claudeMissingAgents: (names: string) => `  Claude Code not found: sessions run on ${names}.`,
     stopHint: '  To stop: Ctrl + C. Open tabs reconnect on their own at the next launch.',
   },
   workers: {
+    customAgent: 'Custom agent',
     reviewPrompt: (task: string, scope: string, diff: string) =>
       `Review these changes without modifying anything. What you are asked: ${task}\n\nThe review covers ${scope}. The diff:\n\n\`\`\`diff\n${diff}\n\`\`\`\n\n${REVIEW_ANSWER}`,
     scope: {
@@ -624,8 +683,10 @@ export const en: ServerDictionary = {
     diffCut: (shown: number, total: number) => `[diff cut: ${shown} of ${total} characters shown]`,
     failed: 'the external agent stopped without a report',
     stopped: 'external agent stopped',
+    keyFile: 'stopped: the external agent reached one of Atrium’s key files, nothing of its work is reported',
     timeout: (minutes: number) => `timeout: the external agent was stopped after ${minutes} min`,
     signedOut: (cli: string, login: string) => `${cli} is not signed in. Ask the user to run \`${login}\` in a terminal, then try again.`,
+    signedOutOwn: (cli: string) => `${cli} is not signed in: it signs in the way its own command says. Ask the user to do that, then try again.`,
     noReadOnly: (cli: string, mode: string) => `${cli} does not offer its read-only mode ("${mode}"): no review without it`,
     noModelChoice: (cli: string) => `${cli} does not know this model or does not let Atrium choose it: try again without model`,
     stopReason: (reason: string) => (reason === 'cancelled' ? 'the external agent stopped its turn (often after a refused action)' : `the external agent stopped: ${reason}`),

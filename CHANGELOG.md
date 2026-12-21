@@ -1,5 +1,40 @@
 # Versions
 
+## 2.3.1
+
+- Atrium ne suppose plus que tu as Claude. L'onboarding montre les agents trouvés sur l'ordinateur, donne la commande pour installer ou connecter ceux qui manquent, et demande lequel utiliser par défaut.
+- Quand un agent atteint sa limite, Claude ou un autre, une carte liste les sessions arrêtées: tu coches celles qui continuent et tu choisis l'agent qui prend le relais. À la remise à zéro, elles peuvent revenir sur l'agent d'où elles viennent.
+- L'ordre des agents qui prennent le relais se règle dans Réglages > Comptes, « Qui prend le relais ».
+- Le menu des comptes en bas à gauche tient sur une ligne par compte, défile quand la liste est longue, et donne le détail au survol.
+- Chaque compte Claude a sa couleur, à changer dans Gérer les comptes.
+- Codex ne plante plus au démarrage quand le Node du terminal est trop vieux: Atrium cherche un Node 18 ou plus récent sur l'ordinateur.
+- Une session garde son nom après un redémarrage d'Atrium, au lieu de prendre celui de ton message suivant.
+- Le menu de réglage d'une session prend la taille de son contenu, sans vide en bas quand un agent cache l'effort.
+- Au survol, un nom trop long défile jusqu'à sa dernière lettre. La liste des pull requests fait pareil, et sa croix reste toujours à droite.
+- Une session peut renommer une autre session ou un pipeline avec l'outil `rename_session`.
+
+## 2.3.0
+
+- Une session peut tourner sur un autre agent que Claude Code: Codex, Gemini, Kimi, OpenCode, ou n'importe quel agent qui parle ACP. Son fil, ses diffs, ses demandes d'autorisation et son navigateur s'affichent comme sous Claude.
+- Changer d'agent en cours de route garde la conversation: l'agent qui reprend reçoit ce qui s'est dit avant lui, et Claude retrouve sa propre conversation à son retour.
+- Quand Claude atteint sa limite, les sessions arrêtées peuvent continuer sur un autre agent, puis revenir sur Claude. Atrium demande d'abord, ou le fait tout seul si tu le choisis dans Réglages > Comptes.
+- Les agents sont dans la même liste que tes comptes: dans le menu d'une session, dans le menu des comptes en bas à gauche avec leur usage, et dans Réglages > Comptes.
+- Les automates et les agents d'un pipeline peuvent aussi tourner sur un autre agent.
+- Claude Code peut tourner sur un modèle de ton ordinateur, avec Ollama ou LM Studio.
+- Sur un autre agent, ce qui n'existe que dans Claude Code (effort, mode rapide, ultracode, `/btw`…) est caché, ou grisé avec la raison.
+- Une session renommée, ou qui reçoit son titre, prend tout de suite son nouveau nom auprès des autres sessions. Avant, ses messages restaient signés « Session 6 » jusqu'à son redémarrage.
+- Merci à gcazin et JbPons pour les agents et les modèles locaux.
+
+## 2.2.7
+
+- Trier la liste par tag suit maintenant l'ordre de « Tes tags » dans les réglages, au lieu de l'ordre alphabétique. Les autres tags viennent après, puis les sessions sans tag.
+- Tags et sections: une session ou un pipeline qui ne passe que par des commandes (`cd`, `git -C`) est maintenant rattaché à son dépôt, donc ses règles de statut s'appliquent.
+
+## 2.2.6
+
+- Questions: le texte des choix passe à la ligne au lieu de déborder sur le côté, les numéros sont centrés, et dans un pipeline le bouton Répondre reste visible.
+- Pipelines: un agent qui se met en attente (CI, relecture) ne poste plus deux fois la même nouvelle.
+
 ## 2.2.5
 
 - Pipelines: les règles de tags et sections rangent aussi les pipelines, en bloc, selon leur dépôt, leurs PR et leur état. Un pipeline que tu as déplacé ou tagué à la main garde ton choix.

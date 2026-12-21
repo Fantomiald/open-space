@@ -4,8 +4,8 @@
 import { findMentions } from './mentions.ts';
 import type { TagsByHand } from './tags.ts';
 import type { Language } from './i18n.ts';
-import { ACCOUNT_ID, EFFORTS, isPermissionMode, type Effort, type PermissionMode, type SentFile } from './protocol.ts';
-import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, spawnedPolicyOf, type SpawnedPolicy, type TriggerRestrict } from './triggers.ts';
+import { ACCOUNT_ID, EFFORTS, isPermissionMode, type Effort, type PermissionMode, type SentFile, type WorkerCli } from './protocol.ts';
+import { isRestricted, parseAllowRules, parseRestrict, providerOf, ROLE_NAME, spawnedPolicyOf, type SpawnedPolicy, type TriggerRestrict } from './triggers.ts';
 
 export const MAX_TEAMS = 30;
 export const MAX_MEMBERS = 12;
@@ -18,6 +18,8 @@ export const MEMBER_ID = /^[a-z0-9]{1,16}$/;
 export const LEAD = 'lead';
 export const COMMAND = /^[\w-]+(?::[\w-]+)?$/;
 export const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._[\]-]{0,79}$/;
+/** The model of a member on another agent: the agent's own ids, such as "provider/model". */
+const AGENT_MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/@[\]-]{0,79}$/;
 
 export const KO_POLICIES = ['halt', 'lead', 'continue'] as const;
 export type KoPolicy = (typeof KO_POLICIES)[number];
@@ -55,6 +57,8 @@ export interface TeamLead {
   prompt: string;
   model: string;
   effort: Effort | '';
+  /** the account it runs on, over the run's: only a launch's choice sets it (LaunchChoice), kept in the run's copy of the crew */
+  account?: string;
   spot?: TeamSpot;
   uprightSpot?: TeamSpot;
 }
@@ -89,6 +93,8 @@ export interface TeamMember {
   permissionMode?: PermissionMode;
   fastMode?: boolean;
   ultracode?: boolean;
+  /** the agent it works on instead of Claude Code (shared/providers.ts), over ACP, as a trigger's; absent: Claude */
+  provider?: WorkerCli;
 }
 
 export interface TeamInput {
@@ -156,8 +162,11 @@ export const MAX_CHATTER = 30;
 /** How many times one member can be sent back to work in a run, apart from the room's chatter: a loop between two stops there. */
 export const MAX_SEND_BACKS = 10;
 
-/** A launch's own model and effort for the lead or a member (by first name), over the team's: the run's copy changes, never the team. */
-export interface LaunchChoice { name: string; model?: string; effort?: Effort | '' }
+/**
+ * A launch's own model, effort and account for the lead or a member (by first name), over the team's: the run's copy changes,
+ * never the team. `account` is an AccountInfo.id ('main' for the main one) and wins over the run's and the member's own.
+ */
+export interface LaunchChoice { name: string; model?: string; effort?: Effort | ''; account?: string }
 
 export interface TeamRunAgent {
   role: string;
@@ -201,6 +210,8 @@ export interface TeamRun {
   /** the agents written to since their last turn: their next words go to the feed */
   replyDue?: string[];
   spoke?: string[];
+  /** Members that posted a progress update (news) in their current turn: a turn that ends only to wait does not repeat it. */
+  updated?: string[];
   askedBy?: Record<string, string>;
   chatter?: number;
   tags?: string[];
@@ -223,7 +234,7 @@ export interface TeamsState {
 
 export const NO_TEAMS: TeamsState = { teams: [], runs: [] };
 
-export type TeamError = 'invalid' | 'name' | 'folder' | 'lead' | 'member' | 'after' | 'cycle' | 'model' | 'effort' | 'mode' | 'command' | 'tooMany' | 'unknown' | 'role' | 'rules' | 'restrict';
+export type TeamError = 'invalid' | 'name' | 'folder' | 'lead' | 'member' | 'after' | 'cycle' | 'model' | 'effort' | 'mode' | 'command' | 'tooMany' | 'unknown' | 'role' | 'rules' | 'restrict' | 'account';
 
 export const DEFAULT_LEAD: TeamLead = { name: '', prompt: '', model: '', effort: '' };
 export const DEFAULT_TEAM: TeamInput = { name: '', note: '', cwd: '', permissionMode: 'auto', spawned: 'close', lead: DEFAULT_LEAD, members: [] };
@@ -289,6 +300,8 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
   const leadEffort = effortOf(leadRaw.effort);
   if (leadEffort === null) return { error: 'effort' };
   const lead: TeamLead = { name: textOf(leadRaw.name, 40), prompt: typeof leadRaw.prompt === 'string' ? leadRaw.prompt.slice(0, MAX_TEAM_PROMPT) : '', model: textOf(leadRaw.model, 80), effort: leadEffort };
+  const leadAccount = textOf(leadRaw.account, 24);
+  if (leadAccount && (leadAccount === 'main' || ACCOUNT_ID.test(leadAccount))) lead.account = leadAccount;
   const leadSpot = spotOf(leadRaw.spot);
   if (leadSpot) lead.spot = leadSpot;
   const leadUpright = spotOf(leadRaw.uprightSpot);
@@ -327,7 +340,7 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
     const upright = spotOf(entry.uprightSpot);
     if (upright) member.uprightSpot = upright;
     if (!member.name) return { error: 'member' };
-    if (member.model && !MODEL_NAME.test(member.model)) return { error: 'model' };
+    if (member.model && !(member.provider ? AGENT_MODEL_NAME : MODEL_NAME).test(member.model)) return { error: 'model' };
     members.push(member);
   }
   const names = new Set<string>();
@@ -357,7 +370,7 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
 }
 
 /** A member's own run settings, as a trigger's; each left out when empty. */
-function runSettingsOf(entry: Record<string, unknown>): { settings: Pick<TeamMember, 'role' | 'cwd' | 'allowedTools' | 'restrict' | 'account' | 'permissionMode' | 'fastMode' | 'ultracode'> } | { error: TeamError } {
+function runSettingsOf(entry: Record<string, unknown>): { settings: Pick<TeamMember, 'role' | 'cwd' | 'allowedTools' | 'restrict' | 'account' | 'permissionMode' | 'fastMode' | 'ultracode' | 'provider'> } | { error: TeamError } {
   const role = textOf(entry.role, 64);
   if (role && !ROLE_NAME.test(role)) return { error: 'role' };
   const allowedTools = entry.allowedTools === undefined ? [] : parseAllowRules(entry.allowedTools);
@@ -370,7 +383,9 @@ function runSettingsOf(entry: Record<string, unknown>): { settings: Pick<TeamMem
   const mode = entry.permissionMode;
   if (mode !== undefined && mode !== '' && !isPermissionMode(mode)) return { error: 'mode' };
   const tuned = { ...(isPermissionMode(mode) ? { permissionMode: mode } : {}), ...(entry.fastMode === true ? { fastMode: true } : {}), ...(entry.ultracode === true ? { ultracode: true } : {}) };
-  return { settings: { ...(role ? { role } : {}), ...(cwd ? { cwd } : {}), ...(allowedTools.length ? { allowedTools } : {}), ...(restrict && isRestricted(restrict) ? { restrict } : {}), ...own, ...tuned } };
+  const provider = providerOf(entry.provider);
+  if (provider === null) return { error: 'invalid' };
+  return { settings: { ...(role ? { role } : {}), ...(cwd ? { cwd } : {}), ...(allowedTools.length ? { allowedTools } : {}), ...(restrict && isRestricted(restrict) ? { restrict } : {}), ...own, ...tuned, ...(provider ? { provider } : {}) } };
 }
 
 function hasCycle(members: readonly TeamMember[]): boolean {

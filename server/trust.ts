@@ -43,8 +43,14 @@ function riskySettings(settings: Record<string, unknown>): string[] {
 const readJson = (file: string) => { try { return asJson(JSON.parse(readFileSync(file, 'utf8'))); } catch { return null; } };
 const readText = (file: string) => { try { return readFileSync(file, 'utf8'); } catch { return null; } };
 
-/** The files of a folder the Codex and Gemini workers read, and run code from, with the CLIs that read them. */
-const WORKER_FILES: [string, string][] = [['.agents/hooks.json', 'Codex, Gemini'], ['.agents/plugins', 'Codex, Gemini'], ['.gemini/settings.json', 'Gemini']];
+/**
+ * The files of a folder the agents read, and run code from, with the CLIs that read them. OpenCode's project config
+ * starts MCP servers and loosens permissions, its .opencode folder holds plugins, tools and agents that run.
+ */
+const WORKER_FILES: [string, string][] = [
+  ['.agents/hooks.json', 'Codex, Gemini'], ['.agents/plugins', 'Codex, Gemini'], ['.gemini/settings.json', 'Gemini'],
+  ['opencode.json', 'OpenCode'], ['opencode.jsonc', 'OpenCode'], ['.opencode', 'OpenCode'],
+];
 const CODEX_CONFIG = '.codex/config.toml';
 const TOML_TABLE = /^\s*\[([^\]]+)\]\s*$/;
 const TOML_STRING = /^\s*(command|url)\s*=\s*["']([^"']*)["']/;
@@ -102,7 +108,7 @@ const fingerprinted = (file: string, what: string) => {
   }
 };
 
-/** What the Codex and Gemini workers would run of this folder: the MCP servers of its Codex config, and their settings files, each with its fingerprint. */
+/** What the agents would run of this folder: the MCP servers of its Codex config, and their settings files, each with its fingerprint. */
 function workerCode(cwd: string): { mcpServers: string[]; settings: string[] } {
   const toml = readText(path.join(cwd, CODEX_CONFIG));
   const mcpServers = toml === null ? [] : codexMcpServers(toml);

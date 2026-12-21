@@ -4,6 +4,7 @@ import { createReadStream, createWriteStream, type WriteStream } from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import type { LoggedEvent, OfficeEvent } from '../shared/protocol.ts';
+import { relayed } from './handoff.ts';
 import { asNumber, isJson } from './json.ts';
 
 /** Where the thread of a switched off session waits, under its conversation's id, to come back if it is resumed. */
@@ -13,6 +14,8 @@ export const switchedOffFolder = (logsDir: string) => path.join(logsDir, 'off');
 export const MEMORY_LIMIT = 5000;
 
 const SAID: ReadonlySet<OfficeEvent['k']> = new Set(['start', 'say', 'report', 'end', 'peer']);
+/** What a released log keeps in memory: what people said, and what a handoff to another provider reads. */
+const kept = (ev: OfficeEvent) => SAID.has(ev.k) || relayed(ev);
 
 export class SessionLog {
   private events: LoggedEvent[] = [];
@@ -70,7 +73,7 @@ export class SessionLog {
   release() {
     if (this.restoring) return;
     const written = this.writtenSeq;
-    this.events = this.events.filter((event) => event.seq > written || SAID.has(event.ev.k));
+    this.events = this.events.filter((event) => event.seq > written || kept(event.ev));
     this.releasedAt = written;
   }
 

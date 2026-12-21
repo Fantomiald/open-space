@@ -92,6 +92,27 @@ describe('teams', () => {
     assert.ok('input' in parseTeamInput(input()));
   });
 
+  it('takes an agent\'s own model id such as provider/model, but only for a member on that agent', () => {
+    const own = parseTeamInput(input({ members: [member('m1', 'Codie', { provider: 'opencode', model: 'acme/model-1:fast' })] }));
+    assert.ok('input' in own);
+    assert.equal(own.input.members[0].model, 'acme/model-1:fast');
+    assert.deepEqual(parseTeamInput(input({ members: [member('m1', 'Clo', { model: 'acme/model-1' })] })), { error: 'model' });
+  });
+
+  it('runs an agent on another provider when it names one, Claude otherwise, and refuses one that is not an agent', async () => {
+    const parsed = parseTeamInput(input({ members: [member('m1', 'Codie', { provider: 'codex' }), member('m2', 'Clo', { provider: 'claude' } as unknown as Partial<TeamMember>)] }));
+    assert.ok('input' in parsed);
+    assert.deepEqual(parsed.input.members.map((each) => each.provider), ['codex', undefined]);
+    const roled = parseTeamInput(input({ members: [member('m1', 'Codie', { provider: 'codex', role: 'reviewer' })] }));
+    assert.ok('input' in roled && roled.input.members[0].role === 'reviewer', 'the role stays on an agent');
+    assert.deepEqual(parseTeamInput(input({ members: [member('m1', 'Codie', { provider: 'nope' } as unknown as Partial<TeamMember>)] })), { error: 'invalid' });
+    const { teams, started } = setup();
+    const saved = await teams.save(undefined, input({ members: [member('m1', 'Codie', { provider: 'codex' })] }));
+    assert.ok('team' in saved);
+    await teams.launch(saved.team.id, 'Ship it');
+    assert.equal(started.find((each) => each.name === 'Codie')?.provider, 'codex');
+  });
+
   it('starts the lead and the launch agents, marks the one waiting for the user ready later', async () => {
     const { teams, started } = setup();
     const saved = await teams.save(undefined, input());
@@ -785,6 +806,29 @@ describe('teams', () => {
     assert.ok('input' in parsed && parsed.input.account === undefined);
   });
 
+  it('runs an agent on the account a launch chose for it, over the run\'s and the agent\'s own', async () => {
+    const made = setup();
+    const saved = await made.teams.save(undefined, input({ account: 'work', members: [member('m1', 'Zoé', { account: 'deepseek' }), member('m2', 'Malo'), member('m3', 'Léo', { after: ['m2'] })] }));
+    assert.ok('team' in saved);
+    const run = await made.teams.launch(saved.team.id, 'Ship it', 'perso', [{ name: 'zoé', account: 'other', model: 'sonnet', effort: 'xhigh' }, { name: 'Nora', account: 'main' }, { name: 'Léo', account: 'third' }]);
+    assert.ok('teamId' in run);
+    const accountOf = (name: string) => made.started.find((asked) => asked.name === name)?.account;
+    assert.equal(accountOf('Nora'), 'main', 'the lead');
+    assert.equal(accountOf('Zoé'), 'other', 'over the agent\'s own');
+    assert.equal(accountOf('Malo'), undefined, 'an agent with no choice and no account of its own follows the run');
+    assert.equal(made.started.find((asked) => asked.name === 'Zoé')?.model, 'sonnet');
+    assert.equal(made.started.find((asked) => asked.name === 'Zoé')?.effort, 'xhigh');
+    assert.equal(run.account, 'perso');
+    assert.equal(saved.team.members[0].account, 'deepseek', 'the pipeline itself stays as it is');
+    assert.equal(made.teams.get(saved.team.id)?.lead.account, undefined);
+    const wrongName = await made.teams.launch(saved.team.id, 'Again', undefined, [{ name: 'Nobody', account: 'main' }]);
+    assert.ok('error' in wrongName && !('teamId' in wrongName));
+    const wrongAccount = await made.teams.launch(saved.team.id, 'Again', undefined, [{ name: 'Malo', account: '../x' }]);
+    assert.ok('error' in wrongAccount && !('teamId' in wrongAccount));
+    assert.equal(made.teams.checkChoices(saved.team.id, [{ name: 'Malo', account: 'main' }]), null);
+    assert.ok(made.teams.checkChoices(saved.team.id, [{ name: 'Nobody' }]));
+  });
+
   it('takes the stop, continue and launch account messages from the page', () => {
     assert.deepEqual(parseClientMessage({ t: 'haltTeamRun', runId: 'abcdef1234567890' }), { t: 'haltTeamRun', runId: 'abcdef1234567890' });
     assert.deepEqual(parseClientMessage({ t: 'continueTeamRun', runId: 'abcdef1234567890' }), { t: 'continueTeamRun', runId: 'abcdef1234567890' });
@@ -1150,6 +1194,28 @@ describe('pipeline waits, KO outputs and limits', () => {
     await teams.verdict('s2', true, '');
     await teams.turnEnded('s2', 'done');
     assert.equal(teams.run(run.id)!.members[0].step, 'done');
+  });
+
+  it('does not repeat an update when the turn ends only to wait, and still posts the rest', async () => {
+    const { teams, run, said } = await launched(release());
+    const texts = () => teams.run(run.id)!.feed!.filter((post) => post.from === 'm1' && post.text).map((post) => post.text);
+    await teams.userSays(run.id, 'go PR @Pia');
+    await teams.say('s2', 'PR ouverte, je surveille la CI.', true);
+    said.set('s2', 'La PR est ouverte et je surveille la CI.');
+    await teams.turnEnded('s2', 'done');
+    assert.deepEqual(texts(), ['PR ouverte, je surveille la CI.']);
+    said.set('s2', 'La CI est rouge, je relance.');
+    await teams.turnEnded('s2', 'done');
+    assert.equal(texts().at(-1), 'La CI est rouge, je relance.', 'a turn without an update posts its words');
+    await teams.say('s2', 'Je regarde les checks.', true);
+    said.set('s2', 'Je relance la CI ou pas ?');
+    await teams.turnEnded('s2', 'done');
+    assert.equal(texts().at(-1), 'Je relance la CI ou pas ?', 'a question always goes out');
+    await teams.say('s2', 'CI verte.', true);
+    await teams.verdict('s2', true, '');
+    said.set('s2', 'La PR est prête à relire.');
+    await teams.turnEnded('s2', 'done');
+    assert.equal(texts().at(-1), 'La PR est prête à relire.', 'the final report always goes out');
   });
 
   it('starts an agent after a delay once the others are done', async () => {

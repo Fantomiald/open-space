@@ -70,6 +70,47 @@ describe('settings', () => {
     assert.deepEqual({ codexWorker, codexModel, geminiWorker, geminiModel }, { codexWorker: true, codexModel: '', geminiWorker: true, geminiModel: '' });
   });
 
+  it('a settings file from before the provider fallback asks at the limit, Codex first', async () => {
+    const file = path.join(folder, 'before-provider-fallback.json');
+    writeFileSync(file, JSON.stringify({ onboarded: true }));
+    const settings = new Settings(file);
+    await settings.load();
+    const { providerFallback, providerFallbackOrder } = settings.preferences;
+    assert.deepEqual({ providerFallback, providerFallbackOrder }, { providerFallback: false, providerFallbackOrder: ['claude', 'codex', 'gemini', 'kimi', 'opencode', 'custom'] });
+  });
+
+  it('a settings file from before an agent was added gets it on, last in the order', async () => {
+    const file = path.join(folder, 'before-kimi.json');
+    writeFileSync(file, JSON.stringify({ onboarded: true, geminiWorker: false, geminiModel: 'gemini-3', providerFallbackOrder: ['gemini', 'codex'] }));
+    const settings = new Settings(file);
+    await settings.load();
+    const { geminiWorker, geminiModel, kimiWorker, kimiModel, providerFallbackOrder } = settings.preferences;
+    assert.deepEqual({ geminiWorker, geminiModel, kimiWorker, kimiModel, providerFallbackOrder }, { geminiWorker: false, geminiModel: 'gemini-3', kimiWorker: true, kimiModel: '', providerFallbackOrder: ['claude', 'gemini', 'codex', 'kimi', 'opencode', 'custom'] });
+  });
+
+  it('keeps the provider fallback on and its order, without unknown or repeated agents, the missing ones last', () => {
+    assert.deepEqual(parsePreferences({ providerFallback: true, providerFallbackOrder: ['gemini', 'codex'] }), { providerFallback: true, providerFallbackOrder: ['claude', 'gemini', 'codex', 'kimi', 'opencode', 'custom'] });
+    assert.deepEqual(parsePreferences({ providerFallback: 'yes', providerFallbackOrder: ['gemini', 'gemini', 'claude', 3] }), { providerFallbackOrder: ['gemini', 'claude', 'codex', 'kimi', 'opencode', 'custom'] });
+    assert.deepEqual(parsePreferences({ providerFallbackOrder: 'codex' }), {});
+  });
+
+  it('a settings file from before OpenCode and the custom agent has both on, no command, Claude as the default agent', async () => {
+    const file = path.join(folder, 'before-opencode.json');
+    writeFileSync(file, JSON.stringify({ onboarded: true, kimiWorker: false }));
+    const settings = new Settings(file);
+    await settings.load();
+    const { opencodeWorker, opencodeModel, customWorker, customCommand, customName, defaultProvider } = settings.preferences;
+    assert.deepEqual({ opencodeWorker, opencodeModel, customWorker, customCommand, customName, defaultProvider }, { opencodeWorker: true, opencodeModel: '', customWorker: true, customCommand: '', customName: '', defaultProvider: 'claude' });
+  });
+
+  it('keeps the default agent among Claude and the registry, the custom agent’s name on one short line and its command trimmed', () => {
+    assert.deepEqual(parsePreferences({ defaultProvider: 'opencode', customName: '  My\nagent  ', customCommand: '  goose acp ' }), { defaultProvider: 'opencode', customName: 'My agent', customCommand: 'goose acp' });
+    assert.deepEqual(parsePreferences({ defaultProvider: 'claude' }), { defaultProvider: 'claude' });
+    assert.deepEqual(parsePreferences({ defaultProvider: 'gpt', customName: 3, customCommand: ['a'] }), {});
+    assert.equal(parsePreferences({ customName: 'n'.repeat(80) }).customName?.length, 30);
+    assert.equal(parsePreferences({ customCommand: 'c'.repeat(1001) }).customCommand, undefined);
+  });
+
   it('keeps a worker turned off, and a model trimmed to 100 characters', () => {
     assert.deepEqual(parsePreferences({ codexWorker: false, geminiWorker: 'no', codexModel: '  gpt-5.5-codex  ', geminiModel: 42 }), { codexWorker: false, codexModel: 'gpt-5.5-codex' });
     assert.equal(parsePreferences({ geminiModel: 'g'.repeat(150) }).geminiModel?.length, 100);

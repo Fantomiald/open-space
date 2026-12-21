@@ -1,6 +1,9 @@
 export const focus = {
   searchEverywhere: 'Chercher partout',
   quotaShort: { five_hour: '5 h', seven_day: '7 j', seven_day_opus: '7 j Opus', seven_day_sonnet: '7 j Sonnet', seven_day_fable: '7 j Fable' } as Readonly<Record<string, string>>,
+  quotaShortHours: (count: number) => `${count} h`,
+  quotaShortDays: (count: number) => `${count} j`,
+  quotaShortMinutes: (count: number) => `${count} min`,
   quotaLabel: (window: string, percent: number) => `${window} · ${percent} %`,
   newSession: 'Nouvelle session',
   resting: (count: number) => `${count} en veille`,

@@ -23,6 +23,7 @@ const allowed: ClientMessage[] = [
   { t: 'create', options: { cwd: '/work/app', permissionMode: 'acceptEdits' } },
   { t: 'create', options: { cwd: '/work/app', trust: 'restricted' } },
   { t: 'create', options: { cwd: '/work/app', resumeId: 'c1' } },
+  { t: 'create', options: { cwd: '/work/app', provider: 'claude' } },
   { t: 'conversations', cwd: '/work/app' },
   { t: 'presence', active: true },
   { t: 'close', sessionId: 's1' },
@@ -46,6 +47,7 @@ const allowed: ClientMessage[] = [
 /** Never a device's, whatever the desktop switched on. */
 const refused: ClientMessage[] = [
   { t: 'create', options: { cwd: '/work/app', trust: 'folder' } },
+  { t: 'create', options: { cwd: '/work/app', provider: 'opencode', permissionMode: 'auto' } },
   { t: 'saveKey', name: 'TOKEN', value: 'x', scope: { kind: 'all' } },
   { t: 'secrets', sessionId: 's1', entries: [{ name: 'TOKEN', value: 'x' }] },
   { t: 'externalMcp', enabled: true },
@@ -95,6 +97,20 @@ describe('what a linked device may send', () => {
     for (const message of refused) assert.equal(deviceMay(message, ALL), false, JSON.stringify(message));
   });
 
+  it('answers Claude’s limit with an agent or by waiting, but never moves sessions onto a paid API-key account', () => {
+    assert.equal(deviceMay({ t: 'limitAnswer', questionId: 'q1', choice: 'codex' }, NONE), true);
+    assert.equal(deviceMay({ t: 'limitAnswer', questionId: 'q1', choice: 'wait' }, NONE), true);
+    assert.equal(deviceMay({ t: 'switchProvider', sessionId: 's1', to: 'gemini' }, NONE), true);
+    assert.equal(deviceMay({ t: 'limitAnswer', questionId: 'q1', choice: 'account:router' }, ALL), false);
+    assert.equal(deviceMay({ t: 'limitAnswer', questionId: 'q1', choice: 'account:router' }, { ...ALL, full: true }), true);
+  });
+
+  it('starts a session on another agent than Claude only with full access', () => {
+    const onAgent: ClientMessage = { t: 'create', options: { cwd: '/work/app', provider: 'codex', permissionMode: 'manual' } };
+    assert.equal(deviceMay(onAgent, ALL), false);
+    assert.equal(deviceMay(onAgent, { ...ALL, full: true }), true);
+  });
+
   it('is refused a message type nobody listed for it', () => {
     assert.equal(deviceMay({ t: 'machineAdd', name: 'nas' } as unknown as ClientMessage, ALL), false);
   });
@@ -124,6 +140,13 @@ describe('the settings a linked device may change', () => {
   it('never changes the settings a phone does not show', () => {
     for (const preferences of [{ copyOnSelect: true }, { aquarium: false }, { reduceMotion: true }, { autoPip: false }]) {
       assert.equal(deviceMay(preferencesMessage(preferences), ALL), false, JSON.stringify(preferences));
+    }
+  });
+
+  it('never changes the custom agent’s command nor its name, with any permission on, full access included', () => {
+    for (const preferences of [{ customCommand: 'agent --acp' }, { customName: 'Mine' }, { customCommand: '', customName: '', threadFont: 'mono' }]) {
+      assert.equal(deviceMay(preferencesMessage(preferences), ALL), false, JSON.stringify(preferences));
+      assert.equal(deviceMay(preferencesMessage(preferences), FULL), false, JSON.stringify(preferences));
     }
   });
 
@@ -208,6 +231,24 @@ describe('what a linked device is sent', () => {
       const shown = forDevice(message, ALL);
       assert.ok(!JSON.stringify(shown).includes(claude.path), message.t);
       if (shown && 'claude' in shown) assert.deepEqual(shown.claude, { found: true, version: '2.1.0' });
+    }
+  });
+
+  it('never gets the custom agent’s command, whose NAME=value words may be keys, unless it has full access', () => {
+    const preferences = { customCommand: 'OPENAI_API_KEY=sk-live-1 goose acp', customName: 'Goose', timeFormat: '24h' } as const;
+    const messages: ServerMessage[] = [
+      { t: 'preferences', preferences, roots: [], onboarded: true, claudeDefaults: {} } as unknown as ServerMessage,
+      { t: 'hello', claude: { found: false }, sessions: [], preferences } as unknown as ServerMessage,
+    ];
+    for (const message of messages) {
+      for (const permissions of [NONE, ALL]) {
+        const shown = forDevice(message, permissions);
+        assert.ok(shown && 'preferences' in shown, message.t);
+        assert.ok(!JSON.stringify(shown).includes('sk-live-1'), message.t);
+        assert.equal(shown.preferences.customName, 'Goose', 'its name is no secret');
+        assert.equal(shown.preferences.timeFormat, '24h');
+      }
+      assert.equal(forDevice(message, FULL), message, 'full access gets it as the computer does');
     }
   });
 

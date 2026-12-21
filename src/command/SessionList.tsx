@@ -16,6 +16,7 @@ import { attentionKind, displayName, isWorking } from '../state/queue.ts';
 import { LIST_SORTS, listGroups, listRank, needOf, type Kept, type ListGroup, type ListSort } from '../state/list-groups.ts';
 import { useSessions } from '../state/sessions.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
+import { ProviderChip } from './ProviderChip.tsx';
 import { addSection, filedRuns, isPinned, moveSection, NO_SECTIONS, removeSection, renameSection, shiftSection, type ListSections } from '../../shared/list-sections.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { BranchMark } from './BranchCard.tsx';
@@ -97,6 +98,7 @@ export function SessionList() {
   const touch = useMedia(TOUCH);
   const saveSections = (next: ListSections) => { if (next !== sections) useSessions.getState().setPreferences({ listSections: next }); };
   const byTag = useSessions((s) => s.preferences.sectionsByTag ?? true);
+  const savedTags = useSessions((s) => s.preferences.savedTags);
   const namingSection = useSessions((s) => s.namingSection);
   const nameSection = (id: string | null) => useSessions.setState({ namingSection: id });
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -109,8 +111,8 @@ export function SessionList() {
   const filed = useMemo(() => filedRuns(sections), [sections]);
   const faces = useMemo(() => new Map(runs.map((run) => [run.id, { name: run.teamName, tags: run.tags ?? [] }])), [runs]);
   const groups = useMemo(
-    () => listGroups(outsideEndedRuns(Object.values(sessions), runs, filed), seen, { sections, kept: keptNow, runs: statuses, byTag, sort, faces }),
-    [sessions, runs, filed, seen, sections, keptNow, statuses, byTag, sort, faces],
+    () => listGroups(outsideEndedRuns(Object.values(sessions), runs, filed), seen, { sections, kept: keptNow, runs: statuses, byTag, sort, faces, savedTags }),
+    [sessions, runs, filed, seen, sections, keptNow, statuses, byTag, sort, faces, savedTags],
   );
   const resting = useMemo(
     () => restingSessions(Object.values(sessions).filter((session) => !(session.team && statuses.get(session.team.runId))), runs, seen, filed).reverse(),
@@ -204,6 +206,7 @@ export function SessionList() {
           <span className="cp-list__text">
             <span className="cp-list__line">
               <SessionTitle session={session} className="cp-list__name" />
+              <ProviderChip session={session} />
               {pin}
               <span className="cp-list__time">{formatAge(elapsed)}</span>
               <CacheDot session={session} />

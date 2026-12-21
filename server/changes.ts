@@ -1,12 +1,12 @@
 // What a session changed in its files: the files it (or one of its sub-agents) wrote with Edit, Write, MultiEdit or
-// NotebookEdit, found in Claude Code's transcripts, and what git says of each against the last commit. Like Claude
+// NotebookEdit, found in Claude Code's transcripts (an agent's session: in Open Space's own log), and what git says of each against the last commit. Like Claude
 // Code's /diff, a file whose changes were committed shows nothing any more. A file changed by a shell command (sed, a
 // generator) is not seen: only the editing tools leave its path.
 import { execFile } from 'node:child_process';
 import { createReadStream } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
-import type { FileChange, SessionChanges } from '../shared/protocol.ts';
+import type { FileChange, LoggedEvent, SessionChanges } from '../shared/protocol.ts';
 import { projectFolder } from './conversations.ts';
 import { asArray, asString, isJson } from './json.ts';
 
@@ -37,6 +37,22 @@ export function editedFiles(transcript: string): string[] {
       files.delete(file);
       files.set(file, true);
     }
+  }
+  return [...files.keys()];
+}
+
+/**
+ * The files an agent's session wrote, from Open Space's own log of it (Claude Code's transcripts do not hold its work):
+ * the `act` of its editing tools carry the path, and so does the diff of an edit. A relative path is the folder's.
+ */
+export function loggedFiles(events: readonly Pick<LoggedEvent, 'ev'>[], cwd: string): string[] {
+  const files = new Map<string, true>();
+  for (const { ev } of events) {
+    const file = ev.k === 'act' && EDITING_TOOLS.has(ev.tool) ? ev.detail : ev.k === 'diff' ? ev.diff.path : '';
+    if (!file) continue;
+    const absolute = path.resolve(cwd, file);
+    files.delete(absolute);
+    files.set(absolute, true);
   }
   return [...files.keys()];
 }
@@ -214,12 +230,13 @@ async function branchWork(cwd: string, base: string): Promise<{ top: string; sta
 /**
  * The changes of a session's files. `allowed`: whether a folder may be read (inside the roots); a file outside them, or
  * outside any git repository, is listed without its diff. `base`: the session works on a branch of its own, which is
- * compared from where it left `base`, commits included.
+ * compared from where it left `base`, commits included. `logged`: the files an agent wrote (loggedFiles), which no
+ * transcript of Claude Code holds.
  */
-export async function sessionChanges(cwd: string, sessionId: string, allowed: (directory: string) => boolean, home?: string, base?: string): Promise<SessionChanges> {
+export async function sessionChanges(cwd: string, sessionId: string, allowed: (directory: string) => boolean, home?: string, base?: string, logged: readonly string[] = []): Promise<SessionChanges> {
   const perTranscript: string[][] = [];
   for (const file of await transcripts(cwd, sessionId, home)) perTranscript.push(await editedIn(file));
-  const edited = [...new Set(perTranscript.flat())];
+  const edited = [...new Set([...perTranscript.flat(), ...logged])];
   const branch = base ? await branchWork(cwd, base) : null;
   const files = [...new Set([...(branch?.files ?? []), ...edited])].slice(-FILE_LIMIT);
   const repositories = new Map<string, string[]>();

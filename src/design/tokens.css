@@ -148,6 +148,18 @@
   --brand-telegram: #26a5e4;
   --brand-slack: #4a154b;
   --brand-discord: #5865f2;
+  /* the agents a session may run on instead of Claude (themes.ts PROVIDER_HUES, readable on every surface): a tag's dot, a logo's tile */
+  --provider-codex: #d6d9e0;
+  --provider-gemini: #8e9cff;
+  --provider-kimi: #5cc8e6;
+  --provider-opencode: #c4e06a;
+  --provider-custom: #c8b8a2;
+  --account-orange: #d97757;
+  --account-green: #6fdc9b;
+  --account-violet: #c9a6ff;
+  --account-pink: #f29bd2;
+  --account-teal: #4fd1c5;
+  --account-sand: #c8b8a2;
   --tone-error-soft: #3a1614;
   --tone-idle: #a0a5b3;
   --tone-idle-soft: #1d2333;

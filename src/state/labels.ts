@@ -40,13 +40,13 @@ export function backgroundLabel(tasks: readonly BackgroundTask[]): string {
 
 /**
  * Until when the usage limit pauses a session: the time alone today ("en pause jusqu’à 19:00"), with its day otherwise.
- * `note` for a status line, `sentence` for a bubble or a banner.
  */
-export function pauseLabel(until: number, now: Date, form: 'note' | 'sentence' = 'note'): string {
+export function pauseTime(until: number, now: Date): string {
   const date = new Date(until);
-  const when = date.toDateString() === now.toDateString() ? clockTime(date) : resetLabel(until, now);
-  return form === 'note' ? t.session.status.pausedUntil(when) : t.session.status.pausedSentence(when);
+  return date.toDateString() === now.toDateString() ? clockTime(date) : resetLabel(until, now);
 }
+
+export const pauseLabel = (until: number, now: Date): string => t.session.status.pausedUntil(pauseTime(until, now));
 
 /** The models offered for a session: the alias Claude Code takes, and its name ('' : Claude Code's default). */
 export const models = (): readonly (readonly [string, string])[] => [

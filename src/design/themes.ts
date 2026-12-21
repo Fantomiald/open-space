@@ -1,3 +1,4 @@
+import { ACCOUNT_COLORS, type AccountColor } from '../../shared/account-colors.ts';
 import type { CustomStyle, MoreStyleKey } from '../../shared/custom-style.ts';
 import type { WindowStyle } from '../../shared/protocol.ts';
 
@@ -26,6 +27,16 @@ type ToneKey = 'permission' | 'reply' | 'working' | 'error' | 'idle' | 'peer' | 
 const TONE_KEYS: ToneKey[] = ['permission', 'reply', 'working', 'error', 'idle', 'peer', 'compact'];
 const DARK_TONES: Record<ToneKey, string> = { permission: '#ffb866', reply: '#6fdc9b', working: '#8cc2ff', error: '#ff8f8a', idle: '#a0a5b3', peer: '#f29bd2', compact: '#c9a6ff' };
 const LIGHT_TONES: Record<ToneKey, string> = { permission: '#b45309', reply: '#15803d', working: '#2563eb', error: '#dc2626', idle: '#71717a', peer: '#be185d', compact: '#7c3aed' };
+/**
+ * The agents a session may run on instead of Claude (shared/providers.ts): one hue each, kept apart from the state tones
+ * so that an agent never reads as a state, and made readable on every surface like them.
+ */
+export type ProviderHue = 'codex' | 'gemini' | 'kimi' | 'opencode' | 'custom';
+export const PROVIDER_HUES: readonly ProviderHue[] = ['codex', 'gemini', 'kimi', 'opencode', 'custom'];
+const DARK_PROVIDERS: Record<ProviderHue, string> = { codex: '#d6d9e0', gemini: '#8e9cff', kimi: '#5cc8e6', opencode: '#c4e06a', custom: '#c8b8a2' };
+const LIGHT_PROVIDERS: Record<ProviderHue, string> = { codex: '#52525b', gemini: '#4f46e5', kimi: '#0e7490', opencode: '#4d7c0f', custom: '#78716c' };
+const DARK_ACCOUNTS: Record<AccountColor, string> = { orange: '#d97757', green: '#6fdc9b', violet: '#c9a6ff', pink: '#f29bd2', teal: '#4fd1c5', sand: '#c8b8a2' };
+const LIGHT_ACCOUNTS: Record<AccountColor, string> = { orange: '#b4532f', green: '#15803d', violet: '#7c3aed', pink: '#be185d', teal: '#0f766e', sand: '#78716c' };
 const BLACK = '#000000';
 const WHITE = '#ffffff';
 
@@ -84,6 +95,7 @@ export interface ThemeColors {
   accentText: string;
   focus: string;
   tones: Record<ToneKey, { tone: string; soft: string }>;
+  providers: Record<ProviderHue, string>; accounts: Record<AccountColor, string>;
 }
 
 export function themeColors(style: CustomStyle): ThemeColors {
@@ -110,7 +122,11 @@ export function themeColors(style: CustomStyle): ThemeColors {
     const tone = readable(wanted, (tried) => [work, nav, field, softOf(tried)], RATIOS.tone, text);
     return [key, { tone, soft: softOf(tone) }];
   })) as ThemeColors['tones'];
-  return { light, floor, nav, work, head, field, canvas, node, border: style.border, line: mix(style.border, text, light ? 0.06 : 0.1), text, secondary, muted, faint, accent: style.accent, accentText, focus: more.focus ?? style.accent, tones };
+  const hues = light ? LIGHT_PROVIDERS : DARK_PROVIDERS;
+  const providers = Object.fromEntries(PROVIDER_HUES.map((cli) => [cli, readable(hues[cli], [work, nav, field, node], RATIOS.tone, text)])) as ThemeColors['providers'];
+  const accountHues = light ? LIGHT_ACCOUNTS : DARK_ACCOUNTS;
+  const accounts = Object.fromEntries(ACCOUNT_COLORS.map((color) => [color, readable(accountHues[color], [work, nav, field, node], RATIOS.tone, text)])) as ThemeColors['accounts'];
+  return { accounts, light, floor, nav, work, head, field, canvas, node, border: style.border, line: mix(style.border, text, light ? 0.06 : 0.1), text, secondary, muted, faint, accent: style.accent, accentText, focus: more.focus ?? style.accent, tones, providers };
 }
 
 export const surfacesOf = (colors: ThemeColors) => [colors.floor, colors.nav, colors.work, colors.head, colors.field, colors.canvas, colors.node];
@@ -192,6 +208,8 @@ export function themeVariables(style: CustomStyle): Record<string, string> {
     '--tone-peer-soft': t.peer.soft,
     '--tone-compact': t.compact.tone,
     '--tone-compact-soft': t.compact.soft,
+    ...Object.fromEntries(PROVIDER_HUES.map((cli) => [`--provider-${cli}`, c.providers[cli]])),
+    ...Object.fromEntries(ACCOUNT_COLORS.map((color) => [`--account-${color}`, c.accounts[color]])),
     '--diff-add': t.reply.tone,
     '--diff-add-soft': t.reply.soft,
     '--diff-remove': t.error.tone,

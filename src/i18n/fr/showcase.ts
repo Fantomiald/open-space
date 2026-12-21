@@ -10,16 +10,17 @@ export const showcase = {
     /** the button in the settings' About that opens it again */
     reopen: 'Voir les nouveautés',
     releases: {
-      '2.2': {
-        title: 'Atrium range tout seul',
+      '2.3': {
+        title: 'Claude, Codex, Gemini: tu choisis',
         items: {
-          rules: { title: 'Des règles qui rangent pour toi', text: 'Selon le dépôt, le titre ou la PR, Atrium pose le tag et range la session. Le modèle Statut de PR suit In progress, To staging, To MEP et Done tout seul.' },
-          mcp: { title: 'Claude règle Atrium pour toi', text: 'Règles, sections, tags, mods: demande à une session, elle configure tout par MCP.' },
-          shift: { title: 'Maj clic, une seule fenêtre', text: 'Maj clic sur une session ferme les autres fenêtres et l’ouvre en grand.' },
-          tags: { title: 'Des tags plus sûrs', text: 'Renommer un tag le renomme partout. Un tag posé sur une session n’entre dans tes tags que si tu cliques l’étoile.' },
+          agents: { title: 'Chaque session sur l’agent de ton choix', text: 'Codex, Gemini, Kimi, OpenCode ou ton propre agent ACP: ils sont dans la même liste que tes comptes Claude, dans le menu de chaque session.' },
+          handoff: { title: 'Change d’agent, garde le fil', text: 'L’agent qui reprend reçoit ce qui s’est dit avant lui. Claude retrouve sa conversation à son retour.' },
+          limit: { title: 'La limite de Claude n’arrête plus tout', text: 'Une session arrêtée peut continuer sur un autre agent, puis revenir sur Claude.' },
+          local: { title: 'Des modèles sur ton ordinateur', text: 'Claude Code tourne aussi sur un modèle local, avec Ollama ou LM Studio.' },
         },
+        thanks: 'Merci à gcazin et JbPons pour cette version.',
       },
     },
-    actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', settings: 'Ouvrir le réglage', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un téléphone', shortcuts: 'Ouvrir les raccourcis', look: 'Choisir un thème', pipelines: 'Ouvrir les pipelines', external: 'Régler les agents externes', connections: 'Ouvrir les connexions' },
+    actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', settings: 'Ouvrir le réglage', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un téléphone', shortcuts: 'Ouvrir les raccourcis', look: 'Choisir un thème', pipelines: 'Ouvrir les pipelines', connections: 'Ouvrir les connexions' },
   },
 };

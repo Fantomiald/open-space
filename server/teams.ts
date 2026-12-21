@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { isLanguage, type Language } from '../shared/i18n.ts';
 import { parseTagsByHand, renamedTags, renamedTagsByHand, storedTags, tagsByHand } from '../shared/tags.ts';
-import { isPermissionMode, type ImageUpload, type PermissionMode, type PullRequestLink, type SentFile, type SessionInfo } from '../shared/protocol.ts';
+import { ACCOUNT_ID, isPermissionMode, type ImageUpload, type PermissionMode, type PullRequestLink, type SentFile, type SessionInfo, type WorkerCli } from '../shared/protocol.ts';
 import {
   agentCopy, canRelaunch, canSendBack, effortOf, heldByKo, isRecord, koPolicyOf, KEPT_ENDED_POSTS, KEPT_POSTS, KEPT_TEAM_RUNS, LEAD, MAX_CHATTER, MAX_POST, MAX_TEAMS, MAX_VERDICT, MEMBER_ENDS, MEMBER_STEPS, MODEL_NAME, nextSteps,
   membersWithout, parseTeamInput, POST_KINDS, repoMatches, startsAtLaunch, STUCK_STEPS, TEAM_ID, taggedNames, unknownTags, waitsForUser,
@@ -50,6 +50,8 @@ export interface StartAsked {
   permissionMode?: PermissionMode;
   fastMode?: boolean;
   ultracode?: boolean;
+  /** the agent it works on instead of Claude Code (TeamMember.provider) */
+  provider?: WorkerCli;
 }
 
 const MAX_POST_FILES = 10;
@@ -151,8 +153,10 @@ function withChoices(team: Team, choices: readonly LaunchChoice[]): Pick<TeamRun
     if (!own) return { error: st.teams.mcp.noTeammate([lead.name, ...members.map((member) => member.name)]) };
     const effort = effortOf(choice.effort);
     if ((choice.model && !MODEL_NAME.test(choice.model)) || effort === null) return { error: st.teams.errors[choice.model && !MODEL_NAME.test(choice.model) ? 'model' : 'effort'] };
+    if (choice.account !== undefined && choice.account !== 'main' && !ACCOUNT_ID.test(choice.account)) return { error: st.teams.errors.account };
     if (choice.model) own.model = choice.model;
     if (effort) own.effort = effort;
+    if (choice.account) own.account = choice.account;
   }
   return { lead, members };
 }
@@ -198,7 +202,7 @@ function parseStored(raw: unknown): TeamsState {
     return [{
       ...(manual && Object.keys(manual).length ? { manual } : {}),
       id: asString(entry.id), teamId: asString(entry.teamId), teamName: asString(entry.teamName).slice(0, 60), ...(asString(entry.leadName) ? { leadName: asString(entry.leadName).slice(0, 40) } : {}), at: asNumber(entry.at), task: asString(entry.task),
-      members, ...(feed.length ? { feed } : {}), ...(asArray(entry.replyDue).length ? { replyDue: asArray(entry.replyDue).filter((each): each is string => typeof each === 'string') } : {}), ...(asArray(entry.spoke).length ? { spoke: asArray(entry.spoke).filter((each): each is string => typeof each === 'string') } : {}), ...(lead ? { leadSessionId: lead } : {}), ...(typeof entry.account === 'string' ? { account: entry.account } : {}), ...(spawnedPolicyOf(entry.spawned) ? { spawned: spawnedPolicyOf(entry.spawned)! } : {}), ...(asString(entry.error) ? { error: asString(entry.error).slice(0, 300) } : {}), ...(ended ? { ended: true } : {}), ...(entry.reopened === true ? { reopened: true } : {}), ...(entry.auto === true && !ended ? { auto: true } : {}), ...(entry.halted === true && !ended ? { halted: true } : {}), ...(asArray(entry.cut).length && !ended ? { cut: asArray(entry.cut).filter((each): each is string => typeof each === 'string') } : {}), ...(crew ? { crew } : {}), ...(asNumber(entry.chatter) ? { chatter: Math.max(0, Math.floor(asNumber(entry.chatter)!)) } : {}), ...(storedTags({ tags: entry.tags }).length ? { tags: storedTags({ tags: entry.tags }) } : {}),
+      members, ...(feed.length ? { feed } : {}), ...(asArray(entry.replyDue).length ? { replyDue: asArray(entry.replyDue).filter((each): each is string => typeof each === 'string') } : {}), ...(asArray(entry.spoke).length ? { spoke: asArray(entry.spoke).filter((each): each is string => typeof each === 'string') } : {}), ...(asArray(entry.updated).length ? { updated: asArray(entry.updated).filter((each): each is string => typeof each === 'string') } : {}), ...(lead ? { leadSessionId: lead } : {}), ...(typeof entry.account === 'string' ? { account: entry.account } : {}), ...(spawnedPolicyOf(entry.spawned) ? { spawned: spawnedPolicyOf(entry.spawned)! } : {}), ...(asString(entry.error) ? { error: asString(entry.error).slice(0, 300) } : {}), ...(ended ? { ended: true } : {}), ...(entry.reopened === true ? { reopened: true } : {}), ...(entry.auto === true && !ended ? { auto: true } : {}), ...(entry.halted === true && !ended ? { halted: true } : {}), ...(asArray(entry.cut).length && !ended ? { cut: asArray(entry.cut).filter((each): each is string => typeof each === 'string') } : {}), ...(crew ? { crew } : {}), ...(asNumber(entry.chatter) ? { chatter: Math.max(0, Math.floor(asNumber(entry.chatter)!)) } : {}), ...(storedTags({ tags: entry.tags }).length ? { tags: storedTags({ tags: entry.tags }) } : {}),
     }];
   });
   return { teams, runs: pruned(runs) };
@@ -244,7 +248,7 @@ export class Teams {
   state(): TeamsState {
     return {
       teams: this.teams.map((team) => ({ ...team })),
-      runs: this.runs.map(({ replyDue: _replyDue, spoke: _spoke, askedBy: _askedBy, ...run }) => ({
+      runs: this.runs.map(({ replyDue: _replyDue, spoke: _spoke, updated: _updated, askedBy: _askedBy, ...run }) => ({
         ...run, members: run.members.map((member) => ({ ...member })), ...(run.feed ? { feed: run.ended ? run.feed.slice(-KEPT_ENDED_POSTS) : [...run.feed] } : {}),
       })),
     };
@@ -305,8 +309,16 @@ export class Teams {
     return resting;
   }
 
+  /** Why a launch's choices do not fit this team (a name not in it, a value that does not fit), null when they do: checked before anything starts. */
+  checkChoices(teamId: string, choices: readonly LaunchChoice[]): string | null {
+    const team = this.get(teamId);
+    if (!team) return st.teams.unknown;
+    const chosen = withChoices(team, choices);
+    return 'error' in chosen ? chosen.error : null;
+  }
+
   /**
-   * Launches a team on a task; `choices`: this run's own model and effort for some of them (the governor's pick), by first
+   * Launches a team on a task; `choices`: this run's own model, effort and account for some of them (the governor's pick, a webhook's), by first
    * name; `auto`: an automaton launches it, so it closes by itself once done. When its lead has to wait for a place among
    * the live sessions, it gives the run back at once and the lead starts later, unless `onWait` is given: then it is told
    * and the launch waits for the lead (a trigger's run, shown as waiting).
@@ -336,7 +348,7 @@ export class Teams {
 
   private async startLead(plan: TeamPlan, run: TeamRun, onWait: (places: number) => void) {
     try {
-      const lead = await this.options.start({ team: plan, run, member: LEAD, name: plan.lead.name, model: plan.lead.model, effort: plan.lead.effort, prompt: this.leadPrompt(plan, run), cwd: plan.cwd }, onWait);
+      const lead = await this.options.start({ team: plan, run, member: LEAD, name: plan.lead.name, model: plan.lead.model, effort: plan.lead.effort, prompt: this.leadPrompt(plan, run), cwd: plan.cwd, ...(plan.lead.account ? { account: plan.lead.account } : {}) }, onWait);
       run.leadSessionId = lead.id;
       if (this.drop(run, lead.id)) return;
       if (run.halted) {
@@ -688,8 +700,11 @@ export class Teams {
     if (replying) run.replyDue = run.replyDue!.filter((each) => each !== found.member);
     const spoke = run.spoke?.includes(found.member) ?? false;
     if (spoke) run.spoke = run.spoke!.filter((each) => each !== found.member);
+    const updated = run.updated?.includes(found.member) ?? false;
+    if (updated) run.updated = run.updated!.filter((each) => each !== found.member);
     const answered = how === 'done' && !!said && replying && !spoke;
-    if (answered) this.post(run, { kind: 'say', from: found.member, text: said });
+    const repeats = updated && this.onlyWaits(run, found.member, sessionId) && !/[?@]/.test(said);
+    if (answered && !repeats) this.post(run, { kind: 'say', from: found.member, text: said });
     const asker = run.askedBy?.[found.member];
     if (asker) {
       const { [found.member]: _answered, ...others } = run.askedBy!;
@@ -743,7 +758,7 @@ export class Teams {
     }
     const own = plan?.members.find((each) => each.id === member.memberId);
     if (own?.finish === 'verdict' && !member.verdict) {
-      if (said && !answered && !spoke) this.post(run, { kind: 'say', from: member.memberId, text: said });
+      if (said && !answered && !spoke && !repeats) this.post(run, { kind: 'say', from: member.memberId, text: said });
       if (!member.nudged) this.tellLead(run, words.memberNoVerdict(name, said));
       member.nudged = true;
       await this.store();
@@ -795,6 +810,13 @@ export class Teams {
     await this.store();
   }
 
+  /** An agent that finishes on its verdict ends its turn without one, nothing blocking it: it waits for a pull request or a task. */
+  private onlyWaits(run: TeamRun, memberId: string, sessionId: string): boolean {
+    const member = run.members.find((each) => each.memberId === memberId);
+    const own = this.planOf(run)?.members.find((each) => each.id === memberId);
+    return member?.step === 'started' && own?.finish === 'verdict' && !member.verdict && !blockedOf(this.options.pending?.(sessionId)).length;
+  }
+
   /** A member sent back by another is done again: the sender, when it is a member, takes the work back (the lead already heard it). */
   private async giveBack(plan: TeamPlan, run: TeamRun, member: TeamRunMember, name: string, said: string) {
     const to = member.returnTo;
@@ -829,6 +851,7 @@ export class Teams {
     if (found.run.ended) return { error: 'ended' };
     if (news && found.member !== LEAD && !this.tagged(plan, text).length) {
       this.post(found.run, { kind: 'message', from: found.member, text: defused(unsigned(text.trim(), this.nameOf(plan, found.member))).slice(0, MAX_POST) });
+      found.run.updated = [...new Set([...(found.run.updated ?? []), found.member])];
       await this.store();
       return { ok: true, to: [], ...(found.run.halted ? { halted: true as const } : {}) };
     }
@@ -1002,6 +1025,7 @@ export class Teams {
         ...(agent && own.agent ? { agent: own.agent } : {}), ...(agentCopy(plan.members, own.name) ? { copy: agentCopy(plan.members, own.name) } : {}),
         cwd: own.cwd || plan.cwd, ...(own.role ? { role: own.role } : {}), ...(own.allowedTools?.length ? { allowedTools: own.allowedTools } : {}), ...(own.restrict ? { restrict: own.restrict } : {}), ...(own.account ? { account: own.account } : {}),
         ...(own.permissionMode ? { permissionMode: own.permissionMode } : {}), ...(own.fastMode ? { fastMode: true } : {}), ...(own.ultracode ? { ultracode: true } : {}),
+        ...(own.provider ? { provider: own.provider } : {}),
       }, onWait);
       member.sessionId = session.id;
       if (!this.drop(run, session.id) && run.halted) { run.cut = [...new Set([...(run.cut ?? []), own.id])]; this.cutTurn(session.id); }

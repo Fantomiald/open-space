@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { NO_RESTRICT } from '../shared/triggers.ts';
-import { buildClaudeArgs, claudeCommand, identityPrompt, parseAccount, parseCatalog, placeNote, renameNote, restrictionSettings } from './claude-process.ts';
+import { acpIdentityPrompt, buildClaudeArgs, claudeCommand, identityPrompt, parseAccount, parseCatalog, placeNote, renameNote, restrictionSettings } from './claude-process.ts';
 import { setServerLanguage } from './i18n/index.ts';
 
 it('passes npm Claude arguments directly to Node without shell interpretation on Windows', () => {
@@ -45,6 +45,22 @@ describe('buildClaudeArgs', () => {
     assert.match(identityPrompt('Iris'), /sois concis/);
     assert.match(identityPrompt('Iris', 'Max', 'tutoie-moi'), /Atrium de Max[\s\S]*Ce que Max demande à tous ses agents: tutoie-moi$/);
     assert.ok(!identityPrompt('Iris', 'Max').includes('demande à tous'));
+  });
+
+  it('tells a session on another agent the ways of its agent, without the Claude Code skills', () => {
+    const ways = { prompt: 'Relis avant de pousser.', skills: ['kit:design'] };
+    assert.match(acpIdentityPrompt('Iris', 'codex', '', '', false, ways), /Comment tu travailles:\nRelis avant de pousser\.$/);
+    assert.doesNotMatch(acpIdentityPrompt('Iris', 'codex', '', '', false, ways), /kit:design/);
+    assert.doesNotMatch(acpIdentityPrompt('Iris', 'codex'), /Comment tu travailles/);
+  });
+
+  it('tells a session on another agent of its browsers, never of Claude Code\'s own tools', () => {
+    const told = acpIdentityPrompt('Iris', 'codex', 'Max', '', true, undefined, { browser: true, shared: true, run: true, role: 'Tu relis les PR.' });
+    assert.match(told, /^Tu relis les PR\.\n\n/);
+    assert.match(told, /Playwright[\s\S]*shared-browser/);
+    assert.match(told, /finish_run/);
+    for (const claudeOnly of [/browser-tester/, /SendUserFile/, /Artifact/, /claude-in-chrome/, /sous-agent/]) assert.doesNotMatch(told, claudeOnly);
+    assert.doesNotMatch(acpIdentityPrompt('Iris', 'codex', 'Max', '', true), /Playwright/, 'no browser, no word of it');
   });
 
   it('gives the open-space MCP server after the browser\'s, and the role with --agent', () => {

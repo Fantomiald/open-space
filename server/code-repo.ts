@@ -1,4 +1,5 @@
 import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import type { CodeRepo } from '../shared/tag-rules.ts';
 import { projectOf } from './worktrees.ts';
@@ -26,9 +27,29 @@ export function branchAt(root: string): string | undefined {
   }
 }
 
-export function codeRepoOf(file: string): CodeRepo | null {
-  if (!path.isAbsolute(file)) return null;
-  let top = path.dirname(real(path.resolve(file)));
+const COMMAND_FOLDER = /(?:^|[;&|(\n])\s*(?:cd|git\s+-C)\s+(?:"([^"\n]+)"|'([^'\n]+)'|((?:\\.|[^\s;&|()<>"'\\])+))/g;
+
+export function commandFolders(command: string, home: string = homedir()): string[] {
+  const folders = [...command.matchAll(COMMAND_FOLDER)].map(([, double, single, bare]) => {
+    if (single !== undefined) return single;
+    const folder = (double ?? bare?.replace(/\\(.)/g, '$1') ?? '').replace(/^(?:\$HOME|\$\{HOME\})(?=\/|$)/, home);
+    return double === undefined ? folder.replace(/^~(?=\/|$)/, home) : folder;
+  });
+  return [...new Set(folders.filter((folder) => path.isAbsolute(folder)))];
+}
+
+export const codeRepoOf = (file: string): CodeRepo | null => (path.isAbsolute(file) ? repoAround(path.dirname(real(path.resolve(file)))) : null);
+
+export function codeRepoOfCommand(command: string): CodeRepo | null {
+  for (const folder of commandFolders(command)) {
+    const repo = repoAround(real(folder));
+    if (repo) return repo;
+  }
+  return null;
+}
+
+function repoAround(folder: string): CodeRepo | null {
+  let top = folder;
   for (;;) {
     try {
       statSync(path.join(top, '.git'));

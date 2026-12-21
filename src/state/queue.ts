@@ -1,11 +1,41 @@
 // The "your turn" queue: which sessions wait for the user, in which order, and why. Pure functions.
 // A finished turn (or an error) only waits for the user until they have seen it: `seen` holds, per session,
 // the last event sequence number shown to the user.
-import type { AttentionKind, SessionInfo } from '../../shared/protocol.ts';
+import { relayOrder, type Provider } from '../../shared/providers.ts';
+import { workerKey, type AttentionKind, type LimitQuestion, type Preferences, type Quota, type SessionInfo, type WorkerCli, type WorkerPreferences, type WorkerSignIn } from '../../shared/protocol.ts';
 
 export { displayName } from '../../shared/session-names.ts';
 
 export type { AttentionKind };
+
+export interface LimitQuestionLine { question: LimitQuestion; sessions: SessionInfo[] }
+
+/** Whether an agent is on: its switch in Settings > Accounts cuts it off entirely (sessions, the limit, tasks). */
+export const agentOn = (cli: WorkerCli, preferences: Partial<WorkerPreferences>): boolean => preferences[workerKey(cli)] !== false;
+
+interface Relays { preferences: Pick<Preferences, 'providerFallbackOrder' | 'defaultProvider'> & Partial<WorkerPreferences>; status: Partial<Record<WorkerCli, WorkerSignIn>>; limited: readonly WorkerCli[]; claude: boolean; from: Provider }
+/** Who can take over from an agent at its limit, first one first: on, signed in, and not at a limit of its own. */
+export function relaysAtLimit({ preferences, status, limited, claude, from }: Relays): Provider[] {
+  return relayOrder(preferences.providerFallbackOrder, preferences.defaultProvider)
+    .filter((each) => each !== from && (each === 'claude' ? claude : status[each] === 'ready' && agentOn(each, preferences) && !limited.includes(each)));
+}
+
+/** Whether Claude could take a session back now: installed, past the reset the session left it for, and its account not full. */
+export function claudeCanResume(found: boolean, quota: Quota | null, backAt: number | undefined, now: number): boolean {
+  if (!found || (backAt !== undefined && backAt > now)) return false;
+  const passed = (resetsAt: number | null) => resetsAt !== null && (resetsAt < 1e12 ? resetsAt * 1000 : resetsAt) <= now;
+  if (!quota) return true;
+  const full = (utilization: number | null, resetsAt: number | null) => utilization !== null && utilization >= 1 && !passed(resetsAt);
+  return !full(quota.fiveHour, quota.resetsAt) && !quota.windows.some((window) => full(window.utilization, window.resetsAt));
+}
+
+/** The open questions of the usage limits, each one line of "your turn" with the sessions it still holds. */
+export function limitQuestionLines(questions: readonly LimitQuestion[], sessions: readonly SessionInfo[]): LimitQuestionLine[] {
+  return questions.filter((question) => !question.answer).flatMap((question) => {
+    const held = sessions.filter((session) => question.sessions.includes(session.id));
+    return held.length ? [{ question, sessions: held }] : [];
+  });
+}
 
 export interface AttentionItem { session: SessionInfo; kind: AttentionKind }
 

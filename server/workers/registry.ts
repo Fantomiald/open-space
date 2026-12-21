@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { OfficeEvent, WorkerCli, WorkerInfo, WorkerKind } from '../../shared/protocol.ts';
+import { isWorkerCli, type OfficeEvent, PROVIDER_NAMES, providerName, type WorkerCli, type WorkerInfo, type WorkerKind } from '../../shared/protocol.ts';
 import { st } from '../i18n/index.ts';
 import { isGitRef } from './git.ts';
 import { changedControlFiles, controlFiles, folderFingerprint, isControlFile } from './guard.ts';
@@ -9,7 +9,11 @@ export const MAX_WORKERS = 3;
 export const REPORT_MAX = 8_000;
 
 const FILES_SHOWN = 30;
-export const CLI_LABEL: Record<WorkerCli, string> = { codex: 'Codex', gemini: 'Gemini' };
+let customName = '';
+/** The name the user gave the custom agent, for every label below. */
+export const setCustomName = (name: string) => { customName = name; };
+/** What each agent is called in the words of the server: the custom one by its owner's name. */
+export const CLI_LABEL: Record<WorkerCli | 'claude', string> = { ...PROVIDER_NAMES, get custom() { return providerName('custom', { customName }, st.workers.customAgent); } };
 
 /** The session a worker reports to, as the registry sees it. `names` lists the sub-agent names already in use there. */
 export interface WorkerHost {
@@ -27,6 +31,8 @@ export interface WorkersDeps {
   controlFiles?: (cwd: string) => Promise<Map<string, string>>;
   now?: () => number;
   newId?: () => string;
+  /** a worker run of that agent is over: its usage moved */
+  onFinished?: (cli: WorkerCli) => void;
 }
 
 export interface DelegateRequest { worker: WorkerCli; kind: WorkerKind; task: string; model?: string; scope: WorkerScope }
@@ -53,7 +59,7 @@ function parseScope(value: unknown): WorkerScope | { error: string } {
 /** Checks the arguments of the `delegate` tool; the scope defaults to the work not committed yet. */
 export function parseDelegate(args: Record<string, unknown>): DelegateRequest | { error: string } {
   const { worker, kind, task, model } = args;
-  if (worker !== 'codex' && worker !== 'gemini') return { error: st.workers.refuse.worker };
+  if (!isWorkerCli(worker)) return { error: st.workers.refuse.worker };
   if (kind !== 'review' && kind !== 'task') return { error: st.workers.refuse.kind };
   if (typeof task !== 'string' || !task.trim()) return { error: st.workers.refuse.task };
   if (model !== undefined && (typeof model !== 'string' || !isModelName(model.trim()))) return { error: st.workers.refuse.model };
@@ -226,6 +232,7 @@ export class Workers {
 
   private finish(entry: Entry, result = { ok: false, tokens: 0, tools: 0 }) {
     if (!this.entries.delete(entry.info.id)) return;
+    this.deps.onFinished?.(entry.info.worker);
     this.publish(entry.sessionId);
     this.recordTo(entry.sessionId, { k: 'leave', who: entry.info.id, ...result, ms: this.now() - entry.info.since });
   }

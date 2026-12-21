@@ -14,6 +14,8 @@ export function replay(fixture: string) {
   const readable = new ReadableStream<AnyMessage>({ start: (controller) => { push = (message) => { try { controller.enqueue(message as AnyMessage); } catch {} }; } });
   const writable = new WritableStream<AnyMessage>({
     write: (message) => {
+      // the fixtures were recorded before the bridge read the usage: it is refused here, the way an agent without it would
+      if ((message as Message).method === 'quota/status' && 'id' in message) { push({ jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'no quota in this recording' } }); return; }
       sent.push(message as Message);
       inbox.push(message as Message);
       wake?.();
@@ -40,8 +42,10 @@ export function replay(fixture: string) {
         answers.push(answer);
         continue;
       }
+      const notification = !('id' in msg);
       let request = await next();
-      while (!('id' in request && 'method' in request)) request = await next();
+      while (notification ? request.method !== msg.method || 'id' in request : !('id' in request && 'method' in request)) request = await next();
+      if (notification) continue;
       if (request.method !== msg.method) {
         push({ jsonrpc: '2.0', id: request.id, error: { code: -32603, message: `replay expected ${msg.method}, got ${String(request.method)}` } });
         return;

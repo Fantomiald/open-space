@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
+import { agentsAtLimit } from '../../shared/providers.ts';
 import { describe, it } from 'node:test';
-import type { LoggedEvent, OfficeEvent, Question, SessionInfo, SessionState, SlashCommand } from '../../shared/protocol.ts';
+import type { LimitQuestion, LoggedEvent, OfficeEvent, Question, SessionInfo, SessionState, SlashCommand } from '../../shared/protocol.ts';
 import { backgroundLabel, backgroundWork, contextLevel, pauseLabel, stateLabel, toneOf } from './labels.ts';
-import { asideQuestion, commandSuggestions, findCommands, ownCommand, withOwnCommands, hintValues, nativeView, tuning, commandAt, typedName } from './commands.ts';
+import { asideQuestion, commandSuggestions, findCommands, ownCommand, sessionCommands, withOwnCommands, hintValues, nativeView, tuning, commandAt, typedName } from './commands.ts';
 import { diffRows } from './diff.ts';
 import { addTo, fitColumns, FOCUS_TILING, isFull, maxColumns, nextFocus, placement, removeFrom, replaceIn, retile } from './stack.ts';
 import { answerFromEnd, buildFeed, conversationMarkdown, lastNewPage, publishedPages, threadOf, currentTurn, turnPhase, turnWord, runningShells, type FeedItem } from './feed.ts';
 import { matchFolders } from './folders.ts';
 import { appendLive, CLIENT_LOG_LIMIT, mergeLog } from './log.ts';
-import { attentionKind, attentionQueue, concernsUser, newlyWaiting, otherSessions, sessionsSignal, tabTitle } from './queue.ts';
+import { attentionKind, attentionQueue, claudeCanResume, concernsUser, limitQuestionLines, newlyWaiting, otherSessions, relaysAtLimit, sessionsSignal, tabTitle } from './queue.ts';
 import { sessionStatus } from './status.ts';
 import { afterEvent, withPartial } from './partials.ts';
 import { questionAnswers } from './questions.ts';
@@ -152,6 +153,56 @@ describe('attention queue', () => {
   });
 });
 
+describe('the usage limit questions in “your turn”', () => {
+  const question = (sessions: string[], extra: Partial<LimitQuestion> = {}): LimitQuestion => ({ id: 'q1', account: '', direction: 'away', resetsAt: 5000, sessions, ...extra });
+
+  it('an open question is one line with the sessions it still has', () => {
+    const lines = limitQuestionLines([question(['a', 'b', 'gone'])], [session('a', 'wait'), session('b', 'wait')]);
+    assert.deepEqual(lines.map((line) => ({ id: line.question.id, sessions: line.sessions.map((each) => each.id) })), [{ id: 'q1', sessions: ['a', 'b'] }]);
+  });
+
+  const relays = (extra: Partial<Parameters<typeof relaysAtLimit>[0]> = {}) => relaysAtLimit({ preferences: { providerFallbackOrder: ['claude', 'gemini', 'codex', 'kimi'], defaultProvider: 'codex' }, status: { codex: 'ready', gemini: 'ready', kimi: 'signedOut' }, limited: [], claude: true, from: 'claude', ...extra });
+
+  it('the default agent takes over first, then the settings’ order, only those signed in', () => {
+    assert.deepEqual(relays(), ['codex', 'gemini']);
+    assert.deepEqual(relays({ from: 'codex' }), ['claude', 'gemini']);
+    assert.deepEqual(relays({ from: 'gemini', claude: false }), ['codex']);
+  });
+
+  it('never offers an agent at its limit too, nor one switched off', () => {
+    assert.deepEqual(relays({ limited: ['codex'] }), ['gemini']);
+    assert.deepEqual(relays({ preferences: { providerFallbackOrder: ['claude', 'codex', 'gemini'], geminiWorker: false } }), ['codex']);
+    assert.deepEqual(agentsAtLimit([{ provider: 'codex', pausedUntil: 20 }, { pausedUntil: 20 }, { limitOrigin: { agent: 'gemini', backAt: 20 } }, { limitOrigin: { agent: 'kimi', backAt: 5 } }], 10), ['codex', 'gemini']);
+  });
+
+  it('offers Claude back only when it is installed and has room', () => {
+    const now = 1_700_000_000_000;
+    const full = { fiveHour: 1, resetsAt: now / 1000 + 600, windows: [{ name: 'five_hour', utilization: 1, resetsAt: now / 1000 + 600 }] };
+    assert.equal(claudeCanResume(true, null, undefined, now), true);
+    assert.equal(claudeCanResume(false, null, undefined, now), false);
+    assert.equal(claudeCanResume(true, full, undefined, now), false);
+    assert.equal(claudeCanResume(true, full, undefined, now + 601_000), true);
+    assert.equal(claudeCanResume(true, null, now + 1000, now), false);
+  });
+
+  it('answered or without sessions left, it is not there', () => {
+    assert.deepEqual(limitQuestionLines([question(['a'], { answer: 'codex' })], [session('a', 'wait')]), []);
+    assert.deepEqual(limitQuestionLines([question(['gone'])], [session('a', 'wait')]), []);
+  });
+});
+
+describe('a handoff to another provider in the thread', () => {
+  it('shows the note, not the handed-over conversation as a message of the user', () => {
+    const events: OfficeEvent[] = [
+      { k: 'note', text: 'Codex prend la suite.' }, { k: 'start', text: '(Conversation transmise à Codex)', handoff: true },
+      { k: 'say', who: 'chef', text: 'ok', provider: 'codex' }, { k: 'end', ok: true, text: 'ok', ms: 5 },
+    ];
+    const items = buildFeed(events.map((ev, index) => logged(index + 1, ev))).items;
+    assert.equal(items.some((item) => item.kind === 'user'), false);
+    assert.ok(items.some((item) => item.kind === 'assistant'));
+  });
+});
+
 describe('runningShells', () => {
   it('lists the "!" commands started and not ended yet', () => {
     const events = [logged(1, { k: 'shell', id: 'a', command: 'ls' }), logged(2, { k: 'shell', id: 'b', command: 'npm run dev' }), logged(3, { k: 'shell_done', id: 'a', code: 0, output: '', ms: 5 })];
@@ -194,6 +245,20 @@ describe('buildFeed', () => {
     const bob = threadOf(feed.items, 't1');
     assert.deepEqual(bob.map((entry) => entry.kind), ['tools']);
     assert.equal(bob[0].kind === 'tools' && bob[0].tools.length, 1);
+  });
+
+  it('shows a call waiting for the user\'s go or refused only by its permission line, and the call again once allowed', () => {
+    const asked = (allow: boolean | null): OfficeEvent[] => [
+      { k: 'start', text: 'go' },
+      { k: 'act', who: 'chef', id: 'c9', tool: 'Bash', detail: 'ls -la' },
+      { k: 'ask', who: 'chef', requestId: 'r9', tool: 'Bash', detail: 'ls -la', canAlways: false, callId: 'c9' },
+      ...(allow === null ? [] : [{ k: 'ask_done', requestId: 'r9', allow } as OfficeEvent, { k: 'act_done', who: 'chef', id: 'c9', ok: allow } as OfficeEvent]),
+    ];
+    const kinds = (events: OfficeEvent[], detailed = false) => threadOf(buildFeed(events.map((ev, index) => logged(index + 1, ev))).items, null, detailed).map((entry) => entry.kind);
+    assert.deepEqual(kinds(asked(null)), ['user', 'permission']);
+    assert.deepEqual(kinds(asked(false)), ['user', 'permission']);
+    assert.deepEqual(kinds(asked(false), true), ['user', 'permission']);
+    assert.deepEqual(kinds(asked(true)), ['user', 'tools', 'permission']);
   });
 
   it('keeps the latest plan apart from the thread', () => {
@@ -294,7 +359,7 @@ describe('buildFeed', () => {
       logged(8, { k: 'start', text: 'On repart de zéro' }),
     ]);
     assert.deepEqual(feed.items.map((item) => item.kind), ['notice', 'turn', 'user']);
-    assert.equal(feed.items[0]?.kind === 'notice' ? feed.items[0].text : '', 'Nouvelle conversation: Claude repart de zéro (/clear).');
+    assert.equal(feed.items[0]?.kind === 'notice' ? feed.items[0].text : '', 'Nouvelle conversation: l’agent repart de zéro (/clear).');
     assert.deepEqual(feed.plan, [], 'the plan went with the old conversation');
   });
 
@@ -446,6 +511,30 @@ describe('slash commands', () => {
     assert.equal(nativeView('/usage'), 'usage');
     assert.equal(nativeView('/mcp add github'), null);
     assert.equal(nativeView('/compact'), null);
+  });
+
+  it('keeps what only Claude Code has out of a session on an agent', () => {
+    assert.equal(nativeView('/mcp', 'codex'), null);
+    assert.equal(ownCommand('/btw why', 'codex'), null);
+    assert.equal(ownCommand('/rc', 'gemini'), null);
+    assert.deepEqual(ownCommand('/tag front', 'codex'), { name: 'tag', argument: 'front' });
+    assert.deepEqual(tuning('/model gpt-6', 'codex'), { model: 'gpt-6' });
+    assert.equal(tuning('/effort high', 'codex'), null);
+    const names = withOwnCommands([{ name: 'compact' }], true, '⌘K', 'codex').map((c) => c.name);
+    assert.ok(names.includes('tag') && !names.includes('btw') && !names.includes('fork') && !names.includes('compact'));
+    assert.ok(!names.includes('cost') && ['copy', 'export', 'diff', 'plan', 'rename'].every((name) => names.includes(name)));
+    assert.equal(ownCommand('/cost', 'codex'), null);
+    assert.deepEqual(ownCommand('/cost'), { name: 'cost', argument: '' });
+  });
+
+  it('offers an agent\'s own commands as soon as "/" is typed, those named like one of Open Space\'s hidden by it', () => {
+    const own = withOwnCommands([], true, '⌘K', 'custom');
+    const agent = [{ name: 'review', description: 'Review the changes' }, { name: 'plan', description: 'Plan before working' }];
+    const shown = commandSuggestions(sessionCommands(own, agent), '/').slice(0, 8).map((c) => c.name);
+    assert.ok(shown.includes('review'), 'not pushed out by Open Space\'s own');
+    assert.equal(shown.filter((name) => name === 'plan').length, 1);
+    assert.equal(sessionCommands(own, agent).find((c) => c.name === 'plan')?.description, own.find((c) => c.name === 'plan')?.description, 'Open Space\'s /plan wins');
+    assert.equal(sessionCommands(own, undefined), own);
   });
 });
 

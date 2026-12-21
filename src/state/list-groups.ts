@@ -1,7 +1,7 @@
 // The session list (SessionList.tsx): the sessions in no section first, then the user's own sections in their order,
 // the triggers' runs last. In each: the pinned ones, then the order the user picked (ListSort), by state at first: what
 // waits for the user, who works, then the others.
-import { foldTag } from '../../shared/tags.ts';
+import { foldTag, type SavedTag } from '../../shared/tags.ts';
 import { attentionOf, NO_STATUSES, stateGroups, type RunStatuses } from './status.ts';
 import { ATTENTION_RANK, attentionKind, byLatest, displayName, isWorking, type AttentionKind, type SeenSequences } from './queue.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
@@ -49,12 +49,11 @@ export type ListSort = (typeof LIST_SORTS)[number];
 
 export interface RunFace { name: string; tags: readonly string[] }
 
-export interface ListOptions { sections?: ListSections; kept?: Kept | null; runs?: RunStatuses; byTag?: boolean; sort?: ListSort; faces?: ReadonlyMap<string, RunFace> }
+export interface ListOptions { sections?: ListSections; kept?: Kept | null; runs?: RunStatuses; byTag?: boolean; sort?: ListSort; faces?: ReadonlyMap<string, RunFace>; savedTags?: readonly SavedTag[] }
 
 const compareText = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
-const compareTag = (a: string | undefined, b: string | undefined) => (a === undefined || b === undefined ? Number(a === undefined) - Number(b === undefined) : compareText(a, b));
 
-export function listGroups(all: readonly SessionInfo[], seen: SeenSequences, { sections = NO_SECTIONS, kept = null, runs = NO_STATUSES, byTag = false, sort = 'state', faces = new Map() }: ListOptions = {}): ListGroup[] {
+export function listGroups(all: readonly SessionInfo[], seen: SeenSequences, { sections = NO_SECTIONS, kept = null, runs = NO_STATUSES, byTag = false, sort = 'state', faces = new Map(), savedTags = [] }: ListOptions = {}): ListGroup[] {
   const fronts = new Set([...teamFronts(all, seen).values()].map((session) => session.id));
   const shown = all.filter((session) => !session.team || fronts.has(session.id));
   const rank = (session: SessionInfo) => {
@@ -64,6 +63,9 @@ export function listGroups(all: readonly SessionInfo[], seen: SeenSequences, { s
   const faceOf = (session: SessionInfo) => (session.team ? faces.get(session.team.runId) : undefined);
   const nameOf = (session: SessionInfo) => (session.team ? faceOf(session)?.name || session.team.name : displayName(session));
   const tagOf = (session: SessionInfo, section: string | undefined) => (faceOf(session)?.tags ?? session.tags ?? []).find((tag) => foldTag(tag) !== foldTag(section ?? ''));
+  const tagRanks = new Map(savedTags.map((tag, index) => [foldTag(tag.name), index]));
+  const tagRank = (tag: string | undefined) => (tag === undefined ? savedTags.length + 1 : tagRanks.get(foldTag(tag)) ?? savedTags.length);
+  const compareTag = (a: string | undefined, b: string | undefined) => tagRank(a) - tagRank(b) || compareText(a ?? '', b ?? '');
   const byState = (a: SessionInfo, b: SessionInfo) => rank(a) - rank(b) || byLatest(a, b);
   const orders: Record<ListSort, (section?: string) => (a: SessionInfo, b: SessionInfo) => number> = {
     state: () => byState,
