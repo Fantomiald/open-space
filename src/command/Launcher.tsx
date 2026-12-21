@@ -107,7 +107,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
     if (draft.resumeIn || draft.folder) setFolder(draft.resumeIn || draft.folder || '');
     if (draft.command) setText(draft.command);
     if (folded) setExpanded(true);
-    else field.current?.focus();
+    field.current?.focus();
     openNewSession(null);
   }, [draft, folded, openNewSession, setText]);
 
