@@ -274,6 +274,18 @@ describe('the shared browser seen by one owner', () => {
     assert.ok(refused({ id: 6, method: 'CacheStorage.requestEntries', sessionId: 'S', params: { cacheId: 'https://bank.example/|v1', skipCount: 0, pageSize: 10 } }));
     assert.ok(refused({ id: 7, method: 'Storage.getUsageAndQuota', params: { origin: 'https://www.youtube.com' } }));
     assert.ok(refused({ id: 8, method: 'Storage.getStorageKey', params: { storageKey: 'chrome-extension://abc/' } }), 'no web origin');
+    assert.ok(refused({ id: 9, method: 'Storage.getSharedStorageEntries', params: { ownerOrigin: 'https://bank.example' } }), 'named in another field');
+    assert.ok(refused({ id: 10, method: 'Storage.runBounceTrackingMitigations', params: {} }), 'naming no site, and not one of those that reach none');
+    assert.ok(!refused({ id: 11, method: 'Storage.getStorageKey', sessionId: 'S', params: { frameId: 'f' } }), 'its own frame’s key');
+  });
+
+  it('attaches only in flat mode, where every message goes through the filter', () => {
+    const filter = new SharedCdpFilter('s1', new SharedTabs());
+    filter.fromUpstream(attached('S', 't', created(filter)));
+    const refused = (message: CdpMessage) => !filter.fromClient(message).upstream;
+    assert.ok(refused({ id: 1, method: 'Target.sendMessageToTarget', params: { sessionId: 'S', message: '{"id":1,"method":"Storage.getCookies"}' } }));
+    assert.ok(refused({ id: 2, method: 'Target.setAutoAttach', params: { autoAttach: true, waitForDebuggerOnStart: false, flatten: false } }));
+    assert.ok(!refused({ id: 3, method: 'Target.setAutoAttach', params: { autoAttach: true, waitForDebuggerOnStart: false, flatten: true } }));
   });
 
   it('passes the network events on without the cookies they carry', () => {

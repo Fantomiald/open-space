@@ -47,6 +47,12 @@ describe('Atrium’s own folder, out of the sessions’ reach', () => {
     assert.equal(touchesKeyFile({ kind: 'read', locations: [{ path: path.join(office, 'uploads', 'photo.png') }] }, hidden, '/work'), false);
   });
 
+  it('knows a path of OFFICE_DIR written in other letters, as the disk of a Mac reads it', () => {
+    assert.equal(inDataDir(path.join(office.toUpperCase(), 'SECRET'), office, true), true);
+    assert.equal(inDataDir(path.join(office.toUpperCase(), 'UPLOADS', 'photo.png'), office, true), false);
+    assert.equal(inDataDir(path.join(office.toUpperCase(), 'SECRET'), office, false), false, 'a disk that tells letters apart');
+  });
+
   it('keeps a device’s file explorer out of OFFICE_DIR when a root holds it', async () => {
     const closed = (real: string) => inDataDir(real, office);
     const names = (await listFolder(home, '', closed))?.map((entry) => entry.name);

@@ -41,7 +41,9 @@ export function isHiddenPath(file: string, hidden: readonly string[]): boolean {
   });
 }
 
-/** Whether a real path is inside `dataDir` (a real path) but outside its OPEN_FOLDERS: what a device's file explorer never shows. */
-export function inDataDir(real: string, dataDir: string): boolean {
-  return isWithin(dataDir, real) && !OPEN_FOLDERS.some((folder) => isWithin(path.join(dataDir, folder), real));
+/** Whether a real path is inside `dataDir` (a real path) but outside its OPEN_FOLDERS: what a device's file explorer never shows. Case aside on the disks of a Mac and of Windows, where a path written in other letters is the same file. */
+export function inDataDir(real: string, dataDir: string, caseless = process.platform === 'darwin' || process.platform === 'win32'): boolean {
+  const target = caseless ? real.toLowerCase() : real;
+  const folder = caseless ? dataDir.toLowerCase() : dataDir;
+  return isWithin(folder, target) && !OPEN_FOLDERS.some((open) => isWithin(path.join(folder, open), target));
 }

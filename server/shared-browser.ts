@@ -153,6 +153,7 @@ const BLOCKED = new Set([
   'Storage.getCookies', 'Storage.clearCookies', 'Network.getAllCookies', 'Network.getCookies', 'Network.clearBrowserCookies',
   'Storage.clearDataForOrigin', 'Storage.clearDataForStorageKey', 'Browser.crash', 'Browser.crashGpuProcess', 'Page.crash',
   'Browser.grantPermissions', 'Browser.resetPermissions', 'Browser.setPermission', 'Target.createBrowserContext', 'Target.disposeBrowserContext',
+  'Target.sendMessageToTarget',
 ]);
 /**
  * Answered here without reaching Chrome: closing the browser of everybody, and the one download folder that each owner's
@@ -165,6 +166,10 @@ const NAVIGABLE = /^(?:https?|about|data):/i;
 const COOKIE_WRITES = new Set(['Network.deleteCookies', 'Network.setCookie', 'Network.setCookies', 'Storage.setCookies']);
 /** The domains of a site's storage (local storage, IndexedDB, Cache Storage, its quota and buckets): held to the origins the owner visited. */
 const STORAGE_DOMAIN = /^(?:DOMStorage|IndexedDB|CacheStorage|Storage)\./;
+/** The storage calls that name no site and reach none (turning events on, a cookie write held by touchesKept, a frame's key): every other one must name only sites visited. */
+const SITELESS_STORAGE = new Set(['DOMStorage.enable', 'DOMStorage.disable', 'IndexedDB.enable', 'IndexedDB.disable', 'Storage.setCookies', 'Storage.getStorageKey']);
+/** The calls that attach to a target: only in flat mode, where every message names its session and goes through this filter. */
+const ATTACHING = new Set(['Target.attachToTarget', 'Target.setAutoAttach', 'Target.autoAttachRelated', 'Target.attachToBrowserTarget']);
 /** A cookie's header, in a request or in a response. */
 const COOKIE_HEADER = /^(?:set-)?cookie$/i;
 /** The calls aimed at one target, refused for a target of another owner. */
@@ -195,7 +200,7 @@ function touchesKept(method: string, params: Record<string, unknown>, tabs: Shar
 function storageOrigins(params: Record<string, unknown>): string[] {
   const storageId = asJson(params.storageId);
   const cacheId = asString(params.cacheId);
-  const named = [params.securityOrigin, params.origin, params.storageKey, storageId.securityOrigin, storageId.storageKey, asJson(params.storageBucket).storageKey, cacheId ? cacheId.split('|')[0] : undefined];
+  const named = [params.securityOrigin, params.origin, params.storageKey, params.ownerOrigin, params.issuerOrigin, params.topLevelSite, storageId.securityOrigin, storageId.storageKey, asJson(params.storageBucket).storageKey, asJson(params.bucket).storageKey, cacheId ? cacheId.split('|')[0] : undefined];
   return named.filter((each): each is string => typeof each === 'string').map((each) => originOf(each) || each);
 }
 
@@ -257,7 +262,8 @@ export class SharedCdpFilter implements CdpFilter {
     const session = typeof message.sessionId === 'string' ? message.sessionId : undefined;
     if (typeof method !== 'string') return { client: refusal(id, 'Not a command', session) };
     if (BLOCKED.has(method) || touchesKept(method, params, this.tabs)) return { client: refusal(id, `${method} is not allowed in the shared browser`, session) };
-    if (STORAGE_DOMAIN.test(method) && storageOrigins(params).some((origin) => !this.tabs.visitedBy(this.owner, origin))) return { client: refusal(id, `${method} reaches only the sites this browser's own tabs visited`, session) };
+    if (STORAGE_DOMAIN.test(method) && !this.storageAllowed(method, params)) return { client: refusal(id, `${method} reaches only the sites this browser's own tabs visited`, session) };
+    if (ATTACHING.has(method) && params.flatten === false) return { client: refusal(id, 'Only flat sessions in the shared browser', session) };
     if (session !== undefined && !this.held.has(session) && !this.browserSessions.has(session)) return { client: refusal(id, 'Session with given id not found.', session) };
     if (ANSWERED.has(method)) return { client: { id, result: {}, ...(session !== undefined ? { sessionId: session } : {}) }, ...(method === 'Browser.close' ? { close: true as const } : {}) };
     if (method === 'Page.navigate' && !NAVIGABLE.test(asString(params.url))) return { client: refusal(id, 'Only web pages open in the shared browser', session) };
@@ -274,6 +280,13 @@ export class SharedCdpFilter implements CdpFilter {
     if (method === 'Target.attachToTarget') this.attaching.add(id);
     if (method === 'Target.attachToBrowserTarget') this.opening.add(id);
     return { upstream: message };
+  }
+
+  /** Whether a storage call names only sites this owner's tabs visited, or is one that names none (SITELESS_STORAGE). */
+  private storageAllowed(method: string, params: Record<string, unknown>): boolean {
+    const origins = storageOrigins(params);
+    if (!origins.length) return SITELESS_STORAGE.has(method);
+    return origins.every((origin) => this.tabs.visitedBy(this.owner, origin));
   }
 
   /** A message of Chrome: passed on to Playwright when it concerns this owner's targets. */
