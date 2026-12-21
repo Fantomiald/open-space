@@ -387,7 +387,7 @@
 
 .cp-app[data-mode='focus'][data-view] .cp-detail .cp-permission .cp-permission__what.cp-permission__what { display: flex; gap: 0.5rem; margin-bottom: 0.5rem; font-size: var(--text-xs); color: var(--color-text-muted); }
 .cp-app[data-mode='focus'][data-view] .cp-detail .cp-permission .cp-permission__what strong { font-weight: var(--weight-semibold); color: var(--color-text); }
-.cp-app[data-mode='focus'][data-view] .cp-detail .cp-permission .cp-permission__reason { margin-bottom: 0.5rem; font-size: var(--text-sm); }
+.cp-app[data-mode='focus'][data-view] .cp-detail .cp-permission :is(.cp-permission__reason, .cp-permission__cause) { margin-bottom: 0.5rem; font-size: var(--text-sm); }
 .cp-app[data-mode='focus'][data-view] .cp-detail .cp-permission .cp-permission__detail { min-height: 2rem; padding: 0.5rem 0.625rem; border: 0; border-radius: var(--radius-sm); background: var(--float-canvas); box-shadow: inset 0 0 0 1px var(--tint-2); font-size: var(--text-xs); line-height: 1.5; color: var(--color-text); }
 .cp-app[data-mode='focus'][data-view] .cp-detail .cp-permission .cp-permission__diff { border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px var(--tint-2); }
 .cp-app[data-mode='focus'][data-view] .cp-detail .cp-permission .cp-permission__actions { justify-content: flex-start; gap: 0.5rem; margin-top: 0.625rem; }

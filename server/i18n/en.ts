@@ -184,6 +184,14 @@ export const en: ServerDictionary = {
     ruleCommandsStartingWith: (prefix: string) => `commands starting with “${prefix}”`,
     ruleCommand: (command: string) => `the command “${command}”`,
     ruleToolOn: (tool: string, content: string) => `${tool} on “${content}”`,
+    cause: {
+      protectedFile: (file: string) => `Claude Code thinks this action may change a protected file: ${file}.`,
+      given: (reason: string) => `Claude Code’s reason: ${reason}`,
+      askRule: 'A rule in your settings asks for your approval of this action.',
+      path: (file: string) => `This action touches ${file}.`,
+      unknown: 'Claude Code asks for your approval without saying why.',
+    },
+    refusedByRule: (tool: string) => `${tool} refused by a deny rule in your Claude Code settings. Claude Code does not say which one.`,
   },
   notifier: {
     testTitle: 'Atrium',

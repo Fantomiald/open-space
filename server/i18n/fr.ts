@@ -209,6 +209,14 @@ export const fr = {
     ruleCommandsStartingWith: (prefix: string) => `les commandes qui commencent par « ${prefix} »`,
     ruleCommand: (command: string) => `la commande « ${command} »`,
     ruleToolOn: (tool: string, content: string) => `${tool} sur « ${content} »`,
+    cause: {
+      protectedFile: (file: string) => `Claude Code pense que cette action peut modifier un fichier protégé: ${file}.`,
+      given: (reason: string) => `Raison de Claude Code: ${reason}`,
+      askRule: 'Une règle de tes réglages demande ton accord pour cette action.',
+      path: (file: string) => `Cette action touche ${file}.`,
+      unknown: 'Claude Code demande ton accord sans préciser pourquoi.',
+    },
+    refusedByRule: (tool: string) => `${tool} refusé par une règle « deny » de tes réglages Claude Code. Claude Code ne dit pas laquelle.`,
   },
   /** macOS notifications: "<name> <what>" */
   notifier: {

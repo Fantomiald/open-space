@@ -611,10 +611,10 @@ export const toolsFor = (caller: Caller, workers: readonly WorkerCli[] = []) => 
   .map(({ for: _for, needs: _needs, ...each }) => ({ ...each, description: describedFor(each, workers) }));
 
 /** A wait as the external program sees it; a request for keys only says so, it is answered from the page. */
-const shownWait = ({ requestId, tool, detail, canAlways, questions, secrets }: PermissionPrompt) => (secrets
+const shownWait = ({ requestId, tool, detail, canAlways, questions, secrets, cause }: PermissionPrompt) => (secrets
   ? { requestId, kind: 'keys', note: st.triggers.mcp.keysInPage }
   : questions ? { requestId, kind: 'question', questions: questions.map(({ question, options, multiSelect }) => ({ question, options: options.map((option) => option.label), multiSelect })) }
-  : { requestId, kind: 'permission', tool, detail, canAlways });
+  : { requestId, kind: 'permission', tool, detail, canAlways, ...(cause ? { cause } : {}) });
 
 const text = (value: unknown) => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }] });
 const failure = (message: string) => ({ ...text(message), isError: true });

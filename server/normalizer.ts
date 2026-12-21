@@ -21,7 +21,7 @@ export interface TurnResult { ok: boolean; text: string; ms: number }
 export interface InitInfo { model: string; commands: string[]; socket: string; conversationId: string; version: string }
 
 /** A can_use_tool control request: a tool call (or an AskUserQuestion call) waiting for the user. */
-export interface ToolRequest { requestId: string; who: string; tool: string; input: Record<string, unknown>; suggestions: Json[] }
+export interface ToolRequest { requestId: string; who: string; tool: string; input: Record<string, unknown>; suggestions: Json[]; cause?: string }
 
 export type AskEvent = Extract<OfficeEvent, { k: 'ask' }>;
 
@@ -290,6 +290,7 @@ export class Normalizer {
       tool: asString(request.tool_name),
       input: asJson(request.input) as Record<string, unknown>,
       suggestions: asArray(request.permission_suggestions).map(asJson).filter((s) => s.type === 'addRules'),
+      cause: permissionCause(request),
     });
     return null;
   }
@@ -583,6 +584,8 @@ export class Normalizer {
       const picture = tool === 'Read' && this.options.saveImage ? pictureOf(block.content) : null;
       const output = picture && this.options.saveImage ? { lines: [], total: 0, image: this.options.saveImage(picture) } : toolOutput(tool, block.content, asJson(message.tool_use_result));
       this.options.emit({ k: 'act_done', who, id, ok: !block.is_error, ...(output ? { output } : {}) });
+      const refusal = asArray(message.tool_result_meta).map(asJson).find((meta) => meta.id === id);
+      if (refusal?.refused_by === 'rule') this.options.emit({ k: 'note', text: st.normalizer.refusedByRule(tool) });
     }
   }
 
@@ -729,17 +732,31 @@ export function ruleText(rule: Json): string {
   return st.normalizer.ruleToolOn(tool, content);
 }
 
+const PROTECTED_FILE = /requested permissions to (?:edit|write to) (.+?),? (?:which|but it) is a sensitive file/;
+
+/** Why Claude Code asks, in words: its own reason when it gives one, else what the request says of itself. */
+export function permissionCause(request: Json): string {
+  const words = st.normalizer.cause;
+  const given = asString(request.decision_reason).trim();
+  const file = PROTECTED_FILE.exec(given)?.[1];
+  if (file) return words.protectedFile(path.basename(file));
+  if (given) return words.given(cut(given, 400));
+  if (request.decision_reason_type === 'rule') return words.askRule;
+  const blocked = asString(request.blocked_path);
+  return blocked ? words.path(blocked) : words.unknown;
+}
+
 /** The `ask` event shown for a request. An AskUserQuestion call with readable questions becomes a question, anything else a yes/no. */
 export function describeRequest(request: ToolRequest, folder: string): AskEvent {
-  const { requestId, who, tool, input, suggestions } = request;
+  const { requestId, who, tool, input, suggestions, cause } = request;
   const questions = tool === 'AskUserQuestion' ? parseQuestions(input) : null;
   if (questions) {
     return { k: 'ask', who, requestId, tool, detail: questions.map((question) => question.question).join('\n'), canAlways: false, questions };
   }
   const always = suggestions.flatMap((suggestion) => asArray(suggestion.rules).map(asJson)).map(ruleText);
   // "always" would add an allow rule, which the ask rule on switch_browser or keep_signed_in outweighs: it would ask again anyway
-  if (ALWAYS_ASKED_TOOLS.includes(tool)) return { k: 'ask', who, requestId, tool, detail: permissionDetail(tool, input, folder), canAlways: false };
+  if (ALWAYS_ASKED_TOOLS.includes(tool)) return { k: 'ask', who, requestId, tool, detail: permissionDetail(tool, input, folder), canAlways: false, ...(cause ? { cause } : {}) };
   const diff = requestDiff(tool, input, folder);
   const description = typeof input.description === 'string' ? input.description.trim() : '';
-  return { k: 'ask', who, requestId, tool, detail: permissionDetail(tool, input, folder), canAlways: suggestions.length > 0, ...(always.length ? { always } : {}), ...(diff ? { diff } : {}), ...(description ? { reason: description } : {}) };
+  return { k: 'ask', who, requestId, tool, detail: permissionDetail(tool, input, folder), canAlways: suggestions.length > 0, ...(always.length ? { always } : {}), ...(diff ? { diff } : {}), ...(description ? { reason: description } : {}), ...(cause ? { cause } : {}) };
 }

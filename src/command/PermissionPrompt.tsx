@@ -21,6 +21,7 @@ export function PermissionPrompt({ sessionId, prompt, more, session }: { session
         {more ? <span className="cp-muted">{words.morePending(more)}</span> : null}
       </div>
       {prompt.reason && <p className="cp-permission__reason">{prompt.reason}</p>}
+      {prompt.cause && <p className="cp-permission__cause">{prompt.cause}</p>}
       {prompt.diff ? <div className="cp-permission__diff"><EditDiff diff={prompt.diff} /></div> : <pre className="cp-permission__detail">{prompt.detail}</pre>}
       <div className="cp-permission__actions">
         <button type="button" className="cp-button" data-variant="primary" disabled={buttons.disabled} onClick={() => answer('allow')}>{words.yes}</button>

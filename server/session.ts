@@ -948,7 +948,7 @@ export class Session {
     const reason = said && said.acts <= 1 ? cut(said.text.trim(), REASON_LENGTH) : '';
     const described = describeRequest(request, this.folder);
     const ask: AskEvent = { ...described, ...(described.reason || reason ? { reason: described.reason || reason } : {}) };
-    const prompt: PermissionPrompt = { requestId: ask.requestId, who: ask.who, tool: ask.tool, detail: ask.detail, canAlways: ask.canAlways, ...(ask.always ? { always: ask.always } : {}), ...(ask.questions ? { questions: ask.questions } : {}), ...(ask.diff ? { diff: ask.diff } : {}), ...(ask.reason ? { reason: ask.reason } : {}) };
+    const prompt: PermissionPrompt = { requestId: ask.requestId, who: ask.who, tool: ask.tool, detail: ask.detail, canAlways: ask.canAlways, ...(ask.always ? { always: ask.always } : {}), ...(ask.questions ? { questions: ask.questions } : {}), ...(ask.diff ? { diff: ask.diff } : {}), ...(ask.reason ? { reason: ask.reason } : {}), ...(ask.cause ? { cause: ask.cause } : {}) };
     this.requests.set(request.requestId, { input: request.input, suggestions: request.suggestions, prompt });
     this.expireUnanswered(request.requestId);
     this.record(ask);

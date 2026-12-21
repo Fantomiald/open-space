@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import type { BackgroundTask, CacheRequest, OfficeEvent, Quota, SlashCommand } from '../shared/protocol.ts';
 import { asJson } from './json.ts';
 import { TRAIL_IDS } from './usage.ts';
-import { Normalizer, describeRequest, ruleText, type AgentLaunch, type ChromeSight, type InitInfo, type LimitHit, type ScheduleChange, type ToolRequest, type TurnResult } from './normalizer.ts';
+import { Normalizer, describeRequest, permissionCause, ruleText, type AgentLaunch, type ChromeSight, type InitInfo, type LimitHit, type ScheduleChange, type ToolRequest, type TurnResult } from './normalizer.ts';
 
 function createNormalizer(peerName?: (address: string) => string, agentLaunch?: (agentId: string) => AgentLaunch | null) {
   const files: { who: string; caption: string; files: readonly { path: string; size: number; image: boolean }[]; display: string }[] = [];
@@ -279,6 +279,31 @@ describe('Normalizer on a real permission request (allowed)', () => {
     assert.equal(ask.questions, undefined);
     assert.equal(ask.detail, 'touch created-by-bureau.txt');
     assert.deepEqual(ask.always, ['la commande « touch created-by-bureau.txt »'], 'what "Toujours" allows');
+  });
+
+  it('says why Claude Code asks, always', () => {
+    const file = '/Users/me/.claude/projects/p/tool-results/b.txt';
+    const reason = `Claude requested permissions to edit ${file} which is a sensitive file. /x resolves through a symlink to ${file}.`;
+    assert.equal(permissionCause({ decision_reason: reason, decision_reason_type: 'subcommandResults' }), 'Claude Code pense que cette action peut modifier un fichier protégé: b.txt.');
+    assert.equal(permissionCause({ decision_reason: 'Some other reason' }), 'Raison de Claude Code: Some other reason');
+    assert.match(permissionCause({ decision_reason_type: 'rule' }), /règle de tes réglages/);
+    assert.equal(permissionCause({ blocked_path: '/w/a.txt' }), 'Cette action touche /w/a.txt.');
+    assert.match(permissionCause({}), /sans préciser pourquoi/);
+    assert.ok(describeRequest(request, '/work/lab1').cause);
+  });
+
+  it('tells in the thread that a deny rule refused a call', () => {
+    const events: OfficeEvent[] = [];
+    const normalizer = new Normalizer({ cwd: '/w', emit: (event: OfficeEvent) => events.push(event) } as unknown as ConstructorParameters<typeof Normalizer>[0]);
+    const refuse = (id: string, meta: object) => {
+      normalizer.handle({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command: 'echo no' } }] } });
+      normalizer.handle({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content: 'Permission to use Bash with command echo no has been denied.' }] }, tool_result_meta: [{ id, ...meta }] });
+    };
+    refuse('t1', { refused_by: 'rule', non_execution_kind: 'permission-rule' });
+    refuse('t2', { refused_by: 'user' });
+    const notes = events.filter((event) => event.k === 'note');
+    assert.equal(notes.length, 1);
+    assert.match(notes[0].text, /^Bash refusé par une règle « deny »/);
   });
 
   it('says in words what a suggested rule allows', () => {
