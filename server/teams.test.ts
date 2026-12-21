@@ -1152,6 +1152,28 @@ describe('pipeline waits, KO outputs and limits', () => {
     assert.equal(teams.run(run.id)!.members[0].step, 'done');
   });
 
+  it('does not repeat an update when the turn ends only to wait, and still posts the rest', async () => {
+    const { teams, run, said } = await launched(release());
+    const texts = () => teams.run(run.id)!.feed!.filter((post) => post.from === 'm1' && post.text).map((post) => post.text);
+    await teams.userSays(run.id, 'go PR @Pia');
+    await teams.say('s2', 'PR ouverte, je surveille la CI.', true);
+    said.set('s2', 'La PR est ouverte et je surveille la CI.');
+    await teams.turnEnded('s2', 'done');
+    assert.deepEqual(texts(), ['PR ouverte, je surveille la CI.']);
+    said.set('s2', 'La CI est rouge, je relance.');
+    await teams.turnEnded('s2', 'done');
+    assert.equal(texts().at(-1), 'La CI est rouge, je relance.', 'a turn without an update posts its words');
+    await teams.say('s2', 'Je regarde les checks.', true);
+    said.set('s2', 'Je relance la CI ou pas ?');
+    await teams.turnEnded('s2', 'done');
+    assert.equal(texts().at(-1), 'Je relance la CI ou pas ?', 'a question always goes out');
+    await teams.say('s2', 'CI verte.', true);
+    await teams.verdict('s2', true, '');
+    said.set('s2', 'La PR est prête à relire.');
+    await teams.turnEnded('s2', 'done');
+    assert.equal(texts().at(-1), 'La PR est prête à relire.', 'the final report always goes out');
+  });
+
   it('starts an agent after a delay once the others are done', async () => {
     let now = 1_000_000;
     const { teams, run, started } = await launched(input({ members: [member('m1', 'A'), member('m2', 'B', { after: ['m1'], wait: { kind: 'delay', minutes: 60 } })] }), {}, { now: () => now });

@@ -201,6 +201,8 @@ export interface TeamRun {
   /** the agents written to since their last turn: their next words go to the feed */
   replyDue?: string[];
   spoke?: string[];
+  /** Members that posted a progress update (news) in their current turn: a turn that ends only to wait does not repeat it. */
+  updated?: string[];
   askedBy?: Record<string, string>;
   chatter?: number;
   tags?: string[];

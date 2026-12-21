@@ -714,11 +714,11 @@ button.cp-tag:hover { border-color: var(--color-accent); }
 
 /* ── Questions (AskUserQuestion) ── */
 .cp-question {
-  display: grid; gap: var(--space-4); padding: var(--space-4); max-height: 55vh; overflow: auto;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); padding: var(--space-4); max-height: 55vh; overflow: auto;
   background: var(--color-surface-raised); border: var(--border-width) solid color-mix(in srgb, var(--tone-permission) 45%, var(--color-border));
   border-radius: var(--radius-lg); box-shadow: var(--shadow-raised);
 }
-.cp-question__item { margin: 0; padding: 0; border: 0; display: grid; gap: var(--space-2); min-width: 0; }
+.cp-question__item { margin: 0; padding: 0; border: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); min-width: 0; }
 .cp-question__topic {
   display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-xs); font-weight: var(--weight-semibold);
   color: var(--tone-permission);
@@ -748,10 +748,10 @@ button.cp-tag:hover { border-color: var(--color-accent); }
 }
 .cp-question__recap:hover { border-color: var(--color-border-strong); }
 .cp-question__recap[data-missing='true'] { border-style: solid; color: var(--color-text-muted); }
-.cp-question__text { font-size: var(--text-lg); font-weight: var(--weight-semibold); line-height: 1.25; text-wrap: balance; }
+.cp-question__text { font-size: var(--text-lg); font-weight: var(--weight-semibold); line-height: 1.25; text-wrap: pretty; overflow-wrap: anywhere; }
 .cp-question__hint { font-size: var(--text-xs); color: var(--color-text-muted); }
 .cp-question__intro { display: grid; gap: var(--space-1); font-size: var(--text-md); white-space: pre-line; overflow-wrap: anywhere; }
-.cp-question__options { display: grid; gap: var(--space-1); margin-top: var(--space-1); }
+.cp-question__options { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); margin-top: var(--space-1); }
 /* every choice is a row: a mark (a dot, or a box when several choices are allowed), the label, what it means */
 .cp-question__option, .cp-question__other {
   display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: var(--space-3); row-gap: 2px;

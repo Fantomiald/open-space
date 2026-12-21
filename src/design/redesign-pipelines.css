@@ -278,6 +278,8 @@
 
 .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail .cp-salon__requests:has(+ .cp-composer) { margin: 0 1rem; padding: 0.75rem 0.75rem 0.625rem; border: var(--border-width) solid var(--float-line); border-bottom: 0; border-radius: var(--float-radius) var(--float-radius) 0 0; background: linear-gradient(color-mix(in srgb, var(--tone-permission) 4.5%, transparent), transparent 4rem), var(--float-field); }
 .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail .cp-salon__requests + .cp-composer.cp-composer { border-top-color: var(--tint-2); border-top-left-radius: 0; border-top-right-radius: 0; }
+.cp-app[data-mode='focus'][data-view] .cp-detail .cp-salon__requests .cp-question { gap: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.cp-app[data-mode='focus'][data-view] .cp-detail .cp-salon__requests .cp-question .cp-question__foot { position: sticky; bottom: 0; margin: 0; padding: 0.5rem 0 0; background: var(--float-field); }
 .cp-app[data-mode='focus'][data-view] .cp-salon__requests .cp-pipes__gocard { gap: 0.5rem; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }
 .cp-app[data-mode='focus'][data-view] .cp-salon__requests .cp-pipes__gocard :is(input, textarea) { min-height: 2rem; padding: 0 0.625rem; border: 0; border-radius: var(--radius-sm); background: var(--shade-1); box-shadow: inset 0 0 0 1px var(--tint-2); font-size: var(--text-xs); }
 .cp-app[data-mode='focus'][data-view] .cp-salon__requests .cp-pipes__gocard :is(input, textarea):focus { outline: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 60%, transparent), 0 0 0 3px color-mix(in srgb, var(--color-accent) 14%, transparent); }

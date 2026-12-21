@@ -1,5 +1,10 @@
 # Versions
 
+## 2.2.6
+
+- Questions: le texte des choix passe à la ligne au lieu de déborder sur le côté, les numéros sont centrés, et dans un pipeline le bouton Répondre reste visible.
+- Pipelines: un agent qui se met en attente (CI, relecture) ne poste plus deux fois la même nouvelle.
+
 ## 2.2.5
 
 - Pipelines: les règles de tags et sections rangent aussi les pipelines, en bloc, selon leur dépôt, leurs PR et leur état. Un pipeline que tu as déplacé ou tagué à la main garde ton choix.
