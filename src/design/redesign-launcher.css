@@ -475,7 +475,7 @@
 .cp-title__track { display: inline-block; }
 .cp-title[data-overflow] { text-overflow: clip; mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent); transition: mask-position 200ms var(--easing); }
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion='reduced']) :is(.cp-list__item:hover, .cp-detail__name:hover) .cp-title[data-overflow] .cp-title__track { animation: cp-title-scroll var(--scroll) cubic-bezier(0.45, 0, 0.55, 1) 350ms both; }
+  :root:not([data-motion='reduced']) :is(.cp-list__item:hover, .cp-detail__name:hover, .cp-pipes__row:hover) .cp-title[data-overflow] .cp-title__track { animation: cp-title-scroll var(--scroll) cubic-bezier(0.45, 0, 0.55, 1) 350ms both; }
 }
 @keyframes cp-title-scroll { 0% { transform: translateX(0); } 35%, 65% { transform: translateX(var(--shift)); } 100% { transform: translateX(0); } }
 

@@ -1,5 +1,10 @@
 # Versions
 
+## 2.2.2
+
+- Les petites cartes (nouvelle version prête, relier ton téléphone, soutenir Atrium) sont en bas à droite de l'écran. Sur téléphone, la nouvelle version reste dans Réglages.
+- Liste des pipelines: l'heure du dernier lancement est en haut à droite et n'est plus coupée. Un nom trop long défile au survol, comme celui d'une session.
+
 ## 2.2.1
 
 - Tag automatique: il passe aussi quand une règle a déjà tagué la session, et reste toujours en dernier. Il ne passe pas si tu as tagué la session à la main.

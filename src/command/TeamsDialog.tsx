@@ -5,7 +5,7 @@ import { PERMISSION_MODES } from '../../shared/protocol.ts';
 import { defaultFolder } from '../../shared/folders.ts';
 import { inputOfTeam, lastTeamRuns, MAX_MEMBERS, parseTeamInput, type Team, type TeamError, type TeamInput, type TeamRun } from '../../shared/teams.ts';
 import { t } from '../i18n/index.ts';
-import { formatAgo, homeRelative } from '../lib/format.ts';
+import { formatAge, formatAgo, homeRelative } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
 import { modeLabel } from '../state/labels.ts';
 import { isWriting, type TeamWriter } from '../state/team-writer.ts';
@@ -14,6 +14,7 @@ import { folderChoices } from '../state/triggers.ts';
 import { failedMember, liveCounts, newTeamInput, runState, type RunState } from '../state/teams.ts';
 import { useDismiss } from './useDismiss.ts';
 import { blankAgent, freeAgentName } from '../state/agents.ts';
+import { ScrollingName } from './ScrollingName.tsx';
 import { useTeamFace } from './SessionFace.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
 import { AccountMenu, accountName } from './Accounts.tsx';
@@ -192,9 +193,9 @@ function PipelineRow({ team, current, onPick }: { team: Team; current: boolean; 
   const last = lastTeamRuns(runs).get(team.id);
   return (
     <button type="button" className="cp-pipes__row" aria-current={current ? 'page' : undefined} onClick={onPick}>
-      <span className="cp-pipes__row-title"><b>{team.name}</b>{counts.live > 0 && <span className="cp-pipes__live" data-state={counts.failed ? 'failed' : counts.asking ? 'asking' : 'working'}>{counts.failed ? words.pipes.failed : words.pipes.live}</span>}</span>
+      <span className="cp-pipes__row-title"><ScrollingName className="cp-pipes__row-name">{team.name}</ScrollingName>{counts.live > 0 && <span className="cp-pipes__live" data-state={counts.failed ? 'failed' : counts.asking ? 'asking' : 'working'}>{counts.failed ? words.pipes.failed : words.pipes.live}</span>}{last && <time className="cp-pipes__row-time" dateTime={new Date(last.at).toISOString()} title={formatAgo(now - last.at)}>{formatAge(now - last.at)}</time>}</span>
       {team.note && <small className="cp-pipes__row-note">{team.note}</small>}
-      <span className="cp-pipes__row-meta"><Heads team={team} /><small>{[words.list.agents(team.members.length), last ? formatAgo(now - last.at) : ''].filter(Boolean).join(' · ')}</small></span>
+      <span className="cp-pipes__row-meta"><Heads team={team} /><small>{words.list.agents(team.members.length)}</small></span>
     </button>
   );
 }

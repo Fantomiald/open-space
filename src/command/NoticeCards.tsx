@@ -48,7 +48,7 @@ export function NoticeCards() {
 
   const ready = update?.state === 'ready' ? update.version : null;
   const shown = noticeShown({
-    ready, updateDismissed, canRestart: IN_APP || (isDevice(scope) && !isLimited(scope)),
+    ready, updateDismissed, canRestart: !phone && (IN_APP || (isDevice(scope) && !isLimited(scope))),
     phoneDone, phonePossible: !phone && !isDevice(scope), devices, looked, starDue: !phone && starDue(star, Date.now()),
   });
 
