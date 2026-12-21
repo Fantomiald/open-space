@@ -222,17 +222,17 @@ h1, h2, p { margin: 0; }
   .cp-main .cp-launcher__send { width: 2rem; padding: 0; justify-content: center; }
   .cp-main .cp-launcher__send-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   /* the session's name and its controls share the first line; its state goes under the name rather than push the close button out */
-  .cp-app .cp-detail > .cp-detail__head .cp-detail__title { flex-wrap: wrap; align-content: flex-start; row-gap: 0; padding-top: var(--space-2); }
-  .cp-app .cp-stack__slot[data-compact='true'] .cp-detail > .cp-detail__head .cp-detail__title { padding-top: 0; align-content: center; }
-  .cp-detail .cp-detail__title > :is(h2, form) { flex: 1 1 0; min-width: 0; }
-  .cp-detail .cp-detail__title::after { content: ''; order: 1; flex-basis: 100%; }
-  .cp-detail .cp-detail__title > :not(h2, form, .cp-detail__controls, .cp-detail__back) { order: 2; margin-block: 2px var(--space-2); }
-  .cp-detail .cp-detail__title > .cp-detail__project { display: none; }
-  .cp-detail__title .cp-detail__controls { order: 1; gap: 2px; }
-  .cp-detail__title .cp-detail__controls .cp-icon-button { width: var(--control-height); height: var(--control-height); }
-  .cp-stack__slot[data-compact='true'] .cp-detail .cp-detail__title { flex-wrap: nowrap; }
-  .cp-stack__slot[data-compact='true'] .cp-detail .cp-detail__title::after { content: none; }
-  .cp-stack__slot[data-compact='true'] .cp-detail .cp-detail__title > * { margin-block: 0; }
+  .cp-app:where(:not(.cp-out)) .cp-detail > .cp-detail__head .cp-detail__title { flex-wrap: wrap; align-content: flex-start; row-gap: 0; padding-top: var(--space-2); }
+  .cp-app:where(:not(.cp-out)) .cp-stack__slot[data-compact='true'] .cp-detail > .cp-detail__head .cp-detail__title { padding-top: 0; align-content: center; }
+  :where(.cp-app:not(.cp-out)) .cp-detail .cp-detail__title > :is(h2, form) { flex: 1 1 0; min-width: 0; }
+  :where(.cp-app:not(.cp-out)) .cp-detail .cp-detail__title::after { content: ''; order: 1; flex-basis: 100%; }
+  :where(.cp-app:not(.cp-out)) .cp-detail .cp-detail__title > :not(h2, form, .cp-detail__controls, .cp-detail__back) { order: 2; margin-block: 2px var(--space-2); }
+  :where(.cp-app:not(.cp-out)) .cp-detail .cp-detail__title > .cp-detail__project { display: none; }
+  :where(.cp-app:not(.cp-out)) .cp-detail__title .cp-detail__controls { order: 1; gap: 2px; }
+  :where(.cp-app:not(.cp-out)) .cp-detail__title .cp-detail__controls .cp-icon-button { width: var(--control-height); height: var(--control-height); }
+  :where(.cp-app:not(.cp-out)) .cp-stack__slot[data-compact='true'] .cp-detail .cp-detail__title { flex-wrap: nowrap; }
+  :where(.cp-app:not(.cp-out)) .cp-stack__slot[data-compact='true'] .cp-detail .cp-detail__title::after { content: none; }
+  :where(.cp-app:not(.cp-out)) .cp-stack__slot[data-compact='true'] .cp-detail .cp-detail__title > * { margin-block: 0; }
 }
 
 /* ── Controls ── */
@@ -3147,7 +3147,7 @@ a.cp-button { text-decoration: none; }
 /* a narrow bar: the add button keeps its icon only, its name in its tooltip */
 @media (max-width: 40rem) {
   .cp-action-text { display: none; }
-  .cp-detail__more > .cp-button:has(> .cp-action-text) { width: var(--control-height); padding: 0; justify-content: center; }
+  :where(.cp-app:not(.cp-out)) .cp-detail__more > .cp-button:has(> .cp-action-text) { width: var(--control-height); padding: 0; justify-content: center; }
 }
 .cp-header__dashboards .cp-button { display: inline-flex; align-items: center; gap: var(--space-1); }
 .cp-header__dashboards .cp-detail__menu { max-height: min(24rem, 60vh); overflow-y: auto; }

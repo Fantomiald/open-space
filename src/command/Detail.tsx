@@ -28,9 +28,10 @@ import { AgentsPanel, ChipLine, SessionTabs, WorkTabs } from './SessionTabs.tsx'
 import { TeamBar } from './TeamBar.tsx';
 import { RunFlowView, TeamSalon } from './TeamSalon.tsx';
 import { useRoomy, useSplitShare } from './useRoomy.ts';
-import { BackIcon, BranchIcon, ChevronLeftIcon, DiffIcon, CloseIcon, PanelRightIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PopOutIcon, SearchIcon, ShieldOffIcon, FailedIcon } from './Icons.tsx';
+import { BackIcon, BranchIcon, ChevronLeftIcon, DiffIcon, CloseIcon, PanelRightIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PopOutIcon, PinIcon, PutBackIcon, UnpinIcon, SearchIcon, ShieldOffIcon, FailedIcon } from './Icons.tsx';
+import { putBack } from '../net/out.ts';
 import { PullRequestPill } from './PullRequestBadge.tsx';
-import { OutControls } from './OutControls.tsx';
+import { useKeepOnTop } from './OutControls.tsx';
 import { PermissionPrompt } from './PermissionPrompt.tsx';
 import { PagesView } from './PagesView.tsx';
 import { QuestionPrompt } from './QuestionPrompt.tsx';
@@ -61,7 +62,7 @@ function TerminalSlot({ sessionId }: { sessionId: string }) {
  * What a session's head keeps out of sight, so it has room for its name: zoom (also a double click on the head), taking
  * it out, search, Remote Control, rest, switch off. `zoom` and `popOut` are absent where they do not apply.
  */
-function SessionMenu({ session, searchOpen, onSearch, onKeys, onLeave, onRename, zoom, popOut }: { session: SessionInfo; searchOpen: boolean; onSearch: () => void; onKeys: () => void; onLeave: (leaving: Leaving) => void; onRename: () => void; zoom?: { zoomed: boolean; toggle: () => void }; popOut?: () => void }) {
+function SessionMenu({ session, searchOpen, onSearch, onKeys, onLeave, onRename, zoom, popOut, detached = false }: { session: SessionInfo; searchOpen: boolean; onSearch: () => void; onKeys: () => void; onLeave: (leaving: Leaving) => void; onRename: () => void; zoom?: { zoomed: boolean; toggle: () => void }; popOut?: () => void; detached?: boolean }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -72,6 +73,7 @@ function SessionMenu({ session, searchOpen, onSearch, onKeys, onLeave, onRename,
   const searchKeys = useShortcutText('threadSearch');
   const pick = (action: () => void) => () => { action(); close(); };
   const keys = useCan('secrets');
+  const keepOnTop = useKeepOnTop();
   return (
     <div className="cp-detail__more" ref={box}>
       <Tooltip text={words.more}>
@@ -87,6 +89,8 @@ function SessionMenu({ session, searchOpen, onSearch, onKeys, onLeave, onRename,
               <>
                 {zoom && <button type="button" role="menuitem" title={zoom.zoomed ? words.unzoomTitle : undefined} onClick={pick(zoom.toggle)}>{zoom.zoomed ? <MinimizeIcon /> : <MaximizeIcon />}{zoom.zoomed ? words.unzoom : words.zoom}</button>}
                 {popOut && <button type="button" role="menuitem" onClick={pick(popOut)}><PopOutIcon />{t.common.out.popOut}</button>}
+                {detached && keepOnTop.onTop !== null && <button type="button" role="menuitem" onClick={pick(keepOnTop.toggle)}>{keepOnTop.onTop ? <UnpinIcon /> : <PinIcon />}{keepOnTop.onTop ? t.common.out.unpin : t.common.out.pin}</button>}
+                {detached && <button type="button" role="menuitem" onClick={pick(() => putBack({ kind: 'session', sessionId: session.id }))}><PutBackIcon />{t.common.out.putBack}</button>}
               </>
             )}
           />
@@ -307,14 +311,11 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
               </Tooltip>
             )}
             <SessionMenu session={session} searchOpen={searchOpen} onSearch={() => openSearch(!searchOpen)} onKeys={() => openSecrets(session.id)} onLeave={(leaving) => leave(session, leaving)} onRename={() => setEditing('name')}
-              zoom={several ? { zoomed, toggle: toggleZoom } : undefined} popOut={detached || phone ? undefined : () => popOut({ kind: 'session', sessionId: session.id })}
+              zoom={several ? { zoomed, toggle: toggleZoom } : undefined} popOut={detached || phone ? undefined : () => popOut({ kind: 'session', sessionId: session.id })} detached={detached}
             />
-            {detached ? <OutControls target={{ kind: 'session', sessionId: session.id }} variant="outlined" />
-              : (
-                <Tooltip text={t.session.detail.hide}>
-                  <button type="button" className="cp-icon-button cp-detail__hide" aria-label={t.session.detail.hide} onClick={hide}><CloseIcon /></button>
-                </Tooltip>
-              )}
+            <Tooltip text={detached ? t.common.out.close : t.session.detail.hide}>
+              <button type="button" className="cp-icon-button cp-detail__hide" aria-label={detached ? t.common.out.close : t.session.detail.hide} onClick={hide}><CloseIcon /></button>
+            </Tooltip>
           </div>
         </div>
         {dialog}

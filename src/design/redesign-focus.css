@@ -157,7 +157,7 @@
 .cp-app .cp-detail .cp-detail__title > .cp-detail__line { flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; margin-left: auto; padding: 0; border: 0; overflow: hidden; }
 .cp-app .cp-detail .cp-detail__title > .cp-detail__line ~ .cp-detail__controls { margin-left: 0; }
 @media (max-width: 60rem) {
-  .cp-app .cp-detail .cp-detail__title > .cp-detail__line ~ .cp-detail__controls { margin-left: auto; }
+  .cp-app:where(:not(.cp-out)) .cp-detail .cp-detail__title > .cp-detail__line ~ .cp-detail__controls { margin-left: auto; }
 }
 .cp-app[data-mode][data-view] :is(.cp-permission__actions, .cp-pipes__goactions) .cp-button { height: var(--control-height); min-height: var(--control-height); padding: 0 var(--space-3); border-radius: var(--radius-md); font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .cp-app[data-mode] :is(.cp-permission__actions, .cp-pipes__goactions, .cp-pipes__go) .cp-button[data-variant='primary'] { font-weight: var(--weight-semibold); }
@@ -287,6 +287,11 @@
 .cp-app[data-mode='focus'][data-view] > .cp-main { padding: var(--float-gap); gap: var(--float-gap); background: none; }
 .cp-app[data-mode='focus'][data-view] .cp-main .cp-list.cp-list { background: var(--float-nav-fill); border: var(--border-width) solid var(--float-nav-edge); border-radius: var(--float-radius); overflow: hidden; }
 .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail.cp-detail { background: var(--float-work-fill); border: var(--border-width) solid var(--float-edge); border-radius: var(--float-radius); box-shadow: inset 0 1px 0 var(--tint-1); overflow: hidden; }
+.cp-app.cp-out[data-mode][data-view] { display: flex; flex-direction: column; background: var(--float-work-fill); }
+.cp-app.cp-out[data-mode][data-view] > .cp-main { display: flex; flex-direction: column; padding: 0; }
+.cp-app.cp-out[data-mode][data-view] > .cp-main > .cp-detail.cp-detail {
+  position: relative; flex: 1 1 auto; translate: none; width: auto; height: auto; min-height: 0; border: 0; border-radius: 0; box-shadow: none;
+}
 .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail.cp-detail > .cp-detail__head { background: var(--float-head); }
 .cp-app[data-mode='focus'][data-view] .cp-main .cp-stack:not([data-count='1']) .cp-detail.cp-detail[data-active='true'] { border-color: var(--tint-4); box-shadow: inset 0 1px 0 var(--tint-1); }
 .cp-app[data-mode='focus'][data-view] .cp-main .cp-stack:not([data-count='1']) .cp-detail.cp-detail:not([data-active='true']) > .cp-detail__head :is(.cp-detail__name, .cp-detail__title) { opacity: 0.6; }
@@ -918,10 +923,10 @@
   .cp-app[data-mode='focus'][data-view] > .cp-main[data-detail='true'] > .cp-stack { flex: 1 1 0; min-height: 0; margin: 0; }
   .cp-app[data-mode='focus'][data-view] > .cp-main > .cp-launcher[data-expanded='false'] { flex: none; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
   .cp-app[data-mode='focus'][data-view] > .cp-main > .cp-launcher[data-expanded='false'] .cp-launcher__box { border: var(--border-width) solid var(--float-line); border-radius: var(--float-radius); background: var(--float-field); }
-  .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail .cp-detail__title::after { order: 5; }
-  .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail .cp-detail__title > :is(h2, form) { flex: 0 1 auto; }
-  .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail .cp-detail__title > :not(h2, form, .cp-detail__controls, .cp-detail__back) { order: 0; margin-block: 0; }
-  .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail .cp-detail__title { padding-top: 0; }
+  .cp-app[data-mode='focus'][data-view]:where(:not(.cp-out)) .cp-main .cp-detail .cp-detail__title::after { order: 5; }
+  .cp-app[data-mode='focus'][data-view]:where(:not(.cp-out)) .cp-main .cp-detail .cp-detail__title > :is(h2, form) { flex: 0 1 auto; }
+  .cp-app[data-mode='focus'][data-view]:where(:not(.cp-out)) .cp-main .cp-detail .cp-detail__title > :not(h2, form, .cp-detail__controls, .cp-detail__back) { order: 0; margin-block: 0; }
+  .cp-app[data-mode='focus'][data-view]:where(:not(.cp-out)) .cp-main .cp-detail .cp-detail__title { padding-top: 0; }
 }
 .cp-app[data-mode='focus'][data-view] > .cp-main > .cp-launcher[data-expanded='false'] .cp-launcher__box > .cp-launcher__send.cp-launcher__send { border-radius: var(--radius-md); }
 
