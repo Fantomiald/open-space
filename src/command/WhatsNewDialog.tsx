@@ -36,7 +36,7 @@ function act(action: Action) {
   else if (action === 'shortcuts') store.openSettings(true, 'shortcuts');
   else if (action === 'look') store.openSettings(true, 'office', 'windowStyle');
   else if (action === 'pipelines') store.openTeams(true);
-  else if (action === 'external') store.openSettings(true, 'external');
+  else if (action === 'external') store.openSettings(true, 'accounts');
   else if (action === 'connections') store.openSettings(true, 'connections');
   else store.openSettings(true, 'tags', 'tagRules');
 }

@@ -157,7 +157,7 @@ export const settings = {
     close: 'Fermer les réglages',
     searchKeys: (keys: string) => `Chercher un réglage (${keys})`,
     sections: {
-      general: 'Général', sessions: 'Nouvelles sessions', claude: 'Claude Code', accounts: 'Comptes', external: 'Agents externes', folders: 'Dossiers et notes', office: 'Apparence', connections: 'Automates et connexions', devices: 'Appareils', keys: 'Clés',
+      general: 'Général', sessions: 'Nouvelles sessions', claude: 'Claude Code', accounts: 'Comptes', folders: 'Dossiers et notes', office: 'Apparence', connections: 'Automates et connexions', devices: 'Appareils', keys: 'Clés',
       usage: 'Usage et coûts', shortcuts: 'Raccourcis', logs: 'Journaux', about: 'À propos', tags: 'Tags et sections',
     },
     /** more words the search finds a whole section by */
@@ -167,8 +167,7 @@ export const settings = {
       tags: 'Ce que tes sessions portent et où elles se rangent. À la main avec la touche T, ou tout seul avec les règles.',
       sessions: 'Comment démarrent les nouvelles sessions. Chacune peut ensuite changer dans son réglage.',
       claude: 'Les réglages du /config de Claude Code, pour les sessions d’Atrium seulement. Ton Claude Code du terminal garde les siens.',
-      accounts: 'Tes abonnements Claude et tes clés API, utilisables en même temps. Chaque session choisit le sien dans son réglage. Plugins, MCP, hooks, mémoire et conversations sont les mêmes pour tous.',
-      external: 'Codex, Gemini, Kimi, OpenCode et l’agent de ton choix: tes sessions les appellent pour une tâche ou une relecture (demande-le simplement, par exemple « fais relire par Codex »), ou tournent dessus. Ils utilisent leur propre abonnement ou leurs propres modèles. Les sessions que tu leur confies dans Atrium apparaissent dans Usage et coûts, d’après ce que chaque agent annonce ; ce qui tourne dans un terminal n’y est pas.',
+      accounts: 'Tes abonnements Claude et tes clés API, utilisables en même temps, et les autres agents: Codex, Gemini, Kimi, OpenCode et l’agent de ton choix. Chaque session choisit le sien dans son réglage. Les sessions tournent dessus ou les appellent pour une tâche ou une relecture (demande-le simplement, par exemple « fais relire par Codex »); ils utilisent leur propre abonnement ou leurs modèles, et ce qu’ils annoncent apparaît dans Usage et coûts.',
       folders: 'Les sessions ne peuvent travailler que dans ces dossiers et leurs sous-dossiers. Plus le dossier des notes du tableau.',
       office: 'Les fenêtres, les couleurs et le fil.',
       connections: 'Déclencheurs automatiques, bots de messagerie et programmes qui pilotent Atrium.',
@@ -180,7 +179,7 @@ export const settings = {
       about: 'La version d’Atrium et de Claude Code.',
     },
     groups: {
-      appearance: 'Affichage', alerts: 'Alertes', text: 'Fils', reasoning: 'Réflexion et réponses', autonomy: 'Autonomie', workflows: 'Workflows', together: 'Entre sessions', defaults: 'Par défaut', agents: 'Agents', tags: 'Tags', rules: 'Règles', yourTags: 'Tes tags', autoTag: 'Tag automatique', byTag: 'Ranger par tag', branches: 'Branches', browser: 'Navigateur', places: 'Dossiers de travail', system: 'Système', automata: 'Automates', phone: 'Téléphone', files: 'Fichiers', cache: 'Cache', workers: 'En ligne de commande', custom: 'Agent perso', startOn: 'Nouvelles sessions', limit: 'Quand Claude atteint sa limite',
+      appearance: 'Affichage', alerts: 'Alertes', text: 'Fils', reasoning: 'Réflexion et réponses', autonomy: 'Autonomie', workflows: 'Workflows', together: 'Entre sessions', defaults: 'Par défaut', agents: 'Agents', tags: 'Tags', rules: 'Règles', yourTags: 'Tes tags', autoTag: 'Tag automatique', byTag: 'Ranger par tag', branches: 'Branches', browser: 'Navigateur', places: 'Dossiers de travail', system: 'Système', automata: 'Automates', phone: 'Téléphone', files: 'Fichiers', cache: 'Cache', workers: 'Autres agents', custom: 'Agent perso', startOn: 'Nouvelles sessions', limit: 'Quand Claude atteint sa limite',
     },
     inherit: (value: string) => `Comme Claude Code (${value})`,
     inheritAction: 'Comme Claude Code',

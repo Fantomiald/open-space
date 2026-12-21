@@ -155,7 +155,7 @@ export const settings: Dictionary['settings'] = {
     close: 'Close the settings',
     searchKeys: (keys: string) => `Search a setting (${keys})`,
     sections: {
-      general: 'General', sessions: 'New sessions', claude: 'Claude Code', accounts: 'Accounts', external: 'External agents', folders: 'Folders and notes', office: 'Appearance', connections: 'Automatons and connections', devices: 'Devices', keys: 'Keys',
+      general: 'General', sessions: 'New sessions', claude: 'Claude Code', accounts: 'Accounts', folders: 'Folders and notes', office: 'Appearance', connections: 'Automatons and connections', devices: 'Devices', keys: 'Keys',
       usage: 'Usage and costs', shortcuts: 'Shortcuts', logs: 'Logs', about: 'About', tags: 'Tags and sections',
     },
     keywords: { devices: 'phone mobile tailscale QR code iPhone Android pair link' },
@@ -164,8 +164,7 @@ export const settings: Dictionary['settings'] = {
       tags: 'What your sessions wear and where they are filed. By hand with the T key, or on their own with the rules.',
       sessions: 'How new sessions start. Each one can then change in its own settings.',
       claude: 'Claude Code’s /config settings, for Atrium’s sessions only. Your Claude Code in the terminal keeps its own.',
-      accounts: 'Your Claude subscriptions and API keys, usable at the same time. Each session picks its own in its settings. Plugins, MCP, hooks, memory and conversations are the same for all of them.',
-      external: 'Codex, Gemini, Kimi, OpenCode and an agent of your choice: your sessions call them for a task or a review (just ask, for example “have Codex review it”), or run on them. They use their own subscription or their own models. The sessions you give them in Atrium show in Usage and costs, from what each agent reports; what runs in a terminal does not.',
+      accounts: 'Your Claude subscriptions and API keys, usable at the same time, and the other agents: Codex, Gemini, Kimi, OpenCode and an agent of your choice. Each session picks its own in its settings. Sessions run on them or call them for a task or a review (just ask, for example “have Codex review it”); they use their own subscription or models, and what they report shows in Usage and costs.',
       folders: 'Sessions can only work in these folders and their subfolders. Plus the folder of the whiteboard’s notes.',
       office: 'The windows, the colours and the thread.',
       connections: 'Automatic triggers, chat bots and programs that drive Atrium.',
@@ -178,7 +177,7 @@ export const settings: Dictionary['settings'] = {
     },
     groups: {
       appearance: 'Display', alerts: 'Alerts', text: 'Threads', reasoning: 'Thinking and answers', autonomy: 'Autonomy', workflows: 'Workflows', together: 'Between sessions',
-      defaults: 'Defaults', agents: 'Agents', tags: 'Tags', rules: 'Rules', yourTags: 'Your tags', autoTag: 'Automatic tag', byTag: 'File by tag', branches: 'Branches', browser: 'Browser', places: 'Work folders', system: 'System', automata: 'Automatons', phone: 'Phone', files: 'Files', cache: 'Cache', workers: 'Command line', custom: 'Custom agent', startOn: 'New sessions', limit: 'When Claude hits its limit',
+      defaults: 'Defaults', agents: 'Agents', tags: 'Tags', rules: 'Rules', yourTags: 'Your tags', autoTag: 'Automatic tag', byTag: 'File by tag', branches: 'Branches', browser: 'Browser', places: 'Work folders', system: 'System', automata: 'Automatons', phone: 'Phone', files: 'Files', cache: 'Cache', workers: 'Other agents', custom: 'Custom agent', startOn: 'New sessions', limit: 'When Claude hits its limit',
     },
     inherit: (value: string) => `As in Claude Code (${value})`,
     inheritAction: 'As in Claude Code',

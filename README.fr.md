@@ -32,8 +32,8 @@ Atrium est un environnement de développement agentique. Des agents tournent cô
 ![Une demande d'autorisation dans le fil: la commande, la raison donnée par l'agent, et Autoriser, Refuser, Toujours dans cette session](docs/images/thread.png)
 
 ## Pipelines
-- **Confier une tâche à Codex, Gemini, Kimi ou OpenCode**: « fais relire par Codex », et la session passe le travail ou une relecture à l'autre agent, sur son propre abonnement (Réglages > Agents externes). Une session peut aussi tourner dessus dès le départ.
-- **Amener ton propre agent**: tout agent qui parle ACP tient dans l'emplacement Agent perso (Réglages > Agents externes): écris sa commande, par exemple `goose acp`, `copilot --acp --stdio` ou `qwen --acp`. Sa propre clé API (`OPENAI_API_KEY`...) n'est pas transmise par défaut: mets son nom dans `OFFICE_ENV_PASSTHROUGH`.
+- **Confier une tâche à Codex, Gemini, Kimi ou OpenCode**: « fais relire par Codex », et la session passe le travail ou une relecture à l'autre agent, sur son propre abonnement (Réglages > Comptes). Une session peut aussi tourner dessus dès le départ.
+- **Amener ton propre agent**: tout agent qui parle ACP tient dans l'emplacement Agent perso (Réglages > Comptes): écris sa commande, par exemple `goose acp`, `copilot --acp --stdio` ou `qwen --acp`. Sa propre clé API (`OPENAI_API_KEY`...) n'est pas transmise par défaut: mets son nom dans `OFFICE_ENV_PASSTHROUGH`.
 - **Modèles locaux**: ajoute un compte Ollama ou LM Studio (Réglages > Comptes, sans clé ni coût) pour faire tourner Claude Code sur un modèle de ton ordinateur, ou prends un agent qui les pilote lui-même (OpenCode avec sa propre config, ou l'agent perso).
 
 Un chef et son équipe d'agents sur une même tâche, par exemple un dev, un relecteur et un testeur QA. Le canvas dessine qui attend qui.
@@ -54,7 +54,7 @@ Claude Code passe en premier: c'est lui qui fait tourner toute session, sauf si 
 | Gemini | `agy acp` | `agy acp --login` |
 | Kimi | `kimi acp` | `kimi`, puis `/login` |
 | OpenCode | `opencode acp` | `opencode auth login` (ses modèles gratuits n'en demandent pas) |
-| Perso | la commande écrite dans Réglages > Agents externes | ce que cette commande demande |
+| Perso | la commande écrite dans Réglages > Comptes | ce que cette commande demande |
 
 **Un autre agent** : écris sa commande ACP dans l'emplacement Perso et donne-lui un nom (c'est ce nom qui s'affiche partout). Quelques agents qui parlent ACP :
 
@@ -64,7 +64,7 @@ Claude Code passe en premier: c'est lui qui fait tourner toute session, sauf si 
 - `cline --acp`
 - `gemini --acp`
 
-Des mots `NOM=valeur` au début sont des variables d'environnement pour cette commande. Rien n'est développé et aucun shell ne tourne: un tube ou un `;` est refusé. Un agent a besoin de sa propre clé (`OPENAI_API_KEY`, `GEMINI_API_KEY`…), et Atrium ne passe pas par défaut les variables de ton shell: liste leurs noms dans `OFFICE_ENV_PASSTHROUGH` (voir [Bon à savoir](#bon-à-savoir)). Réglages > Agents externes règle aussi l'agent par défaut, et Atrium démarre sans Claude Code dès qu'un agent est prêt.
+Des mots `NOM=valeur` au début sont des variables d'environnement pour cette commande. Rien n'est développé et aucun shell ne tourne: un tube ou un `;` est refusé. Un agent a besoin de sa propre clé (`OPENAI_API_KEY`, `GEMINI_API_KEY`…), et Atrium ne passe pas par défaut les variables de ton shell: liste leurs noms dans `OFFICE_ENV_PASSTHROUGH` (voir [Bon à savoir](#bon-à-savoir)). Réglages > Comptes règle aussi l'agent par défaut, et Atrium démarre sans Claude Code dès qu'un agent est prêt.
 
 **Fenêtres d'usage** : à côté de celles de Claude, le compteur d'usage de l'en-tête montre les fenêtres propres d'un agent (Codex: 5 heures et la semaine) quand il les donne, avec les mêmes anneaux et le même détail, et la jauge de contexte d'une session sur cet agent les liste. Celles de Codex viennent de ses fichiers de session et du `quota/status` d'ACP ; Gemini, Kimi et OpenCode n'en donnent aucune, donc rien n'est affiché pour eux.
 
