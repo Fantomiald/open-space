@@ -845,7 +845,7 @@ describe('automatic tags', () => {
     assert.deepEqual(tags.asked, []);
     processes[0].feed('simple-turn');
     manager.send(id, 'la page de vente');
-    manager.setTags(id, ['vente']);
+    manager.setTags(id, ['vente'], true);
     tags.answer('landing');
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(find(id).tags, ['vente']);
@@ -857,6 +857,20 @@ describe('automatic tags', () => {
     await second.manager.create({ cwd: projectA(), text: 'refais le paywall' });
     assert.deepEqual(off.asked, []);
     await second.manager.shutdown();
+  });
+
+  it('adds the automatic tag after the tags of the rules, and keeps it last', async () => {
+    const tags = tagging(true);
+    const { manager, find } = setup({}, undefined, undefined, undefined, undefined, tags.deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'refais le paywall' });
+    manager.setTags(id, ['Acme']);
+    tags.answer('paywall');
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(find(id).tags, ['Acme', 'paywall']);
+    manager.setTags(id, ['Acme', 'paywall', 'To MEP']);
+    assert.deepEqual(find(id).tags, ['Acme', 'To MEP', 'paywall']);
+    await manager.shutdown();
   });
 
   it('tags a session started by a slash command from what follows its name', async () => {

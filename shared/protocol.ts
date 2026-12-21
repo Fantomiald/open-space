@@ -396,6 +396,7 @@ export interface SessionInfo {
   repo?: CodeRepo;
   firstMessage?: string;
   manual?: { tags?: true; section?: true };
+  autoTag?: string;
   /** put to rest by the user: its process is released and it waits in the break room until it gets a message */
   resting?: boolean;
   /** messages sent during a turn, oldest first: they leave together when the turn ends */

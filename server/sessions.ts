@@ -1444,13 +1444,14 @@ export class SessionManager {
     const subject = text.trimStart().startsWith('/') ? text.trimStart().replace(/^\/\S*/, '').trim() : text.trim() && text;
     if (!subject) return;
     this.awaitingTag.delete(info.id);
-    if (!tagger || !this.deps.autoTag?.() || info.tags?.length) return;
+    if (!tagger || !this.deps.autoTag?.() || info.manual?.tags || info.autoTag) return;
     const choices = this.deps.tagChoices?.() ?? [];
     void tagger(subject, this.deps.tagRule?.(), choices).then((tag) => {
       const current = this.sessions.get(info.id);
-      if (!tag || !current || current.snapshot().tags?.length) return;
+      const now = current?.snapshot();
+      if (!tag || !current || !now || now.manual?.tags || now.autoTag) return;
       const fallback = this.deps.tagFallback?.() ?? 'set';
-      if (fallback === 'set' || isSavedTag(choices, tag)) current.setTags([tag]);
+      if (fallback === 'set' || isSavedTag(choices, tag)) current.addAutoTag(tag);
       else if (fallback === 'suggest') current.suggestTag(tag);
       this.save();
     });

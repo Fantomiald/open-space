@@ -1,5 +1,9 @@
 # Versions
 
+## 2.2.1
+
+- Tag automatique: il passe aussi quand une règle a déjà tagué la session, et reste toujours en dernier. Il ne passe pas si tu as tagué la session à la main.
+
 ## 2.2.0
 
 - Tags et sections: une page de Réglages à part, avec des règles qui posent des tags et rangent les sessions toutes seules, selon le dépôt touché, le titre, la branche, le 1er message, la PR liée et son état. Le modèle Statut de PR tient un seul statut à la fois (In progress, To staging, To MEP, Done). Un tag ou une section changés à la main gagnent toujours. « Créer une règle » dans le menu d'une session, et les règles se règlent aussi par MCP. Tes tags habituels y vivent maintenant, au lieu de Nouvelles sessions.

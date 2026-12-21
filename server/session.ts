@@ -699,6 +699,7 @@ export class Session {
       this.info.toldSecrets = undefined;
       this.info.toldWorkers = undefined;
       this.info.tags = undefined;
+      this.info.autoTag = undefined;
       this.info.suggestedTag = undefined;
       this.info.pending = undefined;
       this.info.dismissedPending = undefined;
@@ -1470,7 +1471,11 @@ export class Session {
 
   /** Puts these labels on the session (shared/tags.ts), or takes them all off (none). */
   setTags(tags: readonly string[], byHand = false) {
-    this.info.tags = tags.length ? [...tags] : undefined;
+    const auto = this.info.autoTag;
+    const kept = auto ? tags.find((tag) => foldTag(tag) === foldTag(auto)) : undefined;
+    if (!kept) this.info.autoTag = undefined;
+    const ordered = kept ? [...tags.filter((tag) => tag !== kept), kept] : tags;
+    this.info.tags = ordered.length ? [...ordered] : undefined;
     this.info.suggestedTag = undefined;
     if (byHand) this.info.manual = { ...this.info.manual, tags: true };
     this.publish();
@@ -1503,7 +1508,13 @@ export class Session {
     if (!tags && !suggested) return;
     if (tags) this.info.tags = tags;
     if (suggested) this.info.suggestedTag = to;
+    if (this.info.autoTag && foldTag(this.info.autoTag) === foldTag(from)) this.info.autoTag = to;
     this.publish();
+  }
+
+  addAutoTag(tag: string) {
+    this.info.autoTag = tag;
+    this.setTags([...(this.info.tags ?? []).filter((each) => foldTag(each) !== foldTag(tag)), tag]);
   }
 
   suggestTag(tag: string | undefined) {
