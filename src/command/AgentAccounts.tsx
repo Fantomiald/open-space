@@ -9,7 +9,7 @@ import { t } from '../i18n/index.ts';
 import { capitalized, resetLabel } from '../lib/format.ts';
 import { useSessions } from '../state/sessions.ts';
 import { Meter } from './AccountMeter.tsx';
-import { AgentMarkIcon, ChevronDownIcon, ChevronUpIcon, GeminiIcon, MoreIcon, OpenAIIcon, RemoveIcon, SettingsIcon, StarIcon } from './Icons.tsx';
+import { AgentMarkIcon, ChevronDownIcon, ChevronUpIcon, GeminiIcon, KimiIcon, MoreIcon, OpenAIIcon, OpenCodeIcon, RemoveIcon, SettingsIcon, StarIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { Choice, Row } from './PrefsRow.tsx';
 import { Switch } from './Switch.tsx';
@@ -17,7 +17,7 @@ import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
 
 export function AgentLogo({ cli }: { cli: WorkerCli }) {
-  return cli === 'gemini' ? <GeminiIcon /> : cli === 'codex' ? <OpenAIIcon /> : <AgentMarkIcon />;
+  return cli === 'gemini' ? <GeminiIcon /> : cli === 'codex' ? <OpenAIIcon /> : cli === 'kimi' ? <KimiIcon /> : cli === 'opencode' ? <OpenCodeIcon /> : <AgentMarkIcon />;
 }
 
 function AgentBadge({ cli, missing }: { cli: WorkerCli; missing: boolean }) {
