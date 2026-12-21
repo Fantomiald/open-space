@@ -23,6 +23,7 @@ import { asArray, asJson, isJson } from './json.ts';
 import { type CdpMessage, cookiesToClear, hostOf, isKept, PASS_THROUGH, readSites, relayCdp, relaySharedCdp, SHARED_PROFILE, SharedTabs, SITES_FILE, writeSites } from './shared-browser.ts';
 import { recoverWindowsBrowser } from './browser-recovery.ts';
 import { signalTree } from './process-tree.ts';
+import { mayCapture, type ProofRecorder, SETTLE_MS } from './proofs.ts';
 
 const CHROMES = [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -372,6 +373,8 @@ export interface BrowsersDeps {
   now?: () => number;
   /** Preferences.keptSites: the user's sites the shared browser keeps, on top of Google's */
   keptSites?: () => readonly string[];
+  /** the pictures kept of each turn (server/proofs.ts) */
+  proofs?: ProofRecorder;
 }
 
 /** The shared Chrome (server/shared-browser.ts), its tabs whoever owns them, and how many Playwright are connected to it. */
@@ -396,6 +399,8 @@ export class Browsers {
   private readonly formats = new Map<string, BrowserFormat>();
   private readonly deps: BrowsersDeps;
   private readonly sweep: NodeJS.Timeout;
+  /** the picture of each browser waiting for its page to settle (proofs) */
+  private readonly settling = new Map<string, NodeJS.Timeout>();
 
   constructor(deps: BrowsersDeps) {
     this.deps = deps;
@@ -466,6 +471,7 @@ export class Browsers {
       if (focused === 'frame') throw new Error(`the field that has focus in ${shortAddress(tab.url)} is in a frame of another site`);
       if (focused !== 'password' && focused !== 'text') throw new Error(`no field to type in has focus in ${shortAddress(tab.url)}: click in it first`);
       if (focused === 'text' && !anyField) throw new Error(`the field that has focus in ${shortAddress(tab.url)} is not a password field: add --any-field to type the key into it (the page may show it back)`);
+      this.deps.proofs?.secretTyped(sessionId, anyField);
       await cdp.send('Input.insertText', { text: value }, session);
     } finally {
       cdp.close();
@@ -570,6 +576,7 @@ export class Browsers {
 
   /** The agent's mouse moved or pressed in the shown page: the views draw its cursor there. */
   private pointed(id: string, message: CdpMessage) {
+    if (typeof message.method === 'string' && message.method.startsWith('Input.') && asJson(message.params).type !== 'mouseMoved') this.settle(id);
     if (message.method !== 'Input.dispatchMouseEvent') return;
     const live = this.live.get(id);
     const params = asJson(message.params);
@@ -820,6 +827,11 @@ export class Browsers {
       if (resized) this.deps.onState(id, this.state(id));
       return;
     }
+    if ((method === 'Page.loadEventFired' || method === 'Page.navigatedWithinDocument') && session && session === live.attached?.session) {
+      this.deps.proofs?.loaded(sessionOfBrowser(id));
+      this.settle(id);
+      return;
+    }
     // Open Space's session on the tab was cut (the tab moved to another process, or another client detached it): followed again
     if (method === 'Target.detachedFromTarget' && params.sessionId === live.attached?.session) {
       live.attached = null;
@@ -857,6 +869,33 @@ export class Browsers {
       if (live.active === params.targetId) this.show(id, live, [...live.tabs.keys()].at(-1) ?? null);
       else this.deps.onState(id, this.state(id));
     }
+  }
+
+  /**
+   * A picture of the shown tab for the turn's proofs (server/proofs.ts), once the page has settled: a burst of loads and
+   * actions makes one. Never in the shared browser.
+   */
+  private settle(id: string) {
+    if (laneOf(id) === SHARED_LANE || !this.deps.proofs?.wanted(sessionOfBrowser(id))) return;
+    clearTimeout(this.settling.get(id));
+    const timer = setTimeout(() => {
+      this.settling.delete(id);
+      void this.capture(id).catch((error) => this.deps.log('cannot keep a picture of the browser', error));
+    }, SETTLE_MS);
+    timer.unref();
+    this.settling.set(id, timer);
+  }
+
+  private async capture(id: string) {
+    const live = this.live.get(id);
+    const page = live?.attached?.session;
+    const url = live?.active ? live.tabs.get(live.active)?.url ?? '' : '';
+    const sessionId = sessionOfBrowser(id);
+    const proofs = this.deps.proofs;
+    if (!live || !page || !proofs?.wanted(sessionId) || !mayCapture(id, url, this.sharedTabs.keptSites(), live.typing)) return;
+    const at = this.now();
+    const { data } = await live.chrome.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 70 }, page);
+    if (typeof data === 'string') proofs.offer(sessionId, { data: Buffer.from(data, 'base64'), url, at });
   }
 
   /** Shows `tab`: Open Space's CDP session moves to it, and its pictures go on if a page watches. */
@@ -1038,6 +1077,8 @@ export class Browsers {
   stop(id: string): Promise<void> {
     const lane = laneOf(id);
     if (lane > 0 && lane <= TESTERS) void this.releaseOwner(id);
+    clearTimeout(this.settling.get(id));
+    this.settling.delete(id);
     const live = this.live.get(id);
     if (!live) return Promise.resolve();
     this.live.delete(id);

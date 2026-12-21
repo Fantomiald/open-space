@@ -98,6 +98,34 @@ describe('an ACP agent run (codex-acp fixtures)', () => {
     assert.equal(shell.end.denied, 1);
   });
 
+  it('a pre-review sends its own prompt as is, still read-only', async () => {
+    const { sent, end } = await runFixture('acp-codex-review.jsonl', { cwd: repo, kind: 'review', task: '', prompt: 'Only this prompt, diff inside.' });
+    const prompt = sent.find((message) => message.method === 'session/prompt')?.params as { prompt: { text: string }[] };
+    assert.equal(prompt.prompt[0].text, 'Only this prompt, diff inside.');
+    const mode = sent.find((message) => message.method === 'session/set_config_option')?.params as Record<string, unknown> | undefined;
+    assert.equal(mode?.value, 'read-only');
+    assert.equal(end.capped, undefined);
+  });
+
+  it('a run stops at its cost cap once the agent says it spent that much, and says it was capped', async () => {
+    const priced = (amount: number) => {
+      const played = replay('acp-codex-review.jsonl');
+      const readable = played.transport.stream.readable.pipeThrough(new TransformStream<AnyMessage, AnyMessage>({
+        transform: (message, controller) => {
+          const update = (message as { params?: { update?: { sessionUpdate?: string } } }).params?.update;
+          controller.enqueue(update?.sessionUpdate === 'usage_update' ? { ...message, params: { ...(message as { params: object }).params, update: { ...update, cost: { amount, currency: 'USD' } } } } as AnyMessage : message);
+        },
+      }));
+      return { ...played.transport, stream: { ...played.transport.stream, readable } };
+    };
+    const over = await runFixture('acp-codex-review.jsonl', { cwd: repo, kind: 'review', task: 'review', maxCostUsd: 0.2 }, { transport: priced(0.25) });
+    assert.equal(over.end.capped, true);
+    assert.equal(over.end.ok, false);
+    assert.deepEqual(over.end.cost, { amount: 0.25, currency: 'USD' });
+    const under = await runFixture('acp-codex-review.jsonl', { cwd: repo, kind: 'review', task: 'review', maxCostUsd: 0.2 }, { transport: priced(0.05) });
+    assert.equal(under.end.capped, undefined);
+  });
+
   it('a signed-out agent ends with the command to run, and says so', async () => {
     const { end, signIns } = await runFixture('acp-codex-signed-out.jsonl', { cwd: '/work/plain', kind: 'task', task: 'anything' });
     assert.equal(end.ok, false);

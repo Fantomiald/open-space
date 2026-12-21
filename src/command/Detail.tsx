@@ -31,6 +31,7 @@ import { useRoomy, useSplitShare } from './useRoomy.ts';
 import { BackIcon, BranchIcon, ChevronLeftIcon, DiffIcon, CloseIcon, PanelRightIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PopOutIcon, PinIcon, PutBackIcon, UnpinIcon, SearchIcon, ShieldOffIcon, FailedIcon } from './Icons.tsx';
 import { putBack } from '../net/out.ts';
 import { PullRequestPill } from './PullRequestBadge.tsx';
+import { PullRequestPanel } from './PullRequestPanel.tsx';
 import { useKeepOnTop } from './OutControls.tsx';
 import { PermissionPrompt } from './PermissionPrompt.tsx';
 import { PagesView } from './PagesView.tsx';
@@ -49,7 +50,7 @@ import { SessionTitle } from './SessionTitle.tsx';
 
 const NO_EVENTS: never[] = [];
 const COMPACT_CHIPS = '(max-width: 84.5rem)';
-const isSideView = (view: PanelView, team: boolean) => view === 'changes' || view === 'files' || view === 'browser' || view === 'pages' || view === 'agents' || (view === 'flow' && team);
+const isSideView = (view: PanelView, team: boolean) => view === 'changes' || view === 'pullRequest' || view === 'files' || view === 'browser' || view === 'pages' || view === 'agents' || (view === 'flow' && team);
 
 const TerminalDrawer = lazy(() => import('./TerminalPanel.tsx').then((module) => ({ default: module.TerminalDrawer })));
 
@@ -235,6 +236,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
     : panelView === 'browser' ? <BrowserView session={session} />
     : panelView === 'pages' ? <PagesView session={session} pages={pages} />
     : panelView === 'files' ? <FilesView session={session} />
+    : panelView === 'pullRequest' ? <PullRequestPanel session={session} />
     : panelView === 'agents' ? <AgentsPanel agents={agents} onOpen={(agentId) => { setAgent(agentId); if (!split) back(); }} />
     : <ChangesView session={session} changes={changes} onRefresh={() => send({ t: 'changes', sessionId: session.id })} />;
   const planLabel = t.session.detail.plan(feed.plan.filter((item) => item.status === 'completed').length, feed.plan.length);
@@ -247,7 +249,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
       <Composer key={session.id} session={session} attachments={attachments} />
     </>
   );
-  const tabs = <SessionTabs view={panelView} pages={pages.length} driving={driving} agents={agents} agent={agent} setAgent={setAgent} flow={team} changes={changes?.files.length ?? 0} />;
+  const tabs = <SessionTabs view={panelView} pages={pages.length} driving={driving} agents={agents} agent={agent} setAgent={setAgent} flow={team} changes={changes?.files.length ?? 0} pullRequests={session.pullRequests?.length ?? 0} />;
   return (
     <aside
       ref={panel} className="cp-detail" data-active={active} data-working={(isWorking(session) && !isPaused(session)) || undefined} data-view={panelView} data-split={split || undefined} data-attention={attentionKind(session, seen) ?? undefined} aria-label={t.session.detail.label(displayName(session))} {...attachments.dropTarget}

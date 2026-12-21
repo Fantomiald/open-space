@@ -18,6 +18,7 @@ import type { BrowserAction, BrowserInput, BrowserState } from './browser.ts';
 import type { PathEntry } from './file-mentions.ts';
 import type { ClaudeDefaults, ClaudeSettings } from './claude-settings.ts';
 import type { Language } from './i18n.ts';
+import type { PreReview, PreReviewSettings, ReviewMark } from './pre-review.ts';
 import type { ShortcutAction } from './shortcuts.ts';
 import type { ModInfo, ModSettings } from './mods.ts';
 import type { EditorChoice, OpenTarget, TerminalChoice, TerminalKind, TerminalMode, TerminalTab } from './terminal.ts';
@@ -25,6 +26,7 @@ import type { CostReport } from './usage.ts';
 import type { DevicePermissions, DeviceScope, DevicesState, DeviceVia } from './devices.ts';
 import type { PushDetail } from './push.ts';
 import type { SavedTag, TagFallback, TagsByHand } from './tags.ts';
+import type { PilotActions, PilotPreferences, PilotState } from './pilot.ts';
 
 /**
  * The longest text a message may carry (the server drops a longer one; the page refuses it first and keeps it in the
@@ -95,7 +97,36 @@ export type OfficeEvent =
    */
   | { k: 'branch'; what: BranchNews; branch: string; base: string; behind?: number }
   /** the session changed state (see SessionState) */
-  | { k: 'state'; state: SessionState; reason?: string };
+  | { k: 'state'; state: SessionState; reason?: string }
+  /**
+   * what its git repository held at the end of turn `turn`, kept as checkpoint `n` (server/checkpoints.ts), with the
+   * `files` that changed since the state before; with `undo`, the files were brought back to the end of turn `undo`
+   * (`files` written or removed) and `n` keeps what they were just before
+   */
+  | { k: 'checkpoint'; n: number; turn: number; files: number; undo?: number }
+  /** what the session's own browser showed during the turn that just ended (server/proofs.ts), after its end */
+  | { k: 'proofs'; captures: ProofCapture[] }
+  /** another agent read its changes since the last one and said how risky they look (shared/pre-review.ts), or could not */
+  | { k: 'prereview'; review: PreReview }
+  /**
+   * what the pull request pilot did on pull request `number` (server/pilot.ts): woke the session for a failed check, a
+   * review or a conflict (`attempt` of `of`), asked GitHub to merge it, saw it merged, stopped past its guards, or
+   * asks the user whether to go on; `detail`: the checks, the reviewer, the reason
+   */
+  | { k: 'pilot'; what: PilotNews; number: number; detail?: string; attempt?: number; of?: number };
+
+/**
+ * A picture of the session's own browser taken during a turn: `stored` under /attachments/, `at` when it was taken,
+ * `path` the page's path only (never its query nor its fragment, which may hold a token).
+ */
+export interface ProofCapture { stored: string; at: number; path: string }
+
+/** How many days the browser captures of the turns are kept (Preferences.proofDays). */
+export const PROOF_DAYS = [1, 7, 30] as const;
+export const DEFAULT_PROOF_DAYS = 7;
+
+/** What a pilot row in the thread tells (OfficeEvent 'pilot'). */
+export type PilotNews = 'checks' | 'review' | 'conflict' | 'merging' | 'merged' | 'stopped' | 'asking' | 'failed';
 
 /**
  * A file a session sent: `title` its own name; `stored` the copy under /attachments/ (null when it could not be kept: too
@@ -516,6 +547,10 @@ export interface SessionInfo {
   accountChosen?: true;
   /** it works on a branch of its own, in a worktree */
   worktree?: WorktreeInfo;
+  /** the oldest of its checkpoints still kept (server/checkpoints.ts); absent when it has none */
+  checkpointFrom?: number;
+  /** its files were brought back to the end of this turn since it last worked: told with the next message */
+  restoredTo?: number;
   /**
    * its folder is in a worktree made outside Open Space (git worktree add): the same place in the repository's main
    * checkout, the project it works for. Worked out from the folder, never stored.
@@ -541,6 +576,10 @@ export interface SessionInfo {
   role?: string;
   /** what it does without asking, on top of its mode (its trigger's rules), given with --allowedTools at every launch */
   allowedTools?: string[];
+  /** its changes the user has not looked at yet (shared/pre-review.ts): the sessions list shows it under "To review"; absent: none */
+  review?: ReviewMark;
+  /** the last pre-review of its changes by another agent, running or ended; absent: none yet */
+  preReview?: PreReview;
   /** what it starts without (its trigger's restrictions), merged into --settings at every launch; absent when nothing is */
   restrict?: TriggerRestrict;
 }
@@ -776,6 +815,10 @@ export interface Preferences extends WorkerPreferences {
   isolate: IsolateMode;
   /** where the sessions of trusted folders reach the user's signed-in accounts (see AccountsBrowser) */
   accountsBrowser: AccountsBrowser;
+  /** pictures of the session's own browser kept for each turn, shown in the thread (server/proofs.ts); absent: on */
+  keepProofs?: boolean;
+  /** how long those pictures are kept, in days (PROOF_DAYS); absent: DEFAULT_PROOF_DAYS */
+  proofDays?: number;
   /** the sites whose logins the shared browser keeps, with their subdomains, on top of Google's (shared/browser.ts keptSiteOf) */
   keptSites: string[];
   /** when an account is at its usage limit, new sessions and the sessions it stopped go on on another signed-in account */
@@ -816,6 +859,10 @@ export interface Preferences extends WorkerPreferences {
   cacheCostStyle: CacheCostStyle;
   /** the forges whose CLI Open Space may call (the only way it reaches GitHub or Gitea); absent or false: off */
   forges?: Partial<Record<Forge, boolean>>;
+  /** when another agent reads a session's changes before the user, who, and up to what cost (shared/pre-review.ts); absent: DEFAULT_PRE_REVIEW */
+  preReview?: PreReviewSettings;
+  /** the pull request pilot's defaults, guards and rules by repository (shared/pilot.ts) */
+  pilot: PilotPreferences;
 }
 
 /** The source-control forges Open Space follows pull requests on, each through its own CLI: gh for GitHub, gt for Forgejo / Gitea. */
@@ -863,7 +910,16 @@ export interface PullRequestLink {
   watched: boolean;
   /** epoch ms of the last read from the forge */
   checkedAt: number;
+  /** each check of the head commit, as the forge names it, with where to read it */
+  checkRuns?: CheckRun[];
+  /** it cannot be merged as it is: its branch conflicts with its base (GitHub's mergeable) */
+  conflicts?: true;
+  /** the pull request pilot (shared/pilot.ts); absent: off */
+  pilot?: PilotState;
 }
+
+/** One check of a pull request's head commit. */
+export interface CheckRun { name: string; state: Exclude<ChecksState, 'none'>; url?: string }
 
 /** The choices of Preferences.cacheTtl. */
 export const CACHE_TTL_CHOICES = ['auto', '5m', '1h'] as const;
@@ -997,6 +1053,10 @@ export type ClientMessage =
   | { t: 'testNotification' }
   /** stops watching a session's pull request (`unlink`: also takes it off the session) */
   | { t: 'pullRequest'; sessionId: string; url: string; watched: false; unlink?: true }
+  /** turns a pull request's pilot on or off, or some of its actions; `resume`: lets it go on past its guards */
+  | { t: 'pilot'; sessionId: string; url: string; on?: boolean; actions?: Partial<PilotActions>; resume?: true }
+  /** merges a session's pull request now, with its repository's merge method */
+  | { t: 'mergePullRequest'; sessionId: string; url: string }
   /** the user's bust as a PNG (base64), drawn by the page from their look: the macOS app's icon (scripts/macos-app.py) */
   | { t: 'close'; sessionId: string }
   | { t: 'rename'; sessionId: string; name: string }
@@ -1004,6 +1064,10 @@ export type ClientMessage =
   | { t: 'tags'; sessionId: string; tags: string[] }
   /** the user saw the session up to this event, on this screen: every other one counts it as seen too */
   | { t: 'seen'; sessionId: string; seq: number }
+  /** the user opened the session's diff: its changes are no longer "to review" */
+  | { t: 'reviewed'; sessionId: string }
+  /** the user asks another agent to read the session's changes now (Preferences.preReview) */
+  | { t: 'preReview'; sessionId: string }
   | { t: 'dismissPending'; sessionId: string; id: string }
   | { t: 'dismissSuggestedTag'; sessionId: string }
   | { t: 'renameTag'; from: string; to: string }
@@ -1064,6 +1128,8 @@ export type ClientMessage =
   | { t: 'checkApp' }
   /** what a session changed in its files */
   | { t: 'changes'; sessionId: string }
+  /** brings a waiting session's files back to one of its checkpoints (the `n` of a checkpoint event); never HEAD nor the commits */
+  | { t: 'restoreCheckpoint'; sessionId: string; checkpoint: number }
   /** the explorer of a session's folder: a folder listed ('' : the session's folder), a file read or saved, a file or a folder made, renamed or deleted */
   | { t: 'listFolder'; sessionId: string; folder: string }
   | { t: 'readFile'; sessionId: string; path: string }

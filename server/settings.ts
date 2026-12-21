@@ -12,6 +12,7 @@ import { MAX_CUSTOM_COMMAND } from '../shared/custom-command.ts';
 import { parseClaudeSettings } from '../shared/claude-settings.ts';
 import { parseDashboards } from '../shared/dashboards.ts';
 import { parseListSections } from '../shared/list-sections.ts';
+import { parsePreReviewSettings } from '../shared/pre-review.ts';
 import { parseRailMods } from '../shared/mods.ts';
 import { parseSavedTags, TAG_FALLBACKS } from '../shared/tags.ts';
 import { parseTagRules } from '../shared/tag-rules.ts';
@@ -20,7 +21,8 @@ import { CACHE_PREFERENCES } from '../shared/cache.ts';
 import { parseShortcuts } from '../shared/shortcuts.ts';
 import { DEFAULT_DEVICE_PERMISSIONS, parseDevicePermissions } from '../shared/devices.ts';
 import { DEFAULT_PUSH_DETAIL, isPushDetail } from '../shared/push.ts';
-import { ACCOUNT_ID, ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, DEFAULT_PERMISSION_MODE, EFFORTS, FORGES, IDLE_COMPACT_MINUTES, ISOLATE_MODES, isPermissionMode, isWorkerCli, RUN_PERMISSION_MINUTES, THREAD_FONTS, TIME_FORMATS, WINDOW_STYLES, DEFAULT_WORKER_PREFERENCES, WORKER_CLIS, workerKey, workerModelKey, type Preferences } from '../shared/protocol.ts';
+import { DEFAULT_PILOT_PREFERENCES, parsePilotPreferences } from '../shared/pilot.ts';
+import { ACCOUNT_ID, ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, DEFAULT_PERMISSION_MODE, EFFORTS, FORGES, IDLE_COMPACT_MINUTES, ISOLATE_MODES, isPermissionMode, DEFAULT_PROOF_DAYS, PROOF_DAYS, isWorkerCli, RUN_PERMISSION_MINUTES, THREAD_FONTS, TIME_FORMATS, WINDOW_STYLES, DEFAULT_WORKER_PREFERENCES, WORKER_CLIS, workerKey, workerModelKey, type Preferences } from '../shared/protocol.ts';
 import { ALL_PROVIDERS, type Provider } from '../shared/providers.ts';
 import { asArray, isJson } from './json.ts';
 import { readStoredJson } from './stored-file.ts';
@@ -67,6 +69,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   accountsBrowser: 'shared',
   // Google's sites are kept without being listed: these are the user's own
   keptSites: [],
+  keepProofs: true,
+  proofDays: DEFAULT_PROOF_DAYS,
   defaultAccount: '',
   accountFallback: true,
   automataAccount: '',
@@ -79,6 +83,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   customName: '',
   customCommand: '',
   ...CACHE_PREFERENCES,
+  // a settings file from before the pull request pilot has none: these
+  pilot: DEFAULT_PILOT_PREFERENCES,
 };
 
 export const MAX_AGENT_NOTE = 600;
@@ -95,7 +101,7 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (TERMINALS.includes(raw.terminal as TerminalKind)) found.terminal = raw.terminal as TerminalKind;
   if (TERMINAL_MODES.includes(raw.terminalMode as TerminalMode)) found.terminalMode = raw.terminalMode as TerminalMode;
   if (typeof raw.notifications === 'boolean') found.notifications = raw.notifications;
-  for (const key of ['copyOnSelect', 'autoPip', 'agentCursor', 'timestamps', 'turnDuration', 'detailedActions', 'promptSuggestions', 'reduceMotion', 'autoTag', 'sectionsByTag', 'pipelineNews', 'remoteByDefault', 'phoneAccess', 'tailscaleTrust', 'aquarium', 'terminalThread', 'automataPaused', 'accountFallback', 'cacheTimer'] as const) if (typeof raw[key] === 'boolean') found[key] = raw[key];
+  for (const key of ['copyOnSelect', 'autoPip', 'agentCursor', 'timestamps', 'turnDuration', 'detailedActions', 'promptSuggestions', 'reduceMotion', 'autoTag', 'sectionsByTag', 'pipelineNews', 'remoteByDefault', 'phoneAccess', 'tailscaleTrust', 'aquarium', 'terminalThread', 'automataPaused', 'accountFallback', 'cacheTimer', 'keepProofs'] as const) if (typeof raw[key] === 'boolean') found[key] = raw[key];
   if (raw.effort === '' || EFFORTS.some((effort) => effort === raw.effort)) found.effort = raw.effort as Preferences['effort'];
   if (RUN_PERMISSION_MINUTES.some((minutes) => minutes === raw.runPermissionMinutes)) found.runPermissionMinutes = raw.runPermissionMinutes as number;
   if (IDLE_COMPACT_MINUTES.some((minutes) => minutes === raw.idleCompact)) found.idleCompact = raw.idleCompact as number;
@@ -104,6 +110,7 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (TIME_FORMATS.some((format) => format === raw.timeFormat)) found.timeFormat = raw.timeFormat as Preferences['timeFormat'];
   if (ISOLATE_MODES.some((mode) => mode === raw.isolate)) found.isolate = raw.isolate as Preferences['isolate'];
   if (ACCOUNTS_BROWSERS.some((browser) => browser === raw.accountsBrowser)) found.accountsBrowser = raw.accountsBrowser as Preferences['accountsBrowser'];
+  if (PROOF_DAYS.some((days) => days === raw.proofDays)) found.proofDays = raw.proofDays as number;
   if (Array.isArray(raw.keptSites)) found.keptSites = keptSitesOf(raw.keptSites);
   if (typeof raw.defaultAccount === 'string' && ACCOUNT_ID.test(raw.defaultAccount)) found.defaultAccount = raw.defaultAccount;
   if (typeof raw.automataAccount === 'string' && (raw.automataAccount === 'main' || ACCOUNT_ID.test(raw.automataAccount))) found.automataAccount = raw.automataAccount;
@@ -119,6 +126,8 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (dashboards) found.dashboards = dashboards;
   const listSections = parseListSections(raw.listSections);
   if (listSections) found.listSections = listSections;
+  const preReview = parsePreReviewSettings(raw.preReview);
+  if (preReview) found.preReview = preReview;
   const tagRules = parseTagRules(raw.tagRules);
   if (tagRules) found.tagRules = tagRules;
   const railMods = parseRailMods(raw.railMods);
@@ -167,6 +176,7 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   // the forges whose CLI may be called: each true or false, the others left out (off)
   const forges = raw.forges;
   if (isJson(forges)) found.forges = Object.fromEntries(FORGES.filter((forge) => typeof forges[forge] === 'boolean').map((forge) => [forge, forges[forge]]));
+  if (raw.pilot !== undefined) found.pilot = parsePilotPreferences(raw.pilot);
   const hooksAddress = typeof raw.hooksAddress === 'string' ? hooksAddressOf(raw.hooksAddress) : null;
   if (hooksAddress !== null) found.hooksAddress = hooksAddress;
   return found;

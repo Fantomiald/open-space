@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { TEXT_EXTENSIONS, type SentFile, type UploadedFile } from '../../shared/protocol.ts';
+import { TEXT_EXTENSIONS, type ProofCapture, type SentFile, type UploadedFile } from '../../shared/protocol.ts';
 import { previewOf } from '../state/files.ts';
 import { t } from '../i18n/index.ts';
 import { permissionTitle } from '../state/labels.ts';
@@ -19,6 +19,9 @@ import { AudioPlayer } from './AudioPlayer.tsx';
 import { useSessions } from '../state/sessions.ts';
 import { FeedSearch } from './FeedSearch.tsx';
 import { BranchCardView, BranchNewsItem } from './BranchCard.tsx';
+import { CheckpointLine } from './CheckpointLine.tsx';
+import { PreReviewItem } from './PreReview.tsx';
+import { PilotRow } from './PilotRow.tsx';
 import { pageTitle } from './PagesView.tsx';
 import { FeedSkeleton } from './Skeleton.tsx';
 
@@ -251,6 +254,35 @@ function SentVideo({ src, download, title, size, caption, onView }: { src: strin
 }
 
 /** The time a message was written, when the settings show it (Preferences.timestamps). */
+/** What the session's own browser showed during the turn (server/proofs.ts): a picture per step, opened large on a click. */
+function ProofStrip({ item, onView }: { item: FeedItem & { kind: 'proofs' }; onView: (viewed: Viewed) => void }) {
+  const words = t.session.feed.proofs;
+  return (
+    <li className="cp-feed__item" data-kind="proofs">
+      <section className="cp-proofs" aria-label={words.title}>
+        <p className="cp-proofs__head"><strong>{words.title}</strong><span className="cp-proofs__count"><GlobeIcon />{words.count(item.captures.length)}</span></p>
+        <div className="cp-proofs__strip">
+          {item.captures.map((capture) => <ProofTile key={`${capture.stored}:${capture.at}`} capture={capture} onView={onView} />)}
+        </div>
+      </section>
+    </li>
+  );
+}
+
+function ProofTile({ capture, onView }: { capture: ProofCapture; onView: (viewed: Viewed) => void }) {
+  const [gone, setGone] = useState(false);
+  const words = t.session.feed.proofs;
+  const label = `${formatClock(capture.at)} · ${capture.path}`;
+  const src = `/attachments/${capture.stored}`;
+  if (gone) return <span className="cp-proofs__tile" data-missing="true" title={words.expired}><span className="cp-proofs__label">{label}</span></span>;
+  return (
+    <button type="button" className="cp-proofs__tile" title={words.open(label)} onClick={() => onView({ src, alt: label, caption: label, kind: 'image' })}>
+      <img src={src} alt={label} loading="lazy" onError={() => setGone(true)} />
+      <span className="cp-proofs__label">{label}</span>
+    </button>
+  );
+}
+
 function Stamp({ at }: { at: number }) {
   const shown = useSessions((s) => s.preferences.timestamps);
   return shown ? <time className="cp-feed__time" dateTime={new Date(at).toISOString()}>{formatClock(at)}</time> : null;
@@ -315,6 +347,12 @@ function Item({ item, sessionId, speaker, openAgent, onView }: { item: ThreadEnt
       return <li className="cp-feed__item" data-kind="notice">{item.text}</li>;
     case 'branch':
       return <BranchNewsItem item={item} sessionId={sessionId} />;
+    case 'checkpoint':
+      return <CheckpointLine item={item} sessionId={sessionId} />;
+    case 'prereview':
+      return <PreReviewItem item={item} sessionId={sessionId} />;
+    case 'pilot':
+      return <PilotRow item={item} />;
     case 'files':
       return (
         <li className="cp-feed__item" data-kind="files" data-named={item.author ? 'true' : undefined}>
@@ -325,6 +363,8 @@ function Item({ item, sessionId, speaker, openAgent, onView }: { item: ThreadEnt
       );
     case 'artifact':
       return <ArtifactCard item={item} speaker={speaker} onView={onView} />;
+    case 'proofs':
+      return <ProofStrip item={item} onView={onView} />;
     case 'shell': {
       const words = t.session.feed.shell;
       const status = !item.done ? words.running : item.code === null ? (item.byUser ? words.stoppedByUser : words.stopped) : item.code === 0 ? formatDuration(item.ms) : words.exit(item.code);
@@ -406,7 +446,7 @@ function draftOutgrew(thread: HTMLElement): boolean {
 /** this much of the thread hidden below, and the button to go down shows */
 const BELOW_PX = 120;
 /** What the pill counts as new while the user reads higher up: what was said or asked, not the tool calls. */
-const UNREAD_KINDS: ReadonlySet<ThreadEntry['kind']> = new Set(['assistant', 'peer', 'permission', 'subagent', 'notice', 'files', 'artifact', 'branch']);
+const UNREAD_KINDS: ReadonlySet<ThreadEntry['kind']> = new Set(['assistant', 'peer', 'permission', 'subagent', 'notice', 'files', 'artifact', 'branch', 'pilot']);
 
 /** "Brewed for 10 s · done 22:53": how long the turn took and when it ended, like Claude Code's own line. */
 function turnLine(item: FeedItem & { kind: 'turn' }) {

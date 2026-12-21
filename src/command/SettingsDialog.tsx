@@ -9,13 +9,14 @@ import { useTerminals } from '../state/terminals.ts';
 import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { INBOUND_POLICIES, WORKFLOW_SIZES, type ClaudeSettings, type ClaudeSwitch } from '../../shared/claude-settings.ts';
 import { StylePicker } from './StylePicker.tsx';
-import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, THREAD_FONTS, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, WORKER_CLIS, workerKey, workerModelKey, type Preferences } from '../../shared/protocol.ts';
+import { ACCOUNTS_BROWSERS, DEFAULT_PROOF_DAYS, PROOF_DAYS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, THREAD_FONTS, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, WORKER_CLIS, workerKey, workerModelKey, type Preferences } from '../../shared/protocol.ts';
 import { matchesAll } from '../../shared/search.ts';
 import { t } from '../i18n/index.ts';
 import { formatDollars, homeRelative } from '../lib/format.ts';
 import { modeLabel, models } from '../state/labels.ts';
 import { outdatedSessions, selectOutdatedCount, SETTINGS_SECTIONS, useSessions, type SettingsSection } from '../state/sessions.ts';
-import { CONFIG_LABELS, rowShown, sectionsShown, settingEntries, type SettingRow } from '../state/settings-index.ts';
+import { CONFIG_LABELS, PILOT_ROWS, rowShown, sectionsShown, settingEntries, type SettingRow } from '../state/settings-index.ts';
+import { PilotRow, type PilotRowId } from './PilotSettings.tsx';
 import { can, changedSettings, isDevice, isLimited } from '../state/scope.ts';
 import {
   ActivityIcon, AgentIcon, ChevronLeftIcon, ChevronRightIcon, LayersIcon, PlusIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FolderIcon, BrandMark, ClaudeIcon, CompactIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon, PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, PagesIcon,
@@ -45,6 +46,7 @@ import { agentOn } from '../state/queue.ts';
 import { IntroReplay } from './Intro.tsx';
 import { SavedTags } from './SavedTags.tsx';
 import { TAG_FALLBACKS } from '../../shared/tags.ts';
+import { DEFAULT_PRE_REVIEW, PRE_REVIEW_CAPS, PRE_REVIEW_WHEN, type PreReviewer, type PreReviewSettings } from '../../shared/pre-review.ts';
 
 export const REPOSITORY = 'https://github.com/Fantomiald/open-space';
 /** The page runs in the Mac app (its window is Electron's), not in a browser. */
@@ -54,14 +56,14 @@ export const IN_APP = /Electron/.test(navigator.userAgent);
 const ACCOUNT_ROWS: ReadonlySet<string> = new Set([...WORKER_CLIS.flatMap((cli) => [workerKey(cli), workerModelKey(cli)]), 'customName', 'customCommand', 'defaultProvider', 'providerFallback', 'providerFallbackOrder']);
 
 const SECTION_ICONS: Record<SettingsSection, () => ReactNode> = {
-  general: SettingsIcon, sessions: TuneIcon, tags: LayersIcon, claude: TerminalIcon, accounts: ItsMeIcon, folders: FolderIcon, office: PaletteIcon, connections: AutomatonIcon, devices: PhoneIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, logs: LogsIcon, about: InfoIcon,
+  general: SettingsIcon, sessions: TuneIcon, review: DiffIcon, tags: LayersIcon, claude: TerminalIcon, accounts: ItsMeIcon, folders: FolderIcon, office: PaletteIcon, connections: AutomatonIcon, devices: PhoneIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, logs: LogsIcon, about: InfoIcon,
 };
 
 const WIDE_SECTIONS: ReadonlySet<SettingsSection> = new Set(['usage', 'keys', 'logs']);
 
 const NAV: readonly (readonly [keyof typeof t.settings.prefs.navGroups | null, readonly SettingsSection[]])[] = [
   [null, ['general', 'office', 'shortcuts']],
-  ['sessions', ['sessions', 'tags', 'claude', 'folders']],
+  ['sessions', ['sessions', 'review', 'tags', 'claude', 'folders']],
   ['access', ['accounts', 'keys', 'devices', 'connections']],
   ['follow', ['usage', 'logs', 'about']],
 ];
@@ -71,6 +73,7 @@ type Group = keyof typeof t.settings.prefs.groups;
 const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group, readonly SettingRow[]])[]>>> = {
   general: [['appearance', ['language', 'timeFormat']], ['system', IS_WINDOWS ? ['terminalMode', 'terminal'] : ['terminalMode']], ['text', ['timestamps', 'turnDuration', 'detailedActions', 'copyOnSelect']], ['alerts', ['sound', 'notifications', 'pushPhone']]],
   sessions: [['defaults', ['model', 'effort', 'permissions', 'remoteByDefault']], ['agents', ['agentNote', 'pipelineNews']], ['branches', ['isolate']], ['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']]],
+  review: [['preReview', ['preReviewWhen', 'preReviewer', 'preReviewCap']], ['proofs', ['keepProofs', 'proofDays']], ['pilot', ['pilotNew', 'pilotFixChecks', 'pilotAnswerReviews', 'pilotResolveConflicts', 'pilotMergeWhenGreen']], ['guards', ['pilotAttempts', 'pilotBudget', 'pilotBeyond']], ['repos', ['pilotRepos']]],
   tags: [['rules', ['tagRules']], ['yourTags', ['savedTags']], ['autoTag', ['autoTag', 'autoTagFallback', 'autoTagRule']], ['byTag', ['sectionsByTag']]],
   claude: [
     ['reasoning', ['thinking', 'outputStyle', 'responseLanguage', 'promptSuggestions']], ['autonomy', ['autoCompact', 'idleCompact', 'autoContinue', 'autoModeInPlan']],
@@ -298,12 +301,15 @@ function SettingsEditor() {
     <button type="button" className="cp-prefs__inherit" onClick={() => setClaude(key, undefined)}>{words.inherit(shown)}</button>
   );
   const onOff = (value: boolean | undefined) => (value === false ? words.off : words.on);
+  const preReview = draft.preReview ?? DEFAULT_PRE_REVIEW;
+  const changePreReview = (next: Partial<PreReviewSettings>) => change({ preReview: { ...preReview, ...next } });
 
   const row = (id: SettingRow): ReactNode => {
     if (!rowShown(scope, id)) return null;
     const rows = words.rows;
     const flash = flashRow === id;
     const config = !matches && section === 'claude' ? undefined : CONFIG_LABELS[id];
+    if ((PILOT_ROWS as readonly SettingRow[]).includes(id)) return <PilotRow key={id} id={id as PilotRowId} pilot={draft.pilot} onChange={(pilot) => change({ pilot })} flash={flash} />;
     const claudeSwitch = CLAUDE_SWITCH_ROWS[id];
     if (claudeSwitch) {
       const [key, Icon] = claudeSwitch;
@@ -463,6 +469,26 @@ function SettingsEditor() {
           </select>
         </Row>
       );
+      case 'preReviewWhen': return (
+        <Row key={id} id={id} flash={flash} icon={<DiffIcon />} title={rows.preReviewWhen.title} hint={rows.preReviewWhen.hint}>
+          <Choice labelledBy={`setting-${id}-title`} value={preReview.when} onChange={(when) => changePreReview({ when })} options={PRE_REVIEW_WHEN.map((when) => [when, rows.preReviewWhen.options[when]] as const)} />
+        </Row>
+      );
+      case 'preReviewer': return (
+        <Row key={id} id={id} flash={flash} sub icon={<AgentIcon />} title={rows.preReviewer.title} hint={rows.preReviewer.hint}>
+          <select aria-labelledby={`setting-${id}-title`} disabled={preReview.when === 'never'} value={preReview.reviewer} onChange={(e) => changePreReview({ reviewer: e.target.value as PreReviewer })}>
+            <option value="auto">{rows.preReviewer.auto}</option>
+            {WORKER_CLIS.map((cli) => <option key={cli} value={cli}>{agentName(cli, draft)}</option>)}
+          </select>
+        </Row>
+      );
+      case 'preReviewCap': return (
+        <Row key={id} id={id} flash={flash} sub icon={<CostIcon />} title={rows.preReviewCap.title} hint={rows.preReviewCap.hint}>
+          <select aria-labelledby={`setting-${id}-title`} disabled={preReview.when === 'never'} value={preReview.capUsd} onChange={(e) => changePreReview({ capUsd: Number(e.target.value) })}>
+            {PRE_REVIEW_CAPS.map((dollars) => <option key={dollars} value={dollars}>{formatDollars(dollars)}</option>)}
+          </select>
+        </Row>
+      );
       case 'cacheCostStyle': return (
         <Row key={id} id={id} flash={flash} sub icon={<GaugeIcon />} title={rows.cacheCostStyle.title} hint={rows.cacheCostStyle.hint}>
           <Choice labelledBy={`setting-${id}-title`} disabled={!draft.cacheTimer} value={draft.cacheCostStyle} onChange={(cacheCostStyle) => change({ cacheCostStyle })} options={CACHE_COST_STYLES.map((style) => [style, rows.cacheCostStyle.options[style]] as const)} />
@@ -574,6 +600,16 @@ function SettingsEditor() {
       case 'keptSites': return (
         <Row key={id} id={id} flash={flash} wide icon={<LockIcon />} title={rows.keptSites.title} hint={rows.keptSites.hint}>
           <textarea aria-labelledby={`setting-${id}-title`} rows={3} value={(draft.keptSites ?? []).join('\n')} onChange={(e) => change({ keptSites: e.target.value.split('\n') })} placeholder={rows.keptSites.placeholder} spellCheck={false} autoCapitalize="none" />
+        </Row>
+      );
+      case 'keepProofs': return (
+        <Row key={id} id={id} flash={flash} icon={<GlobeIcon />} title={rows.keepProofs.title} hint={rows.keepProofs.hint}>
+          <Switch checked={draft.keepProofs !== false} onChange={(keepProofs) => change({ keepProofs })} label={rows.keepProofs.title} />
+        </Row>
+      );
+      case 'proofDays': return (
+        <Row key={id} id={id} flash={flash} icon={<TimerIcon />} title={rows.proofDays.title} hint={rows.proofDays.hint}>
+          <Choice labelledBy={`setting-${id}-title`} value={String(draft.proofDays ?? DEFAULT_PROOF_DAYS)} onChange={(days) => change({ proofDays: Number(days) })} options={PROOF_DAYS.map((days) => [String(days), rows.proofDays.days(days)] as const)} />
         </Row>
       );
       case 'autoPip': return (

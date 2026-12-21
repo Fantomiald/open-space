@@ -16,14 +16,17 @@ export const ROWS: Readonly<Record<SettingRow, SettingsSection>> = {
   timestamps: 'general', turnDuration: 'general', detailedActions: 'general', copyOnSelect: 'general',
   model: 'sessions', effort: 'sessions', permissions: 'sessions', agentNote: 'sessions', tagRules: 'tags', savedTags: 'tags', autoTag: 'tags', autoTagFallback: 'tags', autoTagRule: 'tags', sectionsByTag: 'tags', pipelineNews: 'sessions', remoteByDefault: 'sessions', isolate: 'sessions', accountsBrowser: 'sessions', keptSites: 'sessions', autoPip: 'sessions', agentCursor: 'sessions',
   cacheTimer: 'sessions', cacheTtl: 'sessions', cacheLead: 'sessions', cacheCostLimit: 'sessions', cacheCostStyle: 'sessions',
+  preReviewWhen: 'review', preReviewer: 'review', preReviewCap: 'review',
   ...(Object.fromEntries(WORKER_CLIS.flatMap((cli) => [[workerKey(cli), 'accounts'], [workerModelKey(cli), 'accounts']])) as Record<`${WorkerCli}${'Worker' | 'Model'}`, SettingsSection>),
   providerFallback: 'accounts', providerFallbackOrder: 'accounts', customName: 'accounts', customCommand: 'accounts', defaultProvider: 'accounts',
   thinking: 'claude', outputStyle: 'claude', responseLanguage: 'claude', promptSuggestions: 'claude', autoCompact: 'claude', idleCompact: 'claude', autoContinue: 'claude', autoModeInPlan: 'claude',
   workflows: 'claude', ultracodeKeyword: 'claude', workflowSize: 'claude', inbound: 'claude', artifacts: 'claude',
   roots: 'folders', defaultFolder: 'folders',
+  keepProofs: 'review', proofDays: 'review',
   automata: 'connections', automataPaused: 'connections', runPermissionMinutes: 'connections', hooksAddress: 'connections', phoneAccess: 'connections', tailscaleTrust: 'connections',
   journalFolder: 'folders', automataFolder: 'connections',
   version: 'about', claude: 'about', account: 'about', links: 'about', star: 'about', dockApp: 'about',
+  pilotNew: 'review', pilotFixChecks: 'review', pilotAnswerReviews: 'review', pilotResolveConflicts: 'review', pilotMergeWhenGreen: 'review', pilotAttempts: 'review', pilotBudget: 'review', pilotBeyond: 'review', pilotRepos: 'review',
 };
 
 /** The rows that are also in Claude Code's /config, by their name there: shown on the row, and found by it. */
@@ -42,6 +45,8 @@ const PHONE = 'phone';
 /** What a row changes: a setting (`set`), a message it sends (`send`), nothing of the server's (null: this page's own, or only shown), the computer (DESKTOP) or the phone (PHONE). */
 type RowNeed = { set: keyof Preferences } | { send: ClientMessage['t'] } | typeof DESKTOP | typeof PHONE | null;
 const CLAUDE = { set: 'claude' } as const;
+/** The rows of the pull request pilot, all in one setting (Preferences.pilot). */
+export const PILOT_ROWS = ['pilotNew', 'pilotFixChecks', 'pilotAnswerReviews', 'pilotResolveConflicts', 'pilotMergeWhenGreen', 'pilotAttempts', 'pilotBudget', 'pilotBeyond', 'pilotRepos'] as const satisfies readonly SettingRow[];
 const ROW_NEEDS: Readonly<Record<SettingRow, RowNeed>> = {
   language: { set: 'language' }, timeFormat: { set: 'timeFormat' }, reduceMotion: { set: 'reduceMotion' }, windowStyle: { set: 'windowStyle' }, threadFont: { set: 'threadFont' }, terminalThread: { set: 'terminalThread' },
   aquarium: { set: 'aquarium' }, sound: null, notifications: { set: 'notifications' }, pushPhone: PHONE, terminal: { set: 'terminal' }, timestamps: { set: 'timestamps' },
@@ -51,12 +56,15 @@ const ROW_NEEDS: Readonly<Record<SettingRow, RowNeed>> = {
   thinking: CLAUDE, outputStyle: CLAUDE, responseLanguage: CLAUDE, promptSuggestions: { set: 'promptSuggestions' }, autoCompact: CLAUDE, idleCompact: { set: 'idleCompact' },
   autoContinue: CLAUDE, autoModeInPlan: CLAUDE, workflows: CLAUDE, ultracodeKeyword: CLAUDE, workflowSize: CLAUDE, inbound: CLAUDE, artifacts: CLAUDE,
   roots: { set: 'roots' }, defaultFolder: { set: 'defaultFolder' },
+  keepProofs: { set: 'keepProofs' }, proofDays: { set: 'proofDays' },
   automata: { send: 'saveTrigger' }, hooksAddress: { set: 'hooksAddress' }, phoneAccess: { send: 'deviceOffer' }, tailscaleTrust: { set: 'tailscaleTrust' },
   journalFolder: { set: 'journalFolder' }, automataFolder: { set: 'automataFolder' }, automataPaused: { set: 'automataPaused' }, runPermissionMinutes: { set: 'runPermissionMinutes' },
   cacheTimer: { set: 'cacheTimer' }, cacheTtl: { set: 'cacheTtl' }, cacheLead: { set: 'cacheLead' }, cacheCostLimit: { set: 'cacheCostLimit' }, cacheCostStyle: { set: 'cacheCostStyle' },
+  preReviewWhen: { set: 'preReview' }, preReviewer: { set: 'preReview' }, preReviewCap: { set: 'preReview' },
   ...(Object.fromEntries(WORKER_CLIS.flatMap((cli) => [[workerKey(cli), { set: workerKey(cli) }], [workerModelKey(cli), { set: workerModelKey(cli) }]]))),
   providerFallback: { set: 'providerFallback' }, providerFallbackOrder: { set: 'providerFallbackOrder' }, customName: { set: 'customName' }, customCommand: { set: 'customCommand' }, defaultProvider: { set: 'defaultProvider' },
   version: null, claude: null, account: null, links: null, star: null, dockApp: DESKTOP, terminalMode: DESKTOP,
+  ...(Object.fromEntries(PILOT_ROWS.map((row) => [row, { set: 'pilot' }])) as Record<(typeof PILOT_ROWS)[number], RowNeed>),
 };
 /** The sections without rows, by what they send; the keyboard's shortcuts, by the computer. */
 const SECTION_NEEDS: Readonly<Partial<Record<SettingsSection, ClientMessage['t'] | typeof DESKTOP>>> = { accounts: DESKTOP, devices: 'deviceOffer', keys: 'saveKey', usage: 'costs', shortcuts: DESKTOP, logs: 'getLogs' };

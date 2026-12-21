@@ -20,7 +20,7 @@ import { CAPABILITIES } from '../shared/capabilities.ts';
 import { LEAD, repoMatches, type TeamRun } from '../shared/teams.ts';
 import { keepOpenSessions, NO_SECTIONS, renameTagSections, sectionTags } from '../shared/list-sections.ts';
 import { isSavedTag, renamedSavedTags } from '../shared/tags.ts';
-import { isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type LimitQuestion, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
+import { DEFAULT_PROOF_DAYS, isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type LimitQuestion, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
 import { isFreeApi, KEY_NAMES, runsClaude } from '../shared/api-accounts.ts';
 import { Accounts } from './accounts.ts';
 import { ACCESS_CHECK_MS, ACCESS_RETRY_MS, accessNews, serveAgain, tailscaleState, type AccessState, type AccessWatch, type TailscaleSeen } from '../shared/access.ts';
@@ -65,10 +65,12 @@ import { UsageLedger } from './usage.ts';
 import { AgentUsage } from './agent-usage.ts';
 import { prepareSounds, soundsFolder } from './sounds.ts';
 import { attachmentsFolder } from './attachments.ts';
+import { ProofRecorder } from './proofs.ts';
 import { saveUpload, uploadsFolder } from './uploads.ts';
 import { Messengers } from './messengers.ts';
 import { createTranscriber } from './voice.ts';
 import { Forges, PULL_REQUEST_POLL_MS, PullRequests, runCli } from './forges.ts';
+import { Pilot } from './pilot.ts';
 import { createMessengerAgent } from './messenger-agent.ts';
 import { notify, notifyText } from './notifier.ts';
 import { setServerLanguage, st } from './i18n/index.ts';
@@ -98,6 +100,8 @@ import { accountsBrowserOf, Browsers, browserKey, browserMcpConfig, findChrome, 
 import { browserId, keptSitesOf, laneOf, sessionOfBrowser } from '../shared/browser.ts';
 import { maskKnown, redact } from '../shared/redact.ts';
 import { ServerLog } from './server-log.ts';
+import { PreReviews } from './pre-review.ts';
+import { DEFAULT_PRE_REVIEW } from '../shared/pre-review.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const VERSION = (() => { try { return String(JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version); } catch { return '0'; } })();
@@ -244,12 +248,14 @@ function sendTo(targets: Iterable<WebSocket>, message: ServerMessage, to: 'all' 
   }
 }
 
+const proofs = new ProofRecorder({ enabled: () => settings.preferences.keepProofs !== false, working: (sessionId) => sessions.isWorking(sessionId) });
 const browsers = new Browsers({
   chrome: findChrome(process.env),
   folder: path.join(config.dataDir, 'browsers'),
   onState: (id, browser) => broadcast({ t: 'browser', sessionId: sessionOfBrowser(id), lane: laneOf(id), browser }),
   log,
   keptSites: () => settings.preferences.keptSites,
+  proofs,
 });
 const mcpServers = userMcpServers(path.join(os.homedir(), '.claude.json'));
 /** the key to the shared browser (server/shared-browser.ts), apart from the session's own: a restricted session never gets it */
@@ -404,6 +410,8 @@ const terminals = new TerminalManager({ environment: buildClaudeEnvironment(proc
 await terminals.init();
 
 let teamsLater: Teams | undefined;
+/** another agent reads a session's changes at its turn's end (server/pre-review.ts): made once the agents are found */
+let preReviewsLater: PreReviews | undefined;
 let tagRuleRunner: TagRuleRunner | undefined;
 let pipelineRuns: () => readonly TeamRun[] = () => [];
 /** the agents found and signed in, once they are looked for (below) */
@@ -460,6 +468,7 @@ const sessions = new SessionManager({
     if (message.t === 'session') tagRuleRunner?.consider(message.session);
     if (message.t === 'forgotten') {
       tagRuleRunner?.forget(message.sessionId);
+      preReviewsLater?.stop(message.sessionId);
       terminals.closeSession(message.sessionId);
       dropClosedFromSections().catch((error: unknown) => log('cannot update the list sections', error));
     }
@@ -478,9 +487,12 @@ const sessions = new SessionManager({
   // otherwise start sessions or triggers elsewhere
   openSpaceMcp: (sessionId, untrusted) => (untrusted ? undefined : openSpaceMcpConfig(`http://${HOST}:${config.port}/mcp/${sessionId}/${sessionMcpKey(secret, sessionId)}`)),
   secrets: { store: secretStore, env: secretsEnv },
+  proofs,
+  proofDays: () => settings.preferences.proofDays ?? DEFAULT_PROOF_DAYS,
   // a tester is done (its report given, or stopped): its browser goes with it, rather than staying in the views
   onTurnEnd: (sessionId, how) => {
     void teamsLater?.turnEnded(sessionId, how);
+    if (how !== 'exited') preReviewsLater?.turnEnded(sessionId).catch((error: unknown) => log('cannot follow the changes of a session for its review', error));
     refreshUsageOf(sessions.list().find((session) => session.id === sessionId)?.provider);
   },
   onRestedAlone: (sessionId) => { browsers.stopSession(sessionId).catch((error: unknown) => log('cannot stop the browser of a session at rest', error)); },
@@ -585,6 +597,13 @@ const workers = new Workers({
   onFinished: refreshUsageOf,
 });
 sessions.attachWorkers(workers);
+preReviewsLater = new PreReviews({
+  host: (sessionId) => sessions.preReviewHost(sessionId),
+  settings: () => settings.preferences.preReview ?? DEFAULT_PRE_REVIEW,
+  drivers: () => Object.fromEntries(workersFound().filter((cli) => workerChosen(cli).on && workerStatus[cli] === 'ready').map((cli) => [cli, workerDrivers[cli]])),
+  model: (cli) => workerChosen(cli).model,
+  log,
+});
 const spawnAgent = createAcpProcessFactory({ launches: workerLaunches, client: workerClient, onModels: (cli, models) => { agentModels[cli] = models; modelMemory.set(cli, models); tellWorkerDetails(); }, onLimits: (cli, limits) => { liveLimits[cli] = limits; tellWorkerDetails(); } });
 agentsReady = () => workersFound().filter((cli) => workerStatus[cli] === 'ready' && workerChosen(cli).on !== false);
 agentsFound = () => workersFound();
@@ -670,6 +689,18 @@ keyStores.messengers = messengers;
  * turned on in the settings. The pull requests the sessions link are read through them, the watched ones every minute.
  */
 const forges = new Forges({ enabled: () => settings.preferences.forges ?? {} });
+/** The pull request pilot (server/pilot.ts): it wakes the sessions for their pull requests' failed checks, reviews and conflicts, and merges them when allowed. */
+const pilot = new Pilot({
+  run: runCli,
+  preferences: () => settings.preferences.pilot,
+  spent: (sessionId) => sessions.spent(sessionId),
+  busy: (sessionId) => sessions.busy(sessionId),
+  wake: (sessionId, text) => sessions.send(sessionId, text),
+  notify: (sessionId, text) => { messengers.tellFollowers(sessionId, text).catch((error: unknown) => log('messengers: cannot tell the bots', error)); },
+  announce: (sessionId, event) => sessions.announce(sessionId, event),
+  finish: async (sessionId) => { await sessions.finishMerged(sessionId); await browsers.stopSession(sessionId); },
+  log,
+});
 const pullRequests = new PullRequests({
   forges,
   sessions: () => sessions.list(),
@@ -679,6 +710,8 @@ const pullRequests = new PullRequests({
   notify: (sessionId, text) => { messengers.tellFollowers(sessionId, text).catch((error: unknown) => log('messengers: cannot tell the bots', error)); },
   log,
   followsAll: () => usesPullRequests(settings.preferences.tagRules),
+  pilot,
+  pilotPreferences: () => settings.preferences.pilot,
 });
 const forgesMessage = (): ServerMessage => ({ t: 'forges', forges: forges.status });
 /** Reads the forges' CLIs again and tells every page. */
@@ -1526,7 +1559,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       }
       break;
     }
-    case 'send': sessions.takeOver(message.sessionId); sessions.send(message.sessionId, message.text, message.images, message.files); break;
+    case 'send': sessions.takeOver(message.sessionId); sessions.send(message.sessionId, message.text, message.images, message.files); preReviewsLater?.seen(message.sessionId); break;
     case 'answer': sessions.answer(message.sessionId, message.requestId, message.decision); break;
     case 'reply': sessions.reply(message.sessionId, message.requestId, message.answers); break;
     case 'secrets': sessions.giveSecrets(message.sessionId, message.requestId, message.entries, { stored: message.stored ?? [], always: message.always === true }); break;
@@ -1569,6 +1602,12 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'rename': sessions.rename(message.sessionId, message.name); break;
     case 'tags': sessions.setTags(message.sessionId, message.tags, true); break;
     case 'seen': sessions.markSeen(message.sessionId, message.seq); break;
+    case 'reviewed': preReviewsLater?.seen(message.sessionId); break;
+    case 'preReview': {
+      const refused = await preReviewsLater?.request(message.sessionId);
+      if (refused) send({ t: 'toast', kind: 'info', text: refused });
+      break;
+    }
     case 'dismissPending': sessions.dismissPending(message.sessionId, message.id); break;
     case 'dismissSuggestedTag': sessions.dismissSuggestedTag(message.sessionId); break;
     case 'renameTag': await renameTag(message.from, message.to); break;
@@ -1581,6 +1620,8 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     }
     case 'testNotification': notifyText(st.notifier.testTitle, st.notifier.testBody, log); break;
     case 'pullRequest': pullRequests.setWatched(message.sessionId, message.url, message.watched, message.unlink === true); break;
+    case 'pilot': pullRequests.setPilot(message.sessionId, message.url, { ...(message.on !== undefined ? { on: message.on } : {}), ...(message.actions ? { actions: message.actions } : {}), ...(message.resume ? { resume: true as const } : {}) }); break;
+    case 'mergePullRequest': await pullRequests.mergeNow(message.sessionId, message.url); break;
     case 'accountsBrowser': sessions.setAccountsBrowser(message.sessionId, message.browser); break;
     case 'wake': sessions.callBack(message.sessionId); break;
     case 'rest': await sessions.rest(message.sessionId); browsers.stopSession(message.sessionId); break;
@@ -1706,6 +1747,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'restartApp': if (appUpdate?.state === 'ready') appPort?.postMessage({ t: 'restart' }); break;
     case 'checkApp': if (appUpdate?.state !== 'downloading' && appUpdate?.state !== 'ready') appPort?.postMessage({ t: 'check' }); break;
     case 'changes': send({ t: 'changes', sessionId: message.sessionId, changes: await sessions.changes(message.sessionId) }); break;
+    case 'restoreCheckpoint': await sessions.restoreCheckpoint(message.sessionId, message.checkpoint); break;
     case 'listFolder': send({ t: 'folder', sessionId: message.sessionId, folder: message.folder, entries: await listFolder(filesRoot(message.sessionId), message.folder, inOfficeDir) }); break;
     case 'revealFile': revealFile(filesRoot(message.sessionId), message.path, inOfficeDir); break;
     // the session's own folder, as the server knows it, never one from the page
@@ -2102,6 +2144,7 @@ async function shutdown() {
   messengers.stop();
   messengerAgent?.stop();
   mods.stop();
+  preReviewsLater?.stopAll();
   await sessions.shutdown();
   process.exit(0);
 }

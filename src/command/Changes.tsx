@@ -1,13 +1,18 @@
-import { useMemo } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { FileChange, SessionChanges, SessionInfo } from '../../shared/protocol.ts';
 import { gitSummary } from '../state/pending.ts';
 import { usePendingLater } from '../state/pending-later.ts';
-import { ExternalLinkIcon, PlanIcon, PullRequestIcon, DiffIcon, CheckIcon, RefreshIcon } from './Icons.tsx';
+import { ExternalLinkIcon, PlanIcon, PullRequestIcon, DiffIcon, CheckIcon, RefreshIcon, MessageIcon, PencilIcon, RemoveIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { t } from '../i18n/index.ts';
 import { homeRelative, splitPath } from '../lib/format.ts';
-import { diffRows } from '../state/diff.ts';
+import { diffRows, type DiffRow } from '../state/diff.ts';
+import { commentKey, composeReview, lineKey, rowTarget, sessionPath, useLineComments, useSessionComments, type LineComment } from '../state/line-comments.ts';
+import { useSessions } from '../state/sessions.ts';
+import { MODIFIER } from '../lib/platform.ts';
+import { useCan } from './useCan.ts';
 import { PanelFrame } from './PanelFrame.tsx';
+import { PreReviewButton } from './PreReview.tsx';
 
 const STATUS_LETTERS = { modified: 'M', added: 'A', deleted: 'D', outside: '?' } as const;
 
@@ -28,38 +33,152 @@ function shownPath(file: string, cwd: string) {
   return splitPath(relative);
 }
 
-function FileDiff({ change, cwd, open }: { change: FileChange; cwd: string; open: boolean }) {
-  const rows = useMemo(() => diffRows(change.patch), [change.patch]);
+/** The line a comment is on, as shown above it: its number on its side of the diff. */
+const lineLabel = (comment: Pick<LineComment, 'side' | 'line'>) =>
+  comment.side === 'old' ? t.session.changes.comments.oldLine(comment.line) : t.session.changes.comments.line(comment.line);
+
+/** What the comment cards do with their line: open it to write, keep what was written, take it away. */
+interface Commenting {
+  editing: string | null;
+  edit: (key: string | null) => void;
+  save: (comment: LineComment) => void;
+  remove: (key: string) => void;
+  sendAll: () => void;
+}
+
+/**
+ * A pending comment under its line, or the field to write it: Enter keeps it (Shift+Enter for a new line), ⌘↵ keeps it
+ * and sends them all, Escape gives up the edit.
+ */
+function LineCommentCard({ target, comment, where, commenting }: { target: Omit<LineComment, 'text'>; comment: LineComment | undefined; where: string; commenting: Commenting }) {
+  const words = t.session.changes.comments;
+  const key = lineKey(target.path, target.side, target.line);
+  const editing = commenting.editing === key;
+  const save = (text: string) => { commenting.save({ ...target, text }); commenting.edit(null); };
+  return (
+    <div className="cp-line-comment" data-editing={editing || undefined}>
+      <header className="cp-line-comment__head">
+        <b>{words.you}</b><span className="cp-muted">{where} · {words.pending}</span>
+        {comment && !editing && (
+          <span className="cp-line-comment__actions">
+            <button type="button" className="cp-icon-button" data-size="small" aria-label={words.edit} title={words.edit} onClick={() => commenting.edit(key)}><PencilIcon /></button>
+            <button type="button" className="cp-icon-button" data-size="small" aria-label={words.remove} title={words.remove} onClick={() => commenting.remove(key)}><RemoveIcon /></button>
+          </span>
+        )}
+      </header>
+      {editing ? (
+        <form className="cp-line-comment__form" onSubmit={(event) => { event.preventDefault(); save(String(new FormData(event.currentTarget).get('comment') ?? '')); }}>
+          <label className="cp-line-comment__field">
+            <span className="cp-muted">{words.field}</span>
+            <textarea
+              name="comment" rows={2} autoFocus defaultValue={comment?.text ?? ''} placeholder={words.placeholder}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') { event.stopPropagation(); commenting.edit(null); }
+                if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                save(event.currentTarget.value);
+                if (event.metaKey || event.ctrlKey) commenting.sendAll();
+              }}
+            />
+          </label>
+          <span className="cp-line-comment__buttons">
+            <button type="button" className="cp-button" data-variant="quiet" data-size="small" onClick={() => commenting.edit(null)}>{words.cancel}</button>
+            <button type="submit" className="cp-button" data-size="small">{words.save}</button>
+          </span>
+        </form>
+      ) : comment && <p className="cp-line-comment__text">{comment.text}</p>}
+    </div>
+  );
+}
+
+/** `focus`: a pre-review point leads here, to that line of the new file when it has one (0: the file itself). */
+function FileDiff({ change, rows, cwd, open, comments, commenting, focus }: { change: FileChange; rows: DiffRow[]; cwd: string; open: boolean; comments: ReadonlyMap<string, LineComment>; commenting: Commenting | null; focus: number | null }) {
+  const box = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (focus === null) return;
+    (box.current?.querySelector('[data-focus]') ?? box.current)?.scrollIntoView({ block: 'center' });
+  }, [focus]);
   const { folder, name } = shownPath(change.path, cwd);
+  const words = t.session.changes.comments;
   const note = change.status === 'outside' ? t.session.changes.outside
     : change.binary ? t.session.changes.binary
       : change.truncated && !rows.length ? t.session.changes.tooLong : null;
   return (
-    <details className="cp-change" open={open}>
+    <details ref={box} className="cp-change" open={open || focus !== null} data-focus={focus !== null || undefined}>
       <summary title={change.path}>
         <span className="cp-change__status" data-status={change.status} title={t.session.changes.status[change.status]}>{STATUS_LETTERS[change.status]}</span>
         <span className="cp-change__path"><span className="cp-muted">{folder}</span><span>{name}</span></span>
         {change.status !== 'outside' && !change.binary && <LineCounts added={change.added} removed={change.removed} />}
       </summary>
       {note ? <p className="cp-change__note">{note}</p> : (
-        <div className="cp-diff">
+        <div className="cp-diff" data-commentable={commenting ? true : undefined}>
           <table>
             <tbody>
-              {rows.map((row) => row.kind === 'hunk'
-                ? <tr key={`hunk:${row.before}:${row.after}`} data-kind="hunk"><td colSpan={3}>⋯ {row.text}</td></tr>
-                : (
-                  <tr key={`${row.kind}:${row.before}:${row.after}`} data-kind={row.kind}>
-                    <td className="cp-diff__number">{row.before ?? ''}</td>
-                    <td className="cp-diff__number">{row.after ?? ''}</td>
-                    <td className="cp-diff__line"><span aria-hidden="true">{row.kind === 'add' ? '+' : row.kind === 'remove' ? '−' : ' '}</span>{row.text}</td>
-                  </tr>
-                ))}
+              {rows.map((row) => {
+                if (row.kind === 'hunk') return <tr key={`hunk:${row.before}:${row.after}`} data-kind="hunk"><td colSpan={commenting ? 4 : 3}>⋯ {row.text}</td></tr>;
+                const target = rowTarget(row);
+                const key = target && lineKey(change.path, target.side, target.line);
+                const comment = key ? comments.get(key) : undefined;
+                const shown = !!commenting && !!key && (!!comment || commenting.editing === key);
+                const label = target && (target.side === 'old' ? words.commentOldLine(target.line) : words.commentLine(target.line));
+                const openHere = () => { if (commenting && key && !window.getSelection()?.toString()) commenting.edit(key); };
+                return (
+                  <Fragment key={`${row.kind}:${row.before}:${row.after}`}>
+                    <tr data-kind={row.kind} data-commented={shown || undefined} data-focus={(focus && row.kind !== 'remove' && row.after === focus) || undefined}>
+                      {commenting && (
+                        <td className="cp-diff__gutter">
+                          {key && label && <button type="button" className="cp-diff__comment" aria-label={label} title={label} onClick={() => commenting.edit(key)}><MessageIcon /></button>}
+                        </td>
+                      )}
+                      <td className="cp-diff__number">{row.before ?? ''}</td>
+                      <td className="cp-diff__number">{row.after ?? ''}</td>
+                      <td className="cp-diff__line" onClick={openHere}><span aria-hidden="true">{row.kind === 'add' ? '+' : row.kind === 'remove' ? '−' : ' '}</span>{row.text}</td>
+                    </tr>
+                    {shown && commenting && target && (
+                      <tr className="cp-diff__thread">
+                        <td colSpan={4}>
+                          <LineCommentCard target={{ path: change.path, ...target, code: row.text }} comment={comment} where={lineLabel(target)} commenting={commenting} />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
             </tbody>
           </table>
           {change.truncated && <p className="cp-change__note">{t.session.changes.cut}</p>}
         </div>
       )}
     </details>
+  );
+}
+
+/** The comments whose line is no longer in the diff (the session changed it since): still sent, unless taken away. */
+function LeftComments({ comments, cwd, commenting }: { comments: readonly LineComment[]; cwd: string; commenting: Commenting }) {
+  if (!comments.length) return null;
+  const words = t.session.changes.comments;
+  return (
+    <section className="cp-line-comments__left" aria-label={words.elsewhere}>
+      <h3 className="cp-panel-view__heading">{words.elsewhere}</h3>
+      {comments.map((comment) => (
+        <LineCommentCard
+          key={commentKey(comment)} target={comment} comment={comment} commenting={commenting}
+          where={`${sessionPath(comment.path, cwd)} · ${lineLabel(comment)} · ${words.gone}`}
+        />
+      ))}
+    </section>
+  );
+}
+
+/** The bar under the diff once comments wait: how many, clear them all, or send them to the session as one message. */
+function ReviewBar({ count, onClear, onSend }: { count: number; onClear: () => void; onSend: () => void }) {
+  const words = t.session.changes.comments;
+  return (
+    <footer className="cp-review-bar">
+      <p className="cp-review-bar__count" aria-live="polite"><b>{words.count(count)}</b> <span className="cp-muted">{words.together(count)}</span></p>
+      <button type="button" className="cp-button" data-variant="quiet" onClick={onClear}>{words.clearAll}</button>
+      <button type="button" className="cp-button" data-variant="primary" onClick={onSend}>{words.send} <kbd className="cp-kbd">{MODIFIER}↵</kbd></button>
+    </footer>
   );
 }
 
@@ -99,25 +218,74 @@ function ToFinish({ session }: { session: SessionInfo }) {
 
 /**
  * What a session changed: the files it and its sub-agents wrote that differ from their last commit, the latest first,
- * each with its diff. `changes`: undefined until the server answered.
+ * each with its diff. `changes`: undefined until the server answered. A line clicked (or its gutter button) takes a
+ * comment; the comments wait, per session, until sent together as one message with their file and line.
  */
 export function ChangesView({ session, changes, onRefresh }: { session: SessionInfo; changes: SessionChanges | undefined; onRefresh: () => void }) {
   const cwd = session.cwd;
   const files = changes?.files ?? [];
+  const rowsByPath = useMemo(() => new Map((changes?.files ?? []).map((change) => [change.path, diffRows(change.patch)])), [changes]);
+  const pending = useSessionComments(session.id);
+  const { put, drop, clear } = useLineComments.getState();
+  const sendText = useSessions((s) => s.sendText);
+  const canSend = useCan('send');
+  const [editing, setEditing] = useState<{ sessionId: string; key: string } | null>(null);
+  const byKey = useMemo(() => new Map(pending.map((comment) => [commentKey(comment), comment])), [pending]);
+  const left = useMemo(() => {
+    const shown = new Set([...rowsByPath].flatMap(([path, rows]) => rows.flatMap((row) => {
+      const target = rowTarget(row);
+      return target ? [lineKey(path, target.side, target.line)] : [];
+    })));
+    return changes ? pending.filter((comment) => !shown.has(commentKey(comment))) : [];
+  }, [changes, rowsByPath, pending]);
+  const sendAll = () => {
+    const comments = useLineComments.getState().bySession[session.id] ?? [];
+    if (comments.length && sendText(session.id, composeReview(comments, cwd))) { clear(session.id); setEditing(null); }
+  };
+  const commenting: Commenting | null = canSend ? {
+    editing: editing?.sessionId === session.id ? editing.key : null,
+    edit: (key) => setEditing(key ? { sessionId: session.id, key } : null),
+    save: (comment) => put(session.id, comment),
+    remove: (key) => drop(session.id, key),
+    sendAll,
+  } : null;
+  const focus = useSessions((s) => (s.diffFocus?.sessionId === session.id ? s.diffFocus : null));
+  const tellsSeen = useCan('reviewed');
+  const toReview = !!session.review;
+  useEffect(() => { if (toReview && tellsSeen) useSessions.getState().send({ t: 'reviewed', sessionId: session.id }); }, [toReview, tellsSeen, session.id]);
+  const focusOf = (change: FileChange) => {
+    if (!focus) return null;
+    const file = change.path.replace(/\\/g, '/');
+    return file === `${cwd.replace(/\\/g, '/')}/${focus.path}` || file.endsWith(`/${focus.path}`) ? focus.line ?? 0 : null;
+  };
   const settled = changes ? changes.touched - files.length : 0;
   const summary = !changes ? t.session.changes.computing : files.length === 0 ? null : (
     <>{t.session.files(files.length)} · <LineCounts added={changes.added} removed={changes.removed} /></>
   );
   const refresh = <button type="button" className="cp-button" data-variant="quiet" onClick={onRefresh}><RefreshIcon />{t.session.panel.refresh}</button>;
+  const footer = commenting && pending.length > 0 ? <ReviewBar count={pending.length} onClear={() => { clear(session.id); setEditing(null); }} onSend={sendAll} /> : null;
   return (
-    <PanelFrame label={t.session.changes.label} summary={summary} onRefresh={onRefresh}>
+    <PanelFrame
+      label={t.session.changes.label} summary={summary} onRefresh={onRefresh} footer={footer} actions={files.length > 0 ? <PreReviewButton session={session} /> : null}
+      onKeyDown={(event) => {
+        if (!commenting || event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.defaultPrevented) return;
+        event.preventDefault();
+        sendAll();
+      }}
+    >
         <PullRequestCard session={session} />
         {changes && files.length === 0 && (
           changes.touched === 0
             ? <EmptyState icon={<DiffIcon />} title={t.common.empty.changes} text={t.session.changes.nothingWritten}>{refresh}</EmptyState>
             : <EmptyState icon={<CheckIcon />} title={t.common.empty.settled} text={t.session.changes.allSettled}>{refresh}</EmptyState>
         )}
-        {files.map((change) => <FileDiff key={change.path} change={change} cwd={cwd} open={files.length <= 3} />)}
+        {files.map((change) => (
+          <FileDiff
+            key={change.path} change={change} rows={rowsByPath.get(change.path) ?? []} cwd={cwd} commenting={commenting} comments={byKey} focus={focusOf(change)}
+            open={files.length <= 3 || pending.some((comment) => comment.path === change.path)}
+          />
+        ))}
+        {commenting && <LeftComments comments={left} cwd={cwd} commenting={commenting} />}
         {files.length > 0 && settled > 0 && (
           <p className="cp-panel-view__note">{t.session.changes.settled(settled)}</p>
         )}

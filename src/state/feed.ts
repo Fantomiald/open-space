@@ -1,6 +1,7 @@
 // Turns a session's event log into the thread shown in the detail panel. Pure function.
 import { isSubagentHandback, subagentName } from '../../shared/activity.ts';
-import type { BranchNews, FileDiff, LoggedEvent, PlanItem, SentFile, ToolOutput, UploadedFile, WorkerCli } from '../../shared/protocol.ts';
+import type { BranchNews, FileDiff, LoggedEvent, PlanItem, ProofCapture, SentFile, ToolOutput, UploadedFile, WorkerCli, PilotNews } from '../../shared/protocol.ts';
+import type { PreReview } from '../../shared/pre-review.ts';
 import { t } from '../i18n/index.ts';
 
 /** `agent`: the sub-agent that said or did it (its id), null for the session's own agent; `author` is its name. */
@@ -20,9 +21,17 @@ export type FeedItem =
   | { id: number; kind: 'notice'; at: number; text: string }
   /** what became of the session's own branch: its base moved on, merged, thrown away, kept, cleaned */
   | { id: number; kind: 'branch'; at: number; what: BranchNews; branch: string; base: string; behind?: number }
+  /** the files of its git repository at the end of turn `turn`, kept as checkpoint `n`; `undo`: they were brought back to that turn, `n` keeping them as they were before */
+  | { id: number; kind: 'checkpoint'; at: number; n: number; turn: number; files: number; undo?: number }
+  /** another agent's reading of the changes (shared/pre-review.ts), or why it could not */
+  | { id: number; kind: 'prereview'; at: number; review: PreReview }
+  /** what the pull request pilot did on pull request `number`: a wake (attempt `attempt` of `of`), a merge, a stop */
+  | { id: number; kind: 'pilot'; at: number; what: PilotNews; number: number; detail: string; attempt?: number; of?: number }
   /** files the session (or a sub-agent: `agent`) sent the user, with what it said of them */
   | { id: number; kind: 'files'; at: number; author: string | null; agent: string | null; caption: string; files: SentFile[] }
   | { id: number; kind: 'artifact'; at: number; author: string | null; agent: string | null; title: string; url: string; stored: string | null; bundle: string | null }
+  /** what the session's own browser showed during the turn (server/proofs.ts): the last thing of the turn, above its end line */
+  | { id: number; kind: 'proofs'; at: number; captures: ProofCapture[] }
   /** a command the user ran with "!": `code` null while it runs (or when stopped after too long), `done` once it ended */
   | { id: number; kind: 'shell'; at: number; shellId: string; command: string; output: string; code: number | null; done: boolean; ms: number; byUser: boolean };
 
@@ -46,7 +55,7 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
 
   for (const { seq, at, ev } of events) {
     // a command run with "!" is the user's own, outside the turns
-    if (!turnFirst && ev.k !== 'state' && ev.k !== 'init' && ev.k !== 'shell' && ev.k !== 'shell_done') turnFirst = seq;
+    if (!turnFirst && ev.k !== 'state' && ev.k !== 'init' && ev.k !== 'shell' && ev.k !== 'shell_done' && ev.k !== 'proofs') turnFirst = seq;
     switch (ev.k) {
       // the thread handed to another provider (server/handoff.ts): its note says so, the text is not the user's
       case 'start': if (!ev.handoff) items.push({ id: seq, kind: 'user', at, text: ev.text, images: ev.images ?? [], files: ev.files ?? [] }); turnStart = items.length; break;
@@ -117,6 +126,13 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
       case 'end': items.push({ id: seq, kind: 'turn', at, ok: ev.ok, stopped: ev.stopped === true, ms: ev.ms, startId: turnFirst || seq }); turnStart = items.length; turnFirst = 0; break;
       case 'files': items.push({ id: seq, kind: 'files', at, author: author(ev.who), agent: agent(ev.who), caption: ev.caption ?? '', files: ev.files }); break;
       case 'artifact': items.push({ id: seq, kind: 'artifact', at, author: author(ev.who), agent: agent(ev.who), title: ev.title, url: ev.url, stored: ev.stored, bundle: ev.bundle ?? null }); break;
+      case 'proofs': {
+        const item = { id: seq, kind: 'proofs' as const, at, captures: ev.captures };
+        if (items.at(-1)?.kind !== 'turn') { items.push(item); break; }
+        items.splice(items.length - 1, 0, item);
+        turnStart = items.length;
+        break;
+      }
       case 'shell': {
         const item = { id: seq, kind: 'shell' as const, at, shellId: ev.id, command: ev.command, output: '', code: null, done: false, ms: 0, byUser: false };
         shells.set(ev.id, item);
@@ -137,7 +153,10 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
         break;
       case 'error': items.push({ id: seq, kind: 'notice', at, text: ev.message }); break;
       case 'note': items.push({ id: seq, kind: 'notice', at, text: ev.text }); break;
+      case 'pilot': items.push({ id: seq, kind: 'pilot', at, what: ev.what, number: ev.number, detail: ev.detail ?? '', ...(ev.attempt && ev.of ? { attempt: ev.attempt, of: ev.of } : {}) }); break;
       case 'branch': items.push({ id: seq, kind: 'branch', at, what: ev.what, branch: ev.branch, base: ev.base, ...(ev.behind ? { behind: ev.behind } : {}) }); break;
+      case 'checkpoint': items.push({ id: seq, kind: 'checkpoint', at, n: ev.n, turn: ev.turn, files: ev.files, ...(ev.undo !== undefined ? { undo: ev.undo } : {}) }); break;
+      case 'prereview': items.push({ id: seq, kind: 'prereview', at, review: ev.review }); break;
       case 'state':
         if (ev.reason && (ev.state === 'closed' || ev.state === 'error' || ev.state === 'done')) items.push({ id: seq, kind: 'notice', at, text: ev.reason });
         break;
@@ -265,4 +284,15 @@ export function conversationMarkdown(items: readonly FeedItem[], heading: { name
     else if (item.kind === 'assistant' && item.agent === null) parts.push(`**${heading.name}** · ${heading.clock(item.at)}\n\n${item.text}`);
   }
   return `${parts.join('\n\n')}\n`;
+}
+
+/**
+ * What a checkpoint's separator offers: going back to it ('restore'), or undoing the return it records ('undo'),
+ * greyed while the session works ('busy'); nothing once it is pruned (`oldest`: SessionInfo.checkpointFrom) or when
+ * this page may not restore.
+ */
+export function checkpointOffer(item: { n: number; undo?: number }, oldest: number | undefined, working: boolean, may: boolean): 'restore' | 'undo' | 'busy' | null {
+  if (!may || oldest === undefined || item.n < oldest) return null;
+  if (working) return 'busy';
+  return item.undo === undefined ? 'restore' : 'undo';
 }

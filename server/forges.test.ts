@@ -64,7 +64,7 @@ describe('what the CLIs say', () => {
       isDraft: false, number: 65, reviewDecision: '', state: 'MERGED', title: 'feat: quiet runs', url: 'https://github.com/Acme/app/pull/65', latestReviews: [],
       statusCheckRollup: [{ __typename: 'CheckRun', conclusion: 'SUCCESS', name: 'check (ubuntu-latest)', status: 'COMPLETED' }],
     };
-    assert.deepEqual(fromGh(merged), { number: 65, url: 'https://github.com/Acme/app/pull/65', title: 'feat: quiet runs', state: 'merged', checks: 'success', review: 'none' });
+    assert.deepEqual(fromGh(merged), { number: 65, url: 'https://github.com/Acme/app/pull/65', title: 'feat: quiet runs', state: 'merged', checks: 'success', review: 'none', checkRuns: [{ name: 'check (ubuntu-latest)', state: 'success' }] });
     const draft = fromGh({ ...merged, state: 'OPEN', isDraft: true, statusCheckRollup: [...merged.statusCheckRollup, { __typename: 'CheckRun', conclusion: '', status: 'IN_PROGRESS' }] });
     assert.equal(draft?.state, 'draft');
     assert.equal(draft?.checks, 'pending', 'a check run not completed yet');
@@ -78,7 +78,7 @@ describe('what the CLIs say', () => {
 
   it('reads gt pr view and gt pr checks, the latest review of each reviewer counting', () => {
     const view = { draft: false, merged: false, number: 31, review_decision: '', state: 'open', title: 'chore: release', url: 'http://10.0.0.5:3000/team/app/pulls/31', reviews: [] };
-    assert.deepEqual(fromGt(view, [{ name: 'CI / tests (push)', state: 'success' }]), { number: 31, url: view.url, title: 'chore: release', state: 'open', checks: 'success', review: 'none' });
+    assert.deepEqual(fromGt(view, [{ name: 'CI / tests (push)', state: 'success' }]), { number: 31, url: view.url, title: 'chore: release', state: 'open', checks: 'success', review: 'none', checkRuns: [{ name: 'CI / tests (push)', state: 'success' }] });
     assert.equal(fromGt({ ...view, merged: true, state: 'merged' }, [])?.state, 'merged');
     assert.equal(fromGt({ ...view, state: 'closed' }, [])?.state, 'closed');
     assert.equal(fromGt({ ...view, draft: true }, [])?.state, 'draft');

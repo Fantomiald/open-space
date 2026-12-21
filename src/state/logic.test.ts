@@ -6,7 +6,7 @@ import { backgroundLabel, backgroundWork, contextLevel, pauseLabel, stateLabel, 
 import { asideQuestion, commandSuggestions, findCommands, ownCommand, sessionCommands, withOwnCommands, hintValues, nativeView, tuning, commandAt, typedName } from './commands.ts';
 import { diffRows } from './diff.ts';
 import { addTo, fitColumns, FOCUS_TILING, isFull, maxColumns, nextFocus, placement, removeFrom, replaceIn, retile } from './stack.ts';
-import { answerFromEnd, buildFeed, conversationMarkdown, lastNewPage, publishedPages, threadOf, currentTurn, turnPhase, turnWord, runningShells, type FeedItem } from './feed.ts';
+import { answerFromEnd, buildFeed, checkpointOffer, conversationMarkdown, lastNewPage, publishedPages, threadOf, currentTurn, turnPhase, turnWord, runningShells, type FeedItem } from './feed.ts';
 import { matchFolders } from './folders.ts';
 import { appendLive, CLIENT_LOG_LIMIT, mergeLog } from './log.ts';
 import { attentionKind, attentionQueue, claudeCanResume, concernsUser, limitQuestionLines, newlyWaiting, otherSessions, relaysAtLimit, sessionsSignal, tabTitle } from './queue.ts';
@@ -339,6 +339,29 @@ describe('buildFeed', () => {
     assert.equal(contextLevel({ used: 150_000, max: 1_000_000 }), 'calm');
     assert.equal(contextLevel({ used: 250_000, max: 1_000_000 }), 'rising', 'a long context gets less sharp and costs more, even in a big window');
     assert.equal(contextLevel({ used: 800_000, max: 1_000_000 }), 'high', 'red only once the meter is three quarters full');
+  });
+
+  it('shows a checkpoint per turn in the conversation, and what a return to one did', () => {
+    const feed = buildFeed([
+      logged(1, { k: 'start', text: 'Corrige' }),
+      logged(2, { k: 'end', ok: true, text: 'ok', ms: 10 }),
+      logged(3, { k: 'checkpoint', n: 1, turn: 1, files: 3 }),
+      logged(4, { k: 'checkpoint', n: 2, turn: 1, files: 3, undo: 1 }),
+    ]);
+    assert.deepEqual(feed.items.slice(2), [
+      { id: 3, kind: 'checkpoint', at: 3000, n: 1, turn: 1, files: 3 },
+      { id: 4, kind: 'checkpoint', at: 4000, n: 2, turn: 1, files: 3, undo: 1 },
+    ]);
+    assert.deepEqual(threadOf(feed.items, null).map((entry) => entry.kind), ['user', 'turn', 'checkpoint', 'checkpoint']);
+  });
+
+  it('offers to go back to a checkpoint still kept, greyed while the session works, never on a page that may not', () => {
+    assert.equal(checkpointOffer({ n: 3 }, 1, false, true), 'restore');
+    assert.equal(checkpointOffer({ n: 3, undo: 1 }, 1, false, true), 'undo');
+    assert.equal(checkpointOffer({ n: 3 }, 1, true, true), 'busy');
+    assert.equal(checkpointOffer({ n: 3 }, 4, false, true), null, 'pruned');
+    assert.equal(checkpointOffer({ n: 3 }, undefined, false, true), null, 'no checkpoint kept (outside git)');
+    assert.equal(checkpointOffer({ n: 3 }, 1, false, false), null, 'a phone without the branches permission');
   });
 
   it('tells a compaction in the thread', () => {
@@ -747,5 +770,41 @@ describe('sessionsSignal', () => {
     assert.equal(sessionsSignal([item('finished')], true), 'finished');
     assert.equal(sessionsSignal([], true), 'working');
     assert.equal(sessionsSignal([], false), null);
+  });
+});
+
+describe('the browser captures of a turn in the thread', () => {
+  const captures = [{ stored: `${'a'.repeat(64)}.jpg`, at: 5000, path: '/checkout' }];
+
+  it('close the turn, above its end line, and start no new turn', () => {
+    const events: OfficeEvent[] = [
+      { k: 'start', text: 'check the checkout' },
+      { k: 'say', who: 'chef', text: 'Checked.' },
+      { k: 'end', ok: true, text: 'done', ms: 1500 },
+      { k: 'proofs', captures },
+    ];
+    const items = buildFeed(events.map((ev, index) => logged(index + 1, ev))).items;
+    assert.deepEqual(items.map((item) => item.kind), ['user', 'assistant', 'proofs', 'turn']);
+    assert.equal(currentTurn(items), null);
+    const again: OfficeEvent[] = [...events, { k: 'start', text: 'again' }];
+    const next = buildFeed(again.map((ev, index) => logged(index + 1, ev))).items;
+    assert.equal(next.at(-1)?.kind, 'user');
+    const turn = items.find((item) => item.kind === 'turn') as FeedItem & { kind: 'turn' };
+    assert.equal(turn.startId, 1, 'the turn still starts at its own first item');
+  });
+
+  it('come after a turn that is already over when they arrive late', () => {
+    const events: OfficeEvent[] = [{ k: 'start', text: 'next' }, { k: 'proofs', captures }];
+    const items = buildFeed(events.map((ev, index) => logged(index + 1, ev))).items;
+    assert.deepEqual(items.map((item) => item.kind), ['user', 'proofs']);
+  });
+});
+
+describe('a pre-review in the thread', () => {
+  it('is an item of its own, shown in the conversation', () => {
+    const review = { id: 'r1', by: 'codex' as const, at: 5, turn: 2, status: 'done' as const, risk: 'medium' as const, points: [{ text: 'x', path: 'a.ts', line: 3 }], added: 4, removed: 1, files: 1 };
+    const feed = buildFeed([logged(1, { k: 'start', text: 'go' }), logged(2, { k: 'prereview', review })]);
+    assert.deepEqual(feed.items.at(-1), { id: 2, kind: 'prereview', at: 2000, review });
+    assert.equal(threadOf(feed.items, null).at(-1)?.kind, 'prereview');
   });
 });

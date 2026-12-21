@@ -23,6 +23,8 @@ const ALWAYS: readonly MessageType[] = [
   'answer', 'reply', 'send', 'interrupt', 'unqueue', 'sendNow', 'resumeNow', 'limitAnswer', 'switchProvider', 'aside', 'asideClose', 'stopTask', 'dismissPending',
   // a session's name, tags, model and mode (one Open Space offers, messages.ts), its rest, its end (a branch's fate: `branches`), a copy of it
   'rename', 'tags', 'dismissSuggestedTag', 'seen', 'tune', 'rest', 'wake', 'close', 'forget', 'duplicate',
+  // the diff opened: the session leaves "To review" (a pre-review asked by hand, 'preReview', spends money: the computer's)
+  'reviewed',
   // a new session in an allowed folder, or one going on from a past conversation (sessions.create checks the roots and the trust)
   'create', 'directories', 'folderInfo', 'conversations',
   // what a session changed, a folder's branches, what Claude Code spent: read only
@@ -39,7 +41,10 @@ export const PERMISSION_MESSAGES = {
   notes: ['notes', 'readNote', 'writeNote', 'deleteNote', 'renameNote', 'searchNotes'],
   // reading only: never writeFile, fileAction nor revealFile
   files: ['listFolder', 'readFile', 'inspect', 'findPaths'],
-  branches: ['branch', 'cleanBranches'],
+  // bringing a session's files back to a checkpoint discards what came after, like throwing a branch away
+  // a pull request's pilot and its merge too: the pilot has the session push fixes and merges on GitHub, the same reach
+  // as merging or throwing away a branch, so the same permission (never the repositories' rules: those are settings)
+  branches: ['branch', 'cleanBranches', 'restoreCheckpoint', 'pilot', 'mergePullRequest'],
   triggers: ['runTrigger', 'cancelTriggerRun'],
   preferences: ['preferences'],
   // everything: deviceMay and forDevice let it all through

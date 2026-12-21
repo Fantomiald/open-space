@@ -6,9 +6,11 @@
 // finished, a review came, it was merged or closed) is written to its session, as a message the user would type, and
 // what the user must know (merged, changes requested, checks failed) is told to the bots that follow the session.
 import { execFile } from 'node:child_process';
-import { FORGES, type ChecksState, type Forge, type ForgeStatus, type PullRequestLink, type PullRequestState, type ReviewState, type SessionInfo } from '../shared/protocol.ts';
+import { FORGES, type CheckRun, type ChecksState, type Forge, type ForgeStatus, type PullRequestLink, type PullRequestState, type ReviewState, type SessionInfo } from '../shared/protocol.ts';
+import { initialPilot, parsePilotState, PILOT_ACTIONS, pilotRule, type PilotActions, type PilotPreferences, type PilotState } from '../shared/pilot.ts';
 import { st } from './i18n/index.ts';
 import { asArray, asJson, asNumber, asString, isJson, type Json } from './json.ts';
+import type { Pilot } from './pilot.ts';
 
 /** The CLI each forge is read through. */
 export const CLI: Record<Forge, string> = { github: 'gh', gitea: 'gt' };
@@ -106,9 +108,11 @@ export function forgeFor(host: string, statuses: readonly ForgeStatus[]): ForgeT
 // ── what the CLIs answer ──
 
 /** What is read of a pull request each time. */
-export type PullRequestRead = Pick<PullRequestLink, 'number' | 'title' | 'url' | 'state' | 'checks' | 'review' | 'base' | 'head' | 'headSha' | 'changesAt'>;
+export type PullRequestRead = Pick<PullRequestLink, 'number' | 'title' | 'url' | 'state' | 'checks' | 'review' | 'base' | 'head' | 'headSha' | 'changesAt' | 'checkRuns' | 'conflicts'>;
 
-export const GH_FIELDS = 'number,title,url,state,isDraft,reviewDecision,latestReviews,statusCheckRollup,baseRefName,headRefName,headRefOid';
+export const GH_FIELDS = 'number,title,url,state,isDraft,reviewDecision,latestReviews,statusCheckRollup,baseRefName,headRefName,headRefOid,mergeable';
+/** The checks of a head commit kept on its pull request, at most. */
+export const MAX_CHECK_RUNS = 30;
 export const GT_FIELDS = 'number,title,url,state,draft,merged,review_decision,reviews';
 
 const FAILED = new Set(['failure', 'error', 'timed_out', 'cancelled', 'action_required', 'startup_failure']);
@@ -141,6 +145,15 @@ function reviewOf(decision: string, reviews: readonly { author: string; state: s
   return kinds.has('commented') || kinds.has('comment') ? 'commented' : 'none';
 }
 
+/** Each check by its name, its state and where to read it (an https address only); none: left out. */
+function checkRunsOf(checks: readonly { name: string; state: string; url: string }[]): Pick<PullRequestRead, 'checkRuns'> {
+  const runs = checks.filter((check) => check.name).slice(0, MAX_CHECK_RUNS).map((check): CheckRun => {
+    const state = checksOf([check.state]) as CheckRun['state'];
+    return { name: check.name.slice(0, 200), state, ...(/^https:\/\//.test(check.url) && check.url.length <= 2000 ? { url: check.url } : {}) };
+  });
+  return runs.length ? { checkRuns: runs } : {};
+}
+
 const branchesOf = (base: string, head: string) => ({ ...(base ? { base: base.slice(0, 200) } : {}), ...(head ? { head: head.slice(0, 200) } : {}) });
 
 const CHANGES_ASKED = new Set(['changes_requested', 'request_changes']);
@@ -161,8 +174,11 @@ export function fromGh(raw: unknown): PullRequestRead | null {
   if (!Number.isInteger(number) || number < 1 || !url) return null;
   const state = asString(raw.state).toUpperCase();
   // a CheckRun is pending until COMPLETED, then its conclusion; a StatusContext has a state
-  const checks = asArray(raw.statusCheckRollup).filter(isJson).map((check) => asString(check.state)
-    || (asString(check.status).toUpperCase() === 'COMPLETED' ? asString(check.conclusion) : asString(check.status)) || 'pending');
+  const rollup = asArray(raw.statusCheckRollup).filter(isJson).map((check) => ({
+    name: asString(check.name) || asString(check.context), url: asString(check.detailsUrl) || asString(check.targetUrl),
+    state: asString(check.state) || (asString(check.status).toUpperCase() === 'COMPLETED' ? asString(check.conclusion) : asString(check.status)) || 'pending',
+  }));
+  const checks = rollup.map((check) => check.state);
   const reviews = asArray(raw.latestReviews).filter(isJson).map((review) => ({ author: authorOf(review), state: asString(review.state), at: asString(review.submittedAt) }));
   return {
     number, url, title: asString(raw.title),
@@ -170,6 +186,8 @@ export function fromGh(raw: unknown): PullRequestRead | null {
     checks: checksOf(checks), review: reviewOf(asString(raw.reviewDecision), reviews),
     ...branchesOf(asString(raw.baseRefName), asString(raw.headRefName)),
     ...newsMarks(asString(raw.headRefOid), reviews),
+    ...checkRunsOf(rollup),
+    ...(asString(raw.mergeable).toUpperCase() === 'CONFLICTING' ? { conflicts: true as const } : {}),
   };
 }
 
@@ -189,6 +207,7 @@ export function fromGt(raw: unknown, checks: unknown): PullRequestRead | null {
     checks: checksOf(asArray(checks).filter(isJson).map((check) => asString(check.state) || 'pending')),
     review: reviewOf(asString(raw.review_decision), reviews),
     ...newsMarks('', reviews),
+    ...checkRunsOf(asArray(checks).filter(isJson).map((check) => ({ name: asString(check.name), state: asString(check.state) || 'pending', url: asString(check.link) }))),
   };
 }
 
@@ -379,7 +398,24 @@ export interface PullRequestsDeps {
   log: (message: string, error?: unknown) => void;
   now?: () => number;
   followsAll?: () => boolean;
+  /** the pull request pilot (server/pilot.ts) and its settings; absent: no pilot */
+  pilot?: Pilot;
+  pilotPreferences?: () => PilotPreferences;
 }
+
+/**
+ * The pilot of a pull request once a step ends: its counters as the step left them (`stepped`), what the user changed
+ * meanwhile (`now`, against `started`) kept: on or off, the actions, and a go past the guards.
+ */
+export function mergedPilot(stepped: PilotState, started: PilotState | undefined, now: PilotState | undefined): PilotState {
+  if (!now) return stepped;
+  const resumed = (now.granted ?? 0) !== (started?.granted ?? 0);
+  const { stopped, ...rest } = stepped;
+  return { ...rest, on: now.on, actions: now.actions, ...(now.granted ? { granted: now.granted } : {}), ...(stopped && !resumed ? { stopped } : {}) };
+}
+
+/** What the page changes of a pull request's pilot: on or off, some of its actions, or going on past its guards. */
+export interface PilotChange { on?: boolean; actions?: Partial<PilotActions>; resume?: true }
 
 /** The pull requests linked to the sessions: linking, watching, and the reads of the watched ones. */
 export class PullRequests {
@@ -402,9 +438,11 @@ export class PullRequests {
     const { target, repo, number } = await this.deps.forges.locate('url' in asked ? asked : { number: asked.number, cwd: session.cwd });
     const fresh = await this.deps.forges.read(target, repo, number);
     // OWNER/REPO as the forge writes it, whatever the case it was asked in
-    const link: PullRequestLink = { forge: target.forge, host: target.host, repo: parsePullRequestUrl(fresh.url)?.repo ?? repo, ...fresh, watched: watch && !ended(fresh.state), checkedAt: this.now() };
+    const fullRepo = parsePullRequestUrl(fresh.url)?.repo ?? repo;
     const links = this.session(sessionId)?.pullRequests ?? [];
-    const before = links.find((each) => samePullRequest(each, link.url));
+    const before = links.find((each) => samePullRequest(each, fresh.url));
+    const pilot = before?.pilot ?? (this.deps.pilotPreferences && target.forge === 'github' ? initialPilot(this.deps.pilotPreferences(), fullRepo) : undefined);
+    const link: PullRequestLink = { forge: target.forge, host: target.host, repo: fullRepo, ...fresh, watched: (watch || !!pilot?.on) && !ended(fresh.state), checkedAt: this.now(), ...(pilot ? { pilot } : {}) };
     this.deps.setLinks(sessionId, before ? links.map((each) => (each === before ? link : each)) : [...links, link].slice(-MAX_PULL_REQUESTS));
     return link;
   }
@@ -417,6 +455,33 @@ export class PullRequests {
     const link = { ...before, watched: watched && !ended(before.state) };
     this.deps.setLinks(sessionId, unlink ? links.filter((each) => each !== before) : links.map((each) => (each === before ? link : each)));
     return link;
+  }
+
+  /**
+   * Changes a pull request's pilot from its panel; throws why not (not linked, not on GitHub, its repository set to
+   * never). Turned on, it is watched too.
+   */
+  setPilot(sessionId: string, url: string, change: PilotChange): PullRequestLink {
+    const links = this.session(sessionId)?.pullRequests ?? [];
+    const before = links.find((each) => samePullRequest(each, url));
+    const preferences = this.deps.pilotPreferences?.();
+    if (!before || !preferences) throw new Error(st.forges.notLinked);
+    if (before.forge !== 'github') throw new Error(st.pilot.githubOnly);
+    if (pilotRule(preferences, before.repo) === 'never' && (change.on || change.resume || Object.values(change.actions ?? {}).some(Boolean))) throw new Error(st.pilot.never);
+    const current = before.pilot ?? { ...initialPilot(preferences, before.repo), on: false };
+    const actions = Object.fromEntries(PILOT_ACTIONS.map((action) => [action, change.actions?.[action] ?? current.actions[action]])) as PilotActions;
+    const { stopped: _stopped, ...rest } = current;
+    const pilot = change.resume ? { ...rest, granted: (current.granted ?? 0) + 1 } : current;
+    const link: PullRequestLink = { ...before, pilot: { ...pilot, on: change.on ?? current.on, actions }, watched: before.watched || (change.on === true && !ended(before.state)) };
+    this.deps.setLinks(sessionId, links.map((each) => (each === before ? link : each)));
+    return link;
+  }
+
+  /** Merges a session's pull request now (the user's click: whatever its repository's rule), with its repository's merge method; throws why not. */
+  async mergeNow(sessionId: string, url: string): Promise<void> {
+    const link = (this.session(sessionId)?.pullRequests ?? []).find((each) => samePullRequest(each, url));
+    if (!link || !this.deps.pilot) throw new Error(st.forges.notLinked);
+    await this.deps.pilot.merge(link, false);
   }
 
   /** Reads each watched pull request of an open session again, one after the other, and tells its session what changed. */
@@ -450,13 +515,16 @@ export class PullRequests {
     const links = this.session(sessionId)?.pullRequests ?? [];
     const before = links.find((each) => each.url === link.url);
     if (!before || (!before.watched && !this.deps.followsAll?.())) return;
-    const after: PullRequestLink = { ...before, ...fresh, url: before.url, watched: before.watched && !ended(fresh.state), checkedAt: this.now() };
+    const { checkRuns: _checkRuns, conflicts: _conflicts, ...kept } = before;
+    const after: PullRequestLink = { ...kept, ...fresh, url: before.url, watched: before.watched && !ended(fresh.state), checkedAt: this.now() };
     this.deps.setLinks(sessionId, links.map((each) => (each === before ? after : each)));
     if (!before.watched) return;
     const news = pullRequestNews(before, after);
+    const piloted = !!this.deps.pilot?.drives(after);
+    if (piloted) await this.pilotStep(sessionId, before, after, news);
     if (!news.length) return;
     const summary = st.forges.summary(after.number, after.repo, news.map((each) => st.forges.news[each]), after.url);
-    if (news.some((each) => WAKES.has(each))) {
+    if (!piloted && news.some((each) => WAKES.has(each))) {
       try {
         this.deps.wake(sessionId, st.forges.wake(summary));
       } catch (error) {
@@ -464,6 +532,21 @@ export class PullRequests {
       }
     }
     if (news.some((each) => FOR_THE_USER.has(each))) this.deps.notify(sessionId, st.forges.told(this.session(sessionId)?.name ?? '', summary));
+  }
+
+  /** What the pilot does after a read; its state is written back on the pull request as it is then. */
+  private async pilotStep(sessionId: string, before: PullRequestLink, after: PullRequestLink, news: readonly PullRequestNews[]) {
+    let pilot: PullRequestLink['pilot'];
+    try {
+      pilot = await this.deps.pilot!.step(sessionId, this.session(sessionId)?.name ?? '', before, after, news);
+    } catch (error) {
+      this.deps.log(`pull request ${after.url}: the pilot failed`, error);
+      return;
+    }
+    const links = this.session(sessionId)?.pullRequests ?? [];
+    const now = links.find((each) => each.url === after.url);
+    if (!now || !pilot || JSON.stringify(now.pilot) === JSON.stringify(pilot)) return;
+    this.deps.setLinks(sessionId, links.map((each) => (each === now ? { ...now, pilot: mergedPilot(pilot, after.pilot, now.pilot) } : each)));
   }
 }
 
@@ -481,10 +564,14 @@ export function parsePullRequestLinks(raw: unknown): PullRequestLink[] | undefin
     const number = asNumber(item.number);
     if (!forge || !host || host.length > 300 || !isRepo(repo) || !Number.isInteger(number) || number < 1) return [];
     if (!parsePullRequestUrl(url) || url.length > 2000 || !PULL_REQUEST_STATES.has(state) || !CHECKS_STATES.has(checks) || !REVIEW_STATES.has(review)) return [];
+    const pilot = parsePilotState(item.pilot);
     return [{
       forge, host, repo, number, url, title: title.slice(0, 300), state: state as PullRequestState, ...branchesOf(base, head), checks: checks as ChecksState, review: review as ReviewState,
       ...(headSha ? { headSha: headSha.slice(0, 100) } : {}), ...(changesAt ? { changesAt: changesAt.slice(0, 100) } : {}),
       watched: item.watched === true, checkedAt: Math.max(0, asNumber(item.checkedAt)),
+      ...checkRunsOf(asArray(item.checkRuns).filter(isJson).map((check) => ({ name: asString(check.name), state: asString(check.state), url: asString(check.url) }))),
+      ...(item.conflicts === true ? { conflicts: true as const } : {}),
+      ...(pilot ? { pilot } : {}),
     }];
   }).slice(-MAX_PULL_REQUESTS);
   return links.length ? links : undefined;

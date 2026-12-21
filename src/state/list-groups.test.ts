@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { SessionInfo } from '../../shared/protocol.ts';
-import { listGroups, listRank, type ListSort } from './list-groups.ts';
+import { listGroups, listRank, reviewMarkOf, toReview, type ListSort } from './list-groups.ts';
 
 const session = (id: string, extra: object = {}) =>
   ({ id, name: id, cwd: '/code/app', state: 'wait', turns: 1, permissions: [], subagents: [], createdAt: 0, stateSince: 0, lastSeq: 1, ...extra }) as unknown as SessionInfo;
@@ -107,5 +107,41 @@ describe('the list in groups', () => {
     const list = (status: 'working' | 'question' | 'paused' | 'finished' | null) => listGroups([finished, idle], { i: 1 }, { runs: new Map([['abcdefgh12', status]]) })[0];
     assert.deepEqual((['working', 'paused', 'question', 'finished', null] as const).map((status) => list(status).need), [null, null, 'ask', 'finished', null]);
     assert.deepEqual([list('working'), list(null)].map((group) => group.sessions[0].id), ['m1', 'i']);
+  });
+});
+
+describe('"To review" on top of the list', () => {
+  const mark = (risk?: 'low' | 'medium' | 'high', extra: object = {}) => ({ review: { added: 10, removed: 2, files: 3, turns: 2, since: 1, ...(risk ? { risk } : {}) }, ...extra });
+
+  it('holds the sessions waiting with changes not looked at, the riskiest first, then the latest', () => {
+    const all = [
+      session('low', mark('low', { stateSince: 9 })), session('high', mark('high', { stateSince: 1 })), session('none', mark(undefined, { stateSince: 8 })),
+      session('medium', mark('medium', { stateSince: 2 })), session('medium2', mark('medium', { stateSince: 5 })), session('plain'),
+    ];
+    const groups = listGroups(all, {});
+    assert.deepEqual(keys(groups), [['review', ['high', 'medium2', 'medium', 'low', 'none']], ['section:', ['plain']]]);
+    assert.equal(groups[0].kind, 'review');
+  });
+
+  it('leaves out who works, asks something, rests, hides, and the pipelines\' and triggers\' sessions', () => {
+    const all = [
+      session('work', mark('high', { state: 'work' })), session('asks', { ...mark('high'), ...asks }), session('rest', mark('high', { resting: true })),
+      session('hidden', mark('high', { hidden: true })), session('team', mark('high', team('lead'))), session('run', mark('high', { trigger: { id: 't1', name: 'T' } })), session('ok', mark('low')),
+    ];
+    assert.deepEqual(toReview(all).map(({ id }) => id), ['ok']);
+  });
+
+  it('is gone without anything to review, and a section keeps the others', () => {
+    const sections = { sections: [{ id: 'one', name: 'One' }], placed: { a: 'one', b: 'one' } };
+    assert.deepEqual(keys(listGroups([session('a', mark('low')), session('b')], {}, { sections })), [['review', ['a']], ['section:one', ['b']]]);
+    assert.deepEqual(keys(listGroups([session('b')], {}, { sections })), [['section:one', ['b']]]);
+  });
+
+  it('keeps the session opened from it, with its mark, while it is in front, after the server cleared it', () => {
+    const opened = session('a');
+    const kept = { id: 'a', mark: { added: 1, removed: 0, files: 1, turns: 1, since: 1, risk: 'medium' as const } };
+    assert.deepEqual(keys(listGroups([opened], {}, { keptReview: kept })), [['review', ['a']]]);
+    assert.deepEqual(reviewMarkOf(opened, kept), kept.mark);
+    assert.deepEqual(keys(listGroups([opened], {})), [['section:', ['a']]]);
   });
 });

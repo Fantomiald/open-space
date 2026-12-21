@@ -15,6 +15,7 @@ import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, RUN_ENDS, TRIG
 import { roleText } from './agent-roles.ts';
 import { ATTACHMENT_PATTERN, attachmentsFolder, bundlePage, copyAttachment, namedInLogs, saveAttachment, sweepAttachments } from './attachments.ts';
 import { sweepUploads, UPLOAD_PATTERN, uploadPath, uploadsFolder } from './uploads.ts';
+import { expiredProofs, type ProofRecorder, proofsFolder, storeProofs, sweepAgentProofs, writeAgentProofs } from './proofs.ts';
 import { modsFolder } from './mods.ts';
 import { ConversationTags } from './conversation-tags.ts';
 import { TrustedFolders, folderCode, runsCode, trustedInClaudeCode } from './trust.ts';
@@ -25,7 +26,7 @@ import type { ShellRunner } from './shell.ts';
 import { findMentions, isNamedBy, mentionNames } from '../shared/mentions.ts';
 import { displayName, isNumberedName } from '../shared/session-names.ts';
 import type { AgentTurn } from '../shared/agent-usage.ts';
-import type { LimitChoice, LimitQuestion, QueuedMessage, AccountsBrowser, Aside, SentFile, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
+import type { LimitChoice, LimitQuestion, OfficeEvent, QueuedMessage, AccountsBrowser, Aside, SentFile, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import type { AsideRunner } from './aside.ts';
 import type { Tagger } from './auto-tag.ts';
 import { acpIdentityPrompt, type CatalogProbe, type LaunchOptions, type ProcessFactory, type ProcessHandle, type ProcessHandlers } from './claude-process.ts';
@@ -41,11 +42,14 @@ import { mayRestWhenDone } from './spawned.ts';
 import { MAX_NAME } from './messages.ts';
 import { isSavedTag, parseTagsByHand, storedTags, type SavedTag, type TagFallback } from '../shared/tags.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
+import { parseReviewMark, parseStoredPreReview } from '../shared/pre-review.ts';
+import type { PreReviewHost } from './pre-review.ts';
 import { parseCache } from '../shared/cache.ts';
 import { readGitPending } from './pending-git.ts';
 import { parsePullRequestLinks } from './forges.ts';
 import { draftTitle, pickSessionName } from './names.ts';
 import { loggedFiles, sessionChanges } from './changes.ts';
+import { dropCheckpoints, inTurn, restoreCheckpoint, takeCheckpoint } from './checkpoints.ts';
 import { listProjectDirectories, resolveAllowedDirectory } from './paths.ts';
 import { lastConversationTimes, mostRecentFirst } from './recent-folders.ts';
 import { MAX_FIRST_MESSAGE, Session, newSessionInfo, type SessionDeps, type StoredInfo, type TurnEnd } from './session.ts';
@@ -79,6 +83,7 @@ const MAX_COMMAND_DESCRIPTION = 200;
 const IDLE_COMPACT_MIN_TOKENS = 100_000;
 /** how long the thread of a switched off session is kept to come back with it (see forget) */
 const SWITCHED_OFF_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
+const SWEEP_EVERY_MS = 60 * 60 * 1000;
 
 /** The browser options of a session's launch (SessionManagerDeps.browserMcp). */
 type BrowserLaunch = Pick<LaunchOptions, 'mcpConfig' | 'agents' | 'chrome'>;
@@ -103,6 +108,10 @@ export interface SessionManagerDeps {
   onSubagentLeft?: (sessionId: string, type: string) => void;
   /** a turn ended (after the manager's own work on it) */
   onTurnEnd?: (sessionId: string, how: TurnEnd) => void;
+  /** the browser captures of each turn (server/proofs.ts) */
+  proofs?: ProofRecorder;
+  /** how many days those captures are kept (Preferences.proofDays) */
+  proofDays?: () => number;
   /** a turn ended on a session run on another agent than Claude Code, with what the agent reported for it (the usage report's second block) */
   agentTurn?: (turn: AgentTurn) => void;
   /** a session launched by an automaton or a pipeline rested on its own once done (its browser goes with it) */
@@ -211,6 +220,8 @@ export class SessionManager {
   private saveTimer: NodeJS.Timeout | null = null;
   private sweeping = false;
   private releaseTimer: NodeJS.Timeout | null = null;
+  /** the attachments swept again now and then: the browser captures expire while Open Space runs (Preferences.proofDays) */
+  private sweepTimer: NodeJS.Timeout | null = null;
   private sweepAgain = false;
   /** wakes the sessions the usage limit paused, a minute after the nearest reset */
   private limitTimer: NodeJS.Timeout | null = null;
@@ -275,6 +286,8 @@ export class SessionManager {
     }
     this.releaseTimer = setInterval(() => this.releaseIdleLogs(), LOG_RELEASE_EVERY_MS);
     this.releaseTimer.unref();
+    this.sweepTimer = setInterval(() => this.sweep(), SWEEP_EVERY_MS);
+    this.sweepTimer.unref();
     this.save();
     this.sweep();
     await this.checkWorktrees();
@@ -764,6 +777,11 @@ export class SessionManager {
   private async sweepOnce() {
     await this.dropOldThreads().catch((error) => this.deps.log('cannot drop the old threads', error));
     const [pictures, uploads] = await namedInLogs(this.logsDir, [ATTACHMENT_PATTERN, UPLOAD_PATTERN]);
+    const days = this.deps.proofDays?.();
+    if (days) {
+      for (const name of await expiredProofs(this.logsDir, days, this.now())) pictures.delete(name);
+      await sweepAgentProofs(proofsFolder(this.deps.config.dataDir), days, this.now()).catch((error) => this.deps.log('cannot sweep the browser captures', error));
+    }
     await sweepAttachments(attachmentsFolder(this.deps.config.dataDir), pictures, this.now(), this.chromePictures())
       .catch((error) => this.deps.log('cannot sweep the attachments', error));
     await sweepUploads(uploadsFolder(this.deps.config.dataDir), uploads, this.now())
@@ -915,6 +933,7 @@ export class SessionManager {
       graceMs: this.deps.graceMs,
       runShell: this.deps.runShell,
       onTurnEnd: (session, how) => this.onTurnEnd(session.id, how),
+      onCheckpoint: (turn) => { void this.checkpoint(info.id, turn); },
       onAutoCompactFailed: () => { this.idleCompactPaused = true; },
       runPermissionMs: this.deps.runPermissionMs,
     });
@@ -1049,6 +1068,52 @@ export class SessionManager {
     // a session that ran on an agent has its edits in Open Space's log only
     const logged = provider || providerConversations ? loggedFiles((await this.readLog(id, 0)).events, cwd) : [];
     return sessionChanges(cwd, conversationId ?? id, (directory) => resolveAllowedDirectory(directory, this.roots()) !== null, this.deps.home, worktree?.base, logged);
+  }
+
+  /**
+   * Keeps what a session's repository holds at the end of turn `turn` (server/checkpoints.ts), and says so in its
+   * thread; nothing for a folder outside git. A checkpoint that fails is only logged: the turn is not the worse for it.
+   */
+  async checkpoint(id: string, turn: number): Promise<void> {
+    const session = this.sessions.get(id);
+    if (!session) return;
+    const cwd = session.snapshot().cwd;
+    try {
+      const taken = await inTurn(id, () => takeCheckpoint(cwd, id));
+      if (taken && this.sessions.get(id) === session) session.recordCheckpoint({ k: 'checkpoint', n: taken.number, turn, files: taken.files }, taken.oldest);
+    } catch (error) {
+      this.deps.log(`cannot keep a checkpoint of ${session.snapshot().name}`, error);
+    }
+  }
+
+  /**
+   * Brings a waiting session's files back to its checkpoint `checkpoint` (the state just before is kept as a new one,
+   * to come back to it). Never while it works; its next message tells it. Throws with the reason for the user.
+   */
+  async restoreCheckpoint(id: string, checkpoint: number): Promise<void> {
+    const session = this.session(id);
+    const info = session.snapshot();
+    if (!session.restorable) throw new Error(st.checkpoints.working(info.name));
+    const turn = await this.checkpointTurn(id, checkpoint);
+    if (!session.restorable) throw new Error(st.checkpoints.working(info.name));
+    session.hold();
+    try {
+      const restored = await inTurn(id, () => restoreCheckpoint(info.cwd, id, checkpoint));
+      session.recordCheckpoint({ k: 'checkpoint', n: restored.before.number, turn: info.turns, files: restored.files, undo: turn }, restored.before.oldest);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(reason === 'checkpoint gone' ? st.checkpoints.gone : reason === 'not a git repository' ? st.checkpoints.notRepo : st.checkpoints.failed(reason));
+    } finally {
+      session.finishPreparing(true);
+    }
+  }
+
+  /** The turn a checkpoint of a session was kept at, from its thread. */
+  private async checkpointTurn(id: string, checkpoint: number): Promise<number> {
+    const { events } = await this.readLog(id, 0);
+    const found = events.findLast(({ ev }) => ev.k === 'checkpoint' && ev.n === checkpoint)?.ev;
+    if (found?.k !== 'checkpoint') throw new Error(st.checkpoints.gone);
+    return found.turn;
   }
 
   /** The Claude Code conversations of an allowed folder that are not open here yet; with `query`, those that contain its words. */
@@ -1498,8 +1563,25 @@ export class SessionManager {
     this.deps.agentTurn({ at: Date.now(), provider: info.provider, model: info.activeModel || info.providerModels?.[info.provider] || '', project: info.cwd, ...(tokens ? { tokens } : {}), ...(costUsd ? { costUsd } : {}) });
   }
 
+  /** The browser captures of the turn that just ended (server/proofs.ts): in the thread, and copied for the session's agent. */
+  private async keepProofs(id: string) {
+    const shots = this.deps.proofs?.finish(id) ?? [];
+    const session = this.sessions.get(id);
+    if (!shots.length || !session) return;
+    const captures = storeProofs(attachmentsFolder(this.deps.config.dataDir), shots);
+    const folder = await writeAgentProofs(proofsFolder(this.deps.config.dataDir), id, captures, shots, this.now())
+      .catch((error) => { this.deps.log('cannot copy the browser captures for the session', error); return null; });
+    session.recordProofs(captures, folder);
+  }
+
+  /** Whether the session's turn runs (its browser's pictures are kept then, server/proofs.ts). */
+  isWorking(id: string): boolean {
+    return !!this.sessions.get(id)?.working;
+  }
+
   /** A turn of an isolated session is over: the merge it was asked for is checked and done, or its branch looked at again. */
   private onTurnEnd(id: string, how: TurnEnd) {
+    void this.keepProofs(id).catch((error) => this.deps.log('cannot keep the browser captures', error));
     this.deps.onTurnEnd?.(id, how);
     if (how === 'done') this.restWhenDone(id);
     if (how === 'done') this.idleCompactPaused = false;
@@ -1891,6 +1973,25 @@ export class SessionManager {
       send: (text) => this.send(id, text),
     };
   }
+  /** A session as the pre-review sees it (server/pre-review.ts): a run of a trigger or a hidden one counts as automated. */
+  preReviewHost(id: string): PreReviewHost | undefined {
+    const session = this.sessions.get(id);
+    if (!session) return undefined;
+    return {
+      info: () => {
+        if (!this.sessions.has(id)) return undefined;
+        const info = session.snapshot();
+        return {
+          cwd: info.cwd, turns: info.turns, provider: info.provider, untrusted: info.untrusted || !this.sessionTrusted(info) || undefined,
+          automated: !!(info.trigger || info.hidden) || undefined, review: info.review, preReview: info.preReview,
+        };
+      },
+      changes: () => this.changes(id),
+      announce: (review) => session.announce({ k: 'prereview', review }),
+      setPreReview: (review) => session.setPreReview(review),
+      setReview: (mark) => session.setReview(mark),
+    };
+  }
   finishAfterTurn(id: string, quiet = false) { this.session(id).finishAfterTurn(quiet); }
   /** finish_run said the session's last turn had nothing for the user (false for an unknown session) */
   finishesQuietly(id: string) { return this.sessions.get(id)?.finishesQuietly ?? false; }
@@ -1916,6 +2017,24 @@ export class SessionManager {
   /** the pull requests linked to a session (server/forges.ts); nothing for a session gone meanwhile */
   setPullRequests(id: string, links: readonly PullRequestLink[]) { this.sessions.get(id)?.setPullRequests(links); }
   rest(id: string) { return this.session(id).rest(); }
+  /** A row of the pull request pilot in the session's thread (server/pilot.ts); nothing for a session gone meanwhile. */
+  announce(id: string, event: Extract<OfficeEvent, { k: 'pilot' }>) { this.sessions.get(id)?.announce(event); }
+  /** Whether the session is at work: a turn, a permission, a task in the background. */
+  busy(id: string): boolean { const info = this.sessions.get(id)?.snapshot(); return !!info && this.isBusy(info); }
+
+  /**
+   * Once its pull request is merged: an isolated session leaves its worktree for the main checkout (folder and branch
+   * removed) when nothing in it is left uncommitted or unpushed, then rests. A session at work is left alone.
+   */
+  async finishMerged(id: string) {
+    const session = this.sessions.get(id);
+    if (!session) return;
+    const info = session.snapshot();
+    if (this.isBusy(info) || info.state === 'closed') return;
+    const clean = !!info.git && info.git.dirty === 0 && info.git.unpushed === 0;
+    if (info.worktree && clean && !session.isPreparing) await this.leaveWorktree(session, 'cleaned');
+    await this.rest(id);
+  }
   callBack(id: string) { this.session(id).callBack(); }
   release(id: string) { this.sessions.get(id)?.release(st.sessions.stopped.idle); }
   remoteControl(id: string, enabled: boolean) {
@@ -1950,6 +2069,7 @@ export class SessionManager {
     const session = this.session(id);
     this.workers?.stopSession(id);
     this.deps.secrets?.store.drop(id);
+    this.deps.proofs?.forget(id);
     const worktree = session.snapshot().worktree;
     if (worktree && branch === 'merge') return this.mergeBranch(id, true);
     if (worktree) {
@@ -1967,6 +2087,8 @@ export class SessionManager {
     }
     this.closeAside(id);
     this.sessions.delete(id);
+    const repository = worktree?.mainRoot ?? session.snapshot().cwd;
+    void inTurn(id, () => dropCheckpoints(repository, id)).catch((error) => this.deps.log(`cannot drop the checkpoints of ${session.snapshot().name}`, error));
     this.limitQuestions.drop(id);
     this.launchedBrowsers.delete(id);
     this.launchedAccounts.delete(id);
@@ -2052,6 +2174,8 @@ export class SessionManager {
     this.limitTimer = null;
     if (this.releaseTimer) clearInterval(this.releaseTimer);
     this.releaseTimer = null;
+    if (this.sweepTimer) clearInterval(this.sweepTimer);
+    this.sweepTimer = null;
     await Promise.all([...this.sessions.values()].map((session) => session.shutdown()));
     await this.saveNow();
     await Promise.all([...this.logs.values()].map((log) => log.close()));
@@ -2072,6 +2196,9 @@ export class TrustNeeded extends Error {
 /** Slash commands as stored: a name, maybe a description and an argument hint. */
 const storedCommands = (raw: unknown): SlashCommand[] => asArray(raw).map(asJson).filter((c) => asString(c.name))
   .map((c) => ({ name: asString(c.name), description: asString(c.description) || undefined, argumentHint: asString(c.argumentHint) || undefined }));
+
+/** A stored checkpoint or turn number: a whole number from 1. */
+const storedTurn = (value: unknown) => (typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 ? value : undefined);
 
 function parseStoredSession(raw: unknown): StoredInfo | null {
   if (!isJson(raw)) return null;
@@ -2120,6 +2247,8 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     pausedCrons: typeof raw.pausedCrons === 'number' && Number.isInteger(raw.pausedCrons) && raw.pausedCrons > 0 ? raw.pausedCrons : undefined,
     worktree: parseWorktree(raw.worktree),
     toldPlace: asString(raw.toldPlace) || undefined,
+    checkpointFrom: storedTurn(raw.checkpointFrom),
+    restoredTo: storedTurn(raw.restoredTo),
     toldSharedBrowser: raw.toldSharedBrowser === true || undefined,
     toldChrome: raw.toldChrome === true || undefined,
     accountsBrowser: raw.accountsBrowser === 'chrome' || raw.accountsBrowser === 'shared' ? raw.accountsBrowser : undefined,
@@ -2144,6 +2273,8 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     role: ROLE_NAME.test(asString(raw.role)) ? asString(raw.role) : undefined,
     allowedTools: parseAllowRules(raw.allowedTools)?.length ? parseAllowRules(raw.allowedTools)! : undefined,
     restrict: storedRestrict(raw.restrict),
+    review: parseReviewMark(raw.review),
+    preReview: parseStoredPreReview(raw.preReview),
     // fields of older versions (restricted, permissions, lastSeq) are ignored: they are not stored any more, or recomputed
     stateSince: asNumber(raw.stateSince), createdAt: asNumber(raw.createdAt), turns: asNumber(raw.turns),
     subagents: [], command: asString(raw.command), lastMessage: asString(raw.lastMessage), lastWords: asString(raw.lastWords) || undefined, error: asString(raw.error) || undefined, resumable: raw.resumable === true,

@@ -66,7 +66,8 @@ async function storeCopy(folder: string, source: string, extension: string): Pro
   }
 }
 
-function store(folder: string, bytes: Buffer, extension: string): string {
+/** Writes `bytes` once under their SHA-256 and returns the stored name. */
+export function storeBytes(folder: string, bytes: Buffer, extension: string): string {
   const name = `${createHash('sha256').update(bytes).digest('hex')}.${extension}`;
   const file = path.join(folder, name);
   if (!existsSync(file)) {
@@ -90,7 +91,7 @@ export async function bundlePage(folder: string, page: string, sources: Readonly
     if (stored) files[published] = stored;
   }
   if (!Object.keys(files).length) return null;
-  return store(folder, Buffer.from(JSON.stringify({ page, files } satisfies PageBundle)), BUNDLE_EXTENSION);
+  return storeBytes(folder, Buffer.from(JSON.stringify({ page, files } satisfies PageBundle)), BUNDLE_EXTENSION);
 }
 
 export async function readBundle(folder: string, hash: string): Promise<PageBundle | null> {
@@ -115,17 +116,22 @@ export const ATTACHMENT_PATTERN = /[0-9a-f]{64}\.[a-z0-9]{1,8}/g;
  */
 export async function namedInLogs(logsDir: string, patterns: readonly RegExp[]): Promise<Set<string>[]> {
   const named = patterns.map(() => new Set<string>());
+  await eachLogLine(logsDir, (line) => {
+    for (const [index, pattern] of patterns.entries()) for (const [name] of line.matchAll(pattern)) named[index].add(name);
+  });
+  return named;
+}
+
+/** Every line of the session logs, the switched off sessions' included. */
+export async function eachLogLine(logsDir: string, onLine: (line: string) => void) {
   const readLog = async (file: string) => {
-    for await (const line of createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity })) {
-      for (const [index, pattern] of patterns.entries()) for (const [name] of line.matchAll(pattern)) named[index].add(name);
-    }
+    for await (const line of createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity })) onLine(line);
   };
   for (const folder of [logsDir, switchedOffFolder(logsDir)]) {
     for (const log of (await readdir(folder).catch(() => [] as string[])).filter((name) => name.endsWith('.jsonl'))) {
       await readLog(path.join(folder, log)).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; });
     }
   }
-  return named;
 }
 
 /** Removes the stored files no session log names any more (their sessions were forgotten), nor `shown`; returns how many. */

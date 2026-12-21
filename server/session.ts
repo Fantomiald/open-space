@@ -8,7 +8,8 @@ import { cut, tail } from '../shared/activity.ts';
 import { addRequest } from '../shared/cache.ts';
 import type { ClaudeSettings } from '../shared/claude-settings.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
-import type { AccountsBrowser, AttentionKind, SentFile, QueuedMessage, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionMode, PermissionPrompt, PullRequestLink, Quota, RemoteControl, ServerMessage, SessionCache, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
+import type { PreReview, ReviewMark } from '../shared/pre-review.ts';
+import type { AccountsBrowser, AttentionKind, SentFile, QueuedMessage, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionMode, PermissionPrompt, ProofCapture, PullRequestLink, Quota, RemoteControl, ServerMessage, SessionCache, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import { isClaudeModel } from '../shared/usage.ts';
 import { VIDEO_EXTENSIONS } from './attachments.ts';
 import { chromeNote, placeNote, renameNote, secretsNote, sharedBrowserNote, workersNote, type ProcessFactory, type ProcessHandle } from './claude-process.ts';
@@ -103,6 +104,8 @@ export interface SessionDeps {
    * what a merge under way waits for
    */
   onTurnEnd?: (session: SessionInfo, how: TurnEnd) => void;
+  /** a turn was recorded as ended (`turn`: its number), queued messages or not: what its files are now is kept (server/checkpoints.ts) */
+  onCheckpoint?: (turn: number) => void;
   /** every turn that ends on a session run on another agent than Claude Code, queued messages or not (the usage ledger) */
   onAgentTurn?: (tokens?: number) => void;
   /** a compaction asked by autoCompact ended without compacting (the session limit reached, most often) */
@@ -224,6 +227,8 @@ export class Session {
   private socket = '';
   /** the commands run with "!" since the last message, with what they wrote, in Claude Code's own format: they go with the next one */
   private shellNotes: string[] = [];
+  /** told with the next message: where the browser captures of the last turn are (server/proofs.ts) */
+  private proofsNote: string | null = null;
   /** the "!" commands still running, by their id, to stop them */
   /** the "!" commands still running: how to stop each, and its end */
   private shells = new Map<string, { stop: AbortController; done: Promise<unknown> }>();
@@ -328,6 +333,18 @@ export class Session {
     this.info.queued = kept.length ? kept : undefined;
     this.record({ k: 'note', text: st.sessions.queuedAttachmentsLost(lost) });
     this.publish();
+  }
+
+  /** The browser captures of the turn that just ended, in the thread; the agent is told where its copies are with the next message. */
+  recordProofs(captures: ProofCapture[], folder: string | null) {
+    if (!captures.length) return;
+    this.record({ k: 'proofs', captures });
+    if (folder) this.proofsNote = st.prompt.proofsNote(folder, captures.length);
+  }
+
+  /** Whether a turn runs. */
+  get working() {
+    return this.busy;
   }
 
   /** True while a turn runs: a message sent now waits in the queue until the turn ends. */
@@ -656,8 +673,24 @@ export class Session {
 
   get isPreparing() { return this.preparing; }
 
+  /**
+   * Whether its files may be brought back to a checkpoint now: nothing runs (no turn, no sub-agent, no background task,
+   * no compaction), nothing waits to leave, its folder is not being made or moved.
+   */
+  get restorable(): boolean {
+    return !this.busy && !this.preparing && !this.stopRequest && !this.autoCompaction && !this.info.queued?.length && !this.info.subagents.length && !this.info.background && !this.requests.size;
+  }
+
+  /** A checkpoint of its files was kept (or its files were brought back to one): in the thread, and the oldest still kept. */
+  recordCheckpoint(ev: Extract<OfficeEvent, { k: 'checkpoint' }>, oldest: number) {
+    this.record(ev);
+    this.info.checkpointFrom = oldest || undefined;
+    if (ev.undo !== undefined) this.info.restoredTo = ev.undo;
+    this.publish();
+  }
+
   /** A note of Open Space in the thread, or the news of its branch. */
-  announce(ev: Extract<OfficeEvent, { k: 'note' } | { k: 'branch' }>) { this.record(ev); }
+  announce(ev: Extract<OfficeEvent, { k: 'note' } | { k: 'branch' } | { k: 'prereview' } | { k: 'pilot' }>) { this.record(ev); }
 
   /** What a worker it delegated to does (server/workers/registry.ts): in the thread, but neither a sub-agent nor activity of its own. */
   recordWorker(ev: Extract<OfficeEvent, { k: 'hire' | 'act' | 'act_done' | 'say' | 'report' | 'leave' }>) { this.record(ev); }
@@ -817,6 +850,14 @@ export class Session {
     if (!this.info.toldWorkers && workers.length) {
       outgoing = workersNote(workers) + outgoing;
       this.info.toldWorkers = true;
+    }
+    if (this.info.restoredTo !== undefined && !command) {
+      outgoing = st.prompt.restored(this.info.restoredTo) + outgoing;
+      this.info.restoredTo = undefined;
+    }
+    if (this.proofsNote && !command) {
+      outgoing = this.proofsNote + outgoing;
+      this.proofsNote = null;
     }
     if (this.shellNotes.length && !command) {
       outgoing = `${this.shellNotes.join('\n\n')}\n\n${outgoing}`;
@@ -1372,6 +1413,7 @@ export class Session {
     this.cancelRequests();
     const stopped = this.interrupted;
     this.record({ k: 'end', ok: result.ok, text: result.text.slice(0, 20000), ms: result.ms, stopped: stopped || undefined });
+    this.deps.onCheckpoint?.(this.info.turns);
     this.info.turnFailed = !result.ok && !stopped ? true : undefined;
     this.interrupted = false;
     this.endTurn(!stopped, stopped ? 'interrupted' : result.ok ? 'done' : 'failed');
@@ -1831,6 +1873,19 @@ export class Session {
   }
 
   /** What git says its folder holds (server/pending-git.ts), null: nothing; published only when it changes. */
+  /** Its changes the user has not looked at yet (server/pre-review.ts); none: undefined. */
+  setReview(mark: ReviewMark | undefined) {
+    if (JSON.stringify(mark) === JSON.stringify(this.info.review)) return;
+    this.info.review = mark;
+    this.publish();
+  }
+
+  /** The last pre-review of its changes, running or ended. */
+  setPreReview(review: PreReview) {
+    this.info.preReview = review;
+    this.publish();
+  }
+
   setGit(git: GitPending | null) {
     const next = git ?? undefined;
     if (JSON.stringify(next) === JSON.stringify(this.info.git)) return;

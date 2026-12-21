@@ -2,7 +2,7 @@ import { Children, type ReactNode, useCallback, useEffect, useRef, useState } fr
 import { t } from '../i18n/index.ts';
 import { type PanelView, useSessions } from '../state/sessions.ts';
 import { AgentFace, AgentTitle, type Subagent } from './Feed.tsx';
-import { AgentIcon, ChevronDownIcon, CloseIcon, DiffIcon, FolderIcon, GlobeIcon, MessageIcon, PipelineIcon, PagesIcon } from './Icons.tsx';
+import { AgentIcon, ChevronDownIcon, CloseIcon, DiffIcon, FolderIcon, GlobeIcon, MessageIcon, PipelineIcon, PagesIcon, PullRequestIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { useCan } from './useCan.ts';
 import { useDismiss } from './useDismiss.ts';
@@ -15,7 +15,7 @@ const LEAVE_DELAY_MS = 200;
  * The views of a session's window, in tabs: its conversation, its files, its browser, its published pages; then its sub-agents behind one
  * button, with how many are at work, whose menu opens on hover (a click on a touch screen) and opens one's thread.
  */
-export function SessionTabs({ view, pages, driving, agents, agent, setAgent, flow = false, changes = 0 }: { view: PanelView; pages: number; driving: boolean; agents: readonly Subagent[]; agent: string | null; setAgent: (agentId: string | null) => void; flow?: boolean; changes?: number }) {
+export function SessionTabs({ view, pages, driving, agents, agent, setAgent, flow = false, changes = 0, pullRequests = 0 }: { view: PanelView; pages: number; driving: boolean; agents: readonly Subagent[]; agent: string | null; setAgent: (agentId: string | null) => void; flow?: boolean; changes?: number; pullRequests?: number }) {
   const showPanel = useSessions((s) => s.showPanel);
   const browserAvailable = useSessions((s) => s.browserAvailable);
   // a linked phone browses the files only when the desktop allows it (server/device-scope.ts)
@@ -28,6 +28,7 @@ export function SessionTabs({ view, pages, driving, agents, agent, setAgent, flo
       <div className="cp-tabs__list" role="tablist" aria-label={words.tabs}>
         <button type="button" role="tab" aria-selected={view === 'thread' && !shownAgent} aria-label={t.focus.tabs.thread} title={words.conversation} onClick={() => show('thread')}><MessageIcon /><span>{t.focus.tabs.thread}</span></button>
         <button type="button" role="tab" aria-selected={view === 'changes'} aria-label={t.focus.tabs.changes} title={t.focus.tabs.changes} onClick={() => show('changes')}><DiffIcon /><span>{t.focus.tabs.changes}</span>{changes > 0 && <span className="cp-tabs__count" data-quiet="true" aria-hidden="true">{changes}</span>}</button>
+        {pullRequests > 0 && <button type="button" role="tab" aria-selected={view === 'pullRequest'} aria-label={t.focus.tabs.pullRequest} title={t.focus.tabs.pullRequest} onClick={() => show('pullRequest')}><PullRequestIcon /><span>{t.focus.tabs.pullRequest}</span></button>}
         {browsesFiles && <button type="button" role="tab" aria-selected={view === 'files'} aria-label={words.filesTab} title={words.filesTab} onClick={() => show('files')}><FolderIcon /><span>{words.filesTab}</span></button>}
         {browserAvailable && <button type="button" role="tab" aria-selected={view === 'browser'} data-live={driving} aria-label={words.browserTab} title={driving ? words.browserLive : words.browserTab} onClick={() => show('browser')}><GlobeIcon /><span>{words.browserTab}</span></button>}
         {(pages > 0 || !!window.openSpaceDesktop) && <button type="button" role="tab" aria-selected={view === 'pages'} aria-label={words.pagesTab} title={words.pagesTab} onClick={() => show('pages')}><PagesIcon /><span>{words.pagesTab}</span>{pages > 0 && <span className="cp-tabs__count" data-quiet="true" aria-hidden="true">{pages}</span>}</button>}

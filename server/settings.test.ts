@@ -197,3 +197,12 @@ describe('saved window styles', () => {
     assert.equal(parsePreferences({ customStyles: { id: 'style-a' } }).customStyles, undefined);
   });
 });
+
+describe('the browser captures settings', () => {
+  it('keep the captures 7 days by default, and take 1, 7 or 30 days only', () => {
+    assert.equal(DEFAULT_PREFERENCES.keepProofs, true);
+    assert.equal(DEFAULT_PREFERENCES.proofDays, 7);
+    assert.deepEqual(parsePreferences({ keepProofs: false, proofDays: 30 }), { keepProofs: false, proofDays: 30 });
+    assert.deepEqual(parsePreferences({ keepProofs: 'no', proofDays: 5 }), {});
+  });
+});

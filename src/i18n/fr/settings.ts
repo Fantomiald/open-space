@@ -156,12 +156,14 @@ export const settings = {
     close: 'Fermer les réglages',
     searchKeys: (keys: string) => `Chercher un réglage (${keys})`,
     sections: {
+      review: 'Revue et pull requests',
       general: 'Général', sessions: 'Nouvelles sessions', claude: 'Claude Code', accounts: 'Comptes', folders: 'Dossiers et notes', office: 'Apparence', connections: 'Automates et connexions', devices: 'Appareils', keys: 'Clés',
       usage: 'Usage et coûts', shortcuts: 'Raccourcis', logs: 'Journaux', about: 'À propos', tags: 'Tags et sections',
     },
     /** more words the search finds a whole section by */
     keywords: { devices: 'téléphone mobile tailscale QR code iPhone Android appairer lier' },
     intros: {
+      review: 'Ce que les sessions montrent de leur travail, comment Atrium t’aide à le relire avant toi, puis à mener leurs pull requests jusqu’au merge. Chaque PR peut changer ces réglages dans son panneau.',
       general: 'La langue, l’affichage des fils, les sons et les notifications.',
       tags: 'Ce que tes sessions portent et où elles se rangent. À la main avec la touche T, ou tout seul avec les règles.',
       sessions: 'Comment démarrent les nouvelles sessions. Chacune peut ensuite changer dans son réglage.',
@@ -178,7 +180,10 @@ export const settings = {
       about: 'La version d’Atrium et de Claude Code.',
     },
     groups: {
+      proofs: 'Preuves',
+      preReview: 'Pré-revue',
       appearance: 'Affichage', alerts: 'Alertes', text: 'Fils', reasoning: 'Réflexion et réponses', autonomy: 'Autonomie', workflows: 'Workflows', together: 'Entre sessions', defaults: 'Par défaut', agents: 'Agents', tags: 'Tags', rules: 'Règles', yourTags: 'Tes tags', autoTag: 'Tag automatique', byTag: 'Ranger par tag', branches: 'Branches', browser: 'Navigateur', places: 'Dossiers de travail', system: 'Système', automata: 'Automates', phone: 'Téléphone', files: 'Fichiers', cache: 'Cache', workers: 'Autres agents', custom: 'Agent perso', startOn: 'Nouvelles sessions', limit: 'Quand un agent atteint sa limite',
+      pilot: 'Pilote de PR', guards: 'Garde-fous', repos: 'Par dépôt',
     },
     inherit: (value: string) => `Comme Claude Code (${value})`,
     inheritAction: 'Comme Claude Code',
@@ -204,6 +209,23 @@ export const settings = {
       failed: (text: string) => `Échec: ${text}`,
     },
     rows: {
+      preReviewWhen: { title: 'Pré-revue', hint: 'Un autre agent relit le diff et note les risques avant toi. La session apparaît dans « À relire » avec son niveau de risque.', options: { never: 'Jamais', turnEnd: 'Fin de tour', onDemand: 'À la demande' } },
+      preReviewer: { title: 'Qui relit', hint: 'Jamais l’agent qui a écrit le code. Automatique : Codex quand il est connecté, sinon le suivant prêt.', auto: 'Automatique' },
+      preReviewCap: { title: 'Plafond par relecture', hint: 'Au-delà, la pré-revue s’arrête et dit ce qu’elle a vu. Seuls les agents qui disent ce qu’ils dépensent sont tenus : Codex ne le dit pas.' },
+      pilotNew: { title: 'Piloter les nouvelles PR', hint: 'Pour chaque PR qu’une session ouvre ou lie, sur GitHub. Atrium la lit toutes les minutes et réveille la session quand il faut.' },
+      pilotFixChecks: { title: 'Corriger un check en échec', hint: 'La session reçoit le log du job et pousse un correctif.' },
+      pilotAnswerReviews: { title: 'Répondre aux reviews', hint: 'Chaque nouveau commentaire, avec son fichier, sa ligne et son fil.' },
+      pilotResolveConflicts: { title: 'Résoudre les conflits', hint: 'La base intégrée par un merge (jamais de force-push), puis les tests à nouveau.' },
+      pilotMergeWhenGreen: { title: 'Merger quand c’est vert', hint: 'Checks verts et review approuvée. Ensuite la session passe au repos et son worktree est rangé.' },
+      pilotAttempts: { title: 'Tentatives par PR', hint: 'Un réveil pour un check, une review ou un conflit compte pour une.' },
+      pilotBudget: { title: 'Budget par PR', hint: 'Ce que dépensent les tours lancés par le pilote.' },
+      pilotBeyond: { title: 'Au-delà', options: { stop: 'S’arrêter et prévenir', ask: 'Me demander' } },
+      pilotRepos: {
+        title: 'Règles par dépôt', hint: 'Toujours: le pilote va jusqu’au merge. Jamais: il ne fait rien sur ce dépôt.',
+        options: { default: 'Par défaut', always: 'Toujours', never: 'Jamais' },
+        inherits: (rule: string) => `Suit la règle de son propriétaire: ${rule}.`,
+        add: 'Ajouter un dépôt', placeholder: 'owner/repo', invalid: 'Écris owner/repo, ou owner/* pour tous ses dépôts.', remove: (repo: string) => `Retirer la règle de ${repo}`,
+      },
       terminalMode: {
         title: 'Terminal',
         hint: 'Où s’ouvre le terminal (Ctrl+Alt+T, menu d’une session): une fenêtre de ton ordinateur, ou des onglets sous la session.',
@@ -293,6 +315,8 @@ export const settings = {
       accountsBrowser: { title: 'Navigateur pour tes comptes', hint: 'Là où les sessions vont sur tes comptes connectés. « Mon Chrome » passe par l’extension Claude in Chrome: ton vrai Chrome, connecté partout. Dossiers approuvés seulement, au prochain lancement de chaque session.', options: { shared: 'Navigateur partagé', chrome: 'Mon Chrome' } },
       keptSites: { title: 'Sites gardés connectés', hint: 'Le navigateur partagé garde tes connexions à ces sites et à leurs sous-domaines (Google et YouTube le sont toujours). Ailleurs, une connexion part avec sa session. Les sessions ne peuvent pas changer leurs cookies. Un site par ligne.', placeholder: 'sso.example.org' },
       autoPip: { title: 'Mini-fenêtre automatique', hint: 'Le navigateur d’un testeur s’ouvre automatiquement en mini-fenêtre et revient quand tu quittes la vue Navigateur. Une session qui teste ses propres pages fait seulement clignoter son icône.' },
+      keepProofs: { title: 'Garder les captures du navigateur', hint: 'Une série de captures par tour, à revoir après coup. Jamais le navigateur partagé, ni les sites gardés, ni juste après une clé tapée.' },
+      proofDays: { title: 'Durée', hint: 'Les captures plus anciennes sont effacées.', days: (days: number) => (days === 1 ? '1 jour' : `${days} jours`) },
       agentCursor: { title: 'Curseur de l’agent', hint: 'Quand un agent travaille dans un navigateur, son curseur et un liseré à sa couleur montrent où il agit.' },
       roots: { title: 'Dossiers autorisés', hint: 'Coche ceux où tu ranges tes projets.' },
       defaultFolder: { title: 'Dossier par défaut', hint: 'Maj+N lance une session dedans.' },
