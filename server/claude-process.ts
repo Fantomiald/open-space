@@ -273,11 +273,12 @@ function configServers(configs: readonly (string | undefined)[]): Set<string> {
 /**
  * The rules keeping a session's file tools off some files (Read covers Grep and Glob too). A shell command can still
  * reach them: this keeps an agent from stumbling on them, it does not stop one set on them. `//` starts an absolute
- * path in Claude Code's rules. A path ending with a separator is a folder (hidden-files.ts): everything in it.
+ * path in Claude Code's rules, a Windows drive being its letter alone (`//c/Users`). A path ending with a separator is a
+ * folder (hidden-files.ts): everything in it.
  */
 export function hiddenRules(files: readonly string[]): string[] {
   return files.flatMap((file) => {
-    const absolute = `//${file.replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/$/, '/**')}`;
+    const absolute = `//${file.replace(/\\/g, '/').replace(/^([a-z]):(?=\/)/i, (_, drive: string) => drive.toLowerCase()).replace(/^\/+/, '').replace(/\/$/, '/**')}`;
     return [`Read(${absolute})`, `Edit(${absolute})`];
   });
 }
