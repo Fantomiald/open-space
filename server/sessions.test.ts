@@ -2852,13 +2852,13 @@ describe('persistence and resynchronisation', () => {
     await context.manager.init();
     const one = context.find('acp-1');
     assert.deepEqual(
-      { provider: one.provider, providerConversations: one.providerConversations, providerSeen: one.providerSeen, providerModels: one.providerModels, limitHandoff: one.limitHandoff, claudeBackAt: one.claudeBackAt },
-      { provider: 'codex', providerConversations: { codex: '01a27f99-418d-71d1', gemini: '3b580ac2-86b4' }, providerSeen: { claude: 4, codex: 9 }, providerModels: { codex: 'gpt-6.3-astra' }, limitHandoff: true, claudeBackAt: 1_800_000_000_000 },
+      { provider: one.provider, providerConversations: one.providerConversations, providerSeen: one.providerSeen, providerModels: one.providerModels, limitOrigin: one.limitOrigin },
+      { provider: 'codex', providerConversations: { codex: '01a27f99-418d-71d1', gemini: '3b580ac2-86b4' }, providerSeen: { claude: 4, codex: 9 }, providerModels: { codex: 'gpt-6.3-astra' }, limitOrigin: { agent: 'claude', backAt: 1_800_000_000_000 } },
     );
     const two = context.find('acp-2');
     assert.deepEqual(
-      { provider: two.provider, providerConversations: two.providerConversations, providerSeen: two.providerSeen, providerModels: two.providerModels, limitHandoff: two.limitHandoff, claudeBackAt: two.claudeBackAt },
-      { provider: undefined, providerConversations: undefined, providerSeen: undefined, providerModels: undefined, limitHandoff: undefined, claudeBackAt: undefined },
+      { provider: two.provider, providerConversations: two.providerConversations, providerSeen: two.providerSeen, providerModels: two.providerModels, limitOrigin: two.limitOrigin },
+      { provider: undefined, providerConversations: undefined, providerSeen: undefined, providerModels: undefined, limitOrigin: undefined },
     );
     await context.manager.shutdown();
     const stored = JSON.parse(readFileSync(path.join(context.dataDir, 'sessions.json'), 'utf8'));
@@ -2900,6 +2900,23 @@ describe('persistence and resynchronisation', () => {
     assert.equal(context.find(otherModel).context, undefined, 'no window known for that model');
     assert.deepEqual(context.find(known).context, { used: 10, max: 1_000_000 });
     await context.manager.shutdown();
+  });
+
+  it('keeps the name of a session through a restart, whatever its next message says', async () => {
+    const { manager, find, dataDir } = setup();
+    mkdirSync(dataDir, { recursive: true });
+    const stored = { cwd: projectA(), state: 'wait', model: '', turns: 3, resumable: true };
+    writeFileSync(path.join(dataDir, 'sessions.json'), JSON.stringify({ version: 1, commands: [], sessions: [
+      { ...stored, id: 'chosen', name: 'Release notes', named: true },
+      { ...stored, id: 'untitled', name: 'Session 4' },
+      { ...stored, id: 'strayed', name: 'Dead code', title: 'Merci', titleDraft: true },
+      { ...stored, id: 'titled', name: 'Session 5', title: 'Fix the login form' },
+    ] }));
+    await manager.init();
+    for (const id of ['chosen', 'untitled', 'strayed', 'titled']) manager.send(id, 'merci');
+    const shown = (id: string) => find(id).title ?? find(id).name;
+    assert.deepEqual(['chosen', 'untitled', 'strayed', 'titled'].map(shown), ['Release notes', 'Session 4', 'Dead code', 'Fix the login form']);
+    await manager.shutdown();
   });
 
   it('moves an unreadable sessions.json aside instead of overwriting it', async () => {
@@ -3287,7 +3304,7 @@ describe('a session handed over to another provider (Codex, Gemini)', () => {
     await until(() => agents.length === 1);
     assert.equal(processes[0].alive, false);
     assert.equal(find(id).provider, 'codex');
-    assert.equal(find(id).limitHandoff, true);
+    assert.deepEqual(find(id).limitOrigin, { agent: 'claude' });
     const launch = agents[0].launch as LaunchOptions & { acp?: { provider: string } };
     assert.equal(launch.acp?.provider, 'codex');
     assert.match(agents[0].sent[0], /^Tu reprends une session commencée avec Claude/);
@@ -3572,7 +3589,7 @@ describe('a session handed over to another provider (Codex, Gemini)', () => {
     assert.match(processes[1].sent[0], /Codex : codex did the work/);
     assert.doesNotMatch(processes[1].sent[0], /first question/);
     assert.equal(find(id).provider, undefined);
-    assert.equal(find(id).limitHandoff, undefined);
+    assert.equal(find(id).limitOrigin, undefined);
     turn(processes[1], id, 'back on it');
     manager.switchProvider(id, 'codex', 'user');
     manager.send(id, 'go on');
@@ -3669,14 +3686,14 @@ describe('Claude’s usage limit and the other agents', () => {
     await until(() => agents.length === 1);
     assert.equal(providerOf(agents[0]), 'gemini');
     const info = first.find(id);
-    assert.equal(info.limitHandoff, true);
-    assert.ok(info.claudeBackAt && info.claudeBackAt > NOW);
+    assert.equal(info.limitOrigin?.agent, 'claude');
+    assert.ok(info.limitOrigin?.backAt && info.limitOrigin.backAt > NOW);
     assert.equal(info.pausedUntil, undefined);
     assert.deepEqual(questionsOf(first.messages), []);
     agents[0].handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: id });
     agents[0].handlers.onMessage({ type: 'assistant', message: { id: 'g1', content: [{ type: 'text', text: 'gemini went on' }] } });
     agents[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'gemini went on', duration_ms: 5 });
-    const backAt = info.claudeBackAt as number;
+    const backAt = info.limitOrigin?.backAt as number;
     await first.manager.shutdown();
     now = backAt + 120_000;
     const second = setup({}, first.dataDir, () => now, undefined, undefined, deps);
@@ -3773,7 +3790,7 @@ describe('Claude’s usage limit and the other agents', () => {
     assert.ok(find(id).pausedUntil);
     const [question] = questionsOf(messages);
     assert.equal(question.agent, 'codex');
-    assert.deepEqual(manager.limitOptions(question, false).map((option) => option.choice), ['gemini', 'claude', 'wait']);
+    assert.deepEqual(manager.limitOptions(question, false).map((option) => option.choice), ['claude', 'gemini', 'wait']);
     assert.equal(manager.limitAnswer(question.id, 'claude'), true);
     await until(() => processes.length === 1);
     assert.equal(find(id).provider, undefined);
@@ -3782,7 +3799,7 @@ describe('Claude’s usage limit and the other agents', () => {
   });
 
   it('an agent at its own quota, automatic: the next agent of the order takes over, never itself', async () => {
-    const { agents, deps } = agentDeps({ providerFallback: () => true, providerFallbackOrder: () => ['codex', 'gemini'] });
+    const { agents, deps } = agentDeps({ providerFallback: () => true, defaultProvider: () => 'codex', providerFallbackOrder: () => ['codex', 'gemini'] });
     const { manager, find } = setup({}, undefined, () => NOW, undefined, undefined, deps);
     await manager.init();
     const { id } = await manager.create({ cwd: projectA(), text: 'go', provider: 'codex' });
@@ -3791,7 +3808,97 @@ describe('Claude’s usage limit and the other agents', () => {
     await until(() => agents.length === 2);
     assert.equal(providerOf(agents[1]), 'gemini');
     assert.equal(find(id).provider, 'gemini');
-    assert.equal(find(id).claudeBackAt, undefined, 'Claude was not the one at its limit');
+    assert.equal(find(id).limitOrigin?.agent, 'codex', 'it goes back to Codex, not Claude');
+    await manager.shutdown();
+  });
+
+  it('some of the sessions only: those go on, the others wait, and a later one asks again', async () => {
+    const { agents, deps } = agentDeps();
+    const { manager, processes, messages, find } = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    await manager.init();
+    const one = await manager.create({ cwd: projectA(), text: 'first' });
+    const two = await manager.create({ cwd: projectA(), text: 'second' });
+    processes[0].feed('rate-limit-hit');
+    processes[1].feed('rate-limit-hit');
+    const [question] = questionsOf(messages);
+    assert.equal(manager.limitAnswer(question.id, 'codex', ['nobody']), false);
+    assert.equal(manager.limitAnswer(question.id, 'codex', [two.id]), true);
+    await until(() => agents.length === 1);
+    assert.equal(find(two.id).provider, 'codex');
+    assert.equal(find(one.id).provider, undefined);
+    assert.ok(find(one.id).pausedUntil);
+    assert.deepEqual(questionsOf(messages), []);
+    const three = await manager.create({ cwd: projectA(), text: 'third' });
+    processes[2].feed('rate-limit-hit');
+    assert.deepEqual(questionsOf(messages).map((each) => each.sessions), [[three.id]]);
+    await manager.shutdown();
+  });
+
+  it('nobody to take over: nothing is asked', async () => {
+    const { deps } = agentDeps({ agentsReady: () => [] });
+    const { manager, processes, messages, find } = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('rate-limit-hit');
+    assert.ok(find(id).pausedUntil);
+    assert.deepEqual(questionsOf(messages), []);
+    await manager.shutdown();
+  });
+
+  it('goes back to the agent it left, asked, even after another limit on the way', async () => {
+    let now = NOW;
+    let ready: WorkerCli[] = ['codex', 'gemini', 'kimi'];
+    const { agents, deps } = agentDeps({ agentsReady: () => ready });
+    const first = setup({}, undefined, () => now, undefined, undefined, deps);
+    await first.manager.init();
+    const { id } = await first.manager.create({ cwd: projectA(), text: 'go', provider: 'gemini' });
+    await until(() => agents.length === 1);
+    agentLimit(agents[0], id);
+    first.manager.limitAnswer(questionsOf(first.messages)[0].id, 'codex');
+    await until(() => agents.length === 2);
+    agentLimit(agents[1], id);
+    const [again] = questionsOf(first.messages);
+    assert.equal(again.agent, 'codex');
+    assert.deepEqual(first.manager.limitOptions(again, false).map((option) => option.choice), ['claude', 'kimi', 'wait'], 'Gemini is still at its limit');
+    first.manager.limitAnswer(again.id, 'kimi');
+    await until(() => agents.length === 3);
+    const origin = first.find(id).limitOrigin;
+    assert.equal(origin?.agent, 'gemini');
+    agents[2].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'ok', duration_ms: 5 });
+    await first.manager.shutdown();
+    now = (origin?.backAt as number) + 120_000;
+    ready = ['codex', 'kimi'];
+    const late = setup({}, first.dataDir, () => now, undefined, undefined, deps);
+    await late.manager.init();
+    assert.deepEqual(questionsOf(late.messages), [], 'Gemini is not signed in: not asked yet');
+    assert.ok(late.find(id).limitOrigin?.backAt);
+    await late.manager.shutdown();
+    ready = ['codex', 'gemini', 'kimi'];
+    const second = setup({}, first.dataDir, () => now, undefined, undefined, deps);
+    await second.manager.init();
+    const [back] = questionsOf(second.messages);
+    assert.equal(back.direction, 'back');
+    assert.equal(back.agent, 'gemini');
+    assert.deepEqual(second.manager.limitOptions(back, false).map((option) => option.choice), ['gemini', 'stay']);
+    assert.match(second.manager.limitWords(back).title, /^Gemini est de retour/);
+    assert.equal(second.manager.limitAnswer(back.id, 'codex'), false, 'only where it came from');
+    assert.equal(second.manager.limitAnswer(back.id, 'gemini'), true);
+    assert.equal(second.find(id).provider, 'gemini');
+    assert.equal(second.find(id).limitOrigin, undefined);
+    await second.manager.shutdown();
+  });
+
+  it('staying from its own banner drops the offer for that session alone', async () => {
+    const { agents, deps } = agentDeps();
+    const { manager, processes, messages, find } = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('rate-limit-hit');
+    manager.limitAnswer(questionsOf(messages)[0].id, 'codex');
+    await until(() => agents.length === 1);
+    assert.equal(manager.switchByHand(id, 'codex'), true);
+    assert.equal(find(id).provider, 'codex');
+    assert.equal(find(id).limitOrigin, undefined);
     await manager.shutdown();
   });
 
@@ -3819,7 +3926,7 @@ describe('Claude’s usage limit and the other agents', () => {
     first.manager.limitAnswer(questionsOf(first.messages)[0].id, 'codex');
     await until(() => agents.length === 1);
     agents[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'ok', duration_ms: 5 });
-    const backAt = first.find(id).claudeBackAt as number;
+    const backAt = first.find(id).limitOrigin?.backAt as number;
     await first.manager.shutdown();
     now = backAt + 120_000;
     const second = setup({}, first.dataDir, () => now, undefined, undefined, deps);
@@ -3829,8 +3936,7 @@ describe('Claude’s usage limit and the other agents', () => {
     assert.deepEqual(back.sessions, [id]);
     second.manager.limitAnswer(back.id, 'stay');
     assert.equal(second.find(id).provider, 'codex');
-    assert.equal(second.find(id).limitHandoff, undefined);
-    assert.equal(second.find(id).claudeBackAt, undefined);
+    assert.equal(second.find(id).limitOrigin, undefined);
     await second.manager.shutdown();
   });
 

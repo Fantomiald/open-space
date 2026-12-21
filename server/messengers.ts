@@ -20,7 +20,6 @@ import type { SecretEntry } from '../shared/secrets.ts';
 import { displayName } from '../shared/session-names.ts';
 import { KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL, type Trigger, type TriggerRun } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
-import { limitQuestionText } from './limit-question.ts';
 import * as telegram from './telegram.ts';
 import { createTranscriber, type Transcriber, VoiceUnavailable } from './voice.ts';
 import type { Button, TelegramCallback, TelegramMessage, TelegramUpdate } from './telegram.ts';
@@ -87,6 +86,7 @@ export interface MessengersDeps {
   /** the questions Claude's usage limit asks now, one for all the sessions it stopped (server/limit-question.ts) */
   limitQuestions?: () => LimitQuestion[];
   /** what a limit question offers now, as buttons */
+  limitWords?: (question: LimitQuestion) => { title: string; body: string };
   limitOptions?: (question: LimitQuestion) => { text: string; choice: LimitChoice }[];
   /** the answer to a limit question; false when it is no longer open */
   limitAnswer?: (questionId: string, choice: LimitChoice) => boolean;
@@ -839,12 +839,14 @@ export class Messengers {
     for (const id of [...this.mentioned.keys()]) if (!sessions.some((session) => session.id === id)) this.mentioned.delete(id);
   }
 
-  /** Claude's limit question, once per bot: one button per choice, answered for all its sessions (onButton, kind 'l'). */
+  /** A usage limit's question, once per bot: one button per choice, answered for all its sessions (onButton, kind 'l'). */
   private async sendLimit(bot: Stored, question: LimitQuestion, key: string) {
     const options = this.deps.limitOptions?.(question) ?? [];
-    if (!options.length) return;
+    const words = this.deps.limitWords?.(question);
+    // only waiting left: nothing to ask
+    if (!words || !options.some((option) => option.choice !== 'wait')) return;
     this.limitChoices.set(key, options.map((option) => option.choice));
-    const text = limitQuestionText(question);
+    const text = `${words.title}. ${words.body}`;
     const buttons = options.map((option, index) => [{ text: option.text.slice(0, 60), callback_data: `l:${question.id}:${index}` }]);
     this.sent.set(key, { chatId: bot.chatId!, messageId: 0, text });
     try {

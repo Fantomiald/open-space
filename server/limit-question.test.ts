@@ -65,8 +65,9 @@ describe('the limit questions (one per account and direction)', () => {
   });
 
   it('says who is at its limit: Claude, or the agent', () => {
-    assert.match(limitQuestionText({ id: 'q', account: '', direction: 'away', resetsAt: null, sessions: ['a', 'b'] }), /^Claude a atteint sa limite: 2 sessions/);
-    assert.match(limitQuestionText({ id: 'q', account: 'agent:codex', direction: 'away', resetsAt: null, sessions: ['a'], agent: 'codex' }), /^Codex a atteint sa limite: 1 session/);
+    assert.deepEqual(limitQuestionText({ id: 'q', account: '', direction: 'away', resetsAt: null, sessions: ['a', 'b'] }, { relays: ['Codex', 'Gemini'], running: ['Claude'] }), { title: 'Claude a atteint sa limite', body: '2 sessions arrêtées. Continuer avec Codex ou Gemini ?' });
+    assert.deepEqual(limitQuestionText({ id: 'q', account: 'agent:codex', direction: 'away', resetsAt: null, sessions: ['a'], agent: 'codex' }, { relays: ['Claude'], running: ['Codex'], name: 'Tests' }), { title: 'Codex a atteint sa limite', body: '« Tests » est arrêtée. Continuer avec Claude ?' });
+    assert.deepEqual(limitQuestionText({ id: 'q', account: 'agent:codex', direction: 'back', resetsAt: null, sessions: ['a', 'b'], agent: 'codex' }, { relays: [], running: ['Claude', 'Gemini'] }), { title: 'Codex est de retour', body: '2 sessions continuent sur Claude et Gemini. Revenir sur Codex ?' });
     const questions = new LimitQuestions(() => 'q9');
     questions.add('agent:gemini', 'away', 's1', null, 'gemini');
     assert.equal(LimitQuestions.from(questions.toJSON()).open()[0].agent, 'gemini', 'kept across a restart');

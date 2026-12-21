@@ -1,20 +1,21 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { WORKER_CLIS } from '../../shared/protocol.ts';
+import { ALL_PROVIDERS } from '../../shared/providers.ts';
 import { agentDefault, agentOrder, movedAgent, workerLimit } from './agent-accounts.ts';
 
 describe('the agents as accounts', () => {
   it('lists every agent once, the saved order first and the others after it', () => {
     const order = agentOrder(['gemini', 'codex', 'gemini']);
     assert.deepEqual(order.slice(0, 2), ['gemini', 'codex']);
-    assert.deepEqual([...order].sort(), [...WORKER_CLIS].sort());
+    assert.deepEqual([...order].sort(), [...ALL_PROVIDERS].sort());
   });
 
   it('moves an agent one place, and leaves the order as it is at either end', () => {
-    const order = agentOrder(['codex', 'gemini']);
-    assert.deepEqual(movedAgent(order, 'gemini', -1).slice(0, 2), ['gemini', 'codex']);
-    assert.deepEqual(movedAgent(order, 'codex', -1), order);
-    assert.deepEqual(movedAgent(order, order[order.length - 1], 1), order);
+    const order = agentOrder(['codex', 'opencode', 'gemini', 'claude']);
+    const shown = ['codex', 'gemini', 'claude'] as const;
+    assert.deepEqual(movedAgent(order, shown, 'gemini', -1).slice(0, 4), ['gemini', 'opencode', 'codex', 'claude'], 'over the one not shown');
+    assert.deepEqual(movedAgent(order, shown, 'codex', -1), order);
+    assert.deepEqual(movedAgent(order, shown, 'claude', 1), order);
   });
 
   it('starts new sessions on the default agent only while it is signed in', () => {

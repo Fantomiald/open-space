@@ -7,6 +7,7 @@ import { lstat, mkdir, readdir, readFile, rename, rm, unlink, writeFile } from '
 import os from 'node:os';
 import path from 'node:path';
 import { apiEnv, isFreeApi, monthOf, parseAccountApi, type AccountApi } from '../shared/api-accounts.ts';
+import { colorAccounts, isAccountColor, type AccountColor } from '../shared/account-colors.ts';
 import { ACCOUNT_ID, MAIN_ACCOUNT } from '../shared/protocol.ts';
 import { asArray, asJson, isJson, type Json } from './json.ts';
 
@@ -80,6 +81,7 @@ export class Accounts {
   private stored: StoredAccount[] = [];
   private main = '';
   private emails: Record<string, string> = {};
+  private colors: Record<string, AccountColor> = {};
   private readonly file: string;
   private readonly folder: string;
   private readonly options: { dataDir: string; env: NodeJS.ProcessEnv; home?: string; keyOf?: (id: string) => string };
@@ -96,6 +98,20 @@ export class Accounts {
     this.main = isJson(raw) && typeof raw.main === 'string' ? raw.main.trim().slice(0, MAX_ACCOUNT_NAME) : '';
     this.emails = Object.fromEntries(Object.entries(asJson(isJson(raw) ? raw.emails : undefined))
       .filter((entry): entry is [string, string] => typeof entry[1] === 'string' && !!entry[1] && this.has(entry[0])));
+    this.colors = Object.fromEntries(Object.entries(asJson(isJson(raw) ? raw.colors : undefined)).filter((entry): entry is [string, AccountColor] => isAccountColor(entry[1])));
+    this.giveColors();
+  }
+
+  private giveColors() {
+    this.colors = colorAccounts([MAIN_ACCOUNT, ...this.stored.filter((account) => !account.api).map((account) => account.id)], this.colors);
+  }
+
+  colorOf(id: string): AccountColor | undefined { return this.colors[id]; }
+
+  async setColor(id: string, color: AccountColor) {
+    if (!this.colors[id] || this.colors[id] === color) return;
+    this.colors = { ...this.colors, [id]: color };
+    await this.save();
   }
 
   pinnedEmail(id: string): string | undefined { return this.emails[id]; }
@@ -162,6 +178,7 @@ export class Accounts {
     if (this.stored.length >= MAX_ACCOUNTS) throw new Error('too many accounts');
     const account: StoredAccount = { id: accountId(name, this.stored.map((each) => each.id)), name: name.trim().slice(0, MAX_ACCOUNT_NAME), ...(api ? { api } : {}) };
     this.stored = [...this.stored, account];
+    this.giveColors();
     await this.save();
     this.prepare(account.id);
     return account;
@@ -173,6 +190,7 @@ export class Accounts {
     this.stored = this.stored.filter((account) => account.id !== id);
     const { [id]: _gone, ...emails } = this.emails;
     this.emails = emails;
+    this.giveColors();
     await this.save();
     const dir = this.dirOf(id);
     if (path.dirname(dir) !== this.folder) return;
@@ -228,7 +246,7 @@ export class Accounts {
   private async write() {
     await mkdir(this.options.dataDir, { recursive: true });
     const temporary = `${this.file}.tmp`;
-    await writeFile(temporary, `${JSON.stringify({ main: this.main, accounts: this.stored, emails: this.emails }, null, 2)}\n`);
+    await writeFile(temporary, `${JSON.stringify({ main: this.main, accounts: this.stored, emails: this.emails, colors: this.colors }, null, 2)}\n`);
     await rename(temporary, this.file);
   }
 }
