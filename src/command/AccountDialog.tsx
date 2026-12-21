@@ -4,15 +4,16 @@ import { API_PROVIDERS, isFreeApi, isLocalApi, MODEL_ALIASES, PRESETS, parseAcco
 import type { AccountInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
-import { ChevronDownIcon, ClaudeIcon, KeyIcon, PROVIDER_ICONS } from './Icons.tsx';
+import { AgentMarkIcon, ChevronDownIcon, ClaudeIcon, KeyIcon, PROVIDER_ICONS } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
+import { AddAgent } from './AgentAccounts.tsx';
 
 function ProviderMark({ provider }: { provider: ApiProvider }) {
   const Mark = PROVIDER_ICONS[provider];
   return <span className="cp-accounts__monogram" data-provider={provider} aria-hidden="true"><Mark /></span>;
 }
 
-type Step = { kind: null } | { kind: 'subscription' } | { kind: 'api'; provider: ApiProvider | null };
+type Step = { kind: null } | { kind: 'subscription' } | { kind: 'agent' } | { kind: 'api'; provider: ApiProvider | null };
 
 export function AccountDialog({ account, onClose }: { account?: AccountInfo; onClose: () => void }) {
   const words = t.common.accounts;
@@ -29,9 +30,13 @@ export function AccountDialog({ account, onClose }: { account?: AccountInfo; onC
           <button type="button" className="cp-choice" onClick={() => setStep({ kind: 'api', provider: null })}>
             <KeyIcon /><strong>{words.kinds.api}</strong><span>{words.kindsText.api}</span>
           </button>
+          <button type="button" className="cp-choice" onClick={() => setStep({ kind: 'agent' })}>
+            <AgentMarkIcon /><strong>{words.kinds.agent}</strong><span>{words.kindsText.agent}</span>
+          </button>
         </div>
       )}
       {step.kind === 'subscription' && <SubscriptionForm onBack={back} onDone={onClose} />}
+      {step.kind === 'agent' && <AddAgent onBack={() => setStep({ kind: null })} onDone={onClose} />}
       {step.kind === 'api' && !step.provider && (
         <div className="cp-choices cp-accounts__providers">
           {API_PROVIDERS.map((provider) => (
