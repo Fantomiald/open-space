@@ -21,7 +21,7 @@ Atrium is an agentic development environment. Agents run side by side, and the l
 
 ## Sessions
 
-- **Waiting sessions first.** The list groups them by state (waiting, working, ready), by project or into custom sections, with tags.
+- **Waiting sessions first.** The list shows the ones that need you first, in your own sections, with pins and tags.
 - **No terminal needed.** Permissions and Claude's questions arrive as cards in the thread: Allow, Deny, Always this session, or one of the options.
 - **Messages mid-turn.** A message sent while the agent works joins the running turn. Screenshots paste, files drop in, dictation works, and `/` opens commands and skills.
 - **Every change in view**: `+X −Y` in the header, a diff per file, the context gauge, sub-agents and their reports.

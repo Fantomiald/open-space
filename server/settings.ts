@@ -11,6 +11,7 @@ import { NOTE_NAME } from '../shared/journal.ts';
 import { parseClaudeSettings } from '../shared/claude-settings.ts';
 import { parseDashboards } from '../shared/dashboards.ts';
 import { parseListSections } from '../shared/list-sections.ts';
+import { parseRailMods } from '../shared/mods.ts';
 import { isStyleId, parseSavedStyles, parseStyleOverrides } from '../shared/custom-style.ts';
 import { CACHE_PREFERENCES } from '../shared/cache.ts';
 import { parseShortcuts } from '../shared/shortcuts.ts';
@@ -108,6 +109,8 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (dashboards) found.dashboards = dashboards;
   const listSections = parseListSections(raw.listSections);
   if (listSections) found.listSections = listSections;
+  const railMods = parseRailMods(raw.railMods);
+  if (railMods) found.railMods = railMods;
   const customStyles = parseSavedStyles(raw.customStyles);
   if (customStyles) found.customStyles = customStyles;
   if (isStyleId(raw.customStyleId)) found.customStyleId = raw.customStyleId;

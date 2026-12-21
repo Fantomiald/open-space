@@ -93,6 +93,8 @@ export const composer = {
     modes: { auto: 'Auto', acceptEdits: 'Modifs', manual: 'Tout', plan: 'Plan' },
   },
   launcher: {
+    inSection: (section: string) => `Dans la section ${section}`,
+    leaveSection: 'Ne pas la ranger',
     label: 'Nouvelle session',
     close: 'Fermer (Échap)',
     replaces: (name: string) => `Six fenêtres ouvertes: la nouvelle session prendra la place de ${name}.`,

@@ -1403,6 +1403,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'testNotification': notifyText(st.notifier.testTitle, st.notifier.testBody, log); break;
     case 'pullRequest': pullRequests.setWatched(message.sessionId, message.url, message.watched, message.unlink === true); break;
     case 'accountsBrowser': sessions.setAccountsBrowser(message.sessionId, message.browser); break;
+    case 'wake': sessions.callBack(message.sessionId); break;
     case 'rest': await sessions.rest(message.sessionId); browsers.stopSession(message.sessionId); break;
     case 'forget': await sessions.forget(message.sessionId, message.branch); await browsers.forget(message.sessionId); break;
     case 'browser':

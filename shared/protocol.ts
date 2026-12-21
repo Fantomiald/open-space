@@ -736,6 +736,7 @@ export interface Preferences {
   dashboards?: Dashboard[];
   /** the user's own sections of the session list (shared/list-sections.ts); absent until the first one is made */
   listSections?: ListSections;
+  railMods?: string[];
   automataPaused: boolean;
   runPermissionMinutes: number;
   /** a session may delegate to Codex, when its CLI is found (server/workers) */
@@ -943,6 +944,7 @@ export type ClientMessage =
   | { t: 'accountsBrowser'; sessionId: string; browser: AccountsBrowser }
   /** sends the session to the break room (its process is released; a message calls it back) */
   | { t: 'rest'; sessionId: string }
+  | { t: 'wake'; sessionId: string }
   /**
    * switches a session off; one on a branch of its own with work on it says what becomes of the branch (merge it
    * first, keep it without its folder, throw it away), and keeps it when it says nothing

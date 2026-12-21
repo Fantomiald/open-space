@@ -91,6 +91,8 @@ export const composer: Dictionary['composer'] = {
     modes: { auto: 'Auto', acceptEdits: 'Edits', manual: 'All', plan: 'Plan' },
   },
   launcher: {
+    inSection: (section: string) => `In the ${section} section`,
+    leaveSection: 'File it nowhere',
     label: 'New session',
     close: 'Close (Esc)',
     replaces: (name) => `Six windows open: the new session will take the place of ${name}.`,

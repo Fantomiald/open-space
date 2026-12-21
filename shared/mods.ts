@@ -31,6 +31,12 @@ export const isModStoreName = (value: unknown): value is string => typeof value 
 export const MAX_MOD_ENV_LABEL = 80;
 
 /** A mod's folder name: what names it everywhere (its address, its place on the screen). */
+export const MAX_RAIL_MODS = 6;
+
+export function parseRailMods(raw: unknown): string[] | null {
+  return Array.isArray(raw) ? [...new Set(raw.filter(isModId))].slice(0, MAX_RAIL_MODS) : null;
+}
+
 export const isModId = (value: unknown): value is string => typeof value === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(value);
 
 export interface ModManifest {

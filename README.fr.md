@@ -21,7 +21,7 @@ Atrium est un environnement de développement agentique. Des agents tournent cô
 
 ## Sessions
 
-- **Les sessions en attente d'abord.** La liste les range par état (en attente, au travail, prêtes), par projet ou dans des sections sur mesure, avec des tags.
+- **Les sessions en attente d'abord.** La liste montre d'abord celles qui t'attendent, dans tes propres sections, avec des épingles et des tags.
 - **Aucun terminal à ouvrir.** Autorisations et questions de Claude arrivent en cartes dans le fil: Autoriser, Refuser, Toujours dans cette session, ou une option à choisir.
 - **Un message en plein travail** rejoint le tour en cours. Une capture se colle, un fichier se glisse, la dictée marche, et `/` ouvre les commandes et les skills.
 - **Chaque changement visible**: `+X −Y` dans l'en-tête, le diff de chaque fichier, la jauge de contexte, les sous-agents et leurs comptes rendus.

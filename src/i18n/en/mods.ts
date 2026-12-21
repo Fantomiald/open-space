@@ -6,6 +6,11 @@ export const mods: Dictionary['mods'] = {
   title: 'Mods',
   news: 'Mods: something new in a mod',
   heading: 'Your mods',
+  rail: 'Pinned mods',
+  pin: 'Pin to the rail',
+  unpin: 'Remove from the rail',
+  railFull: (count: number) => `${count} mods at most in the rail`,
+  menu: (name: string) => `${name} actions`,
   /** on a linked phone, in place of what invites to make one */
   fromComputer: 'Mods are created from the computer; yours show up here.',
   open: 'open',

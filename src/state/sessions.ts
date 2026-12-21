@@ -1,5 +1,6 @@
 // The browser-side state of Open Space: connection, sessions, the log of the followed session,
 // slash commands and UI selection. Server messages go through `receive`; user actions through the `send` set by net/connection.ts.
+import { placeSession } from '../../shared/list-sections.ts';
 import type { AccountApi } from '../../shared/api-accounts.ts';
 import { NO_AUTOMATA, type AgentRole, type AutomataState } from '../../shared/automata.ts';
 import { NO_TRIGGERS, type TriggerError, type TriggerInput, type TriggersState } from '../../shared/triggers.ts';
@@ -81,7 +82,7 @@ export interface Toast { id: number; kind: 'info' | 'success' | 'error'; text: s
 /** What the palette or the "new session" dialog starts with. */
 /** What the launcher starts with: a command in its field, someone of the crew to take it (a click on a visitor). */
 /** `resumeIn`: the launcher opens on that folder's conversations (/resume); `folder`: the folder it starts in (a project's +) */
-export interface NewSessionDraft { command?: string; resumeIn?: string; folder?: string }
+export interface NewSessionDraft { command?: string; resumeIn?: string; folder?: string; section?: string }
 
 /** What the session panel shows under its header: the conversation, what the session changed, its browser, or one of the views of Claude Code. */
 export type PanelView = 'thread' | 'changes' | 'browser' | 'files' | 'pages' | 'flow' | 'agents' | InspectView;
@@ -273,6 +274,10 @@ export interface CommandPostState {
   /** what the thread's search bar starts with (a match picked in the search palette), '' for nothing */
   searchSeed: string;
   newSession: NewSessionDraft | null;
+  /** the section the next new session goes in */
+  newSessionSection: string | null;
+  /** the section whose name is being written in the list */
+  namingSection: string | null;
   /** focus mode: the launcher shown as one more window beside the open sessions, rather than in their place */
   launcherOpen: boolean;
   toasts: Toast[];
@@ -606,6 +611,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   searchOpen: false,
   searchSeed: '',
   newSession: null,
+  newSessionSection: null,
+  namingSection: null,
   launcherOpen: false,
   toasts: [],
   shownToasts: [],
@@ -683,7 +690,9 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         if (s.awaitingNew && !previous[message.session.id]) {
           // a new session with several open joins them when there is room, else takes the place of the one in use
           // in focus mode it opens where the launcher's window was (the same place in the grid) and that window closes
-          set({ awaitingNew: false, launcherOpen: false });
+          set({ awaitingNew: false, launcherOpen: false, newSessionSection: null });
+          const { listSections } = s.preferences;
+          if (s.newSessionSection && listSections?.sections.some((section) => section.id === s.newSessionSection)) s.setPreferences({ listSections: placeSession(listSections, message.session.id, s.newSessionSection) });
           // started in another project than the one in sight: the filter follows it, so it does not arrive as a ghost
           const project = projectOf(message.session);
           if (s.project && s.project !== project) get().setProject(project);
@@ -1272,7 +1281,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     const s = get();
     if (draft && s.view === 'focus' && s.openIds.length) set({ launcherOpen: true, zoomedId: null });
     else if (draft) s.select(null);
-    set({ newSession: draft });
+    set({ newSession: draft, ...(draft ? { newSessionSection: draft.section ?? null } : {}) });
   },
   closeLauncher: () => set({ launcherOpen: false }),
   openBranches: (cwd) => {
@@ -1286,7 +1295,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   },
 
   openTerminal: (sessionId) => get().send(sessionId ? { t: 'openTerminal', sessionId } : { t: 'openTerminal' }),
-  duplicateSession: (sessionId) => { set({ awaitingNew: true }); get().send({ t: 'duplicate', sessionId }); },
+  duplicateSession: (sessionId) => { set({ awaitingNew: true, newSessionSection: get().preferences.listSections?.placed[sessionId] ?? null }); get().send({ t: 'duplicate', sessionId }); },
   createSession: (options) => {
     if (!get().send({ t: 'create', options })) return false;
     if (!options.background) set({ awaitingNew: true });

@@ -298,6 +298,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return sessionId && name !== null ? { t: 'rename', sessionId, name } : null;
     }
     case 'rest': return sessionId ? { t: 'rest', sessionId } : null;
+    case 'wake': return sessionId ? { t: 'wake', sessionId } : null;
     case 'tags': return sessionId && Array.isArray(raw.tags) ? { t: 'tags', sessionId, tags: storedTags({ tags: raw.tags }) } : null;
     case 'seen': return sessionId && typeof raw.seq === 'number' && Number.isInteger(raw.seq) && raw.seq >= 0 ? { t: 'seen', sessionId, seq: raw.seq } : null;
     case 'pullRequest': {

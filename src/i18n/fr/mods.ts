@@ -6,6 +6,11 @@ export const mods = {
   title: 'Mods',
   news: 'Mods: du nouveau dans un mod',
   heading: 'Tes mods',
+  rail: 'Mods épinglés',
+  pin: 'Épingler au rail',
+  unpin: 'Retirer du rail',
+  railFull: (count: number) => `${count} mods au plus dans le rail`,
+  menu: (name: string) => `Actions de ${name}`,
   /** on a linked phone, in place of what invites to make one */
   fromComputer: 'Les mods se créent depuis l’ordinateur ; ceux que tu as apparaissent ici.',
   open: 'ouvert',

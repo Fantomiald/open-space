@@ -1307,6 +1307,20 @@ describe('the break room', () => {
   });
 });
 
+describe('calling a session back by hand', () => {
+  it('wakes it without a message, ready again', async () => {
+    const { manager, processes, find } = setup();
+    const { id } = await manager.create({ cwd: projectA(), text: 'hi' });
+    processes[0].feed('simple-turn');
+    await manager.rest(id);
+    manager.callBack(id);
+    assert.equal(find(id).resting, undefined);
+    assert.equal(find(id).state, 'wait');
+    assert.deepEqual(processes[1].sent, []);
+    await manager.shutdown();
+  });
+});
+
 describe('a normal turn', () => {
   it('goes starting, work, wait; records events with increasing seq; stores commands, model and quota', async () => {
     const { manager, processes, states, find, messages } = setup();

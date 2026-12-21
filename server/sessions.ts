@@ -1532,6 +1532,7 @@ export class SessionManager {
   /** the pull requests linked to a session (server/forges.ts); nothing for a session gone meanwhile */
   setPullRequests(id: string, links: readonly PullRequestLink[]) { this.sessions.get(id)?.setPullRequests(links); }
   rest(id: string) { return this.session(id).rest(); }
+  callBack(id: string) { this.session(id).callBack(); }
   release(id: string) { this.sessions.get(id)?.release(st.sessions.stopped.idle); }
   remoteControl(id: string, enabled: boolean) { return this.session(id).setRemote(enabled); }
   inspect(id: string, view: InspectView) { return this.session(id).inspect(view); }

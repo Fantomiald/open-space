@@ -11,7 +11,9 @@ import { useCan, useCanSet, useIsLimited } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { boxVariables } from './boxes.ts';
 import { CloseIcon, DashboardIcon, GripIcon, MOD_ICONS, ModsIcon, PencilIcon, PlusIcon, PopOutIcon, ReadyIcon, RefreshIcon, RemoveIcon, SettingsIcon, SparklesIcon, StartingIcon, SendUpIcon } from './Icons.tsx';
-import { ActionMenu, type MenuItem } from './ModWindows.tsx';
+import type { MenuItem } from './MenuItems.tsx';
+import { ActionMenu } from './ModWindows.tsx';
+import { useRailPin } from './RailMods.tsx';
 import { Modal } from './Modal.tsx';
 import { ModSettingsView } from './ModsPanel.tsx';
 import { useDismiss } from './useDismiss.ts';
@@ -158,12 +160,14 @@ function useModMenu(mod: ModInfo, placed: boolean, onPlace?: (here: boolean) => 
   const { openMod, closeMod, deleteMod, openModSettings } = useSessions.getState();
   const configures = useCan('configureMod');
   const removes = useCan('deleteMod');
+  const pin = useRailPin(mod.id);
   const [removing, setRemoving] = useState(false);
   const items: MenuItem[] = [
     ...(configures ? [{ label: words.settings, icon: <SettingsIcon />, run: () => openModSettings(mod.id) }] : []),
     isOpen
       ? { label: words.dashboards.closeWindow, icon: <CloseIcon />, run: () => closeMod(mod.id) }
       : { label: words.dashboards.openWindow, icon: <PopOutIcon />, run: () => openMod(mod.id) },
+    ...pin,
     ...(onPlace ? [placed
       ? { label: words.dashboards.takeOff, icon: <CloseIcon />, run: () => onPlace(false) }
       : { label: words.dashboards.putHere, icon: <PlusIcon />, run: () => onPlace(true) }] : []),

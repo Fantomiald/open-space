@@ -8,6 +8,7 @@ import { notHidden } from '../state/teams.ts';
 import { selectOutdatedCount, useSessions } from '../state/sessions.ts';
 import { AutomatonIcon, DashboardIcon, PhoneIcon, SearchIcon, SessionsIcon, SettingsIcon, PipelineIcon, BrandMark } from './Icons.tsx';
 import { ModsButton } from './ModsPanel.tsx';
+import { RailMods } from './RailMods.tsx';
 import { QuotaMeter } from './QuotaMeter.tsx';
 import { AccountSwitcher } from './Accounts.tsx';
 import { isPaused, isWorking, sessionsSignal, type SessionsSignal } from '../state/queue.ts';
@@ -59,6 +60,7 @@ export function Header() {
             <Tab label={words.dashboards} title={dashboardsNews ? words.dashboardsNews : undefined} pressed={view === 'dashboards'} news={dashboardsNews} onClick={() => setView('dashboards')}><DashboardIcon /></Tab>
           )}
         </nav>
+        <RailMods />
       </div>
       {/* the dashboards' tabs and buttons, put here by Dashboards.tsx: the grid keeps the whole page under the header */}
       <div className="cp-header__tools"><HeaderTools /></div>

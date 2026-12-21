@@ -1367,6 +1367,12 @@ export class Session {
     this.publish();
   }
 
+  callBack() {
+    this.liveProcess();
+    this.info.resting = undefined;
+    this.publish();
+  }
+
   /**
    * Lets the process go while the session waits, so that its next message starts the Claude Code installed since.
    * false: it is at work, or keeps its process for its background work or Remote Control.
