@@ -214,12 +214,12 @@ export class Workers {
     for (let next = this.nextImageAgent(request, images, tried); next && !entry.stopped; next = this.nextImageAgent(request, images, tried)) {
       const why = end.ok ? st.workers.noImage : end.error || st.workers.failed;
       relays.push(st.workers.imageRelay(CLI_LABEL[current.worker], why, CLI_LABEL[next.worker]));
-      this.recordTo(entry.sessionId, { k: 'say', who: entry.info.id, text: relays.at(-1)! });
       tried.push(next.worker);
       this.deps.onFinished?.(current.worker);
       current = next;
       const taken = [...this.sessionEntries(entry.sessionId).filter((each) => each !== entry).map((each) => each.info.name), ...(this.deps.host(entry.sessionId)?.info()?.names ?? [])];
       entry.info = { ...entry.info, worker: next.worker, name: freeName(CLI_LABEL[next.worker], taken) };
+      this.recordTo(entry.sessionId, { k: 'say', who: entry.info.id, text: relays.at(-1)!, renamed: entry.info.name });
       this.publish(entry.sessionId);
       end = await this.runOnce(entry, current.driver, cwd, { ...request, worker: current.worker, model: undefined }, images, () => tools++);
     }

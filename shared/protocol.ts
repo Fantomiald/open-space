@@ -45,7 +45,8 @@ export type OfficeEvent =
   | { k: 'init'; model: string }
   | { k: 'think'; who: string }
   /** `provider`: said by an agent, in a session that runs on it (absent: Claude) */
-  | { k: 'say'; who: string; text: string; provider?: WorkerCli }
+  /** `renamed`: what `who` is called from there on, another external agent having taken its work over (an image run) */
+  | { k: 'say'; who: string; text: string; provider?: WorkerCli; renamed?: string }
   | { k: 'plan'; items: PlanItem[] }
   /** `workflow`: the workflow it works in, by its description (Claude Code's Workflow tool), absent for an Agent call */
   | { k: 'hire'; id: string; type: string; name: string; task: string; prompt: string; workflow?: string; worker?: WorkerCli }

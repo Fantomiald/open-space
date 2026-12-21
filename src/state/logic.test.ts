@@ -221,6 +221,18 @@ describe('a picture an agent generated in the thread', () => {
   });
 });
 
+describe('an image handed over to another agent in the thread', () => {
+  it('names its card after the agent that draws now, the handover still signed by the one before', () => {
+    const events: OfficeEvent[] = [
+      { k: 'hire', id: 'w1', type: 'image', name: 'Codex', task: 'un phare', prompt: 'un phare', worker: 'codex' },
+      { k: 'say', who: 'w1', text: 'Codex: quota. Gemini prend le relais.', renamed: 'Gemini' }, { k: 'say', who: 'w1', text: 'Je dessine.' },
+    ];
+    const items = buildFeed(events.map((ev, index) => logged(index + 1, ev))).items;
+    assert.equal(items[0].kind === 'subagent' && items[0].name, 'Gemini');
+    assert.deepEqual(items.flatMap((item) => (item.kind === 'assistant' ? [item.author] : [])), ['Codex', 'Gemini']);
+  });
+});
+
 describe('runningShells', () => {
   it('lists the "!" commands started and not ended yet', () => {
     const events = [logged(1, { k: 'shell', id: 'a', command: 'ls' }), logged(2, { k: 'shell', id: 'b', command: 'npm run dev' }), logged(3, { k: 'shell_done', id: 'a', code: 0, output: '', ms: 5 })];

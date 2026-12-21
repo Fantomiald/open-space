@@ -59,7 +59,12 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
         items.splice(turnStart, 0, { id: seq, kind: 'peer', at, from: ev.from, text: ev.text, subagent: writer });
         break;
       }
-      case 'say': items.push({ id: seq, kind: 'assistant', at, text: ev.text, author: author(ev.who), agent: agent(ev.who), ...(ev.provider ? { provider: ev.provider } : {}) }); break;
+      case 'say': {
+        items.push({ id: seq, kind: 'assistant', at, text: ev.text, author: author(ev.who), agent: agent(ev.who), ...(ev.provider ? { provider: ev.provider } : {}) });
+        const speaker = ev.renamed ? subagents.get(ev.who) : undefined;
+        if (speaker && ev.renamed) speaker.name = ev.renamed;
+        break;
+      }
       case 'plan': plan = ev.items; break;
       case 'hire': {
         const name = subagentName(ev);

@@ -358,7 +358,7 @@ function SubagentLine({ item, openAgent }: { item: Subagent; openAgent: (agentId
         <span className="cp-act__result">{item.status === 'working' ? formatDuration(now - item.at) : t.session.feed.subagentStatus[item.status]}</span>
       </div>
       {item.image && item.status === 'working' && <PicturePlaceholder agent={item.name} />}
-      {item.image && item.status === 'failed' && <PictureFailed />}
+      {item.image && item.status === 'failed' && <PictureFailed reported={!!item.report} />}
       {item.report && (
         <details className="cp-fold">
           <summary className="cp-fold__summary">{t.session.feed.report}</summary>
@@ -380,17 +380,18 @@ function PicturePlaceholder({ agent }: { agent: string }) {
   );
 }
 
-function PictureFailed() {
+/** `reported`: the agent handed a report back; a run stopped by the user, or by a restart, has none. */
+function PictureFailed({ reported }: { reported: boolean }) {
   const words = t.session.feed.image;
   return (
     <p className="cp-picture__failed" role="status">
       <AlertIcon />
-      <span className="cp-picture__failed-text"><strong>{words.failed}</strong>{words.failedHint}</span>
+      <span className="cp-picture__failed-text"><strong>{words.failed}</strong>{reported ? words.failedHint : words.stoppedHint}</span>
     </p>
   );
 }
 
-/** Pictures an agent made for the session (the generate_image tool): large, who made them and their size, then what to do with them. */
+/** Pictures an agent made for the session (the generate_image tool): large, who made them and their size, then what to do with them. One an agent made in its own session has no prompt, nor a name that agent knows: no other version is asked of it from here. */
 function GeneratedPictures({ item, generated, sessionId, onView }: { item: FeedItem & { kind: 'files' }; generated: GeneratedPicture; sessionId: string; onView: (image: Viewed) => void }) {
   const words = t.session.feed.image;
   const customName = useSessions((s) => s.preferences.customName);
@@ -414,7 +415,7 @@ function GeneratedPictures({ item, generated, sessionId, onView }: { item: FeedI
               <span className="cp-picture__actions">
                 <button type="button" className="cp-button" data-size="small" onClick={view}><MaximizeIcon />{words.expand}</button>
                 <a className="cp-button" data-size="small" href={`${src}?name=${encodeURIComponent(file.title)}`} download={file.title}><DownloadIcon />{words.download}</a>
-                <button type="button" className="cp-button" data-size="small" onClick={() => useSessions.getState().sendText(sessionId, words.againText(file.title))}><RefreshIcon />{words.again}</button>
+                {generated.prompt && <button type="button" className="cp-button" data-size="small" onClick={() => useSessions.getState().sendText(sessionId, words.againText(file.title))}><RefreshIcon />{words.again}</button>}
               </span>
             )}
           </figure>

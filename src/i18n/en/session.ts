@@ -152,6 +152,7 @@ export const session: Dictionary['session'] = {
       placeholder: 'The image will show here, usually in under a minute',
       failed: 'No image came back',
       failedHint: 'The report says why.',
+      stoppedHint: 'The agent was stopped before it made one.',
     },
     files: { read: 'Read', open: 'View large', play: 'Play the video', listen: 'Play', pause: 'Pause', seek: 'Move in the sound', unplayable: 'This sound won’t play here', download: 'Download', missing: 'not kept (too big or gone)' },
     viewer: { loading: 'Loading…', unreadable: 'This file cannot be read.', close: 'Close', original: 'Open the original', onClaude: 'Open on claude.ai' },

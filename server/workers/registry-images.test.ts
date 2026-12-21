@@ -115,6 +115,7 @@ describe('an image handed to a worker', () => {
     assert.equal(relays.length, 2);
     assert.match(relays[0], /Codex.*OpenCode/);
     assert.match(relays[1], /OpenCode.*Gemini/);
+    assert.deepEqual(recorded.flatMap((event) => (event.k === 'say' ? [event.renamed] : [])), ['OpenCode', 'Gemini'], 'its card takes the name of who draws now');
     assert.match(sent[0], /Codex[\s\S]*OpenCode[\s\S]*Fait\./);
     const files = recorded.find((event) => event.k === 'files');
     assert.equal(files?.k === 'files' && files.generated?.by, 'gemini');

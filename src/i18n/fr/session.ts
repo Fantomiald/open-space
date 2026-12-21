@@ -154,6 +154,7 @@ export const session = {
       placeholder: 'L’image s’affichera ici, en général en moins d’une minute',
       failed: 'Aucune image rendue',
       failedHint: 'Le rapport dit pourquoi.',
+      stoppedHint: 'L’agent a été arrêté avant de la rendre.',
     },
     /** the files a session sent (SendUserFile) and the picture viewer */
     files: { read: 'Lire', open: 'Voir en grand', play: 'Lire la vidéo', listen: 'Écouter', pause: 'Pause', seek: 'Avancer dans le son', unplayable: 'Ce son ne se lit pas ici', download: 'Télécharger', missing: 'pas gardé (trop gros ou introuvable)' },
