@@ -27,7 +27,7 @@ function fakeApi() {
   const done: string[] = [];
   const mods: ModInfo[] = [];
   const live = [{
-    id: 's5', name: 'Hugo', address: 'Jira 3', cwd: '/work/app', state: 'perm', stateSince: 0, trigger: { id: 'abcdef1234', name: 'Jira' },
+    id: 's5', name: 'Hugo', cwd: '/work/app', state: 'perm', stateSince: 0, trigger: { id: 'abcdef1234', name: 'Jira' },
     permissions: [
       { requestId: 'r1', who: 'Hugo', tool: 'Bash', detail: 'npm install', canAlways: false },
       { requestId: 'r2', who: 'Hugo', tool: 'AskUserQuestion', detail: '', canAlways: false, questions: [{ question: 'Which?', header: 'Pick', options: [{ label: 'A', description: '' }], multiSelect: false }] },
@@ -75,6 +75,7 @@ function fakeApi() {
     keepSite: async (site) => { done.push(`keep ${site}`); preferences = { ...preferences, keptSites: [...preferences.keptSites, site] }; },
     callerFolder: (caller) => ('session' in caller && caller.session === 's1' ? '/work/app' : null),
     sessions: () => live,
+    address: (id) => (id === 's5' ? 'Jira 3' : undefined),
     lastWords: () => 'Plan ready.',
     send: (id, text) => { done.push(`send ${id} ${text}`); },
     answer: (id, requestId, decision) => { done.push(`answer ${id} ${requestId} ${decision}`); },

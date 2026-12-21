@@ -858,7 +858,10 @@ export class SessionManager {
       hidden: this.deps.hidden,
       promptSuggestions: this.deps.promptSuggestions,
       peerName: (address) => this.peerName(address),
-      nameTaken: (name) => [...this.sessions.values()].some((session) => session.id !== info.id && [session.givenName, session.shownName, session.liveName].some((each) => each?.toLowerCase() === name.toLowerCase())),
+      nameTaken: (name) => [...this.sessions.values()].some((session) => {
+        const other = session.snapshot();
+        return other.id !== info.id && [other.name, session.shownName, session.liveName].some((each) => each?.toLowerCase() === name.toLowerCase());
+      }),
       liveCount: () => this.liveCount(),
       makeRoom: () => this.makeRoom(info.id),
       maxLive: this.deps.config.maxLive,
@@ -1053,6 +1056,9 @@ export class SessionManager {
   async readLog(id: string, after: number): Promise<{ events: LoggedEvent[]; truncated: boolean }> {
     return await this.logs.get(id)?.read(after, this.now()) ?? { events: [], truncated: false };
   }
+
+  /** The name other Claude Code sessions reach a session by (SendMessage "to"), when it is not its `name`: its title, or the name its live process was launched under. */
+  address(id: string): string | undefined { return this.sessions.get(id)?.otherAddress; }
 
   lastSaid(id: string): string {
     const said = this.logs.get(id)?.inMemory.findLast(({ ev }) => ev.k === 'say');

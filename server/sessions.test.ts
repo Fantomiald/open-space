@@ -1284,24 +1284,24 @@ describe('folders that run code of their own', () => {
 describe('mentions', () => {
   it('gives the name SendMessage reaches a session by when it is not its name: its title, or the name its process kept', async () => {
     FakeProcess.title = 'Connexion Google';
-    const { manager, processes, find } = setup();
+    const { manager, processes } = setup();
     await manager.init();
     const settled = () => new Promise((resolve) => setImmediate(resolve));
     const { id } = await manager.create({ cwd: projectA(), text: 'corrige la connexion google' });
     await settled();
-    assert.equal(find(id).address, 'Connexion Google', 'titled: other sessions know it by its title');
+    assert.equal(manager.address(id), 'Connexion Google', 'titled: other sessions know it by its title');
     processes[0].feed('simple-turn');
     await manager.rest(id);
-    assert.equal(find(id).address, 'Connexion Google', 'resting: it will be launched under its title');
+    assert.equal(manager.address(id), 'Connexion Google', 'resting: it will be launched under its title');
     manager.send(id, 'reprends');
     processes[1].refused.add('rename_session');
     manager.rename(id, 'Paywall');
     await settled();
-    assert.equal(find(id).address, 'Connexion Google', 'rename refused: its process keeps the old name');
+    assert.equal(manager.address(id), 'Connexion Google', 'rename refused: its process keeps the old name');
     processes[1].refused.clear();
     manager.rename(id, 'Paywall');
     await settled();
-    assert.equal(find(id).address, undefined, 'renamed at once: none while it answers by its name');
+    assert.equal(manager.address(id), undefined, 'renamed at once: none while it answers by its name');
     FakeProcess.title = '';
     await manager.shutdown();
   });

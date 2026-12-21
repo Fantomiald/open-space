@@ -252,8 +252,6 @@ export class Session {
   }
 
   get id() { return this.info.id; }
-  /** the name given to it, before any title (SessionInfo.name) */
-  get givenName() { return this.info.name; }
   /** what the vault needs to know of it, read without a snapshot (server/secrets.ts KeyPlace) */
   get keyPlace() { return { name: this.info.name, cwd: this.info.cwd, project: this.info.project, trigger: !!this.info.trigger, untrusted: !!this.info.untrusted, spawned: !!this.info.spawned }; }
   get alive() { return !!this.process?.alive; }
@@ -264,7 +262,7 @@ export class Session {
   snapshot(): SessionInfo {
     const secrets = this.deps.secretNames?.() ?? [];
     const inherited = this.deps.inheritedSecrets?.() ?? [];
-    return { ...this.info, permissions: [...this.requests.values()].map((request) => request.prompt), lastSeq: this.deps.log.lastSeq, ...(this.checkout && !this.info.worktree ? { checkout: this.checkout } : {}), ...(this.remote ? { remote: this.remote } : {}), ...(this.chrome ? { chrome: this.chrome } : {}), ...(this.suggestion ? { suggestion: this.suggestion } : {}), ...(secrets.length ? { secrets } : {}), ...(inherited.length ? { inheritedSecrets: inherited } : {}), ...(this.addressName !== this.info.name ? { address: this.addressName } : {}) };
+    return { ...this.info, permissions: [...this.requests.values()].map((request) => request.prompt), lastSeq: this.deps.log.lastSeq, ...(this.checkout && !this.info.worktree ? { checkout: this.checkout } : {}), ...(this.remote ? { remote: this.remote } : {}), ...(this.chrome ? { chrome: this.chrome } : {}), ...(this.suggestion ? { suggestion: this.suggestion } : {}), ...(secrets.length ? { secrets } : {}), ...(inherited.length ? { inheritedSecrets: inherited } : {}) };
   }
 
   private now() { return (this.deps.now ?? Date.now)(); }
@@ -1654,6 +1652,8 @@ export class Session {
   private get launchName() { return this.deps.nameTaken?.(this.shownName) ? this.info.name : this.shownName; }
   get liveName() { return this.process?.alive ? this.launchedName : undefined; }
   get addressName() { return this.liveName ?? this.launchName; }
+  /** addressName when it is not the session's name; never in snapshot(), which addressName reads the other sessions by (nameTaken) */
+  get otherAddress() { return this.addressName === this.info.name ? undefined : this.addressName; }
 
   private followName() {
     const process = this.process;

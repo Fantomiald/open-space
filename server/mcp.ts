@@ -114,6 +114,8 @@ export interface OpenSpaceApi {
   /** the folder of the calling session, for what is created without one */
   callerFolder: (caller: Caller) => string | null;
   sessions: () => SessionInfo[];
+  /** the name SendMessage reaches the session by, when it is not its `name` */
+  address: (sessionId: string) => string | undefined;
   /** what the session said last, '' when nothing yet */
   lastWords: (sessionId: string) => string;
   /** these throw when the session is unknown */
@@ -338,7 +340,7 @@ export const TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: { name: { type: 'string' }, role: { type: 'string', description: 'Their job in a pipeline, e.g. Designer' }, prompt: { type: 'string', description: 'How they work: their rules and habits, written to them' }, model: { type: 'string' }, skills: { type: 'array', items: { type: 'string' }, description: 'Skills or commands they use, e.g. kit:design' } }, required: ['name'] },
     annotations: write,
   },
-  { name: 'list_sessions', for: ['session', 'external', 'messenger'], description: 'Lists the Atrium sessions: state (work, perm = waits for an answer, wait = done with its turn), what they wait for (permissions and questions, with their requestId) and what they said last; `address`, when given, is the name to give SendMessage in "to" instead of `name`. Poll it to relay permissions.', inputSchema: { type: 'object', properties: {} }, annotations: read },
+  { name: 'list_sessions', for: ['session', 'external', 'messenger'], description: 'Lists the Atrium sessions: state (work, perm = waits for an answer, wait = turn done), what they wait for (permissions and questions, with their requestId) and what they said last; `address`, when given, replaces `name` in SendMessage "to". Poll it to relay permissions.', inputSchema: { type: 'object', properties: {} }, annotations: read },
   { name: 'send_message', for: FOLLOWERS, description: 'Sends a message to a session, as if typed in Atrium (it waits for the end of a turn under way).', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' }, text: { type: 'string' } }, required: ['sessionId', 'text'] }, annotations: write },
   {
     name: 'answer_permission', for: ['external'],
@@ -755,7 +757,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
   };
   switch (name) {
     case 'list_sessions': return text(api.sessions().filter((each) => each.state !== 'closed' && (!('session' in caller) || !each.hidden || each.state === 'perm' || each.state === 'error')).map((each) => ({
-      id: each.id, name: each.name, ...(each.address ? { address: each.address } : {}), cwd: each.cwd, state: each.state, since: new Date(each.stateSince).toISOString(),
+      id: each.id, name: each.name, address: api.address(each.id), cwd: each.cwd, state: each.state, since: new Date(each.stateSince).toISOString(),
       ...(each.trigger ? { trigger: each.trigger.name } : {}), remote: Boolean(each.remoteSession), account: each.account || 'main',
       waitsFor: each.permissions.map(shownWait), lastWords: api.lastWords(each.id).slice(0, 2000),
     })));
