@@ -1173,8 +1173,15 @@ export class Session {
   /** A trigger's run left alone since `turns` closes, with its workers. */
   private closeLeftRun(turns: number) {
     if (this.info.turns !== turns || this.context.state !== 'wait' || this.info.queued?.length) return;
+    // a command or a sub-agent it waits for is still at work: not left alone, looked at again an hour later (its caps still hold)
+    if (!this.finishing && (this.info.subagents.length > 0 || this.info.background)) { this.closeLeftRunIn(RUN_LEFT_MS); return; }
     this.deps.stopWorkers?.();
     void this.close();
+  }
+
+  private closeLeftRunIn(delayMs: number) {
+    const turns = this.info.turns;
+    setTimeout(() => this.closeLeftRun(turns), delayMs).unref();
   }
 
   private endTurn(tell: boolean, how: TurnEnd = 'done') {
@@ -1201,11 +1208,7 @@ export class Session {
     // a trigger's run leaves the room: soon once it said it is done (a moment for the messengers, looking every 2 s,
     // to tell it finished), else after an hour left alone; a turn since keeps it
     const closeIn = this.finishing ? FINISH_DELAY_MS : this.info.trigger ? RUN_LEFT_MS : null;
-    if (closeIn !== null) {
-      const turns = this.info.turns;
-      const later = setTimeout(() => this.closeLeftRun(turns), closeIn);
-      later.unref();
-    }
+    if (closeIn !== null) this.closeLeftRunIn(closeIn);
   }
 
   private pending(requestId: string): PendingRequest {

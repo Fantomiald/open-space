@@ -189,6 +189,31 @@ describe('how a trigger\'s run ended', () => {
     await manager.shutdown();
   });
 
+  it('closes a run left alone for an hour, but not while its command is still at work', async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const { manager, processes, find } = setup();
+      await manager.init();
+      const { id } = await manager.create({ cwd: projectA() }, RUN);
+      manager.send(id, 'go');
+      const background = (...tasks: Record<string, unknown>[]) => processes[0].handlers.onMessage({ type: 'system', subtype: 'background_tasks_changed', tasks });
+      const hour = async () => { mock.timers.tick(60 * 60_000); await new Promise((resolve) => setImmediate(resolve)); };
+      background({ task_id: 'b1', task_type: 'local_bash', description: 'Collect' });
+      processes[0].feed('simple-turn');
+      await hour();
+      await hour();
+      assert.equal(find(id).state, 'wait', 'its command still runs');
+      background();
+      await hour();
+      mock.timers.tick(5_000);
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(find(id).state, 'closed');
+      await manager.shutdown();
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
   it('errored when Claude Code ends the turn on an error or its process dies', async () => {
     const { manager, processes, find } = setup();
     await manager.init();
