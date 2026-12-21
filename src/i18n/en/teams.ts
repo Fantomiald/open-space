@@ -295,7 +295,7 @@ export const teams: Dictionary['teams'] = {
     invalid: 'Unreadable pipeline.', name: 'The pipeline needs a name.', folder: 'Pick an allowed folder.', lead: 'The lead needs a name.',
     member: 'Each agent has a name, different from the others.', after: 'An agent waits for someone not in the pipeline.', cycle: 'Two agents wait for each other.',
     model: 'Unknown model.', effort: 'Unknown effort.', mode: 'Unknown mode.', command: 'Invalid command (e.g. review).', tooMany: 'Too many pipelines or agents.', unknown: 'Unknown pipeline.',
-    role: 'Invalid role (the name of a file of .claude/agents).', rules: 'Invalid permission rule (e.g. Bash(git push *)).', restrict: 'Invalid restriction.',
+    role: 'Invalid role (the name of a file of .claude/agents).', rules: 'Invalid permission rule (e.g. Bash(git push *)).', restrict: 'Invalid restriction.', account: 'Invalid account.',
   },
   views: { missions: 'Pipelines', agents: 'Agents' },
   agents: {

@@ -109,6 +109,7 @@ export const automata = {
       keysHint: 'Fournies à chaque run via os-secret, sans exposer leur valeur. Une fois enregistrées, elles ne se relisent plus, elles se remplacent: préfère des clés à droits limités.',
       rulesHint: 'Ce qu’il fait sans demander, en plus de son mode: une règle par ligne au format de Claude Code, ou un raccourci. Le reste attend ton accord. Un test n’en utilise aucune.',
       mayStart: 'Peut lancer', mayStartHint: 'Les déclencheurs que ses runs peuvent lancer (un coordinateur et ses workers). Un run n’en lance aucun autre, ne crée ni ne modifie jamais de déclencheur et ne supprime que le sien. Un test n’en lance aucun.',
+      launchChoices: 'Laisser les appels choisir', launchChoicesHint: 'Un appel peut choisir le modèle, l’effort et le compte de certains agents du pipeline pour son run, avec une liste « members » dans son corps JSON, par ex. {"task": "...", "members": [{"name": "Developer", "model": "sonnet", "effort": "xhigh", "account": "main"}]}. Un nom ou un compte qui n’existe pas refuse l’appel. Éteint: le corps n’est qu’une donnée.',
       remote: 'Remote Control', remoteHint: 'Suivre la session et valider depuis l’app Claude du téléphone.',
       messengers: 'Prévenir sur', messengersHint: 'Ces bots reçoivent ce que ses runs attendent et les fichiers qu’ils envoient.',
       notifyDone: 'Prévenir à la fin', notifyDoneHint: 'Envoie aussi la dernière réponse de chaque run.',

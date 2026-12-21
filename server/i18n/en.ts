@@ -292,7 +292,7 @@ export const en: ServerDictionary = {
       invalid: 'Unreadable pipeline.', name: 'The pipeline needs a name.', folder: 'Folder not found or outside the allowed folders.', lead: 'The pipeline needs a lead (a name).',
       member: 'Each agent has a name, different from the others.', after: 'An agent waits for someone not in the pipeline.', cycle: 'Two agents wait for each other.',
       model: 'Unknown model.', effort: 'Unknown effort.', mode: 'Unknown mode.', command: 'Invalid command (e.g. review).', tooMany: 'Too many pipelines or agents.', unknown: 'Unknown pipeline.',
-      role: 'Invalid role (the name of a file of .claude/agents).', rules: 'Invalid permission rule (e.g. Bash(git push *)).', restrict: 'Invalid restriction.',
+      role: 'Invalid role (the name of a file of .claude/agents).', rules: 'Invalid permission rule (e.g. Bash(git push *)).', restrict: 'Invalid restriction.', account: 'Invalid account.',
     },
     unknown: 'Unknown pipeline.',
     closedWhileWaiting: 'Not started: the pipeline was closed while it waited for a place.',
@@ -373,6 +373,10 @@ export const en: ServerDictionary = {
   },
   triggers: {
     unknown: 'This trigger no longer exists.',
+    hookChoices: {
+      members: 'Refused: "members" must be a list of objects, each with the first name of the lead or an agent and optionally model, effort and account. Nothing started.',
+      choice: (position: number) => `Refused: item ${position} of "members" needs a "name" and only text values for model, effort and account. Nothing started.`,
+    },
     stillBusy: 'Skipped: the previous run is still working.',
     queueFull: 'Skipped: too many calls already waiting.',
     lostInQueue: 'Lost: Atrium stopped before its turn.',
@@ -414,6 +418,7 @@ export const en: ServerDictionary = {
       keysInPage: 'A request for keys is only answered in Atrium.',
       rulesFromPage: 'What a trigger does without asking is set in Atrium, not from a session.',
       browserFromPage: 'A trigger\'s browser is set in Atrium, not from a session.',
+      launchChoicesFromPage: 'Whether a webhook call may pick the model, effort and account of a pipeline\'s agents is set in Atrium, not from a session.',
       mayStartFromPage: 'Which triggers a trigger\'s runs may start is set in Atrium, not from a session.',
       spawnedFromPage: 'What becomes of the sessions a trigger or a pipeline starts (close, hide, keep) is set in Atrium, not from a session.',
       claudeMdFromPage: 'A session may leave out project CLAUDE.md files by their path, not the user\'s ~/.claude ones nor a glob: set those in Atrium.',

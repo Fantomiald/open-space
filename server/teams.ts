@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { isLanguage, type Language } from '../shared/i18n.ts';
 import { parseTagsByHand, renamedTags, renamedTagsByHand, storedTags, tagsByHand } from '../shared/tags.ts';
-import { isPermissionMode, type ImageUpload, type PermissionMode, type PullRequestLink, type SentFile, type SessionInfo } from '../shared/protocol.ts';
+import { ACCOUNT_ID, isPermissionMode, type ImageUpload, type PermissionMode, type PullRequestLink, type SentFile, type SessionInfo } from '../shared/protocol.ts';
 import {
   agentCopy, canRelaunch, canSendBack, effortOf, heldByKo, isRecord, koPolicyOf, KEPT_ENDED_POSTS, KEPT_POSTS, KEPT_TEAM_RUNS, LEAD, MAX_CHATTER, MAX_POST, MAX_TEAMS, MAX_VERDICT, MEMBER_ENDS, MEMBER_STEPS, MODEL_NAME, nextSteps,
   membersWithout, parseTeamInput, POST_KINDS, repoMatches, startsAtLaunch, STUCK_STEPS, TEAM_ID, taggedNames, unknownTags, waitsForUser,
@@ -151,8 +151,10 @@ function withChoices(team: Team, choices: readonly LaunchChoice[]): Pick<TeamRun
     if (!own) return { error: st.teams.mcp.noTeammate([lead.name, ...members.map((member) => member.name)]) };
     const effort = effortOf(choice.effort);
     if ((choice.model && !MODEL_NAME.test(choice.model)) || effort === null) return { error: st.teams.errors[choice.model && !MODEL_NAME.test(choice.model) ? 'model' : 'effort'] };
+    if (choice.account !== undefined && choice.account !== 'main' && !ACCOUNT_ID.test(choice.account)) return { error: st.teams.errors.account };
     if (choice.model) own.model = choice.model;
     if (effort) own.effort = effort;
+    if (choice.account) own.account = choice.account;
   }
   return { lead, members };
 }
@@ -305,8 +307,16 @@ export class Teams {
     return resting;
   }
 
+  /** Why a launch's choices do not fit this team (a name not in it, a value that does not fit), null when they do: checked before anything starts. */
+  checkChoices(teamId: string, choices: readonly LaunchChoice[]): string | null {
+    const team = this.get(teamId);
+    if (!team) return st.teams.unknown;
+    const chosen = withChoices(team, choices);
+    return 'error' in chosen ? chosen.error : null;
+  }
+
   /**
-   * Launches a team on a task; `choices`: this run's own model and effort for some of them (the governor's pick), by first
+   * Launches a team on a task; `choices`: this run's own model, effort and account for some of them (the governor's pick, a webhook's), by first
    * name; `auto`: an automaton launches it, so it closes by itself once done. When its lead has to wait for a place among
    * the live sessions, it gives the run back at once and the lead starts later, unless `onWait` is given: then it is told
    * and the launch waits for the lead (a trigger's run, shown as waiting).
@@ -336,7 +346,7 @@ export class Teams {
 
   private async startLead(plan: TeamPlan, run: TeamRun, onWait: (places: number) => void) {
     try {
-      const lead = await this.options.start({ team: plan, run, member: LEAD, name: plan.lead.name, model: plan.lead.model, effort: plan.lead.effort, prompt: this.leadPrompt(plan, run), cwd: plan.cwd }, onWait);
+      const lead = await this.options.start({ team: plan, run, member: LEAD, name: plan.lead.name, model: plan.lead.model, effort: plan.lead.effort, prompt: this.leadPrompt(plan, run), cwd: plan.cwd, ...(plan.lead.account ? { account: plan.lead.account } : {}) }, onWait);
       run.leadSessionId = lead.id;
       if (this.drop(run, lead.id)) return;
       if (run.halted) {

@@ -321,7 +321,7 @@ export const fr = {
       invalid: 'Pipeline illisible.', name: 'Il faut un nom au pipeline.', folder: 'Dossier introuvable ou hors des dossiers autorisés.', lead: 'Il faut un chef (un nom).',
       member: 'Chaque agent a un nom, différent des autres.', after: 'Un agent attend quelqu’un qui n’est pas dans le pipeline.', cycle: 'Deux agents s’attendent l’un l’autre.',
       model: 'Modèle inconnu.', effort: 'Effort inconnu.', mode: 'Mode inconnu.', command: 'Commande invalide (ex. review).', tooMany: 'Trop de pipelines ou d’agents.', unknown: 'Pipeline inconnu.',
-      role: 'Rôle invalide (le nom d’un fichier de .claude/agents).', rules: 'Règle de permission invalide (ex. Bash(git push *)).', restrict: 'Restriction invalide.',
+      role: 'Rôle invalide (le nom d’un fichier de .claude/agents).', rules: 'Règle de permission invalide (ex. Bash(git push *)).', restrict: 'Restriction invalide.', account: 'Compte invalide.',
     },
     unknown: 'Pipeline inconnu.',
     closedWhileWaiting: 'Pas lancé: le pipeline a été clos pendant qu’il attendait une place.',
@@ -401,6 +401,10 @@ export const fr = {
     },
   },
   triggers: {
+    hookChoices: {
+      members: 'Refusé: « members » doit être une liste d’objets, chacun avec le prénom du lead ou d’un agent et, en option, model, effort et account. Rien n’a démarré.',
+      choice: (position: number) => `Refusé: l’élément ${position} de « members » demande un « name » et des valeurs texte pour model, effort et account. Rien n’a démarré.`,
+    },
     unknown: 'Ce déclencheur n’existe plus.',
     stillBusy: 'Ignoré: le run précédent travaille encore.',
     queueFull: 'Ignoré: déjà trop d’appels en attente.',
@@ -443,6 +447,7 @@ export const fr = {
       keysInPage: 'Une demande de clés ne se répond que dans Atrium.',
       rulesFromPage: 'Ce qu’un déclencheur fait sans demander se règle dans Atrium, pas depuis une session.',
       browserFromPage: 'Le navigateur d’un déclencheur se règle dans Atrium, pas depuis une session.',
+      launchChoicesFromPage: 'Le fait qu’un appel de webhook choisisse le modèle, l’effort et le compte des agents d’un pipeline se règle dans Atrium, pas depuis une session.',
       mayStartFromPage: 'Les déclencheurs que les runs d’un déclencheur peuvent lancer se règlent dans Atrium, pas depuis une session.',
       spawnedFromPage: 'Ce que deviennent les sessions lancées par un déclencheur ou un pipeline (fermer, masquer, garder) se règle dans Atrium, pas depuis une session.',
       claudeMdFromPage: 'Une session peut écarter des CLAUDE.md de projet par leur chemin, pas ceux de ~/.claude de l’utilisateur ni un motif: ceux-là se règlent dans Atrium.',

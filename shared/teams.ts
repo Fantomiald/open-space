@@ -55,6 +55,8 @@ export interface TeamLead {
   prompt: string;
   model: string;
   effort: Effort | '';
+  /** the account it runs on, over the run's: only a launch's choice sets it (LaunchChoice), kept in the run's copy of the crew */
+  account?: string;
   spot?: TeamSpot;
   uprightSpot?: TeamSpot;
 }
@@ -156,8 +158,11 @@ export const MAX_CHATTER = 30;
 /** How many times one member can be sent back to work in a run, apart from the room's chatter: a loop between two stops there. */
 export const MAX_SEND_BACKS = 10;
 
-/** A launch's own model and effort for the lead or a member (by first name), over the team's: the run's copy changes, never the team. */
-export interface LaunchChoice { name: string; model?: string; effort?: Effort | '' }
+/**
+ * A launch's own model, effort and account for the lead or a member (by first name), over the team's: the run's copy changes,
+ * never the team. `account` is an AccountInfo.id ('main' for the main one) and wins over the run's and the member's own.
+ */
+export interface LaunchChoice { name: string; model?: string; effort?: Effort | ''; account?: string }
 
 export interface TeamRunAgent {
   role: string;
@@ -225,7 +230,7 @@ export interface TeamsState {
 
 export const NO_TEAMS: TeamsState = { teams: [], runs: [] };
 
-export type TeamError = 'invalid' | 'name' | 'folder' | 'lead' | 'member' | 'after' | 'cycle' | 'model' | 'effort' | 'mode' | 'command' | 'tooMany' | 'unknown' | 'role' | 'rules' | 'restrict';
+export type TeamError = 'invalid' | 'name' | 'folder' | 'lead' | 'member' | 'after' | 'cycle' | 'model' | 'effort' | 'mode' | 'command' | 'tooMany' | 'unknown' | 'role' | 'rules' | 'restrict' | 'account';
 
 export const DEFAULT_LEAD: TeamLead = { name: '', prompt: '', model: '', effort: '' };
 export const DEFAULT_TEAM: TeamInput = { name: '', note: '', cwd: '', permissionMode: 'auto', spawned: 'close', lead: DEFAULT_LEAD, members: [] };
@@ -291,6 +296,8 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
   const leadEffort = effortOf(leadRaw.effort);
   if (leadEffort === null) return { error: 'effort' };
   const lead: TeamLead = { name: textOf(leadRaw.name, 40), prompt: typeof leadRaw.prompt === 'string' ? leadRaw.prompt.slice(0, MAX_TEAM_PROMPT) : '', model: textOf(leadRaw.model, 80), effort: leadEffort };
+  const leadAccount = textOf(leadRaw.account, 24);
+  if (leadAccount && (leadAccount === 'main' || ACCOUNT_ID.test(leadAccount))) lead.account = leadAccount;
   const leadSpot = spotOf(leadRaw.spot);
   if (leadSpot) lead.spot = leadSpot;
   const leadUpright = spotOf(leadRaw.uprightSpot);
