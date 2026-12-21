@@ -75,6 +75,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   providerFallbackOrder: [...WORKER_CLIS],
   imageAgent: 'auto',
   imageRelay: true,
+  accountOrder: [],
   defaultProvider: 'claude',
   customName: '',
   customCommand: '',
@@ -85,6 +86,9 @@ export const MAX_AGENT_NOTE = 600;
 export const MAX_TAG_RULE = 300;
 const MAX_WORKER_MODEL = 100;
 const MAX_CUSTOM_NAME = 30;
+/** Preferences.accountOrder: one key a row (`account:<id>`, `agent:<cli>`), and no more rows than a person has */
+const MAX_ORDER_KEY = 80;
+const MAX_ORDER_KEYS = 64;
 const MAX_ROOTS = 20;
 const MAX_FAVORITE_NOTES = 200;
 
@@ -152,6 +156,7 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (Array.isArray(raw.providerFallbackOrder)) found.providerFallbackOrder = [...new Set([...raw.providerFallbackOrder.filter(isWorkerCli), ...WORKER_CLIS])];
   if (raw.imageAgent === 'auto' || (isWorkerCli(raw.imageAgent) && IMAGE_AGENTS.includes(raw.imageAgent))) found.imageAgent = raw.imageAgent;
   if (typeof raw.imageRelay === 'boolean') found.imageRelay = raw.imageRelay;
+  if (Array.isArray(raw.accountOrder)) found.accountOrder = [...new Set(raw.accountOrder.filter((key): key is string => typeof key === 'string' && key.length <= MAX_ORDER_KEY && /^(account|agent):/.test(key)))].slice(0, MAX_ORDER_KEYS);
   if (isLanguage(raw.language)) found.language = raw.language;
   if (typeof raw.journalFolder === 'string' && isFullPath(raw.journalFolder.trim())) {
     const folder = expandHomePath(raw.journalFolder.trim(), home);

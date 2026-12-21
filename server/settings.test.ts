@@ -8,6 +8,13 @@ import { DEFAULT_PREFERENCES, Settings, parsePreferences } from './settings.ts';
 const folder = mkdtempSync(path.join(os.tmpdir(), 'office-settings-'));
 after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 10 }));
 
+describe('the order of the accounts', () => {
+  it('keeps row keys once, and drops anything else', () => {
+    assert.deepEqual(DEFAULT_PREFERENCES.accountOrder, []);
+    assert.deepEqual(parsePreferences({ accountOrder: ['agent:codex', 'account:', 'account:pro', 'agent:codex', 'rm -rf', 7, `account:${'x'.repeat(200)}`] }), { accountOrder: ['agent:codex', 'account:', 'account:pro'] });
+  });
+});
+
 describe('the image settings', () => {
   it('default to automatic with the relay on, keep an agent that draws, drop any other', () => {
     assert.equal(DEFAULT_PREFERENCES.imageAgent, 'auto');

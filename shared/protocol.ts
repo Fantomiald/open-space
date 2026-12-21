@@ -802,6 +802,8 @@ export interface Preferences extends WorkerPreferences {
   providerFallback: boolean;
   /** the agents tried at Claude's limit, first one first */
   providerFallbackOrder: WorkerCli[];
+  /** the order of Settings > Accounts, Claude accounts and agents in one list (shared/account-order.ts); empty: the main account first, then the other Claude accounts, then the agents */
+  accountOrder: string[];
   /** the agent that draws the pictures Claude is asked for (the generate_image tool), or 'auto': the first of the accounts' order that draws */
   imageAgent: ImageAgentChoice;
   /** with a chosen imageAgent: when it makes no picture, the next agent that draws tries (always so in automatic) */

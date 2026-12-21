@@ -30,6 +30,7 @@ import type { AsideRunner } from './aside.ts';
 import type { Tagger } from './auto-tag.ts';
 import { acpIdentityPrompt, type CatalogProbe, type LaunchOptions, type ProcessFactory, type ProcessHandle, type ProcessHandlers } from './claude-process.ts';
 import type { Provider } from './handoff.ts';
+import { accountsInOrder } from '../shared/account-order.ts';
 import { choiceAccount, LimitQuestions } from './limit-question.ts';
 import type { AcpLaunch } from './workers/acp-session.ts';
 import { desktopArchived, desktopSourceBranch } from './claude-desktop.ts';
@@ -147,6 +148,8 @@ export interface SessionManagerDeps {
   };
   /** Preferences.accountFallback */
   accountFallback?: () => boolean;
+  /** Preferences.accountOrder: at the limit, the spare account is the first of this order with room left (empty: the least used) */
+  accountOrder?: () => readonly string[];
   /** Preferences.defaultAccount: the account new sessions run on */
   defaultAccount?: () => string;
   /** an account's usage changed */
@@ -634,6 +637,11 @@ export class SessionManager {
       const quota = this.quotaOf(id);
       return quota ? quota.fiveHour ?? quotaPeak(quota, this.now() / 1000) : 0;
     };
+    const order = this.deps.accountOrder?.() ?? [];
+    if (order.length) {
+      const listed = accountsInOrder(order, spare);
+      return listed[0] ?? null;
+    }
     spare.sort((a, b) => used(a) - used(b));
     return spare[0] ?? null;
   }

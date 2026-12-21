@@ -482,3 +482,18 @@
   .cp-rules__editor-head { flex-wrap: wrap; }
 }
 
+
+/* Settings > Accounts: one list in one order, each row moved by its grip (drag, or the up and down arrows) */
+.cp-settings .cp-accounts .cp-accounts__row { position: relative; }
+.cp-accounts__grip { position: absolute; left: calc(-1 * var(--space-5) - 0.125rem); top: 50%; translate: 0 -50%; width: 1.25rem; height: 2rem; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--color-text-faint); cursor: grab; }
+.cp-accounts__grip:hover { color: var(--color-text-muted); background: var(--tint-1); }
+.cp-accounts__grip:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; color: var(--color-text); }
+.cp-accounts__grip .cp-icon { width: 0.875rem; height: 0.875rem; }
+.cp-accounts__row[draggable='true'] { cursor: grabbing; }
+.cp-accounts__row[data-drop='before'] { box-shadow: inset 0 2px 0 var(--color-accent); }
+.cp-accounts__row[data-drop='after'] { box-shadow: inset 0 -2px 0 var(--color-accent); }
+.cp-accounts__order-hint { margin: 0; padding: var(--space-2) 0; border-bottom: var(--border-width) solid var(--color-border); font-size: var(--text-xs); color: var(--color-text-muted); }
+@media (max-width: 40rem) {
+  .cp-app[data-mode='focus'][data-view] .cp-settings .cp-settings__page > .cp-prefs__content > .cp-prefs__group.cp-accounts .cp-prefs__card .cp-accounts__row[data-sortable] { padding-left: var(--space-5); }
+  .cp-accounts__grip { left: calc(-1 * var(--space-1)); }
+}

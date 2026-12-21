@@ -4,7 +4,9 @@ import { useCallback, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { parseCustomCommand } from '../../shared/custom-command.ts';
 import { IMAGE_AGENTS, type ImageAgentChoice, imageOrder, WORKER_CLIS, workerKey, workerModelKey, type WorkerCli } from '../../shared/protocol.ts';
-import { agentDefault, agentOrder, movedAgent, workerLimit } from '../state/agent-accounts.ts';
+import { agentDefault, agentOrder, workerLimit } from '../state/agent-accounts.ts';
+import type { RowKey } from '../../shared/account-order.ts';
+import { type Sortable, useSortableRow } from './SortableRow.tsx';
 import { t } from '../i18n/index.ts';
 import { capitalized, resetLabel } from '../lib/format.ts';
 import { useSessions } from '../state/sessions.ts';
@@ -39,25 +41,21 @@ function useAgentStatus(cli: WorkerCli) {
   return { preferences, status, details, limit, hint, name: agentName(cli, preferences) };
 }
 
-/** The rows of the agents, in the order they take over at Claude's limit; the custom agent only once it has a command. */
-export function AgentRows() {
+/**
+ * The agents of Settings > Accounts, in the order they take over at Claude's limit: those found on this computer (they
+ * move among the accounts) and those missing (at the end, still); the custom agent only once it has a command.
+ */
+export function useAgentRows() {
   const order = useSessions((s) => s.preferences.providerFallbackOrder);
   const customCommand = useSessions((s) => s.preferences.customCommand);
   const status = useSessions((s) => s.workerStatus);
   const preferences = useSessions((s) => s.preferences);
   const chosen = agentDefault(preferences, status);
   const shown = agentOrder(order).filter((cli) => cli !== 'custom' || !!customCommand?.trim() || !!status.custom);
-  const found = shown.filter((cli) => status[cli]);
-  const missing = shown.filter((cli) => !status[cli]);
-  return (
-    <>
-      {found.map((cli, index) => <AgentRow key={cli} cli={cli} isDefault={cli === chosen} first={index === 0} last={index === found.length - 1} />)}
-      {missing.map((cli) => <AgentRow key={cli} cli={cli} isDefault={false} first last />)}
-    </>
-  );
+  return { found: shown.filter((cli) => status[cli]), missing: shown.filter((cli) => !status[cli]), chosen };
 }
 
-function AgentRow({ cli, isDefault, first, last }: { cli: WorkerCli; isDefault: boolean; first: boolean; last: boolean }) {
+export function AgentRow({ cli, isDefault, sortable, order = [] }: { cli: WorkerCli; isDefault: boolean; sortable?: Sortable; order?: readonly RowKey[] }) {
   const [open, setOpen] = useState(false);
   const [sheet, setSheet] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -65,14 +63,15 @@ function AgentRow({ cli, isDefault, first, last }: { cli: WorkerCli; isDefault: 
   const close = useCallback(() => setOpen(false), []);
   useDismiss(open, box, close);
   useMenuBelow(open, box, menu);
-  const { preferences, status, limit, hint, name } = useAgentStatus(cli);
+  const { status, limit, hint, name } = useAgentStatus(cli);
   const words = t.common.accounts;
   const rows = t.settings.prefs.rows;
   const store = useSessions.getState;
   const pick = (action: () => void) => () => { close(); action(); };
-  const move = (by: -1 | 1) => store().setPreferences({ providerFallbackOrder: movedAgent(preferences.providerFallbackOrder, cli, by) });
+  const { row, grip, moves } = useSortableRow(sortable, order);
   return (
-    <div className="cp-prefs__row cp-accounts__row" id={`setting-${workerKey(cli)}`} data-default={isDefault || undefined} data-missing={!status || undefined}>
+    <div className="cp-prefs__row cp-accounts__row" id={`setting-${workerKey(cli)}`} data-default={isDefault || undefined} data-missing={!status || undefined} data-sortable={sortable ? true : undefined} {...row}>
+      {grip}
       <AgentBadge cli={cli} missing={!status} />
       <div className="cp-prefs__row-text">
         <span className="cp-prefs__row-title">
@@ -94,8 +93,8 @@ function AgentRow({ cli, isDefault, first, last }: { cli: WorkerCli; isDefault: 
             <div className="cp-detail__menu cp-accounts__menu" role="menu" aria-label={words.more(name)} ref={menu} popover="manual">
               {status === 'ready' && !isDefault && <button type="button" role="menuitem" onClick={pick(() => store().setPreferences({ defaultProvider: cli }))}><StarIcon />{words.makeDefault}</button>}
               <button type="button" role="menuitem" onClick={pick(() => setSheet(true))}><SettingsIcon />{words.agents.settings}</button>
-              {!first && <button type="button" role="menuitem" onClick={pick(() => move(-1))}><ChevronUpIcon />{words.agents.moveUp}</button>}
-              {!last && <button type="button" role="menuitem" onClick={pick(() => move(1))}><ChevronDownIcon />{words.agents.moveDown}</button>}
+              {moves?.up && <button type="button" role="menuitem" onClick={pick(moves.up)}><ChevronUpIcon />{words.agents.moveUp}</button>}
+              {moves?.down && <button type="button" role="menuitem" onClick={pick(moves.down)}><ChevronDownIcon />{words.agents.moveDown}</button>}
             </div>
           )}
         </div>

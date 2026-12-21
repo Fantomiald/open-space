@@ -3011,6 +3011,21 @@ describe('the Claude accounts', () => {
     await manager.shutdown();
   });
 
+  it('at the limit, goes on with the first account of the order in Settings > Accounts that has room left', async () => {
+    const three: SessionManagerDeps['accounts'] = {
+      env: (id): Record<string, string> => (id ? { CLAUDE_CONFIG_DIR: `/accounts/${id}` } : {}), has: (id) => ['', 'taf', 'pro'].includes(id), nameOf: (id) => id || 'main',
+      ids: () => ['taf', 'pro'], signedIn: () => true,
+    };
+    const { manager, processes, find } = setup({}, undefined, () => RESET - 3_600_000, undefined, undefined, { accounts: three, accountFallback: () => true, accountOrder: () => ['agent:codex', 'account:pro', 'account:', 'account:taf'] });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('rate-limit-hit');
+    await until(() => processes.length === 2);
+    assert.equal(find(id).account, 'pro', 'pro comes before taf in the list');
+    assert.equal(configDir(processes[1]), '/accounts/pro');
+    await manager.shutdown();
+  });
+
   it('a session the user moved to an account by hand stays on it at the limit: the fallback never moves it again', async () => {
     const { manager, processes, find } = setup({}, undefined, () => RESET - 3_600_000, undefined, undefined, { accounts: accounts(), accountFallback: () => true });
     await manager.init();

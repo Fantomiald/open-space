@@ -416,6 +416,7 @@ const sessions = new SessionManager({
     spend: (id, dollars) => { if (accounts.apiOf(id)) void accounts.spend(id, dollars, Date.now()).then(broadcastAccounts); },
   },
   accountFallback: () => settings.preferences.accountFallback,
+  accountOrder: () => settings.preferences.accountOrder,
   providerFallback: () => settings.preferences.providerFallback,
   providerFallbackOrder: () => settings.preferences.providerFallbackOrder,
   agentsReady: () => agentsReady(),
