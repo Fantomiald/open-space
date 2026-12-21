@@ -201,7 +201,7 @@ export class Workers {
   }
 
   private async drive(entry: Entry, driver: WorkerDriver, cwd: string, request: DelegateRequest) {
-    const review = request.kind !== 'task';
+    const review = request.kind === 'review';
     const before = review ? await this.fingerprint(cwd) : '';
     const controlBefore = await this.controlFiles(cwd);
     if (entry.stopped) return this.finish(entry);
@@ -216,8 +216,10 @@ export class Workers {
       relays.push(st.workers.imageRelay(CLI_LABEL[current.worker], why, CLI_LABEL[next.worker]));
       this.recordTo(entry.sessionId, { k: 'say', who: entry.info.id, text: relays.at(-1)! });
       tried.push(next.worker);
+      this.deps.onFinished?.(current.worker);
       current = next;
-      entry.info = { ...entry.info, worker: next.worker, name: CLI_LABEL[next.worker] };
+      const taken = [...this.sessionEntries(entry.sessionId).filter((each) => each !== entry).map((each) => each.info.name), ...(this.deps.host(entry.sessionId)?.info()?.names ?? [])];
+      entry.info = { ...entry.info, worker: next.worker, name: freeName(CLI_LABEL[next.worker], taken) };
       this.publish(entry.sessionId);
       end = await this.runOnce(entry, current.driver, cwd, { ...request, worker: current.worker, model: undefined }, images, () => tools++);
     }

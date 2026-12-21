@@ -1031,6 +1031,20 @@ describe('what the user has seen of a session, on every screen', () => {
 });
 
 describe('tags', () => {
+  it('keeps an external agent\'s quiet report quiet in the queue, across a restart', async () => {
+    const dataDir = path.join(base, `data-quiet-${++counter}`);
+    const first = setup({}, dataDir);
+    await first.manager.init();
+    const { id } = await first.manager.create({ cwd: projectA(), text: 'hi' });
+    first.manager.workerHost(id)?.send('Rapport de Codex (image): fait', true);
+    assert.equal(first.find(id).queued?.[0]?.quiet, true, 'queued while the turn runs');
+    await first.manager.shutdown();
+    const second = setup({}, dataDir);
+    await second.manager.init();
+    assert.equal(second.find(id).queued?.[0]?.quiet, true);
+    await second.manager.shutdown();
+  });
+
   it('puts several tags on a session, keeps them across a restart, and removes them all with none', async () => {
     const dataDir = path.join(base, `data-tag-${++counter}`);
     const first = setup({}, dataDir);

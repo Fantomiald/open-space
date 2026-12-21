@@ -263,7 +263,6 @@ export function ImageAgentSection() {
   useDismiss(open, box, close);
   useMenuBelow(open, box, menu);
   const words = t.common.accounts.agents.images;
-  if (!IMAGE_AGENTS.some((cli) => workerStatus[cli])) return null;
   const usable = IMAGE_AGENTS.filter((cli) => !imageBlock(workerStatus[cli], preferences[workerKey(cli)]));
   const automatic = imageOrder({ ...preferences, imageAgent: 'auto' }, usable).map((cli) => agentName(cli, preferences));
   const chosen: ImageAgentChoice = preferences.imageAgent !== 'auto' && usable.includes(preferences.imageAgent) ? preferences.imageAgent : 'auto';

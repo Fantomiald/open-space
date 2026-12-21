@@ -797,7 +797,7 @@ export class Session {
       const thread = handoffText(this.deps.log.inMemory, { since: pending.since, from: pending.from, to: provider });
       if (thread) outgoing = `${thread}\n\n${outgoing}`;
     }
-    this.lastAsk = shown && !handoff ? null : { text: clean, images, files, ...(handoff ? { handoff: provider, relay: handoff } : {}) };
+    this.lastAsk = shown && !handoff ? null : { text: clean, images, files, ...(handoff ? { handoff: provider, relay: handoff } : {}), ...(quiet ? { quiet: true as const } : {}) };
     if (this.switchedFrom !== null) {
       if (this.switchedFrom !== provider) this.record({ k: 'note', text: st.sessions.providerTakes(PROVIDER_LABEL[provider]) });
       this.switchedFrom = null;

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
-import { callPictures, PICTURE_MAX_BYTES, pictureSize, readPicture, resolvePictures, textPictures, waitForPicture } from './pictures.ts';
+import { callPictures, PICTURE_MAX_BYTES, PICTURE_MAX_COUNT, pictureSize, readPicture, resolvePictures, textPictures, waitForPicture } from './pictures.ts';
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]), Buffer.from('IHDR'), Buffer.from([0, 0, 4, 0xe6, 0, 0, 2, 0x10])]);
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, 0, 0x80, 0x01, 0x00, 3, 0, 0, 0]);
@@ -40,6 +40,12 @@ describe('callPictures', () => {
     assert.deepEqual(callPictures({ content, rawOutput: { fileId: 'file_2' } }), [{ file: '/home/u/.codex/generated_images/t/b.png' }]);
   });
 
+  it('takes a picture linked as a file:// URI, and none from a call that only read an image', () => {
+    const content = [{ type: 'content', content: { type: 'resource_link', name: 'a', uri: 'file:///home/u/.codex/generated_images/t/a.png' } }];
+    assert.deepEqual(callPictures({ content, rawOutput: { fileId: 'f' } }), [{ file: path.join('/home/u/.codex/generated_images/t/a.png') }]);
+    assert.deepEqual(callPictures({ kind: 'read', rawOutput: { result: b64(PNG) } }), [], 'view_image: looked at, not made');
+  });
+
   it('takes the stem OpenCode’s background job saves to', () => {
     const output = 'Image job image_1 started in the background with openai/gpt-image-2. It will be saved as /tmp/opencode/images/ses_1/image_abc with the extension of its real format (.png, .jpg); the notice gives the exact path.';
     assert.deepEqual(callPictures({}, output), [{ stem: '/tmp/opencode/images/ses_1/image_abc' }]);
@@ -49,6 +55,7 @@ describe('callPictures', () => {
     assert.deepEqual(callPictures({ rawOutput: { exit_code: 0 } }, 'ok'), []);
     assert.deepEqual(callPictures({ rawOutput: { result: b64(WAVE) } }), [], 'a RIFF that is no WEBP');
     assert.deepEqual(callPictures({ rawOutput: { savedPath: 'relative.png' } }), [], 'only an absolute path');
+    assert.deepEqual(callPictures({ rawOutput: { result: b64(Buffer.concat([PNG, Buffer.alloc(PICTURE_MAX_BYTES)])) } }), [], 'no bigger in base64 than as a file');
     assert.deepEqual(callPictures({ content: [{ type: 'content', content: { type: 'resource_link', uri: '/x/readme.md' } }] }), [], 'only a picture file');
   });
 });
@@ -60,6 +67,8 @@ describe('textPictures', () => {
     assert.deepEqual(textPictures('no picture here'), []);
     assert.deepEqual(textPictures('Image : [carre_bleu.jpg](file:///Users/u/.gemini/antigravity-cli/brain/b2/carre_bleu_1.jpg).'), [{ file: '/Users/u/.gemini/antigravity-cli/brain/b2/carre_bleu_1.jpg' }]);
     assert.deepEqual(textPictures('[x](file:///Users/u/My%20Pictures/a%20b.png)'), [{ file: '/Users/u/My Pictures/a b.png' }]);
+    assert.deepEqual(textPictures('[x](file:///C:/Users/u/.gemini/antigravity-cli/brain/b/fox.jpg)'), [{ file: 'C:/Users/u/.gemini/antigravity-cli/brain/b/fox.jpg' }], 'a Windows file:// link');
+    assert.deepEqual(textPictures('Saved: C:\\Users\\u\\.gemini\\antigravity-cli\\brain\\b\\fox.png'), [{ file: 'C:\\Users\\u\\.gemini\\antigravity-cli\\brain\\b\\fox.png' }], 'a bare Windows path');
   });
 });
 
@@ -91,6 +100,11 @@ describe('waitForPicture and resolvePictures', () => {
   it('gives up after its time, or once the run is stopped', async () => {
     assert.equal(await waitForPicture(path.join(folder, 'thread', 'never'), [folder], 30, 10), null);
     assert.equal(await waitForPicture(path.join(folder, 'thread', 'never'), [folder], 60_000, 10, () => true), null);
+  });
+
+  it('keeps no more than PICTURE_MAX_COUNT pictures from one run', async () => {
+    const many = Array.from({ length: PICTURE_MAX_COUNT + 3 }, (_, index) => ({ data: { mediaType: 'image/png' as const, data: b64(Buffer.concat([PNG, Buffer.from([index])])) } }));
+    assert.equal((await resolvePictures(many, [folder])).length, PICTURE_MAX_COUNT);
   });
 
   it('keeps each picture once, whatever way it was named', async () => {

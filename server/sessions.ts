@@ -2157,7 +2157,7 @@ function parseQueue(raw: unknown): SessionInfo['queued'] {
     if (!isJson(item) || !asString(item.id) || !asString(item.text)) return [];
     const handoff = item.handoff === 'claude' || isWorkerCli(item.handoff) ? item.handoff : undefined;
     const relay = handoff ? parseRelay(item.relay) : undefined;
-    return [{ id: asString(item.id), text: asString(item.text), ...(handoff ? { handoff } : {}), ...(relay ? { relay } : {}) }];
+    return [{ id: asString(item.id), text: asString(item.text), ...(handoff ? { handoff } : {}), ...(relay ? { relay } : {}), ...(item.quiet === true ? { quiet: true as const } : {}) }];
   });
   return queued.length ? queued : undefined;
 }

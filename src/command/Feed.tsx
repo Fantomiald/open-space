@@ -358,7 +358,7 @@ function SubagentLine({ item, openAgent }: { item: Subagent; openAgent: (agentId
         <span className="cp-act__result">{item.status === 'working' ? formatDuration(now - item.at) : t.session.feed.subagentStatus[item.status]}</span>
       </div>
       {item.image && item.status === 'working' && <PicturePlaceholder agent={item.name} />}
-      {item.image && item.status === 'failed' && <PictureFailed agent={item.name} />}
+      {item.image && item.status === 'failed' && <PictureFailed />}
       {item.report && (
         <details className="cp-fold">
           <summary className="cp-fold__summary">{t.session.feed.report}</summary>
@@ -380,12 +380,12 @@ function PicturePlaceholder({ agent }: { agent: string }) {
   );
 }
 
-function PictureFailed({ agent }: { agent: string }) {
+function PictureFailed() {
   const words = t.session.feed.image;
   return (
     <p className="cp-picture__failed" role="status">
       <AlertIcon />
-      <span className="cp-picture__failed-text"><strong>{words.failed(agent)}</strong>{words.failedHint}</span>
+      <span className="cp-picture__failed-text"><strong>{words.failed}</strong>{words.failedHint}</span>
     </p>
   );
 }

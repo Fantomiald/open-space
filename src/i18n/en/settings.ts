@@ -283,7 +283,7 @@ export const settings: Dictionary['settings'] = {
       defaultProvider: { title: 'Agent for new sessions', hint: 'What the launcher and Shift+N start on. Claude when that agent is not ready or the folder is not trusted. Runs and pipelines name their own.' },
       providerFallback: { title: 'Go on automatically', hint: 'When Claude hits its limit, the stopped sessions move to another agent, then back to Claude when it resets, without asking you. Off: Atrium asks you.' },
       imageAgent: { title: 'Who draws the images', hint: 'Claude does not generate images: it has Codex, Gemini or OpenCode draw them. Automatic takes the first of the Accounts list that draws.' },
-      imageRelay: { title: 'Image relay', hint: 'When the agent chosen for images makes none, the next one that draws takes over.' },
+      imageRelay: { title: 'When the chosen agent makes none', hint: 'Hand over to the next agent that draws, in the order of the list.' },
       providerFallbackOrder: { title: 'Agent taking over', hint: 'The one offered at the limit, or that takes over on its own. The others are used only when it is not signed in.' },
       isolate: {
         title: 'Isolate sessions',

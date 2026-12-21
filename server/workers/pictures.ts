@@ -1,10 +1,15 @@
-import { lstat, readFile, realpath } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open, realpath } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { ImageType, ImageUpload } from '../../shared/protocol.ts';
 import { asJson, asString } from '../json.ts';
 
 /** The largest picture Atrium takes from an agent, as OpenCode caps its own inputs. */
 export const PICTURE_MAX_BYTES = 20 * 1024 * 1024;
+
+/** The most pictures one run keeps (each call is one image for Codex and OpenCode): the rest is dropped. */
+export const PICTURE_MAX_COUNT = 8;
 
 /** How long a picture an agent announced may take to land on disk (OpenCode saves it from a background job). */
 export const PICTURE_WAIT_MS = 5 * 60_000;
@@ -65,11 +70,12 @@ function jpegSize(bytes: Buffer): { width?: number; height?: number } {
 
 /** A picture in base64, typed by its bytes rather than by what the agent says of it; null when it is none. */
 export function pictureOfBase64(data: string): ImageUpload | null {
+  if (Math.floor((data.length * 3) / 4) > PICTURE_MAX_BYTES) return null;
   const mediaType = data ? pictureType(Buffer.from(data.slice(0, 16), 'base64')) : null;
   return mediaType ? { mediaType, data } : null;
 }
 
-interface CallParts { content?: readonly unknown[] | null; rawOutput?: unknown }
+interface CallParts { kind?: string | null; content?: readonly unknown[] | null; rawOutput?: unknown }
 
 /**
  * The pictures a tool call gave back, as relevé on 2026-12-21: an ACP image block, else codex-acp 2.16.1's image
@@ -78,6 +84,7 @@ interface CallParts { content?: readonly unknown[] | null; rawOutput?: unknown }
  * ("It will be saved as <stem> with the extension of its real format").
  */
 export function callPictures(call: CallParts, output = ''): PictureRef[] {
+  if (call.kind === 'read') return [];
   const found: PictureRef[] = [];
   for (const each of call.content ?? []) {
     const block = asJson(asJson(each).content);
@@ -90,18 +97,28 @@ export function callPictures(call: CallParts, output = ''): PictureRef[] {
   const fromResult = pictureOfBase64(asString(raw.result));
   if (!found.length && fromResult) found.push({ data: fromResult });
   if (found.length) return found;
-  const saved = asString(raw.savedPath) || (call.content ?? []).map((each) => asJson(asJson(each).content)).filter((block) => block.type === 'resource_link').map((block) => asString(block.uri)).find(isPicturePath);
+  const saved = asString(raw.savedPath) || (call.content ?? []).map((each) => asJson(asJson(each).content)).filter((block) => block.type === 'resource_link').map((block) => filePath(asString(block.uri))).find(isPicturePath);
   if (saved && path.isAbsolute(saved)) return [{ file: saved }];
   const stem = /It will be saved as (\S+) with the extension of its real format/.exec(output)?.[1];
   return stem && path.isAbsolute(stem) ? [{ stem }] : [];
+}
+
+/** A file:// URI as the path it names; any other text as it is. */
+function filePath(uri: string): string {
+  if (!/^file:\/\//i.test(uri)) return uri;
+  try {
+    return fileURLToPath(uri);
+  } catch {
+    return '';
+  }
 }
 
 const isPicturePath = (file: string | undefined): file is string => !!file && PICTURE_EXTENSIONS.includes(path.extname(file).toLowerCase() as (typeof PICTURE_EXTENSIONS)[number]);
 
 /** The absolute paths of pictures an agent wrote in its words, bare or as file:// links (Antigravity's image-generator answers with one). */
 export function textPictures(text: string): PictureRef[] {
-  const plain = text.replace(/file:\/\/(?=\/|[A-Za-z]:)/gi, ' ');
-  const paths = plain.match(/(?<![\w.~/\\%])(?:\/|[A-Za-z]:\\)[^\s"'`<>()\]]+?\.(?:png|jpe?g|webp|gif)\b/gi) ?? [];
+  const plain = text.replace(/file:\/\/\/?(?=[A-Za-z]:)|file:\/\/(?=\/)/gi, ' ');
+  const paths = plain.match(/(?<![\w.~/\\%])(?:\/|[A-Za-z]:[\\/])[^\s"'`<>()\]]+?\.(?:png|jpe?g|webp|gif)\b/gi) ?? [];
   return [...new Set(paths.map(decodedPath))].map((file) => ({ file }));
 }
 
@@ -128,13 +145,24 @@ export async function readPicture(file: string, folders: readonly string[]): Pro
     const real = await realpath(file);
     const roots = await Promise.all(folders.map((folder) => realpath(folder).catch(() => null)));
     if (!roots.some((root) => root !== null && inside(root, real))) return null;
-    const stats = await lstat(real);
-    if (!stats.isFile() || stats.size > PICTURE_MAX_BYTES) return null;
-    const bytes = await readFile(real);
+    const bytes = await readOpened(real);
+    if (!bytes || (await realpath(file)) !== real) return null;
     const mediaType = pictureType(bytes.subarray(0, 16));
     return mediaType ? { mediaType, data: bytes.toString('base64') } : null;
   } catch {
     return null;
+  }
+}
+
+/** A regular file of at most PICTURE_MAX_BYTES, opened without following a link and measured on what was opened. */
+async function readOpened(file: string): Promise<Buffer | null> {
+  const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    const stats = await handle.stat();
+    if (!stats.isFile() || stats.size > PICTURE_MAX_BYTES) return null;
+    return await handle.readFile();
+  } finally {
+    await handle.close();
   }
 }
 
@@ -155,6 +183,7 @@ export async function waitForPicture(stem: string, folders: readonly string[], t
 export async function resolvePictures(refs: readonly PictureRef[], folders: readonly string[], options: { timeoutMs?: number; everyMs?: number; stopped?: () => boolean } = {}): Promise<ImageUpload[]> {
   const pictures: ImageUpload[] = [];
   for (const ref of refs) {
+    if (pictures.length >= PICTURE_MAX_COUNT) break;
     const picture = 'data' in ref ? ref.data : 'file' in ref ? await readPicture(ref.file, folders) : await waitForPicture(ref.stem, folders, options.timeoutMs, options.everyMs, options.stopped);
     if (picture && !pictures.some((each) => each.data === picture.data)) pictures.push(picture);
   }

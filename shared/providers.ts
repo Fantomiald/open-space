@@ -40,7 +40,6 @@ export function newSessionProvider(preferences: { defaultProvider?: WorkerCli | 
   return claudeFound ? 'claude' : [...(preferences.providerFallbackOrder ?? []), ...WORKER_CLIS].find((cli) => ready.includes(cli)) ?? 'claude';
 }
 
-/** What only Claude Code does: the page hides these controls for any other provider and the server refuses them. */
 /** The agents that draw pictures (server/workers/agents.ts AgentSpec.images says how): the generate_image tool hands them its work. */
 export const IMAGE_AGENTS: readonly WorkerCli[] = ['codex', 'gemini', 'opencode'];
 
@@ -59,6 +58,7 @@ export function imageOrder(preferences: { imageAgent?: ImageAgentChoice; imageRe
   return preferences.imageRelay === false ? [chosen] : [chosen, ...order.filter((cli) => cli !== chosen)];
 }
 
+/** What only Claude Code does: the page hides these controls for any other provider and the server refuses them. */
 export type ProviderCapability = 'effort' | 'fastMode' | 'ultracode' | 'account' | 'remote' | 'duplicate' | 'aside' | 'views' | 'suggestions' | 'cacheTimer' | 'compact' | 'chrome' | 'testers' | 'resumeList' | 'roles' | 'restrict' | 'slashCommands';
 
 /** `roles` is the role file applied natively (tools, model, skills); an agent still gets the role's text (server/agent-roles.ts), so the role field is shown for every agent. */

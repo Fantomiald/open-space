@@ -284,8 +284,8 @@ export const settings = {
       customCommand: { title: 'Commande de l’agent perso', hint: 'Une ligne: le programme et ses arguments, après d’éventuelles variables NOM=valeur. Les guillemets groupent les mots, rien n’est développé et ni pipe ni redirection ne sont permis. La clé API de l’agent (OPENAI_API_KEY...) n’est pas transmise: mets son nom dans OFFICE_ENV_PASSTHROUGH avant de lancer Atrium, ou écris NOM=valeur devant. Vaut pour les sessions lancées ensuite. Pour piloter un modèle local, prends un agent qui le fait lui-même (OpenCode avec sa propre config, MODEL_PROVIDER=ollama npx @agentclientprotocol/codex-acp).', placeholder: 'goose acp' },
       defaultProvider: { title: 'Agent des nouvelles sessions', hint: 'Celui du lanceur et de Maj+N. Claude quand cet agent n’est pas prêt ou que le dossier n’est pas de confiance. Les runs et les pipelines nomment le leur.' },
       providerFallback: { title: 'Continuer automatiquement', hint: 'Quand Claude atteint sa limite, les sessions arrêtées passent sur un autre agent, puis reviennent à Claude à la remise à zéro, sans te demander. Éteint: Atrium te pose la question.' },
-      imageAgent: { title: 'Qui dessine les images', hint: 'Claude ne génère pas d’image : il la fait dessiner par Codex, Gemini ou OpenCode. Automatique prend le premier de la liste Comptes qui dessine.' },
-      imageRelay: { title: 'Relais des images', hint: 'Quand l’agent choisi pour les images n’en rend aucune, le suivant qui dessine prend le relais.' },
+      imageAgent: { title: 'Qui dessine les images', hint: 'Claude ne génère pas d’image: il la fait dessiner par Codex, Gemini ou OpenCode. Automatique prend le premier de la liste Comptes qui dessine.' },
+      imageRelay: { title: 'Si l’agent choisi n’en rend aucune', hint: 'Passer au suivant qui dessine, dans l’ordre de la liste.' },
       providerFallbackOrder: { title: 'Agent qui prend le relais', hint: 'Celui qu’on te propose à la limite, ou qui reprend tout seul. Les autres servent seulement s’il n’est pas connecté.' },
       isolate: {
         title: 'Isoler les sessions',

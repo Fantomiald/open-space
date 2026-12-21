@@ -11,6 +11,8 @@ import type { WorkerEvent } from './types.ts';
 const CLIENT = { name: 'open-space', version: '0.0.0' };
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, 0, 1, 0, 1, 3, 0, 0, 0]);
 const home = mkdtempSync(path.join(os.tmpdir(), 'run-images-'));
+/** A path as it reads inside a recorded JSON line (Windows backslashes escaped). */
+const inJson = (file: string) => JSON.stringify(file).slice(1, -1);
 after(() => rmSync(home, { recursive: true, force: true }));
 
 const runImage = async (cli: WorkerCli, fixture: string, launchEnv: NodeJS.ProcessEnv = {}, rewrite?: (line: string) => string) => {
@@ -39,14 +41,14 @@ describe('an image run (recorded on 2026-12-21)', () => {
     const file = path.join(home, '.gemini', 'antigravity-cli', 'brain', '38859c0c-4ad2-40d6-88ce-41e7e326ddbe', 'small_blue_square_1797866057264.jpg');
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, JPEG);
-    const { events, end } = await runImage('gemini', 'acp-agy-image.jsonl', { HOME: home }, (line) => line.replaceAll('/Users/u/.gemini', `${home}/.gemini`));
+    const { events, end } = await runImage('gemini', 'acp-agy-image.jsonl', { HOME: home }, (line) => line.replaceAll('/Users/u/.gemini', inJson(path.join(home, '.gemini'))));
     const pictures = events.flatMap((event) => (event.t === 'picture' ? [event.picture] : []));
     assert.deepEqual(pictures, [{ mediaType: 'image/jpeg', data: JPEG.toString('base64') }]);
     assert.equal(end.ok, true);
   });
 
   it('Gemini: a picture its answer links outside its brain folder is not read', async () => {
-    const { events } = await runImage('gemini', 'acp-agy-image.jsonl', { HOME: path.join(home, 'nobody') }, (line) => line.replaceAll('/Users/u/.gemini', `${home}/.gemini`));
+    const { events } = await runImage('gemini', 'acp-agy-image.jsonl', { HOME: path.join(home, 'nobody') }, (line) => line.replaceAll('/Users/u/.gemini', inJson(path.join(home, '.gemini'))));
     assert.equal(events.filter((event) => event.t === 'picture').length, 0);
   });
 
@@ -56,11 +58,11 @@ describe('an image run (recorded on 2026-12-21)', () => {
     assert.equal(config.permission.generate_image, 'allow');
     assert.equal(config.permission.edit, 'deny');
     assert.equal(config.permission['*'], 'ask');
-    assert.deepEqual(AGENTS.opencode.images?.folders({ TMPDIR: '/var/tmp' }), ['/var/tmp/opencode/images']);
+    assert.deepEqual(AGENTS.opencode.images?.folders({ TMPDIR: '/var/tmp' }), [path.join('/var/tmp', 'opencode', 'images')]);
   });
 
   it('only Codex, Gemini and OpenCode draw', () => {
     assert.deepEqual((Object.keys(AGENTS) as WorkerCli[]).filter((cli) => AGENTS[cli].images), [...IMAGE_AGENTS], 'the agents that draw are the same for the page and the server');
-    assert.deepEqual(AGENTS.codex.images?.folders({ CODEX_HOME: '/c' }), ['/c/generated_images']);
+    assert.deepEqual(AGENTS.codex.images?.folders({ CODEX_HOME: '/c' }), [path.join('/c', 'generated_images')]);
   });
 });

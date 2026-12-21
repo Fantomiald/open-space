@@ -40,6 +40,15 @@ const methods = (sent: Record<string, unknown>[]) => sent.flatMap((message) => (
 const blocks = (lines: Json[], type: string) => lines.filter((line) => line.type === type).flatMap((line) => (line.message as { content: Json[] }).content);
 
 describe('a session on an ACP agent (AcpProcess)', () => {
+  it('shows no picture of a turn sealed because the agent reached a key file', async () => {
+    const run = start('acp-codex-session-image.jsonl', { cwd: '/work/lab1', hidden: ['/Users/u/.codex/skills/.system/imagegen/SKILL.md'] });
+    run.handle.send('Generate an image of a small red circle on a white background with your image generation tool. Do not write any file.');
+    await run.until(() => run.results().length === 1);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(blocks(run.lines, 'assistant').filter((block) => block.name === 'SendUserFile').length, 0);
+    assert.equal(run.lines.some((line) => line.type === 'user' && !!line.tool_use_result), false);
+  });
+
   it('sends the picture its agent generated with its own tool to the thread, as a SendUserFile would (recorded 2026-12-21)', async () => {
     const run = start('acp-codex-session-image.jsonl', { cwd: '/work/lab1' });
     run.handle.send('Generate an image of a small red circle on a white background with your image generation tool. Do not write any file.');
@@ -50,7 +59,7 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     assert.equal(answer.tool_use_result.caption, 'Générée par Codex');
     assert.equal(answer.tool_use_result.attachments.length, 1);
     assert.equal(answer.tool_use_result.attachments[0].isImage, true);
-    assert.match(answer.tool_use_result.attachments[0].path, /open-space-pictures-[^/]+\/[0-9a-f]{64}\.png$/);
+    assert.match(answer.tool_use_result.attachments[0].path, /open-space-pictures-[^/\\]+[/\\][0-9a-f]{64}\.png$/);
     assert.deepEqual(answer.tool_use_result.generated, { by: 'codex', prompt: '', width: 1, height: 1 });
   });
 
