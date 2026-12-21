@@ -1068,6 +1068,16 @@ describe('tags', () => {
     await second.manager.shutdown();
   });
 
+  it('never names a session after an external agent\'s quiet report', async () => {
+    const { manager, processes, find } = setup();
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: '/logo' });
+    processes[0].feed('simple-turn');
+    manager.workerHost(id)?.send('Rapport de Codex (image): un phare rouge', true);
+    assert.equal(find(id).title, undefined);
+    await manager.shutdown();
+  });
+
   it('puts several tags on a session, keeps them across a restart, and removes them all with none', async () => {
     const dataDir = path.join(base, `data-tag-${++counter}`);
     const first = setup({}, dataDir);

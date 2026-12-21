@@ -744,7 +744,7 @@ export class Session {
       }
       this.info.error = undefined;
     }
-    if (!this.info.title && !this.info.named && !command && clean.trim()) {
+    if (!quiet && !this.info.title && !this.info.named && !command && clean.trim()) {
       this.info.title = draftTitle(clean) || undefined;
       this.info.titleDraft = this.info.title ? true : undefined;
       this.askTitle(clean);
