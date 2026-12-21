@@ -130,6 +130,7 @@ before(async () => {
     sessionFile: (sessionId, relative) => (sessionId === 's1' ? resolveInside(distDir, relative) : null),
     hooks: async (id, token, body) => {
       if (id !== HOOK_ID || token !== HOOK_TOKEN) return 'unknown';
+      if (body.includes('refuse-me')) return { refused: 'No such account "x". Nothing started.' };
       hooked.push(body);
       return 'started';
     },
@@ -755,6 +756,14 @@ describe('the triggers\' webhooks and the open-space MCP server', () => {
     assert.equal(hooked.length, 1);
     // everything else still needs our Host
     assert.equal((await rawRequest('/', 'tunnel.example.com')).status, 403);
+  });
+
+  it('answers 400 with the reason when a call\'s launch choices are refused, and starts nothing', async () => {
+    const before = hooked.length;
+    const refused = await rawPost(`/hooks/${HOOK_ID}/${HOOK_TOKEN}`, '{"members":"refuse-me"}');
+    assert.equal(refused.status, 400);
+    assert.match(refused.body, /"error":"No such account \\"x\\"\. Nothing started\."/);
+    assert.equal(hooked.length, before);
   });
 
   it('opens a port with the webhooks alone, for a tunnel', async () => {

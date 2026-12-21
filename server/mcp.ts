@@ -285,6 +285,7 @@ const triggerFields: Json = {
   account: { type: 'string', description: 'The Claude account its runs use: its name, email or id (list_accounts), "main" for the main one, or "" for the default account; refused when unknown or not signed in' },
   browser: { type: 'string', enum: ['', ...ACCOUNTS_BROWSERS], description: 'The browser of the user\'s accounts its runs use: "chrome" (their own Chrome), "shared", or "" for the setting\'s. Only the external program sets it, never a session.' },
   allowedTools: { type: 'array', items: { type: 'string' }, description: 'Claude Code permission rules its runs use without asking, e.g. "Bash(git push *)". Only the external program sets them, never a session.' },
+  launchChoices: { type: 'boolean', description: 'For a trigger that starts a pipeline: a webhook call may pick the model, effort and account of some of its agents, with a members list in its JSON body ({"members": [{"name": "Developer", "model": "sonnet", "effort": "xhigh", "account": "main"}]}). Off by default. Only the external program sets it, never a session.' },
   team: { type: 'string', description: 'Id of a pipeline (list_pipelines) its runs start instead of a session; its prompt becomes the pipeline\'s task, and cwd, model and the session settings are not used. Empty: a session.' },
   mayStart: { type: 'array', items: { type: 'string' }, description: 'Ids of the other triggers its runs may start with run_trigger, e.g. a coordinator\'s workers; an id that is not another trigger\'s is dropped. Only the external program sets them, never a session.' },
   messengers: { type: 'array', items: { type: 'string' }, description: 'Bots told what its runs wait for and the files they send, by name or @username (the user\'s bots, Connections page in Atrium); [] for none' },
@@ -308,7 +309,7 @@ export const TOOLS: Tool[] = [
   { name: 'create_trigger', description: 'Creates a trigger that starts an Atrium session on a schedule (cron) or from a webhook: for a task that comes back, or a one-off one at a later time with once; never for one to do now (to send the user a file now, send_file). From a session, its runs never get a freer permission mode than the session\'s own, and the user is told.', inputSchema: { type: 'object', properties: triggerFields, required: ['name', 'prompt', 'kind'] }, annotations: write },
   { name: 'update_trigger', description: 'Changes an existing trigger; only the fields given change, at once. The user is told, and the version it replaces stays in the trigger\'s history, restorable from the Automatons panel. From a session, its permission mode only goes down, and the prompt, folder, pipeline and mode of a trigger the user gave rights to (allowedTools, browser, mayStart, keys, provider) stay theirs. Never from an automaton\'s run.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...triggerFields }, required: ['id'] }, annotations: write },
   { name: 'delete_trigger', description: 'Deletes a trigger (its past runs stay in their sessions). The user is told and can restore it from the Automatons panel. From an automaton\'s run, only its own trigger (a one-off task done).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: { ...write, destructiveHint: true } },
-  { name: 'run_trigger', description: 'Starts a trigger\'s run now (a new session); never a trigger turned off. From an automaton\'s run, only one its own trigger lists in mayStart (list_triggers), set by the user; from a session, none with extra rights (rules, keys…). A webhook trigger already running 3 queues it; a cron trigger whose previous run still works skips it. model, effort and provider change this run only, never the trigger.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, model: { type: 'string', description: 'Model alias or name for this run only (optional; the trigger\'s otherwise)' }, effort: { type: 'string', enum: ['', ...EFFORTS], description: 'Effort for this run only (optional; the trigger\'s otherwise)' }, provider: { type: 'string', enum: PROVIDER_CHOICES, description: 'Agent for this run only ("claude": Claude Code). Only the external program sets it, never a session' } }, required: ['id'] }, annotations: write },
+  { name: 'run_trigger', description: 'Starts a trigger\'s run now (a new session); never a trigger turned off. A run: only one its trigger lists in mayStart. A session: none with extra rights (rules, keys…). A webhook trigger running 3 queues it; a cron one still at work skips it. model, effort and provider change this run only, never the trigger.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, model: { type: 'string', description: 'Model alias or name for this run only (optional; the trigger\'s otherwise)' }, effort: { type: 'string', enum: ['', ...EFFORTS], description: 'Effort for this run only (optional; the trigger\'s otherwise)' }, provider: { type: 'string', enum: PROVIDER_CHOICES, description: 'Agent for this run only ("claude": Claude Code). Only the external program sets it, never a session' } }, required: ['id'] }, annotations: write },
   {
     name: 'create_session', description: 'Starts a new Atrium session in a project folder with a first message. From a session, its permission mode never goes above the caller\'s own (plan, manual, acceptEdits, auto).',
     inputSchema: { type: 'object', properties: {
@@ -327,7 +328,7 @@ export const TOOLS: Tool[] = [
   },
   { name: 'list_accounts', description: 'Lists the Claude accounts Atrium sessions can run on: name, email, plan, whether signed in, which one new sessions use by default, and the last five-hour and weekly usage (no five hours on a plan without them).', inputSchema: { type: 'object', properties: {} }, annotations: read },
   {
-    name: 'switch_account', description: 'Moves a session to another Claude account: its process restarts on it at its next message (after the turn under way), the conversation goes on. A session: itself or one it started.',
+    name: 'switch_account', description: 'Moves a session to another Claude account: its process restarts on it at its next message, the conversation goes on. A session: itself or one it started.',
     inputSchema: { type: 'object', properties: { sessionId: { type: 'string', description: 'The session; from a session, your own when left out' }, account: { type: 'string', description: 'Its name, email or id (list_accounts)' } }, required: ['account'] },
     annotations: write,
   },
@@ -460,13 +461,13 @@ export const TOOLS: Tool[] = [
   { name: 'create_pipeline', description: 'Creates an Atrium pipeline: a lead who answers the user and agents, each a session of its own, that start at launch or once the agents they wait for are done. Give each agent a short part; a skill or slash command when one fits. The user launches it from Atrium (or launch_pipeline). From a session, it and its agents never get a freer permission mode than the session\'s own.', inputSchema: { type: 'object', properties: teamFields, required: ['name', 'lead', 'members'] }, annotations: write },
   { name: 'update_pipeline', description: 'Changes a pipeline; only the fields given change (members given replace them all).', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...teamFields }, required: ['id'] }, annotations: write },
   {
-    name: 'launch_pipeline', description: 'Launches a pipeline on a task now: its lead, then each agent at its time, all on one Claude account. A run: only the pipeline of its trigger or of one in its mayStart. A session: none with extra agent rights.',
+    name: 'launch_pipeline', description: 'Launches a pipeline on a task now: its lead, then each agent at its time, on one Claude account unless a member picks its own. A run: only its trigger\'s or a mayStart one\'s. A session: none with extra agent rights.',
     inputSchema: {
       type: 'object',
       properties: {
         id: { type: 'string' }, task: { type: 'string', description: 'What the pipeline works on' },
         account: { type: 'string', description: 'The Claude account of this run: its name, email or id (list_accounts), "main" for the main one; the pipeline\'s own when left out' },
-        members: { type: 'array', description: 'This run\'s own model or effort for some of them, by first name (the pipeline stays as it is)', items: { type: 'object', properties: { name: { type: 'string', description: 'First name of the lead or an agent' }, model: { type: 'string' }, effort: { type: 'string', enum: ['', ...EFFORTS] } }, required: ['name'] } },
+        members: { type: 'array', description: 'This run\'s own model, effort or account for some of them, by first name (the pipeline stays as it is)', items: { type: 'object', properties: { name: { type: 'string', description: 'First name of the lead or an agent' }, model: { type: 'string' }, effort: { type: 'string', enum: ['', ...EFFORTS] }, account: { type: 'string', description: 'Its own Claude account, as the run\'s account' } }, required: ['name'] } },
       },
       required: ['id', 'task'],
     },
@@ -603,7 +604,7 @@ const REWRITTEN_FIELDS = ['prompt', 'cwd', 'team', 'permissionMode'] as const;
 
 /** Whether the user gave a trigger rights beyond its mode: rules, their Chrome, triggers to start, keys, their CLAUDE.md left out, another agent. */
 const hasWidenedRights = (api: OpenSpaceApi, trigger: Trigger) => trigger.allowedTools.length > 0 || trigger.browser !== '' || trigger.mayStart.length > 0
-  || api.triggerHasKeys(trigger.id) || dropsUserRules(trigger.restrict) || trigger.provider !== undefined;
+  || api.triggerHasKeys(trigger.id) || dropsUserRules(trigger.restrict) || trigger.provider !== undefined || trigger.launchChoices;
 
 /**
  * Why a session may not make this change to a trigger, null when it may: it would point rights the user gave for the
@@ -1078,6 +1079,8 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if (!('external' in caller) && fields.allowedTools !== undefined) return failure(st.triggers.mcp.rulesFromPage);
       // nor reach the user's Chrome without the yes switch_browser asks for; its restrictions only take away, so a session may set them
       if (!('external' in caller) && fields.browser !== undefined) return failure(st.triggers.mcp.browserFromPage);
+      // nor let a webhook call move a run onto another account or model
+      if (!('external' in caller) && fields.launchChoices !== undefined) return failure(st.triggers.mcp.launchChoicesFromPage);
       // nor move it to another agent, which reaches the folder's key files without asking
       if (!('external' in caller) && fields.provider !== undefined) return failure(st.triggers.mcp.providerFromPage);
       // nor let runs start triggers the user did not chain
@@ -1219,7 +1222,12 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if ('session' in caller && launched && hasWidenedTeam(launched) && !chained) return failure(st.triggers.mcp.widenedPipeline);
       const account = toolAccount(api.accounts().list, args.account);
       if (account && 'error' in account) return failure(account.error);
-      const choices: LaunchChoice[] = asArray(args.members).filter(isJson).map((each) => ({ name: asString(each.name), ...(each.model !== undefined ? { model: asString(each.model) } : {}), ...(each.effort !== undefined ? { effort: asString(each.effort) as LaunchChoice['effort'] } : {}) }));
+      const choices: LaunchChoice[] = [];
+      for (const each of asArray(args.members).filter(isJson)) {
+        const own = toolAccount(api.accounts().list, each.account);
+        if (own && 'error' in own) return failure(own.error);
+        choices.push({ name: asString(each.name), ...(each.model !== undefined ? { model: asString(each.model) } : {}), ...(each.effort !== undefined ? { effort: asString(each.effort) as LaunchChoice['effort'] } : {}), ...(own && own.id !== '' ? { account: own.id } : {}) });
+      }
       const run = await api.launchTeam(asString(args.id), asString(args.task) && relayed(asString(args.task)), account && account.id !== '' ? account.id : undefined, choices, fromRun);
       if (!('teamId' in run)) return failure(run.error);
       return run.error ? failure(run.error) : text({ runId: run.id, leadSessionId: run.leadSessionId ?? null });

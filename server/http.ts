@@ -91,7 +91,7 @@ export interface WebServerOptions {
     answer: (sessionId: string, action: string, form: URLSearchParams) => Promise<{ status: number; text: string }>;
   };
   /** the triggers' webhooks (server/triggers.ts): fires the trigger whose id and token match, with the body as data */
-  hooks?: (id: string, token: string, body: string) => Promise<TriggerRunOutcome | 'unknown'>;
+  hooks?: (id: string, token: string, body: string) => Promise<TriggerRunOutcome | 'unknown' | { refused: string }>;
   /** the open-space MCP server (server/mcp.ts) */
   mcp?: {
     /** a session's key, and whether the session exists */
@@ -420,6 +420,8 @@ export function createWebServer(options: WebServerOptions) {
     if (body === null) return;
     const outcome = await options.hooks(id, token, body);
     if (outcome === 'unknown') { res.writeHead(404).end(); return; }
+    // a launch choice that fits nothing: the caller is told why, and nothing started
+    if (typeof outcome === 'object') { res.writeHead(400, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ error: outcome.refused })); return; }
     res.writeHead(202, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ outcome }));
   }
 

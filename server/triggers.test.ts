@@ -5,6 +5,7 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import type { SessionInfo } from '../shared/protocol.ts';
 import { DEFAULT_TRIGGER, hooksAddressOf, NO_RESTRICT, parseAllowRules, parseRestrict, parseRunTune, parseTriggerInput, type RunEnd, type Trigger, type TriggerInput, type TriggerRun, tunedTrigger } from '../shared/triggers.ts';
+import type { LaunchChoice } from '../shared/teams.ts';
 import { st } from './i18n/index.ts';
 import { parseClientMessage } from './messages.ts';
 import { Seats, SeatTimeout } from './seats.ts';
@@ -24,7 +25,7 @@ async function until(check: () => boolean) {
 const input = (fields: Partial<TriggerInput> = {}): TriggerInput => ({ ...DEFAULT_TRIGGER, name: 'Recap', cwd: '/work/app', prompt: 'Sum up yesterday.', ...fields });
 
 function setup(now = new Date(2026, 10, 9, 8, 0, 5).getTime()) {
-  const started: { trigger: Trigger; prompt: string }[] = [];
+  const started: { trigger: Trigger; prompt: string; choices: readonly LaunchChoice[] }[] = [];
   const states = new Map<string, SessionInfo['state']>();
   const answering = new Set<string>();
   const ends = new Map<string, { end?: RunEnd; state: SessionInfo['state'] }>();
@@ -37,9 +38,9 @@ function setup(now = new Date(2026, 10, 9, 8, 0, 5).getTime()) {
   const file = path.join(mkdtempSync(path.join(base, 'office-')), 'triggers.json');
   const triggers = new Triggers({
     file,
-    start: async (trigger, prompt) => {
+    start: async (trigger, prompt, _onWait, _tune, choices) => {
       if (trigger.cwd.includes('untrusted')) throw new Error('not trusted');
-      started.push({ trigger, prompt });
+      started.push({ trigger, prompt, choices });
       const id = `session-${++count}`;
       states.set(id, 'work');
       if (trigger.team) pipelines.set(id, { open: true, spent: 0 });
@@ -432,6 +433,29 @@ describe('the triggers', () => {
     await until(() => started.length === 4);
     assert.deepEqual([started[3].trigger.model, started[3].trigger.effort], ['sonnet', 'medium'], 'the queued call starts on its own');
     assert.deepEqual([triggers.list()[0].model, triggers.list()[0].effort], ['haiku', 'low'], 'the trigger is unchanged');
+  });
+
+  it('keeps launch choices off unless the user turns them on, and hands a call\'s own choices to its run, a queued call keeping its own', async () => {
+    assert.equal(DEFAULT_TRIGGER.launchChoices, false);
+    const parsed = parseTriggerInput({ ...input({ kind: 'webhook', cwd: '', team: 'pipeline1' }), launchChoices: undefined });
+    assert.ok('input' in parsed && parsed.input.launchChoices === false, 'a trigger saved before has none');
+    const { triggers, started, states } = setup();
+    const saved = await triggers.save(undefined, input({ kind: 'webhook', cwd: '', team: 'pipeline1', launchChoices: true }));
+    assert.ok('trigger' in saved && saved.trigger.launchChoices === true);
+    assert.deepEqual(triggers.list()[0].launchChoices, true);
+    const id = saved.trigger.id;
+    await triggers.fire(id, 'webhook', '{}', {}, [{ name: 'Developer', model: 'sonnet', account: 'main' }]);
+    await triggers.fire(id, 'webhook', '{}');
+    assert.deepEqual(started.map((each) => each.choices), [[{ name: 'Developer', model: 'sonnet', account: 'main' }], []]);
+    // a call that has to wait its turn keeps its own choices
+    const queued = await triggers.save(undefined, input({ kind: 'webhook' }));
+    assert.ok('trigger' in queued);
+    for (const effort of ['low', 'medium', 'high', 'max'] as const) await triggers.fire(queued.trigger.id, 'webhook', '{}', {}, [{ name: 'Qa', effort }]);
+    assert.equal(started.length, 5, 'three side by side, the fourth waits');
+    states.set('session-3', 'wait');
+    triggers.drain();
+    await until(() => started.length === 6);
+    assert.deepEqual(started[5].choices, [{ name: 'Qa', effort: 'max' }], 'the queued call starts with its own');
   });
 
   it('starts one run on another agent, or back on Claude, the trigger staying as it was', async () => {

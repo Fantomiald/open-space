@@ -13,6 +13,7 @@ import { randomBytes } from 'node:crypto';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { cronMatches, everyHour, minuteOf, nextCronRun, parseCron, skippedRunDue, wallMinuteOf } from '../shared/cron.ts';
 import type { SessionInfo } from '../shared/protocol.ts';
+import type { LaunchChoice } from '../shared/teams.ts';
 import {
   changedFields, DEFAULT_TRIGGER, inputOf, KEPT_DELETED, KEPT_VERSIONS, parseAuthor, UNSET_SPAWNED,
   isBadEnd, KEPT_RUNS, MAX_HOOK_BODY, MAX_QUEUED, MAX_TRIGGERS, PARALLEL_HOOK_RUNS, parseTriggerInput, RUN_ENDS, RUN_OUTCOMES, RUN_SOURCES, TRIGGER_ID, tunedTrigger,
@@ -155,7 +156,7 @@ export interface TriggersOptions {
    * starts the run's session the way the page does (index.ts); throws when it cannot (folder not trusted, outside the
    * roots, no place among the live sessions within the wait limit). `onWait`: called when it waits for such a place.
    */
-  start: (trigger: Trigger, prompt: string, onWait: (places: number) => void, tune: RunTune) => Promise<SessionInfo>;
+  start: (trigger: Trigger, prompt: string, onWait: (places: number) => void, tune: RunTune, choices: readonly LaunchChoice[]) => Promise<SessionInfo>;
   /** the state of a session, null when it is gone */
   sessionState: (sessionId: string) => SessionInfo['state'] | null;
   /** the session waits only for the user's answer to a question of its own (AskUserQuestion): no permission prompt, no key */
@@ -191,7 +192,7 @@ export class Triggers {
   /** sessions being started, by trigger */
   private readonly firing = new Map<string, number>();
   /** the webhook calls waiting their turn, by trigger, oldest first */
-  private readonly queues = new Map<string, { run: TriggerRun; payload: string | null; tune: RunTune }[]>();
+  private readonly queues = new Map<string, { run: TriggerRun; payload: string | null; tune: RunTune; choices: readonly LaunchChoice[] }[]>();
   private timer: NodeJS.Timeout | undefined;
   private drainTimer: NodeJS.Timeout | undefined;
   private writes: Promise<unknown> = Promise.resolve();
@@ -358,23 +359,24 @@ export class Triggers {
   /**
    * Starts a run, or queues it when a webhook trigger already works at its limit (a cron trigger's is skipped instead,
    * unless the user asked for it). `payload`: what a webhook sent. `tune`: the model and effort of this run only, over the
-   * trigger's (run_trigger). A test run is in plan mode: the session says what it would do and changes nothing.
+   * trigger's (run_trigger). `choices`: the model, effort and account a webhook call picked for some agents of the trigger's
+   * pipeline, already checked (a trigger that allows them). A test run is in plan mode: the session says what it would do and changes nothing.
    */
-  async fire(id: string, source: TriggerRunSource, payload: string | null = null, tune: RunTune = {}): Promise<TriggerRun> {
+  async fire(id: string, source: TriggerRunSource, payload: string | null = null, tune: RunTune = {}, choices: readonly LaunchChoice[] = []): Promise<TriggerRun> {
     const run: TriggerRun = { id: newRunId(), triggerId: id, at: this.now(), source, outcome: 'queued' };
     const trigger = this.get(id);
     if (!trigger) return { ...run, outcome: 'failed', error: st.triggers.unknown };
     if (this.options.paused?.()) return this.record({ ...run, outcome: 'skipped', error: st.triggers.paused });
     if (source === 'agent' && !trigger.enabled) return { ...run, outcome: 'failed', error: st.triggers.disabled };
     const queue = this.queues.get(id) ?? [];
-    if (!queue.length && this.room(trigger) > 0) return this.launch(trigger, run, payload, tune);
+    if (!queue.length && this.room(trigger) > 0) return this.launch(trigger, run, payload, tune, choices);
     if (trigger.kind !== 'webhook') {
       // the user's own run of a cron trigger is never turned away: it starts beside the one still at work, and counts
       // like it in room(), so the clock waits for both
-      return source === 'manual' ? this.launch(trigger, run, payload, tune) : this.record({ ...run, outcome: 'skipped', error: st.triggers.stillBusy });
+      return source === 'manual' ? this.launch(trigger, run, payload, tune, choices) : this.record({ ...run, outcome: 'skipped', error: st.triggers.stillBusy });
     }
     if (queue.length >= MAX_QUEUED) return this.record({ ...run, outcome: 'skipped', error: st.triggers.queueFull });
-    queue.push({ run, payload, tune });
+    queue.push({ run, payload, tune, choices });
     this.queues.set(id, queue);
     return this.record(run);
   }
@@ -387,8 +389,8 @@ export class Triggers {
       const trigger = this.get(id);
       if (!trigger) { this.queues.delete(id); continue; }
       while (this.get(id)?.enabled && queue.length && this.room(trigger) > 0) {
-        const { run, payload, tune } = queue.shift()!;
-        void this.launch(trigger, run, payload, tune);
+        const { run, payload, tune, choices } = queue.shift()!;
+        void this.launch(trigger, run, payload, tune, choices);
       }
       if (!queue.length) this.queues.delete(id);
     }
@@ -464,7 +466,7 @@ export class Triggers {
   }
 
   /** Starts the session of a run (counted at once, so the room is right before it is up); a queued run is updated in place. */
-  private async launch(saved: Trigger, run: TriggerRun, payload: string | null, tune: RunTune = {}): Promise<TriggerRun> {
+  private async launch(saved: Trigger, run: TriggerRun, payload: string | null, tune: RunTune = {}, choices: readonly LaunchChoice[] = []): Promise<TriggerRun> {
     const tuned = tunedTrigger(saved, tune);
     // a test changes nothing: plan mode, and none of the rules that let it act without asking
     const trigger = run.source === 'test' ? { ...tuned, permissionMode: 'plan' as const, allowedTools: [] } : tuned;
@@ -472,7 +474,7 @@ export class Triggers {
     if (run.source !== 'test') this.turnOffIfOnce(trigger.id);
     try {
       if (run.source === 'test' && trigger.team) throw new Error(st.triggers.noTest);
-      const session = await this.options.start(trigger, runPrompt(trigger.prompt, payload), (places) => this.waitsForSeat(run, places), tune);
+      const session = await this.options.start(trigger, runPrompt(trigger.prompt, payload), (places) => this.waitsForSeat(run, places), tune, choices);
       Object.assign(run, { outcome: 'started', sessionId: session.id });
     } catch (error) {
       this.options.log(`trigger ${trigger.name}`, error);
