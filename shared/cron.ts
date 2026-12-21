@@ -15,7 +15,7 @@ export interface Cron {
 }
 
 const BOUNDS: readonly (readonly [number, number])[] = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 7]];
-/** The longest jump forward of the clock taken for a change of time (DST); a longer one is the clock set, not caught up. */
+/** The longest jump of the clock taken for a change of time (DST); a longer one is the clock set, or another time zone. */
 const MAX_SKIPPED_MINUTES = 180;
 
 function parseField(field: string, [low, high]: readonly [number, number]): Set<number> | null {
@@ -68,9 +68,10 @@ export const cronMatches = (cron: Cron, at: number): boolean => wallMatches(cron
 
 /**
  * Whether the expression names a local minute the clock skipped between `from` and `to` (the hour a change of time sets
- * forward): crontab runs such a job at once rather than not at all.
+ * forward): crontab runs such a job at once rather than not at all, but one of every hour, which only goes on.
  */
 export function skippedRunDue(cron: Cron, from: number, to: number): boolean {
+  if (everyHour(cron)) return false;
   const end = wallMinuteOf(to);
   const skipped = end - wallMinuteOf(from) - (minuteOf(to) - minuteOf(from));
   if (skipped <= 0 || skipped > MAX_SKIPPED_MINUTES) return false;
@@ -78,8 +79,17 @@ export function skippedRunDue(cron: Cron, from: number, to: number): boolean {
   return false;
 }
 
-/** Whether every hour of the day is in the expression: such a job runs again in the hour a change of time repeats. */
-export const everyHour = (cron: Cron) => cron.hours.size === 24;
+/** Whether every hour of the day is in the expression: such a job runs again in the hour a change of time repeats, and has none to catch up for the one it skips. */
+const everyHour = (cron: Cron) => cron.hours.size === 24;
+
+/**
+ * Whether the local minute `now` already went by when the expression last ran (`fired`): the clock was set back, by a
+ * change of time and no more, and the job is not one of every hour. Both: the minute of the epoch, and on the local clock.
+ */
+export function repeatedRun(cron: Cron, fired: { minute: number; wall: number }, now: { minute: number; wall: number }): boolean {
+  const back = now.minute - fired.minute - (now.wall - fired.wall);
+  return now.wall <= fired.wall && back <= MAX_SKIPPED_MINUTES && !everyHour(cron);
+}
 
 /** The start of the next minute after `from` when the expression runs, or null when none comes within about 5 years ("0 0 31 2 *"). */
 export function nextCronRun(cron: Cron, from: number): number | null {

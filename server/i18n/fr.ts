@@ -463,6 +463,7 @@ export const fr = {
     ends: { succeeded: 'a fini', errored: 'a échoué', limited: 'est coupé par la limite d’usage', capped: 'est coupé par son plafond', unfinished: 's’est arrêté sans avoir fini (finish_run pas appelé)' },
     endNotice: (name: string, end: string, detail: string) => `Automate « ${name} »: il ${end}.${detail ? `\n${detail}` : ''}`,
     missedNotice: (name: string, at: string, caughtUp: boolean) => `Automate « ${name} »: run de ${at} manqué (Mac en veille ou Atrium fermé).${caughtUp ? ' Lancé maintenant pour rattraper.' : ''}`,
+    heldNotice: (name: string) => `Automate « ${name} »: run ignoré, le lancement précédent de son pipeline est encore en cours ou attend quelque chose. Les suivants le sont aussi tant qu’il n’a pas fini.`,
     changedNotice: (name: string, who: string) => `Automate « ${name} » modifié par ${who}. L’ancienne version se restaure depuis le panneau Automates.`,
     deletedNotice: (name: string, who: string) => `Automate « ${name} » supprimé par ${who}. Il se restaure depuis le panneau Automates.`,
     createdNotice: (name: string, who: string) => `Automate « ${name} » créé par ${who}. Il se change ou se supprime depuis le panneau Automates.`,

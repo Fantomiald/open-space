@@ -764,7 +764,7 @@ const triggers = new Triggers({
   pipelineRun: (leadSessionId) => {
     const found = teams.runOf(leadSessionId);
     if (!found || found.member !== LEAD) return null;
-    return { open: !found.run.ended, spent: teams.sessionsOfRun(found.run.id).reduce((sum, id) => sum + sessions.spent(id), 0) };
+    return { open: !found.run.ended, working: teams.isWorking(found.run.id), spent: teams.sessionsOfRun(found.run.id).reduce((sum, id) => sum + sessions.spent(id), 0) };
   },
   stopPipelineRun: (leadSessionId) => {
     const found = teams.runOf(leadSessionId);
@@ -776,6 +776,7 @@ const triggers = new Triggers({
     tellUser(trigger.name, text, run.sessionId);
   },
   onMissed: (trigger, at, caughtUp) => tellUser(trigger.name, st.triggers.missedNotice(trigger.name, clockOf(at), caughtUp)),
+  onHeld: (trigger) => tellUser(trigger.name, st.triggers.heldNotice(trigger.name)),
   onChange: () => broadcast(triggersMessage()),
   log,
 });

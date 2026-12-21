@@ -6,12 +6,12 @@
 // queue, kept in memory, and start as runs end (starting, at work, or waiting for a permission counts as working). A
 // cron trigger runs one at a time: a clock or agent firing while a run of it works is skipped, the next minute will
 // come; the user's own (`manual`: "Lancer maintenant", /run on Telegram) always starts, beside the run still at work,
-// which then holds the clock until both are done. A pipeline's run works until the pipeline run it launched ends, and
-// that run is ended past the trigger's caps. A minute missed while Open Space was stopped is not caught up, nor is a
+// which then holds the clock until both are done. A pipeline's run works while somebody in the pipeline run it launched
+// does, or waits for its time (an open run where nothing goes on holds nothing), and that run is ended past the trigger's caps. A minute missed while Open Space was stopped is not caught up, nor is a
 // call still queued when it stopped.
 import { randomBytes } from 'node:crypto';
 import { readFile, rename, writeFile } from 'node:fs/promises';
-import { cronMatches, everyHour, minuteOf, nextCronRun, parseCron, skippedRunDue, wallMinuteOf } from '../shared/cron.ts';
+import { cronMatches, minuteOf, nextCronRun, parseCron, repeatedRun, skippedRunDue, wallMinuteOf } from '../shared/cron.ts';
 import type { SessionInfo } from '../shared/protocol.ts';
 import type { LaunchChoice } from '../shared/teams.ts';
 import {
@@ -166,12 +166,14 @@ export interface TriggersOptions {
   hasTeam?: (id: string) => boolean;
   paused?: () => boolean;
   sessionEnds?: () => Map<string, { end?: RunEnd; state: SessionInfo['state'] }>;
-  /** the pipeline run a trigger's run launched, by its lead's session: still open or not, and what its sessions spent so far; null when it is gone */
-  pipelineRun?: (leadSessionId: string) => { open: boolean; spent: number } | null;
+  /** the pipeline run a trigger's run launched, by its lead's session: still open or not, at work or not (Teams.isWorking), and what its sessions spent so far; null when it is gone */
+  pipelineRun?: (leadSessionId: string) => { open: boolean; working: boolean; spent: number } | null;
   /** ends the pipeline run a trigger's run launched (one of the trigger's caps is past), its sessions put to rest */
   stopPipelineRun?: (leadSessionId: string) => void;
   onRunEnd?: (trigger: Trigger, run: TriggerRun) => void;
   onMissed?: (trigger: Trigger, at: number, caughtUp: boolean) => void;
+  /** the clock found a pipeline's trigger still held by a run under way: told once, not at each skip in a row */
+  onHeld?: (trigger: Trigger) => void;
   /** the triggers or their runs changed */
   onChange: () => void;
   log: (message: string, error?: unknown) => void;
@@ -349,7 +351,7 @@ export class Triggers {
       const fired = this.firedIn.get(trigger.id);
       if (trigger.kind !== 'cron' || !trigger.enabled || fired?.minute === minute) continue;
       const cron = parseCron(trigger.cron);
-      if (!cron || (fired?.wall === wall && !everyHour(cron))) continue;
+      if (!cron || (fired && repeatedRun(cron, fired, { minute, wall }))) continue;
       if (!cronMatches(cron, now) && !(last && !asleep && skippedRunDue(cron, last, now))) continue;
       this.firedIn.set(trigger.id, { minute, wall });
       void this.fire(trigger.id, 'cron');
@@ -373,12 +375,20 @@ export class Triggers {
     if (trigger.kind !== 'webhook') {
       // the user's own run of a cron trigger is never turned away: it starts beside the one still at work, and counts
       // like it in room(), so the clock waits for both
-      return source === 'manual' ? this.launch(trigger, run, payload, tune, choices) : this.record({ ...run, outcome: 'skipped', error: st.triggers.stillBusy });
+      if (source === 'manual') return this.launch(trigger, run, payload, tune, choices);
+      if (trigger.team && source !== 'agent' && !this.heldAlready(id)) this.options.onHeld?.(trigger);
+      return this.record({ ...run, outcome: 'skipped', error: st.triggers.stillBusy });
     }
     if (queue.length >= MAX_QUEUED) return this.record({ ...run, outcome: 'skipped', error: st.triggers.queueFull });
     queue.push({ run, payload, tune, choices });
     this.queues.set(id, queue);
     return this.record(run);
+  }
+
+  /** Whether the trigger's latest run was already skipped for a run still at work. */
+  private heldAlready(id: string): boolean {
+    const latest = this.runs.find((run) => run.triggerId === id);
+    return latest?.outcome === 'skipped' && latest.error === st.triggers.stillBusy;
   }
 
   /** Starts the waiting calls that now have room, oldest first; a paused trigger keeps its own waiting. */
@@ -449,10 +459,10 @@ export class Triggers {
     return changed;
   }
 
-  /** Whether the run still works: its session busy, or for a pipeline, the pipeline run it launched still open. */
+  /** Whether the run still works: its session busy, or for a pipeline, somebody in the pipeline run it launched. */
   private working(trigger: Trigger, run: TriggerRun): boolean {
     if (run.triggerId !== trigger.id || run.outcome !== 'started' || !run.sessionId) return false;
-    return trigger.team ? this.options.pipelineRun?.(run.sessionId)?.open ?? false : stillBusy(this.options.sessionState(run.sessionId));
+    return trigger.team ? this.options.pipelineRun?.(run.sessionId)?.working ?? false : stillBusy(this.options.sessionState(run.sessionId));
   }
 
   /** How many more runs of this trigger may start now. */

@@ -657,6 +657,18 @@ export class Teams {
     return run && !run.ended ? this.sessionsOf(run) : [];
   }
 
+  /**
+   * Whether something goes on in a run by itself: its lead or an agent at work, starting, or paused by the usage limit, or
+   * an agent waiting for its time (a delay, a pull request, a go). Not one left open on a failed, blocked or interrupted
+   * agent, a KO, or halted: only the user moves it on.
+   */
+  isWorking(runId: string): boolean {
+    const run = this.run(runId);
+    if (!run || run.ended || run.halted) return false;
+    if (run.members.some((member) => member.step === 'ready') || [...this.starting].some((key) => key.startsWith(`${run.id}:`))) return true;
+    return this.sessionsOf(run).some((id) => working(this.options.sessionState(id)) || (this.options.paused?.(id) ?? false));
+  }
+
   private sessionsOf(run: TeamRun): string[] {
     return [run.leadSessionId, ...run.members.map((member) => member.sessionId)].filter((id): id is string => !!id);
   }
