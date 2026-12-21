@@ -180,6 +180,7 @@ export const settings = {
       about: 'La version d’Atrium et de Claude Code.',
     },
     groups: {
+      checkpoints: 'Points de retour',
       proofs: 'Preuves',
       preReview: 'Pré-revue',
       appearance: 'Affichage', alerts: 'Alertes', text: 'Fils', reasoning: 'Réflexion et réponses', autonomy: 'Autonomie', workflows: 'Workflows', together: 'Entre sessions', defaults: 'Par défaut', agents: 'Agents', tags: 'Tags', rules: 'Règles', yourTags: 'Tes tags', autoTag: 'Tag automatique', byTag: 'Ranger par tag', branches: 'Branches', browser: 'Navigateur', places: 'Dossiers de travail', system: 'Système', automata: 'Automates', phone: 'Téléphone', files: 'Fichiers', cache: 'Cache', workers: 'Autres agents', custom: 'Agent perso', startOn: 'Nouvelles sessions', limit: 'Quand un agent atteint sa limite',
@@ -315,6 +316,7 @@ export const settings = {
       accountsBrowser: { title: 'Navigateur pour tes comptes', hint: 'Là où les sessions vont sur tes comptes connectés. « Mon Chrome » passe par l’extension Claude in Chrome: ton vrai Chrome, connecté partout. Dossiers approuvés seulement, au prochain lancement de chaque session.', options: { shared: 'Navigateur partagé', chrome: 'Mon Chrome' } },
       keptSites: { title: 'Sites gardés connectés', hint: 'Le navigateur partagé garde tes connexions à ces sites et à leurs sous-domaines (Google et YouTube le sont toujours). Ailleurs, une connexion part avec sa session. Les sessions ne peuvent pas changer leurs cookies. Un site par ligne.', placeholder: 'sso.example.org' },
       autoPip: { title: 'Mini-fenêtre automatique', hint: 'Le navigateur d’un testeur s’ouvre automatiquement en mini-fenêtre et revient quand tu quittes la vue Navigateur. Une session qui teste ses propres pages fait seulement clignoter son icône.' },
+      keepCheckpoints: { title: 'Garder un point de retour par tour', hint: 'Les fichiers du repo à la fin de chaque tour, 50 par session, rangés dans son .git : c’est ce que « Revenir ici » ramène. Éteint, les prochains tours n’en gardent plus.' },
       keepProofs: { title: 'Garder les captures du navigateur', hint: 'Une série de captures par tour, à revoir après coup. Jamais le navigateur partagé, ni les sites gardés, ni juste après une clé tapée.' },
       proofDays: { title: 'Durée', hint: 'Les captures plus anciennes sont effacées.', days: (days: number) => (days === 1 ? '1 jour' : `${days} jours`) },
       agentCursor: { title: 'Curseur de l’agent', hint: 'Quand un agent travaille dans un navigateur, son curseur et un liseré à sa couleur montrent où il agit.' },

@@ -718,6 +718,7 @@ export class Session {
   /**
    * Moves the session to another folder (into its worktree, or back to the main checkout), its process stopped first
    * (see stopForMove): its conversation goes on there, and is told where it now is with the next message (placeNote).
+   * Its checkpoints are of the folder it leaves: none is offered any more.
    */
   relocate(cwd: string, worktree: WorktreeInfo | undefined) {
     if (this.process?.alive) throw new Error(st.sessions.closing);
@@ -725,6 +726,8 @@ export class Session {
     if (this.info.resumable || this.info.forkOf) this.info.toldPlace ??= this.info.cwd;
     this.info.cwd = cwd;
     this.info.worktree = worktree;
+    this.info.checkpointFrom = undefined;
+    this.info.restoredTo = undefined;
     this.checkout = checkoutHome(cwd) ?? this.deps.projectHome?.(cwd) ?? null;
     this.publish();
   }

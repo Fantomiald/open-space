@@ -200,6 +200,8 @@ describe('saved window styles', () => {
 
 describe('the browser captures settings', () => {
   it('keep the captures 7 days by default, and take 1, 7 or 30 days only', () => {
+    assert.equal(DEFAULT_PREFERENCES.keepCheckpoints, true);
+    assert.deepEqual(parsePreferences({ keepCheckpoints: false }), { keepCheckpoints: false });
     assert.equal(DEFAULT_PREFERENCES.keepProofs, true);
     assert.equal(DEFAULT_PREFERENCES.proofDays, 7);
     assert.deepEqual(parsePreferences({ keepProofs: false, proofDays: 30 }), { keepProofs: false, proofDays: 30 });

@@ -18,6 +18,7 @@ import { SecretStore } from './secrets.ts';
 import { st } from './i18n/index.ts';
 import { SessionManager, type SessionManagerDeps } from './sessions.ts';
 import { ProofRecorder } from './proofs.ts';
+import { TRACKED_TOTAL_LIMIT } from './checkpoints.ts';
 import type { AcpLaunch } from './workers/acp-session.ts';
 import { browserMcpConfig } from './browser.ts';
 import { isDeepSeekPeak } from '../shared/usage.ts';
@@ -4705,6 +4706,47 @@ describe('checkpoints per turn', () => {
     assert.equal(readFileSync(path.join(folder, 'app.ts'), 'utf8'), 'turn one\n');
     await manager.forget(other.id);
     await manager.restoreCheckpoint(id, 1);
+    await manager.shutdown();
+  });
+
+  it('switched off then resumed, goes on past the numbers its thread already names', async () => {
+    const folder = repositoryFolder();
+    const { manager, processes, messages, find } = setup({});
+    await manager.init();
+    const { id } = await manager.create({ cwd: folder, text: 'hi' });
+    processes[0].feed('simple-turn');
+    await until(() => checkpoints(messages, id).length === 1);
+    const conversation = find(id).conversationId ?? id;
+    await manager.forget(id);
+    await manager.create({ cwd: folder, resumeId: conversation, text: 'again' });
+    processes.at(-1)!.feed('simple-turn');
+    await until(() => find(conversation).checkpointFrom !== undefined);
+    assert.equal(find(conversation).checkpointFrom, 2);
+    await assert.rejects(manager.restoreCheckpoint(conversation, 1), { message: st.checkpoints.gone });
+    await manager.shutdown();
+  });
+
+  it('keeps none while the settings turn them off, and says once when the modified files are too big', async () => {
+    const folder = repositoryFolder();
+    let on = false;
+    const { manager, processes, messages, find } = setup({}, undefined, undefined, undefined, undefined, { keepCheckpoints: () => on });
+    await manager.init();
+    const { id } = await manager.create({ cwd: folder, text: 'hi' });
+    processes[0].feed('simple-turn');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(find(id).turns, 1);
+    assert.deepEqual(checkpoints(messages, id), []);
+    on = true;
+    writeFileSync(path.join(folder, 'app.ts'), 'x'.repeat(TRACKED_TOTAL_LIMIT + 1));
+    const notes = () => messages.filter((m) => m.t === 'ev' && m.sessionId === id && m.ev.k === 'note' && m.ev.text === st.checkpoints.tooBigToKeep(TRACKED_TOTAL_LIMIT / 1024 / 1024)).length;
+    manager.send(id, 'again');
+    processes[0].feed('simple-turn');
+    await until(() => notes() === 1);
+    manager.send(id, 'and again');
+    processes[0].feed('simple-turn');
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    assert.equal(notes(), 1);
+    assert.deepEqual(checkpoints(messages, id), []);
     await manager.shutdown();
   });
 

@@ -198,11 +198,15 @@ export const en: ServerDictionary = {
   checkpoints: {
     working: (name: string) => `${name} is still working: wait for the end of its turn to go back.`,
     gone: 'This checkpoint no longer exists (only the last 50 are kept).',
+    elsewhere: 'This checkpoint was kept in another folder than the one the session works in now: nothing was changed.',
+    interrupted: (reason: string) => `Going back stopped halfway: ${reason}. Some files may have changed; “Undo going back” puts them back as before.`,
+    tooBig: (megabytes: number) => `The modified tracked files weigh more than ${megabytes} MB: their current state cannot be kept, nothing was changed. Commit them first.`,
+    tooBigToKeep: (megabytes: number) => `No checkpoint for this turn: the modified tracked files weigh more than ${megabytes} MB. There will be some again once these files are committed.`,
     notRepo: 'This folder is not in a git repository: no checkpoints.',
     failed: (reason: string) => `The files could not be brought back: ${reason}`,
     off: 'No checkpoints for this session: its folder is not trusted, it runs restricted, or its repository is the home folder, holds Atrium’s data or runs git filters.',
     shared: (names: readonly string[]) => `${names.join(', ')} ${names.length > 1 ? 'work' : 'works'} in the same repository: going back would change their files too. Close ${names.length > 1 ? 'them' : 'it'} first.`,
-    notKept: (paths: readonly string[], total: number) => `Going back would overwrite or remove files the checkpoints do not keep (ignored or too big): ${paths.join(', ')}${total > paths.length ? ` and ${total - paths.length} more` : ''}. Nothing was changed.`,
+    notKept: (paths: readonly string[], total: number) => `Going back would overwrite or remove files the checkpoints do not keep (ignored, too big, or hidden from git): ${paths.join(', ')}${total > paths.length ? ` and ${total - paths.length} more` : ''}. Nothing was changed.`,
   },
   worktree: {
     preparing: 'Getting the branch ready…',

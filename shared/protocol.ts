@@ -815,6 +815,8 @@ export interface Preferences extends WorkerPreferences {
   isolate: IsolateMode;
   /** where the sessions of trusted folders reach the user's signed-in accounts (see AccountsBrowser) */
   accountsBrowser: AccountsBrowser;
+  /** a checkpoint of the repository's files kept at the end of each turn (server/checkpoints.ts); absent: on */
+  keepCheckpoints?: boolean;
   /** pictures of the session's own browser kept for each turn, shown in the thread (server/proofs.ts); absent: on */
   keepProofs?: boolean;
   /** how long those pictures are kept, in days (PROOF_DAYS); absent: DEFAULT_PROOF_DAYS */

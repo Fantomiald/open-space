@@ -490,6 +490,7 @@ const sessions = new SessionManager({
   secrets: { store: secretStore, env: secretsEnv },
   proofs,
   proofDays: () => settings.preferences.proofDays ?? DEFAULT_PROOF_DAYS,
+  keepCheckpoints: () => settings.preferences.keepCheckpoints !== false,
   // a tester is done (its report given, or stopped): its browser goes with it, rather than staying in the views
   onTurnEnd: (sessionId, how) => {
     void teamsLater?.turnEnded(sessionId, how);

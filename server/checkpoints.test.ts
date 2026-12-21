@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { CHECKPOINT_LIMIT, checkpointNumbers, dropCheckpoints, inTurn, pruneCheckpoints, RestoreBlocked, restoreCheckpoint, takeCheckpoint, UNTRACKED_SIZE_LIMIT, UNTRACKED_TOTAL_LIMIT, validSessionId } from './checkpoints.ts';
+import { CHECKPOINT_LIMIT, checkpointNumbers, CheckpointTooBig, dropCheckpoints, fileIn, inTurn, nativeFolder, pruneCheckpoints, RestoreBlocked, restoreCheckpoint, RestoreInterrupted, takeCheckpoint, TRACKED_TOTAL_LIMIT, UNTRACKED_SIZE_LIMIT, UNTRACKED_TOTAL_LIMIT, validSessionId } from './checkpoints.ts';
 
 const scratch = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'os-checkpoints-')));
 after(() => rmSync(scratch, { recursive: true, force: true, maxRetries: 10 }));
@@ -201,6 +201,119 @@ test('a restore that would overwrite or remove a file the state before does not 
   assert.deepEqual(error.paths, ['data.bin']);
   assert.equal(read(path.join(root, 'data.bin')), big);
   assert.equal(read(path.join(root, 'app.ts')), 'two\n');
+});
+
+const failureOf = (work: Promise<unknown>) => work.then(() => null, (error: unknown) => error);
+
+test('a checkpoint made in a worktree is never restored in the main checkout, and goes with the next one made there', async () => {
+  const root = repository();
+  const worktree = path.join(scratch, `worktree-${count}`);
+  sh(root, 'worktree', 'add', '-q', '-b', 'side', worktree);
+  write(path.join(worktree, 'app.ts'), 'side\n');
+  await takeCheckpoint(worktree, 'm');
+  write(path.join(root, 'later.ts'), 'mine\n');
+  await assert.rejects(restoreCheckpoint(root, 'm', 1), /checkpoint elsewhere/);
+  assert.equal(read(path.join(root, 'app.ts')), 'one\n');
+  assert.equal(read(path.join(root, 'later.ts')), 'mine\n');
+  assert.deepEqual(await takeCheckpoint(root, 'm'), { number: 2, files: 1, oldest: 2 });
+  assert.equal(sh(root, 'for-each-ref', '--format=%(refname)', 'refs/atrium/m/1'), '');
+});
+
+for (const flag of ['--skip-worktree', '--assume-unchanged']) {
+  test(`a file hidden from git with ${flag} is never overwritten nor removed: the restore is refused, and nothing changes`, async () => {
+    const root = repository();
+    await takeCheckpoint(root, 'k');
+    write(path.join(root, 'app.ts'), 'two\n');
+    write(path.join(root, 'conf'), 'shared\n');
+    sh(root, 'add', '.');
+    sh(root, 'commit', '-q', '-m', 'two');
+    sh(root, 'update-index', flag, 'app.ts', 'conf');
+    write(path.join(root, 'app.ts'), 'my own\n');
+    write(path.join(root, 'conf'), 'my own too\n');
+    const error = await failureOf(restoreCheckpoint(root, 'k', 1));
+    assert.ok(error instanceof RestoreBlocked);
+    assert.deepEqual(error.paths.sort(), ['app.ts', 'conf']);
+    assert.equal(read(path.join(root, 'app.ts')), 'my own\n');
+    assert.equal(read(path.join(root, 'conf')), 'my own too\n');
+    assert.deepEqual(await checkpointNumbers(root, 'k'), [1], 'a refused restore keeps no checkpoint');
+    write(path.join(root, 'other.ts'), 'other\n');
+    await takeCheckpoint(root, 'k');
+    rmSync(path.join(root, 'other.ts'));
+    await restoreCheckpoint(root, 'k', 2);
+    assert.equal(read(path.join(root, 'other.ts')), 'other\n', 'a restore that leaves them alone goes through');
+    assert.equal(read(path.join(root, 'app.ts')), 'my own\n');
+  });
+}
+
+test('a submodule added since is left alone, and the rest of the restore goes through', async () => {
+  const library = repository();
+  const root = repository();
+  await takeCheckpoint(root, 'u');
+  sh(root, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', library, 'vendor');
+  write(path.join(root, 'app.ts'), 'two\n');
+  write(path.join(root, 'zed.ts'), 'zed\n');
+  await takeCheckpoint(root, 'u');
+  await restoreCheckpoint(root, 'u', 1);
+  assert.equal(read(path.join(root, 'app.ts')), 'one\n');
+  assert.equal(existsSync(path.join(root, 'zed.ts')), false);
+  assert.equal(read(path.join(root, 'vendor', 'app.ts')), 'one\n');
+});
+
+test('a restore that fails once begun says which checkpoint holds the files as they were', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
+  const root = repository();
+  await takeCheckpoint(root, 'x');
+  write(path.join(root, 'added.ts'), 'added\n');
+  write(path.join(root, 'locked', 'file.ts'), 'locked\n');
+  await takeCheckpoint(root, 'x');
+  chmodSync(path.join(root, 'locked'), 0o555);
+  const error = await failureOf(restoreCheckpoint(root, 'x', 1));
+  chmodSync(path.join(root, 'locked'), 0o755);
+  assert.ok(error instanceof RestoreInterrupted);
+  assert.equal(existsSync(path.join(root, 'added.ts')), false);
+  await restoreCheckpoint(root, 'x', error.restored.before.number);
+  assert.equal(read(path.join(root, 'added.ts')), 'added\n');
+});
+
+test('a file that was there without being kept, ignored then or too big, is not removed', async () => {
+  const root = repository();
+  write(path.join(root, '.env'), 'KEY=1\n');
+  write(path.join(root, 'big.log'), 'x'.repeat(UNTRACKED_SIZE_LIMIT + 1));
+  await takeCheckpoint(root, 'n');
+  write(path.join(root, '.gitignore'), 'node_modules/\n');
+  write(path.join(root, 'big.log'), 'small now\n');
+  write(path.join(root, 'new.ts'), 'new\n');
+  await takeCheckpoint(root, 'n');
+  const restored = await restoreCheckpoint(root, 'n', 1);
+  assert.equal(read(path.join(root, '.env')), 'KEY=1\n');
+  assert.equal(read(path.join(root, 'big.log')), 'small now\n');
+  assert.equal(existsSync(path.join(root, 'new.ts')), false);
+  assert.equal(read(path.join(root, '.gitignore')), 'node_modules/\n.env\n');
+  await restoreCheckpoint(root, 'n', restored.before.number);
+  assert.equal(read(path.join(root, '.gitignore')), 'node_modules/\n', 'undone, the kept file being the same');
+  assert.equal(read(path.join(root, 'new.ts')), 'new\n');
+});
+
+test('no checkpoint past a size of modified tracked files, nor any restore over them', async () => {
+  const root = repository();
+  await takeCheckpoint(root, 'z');
+  write(path.join(root, 'data.db'), 'x'.repeat(TRACKED_TOTAL_LIMIT + 1));
+  sh(root, 'add', '.');
+  sh(root, 'commit', '-q', '-m', 'data');
+  assert.equal((await takeCheckpoint(root, 'z'))?.number, 2, 'committed, it is not copied again');
+  write(path.join(root, 'data.db'), 'y'.repeat(TRACKED_TOTAL_LIMIT + 1));
+  assert.ok(await failureOf(takeCheckpoint(root, 'z')) instanceof CheckpointTooBig);
+  assert.ok(await failureOf(restoreCheckpoint(root, 'z', 1)) instanceof CheckpointTooBig);
+  assert.equal(read(path.join(root, 'data.db'))[0], 'y');
+  assert.deepEqual(await checkpointNumbers(root, 'z'), [1, 2]);
+});
+
+test('a repository is found on Windows, where git prints forward slashes', () => {
+  const top = nativeFolder('C:/work/shop', path.win32);
+  assert.equal(top, 'C:\\work\\shop');
+  assert.equal(fileIn(top, 'src/new.ts', path.win32), 'C:\\work\\shop\\src\\new.ts');
+  assert.equal(fileIn(top, '../other.ts', path.win32), null);
+  assert.equal(fileIn('/work/shop', 'src/new.ts', path.posix), '/work/shop/src/new.ts');
+  assert.equal(fileIn('/work/shop', '../shopping/a.ts', path.posix), null);
 });
 
 test('the work of one session runs one after the other', async () => {
