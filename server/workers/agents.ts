@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { PROVIDERS } from '../../shared/providers.ts';
 import { codexHome } from './codex-info.ts';
+import { codexPictures, openCodePictures, type PictureCall, type PictureRef } from './pictures.ts';
 
 /** How an agent is started; `masked`: values of its environment never shown (a custom command's NAME=value words). */
 export interface AgentLaunch { file: string; args: string[]; env: NodeJS.ProcessEnv; masked?: string[] }
@@ -33,9 +34,10 @@ export interface AgentSpec {
   lenientModes?: true;
   /**
    * It generates pictures, so sessions may hand it the generate_image tool's work: `folders`, the only ones a picture
-   * file it names is read from (server/workers/pictures.ts); `env`, what an image run adds to its environment.
+   * file it names is read from (server/workers/pictures.ts); `ofCall`, the pictures a call of its own image tool made (none
+   * from any other call; absent when it only names them in its words); `env`, what an image run adds to its environment.
    */
-  images?: { folders(env: NodeJS.ProcessEnv): string[]; env?(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv };
+  images?: { folders(env: NodeJS.ProcessEnv): string[]; ofCall?(call: PictureCall, output: string): PictureRef[]; env?(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv };
 }
 
 /** OpenCode's image runs: its plan rules (nothing written), its image tool on (opt-in before 2.6.6) and allowed without asking. */
@@ -96,7 +98,7 @@ export const AGENTS: Record<WorkerCli, AgentSpec> = {
     sessionModes: { auto: ['workspace-write'], acceptEdits: ['workspace-write'], manual: ['read-only'], plan: ['read-only'] },
     never: ['agent-full-access'],
     /** codex-acp 2.16.1 gives the image in base64, or the file Codex saved under $CODEX_HOME/generated_images */
-    images: { folders: (env) => [path.join(codexHome(env), 'generated_images')] },
+    images: { folders: (env) => [path.join(codexHome(env), 'generated_images')], ofCall: codexPictures },
   },
   gemini: {
     cli: 'gemini',
@@ -128,7 +130,7 @@ export const AGENTS: Record<WorkerCli, AgentSpec> = {
     never: [],
     modeEnv: openCodeModeEnv,
     /** OpenCode 2.6.6's generate_image saves under $TMPDIR/opencode/images/<session>/, once an image model is connected */
-    images: { folders: (env) => [path.join(env.TMPDIR || os.tmpdir(), 'opencode', 'images')], env: openCodeImageEnv },
+    images: { folders: (env) => [path.join(env.TMPDIR || os.tmpdir(), 'opencode', 'images')], ofCall: openCodePictures, env: openCodeImageEnv },
   },
   // launched from Preferences.customCommand (customLaunch), never found by name
   custom: {

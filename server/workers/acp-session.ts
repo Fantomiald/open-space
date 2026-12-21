@@ -160,6 +160,7 @@ class AcpProcess implements ProcessHandle {
       onUpdate: (update) => this.update(update),
       onElicitation: (request) => this.elicit(request),
       onQuota: (limits) => this.deps.onLimits?.(this.launch.provider, limits),
+      picturesOf: AGENTS[launch.provider].images?.ofCall,
     });
     void transport.exited.then((why) => this.gone(why));
   }
@@ -501,7 +502,7 @@ class AcpProcess implements ProcessHandle {
     } else {
       this.done(event);
     }
-    const pictures = this.sealed ? [] : event.t === 'act_done' ? event.pictures ?? [] : event.t === 'say' ? textPictures(event.text) : [];
+    const pictures = this.sealed ? [] : event.t === 'act_done' ? event.pictures ?? [] : event.t === 'say' ? textPictures(event.text, this.pictureFolders) : [];
     if (pictures.length && this.pictureFolders.length) void this.showPictures(pictures);
   }
 

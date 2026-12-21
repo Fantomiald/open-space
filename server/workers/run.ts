@@ -211,7 +211,10 @@ function startAcpRun(driver: AcpDriverOptions, options: WorkerRunOptions): Worke
   let agent: AcpAgent | null = null;
   let finished = false;
   let prompting = false;
+  let concluding = false;
+  let late = false;
   const pictures: PictureRef[] = [];
+  const folders = driver.spec.images?.folders(driver.launch.env) ?? [];
   const end = (ok: boolean, error?: string) => {
     if (finished) return;
     finished = true;
@@ -221,7 +224,27 @@ function startAcpRun(driver: AcpDriverOptions, options: WorkerRunOptions): Worke
     if (prompting) agent?.cancel();
     agent?.close();
   };
-  const timer = setTimeout(() => end(false, st.workers.timeout(Math.ceil(timeoutMs / 60_000))), timeoutMs);
+  /** The pictures the run made so far, read and told; how many. `waits`: a file still being saved is waited for. */
+  const showPictures = async (waits: boolean) => {
+    let shown = 0;
+    for (const picture of await resolvePictures(pictures, folders, { stopped: () => finished || late || !waits })) {
+      if (finished) return shown;
+      queue.push({ t: 'picture', picture });
+      shown++;
+    }
+    return shown;
+  };
+  /** Ends the run on its own outcome, not the user's stop nor a key file reached: an image run that made a picture succeeded, however its turn ended. */
+  const conclude = async (ok: boolean, error?: string) => {
+    if (concluding) return;
+    concluding = true;
+    const drawn = options.kind === 'image' && (await showPictures(ok)) > 0;
+    end(ok || drawn, drawn ? undefined : error);
+  };
+  const timer = setTimeout(() => {
+    late = true;
+    void conclude(false, st.workers.timeout(Math.ceil(timeoutMs / 60_000)));
+  }, timeoutMs);
   const reachesKey = (call: Parameters<typeof touchesKeyFile>[0]) => touchesKeyFile(call, driver.hidden ?? [], options.cwd);
   const drive = async () => {
     const prompt = await promptOf(options);
@@ -232,10 +255,11 @@ function startAcpRun(driver: AcpDriverOptions, options: WorkerRunOptions): Worke
       allow: (call) => !reachesKey(call) && allows(options.kind, options.cwd)(call),
       onActivity: (event) => {
         if (finished) return;
-        if (options.kind === 'image') pictures.push(...(event.t === 'act_done' ? event.pictures ?? [] : event.t === 'say' ? textPictures(event.text) : []));
+        if (options.kind === 'image') pictures.push(...(event.t === 'act_done' ? event.pictures ?? [] : event.t === 'say' ? textPictures(event.text, folders) : []));
         queue.push(event);
       },
       onCall: (_id, call) => { if (!finished && reachesKey(call)) end(false, st.workers.keyFile); },
+      picturesOf: driver.spec.images?.ofCall,
     });
     agent = current;
     const session = await current.open();
@@ -260,17 +284,13 @@ function startAcpRun(driver: AcpDriverOptions, options: WorkerRunOptions): Worke
     prompting = true;
     const reason = await current.prompt(prompt);
     prompting = false;
-    if (reason === 'end_turn' && options.kind === 'image') {
-      const folders = driver.spec.images?.folders(driver.launch.env) ?? [];
-      for (const picture of await resolvePictures(pictures, folders, { stopped: () => finished })) if (!finished) queue.push({ t: 'picture', picture });
-    }
-    end(reason === 'end_turn', reason === 'end_turn' ? undefined : st.workers.stopReason(reason));
+    await conclude(reason === 'end_turn', reason === 'end_turn' ? undefined : st.workers.stopReason(reason));
   };
   drive().catch((error: unknown) => {
     if (error instanceof AcpSignedOut) {
       driver.onSignIn?.('signedOut');
       end(false, driver.spec.login ? st.workers.signedOut(label, driver.spec.login) : st.workers.signedOutOwn(label));
-    } else end(false, error instanceof Error ? error.message : String(error));
+    } else void conclude(false, error instanceof Error ? error.message : String(error));
   });
   return { events: queue, stop: () => end(false, st.workers.stopped) };
 }

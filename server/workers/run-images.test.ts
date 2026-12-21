@@ -37,6 +37,41 @@ describe('an image run (recorded on 2026-12-21)', () => {
     assert.deepEqual(end.files, []);
   });
 
+  it('keeps the picture, and succeeds, when the turn ends badly after it', async () => {
+    const endings = ['cancelled', 'max_tokens', 'refusal'].map((reason) => (line: string) => line.replace('"stopReason":"end_turn"', `"stopReason":"${reason}"`));
+    const quota = (line: string) => {
+      const { dir, msg } = JSON.parse(line);
+      return msg.result?.stopReason ? JSON.stringify({ dir, msg: { jsonrpc: '2.0', id: msg.id, error: { code: -32003, message: 'quota exceeded' } } }) : line;
+    };
+    for (const rewrite of [...endings, quota]) {
+      const { events, end } = await runImage('codex', 'acp-codex-image.jsonl', {}, rewrite);
+      assert.equal(events.filter((event) => event.t === 'picture').length, 1);
+      assert.equal(end.ok, true);
+      assert.equal(end.error, undefined);
+    }
+  });
+
+  it('keeps the picture when the run takes too long, not when the user stops it', async () => {
+    const open = (line: string) => (line.includes('"stopReason"') ? '{"dir":"in","msg":{"jsonrpc":"2.0","method":"quota/status_update","params":{"pools":[]}}}' : line);
+    const start = (timeoutMs: number) => {
+      const played = replay('acp-codex-image.jsonl', open);
+      return createAcpDriver({ spec: AGENTS.codex, launch: { file: 'unused', args: [], env: {} }, client: CLIENT, transport: () => played.transport, timeoutMs }).run({ cwd: '/work/image-dir', kind: 'image', task: 'a square', scope: { uncommitted: true } });
+    };
+    const kept: WorkerEvent[] = [];
+    const started = Date.now();
+    for await (const event of start(400).events) kept.push(event);
+    assert.ok(Date.now() - started >= 390, 'it ended on its time limit');
+    assert.equal(kept.filter((event) => event.t === 'picture').length, 1);
+    const stopped: WorkerEvent[] = [];
+    const run = start(60_000);
+    for await (const event of run.events) {
+      stopped.push(event);
+      if (event.t === 'act_done') run.stop();
+    }
+    assert.equal(stopped.filter((event) => event.t === 'picture').length, 0);
+    assert.equal(stopped.at(-1)?.t === 'end' && (stopped.at(-1) as Extract<WorkerEvent, { t: 'end' }>).ok, false);
+  });
+
   it('Gemini (Antigravity): the picture its image-generator saved and linked in its answer, read from its brain folder', async () => {
     const file = path.join(home, '.gemini', 'antigravity-cli', 'brain', '38859c0c-4ad2-40d6-88ce-41e7e326ddbe', 'small_blue_square_1797866057264.jpg');
     mkdirSync(path.dirname(file), { recursive: true });

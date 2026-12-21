@@ -75,16 +75,19 @@ export function pictureOfBase64(data: string): ImageUpload | null {
   return mediaType ? { mediaType, data } : null;
 }
 
-interface CallParts { kind?: string | null; content?: readonly unknown[] | null; rawOutput?: unknown }
+/** What a finished tool call says of itself, as the pictures are looked for in it. */
+export interface PictureCall { kind?: string | null; title?: string | null; content?: readonly unknown[] | null; rawOutput?: unknown }
+
+/** What codex-acp 2.16.1 titles a call of Codex's image_gen, of kind `other`. */
+const CODEX_IMAGE_TITLE = 'Image generation';
 
 /**
- * The pictures a tool call gave back, as relevé on 2026-12-21: an ACP image block, else codex-acp 2.16.1's image
- * generation (`rawOutput.result` in base64, or `rawOutput.savedPath` and a resource link when Codex kept only a file),
- * else OpenCode 2.6.6's generate_image, which starts a background job and names the file's stem in its output
- * ("It will be saved as <stem> with the extension of its real format").
+ * The picture codex-acp 2.16.1 gives back for an image generation, as relevé on 2026-12-21: an ACP image block or
+ * `rawOutput.result` in base64, else `rawOutput.savedPath` and a resource link when Codex kept only a file. Any other
+ * call (a file looked at, a screenshot of an MCP tool) gives none.
  */
-export function callPictures(call: CallParts, output = ''): PictureRef[] {
-  if (call.kind === 'read') return [];
+export function codexPictures(call: PictureCall): PictureRef[] {
+  if (call.kind !== 'other' || call.title !== CODEX_IMAGE_TITLE) return [];
   const found: PictureRef[] = [];
   for (const each of call.content ?? []) {
     const block = asJson(asJson(each).content);
@@ -98,8 +101,15 @@ export function callPictures(call: CallParts, output = ''): PictureRef[] {
   if (!found.length && fromResult) found.push({ data: fromResult });
   if (found.length) return found;
   const saved = asString(raw.savedPath) || (call.content ?? []).map((each) => asJson(asJson(each).content)).filter((block) => block.type === 'resource_link').map((block) => filePath(asString(block.uri))).find(isPicturePath);
-  if (saved && path.isAbsolute(saved)) return [{ file: saved }];
-  const stem = /It will be saved as (\S+) with the extension of its real format/.exec(output)?.[1];
+  return saved && path.isAbsolute(saved) ? [{ file: saved }] : [];
+}
+
+/**
+ * The picture OpenCode 2.6.6's generate_image will save: it starts a background job and names the file's stem in its
+ * output ("It will be saved as <stem> with the extension of its real format").
+ */
+export function openCodePictures(_call: PictureCall, output: string): PictureRef[] {
+  const stem = /It will be saved as ([^\r\n]+?) with the extension of its real format/.exec(output)?.[1];
   return stem && path.isAbsolute(stem) ? [{ stem }] : [];
 }
 
@@ -115,11 +125,21 @@ function filePath(uri: string): string {
 
 const isPicturePath = (file: string | undefined): file is string => !!file && PICTURE_EXTENSIONS.includes(path.extname(file).toLowerCase() as (typeof PICTURE_EXTENSIONS)[number]);
 
-/** The absolute paths of pictures an agent wrote in its words, bare or as file:// links (Antigravity's image-generator answers with one). */
-export function textPictures(text: string): PictureRef[] {
+/**
+ * The absolute paths of pictures an agent wrote in its words, bare or as file:// links (Antigravity's image-generator
+ * answers with one). A path with spaces is only found under one of `folders`. Never a network path nor a web address.
+ */
+export function textPictures(text: string, folders: readonly string[] = []): PictureRef[] {
   const plain = text.replace(/file:\/\/\/?(?=[A-Za-z]:)|file:\/\/(?=\/)/gi, ' ');
-  const paths = plain.match(/(?<![\w.~/\\%])(?:\/|[A-Za-z]:[\\/])[^\s"'`<>()\]]+?\.(?:png|jpe?g|webp|gif)\b/gi) ?? [];
-  return [...new Set(paths.map(decodedPath))].map((file) => ({ file }));
+  const paths = plain.match(/(?<![\w.~/\\%])(?:\/(?![\\/])|[A-Za-z]:[\\/])[^\s"'`<>()\]]+?\.(?:png|jpe?g|webp|gif)\b/gi) ?? [];
+  const spaced = folders.flatMap((folder) => [...plain.matchAll(underFolder(folder))].map((match) => match[1]));
+  return [...new Set([...paths, ...spaced].map(decodedPath))].map((file) => ({ file }));
+}
+
+/** Matches, at each place a text names `folder` (with either slash), the picture path that starts there, spaces included. */
+function underFolder(folder: string): RegExp {
+  const start = folder.split(/[\\/]/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\\\/]');
+  return new RegExp(`(?=(${start}[\\\\/][^\\r\\n"'\`<>]*?\\.(?:png|jpe?g|webp|gif)\\b))`, 'gi');
 }
 
 function decodedPath(file: string): string {
@@ -130,21 +150,27 @@ function decodedPath(file: string): string {
   }
 }
 
-/** Whether `file` lies inside `folder`, both already real paths. */
+/** Whether a path names another computer (`//host/share`, `\\host\share`) or a device (`\\?\`): only looking at it reaches the network on Windows. */
+const isNetworkPath = (file: string) => /^[\\/]{2}/.test(file);
+
+/** Whether `file` lies inside `folder`, as both are written. */
 const inside = (folder: string, file: string) => {
   const relative = path.relative(folder, file);
   return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
 };
 
 /**
- * Reads a picture file an agent named, only from one of its own picture folders (links resolved first), only a file of
- * at most PICTURE_MAX_BYTES whose bytes are a picture the thread shows: an agent cannot have Atrium read anything else.
+ * Reads a picture file an agent named, only from one of its own picture folders, only a file of at most PICTURE_MAX_BYTES
+ * whose bytes are a picture the thread shows: an agent cannot have Atrium read anything else. The path must be in a
+ * folder as written before the disk is touched, and still be once its links are resolved.
  */
 export async function readPicture(file: string, folders: readonly string[]): Promise<ImageUpload | null> {
+  if (isNetworkPath(file)) return null;
   try {
+    const roots = (await Promise.all(folders.map((folder) => realpath(folder).catch(() => null)))).filter((root) => root !== null);
+    if (![...folders, ...roots].some((folder) => inside(folder, file))) return null;
     const real = await realpath(file);
-    const roots = await Promise.all(folders.map((folder) => realpath(folder).catch(() => null)));
-    if (!roots.some((root) => root !== null && inside(root, real))) return null;
+    if (!roots.some((root) => inside(root, real))) return null;
     const bytes = await readOpened(real);
     if (!bytes || (await realpath(file)) !== real) return null;
     const mediaType = pictureType(bytes.subarray(0, 16));
@@ -154,9 +180,9 @@ export async function readPicture(file: string, folders: readonly string[]): Pro
   }
 }
 
-/** A regular file of at most PICTURE_MAX_BYTES, opened without following a link and measured on what was opened. */
+/** A regular file of at most PICTURE_MAX_BYTES, opened without following a link nor waiting on a pipe, and measured on what was opened. */
 async function readOpened(file: string): Promise<Buffer | null> {
-  const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   try {
     const stats = await handle.stat();
     if (!stats.isFile() || stats.size > PICTURE_MAX_BYTES) return null;
