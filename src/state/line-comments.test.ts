@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { diffRows } from './diff.ts';
-import { commentKey, composeReview, dropComment, keptFor, putComment, rowTarget, sessionPath, sortedComments, type LineComment } from './line-comments.ts';
+import { commentKey, composeReview, dropComment, keptFor, putComment, rowTarget, sessionPath, sortedComments, useLineComments, type LineComment } from './line-comments.ts';
 
 const comment = (path: string, line: number, text: string, extra: Partial<LineComment> = {}): LineComment =>
   ({ path, side: 'new', line, code: '', text, ...extra });
@@ -58,4 +58,21 @@ test('one comment is introduced in the singular', () => {
 test('the comments of a session that is gone are forgotten, and so are empty lists', () => {
   const all = { kept: [comment('a.ts', 1, 'x')], gone: [comment('b.ts', 1, 'y')], empty: [] };
   assert.deepEqual(Object.keys(keptFor(all, ['kept', 'empty'])), ['kept']);
+});
+
+test('what is being typed is kept when its field closes on its own, and given up when the user says so', () => {
+  const store = () => useLineComments.getState();
+  store().type('s', comment('a.ts', 3, 'half a tho'));
+  store().keepDraft();
+  store().keepDraft();
+  assert.deepEqual(store().bySession.s.map((item) => item.text), ['half a tho']);
+  assert.equal(store().draft, null);
+  store().type('s', comment('a.ts', 3, ' '));
+  store().keepDraft();
+  assert.deepEqual(store().bySession.s.map((item) => item.text), ['half a tho'], 'an emptied field leaves the comment there');
+  store().type('s', comment('b.ts', 1, 'no'));
+  store().dropDraft();
+  store().keepDraft();
+  assert.equal(store().bySession.s.length, 1);
+  store().clear('s');
 });

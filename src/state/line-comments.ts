@@ -77,6 +77,12 @@ const KEY = 'lineComments';
 
 interface LineCommentsStore {
   bySession: LineComments;
+  /** what is being typed and not kept yet, in one field at a time */
+  draft: { sessionId: string; comment: LineComment } | null;
+  type: (sessionId: string, comment: LineComment) => void;
+  /** keeps what was being typed as a pending comment (its field closes: another line opened, the diff changed); an empty text changes nothing */
+  keepDraft: () => void;
+  dropDraft: () => void;
   put: (sessionId: string, comment: LineComment) => void;
   drop: (sessionId: string, key: string) => void;
   clear: (sessionId: string) => void;
@@ -91,6 +97,15 @@ export const useLineComments = create<LineCommentsStore>((set, get) => {
   };
   return {
     bySession: readPreference<LineComments>(KEY, {}),
+    draft: null,
+    type: (sessionId, comment) => set({ draft: { sessionId, comment } }),
+    keepDraft: () => {
+      const { draft } = get();
+      if (!draft) return;
+      set({ draft: null });
+      if (draft.comment.text.trim()) withSession(draft.sessionId, putComment(get().bySession[draft.sessionId] ?? [], draft.comment));
+    },
+    dropDraft: () => set({ draft: null }),
     put: (sessionId, comment) => withSession(sessionId, putComment(get().bySession[sessionId] ?? [], comment)),
     drop: (sessionId, key) => withSession(sessionId, dropComment(get().bySession[sessionId] ?? [], key)),
     clear: (sessionId) => withSession(sessionId, []),

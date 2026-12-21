@@ -40,7 +40,10 @@ const lineLabel = (comment: Pick<LineComment, 'side' | 'line'>) =>
 /** What the comment cards do with their line: open it to write, keep what was written, take it away. */
 interface Commenting {
   editing: string | null;
-  edit: (key: string | null) => void;
+  edit: (key: string) => void;
+  /** gives up the edit */
+  cancel: () => void;
+  type: (comment: LineComment) => void;
   save: (comment: LineComment) => void;
   remove: (key: string) => void;
   sendAll: () => void;
@@ -48,13 +51,17 @@ interface Commenting {
 
 /**
  * A pending comment under its line, or the field to write it: Enter keeps it (Shift+Enter for a new line), ⌘↵ keeps it
- * and sends them all, Escape gives up the edit.
+ * and sends them all, Escape gives up the edit. A field that goes away any other way keeps what was typed.
  */
 function LineCommentCard({ target, comment, where, commenting }: { target: Omit<LineComment, 'text'>; comment: LineComment | undefined; where: string; commenting: Commenting }) {
   const words = t.session.changes.comments;
   const key = lineKey(target.path, target.side, target.line);
   const editing = commenting.editing === key;
-  const save = (text: string) => { commenting.save({ ...target, text }); commenting.edit(null); };
+  const save = (text: string) => commenting.save({ ...target, text });
+  useEffect(() => {
+    if (!editing) return;
+    return () => useLineComments.getState().keepDraft();
+  }, [editing]);
   return (
     <div className="cp-line-comment" data-editing={editing || undefined}>
       <header className="cp-line-comment__head">
@@ -72,8 +79,9 @@ function LineCommentCard({ target, comment, where, commenting }: { target: Omit<
             <span className="cp-muted">{words.field}</span>
             <textarea
               name="comment" rows={2} autoFocus defaultValue={comment?.text ?? ''} placeholder={words.placeholder}
+              onChange={(event) => commenting.type({ ...target, text: event.target.value })}
               onKeyDown={(event) => {
-                if (event.key === 'Escape') { event.stopPropagation(); commenting.edit(null); }
+                if (event.key === 'Escape') { event.stopPropagation(); commenting.cancel(); }
                 if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
                 event.preventDefault();
                 save(event.currentTarget.value);
@@ -82,7 +90,7 @@ function LineCommentCard({ target, comment, where, commenting }: { target: Omit<
             />
           </label>
           <span className="cp-line-comment__buttons">
-            <button type="button" className="cp-button" data-variant="quiet" data-size="small" onClick={() => commenting.edit(null)}>{words.cancel}</button>
+            <button type="button" className="cp-button" data-variant="quiet" data-size="small" onClick={commenting.cancel}>{words.cancel}</button>
             <button type="submit" className="cp-button" data-size="small">{words.save}</button>
           </span>
         </form>
@@ -226,7 +234,7 @@ export function ChangesView({ session, changes, onRefresh }: { session: SessionI
   const files = changes?.files ?? [];
   const rowsByPath = useMemo(() => new Map((changes?.files ?? []).map((change) => [change.path, diffRows(change.patch)])), [changes]);
   const pending = useSessionComments(session.id);
-  const { put, drop, clear } = useLineComments.getState();
+  const { put, drop, clear, type, keepDraft, dropDraft } = useLineComments.getState();
   const sendText = useSessions((s) => s.sendText);
   const canSend = useCan('send');
   const [editing, setEditing] = useState<{ sessionId: string; key: string } | null>(null);
@@ -238,14 +246,18 @@ export function ChangesView({ session, changes, onRefresh }: { session: SessionI
     })));
     return changes ? pending.filter((comment) => !shown.has(commentKey(comment))) : [];
   }, [changes, rowsByPath, pending]);
+  const close = () => { dropDraft(); setEditing(null); };
   const sendAll = () => {
+    keepDraft();
     const comments = useLineComments.getState().bySession[session.id] ?? [];
-    if (comments.length && sendText(session.id, composeReview(comments, cwd))) { clear(session.id); setEditing(null); }
+    if (comments.length && sendText(session.id, composeReview(comments, cwd))) { clear(session.id); close(); }
   };
   const commenting: Commenting | null = canSend ? {
     editing: editing?.sessionId === session.id ? editing.key : null,
-    edit: (key) => setEditing(key ? { sessionId: session.id, key } : null),
-    save: (comment) => put(session.id, comment),
+    edit: (key) => { if (key !== editing?.key) keepDraft(); setEditing({ sessionId: session.id, key }); },
+    cancel: close,
+    type: (comment) => type(session.id, comment),
+    save: (comment) => { put(session.id, comment); close(); },
     remove: (key) => drop(session.id, key),
     sendAll,
   } : null;
@@ -263,7 +275,7 @@ export function ChangesView({ session, changes, onRefresh }: { session: SessionI
     <>{t.session.files(files.length)} · <LineCounts added={changes.added} removed={changes.removed} /></>
   );
   const refresh = <button type="button" className="cp-button" data-variant="quiet" onClick={onRefresh}><RefreshIcon />{t.session.panel.refresh}</button>;
-  const footer = commenting && pending.length > 0 ? <ReviewBar count={pending.length} onClear={() => { clear(session.id); setEditing(null); }} onSend={sendAll} /> : null;
+  const footer = commenting && pending.length > 0 ? <ReviewBar count={pending.length} onClear={() => { clear(session.id); close(); }} onSend={sendAll} /> : null;
   return (
     <PanelFrame
       label={t.session.changes.label} summary={summary} onRefresh={onRefresh} footer={footer} actions={files.length > 0 ? <PreReviewButton session={session} /> : null}
