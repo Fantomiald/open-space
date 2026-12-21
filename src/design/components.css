@@ -811,7 +811,7 @@ button.cp-tag:hover { border-color: var(--color-accent); }
 .cp-detail__menu.cp-tabs__menu button[aria-current='true'] { background: var(--color-surface); }
 /* icons only, the name on the tab shown; in a narrow window the sub-agents' button keeps only its icon too */
 .cp-tabs__list button { padding-inline: var(--space-2); }
-.cp-tabs__list button:not([aria-selected='true']) > span:not(.cp-tabs__count) { display: none; }
+.cp-tabs__list button:not([aria-selected='true']) > span:not(.cp-tabs__count, .cp-tabs__pulse) { display: none; }
 @container (max-width: 22rem) {
   .cp-tabs__agents > button > span:not(.cp-tabs__count) { display: none; }
 }
