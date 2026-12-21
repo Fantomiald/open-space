@@ -1,73 +1,73 @@
 ---
 name: reviewing-security
-description: À utiliser avant d'ouvrir ou de merger une PR d'Atrium qui touche à un message client, un outil MCP, un réglage, un mode de permission, un agent (ACP, workers), un dossier ou un worktree, un fichier de OFFICE_DIR, ou un texte relayé (fil, relais, push, Telegram). Relit la PR comme un attaquant : qui peut appeler quoi, ce qui lance du code, ce qui lit des clés.
+description: Use before opening or merging an Atrium PR that touches a client message, an MCP tool, a setting, a permission mode, an agent (ACP, workers), a folder or worktree, a file of OFFICE_DIR, or relayed text (thread, handoff, push, Telegram). Reads the PR as an attacker would: who can call what, what runs code, what reads keys.
 ---
 
-# Revue de sécurité d'Atrium
+# Atrium security review
 
-Atrium lance du code sur l'ordinateur de quelqu'un, avec ses comptes. Une faille ici donne un shell, ou les clés de tous ses bots. Lis d'abord les règles de `CLAUDE.md` (sécurité, confiance des dossiers, réseau) : cette revue vérifie qu'une PR les tient.
+Atrium runs code on someone's computer, with their accounts. A hole here gives away a shell, or the keys of all their bots. Read the rules of `CLAUDE.md` first (security, folder trust, network): this review checks that a PR keeps them.
 
-Relis le diff entier de la branche (`git diff origin/main...HEAD`), pas seulement les fichiers cités dans la description. Pour chaque point, ouvre le code : ne conclus jamais d'un nom de fonction.
+Read the branch's whole diff (`git diff origin/main...HEAD`), not only the files the description names. For each point, open the code: never conclude from a function's name.
 
-## 1. Qui peut appeler quoi
+## 1. Who can call what
 
-Pour tout nouveau message client (`shared/protocol.ts`), outil MCP (`server/mcp.ts`), paramètre d'un outil existant ou réglage (`Preferences`), remplis ce tableau dans ta revue :
+For every new client message (`shared/protocol.ts`), MCP tool (`server/mcp.ts`), parameter of an existing tool or setting (`Preferences`), fill this table in your review:
 
-| Appelant | Où c'est décidé | Le peut-il ? |
+| Caller | Where it is decided | Can it? |
 |---|---|---|
-| La page de l'ordinateur (cookie maître) | `server/security.ts` | |
-| Un appareil lié, accès limité | liste blanche de `server/device-scope.ts` | |
-| Un appareil lié, accès complet | `devicePermissions.full` | |
-| Une session, par MCP (appelant `session`) | `audienceOf`, `for:` de l'outil | |
-| Un bot (appelant `messenger`) | idem | |
-| Un programme externe (`mcp-key`) | idem | |
+| The computer's page (master cookie) | `server/security.ts` | |
+| A linked device, limited access | allow list of `server/device-scope.ts` | |
+| A linked device, full access | `devicePermissions.full` | |
+| A session, through MCP (caller `session`) | `audienceOf`, the tool's `for:` | |
+| A bot (caller `messenger`) | same | |
+| An external program (`mcp-key`) | same | |
 
-Un paramètre qui lance du code ou décide comment il tourne est réservé à la page et au programme externe : agent ou `provider`, `permissionMode`, `allowedTools`, ligne de commande, dossier, navigateur, `mayStart`. Une session et un bot n'y touchent jamais, et une session créée par une session ne dépasse pas le mode de celle qui l'a créée. Cherche le même paramètre sur les outils voisins : une protection posée sur `create_trigger` doit l'être aussi sur `create_session`.
+A parameter that runs code or decides how it runs belongs to the page and the external program only: agent or `provider`, `permissionMode`, `allowedTools`, a command line, a folder, a browser, `mayStart`. A session and a bot never set it, and a session started by a session never gets a looser mode than the one that started it. Look for the same parameter on the neighbouring tools: a guard on `create_trigger` must also be on `create_session`.
 
-## 2. Modes et autorisations
+## 2. Modes and permissions
 
-- Jamais `bypassPermissions` ni `dontAsk`. Pour un agent tiers (ACP), aucun mode qui saute les questions : refuse par le nom (yolo, bypass, full-access, dangerously…) et par l'effet. Une config qui laisse tout passer (`* allow`) vaut un yolo.
-- Ne crois jamais un texte produit par l'agent pour décider d'une autorisation : un titre d'appel, un nom de fichier ou un `rawInput` ne prouvent pas qu'un appel est un outil MCP. Juge une action sur son type (edit, delete, move, execute) et sur la liste des serveurs vraiment remis à la session.
-- Le mode plan refuse toute écriture et toute commande, quel que soit le nom de l'appel. Changer de mode pendant un tour doit avoir un effet tout de suite, pas au tour suivant.
+- Never `bypassPermissions` nor `dontAsk`. For a third-party agent (ACP), no mode that skips the prompts: refuse it by name (yolo, bypass, full-access, dangerously…) and by effect. A config that lets everything through (`* allow`) is a yolo.
+- Never trust text the agent produced to grant a permission: a call's title, a file name or a `rawInput` do not prove a call is an MCP tool. Judge an action by its kind (edit, delete, move, execute) and by the list of servers actually handed to the session.
+- Plan mode refuses every write and every command, whatever the call is named. A mode changed during a turn takes effect at once, not at the next turn.
 
-## 3. Dossiers et confiance
+## 3. Folders and trust
 
-- Tout chemin qui vient du client ou d'un agent passe par `server/paths.ts` (realpath, racines).
-- Tout dossier qui fait tourner du code (hooks, `.mcp.json`, la config d'un agent comme `opencode.json`) attend l'accord de l'utilisateur (`server/trust.ts`). Un worktree, une branche ou une session déplacée repassent par ce contrôle : une branche apporte sa propre config.
+- Every path from the client or an agent goes through `server/paths.ts` (realpath, roots).
+- Every folder that runs code (hooks, `.mcp.json`, an agent's config such as `opencode.json`) waits for the user's word (`server/trust.ts`). A worktree, a branch or a moved session goes through that check again: a branch brings its own config.
 
-## 4. Fichiers de clés et secrets
+## 4. Key files and secrets
 
-- Les fichiers secrets de `OFFICE_DIR` sont listés à un seul endroit (`HIDDEN_FILES`, `server/index.ts`). Un nouveau fichier secret y va, sinon il va dans le coffre.
-- La comparaison d'un chemin normalise `~`, `$HOME`, la casse et les liens. Une lecture que l'agent fait sans demander d'autorisation est un risque. Si la PR l'accepte, `docs/ARCHITECTURE.md` le dit, avec la liste exacte des fichiers concernés.
-- Aucun secret dans `settings.json` : les sessions peuvent le lire. Aucun secret dans un message d'erreur ou dans la fin de stderr montrée aux appareils.
+- The secret files of `OFFICE_DIR` are listed in one place (`HIDDEN_FILES`, `server/index.ts`). A new secret file goes there, or into the vault.
+- A path comparison normalises `~`, `$HOME`, case and links. A read an agent makes without asking for permission is a risk; if the PR accepts it, `docs/ARCHITECTURE.md` says so, with the exact list of files.
+- No secret in `settings.json`: sessions can read it. No secret in an error message or in the stderr tail shown to devices.
 
-## 5. Textes relayés
+## 5. Relayed text
 
-Un texte produit par un agent et réinjecté ailleurs (relais entre agents, notification push, Telegram, résumé) ne doit pas pouvoir imiter un autre locuteur, comme une ligne « Utilisateur : … ». Cite ou indente ce qu'il contient.
+Text an agent produced and that is fed somewhere else (handoff between agents, push notification, Telegram, summary) must not be able to pass for another speaker, such as a line "User: …". Quote or indent what it contains.
 
-## 6. Réseau
+## 6. Network
 
-Le serveur ne fait aucun appel sortant hors des exceptions de `CLAUDE.md`. Un nouveau `fetch` ou une nouvelle dépendance réseau est une faille tant que `CLAUDE.md` ne l'ajoute pas.
+The server makes no outgoing call beyond the exceptions in `CLAUDE.md`. A new `fetch` or network dependency is a hole until `CLAUDE.md` adds it.
 
-## 7. La preuve
+## 7. The proof
 
-Chaque protection ajoutée ou touchée a un test. Prouve qu'il peut échouer :
+Every guard added or touched has a test. Prove it can fail:
 
-1. Casse la protection.
-2. Lance le test : il doit passer au rouge.
-3. Restaure, puis relance.
+1. Break the guard.
+2. Run the test: it must go red.
+3. Restore, then run it again.
 
-Un test qui reste vert sans la protection ne prouve rien. Une CI verte n'est pas une revue.
+A test that stays green without the guard proves nothing. A green CI is not a review.
 
-## Ce que tu rends
+## What you hand back
 
-Une liste triée par gravité (critique, haute, moyenne, basse). Pour chaque point, donne :
+A list sorted by severity (critical, high, medium, low). For each point, give:
 
-- `fichier:ligne` ;
-- l'appelant concerné ;
-- un scénario concret, de l'entrée au dégât ;
-- l'extrait de code qui le prouve ;
-- le correctif ;
-- le test qui manque.
+- `file:line`;
+- the caller involved;
+- a concrete scenario, from the input to the damage;
+- the code excerpt that proves it;
+- the fix;
+- the missing test.
 
-Sépare ce que tu as vérifié de ce qui est plausible. Pour une zone saine, une ligne suffit.
+Keep what you verified apart from what is plausible. A sound area gets one line.

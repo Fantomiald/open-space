@@ -1,74 +1,74 @@
 ---
 name: checking-design-system
-description: À utiliser avant d'ouvrir ou de merger une PR d'Atrium qui touche à l'interface (src/command, src/design, src/i18n) ou à docs/DESIGN.md. Vérifie que le code suit le design system (tokens, familles, tons, grille, icônes, textes) et que DESIGN.md dit encore la vérité.
+description: Use before opening or merging an Atrium PR that touches the interface (src/command, src/design, src/i18n) or docs/DESIGN.md. Checks that the code follows the design system (tokens, families, tones, grid, icons, texts) and that DESIGN.md still tells the truth.
 ---
 
-# Revue du design system d'Atrium
+# Atrium design system review
 
-`docs/DESIGN.md` est la référence : lis-le en entier avant de juger, puis les tokens de `src/design/tokens.css`. Relis le diff de la branche (`git diff origin/main...HEAD -- src docs/DESIGN.md`).
+`docs/DESIGN.md` is the reference: read it whole before judging, then the tokens of `src/design/tokens.css`. Read the branch's diff (`git diff origin/main...HEAD -- src docs/DESIGN.md`).
 
-## 1. Ce que la machine vérifie
+## 1. What the machine checks
 
-Lance `npm run orphans`, qui fait partie de `npm run check`. Il remonte trois sortes d'oublis :
+Run `npm run orphans`, which is part of `npm run check`. It reports three kinds of leftovers:
 
-- un composant exporté qui n'est affiché nulle part. C'est typiquement un point de montage perdu à un merge.
-- un texte jamais lu ;
-- une classe `cp-` que rien ne stylise.
+- an exported component rendered nowhere, typically a mount point lost in a merge;
+- a text never read;
+- a `cp-` class that nothing styles.
 
-Un oubli se corrige : on supprime, ou on branche. Une exception ne va dans `scripts/orphans-allow.json` qu'avec sa raison.
+A leftover gets fixed: delete it, or wire it. An exception goes into `scripts/orphans-allow.json` only with its reason.
 
-## 2. Tokens et tons
+## 2. Tokens and tones
 
-- Aucune couleur littérale hors de `src/design/`, aucun style en ligne dans `src/command/`.
-- Les tons d'état (`--tone-work`, `--tone-reply`, `--tone-permission`, `--tone-peer`, `--tone-error`…) ne servent qu'à dire un état. Une marque, un fournisseur ou une catégorie prend ses propres tokens (sur le modèle des `--brand-*`), sinon on confond « Gemini » et « au travail ».
-- L'ambre de « attend toi » est réservé à ce qui attend vraiment l'utilisateur. Un bandeau qui informe reste neutre.
-- Les espacements sont des multiples de `.125rem`, et les tailles, rayons et ombres viennent des tokens.
+- No literal colour outside `src/design/`, no inline style in `src/command/`.
+- State tones (`--tone-work`, `--tone-reply`, `--tone-permission`, `--tone-peer`, `--tone-error`…) only ever say a state. A brand, a provider or a category gets tokens of its own (like the `--brand-*` ones), or "Gemini" reads as "working".
+- The amber of "waiting for you" is for what really waits for the user. A banner that only informs stays neutral.
+- Spacing is a multiple of `.125rem`, and sizes, radii and shadows come from the tokens.
 
-## 3. Familles
+## 3. Families
 
-Chaque élément appartient à une famille de DESIGN.md, avec une seule forme par famille : tag, badge, pastille de compte, bandeau, carte de notification, segmenté, menu, rangée de réglage…
+Every element belongs to one family of DESIGN.md, and each family has one shape: tag, badge, account chip, banner, notice card, segmented control, menu, settings row…
 
-- Un nouvel élément rejoint une famille existante telle qu'elle est.
-- Sinon, la PR déclare une nouvelle famille dans DESIGN.md.
-- Un tag qui prend un fond coloré n'est plus un tag.
-- Un segmenté porte de 2 à 6 options courtes. Au-delà, ou si un libellé peut être long (un nom choisi par l'utilisateur), il faut une liste. Un libellé coupé prend « … » et un `title`.
+- A new element joins an existing family as it is.
+- Otherwise the PR declares a new family in DESIGN.md.
+- A tag with a coloured background is no longer a tag.
+- A segmented control holds 2 to 6 short options. Beyond that, or when a label can be long (a name the user chose), use a list. A cut label gets "…" and a `title`.
 
-## 4. Icônes et textes
+## 4. Icons and texts
 
-- Les icônes passent par `src/command/Icons.tsx` : Lucide, ou `brand()` pour un vrai logo, repris d'une source dont la licence est citée. Pas d'emoji, pas d'icône générique quand le vrai logo existe.
-- Chaque texte existe en FR et en EN, sans texte en dur dans un composant (unités comprises, comme « min »). Le pluriel passe par `plural`.
-- Typographie FR du dépôt : une espace avant « ; », « … » plutôt que « ... », « Clé API ».
-- Un même objet garde le même nom partout : une valeur par défaut ne s'appelle pas « Celui de Codex » à un endroit et « Celui de l'agent » à un autre. Un même mot ne désigne pas deux choses côte à côte (« Agents » pour les rôles et pour les CLI).
+- Icons go through `src/command/Icons.tsx`: Lucide, or `brand()` for a real logo, taken from a source whose licence is cited. No emoji, and no generic icon when the real logo exists.
+- Every text exists in FR and EN, with no hard-coded text in a component (units included, such as "min"). Plurals go through `plural`.
+- The repository's French typography: a space before « ; », « … » rather than "...", « Clé API ».
+- One thing keeps one name everywhere: a default is not "Codex's own" in one place and "The agent's default" in another. One word does not name two things side by side ("Agents" for roles and for CLIs).
 
-## 5. Accessibilité
+## 5. Accessibility
 
-- Un bouton qui n'a qu'une icône porte un `aria-label`, et le focus reste visible.
-- Le contraste est d'au moins 4.5:1, y compris pour une pastille sur son propre ton.
-- Une aide n'est jamais seulement dans un `title`, que ni le clavier ni un lecteur d'écran n'atteignent.
-- Une option indisponible reste visible et grisée, avec sa raison : elle ne disparaît pas sans un mot.
+- An icon-only button has an `aria-label`, and the focus stays visible.
+- Contrast is at least 4.5:1, a chip on its own tone included.
+- Help never lives only in a `title`, which neither the keyboard nor a screen reader reaches.
+- An unavailable option stays visible and greyed, with its reason: it does not vanish without a word.
 
-## 6. DESIGN.md dit la vérité
+## 6. DESIGN.md tells the truth
 
-Quand la PR change un comportement décrit dans DESIGN.md, elle met DESIGN.md à jour dans le même commit. Cherche les contradictions entre DESIGN.md, les commentaires CSS et les tests qui lisent le CSS (`src/design/*.test.ts`). Quand ils ne disent pas la même chose, le code et son test font foi : corrige le texte.
+When the PR changes a behaviour DESIGN.md describes, it updates DESIGN.md in the same commit. Look for contradictions between DESIGN.md, the CSS comments and the tests that read the CSS (`src/design/*.test.ts`). When they disagree, the code and its test win: fix the text.
 
-## 7. Voir pour de vrai
+## 7. Look for real
 
-Ouvre chaque écran touché dans ton propre navigateur, sur une copie de test, jamais dans l'Atrium en cours :
+Open every screen touched in your own browser, on a test copy, never in the running Atrium:
 
-- port à part (pas 4848) et `OFFICE_DIR` temporaire ;
-- en 1440 × 900 et en 390 × 844 ;
-- dans chaque état : vide, chargé, long texte, plusieurs comptes, aucun agent.
+- its own port (not 4848) and a temporary `OFFICE_DIR`;
+- at 1440 × 900 and at 390 × 844;
+- in each state: empty, loaded, long text, several accounts, no agent.
 
-Regarde les débordements, les éléments qui sautent ou disparaissent, les titres coupés.
+Look for overflow, elements that jump or vanish, cut titles.
 
-## Ce que tu rends
+## What you hand back
 
-Une liste triée par priorité (haute, moyenne, basse). Pour chaque point, donne :
+A list sorted by priority (high, medium, low). For each point, give:
 
-- `fichier:ligne` ;
-- ce que dit DESIGN.md, en citation courte ;
-- ce que fait le code ;
-- le correctif ;
-- la capture, s'il y en a une.
+- `file:line`;
+- what DESIGN.md says, in a short quote;
+- what the code does;
+- the fix;
+- the screenshot, if there is one.
 
-Pour une zone conforme, une ligne suffit.
+A compliant area gets one line.
