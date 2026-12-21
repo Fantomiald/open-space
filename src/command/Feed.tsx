@@ -314,7 +314,7 @@ function Item({ item, sessionId, speaker, openAgent, onView }: { item: ThreadEnt
     case 'notice':
       return <li className="cp-feed__item" data-kind="notice">{item.text}</li>;
     case 'branch':
-      return <BranchNewsItem item={item} sessionId={sessionId} speaker={speaker} />;
+      return <BranchNewsItem item={item} sessionId={sessionId} />;
     case 'files':
       return (
         <li className="cp-feed__item" data-kind="files" data-named={item.author ? 'true' : undefined}>

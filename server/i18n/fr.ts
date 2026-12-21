@@ -173,12 +173,12 @@ export const fr = {
   worktree: {
     preparing: 'Préparation de la branche…',
     preparingRetry: 'La branche se prépare encore, réessaie dans un instant.',
-    prepareFailed: (reason: string, name: string, folder: string) => `La branche n’a pas pu être préparée (${reason}). ${name} reste dans ${folder} ; ton message attend au-dessus du champ.`,
+    prepareFailed: (reason: string, folder: string) => `La branche n’a pas pu être préparée (${reason}). La session reste dans ${folder} ; ton message attend au-dessus du champ.`,
     notRepo: 'ce dossier n’est pas dans un repo git',
     noBase: 'le dossier principal n’est sur aucune branche',
     noCommit: 'le repo n’a encore aucun commit',
     unknownBase: (base: string) => `la branche « ${base} » n’existe pas`,
-    notCopied: (name: string) => `Les dépendances et les .env du dossier principal n’ont pas pu être copiés: ${name} installera ce qu’il faut.`,
+    notCopied: 'Les dépendances et les .env du dossier principal n’ont pas pu être copiés: la session installera ce qu’il faut.',
     revived: (branch: string) => `Branche « ${branch} » retrouvée: son dossier est recréé.`,
     borrowed: (branch: string) => `Conversation de Claude Desktop: la session reprend dans son dossier, sur la branche « ${branch} ». Ne la continue pas dans Desktop en même temps. Fusionner, garder ou jeter la branche ici retire aussi ce dossier à Desktop.`,
     folderGone: (branch: string, folder: string) => `Le dossier de la branche « ${branch} » a disparu: la session continue dans ${folder}.`,
@@ -190,7 +190,7 @@ export const fr = {
     midOperation: 'un rebase, un merge ou un cherry-pick est en cours dans le dossier de la branche',
     putAwayFailed: (name: string, reason: string) => `La branche de ${name} n’a pas pu être rangée (${reason}). Rien n’a été supprimé: la session et son dossier restent.`,
     outsideRoots: (folder: string) => `le repo commence au-dessus de tes dossiers autorisés (${folder})`,
-    restricted: (name: string) => `La branche fait tourner du code (hooks, serveurs MCP) que le dossier principal n’a pas: ${name} y travaille sans les réglages du projet.`,
+    restricted: 'La branche fait tourner du code (hooks, serveurs MCP) que le dossier principal n’a pas: la session y travaille sans les réglages du projet.',
     /** the short lines the thread shows for what Open Space asks of the session */
     mergeBubble: (base: string) => `Fusionne dans ${base}`,
     catchUpBubble: (base: string) => `Remets-toi à jour sur ${base}`,

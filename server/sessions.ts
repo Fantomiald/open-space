@@ -1034,7 +1034,7 @@ export class SessionManager {
       const made = await createWorktree({ mainRoot: repo.root, name: info.name, about: info.tags?.[0] || about, base, note: { name: info.name, sub: repo.sub, conversation: info.id } });
       await this.settleWorktree(session, repo, made.root, made.branch, base, cwd);
     } catch (error) {
-      session.announce({ k: 'note', text: st.worktree.prepareFailed(error instanceof Error ? error.message : String(error), info.name, path.basename(cwd)) });
+      session.announce({ k: 'note', text: st.worktree.prepareFailed(error instanceof Error ? error.message : String(error), path.basename(cwd)) });
       session.finishPreparing(false);
     }
   }
@@ -1050,7 +1050,7 @@ export class SessionManager {
       session.announce({ k: 'note', text: st.worktree.revived(branch) });
       await this.settleWorktree(session, repo, root, branch, base || repo.branch, info.cwd);
     } catch (error) {
-      session.announce({ k: 'note', text: st.worktree.prepareFailed(error instanceof Error ? error.message : String(error), info.name, path.basename(info.cwd)) });
+      session.announce({ k: 'note', text: st.worktree.prepareFailed(error instanceof Error ? error.message : String(error), path.basename(info.cwd)) });
       session.finishPreparing(false);
     }
   }
@@ -1070,7 +1070,7 @@ export class SessionManager {
     } catch (error) {
       // it goes on in the main folder, where --resume needs its transcripts
       await importConversation(info.cwd, info.id, this.deps.home).catch(() => {});
-      session.announce({ k: 'note', text: st.worktree.prepareFailed(error instanceof Error ? error.message : String(error), info.name, path.basename(info.cwd)) });
+      session.announce({ k: 'note', text: st.worktree.prepareFailed(error instanceof Error ? error.message : String(error), path.basename(info.cwd)) });
       session.finishPreparing(false);
     }
   }
@@ -1093,7 +1093,7 @@ export class SessionManager {
       await deleteBranch(repo.root, branch, base).catch((error) => this.deps.log(`cannot delete the branch ${branch}`, error));
       return;
     }
-    if (copied.failed) session.announce({ k: 'note', text: st.worktree.notCopied(session.snapshot().name) });
+    if (copied.failed) session.announce({ k: 'note', text: st.worktree.notCopied });
     const worktree: WorktreeInfo = { branch, base, root, mainRoot: repo.root, home, canPr: await canOpenPullRequest(repo.root).catch(() => false), ...(borrowed ? { borrowed: true as const } : {}) };
     const inside = path.join(root, repo.sub);
     const cwd = existsSync(inside) ? inside : root;
@@ -1101,7 +1101,7 @@ export class SessionManager {
     const info = session.snapshot();
     if (!info.untrusted && runsCode(folderCode(cwd)) && codeOf(cwd) !== codeOf(home) && !this.trusted.has(cwd) && !trustedInClaudeCode(cwd, this.deps.home)) {
       session.restrict();
-      session.announce({ k: 'note', text: st.worktree.restricted(info.name) });
+      session.announce({ k: 'note', text: st.worktree.restricted });
     }
     // a conversation that goes on (resumed) is looked for by its folder: its transcripts follow it
     if (info.resumable && !borrowed) await moveConversation(info.cwd, cwd, this.conversationIds(info), this.deps.home).catch((error) => this.deps.log(`cannot move the conversation of ${info.name}`, error));
