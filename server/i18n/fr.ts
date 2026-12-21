@@ -38,6 +38,17 @@ export const fr = {
     secrets: (who: string) => `Clés et tokens: quand il te faut une clé d’API, un token ou un mot de passe d’app, ne le demande jamais dans la conversation et ne lis jamais un .env pour le trouver. Lance \`os-secret ask NOM --why "à quoi elle sert"\` (Bash, avec un timeout de 600000): tu reçois la clé que ${who} a déjà enregistrée (pour ce projet ou pour toutes les sessions), sinon ${who} la colle dans une petite fenêtre d’Atrium et choisit de la garder pour cette session, ce projet ou partout ; toi tu n’en connais que le nom, et la réponse dit si elle était enregistrée ou collée. Si une clé reçue ne marche pas (refusée, expirée), \`os-secret ask NOM --again --why "ce qui a échoué"\` demande à ${who} de la remplacer. Ensuite, \`os-secret env NOM [fichier] [--as VAR]\` l’écrit dans un .env (jamais dans le code: le code lit la variable d’environnement, et le .env doit être dans .gitignore) ; \`os-secret run NOM -- sh -c 'commande qui utilise "$NOM"'\` lance une commande avec la clé en variable d’environnement (des guillemets simples, pour que ce soit la commande qui lise $NOM) ; \`os-secret file NOM -- commande\` écrit la clé dans un fichier temporaire (600) dont le chemin est dans $NOM_FILE, pour un outil qui veut un fichier (une clé .p8), et l’efface après ; \`os-secret cookie NOM https://site --as nom_du_cookie\` la pose comme cookie dans ton navigateur ; \`os-secret auth NOM https://site [--user USER]\` connecte ton navigateur à un site protégé par un mot de passe (basic auth, un site de staging), la clé étant user:password, ou le mot de passe seul avec --user ; \`os-secret type NOM https://site/page\` la tape dans le champ de mot de passe où tu as cliqué, comme un collage, dans ton onglet sur ce site (l’adresse peut manquer quand tu n’as qu’un onglet), et avec \`--any-field\` dans un autre champ (un champ de clé d'API) dont la page ne la réaffiche pas ; cookie et type prennent \`--shared\` pour tes onglets du navigateur partagé ; \`os-secret list\` donne les noms des clés déjà là, puis celles enregistrées que \`os-secret ask\` te donne: regarde-la avant de demander une clé ; \`os-secret forget NOM\` l’oublie pour cette session seulement. N’affiche et ne lis jamais leur valeur. Pendant un \`os-secret run\`, ne liste pas les processus avec leurs arguments (\`ps aux\`, \`pgrep -fl\`): sur macOS ils montrent aussi l’environnement, donc la clé ; lis plutôt la sortie ou le log, ou utilise \`pgrep -l\`.`,
     /** told to a session with the open-space tools when Codex or Gemini is there to delegate to (server/workers) */
     workers: (names: string, gemini: boolean) => `Des agents externes sont disponibles: ${names}, d’autres agents d’IA qu’Atrium lance dans ton dossier. Ne leur confie un travail que si l’utilisateur te le demande, avec l’outil delegate d’open-space: kind « task » pour qu’un agent externe modifie les fichiers (une tâche à la fois), « review » pour qu’il relise sans rien changer. delegate rend la main tout de suite et son rapport t’arrive comme un message: ne boucle pas pour l’attendre, continue ou termine ton tour. Pendant une tâche confiée, ne touche pas aux fichiers qu’elle couvre.${gemini ? ' Gemini ne lance aucune commande: lance toi-même les tests après lui.' : ''} À son retour, lis le diff et trie ses remarques avant d’en appliquer une; list_workers dit qui travaille, stop_worker en arrête un.`,
+    acpBrowser: (user: string, shared: boolean) => { const who = user || 'l’utilisateur'; return `Ton navigateur (les outils de son serveur MCP Playwright) s’affiche en direct dans Atrium, et ${who} peut cliquer dedans: sers-t’en pour tester ce que tu fais. Quand tu as fini de t’en servir, ferme-le (browser_close): sinon il reste affiché à l’écran.` +
+      (shared ? ` Les outils shared-browser pilotent un second navigateur, partagé par toutes les sessions, où ${who} s’est connecté à ses propres comptes. Ne t’en sers que pour ces comptes, jamais pour tester ton app: lecture et aperçu seulement, ne publie, n’enregistre, n’envoie, ne supprime ni ne modifie rien là-bas, sauf si ${who} te l’a demandé dans cette session. Sur une page de connexion ou une demande de mot de passe ou de code, arrête-toi et demande à ${who} de se connecter depuis le panneau Navigateur d’Atrium ; ne tape jamais de mot de passe.` : ''); },
+    acpIdentity: (name: string, provider: string, user: string, note: string) => {
+      const who = user || 'l’utilisateur';
+      return `Dans l'Atrium de ${who}, tu es l'agent « ${name} ». Si on te demande ton nom ou qui tu es, réponds « ${name} » (tu restes ${provider}). ` +
+        `Plusieurs agents travaillent en parallèle, chacun sous son propre nom. ${user || 'L’utilisateur'} suit plusieurs sessions à la fois: sois concis. ` +
+        `Pas de préambule ni de récapitulatif, quelques phrases courtes suffisent. Cette consigne porte sur tes messages, pas sur la qualité ni la complétude du travail. ` +
+        `Une exception: juste avant une action qui peut demander l’accord de ${who}, écris une phrase courte qui dit ce que tu fais et pourquoi.` +
+        ` ${fr.prompt.secrets(who)}` +
+        (note ? `\n\nCe que ${who} demande à tous ses agents: ${note}` : '');
+    },
     identity: (name: string, user: string, note: string, browser: boolean, shared = false, chrome = false) => {
       const who = user || 'l’utilisateur';
       return `Dans l'Atrium de ${who}, tu es l'agent « ${name} ». Si on te demande ton nom ou qui tu es, réponds « ${name} » ` +
@@ -104,8 +115,20 @@ export const fr = {
     /** what Open Space would ask of a paused session (merge, pull request) */
     paused: (name: string) => `${name} est en pause jusqu’à la remise à zéro de la limite: réessaie après, ou reprends-la maintenant.`,
   },
+  handoff: {
+    fresh: (from: string) => `Tu reprends une session commencée avec ${from}. Voici la conversation jusqu’ici:`,
+    since: (from: string) => `Pendant ton absence, ${from} a pris la suite. Voici ce qui s’est passé:`,
+    shown: (provider: string) => `(Conversation transmise à ${provider})`,
+    goOn: 'Reprends où elle en était.',
+    goOnSince: 'Reprends à partir de là.',
+    user: 'Utilisateur',
+    ran: (command: string) => `a lancé ${command}`,
+    changed: (file: string) => `a modifié ${file}`,
+    read: (file: string) => `a lu ${file}`,
+    cut: (count: number) => `(${count} messages plus anciens coupés ; le dossier et git montrent le travail fait)`,
+  },
   process: {
-    stopped: 'Claude Code s’est arrêté.',
+    stopped: 'L’agent s’est arrêté.',
     refused: 'Claude Code a refusé.',
     timedOut: 'Claude Code a mis trop de temps à répondre.',
   },
@@ -127,10 +150,11 @@ export const fr = {
     stopped: {
       byUser: 'Fermée par toi.',
       serverStopped: 'Le serveur s’est arrêté pendant qu’elle travaillait.',
-      ended: 'Claude Code s’est terminé.',
+      ended: 'L’agent s’est terminé.',
       idle: 'Processus relâché après un moment sans rien faire.',
       released: 'Processus relâché à l’arrêt du serveur.',
       updated: 'Processus relâché: le prochain message part avec la nouvelle version de Claude Code.',
+      agentMode: 'Processus relâché: le prochain message relance l’agent dans son nouveau mode.',
       browser: 'Processus relâché: le prochain message part avec l’autre navigateur pour tes comptes.',
       relaunched: 'Navigateur changé: la session repart avec l’autre navigateur pour tes comptes.',
       account: (name: string) => `Compte changé: le prochain message part sur ${name}, même conversation.`,
@@ -153,8 +177,8 @@ export const fr = {
     requestYesNo: 'Cette demande attend un oui ou un non.',
     chooseAnswer: 'Choisis une réponse avant d’envoyer.',
     notANumber: (label: string) => `« ${label} » attend un nombre.`,
-    killed: (signal: string) => `Claude Code a été arrêté (${signal}).`,
-    exited: (code: number | null) => `Claude Code s’est arrêté (code ${code}).`,
+    killed: (signal: string) => `L’agent a été arrêté (${signal}).`,
+    exited: (code: number | null) => `L’agent s’est arrêté (code ${code}).`,
     resumed: (title: string) => `Reprise de « ${title} ».`,
     resumedWithHistory: (title: string) => `Reprise de « ${title} »: ses derniers échanges.`,
     nextMessageContinues: 'Ton prochain message continue la conversation.',
@@ -165,6 +189,24 @@ export const fr = {
     stoppingNoStart: 'Le serveur s’arrête: aucune session ne peut démarrer.',
     stoppingNoCreate: 'Le serveur s’arrête: aucune session ne peut être créée.',
     claudeMissing: 'Claude Code n’est pas installé sur cet ordinateur.',
+    providerMissing: (provider: string) => `${provider} n’est pas installé sur cet ordinateur.`,
+    providerOff: (provider: string) => `${provider} est coupé dans Réglages > Comptes : rallume « Utiliser ${provider} » pour lancer une session dessus.`,
+    providerTakes: (provider: string) => `${provider} prend la suite.`,
+    claudeOnly: (provider: string) => `${provider} ne peut pas le faire: seul Claude Code le peut.`,
+    providerMode: (mode: string) => `L’agent ne propose pas le mode « ${mode} »: rien n’a été lancé.`,
+    providerSignedOut: (provider: string, signIn: string) => `${provider} n’est connecté à aucun compte: lance \`${signIn}\` dans un terminal, puis relance.`,
+    agentRefused: 'Cet agent ne fait pas ça: seul Claude Code le fait.',
+    agentModel: (model: string) => `L’agent ne propose pas le modèle « ${model} ».`,
+    agentModeAtStart: 'Ce mode change les réglages de l’agent à son lancement: il le prend au prochain message.',
+    planNoWrite: 'Le mode plan n’écrit ni ne lance rien: l’agent a été refusé.',
+    agentNoImages: (provider: string) => `${provider} ne prend pas d’image: rien n’a été envoyé. Renvoie le message sans image.`,
+    agentUntrusted: (provider: string) => `Ce dossier n’est pas approuvé: rien n’y tourne sur ${provider}. Ouvre une fois une session dans ce dossier depuis Atrium pour l’approuver.`,
+    agentUntrustedStart: (provider: string) => `${provider} ne tourne pas dans un dossier non approuvé : la session est partie sur Claude.`,
+    agentUntrustedMoved: (provider: string) => `Son nouveau dossier n’est pas approuvé : ${provider} n’y tourne pas, la session repasse sur Claude.`,
+    agentBusy: (provider: string, seconds: number) => `${provider} est saturé un instant (limite de débit) : nouvel essai dans ${seconds} s.`,
+    agentKeyFile: 'L’agent a touché un des fichiers de clés d’Atrium : son tour a été arrêté, rien de ce qu’il a lu n’est montré, et son prochain message ouvre une nouvelle conversation.',
+    keyFileRefused: 'Un des fichiers de clés d’Atrium : arrêté.',
+    agentForbiddenMode: (mode: string) => `Le mode « ${mode} » de l’agent ne demande jamais avant d’agir : Atrium ne le lance pas.`,
     notFound: 'Cette session n’existe pas.',
     alreadyOpen: 'Cette conversation est déjà ouverte ici.',
     emptyName: 'Le nom ne peut pas être vide.',
@@ -212,10 +254,10 @@ export const fr = {
     ruleToolOn: (tool: string, content: string) => `${tool} sur « ${content} »`,
     cause: {
       protectedFile: (file: string) => `Claude Code pense que cette action peut modifier un fichier protégé: ${file}.`,
-      given: (reason: string) => `Raison de Claude Code: ${reason}`,
+      given: (reason: string) => `Raison donnée: ${reason}`,
       askRule: 'Une règle de tes réglages demande ton accord pour cette action.',
       path: (file: string) => `Cette action touche ${file}.`,
-      unknown: 'Claude Code demande ton accord sans préciser pourquoi.',
+      unknown: 'L’agent demande ton accord sans préciser pourquoi.',
     },
     refusedByRule: (tool: string) => `${tool} refusé par une règle « deny » de tes réglages Claude Code. Claude Code ne dit pas laquelle.`,
   },
@@ -448,6 +490,8 @@ export const fr = {
       rulesFromPage: 'Ce qu’un déclencheur fait sans demander se règle dans Atrium, pas depuis une session.',
       browserFromPage: 'Le navigateur d’un déclencheur se règle dans Atrium, pas depuis une session.',
       launchChoicesFromPage: 'Le fait qu’un appel de webhook choisisse le modèle, l’effort et le compte des agents d’un pipeline se règle dans Atrium, pas depuis une session.',
+      providerFromPage: 'L’agent sur lequel travaille un déclencheur, un de ses runs ou un agent de pipeline se règle dans Atrium ou par le programme externe, pas depuis une session.',
+      sessionProviderFromPage: 'L’agent d’une nouvelle session se choisit dans Atrium ou par le programme externe, pas depuis une session ni une discussion : laisse provider vide, elle part sur Claude.',
       mayStartFromPage: 'Les déclencheurs que les runs d’un déclencheur peuvent lancer se règlent dans Atrium, pas depuis une session.',
       spawnedFromPage: 'Ce que deviennent les sessions lancées par un déclencheur ou un pipeline (fermer, masquer, garder) se règle dans Atrium, pas depuis une session.',
       claudeMdFromPage: 'Une session peut écarter des CLAUDE.md de projet par leur chemin, pas ceux de ~/.claude de l’utilisateur ni un motif: ceux-là se règlent dans Atrium.',
@@ -456,7 +500,7 @@ export const fr = {
       unknownBot: (name: string, known: string[]) => `Pas de bot « ${name} ». ${known.length ? `Tes bots: ${known.join(', ')}.` : 'Ajoute-en un dans Atrium, page Connexions.'}`,
       notARun: 'Seul un run d’automate se termine ainsi: une session ouverte à la main se ferme dans Atrium.',
       notFromRun: 'Un run d’automate ne crée ni ne change de déclencheur, ne supprime que le sien (sauf en mode plan), et ne lance que ceux que le sien liste dans mayStart (réglé dans Atrium).',
-      widenedFromApp: 'Ce déclencheur a des droits que l’utilisateur lui a donnés pour sa tâche (règles allowedTools, son Chrome, mayStart, des clés, ses CLAUDE.md écartés): changer son message, son dossier, son pipeline ou son mode se fait dans Atrium (panneau Automates), pas depuis une session.',
+      widenedFromApp: 'Ce déclencheur a des droits que l’utilisateur lui a donnés pour sa tâche (règles allowedTools, son Chrome, mayStart, des clés, ses CLAUDE.md écartés, un autre agent): changer son message, son dossier, son pipeline ou son mode se fait dans Atrium (panneau Automates), pas depuis une session.',
       modeUpFromApp: 'Depuis une session, le mode de permission d’un déclencheur ne fait que baisser (plan, manual, acceptEdits, auto): le monter se fait dans Atrium (panneau Automates).',
       noName: 'Donne un nom.',
       notYours: 'Une session ne change que celles qu’elle a lancées elle-même avec create_session.',
@@ -521,6 +565,14 @@ export const fr = {
     decided: { allow: 'Autorisé depuis Telegram.', deny: 'Refusé depuis Telegram.', always: 'Toujours autorisé, depuis Telegram.' },
     answered: (answer: string) => `Répondu: ${answer}`,
     answeredElsewhere: 'Répondu dans Atrium.',
+    limitTitle: (agent: string) => `${agent} a atteint sa limite`,
+    limitBackTitle: (agent: string) => `${agent} est de retour`,
+    limitAway: (relays: readonly string[], count: number, name?: string) => `${name ? `« ${name} » est arrêtée` : count > 1 ? `${count} sessions arrêtées` : '1 session arrêtée'}.${relays.length ? ` Continuer avec ${relays.length > 1 ? `${relays.slice(0, -1).join(', ')} ou ${relays.at(-1)}` : relays[0]} ?` : ''}`,
+    limitBack: (agent: string, running: readonly string[], count: number, name?: string) => `${name ? `« ${name} » continue` : count > 1 ? `${count} sessions continuent` : '1 session continue'} sur ${running.join(' et ')}. Revenir sur ${agent} ?`,
+    limitDone: 'C’est noté.',
+    limitWait: 'Attendre',
+    limitBackYes: (agent: string) => `Revenir sur ${agent}`,
+    limitStay: 'Rester',
     expired: 'Demande expirée.',
     go: {
       ask: (team: string, name: string, last: { from: string; text: string } | null) => `${team}: ${name} attend ton go pour démarrer.${last ? `\n\n${last.from}: ${last.text.slice(0, 600)}` : ''}`,
@@ -649,11 +701,13 @@ export const fr = {
     pair: (link: string) => `  Autoriser un navigateur (une fois): ${link}`,
     folders: (folders: string) => `  Dossiers: ${folders || 'à choisir dans la page, au premier lancement'}`,
     data: (folder: string) => `  Données: ${folder}`,
-    claudeMissing: '  Claude Code introuvable: impossible de lancer des sessions.',
+    claudeMissing: '  Aucun agent prêt: installe Claude Code, Codex ou un autre agent pour lancer des sessions.',
+    claudeMissingAgents: (names: string) => `  Claude Code introuvable: les sessions tournent sur ${names}.`,
     stopHint: '  Pour arrêter: Ctrl + C. Les onglets ouverts se reconnectent seuls au prochain lancement.',
   },
   /** the helpers a session's Claude hands work to (server/workers/) */
   workers: {
+    customAgent: 'Agent perso',
     reviewPrompt: (task: string, scope: string, diff: string) =>
       `Relis ces changements, sans rien modifier. Ce qu'on te demande: ${task}\n\nLa relecture porte sur ${scope}. Le diff:\n\n\`\`\`diff\n${diff}\n\`\`\`\n\n${REVIEW_ANSWER}`,
     scope: {
@@ -664,8 +718,10 @@ export const fr = {
     diffCut: (shown: number, total: number) => `[diff coupé: ${shown} caractères montrés sur ${total}]`,
     failed: 'l’agent externe s’est arrêté sans rapport',
     stopped: 'agent externe arrêté',
+    keyFile: 'arrêté : l’agent externe a touché un des fichiers de clés d’Atrium, rien de son travail n’est rapporté',
     timeout: (minutes: number) => `délai dépassé: l’agent externe a été arrêté au bout de ${minutes} min`,
     signedOut: (cli: string, login: string) => `${cli} n’est pas connecté. Demande à l’utilisateur de lancer \`${login}\` dans un terminal, puis relance.`,
+    signedOutOwn: (cli: string) => `${cli} n’est pas connecté: il se connecte comme sa propre commande le dit. Demande à l’utilisateur de le faire, puis relance.`,
     noReadOnly: (cli: string, mode: string) => `${cli} ne propose pas son mode lecture seule (« ${mode} »): pas de relecture sans lui`,
     noModelChoice: (cli: string) => `${cli} ne connaît pas ce modèle ou ne laisse pas le choisir: relance sans model`,
     stopReason: (reason: string) => (reason === 'cancelled' ? 'l’agent externe a arrêté son tour (souvent après une action refusée)' : `l’agent externe s’est arrêté: ${reason}`),

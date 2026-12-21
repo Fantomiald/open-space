@@ -1,6 +1,6 @@
 // What a linked device (a phone, server/devices.ts) may do on the WebSocket: follow the sessions and their threads,
 // answer their permissions and questions, write to them, interrupt, rename, tag, tune, rest or switch them off, and
-// start one in a folder already allowed with a mode Open Space offers. On top of that, what the desktop switched on in
+// start one on Claude in a folder already allowed with a mode Open Space offers. On top of that, what the desktop switched on in
 // Settings > Devices (Preferences.devicePermissions, shared/devices.ts): the notes, reading the files, the branches, the
 // triggers' runs, the display settings. Deny by default: a message type added later is refused to devices until it is
 // listed here. The decisions of trust stay at the desktop: settings, trusting a folder (server/trust.ts), the roots, the
@@ -9,7 +9,7 @@
 // the webhooks' tokens and the messengers' link codes.
 // Unless the desktop gave it full access (`full`): it then sends and gets everything a browser of this computer does,
 // but the permissions, changed at the computer only.
-import { DEVICE_PERMISSIONS, type DevicePermission, type DevicePermissions, type DeviceScope } from '../shared/devices.ts';
+import { DEVICE_PERMISSIONS, type DevicePermission, type DevicePermissions, type DeviceScope, MASTER_ONLY_PREFERENCES } from '../shared/devices.ts';
 import { FAILED_ON_COMPUTER, type ClaudeInfo, type ClientMessage, type Preferences, type ServerMessage } from '../shared/protocol.ts';
 import type { TeamLead, TeamMember } from '../shared/teams.ts';
 
@@ -20,7 +20,7 @@ const ALWAYS: readonly MessageType[] = [
   // the sessions and their threads (log: what a reconnecting page missed), and the search over them
   'log', 'search', 'presence',
   // answering and writing to a session
-  'answer', 'reply', 'send', 'interrupt', 'unqueue', 'sendNow', 'resumeNow', 'aside', 'asideClose', 'stopTask', 'dismissPending',
+  'answer', 'reply', 'send', 'interrupt', 'unqueue', 'sendNow', 'resumeNow', 'limitAnswer', 'switchProvider', 'aside', 'asideClose', 'stopTask', 'dismissPending',
   // a session's name, tags, model and mode (one Open Space offers, messages.ts), its rest, its end (a branch's fate: `branches`), a copy of it
   'rename', 'tags', 'dismissSuggestedTag', 'seen', 'tune', 'rest', 'wake', 'close', 'forget', 'duplicate',
   // a new session in an allowed folder, or one going on from a past conversation (sessions.create checks the roots and the trust)
@@ -65,17 +65,20 @@ export function deviceScope(permissions: DevicePermissions): DeviceScope {
 
 /** Whether a device may send this message (already parsed by messages.ts) under the permissions in effect now. */
 export function deviceMay(message: ClientMessage, permissions: DevicePermissions): boolean {
-  // the permissions stay the computer's: a setting carrying them is refused, and the onboarding, which writes them all
-  if (permissions.full) return message.t !== 'onboard' && (message.t !== 'preferences' || !('devicePermissions' in message.preferences));
+  // the permissions stay the computer's, and so do the settings that hold a command: a message carrying one is refused, and the onboarding, which writes them all
+  if (permissions.full) return message.t !== 'onboard' && (message.t !== 'preferences' || !MASTER_ONLY_PREFERENCES.some((key) => key in message.preferences));
   const scope = deviceScope(permissions);
   if (!scope.messages.includes(message.t)) return false;
   switch (message.t) {
-    // trusting a folder that runs code of its own is the desktop's decision; running it without its settings is not
-    case 'create': return message.options.trust !== 'folder';
+    // trusting a folder that runs code of its own is the desktop's decision; running it without its settings is not.
+    // Another agent than Claude too: a session the phone starts runs on Claude
+    case 'create': return message.options.trust !== 'folder' && (message.options.provider === undefined || message.options.provider === 'claude');
     // merging a branch or throwing it away on switching off is a branch's action
     case 'forget': return message.branch === undefined || message.branch === 'keep' || permissions.branches;
     // every setting carried must be one the device may change, or nothing is
     case 'preferences': return Object.keys(message.preferences).every((key) => (scope.preferences as string[]).includes(key));
+    // moving sessions onto an API-key account is paid per use: the desktop's decision, like any change of account
+    case 'limitAnswer': return !message.choice.startsWith('account:');
     default: return true;
   }
 }
@@ -89,15 +92,16 @@ export function deviceMay(message: ClientMessage, permissions: DevicePermissions
 const DEVICE_SEES = {
   // the sessions, their threads and what the page needs to show and drive them
   session: 'send', forgotten: 'send', ev: 'send', aside: 'send', partial: 'send', log: 'send', commands: 'send', folderCommands: 'send',
-  models: 'send', directories: 'send', folderInfo: 'send', trustNeeded: 'send', preferences: 'send', crew: 'send', agents: 'send', quota: 'send', searchResults: 'send',
+  models: 'send', directories: 'send', folderInfo: 'send', trustNeeded: 'send', crew: 'send', agents: 'send', quota: 'send', searchResults: 'send',
   paths: 'send', changes: 'send', branches: 'send', browser: 'send', toast: 'send', mods: 'send', automata: 'send', automatonEvents: 'send',
-  appUpdate: 'send', conversations: 'send', costs: 'send', workerStatus: 'send',
+  appUpdate: 'send', conversations: 'send', costs: 'send', workerStatus: 'send', limitQuestions: 'send',
   deviceScope: 'send',
   // whether its own subscription is held: only ever sent to that device (the desktop sees every device's in `devices`)
   push: 'send',
-  // the triggers without their keys; Claude Code without where it is installed on the computer (its version only), and the account's failure without its text (it may name that path)
+  // the triggers without their keys; Claude Code without where it is installed on the computer (its version only), and the account's failure without its text (it may name that path);
+  // the settings without the custom agent's command (its NAME=value words may be keys)
   teamError: 'deny',
-  teams: 'redact', triggers: 'redact', hello: 'redact', claude: 'redact', claudeAccount: 'redact',
+  teams: 'redact', triggers: 'redact', hello: 'redact', claude: 'redact', claudeAccount: 'redact', preferences: 'redact',
   notes: 'notes', note: 'notes', noteMatches: 'notes',
   folder: 'files', file: 'files', inspection: 'files',
   devices: 'deny', keys: 'deny', modEnv: 'deny', modStore: 'deny', modCreated: 'deny', rootSuggestions: 'deny', terminals: 'deny',
@@ -135,7 +139,8 @@ export function forDevice(message: ServerMessage, permissions: DevicePermissions
         },
       };
     }
-    case 'hello': return { ...message, claude: withoutPath(message.claude) };
+    case 'hello': return { ...message, claude: withoutPath(message.claude), preferences: withoutCommand(message.preferences) };
+    case 'preferences': return { ...message, preferences: withoutCommand(message.preferences) };
     case 'claude': return { t: 'claude', claude: withoutPath(message.claude) };
     case 'claudeAccount': {
       const { failed, ...account } = message.account;
@@ -144,6 +149,9 @@ export function forDevice(message: ServerMessage, permissions: DevicePermissions
     default: return null;
   }
 }
+
+/** The settings as a device sees them: without the custom agent's command, whose NAME=value words may be API keys. */
+const withoutCommand = ({ customCommand: _command, ...preferences }: Preferences): Preferences => preferences;
 
 /** Claude Code as a device sees it: found or not and its version, never its path on the computer. */
 const withoutPath = ({ found, version }: ClaudeInfo): ClaudeInfo => (version === undefined ? { found } : { found, version });

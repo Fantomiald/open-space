@@ -3,8 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ContextCategory, ContextUsage, McpAction, McpServer, McpState, UsageLimit, UsageReport, UsageShare } from '../../shared/protocol.ts';
 import { locale, t } from '../i18n/index.ts';
-import { formatDuration, homeRelative, resetLabel, usageLevel } from '../lib/format.ts';
+import { formatDollars, formatDuration, homeRelative, resetLabel, usageLevel } from '../lib/format.ts';
+import { providerCan } from '../../shared/providers.ts';
 import { contextLevel } from '../state/labels.ts';
+import { limitWindowName, liveLimits } from '../state/agent-usage.ts';
+import { useNow } from '../lib/useNow.ts';
 import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { LineCounts } from './Changes.tsx';
@@ -19,18 +22,18 @@ const tokens = (count: number) => new Intl.NumberFormat(locale(), { notation: 'c
 const share = (part: number, whole: number) => (whole > 0 ? part / whole : 0);
 const percentOf = (part: number, whole: number) => new Intl.NumberFormat(locale(), { style: 'percent', maximumFractionDigits: part / whole < 0.01 ? 1 : 0 }).format(share(part, whole));
 
-/** The panel's answer for this session, asked again at the end of each of its turns, and how to ask for it at once. */
+/** The panel's answer for this session, asked again at the end of each of its turns, and how to ask for it at once; never asked of a session on an agent. */
 function useInspection<K extends 'mcp' | 'context' | 'usage'>(sessionId: string, view: K) {
   const answer = useSessions((s) => s.inspections[sessionId]?.[view]);
-  const send = useSessions((s) => s.send);
+  const inspect = useSessions((s) => s.inspect);
   const turns = useSessions((s) => s.sessions[sessionId]?.turns);
-  const refresh = () => send({ t: 'inspect', sessionId, view });
+  const refresh = () => { inspect(sessionId, view); };
   const asked = useRef(turns);
   useEffect(() => {
     if (asked.current === turns) return;
     asked.current = turns;
-    send({ t: 'inspect', sessionId, view });
-  }, [turns, send, sessionId, view]);
+    inspect(sessionId, view);
+  }, [turns, inspect, sessionId, view]);
   return { answer, refresh };
 }
 
@@ -54,6 +57,7 @@ function serverName(server: McpServer): { name: string; origin: string | null } 
 export function McpView({ sessionId, cwd, onBack }: ViewProps & { cwd: string }) {
   const { answer: servers, refresh } = useInspection(sessionId, 'mcp');
   const send = useSessions((s) => s.send);
+  const inspect = useSessions((s) => s.inspect);
   const words = t.session.mcp;
   // the server an action was asked for, until the next answer; the servers a sign-in was opened for
   const [working, setWorking] = useState<string | null>(null);
@@ -68,9 +72,9 @@ export function McpView({ sessionId, cwd, onBack }: ViewProps & { cwd: string })
   useEffect(() => {
     if (!waiting) { since.current = 0; return; }
     since.current ||= Date.now();
-    const timer = window.setInterval(() => { if (Date.now() - since.current < POLL_FOR_MS) send({ t: 'inspect', sessionId, view: 'mcp' }); }, POLL_MS);
+    const timer = window.setInterval(() => { if (Date.now() - since.current < POLL_FOR_MS) inspect(sessionId, 'mcp'); }, POLL_MS);
     return () => window.clearInterval(timer);
-  }, [waiting, send, sessionId]);
+  }, [waiting, inspect, sessionId]);
 
   const act = (server: McpServer, action: McpAction) => {
     if (!send({ t: 'mcpAction', sessionId, server: server.name, action })) return;
@@ -136,15 +140,25 @@ export function ContextMeter({ sessionId, context }: { sessionId: string; contex
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const anchor = useRef<HTMLElement | null>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(open, box, close);
-  useMenuBelow(open, button, panel);
+  useMenuBelow(open, anchor, panel);
   const { answer: usage, refresh } = useInspection(sessionId, 'context');
+  // a session on an agent: what Open Space knows, the bridge's meter and what the agent said it spent, never Claude Code asked
+  const asks = useSessions((s) => providerCan(s.sessions[sessionId]?.provider, 'views'));
+  const spent = useSessions((s) => s.sessions[sessionId]?.agentCostUsd);
+  const limits = useSessions((s) => { const provider = s.sessions[sessionId]?.provider; return provider ? s.workerDetails[provider]?.limits : undefined; });
+  const now = useNow(60_000);
   const level = contextLevel(context) ?? 'calm';
   const words = t.session.context;
   const percent = Math.min(100, Math.round(share(context.used, context.max) * 100));
   const label = words.chip(t.common.percent(percent));
-  const toggle = () => { if (!open) refresh(); setOpen(!open); };
+  const toggle = () => {
+    if (!open) refresh();
+    anchor.current = (!asks && button.current?.closest<HTMLElement>('.cp-composer')) || button.current;
+    setOpen(!open);
+  };
   return (
     <div className="cp-context-meter" ref={box}>
       <Tooltip text={label}>
@@ -159,7 +173,14 @@ export function ContextMeter({ sessionId, context }: { sessionId: string; contex
       {open && (
         <div ref={panel} className="cp-detail__menu cp-context-meter__panel" popover="manual" role="dialog" aria-label={words.label}>
           <p className="cp-context-meter__head"><strong>{words.label}</strong><span>{tokens(context.used)}/{tokens(context.max)} ({t.common.percent(percent)})</span></p>
-          {usage ? <ContextBody usage={usage} /> : <p className="cp-panel-view__note">{words.asking}</p>}
+          {!asks ? (
+            <>
+              {spent ? <p className="cp-panel-view__note">{words.agentSpent(formatDollars(spent))}</p> : null}
+              {liveLimits(limits ?? [], now).map((limit) => (
+                <p key={limit.windowMinutes} className="cp-panel-view__note">{words.agentLimit(limitWindowName(limit.windowMinutes), t.common.percent(Math.round(limit.percent)), resetLabel(limit.resetsAt, new Date(now)))}</p>
+              ))}
+            </>
+          ) : usage ? <ContextBody usage={usage} /> : <p className="cp-panel-view__note">{words.asking}</p>}
         </div>
       )}
     </div>

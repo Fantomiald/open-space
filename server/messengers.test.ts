@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { parseMessengerInput } from '../shared/messengers.ts';
-import type { LoggedEvent, PermissionPrompt, SessionInfo } from '../shared/protocol.ts';
+import type { LimitQuestion, LoggedEvent, PermissionPrompt, SessionInfo } from '../shared/protocol.ts';
 import type { SecretEntry } from '../shared/secrets.ts';
 import type { Trigger } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
@@ -795,6 +795,34 @@ describe('the bot of December, smarter', () => {
     const later = (ms: number) => { now += ms; };
     return { fake, done, asked, session, messengers, link, later };
   };
+
+  it('asks Claude’s limit question once per bot, with a button per choice that answers it for every session', async () => {
+    let open: LimitQuestion[] = [{ id: 'q1', account: '', direction: 'away', resetsAt: null, sessions: ['s1', 's2'] }];
+    const answers: string[] = [];
+    const { fake, messengers, link } = setup('messengers-limit.json', {
+      limitQuestions: () => open,
+      limitWords: () => ({ title: 'Claude a atteint sa limite', body: '2 sessions arrêtées. Continuer avec Codex ?' }),
+      limitOptions: () => [{ text: 'Codex', choice: 'codex' }, { text: 'Attendre', choice: 'wait' }],
+      limitAnswer: (id, choice) => { answers.push(`${id} ${choice}`); return true; },
+    });
+    try {
+      await link();
+      await messengers.tick();
+      await messengers.tick();
+      const asked = fake.sent('sendMessage').filter((each) => String(each.body.text).includes('2 sessions'));
+      assert.equal(asked.length, 1, 'sent once');
+      const buttons = (asked[0]!.body.reply_markup as { inline_keyboard: telegram.Button[][] }).inline_keyboard.flat();
+      assert.deepEqual(buttons.map((button) => button.text), ['Codex', 'Attendre']);
+      fake.push({ callback_query: { id: 'cb1', data: buttons[0]!.callback_data, message: { message_id: asked[0]!.id!, chat: { id: 42 } } } });
+      await until(() => answers.length === 1);
+      assert.deepEqual(answers, ['q1 codex']);
+      open = [];
+      await messengers.tick();
+      await until(() => fake.sent('editMessageText').length >= 1);
+    } finally {
+      messengers.stop();
+    }
+  });
 
   it('gives its agent the local time, the open sessions, the project folders and the message replied to', async () => {
     const { fake, asked, messengers, link } = setup('messengers-context.json');

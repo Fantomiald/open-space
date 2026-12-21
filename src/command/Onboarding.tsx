@@ -3,39 +3,41 @@ import { DEFAULT_DEVICE_PERMISSIONS } from '../../shared/devices.ts';
 import { LANGUAGES } from '../../shared/i18n.ts';
 import { isFullPath } from '../../shared/paths.ts';
 import { DEFAULT_PUSH_DETAIL } from '../../shared/push.ts';
-import type { IsolateMode, PermissionMode, Preferences } from '../../shared/protocol.ts';
+import { DEFAULT_WORKER_PREFERENCES, type IsolateMode, type Preferences, type WorkerDetails, WORKER_CLIS, workerModelKey } from '../../shared/protocol.ts';
+import { ALL_PROVIDERS, ASK_MODES, type AskMode, PROVIDERS } from '../../shared/providers.ts';
 import { CACHE_PREFERENCES } from '../../shared/cache.ts';
 import { t } from '../i18n/index.ts';
-import { homeRelative } from '../lib/format.ts';
+import { capitalized, homeRelative } from '../lib/format.ts';
+import { IS_WINDOWS } from '../lib/platform.ts';
 import { useSessions } from '../state/sessions.ts';
+import { askModeFor, installCommand, type SetupAgent, setupAgents, type SetupCli, setupDefault } from '../state/setup-agents.ts';
 import {
-  AutomatonIcon, BranchIcon, BrandMark, CheckIcon, ChevronDownIcon, DashboardIcon, FolderIcon, HandIcon, PencilIcon, PersonIcon, PipelineIcon, PlusIcon, PullRequestIcon, SessionsIcon, SearchIcon, ModsIcon, SettingsIcon, TerminalIcon, TuneIcon, GuardIcon,
+  AutomatonIcon, BrandMark, CheckIcon, ClaudeIcon, ChevronDownIcon, DashboardIcon, FolderIcon, HandIcon, PencilIcon, PipelineIcon, PlusIcon, SessionsIcon, SearchIcon, ModsIcon, SettingsIcon, TuneIcon, GuardIcon,
 } from './Icons.tsx';
 import { Intro, introSkipped } from './Intro.tsx';
 import { LANGUAGE_NAMES } from './PreferenceFields.tsx';
 import { markNewsSeen } from './WhatsNewDialog.tsx';
+import { AgentLogo } from './ProviderChip.tsx';
+import { agentName } from '../state/agent-name.ts';
 
 const STEPS = ['check', 'folders', 'work', 'notify', 'launch'] as const;
-const MODES: { mode: PermissionMode; icon: ReactNode }[] = [
-  { mode: 'manual', icon: <HandIcon /> },
-  { mode: 'acceptEdits', icon: <PencilIcon /> },
-  { mode: 'auto', icon: <GuardIcon /> },
-];
+const MODE_ICONS: Record<AskMode, ReactNode> = { manual: <HandIcon />, acceptEdits: <PencilIcon />, auto: <GuardIcon /> };
 const MODELS = ['opus', 'sonnet', 'haiku'];
-const REVEAL_MS = 520;
-const SETTLE_MS = 200;
+const REVEAL_MS = 420;
+const SETTLE_MS = 80;
 const LEAVE_MS = 520;
-
-type Row = { key: string; icon: ReactNode; title: string; text: string; state: 'ok' | 'warn' | 'idle' | 'busy'; badge?: string; command?: string; action?: ReactNode };
 
 export function Onboarding() {
   const [introDone, setIntroDone] = useState(introSkipped);
   const [step, setStep] = useState(0);
   const [leaving, setLeaving] = useState(false);
   const claude = useSessions((s) => s.claude);
+  const workerStatus = useSessions((s) => s.workerStatus);
+  const storedPreferences = useSessions((s) => s.preferences);
+  const workerDetails = useSessions((s) => s.workerDetails);
   const account = useSessions((s) => s.claudeAccount);
-  const forges = useSessions((s) => s.forges);
   const git = useSessions((s) => s.setupGit);
+  const checks = useSessions((s) => s.setupChecks);
   const send = useSessions((s) => s.send);
   const models = useSessions((s) => s.models);
   const language = useSessions((s) => s.language);
@@ -49,8 +51,12 @@ export function Onboarding() {
   const [roots, setRoots] = useState<string[]>(saved.roots);
   const [added, setAdded] = useState<string[]>(saved.roots);
   const [defaultFolder, setDefaultFolder] = useState(saved.defaultFolder);
-  const [mode, setMode] = useState<PermissionMode>(returning ? saved.permissionMode : 'auto');
+  const [mode, setMode] = useState<AskMode>(returning && saved.permissionMode !== 'plan' ? saved.permissionMode : 'auto');
   const [model, setModel] = useState(returning && MODELS.includes(saved.model) ? saved.model : 'opus');
+  const [agentModel, setAgentModel] = useState<Partial<Record<SetupCli, string>>>(() => Object.fromEntries(WORKER_CLIS.map((cli) => [cli, saved[workerModelKey(cli)]])));
+  const [picked, setPicked] = useState<SetupCli | null>(null);
+  const [opened, setOpened] = useState<SetupCli | null>(null);
+  const [checksBefore, setChecksBefore] = useState(checks);
   const [isolate, setIsolate] = useState<IsolateMode>(returning ? saved.isolate : 'busy');
   const [allowed, setAllowed] = useState(false);
 
@@ -63,21 +69,42 @@ export function Onboarding() {
   const home = chosen.includes(defaultFolder) ? defaultFolder : chosen[0] ?? '';
   const words = t.onboarding;
 
+  const agents = setupAgents({ claude, account, status: workerStatus, preferences: storedPreferences });
+  const readyAgents = agents.filter((agent) => agent.state === 'ready');
+  const chosenAgent = setupDefault(agents, picked, saved);
+  const agent = chosenAgent ?? 'claude';
+  const nameOf = (cli: SetupCli) => (cli === 'claude' ? 'Claude Code' : agentName(cli, storedPreferences));
+  const known = checks > checksBefore;
+  const [shown, setShown] = useState(0);
+  const [settled, setSettled] = useState(0);
+  const checked = known && settled >= agents.length;
+  const blocked = checked && !chosenAgent;
+  const askModes = ASK_MODES[agent];
+  const askMode = askModeFor(askModes, mode);
+
+  const checkAgain = () => {
+    setChecksBefore(checks);
+    setShown(0);
+    setSettled(0);
+    setOpened(null);
+    send({ t: 'checkSetup' });
+  };
+
   const finish = () => {
     if (leaving) return;
     setLeaving(true);
     markNewsSeen();
     const preferences: Preferences = {
-      notifications: true, defaultFolder: home, model, permissionMode: mode, agentNote: '', isolate, autoPip: true, agentCursor: true, autoTag: false, autoTagRule: '', savedTags: [], autoTagFallback: 'suggest', sectionsByTag: true, pipelineNews: true,
+      notifications: true, defaultFolder: home, model, permissionMode: askMode, agentNote: '', isolate, autoPip: true, agentCursor: true, autoTag: false, autoTagRule: '', savedTags: [], autoTagFallback: 'suggest', sectionsByTag: true, pipelineNews: true,
       journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '',
-      copyOnSelect: false, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, aquarium: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, idleCompact: 0, accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', automataPaused: false, runPermissionMinutes: 10, codexWorker: true, codexModel: '', geminiWorker: true, geminiModel: '',
+      copyOnSelect: false, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, aquarium: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, idleCompact: 0, accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', automataPaused: false, runPermissionMinutes: 10, ...DEFAULT_WORKER_PREFERENCES, ...(agent !== 'claude' && { [workerModelKey(agent)]: agentModel[agent] ?? '' }), defaultProvider: agent, providerFallback: false, providerFallbackOrder: [...ALL_PROVIDERS],
       ...CACHE_PREFERENCES,
       language, roots: chosen,
     };
     window.setTimeout(() => send({ t: 'onboard', preferences }), LEAVE_MS);
   };
 
-  const ready = step !== 1 || chosen.length > 0;
+  const ready = step === 0 ? checked && !blocked : step !== 1 || chosen.length > 0;
   const next = () => { if (ready && step < STEPS.length - 1) setStep(step + 1); };
   const back = () => { if (step > 0) setStep(step - 1); };
   useEffect(() => {
@@ -85,39 +112,31 @@ export function Onboarding() {
     const onKey = (event: KeyboardEvent) => {
       const typing = event.target instanceof HTMLElement && event.target.closest('input, textarea, select');
       if (typing) return;
-      if (event.key === 'Enter') { event.preventDefault(); if (step === STEPS.length - 1) finish(); else next(); }
-      if (event.key === 'ArrowLeft') back();
+      if (event.key === 'Enter') { event.preventDefault(); if (step === STEPS.length - 1) finish(); else if (step === 0 && blocked) checkAgain(); else next(); }
+      const move = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+      if (move && step === 0 && checked && readyAgents.length > 1) {
+        const at = readyAgents.findIndex((each) => each.cli === agent);
+        setPicked(readyAgents[(at + move + readyAgents.length) % readyAgents.length]!.cli);
+        setOpened(null);
+      } else if (event.key === 'ArrowLeft') back();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  const github = forges?.find((forge) => forge.forge === 'github');
-  const rows: Row[] = [
-    claude === null ? { key: 'claude', icon: <TerminalIcon />, title: words.check.claude, text: '', state: 'busy' }
-      : claude.found ? { key: 'claude', icon: <TerminalIcon />, title: words.check.claude, text: words.check.claudeFound(claude.version ?? ''), state: 'ok' }
-        : { key: 'claude', icon: <TerminalIcon />, title: words.check.claude, text: words.check.claudeMissing, state: 'warn', badge: words.check.toInstall, command: 'npm install -g @anthropic-ai/claude-code' },
-    !claude?.found ? { key: 'account', icon: <PersonIcon />, title: words.check.account, text: claude ? words.check.accountWaits : '', state: claude ? 'idle' : 'busy', badge: words.check.waiting }
-      : account === null || account.busy ? { key: 'account', icon: <PersonIcon />, title: words.check.account, text: '', state: 'busy' }
-        : account.loggedIn ? { key: 'account', icon: <PersonIcon />, title: words.check.account, text: words.check.accountOn(planName(account.plan)), state: 'ok' }
-          : { key: 'account', icon: <PersonIcon />, title: words.check.account, text: words.check.accountOff, state: 'warn', action: <button type="button" className="cp-onb__small" onClick={() => send({ t: 'claudeLogin' })}>{words.check.signIn}</button> },
-    git === undefined ? { key: 'git', icon: <BranchIcon />, title: words.check.git, text: '', state: 'busy' }
-      : git ? { key: 'git', icon: <BranchIcon />, title: words.check.git, text: words.check.gitFound(git), state: 'ok' }
-        : { key: 'git', icon: <BranchIcon />, title: words.check.git, text: words.check.gitMissing, state: 'warn', badge: words.check.toInstall, command: 'xcode-select --install' },
-    forges === null ? { key: 'gh', icon: <PullRequestIcon />, title: words.check.gh, text: '', state: 'busy' }
-      : github?.version ? { key: 'gh', icon: <PullRequestIcon />, title: words.check.gh, text: words.check.ghFound(github.version.split(' ')[0]!), state: 'ok' }
-        : { key: 'gh', icon: <PullRequestIcon />, title: words.check.gh, text: words.check.ghMissing, state: 'idle', badge: words.check.absent, command: 'brew install gh' },
-  ];
-  const [shown, setShown] = useState(0);
-  const [settled, setSettled] = useState(0);
-  const known = rows.map((row) => (row.state === 'busy' ? '0' : '1')).join('');
   useEffect(() => {
     if (!introDone || step !== 0) return;
-    if (shown === settled && shown < known.length) { const timer = window.setTimeout(() => setShown(shown + 1), shown ? SETTLE_MS : 300); return () => clearTimeout(timer); }
-    if (settled < shown && known[settled] === '1') { const timer = window.setTimeout(() => setSettled(settled + 1), REVEAL_MS); return () => clearTimeout(timer); }
-  }, [introDone, step, shown, settled, known]);
-  const checked = settled === rows.length;
-  const checkTitle = !checked ? words.check.title : claude?.found ? words.check.ready : words.check.missing;
+    if (shown === settled && shown < agents.length) { const timer = window.setTimeout(() => setShown(shown + 1), shown ? SETTLE_MS : 300); return () => clearTimeout(timer); }
+    if (settled < shown && known) { const timer = window.setTimeout(() => setSettled(settled + 1), REVEAL_MS); return () => clearTimeout(timer); }
+  }, [introDone, step, shown, settled, known, agents.length]);
+
+  const signedOut = agents.find((each) => each.state === 'signedOut');
+  const shownAgent = agents.find((each) => each.cli === (opened ?? (blocked ? signedOut?.cli : null)));
+  const [checkTitle, checkLead] = !checked ? [words.check.title, words.check.lead]
+    : readyAgents.length > 1 ? [words.check.which, words.check.whichLead]
+      : chosenAgent ? [words.check.ready, words.check.readyLead(nameOf(agent))]
+        : signedOut ? [words.check.connect(nameOf(signedOut.cli)), words.check.connectLead]
+          : [words.check.install, words.check.installLead];
 
   const modelChoices = MODELS.map((value) => ({ value, label: models.find((choice) => choice.value === value)?.label ?? value[0]!.toUpperCase() + value.slice(1) }));
 
@@ -150,27 +169,24 @@ export function Onboarding() {
             <Step index={0} step={step}>
               <Orb lit={!checked}><BrandMark /></Orb>
               <h1 id={step === 0 ? 'onboarding-title' : undefined}>{checkTitle}</h1>
-              <p className="cp-onb__lead">{words.check.lead}</p>
-              <div className="cp-onb__card cp-onb__checks">
-                <span className="cp-onb__wire" data-running={!checked || undefined} aria-hidden="true" />
-                {rows.map((row, index) => {
-                  const state = index >= shown ? 'hidden' : index >= settled ? 'busy' : row.state;
-                  return (
-                    <div key={row.key} className="cp-onb__check" data-state={state}>
-                      <span className="cp-onb__icon">{row.icon}</span>
-                      <div>
-                        <b>{row.title}</b>
-                        <small>{state === 'busy' ? words.check.checking : state === 'hidden' ? '' : row.text}</small>
-                        {state !== 'busy' && state !== 'hidden' && row.command && <Command text={row.command} />}
-                      </div>
-                      <span className="cp-onb__status">
-                        {state === 'busy' && <span className="cp-onb__spin" />}
-                        {state === 'ok' && <Tick />}
-                        {(state === 'warn' || state === 'idle') && (row.action ?? (row.badge && <span className="cp-onb__badge" data-warn={state === 'warn' || undefined}>{row.badge}</span>))}
-                      </span>
-                    </div>
-                  );
-                })}
+              <p className="cp-onb__lead">{checkLead}</p>
+              <div className="cp-onb__agents" role="radiogroup" aria-label={words.check.which} data-blocked={blocked || undefined} data-none={(blocked && !signedOut) || undefined}>
+                {agents.map((each, index) => (
+                  <AgentTile
+                    key={each.cli} agent={each} name={nameOf(each.cli)} text={stateText(each, account?.plan, workerDetails)}
+                    state={index >= shown ? 'hidden' : index >= settled ? 'busy' : each.state}
+                    chosen={checked && each.cli === chosenAgent} open={checked && each.cli === shownAgent?.cli}
+                    onClick={() => {
+                      if (!checked) return;
+                      if (each.state === 'ready') { setPicked(each.cli); setOpened(null); } else setOpened(opened === each.cli ? null : each.cli);
+                    }}
+                  />
+                ))}
+              </div>
+              <div className="cp-onb__detail" aria-live="polite">
+                {checked && (shownAgent && shownAgent.state !== 'ready' ? <AgentHelp key={shownAgent.cli} agent={shownAgent} name={nameOf(shownAgent.cli)} busy={!!account?.busy} onSignIn={() => send({ t: 'claudeLogin' })} />
+                  : git === null ? <Help title={words.check.gitMissing} text={words.check.gitWhy}><Command text={IS_WINDOWS ? 'winget install Git.Git' : 'xcode-select --install'} /></Help>
+                    : chosenAgent && chosenAgent !== 'claude' && <p key={chosenAgent} className="cp-onb__only">{words.check.claudeOnly(nameOf(chosenAgent))}</p>)}
               </div>
             </Step>
 
@@ -191,19 +207,23 @@ export function Onboarding() {
               <Orb><TuneIcon /></Orb>
               <h1 id={step === 2 ? 'onboarding-title' : undefined}>{words.work.title}</h1>
               <p className="cp-onb__lead">{words.work.lead}</p>
-              <div className="cp-onb__modes" role="radiogroup" aria-label={words.work.title}>
-                {MODES.map(({ mode: each, icon }) => (
-                  <button key={each} type="button" role="radio" aria-checked={mode === each} className="cp-onb__mode" onClick={() => setMode(each)}>
-                    <span className="cp-onb__icon">{icon}</span>
-                    <b>{words.work.modes[each as keyof typeof words.work.modes].title}{each === 'auto' && <em>{words.work.recommended}</em>}</b>
-                    <p>{words.work.modes[each as keyof typeof words.work.modes].text}</p>
-                  </button>
-                ))}
+              <div className="cp-onb__modes" data-count={askModes.length} role="radiogroup" aria-label={words.work.title}>
+                {askModes.map((each) => {
+                  const { title, text } = { ...words.work.modes[each], ...(agent === 'codex' && each !== 'acceptEdits' && { text: words.work.codexModes[each] }) };
+                  return (
+                    <button key={each} type="button" role="radio" aria-checked={askMode === each} className="cp-onb__mode" onClick={() => setMode(each)}>
+                      <span className="cp-onb__icon">{MODE_ICONS[each]}</span>
+                      <b>{title}{each === 'auto' && <em>{words.work.recommended}</em>}</b>
+                      <p>{text}</p>
+                    </button>
+                  );
+                })}
               </div>
               <div className="cp-onb__card cp-onb__rows" data-wide>
                 <div className="cp-onb__row">
-                  <div><b>{words.work.model}</b><small>{words.work.modelHint}</small></div>
-                  <Segmented value={model} choices={modelChoices} onChange={setModel} label={words.work.model} active={step === 2} />
+                  <div><b>{words.work.model}</b><small>{agent === 'claude' ? words.work.modelHint : words.work.agentModelHint(nameOf(agent))}</small></div>
+                  {agent === 'claude' ? <Segmented value={model} choices={modelChoices} onChange={setModel} label={words.work.model} active={step === 2} />
+                    : <AgentModel value={agentModel[agent] ?? ''} models={workerDetails[agent]?.models ?? []} name={nameOf(agent)} onChange={(value) => setAgentModel({ ...agentModel, [agent]: value })} />}
                 </div>
                 <div className="cp-onb__row">
                   <div><b>{words.work.isolate}</b><small>{words.work.isolateHint}</small></div>
@@ -238,10 +258,11 @@ export function Onboarding() {
           </div>
 
           <footer className="cp-onb__foot">
-            <button type="button" className="cp-onb__button" data-quiet hidden={step === 0} onClick={back}>{words.back}</button>
+            {blocked && step === 0 ? <button type="button" className="cp-onb__button" data-quiet onClick={() => setStep(1)}>{words.check.without}</button>
+              : <button type="button" className="cp-onb__button" data-quiet hidden={step === 0} onClick={back}>{words.back}</button>}
             <span className="cp-onb__dots" aria-hidden="true">{STEPS.map((name, index) => <i key={name} data-here={index === step || undefined} data-done={index < step || undefined} />)}</span>
-            {step < STEPS.length - 1
-              ? <button type="button" className="cp-onb__button" disabled={!ready || (step === 0 && !checked)} onClick={next}>{words.next} <kbd>⏎</kbd></button>
+            {blocked && step === 0 ? <button type="button" className="cp-onb__button" onClick={checkAgain}>{words.check.again}</button> : step < STEPS.length - 1
+              ? <button type="button" className="cp-onb__button" disabled={!ready} onClick={next}>{words.next} <kbd>⏎</kbd></button>
               : <button type="button" className="cp-onb__button" onClick={finish}>{words.launch.open} <kbd>⏎</kbd></button>}
           </footer>
         </main>
@@ -250,7 +271,51 @@ export function Onboarding() {
   );
 }
 
-const planName = (plan?: string) => (plan ? plan[0]!.toUpperCase() + plan.slice(1) : '');
+function stateText({ cli, state }: SetupAgent, claudePlan: string | undefined, details: Partial<Record<SetupCli, WorkerDetails>>): string {
+  const words = t.onboarding.check;
+  if (state !== 'ready') return words[state];
+  if (cli === 'claude') return claudePlan ? words.plan(capitalized(claudePlan)) : words.connected;
+  const plan = details[cli]?.plan;
+  return cli === 'codex' && plan ? `ChatGPT ${capitalized(plan)}` : words.connected;
+}
+
+function AgentTile({ agent, name, text, state, chosen, open, onClick }: { agent: SetupAgent; name: string; text: string; state: SetupAgent['state'] | 'hidden' | 'busy'; chosen: boolean; open: boolean; onClick: () => void }) {
+  const pickable = state === 'ready';
+  return (
+    <button type="button" className="cp-onb__agent" data-agent={agent.cli} data-provider={agent.cli} data-state={state} data-open={open || undefined} onClick={onClick} {...(pickable ? { role: 'radio', 'aria-checked': chosen } : { 'aria-expanded': open })}>
+      {agent.cli === 'claude' ? <ClaudeIcon /> : <AgentLogo cli={agent.cli} />}
+      <b>{name}</b>
+      <small>{state === 'busy' ? t.onboarding.check.checking : state === 'hidden' ? '' : text}</small>
+      {chosen && <span className="cp-onb__spot"><CheckIcon /></span>}
+    </button>
+  );
+}
+
+function Help({ title, text, children }: { title: string; text: string; children: ReactNode }) {
+  return <div className="cp-onb__how"><div><b>{title}</b><small>{text}</small></div>{children}</div>;
+}
+
+function AgentHelp({ agent: { cli, state }, name, busy, onSignIn }: { agent: SetupAgent; name: string; busy: boolean; onSignIn: () => void }) {
+  const words = t.onboarding.check;
+  if (state === 'missing') return <Help title={cli === 'custom' ? name : words.needs[cli]} text={cli === 'custom' ? '' : words.after[cli]}><Command text={installCommand(cli, IS_WINDOWS)} /></Help>;
+  if (cli === 'claude') return <Help title={words.connect(name)} text={words.browser}><button type="button" className="cp-onb__allow" disabled={busy} onClick={onSignIn}>{words.signIn}</button></Help>;
+  if (cli === 'custom') return <Help title={words.connect(name)} text={words.customSignIn}>{null}</Help>;
+  return <Help title={words.connect(name)} text={cli === 'kimi' ? words.after.kimi : words.terminal}><Command text={cli === 'kimi' ? 'kimi' : PROVIDERS[cli].signIn} /></Help>;
+}
+
+function AgentModel({ value, models, name, onChange }: { value: string; models: WorkerDetails['models']; name: string; onChange: (model: string) => void }) {
+  const words = t.onboarding.work;
+  if (!models.length) return <span className="cp-onb__fixed">{words.agentDefault(name)}</span>;
+  return (
+    <span className="cp-onb__select">
+      <select value={value} onChange={(event) => onChange(event.target.value)} aria-label={words.model}>
+        <option value="">{words.agentDefault(name)}</option>
+        {models.map((model) => <option key={model.id} value={model.id}>{model.name}</option>)}
+      </select>
+      <ChevronDownIcon />
+    </span>
+  );
+}
 
 function Step({ index, step, children }: { index: number; step: number; children: ReactNode }) {
   return <section className="cp-onb__step" data-here={index === step || undefined} data-past={index < step || undefined} aria-hidden={index !== step} inert={index !== step}>{children}</section>;
@@ -258,10 +323,6 @@ function Step({ index, step, children }: { index: number; step: number; children
 
 function Orb({ lit, children }: { lit?: boolean; children: ReactNode }) {
   return <span className="cp-onb__orb" data-beam={lit || undefined} aria-hidden="true">{children}</span>;
-}
-
-function Tick() {
-  return <svg className="cp-onb__tick" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="10" /><path d="m6 10.2 2.6 2.6L14 7.4" /></svg>;
 }
 
 function Command({ text }: { text: string }) {

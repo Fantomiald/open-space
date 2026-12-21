@@ -1,8 +1,17 @@
 // The usage view's numbers, from the rows the server reads in Claude Code's transcripts (shared/usage.ts): totals,
 // days, models, projects and the week's rewind. Pure functions; the view is src/command/UsagePanel.tsx.
+import { agentRows, type AgentRow } from '../../shared/agent-usage.ts';
 import {
   addTokens, cacheSavingsOf, costOf, costParts, dayOf, HOUR_MS, NO_TOKENS, RECENT_HOURS, totalTokens, type CostReport, type ModelHour, type Tokens,
 } from '../../shared/usage.ts';
+
+/** The other agents' turns in a period, from what Open Space itself saw of its sessions on them (shared/agent-usage.ts). */
+export function agentUsageIn(report: CostReport, period: Period): AgentRow[] {
+  const buckets = report.agents ?? [];
+  if (period === '24h') return agentRows(buckets, (hour) => hour > report.generatedAt - RECENT_HOURS * HOUR_MS);
+  const days = new Set(daysUntil(dayOf(report.generatedAt), period));
+  return agentRows(buckets, (hour) => days.has(dayOf(hour)));
+}
 
 export type Metric = 'cost' | 'tokens';
 /** The colour slots of the charts: the four models that cost most over the whole report, then all the others. */

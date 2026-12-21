@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { WINDOW_STYLES } from '../../shared/protocol.ts';
-import { contrast, RATIOS, surfacesOf, THEMES, themeColors, themeOf, themeVariables } from './themes.ts';
+import { contrast, PROVIDER_HUES, RATIOS, surfacesOf, THEMES, themeColors, themeOf, themeVariables } from './themes.ts';
+import { WORKER_CLIS } from '../../shared/providers.ts';
 
 const worst = (color: string, grounds: string[]) => Math.min(...grounds.map((ground) => contrast(color, ground)));
 
@@ -28,8 +29,20 @@ describe('every window style stays readable', () => {
         assert.ok(worst(color, [colors.work, colors.nav, colors.field, soft]) >= RATIOS.tone, `${tone} ${worst(color, [colors.work, soft])}`);
       }
       assert.ok(contrast(colors.accentText, colors.accent) >= 3, `accent text ${contrast(colors.accentText, colors.accent)}`);
+      for (const [cli, color] of Object.entries(colors.providers)) {
+        assert.ok(worst(color, [colors.work, colors.nav, colors.field, colors.node]) >= RATIOS.tone, `${cli} ${worst(color, [colors.work, colors.nav, colors.field, colors.node])}`);
+      }
     });
   }
+});
+
+describe('the agents’ colours', () => {
+  it('cover every agent of the registry, apart from the state tones', () => {
+    assert.deepEqual([...PROVIDER_HUES].sort(), [...WORKER_CLIS].sort());
+    const colors = themeColors(THEMES.classic);
+    const tones = Object.values(colors.tones).map(({ tone }) => tone);
+    for (const color of Object.values(colors.providers)) assert.ok(!tones.includes(color), color);
+  });
 });
 
 describe('the light style', () => {

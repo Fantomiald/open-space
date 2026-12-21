@@ -25,7 +25,8 @@ export function ActionBlock({ call, onView }: { call: FeedItem & { kind: 'tool' 
           : call.output?.image ? <PictureRead name={call.output.image} title={call.detail} onView={onView} />
           : call.output?.read ? <p className="cp-edit__summary">{words.read(call.output.total)}</p>
             : lines.length ? <pre className="cp-edit__output">{lines.join('\n')}</pre>
-              : <p className="cp-edit__summary">{call.ok ? words.empty : words.failed}</p>}
+              : call.ok && call.quiet ? null
+                : <p className="cp-edit__summary">{call.ok ? words.empty : words.failed}</p>}
         {open && output && output.total > kept.length && <p className="cp-edit__summary">{words.cut(output.total - kept.length)}</p>}
         {output && output.total > SHOWN_LINES && (
           <button type="button" className="cp-edit__more" onClick={() => setOpen(!open)}>{open ? t.session.feed.diff.less : t.session.feed.diff.more(output.total - lines.length)}</button>

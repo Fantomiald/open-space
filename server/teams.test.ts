@@ -92,6 +92,27 @@ describe('teams', () => {
     assert.ok('input' in parseTeamInput(input()));
   });
 
+  it('takes an agent\'s own model id such as provider/model, but only for a member on that agent', () => {
+    const own = parseTeamInput(input({ members: [member('m1', 'Codie', { provider: 'opencode', model: 'acme/model-1:fast' })] }));
+    assert.ok('input' in own);
+    assert.equal(own.input.members[0].model, 'acme/model-1:fast');
+    assert.deepEqual(parseTeamInput(input({ members: [member('m1', 'Clo', { model: 'acme/model-1' })] })), { error: 'model' });
+  });
+
+  it('runs an agent on another provider when it names one, Claude otherwise, and refuses one that is not an agent', async () => {
+    const parsed = parseTeamInput(input({ members: [member('m1', 'Codie', { provider: 'codex' }), member('m2', 'Clo', { provider: 'claude' } as unknown as Partial<TeamMember>)] }));
+    assert.ok('input' in parsed);
+    assert.deepEqual(parsed.input.members.map((each) => each.provider), ['codex', undefined]);
+    const roled = parseTeamInput(input({ members: [member('m1', 'Codie', { provider: 'codex', role: 'reviewer' })] }));
+    assert.ok('input' in roled && roled.input.members[0].role === 'reviewer', 'the role stays on an agent');
+    assert.deepEqual(parseTeamInput(input({ members: [member('m1', 'Codie', { provider: 'nope' } as unknown as Partial<TeamMember>)] })), { error: 'invalid' });
+    const { teams, started } = setup();
+    const saved = await teams.save(undefined, input({ members: [member('m1', 'Codie', { provider: 'codex' })] }));
+    assert.ok('team' in saved);
+    await teams.launch(saved.team.id, 'Ship it');
+    assert.equal(started.find((each) => each.name === 'Codie')?.provider, 'codex');
+  });
+
   it('starts the lead and the launch agents, marks the one waiting for the user ready later', async () => {
     const { teams, started } = setup();
     const saved = await teams.save(undefined, input());

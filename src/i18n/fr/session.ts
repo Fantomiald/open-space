@@ -34,7 +34,7 @@ export const session = {
     files: 'Fichiers',
     duplicateTitle: 'Dupliquer la session',
     rest: 'Mettre en veille',
-    restTitle: 'Arrête Claude Code, un message la relance',
+    restTitle: 'Arrête l’agent, un message le relance',
     wake: 'Réveiller',
     wakeTitle: 'Revient dans sa section, prête',
     pin: 'Épingler en haut',
@@ -70,6 +70,8 @@ export const session = {
     restQuestion: (name: string) => `Mettre ${name} en veille ?`,
     stopsWith: (work: string) => `Ce qu’elle a lancé s’arrête avec elle: ${work}.`,
     switchOffText: 'La session quitte Atrium. « Reprendre » la relance avec son nom et son historique, gardé 30 jours.',
+    switchOffAgent: (agent: string) => `Elle quitte Atrium. « Reprendre » ne retrouve que sa conversation avec Claude: ce qui s’est fait sur ${agent} n’y sera pas.`,
+    switchOffAgentOnly: (agent: string) => `Elle quitte Atrium. Elle n’a tourné que sur ${agent}: « Reprendre » ne pourra pas la retrouver.`,
     cancel: 'Annuler',
     plan: (done: number, total: number) => `Plan (${done}/${total})`,
   },
@@ -130,6 +132,7 @@ export const session = {
     ],
     working: (word: string, elapsed: string, doing: string) => `${word}… ${elapsed} · ${doing}`,
     unread: (count: number) => (count === 1 ? '1 nouveau message' : `${count} nouveaux messages`),
+    toBottom: 'Descendre en bas de la conversation',
     /** a command run with "!" in the session's folder (like Claude Code's bash mode) */
     shell: {
       running: 'en cours…',
@@ -138,7 +141,7 @@ export const session = {
       stop: 'Arrêter la commande (Échap)',
       exit: (code: number) => `code ${code}`,
       empty: '(rien affiché)',
-      note: 'Claude la verra avec ton prochain message.',
+      note: 'L’agent la verra avec ton prochain message.',
     },
     /** the files a session sent (SendUserFile) and the picture viewer */
     files: { read: 'Lire', open: 'Voir en grand', play: 'Lire la vidéo', listen: 'Écouter', pause: 'Pause', seek: 'Avancer dans le son', unplayable: 'Ce son ne se lit pas ici', download: 'Télécharger', missing: 'pas gardé (trop gros ou introuvable)' },
@@ -147,7 +150,7 @@ export const session = {
     artifact: { open: (title: string) => `Voir « ${title} » en grand`, enlarge: 'Voir en grand', onClaude: 'Ouvrir sur claude.ai' },
     compacted: (auto: boolean, before: number, after: number, idle = false) => `Conversation ${idle ? 'compactée pendant la pause' : auto ? 'compactée automatiquement' : 'compactée'}: ${tokenCount(before, 'fr-FR')} → ${tokenCount(after, 'fr-FR')} jetons`,
     compacting: { auto: 'Compactage automatique…', manual: 'Compactage de la conversation…' },
-    cleared: 'Nouvelle conversation: Claude repart de zéro (/clear).',
+    cleared: 'Nouvelle conversation: l’agent repart de zéro (/clear).',
     phases: { thinking: 'réfléchit' },
     turnDone: (word: string, duration: string, time: string) => `${word} pendant ${duration} · fini à ${time}`,
     turnStopped: (duration: string, time: string) => `Interrompu au bout de ${duration} · ${time}`,
@@ -206,6 +209,8 @@ export const session = {
   context: {
     label: 'Contexte',
     asking: 'Requête à Claude Code…',
+    agentLimit: (window: string, percent: string, reset: string) => `${window}: ${percent}, repart à zéro ${reset}`,
+    agentSpent: (dollars: string) => `Dépensé par l’agent dans cette session: ${dollars}`,
     summary: (used: string, max: string, percent: string) => `${used} sur ${max} jetons · ${percent}`,
     windowLabel: (percent: string) => `Fenêtre de contexte remplie à ${percent}`,
     /** Claude Code's names of what fills the context */
@@ -468,6 +473,19 @@ export const session = {
   },
   /** where the sessions are at, in the corner of the screen */
   status: {
+    limitTitle: (agent: string) => `${agent} a atteint sa limite`,
+    limitStoppedOne: (name: string) => `« ${name} » est arrêtée.`,
+    limitStopped: (count: number) => `${count} sessions arrêtées. Lesquelles continuent ?`,
+    limitHeld: (count: number, until: string | null) => `${count > 1 ? `${count} sessions attendent` : '1 session attend'}${until ? ` ${until}` : ''}.`,
+    limitGoOn: (agent: string) => `Continuer avec ${agent}`,
+    limitWait: (when: string) => `Attendre ${when}`,
+    limitWaitPlain: 'Attendre',
+    limitBackTitle: (agent: string) => `${agent} est de retour`,
+    limitBackText: (running: readonly string[], count: number, name?: string) => `${name ? `« ${name} » continue` : `${count} sessions continuent`} sur ${running.join(' et ')}.`,
+    limitBackYes: (agent: string) => `Revenir sur ${agent}`,
+    limitStay: 'Rester',
+    limitStayOn: (agent: string) => `Rester sur ${agent}`,
+    limitKeyTitle: 'Claude Code continue avec cette Clé API, la conversation gardée telle quelle ; chaque message est facturé',
     title: 'État',
     resize: 'Redimensionner (double-clic: taille par défaut)',
     waiting: 'À toi',
@@ -480,7 +498,6 @@ export const session = {
     subagents: (count: number) => (count === 1 ? '1 sous-agent' : `${count} sous-agents`),
     scheduled: (count: number) => (count === 1 ? '1 relance planifiée' : `${count} relances planifiées`),
     pausedUntil: (when: string) => `en pause jusqu’à ${when}`,
-    pausedSentence: (when: string) => `Limite d’usage atteinte: en pause jusqu’à ${when}, puis reprise automatique.`,
     fold: 'Replier',
     unfold: 'Déplier',
   },
@@ -535,7 +552,7 @@ export const session = {
   modes: {
     short: { auto: 'Auto', acceptEdits: 'Accepte les modifs', manual: 'Demande tout', plan: 'Plan seulement' },
     long: {
-      auto: 'Auto (Claude décide, demande si risqué)',
+      auto: 'Auto (l’agent décide, demande si risqué)',
       acceptEdits: 'Accepte les modifications de fichiers',
       manual: 'Demande à chaque fois',
       plan: 'Plan seulement (aucune modification)',

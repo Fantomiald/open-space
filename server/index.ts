@@ -20,23 +20,27 @@ import { CAPABILITIES } from '../shared/capabilities.ts';
 import { repoMatches, type TeamRun } from '../shared/teams.ts';
 import { keepOpenSessions, NO_SECTIONS, renameTagSections, sectionTags } from '../shared/list-sections.ts';
 import { isSavedTag, renamedSavedTags } from '../shared/tags.ts';
-import { isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
-import { KEY_NAMES, runsClaude } from '../shared/api-accounts.ts';
+import { isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type LimitQuestion, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
+import { isFreeApi, KEY_NAMES, runsClaude } from '../shared/api-accounts.ts';
 import { Accounts } from './accounts.ts';
 import { ACCESS_CHECK_MS, ACCESS_RETRY_MS, accessNews, serveAgain, tailscaleState, type AccessState, type AccessWatch, type TailscaleSeen } from '../shared/access.ts';
 import { createAsideRunner } from './aside.ts';
 import { createTagger } from './auto-tag.ts';
-import { createCatalogProbe, createProcessFactory, findClaude, readAccount, readVersion, runAuth, runUpdate } from './claude-process.ts';
+import { type ClaudeBinary, createCatalogProbe, createProcessFactory, findClaude, readAccount, readVersion, runAuth, runUpdate } from './claude-process.ts';
 import { loadConfig } from './config.ts';
 import { Crew } from './crew.ts';
 import { Agents } from './agents.ts';
 import { changedSettings } from '../shared/claude-settings.ts';
 import { readClaudeDefaults } from './claude-settings.ts';
 import { buildClaudeEnvironment, withoutClaudeOnly } from './environment.ts';
-import { Workers } from './workers/registry.ts';
+import { newSessionProvider } from '../shared/providers.ts';
+import { CLI_LABEL, setCustomName, Workers } from './workers/registry.ts';
 import { codexHome, readCodexDetails } from './workers/codex-info.ts';
-import { AGENTS, type AgentLaunch, agyLaunch, codexAcpScript, codexLaunch, createAcpDriver, findCli, signInState } from './workers/run.ts';
-import type { WorkerCli, WorkerDetails, WorkerSignIn } from '../shared/protocol.ts';
+import { composeWorkerDetails } from './workers/worker-details.ts';
+import { createUsageRefresher } from './workers/reread.ts';
+import { type AgentLaunch, AGENTS, codexAcpScript, createAcpDriver, findAgents, findCustomAgent, findNode, signInState } from './workers/run.ts';
+import { createAcpProcessFactory } from './workers/acp-session.ts';
+import { WORKER_CLIS, type WorkerCli, type WorkerDetails, type WorkerLimit, type WorkerModel, type WorkerSignIn, workerKey, workerModelKey } from '../shared/protocol.ts';
 import type { WorkerDriver } from './workers/types.ts';
 import { createWebServer } from './http.ts';
 import { mobileUpdatesFolder } from './mobile-updates.ts';
@@ -57,6 +61,7 @@ import { SessionManager, TrustNeeded } from './sessions.ts';
 import { TagRuleRunner, usesPullRequests } from './tag-rule-runner.ts';
 import { homeRelativePath } from '../shared/tag-rules.ts';
 import { UsageLedger } from './usage.ts';
+import { AgentUsage } from './agent-usage.ts';
 import { prepareSounds, soundsFolder } from './sounds.ts';
 import { attachmentsFolder } from './attachments.ts';
 import { saveUpload, uploadsFolder } from './uploads.ts';
@@ -73,15 +78,16 @@ import { TerminalManager, type TerminalListener } from './terminal.ts';
 import { deleteNote, listNotes, readNote, renameNote, searchNotes, writeNote } from './journal.ts';
 import { AutomataWatch } from './automata-watch.ts';
 import { rolesFor } from './agent-roles.ts';
-import { clockOf, runFirstMessage, Triggers } from './triggers.ts';
+import { clockOf, runFirstMessage, runRefusal, Triggers } from './triggers.ts';
 import { Teams } from './teams.ts';
+import { ModelMemory } from './worker-models.ts';
 import { Seats, SeatTimeout } from './seats.ts';
 import { KeyFile } from './key-file.ts';
 import { ACCOUNT_KEY, migrateShelf, pruneShelf, readVaultOwners, Vault, VaultShelf, writeVaultOwners, type KeyShelf } from './vault.ts';
 import { projectOf } from './worktrees.ts';
 import { hookChoices } from './hook-choices.ts';
 import { ExternalKey, handleMcp, MCP_SERVER, MCP_SETTINGS, messengerMcpKey, openSpaceMcpConfig, sessionMcpKey, type OpenSpaceApi } from './mcp.ts';
-import { changedFields, inputOf, parseTriggerInput, ROLE_NAME, type Trigger, type TriggersState } from '../shared/triggers.ts';
+import { changedFields, inputOf, parseTriggerInput, ROLE_NAME, type RunTune, type Trigger, type TriggersState } from '../shared/triggers.ts';
 import { parsePreferences } from './settings.ts';
 import { modKey, Mods, modsFolder } from './mods.ts';
 import { appCipher, appPort, vaultPlace } from './app-port.ts';
@@ -153,7 +159,7 @@ const config = loadConfig(process.env, os.homedir());
 const secret = readOrCreateSecret(path.join(config.dataDir, 'secret'));
 keyStores.secret = secret;
 const policy = loopbackPolicy(DEV ? [config.port, DEV_PORT] : [config.port], secret);
-const claude = await findClaude();
+let claude = await findClaude();
 // the compiled UI's version: an open tab reloads itself when it changes
 const BUILD = (() => { try { return String(Math.round(statSync(path.join(DIST, 'index.html')).mtimeMs)); } catch { return 'dev'; } })();
 
@@ -167,6 +173,8 @@ const logReaders = new Set<WebSocket>();
 const presence = new Map<WebSocket, { active: boolean; inputAt: number }>();
 /** the phones' notifications for a session's event (pushSender, set up once the devices are): nothing before */
 let pushAttention: (kind: AttentionKind, session: SessionInfo) => void = () => {};
+/** the phones' notification for a question of Claude's usage limit (pushSender): nothing before */
+let pushLimitQuestion: (question: LimitQuestion, words: { title: string; body: string }) => void = () => {};
 const settings = new Settings(path.join(config.dataDir, 'settings.json'));
 await settings.load();
 setServerLanguage(settings.preferences.language ?? 'fr');
@@ -307,8 +315,8 @@ function secretsEnv(sessionId: string): Record<string, string> {
   };
 }
 
-/** Open Space's keys: no session's file tools reach them (claude-process.ts hiddenRules) */
-const HIDDEN_FILES = [...['secret', 'mcp-key', 'trigger-keys.json', 'mods-env.json', 'account-keys.json', 'messengers.json', 'push-vapid.json', 'devices.json'].map((file) => path.join(config.dataDir, file)), ...(vaultAt ? [vaultAt.file] : [])];
+/** Open Space's keys, the settings included (the custom agent's NAME=value words): no session's file tools reach them (claude-process.ts hiddenRules, acp-session.ts touchesKeyFile) */
+const HIDDEN_FILES = [...['secret', 'mcp-key', 'trigger-keys.json', 'mods-env.json', 'account-keys.json', 'messengers.json', 'push-vapid.json', 'devices.json', 'settings.json'].map((file) => path.join(config.dataDir, file)), ...(vaultAt ? [vaultAt.file] : [])];
 
 const crew = new Crew(path.join(config.dataDir, 'crew.json'));
 await crew.load();
@@ -353,19 +361,20 @@ const pinned = (id: string) => {
   return email ? { pinnedEmail: email } : {};
 };
 const accountsList = (): AccountInfo[] => [
-  { ...(account ?? { loggedIn: false }), id: MAIN_ACCOUNT, name: accounts.mainName(), quota: sessions.quotaOf(MAIN_ACCOUNT), ...pinned(MAIN_ACCOUNT) },
+  { ...(account ?? { loggedIn: false }), id: MAIN_ACCOUNT, name: accounts.mainName(), quota: sessions.quotaOf(MAIN_ACCOUNT), color: accounts.colorOf(MAIN_ACCOUNT), ...pinned(MAIN_ACCOUNT) },
   ...accounts.list().map((each) => (each.api
     ? { loggedIn: !!accountKey(each.id), id: each.id, name: each.name, quota: null, api: each.api, spent: accounts.spentOf(each.id, Date.now()) }
-    : { ...(accountStates.get(each.id) ?? { loggedIn: false }), id: each.id, name: each.name, quota: sessions.quotaOf(each.id), ...pinned(each.id) })),
+    : { ...(accountStates.get(each.id) ?? { loggedIn: false }), id: each.id, name: each.name, quota: sessions.quotaOf(each.id), color: accounts.colorOf(each.id), ...pinned(each.id) })),
 ];
 const broadcastAccounts = () => broadcast({ t: 'accounts', accounts: accountsList() });
 const accountEnv = (id: string) => ({ ...buildClaudeEnvironment(process.env, config.passthrough), ...accounts.env(id) });
 /** Reads again who each added account is signed in as. */
 async function checkAccounts() {
   if (!claude) return;
+  const { path: file } = claude;
   await Promise.all(accounts.list().map(async ({ id, api }) => {
     if (api || accountStates.get(id)?.busy) return;
-    accountStates.set(id, await readAccount(claude.path, accountEnv(id)) ?? { loggedIn: false });
+    accountStates.set(id, await readAccount(file, accountEnv(id)) ?? { loggedIn: false });
     await pinFirstEmail(id);
   }));
   broadcastAccounts();
@@ -392,7 +401,16 @@ await terminals.init();
 let teamsLater: Teams | undefined;
 let tagRuleRunner: TagRuleRunner | undefined;
 let pipelineRuns: () => readonly TeamRun[] = () => [];
+/** the agents found and signed in, once they are looked for (below) */
+let agentsReady = (): WorkerCli[] => [];
+let agentsFound = (): WorkerCli[] => [];
+const claudeRunners = (binary: ClaudeBinary) => {
+  const environment = buildClaudeEnvironment(process.env, config.passthrough);
+  return { spawnProcess: createProcessFactory(binary, environment), probeCatalog: createCatalogProbe(binary, environment), askAside: createAsideRunner(binary, environment), tagger: createTagger(binary, environment) };
+};
+const agentUsage = new AgentUsage({ file: path.join(config.dataDir, 'agent-usage.json'), log });
 const sessions = new SessionManager({
+  agentTurn: (turn) => agentUsage.record(turn),
   config,
   teamNames: (runId) => teams.namesOf(runId),
   pipelines: () => pipelineRuns().flatMap((run) => (!run.ended && run.leadSessionId ? [{ id: run.id, name: run.teamName, tags: run.tags ?? [], leadSessionId: run.leadSessionId }] : [])),
@@ -400,16 +418,20 @@ const sessions = new SessionManager({
     env: (id) => accounts.env(id), has: (id) => accounts.has(id), nameOf: (id) => (id ? accountName(id) : accounts.mainName()) || account?.email || 'main',
     ids: () => accounts.list().map((each) => each.id), signedIn: (id) => (id ? accountStates.get(id)?.loggedIn : account?.loggedIn) === true && !movedAccount(id),
     moved: movedAccount,
-    onKey: (id) => !!accounts.apiOf(id), runsClaude: (id) => runsClaude(accounts.apiOf(id)), overBudget: (id) => accounts.overBudget(id, Date.now()),
+    onKey: (id) => !!accounts.apiOf(id), runsClaude: (id) => runsClaude(accounts.apiOf(id)), overBudget: (id) => accounts.overBudget(id, Date.now()), free: (id) => isFreeApi(accounts.apiOf(id)),
     spend: (id, dollars) => { if (accounts.apiOf(id)) void accounts.spend(id, dollars, Date.now()).then(broadcastAccounts); },
   },
   accountFallback: () => settings.preferences.accountFallback,
+  providerFallback: () => settings.preferences.providerFallback,
+  providerFallbackOrder: () => settings.preferences.providerFallbackOrder,
+  defaultProvider: () => settings.preferences.defaultProvider ?? 'claude',
+  agentsReady: () => agentsReady(),
+  agentsFound: () => agentsFound(),
+  agentOff: (cli) => settings.preferences[workerKey(cli)] === false,
+  onLimitQuestion: (question, words) => pushLimitQuestion(question, words),
   defaultAccount,
   onAccountQuota: () => broadcastAccounts(),
-  spawnProcess: claude ? createProcessFactory(claude, buildClaudeEnvironment(process.env, config.passthrough)) : null,
-  probeCatalog: claude ? createCatalogProbe(claude, buildClaudeEnvironment(process.env, config.passthrough)) : null,
-  askAside: claude ? createAsideRunner(claude, buildClaudeEnvironment(process.env, config.passthrough)) : null,
-  tagger: claude ? createTagger(claude, buildClaudeEnvironment(process.env, config.passthrough)) : null,
+  ...(claude ? claudeRunners(claude) : { spawnProcess: null }),
   autoTag: () => settings.preferences.autoTag,
   tagRule: () => settings.preferences.autoTagRule,
   tagChoices: () => {
@@ -452,7 +474,10 @@ const sessions = new SessionManager({
   openSpaceMcp: (sessionId, untrusted) => (untrusted ? undefined : openSpaceMcpConfig(`http://${HOST}:${config.port}/mcp/${sessionId}/${sessionMcpKey(secret, sessionId)}`)),
   secrets: { store: secretStore, env: secretsEnv },
   // a tester is done (its report given, or stopped): its browser goes with it, rather than staying in the views
-  onTurnEnd: (sessionId, how) => { void teamsLater?.turnEnded(sessionId, how); },
+  onTurnEnd: (sessionId, how) => {
+    void teamsLater?.turnEnded(sessionId, how);
+    refreshUsageOf(sessions.list().find((session) => session.id === sessionId)?.provider);
+  },
   onRestedAlone: (sessionId) => { browsers.stopSession(sessionId).catch((error: unknown) => log('cannot stop the browser of a session at rest', error)); },
   onSubagentLeft: (sessionId, type) => {
     const lane = testerLane(type);
@@ -474,12 +499,8 @@ tagRuleRunner = new TagRuleRunner({
 const WORKER_DETAILS_EVERY_MS = 60_000;
 const workerEnv = withoutClaudeOnly(buildClaudeEnvironment(process.env, config.passthrough));
 const workerClient = { name: 'Atrium', version: VERSION };
-const [codexCli, agyCli, nodeRuntime] = await Promise.all([findCli('codex', workerEnv), findCli('agy', workerEnv), process.versions.electron ? findCli('node', workerEnv) : Promise.resolve(process.execPath)]);
-const codexScript = codexAcpScript(ROOT);
-const workerLaunches: Partial<Record<WorkerCli, AgentLaunch>> = {
-  ...(codexCli && nodeRuntime && codexScript ? { codex: codexLaunch(nodeRuntime, codexScript, codexCli, workerEnv) } : {}),
-  ...(agyCli ? { gemini: agyLaunch(agyCli, workerEnv) } : {}),
-};
+const agentTools = async () => ({ node: process.versions.electron ? await findNode(workerEnv) : process.execPath, codexScript: codexAcpScript(ROOT) });
+const workerLaunches = await findAgents(await agentTools(), workerEnv);
 const workerStatus: Partial<Record<WorkerCli, WorkerSignIn>> = Object.fromEntries(Object.keys(workerLaunches).map((cli) => [cli, 'ready']));
 let workerDetails: Partial<Record<WorkerCli, WorkerDetails>> = {};
 const setWorkerStatus = (cli: WorkerCli, state: WorkerSignIn) => {
@@ -487,33 +508,82 @@ const setWorkerStatus = (cli: WorkerCli, state: WorkerSignIn) => {
   workerStatus[cli] = state;
   broadcast({ t: 'workerStatus', workers: { ...workerStatus }, details: workerDetails });
 };
-const readWorkerDetails = async () => {
-  if (!workerLaunches.codex) return;
-  const details = { codex: await readCodexDetails(codexHome(workerEnv)) };
+/** what codex-info read, and the models each agent offered its sessions (ACP's `model` option), which the model menu lists */
+let codexDetails: Partial<Record<WorkerCli, WorkerDetails>> = {};
+const agentModels: Partial<Record<WorkerCli, WorkerModel[]>> = {};
+/** the usage windows an agent said in a session's traffic (ACP quota), fresher than what its files hold */
+const liveLimits: Partial<Record<WorkerCli, WorkerLimit[]>> = {};
+const modelMemory = new ModelMemory(path.join(config.dataDir, 'worker-models.json'));
+const tellWorkerDetails = () => {
+  const details = composeWorkerDetails(codexDetails, agentModels, liveLimits);
   if (JSON.stringify(details) === JSON.stringify(workerDetails)) return;
   workerDetails = details;
   broadcast({ t: 'workerStatus', workers: { ...workerStatus }, details });
 };
+const readWorkerDetails = async () => {
+  if (!workerLaunches.codex) return;
+  codexDetails = { codex: await readCodexDetails(codexHome(workerEnv)) };
+  tellWorkerDetails();
+};
 await readWorkerDetails().catch(() => {});
+/** a turn on Codex (or a worker run of it) just ended: its usage windows moved, not worth waiting for the timer */
+const refreshUsageOf = createUsageRefresher({ codex: readWorkerDetails });
 setInterval(() => { readWorkerDetails().catch(() => {}); }, WORKER_DETAILS_EVERY_MS).unref();
-const workerDrivers: Partial<Record<WorkerCli, WorkerDriver>> = Object.fromEntries(Object.entries(workerLaunches).map(([cli, launch]) => [cli, createAcpDriver({ spec: AGENTS[cli as WorkerCli], launch, client: workerClient, onSignIn: (state) => setWorkerStatus(cli as WorkerCli, state) })]));
-const workersFound = Object.keys(workerDrivers) as WorkerCli[];
+const makeWorkerDriver = (cli: WorkerCli, launch: AgentLaunch) => createAcpDriver({ spec: AGENTS[cli], launch, client: workerClient, hidden: HIDDEN_FILES, onSignIn: (state) => setWorkerStatus(cli, state) });
+const workerDrivers: Partial<Record<WorkerCli, WorkerDriver>> = Object.fromEntries(Object.entries(workerLaunches).map(([cli, launch]) => [cli, makeWorkerDriver(cli as WorkerCli, launch)]));
+const workersFound = () => Object.keys(workerDrivers) as WorkerCli[];
+/** The custom agent is its command line (Preferences.customCommand): found again when the line changes, so sessions started afterwards take the new launch. */
+const refreshCustomAgent = async () => {
+  const launch = await findCustomAgent(settings.preferences.customCommand ?? '', workerEnv);
+  if (launch) {
+    workerLaunches.custom = launch;
+    workerDrivers.custom = makeWorkerDriver('custom', launch);
+    workerStatus.custom = 'ready';
+  } else {
+    delete workerLaunches.custom;
+    delete workerDrivers.custom;
+    delete workerStatus.custom;
+    delete agentModels.custom;
+    modelMemory.forget('custom');
+    tellWorkerDetails();
+  }
+  broadcast({ t: 'workerStatus', workers: { ...workerStatus }, details: workerDetails });
+  if (launch) checkWorkersSignIn().catch((error: unknown) => log('cannot read the external agents sign-in', error));
+};
 const checkWorkersSignIn = async () => {
   await Promise.all(Object.entries(workerLaunches).map(async ([cli, launch]) => {
     const state = await signInState({ launch, client: workerClient });
     if (state) setWorkerStatus(cli as WorkerCli, state);
   }));
 };
-const workerChosen: Record<WorkerCli, () => { on: boolean; model: string }> = {
-  codex: () => ({ on: settings.preferences.codexWorker, model: settings.preferences.codexModel }),
-  gemini: () => ({ on: settings.preferences.geminiWorker, model: settings.preferences.geminiModel }),
+const refreshAgents = async () => {
+  const found = await findAgents(await agentTools(), workerEnv);
+  for (const [cli, launch] of Object.entries(found) as [WorkerCli, AgentLaunch][]) {
+    if (workerLaunches[cli]) continue;
+    workerLaunches[cli] = launch;
+    workerDrivers[cli] = makeWorkerDriver(cli, launch);
+    workerStatus[cli] = 'ready';
+  }
+  await checkWorkersSignIn();
+  await readWorkerDetails();
+  broadcast({ t: 'workerStatus', workers: { ...workerStatus }, details: workerDetails });
 };
+setCustomName(settings.preferences.customName ?? '');
+await refreshCustomAgent();
+Object.assign(agentModels, await modelMemory.load(workersFound()));
+tellWorkerDetails();
+const workerChosen = (cli: WorkerCli) => ({ on: settings.preferences[workerKey(cli)], model: settings.preferences[workerModelKey(cli)] });
 const workers = new Workers({
   host: (sessionId) => sessions.workerHost(sessionId),
-  drivers: () => Object.fromEntries(workersFound.filter((cli) => workerChosen[cli]().on).map((cli) => [cli, workerDrivers[cli]])),
-  model: (cli) => workerChosen[cli]().model,
+  drivers: () => Object.fromEntries(workersFound().filter((cli) => workerChosen(cli).on).map((cli) => [cli, workerDrivers[cli]])),
+  model: (cli) => workerChosen(cli).model,
+  onFinished: refreshUsageOf,
 });
 sessions.attachWorkers(workers);
+const spawnAgent = createAcpProcessFactory({ launches: workerLaunches, client: workerClient, onModels: (cli, models) => { agentModels[cli] = models; modelMemory.set(cli, models); tellWorkerDetails(); }, onLimits: (cli, limits) => { liveLimits[cli] = limits; tellWorkerDetails(); } });
+agentsReady = () => workersFound().filter((cli) => workerStatus[cli] === 'ready' && workerChosen(cli).on !== false);
+agentsFound = () => workersFound();
+sessions.attachAgents(spawnAgent, (cli) => workerChosen(cli).model);
 browsers.sweepProfiles(new Set(sessions.list().map((session) => session.id))).catch((error: unknown) => log('cannot sweep the browser profiles', error));
 const usage = new UsageLedger({ home: os.homedir(), cacheFile: path.join(config.dataDir, 'usage-cache.json'), log });
 
@@ -581,6 +651,10 @@ const messengers = new Messengers({
   // the same path as the box in Open Space (the page's `secrets` message)
   giveSecrets: (sessionId, requestId, entries) => sessions.giveSecrets(sessionId, requestId, entries),
   teamGo: (runId, memberId, go, words) => (go ? teams.approve(runId, memberId, words) : teams.decline(runId, memberId, words)),
+  limitQuestions: () => sessions.openLimitQuestions(),
+  limitWords: (question) => sessions.limitWords(question),
+  limitOptions: (question) => sessions.limitOptions(question, false),
+  limitAnswer: (questionId, choice) => sessions.limitAnswer(questionId, choice),
   onChange: () => broadcast(triggersMessage()),
   log,
 });
@@ -639,23 +713,15 @@ async function seated<T>(title: string, onWait: (places: number) => void, refuse
   }
 }
 
-/**
- * Why a run that waited for a place must not start: its trigger gone, the automatons paused, or what it may do changed
- * since it fired (it would run with rights the user took back). A test run keeps its own mode and no rules.
- */
-function runRefused(fired: Trigger): string | null {
-  const current = triggers.get(fired.id);
-  if (!current) return st.triggers.unknown;
-  if (settings.preferences.automataPaused) return st.triggers.paused;
-  const test = fired.permissionMode === 'plan' && fired.allowedTools.length === 0;
-  const same = (keys: readonly (keyof Trigger)[]) => keys.every((key) => JSON.stringify(current[key]) === JSON.stringify(fired[key]));
-  return same(['cwd', 'team', 'account', 'browser', 'remote', 'restrict']) && (test || same(['permissionMode', 'allowedTools'])) ? null : st.triggers.changedWhileWaiting;
-}
+/** Why a run that waited for a place must not start (server/triggers.ts runRefusal), or null. */
+/** A run's model: the trigger's belongs to the trigger's own agent, so a run moved to another one (run_trigger's provider) takes only a model given with it. */
+const runModel = (fired: Trigger, tune: RunTune): string | undefined => (tune.model || !tune.provider || tune.provider === (triggers.get(fired.id)?.provider ?? 'claude') ? fired.model || undefined : undefined);
+const runRefused = (fired: Trigger, tune: RunTune) => runRefusal(triggers.get(fired.id), fired, tune, !!settings.preferences.automataPaused);
 
 /** The triggers (server/triggers.ts): their runs are sessions started by startSession, in Remote Control when they say so, with their trigger's keys. */
 const triggers = new Triggers({
   file: path.join(config.dataDir, 'triggers.json'),
-  start: async (trigger, prompt, onWait, choices) => {
+  start: async (trigger, prompt, onWait, tune, choices) => {
     if (trigger.team) {
       const run = await teams.launch(trigger.team, prompt, undefined, choices, true, onWait);
       if (!('id' in run)) throw new Error(run.error);
@@ -667,9 +733,10 @@ const triggers = new Triggers({
     // its keys are in the app's vault, out of reach: no run without them
     if (vaultElsewhere?.triggers[trigger.id]?.some((name) => !triggerKeys.names(trigger.id).includes(name))) throw new Error(st.triggers.keysElsewhere);
     try {
-      const { session } = await seated(trigger.name, onWait, () => runRefused(trigger), () => startSession(
-        { cwd: trigger.cwd, text: prompt, name: trigger.name, ...(trigger.model ? { model: trigger.model } : {}), ...(trigger.effort ? { effort: trigger.effort } : {}), permissionMode: trigger.permissionMode, ...runAccount(trigger.account) },
-        { trigger: { id: trigger.id, name: trigger.name, ...(trigger.role ? { role: trigger.role } : {}) }, ...(trigger.role ? { role: trigger.role } : {}), allowedTools: trigger.allowedTools, restrict: trigger.restrict, remote: trigger.remote, caps: { cost: trigger.maxCost, minutes: trigger.maxMinutes }, ...(trigger.browser ? { accountsBrowser: trigger.browser } : {}) },
+      const model = runModel(trigger, tune);
+      const { session } = await seated(trigger.name, onWait, () => runRefused(trigger, tune), () => startSession(
+        { cwd: trigger.cwd, text: prompt, name: trigger.name, ...(model ? (trigger.provider ? { providerModel: model } : { model }) : {}), ...(trigger.effort ? { effort: trigger.effort } : {}), permissionMode: trigger.permissionMode, ...runAccount(trigger.account) },
+        { trigger: { id: trigger.id, name: trigger.name, ...(trigger.role ? { role: trigger.role } : {}) }, ...(trigger.role ? { role: trigger.role } : {}), allowedTools: trigger.allowedTools, restrict: trigger.restrict, remote: trigger.remote, caps: { cost: trigger.maxCost, minutes: trigger.maxMinutes }, ...(trigger.browser ? { accountsBrowser: trigger.browser } : {}), ...(trigger.provider ? { provider: trigger.provider } : {}) },
       ));
       const keys = triggerKeys.entries(trigger.id);
       if (keys.length) { sessions.giveSecrets(session.id, undefined, keys); vault?.touchOwner({ kind: 'trigger', id: trigger.id }, trigger.name); }
@@ -703,12 +770,12 @@ const TEAM_TOOLS = ['pipeline_status', 'pipeline_say', 'pipeline_verdict', 'star
 /** The teams (server/teams.ts): their lead and agents are sessions started by startSession, tagged with their team's run. */
 const teams = new Teams({
   file: path.join(config.dataDir, 'teams.json'),
-  start: async ({ team, run, member, name, model, effort, prompt, agent, copy, cwd, role, allowedTools, restrict, account: own, permissionMode, fastMode, ultracode }, onWait) => {
+  start: async ({ team, run, member, name, model, effort, prompt, agent, copy, cwd, role, allowedTools, restrict, account: own, permissionMode, fastMode, ultracode, provider }, onWait) => {
     const chosen = own === undefined ? run.account : own === 'main' ? MAIN_ACCOUNT : own;
     try {
       const { session } = await seated(`${team.name} · ${name}`, onWait, () => (teams.run(run.id)?.ended ? st.teams.closedWhileWaiting : null), () => startSession(
-        { cwd, text: prompt, name, permissionMode: permissionMode ?? team.permissionMode, ...(fastMode ? { fastMode } : {}), ...(ultracode ? { ultracode } : {}), ...(model || settings.preferences.model ? { model: model || settings.preferences.model } : {}), ...(effort ? { effort } : {}), ...(chosen !== undefined && accounts.has(chosen) ? { account: chosen } : {}) },
-        { team: { runId: run.id, teamId: team.id, name: team.name, member, ...(agent ? { agent } : {}), ...(copy ? { copy } : {}) }, allowedTools: [...TEAM_TOOLS, ...(allowedTools ?? [])], ...(role ? { role } : {}), ...(restrict ? { restrict } : {}) },
+        { cwd, text: prompt, name, permissionMode: permissionMode ?? team.permissionMode, ...(fastMode ? { fastMode } : {}), ...(ultracode ? { ultracode } : {}), ...(provider ? (model ? { providerModel: model } : {}) : model || settings.preferences.model ? { model: model || settings.preferences.model } : {}), ...(effort ? { effort } : {}), ...(chosen !== undefined && accounts.has(chosen) ? { account: chosen } : {}) },
+        { team: { runId: run.id, teamId: team.id, name: team.name, member, ...(agent ? { agent } : {}), ...(copy ? { copy } : {}) }, allowedTools: [...TEAM_TOOLS, ...(allowedTools ?? [])], ...(role ? { role } : {}), ...(restrict ? { restrict } : {}), ...(provider ? { provider } : {}) },
       ));
       const keys = teamKeys.get(run.id);
       if (keys?.length) { try { sessions.giveSecrets(session.id, undefined, keys); } catch (error) { log('teams: cannot give the keys', error); } }
@@ -844,6 +911,7 @@ const pushSender = new PushSender({
   log: (message) => console.log(`  ·  ${message}`),
 });
 pushAttention = (kind, session) => pushSender.attention(kind, session);
+pushLimitQuestion = (question, words) => pushSender.limitQuestion(question, words);
 /** A device's subscription came or went: its own pages are told, and the desktop's Settings > Devices. */
 function pushChanged(deviceId: string) {
   const payload = JSON.stringify({ t: 'push', on: devices.pushOn(deviceId) } satisfies ServerMessage);
@@ -972,7 +1040,10 @@ async function applyPreferences(changes: Partial<typeof settings.preferences>) {
   if (rest.defaultAccount !== undefined && !accounts.has(rest.defaultAccount)) delete rest.defaultAccount;
   // Tailscale is slow to answer: until it did, an access just turned on shows as starting, never as before
   if (changes.phoneAccess !== undefined && changes.phoneAccess !== settings.preferences.phoneAccess) tailscale.checked = false;
+  const customBefore = settings.preferences.customCommand ?? '';
   await settings.update({ ...rest, ...forgesChange, ...(roots && !config.rootsLocked ? { roots } : {}) });
+  setCustomName(settings.preferences.customName ?? '');
+  if ((settings.preferences.customCommand ?? '') !== customBefore) await refreshCustomAgent();
   if (defaultAccount() !== defaultBefore) { const quota = sessions.getQuota(); if (quota) broadcast({ t: 'quota', quota }); }
   setServerLanguage(settings.preferences.language ?? 'fr');
   applyRoots();
@@ -1042,12 +1113,12 @@ const mcpApi: OpenSpaceApi = {
   triggerHasKeys: (id) => triggerKeys.names(id).length > 0 || (vaultElsewhere?.triggers[id]?.length ?? 0) > 0,
   accounts: () => ({ list: accountsList(), defaultId: defaultAccount() }),
   setAccount: (sessionId, account) => sessions.setAccount(sessionId, account),
-  startSession: async ({ cwd, prompt, name, model, effort, isolate, resumeId, permissionMode, role, remote, account, spawnedBy, afterwards }) => {
+  startSession: async ({ cwd, prompt, name, model, effort, isolate, resumeId, permissionMode, role, remote, account, spawnedBy, afterwards, provider }) => {
     const mode = permissionMode === undefined ? settings.preferences.permissionMode : isPermissionMode(permissionMode) ? permissionMode : null;
     if (!mode) throw new Error(st.triggers.errors.mode);
     if (role && !ROLE_NAME.test(role)) throw new Error(st.triggers.errors.role);
     try {
-      const { session } = await startSession({ cwd, text: prompt, permissionMode: mode, ...(effort ? { effort } : {}), ...(isolate ? { isolate: {} } : {}), ...(resumeId ? { resumeId } : {}), ...(account !== undefined ? { account } : {}), ...(name ? { name } : {}), ...(model || settings.preferences.model ? { model: model || settings.preferences.model } : {}) }, { ...(role ? { role } : {}), remote, spawned: true, ...(spawnedBy ? { spawnedBy } : {}), ...(afterwards ? { afterwards } : {}) });
+      const { session } = await startSession({ cwd, text: prompt, permissionMode: mode, ...(effort ? { effort } : {}), ...(isolate ? { isolate: {} } : {}), ...(resumeId ? { resumeId } : {}), ...(account !== undefined ? { account } : {}), ...(provider ? { provider } : {}), ...(name ? { name } : {}), ...(provider ? (model ? { providerModel: model } : {}) : model || settings.preferences.model ? { model: model || settings.preferences.model } : {}) }, { ...(role ? { role } : {}), remote, spawned: true, ...(spawnedBy ? { spawnedBy } : {}), ...(afterwards ? { afterwards } : {}) });
       return session;
     } catch (error) {
       if (error instanceof TrustNeeded) throw new Error(st.triggers.trustNeeded(error.cwd));
@@ -1137,6 +1208,15 @@ async function checkClaudeVersion() {
   const version = claude && await readVersion(claude.path);
   if (!version || version === installedClaude) return;
   installedClaude = version;
+  broadcast({ t: 'claude', claude: claudeInfo() });
+}
+async function refreshClaude() {
+  if (claude) return;
+  const found = await findClaude();
+  if (!found) return;
+  claude = found;
+  installedClaude = found.version;
+  sessions.attachClaude(claudeRunners(found));
   broadcast({ t: 'claude', claude: claudeInfo() });
 }
 /** who Claude Code is signed in as, as last told to the pages; read again when a page connects (a terminal login changes it too) */
@@ -1316,13 +1396,13 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
   send({
     t: 'hello', claude: claudeInfo(), roots: config.roots,
     sessions: sessions.list(), commands: sessions.getCommands(), folderCommands: sessions.getFolderCommands(), models: sessions.getModels(), quota: sessions.getQuota(), build: BUILD, capabilities: [...CAPABILITIES], crew: crew.list(),
-    preferences: settings.preferences, onboarded: settings.onboarded, rootsLocked: config.rootsLocked, claudeDefaults, appUpdate, workerStatus: { ...workerStatus }, workerDetails,
+    preferences: settings.preferences, onboarded: settings.onboarded, rootsLocked: config.rootsLocked, claudeDefaults, appUpdate, workerStatus: { ...workerStatus }, workerDetails, limitQuestions: sessions.openLimitQuestions(),
     browsers: browsers.states(), browserAvailable: browsers.available, mods: mods.list(), editors: installedEditors().map(({ id, name }) => ({ id, name })),
     ...(device ? { device: { id: device.id, name: device.name, scope: deviceScope(devicePermissions()), ...(keys ? { push: { key: keys.publicKey, on: devices.pushOn(device.id) } } : {}) } } : {}),
   });
   if (caller.kind === 'master' || devicePermissions().full) send(devicesMessage());
   versionOnConnection().catch((error: unknown) => log('cannot read the Claude Code version', error));
-  if (workersFound.length) workersOnConnection().catch((error: unknown) => log('cannot read the external agents sign-in', error));
+  if (workersFound().length) workersOnConnection().catch((error: unknown) => log('cannot read the external agents sign-in', error));
   if (account) send({ t: 'claudeAccount', account });
   if (process.platform === 'win32') send({ t: 'terminals', choices: findTerminals() });
   send(terminals.message());
@@ -1405,7 +1485,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
   switch (message.t) {
     case 'create': {
       try {
-        const { session, takenName } = await startSession(asAgent(message.options), message.options.background === 'pipeline' ? { afterwards: 'hide', ...(fromDevice ? {} : { allowedTools: PIPELINE_TOOLS }) } : {});
+        const { session, takenName } = await startSession(asAgent({ ...message.options, provider: message.options.provider ?? newSessionProvider(settings.preferences, agentsReady(), !!claude) }), message.options.background === 'pipeline' ? { afterwards: 'hide', ...(fromDevice ? {} : { allowedTools: PIPELINE_TOOLS }) } : {});
         if (takenName) send({ t: 'toast', kind: 'info', text: st.server.nameTaken(takenName, session.name) });
       } catch (error) {
         // the page asks the user, then asks again with their answer (SessionOptions.trust)
@@ -1423,6 +1503,8 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'unqueue': sessions.unqueue(message.sessionId, message.queueId); break;
     case 'sendNow': sessions.sendNow(message.sessionId); break;
     case 'resumeNow': sessions.resumeNow(message.sessionId); break;
+    case 'limitAnswer': sessions.limitAnswer(message.questionId, message.choice, message.sessions); break;
+    case 'switchProvider': sessions.switchByHand(message.sessionId, message.to); break;
     case 'aside': sessions.aside(message.sessionId, message.question, message.follow); break;
     case 'asideClose': sessions.closeAside(message.sessionId); break;
     case 'preferences': {
@@ -1436,7 +1518,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     }
     case 'onboard': {
       const { roots, ...rest } = message.preferences;
-      const chosen = settings.returning ? { defaultFolder: rest.defaultFolder, model: rest.model, permissionMode: rest.permissionMode, isolate: rest.isolate, language: rest.language } : rest;
+      const chosen = settings.returning ? { defaultFolder: rest.defaultFolder, model: rest.model, permissionMode: rest.permissionMode, isolate: rest.isolate, language: rest.language, defaultProvider: rest.defaultProvider, ...Object.fromEntries(WORKER_CLIS.map((cli) => [workerModelKey(cli), rest[workerModelKey(cli)]])) } : rest;
       await settings.update({ ...chosen, ...(!config.rootsLocked ? { roots } : {}) }, true);
       setServerLanguage(settings.preferences.language ?? 'fr');
       applyRoots();
@@ -1457,7 +1539,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'renameTag': await renameTag(message.from, message.to); break;
     case 'forges': await detectForges(); break;
     case 'checkSetup': {
-      await Promise.all([checkAccount(), detectForges()]);
+      await Promise.all([refreshClaude().then(() => checkAccount()), refreshAgents(), detectForges()]);
       const git = await runCli('git', ['--version']);
       send({ t: 'setup', git: git.code === 0 ? git.stdout.trim().replace(/^git version /, '').split(/\s/)[0] ?? null : null });
       break;
@@ -1544,6 +1626,11 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'renameAccount': {
       if (!accounts.has(message.id)) break;
       await accounts.rename(message.id, message.name);
+      broadcastAccounts();
+      break;
+    }
+    case 'accountColor': {
+      await accounts.setColor(message.id, message.color);
       broadcastAccounts();
       break;
     }
@@ -1768,9 +1855,9 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       // the first reading of the transcripts is long: what is known goes out at once, the finished report follows
       if (usage.needsScan(message.fresh === true)) {
         const known = usage.current();
-        if (known) send({ t: 'costs', report: { ...known, scanning: true } });
+        if (known) send({ t: 'costs', report: { ...known, scanning: true, agents: agentUsage.all() } });
       }
-      send({ t: 'costs', report: await usage.report(message.fresh === true) });
+      send({ t: 'costs', report: { ...await usage.report(message.fresh === true), agents: agentUsage.all() } });
       break;
     }
     case 'terminalOpen': {
@@ -1940,7 +2027,7 @@ server.listen(config.port, HOST, () => {
   console.log(st.console.pair(pairLink));
   console.log(st.console.folders(config.roots.join(path.delimiter)));
   console.log(st.console.data(config.dataDir));
-  console.log(claude ? `  Claude Code ${installedClaude} (${claude.path})` : st.console.claudeMissing);
+  console.log(claude ? `  Claude Code ${installedClaude} (${claude.path})` : agentsReady().length ? st.console.claudeMissingAgents(agentsReady().map((cli) => CLI_LABEL[cli]).join(', ')) : st.console.claudeMissing);
   console.log(st.console.stopHint);
   console.log('');
   appPort?.postMessage({ t: 'ready', link: pairLink });

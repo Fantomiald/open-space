@@ -170,6 +170,15 @@ describe('sending to the subscribed phones', () => {
     assert.equal(new Headers(calls()[0]?.headers).get('Urgency'), 'high', 'the permission, not the end of the turn');
   });
 
+  it('sends Claude’s limit question once, urgent, opening its first session', async () => {
+    const { push, calls, sent } = sender(201);
+    const done = sent();
+    push.limitQuestion({ id: 'q1', account: '', direction: 'away', resetsAt: null, sessions: ['s1', 's2'] }, { title: 'Claude a atteint sa limite', body: '2 sessions arrêtées.' });
+    await done;
+    assert.equal(calls().length, 1);
+    assert.equal(new Headers(calls()[0]?.headers).get('Urgency'), 'high');
+  });
+
   it('drops a subscription its push service no longer knows', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const { push, dropped } = sender(410);

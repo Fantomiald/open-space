@@ -54,6 +54,19 @@
 .cp-settings .cp-accounts__row .cp-account__badge { width: 2.25rem; height: 2.25rem; align-self: center; }
 .cp-accounts__tag { margin-left: var(--space-2); padding: 1px var(--space-2); border-radius: var(--radius-sm); background: var(--color-accent-soft); color: var(--color-accent); font-size: var(--text-xs); font-weight: var(--weight-medium); vertical-align: 1px; }
 .cp-accounts__tag[data-tone='error'] { background: var(--tone-error-soft); color: var(--tone-error); }
+.cp-accounts__colors { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-2); font-size: var(--text-xs); color: var(--color-text-muted); }
+.cp-accounts__colors > span { margin-right: auto; }
+.cp-detail__menu.cp-accounts__menu .cp-accounts__colors > button { flex: none; display: grid; place-items: center; width: 1.375rem; min-width: 0; height: 1.375rem; min-height: 0; padding: 0; border-radius: 50%; background: none; }
+.cp-accounts__colors > button::after { content: ''; width: 0.75rem; height: 0.75rem; flex: none; margin: auto; border-radius: 50%; background: var(--account); }
+.cp-detail__menu.cp-accounts__menu .cp-accounts__colors > button:is(:hover, :focus-visible) { background: var(--tint-3); }
+.cp-accounts__colors > button[aria-checked='true']::after { outline: 1.5px solid var(--account); outline-offset: 2px; }
+.cp-account__badge[data-agent][data-provider] { background: color-mix(in srgb, var(--provider) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--provider) 24%, transparent); color: var(--provider); }
+.cp-account__badge[data-agent][data-missing] { background: none; box-shadow: none; border: 1px dashed var(--color-border-strong); color: var(--color-text-muted); }
+.cp-accounts__row[data-missing] .cp-prefs__row-title { color: var(--color-text-muted); }
+.cp-agent-sheet { display: grid; gap: var(--space-4); }
+.cp-agent-sheet > .cp-muted { margin: 0; }
+.cp-agent-sheet__usage { display: grid; gap: var(--space-2); }
+.cp-agent-sheet__command { font-family: var(--font-mono); }
 .cp-accounts__meters { display: flex; gap: var(--space-4); min-width: 0; }
 .cp-accounts__meter { flex: 1; min-width: 0; display: grid; gap: var(--space-1); }
 .cp-accounts__meter-text { display: flex; justify-content: space-between; gap: var(--space-2); font-size: var(--text-xs); font-variant-numeric: tabular-nums; color: var(--color-text-muted); white-space: nowrap; }
@@ -131,7 +144,8 @@
 .cp-segmented { border-radius: var(--radius-md); }
 .cp-segmented button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); border-radius: calc(var(--radius-md) - 3px); line-height: 1.25; }
 .cp-prefs__row-control .cp-segmented { height: var(--control-height); padding: 3px; border: var(--border-width) solid var(--color-border); background: var(--color-surface-sunken); }
-.cp-prefs__row-control .cp-segmented button { flex: 1; height: 100%; padding-block: 0; }
+/* each choice as wide as its words, the room left shared out: equal thirds cut a long label ("Close when done") */
+.cp-prefs__row-control .cp-segmented button { flex: 1 1 auto; height: 100%; padding-block: 0; }
 
 .cp-empty { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-6) var(--space-4); text-align: center; }
 .cp-empty__icon { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; margin-bottom: var(--space-1); border-radius: var(--radius-md); border: var(--border-width) solid var(--color-border); background: var(--color-surface-sunken); color: var(--color-text-secondary); }
@@ -310,8 +324,8 @@
 
 .cp-app[data-mode='focus'][data-view]:has(> .cp-settings) > .cp-main.cp-main.cp-main[data-detail]:not([data-page]) { display: none; }
 :is(.cp-onboarding__folders, .cp-crew__check, .cp-rules__box) input[type='checkbox'], .cp-tag-picker__check { appearance: none; position: relative; flex: none; width: 1rem; height: 1rem; margin: 0; border-radius: var(--radius-xs); background: transparent; box-shadow: inset 0 0 0 1.5px var(--tint-4); cursor: pointer; transition: background var(--duration) var(--easing), box-shadow var(--duration) var(--easing); }
-:is(.cp-onboarding__folders, .cp-crew__check, .cp-rules__box) input[type='checkbox']:checked, :is(.cp-tag-picker__item, .cp-rules__repo)[aria-checked='true'] .cp-tag-picker__check { background: var(--color-accent); box-shadow: none; }
-:is(.cp-onboarding__folders, .cp-crew__check, .cp-rules__box) input[type='checkbox']:checked::after, :is(.cp-tag-picker__item, .cp-rules__repo)[aria-checked='true'] .cp-tag-picker__check::after { content: ''; box-sizing: content-box; position: absolute; left: 0.3125rem; top: 0.1563rem; width: 0.25rem; height: 0.5rem; border: solid var(--color-accent-text); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+:is(.cp-onboarding__folders, .cp-crew__check, .cp-rules__box) input[type='checkbox']:checked, :is(.cp-tag-picker__item, .cp-rules__repo, .cp-notice-card__session)[aria-checked='true'] .cp-tag-picker__check { background: var(--color-accent); box-shadow: none; }
+:is(.cp-onboarding__folders, .cp-crew__check, .cp-rules__box) input[type='checkbox']:checked::after, :is(.cp-tag-picker__item, .cp-rules__repo, .cp-notice-card__session)[aria-checked='true'] .cp-tag-picker__check::after { content: ''; box-sizing: content-box; position: absolute; left: 0.3125rem; top: 0.1563rem; width: 0.25rem; height: 0.5rem; border: solid var(--color-accent-text); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 :is(.cp-onboarding__folders, .cp-crew__check, .cp-rules__box) input[type='checkbox']:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 
 .cp-devices__label { display: none; }
@@ -474,3 +488,8 @@
   .cp-rules__editor-head { flex-wrap: wrap; }
 }
 
+/* who takes over at a usage limit, in order */
+.cp-account__badge[data-provider='claude'] { --provider: #d97757; }
+.cp-settings .cp-accounts__row.cp-accounts__relay { grid-template-columns: auto minmax(0, 1fr) auto; }
+.cp-accounts__moves { display: flex; gap: 0.125rem; }
+.cp-accounts__moves .cp-icon-button:disabled { opacity: 0.3; }

@@ -1314,9 +1314,11 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-queue__text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); }
 .cp-compact-hint { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); border-radius: var(--radius-lg); background: var(--tone-permission-soft); color: var(--tone-permission); font-size: var(--text-sm); }
 .cp-compact-hint[data-level='high'] { background: var(--tone-error-soft); color: var(--tone-error); }
-.cp-compact-hint[data-level='paused'] { background: var(--tone-work-soft); color: var(--tone-work); }
 .cp-compact-hint > .cp-icon { flex: none; }
 .cp-compact-hint > span { flex: 1; min-width: 0; color: var(--color-text); }
+/* a pause or an agent's banner says a whole sentence and has buttons: it wraps in a narrow window */
+.cp-compact-hint:is([data-level='paused'], [data-level='provider']) { flex-wrap: wrap; }
+.cp-compact-hint:is([data-level='paused'], [data-level='provider']) > span { flex-basis: 12rem; }
 .cp-compact-hint > .cp-button { flex: none; white-space: nowrap; }
 /* the prompt cache of the conversation (CacheBand.tsx): what is left of it, then what the next message costs; a click shows its last requests */
 .cp-cache { display: grid; gap: var(--space-1); font-size: var(--text-xs); color: var(--color-text-muted); }
@@ -1504,6 +1506,17 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 @property --more-below { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @keyframes cp-more { from { --more-above: 0px; --more-below: 2rem; } to { --more-above: 2rem; --more-below: 0px; } }
 .cp-tag[data-more='true'] { background: transparent; color: var(--color-text-muted); }
+/* the colour of each agent a session may run on (tokens.css --provider-*): a tag's dot, a logo's tile, a pipeline's badge */
+[data-provider='codex'] { --provider: var(--provider-codex); }
+[data-provider='gemini'] { --provider: var(--provider-gemini); }
+[data-provider='kimi'] { --provider: var(--provider-kimi); }
+[data-provider='opencode'] { --provider: var(--provider-opencode); }
+[data-provider='custom'] { --provider: var(--provider-custom); }
+/* the agent a session runs on instead of Claude: a tag (hairline --tint-2, secondary text) whose dot is its agent's colour;
+   it gives way before the session's title (which shrinks at 100), its name cut with an ellipsis down to its dot and two letters */
+:root .cp-app .cp-tag.cp-tag.cp-provider { display: inline-flex; align-items: center; flex: 0 100000 auto; min-width: 2.25rem; max-width: 9rem; overflow: hidden; border-color: var(--tint-2); background: transparent; color: var(--color-text-secondary); }
+:root .cp-app .cp-tag.cp-provider::before { content: ''; flex: none; width: 0.375rem; height: 0.375rem; margin-right: 0.3125rem; border-radius: 50%; background: var(--provider); }
+.cp-provider__name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cp-feed__compacting { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--tone-compact); }
 @keyframes cp-status-pulse { 50% { opacity: 0.35; } }
 
@@ -1682,6 +1695,9 @@ a.cp-artifact__title:hover { text-decoration: underline; }
   font-size: var(--text-xs); font-weight: var(--weight-medium); box-shadow: var(--shadow-raised); white-space: nowrap;
 }
 .cp-thread__unread:hover { background: linear-gradient(var(--color-accent-soft), var(--color-accent-soft)), var(--glass-solid); }
+/* nothing new below, only more of the thread: a round button, no words */
+.cp-thread__unread[data-bare='true'] { padding: var(--space-2); border-color: var(--color-border-strong); }
+.cp-thread__unread[data-bare='true'] .cp-icon { width: 1rem; height: 1rem; }
 .cp-feed__typing { display: inline-flex; gap: 4px; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--color-surface-sunken); justify-self: start; }
 .cp-feed__typing span { width: 6px; height: 6px; border-radius: 50%; background: var(--color-text-muted); animation: cp-typing 1.2s infinite ease-in-out; }
 .cp-feed__typing span:nth-child(2) { animation-delay: 0.15s; }
@@ -2184,6 +2200,7 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-usage__split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 .cp-usage__ranking { margin: 0; padding: 0; list-style: none; display: grid; }
 .cp-usage__ranking li { display: grid; grid-template-columns: minmax(0, 1fr) 4.5rem auto; align-items: center; gap: var(--space-3); padding: var(--space-2) 0; }
+.cp-usage__ranking[data-plain] li { grid-template-columns: minmax(0, 1fr) auto; }
 .cp-usage__ranking li + li { border-top: var(--border-width) solid var(--color-border); }
 .cp-usage__ranking-text { min-width: 0; display: grid; gap: 2px; }
 .cp-usage__ranking-title { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--text-sm); font-weight: var(--weight-medium); }
@@ -2340,8 +2357,8 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 }
 .cp-pr--pill:hover, .cp-pr--pill[aria-expanded='true'] { border-color: var(--color-accent); }
 .cp-pr-pill { position: relative; display: inline-flex; }
-.cp-pr-menu { min-width: min(24rem, 90vw); max-width: min(32rem, 90vw); }
-.cp-pr-menu__row { display: flex; align-items: center; gap: var(--space-1); }
+.cp-pr-menu { grid-template-columns: minmax(0, 1fr); min-width: min(24rem, 90vw); max-width: min(32rem, 90vw); }
+.cp-pr-menu__row { display: flex; min-width: 0; align-items: center; gap: var(--space-1); }
 .cp-pr-menu__link {
   flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); border-radius: var(--radius-sm);
   color: var(--color-text); text-decoration: none; font-size: var(--text-sm);
@@ -3194,7 +3211,13 @@ a.cp-button { text-decoration: none; }
   display: inline-grid; place-items: center; flex: none; width: 1.5rem; height: 1.5rem; border-radius: 50%;
   font: var(--weight-bold) var(--text-xs) / 1 var(--font-ui); background: var(--tone-reply-soft); color: var(--tone-reply);
 }
-.cp-account__badge[data-main] { background: var(--color-accent-soft); color: var(--color-accent); }
+:is(.cp-account__badge, .cp-accounts__colors > button)[data-color='orange'] { --account: var(--account-orange); }
+:is(.cp-account__badge, .cp-accounts__colors > button)[data-color='green'] { --account: var(--account-green); }
+:is(.cp-account__badge, .cp-accounts__colors > button)[data-color='violet'] { --account: var(--account-violet); }
+:is(.cp-account__badge, .cp-accounts__colors > button)[data-color='pink'] { --account: var(--account-pink); }
+:is(.cp-account__badge, .cp-accounts__colors > button)[data-color='teal'] { --account: var(--account-teal); }
+:is(.cp-account__badge, .cp-accounts__colors > button)[data-color='sand'] { --account: var(--account-sand); }
+.cp-account__badge[data-color] { background: color-mix(in srgb, var(--account) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--account) 28%, transparent); color: var(--account); }
 .cp-account__trigger {
   display: flex; align-items: center; gap: var(--space-2); height: var(--control-height); padding: 0 var(--space-2) 0 var(--space-1);
   border-radius: 999px; border: var(--border-width) solid transparent; background: none; color: var(--color-text); font-size: var(--text-sm);
@@ -3232,7 +3255,7 @@ a.cp-button { text-decoration: none; }
 .cp-tune__chip.cp-icon-button .cp-account__badge { margin-right: 0; }
 
 .cp-accounts__row .cp-account__badge { width: 2rem; height: 2rem; font-size: var(--text-sm); align-self: start; }
-.cp-accounts__plan { margin-left: var(--space-2); padding: 0 var(--space-2); border-radius: 999px; background: var(--glass-tint); border: var(--border-width) solid var(--glass-edge); font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--color-text-muted); text-transform: capitalize; }
+.cp-accounts__plan { margin-left: var(--space-2); padding: 0 var(--space-2); border-radius: 999px; background: var(--glass-tint); border: var(--border-width) solid var(--glass-edge); font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--color-text-muted); }
 .cp-accounts__rename-button { margin-left: var(--space-1); width: 1.5rem; height: 1.5rem; vertical-align: middle; opacity: 0; }
 .cp-accounts__row:hover .cp-accounts__rename-button, .cp-accounts__rename-button:focus-visible { opacity: 1; }
 .cp-accounts__rename-button .cp-icon { width: 0.875rem; height: 0.875rem; }
@@ -3251,14 +3274,15 @@ a.cp-button { text-decoration: none; }
 .cp-accounts__providers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .cp-accounts__providers .cp-choice { align-content: start; }
 .cp-accounts__monogram .cp-icon { width: 1.25rem; height: 1.25rem; color: inherit; }
-.cp-accounts__monogram[data-provider="anthropic"], .cp-account__badge[data-provider="anthropic"] { background: #d97757; color: #1f1e1d; }
+.cp-accounts__monogram[data-provider="anthropic"], .cp-account__badge[data-provider="anthropic"] { background: var(--tint-3); color: var(--color-text-secondary); }
 .cp-accounts__monogram[data-provider="deepseek"], .cp-account__badge[data-provider="deepseek"] { background: color-mix(in srgb, #4d6bfe 18%, transparent); color: #6f88ff; }
 .cp-accounts__monogram[data-provider="openrouter"], .cp-account__badge[data-provider="openrouter"] { background: var(--color-surface-raised); color: var(--color-text); }
 .cp-accounts__monogram[data-provider="bedrock"], .cp-account__badge[data-provider="bedrock"] { background: color-mix(in srgb, #ff9900 18%, transparent); color: #ff9900; }
+.cp-accounts__monogram[data-provider="ollama"], .cp-account__badge[data-provider="ollama"], .cp-accounts__monogram[data-provider="lmstudio"], .cp-account__badge[data-provider="lmstudio"] { background: var(--tint-2); color: var(--color-text-secondary); }
 .cp-accounts__monogram[data-provider="custom"], .cp-account__badge[data-provider="custom"] { background: var(--color-surface-raised); color: var(--color-text-muted); }
 .cp-accounts__claude { display: contents; }
 .cp-choice .cp-accounts__claude .cp-icon { color: #d97757; }
-.cp-account__badge .cp-icon { width: 62%; height: 62%; color: inherit; }
+.cp-account__badge .cp-icon { width: round(62%, 2px); height: round(62%, 2px); color: inherit; }
 .cp-accounts__providers .cp-choice:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .cp-accounts__monogram { grid-row: span 2; display: inline-grid; place-items: center; width: 2rem; height: 2rem; border-radius: var(--radius-md); font: var(--weight-bold) var(--text-sm) / 1 var(--font-ui); background: var(--tone-reply-soft); color: var(--tone-reply); }
 .cp-accounts__chosen { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--color-surface-sunken); }

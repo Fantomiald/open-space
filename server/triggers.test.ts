@@ -4,11 +4,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import type { SessionInfo } from '../shared/protocol.ts';
-import { DEFAULT_TRIGGER, hooksAddressOf, NO_RESTRICT, parseAllowRules, parseRestrict, parseTriggerInput, type RunEnd, type Trigger, type TriggerInput, type TriggerRun } from '../shared/triggers.ts';
+import { DEFAULT_TRIGGER, hooksAddressOf, NO_RESTRICT, parseAllowRules, parseRestrict, parseRunTune, parseTriggerInput, type RunEnd, type Trigger, type TriggerInput, type TriggerRun, tunedTrigger } from '../shared/triggers.ts';
 import type { LaunchChoice } from '../shared/teams.ts';
+import { st } from './i18n/index.ts';
 import { parseClientMessage } from './messages.ts';
 import { Seats, SeatTimeout } from './seats.ts';
-import { lastMissed, runFirstMessage, runPrompt, stillBusy, Triggers } from './triggers.ts';
+import { lastMissed, runFirstMessage, runPrompt, runRefusal, stillBusy, Triggers } from './triggers.ts';
 
 const base = mkdtempSync(path.join(os.tmpdir(), 'triggers-'));
 after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
@@ -35,7 +36,7 @@ function setup(now = new Date(2026, 10, 9, 8, 0, 5).getTime()) {
   const file = path.join(mkdtempSync(path.join(base, 'office-')), 'triggers.json');
   const triggers = new Triggers({
     file,
-    start: async (trigger, prompt, _onWait, choices) => {
+    start: async (trigger, prompt, _onWait, _tune, choices) => {
       if (trigger.cwd.includes('untrusted')) throw new Error('not trusted');
       started.push({ trigger, prompt, choices });
       const id = `session-${++count}`;
@@ -126,6 +127,36 @@ describe('the triggers', () => {
     const before = { ...input() } as Partial<TriggerInput>;
     delete before.effort;
     assert.equal(of({ effort: undefined }, before as TriggerInput), '', 'a trigger saved before efforts');
+  });
+
+  it('takes the agent of its runs, Claude when left out or "claude", and refuses one that is not an agent', () => {
+    const of = (raw: Record<string, unknown>, from?: TriggerInput) => { const parsed = parseTriggerInput({ ...input(), ...raw }, from); return 'input' in parsed ? parsed.input.provider ?? 'claude' : parsed.error; };
+    assert.equal(of({}), 'claude', 'a trigger saved before runs on Claude');
+    assert.equal(of({ provider: 'codex' }), 'codex');
+    assert.equal(of({ provider: 'claude' }), 'claude');
+    assert.equal(of({ provider: 'copilot' }), 'invalid');
+    const onCodex = { ...input(), provider: 'codex' as const };
+    const withRole = parseTriggerInput(input({ provider: 'codex', role: 'reviewer' }));
+    assert.ok('input' in withRole && withRole.input.role === 'reviewer', 'the role stays on an agent');
+    assert.equal(of({}, onCodex), 'codex', 'kept when not given');
+    assert.equal(of({ provider: '' }, onCodex), 'claude', 'back to Claude');
+    const parsed = parseTriggerInput(input());
+    assert.ok('input' in parsed && !('provider' in parsed.input), 'none in the file for Claude');
+    assert.deepEqual(parseRunTune({ provider: 'gemini' }), { provider: 'gemini' });
+    assert.deepEqual(parseRunTune({ provider: 'claude' }), { provider: 'claude' });
+    assert.equal(parseRunTune({ provider: 'nope' }), 'invalid');
+  });
+
+  it('takes an agent\'s own model ids ("provider/model", "name:tag"), and a local model\'s "name:tag" on Claude', () => {
+    const model = (raw: Record<string, unknown>) => { const parsed = parseTriggerInput({ ...input(), ...raw }); return 'input' in parsed ? parsed.input.model : parsed.error; };
+    assert.equal(model({ provider: 'opencode', model: 'opencode/big-pickle' }), 'opencode/big-pickle');
+    assert.equal(model({ provider: 'custom', model: 'qwen3:8b' }), 'qwen3:8b');
+    assert.equal(model({ model: 'qwen3:8b' }), 'qwen3:8b', 'an Ollama account under Claude Code');
+    assert.equal(model({ model: 'anthropic/claude' }), 'model', 'no provider path on Claude');
+    assert.equal(model({ provider: 'codex', model: 'gpt x' }), 'model');
+    assert.deepEqual(parseRunTune({ provider: 'opencode', model: 'opencode/big-pickle' }), { provider: 'opencode', model: 'opencode/big-pickle' });
+    assert.deepEqual(parseRunTune({ model: 'opencode/big-pickle' }), { model: 'opencode/big-pickle' }, 'the trigger may be on an agent');
+    assert.equal(parseRunTune({ provider: 'claude', model: 'anthropic/claude' }), 'model');
   });
 
   it('takes a cost cap and a time cap, both optional, within bounds', () => {
@@ -362,6 +393,49 @@ describe('the triggers', () => {
     assert.deepEqual(started[5].choices, [{ name: 'Qa', effort: 'max' }], 'the queued call starts with its own');
   });
 
+  it('starts one run on another agent, or back on Claude, the trigger staying as it was', async () => {
+    const { triggers, started } = setup();
+    const saved = await triggers.save(undefined, input({ kind: 'webhook', provider: 'codex' }));
+    assert.ok('trigger' in saved);
+    await triggers.fire(saved.trigger.id, 'agent', null, { provider: 'gemini' });
+    await triggers.fire(saved.trigger.id, 'agent', null, { provider: 'claude' });
+    await triggers.fire(saved.trigger.id, 'agent');
+    assert.deepEqual(started.map((each) => each.trigger.provider), ['gemini', undefined, 'codex']);
+    assert.equal(triggers.list()[0].provider, 'codex');
+  });
+
+  it('a run on another agent goes through the server\'s own refusal: it reads the trigger as it is now with the run\'s choices over it', async () => {
+    const started: Trigger[] = [];
+    const file = path.join(mkdtempSync(path.join(base, 'office-')), 'triggers.json');
+    const triggers: Triggers = new Triggers({
+      file,
+      // what index.ts does once a place is free (seated): refused when the trigger changed while the run waited
+      start: async (trigger, _prompt, _onWait, tune) => {
+        const reason = runRefusal(triggers.get(trigger.id), trigger, tune, false);
+        if (reason) throw new Error(reason);
+        started.push(trigger);
+        return { id: `session-${started.length}` } as SessionInfo;
+      },
+      sessionState: () => null, allowedFolder: (cwd) => cwd, onChange: () => {}, log: () => {},
+    });
+    const saved = await triggers.save(undefined, input({ kind: 'webhook', provider: 'codex' }));
+    assert.ok('trigger' in saved);
+    const runs = [
+      await triggers.fire(saved.trigger.id, 'agent', null, { provider: 'gemini' }),
+      await triggers.fire(saved.trigger.id, 'agent', null, { provider: 'claude' }),
+      await triggers.fire(saved.trigger.id, 'test', null, { provider: 'gemini' }),
+    ];
+    assert.deepEqual(runs.map((run) => [run.outcome, run.error]), [['started', undefined], ['started', undefined], ['started', undefined]]);
+    assert.deepEqual(started.map((each) => each.provider), ['gemini', undefined, 'gemini']);
+    const now = triggers.get(saved.trigger.id);
+    assert.ok(now);
+    assert.equal(runRefusal({ ...now, provider: 'kimi' }, tunedTrigger(now, {}), {}, false), st.triggers.changedWhileWaiting, 'the trigger itself moved to another agent meanwhile');
+    assert.equal(runRefusal({ ...now, provider: 'kimi' }, tunedTrigger(now, { provider: 'gemini' }), { provider: 'gemini' }, false), null, 'the run names its agent: the trigger\'s does not matter');
+    assert.equal(runRefusal({ ...now, allowedTools: ['Bash'] }, tunedTrigger(now, { provider: 'gemini' }), { provider: 'gemini' }, false), st.triggers.changedWhileWaiting);
+    assert.equal(runRefusal(undefined, now, {}, false), st.triggers.unknown);
+    assert.equal(runRefusal(now, now, {}, true), st.triggers.paused);
+  });
+
   it('holds a paused trigger\'s queue, and says a call queued before a stop was lost', async () => {
     const { triggers, started, states } = setup();
     const saved = await triggers.save(undefined, input({ kind: 'webhook' }));
@@ -429,6 +503,23 @@ describe('a trigger\'s history and the deleted triggers', () => {
     for (let count = 0; count < 12; count++) await triggers.save(id, input({ prompt: `Version ${count}` }), { kind: 'external' });
     assert.equal(triggers.versions()[id].length, 10, 'ten versions at most');
     assert.equal(triggers.versions()[id][0].input.prompt, 'Version 10', 'newest first');
+  });
+
+  it('goes back to Claude when saved or restored without an agent, and a change of agent is a new version', async () => {
+    const { triggers, setNow } = setup();
+    const saved = await triggers.save(undefined, input());
+    assert.ok('trigger' in saved);
+    const id = saved.trigger.id;
+    setNow(1000);
+    await triggers.save(id, input({ provider: 'codex' }), { kind: 'external' });
+    assert.equal(triggers.get(id)?.provider, 'codex');
+    assert.equal(triggers.versions()[id]?.length, 1, 'moving to an agent is a version');
+    const restored = await triggers.restore(id, 1000);
+    assert.ok('trigger' in restored);
+    assert.equal(restored.trigger.provider, undefined, 'the version on Claude puts it back on Claude');
+    await triggers.save(id, input({ provider: 'gemini' }));
+    await triggers.save(id, input());
+    assert.equal(triggers.get(id)?.provider, undefined, 'saved without an agent: on Claude');
   });
 
   it('restores a version in one go, the one it replaces kept in turn, checked like any save', async () => {

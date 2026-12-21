@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react';
-import type { SessionInfo } from '../../shared/protocol.ts';
+import { useId, useState, type ReactNode } from 'react';
+import { providerCan, type SessionInfo } from '../../shared/protocol.ts';
 import { addSection, isPinned, NO_SECTIONS, pinSession, placementOf, placeRun, placeSession, type ListSections } from '../../shared/list-sections.ts';
 import { t } from '../i18n/index.ts';
 import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
@@ -14,6 +14,7 @@ import { Modal } from './Modal.tsx';
 import { Submenu } from './Submenu.tsx';
 import { SwitchOffDialog } from './SwitchOffDialog.tsx';
 import { useCan, useCanSet } from './useCan.ts';
+import { agentName } from '../state/agent-name.ts';
 
 export type Leaving = 'rest' | 'off';
 
@@ -45,7 +46,7 @@ export function SessionMenuItems({ session, close, onRename, onLeave, find, keys
   const phone = usePhone();
   const files = useCanSet('listSections');
   const rules = useCanSet('tagRules');
-  const remotes = useCan('remoteControl'), terminal = useCan('openTerminal'), opens = useCan('openIn');
+  const remotes = useCan('remoteControl'), remoteBlocked = !providerCan(session.provider, 'remote') && !session.remote, terminal = useCan('openTerminal'), opens = useCan('openIn');
   const words = t.session.detail;
   const asleep = session.resting === true || session.state === 'closed';
   const pinned = isPinned(sections, session);
@@ -80,11 +81,14 @@ export function SessionMenuItems({ session, close, onRename, onLeave, find, keys
       )}
       {onRename && (asleep || (files && !session.trigger)) && line}
       {onRename && <button type="button" role="menuitem" onClick={pick(onRename)}><PencilIcon />{words.rename}</button>}
-      {onRename && session.resumable && <button type="button" role="menuitem" title={words.duplicateTitle} onClick={pick(() => useSessions.getState().duplicateSession(session.id))}><DuplicateIcon />{words.duplicate}</button>}
+      {onRename && session.resumable && (providerCan(session.provider, 'duplicate')
+        ? <button type="button" role="menuitem" title={words.duplicateTitle} onClick={pick(() => useSessions.getState().duplicateSession(session.id))}><DuplicateIcon />{words.duplicate}</button>
+        : <BlockedItem icon={<DuplicateIcon />} label={words.duplicate} />)}
       {find}
       {view}
       {onRename && (remotes || keys || opens || terminal) && line}
-      {onRename && remotes && (
+      {onRename && remotes && remoteBlocked && <BlockedItem icon={<PhoneIcon />} label={t.focus.remoteOn} />}
+      {onRename && remotes && !remoteBlocked && (
         <button type="button" role="menuitemcheckbox" aria-checked={!!session.remote} title={session.remote ? t.session.remote.on(t.session.remote.states[session.remote.state]) : t.session.remote.off} onClick={pick(() => send({ t: 'remoteControl', sessionId: session.id, enabled: !session.remote }))}>
           <PhoneIcon />{t.focus.remoteOn}<span className="cp-switch cp-detail__menu-switch" aria-hidden="true"><span className="cp-switch__thumb" /></span>
         </button>
@@ -104,9 +108,23 @@ export function SessionMenuItems({ session, close, onRename, onLeave, find, keys
   );
 }
 
+/**
+ * An action a session on another agent cannot take: it stays in the menu, greyed, with why under it, and is read with
+ * it by a screen reader (it stays in the keyboard's path, doing nothing).
+ */
+function BlockedItem({ icon, label }: { icon: ReactNode; label: string }) {
+  const note = useId();
+  return (
+    <button type="button" role="menuitem" aria-disabled="true" aria-describedby={note} className="cp-detail__menu-blocked">
+      {icon}<span className="cp-detail__menu-text">{label}<span className="cp-detail__menu-note" id={note}>{t.composer.composer.claudeOnly}</span></span>
+    </button>
+  );
+}
+
 /** `leave` puts the session to rest or switches it off, after `dialog` asked when it would lose something. `onLeft`: its window goes. */
 export function useLeaving(onLeft: (sessionId: string) => void) {
   const send = useSessions((s) => s.send);
+  const preferences = useSessions((s) => s.preferences);
   const [asked, setAsked] = useState<{ id: string; leaving: Leaving } | null>(null);
   const session = useSessions((s) => (asked ? s.sessions[asked.id] : undefined));
   const close = () => setAsked(null);
@@ -130,7 +148,7 @@ export function useLeaving(onLeft: (sessionId: string) => void) {
     leave,
     dialog: (
       <Modal title={(off ? words.switchOffQuestion : words.restQuestion)(displayName(session))} onClose={close}>
-        {off && <p className="cp-muted">{words.switchOffText}</p>}
+        {off && <p className="cp-muted">{!session.provider ? words.switchOffText : session.resumable ? words.switchOffAgent(agentName(session.provider, preferences)) : words.switchOffAgentOnly(agentName(session.provider, preferences))}</p>}
         {work.length > 0 && <p className="cp-muted">{words.stopsWith(work.join(', '))}</p>}
         {off && session.worktree?.borrowed && <p className="cp-muted">{t.branches.switchOff.desktop}</p>}
         <div className="cp-form__actions">

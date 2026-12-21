@@ -9,16 +9,16 @@ import { useTerminals } from '../state/terminals.ts';
 import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { INBOUND_POLICIES, WORKFLOW_SIZES, type ClaudeSettings, type ClaudeSwitch } from '../../shared/claude-settings.ts';
 import { StylePicker } from './StylePicker.tsx';
-import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, THREAD_FONTS, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, type Preferences, type WorkerDetails, type WorkerLimit } from '../../shared/protocol.ts';
+import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, THREAD_FONTS, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, WORKER_CLIS, workerKey, workerModelKey, type Preferences } from '../../shared/protocol.ts';
 import { matchesAll } from '../../shared/search.ts';
 import { t } from '../i18n/index.ts';
-import { formatDollars, homeRelative, resetLabel } from '../lib/format.ts';
+import { formatDollars, homeRelative } from '../lib/format.ts';
 import { modeLabel, models } from '../state/labels.ts';
 import { outdatedSessions, selectOutdatedCount, SETTINGS_SECTIONS, useSessions, type SettingsSection } from '../state/sessions.ts';
 import { CONFIG_LABELS, rowShown, sectionsShown, settingEntries, type SettingRow } from '../state/settings-index.ts';
 import { can, changedSettings, isDevice, isLimited } from '../state/scope.ts';
 import {
-  ActivityIcon, AgentIcon, ChevronLeftIcon, ChevronRightIcon, LayersIcon, PlusIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FolderIcon, GeminiIcon, OpenAIIcon, BrandMark, ClaudeIcon, CompactIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon, PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, PagesIcon,
+  ActivityIcon, AgentIcon, ChevronLeftIcon, ChevronRightIcon, LayersIcon, PlusIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FolderIcon, BrandMark, ClaudeIcon, CompactIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon, PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, PagesIcon,
 } from './Icons.tsx';
 import { Copyable } from './Copyable.tsx';
 import { AccountsPanel } from './Accounts.tsx';
@@ -40,6 +40,8 @@ import { Block, Choice, EmptyState, Row } from './PrefsRow.tsx';
 import { TagRules } from './TagRules.tsx';
 import { NO_RULES } from '../../shared/tag-rules.ts';
 import { markStarred } from './StarPrompt.tsx';
+import { agentName } from '../state/agent-name.ts';
+import { agentOn } from '../state/queue.ts';
 import { IntroReplay } from './Intro.tsx';
 import { SavedTags } from './SavedTags.tsx';
 import { TAG_FALLBACKS } from '../../shared/tags.ts';
@@ -48,21 +50,18 @@ export const REPOSITORY = 'https://github.com/Fantomiald/open-space';
 /** The page runs in the Mac app (its window is Electron's), not in a browser. */
 export const IN_APP = /Electron/.test(navigator.userAgent);
 
-function workerLimit(details: WorkerDetails | undefined): WorkerLimit | null {
-  const now = Date.now();
-  const live = (details?.limits ?? []).map((limit) => (limit.resetsAt <= now ? { ...limit, percent: 0 } : limit));
-  return live.reduce<WorkerLimit | null>((most, limit) => (!most || limit.percent > most.percent ? limit : most), null);
-}
+/** The rows of the agents, kept in Settings > Accounts itself: a search finds them and opens that section. */
+const ACCOUNT_ROWS: ReadonlySet<string> = new Set([...WORKER_CLIS.flatMap((cli) => [workerKey(cli), workerModelKey(cli)]), 'customName', 'customCommand', 'defaultProvider', 'providerFallback', 'providerFallbackOrder']);
 
 const SECTION_ICONS: Record<SettingsSection, () => ReactNode> = {
-  general: SettingsIcon, sessions: TuneIcon, tags: LayersIcon, claude: TerminalIcon, accounts: ItsMeIcon, external: AgentIcon, folders: FolderIcon, office: PaletteIcon, connections: AutomatonIcon, devices: PhoneIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, logs: LogsIcon, about: InfoIcon,
+  general: SettingsIcon, sessions: TuneIcon, tags: LayersIcon, claude: TerminalIcon, accounts: ItsMeIcon, folders: FolderIcon, office: PaletteIcon, connections: AutomatonIcon, devices: PhoneIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, logs: LogsIcon, about: InfoIcon,
 };
 
 const WIDE_SECTIONS: ReadonlySet<SettingsSection> = new Set(['usage', 'keys', 'logs']);
 
 const NAV: readonly (readonly [keyof typeof t.settings.prefs.navGroups | null, readonly SettingsSection[]])[] = [
   [null, ['general', 'office', 'shortcuts']],
-  ['sessions', ['sessions', 'tags', 'claude', 'external', 'folders']],
+  ['sessions', ['sessions', 'tags', 'claude', 'folders']],
   ['access', ['accounts', 'keys', 'devices', 'connections']],
   ['follow', ['usage', 'logs', 'about']],
 ];
@@ -73,7 +72,6 @@ const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group
   general: [['appearance', ['language', 'timeFormat']], ['system', IS_WINDOWS ? ['terminalMode', 'terminal'] : ['terminalMode']], ['text', ['timestamps', 'turnDuration', 'detailedActions', 'copyOnSelect']], ['alerts', ['sound', 'notifications', 'pushPhone']]],
   sessions: [['defaults', ['model', 'effort', 'permissions', 'remoteByDefault']], ['agents', ['agentNote', 'pipelineNews']], ['branches', ['isolate']], ['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']]],
   tags: [['rules', ['tagRules']], ['yourTags', ['savedTags']], ['autoTag', ['autoTag', 'autoTagFallback', 'autoTagRule']], ['byTag', ['sectionsByTag']]],
-  external: [['workers', ['codexWorker', 'codexModel', 'geminiWorker', 'geminiModel']]],
   claude: [
     ['reasoning', ['thinking', 'outputStyle', 'responseLanguage', 'promptSuggestions']], ['autonomy', ['autoCompact', 'idleCompact', 'autoContinue', 'autoModeInPlan']],
     ['workflows', ['workflows', 'ultracodeKeyword', 'workflowSize']], ['together', ['inbound', 'artifacts']],
@@ -186,8 +184,6 @@ function withSetting<K extends keyof ClaudeSettings>(settings: ClaudeSettings, k
 function SettingsEditor() {
   const preferences = useSessions((s) => s.preferences);
   const rootsLocked = useSessions((s) => s.rootsLocked);
-  const workerStatus = useSessions((s) => s.workerStatus);
-  const workerDetails = useSessions((s) => s.workerDetails);
   const roots = useSessions((s) => s.roots);
   const suggestions = useSessions((s) => s.rootSuggestions);
   const claude = useSessions((s) => s.claude);
@@ -311,6 +307,14 @@ function SettingsEditor() {
       return (
         <Row key={id} id={id} flash={flash} sub={id === 'ultracodeKeyword'} icon={<Icon />} title={title} hint={hint} config={config} extra={inheritButton(key, onOff(claudeDefaults[key]))}>
           <Switch checked={value} onChange={(next) => setClaude(key, next)} label={title} />
+        </Row>
+      );
+    }
+    if (ACCOUNT_ROWS.has(id)) {
+      const { title, hint } = rows[id as keyof typeof rows] as { title: string; hint?: string };
+      return (
+        <Row key={id} id={`found-${id}`} icon={<ItsMeIcon />} title={title} hint={hint}>
+          <button type="button" className="cp-button" onClick={() => { goTo('accounts'); setStep('section'); }}>{words.open}</button>
         </Row>
       );
     }
@@ -510,35 +514,6 @@ function SettingsEditor() {
           <Switch checked={draft.remoteByDefault} onChange={(remoteByDefault) => change({ remoteByDefault })} label={rows.remoteByDefault.title} />
         </Row>
       );
-      case 'codexWorker':
-      case 'geminiWorker': {
-        const cli = id === 'codexWorker' ? 'codex' : 'gemini';
-        const status = workerStatus[cli];
-        const limit = status === 'ready' ? workerLimit(workerDetails[cli]) : null;
-        const plan = workerDetails[cli]?.plan;
-        const ready = [rows[id].hint, plan && rows.codexWorker.plan(plan), limit && rows.codexWorker.usage(Math.round(limit.percent), rows.codexWorker.window(limit.windowMinutes), resetLabel(limit.resetsAt, new Date()))].filter(Boolean).join(' ');
-        return (
-          <Row key={id} id={id} flash={flash} icon={cli === 'gemini' ? <GeminiIcon /> : <OpenAIIcon />} title={rows[id].title} hint={!status ? rows[id].missing : status === 'signedOut' ? rows[id].signedOut : ready}>
-            {status && <Switch checked={draft[id]} onChange={(on) => change({ [id]: on })} label={rows[id].title} />}
-          </Row>
-        );
-      }
-      case 'codexModel':
-      case 'geminiModel': {
-        const worker = id === 'codexModel' ? 'codexWorker' : 'geminiWorker';
-        const models = workerDetails[id === 'codexModel' ? 'codex' : 'gemini']?.models ?? [];
-        return !draft[worker] || !workerStatus[id === 'codexModel' ? 'codex' : 'gemini'] ? null : (
-          <Row key={id} id={id} flash={flash} sub icon={<ThinkingIcon />} title={rows[id].title} hint={rows[id].hint}>
-            {models.length ? (
-              <select aria-labelledby={`setting-${id}-title`} value={draft[id]} onChange={(e) => change({ [id]: e.target.value })}>
-                <option value="">{rows[id].placeholder}</option>
-                {models.map((model) => <option key={model.id} value={model.id}>{model.name}</option>)}
-                {draft[id] && !models.some((model) => model.id === draft[id]) && <option value={draft[id]}>{draft[id]}</option>}
-              </select>
-            ) : <input aria-labelledby={`setting-${id}-title`} maxLength={100} value={draft[id]} onChange={(e) => change({ [id]: e.target.value })} placeholder={rows[id].placeholder} spellCheck={false} />}
-          </Row>
-        );
-      }
       case 'pipelineNews': return (
         <Row key={id} id={id} flash={flash} icon={<PipelineIcon />} title={rows.pipelineNews.title} hint={rows.pipelineNews.hint}>
           <Switch checked={draft.pipelineNews} onChange={(pipelineNews) => change({ pipelineNews })} label={rows.pipelineNews.title} />
@@ -689,7 +664,7 @@ function SettingsEditor() {
         </Row>
       );
       case 'claude': return (
-        <Row key={id} id={id} flash={flash} icon={<ClaudeIcon />} title={rows.claude.title} badge={claude?.found ? claude.version : undefined} hint={claude?.found ? claude.path && <code>{homeRelative(claude.path)}</code> : rows.claude.missing}>
+        <Row key={id} id={id} flash={flash} icon={<ClaudeIcon />} title={rows.claude.title} badge={claude?.found ? claude.version : undefined} hint={claude?.found ? claude.path && <code>{homeRelative(claude.path)}</code> : <ClaudeMissing />}>
           {claude?.found && can(scope, 'updateClaude') && (
             <CheckButton
               busy={claudeUpdate?.state === 'checking'}
@@ -724,7 +699,6 @@ function SettingsEditor() {
   const body = (shown: SettingsSection) => {
     if (shown === 'usage') return <UsagePanel />;
     if (shown === 'keys') return <KeysPanel />;
-    if (shown === 'accounts') return <AccountsPanel />;
     if (shown === 'devices') return limited ? null : <DevicesPanel wanted={draft} change={change} />;
     if (shown === 'shortcuts') return <Shortcuts />;
     if (shown === 'logs') return <LogsPanel />;
@@ -734,6 +708,7 @@ function SettingsEditor() {
         <div className="cp-prefs__card">{rows.map(row)}</div>
       </section>
     ));
+    if (shown === 'accounts') return <><AccountsPanel />{groups}</>;
     return shown === 'connections' && !limited ? <>{groups}<ConnectionsGroups /><ForgesGroup /><AccessGroup /></> : groups;
   };
 
@@ -826,4 +801,15 @@ function SettingsEditor() {
       {adding && <AccountDialog onClose={() => setAdding(false)} />}
     </div>
   );
+}
+
+/** Claude Code not found: the agents the sessions run on meanwhile, when one is ready, and how to add Claude Code. */
+function ClaudeMissing() {
+  const workerStatus = useSessions((s) => s.workerStatus);
+  const preferences = useSessions((s) => s.preferences);
+  const words = t.settings.prefs.rows.claude;
+  const ready = WORKER_CLIS.filter((cli) => workerStatus[cli] === 'ready' && agentOn(cli, preferences)).map((cli) => agentName(cli, preferences));
+  if (!ready.length) return <>{words.missing}</>;
+  const [lead, run, end] = words.missingAgents(ready.join(', '));
+  return <>{lead}<code>npm install -g @anthropic-ai/claude-code</code>{run}<code>claude</code>{end}</>;
 }

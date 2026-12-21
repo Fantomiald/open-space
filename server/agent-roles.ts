@@ -1,5 +1,6 @@
 // Claude Code's roles (sub-agents): .claude/agents/<name>.md, a Markdown file whose frontmatter names the role and says
 // what it is for. Read for the external runs' folder and for a trigger's project (a trigger may run as a role, --agent).
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -61,4 +62,24 @@ export async function rolesFor(cwd: string, home = os.homedir()): Promise<AgentR
   const own = await readRoles(path.join(cwd, '.claude', 'agents'));
   const user = await readRoles(path.join(home, '.claude', 'agents'));
   return [...own, ...user.filter((role) => !own.some((mine) => mine.name === role.name))];
+}
+
+/**
+ * A role's instructions, its file without the frontmatter, for an agent other than Claude Code (no --agent there): the
+ * project's role of that name, else the user's; '' when there is none.
+ */
+export function roleText(cwd: string, name: string, home = os.homedir()): string {
+  for (const folder of [path.join(cwd, '.claude', 'agents'), path.join(home, '.claude', 'agents')]) {
+    let files: string[];
+    try { files = readdirSync(folder).filter((file) => file.endsWith('.md') && ROLE_NAME.test(file.slice(0, -3))).sort(); } catch { continue; }
+    for (const file of files) {
+      try {
+        const full = path.join(folder, file);
+        if (statSync(full).size > MAX_FILE) continue;
+        const text = readFileSync(full, 'utf8').replace(/^\uFEFF/, '');
+        if (parseRole(text, file)?.name === name) return text.replace(/^---\r?\n[\s\S]*?\r?\n---[^\n]*\n?/, '').trim();
+      } catch { /* gone meanwhile */ }
+    }
+  }
+  return '';
 }

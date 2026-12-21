@@ -15,7 +15,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type FollowMode, MAX_MESSENGERS, MESSENGER_ID, type Messenger, type MessengerInput, type MessengerProblem } from '../shared/messengers.ts';
-import type { LoggedEvent, PermissionDecision, PermissionPrompt, SessionInfo } from '../shared/protocol.ts';
+import type { LimitChoice, LimitQuestion, LoggedEvent, PermissionDecision, PermissionPrompt, SessionInfo } from '../shared/protocol.ts';
 import type { SecretEntry } from '../shared/secrets.ts';
 import { displayName } from '../shared/session-names.ts';
 import { KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL, type Trigger, type TriggerRun } from '../shared/triggers.ts';
@@ -83,6 +83,13 @@ export interface MessengersDeps {
   giveSecrets: (sessionId: string, requestId: string, entries: readonly SecretEntry[]) => string[];
   /** the user's go (or no) for a pipeline member that waits for it, with their words; false when it no longer waits */
   teamGo?: (runId: string, memberId: string, go: boolean, words: string) => Promise<boolean>;
+  /** the questions Claude's usage limit asks now, one for all the sessions it stopped (server/limit-question.ts) */
+  limitQuestions?: () => LimitQuestion[];
+  /** what a limit question offers now, as buttons */
+  limitWords?: (question: LimitQuestion) => { title: string; body: string };
+  limitOptions?: (question: LimitQuestion) => { text: string; choice: LimitChoice }[];
+  /** the answer to a limit question; false when it is no longer open */
+  limitAnswer?: (questionId: string, choice: LimitChoice) => boolean;
   onChange: () => void;
   log: (message: string, error?: unknown) => void;
   api?: typeof telegram;
@@ -166,6 +173,8 @@ export class Messengers {
   private readonly polling = new Map<string, AbortController>();
   private readonly sent = new Map<string, Sent>();
   private readonly choices = new Map<string, Choice>();
+  /** the choices of each limit question sent, by its key (`bot|limit|question`), in the order of its buttons */
+  private readonly limitChoices = new Map<string, LimitChoice[]>();
   private readonly goes = new Map<string, GoAsk>();
   /** which session a message is about, by `bot|message`, for replies */
   private readonly about = new Map<string, string>();
@@ -649,6 +658,7 @@ export class Messengers {
     const done = (text?: string) => this.api.call(bot.token, 'answerCallbackQuery', { callback_query_id: button.id, ...(text ? { text } : {}) })
       .catch((error: unknown) => this.deps.log('messengers: cannot answer a button', error));
     if (kind === 'g') return done(await this.answerGo(bot, button, number, value === 'go'));
+    if (kind === 'l') return done(await this.answerLimit(bot, button, number, value ?? ''));
     if (!choice || choice.botId !== bot.id || button.message?.chat.id !== bot.chatId) return done(st.messengers.expired);
     const key = `${bot.id}|${choice.sessionId}|${choice.requestId}`;
     const sent = this.sent.get(key);
@@ -791,6 +801,11 @@ export class Messengers {
         }
         await this.news(bot, session, follow.done, !follow.muted);
       }
+      for (const question of this.deps.limitQuestions?.() ?? []) {
+        const key = `${bot.id}|limit|${question.id}`;
+        pending.add(key);
+        if (!this.sent.has(key)) await this.sendLimit(bot, question, key);
+      }
       for (const key of [...this.sent.keys()]) {
         if (key.startsWith(`${bot.id}|`) && !pending.has(key)) await this.settle(bot, key, st.messengers.answeredElsewhere);
       }
@@ -822,6 +837,36 @@ export class Messengers {
       }
     }
     for (const id of [...this.mentioned.keys()]) if (!sessions.some((session) => session.id === id)) this.mentioned.delete(id);
+  }
+
+  /** A usage limit's question, once per bot: one button per choice, answered for all its sessions (onButton, kind 'l'). */
+  private async sendLimit(bot: Stored, question: LimitQuestion, key: string) {
+    const options = this.deps.limitOptions?.(question) ?? [];
+    const words = this.deps.limitWords?.(question);
+    // only waiting left: nothing to ask
+    if (!words || !options.some((option) => option.choice !== 'wait')) return;
+    this.limitChoices.set(key, options.map((option) => option.choice));
+    const text = `${words.title}. ${words.body}`;
+    const buttons = options.map((option, index) => [{ text: option.text.slice(0, 60), callback_data: `l:${question.id}:${index}` }]);
+    this.sent.set(key, { chatId: bot.chatId!, messageId: 0, text });
+    try {
+      const message = await this.api.call<TelegramMessage>(bot.token, 'sendMessage', { chat_id: bot.chatId, ...telegram.formatted(text), reply_markup: { inline_keyboard: buttons } });
+      this.sent.set(key, { chatId: bot.chatId!, messageId: message.message_id, text });
+    } catch (error) {
+      this.sent.delete(key);
+      this.limitChoices.delete(key);
+      throw error;
+    }
+  }
+
+  private async answerLimit(bot: Stored, button: TelegramCallback, questionId: string, index: string): Promise<string | undefined> {
+    const key = `${bot.id}|limit|${questionId}`;
+    const choice = this.limitChoices.get(key)?.[Number(index)];
+    if (!choice || button.message?.chat.id !== bot.chatId || this.sent.get(key)?.messageId !== button.message?.message_id) return st.messengers.expired;
+    if (!this.deps.limitAnswer?.(questionId, choice)) return st.messengers.expired;
+    this.limitChoices.delete(key);
+    await this.settle(bot, key, st.messengers.limitDone);
+    return undefined;
   }
 
   private async sendWait(bot: Stored, session: SessionInfo, wait: PermissionPrompt, key: string) {

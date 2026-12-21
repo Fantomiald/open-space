@@ -1,14 +1,15 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react';
 import { folderOfPath, pathMention, type PathEntry } from '../../shared/file-mentions.ts';
 import { findMentions, mentionAt, mentionNames } from '../../shared/mentions.ts';
-import type { SessionInfo } from '../../shared/protocol.ts';
+import { providerCan, type SessionInfo, type SlashCommand, type WorkerCli } from '../../shared/protocol.ts';
 import { foldQuery } from '../../shared/search.ts';
 import { t } from '../i18n/index.ts';
 import { folderName } from '../lib/format.ts';
 import { usePhone } from '../lib/phone.ts';
-import { commandAt, commandSuggestions, typedName, withOwnCommands } from '../state/commands.ts';
+import { commandAt, commandSuggestions, sessionCommands, typedName, withOwnCommands } from '../state/commands.ts';
 import type { PathScope } from '../state/path-mentions.ts';
 import { commandsIn, useSessions } from '../state/sessions.ts';
+import { agentName } from '../state/agent-name.ts';
 import { FileIcon, FolderIcon } from './Icons.tsx';
 import { SessionPin } from './SessionFace.tsx';
 import { usePanelAbove } from './usePanelAbove.ts';
@@ -49,6 +50,9 @@ interface Suggestion { key: string; label: string; aside?: string; hint?: string
  */
 const MIRRORED = ['font-family', 'font-size', 'font-weight', 'font-style', 'letter-spacing', 'word-spacing', 'line-height', 'text-indent', 'tab-size', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width', 'box-sizing'];
 
+/** Whose a command of the agent is, after its name: a `$` name is one of the agent's skills ("$review", Codex's way of calling them). */
+const agentCommandMark = (name: string, agent: string): string => (name.startsWith('$') ? t.composer.composer.agentSkill(agent) : t.composer.composer.agentCommand(agent));
+
 function mentionSuggestions(people: readonly Mentionable[], typed: string): Suggestion[] {
   const word = foldQuery(typed);
   const line = (person: Mentionable, test: (folded: string) => boolean): Suggestion | null => {
@@ -85,8 +89,12 @@ interface Props {
   shell?: boolean;
   /** the session's folder: its own commands are offered too */
   cwd?: string;
+  /** the commands of the agent a session runs on, offered instead of Claude Code's */
+  agentCommands?: readonly SlashCommand[];
   /** a session's field: Open Space's own commands are offered too (/tag, /focus…) */
   own?: boolean;
+  /** what runs the session (absent: Claude): the commands only Claude Code has are not offered to another */
+  provider?: WorkerCli | 'claude';
   /** the sessions "@" names: suggested as it is typed, and marked in the text */
   people?: readonly Mentionable[];
   /** the folder whose files and folders "@" offers too, after the sessions (Claude Code reads what they name) */
@@ -94,6 +102,8 @@ interface Props {
   /** the next message Claude Code predicts: shown in grey while the field is empty, written by Tab */
   suggestion?: string;
 }
+
+const NO_COMMANDS: readonly SlashCommand[] = [];
 
 /**
  * A message field that suggests the slash commands as soon as a word starts with "/", at the start or in the middle
@@ -103,7 +113,7 @@ interface Props {
  * value keeps it: "!ls"), and Backspace at the very start takes it away, back to a message. Like Claude Code's prompt
  * suggestions, an empty field shows `suggestion` in grey, and Tab writes it, ready to send or to change.
  */
-export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function CommandField({ id, label, value, onChange, onSubmit, placeholder, rows = 3, onPaste, shell = false, cwd, own = false, people, paths, suggestion }, ref) {
+export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function CommandField({ id, label, value, onChange, onSubmit, placeholder, rows = 3, onPaste, shell = false, cwd, agentCommands, own = false, provider, people, paths, suggestion }, ref) {
   const shellMode = shell && value.startsWith('!');
   // the space after the "!" is the prompt's, not the command's
   const shown = shellMode ? value.slice(1).replace(/^ +/, '') : value;
@@ -119,9 +129,14 @@ export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function Comm
   useImperativeHandle(ref, () => area.current!, []);
   /** where the caret is in the value, as the user moves it */
   const [caret, setCaret] = useState(value.length);
-  const folderCommands = useSessions((s) => commandsIn(s, cwd));
+  const claudeCommands = useSessions((s) => commandsIn(s, cwd));
+  const customName = useSessions((s) => s.preferences.customName);
+  const agentLabel = provider && provider !== 'claude' ? agentName(provider, { customName }) : null;
   const searchKeys = useShortcutText('search');
-  const commands = useMemo(() => (own ? withOwnCommands(folderCommands, true, searchKeys) : folderCommands), [folderCommands, own, searchKeys]);
+  const commands = useMemo(() => {
+    const base = own ? withOwnCommands(claudeCommands, true, searchKeys, provider) : providerCan(provider, 'slashCommands') ? claudeCommands : NO_COMMANDS;
+    return sessionCommands(base, agentCommands);
+  }, [claudeCommands, agentCommands, own, searchKeys, provider]);
   const mentioning = shellMode || (!people?.length && !paths) ? null : mentionAt(value, Math.min(caret, value.length));
   const typing: { start: number; typed: string; end?: number } | null = mentioning ? { start: mentioning.start, end: mentioning.end, typed: `@${mentioning.typed}` }
     : shellMode ? null : commandAt(value, Math.min(caret, value.length));
@@ -139,9 +154,10 @@ export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function Comm
     }
     return commandSuggestions(commands, typed).slice(0, MAX_SUGGESTIONS).map((command) => {
       const whole = `/${typedName(command)}`;
-      return { key: whole, label: whole, hint: command.argumentHint, description: command.description, insert: `${whole} `, whole };
+      const aside = agentLabel && agentCommands?.some((each) => each.name === command.name) ? agentCommandMark(command.name, agentLabel) : undefined;
+      return { key: whole, label: whole, aside, hint: command.argumentHint, description: command.description, insert: `${whole} `, whole };
     });
-  }, [commands, people, typed, offering, found, root]);
+  }, [commands, people, typed, offering, found, root, agentLabel, agentCommands]);
   const current = suggestions[Math.min(active, suggestions.length - 1)];
   const marks = useMemo(() => (shellMode || !people?.length ? [] : findMentions(value, mentionNames(people.map((person) => person.session)))), [value, people, shellMode]);
   const overlay = useRef<HTMLDivElement>(null);

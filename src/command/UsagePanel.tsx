@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import type { WorkerCli } from '../../shared/providers.ts';
 import { dayOf, HOUR_MS, isPriced, modelName, totalTokens, USAGE_DAYS, type CostReport, type Tokens } from '../../shared/usage.ts';
 import { locale, t } from '../i18n/index.ts';
 import { folderName, formatClock, formatDollars, formatHour, formatMinutes, formatPercent, formatTokens, homeRelative } from '../lib/format.ts';
 import { useSessions } from '../state/sessions.ts';
 import {
-  byModel, byProject, COST_PARTS, daysAfter, daysUntil, measure, mondayOf, OTHERS, PERIODS, perDay, perHour, rebuildsOn, rewindOf, rowsOf, SERIES_SLOTS, seriesOf,
+  agentUsageIn, byModel, byProject, COST_PARTS, daysAfter, daysUntil, measure, mondayOf, OTHERS, PERIODS, perDay, perHour, rebuildsOn, rewindOf, rowsOf, SERIES_SLOTS, seriesOf,
   sessionsIn, spentOn, summaryOf, type Metric, type Period, type Spending,
 } from '../state/usage.ts';
 import { BarChart, type Column } from './BarChart.tsx';
@@ -12,6 +13,7 @@ import {
   ActivityIcon, CacheIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, CostIcon, FolderIcon, PeakIcon, RefreshIcon, TrendIcon, WeekIcon, GaugeIcon,
 } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
+import { agentName } from '../state/agent-name.ts';
 
 const DAYS_SHOWN = 7;
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
@@ -57,7 +59,7 @@ export function UsagePanel() {
         </span>
         <button type="button" className="cp-icon-button" data-busy={busy} aria-label={words.refresh} title={words.refresh} disabled={busy} onClick={refresh}><RefreshIcon /></button>
       </div>
-      {report && report.models.length === 0 && !report.scanning ? <p className="cp-usage__empty">{words.empty}</p>
+      {report && report.models.length === 0 && !report.agents?.length && !report.scanning ? <p className="cp-usage__empty">{words.empty}</p>
         : report ? (tab === 'overview' ? <Overview report={report} /> : <WeekRewind report={report} />)
         : <div className="cp-usage__placeholder" aria-hidden="true" />}
       <p className="cp-usage__note">{words.note}</p>
@@ -251,6 +253,8 @@ function Overview({ report }: { report: CostReport }) {
         </section>
       </div>
 
+      <AgentBlock report={report} period={period} />
+
       <section className="cp-usage__card" aria-label={words.byDay}>
         <h4 className="cp-usage__eyebrow">{words.byDay}</h4>
         <ul className="cp-usage__days">
@@ -286,6 +290,31 @@ function Overview({ report }: { report: CostReport }) {
         {!allDays && recent.length > DAYS_SHOWN && <button type="button" className="cp-button cp-usage__more" data-variant="quiet" onClick={() => setAllDays(true)}>{words.more(recent.length - DAYS_SHOWN)}</button>}
       </section>
     </>
+  );
+}
+
+/** The sessions Open Space ran on other agents, in the period the overview shows; nothing when there were none. */
+function AgentBlock({ report, period }: { report: CostReport; period: Period }) {
+  const words = t.usage.agents;
+  const preferences = useSessions((s) => s.preferences);
+  const rows = useMemo(() => agentUsageIn(report, period), [report, period]);
+  if (rows.length === 0) return null;
+  return (
+    <section className="cp-usage__card" aria-label={words.title}>
+      <h4 className="cp-usage__eyebrow">{words.title}</h4>
+      <p className="cp-usage__sub">{words.what}</p>
+      <ul className="cp-usage__ranking" data-plain="">
+        {rows.map((row) => (
+          <li key={`${row.provider}|${row.model}`}>
+            <span className="cp-usage__ranking-text">
+              <span className="cp-usage__ranking-title">{agentName(row.provider as WorkerCli, preferences)}{row.model && <> · {row.model}</>}</span>
+              <span className="cp-usage__ranking-detail">{[t.usage.turns(row.turns), row.tokens ? t.usage.tokensShort(formatTokens(row.tokens)) : ''].filter(Boolean).join(' · ')}</span>
+            </span>
+            <span className="cp-usage__ranking-cost">{row.costUsd ? formatDollars(row.costUsd) : words.noCost}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

@@ -41,6 +41,11 @@ export const usage: Dictionary['usage'] = {
   tokensDetail: (input: string, output: string, written: string, read: string) => `${input} in · ${output} out · ${written} cache written · ${read} cache read`,
   tokensShort: (count: string) => `${count} tokens`,
   unpriced: 'no known price',
+  agents: {
+    title: 'Other agents',
+    what: 'Only the sessions run in Atrium on these agents, from what each one reports (tokens and cost when it tells them). Claude Code\'s figures above are read from its own history on this computer instead, and include what ran outside Atrium.',
+    noCost: '–',
+  },
   today: 'Today',
   yesterday: 'Yesterday',
   more: (count: number) => `Show ${plural(count, 'more day', 'more days')}`,

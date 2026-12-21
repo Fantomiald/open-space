@@ -1,5 +1,5 @@
 import { lazy, memo, Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { SessionInfo } from '../../shared/protocol.ts';
+import { providerCan, type SessionInfo } from '../../shared/protocol.ts';
 import { LEAD } from '../../shared/teams.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
@@ -38,6 +38,7 @@ import { QuestionPrompt } from './QuestionPrompt.tsx';
 import { useShortcutText } from './useShortcut.ts';
 import { SecretPrompt, SecretsDialog } from './SecretPrompt.tsx';
 import { SessionMenuItems, useLeaving, type Leaving } from './SessionMenu.tsx';
+import { ProviderChip } from './ProviderChip.tsx';
 import { useAttachments } from './useAttachments.ts';
 import { useCan } from './useCan.ts';
 import { usePhone } from '../lib/phone.ts';
@@ -160,7 +161,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const live = useSessions((s) => s.connection === 'live');
   const askedView = useSessions((s) => (active ? s.panelView : (s.keptViews[sessionId] ?? 'thread')));
   // a view a linked phone may no longer open (the desktop took the files back) gives way to the thread
-  const browsesFiles = useCan('listFolder'), inspects = useCan('inspect');
+  const browsesFiles = useCan('listFolder'), inspects = useCan('inspect') && providerCan(session?.provider, 'views');
   const chosenView = (askedView === 'files' && !browsesFiles) || ((askedView === 'mcp' || askedView === 'context' || askedView === 'usage') && !inspects) ? 'thread' : askedView;
   const showPanel = useSessions((s) => s.showPanel);
   const panel = useRef<HTMLElement>(null);
@@ -275,6 +276,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
               {session.untrusted && <span className="cp-detail__untrusted" role="img" aria-label={t.session.detail.untrusted} title={t.session.detail.untrustedTitle}><ShieldOffIcon /></span>}
             </h2>
           )}
+          <ProviderChip session={session} />
           <span className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={session.id} suggested={session.suggestedTag} onDropSuggested={() => send({ t: 'dismissSuggestedTag', sessionId: session.id })} /></span>
           <ChipLine compact={several || narrowScreen}>
             {[

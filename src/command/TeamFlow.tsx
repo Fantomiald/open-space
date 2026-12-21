@@ -4,8 +4,9 @@ import type { LibraryAgent } from '../../shared/agents.ts';
 import { asksUser, DEFAULT_KO, DEFAULT_TEAM, FINISHES, heldByKo, isDownstream, KO_POLICIES, koPolicyOf, koStarts, koTakers, LATE_ACTIONS, LEAD, PULL_REQUEST_EVENTS, WAIT_KINDS, type PullRequestEvent, type Team, type TeamInput, type TeamMember, type TeamRun, type TeamRunMember, type TeamSpot, type TeamWait } from '../../shared/teams.ts';
 import { NO_RESTRICT, type TriggerRestrict } from '../../shared/triggers.ts';
 import { runsClaude } from '../../shared/api-accounts.ts';
-import { EFFORTS, MAIN_ACCOUNT, PERMISSION_MODES, type Effort, type PermissionMode } from '../../shared/protocol.ts';
+import { EFFORTS, MAIN_ACCOUNT, PERMISSION_MODES, providerCan, type Effort, type PermissionMode, type WorkerCli } from '../../shared/protocol.ts';
 import { AccountMenu, keyModels } from './Accounts.tsx';
+import { AgentModel, AgentSelect, useOffersAgents } from './AgentFields.tsx';
 import { LinesField } from './AutomataDialog.tsx';
 import { t } from '../i18n/index.ts';
 import { modeLabel, models } from '../state/labels.ts';
@@ -19,6 +20,7 @@ import { useNow } from '../lib/useNow.ts';
 import { formatDuration } from '../lib/format.ts';
 import { shortcut } from '../lib/platform.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
+import { agentName } from '../state/agent-name.ts';
 
 interface Flow {
   draft: TeamInput;
@@ -284,11 +286,16 @@ function RunSettings({ member, teamFolder, edit }: { member: TeamMember; teamFol
     <details className="cp-flow__more" open={!!(member.role || member.cwd || member.allowedTools?.length || member.restrict)}>
       <summary><ChevronRightIcon />{words.runSettings}</summary>
       <label><span>{fields.role}</span><input value={member.role ?? ''} maxLength={64} placeholder="reviewer" spellCheck={false} onChange={(e) => edit({ role: e.target.value.trim() || undefined })} /></label>
+      {!providerCan(member.provider, 'roles') && <p className="cp-flow__note">{fields.roleAgentNote}</p>}
       <label><span>{words.folder}</span><input value={member.cwd ?? ''} placeholder={teamFolder} spellCheck={false} onChange={(e) => edit({ cwd: e.target.value.trim() || undefined })} /></label>
       <div className="cp-flow__field"><span>{fields.rules}</span><LinesField value={member.allowedTools ?? []} label={fields.rules} placeholder={fields.rulesPlaceholder} onChange={(rules) => edit({ allowedTools: rules.length ? rules : undefined })} /></div>
-      <div className="cp-flow__field"><span>{fields.pluginsOff}</span><LinesField value={restrict.plugins} label={fields.pluginsOff} placeholder="*" onChange={(plugins) => off({ plugins })} /></div>
-      <div className="cp-flow__field"><span>{fields.serversOff}</span><LinesField value={restrict.mcpServers} label={fields.serversOff} placeholder="github" onChange={(mcpServers) => off({ mcpServers })} /></div>
-      <div className="cp-flow__field"><span>{fields.skillsOff}</span><LinesField value={restrict.skills} label={fields.skillsOff} placeholder="deploy" onChange={(skills) => off({ skills })} /></div>
+      {providerCan(member.provider, 'restrict') && (
+        <>
+          <div className="cp-flow__field"><span>{fields.pluginsOff}</span><LinesField value={restrict.plugins} label={fields.pluginsOff} placeholder="*" onChange={(plugins) => off({ plugins })} /></div>
+          <div className="cp-flow__field"><span>{fields.serversOff}</span><LinesField value={restrict.mcpServers} label={fields.serversOff} placeholder="github" onChange={(mcpServers) => off({ mcpServers })} /></div>
+          <div className="cp-flow__field"><span>{fields.skillsOff}</span><LinesField value={restrict.skills} label={fields.skillsOff} placeholder="deploy" onChange={(skills) => off({ skills })} /></div>
+        </>
+      )}
     </details>
   );
 }
@@ -297,6 +304,8 @@ function RunTab({ model, effort, account, empty, member, pipelineMode, edit, tea
   model: string; effort: Effort | ''; account?: string; empty?: string; member?: TeamMember; pipelineMode?: PermissionMode; edit: (changes: Partial<TeamMember>) => void; teamFolder: string;
 }) {
   const accounts = useSessions((s) => s.accounts);
+  const agent = member?.provider;
+  const agentsFound = useOffersAgents(agent);
   const words = t.teams.pipes;
   const flow = t.teams.flow;
   const efforts = t.composer.tune;
@@ -304,7 +313,13 @@ function RunTab({ model, effort, account, empty, member, pipelineMode, edit, tea
   const mode = member?.permissionMode ?? pipelineMode;
   return (
     <div className="cp-flow__edit cp-tune cp-pipes__run" data-effort={effort || 'auto'} data-ultracode={member?.ultracode || undefined}>
-      {member && accounts.length > 1 && (
+      {member && agentsFound && (
+        <div className="cp-flow__field">
+          <span>{t.composer.tune.provider}</span>
+          <AgentSelect value={member.provider} onChange={(provider) => edit(provider ? { provider, model: '', effort: '', account: undefined, fastMode: undefined, ultracode: undefined, restrict: undefined } : { provider: undefined, model: '' })} />
+        </div>
+      )}
+      {member && accounts.length > 1 && providerCan(member.provider, 'account') && (
         <div className="cp-flow__field">
           <span>{words.accountField}</span>
           <AccountMenu field value={account ?? ''} inherit={flow.runsOnPipeline} heading={flow.runsOn} label={(name) => `${flow.runsOn}: ${name}`} onChange={(next) => edit({ account: next || undefined })} />
@@ -312,8 +327,9 @@ function RunTab({ model, effort, account, empty, member, pipelineMode, edit, tea
       )}
       <div className="cp-flow__field">
         <span>{words.model}</span>
-        <ModelChoice value={model} account={account} empty={empty} onChange={(next) => edit({ model: next })} />
+        {agent ? <AgentModel provider={agent} value={model} onChange={(next) => edit({ model: next })} /> : <ModelChoice value={model} account={account} empty={empty} onChange={(next) => edit({ model: next })} />}
       </div>
+      {providerCan(agent, 'effort') && (
       <div className="cp-flow__field">
         <span>{words.effort}</span>
         <div className="cp-segmented cp-pipes__choices" data-count={steps.length} data-mono role="group" aria-label={words.effort}>
@@ -322,6 +338,7 @@ function RunTab({ model, effort, account, empty, member, pipelineMode, edit, tea
           ))}
         </div>
       </div>
+      )}
       {member && mode && (
         <div className="cp-flow__field">
           <span>{words.permissions}</span>
@@ -335,14 +352,18 @@ function RunTab({ model, effort, account, empty, member, pipelineMode, edit, tea
       )}
       {member && (
         <>
+          {providerCan(agent, 'fastMode') && (
           <label className="cp-tune__switch cp-fast cp-pipes__switch">
             <span><FastIcon /><strong>{words.fast}</strong></span>
             <input type="checkbox" role="switch" checked={!!member.fastMode} aria-checked={!!member.fastMode} onChange={(e) => edit({ fastMode: e.target.checked || undefined })} />
           </label>
+          )}
+          {providerCan(agent, 'ultracode') && (
           <label className="cp-tune__switch cp-ultracode cp-pipes__switch">
             <span><UltracodeIcon /><strong>{words.ultracode}</strong></span>
             <input type="checkbox" role="switch" checked={!!member.ultracode} aria-checked={!!member.ultracode} onChange={(e) => edit({ ultracode: e.target.checked || undefined })} />
           </label>
+          )}
           <RunSettings member={member} teamFolder={teamFolder} edit={edit} />
         </>
       )}
@@ -486,6 +507,13 @@ function editSpots(team: TeamInput): Map<string, TeamSpot> {
 
 function memberOf(team: TeamInput, agent: Picked): TeamMember {
   return agent ? { ...newMember(team, freeName(team, agent.name)), agent: agent.id } : newMember(team, freeName(team, t.teams.newAgent(team.members.length + 1)));
+}
+
+/** A member on another agent: the agent, then its model when one is chosen. */
+function ProviderBadge({ provider, model }: { provider: WorkerCli; model: string }) {
+  const preferences = useSessions((s) => s.preferences);
+  const name = agentName(provider, preferences);
+  return <span className="cp-pipes__badge" data-provider={provider} title={model ? `${name} · ${model}` : name}>{model ? `${name} · ${model}` : name}</span>;
 }
 
 export function ModelBadge({ model }: { model: string }) {
@@ -952,6 +980,7 @@ function AgentNode({ id, selected }: NodeProps) {
             {!sendsBack && policy !== 'halt' && <span className="cp-flow__ko-mark" title={words.flow.koMarks[policy]}>{policy === 'lead' ? <CrewIcon /> : <NextIcon />}{words.flow.koShort[policy]}</span>}
             {member.ultracode && <span className="cp-pipes__mark" data-kind="ultracode" title={t.teams.pipes.ultracode}><UltracodeIcon /></span>}
             {member.fastMode && <span className="cp-pipes__mark" data-kind="fast" title={t.teams.pipes.fast}><FastIcon /></span>}
+            {member.provider && <ProviderBadge provider={member.provider} model={member.model} />}
           </span>
         </div>
       )}

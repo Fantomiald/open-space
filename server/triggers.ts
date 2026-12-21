@@ -15,7 +15,7 @@ import type { SessionInfo } from '../shared/protocol.ts';
 import type { LaunchChoice } from '../shared/teams.ts';
 import {
   changedFields, DEFAULT_TRIGGER, inputOf, KEPT_DELETED, KEPT_VERSIONS, parseAuthor, UNSET_SPAWNED,
-  isBadEnd, KEPT_RUNS, MAX_HOOK_BODY, MAX_QUEUED, MAX_TRIGGERS, PARALLEL_HOOK_RUNS, parseTriggerInput, RUN_ENDS, RUN_OUTCOMES, RUN_SOURCES, TRIGGER_ID,
+  isBadEnd, KEPT_RUNS, MAX_HOOK_BODY, MAX_QUEUED, MAX_TRIGGERS, PARALLEL_HOOK_RUNS, parseTriggerInput, RUN_ENDS, RUN_OUTCOMES, RUN_SOURCES, TRIGGER_ID, tunedTrigger,
   type DeletedTrigger, type RunEnd, type RunTune, type Trigger, type TriggerAuthor, type TriggerError, type TriggerInput, type TriggerRun, type TriggerRunSource, type TriggerVersion,
 } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
@@ -135,13 +135,27 @@ function parseStored(raw: unknown): { triggers: Trigger[]; runs: TriggerRun[]; c
   return { triggers, runs, checkedAt: asNumber(raw.checkedAt), history, deleted };
 }
 
+/**
+ * Why a run that waited for a place must not start: its trigger gone, the automatons paused, or what it may do changed
+ * since it fired (it would run with rights the user took back), read on the trigger as it is now with the run's own
+ * choices over it (`tune`: a run_trigger's agent is the run's, not a change). A test run keeps its own mode and no rules.
+ */
+export function runRefusal(current: Trigger | undefined, fired: Trigger, tune: RunTune, paused: boolean): string | null {
+  if (!current) return st.triggers.unknown;
+  if (paused) return st.triggers.paused;
+  const now = tunedTrigger(current, tune);
+  const test = fired.permissionMode === 'plan' && fired.allowedTools.length === 0;
+  const same = (keys: readonly (keyof Trigger)[]) => keys.every((key) => JSON.stringify(now[key]) === JSON.stringify(fired[key]));
+  return same(['cwd', 'team', 'account', 'browser', 'remote', 'restrict', 'provider']) && (test || same(['permissionMode', 'allowedTools'])) ? null : st.triggers.changedWhileWaiting;
+}
+
 export interface TriggersOptions {
   file: string;
   /**
    * starts the run's session the way the page does (index.ts); throws when it cannot (folder not trusted, outside the
    * roots, no place among the live sessions within the wait limit). `onWait`: called when it waits for such a place.
    */
-  start: (trigger: Trigger, prompt: string, onWait: (places: number) => void, choices: readonly LaunchChoice[]) => Promise<SessionInfo>;
+  start: (trigger: Trigger, prompt: string, onWait: (places: number) => void, tune: RunTune, choices: readonly LaunchChoice[]) => Promise<SessionInfo>;
   /** the state of a session, null when it is gone */
   sessionState: (sessionId: string) => SessionInfo['state'] | null;
   /** the session waits only for the user's answer to a question of its own (AskUserQuestion): no permission prompt, no key */
@@ -222,7 +236,9 @@ export class Triggers {
       const index = this.triggers.findIndex((candidate) => candidate.id === id);
       if (index < 0) return { error: 'unknown' };
       const before = this.triggers[index];
-      trigger = { ...before, ...checked.input };
+      // a field left out goes back to its default: without an agent, the trigger runs on Claude again
+      const { provider: _provider, ...kept } = before;
+      trigger = { ...kept, ...checked.input };
       this.triggers[index] = trigger;
       if (by && changedFields(inputOf(before), inputOf(trigger)).length) this.keepVersion(id, { at: this.now(), by, input: inputOf(before) });
     }
@@ -411,14 +427,14 @@ export class Triggers {
 
   /** Starts the session of a run (counted at once, so the room is right before it is up); a queued run is updated in place. */
   private async launch(saved: Trigger, run: TriggerRun, payload: string | null, tune: RunTune = {}, choices: readonly LaunchChoice[] = []): Promise<TriggerRun> {
-    const tuned = { ...saved, ...tune };
+    const tuned = tunedTrigger(saved, tune);
     // a test changes nothing: plan mode, and none of the rules that let it act without asking
     const trigger = run.source === 'test' ? { ...tuned, permissionMode: 'plan' as const, allowedTools: [] } : tuned;
     this.firing.set(trigger.id, (this.firing.get(trigger.id) ?? 0) + 1);
     if (run.source !== 'test') this.turnOffIfOnce(trigger.id);
     try {
       if (run.source === 'test' && trigger.team) throw new Error(st.triggers.noTest);
-      const session = await this.options.start(trigger, runPrompt(trigger.prompt, payload), (places) => this.waitsForSeat(run, places), choices);
+      const session = await this.options.start(trigger, runPrompt(trigger.prompt, payload), (places) => this.waitsForSeat(run, places), tune, choices);
       Object.assign(run, { outcome: 'started', sessionId: session.id });
     } catch (error) {
       this.options.log(`trigger ${trigger.name}`, error);
