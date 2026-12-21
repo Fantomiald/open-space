@@ -43,6 +43,7 @@
 .cp-recap__name:hover { text-decoration: underline; }
 .cp-recap__name:focus-visible, .cp-recap__pr:focus-visible, .cp-recap__chip:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: var(--radius-sm); }
 .cp-recap__text { min-width: 0; font-size: var(--text-sm); color: var(--color-text-muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cp-recap__text[data-whole] { white-space: pre-wrap; overflow-wrap: anywhere; }
 code.cp-recap__text { font-family: var(--font-mono); font-size: var(--text-xs); }
 .cp-recap__text[data-tone='failure'] { color: var(--tone-error); }
 .cp-recap__time { flex: none; font-size: var(--text-xs); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
@@ -52,6 +53,7 @@ code.cp-recap__text { font-family: var(--font-mono); font-size: var(--text-xs); 
 
 .cp-recap__icon { flex: none; display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: var(--radius-md); color: var(--tone-permission); background: color-mix(in srgb, var(--tone-permission) 15%, transparent); }
 .cp-recap__icon[data-tone='failure'] { color: var(--tone-error); background: color-mix(in srgb, var(--tone-error) 15%, transparent); }
+.cp-recap__icon[data-tone='success'] { color: var(--tone-reply); background: color-mix(in srgb, var(--tone-reply) 15%, transparent); }
 .cp-recap__icon .cp-icon { width: 1rem; height: 1rem; }
 .cp-recap__dot { flex: none; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--tone-reply); }
 .cp-recap__dot[data-tone='working'] { background: var(--tone-work); }

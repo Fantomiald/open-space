@@ -10,7 +10,7 @@ export const recap: Dictionary['recap'] = {
   copied: 'Copied',
   tiles: {
     waiting: 'Waiting for you',
-    waitingText: (permissions: number, errors: number, pending: number) => [permissions && `${permissions} to answer`, errors && `${errors} in error`, pending && `${pending} to settle`].filter(Boolean).join(', ') || 'Nothing',
+    waitingText: (permissions: number, errors: number, pending: number, finished: number) => [permissions && `${permissions} to answer`, errors && `${errors} in error`, pending && `${pending} to settle`, finished && `${finished} to read`].filter(Boolean).join(', ') || 'Nothing',
     done: 'Done',
     doneOf: (total: number) => `of ${total}`,
     doneText: (working: number) => (working ? `${working} at work` : 'Nothing at work'),
@@ -22,7 +22,7 @@ export const recap: Dictionary['recap'] = {
   },
   waiting: 'Waiting for you',
   waitingNone: 'Nothing waits for you.',
-  kinds: { permission: 'permission', question: 'question', error: 'error', pending: 'to settle' },
+  kinds: { permission: 'permission', question: 'question', error: 'error', pending: 'to settle', finished: 'finished' },
   answer: 'Answer',
   allow: 'Allow',
   deny: 'Deny',

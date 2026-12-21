@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import type { SessionInfo } from '../../shared/protocol.ts';
+import type { PermissionDecision, SessionInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { formatClock, liveQuota, quotaWindowName } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
@@ -7,9 +7,11 @@ import { permissionTitle } from '../state/labels.ts';
 import { displayName } from '../state/queue.ts';
 import { RECAP_PERIODS, recapMarkdown, recapOf, type Recap, type RecapEntry, type RecapPeriod, type RecapWait } from '../state/recap.ts';
 import { useSessions } from '../state/sessions.ts';
-import { AlertIcon, CopyIcon, PendingIcon, PermissionIcon, QuestionIcon } from './Icons.tsx';
+import { notHidden } from '../state/teams.ts';
+import { AlertIcon, CopyIcon, PendingIcon, PermissionIcon, QuestionIcon, ReadyIcon } from './Icons.tsx';
 import { Ring } from './QuotaMeter.tsx';
 import { Segmented } from './Segmented.tsx';
+import { useAnswerButtons } from './useAnswerButtons.ts';
 
 /**
  * The recap, opened by the Atrium logo: what waits for the user across every session, what each one did in the period
@@ -20,14 +22,16 @@ export function RecapView() {
   const sessions = useSessions((s) => s.sessions);
   const triggers = useSessions((s) => s.triggers);
   const quota = useSessions((s) => s.quota);
+  const teams = useSessions((s) => s.teams);
+  const seen = useSessions((s) => s.seen);
   const now = useNow(60_000);
   const [period, setPeriod] = useState<RecapPeriod>('today');
   const [copied, setCopied] = useState(false);
   const words = t.recap;
   const recap = useMemo(() => recapOf({
-    sessions: Object.values(sessions).filter((session) => !session.hidden || session.permissions.length > 0),
-    triggers: triggers.triggers, runs: triggers.runs, period, now,
-  }), [sessions, triggers, period, now]);
+    sessions: Object.values(sessions).filter(notHidden),
+    triggers: triggers.triggers, runs: triggers.runs, period, now, teams, seen,
+  }), [sessions, triggers, period, now, teams, seen]);
   const copy = () => {
     void navigator.clipboard.writeText(recapMarkdown(recap, { ...words, title: `${words.title} · ${words.periods[period]}`, status: (status) => t.automata.triggers.outcome[status] }));
     setCopied(true);
@@ -120,7 +124,7 @@ function Tiles({ recap, quota }: { recap: Recap; quota: ReturnType<typeof liveQu
       <div className="cp-recap__tile">
         <span>{words.waiting}</span>
         <strong data-tone={recap.waiting.length ? 'waiting' : undefined}>{recap.waiting.length}</strong>
-        <small>{words.waitingText(count('permission') + count('question'), count('error'), count('pending'))}</small>
+        <small>{words.waitingText(count('permission') + count('question'), count('error'), count('pending'), count('finished'))}</small>
       </div>
       <div className="cp-recap__tile">
         <span>{words.done}</span>
@@ -146,23 +150,29 @@ function Tiles({ recap, quota }: { recap: Recap; quota: ReturnType<typeof liveQu
   );
 }
 
-const WAIT_ICONS = { permission: <PermissionIcon />, question: <QuestionIcon />, error: <AlertIcon />, pending: <PendingIcon /> };
+const WAIT_ICONS = { permission: <PermissionIcon />, question: <QuestionIcon />, error: <AlertIcon />, pending: <PendingIcon />, finished: <ReadyIcon /> };
+const WAIT_TONES: Partial<Record<RecapWait['kind'], string>> = { error: 'failure', finished: 'success' };
 
+/** One thing that waits for the user. Mount with `key={wait.id}`: its answer buttons belong to one request. */
 function WaitRow({ wait }: { wait: RecapWait }) {
   const words = t.recap;
-  const { answerPermission } = useSessions.getState();
+  const answerPermission = useSessions((s) => s.answerPermission);
+  const buttons = useAnswerButtons();
+  const answer = (decision: PermissionDecision) => { if (wait.prompt) buttons.sent(answerPermission(wait.session.id, wait.prompt.requestId, decision)); };
   return (
     <li className="cp-recap__row" data-kind={wait.kind}>
-      <span className="cp-recap__icon" data-tone={wait.kind === 'error' ? 'failure' : 'waiting'} role="img" aria-label={words.kinds[wait.kind]}>{WAIT_ICONS[wait.kind]}</span>
+      <span className="cp-recap__icon" data-tone={WAIT_TONES[wait.kind] ?? 'waiting'} role="img" aria-label={words.kinds[wait.kind]}>{WAIT_ICONS[wait.kind]}</span>
       <span className="cp-recap__lines">
         <SessionLink session={wait.session} />
-        {wait.kind === 'permission' && wait.prompt ? <code className="cp-recap__text">{permissionTitle(wait.prompt.tool)} · {wait.text}</code> : <span className="cp-recap__text">{wait.text}</span>}
+        {wait.kind === 'permission' && wait.prompt ? <code className="cp-recap__text" data-whole>{permissionTitle(wait.prompt.tool)} · {wait.text}</code> : <span className="cp-recap__text">{wait.text}</span>}
+        {wait.kind === 'permission' && wait.prompt?.reason && <span className="cp-recap__text" data-whole>{wait.prompt.reason}</span>}
+        {wait.kind === 'permission' && wait.prompt?.cause && <span className="cp-recap__text" data-whole>{wait.prompt.cause}</span>}
       </span>
       <time className="cp-recap__time">{formatClock(wait.at)}</time>
       {wait.quick && wait.prompt ? (
         <span className="cp-recap__buttons">
-          <button type="button" className="cp-button" onClick={() => answerPermission(wait.session.id, wait.prompt!.requestId, 'deny')}>{words.deny}</button>
-          <button type="button" className="cp-button" data-variant="primary" onClick={() => answerPermission(wait.session.id, wait.prompt!.requestId, 'allow')}>{words.allow}</button>
+          <button type="button" className="cp-button" disabled={buttons.disabled} onClick={() => answer('deny')}>{words.deny}</button>
+          <button type="button" className="cp-button" data-variant="primary" disabled={buttons.disabled} onClick={() => answer('allow')}>{words.allow}</button>
         </span>
       ) : (
         <button type="button" className="cp-button" onClick={() => openSession(wait.session.id)}>{wait.kind === 'question' ? words.answer : words.openSession}</button>
@@ -172,7 +182,7 @@ function WaitRow({ wait }: { wait: RecapWait }) {
 }
 
 function EntryRow({ entry }: { entry: RecapEntry }) {
-  const tone = entry.working ? 'working' : entry.waiting ? 'waiting' : entry.session.resting ? 'idle' : 'success';
+  const tone = entry.working ? 'working' : entry.waiting ? 'waiting' : entry.failed ? 'failure' : entry.session.resting ? 'idle' : 'success';
   return (
     <li className="cp-recap__row">
       <span className="cp-recap__dot" data-tone={tone} aria-hidden="true" />

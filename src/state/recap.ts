@@ -1,9 +1,13 @@
 // The recap (the Atrium logo's view): what waits for the user across every session, what each session did in a period,
 // the open pull requests and the automatons' runs. Pure functions, tested without a DOM.
 import type { PermissionPrompt, PullRequestLink, SessionInfo } from '../../shared/protocol.ts';
+import { LEAD, type Team, type TeamRun } from '../../shared/teams.ts';
 import type { Trigger, TriggerRun } from '../../shared/triggers.ts';
+import { t } from '../i18n/index.ts';
 import { folderName } from '../lib/format.ts';
-import { displayName, isWorking } from './queue.ts';
+import { attentionKind, displayName, isWorking, type AttentionItem, type AttentionKind, type SeenSequences } from './queue.ts';
+import { userQueue } from './status.ts';
+import { runProgress, runSessions } from './teams.ts';
 import { runStatus, type RunStatus } from './triggers.ts';
 
 export const RECAP_PERIODS = ['today', 'yesterday', 'week'] as const;
@@ -22,16 +26,17 @@ export function periodRange(period: RecapPeriod, now: number): RecapRange {
   return { from: back.getTime(), to: period === 'yesterday' ? today : Number.POSITIVE_INFINITY };
 }
 
-export type RecapWaitKind = 'permission' | 'question' | 'error' | 'pending';
+export type RecapWaitKind = AttentionKind | 'pending';
 
 /**
- * One thing a session waits for from the user: a permission or a question to answer, an error, or what it left pending.
+ * One thing a session waits for from the user: what the "your turn" queue holds (a permission or a question to answer, an
+ * error or a finished turn not seen yet, a pipeline that needs them), or what it left pending.
  * `quick`: a permission the recap may answer itself, as it shows all of it (`answerableInRecap`).
  */
 export interface RecapWait { id: string; session: SessionInfo; kind: RecapWaitKind; text: string; at: number; prompt?: PermissionPrompt; quick?: true }
 
-/** What a session did in the period: its agent's last words, and whether it still works or waits for an answer. */
-export interface RecapEntry { session: SessionInfo; text: string; at: number; working: boolean; waiting: boolean }
+/** What a session did in the period: its agent's last words, and whether it still works, waits for an answer or stopped on an error. */
+export interface RecapEntry { session: SessionInfo; text: string; at: number; working: boolean; waiting: boolean; failed: boolean }
 
 /** The sessions of one project: the first tag of each, else the name of its folder. */
 export interface RecapGroup { name: string; entries: RecapEntry[] }
@@ -45,12 +50,12 @@ export interface Recap {
   groups: RecapGroup[];
   pullRequests: RecapPullRequest[];
   runs: RecapRun[];
-  /** `sessions`: those active in the period; `done`: of them, those neither working nor waiting for an answer */
+  /** `sessions`: those active in the period; `done`: of them, those neither working, waiting for an answer nor stopped on an error */
   counts: { sessions: number; done: number; working: number };
 }
 
 const BAD_RUNS: ReadonlySet<RunStatus> = new Set<RunStatus>(['failed', 'missed', 'errored', 'limited', 'capped', 'unfinished']);
-const WAIT_RANK: Record<RecapWaitKind, number> = { permission: 0, question: 0, error: 1, pending: 2 };
+const WAIT_RANK: Record<RecapWaitKind, number> = { permission: 0, question: 0, error: 1, pending: 2, finished: 3 };
 const CHECKS_RANK: Record<PullRequestLink['checks'], number> = { failure: 0, pending: 1, none: 2, success: 3 };
 const MAX_TEXT = 220;
 
@@ -71,30 +76,59 @@ const oneLine = (text: string) => {
 /** When a session last did something: since it works, else its last change of state. */
 const lastActive = (session: SessionInfo) => (isWorking(session) ? session.busySince ?? session.stateSince : session.stateSince);
 
-function waitsOf(session: SessionInfo): RecapWait[] {
-  const waits: RecapWait[] = [];
-  const prompt = session.permissions[0];
-  if (prompt) {
-    const question = prompt.questions?.[0]?.question;
-    waits.push({ id: `${session.id}:${prompt.requestId}`, session, kind: question ? 'question' : 'permission', text: oneLine(question ?? prompt.detail), at: session.stateSince, prompt, ...(!question && answerableInRecap(prompt) ? { quick: true as const } : {}) });
-  } else if (session.state === 'error') {
-    waits.push({ id: `${session.id}:error`, session, kind: 'error', text: oneLine(session.error || session.lastMessage), at: session.stateSince });
-  }
-  for (const item of session.pending ?? []) waits.push({ id: `${session.id}:${item.id}`, session, kind: 'pending', text: oneLine(item.text), at: item.since });
-  return waits;
+const ANSWERS: ReadonlySet<AttentionKind> = new Set<AttentionKind>(['permission', 'question']);
+
+/** What a session of the queue waits for. */
+function waitOf({ session, kind }: AttentionItem): RecapWait {
+  const prompt = ANSWERS.has(kind) ? session.permissions[0] : undefined;
+  if (!prompt) return { id: `${session.id}:${kind}`, session, kind, text: oneLine((kind === 'error' && session.error) || session.lastWords || session.lastMessage), at: session.stateSince };
+  const quick = kind === 'permission' && answerableInRecap(prompt);
+  return { id: `${session.id}:${prompt.requestId}`, session, kind, text: oneLine(prompt.questions?.[0]?.question ?? prompt.detail), at: session.stateSince, prompt, ...(quick ? { quick: true as const } : {}) };
 }
 
+/** An agent's name in a run (LEAD or a member id): from the pipeline the run froze or the saved one, else kept with the run. */
+function agentNameIn(run: TeamRun, team: Team | undefined, id: string): string {
+  const plan = run.crew ?? team;
+  if (id === LEAD) return plan?.lead.name || run.leadName || t.teams.list.lead;
+  return plan?.members.find((each) => each.id === id)?.name || run.members.find((each) => each.memberId === id)?.name || id;
+}
+
+/** What a pipeline of the queue waits for: each of its agents that asks something, else where the run stands. */
+function runWaits(item: AttentionItem, run: TeamRun, team: Team | undefined, sessions: Readonly<Record<string, SessionInfo>>, seen: SeenSequences): RecapWait[] {
+  const asking = runSessions(run, sessions).flatMap((session): AttentionItem[] => {
+    const kind = attentionKind(session, seen);
+    return kind && ANSWERS.has(kind) ? [{ session, kind }] : [];
+  });
+  if (asking.length) return asking.map(waitOf);
+  const progress = runProgress(run, sessions, seen);
+  const names = progress.members.map((id) => agentNameIn(run, team, id)).join(', ');
+  return [{ id: `${run.id}:${progress.reason}`, session: item.session, kind: item.kind, text: oneLine(t.teams.list.progress[progress.reason](names)), at: item.session.stateSince }];
+}
+
+/** What waits for the user: the app's own queue, and what each session left pending. Answers first, the oldest first. */
+function waitsOf(sessions: readonly SessionInfo[], teams: RecapTeams, seen: SeenSequences): RecapWait[] {
+  const byId = Object.fromEntries(sessions.map((session) => [session.id, session]));
+  const queued = userQueue(sessions, teams.runs, seen).flatMap((item) => {
+    const run = teams.runs.find((each) => !each.ended && each.id === item.session.team?.runId);
+    return run ? runWaits(item, run, teams.teams.find((each) => each.id === run.teamId), byId, seen) : [waitOf(item)];
+  });
+  const pending = sessions.flatMap((session) => (session.pending ?? []).map((item): RecapWait => ({ id: `${session.id}:${item.id}`, session, kind: 'pending', text: oneLine(item.text), at: item.since })));
+  return [...queued, ...pending].sort((a, b) => WAIT_RANK[a.kind] - WAIT_RANK[b.kind] || a.at - b.at);
+}
+
+export interface RecapTeams { runs: readonly TeamRun[]; teams: readonly Team[] }
+
 /** The recap of these sessions and runs over a period, as of `now`. */
-export function recapOf(input: { sessions: readonly SessionInfo[]; triggers: readonly Pick<Trigger, 'id' | 'name'>[]; runs: readonly TriggerRun[]; period: RecapPeriod; now: number }): Recap {
-  const { sessions, triggers, runs, period, now } = input;
+export function recapOf(input: { sessions: readonly SessionInfo[]; triggers: readonly Pick<Trigger, 'id' | 'name'>[]; runs: readonly TriggerRun[]; period: RecapPeriod; now: number; teams: RecapTeams; seen: SeenSequences }): Recap {
+  const { sessions, triggers, runs, period, now, teams, seen } = input;
   const range = periodRange(period, now);
   const inRange = (at: number) => at >= range.from && at < range.to;
 
-  const waiting = sessions.flatMap(waitsOf).sort((a, b) => WAIT_RANK[a.kind] - WAIT_RANK[b.kind] || b.at - a.at);
+  const waiting = waitsOf(sessions, teams, seen);
 
   const entries = sessions
     .filter((session) => (period !== 'yesterday' && isWorking(session)) || inRange(lastActive(session)))
-    .map((session): RecapEntry => ({ session, text: oneLine(session.lastWords || session.lastMessage), at: lastActive(session), working: isWorking(session), waiting: session.permissions.length > 0 }));
+    .map((session): RecapEntry => ({ session, text: oneLine(session.lastWords || session.lastMessage), at: lastActive(session), working: isWorking(session), waiting: session.permissions.length > 0, failed: session.state === 'error' || session.turnFailed === true }));
   const byGroup = new Map<string, RecapEntry[]>();
   for (const entry of entries) {
     const name = entry.session.tags?.[0] ?? folderName(entry.session.project ?? entry.session.cwd);
@@ -103,9 +137,9 @@ export function recapOf(input: { sessions: readonly SessionInfo[]; triggers: rea
   const groups = [...byGroup].map(([name, list]) => ({ name, entries: list.sort((a, b) => b.at - a.at) }))
     .sort((a, b) => b.entries[0]!.at - a.entries[0]!.at);
 
-  const seen = new Set<string>();
+  const listed = new Set<string>();
   const pullRequests = sessions.flatMap((session) => (session.pullRequests ?? [])
-    .filter((pullRequest) => (pullRequest.state === 'open' || pullRequest.state === 'draft') && !seen.has(pullRequest.url) && seen.add(pullRequest.url))
+    .filter((pullRequest) => (pullRequest.state === 'open' || pullRequest.state === 'draft') && !listed.has(pullRequest.url) && listed.add(pullRequest.url))
     .map((pullRequest) => ({ pullRequest, session })))
     .sort((a, b) => CHECKS_RANK[a.pullRequest.checks] - CHECKS_RANK[b.pullRequest.checks] || b.pullRequest.number - a.pullRequest.number);
 
@@ -117,7 +151,7 @@ export function recapOf(input: { sessions: readonly SessionInfo[]; triggers: rea
   });
 
   const working = entries.filter((entry) => entry.working).length;
-  const done = entries.filter((entry) => !entry.working && !entry.waiting).length;
+  const done = entries.filter((entry) => !entry.working && !entry.waiting && !entry.failed).length;
   return { waiting, groups, pullRequests, runs: recapRuns, counts: { sessions: entries.length, done, working } };
 }
 

@@ -8,7 +8,7 @@ export const recap = {
   copied: 'Copié',
   tiles: {
     waiting: 'T’attend',
-    waitingText: (permissions: number, errors: number, pending: number) => [permissions && `${permissions} à répondre`, errors && `${errors} en erreur`, pending && `${pending} à régler`].filter(Boolean).join(', ') || 'Rien',
+    waitingText: (permissions: number, errors: number, pending: number, finished: number) => [permissions && `${permissions} à répondre`, errors && `${errors} en erreur`, pending && `${pending} à régler`, finished && `${finished} à lire`].filter(Boolean).join(', ') || 'Rien',
     done: 'Terminé',
     doneOf: (total: number) => `sur ${total}`,
     doneText: (working: number) => (working ? `${working} au travail` : 'Plus rien au travail'),
@@ -20,7 +20,7 @@ export const recap = {
   },
   waiting: 'T’attend',
   waitingNone: 'Rien ne t’attend.',
-  kinds: { permission: 'autorisation', question: 'question', error: 'erreur', pending: 'à régler' } as Record<'permission' | 'question' | 'error' | 'pending', string>,
+  kinds: { permission: 'autorisation', question: 'question', error: 'erreur', pending: 'à régler', finished: 'terminé' } as Record<'permission' | 'question' | 'error' | 'pending' | 'finished', string>,
   answer: 'Répondre',
   allow: 'Autoriser',
   deny: 'Refuser',

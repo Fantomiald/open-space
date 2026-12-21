@@ -187,6 +187,7 @@ export function App() {
       if (e.key === 'Escape' && !e.isComposing && !document.querySelector('dialog[open]')) {
         // the launcher open beside the sessions (focus mode) closes first
         if (state.launcherOpen) { e.preventDefault(); state.closeLauncher(); return; }
+        if (state.view !== 'focus') { if (!e.defaultPrevented && !isTyping(target)) { e.preventDefault(); state.setView('focus'); } return; }
         const session = state.selectedId ? state.sessions[state.selectedId] : undefined;
         // the side question (/btw), then a side view (changes, browser...), close before the session is interrupted
         if (session && state.asides[session.id]) { e.preventDefault(); state.send({ t: 'asideClose', sessionId: session.id }); return; }
