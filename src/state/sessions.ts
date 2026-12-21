@@ -4,7 +4,8 @@ import type { AccountApi } from '../../shared/api-accounts.ts';
 import { NO_AUTOMATA, type AgentRole, type AutomataState } from '../../shared/automata.ts';
 import { NO_TRIGGERS, type TriggerError, type TriggerInput, type TriggersState } from '../../shared/triggers.ts';
 import { NO_TEAMS, type TeamInput, type TeamsState } from '../../shared/teams.ts';
-import { notHidden, outsideEndedRuns } from './teams.ts';
+import { notHidden } from './teams.ts';
+import { userQueue } from './status.ts';
 import type { Agent, LibraryAgent } from '../../shared/agents.ts';
 import { DEFAULT_DEVICE_PERMISSIONS, NO_DEVICES, type DeviceScope, type DevicesState } from '../../shared/devices.ts';
 import { DEFAULT_PUSH_DETAIL } from '../../shared/push.ts';
@@ -38,7 +39,7 @@ import { afterEvent, withPartial, type Partials } from './partials.ts';
 import { keepSizes, sanitizeWindows, withoutWindow, type FreeLayout, type GridSizes, type WindowsPreference } from './windows.ts';
 import { dock, float, modOfSlot, modSlot, modsIn, modsOnly, openSessions, sessionsIn, tidyAll, unfloat } from './docking.ts';
 import type { Box } from './room-frame.ts';
-import { adoptSeen, attentionQueue, concernsUser, newlyWaiting, type SeenSequences } from './queue.ts';
+import { adoptSeen, concernsUser, newlyWaiting, type SeenSequences } from './queue.ts';
 import { projectOf } from './projects.ts';
 import { changedElsewhere, isWriting, markChanged, newTeamWriter, teamKey, type TeamWriter, withoutPending, withoutSession, writerEnd, writtenBy, writtenTeam } from './team-writer.ts';
 import { CACHE_PREFERENCES } from '../../shared/cache.ts';
@@ -1322,7 +1323,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
 })));
 
 /** Sessions waiting for the user and not seen yet, for the tab title. */
-export const selectAttentionCount = (state: CommandPostState) => attentionQueue(outsideEndedRuns(Object.values(state.sessions), state.teams.runs), state.seen).filter(concernsUser).length;
+export const selectAttentionCount = (state: CommandPostState) => userQueue(Object.values(state.sessions), state.teams.runs, state.seen).length;
 
 /** The commands offered in a session folder (the ones of no folder until it was probed), or with no folder. */
 export const commandsIn = (state: Pick<CommandPostState, 'commands' | 'folderCommands'>, cwd?: string): SlashCommand[] => (cwd && state.folderCommands[cwd]) || state.commands;

@@ -79,6 +79,7 @@ export interface SessionManagerDeps {
   config: Config;
   /** null when Claude Code is not installed: sessions can be listed but not started */
   spawnProcess: ProcessFactory | null;
+  teamNames?: (runId: string) => string[];
   broadcast: (message: ServerMessage) => void;
   log: (message: string, error?: unknown) => void;
   now?: () => number;
@@ -527,7 +528,9 @@ export class SessionManager {
    */
   private introduceMentioned(sessionId: string, text: string): string {
     const others = [...this.sessions.values()].map((session) => ({ session, info: session.snapshot() })).filter(({ info }) => info.id !== sessionId);
-    const mentions = findMentions(text, mentionNames(others.map(({ info }) => info)));
+    const runId = this.sessions.get(sessionId)?.snapshot().team?.runId;
+    const mates = new Set((runId ? this.deps.teamNames?.(runId) ?? [] : []).map((name) => name.toLowerCase()));
+    const mentions = findMentions(text, mentionNames(others.map(({ info }) => info))).filter((each) => !mates.has(each.name.toLowerCase()));
     const found = others.flatMap(({ session, info }) => {
       const mention = mentions.find((each) => isNamedBy(each.name, info));
       return mention ? [{ session, info, mention: mention.name }] : [];

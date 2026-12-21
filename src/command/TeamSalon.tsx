@@ -1,7 +1,7 @@
 import { type ReactNode, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { LoggedEvent, SessionInfo } from '../../shared/protocol.ts';
 import type { LibraryAgent } from '../../shared/agents.ts';
-import { asksUser, canSendBack, heldByKo, LEAD, type MemberStep, type Team, type TeamPost, type TeamRun } from '../../shared/teams.ts';
+import { asksUser, canSendBack, heldByKo, koTakers, LEAD, type MemberStep, type Team, type TeamPost, type TeamRun } from '../../shared/teams.ts';
 import { agentOf } from '../state/agents.ts';
 import { t } from '../i18n/index.ts';
 import { formatClock } from '../lib/format.ts';
@@ -14,7 +14,7 @@ import { ChipLine } from './SessionTabs.tsx';
 import { isRunning, stateLabel } from '../state/labels.ts';
 import { attentionKind } from '../state/queue.ts';
 import { useSessions } from '../state/sessions.ts';
-import { failedMember, runSessions, runState } from '../state/teams.ts';
+import { failedMember, koTakenBy, runProgress, runSessions, runState } from '../state/teams.ts';
 import { AgentMark } from './AgentMark.tsx';
 import { AddMenu, AttachmentStrip } from './Attachments.tsx';
 import { CommandField, type Mentionable } from './CommandField.tsx';
@@ -60,6 +60,7 @@ export interface Person {
   agent?: string;
   blocked?: string[];
   ko?: string;
+  taken?: boolean;
   holds?: string[];
 }
 
@@ -73,7 +74,7 @@ export function peopleOf(run: TeamRun, team: Team | undefined, agents: readonly 
       return {
         id: member.memberId, name: known?.name || member.name || member.memberId, job: agentOf(agents, known?.agent)?.role || frozen?.role || known?.job || '', step: member.step, sessionId: member.sessionId, part: known?.prompt ?? '', after: known?.after ?? [], ...(known?.wait ? { pause: waitName(known.wait) } : {}),
         ...(known?.agent ? { agent: known.agent } : {}), ...(member.blocked ? { blocked: member.blocked } : {}),
-        ...(member.step === 'done' && member.verdict === 'ko' ? { ko: member.reason ?? '', holds: plan ? run.members.filter((other) => heldByKo(plan, run.members, other.memberId).includes(member.memberId)).map((other) => plan.members.find((each) => each.id === other.memberId)?.name ?? other.memberId) : [] } : {}),
+        ...(member.step === 'done' && member.verdict === 'ko' ? { ko: member.reason ?? '', taken: !!plan && koTakers(plan, run.members, member.memberId).length > 0, holds: plan && !koTakers(plan, run.members, member.memberId).length ? run.members.filter((other) => heldByKo(plan, run.members, other.memberId).includes(member.memberId)).map((other) => plan.members.find((each) => each.id === other.memberId)?.name ?? other.memberId) : [] } : {}),
       };
     }),
   ];
@@ -163,8 +164,10 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
     : <RunFlowView sessionId={sessionId} />;
   const tags = run.tags ?? [];
   const asking = waiting && !run.ended;
+  const progress = runProgress(run, sessions, seen);
+  const progressText = t.teams.list.progress[progress.reason](progress.members.map((id) => people.find((person) => person.id === id)?.name ?? id).join(', '));
   const stateText = asking ? t.teams.list.waitsForYou(waiting.name)
-    : run.ended ? words.ended : shownState === 'finished' ? words.finished : status === 'working' ? words.working(working) : failed ? t.teams.run.waitsFailed(failed.name ?? failed.memberId) : t.teams.states[status];
+    : run.ended ? words.ended : shownState === 'finished' ? words.finished : status === 'working' ? words.working(working) : failed ? t.teams.run.waitsFailed(failed.name ?? failed.memberId) : status === 'asking' || status === 'waiting' ? progressText : t.teams.states[status];
   const stateTone = asking || (status === 'asking' && !run.ended) ? 'permission' : status === 'failed' || status === 'halted' ? 'error' : shownState === 'finished' ? 'reply' : status === 'working' ? 'work' : 'idle';
   const sideTab = (target: SideView, label: string, icon: ReactNode, count = 0, busy = false) => (
     <button key={target} type="button" role="tab" aria-selected={sideView === target} data-live={busy || undefined} title={label} onClick={() => showPanel(target)}>
@@ -278,7 +281,7 @@ const CREW_SHOWN = 3;
 const CREW_GROUPS = ['asking', 'failed', 'working'] as const;
 
 function crewState(run: TeamRun, person: Person, own: SessionInfo | undefined, seen: Seen): CrewState {
-  if (person.step === 'failed' || person.ko !== undefined) return 'failed';
+  if (person.step === 'failed' || (person.ko !== undefined && !person.taken)) return 'failed';
   if (person.step === 'blocked' || person.step === 'interrupted') return 'asking';
   if (person.step === 'ready' && asksUser(run, { memberId: person.id, step: 'ready' })) return 'asking';
   const attention = own && attentionKind(own, seen);
@@ -442,6 +445,19 @@ function LongText({ text, names }: { text: string; names: string[] }) {
   );
 }
 
+const LONG_EVENT = 120;
+
+function EventLine({ text, at }: { text: string; at: number }) {
+  const [open, setOpen] = useState(false);
+  const time = <time>{formatClock(at)}</time>;
+  if (text.length <= LONG_EVENT) return <span>{text}{time}</span>;
+  return (
+    <button type="button" className="cp-chat__event-long" aria-expanded={open} title={open ? t.teams.salon.showLess : t.teams.salon.showMore} onClick={() => setOpen(!open)}>
+      <span>{text}</span>{time}
+    </button>
+  );
+}
+
 function Thread({ run, people, names, sessions, from, searching }: { run: TeamRun; people: Person[]; names: string[]; sessions: Readonly<Record<string, SessionInfo>>; from: string; searching: boolean }) {
   const [viewing, setViewing] = useState<Viewed | null>(null);
   const searchSeed = useSessions((s) => s.searchSeed);
@@ -522,10 +538,30 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
                   </li>
                 );
               }
+              const takers = koTakenBy(posts, index);
+              if (takers.length) {
+                return (
+                  <li key={post.id} className="cp-chat__event cp-pipes__relay" data-kind="koTaken">
+                    <span>
+                      <TurnLeftIcon />{words.koTaken(list([post.from ?? '']))} ·
+                      {takers.map((id) => {
+                        const person = personOf(id);
+                        return (
+                          <button key={id} type="button" className="cp-chat__chip" disabled={!person?.sessionId} title={person?.sessionId ? t.teams.flow.openOf(person.name) : undefined} onClick={() => openOwn(id)}>
+                            {face(person?.name ?? id, person?.agent, 'xs')}{person?.name ?? id}
+                          </button>
+                        );
+                      })}
+                      {t.teams.pipes.takesOver(takers.length)}
+                      <time>{formatClock(post.at)}</time>
+                    </span>
+                  </li>
+                );
+              }
               if (!speaks(post)) {
                 return (
                   <li key={post.id} className="cp-chat__event" data-kind={post.kind === 'waits' && post.text ? 'waitsFor' : post.kind}>
-                    <span>{eventText(post, list)}<time>{formatClock(post.at)}</time></span>
+                    <EventLine text={eventText(post, list)} at={post.at} />
                   </li>
                 );
               }

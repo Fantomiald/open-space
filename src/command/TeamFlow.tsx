@@ -1,7 +1,7 @@
 import { BaseEdge, type Connection, type Edge, type FinalConnectionState, type EdgeChangeset, type EdgeProps, EdgeLabelRenderer, getBezierPath, Handle, type Node, type NodeChangeset, type NodeProps, Panel, Position, ReactFlow, useReactFlow, useUpdateNodeInternals } from '@xyflow/react';
 import { type CSSProperties, createContext, type RefObject, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { LibraryAgent } from '../../shared/agents.ts';
-import { asksUser, DEFAULT_KO, DEFAULT_TEAM, FINISHES, heldByKo, isDownstream, KO_POLICIES, koPolicyOf, koStarts, LATE_ACTIONS, LEAD, PULL_REQUEST_EVENTS, WAIT_KINDS, type PullRequestEvent, type Team, type TeamInput, type TeamMember, type TeamRun, type TeamRunMember, type TeamSpot, type TeamWait } from '../../shared/teams.ts';
+import { asksUser, DEFAULT_KO, DEFAULT_TEAM, FINISHES, heldByKo, isDownstream, KO_POLICIES, koPolicyOf, koStarts, koTakers, LATE_ACTIONS, LEAD, PULL_REQUEST_EVENTS, WAIT_KINDS, type PullRequestEvent, type Team, type TeamInput, type TeamMember, type TeamRun, type TeamRunMember, type TeamSpot, type TeamWait } from '../../shared/teams.ts';
 import { NO_RESTRICT, type TriggerRestrict } from '../../shared/triggers.ts';
 import { runsClaude } from '../../shared/api-accounts.ts';
 import { EFFORTS, MAIN_ACCOUNT, PERMISSION_MODES, type Effort, type PermissionMode } from '../../shared/protocol.ts';
@@ -1002,7 +1002,7 @@ function RunSaid({ member }: { member: TeamRunMember }) {
 function RunPanel({ run, draft }: { run: TeamRun; draft: TeamInput }) {
   const words = t.teams.flow;
   const ko = run.feed?.findLast((post) => post.kind === 'ko');
-  const holding = !!ko?.from && run.members.some((member) => member.memberId === ko.from && member.verdict === 'ko');
+  const holding = !!ko?.from && !koTakers(run.crew ?? draft, run.members, ko.from).length && run.members.some((member) => member.memberId === ko.from && member.verdict === 'ko');
   const status = useSessions((s) => runState(run, s.sessions, s.seen));
   const finished = run.members.length > 0 && run.members.every((member) => member.step === 'done' || member.step === 'failed');
   const failed = !finished && status === 'failed' ? failedMember(run) : undefined;

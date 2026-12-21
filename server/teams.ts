@@ -9,7 +9,7 @@ import { storedTags } from '../shared/tags.ts';
 import { isPermissionMode, type ImageUpload, type PermissionMode, type PullRequestLink, type SentFile, type SessionInfo } from '../shared/protocol.ts';
 import {
   agentCopy, canRelaunch, canSendBack, effortOf, heldByKo, isRecord, koPolicyOf, KEPT_ENDED_POSTS, KEPT_POSTS, KEPT_TEAM_RUNS, LEAD, MAX_CHATTER, MAX_POST, MAX_TEAMS, MAX_VERDICT, MEMBER_ENDS, MEMBER_STEPS, MODEL_NAME, nextSteps,
-  membersWithout, parseTeamInput, POST_KINDS, repoMatches, startsAtLaunch, STUCK_STEPS, TEAM_ID, taggedNames, waitsForUser,
+  membersWithout, parseTeamInput, POST_KINDS, repoMatches, startsAtLaunch, STUCK_STEPS, TEAM_ID, taggedNames, unknownTags, waitsForUser,
   type LaunchChoice, type Team, type TeamError, type TeamInput, type TeamMember, type TeamPost, type TeamRun, type TeamRunAgent, type TeamRunCrew, type TeamRunMember, type TeamsState, type TeamWait,
 } from '../shared/teams.ts';
 import { spawnedPolicyOf, type TriggerRestrict } from '../shared/triggers.ts';
@@ -426,7 +426,7 @@ export class Teams {
     if (from) member.returnTo = from; else delete member.returnTo;
     delete member.error;
     this.post(run, { kind: 'sentBack', members: [memberId], ...(from ? { from } : {}), ...(text ? { text } : {}) });
-    await this.wake(plan, run, member, this.words(run).sentBack(from ? this.nameOf(plan, from) : this.options.user(), text));
+    await this.wake(plan, run, member, this.words(run).sentBack(from ? this.nameOf(plan, from) : this.options.user(), text, this.options.news?.() ?? true));
     await this.advance(run);
     return { ok: true };
   }
@@ -591,6 +591,17 @@ export class Teams {
     this.runs = this.runs.filter((each) => each !== run);
     await this.store();
     return ids;
+  }
+
+  namesOf(runId: string): string[] {
+    const run = this.run(runId);
+    const plan = run && this.planOf(run);
+    return plan ? [plan.lead.name, ...plan.members.map((member) => member.name)] : [];
+  }
+
+  lostTags(runId: string, text: string): string[] {
+    const user = this.options.user();
+    return unknownTags(text, [...this.namesOf(runId), ...(user ? [user] : [])]);
   }
 
   sessionsOfRun(runId: string): string[] {
@@ -1008,7 +1019,7 @@ export class Teams {
 
   private leadPrompt(plan: TeamPlan, run: TeamRun) {
     const words = this.words(run);
-    return words.leadPrompt({ team: plan.name, lead: plan.lead.name, user: this.options.user(), brief: plan.lead.prompt, roster: this.roster(plan, words), task: run.task });
+    return words.leadPrompt({ mate: plan.members[0]?.name ?? plan.lead.name, names: plan.members.map((each) => each.name), team: plan.name, lead: plan.lead.name, user: this.options.user(), brief: plan.lead.prompt, roster: this.roster(plan, words), task: run.task });
   }
 
   private memberPrompt(plan: TeamPlan, run: TeamRun, member: TeamMember) {
@@ -1017,7 +1028,7 @@ export class Teams {
     const inbox = mine.map((post) => {
       if (post.kind === 'user') return post.text ?? '';
       if (post.kind === 'go') return words.goWith(this.options.user(), post.text ?? '');
-      if (post.kind === 'sentBack') return words.sentBack(post.from ? this.nameOf(plan, post.from) : this.options.user(), post.text ?? '');
+      if (post.kind === 'sentBack') return words.sentBack(post.from ? this.nameOf(plan, post.from) : this.options.user(), post.text ?? '', this.options.news?.() ?? true);
       return words.message(this.nameOf(plan, post.from ?? ''), post.text ?? '');
     });
     const before = member.after.flatMap((id) => {
@@ -1027,7 +1038,7 @@ export class Teams {
     });
     const agent = member.agent ? plan.agents[member.agent] : undefined;
     const ways = agent ? { prompt: agent.prompt, skills: agent.skills } : null;
-    const text = words.memberPrompt({ team: plan.name, name: member.name, job: this.jobOf(plan, member), lead: plan.lead.name, user: this.options.user(), brief: member.prompt, roster: this.roster(plan, words), task: run.task, before: [...before, ...inbox], ways, news: this.options.news?.() ?? true, gate: plan.members.filter((each) => waitsForUser(each) && each.after.includes(member.id)).map((each) => each.name), verdict: member.finish === 'verdict' });
+    const text = words.memberPrompt({ mate: plan.members.find((each) => each.id !== member.id)?.name ?? plan.lead.name, names: [plan.lead.name, ...plan.members.filter((each) => each.id !== member.id).map((each) => each.name)], team: plan.name, name: member.name, job: this.jobOf(plan, member), lead: plan.lead.name, user: this.options.user(), brief: member.prompt, roster: this.roster(plan, words), task: run.task, before: [...before, ...inbox], ways, news: this.options.news?.() ?? true, gate: plan.members.filter((each) => waitsForUser(each) && each.after.includes(member.id)).map((each) => each.name), verdict: member.finish === 'verdict' });
     return member.command ? `/${member.command} ${text}` : text;
   }
 

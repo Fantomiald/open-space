@@ -43,7 +43,7 @@ describe('the list in groups', () => {
 
   it('by the user\'s sections, filed by tag: a session goes where its tag is, wherever it was put', () => {
     const sections = { sections: [{ id: 'blog', name: 'Blog' }, { id: 'app', name: 'Pipou' }], placed: { a: 'blog', d: 'blog' } };
-    assert.deepEqual(keys(listGroups([unseen, read, other, resting], seen, 'sections', null, {}, sections, new Set(), new Set(), true)), [['section:blog', ['c', 'd']], ['section:app', ['a', 'b']]]);
+    assert.deepEqual(keys(listGroups([unseen, read, other, resting], seen, 'sections', null, {}, sections, new Map(), new Set(), true)), [['section:blog', ['c', 'd']], ['section:app', ['a', 'b']]]);
     assert.deepEqual(keys(listGroups([unseen, read, other, resting], seen, 'sections', null, {}, sections)), [['section:', ['b', 'c']], ['section:blog', ['a', 'd']], ['section:app', []]], 'the setting off: by hand only');
   });
 
@@ -82,13 +82,20 @@ describe('the list in groups', () => {
     assert.deepEqual(keys(listGroups([lead, asking], all, 'sections', null, {}, sections)), [['section:mep', ['m1']]], 'a member asks: it fronts the run, still there');
   });
 
+  it('places a pipeline run by its own status, not by the agent that just finished', () => {
+    const team = (member: string) => ({ team: { runId: 'abcdefgh12', teamId: 'team1234', name: 'Ship', member } });
+    const finished = session('m1', '/code/app', team('m1') as Partial<SessionInfo>);
+    const groups = (status: 'working' | 'question' | 'paused' | 'finished' | null) => keys(listGroups([finished], {}, 'state', null, {}, undefined, new Map([['abcdefgh12', status]])));
+    assert.deepEqual([groups('working'), groups('paused'), groups('question'), groups('finished'), groups(null)].map((each) => each[0][0]), ['working', 'working', 'waiting', 'waiting', 'ready']);
+  });
+
   it('shows an ended run filed in a section, its sessions closed, only when given as filed', () => {
     const team = (member: string) => ({ team: { runId: 'abcdefgh12', teamId: 'team1234', name: 'Ship', member } });
     const lead = session('lead1', '/code/app', { ...team('lead'), state: 'closed' } as Partial<SessionInfo>);
     const member = session('m1', '/code/app', { ...team('m1'), state: 'closed' } as Partial<SessionInfo>);
     const sections = { sections: [{ id: 'prod', name: 'À déployer' }], placed: { 'run:abcdefgh12': 'prod' } };
     assert.deepEqual(keys(listGroups([lead, member], {}, 'sections', null, {}, sections)), [['section:prod', []]], 'not filed: gone as before');
-    assert.deepEqual(keys(listGroups([lead, member], {}, 'sections', null, {}, sections, new Set(), new Set(['abcdefgh12']))), [['section:prod', ['lead1']]]);
+    assert.deepEqual(keys(listGroups([lead, member], {}, 'sections', null, {}, sections, new Map(), new Set(['abcdefgh12']))), [['section:prod', ['lead1']]]);
   });
 });
 

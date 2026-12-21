@@ -449,6 +449,18 @@ export function heldByKo(team: Pick<Team, 'members'>, members: readonly TeamRunM
   });
 }
 
+const TAKES_KO: readonly MemberStep[] = ['started', 'blocked', 'interrupted'];
+export function koTakers(team: Pick<Team, 'members'>, members: readonly TeamRunMember[], id: string): string[] {
+  return members
+    .filter((each) => each.memberId !== id && TAKES_KO.includes(each.step) && (each.returnTo === id || !!team.members.find((own) => own.id === each.memberId)?.afterKo?.includes(id)))
+    .map((each) => each.memberId);
+}
+
+export function koPending(team: Pick<Team, 'members'>, members: readonly TeamRunMember[]): string[] {
+  const holding = new Set(members.flatMap((member) => heldByKo(team, members, member.memberId)));
+  return [...holding].filter((id) => !koTakers(team, members, id).length);
+}
+
 export const runIsLive = (run: TeamRun) => !run.ended;
 
 export const MEMBER_ENDS: readonly MemberStep[] = ['done', 'failed'];
@@ -464,6 +476,12 @@ export function agentCopy(members: readonly Pick<TeamMember, 'name' | 'agent'>[]
 
 export function taggedNames(text: string, names: readonly string[]): string[] {
   return [...new Set(findMentions(text, names).map((mention) => names.find((name) => name.toLowerCase() === mention.name.toLowerCase()) ?? mention.name))];
+}
+
+const TAG = /(?<![\p{L}\p{N}._-])@([\p{L}][\p{L}\p{N}_-]*)(?![\p{L}\p{N}_/\\-]|\.[\p{L}\p{N}_-])/gu;
+export function unknownTags(text: string, names: readonly string[]): string[] {
+  const known = findMentions(text, names).map((mention) => mention.start);
+  return [...new Set([...text.matchAll(TAG)].filter((match) => !known.includes(match.index)).map((match) => match[0]))];
 }
 
 export function lastTeamRuns(runs: readonly TeamRun[]): Map<string, TeamRun> {

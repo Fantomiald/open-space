@@ -113,7 +113,7 @@ describe('the count of sessions waiting for the user (the Sessions tab, the badg
       old: { ...base, id: 'old', name: 'old', ...team('old', 'lead') },
       agent: { ...base, id: 'agent', name: 'agent', ...team('live', 'm1') },
     };
-    assert.equal(selectAttentionCount({ sessions, teams: { runs: [{ id: 'old', ended: true }, { id: 'live' }] }, seen: {} } as never), 1);
+    assert.equal(selectAttentionCount({ sessions, teams: { runs: [{ id: 'old', ended: true, members: [] }, { id: 'live', members: [{ memberId: 'm1', step: 'done', sessionId: 'agent' }, { memberId: 'm2', step: 'waiting' }] }] }, seen: {} } as never), 1);
   });
 });
 

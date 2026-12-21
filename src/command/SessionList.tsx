@@ -13,7 +13,7 @@ import { CacheDot } from './CacheDot.tsx';
 import { OPTION } from '../lib/platform.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useNow } from '../lib/useNow.ts';
-import { restingSessions, sessionStatus } from '../state/status.ts';
+import { restingSessions, runStatus, runStatuses, sessionStatus } from '../state/status.ts';
 import { stateLabel } from '../state/labels.ts';
 import { attentionKind, isWorking } from '../state/queue.ts';
 import { LIST_GROUPINGS, listGroups, type Kept, type ListGroup, type ListGrouping } from '../state/list-groups.ts';
@@ -29,7 +29,7 @@ import { Tooltip } from '../design/Tooltip.tsx';
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, FilterIcon, PlayIcon, MoreIcon, PlusIcon, SessionsIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { useDismiss } from './useDismiss.ts';
-import { outsideEndedRuns } from '../state/teams.ts';
+import { outsideEndedRuns, runProgress } from '../state/teams.ts';
 import { ResizeHandle } from './ResizeHandle.tsx';
 import { SessionTitle } from './SessionTitle.tsx';
 import { useMenuBelow } from './useMenuBelow.ts';
@@ -110,17 +110,17 @@ export function SessionList() {
   const [over, setOver] = useState<string | null>(null);
   const sorting = grouping === 'sections';
   const runs = useSessions((s) => s.teams.runs);
-  const asking = useMemo(() => new Set(runs.filter((run) => !run.ended && run.members.some((member) => asksUser(run, member))).map((run) => run.id)), [runs]);
+  const statuses = useMemo(() => runStatuses(runs, sessions, seen), [runs, sessions, seen]);
   const listed = useMemo(
     () => {
       const filed = sorting ? filedRuns(sections) : new Set<string>();
-      return listGroups(outsideEndedRuns(Object.values(sessions), runs, filed).filter((session) => inProject(session, project)), seen, grouping, keptNow, later, sections, asking, filed, byTag);
+      return listGroups(outsideEndedRuns(Object.values(sessions), runs, filed).filter((session) => inProject(session, project)), seen, grouping, keptNow, later, sections, statuses, filed, byTag);
     },
-    [sessions, runs, seen, project, grouping, keptNow, later, sections, asking, sorting, byTag],
+    [sessions, runs, seen, project, grouping, keptNow, later, sections, statuses, sorting, byTag],
   );
   const resting = useMemo(
-    () => restingSessions(Object.values(sessions).filter((session) => inProject(session, project)), runs, seen, sorting ? filedRuns(sections) : undefined),
-    [sessions, runs, seen, project, sorting, sections],
+    () => restingSessions(Object.values(sessions).filter((session) => inProject(session, project) && !(session.team && statuses.get(session.team.runId))), runs, seen, sorting ? filedRuns(sections) : undefined),
+    [sessions, runs, seen, project, sorting, sections, statuses],
   );
   const shownGroups = useMemo(() => {
     const away = new Set(resting.map((session) => session.id));
@@ -452,8 +452,9 @@ function TeamEntry({ front, elapsed, selectedId, openIds, onOpen }: {
     : spoken ? (spoken.kind === 'user' ? `${words.list.you}: ${plainText(spoken.text)}` : `${nameOf(spoken.from)}: ${plainText(spoken.text)}`)
     : fromSentence(plainText(front.lastMessage)) || stateLabel(front, attentionKind(front, seen));
   const name = run?.teamName || front.team?.name || team?.name || '';
-  const status = ready.length ? 'question' : sessionStatus(front, seen);
-  const state = ready.length ? words.list.waitsForYou(ready.map((member) => nameOf(member.memberId)).join(', ')) : stateLabel(front, attentionKind(front, seen));
+  const progress = run && !run.ended ? runProgress(run, sessions, seen) : null;
+  const status = progress ? runStatus(progress.reason) : sessionStatus(front, seen);
+  const state = progress ? words.list.progress[progress.reason](progress.members.map(nameOf).filter(Boolean).join(', ')) : stateLabel(front, attentionKind(front, seen));
   const goes = !!run && !run.halted && ready.length > 0;
   return (
     <>

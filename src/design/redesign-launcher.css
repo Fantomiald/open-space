@@ -661,3 +661,9 @@
 .cp-tune__efforts button, .cp-pipes__choices[data-mono] button { font-family: var(--font-mono); font-size: 0.6875rem; }
 .cp-pipes__choices.cp-segmented[data-count='6'] { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .cp-pipes__choices[data-count='6'] button { min-width: 0; padding: 0 0.125rem; }
+.cp-app[data-mode='focus'][data-view] .cp-launcher[data-redesign] .cp-launcher__box textarea {
+  --launcher-chrome: 12rem;
+  max-height: min(calc(12lh + 2 * var(--space-2)), calc(var(--h, 100vh) * 0.4), max(4rem, calc(var(--h, 100vh) - var(--launcher-chrome))));
+}
+.cp-app[data-mode='focus'][data-view] .cp-launcher[data-redesign] .cp-launcher__box:has(> .cp-attachments) textarea { --launcher-chrome: 16.75rem; }
+.cp-app[data-mode='focus'][data-view] .cp-launcher[data-redesign] .cp-launcher__box .cp-command-field { mask-image: linear-gradient(to bottom, transparent, #000 0.75rem); }

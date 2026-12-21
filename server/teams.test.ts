@@ -5,7 +5,7 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import type { PullRequestLink, SessionInfo } from '../shared/protocol.ts';
 import type { LibraryAgent } from '../shared/agents.ts';
-import { DEFAULT_TEAM, heldByKo, KEPT_ENDED_POSTS, KEPT_TEAM_RUNS, MAX_CHATTER, nextSteps, parseTeamInput, taggedNames, type TeamInput, type TeamMember } from '../shared/teams.ts';
+import { DEFAULT_TEAM, heldByKo, KEPT_ENDED_POSTS, KEPT_TEAM_RUNS, MAX_CHATTER, nextSteps, parseTeamInput, taggedNames, unknownTags, type TeamInput, type TeamMember } from '../shared/teams.ts';
 import { parseClientMessage } from './messages.ts';
 import { defused, Teams, unsigned, type StartAsked, type TeamsOptions } from './teams.ts';
 
@@ -67,6 +67,23 @@ async function launched(fields: Partial<TeamInput> = {}, agents: Record<string, 
 }
 
 describe('teams', () => {
+  it('keeps two runs of the same pipeline apart: a tag reaches the agent of its own run', async () => {
+    const { teams, sent, started, team } = await launched();
+    const second = await teams.launch(team.id, 'Another ticket');
+    assert.ok('teamId' in second);
+    const malo = second.members.find((each) => each.memberId === 'm2')!.sessionId!;
+    sent.length = 0;
+    await teams.say(second.leadSessionId!, '@Malo which server?');
+    assert.deepEqual(sent.map((each) => each.sessionId), [malo]);
+    assert.ok(started[0].prompt.includes('@Zoé, @Malo, @Léo, @Lina'), 'the lead is told the exact names');
+    assert.ok(!/@(Développeur|Developer|Relecteur|Reviewer|Testeur)/.test(started.map((each) => each.prompt).join()));
+    assert.deepEqual(teams.lostTags(second.id, '@Développeur @Malo @Julien look'), ['@Développeur']);
+  });
+
+  it('finds the tags that name nobody, not a path, a package nor an email', () => {
+    assert.deepEqual(unknownTags('@Développeur and @Dev, see @src/app.ts, @types/node, a@b.fr, @README.md', ['Dev']), ['@Développeur']);
+  });
+
   it('refuses loops, unknown waits and repeated names', () => {
     assert.deepEqual(parseTeamInput(input({ members: [member('m1', 'A', { after: ['m2'] }), member('m2', 'B', { after: ['m1'] })] })), { error: 'cycle' });
     assert.deepEqual(parseTeamInput(input({ members: [member('m1', 'A', { after: ['m9'] })] })), { error: 'after' });

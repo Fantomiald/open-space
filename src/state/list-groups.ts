@@ -2,7 +2,7 @@
 // who left something to finish, who is done, who rests), or by project with the states in that order inside each.
 // The triggers' runs stay apart, last.
 import { folderName } from '../lib/format.ts';
-import { stateGroups } from './status.ts';
+import { attentionOf, NO_STATUSES, stateGroups, type RunStatuses } from './status.ts';
 import { pendingEntries } from './pending.ts';
 import { isPutOff } from './pending-later.ts';
 import { projectOf } from './projects.ts';
@@ -26,20 +26,24 @@ const latestFirst = (list: readonly SessionInfo[]) => [...list].sort(byLatest);
 /** `later`: the leftovers the user put off (pending-later.ts), whose sessions go with the done ones. */
 export function listGroups(
   all: readonly SessionInfo[], seen: SeenSequences, grouping: ListGrouping, kept: Kept | null = null, later: Readonly<Record<string, string>> = {},
-  sections: ListSections = NO_SECTIONS, asking: ReadonlySet<string> = new Set(), filed: ReadonlySet<string> = new Set(), byTag = false,
+  sections: ListSections = NO_SECTIONS, runs: RunStatuses = NO_STATUSES, filed: ReadonlySet<string> = new Set(), byTag = false,
 ): ListGroup[] {
   const shown = new Set([...teamFronts(all, seen, filed).values()].map((session) => session.id));
   all = all.filter((session) => !session.team || shown.has(session.id));
-  const [stateQueue, stateWorking, stateIdle] = stateGroups(all, seen, 'active');
-  const asks = (session: SessionInfo) => !!session.team && asking.has(session.team.runId);
-  const queue = [...stateQueue, ...stateWorking.filter(asks), ...stateIdle.filter(asks)];
-  const working = stateWorking.filter((session) => !asks(session));
-  const idle = stateIdle.filter((session) => !asks(session));
-  const [resting] = stateGroups(all, seen, 'resting');
+  const statusOf = (session: SessionInfo) => (session.team && !session.trigger ? runs.get(session.team.runId) : undefined);
+  const inRun = all.filter((session) => statusOf(session) !== undefined);
+  const alone = all.filter((session) => statusOf(session) === undefined);
+  const kindOf = (session: SessionInfo) => { const status = statusOf(session); return status === undefined ? attentionKind(session, seen) : attentionOf(status); };
+  const [stateQueue, stateWorking, stateIdle] = stateGroups(alone, seen, 'active');
+  const queue = [...stateQueue, ...inRun.filter((session) => kindOf(session) !== null)];
+  const working = [...stateWorking, ...inRun.filter((session) => statusOf(session) !== null && kindOf(session) === null)];
+  const quiet = inRun.filter((session) => statusOf(session) === null);
+  const idle = [...stateIdle, ...quiet.filter((session) => !session.resting)];
+  const resting = [...stateGroups(alone, seen, 'resting')[0]!, ...quiet.filter((session) => session.resting)];
   const automata = latestFirst(stateGroups(all, seen, 'automata').flat());
   const finishing = new Set(pendingEntries(idle).filter((entry) => !isPutOff(later, entry.session)).map((entry) => entry.session.id));
   // unlike the queue (the longest waiting first), the list shows the latest first, blocked sessions still on top
-  const rank = (session: SessionInfo) => ATTENTION_RANK[attentionKind(session, seen) ?? 'finished'];
+  const rank = (session: SessionInfo) => ATTENTION_RANK[kindOf(session) ?? 'finished'];
   const waitingNow = [...queue].sort((a, b) => rank(a) - rank(b) || byLatest(a, b));
   let waiting = waitingNow;
   let finish = latestFirst(idle.filter((session) => finishing.has(session.id)));
@@ -51,7 +55,7 @@ export function listGroups(
     ready = ready.filter((session) => session !== moved);
     waiting = [...waitingNow.slice(0, kept.index), moved, ...waitingNow.slice(kept.index)];
   }
-  const count = (list: readonly SessionInfo[]) => list.filter((session) => attentionKind(session, seen) !== null).length;
+  const count = (list: readonly SessionInfo[]) => list.filter((session) => kindOf(session) !== null).length;
   const states: [StateGroup, SessionInfo[]][] = [['working', latestFirst(working)], ['waiting', waiting], ['finish', finish], ['ready', ready], ['resting', latestFirst(resting)]];
   const tail: ListGroup[] = automata.length ? [{ key: 'automata', state: 'automata', sessions: automata, waiting: count(automata) }] : [];
   if (grouping === 'state') {
@@ -67,10 +71,10 @@ export function listGroups(
         const placed = placementOf(sections, session, byTag);
         const group = (placed && known.has(placed) ? byId.get(placed) : undefined) ?? unsorted;
         group.sessions.push(session);
-        if (attentionKind(session, seen) !== null) group.waiting += 1;
+        if (kindOf(session) !== null) group.waiting += 1;
       }
     }
-    const first = (session: SessionInfo) => (attentionKind(session, seen) !== null || session.id === moved?.id ? 0 : working.includes(session) ? 1 : resting.includes(session) ? 3 : 2);
+    const first = (session: SessionInfo) => (kindOf(session) !== null || session.id === moved?.id ? 0 : working.includes(session) ? 1 : resting.includes(session) ? 3 : 2);
     for (const group of [unsorted, ...own]) group.sessions.sort((a, b) => first(a) - first(b) || byLatest(a, b));
     return [...(unsorted.sessions.length ? [unsorted] : []), ...own, ...tail];
   }
@@ -81,7 +85,7 @@ export function listGroups(
       const key = `project:${folder}`;
       const group = byKey.get(key) ?? { key, label: folderName(folder), folder, sessions: [], waiting: 0 };
       group.sessions.push(session);
-      if (attentionKind(session, seen) !== null) group.waiting += 1;
+      if (kindOf(session) !== null) group.waiting += 1;
       byKey.set(key, group);
     }
   }

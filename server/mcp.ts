@@ -175,6 +175,7 @@ export interface OpenSpaceApi {
   teamOf: (sessionId: string) => { run: TeamRun; member: string } | null;
   teamStatus: (runId: string) => unknown;
   startTeammate: (runId: string, memberId: string) => Promise<boolean>;
+  teamLostTags?: (runId: string, text: string) => { tags: string[]; names: string[] };
   teamSay: (sessionId: string, text: string, news?: boolean) => Promise<{ ok: true; to: string[]; paused?: true; halted?: true } | { error: 'notInTeam' | 'ended' }>;
   /** sends a done member back to work with a note, from a session of its run (server/teams.ts sendBack) */
   teamSendBack: (runId: string, memberId: string, note: string, from: string) => Promise<{ ok: true } | { error: 'unknown' | 'ended' | 'self' | 'notDone' | 'tooMany' }>;
@@ -996,7 +997,9 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
         if (!words) return failure(st.triggers.mcp.noText);
         const said = await api.teamSay((caller as { session: string }).session, words, args.news === true);
         if (!('ok' in said)) return failure(said.error === 'ended' ? st.teams.mcp.ended : st.teams.mcp.notInTeam);
-        return text(said.halted ? st.teams.mcp.halted : said.paused ? st.teams.mcp.paused : said.to.length ? `sent to ${said.to.join(', ')}` : 'posted');
+        if (said.halted || said.paused) return text(said.halted ? st.teams.mcp.halted : st.teams.mcp.paused);
+        const lost = api.teamLostTags?.(own.run.id, words);
+        return text([said.to.length ? `sent to ${said.to.join(', ')}` : 'posted', lost?.tags.length ? st.teams.mcp.noSuchTag(lost.tags, lost.names) : ''].filter(Boolean).join('. '));
       }
       const roster = own.run.crew?.members ?? api.teams().find((each) => each.id === own.run.teamId)?.members ?? [];
       const wanted = asString(args.name).trim().replace(/^@/, '').toLowerCase();

@@ -511,3 +511,11 @@
   .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail.cp-salon .cp-crew:has(.cp-crew__group ~ .cp-crew__group) .cp-crew__group.cp-crew__group[data-many] > .cp-crew__agent:not(:first-child) { display: none; }
   .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail.cp-salon .cp-crew:has(.cp-crew__group ~ .cp-crew__group) .cp-crew__group.cp-crew__group[data-many] > .cp-crew__name.cp-crew__name { display: inline-flex; }
 }
+
+.cp-chat__event-long { flex: none; display: inline-flex; align-items: baseline; max-width: 80%; padding: 0.125rem 0.375rem; border: 0; border-radius: var(--radius-sm); background: none; font: inherit; color: inherit; text-align: center; cursor: pointer; }
+.cp-chat__event-long:hover { background: var(--tint-1); }
+.cp-chat__event-long > span { min-width: 0; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.cp-chat__event-long[aria-expanded='true'] > span { display: block; }
+.cp-chat__event-long > time { flex: none; }
+.cp-pipes__relay[data-kind='koTaken'] .cp-icon { color: var(--tone-error); }
+.cp-app[data-mode='focus'][data-view] .cp-detail .cp-salon__go.cp-permission[data-step='ko'] .cp-permission__reason { max-height: 10rem; }

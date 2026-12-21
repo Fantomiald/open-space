@@ -388,6 +388,7 @@ await terminals.init();
 let teamsLater: Teams | undefined;
 const sessions = new SessionManager({
   config,
+  teamNames: (runId) => teams.namesOf(runId),
   accounts: {
     env: (id) => accounts.env(id), has: (id) => accounts.has(id), nameOf: (id) => (id ? accountName(id) : accounts.mainName()) || account?.email || 'main',
     ids: () => accounts.list().map((each) => each.id), signedIn: (id) => (id ? accountStates.get(id)?.loggedIn : account?.loggedIn) === true && !movedAccount(id),
@@ -1069,6 +1070,7 @@ const mcpApi: OpenSpaceApi = {
   teamOf: (sessionId) => teams.runOf(sessionId),
   teamStatus: (runId) => teams.status(runId),
   startTeammate: (runId, memberId) => teams.startNow(runId, memberId),
+  teamLostTags: (runId, text) => ({ tags: teams.lostTags(runId, text), names: teams.namesOf(runId) }),
   teamSay: (sessionId, text, news) => teams.say(sessionId, text, news),
   teamSendBack: (runId, memberId, note, from) => teams.sendBack(runId, memberId, note, from),
   teamVerdict: (sessionId, ok, reason) => teams.verdict(sessionId, ok, reason),

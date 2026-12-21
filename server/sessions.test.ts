@@ -1202,6 +1202,16 @@ describe('mentions', () => {
     await manager.shutdown();
   });
 
+  it('never introduces the agent of another pipeline to one that names its own teammate', async () => {
+    const { manager, processes } = setup({}, undefined, undefined, undefined, undefined, { teamNames: () => ['Lead', 'QA'] });
+    await manager.init();
+    await manager.create({ cwd: projectA(), name: 'QA', text: 'hi' });
+    await manager.create({ cwd: projectA(), name: 'Dev', text: '@QA à toi' }, { team: { runId: 'run0000001', teamId: 'team000001', name: 'Ticket', member: 'm1' } });
+    const dev = processes.find((process) => process.sent.some((text) => text.startsWith('@QA')))!;
+    assert.equal(dev.sent[0], '@QA à toi');
+    await manager.shutdown();
+  });
+
   it('finds a session by its tag, and gives Claude its name to write to it', async () => {
     const { manager, processes } = setup();
     await manager.init();
