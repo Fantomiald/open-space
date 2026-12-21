@@ -303,11 +303,16 @@ export class PushSender {
     this.send(payload, kind).catch((error: unknown) => this.failed(error));
   }
 
-  /** A device's page in front closed, or stopped answering (a phone locked before it said so): what was held back from it and still waits goes to it now. */
+  /** A device's page in front was hidden or closed, or stopped answering (a phone locked before it said so): what was held back from it and still waits goes to it now. */
   pageGone(deviceId: string) {
     const held = this.heldBack.get(deviceId);
     this.heldBack.delete(deviceId);
     for (const [sessionId, kind] of held ?? []) this.flush(sessionId, kind, 0, new Set([deviceId])).catch((error: unknown) => this.failed(error));
+  }
+
+  /** A device's page came in front or left it (hidden, locked, closed): leaving it is pageGone. */
+  pageMoved(deviceId: string, before: boolean, after: boolean) {
+    if (before && !after) this.pageGone(deviceId);
   }
 
   /** The session's next notification, replacing one not sent yet. */

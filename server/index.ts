@@ -776,8 +776,8 @@ const triggers = new Triggers({
     const text = st.triggers.endNotice(trigger.name, st.triggers.ends[run.end ?? 'unfinished'], (session?.error ?? '').slice(0, 300));
     tellUser(trigger.name, text, run.sessionId);
   },
-  onMissed: (trigger, at, caughtUp) => tellUser(trigger.name, st.triggers.missedNotice(trigger.name, clockOf(at), caughtUp)),
   onHeld: (trigger) => tellUser(trigger.name, st.triggers.heldNotice(trigger.name)),
+  onMissed: (trigger, at, caughtUp) => tellUser(trigger.name, st.triggers.missedNotice(trigger.name, clockOf(at), caughtUp)),
   onChange: () => broadcast(triggersMessage()),
   log,
 });
@@ -1419,7 +1419,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
   socket.on('close', () => {
     const inFront = presence.get(socket)?.active === true;
     search?.abort(); clients.delete(socket); logReaders.delete(socket); presence.delete(socket); clearInterval(heartbeat); terminals.detachAll(terminalListener);
-    if (caller.kind === 'device' && inFront) pushSender.pageGone(caller.deviceId);
+    if (caller.kind === 'device') pushSender.pageMoved(caller.deviceId, inFront, false);
   });
   socket.on('error', (error) => record('websocket error', error, false));
   const device = caller.kind === 'device' ? devices.list().find((each) => each.id === caller.deviceId) : undefined;
@@ -1470,7 +1470,9 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
     if (message.t === 'presence') {
       // the user touching a page counts for this computer's pages only: a phone's own counts by being in front
       const inputAt = caller.kind === 'master' && message.input ? Date.now() : presence.get(socket)?.inputAt ?? 0;
+      const inFront = presence.get(socket)?.active === true;
       presence.set(socket, { active: message.active, inputAt });
+      if (caller.kind === 'device') pushSender.pageMoved(caller.deviceId, inFront, message.active);
       return;
     }
     if (message.t === 'conversations') { findConversations(message.cwd, message.query); return; }
@@ -1522,7 +1524,7 @@ function filesRoot(sessionId: string): string {
 async function handle(message: ClientMessage, send: (message: ServerMessage) => void, terminalListener: TerminalListener, fromDevice = false) {
   switch (message.t) {
     case 'create': {
-      const asked = fromDevice ? deviceSession(message.options, (account) => !!accounts.apiOf(account)) : message.options;
+      const asked = fromDevice ? deviceSession(message.options, (account) => !!accounts.apiOf(account), !!claude) : message.options;
       if (!asked) throw new Error(st.devices.forbidden);
       try {
         const { session, takenName } = await startSession(asAgent({ ...asked, provider: asked.provider ?? newSessionProvider(settings.preferences, agentsReady(), !!claude) }), message.options.background === 'pipeline' ? { afterwards: 'hide', ...(fromDevice ? {} : { allowedTools: PIPELINE_TOOLS }) } : {});

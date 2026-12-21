@@ -86,11 +86,12 @@ export function deviceMay(message: ClientMessage, permissions: DevicePermissions
 /**
  * A new session as a device without full access starts it (deviceMay let `create` through): on Claude whatever agent
  * the settings start new sessions on, and never on an account paid per use (`onKey`, an API key), as limitAnswer
- * refuses. Null when it names such an account.
+ * refuses. Null when it names such an account. Without Claude Code on the computer (`claudeFound` false), the agent is
+ * left to the settings: there is no other.
  */
-export function deviceSession(options: SessionOptions, onKey: (account: string) => boolean): SessionOptions | null {
+export function deviceSession({ provider: _provider, ...options }: SessionOptions, onKey: (account: string) => boolean, claudeFound: boolean): SessionOptions | null {
   if (options.account !== undefined && onKey(options.account)) return null;
-  return { ...options, provider: 'claude' };
+  return claudeFound ? { ...options, provider: 'claude' } : options;
 }
 
 /**
