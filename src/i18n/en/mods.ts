@@ -39,6 +39,7 @@ export const mods: Dictionary['mods'] = {
   showSession: 'Show the session',
   runQuestion: (trigger) => `Start “${trigger}”?`,
   runText: (mod) => `The ${mod} mod asks to start a session with this trigger.`,
+  launchText: (mod) => `The ${mod} mod asks to launch this pipeline on:`,
   run: 'Start',
   cancel: 'Cancel',
   settings: 'Settings',

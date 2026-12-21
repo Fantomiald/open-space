@@ -77,6 +77,8 @@
   }
   /** Starts the trigger named in the mod's mod.json ("trigger"), once the user confirmed it in Open Space. */
   const runTrigger = () => say({ kind: 'run-trigger' });
+  /** Launches the pipeline named in the mod's mod.json ("pipeline") on `task`, once the user confirmed it in Open Space; watch('pipeline') then follows it. */
+  const launchPipeline = (task) => say({ kind: 'launch-pipeline', task: String(task) });
   // what the page saves, kept by Open Space in the mod's folder (in memory alone outside Open Space)
   const storeAsked = new Map(); // name -> resolve functions
   const storeWatchers = new Map(); // name -> Set of functions
@@ -140,16 +142,125 @@
     date: (when, options = { day: 'numeric', month: 'short' }) => new Intl.DateTimeFormat(language, options).format(new Date(when)),
   };
 
+  // ── icons ──
+  // from Lucide (lucide.dev, ISC): a path as its `d`, any other shape as [tag, attributes]
+  const LUCIDE = {
+    "chevron-right": ["m9 18 6-6-6-6"],
+    "chevron-left": ["m15 18-6-6 6-6"],
+    "chevron-down": ["m6 9 6 6 6-6"],
+    "chevron-up": ["m18 15-6-6-6 6"],
+    "chevrons-up": ["m17 11-5-5-5 5", "m17 18-5-5-5 5"],
+    "equal": [["line", {"x1": "5", "x2": "19", "y1": "9", "y2": "9"}], ["line", {"x1": "5", "x2": "19", "y1": "15", "y2": "15"}]],
+    "arrow-right": ["M5 12h14", "m12 5 7 7-7 7"],
+    "arrow-up": ["m5 12 7-7 7 7", "M12 19V5"],
+    "arrow-down": ["M12 5v14", "m19 12-7 7-7-7"],
+    "arrow-up-right": ["M7 7h10v10", "M7 17 17 7"],
+    "check": ["M20 6 9 17l-5-5"],
+    "x": ["M18 6 6 18", "m6 6 12 12"],
+    "plus": ["M5 12h14", "M12 5v14"],
+    "minus": ["M5 12h14"],
+    "play": ["M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"],
+    "pause": [["rect", {"x": "14", "y": "3", "width": "5", "height": "18", "rx": "1"}], ["rect", {"x": "5", "y": "3", "width": "5", "height": "18", "rx": "1"}]],
+    "refresh-cw": ["M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8", "M21 3v5h-5", "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16", "M8 16H3v5"],
+    "external-link": ["M15 3h6v6", "M10 14 21 3", "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"],
+    "ellipsis": [["circle", {"cx": "12", "cy": "12", "r": "1"}], ["circle", {"cx": "19", "cy": "12", "r": "1"}], ["circle", {"cx": "5", "cy": "12", "r": "1"}]],
+    "search": ["m21 21-4.34-4.34", ["circle", {"cx": "11", "cy": "11", "r": "8"}]],
+    "send": ["M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z", "m21.854 2.147-10.94 10.939"],
+    "copy": [["rect", {"width": "14", "height": "14", "x": "8", "y": "8", "rx": "2", "ry": "2"}], "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"],
+    "pencil": ["M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z", "m15 5 4 4"],
+    "trash-2": ["M10 11v6", "M14 11v6", "M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6", "M3 6h18", "M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"],
+    "undo-2": ["M9 14 4 9l5-5", "M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"],
+    "link": ["M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71", "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"],
+    "star": ["M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"],
+    "heart": ["M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"],
+    "bell": ["M10.268 21a2 2 0 0 0 3.464 0", "M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"],
+    "calendar": ["M8 2v3", "M16 2v3", ["rect", {"x": "3", "y": "3", "width": "18", "height": "18", "rx": "2"}], "M3 9h18"],
+    "clock": [["circle", {"cx": "12", "cy": "12", "r": "10"}], "M12 6v6l4 2"],
+    "timer": [["line", {"x1": "10", "x2": "14", "y1": "2", "y2": "2"}], ["line", {"x1": "12", "x2": "15", "y1": "14", "y2": "11"}], ["circle", {"cx": "12", "cy": "14", "r": "8"}]],
+    "globe": [["circle", {"cx": "12", "cy": "12", "r": "10"}], "M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20", "M2 12h20"],
+    "shield": ["M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"],
+    "shield-check": ["M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z", "m9 12 2 2 4-4"],
+    "bug": ["M12 20v-9", "M14 7a4 4 0 0 1 4 4v3a6 6 0 0 1-12 0v-3a4 4 0 0 1 4-4z", "M14.12 3.88 16 2", "M21 21a4 4 0 0 0-3.81-4", "M21 5a4 4 0 0 1-3.55 3.97", "M22 13h-4", "M3 21a4 4 0 0 1 3.81-4", "M3 5a4 4 0 0 0 3.55 3.97", "M6 13H2", "m8 2 1.88 1.88", "M9 7.13V6a3 3 0 1 1 6 0v1.13"],
+    "key": ["m2 21 9.6-9.6", "m7.5 15.5 2.3 2.3a1 1 0 0 1 0 1.4l-2.1 2.1a1 1 0 0 1-1.4 0L4 19", ["circle", {"cx": "15.5", "cy": "7.5", "r": "5.5"}]],
+    "lock": [["rect", {"width": "18", "height": "11", "x": "3", "y": "11", "rx": "2", "ry": "2"}], "M7 11V7a5 5 0 0 1 10 0v4"],
+    "mail": ["m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7", ["rect", {"x": "2", "y": "4", "width": "20", "height": "16", "rx": "2"}]],
+    "message-circle": ["M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"],
+    "messages-square": ["M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z", "M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1"],
+    "file-text": ["M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z", "M14 2v5a1 1 0 0 0 1 1h5", "M10 9H8", "M16 13H8", "M16 17H8"],
+    "folder": ["M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"],
+    "image": [["rect", {"width": "18", "height": "18", "x": "3", "y": "3", "rx": "2", "ry": "2"}], ["circle", {"cx": "9", "cy": "9", "r": "2"}], "m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"],
+    "video": ["m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5", ["rect", {"x": "2", "y": "6", "width": "14", "height": "12", "rx": "2"}]],
+    "music": ["M9 18V5l12-2v13", ["circle", {"cx": "6", "cy": "18", "r": "3"}], ["circle", {"cx": "18", "cy": "16", "r": "3"}]],
+    "book-open": ["M12 5v16", "M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"],
+    "code-xml": ["m18 16 4-4-4-4", "m6 8-4 4 4 4", "m14.5 4-5 16"],
+    "terminal": ["M12 19h8", "m4 17 6-6-6-6"],
+    "server": [["rect", {"width": "20", "height": "8", "x": "2", "y": "2", "rx": "2", "ry": "2"}], ["rect", {"width": "20", "height": "8", "x": "2", "y": "14", "rx": "2", "ry": "2"}], ["line", {"x1": "6", "x2": "6.01", "y1": "6", "y2": "6"}], ["line", {"x1": "6", "x2": "6.01", "y1": "18", "y2": "18"}]],
+    "database": [["ellipse", {"cx": "12", "cy": "5", "rx": "9", "ry": "3"}], "M3 5V19A9 3 0 0 0 21 19V5", "M3 12A9 3 0 0 0 21 12"],
+    "cpu": ["M12 20v2", "M12 2v2", "M17 20v2", "M17 2v2", "M2 12h2", "M2 17h2", "M2 7h2", "M20 12h2", "M20 17h2", "M20 7h2", "M7 20v2", "M7 2v2", ["rect", {"x": "4", "y": "4", "width": "16", "height": "16", "rx": "2"}], ["rect", {"x": "8", "y": "8", "width": "8", "height": "8", "rx": "1"}]],
+    "eye": ["M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0", ["circle", {"cx": "12", "cy": "12", "r": "3"}]],
+    "flask-conical": ["M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2", "M6.453 15h11.094", "M8.5 2h7"],
+    "git-branch": ["M15 6a9 9 0 0 0-9 9V3", ["circle", {"cx": "18", "cy": "6", "r": "3"}], ["circle", {"cx": "6", "cy": "18", "r": "3"}]],
+    "git-merge": [["circle", {"cx": "18", "cy": "18", "r": "3"}], ["circle", {"cx": "6", "cy": "6", "r": "3"}], "M6 21V9a9 9 0 0 0 9 9"],
+    "git-pull-request": [["circle", {"cx": "18", "cy": "18", "r": "3"}], ["circle", {"cx": "6", "cy": "6", "r": "3"}], "M13 6h3a2 2 0 0 1 2 2v7", ["line", {"x1": "6", "x2": "6", "y1": "9", "y2": "21"}]],
+    "rocket": ["M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5", "M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09", "M9 12a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.4 22.4 0 0 1-4 2z", "M9 12H4s.55-3.03 2-4c1.62-1.08 5 .05 5 .05"],
+    "package": ["M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z", "M12 22V12", ["polyline", {"points": "3.29 7 12 12 20.71 7"}], "m7.5 4.27 9 5.15"],
+    "workflow": [["rect", {"width": "8", "height": "8", "x": "3", "y": "3", "rx": "2"}], "M7 11v4a2 2 0 0 0 2 2h4", ["rect", {"width": "8", "height": "8", "x": "13", "y": "13", "rx": "2"}]],
+    "bot": ["M12 8V4H8", ["rect", {"width": "16", "height": "12", "x": "4", "y": "8", "rx": "2"}], "M2 14h2", "M20 14h2", "M15 13v2", "M9 13v2"],
+    "user": ["M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2", ["circle", {"cx": "12", "cy": "7", "r": "4"}]],
+    "users": ["M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", "M16 3.128a4 4 0 0 1 0 7.744", "M22 21v-2a4 4 0 0 0-3-3.87", ["circle", {"cx": "9", "cy": "7", "r": "4"}]],
+    "crown": ["M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z", "M5 21h14"],
+    "building-2": ["M10 12h4", "M10 8h4", "M14 21v-3a2 2 0 0 0-4 0v3", "M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2", "M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"],
+    "briefcase": ["M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16", ["rect", {"width": "20", "height": "14", "x": "2", "y": "6", "rx": "2"}]],
+    "map-pin": ["M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0", ["circle", {"cx": "12", "cy": "10", "r": "3"}]],
+    "coins": ["M13.744 17.736a6 6 0 1 1-7.48-7.48", "M15 6h1v4", "m6.134 14.768.866-.5 2 3.464", ["circle", {"cx": "16", "cy": "8", "r": "6"}]],
+    "credit-card": [["rect", {"width": "20", "height": "14", "x": "2", "y": "5", "rx": "2"}], ["line", {"x1": "2", "x2": "22", "y1": "10", "y2": "10"}], "M6 14h2"],
+    "shopping-cart": ["m2.05 2.05 1.099-.028a1 1 0 0 1 1.008.815l2.69 14.347A1 1 0 0 0 7.83 18H18", "M4.563 5h16.435a1 1 0 0 1 .981 1.204l-1.026 6.226A2 2 0 0 1 18.962 14H6.25", ["circle", {"cx": "18", "cy": "20", "r": "2"}], ["circle", {"cx": "8", "cy": "20", "r": "2"}]],
+    "trending-up": ["M16 7h6v6", "m22 7-8.5 8.5-5-5L2 17"],
+    "trending-down": ["M16 17h6v-6", "m22 17-8.5-8.5-5 5L2 7"],
+    "gauge": ["m12 14 4-4", "M3.34 19a10 10 0 1 1 17.32 0"],
+    "trophy": ["M10 14.66V17a1 1 0 0 1-1 1 2 2 0 0 0-2 2v2", "M14 14.66V17a1 1 0 0 0 1 1 2 2 0 0 1 2 2v2", "M17.916 10H19.5A2.5 2.5 0 0 0 22 7.5V5a1 1 0 0 0-1-1h-3", "M4 22h16", "M6 9a6 6 0 0 0 12 0V3a1 1 0 0 0-1-1H7a1 1 0 0 0-1 1z", "M6.084 10H4.5A2.5 2.5 0 0 1 2 7.5V5a1 1 0 0 1 1-1h3"],
+    "target": [["circle", {"cx": "12", "cy": "12", "r": "10"}], ["circle", {"cx": "12", "cy": "12", "r": "6"}], ["circle", {"cx": "12", "cy": "12", "r": "2"}]],
+    "flag": ["M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"],
+    "tag": ["M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z", ["circle", {"cx": "7.5", "cy": "7.5", "r": ".5", "fill": "currentColor"}]],
+    "list": ["M3 5h.01", "M3 12h.01", "M3 19h.01", "M8 5h13", "M8 12h13", "M8 19h13"],
+    "list-checks": ["M13 5h8", "M13 12h8", "M13 19h8", "m3 17 2 2 4-4", "m3 7 2 2 4-4"],
+    "layout-grid": [["rect", {"width": "7", "height": "7", "x": "3", "y": "3", "rx": "1"}], ["rect", {"width": "7", "height": "7", "x": "14", "y": "3", "rx": "1"}], ["rect", {"width": "7", "height": "7", "x": "14", "y": "14", "rx": "1"}], ["rect", {"width": "7", "height": "7", "x": "3", "y": "14", "rx": "1"}]],
+    "notebook-pen": ["M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4", "M2 6h4", "M2 10h4", "M2 14h4", "M2 18h4", "M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"],
+    "lightbulb": ["M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5", "M9 18h6", "M10 22h4"],
+    "sparkles": ["M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z", "M20 2v4", "M22 4h-4", ["circle", {"cx": "4", "cy": "20", "r": "2"}]],
+    "circle-check": [["circle", {"cx": "12", "cy": "12", "r": "10"}], "m16 9-5.5 5.5L8 12"],
+    "circle-x": [["circle", {"cx": "12", "cy": "12", "r": "10"}], "m15 9-6 6", "m9 9 6 6"],
+    "circle-alert": [["circle", {"cx": "12", "cy": "12", "r": "10"}], ["line", {"x1": "12", "x2": "12", "y1": "8", "y2": "12"}], ["line", {"x1": "12", "x2": "12.01", "y1": "16", "y2": "16"}]],
+    "triangle-alert": ["m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3", "M12 9v4", "M12 17h.01"],
+    "circle-dashed": ["M10.1 2.182a10 10 0 0 1 3.8 0", "M13.9 21.818a10 10 0 0 1-3.8 0", "M17.609 3.721a10 10 0 0 1 2.69 2.7", "M2.182 13.9a10 10 0 0 1 0-3.8", "M20.279 17.609a10 10 0 0 1-2.7 2.69", "M21.818 10.1a10 10 0 0 1 0 3.8", "M3.721 6.391a10 10 0 0 1 2.7-2.69", "M6.391 20.279a10 10 0 0 1-2.69-2.7"],
+    "info": [["circle", {"cx": "12", "cy": "12", "r": "10"}], "M12 16v-4", "M12 8h.01"],
+    "hand": ["M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2", "M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2", "M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8", "M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"],
+    "smartphone": [["rect", {"width": "14", "height": "20", "x": "5", "y": "2", "rx": "2", "ry": "2"}], "M12 18h.01"],
+    "monitor": [["rect", {"width": "20", "height": "14", "x": "2", "y": "3", "rx": "2"}], ["line", {"x1": "8", "x2": "16", "y1": "21", "y2": "21"}], ["line", {"x1": "12", "x2": "12", "y1": "17", "y2": "21"}]],
+    "download": ["M12 15V3", "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "m7 10 5 5 5-5"],
+    "upload": ["M12 3v12", "m17 8-5-5-5 5", "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"],
+    "settings": ["M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915", ["circle", {"cx": "12", "cy": "12", "r": "3"}]],
+    "zap": ["M15.914 4a1.5 1.5 0 00-2.474-1.561l-9 9A1.5 1.5 0 005.5 14h4.002a.5.5 0 01.471.666L8.086 20a1.5 1.5 0 002.475 1.56l9-9A1.5 1.5 0 0018.5 10h-3.997a.5.5 0 01-.472-.667z"],
+  };
+
   // ── drawing helpers ──
   const SVG = 'http://www.w3.org/2000/svg';
   /** An element with its attributes and children: h('span', { class: 'x' }, 'text', other). */
   function h(tag, attributes = {}, ...children) {
-    const svg = ['svg', 'path', 'line', 'rect', 'circle', 'text', 'g', 'polyline'].includes(tag);
+    const svg = ['svg', 'path', 'line', 'rect', 'circle', 'text', 'g', 'polyline', 'polygon', 'ellipse'].includes(tag);
     const element = svg ? document.createElementNS(SVG, tag) : document.createElement(tag);
     for (const [name, value] of Object.entries(attributes)) if (value !== null && value !== undefined && value !== false) element.setAttribute(name, value === true ? '' : String(value));
     for (const child of children.flat()) if (child !== null && child !== undefined && child !== false) element.append(child);
     return element;
   }
+  /** The icon `name` (a Lucide name of the list above) in the text colour around it. */
+  const icon = (name) => h('svg', { class: 'os-icon', viewBox: '0 0 24 24', 'aria-hidden': 'true' },
+    (LUCIDE[name] ?? LUCIDE['circle-dashed']).map((shape) => (typeof shape === 'string' ? h('path', { d: shape }) : h(shape[0], shape[1]))));
+  const TONES = ['good', 'warn', 'bad', 'info', 'idle'];
+  /** A colour given as a tone, a series number (1 to 8) or any CSS colour, as a CSS value. */
+  const colour = (value) => (value === null || value === undefined || value === '' ? null : TONES.includes(value) ? `var(--tone-${value})` : /^[1-8]$/.test(String(value)) ? `var(--series-${value})` : String(value));
+  /** The same series colour for the same name, always. */
+  const colourOf = (name) => series([...String(name)].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)) >>> 0, 7));
   const pen = document.createElement('canvas').getContext('2d');
   const textWidth = (text) => {
     pen.font = `11px ${getComputedStyle(root).getPropertyValue('--font-ui') || 'sans-serif'}`;
@@ -398,13 +509,13 @@
     }
   });
 
-  // <os-list data='[{"title":"…","text":"…","value":"…","tone":"good","href":"https://…"}]' wrap>
+  // <os-list data='[{"title":"…","text":"…","value":"…","tone":"good","icon":"bell","avatar":"icons/app.png","href":"https://…"}]' wrap>
   define('os-list', { fields: ['data'], attributes: ['empty'] }, class extends Part {
     draw() {
       const items = this.read('data', []) ?? [];
       if (!items.length) { this.empty('data'); return; }
       this.fill(...items.map((item) => h(item.href ? 'a' : 'div', { class: 'os-item', href: item.href, target: item.href && '_blank', rel: item.href && 'noreferrer', 'data-tone': item.tone },
-        item.tone && h('span', { class: 'os-item__mark' }),
+        item.icon ? h('os-tile', { icon: item.icon, color: item.color ?? item.tone, size: 28 }) : item.avatar !== undefined ? h('os-avatar', { name: item.title, src: item.avatar || null, size: 28 }) : item.tone && h('span', { class: 'os-item__mark' }),
         h('span', { class: 'os-item__text' }, h('span', { class: 'os-item__title', title: item.title }, item.title ?? ''), item.text && h('span', { class: 'os-item__sub', title: item.text }, item.text)),
         item.value !== undefined && item.value !== null && h('span', { class: 'os-item__value', title: item.value }, String(item.value)),
       )));
@@ -472,7 +583,191 @@
     }
   });
 
-  window.OpenSpace = { ready, watch, data, env, onRefresh, runTrigger, store, json, format, h };
+  // <os-icon name="play">
+  define('os-icon', { attributes: ['name'] }, class extends Part { draw() { this.fill(icon(this.getAttribute('name'))); } });
+
+  // <os-tile icon="code-xml" color="1" size="32" state="now">: an icon in its coloured square; state: done, now or next
+  define('os-tile', { attributes: ['icon', 'color', 'size'] }, class extends Part {
+    draw() {
+      this.style.setProperty('--paint', colour(this.getAttribute('color')) ?? 'var(--color-text-secondary)');
+      this.style.setProperty('--tile', `${Number(this.getAttribute('size')) || 32}px`);
+      this.fill(icon(this.getAttribute('icon')));
+    }
+  });
+
+  // <os-avatar name="SteadyMen" src="icons/steadymen.png" size="32">: a picture, else the name's initial on its own colour
+  define('os-avatar', { attributes: ['name', 'src', 'size'] }, class extends Part {
+    draw() {
+      const name = this.getAttribute('name') ?? '', src = this.getAttribute('src');
+      this.style.setProperty('--tile', `${Number(this.getAttribute('size')) || 32}px`);
+      this.style.setProperty('--paint', colourOf(name));
+      const initial = h('span', { 'aria-hidden': 'true' }, [...name.replace(/^[^\p{L}\p{N}]+/u, '')][0]?.toUpperCase() ?? '?');
+      if (!src) { this.fill(initial); return; }
+      const picture = h('img', { src, alt: '' });
+      picture.addEventListener('error', () => this.fill(initial));
+      this.fill(picture);
+    }
+  });
+
+  // <os-tag color="5" icon="git-pull-request">CI verte</os-tag>: a word on its own colour (a tone, 1 to 8, or a CSS colour)
+  define('os-tag', { attributes: ['color', 'icon'] }, class extends Part {
+    draw() {
+      const paint = colour(this.getAttribute('color'));
+      if (paint) this.style.setProperty('--paint', paint); else this.style.removeProperty('--paint');
+      this.querySelector(':scope > svg')?.remove();
+      if (this.getAttribute('icon')) this.prepend(icon(this.getAttribute('icon')));
+    }
+  });
+
+  // <os-state progress="0.4" tone="warn">: how far a thing is, as a small disc: 0 dashed, 1 ticked
+  define('os-state', { attributes: ['progress', 'tone'] }, class extends Part {
+    draw() {
+      const share = Math.min(1, Math.max(0, Number(this.getAttribute('progress')) || 0));
+      this.dataset.tone = this.getAttribute('tone') ?? 'idle';
+      this.fill(h('svg', { viewBox: '0 0 14 14', 'aria-hidden': 'true' }, share === 1
+        ? [h('circle', { cx: 7, cy: 7, r: 6.5, fill: 'currentColor' }), h('path', { class: 'os-state__tick', d: 'm4.4 7.2 1.8 1.8 3.5-3.7' })]
+        : [h('circle', { class: 'os-state__edge', cx: 7, cy: 7, r: 6, 'stroke-dasharray': share ? null : '2.2 1.57' }), share > 0 && h('circle', { class: 'os-state__part', cx: 7, cy: 7, r: 1.75, 'stroke-dasharray': `${share * 11} 11`, transform: 'rotate(-90 7 7)' })]));
+    }
+  });
+
+  // <os-head tone="good" title="Tout roule" text="10 apps sur 10"> actions </os-head>: what to know first, its actions at the right
+  define('os-head', { attributes: ['title', 'text', 'tone'] }, class extends Part {
+    draw() {
+      this.dataset.tone = this.getAttribute('tone') ?? 'idle';
+      this.querySelector(':scope > .os-head__text')?.remove();
+      this.prepend(h('div', { class: 'os-head__text' }, h('span', { class: 'os-head__title' }, this.getAttribute('title') ?? ''), this.getAttribute('text') && h('span', { class: 'os-head__sub' }, this.getAttribute('text'))));
+    }
+  });
+
+  // <os-steps data='[{"title":"Dev","text":"Code le ticket","icon":"code-xml","color":"1","state":"done","value":"24 min"}]' compact>
+  define('os-steps', { attributes: ['compact'], fields: ['data'] }, class extends Part {
+    draw() {
+      const steps = this.read('data', []) ?? [], compact = this.hasAttribute('compact');
+      const tile = (step, size) => h('os-tile', { icon: step.icon ?? 'circle-dashed', color: step.color, size, state: step.state, title: compact ? step.title : null });
+      if (compact) { this.fill(...steps.map((step) => tile(step, 22))); return; }
+      this.fill(...steps.map((step) => h('div', { class: 'os-step', 'data-state': step.state },
+        tile(step, 32),
+        h('span', { class: 'os-step__text' }, h('span', { class: 'os-step__title', title: step.title }, step.title ?? ''), step.text && h('span', { class: 'os-step__sub', title: step.text }, step.text)),
+        (step.value || step.state === 'done') && h('span', { class: 'os-step__value' }, step.value, step.state === 'done' && icon('circle-check')))));
+    }
+  });
+
+  // <os-facts data='[{"label":"Priorité","value":"Haute","icon":"chevrons-up","tone":"bad"}]'>: a name, its value at the right
+  define('os-facts', { fields: ['data'] }, class extends Part {
+    draw() {
+      this.fill(...(this.read('data', []) ?? []).map((fact) => h('div', { class: 'os-fact' },
+        h('span', { class: 'os-fact__label' }, fact.label ?? ''),
+        h('span', { class: 'os-fact__value', 'data-tone': fact.tone, title: typeof fact.value === 'string' ? fact.value : null }, fact.icon && icon(fact.icon), fact.value instanceof Node ? fact.value : h('span', {}, String(fact.value ?? '-'))))));
+    }
+  });
+
+  // <os-history data='[{"tone":"good","title":"lundi"}]' slots="14" size="small">: one block per run or per day, the last at the right
+  define('os-history', { attributes: ['slots', 'size'], fields: ['data'] }, class extends Part {
+    draw() {
+      const given = this.read('data', []) ?? [], slots = Number(this.getAttribute('slots')) || given.length;
+      const shown = given.slice(-slots);
+      this.fill(...Array.from({ length: slots - shown.length }, () => h('span', {})), ...shown.map((run) => h('span', { 'data-tone': run.tone, title: run.title })));
+    }
+  });
+
+  // <os-card selected href="…"> <header> <h3> <p> <footer> </os-card>: one thing among others; `action` makes it fire "open"
+  define('os-card', { attributes: ['href', 'action'] }, class extends Part {
+    #live = false;
+    draw() {
+      if (this.#live || !(this.hasAttribute('href') || this.hasAttribute('action'))) return;
+      this.#live = true;
+      this.tabIndex = 0;
+      this.setAttribute('role', this.hasAttribute('href') ? 'link' : 'button');
+      const act = (event) => {
+        if (event.target.closest('button, a, input, textarea, select, summary')) return;
+        if (this.hasAttribute('href')) window.open(this.getAttribute('href'), '_blank', 'noopener');
+        else this.dispatchEvent(new CustomEvent('open', { bubbles: true }));
+      };
+      this.addEventListener('click', act);
+      this.addEventListener('keydown', (event) => { if (event.target === this && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); act(event); } });
+    }
+  });
+  customElements.define('os-cards', class extends HTMLElement {});
+  customElements.define('os-grid', class extends HTMLElement {});
+
+  // <os-column title="En cours" tone="warn" progress="0.4"> cards </os-column>, in an <os-board>
+  define('os-column', { attributes: ['title', 'tone', 'progress', 'count', 'empty'] }, class extends Part {
+    get size() { return Number(this.getAttribute('count') ?? this.querySelectorAll(':scope > os-card').length); }
+    draw() {
+      for (const own of this.querySelectorAll(':scope > :is(.os-column__head, .os-column__none)')) own.remove();
+      if (!this.querySelector(':scope > os-card')) this.append(h('span', { class: 'os-column__none' }, this.getAttribute('empty') ?? nothing()));
+      this.prepend(h('div', { class: 'os-column__head' }, h('os-state', { progress: this.getAttribute('progress') ?? 0, tone: this.getAttribute('tone') }), h('span', { title: this.getAttribute('title') }, this.getAttribute('title') ?? ''), h('span', { class: 'os-column__count' }, String(this.size))));
+      this.closest('os-board')?.redraw?.();
+    }
+  });
+  // <os-board value="En cours"> columns </os-board>: side by side, or one at a time under tabs when they would get too thin
+  const THIN_COLUMN = 144, COLUMN_GAP = 12;
+  define('os-board', { attributes: ['value'], resizes: true }, class extends Part {
+    draw() {
+      const columns = [...this.querySelectorAll(':scope > os-column')];
+      const full = columns.filter((column) => column.size).length || 1, bare = columns.length - full;
+      this.toggleAttribute('narrow', (this.clientWidth - 2 * COLUMN_GAP - (columns.length - 1) * COLUMN_GAP - bare * 104) / full < THIN_COLUMN);
+      const label = (column) => `${column.getAttribute('title')} ${column.size ?? 0}`;
+      const chosen = columns.find((column) => column.getAttribute('title') === this.getAttribute('value')) ?? columns.find((column) => column.size) ?? columns[0];
+      for (const column of columns) column.toggleAttribute('data-on', column === chosen);
+      this.style.setProperty('--columns', columns.map((column) => (column.size ? 'minmax(0, 1fr)' : 'minmax(6.5rem, 0.5fr)')).join(' '));
+      let tabs = this.querySelector(':scope > os-tabs');
+      if (!tabs) {
+        tabs = h('os-tabs');
+        tabs.addEventListener('change', (event) => {
+          event.stopPropagation();
+          const picked = [...this.querySelectorAll(':scope > os-column')].find((column) => label(column) === event.detail);
+          if (picked) this.setAttribute('value', picked.getAttribute('title'));
+        });
+        this.prepend(tabs);
+      }
+      tabs.options = columns.map(label);
+      if (chosen) tabs.setAttribute('value', label(chosen));
+    }
+  });
+
+  // <os-split open> <div> the list </div> <os-detail> one of it </os-detail> </os-split>: side by side, or the detail in the
+  // place of the list when the mod is narrow, with a way back (the "close" event)
+  define('os-split', { attributes: ['back'] }, class extends Part {
+    draw() {
+      const detail = this.querySelector(':scope > os-detail');
+      if (!detail || detail.querySelector(':scope > .os-split__back')) return;
+      const back = h('button', { class: 'os-button os-split__back', type: 'button', 'data-variant': 'quiet', 'data-size': 'small' }, icon('chevron-left'), this.getAttribute('back') ?? (language.startsWith('fr') ? 'Retour' : 'Back'));
+      back.addEventListener('click', () => { this.removeAttribute('open'); this.dispatchEvent(new CustomEvent('close', { bubbles: true })); });
+      detail.prepend(back);
+    }
+  });
+  customElements.define('os-detail', class extends HTMLElement {
+    // written in the page, it is there after its os-split drew: the way back is added now
+    connectedCallback() { this.closest('os-split')?.redraw?.(); }
+    /** Its content replaced by these, the way back kept. */
+    show(...children) {
+      this.replaceChildren(...[this.querySelector(':scope > .os-split__back'), ...children].filter(Boolean));
+      this.scrollTop = 0;
+      this.closest('os-split')?.redraw?.();
+    }
+  });
+
+  // <os-clamp lines="5"><p>a long text</p></os-clamp>: cut after `lines`, with a button for the rest when there is some ("toggle" event)
+  define('os-clamp', { attributes: ['lines', 'open'], resizes: true }, class extends Part {
+    draw() {
+      const text = this.firstElementChild;
+      if (!text) return;
+      this.style.setProperty('--lines', this.getAttribute('lines') ?? 5);
+      const open = this.hasAttribute('open'), french = language.startsWith('fr');
+      let more = this.querySelector(':scope > .os-button');
+      if (!more) {
+        more = h('button', { class: 'os-button', type: 'button', 'data-variant': 'quiet', 'data-size': 'small' });
+        more.addEventListener('click', () => { this.toggleAttribute('open'); this.dispatchEvent(new CustomEvent('toggle', { detail: this.hasAttribute('open') })); });
+        this.append(more);
+      }
+      more.hidden = !open && text.scrollHeight <= text.clientHeight + 1;
+      more.textContent = open ? (french ? 'Voir moins' : 'Show less') : french ? 'Voir plus' : 'Show more';
+      more.setAttribute('aria-expanded', String(open));
+    }
+  });
+
+  window.OpenSpace = { ready, watch, data, env, onRefresh, runTrigger, launchPipeline, store, json, format, h, icon };
   const contentHeight = () => {
     const body = document.body;
     // what the content covers, nested parts included (a wrapper in display: contents has no box of its own)

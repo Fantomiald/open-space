@@ -1,5 +1,12 @@
 # Versions
 
+## 2.2.4
+
+- Mods: un kit bien plus complet. Un board en colonnes, une liste avec son détail à côté, des cartes, les étapes d'un run, une frise par jour, des icônes, des images d'app et des tags colorés. Tout s'adapte de la petite fenêtre au dashboard en pleine largeur.
+- Mods: dans une liste avec son détail, chaque côté défile seul. Un texte long est coupé après quelques lignes, avec « Voir plus ».
+- Un mod peut lancer un pipeline sur une tâche (un ticket par exemple) et suivre ses étapes en direct. Atrium te montre la tâche et te demande de confirmer.
+- La fenêtre d'un mod peut aller jusqu'à 1280 px de large.
+
 ## 2.2.3
 
 - Tags: un tag que tu enlèves à la main ne revient plus sur cette session, et les règles continuent de poser les autres. Avant, changer un seul tag arrêtait toutes les règles de tags sur la session. Un tag que tu ajoutes toi-même n'est plus retiré par les règles.

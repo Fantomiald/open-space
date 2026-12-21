@@ -8,7 +8,9 @@
   :root:not([data-window-style]) { background: #13151a; }
   .line { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 </style>
-<!-- Every component of the kit with example data, to see them at a mod's widths (240 to 960 px). Not a mod. -->
+<!-- Every component of the kit with example data, to see them at a mod's widths (240 to 1280 px). Not a mod. -->
+
+<os-head tone="warn" title="Trois tickets attendent ta relecture" text="7 en cours, 2 sur staging"><button class="os-button">Régler</button></os-head>
 
 <os-section title="Chiffres clés" action="30 jours">
   <os-stats>
@@ -86,6 +88,29 @@
   <os-tabs options='["acme-web-production","acme-api-production-europe","acme-ios"]'></os-tabs>
 </os-section>
 
+<os-section title="Cartes">
+  <os-cards>
+    <os-card><header><os-avatar name="Acme" size="24"></os-avatar><span>Acme</span><os-tag color="good">90</os-tag></header><h3>Product engineer</h3><p>Remote, équipe de huit personnes.</p><footer><button class="os-button" data-size="small">Envoyer</button><button class="os-button" data-size="small" data-variant="quiet">Passer</button></footer></os-card>
+    <os-card action selected><header><span>WEB-12</span><os-icon name="chevrons-up"></os-icon></header><h3>Un titre de ticket assez long pour passer sur deux ou trois lignes selon la largeur</h3><footer><os-steps compact class="run"></os-steps><span>5 pts</span></footer></os-card>
+    <os-card action><header><span>WEB-13</span><span>hier</span></header><h3>Une carte qu'on ouvre</h3><footer><os-tag color="warn" icon="git-pull-request">2 retours</os-tag><span>2 pts</span></footer></os-card>
+  </os-cards>
+</os-section>
+
+<os-grid>
+  <os-section title="Étapes d'un run"><os-steps class="run"></os-steps></os-section>
+  <os-section title="Nom et valeur"><os-facts id="facts"></os-facts></os-section>
+  <os-section title="Jour par jour" action="14 jours"><os-history id="history" slots="14"></os-history></os-section>
+</os-grid>
+
+<os-section title="Icônes, pastilles, tags">
+  <div class="line">
+    <os-tile icon="code-xml" color="1"></os-tile><os-tile icon="eye" color="2"></os-tile><os-tile icon="flask-conical" color="3" state="now"></os-tile><os-tile icon="git-merge" state="next"></os-tile>
+    <os-avatar name="Lina"></os-avatar><os-avatar name="Marc" size="24"></os-avatar><os-tag color="5">Web</os-tag><os-tag>neutre</os-tag>
+    <os-state progress="0"></os-state><os-state progress="0.4" tone="warn"></os-state><os-state progress="0.75" tone="info"></os-state><os-state progress="1" tone="good"></os-state>
+    <button class="os-button" data-icon title="Actualiser"><os-icon name="refresh-cw"></os-icon></button><button class="os-button" data-variant="primary" data-size="large"><os-icon name="play"></os-icon>Lancer</button>
+  </div>
+</os-section>
+
 <os-section title="États">
   <os-loading rows="2" block></os-loading>
   <os-empty title="Pas encore de ventes" text="Elles s'afficheront ici."></os-empty>
@@ -95,6 +120,14 @@
 </os-section>
 
 <script>
+  for (const run of document.querySelectorAll('.run')) run.data = [
+    { title: 'Dev', text: 'Code le ticket', icon: 'code-xml', color: '1', state: 'done', value: '24 min' },
+    { title: 'Review', text: 'Relit le diff', icon: 'eye', color: '2', state: 'done', value: '6 min' },
+    { title: 'QA', text: 'Teste et capture', icon: 'flask-conical', color: '3', state: 'now', value: 'en cours' },
+    { title: 'PR', text: 'Attend ton accord', icon: 'git-merge', color: '5', state: 'next' },
+  ];
+  facts.data = [{ label: 'État', value: 'En cours' }, { label: 'Priorité', value: 'Haute', icon: 'chevrons-up', tone: 'bad' }, { label: 'Branche', value: 'feature/refonte-complete-du-tunnel-de-paiement-et-des-abonnements' }];
+  document.getElementById('history').data = ['good', 'good', 'warn', 'good', 'good', 'bad', 'good', 'good', 'good', 'good'].map((tone) => ({ tone }));
   const days = Array.from({ length: 30 }, (_, at) => OpenSpace.format.date(Date.now() - (29 - at) * 86400000));
   const walk = (start, drift) => Array.from({ length: 30 }, (_, at) => Math.max(0, Math.round(start + drift * at + Math.sin(at * 1.7) * 3)));
   line.series = [{ name: 'SteadyMen', values: walk(4, 0.9) }, { name: 'Last Page', values: walk(10, 0.25) }, { name: 'Thai Everyday', values: walk(0, 0.7) }, { name: 'Lilies', values: walk(6, -0.1) }];

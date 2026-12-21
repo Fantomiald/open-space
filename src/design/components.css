@@ -2985,6 +2985,7 @@ a.cp-button { text-decoration: none; }
 .cp-mod[data-moving='true'] { user-select: none; }
 /* the frame would take the pointer away from the window while it is carried or resized */
 .cp-mod[data-moving='true'] .cp-mod__page { pointer-events: none; }
+.cp-mod__task { max-height: 12rem; margin: 0; padding: var(--space-3); border-radius: var(--radius-md); background: var(--tint-1); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; }
 .cp-mod .cp-stack__handle { z-index: 3; }
 /* the same title bar as a session's window in the grid (.cp-detail__head, compact): its height, padding, title size and round buttons (MOD_HEAD) */
 .cp-mod__head { flex: none; height: 51px; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3); border-bottom: var(--border-width) solid var(--color-border); cursor: grab; touch-action: none; }

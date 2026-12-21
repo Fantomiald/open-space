@@ -22,7 +22,7 @@ Des **cartes sombres qui flottent sur un sol presque noir**, toutes séparées p
 Chaque règle vient d'un retour de Julien. Entre guillemets: ses mots.
 
 ### Structure
-1. **Jamais une carte dans une carte.** Une carte ne contient que des lignes, des filets, des champs et des tuiles plates. Un groupe à l'intérieur d'un panneau = un titre + un filet, pas un nouveau cadre. « on dirait un container dans un container ».
+1. **Jamais une carte dans une carte.** Une carte ne contient que des lignes, des filets, des champs et des tuiles plates. Un groupe à l'intérieur d'un panneau = un titre + un filet, pas un nouveau cadre. « on dirait un container dans un container ». Dans un mod, des objets de même nature (offres, tickets) sont des tuiles plates (`os-card`), et un mod reste une seule fenêtre: deux zones se séparent par un filet, jamais par un gap (21/12).
 2. **Tout flotte, avec le même gap.** Rail, liste, sessions, panneau de droite, pages: des cartes séparées de `--float-gap` (8 px) sur `--float-floor`, rayon `--float-radius` (12 px, `--radius-lg`). Une page n'est jamais « un gros bloc »: sa barre latérale, son en-tête, son contenu et son panneau de droite sont des cartes à part. « t'as pas vrmt poussé le bail en mode cards… t'as juste fait un gros bloc ».
 3. **Pas de vide.** Des colonnes de cartes étroites au milieu d'un grand espace font « ultra vide ». Préférer: contenu ou canvas à gauche + panneau permanent à droite (Pipelines), ou barre latérale + un seul bloc pleine largeur où les sections se suivent (Réglages).
 4. **Rien n'est collé.** Ni à la barre latérale, ni au bord d'une carte, ni entre deux éléments (pièces jointes, réglages). Padding mini 12 px dans une carte.
@@ -68,7 +68,7 @@ Chaque règle vient d'un retour de Julien. Entre guillemets: ses mots.
 | `onboarding.css` | l'intro et l'onboarding |
 | `aquarium.css` | l'aquarium (couleurs dans `aquarium-palette.ts`), importé par `Aquarium.tsx` |
 | `link.css` | la page d'appairage d'un appareil |
-| `public/mod-kit/kit.css` | le kit des mods, aligné sur les mêmes familles |
+| `public/mod-kit/kit.css` | le kit des mods, aligné sur les mêmes familles: board pointillé et nœuds de Pipelines, panneau de détail d'Automates, frise des passages. Galerie: `public/mod-kit/gallery.html` |
 
 Règles d'écriture:
 - `src/command/*.tsx` ne porte que des `className` et des `data-*`. **Aucun style en ligne, aucun commentaire.**

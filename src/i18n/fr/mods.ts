@@ -43,6 +43,7 @@ export const mods = {
   /** a mod's page asking to start its trigger (the kit's OpenSpace.runTrigger) */
   runQuestion: (trigger: string) => `Lancer « ${trigger} » ?`,
   runText: (mod: string) => `Le mod ${mod} demande à démarrer une session avec ce déclencheur.`,
+  launchText: (mod: string) => `Le mod ${mod} demande à lancer ce pipeline sur:`,
   run: 'Lancer',
   cancel: 'Annuler',
   /** a mod's settings (ModsPanel.tsx), in the mods' dialog */

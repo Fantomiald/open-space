@@ -1,6 +1,7 @@
 // Mods: small pages the user's agents write, each in a folder of OFFICE_DIR/mods (mod.json + index.html), shown by the
 // page as floating windows. Here: what a mod is, and how its manifest is read. Pure, shared by the server and the page.
 import { isSecretName } from './secrets.ts';
+import { TEAM_ID } from './teams.ts';
 import { TRIGGER_ID } from './triggers.ts';
 
 /** The pictures a mod may wear in the panel and on its window (src/command/ModIcon.tsx). */
@@ -8,7 +9,7 @@ export const MOD_ICONS = ['puzzle', 'chart', 'bars', 'coins', 'timer', 'list', '
 export type ModIcon = (typeof MOD_ICONS)[number];
 
 /** The size a window opens at and the sizes it may be given, in CSS pixels (its title bar aside). */
-export const MOD_SIZE = { width: { min: 240, max: 960, initial: 380 }, height: { min: 120, max: 900, initial: 320 } } as const;
+export const MOD_SIZE = { width: { min: 240, max: 1280, initial: 380 }, height: { min: 120, max: 900, initial: 320 } } as const;
 export const MAX_MOD_NAME = 40;
 export const MAX_MOD_DESCRIPTION = 120;
 /** what the user asks a new mod to be */
@@ -53,6 +54,8 @@ export interface ModManifest {
   env: ModEnvNeed[];
   /** the trigger its page may start (the kit's OpenSpace.runTrigger), the user confirming each time; null for none */
   trigger: string | null;
+  /** the pipeline its page may launch on a task and follow (the kit's OpenSpace.launchPipeline), the user confirming each time; null for none */
+  pipeline: string | null;
   /** the trigger its refresh button starts (instead of loading the page again), the page loading again once its run is over; null: the button only reloads */
   refreshTrigger: string | null;
 }
@@ -100,6 +103,7 @@ export function readManifest(raw: unknown, id: string): ModManifest {
       return typeof need.name === 'string' && isSecretName(need.name) ? [{ name: need.name, label: text(need.label, MAX_MOD_ENV_LABEL) }] : [];
     }).filter((need, index, all) => all.findIndex((each) => each.name === need.name) === index).slice(0, MAX_MOD_ENV) : [],
     trigger: triggerId(given.trigger),
+    pipeline: typeof given.pipeline === 'string' && TEAM_ID.test(given.pipeline) ? given.pipeline : null,
     refreshTrigger: triggerId(given.refreshTrigger),
   };
 }
