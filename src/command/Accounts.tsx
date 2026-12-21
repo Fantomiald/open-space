@@ -1,7 +1,7 @@
 // The Claude accounts: the header's switch of the account new sessions start on, and Settings > Accounts, where they
 // are added (signed in in the browser), made the default, signed in again or removed (server/accounts.ts).
-import { useCallback, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { WORKER_CLIS } from '../../shared/protocol.ts';
+import { useCallback, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { WORKER_CLIS, type WorkerCli } from '../../shared/protocol.ts';
 import { isFreeApi, MODEL_ALIASES, type ApiModels } from '../../shared/api-accounts.ts';
 import { accountMoved, MAIN_ACCOUNT, type AccountInfo, type Quota, type QuotaWindow } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
@@ -11,7 +11,11 @@ import { useSessions } from '../state/sessions.ts';
 import { AccountActionItems, LogoutWarning } from './AccountAction.tsx';
 import { AccountDialog } from './AccountDialog.tsx';
 import { Meter } from './AccountMeter.tsx';
-import { AgentLimitRow, AgentRows } from './AgentAccounts.tsx';
+import { AgentBadge, AgentLimitRow, AgentRows } from './AgentAccounts.tsx';
+import { agentName } from '../state/agent-name.ts';
+import { limitWindowName, liveLimits, shortestLimit } from '../state/agent-usage.ts';
+import { agentOn } from '../state/queue.ts';
+import { isLimited } from '../state/scope.ts';
 import { agentDefault } from '../state/agent-accounts.ts';
 import { AutomatonIcon, ChartIcon, CheckIcon, ChevronDownIcon, ClockIcon, ItsMeIcon, KeyIcon, MoreIcon, PencilIcon, PROVIDER_ICONS, RefreshIcon, RemoveIcon, SettingsIcon, StarIcon, LoginIcon } from './Icons.tsx';
 import { Row } from './PrefsRow.tsx';
@@ -86,20 +90,47 @@ function AccountUsage({ account }: { account: AccountInfo }) {
   );
 }
 
+const FIVE_HOURS = 300;
+const WEEK = 10_080;
+const agentWindow = (minutes: number) => (minutes === FIVE_HOURS ? t.common.accounts.fiveHour : capitalized(minutes === WEEK ? t.common.accounts.week : limitWindowName(minutes)));
+
+function AgentUsage({ cli }: { cli: WorkerCli }) {
+  const now = useNow(60_000);
+  const details = useSessions((s) => s.workerDetails[cli]);
+  const limits = liveLimits(details?.limits ?? [], now);
+  if (!limits.length) return <span className="cp-account__usage-none">{t.common.accounts.noUsage}</span>;
+  return (
+    <span className="cp-account__usage" data-single={limits.length === 1 || undefined}>
+      {limits.map((limit) => <UsageMeter key={limit.windowMinutes} label={agentWindow(limit.windowMinutes)} value={Math.round(limit.percent)} note={resetLabel(limit.resetsAt, new Date(now))} />)}
+    </span>
+  );
+}
+
+function RingedAgent({ cli }: { cli: WorkerCli }) {
+  const now = useNow(60_000);
+  const details = useSessions((s) => s.workerDetails[cli]);
+  const limit = shortestLimit(liveLimits(details?.limits ?? [], now));
+  return <Ringed utilization={limit ? limit.percent / 100 : null}><AgentBadge cli={cli} missing={false} /></Ringed>;
+}
+
 function RingedBadge({ account }: { account: AccountInfo }) {
   const now = useNow(60_000);
   const quota = account.quota && !account.api ? liveQuota(account.quota, now) : null;
   const { five, longer } = quota ? windowsOf(quota) : { five: null, longer: null };
   const shown = five ?? longer;
+  return <Ringed utilization={shown ? shown.utilization : null}><AccountBadge account={account} /></Ringed>;
+}
+
+function Ringed({ utilization, children }: { utilization: number | null; children: ReactNode }) {
   return (
-    <span className="cp-account__ringed" data-level={shown ? usageLevel(shown.utilization) : undefined}>
-      {shown && (
+    <span className="cp-account__ringed" data-level={utilization === null ? undefined : usageLevel(utilization)}>
+      {utilization !== null && (
         <svg viewBox="0 0 30 30" aria-hidden="true">
           <circle cx="15" cy="15" r="13.5" pathLength={100} />
-          <circle cx="15" cy="15" r="13.5" pathLength={100} strokeDasharray={`${percent(shown.utilization)} 100`} />
+          <circle cx="15" cy="15" r="13.5" pathLength={100} strokeDasharray={`${percent(utilization)} 100`} />
         </svg>
       )}
-      <AccountBadge account={account} />
+      {children}
     </span>
   );
 }
@@ -137,19 +168,45 @@ function defaultFirst(accounts: AccountInfo[], chosen: string): AccountInfo[] {
   return [...accounts].sort((a, b) => Number(b.id === chosen) - Number(a.id === chosen));
 }
 
+const NO_AGENTS: readonly WorkerCli[] = [];
+
+/** The agents a new session can start on: signed in, on, and never from a phone without full access. */
+function useReadyAgents(): readonly WorkerCli[] {
+  const status = useSessions((s) => s.workerStatus);
+  const preferences = useSessions((s) => s.preferences);
+  const limited = useSessions((s) => isLimited(s.scope));
+  return limited ? NO_AGENTS : WORKER_CLIS.filter((cli) => status[cli] === 'ready' && agentOn(cli, preferences));
+}
+
+/** Whether new sessions have more than one account or agent to start on: the switcher then carries the usage. */
+export function useSeveralAccounts(): boolean {
+  const agents = useReadyAgents();
+  return useSessions((s) => s.accounts.length > 0 && s.accounts.length + agents.length > 1);
+}
+
 export function AccountSwitcher() {
   const chosen = useDefaultAccount();
   const store = useSessions.getState;
-  return <AccountMenu usage value={chosen} onChange={(id) => store().setPreferences({ defaultAccount: id })} />;
+  const agents = useReadyAgents();
+  const wanted = useSessions((s) => s.preferences.defaultProvider);
+  const agent = agents.find((cli) => cli === wanted) ?? null;
+  return (
+    <AccountMenu
+      usage value={chosen} agents={agents} agent={agent}
+      onChange={(id) => store().setPreferences({ defaultAccount: id, ...(wanted && wanted !== 'claude' ? { defaultProvider: 'claude' as const } : {}) })}
+      onChooseAgent={(cli) => store().setPreferences({ defaultProvider: cli })}
+    />
+  );
 }
 
 const storedOf = (id: string) => (id === MAIN_ACCOUNT ? 'main' : id);
 const idOf = (stored: string) => (stored === 'main' ? MAIN_ACCOUNT : stored);
 
-export function AccountMenu({ value, onChange, compact = false, field = false, usage = false, inherit, allowed, heading = t.common.accounts.heading, label = t.common.accounts.button }: {
+export function AccountMenu({ value, onChange, compact = false, field = false, usage = false, inherit, allowed, agents = NO_AGENTS, agent = null, onChooseAgent, heading = t.common.accounts.heading, label = t.common.accounts.button }: {
   value: string; onChange: (id: string) => void; compact?: boolean; field?: boolean; usage?: boolean; inherit?: string; allowed?: (account: AccountInfo) => boolean;
-  heading?: string; label?: (name: string) => string;
+  agents?: readonly WorkerCli[]; agent?: WorkerCli | null; onChooseAgent?: (cli: WorkerCli) => void; heading?: string; label?: (name: string) => string;
 }) {
+  const preferences = useSessions((s) => s.preferences);
   const accounts = defaultFirst(useSessions((s) => s.accounts), useDefaultAccount());
   const [ownOpen, setOwnOpen] = useState(false);
   const usageOpen = useSessions((s) => s.usageOpen);
@@ -160,12 +217,12 @@ export function AccountMenu({ value, onChange, compact = false, field = false, u
   const close = useCallback(() => setOpen(false), [setOpen]);
   useDismiss(open, box, close);
   useMenuBelow(open && field, box, menu);
-  if (accounts.length < 2) return null;
+  if (!accounts.length || accounts.length + agents.length < 2) return null;
   const inherited = inherit !== undefined && value === '';
-  const current = inherited ? null : accounts.find((account) => account.id === (inherit === undefined ? value : idOf(value))) ?? accounts[0]!;
+  const current = inherited || agent ? null : accounts.find((account) => account.id === (inherit === undefined ? value : idOf(value))) ?? accounts[0]!;
   const words = t.common.accounts;
   const store = useSessions.getState;
-  const shown = current ? accountName(current) : inherit!;
+  const shown = agent ? agentName(agent, preferences) : current ? accountName(current) : inherit!;
   const signedOut = !!current && !current.loggedIn;
   const used = usage && current ? usageOf(current) : null;
   const title = [label(shown), signedOut && words.signedOut, used && words.usage(used.fiveHour, used.week)].filter(Boolean).join(' · ');
@@ -173,7 +230,7 @@ export function AccountMenu({ value, onChange, compact = false, field = false, u
   return (
     <div className="cp-account" data-compact={compact || undefined} data-field={field || undefined} data-usage={usage || undefined} ref={box}>
       <button type="button" className="cp-account__trigger" aria-expanded={open} aria-haspopup="menu" aria-label={title} title={title} data-signed-out={signedOut || undefined} onClick={() => setOpen(!open)}>
-        {current ? (usage ? <RingedBadge account={current} /> : <AccountBadge account={current} />) : <span className="cp-account__badge" data-inherit aria-hidden="true"><ItsMeIcon /></span>}
+        {agent ? <RingedAgent cli={agent} /> : current ? (usage ? <RingedBadge account={current} /> : <AccountBadge account={current} />) : <span className="cp-account__badge" data-inherit aria-hidden="true"><ItsMeIcon /></span>}
         {!compact && <span className="cp-account__name">{shown}</span>}
         <ChevronDownIcon />
       </button>
@@ -202,6 +259,17 @@ export function AccountMenu({ value, onChange, compact = false, field = false, u
               {usage && <AccountUsage account={account} />}
             </button>
           ))}
+          {agents.map((cli) => (
+            <button key={cli} type="button" role="menuitemradio" aria-checked={cli === agent} className="cp-account__item" onClick={() => { onChooseAgent?.(cli); setOpen(false); }}>
+              <AgentBadge cli={cli} missing={false} />
+              <span className="cp-account__text">
+                <span className="cp-account__title">{agentName(cli, preferences)}</span>
+                <AgentPlan cli={cli} />
+              </span>
+              {cli === agent && <CheckIcon />}
+              {usage && <AgentUsage cli={cli} />}
+            </button>
+          ))}
           <div className="cp-account__separator" />
           {usage && <button type="button" className="cp-account__link" onClick={() => { setOpen(false); store().openSettings(true, 'usage'); }}><ChartIcon />{words.detailedUsage}</button>}
           <button type="button" className="cp-account__link" onClick={() => { setOpen(false); store().openSettings(true, 'accounts'); }}>{usage && <SettingsIcon />}{words.manage}</button>
@@ -209,6 +277,11 @@ export function AccountMenu({ value, onChange, compact = false, field = false, u
       )}
     </div>
   );
+}
+
+function AgentPlan({ cli }: { cli: WorkerCli }) {
+  const plan = useSessions((s) => s.workerDetails[cli]?.plan);
+  return <span className="cp-account__meta">{t.common.accounts.agents.ready(plan && capitalized(plan))}</span>;
 }
 
 /** Settings > Accounts: each account with its usage, the default one, and the way to add, sign in again or remove one. */

@@ -442,6 +442,29 @@ describe('names', () => {
     await manager.shutdown();
   });
 
+  it('tells the running Claude Code its new name, so other sessions see it at once', async () => {
+    FakeProcess.title = 'Connexion Google';
+    const { manager, processes } = setup();
+    await manager.init();
+    const settled = () => new Promise((resolve) => setImmediate(resolve));
+    const names = () => processes[0].controls.filter((request) => request.subtype === 'rename_session').map((request) => request.title);
+    const { id } = await manager.create({ cwd: projectA(), text: 'corrige la connexion google' });
+    await settled();
+    assert.deepEqual(names(), ['Connexion Google']);
+    manager.rename(id, 'Zéphyrin');
+    await settled();
+    manager.rename(id, 'Zéphyrin');
+    assert.deepEqual(names(), ['Connexion Google', 'Zéphyrin']);
+    processes[0].refused.add('rename_session');
+    manager.rename(id, 'Iris');
+    await settled();
+    processes[0].refused.clear();
+    manager.rename(id, 'Iris');
+    assert.deepEqual(names().slice(2), ['Iris', 'Iris'], 'refused: tried again');
+    FakeProcess.title = '';
+    await manager.shutdown();
+  });
+
   it('a session given a name keeps it: no title is asked for', async () => {
     FakeProcess.title = 'Connexion Google';
     const { manager, processes, find } = setup();
@@ -1309,7 +1332,7 @@ describe('mentions', () => {
     await manager.shutdown();
   });
 
-  it('calls a session by its title, with the name its process still answers to', async () => {
+  it('calls a session by its title, which its process answers to at once', async () => {
     FakeProcess.title = 'Kit des mods';
     const { manager, processes } = setup();
     await manager.init();
@@ -1320,7 +1343,7 @@ describe('mentions', () => {
     const asking = await manager.create({ cwd: projectA(), name: 'Iris', text: 'demande à @Kit des mods' });
     const iris = processes.find((process) => process.sent.some((text) => text.startsWith('demande')))!;
     assert.match(iris.sent[0], /\n\n@Kit des mods: la session « Kit des mods » d’Atrium \(/);
-    assert.ok(iris.sent[0].includes(`to: "${name}"`), 'the running process keeps the name it was launched with');
+    assert.match(iris.sent[0], /to: "Kit des mods"/);
     manager.send(id, 'continue');
     assert.match(processes[0].sent.at(-1)!, /« Kit des mods »[\s\S]*continue$/);
     processes[0].feed('simple-turn');
@@ -3598,6 +3621,17 @@ describe('a session on an agent: what only Claude Code does', () => {
     await assert.rejects(Promise.resolve().then(() => manager.inspect(id, 'context')), /Codex ne peut pas/);
     await assert.rejects(Promise.resolve().then(() => manager.mcpAction(id, 'acme', 'reconnect')), /Codex ne peut pas/);
     assert.equal(manager.setAccount(id, 'main'), false);
+    await manager.shutdown();
+  });
+
+  it('takes the Claude account it is moved to while it waits to go back to Claude', async () => {
+    const { manager, agents, id, find } = await onCodex();
+    manager.send(id, 'work');
+    await until(() => agents.length === 1);
+    assert.equal(manager.setAccount(id, ''), false);
+    assert.equal(manager.switchByHand(id, 'claude'), true);
+    assert.deepEqual(find(id).pendingSwitch, { to: 'claude', reason: 'user' });
+    assert.equal(manager.setAccount(id, ''), true);
     await manager.shutdown();
   });
 

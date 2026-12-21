@@ -125,7 +125,7 @@ export const composer = {
     startNow: (folder: string) => `lancer tout de suite une session dans ${folder}`,
     commandKey: 'en début de message pour une commande',
     searching: (folder: string) => `Recherche des conversations de ${folder}…`,
-    resumeOnAgent: (agent: string) => `Reprendre rouvre une conversation Claude Code: la nouvelle session démarre sur ${agent}, qui ne sait pas en reprendre. Choisis Claude dans Tourne sur pour les voir.`,
+    resumeOnAgent: (agent: string) => `Reprendre rouvre une conversation Claude Code: la nouvelle session démarre sur ${agent}, qui ne sait pas en reprendre. Choisis un compte Claude pour les voir.`,
     noConversation: (folder: string) => `Aucune conversation Claude Code dans ${folder} (ou elles sont déjà ouvertes ici).`,
     archived: 'archivée',
     archivedTitle: 'Archivée dans Claude Desktop',

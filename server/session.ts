@@ -1653,6 +1653,15 @@ export class Session {
   get liveName() { return this.process?.alive ? this.launchedName : undefined; }
   get addressName() { return this.liveName ?? this.launchName; }
 
+  private followName() {
+    const process = this.process;
+    const name = this.launchName;
+    if (!process?.alive || name === this.launchedName) return;
+    process.control({ subtype: 'rename_session', title: name })
+      .then(() => { if (this.process === process) this.launchedName = name; })
+      .catch(() => {});
+  }
+
   private askTitle(text: string) {
     const process = this.process;
     if (this.titling || !process?.alive) return;
@@ -1665,6 +1674,7 @@ export class Session {
         this.info.title = title;
         this.info.titleDraft = undefined;
         this.publish();
+        this.followName();
       })
       .catch(() => {})
       .finally(() => { this.titling = false; });
@@ -1676,6 +1686,7 @@ export class Session {
     this.info.titleDraft = undefined;
     this.info.named = true;
     this.publish();
+    this.followName();
   }
 
   /** The user follows it now: shown in the list again, and it no longer rests on its own after a turn. */

@@ -1,6 +1,6 @@
 import { type RefObject, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { runsClaude } from '../../shared/api-accounts.ts';
-import { accountMoved, EFFORTS, PERMISSION_MODES, providerCan, WORKER_CLIS, workerModelKey, type AccountInfo, type Effort, type PermissionMode, type TuneChange, type WorkerCli } from '../../shared/protocol.ts';
+import { accountMoved, EFFORTS, PERMISSION_MODES, providerCan, WORKER_CLIS, workerModelKey, type AccountInfo, type Effort, type PermissionMode, type TuneChange, type WorkerCli, type WorkerLimit } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { usageLevel } from '../lib/format.ts';
@@ -10,9 +10,12 @@ import { useSessions } from '../state/sessions.ts';
 import { BackIcon, BranchIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, FastIcon, PlusIcon, SearchIcon, TuneIcon, UltracodeIcon } from './Icons.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { AccountBadge, accountName, keyModels, spentText, useDefaultAccount, usageOf } from './Accounts.tsx';
+import { AgentBadge } from './AgentAccounts.tsx';
+import { workerLimit } from '../state/agent-accounts.ts';
 import { usePanelAbove, useSteadyPanel } from './usePanelAbove.ts';
 import { agentOn } from '../state/queue.ts';
 import { agentName } from '../state/agent-name.ts';
+import { limitWindowShort, shortestLimit } from '../state/agent-usage.ts';
 
 /** What the menu shows: a session's own settings, or those a new session will start with. */
 export interface Tuning { model: string; effort?: Effort; ultracode?: boolean; fastMode?: boolean; fastModeBlocked?: string; permissionMode: PermissionMode }
@@ -25,33 +28,34 @@ export interface AccountChoice { id: string; onChange: (id: string) => void; sta
 
 /**
  * Who the session runs on (or the new one will): Claude, or another agent found and on; `started`: a switch, not a start;
- * `blocked`: why it cannot change here (a folder not trusted), shown under the field, greyed.
+ * `blocked`: why it cannot change here (a folder not trusted), shown under the agents, greyed.
  */
 export interface ProviderChoice { value: WorkerCli | 'claude'; onChange: (value: WorkerCli | 'claude') => void; started?: boolean; blocked?: string }
 
+const NO_LIMITS: readonly WorkerLimit[] = [];
+const limitPercent = (limit: WorkerLimit) => (limit.resetsAt <= Date.now() ? 0 : Math.round(limit.percent));
 const NO_MODELS: readonly { id: string; name: string }[] = [];
-/** Past this many agents besides Claude, the field is a row that opens a list, like the model's: a segmented control would overflow. */
-const SEGMENTED_AGENTS = 3;
-
 export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, account, provider, title }: { tuning: Tuning; cwd: string; onChange: (change: TuneChange) => void; compact?: boolean; isolation?: Isolation; account?: AccountChoice; provider?: ProviderChoice; title?: string }) {
   const workerStatus = useSessions((s) => s.workerStatus);
   const preferences = useSessions((s) => s.preferences);
   const who = provider?.value;
-  const agents = WORKER_CLIS.filter((cli) => (workerStatus[cli] && agentOn(cli, preferences)) || cli === who);
+  const agents = provider ? WORKER_CLIS.filter((cli) => (workerStatus[cli] && agentOn(cli, preferences)) || cli === who) : [];
   const catalog = useSessions((s) => s.models);
   const accounts = useSessions((s) => s.accounts);
   const sheeted = useMedia(SMALL_SCREEN);
   const agent = who && who !== 'claude' ? who : null;
   const agentModels = useSessions((s) => (agent ? s.workerDetails[agent]?.models : undefined)) ?? NO_MODELS;
   const settingModel = useSessions((s) => (agent ? s.preferences[workerModelKey(agent)] : ''));
-  const accountShown = account && providerCan(who, 'account') && accounts.length > 1 ? accounts.find((each) => each.id === account.id) : undefined;
-  const api = account && !agent ? accounts.find((each) => each.id === account.id)?.api : undefined;
+  const several = !!account && accounts.length + agents.length > 1;
+  const accountShown = account && !agent && accounts.length > 1 ? accounts.find((each) => each.id === account.id) : undefined;
+  const ownAccount = account ? accounts.find((each) => each.id === account.id) : undefined;
+  const api = agent ? undefined : ownAccount?.api;
   const ownModels = api && !runsClaude(api) ? keyModels(api.models) : null;
   // Claude Code names ultracode in /effort's hint only when it is offered (dynamic workflows on, in its /config)
   const effortHint = useSessions((s) => (s.folderCommands[cwd] ?? s.commands).find((command) => command.name === 'effort')?.argumentHint);
   const ultracodeOffered = !!tuning.ultracode || effortHint === undefined || effortHint.includes('ultracode');
   const [open, setOpen] = useState(false);
-  const [side, setSide] = useState<'account' | 'model' | 'provider' | null>(null);
+  const [side, setSide] = useState<'account' | 'model' | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const close = useCallback(() => { setOpen(false); setSide(null); }, []);
@@ -60,11 +64,10 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
   const sheet = useRef<HTMLDivElement>(null);
   const accountRow = useRef<HTMLButtonElement>(null);
   const modelRow = useRef<HTMLButtonElement>(null);
-  const providerRow = useRef<HTMLButtonElement>(null);
   useSteadyPanel(open && !sheeted, panel);
   const sideBox = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const list = sideBox.current, row = (side === 'model' ? modelRow : side === 'provider' ? providerRow : accountRow).current, frame = panel.current;
+    const list = sideBox.current, row = (side === 'model' ? modelRow : accountRow).current, frame = panel.current;
     if (!side || sheeted || !list || !row || !frame) return;
     const place = () => {
       const gap = 8, screen = document.documentElement;
@@ -103,36 +106,18 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
   const effort = tuning.effort && model.efforts.includes(tuning.effort) ? tuning.effort : '';
   const effortName = (value: Effort | '') => (value ? words.efforts[value] : words.defaultEffort);
   const stepName = (value: Effort | '') => (value ? words.effortSteps[value] : words.defaultEffort);
+  const agentLimit = useSessions((s) => (agent ? shortestLimit(s.workerDetails[agent]?.limits ?? NO_LIMITS) : null));
+  const agentUsage = agentLimit ? `${limitWindowShort(agentLimit.windowMinutes)} · ${t.common.percent(limitPercent(agentLimit))}` : '';
   const mode = words.modes[tuning.permissionMode].toLowerCase();
   const efforts = providerCan(who, 'effort'), fastModes = providerCan(who, 'fastMode'), ultracodes = providerCan(who, 'ultracode');
   const agentLabel = agent ? [agentName(agent, preferences), agentChosen && (agentModels.find((each) => each.id === agentChosen)?.name ?? agentChosen)].filter(Boolean).join(' · ') : '';
   const summary = [accountShown && accountName(accountShown), agent ? agentLabel : shortModelName(model), efforts && model.efforts.length > 0 && effortName(effort), mode, ultracodes && tuning.ultracode && words.ultracode, fastModes && tuning.fastMode && words.fast].filter(Boolean).join(' · ');
-  const allowed = (each: AccountInfo) => !account?.started || each.id === account.id || runsClaude(each.api) === runsClaude(api);
-  const chooseAccount = (id: string) => { account?.onChange(id); setSide(null); };
-  const chooseProvider = (each: WorkerCli | 'claude') => { if (provider && !provider.blocked && provider.value !== each) provider.onChange(each); setSide(null); };
-  const usable = (each: WorkerCli | 'claude') => each === 'claude' || (workerStatus[each] === 'ready' && agentOn(each, preferences));
-  const providerHint = (each: WorkerCli | 'claude') => (usable(each) ? undefined : words.providerSignedOut(agentName(each, preferences)));
-  const listed = agents.length > SEGMENTED_AGENTS;
+  const allowed = (each: AccountInfo) => !account?.started || each.id === account.id || runsClaude(each.api) === runsClaude(ownAccount?.api);
+  const chooseAccount = (id: string) => { if (agent) provider?.onChange('claude'); if (id !== account?.id) account?.onChange(id); setSide(null); };
+  const chooseAgent = (each: WorkerCli) => { if (provider && !provider.blocked && provider.value !== each) provider.onChange(each); setSide(null); };
   const back = sheeted ? () => setSide(null) : undefined;
-  const sideList = side === 'account' && account && accounts.length > 1
-    ? <AccountList box={sideBox} current={account.id} allowed={allowed} onChoose={chooseAccount} onBack={back} onAdd={close} />
-    : side === 'provider' && provider && listed ? (
-      <div ref={sideBox} className="cp-tune__accounts cp-tune__models" role="radiogroup" aria-label={words.provider}>
-        {back && <button type="button" className="cp-tune__back" onClick={back}><BackIcon />{words.back}</button>}
-        <div className="cp-tune__account-list">
-          {(['claude', ...agents] as const).map((each) => (
-            <button
-              key={each} type="button" role="radio" aria-checked={provider.value === each} className="cp-tune__model"
-              disabled={!usable(each)} title={providerHint(each)} onClick={() => chooseProvider(each)}
-            >
-              <span className="cp-tune__model-name">{agentName(each, preferences)}</span>
-              {providerHint(each) && <span className="cp-tune__model-hint">{providerHint(each)}</span>}
-              {provider.value === each && <CheckIcon />}
-            </button>
-          ))}
-        </div>
-      </div>
-    )
+  const sideList = side === 'account' && account && several
+    ? <AccountList box={sideBox} current={agent ? null : account.id} allowed={allowed} onChoose={chooseAccount} agents={agents} agent={agent} blocked={provider?.blocked} switches={!!provider?.started} onChooseAgent={chooseAgent} onBack={back} onAdd={close} />
     : side === 'model' && (!agent || agentModels.length > 0) ? (
       <div ref={sideBox} className="cp-tune__accounts cp-tune__models" role="radiogroup" aria-label={words.model}>
         {back && <button type="button" className="cp-tune__back" onClick={back}><BackIcon />{words.back}</button>}
@@ -154,42 +139,13 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
   const settings = (
     <div className="cp-tune__main">
       {sheeted && <p className="cp-tune__title">{words.sheetNew}{title && <span className="cp-tune__subtitle">{title}</span>}</p>}
-      {provider && agents.length > 0 && (
-        <section className="cp-tune__section" data-blocked={provider.blocked ? true : undefined}>
-          <p className="cp-tune__heading" id={`${panelId}-provider`}>{words.provider}</p>
-          {listed ? (
-            <button
-              ref={providerRow} type="button" className="cp-tune__account" aria-expanded={side === 'provider'} aria-disabled={provider.blocked ? true : undefined}
-              aria-describedby={provider.blocked || provider.started ? `${panelId}-provider-note` : undefined}
-              onPointerEnter={(e) => { if (e.pointerType === 'mouse' && !provider.blocked) setSide('provider'); }} onClick={() => { if (!provider.blocked) setSide(side === 'provider' ? null : 'provider'); }}
-            >
-              <span className="cp-tune__account-name">{agentName(provider.value, preferences)}</span>
-              <span className="cp-tune__account-usage" />
-              <ChevronRightIcon />
-            </button>
-          ) : (
-            <div className="cp-tune__modes cp-tune__agents" role="radiogroup" aria-labelledby={`${panelId}-provider`} aria-describedby={provider.blocked || provider.started ? `${panelId}-provider-note` : undefined}>
-              {(['claude', ...agents] as const).map((each) => (
-                <button
-                  key={each} type="button" role="radio" aria-checked={provider.value === each}
-                  disabled={!provider.blocked && !usable(each)} aria-disabled={provider.blocked ? true : undefined}
-                  title={providerHint(each) ?? agentName(each, preferences)} onClick={() => chooseProvider(each)}
-                >
-                  <span className="cp-tune__agent-name">{agentName(each, preferences)}</span>
-                </button>
-              ))}
-            </div>
-          )}
-          {(provider.blocked || provider.started) && <p className="cp-tune__note" id={`${panelId}-provider-note`}>{provider.blocked ?? words.providerSwitch}</p>}
-        </section>
-      )}
-      {accountShown && (
+      {several && ownAccount && (
         <section className="cp-tune__section">
           <p className="cp-tune__heading">{words.account}</p>
           <button ref={accountRow} type="button" className="cp-tune__account" aria-expanded={side === 'account'} onPointerEnter={(e) => { if (e.pointerType === 'mouse') setSide('account'); }} onClick={() => setSide(side === 'account' ? null : 'account')}>
-            <AccountBadge account={accountShown} />
-            <span className="cp-tune__account-name">{accountName(accountShown)}</span>
-            <span className="cp-tune__account-usage">{shortUsage(accountShown)}</span>
+            {agent ? <AgentBadge cli={agent} missing={!workerStatus[agent]} /> : <AccountBadge account={ownAccount} />}
+            <span className="cp-tune__account-name">{agent ? agentName(agent, preferences) : accountName(ownAccount)}</span>
+            <span className="cp-tune__account-usage">{agent ? agentUsage : shortUsage(ownAccount)}</span>
             <ChevronRightIcon />
           </button>
         </section>
@@ -265,11 +221,11 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
           <button
             type="button" id={chipId} className="cp-icon-button cp-tune__chip" data-variant="outlined" aria-expanded={open} aria-controls={panelId}
             aria-label={`${words.title}: ${summary}`} onClick={() => (open ? close() : setOpen(true))}
-          >{accountShown ? <AccountBadge account={accountShown} /> : <TuneIcon />}</button>
+          >{agent ? <AgentBadge cli={agent} missing={false} /> : accountShown ? <AccountBadge account={accountShown} /> : <TuneIcon />}</button>
         </Tooltip>
       ) : (
         <button type="button" id={chipId} className="cp-button cp-tune__chip" data-agent={agent ?? undefined} aria-expanded={open} aria-controls={panelId} aria-label={summary} title={summary} onClick={() => (open ? close() : setOpen(true))}>
-          {accountShown && <AccountBadge account={accountShown} />}
+          {agent ? <AgentBadge cli={agent} missing={false} /> : accountShown && <AccountBadge account={accountShown} />}
           {ultracodes && tuning.ultracode && <span className="cp-tune__ultracode"><UltracodeIcon /></span>}
           {fastModes && tuning.fastMode && <span className="cp-tune__fast"><FastIcon /></span>}
           <span className="cp-tune__summary">
@@ -297,9 +253,10 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
   );
 }
 
-function AccountList({ box, current, allowed, onChoose, onBack, onAdd }: { box: RefObject<HTMLDivElement | null>; current: string; allowed: (account: AccountInfo) => boolean; onChoose: (id: string) => void; onBack?: () => void; onAdd: () => void }) {
+function AccountList({ box, current, allowed, onChoose, agents, agent, blocked, switches, onChooseAgent, onBack, onAdd }: { box: RefObject<HTMLDivElement | null>; current: string | null; allowed: (account: AccountInfo) => boolean; onChoose: (id: string) => void; agents: readonly WorkerCli[]; agent: WorkerCli | null; blocked?: string; switches: boolean; onChooseAgent: (cli: WorkerCli) => void; onBack?: () => void; onAdd: () => void }) {
   const accounts = useSessions((s) => s.accounts);
   const chosen = useDefaultAccount();
+  const preferences = useSessions((s) => s.preferences);
   const [query, setQuery] = useState('');
   const words = t.composer.tune;
   const shown = useMemo(() => {
@@ -307,6 +264,8 @@ function AccountList({ box, current, allowed, onChoose, onBack, onAdd }: { box: 
     const sorted = [...accounts].sort((a, b) => Number(b.id === chosen) - Number(a.id === chosen));
     return wanted ? sorted.filter((each) => [accountName(each), each.email ?? '', each.plan ?? ''].some((text) => text.toLowerCase().includes(wanted))) : sorted;
   }, [accounts, chosen, query]);
+  const wanted = query.trim().toLowerCase();
+  const shownAgents = agents.filter((cli) => agentName(cli, preferences).toLowerCase().includes(wanted));
   const add = () => { onAdd(); useSessions.getState().openSettings(true, 'accounts'); };
   return (
     <div ref={box} className="cp-tune__accounts" role="radiogroup" aria-label={t.common.accounts.session}>
@@ -339,10 +298,31 @@ function AccountList({ box, current, allowed, onChoose, onBack, onAdd }: { box: 
             </button>
           );
         })}
-        {!shown.length && <p className="cp-tune__empty">{words.noAccount}</p>}
+        {shownAgents.map((cli) => <AgentRow key={cli} cli={cli} checked={cli === agent} blocked={blocked} switches={switches} onChoose={() => onChooseAgent(cli)} />)}
+        {!shown.length && !shownAgents.length && <p className="cp-tune__empty">{words.noAccount}</p>}
       </div>
+      {blocked && shownAgents.length > 0 && <p className="cp-tune__note">{blocked}</p>}
       <button type="button" className="cp-tune__add" onClick={add}><PlusIcon />{t.common.accounts.add}</button>
     </div>
+  );
+}
+
+function AgentRow({ cli, checked, blocked, switches, onChoose }: { cli: WorkerCli; checked: boolean; blocked?: string; switches: boolean; onChoose: () => void }) {
+  const status = useSessions((s) => s.workerStatus[cli]);
+  const limit = workerLimit(useSessions((s) => s.workerDetails[cli]));
+  const name = agentName(cli, useSessions((s) => s.preferences));
+  const words = t.composer.tune;
+  const ready = status === 'ready';
+  return (
+    <button
+      type="button" role="radio" aria-checked={checked} className="cp-tune__account-row" disabled={!ready || !!blocked}
+      title={blocked ?? (ready ? (switches && !checked ? words.providerSwitch : undefined) : words.providerSignedOut(name))} onClick={onChoose}
+    >
+      <AgentBadge cli={cli} missing={!status} />
+      <span className="cp-tune__account-name">{name}</span>
+      {ready && limit && <progress className="cp-meter" data-level={usageLevel(limit.percent / 100)} value={Math.round(limit.percent)} max={100} />}
+      <span className="cp-tune__account-usage">{!ready ? t.common.accounts.signedOut : limit ? t.common.percent(Math.round(limit.percent)) : ''}</span>
+    </button>
   );
 }
 

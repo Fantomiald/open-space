@@ -18,7 +18,7 @@ import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
 import { agentName } from '../state/agent-name.ts';
 
-function AgentBadge({ cli, missing }: { cli: WorkerCli; missing: boolean }) {
+export function AgentBadge({ cli, missing }: { cli: WorkerCli; missing: boolean }) {
   return <span className="cp-account__badge cp-provider" data-agent={cli} data-provider={cli} data-missing={missing || undefined} aria-hidden="true"><AgentLogo cli={cli} /></span>;
 }
 

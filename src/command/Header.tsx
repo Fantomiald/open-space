@@ -10,7 +10,7 @@ import { AutomatonIcon, DashboardIcon, PhoneIcon, SearchIcon, SessionsIcon, Sett
 import { ModsButton } from './ModsPanel.tsx';
 import { RailMods } from './RailMods.tsx';
 import { QuotaMeter } from './QuotaMeter.tsx';
-import { AccountSwitcher } from './Accounts.tsx';
+import { AccountSwitcher, useSeveralAccounts } from './Accounts.tsx';
 import { isPaused, isWorking, sessionsSignal, type SessionsSignal } from '../state/queue.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { isDevice, isLimited } from '../state/scope.ts';
@@ -70,7 +70,7 @@ export function Header() {
 
 function HeaderTools() {
   const quota = useSessions((s) => s.quota);
-  const severalAccounts = useSessions((s) => s.accounts.length > 1);
+  const severalAccounts = useSeveralAccounts();
   const openPalette = useSessions((s) => s.openPalette);
   const openSettings = useSessions((s) => s.openSettings);
   const settingsOpen = useSessions((s) => s.settingsOpen);
@@ -87,7 +87,7 @@ function HeaderTools() {
           <SearchIcon /><span className="cp-header__search-label">{t.focus.searchEverywhere}</span><kbd className="cp-kbd">{paletteKeys}</kbd>
         </button>
       </Tooltip>
-      <QuotaMeter quota={severalAccounts ? null : quota} />
+      {!severalAccounts && <QuotaMeter quota={quota} />}
       <AccountSwitcher />
       <PhoneAccessAlert />
       {modsShown && <ModsButton />}

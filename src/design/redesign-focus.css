@@ -1146,7 +1146,7 @@
 .cp-account__ringed circle:first-child { stroke: var(--tint-3); }
 .cp-account__ringed circle:last-child { stroke: var(--meter-colour); stroke-linecap: round; transition: stroke-dasharray var(--duration) var(--easing); }
 .cp-app .cp-account__ringed .cp-account__badge { width: 1.375rem; height: 1.375rem; font-size: var(--text-2xs); }
-.cp-app .cp-account[data-usage] .cp-account__menu { width: 20rem; }
+.cp-app .cp-account[data-usage] .cp-account__menu { width: 20rem; max-height: calc(100dvh - 9rem); overflow-y: auto; overscroll-behavior: contain; }
 .cp-app .cp-account[data-usage] .cp-account__item { grid-template-columns: auto minmax(0, 1fr) auto; grid-auto-flow: row; row-gap: var(--space-2); }
 .cp-app .cp-account[data-usage] .cp-account__meta { white-space: nowrap; }
 .cp-account__usage { grid-row: 2; grid-column: 2 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-1) var(--space-3); min-width: 0; }

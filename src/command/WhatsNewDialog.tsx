@@ -3,7 +3,7 @@ import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useSessions } from '../state/sessions.ts';
 import { captureOf, type MinorNotes, parseChangelog, releaseToShow, type Release } from '../state/whats-new.ts';
-import { BackIcon, ChevronRightIcon, CloseIcon, CursorIcon, ExternalLinkIcon, McpIcon, StarIcon, TagIcon } from './Icons.tsx';
+import { AgentLogoIcon, BackIcon, ChevronRightIcon, CloseIcon, ExternalLinkIcon, PauseIcon, RefreshIcon, TerminalIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
 
@@ -15,12 +15,12 @@ type Action = 'automata' | 'mods' | 'settings' | 'dashboards' | 'keys' | 'accoun
 interface Item { id: string; icon: ComponentType; action?: Action }
 
 const LOOKS: Record<Release, { items: readonly Item[] }> = {
-  '2.2': {
+  '2.3': {
     items: [
-      { id: 'rules', icon: TagIcon, action: 'settings' },
-      { id: 'mcp', icon: McpIcon },
-      { id: 'shift', icon: CursorIcon },
-      { id: 'tags', icon: StarIcon },
+      { id: 'agents', icon: AgentLogoIcon, action: 'accounts' },
+      { id: 'handoff', icon: RefreshIcon },
+      { id: 'limit', icon: PauseIcon },
+      { id: 'local', icon: TerminalIcon },
     ],
   },
 };

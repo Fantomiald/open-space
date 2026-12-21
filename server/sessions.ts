@@ -673,7 +673,8 @@ export class SessionManager {
   /** The session goes on on another account: its process is released, the next message starts on it (--resume). */
   setAccount(id: string, account: string, forced = false): boolean {
     if (account && !this.deps.accounts?.has(account)) return false;
-    if (!providerCan(this.session(id).snapshot().provider, 'account')) return false;
+    const { provider, pendingSwitch } = this.session(id).snapshot();
+    if (!providerCan(provider, 'account') && pendingSwitch?.to !== 'claude') return false;
     if (!forced && !this.canMove(id, account)) return false;
     this.session(id).setAccount(account || undefined, !forced);
     this.switchBrowsers(id);
