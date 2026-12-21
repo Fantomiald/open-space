@@ -1276,7 +1276,8 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-composer[data-compact='true'] .cp-composer__tools { gap: var(--space-1); }
 /* messages sent during a turn, waiting for it to end */
 /* the answer to a side question (/btw), above the message field */
-.cp-aside { display: grid; gap: var(--space-2); margin: 0 var(--space-4); padding: var(--space-2) var(--space-3) var(--space-3); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--color-accent) 8%, var(--color-surface-sunken)); border: var(--border-width) solid var(--color-accent-soft); max-height: 40vh; overflow: auto; }
+.cp-aside { display: flex; flex-direction: column; gap: var(--space-2); margin: 0 var(--space-4); padding: var(--space-2) var(--space-3) var(--space-3); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--color-accent) 8%, var(--color-surface-sunken)); border: var(--border-width) solid var(--color-accent-soft); max-height: 40vh; overflow: hidden; }
+.cp-aside__body { display: grid; gap: var(--space-2); min-height: 0; margin-block: calc(-1 * var(--space-2)); padding-block: var(--space-2); overflow-y: auto; overscroll-behavior: contain; mask-image: linear-gradient(transparent, #000 var(--space-2), #000 calc(100% - var(--space-2)), transparent); }
 .cp-aside__head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .cp-aside__label { flex: none; display: inline-grid; place-items: center; height: var(--badge-height); padding: 0 var(--space-2); border-radius: 999px; background: var(--color-accent-soft); color: var(--color-accent); font-size: var(--text-xs); font-weight: var(--weight-semibold); }
 .cp-aside__question { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); color: var(--color-text-muted); }
@@ -1284,7 +1285,7 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-aside__exchange { display: grid; gap: var(--space-2); }
 /* what the user replied, on their side as in the thread */
 .cp-aside__reply { justify-self: end; max-width: 85%; margin: 0; padding: var(--space-1) var(--space-3); border-radius: var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg); background: var(--bubble-mine); border: var(--border-width) solid var(--bubble-mine-edge); font-size: var(--text-sm); overflow-wrap: anywhere; }
-.cp-aside__form { position: sticky; bottom: calc(-1 * var(--space-3)); margin: 0 calc(-1 * var(--space-3)) calc(-1 * var(--space-3)); padding: var(--space-2) var(--space-3) var(--space-3); background: inherit; }
+.cp-aside__form { flex: none; margin: 0; }
 .cp-aside__field { width: 100%; height: 2.25rem; padding: 0 var(--space-3); border-radius: 999px; border: var(--border-width) solid var(--color-border-strong); background: var(--color-surface-sunken); color: var(--color-text); font: inherit; font-size: var(--text-sm); }
 .cp-aside__field:focus-visible { outline: none; border-color: var(--color-accent); }
 .cp-aside[data-state='failed'] .cp-aside__answer { color: var(--color-text-muted); }

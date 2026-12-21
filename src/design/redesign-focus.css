@@ -313,6 +313,7 @@
 .cp-app[data-mode='focus'][data-view] .cp-main .cp-stack { background: none; }
 .cp-app[data-mode='focus'][data-view] .cp-main .cp-stack:not([data-count='1']) .cp-detail.cp-detail[data-active='true'] > .cp-detail__head { background: var(--float-head-active); }
 .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail .cp-composer.cp-composer { margin: 0 1rem 1rem; padding: 0; background: var(--float-field); border: var(--border-width) solid var(--tint-3); border-radius: var(--float-radius); }
+.cp-app[data-mode='focus'][data-view] .cp-main .cp-detail .cp-aside.cp-aside { margin: 0 1rem 0.5rem; background: var(--float-field); border: var(--border-width) solid var(--tint-3); border-radius: var(--float-radius); }
 .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail .cp-composer.cp-composer:focus-within { border-color: var(--tint-4); }
 .cp-app[data-mode='focus'][data-view] .cp-main .cp-composer.cp-composer > .cp-pending { margin: 0; padding: 0 0.75rem; border: 0; border-bottom: var(--border-width) solid var(--tint-2); border-radius: 0; background: none; }
 .cp-app[data-mode='focus'][data-view] .cp-main .cp-composer.cp-composer > .cp-pending .cp-pending__head { min-height: 2.125rem; }

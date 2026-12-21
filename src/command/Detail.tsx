@@ -237,6 +237,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
     : panelView === 'agents' ? <AgentsPanel agents={agents} onOpen={(agentId) => { setAgent(agentId); if (!split) back(); }} />
     : <ChangesView session={session} changes={changes} onRefresh={() => send({ t: 'changes', sessionId: session.id })} />;
   const planLabel = t.session.detail.plan(feed.plan.filter((item) => item.status === 'completed').length, feed.plan.length);
+  const asidePanel = <CodeRunContext value={session.id}><AsidePanel session={session} /></CodeRunContext>;
   const bottom = (
     <>
       {first && (first.secrets ? <SecretPrompt key={first.requestId} sessionId={session.id} prompt={first} />
@@ -330,6 +331,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
             <CodeRunContext value={session.id}>
               <Feed feed={feed} sessionId={session.id} loading={!loaded} speaker={displayName(session)} working={isRunning(session) && session.state !== 'perm'} drafts={drafts} agent={agent} setAgent={setAgent} />
             </CodeRunContext>
+            {asidePanel}
             {bottom}
           </div>
           <section className="cp-work" aria-label={t.focus.panelTabs}>
@@ -347,8 +349,8 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
                   <Feed feed={feed} sessionId={session.id} loading={!loaded} speaker={displayName(session)} working={isRunning(session) && session.state !== 'perm'} drafts={drafts} agent={agent} setAgent={setAgent} />
                 </CodeRunContext>
               )}
-      <CodeRunContext value={session.id}><AsidePanel session={session} /></CodeRunContext>
       {/* at the bottom, by the field, as in Claude Code */}
+      {!split && asidePanel}
       {!split && bottom}
       {/* at the very bottom, as a drawer (VS Code's panel) */}
       <TerminalSlot sessionId={session.id} />
