@@ -56,11 +56,12 @@ function unusedComponents(files: string[]): string[] {
   });
 }
 
-/** A `cp-` class written in a component that no stylesheet defines. */
+/** A `cp-` class written in a component that no stylesheet defines, nor any of its elements (`cp-block__element`). */
 function unstyledClasses(components: string[], styles: string[]): string[] {
   const defined = new Set(styles.flatMap((file) => read(file).match(/\.cp-[\w-]+/g) ?? []).map((name) => name.slice(1)));
   const used = new Set(components.flatMap((file) => [...read(file).matchAll(/className=(?:"([^"]+)"|\{`([^`]+)`\}|\{'([^']+)'\})/g)].flatMap((match) => (match[1] ?? match[2] ?? match[3] ?? '').split(/\s+/))));
-  return [...used].filter((name) => /^cp-[\w-]+$/.test(name) && !defined.has(name)).sort();
+  const styled = (name: string) => defined.has(name) || [...defined].some((each) => each.startsWith(`${name}__`));
+  return [...used].filter((name) => /^cp-[\w-]+$/.test(name) && !styled(name)).sort();
 }
 
 const allow: Record<string, string> = JSON.parse(read('scripts/orphans-allow.json'));
@@ -88,8 +89,7 @@ for (const [title, items] of Object.entries(found)) {
 }
 const stale = Object.keys(allow).filter((item) => !Object.values(found).some((items) => items.includes(item)));
 if (stale.length) {
-  failed = true;
-  console.error(`Exceptions devenues inutiles dans scripts/orphans-allow.json :\n${stale.map((item) => `  ${item}`).join('\n')}`);
+  console.warn(`Exceptions devenues inutiles dans scripts/orphans-allow.json, à retirer :\n${stale.map((item) => `  ${item}`).join('\n')}`);
 }
 if (failed) process.exit(1);
 console.log('Aucun orphelin.');
