@@ -72,7 +72,7 @@ import { createTranscriber } from './voice.ts';
 import { Forges, PULL_REQUEST_POLL_MS, PullRequests, runCli } from './forges.ts';
 import { Pilot } from './pilot.ts';
 import { createMessengerAgent } from './messenger-agent.ts';
-import { notify, notifyText } from './notifier.ts';
+import { notify, notifyText, tellDesk } from './notifier.ts';
 import { setServerLanguage, st } from './i18n/index.ts';
 import { Settings } from './settings.ts';
 import { findTerminals, installedEditors, openFolder, openInEditor, openTerminal, openWebPage } from './desktop.ts';
@@ -181,8 +181,9 @@ const presence = new Map<WebSocket, { active: boolean; inputAt: number }>();
 let pushAttention: (kind: AttentionKind, session: SessionInfo) => void = () => {};
 /** the phones' notification for a question of Claude's usage limit (pushSender): nothing before */
 let pushLimitQuestion: (question: LimitQuestion, words: { title: string; body: string }) => void = () => {};
-/** Whether a page of Atrium is in front: a notification then rings there, not as a macOS banner. */
-const pageInFront = () => [...presence.values()].some((page) => page.active);
+/** The pages of Atrium in front: a notification is then for them, not a macOS banner. */
+const pagesInFront = () => [...presence].flatMap(([socket, page]) => (page.active ? [socket] : []));
+const pageInFront = () => pagesInFront().length > 0;
 /** A notice about a session to the phones (pushSender, set up once the devices are): nothing before. */
 let pushNotice: (title: string, body: string, sessionId: string | undefined, kind: AttentionKind, brief?: string) => void = () => {};
 const settings = new Settings(path.join(config.dataDir, 'settings.json'));
@@ -810,7 +811,7 @@ const triggers = new Triggers({
   pipelineRun: (leadSessionId) => {
     const found = teams.runOf(leadSessionId);
     if (!found || found.member !== LEAD) return null;
-    return { open: !found.run.ended, spent: teams.sessionsOfRun(found.run.id).reduce((sum, id) => sum + sessions.spent(id), 0) };
+    return { open: !found.run.ended, working: teams.isWorking(found.run.id), spent: teams.sessionsOfRun(found.run.id).reduce((sum, id) => sum + sessions.spent(id), 0) };
   },
   stopPipelineRun: (leadSessionId) => {
     const found = teams.runOf(leadSessionId);
@@ -821,6 +822,7 @@ const triggers = new Triggers({
     const text = st.triggers.endNotice(trigger.name, st.triggers.ends[run.end ?? 'unfinished'], (session?.error ?? '').slice(0, 300));
     tellUser(trigger.name, text, run.sessionId);
   },
+  onHeld: (trigger) => tellUser(trigger.name, st.triggers.heldNotice(trigger.name)),
   onMissed: (trigger, at, caughtUp) => tellUser(trigger.name, st.triggers.missedNotice(trigger.name, clockOf(at), caughtUp)),
   onChange: () => broadcast(triggersMessage()),
   log,
@@ -870,7 +872,7 @@ const teams = new Teams({
   paused: (sessionId) => sessions.list().find((session) => session.id === sessionId)?.pausedUntil !== undefined,
   capacity: () => config.maxLive,
   onReady: (run, memberId, name, last) => {
-    if (settings.notifications && !pageInFront()) notifyText(run.teamName, st.teams.readyNotice(name), log, run.leadSessionId ?? '');
+    tellScreen(run.teamName, st.teams.readyNotice(name), run.leadSessionId);
     pushNotice(run.teamName, st.teams.readyNotice(name), run.leadSessionId, 'question');
     // the go can also be given from Telegram, with the user's words
     void messengers.askGo(run.id, memberId, st.messengers.go.ask(run.tags?.length ? `${run.teamName} ${run.tags.join(' ')}` : run.teamName, name, last)).catch((error: unknown) => log('cannot ask the bots for a go', error));
@@ -900,9 +902,15 @@ await teams.renameAgents(agents.renamed);
 teams.start();
 teamsLater = teams;
 
+/** Tells the user at this computer, when the bell is on: a toast in the pages in front, else a notification of the desktop. */
+function tellScreen(title: string, text: string, sessionId = '') {
+  if (!settings.notifications) return;
+  tellDesk(title, text, { pageInFront: pageInFront(), toast: (words) => sendTo(pagesInFront(), { t: 'toast', kind: 'info', text: words }), banner: (heading, body) => notifyText(heading, body, log, sessionId) });
+}
+
 function tellUser(title: string, text: string, sessionId = '') {
   void messengers.broadcast(text, sessionId || undefined).catch((error: unknown) => log('cannot tell the bots', error));
-  if (settings.notifications && !pageInFront()) notifyText(title, text, log, sessionId);
+  tellScreen(title, text, sessionId);
 }
 await triggers.load();
 // keys of triggers deleted before their keys went with them; not when triggers.json could not be read (its triggers are unknown)
@@ -1457,7 +1465,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
   socket.on('close', () => {
     const inFront = presence.get(socket)?.active === true;
     search?.abort(); clients.delete(socket); logReaders.delete(socket); presence.delete(socket); clearInterval(heartbeat); terminals.detachAll(terminalListener);
-    if (caller.kind === 'device' && inFront) pushSender.pageGone(caller.deviceId);
+    if (caller.kind === 'device') pushSender.pageMoved(caller.deviceId, inFront, false);
   });
   socket.on('error', (error) => record('websocket error', error, false));
   const device = caller.kind === 'device' ? devices.list().find((each) => each.id === caller.deviceId) : undefined;
@@ -1508,7 +1516,9 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
     if (message.t === 'presence') {
       // the user touching a page counts for this computer's pages only: a phone's own counts by being in front
       const inputAt = caller.kind === 'master' && message.input ? Date.now() : presence.get(socket)?.inputAt ?? 0;
+      const inFront = presence.get(socket)?.active === true;
       presence.set(socket, { active: message.active, inputAt });
+      if (caller.kind === 'device') pushSender.pageMoved(caller.deviceId, inFront, message.active);
       return;
     }
     if (message.t === 'conversations') { findConversations(message.cwd, message.query); return; }
@@ -1560,7 +1570,7 @@ function filesRoot(sessionId: string): string {
 async function handle(message: ClientMessage, send: (message: ServerMessage) => void, terminalListener: TerminalListener, fromDevice = false) {
   switch (message.t) {
     case 'create': {
-      const asked = fromDevice ? deviceSession(message.options, (account) => !!accounts.apiOf(account)) : message.options;
+      const asked = fromDevice ? deviceSession(message.options, (account) => !!accounts.apiOf(account), !!claude) : message.options;
       if (!asked) throw new Error(st.devices.forbidden);
       try {
         const { session, takenName } = await startSession(asAgent({ ...asked, provider: asked.provider ?? newSessionProvider(settings.preferences, agentsReady(), !!claude) }), message.options.background === 'pipeline' ? { afterwards: 'hide', ...(fromDevice ? {} : { allowedTools: PIPELINE_TOOLS }) } : {});

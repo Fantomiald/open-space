@@ -35,9 +35,25 @@ describe('Atrium’s own folder, out of the sessions’ reach', () => {
     const rules = hiddenRules(hiddenPaths(office));
     const absolute = `//${office.replace(/^\/+/, '')}`;
     assert.ok(rules.includes(`Read(${absolute}/apns.json)`));
-    assert.ok(rules.includes(`Read(${absolute}/accounts/**)`));
+    assert.ok(rules.includes(`Read(${absolute}/logs/**)`));
+    for (const file of ['.credentials.json*', '.claude.json*', 'backups/.claude.json*']) for (const tool of ['Read', 'Edit']) assert.ok(rules.includes(`${tool}(${absolute}/accounts/*/${file})`), `${tool} ${file}`);
     assert.ok(rules.includes(`Edit(${absolute}/triggers.json)`));
     assert.ok(!rules.some((rule) => /\/(?:uploads|mods|attachments)(?:\/|\))/.test(rule)));
+  });
+
+  it('leaves a session on an added account its memory, plans, skills and kept results, never who is signed in there', () => {
+    const hidden = hiddenPaths(office);
+    const rules = hiddenRules(hidden);
+    for (const account of ['a1', 'added-later']) {
+      for (const file of ['projects/p/memory/MEMORY.md', 'projects/p/s/tool-results/r.txt', 'plans/plan.md', 'skills/kit/ref.md', 'CLAUDE.md']) {
+        assert.equal(isHiddenPath(path.join(office, 'accounts', account, file), hidden), false, `${account}/${file}`);
+      }
+      for (const file of ['.credentials.json', '.claude.json', '.claude.json.backup', 'backups/.claude.json.backup.1', '.CREDENTIALS.json']) {
+        assert.equal(isHiddenPath(path.join(office, 'accounts', account, file), hidden), true, `${account}/${file}`);
+      }
+    }
+    assert.ok(!rules.some((rule) => /\/accounts\/(?:\*\*|\*\/\*\*)?\)/.test(rule)), 'no rule for a whole account');
+    assert.equal(inDataDir(path.join(office, 'accounts', 'a1', 'CLAUDE.md'), office), true, 'the file explorer still shows none of it');
   });
 
   it('sees an agent’s call reaching the APNs key or another account’s credentials', () => {

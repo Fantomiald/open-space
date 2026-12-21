@@ -115,9 +115,11 @@ describe('what a linked device may send', () => {
 
   it('starts its sessions on Claude whatever the default agent, never on an API-key account', () => {
     const onKey = (account: string) => account === 'router';
-    assert.deepEqual(deviceSession({ cwd: '/work/app', permissionMode: 'manual' }, onKey), { cwd: '/work/app', permissionMode: 'manual', provider: 'claude' });
-    assert.deepEqual(deviceSession({ cwd: '/work/app', permissionMode: 'manual', account: 'perso' }, onKey)?.provider, 'claude');
-    assert.equal(deviceSession({ cwd: '/work/app', permissionMode: 'manual', account: 'router' }, onKey), null);
+    assert.deepEqual(deviceSession({ cwd: '/work/app', permissionMode: 'manual' }, onKey, true), { cwd: '/work/app', permissionMode: 'manual', provider: 'claude' });
+    assert.deepEqual(deviceSession({ cwd: '/work/app', permissionMode: 'manual', account: 'perso' }, onKey, true)?.provider, 'claude');
+    assert.equal(deviceSession({ cwd: '/work/app', permissionMode: 'manual', account: 'router' }, onKey, true), null);
+    assert.deepEqual(deviceSession({ cwd: '/work/app', permissionMode: 'manual', provider: 'claude' }, onKey, false), { cwd: '/work/app', permissionMode: 'manual' }, 'without Claude Code, the agent of the settings');
+    assert.equal(deviceSession({ cwd: '/work/app', permissionMode: 'manual', account: 'router' }, onKey, false), null);
   });
 
   it('moves a session onto another agent only while Claude’s limit holds it, and back to Claude at any time', () => {

@@ -448,6 +448,7 @@ export const en: ServerDictionary = {
     ends: { succeeded: 'finished', errored: 'failed', limited: 'was cut by the usage limit', capped: 'was cut by its cap', unfinished: 'stopped without finishing (finish_run not called)' },
     endNotice: (name: string, end: string, detail: string) => `Automaton "${name}": it ${end}.${detail ? `\n${detail}` : ''}`,
     missedNotice: (name: string, at: string, caughtUp: boolean) => `Automaton "${name}": run of ${at} missed (Mac asleep or Atrium closed).${caughtUp ? ' Started now to catch up.' : ''}`,
+    heldNotice: (name: string) => `Automaton "${name}": run skipped, its pipeline's previous run is still going or waits for something. The next ones are skipped too until it is done.`,
     changedNotice: (name: string, who: string) => `Automaton "${name}" changed by ${who}. Its previous version can be restored from the Automatons panel.`,
     deletedNotice: (name: string, who: string) => `Automaton "${name}" deleted by ${who}. It can be restored from the Automatons panel.`,
     createdNotice: (name: string, who: string) => `Automaton "${name}" created by ${who}. It can be changed or deleted from the Automatons panel.`,

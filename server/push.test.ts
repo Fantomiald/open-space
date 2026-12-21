@@ -244,11 +244,16 @@ describe('a notification that did not reach a phone', () => {
     t.mock.timers.tick(PUSH_DEBOUNCE_MS);
     await settled();
     assert.equal(calls.length, 0);
-    shown.pages = [];
-    push.pageGone('d1');
+    push.pageMoved('d1', true, true);
+    await settled();
+    assert.equal(calls.length, 0, 'still in front');
+    shown.pages = [{ deviceId: 'd1', active: false, inputAt: 0 }];
+    push.pageMoved('d1', true, false);
     await settled();
     await settled();
     assert.equal(calls.length, 1);
+    shown.pages = [];
+    push.pageMoved('d1', false, false);
     push.pageGone('d1');
     await settled();
     assert.equal(calls.length, 1, 'once');

@@ -9,10 +9,16 @@ import { isWithin } from './paths.ts';
 /** The folders of OFFICE_DIR a session reads: the files the user sends and the mods (both --add-dir), the files kept for the thread. */
 export const OPEN_FOLDERS: readonly string[] = ['uploads', 'mods', 'attachments'];
 
-/** What Atrium writes in OFFICE_DIR at any time, hidden before it exists: a session started earlier must not reach it either. */
+/**
+ * The added accounts' Claude Code folders (accounts.ts): a session on one is told its memory, plans, skills and kept tool
+ * results by their paths there, so only who is signed in stays hidden (WRITTEN), in the accounts added later too.
+ */
+const ACCOUNTS = 'accounts';
+
+/** What Atrium writes in OFFICE_DIR at any time, hidden before it exists: a session started earlier must not reach it either. A `*` stands for any part of one name. */
 const WRITTEN: readonly string[] = [
   'secret', 'mcp-key', 'settings.json', 'apns.json', 'triggers.json', 'trigger-keys.json', 'mods-env.json', 'account-keys.json', 'messengers.json',
-  'push-vapid.json', 'devices.json', 'vault-keys.json', 'accounts/', 'browsers/', 'logs/', 'messenger-agent/', 'bin/',
+  'push-vapid.json', 'devices.json', 'vault-keys.json', 'accounts/*/.credentials.json*', 'accounts/*/.claude.json*', 'accounts/*/backups/.claude.json*', 'browsers/', 'logs/', 'messenger-agent/', 'bin/',
 ];
 
 /** The entries of a folder, a folder's name ending with "/"; none when it cannot be read. */
@@ -25,11 +31,17 @@ function realFolder(folder: string): string {
   try { return realpathSync(folder); } catch { return folder; }
 }
 
-/** Every entry of `dataDir` but OPEN_FOLDERS, those found now and those Atrium writes later, under its path as given and its real one. */
+/** Every entry of `dataDir` but OPEN_FOLDERS (and, of ACCOUNTS, only what WRITTEN names), those found now and those Atrium writes later, under its path as given and its real one. */
 export function hiddenPaths(dataDir: string): string[] {
-  const names = [...new Set([...WRITTEN, ...entriesOf(dataDir)])].filter((name) => !OPEN_FOLDERS.includes(name.replace(/\/$/, '')));
+  const names = [...new Set([...WRITTEN, ...entriesOf(dataDir)])].filter((name) => ![...OPEN_FOLDERS, ACCOUNTS].includes(name.replace(/\/$/, '')));
   const folders = [...new Set([path.resolve(dataDir), realFolder(dataDir)])];
   return folders.flatMap((folder) => names.map((name) => (name.endsWith('/') ? `${path.join(folder, name.slice(0, -1))}${path.sep}` : path.join(folder, name))));
+}
+
+/** Whether a path is the one an entry names, its `*` as in Claude Code's rules (any part of one name). */
+function named(entry: string, target: string): boolean {
+  const pattern = path.resolve(entry).split('*').map((part) => part.replace(/[\\^$.|?+()[\]{}]/g, '\\$&')).join('[^/\\\\]*');
+  return new RegExp(`^${pattern}$`).test(target);
 }
 
 /** Whether a path is one of `hidden` (hiddenPaths), or inside one of its folders; case aside, as the disks of a Mac and of Windows. */
@@ -37,7 +49,7 @@ export function isHiddenPath(file: string, hidden: readonly string[]): boolean {
   const target = path.resolve(file).toLowerCase();
   return hidden.some((each) => {
     const entry = each.toLowerCase();
-    return entry.endsWith(path.sep) ? isWithin(entry.slice(0, -1), target) : path.resolve(entry) === target;
+    return entry.endsWith(path.sep) ? isWithin(entry.slice(0, -1), target) : named(entry, target);
   });
 }
 
