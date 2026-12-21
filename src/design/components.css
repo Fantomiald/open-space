@@ -1223,7 +1223,7 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 /* a code block and its copy button, in its top right corner (the block scrolls under it, the button stays) */
 .cp-prose .cp-code { position: relative; display: block; width: fit-content; min-width: min(100%, 16rem); max-width: 100%; margin: 0 0 var(--space-2); }
 .cp-prose .cp-code pre { display: block; margin: 0; min-height: 2.1rem; padding-right: 2.25rem; box-sizing: border-box; }
-.cp-prose .cp-code:has(.cp-code__run) pre { padding-right: 4rem; }
+.cp-prose .cp-code[data-runs] pre { padding-right: 4rem; }
 /* a shell block's Run button, left of the copy button (copyCode.ts runCodeOnClick) */
 .cp-code__copy, .cp-code__run {
   position: absolute; top: min(50%, 1.05rem); right: 0.3rem; transform: translateY(-50%); display: grid; place-items: center; box-sizing: border-box; width: 1.5rem; height: 1.5rem; padding: 0;
@@ -1811,7 +1811,7 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-tune[data-effort='max'] .cp-effort input[type='range']::-webkit-slider-thumb { animation: cp-effort-throb 1.4s ease-in-out infinite; }
 .cp-tune[data-effort='max'] .cp-effort input[type='range']::-moz-range-thumb { animation: cp-effort-throb 1.4s ease-in-out infinite; }
 /* max and ultracode: the words themselves shimmer */
-.cp-tune[data-effort='max'] :is(.cp-effort output, .cp-tune__level), .cp-ultracode:has(input:checked) strong {
+.cp-tune[data-effort='max'] :is(.cp-effort output, .cp-tune__level), .cp-ultracode[data-on] strong {
   background: linear-gradient(90deg, var(--rainbow)) 0 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
   animation: cp-shimmer 2.4s linear infinite;
 }
@@ -1821,7 +1821,7 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-tune__switch strong { font-weight: var(--weight-medium); white-space: nowrap; }
 .cp-tune__switch .cp-icon { color: var(--color-text-muted); transition: color var(--duration) var(--easing); }
 /* the lightning of ultracode, lit when it is on: in the panel, and before the model in the button */
-.cp-ultracode:has(input:checked) .cp-icon, .cp-tune__ultracode { color: var(--tone-permission); }
+.cp-ultracode[data-on] .cp-icon, .cp-tune__ultracode { color: var(--tone-permission); }
 .cp-tune__ultracode { display: inline-flex; margin-right: var(--space-1); }
 .cp-tune__ultracode .cp-icon { width: 0.875rem; height: 0.875rem; }
 .cp-tune__switch input {
@@ -1837,7 +1837,7 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-tune__switch input:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 /* fast mode: the arrows lit in the work tone, in the panel and before the model in the button; why it does not serve, under it */
 .cp-fast input:checked { background: var(--tone-work); }
-.cp-fast:has(input:checked) .cp-icon, .cp-tune__fast { color: var(--tone-work); }
+.cp-fast[data-on] .cp-icon, .cp-tune__fast { color: var(--tone-work); }
 .cp-tune__fast { display: inline-flex; margin-right: var(--space-1); }
 .cp-tune__fast .cp-icon { width: 0.875rem; height: 0.875rem; }
 .cp-tune__note { margin: calc(-1 * var(--space-2)) 0 0; font-size: var(--text-xs); color: var(--color-text-muted); }

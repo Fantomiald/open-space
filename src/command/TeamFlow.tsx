@@ -353,13 +353,13 @@ function RunTab({ model, effort, account, empty, member, pipelineMode, edit, tea
       {member && (
         <>
           {providerCan(agent, 'fastMode') && (
-          <label className="cp-tune__switch cp-fast cp-pipes__switch">
+          <label className="cp-tune__switch cp-fast cp-pipes__switch" data-on={member.fastMode || undefined}>
             <span><FastIcon /><strong>{words.fast}</strong></span>
             <input type="checkbox" role="switch" checked={!!member.fastMode} aria-checked={!!member.fastMode} onChange={(e) => edit({ fastMode: e.target.checked || undefined })} />
           </label>
           )}
           {providerCan(agent, 'ultracode') && (
-          <label className="cp-tune__switch cp-ultracode cp-pipes__switch">
+          <label className="cp-tune__switch cp-ultracode cp-pipes__switch" data-on={member.ultracode || undefined}>
             <span><UltracodeIcon /><strong>{words.ultracode}</strong></span>
             <input type="checkbox" role="switch" checked={!!member.ultracode} aria-checked={!!member.ultracode} onChange={(e) => edit({ ultracode: e.target.checked || undefined })} />
           </label>

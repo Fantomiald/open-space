@@ -48,7 +48,7 @@ marked.use({
       const language = /^[\w+-]+$/.test(lang ?? '') ? ` class="language-${lang}"` : '';
       const body = `${text.replace(/\n$/, '')}\n`;
       const run = runIcon !== null && isShellLanguage(lang) ? runButton(runIcon) : '';
-      return `<div class="cp-code"><pre><code${language}>${escaped ? body : escapeHtml(body)}</code></pre>${copyButton()}${run}</div>\n`;
+      return `<div class="cp-code"${run ? ' data-runs' : ''}><pre><code${language}>${escaped ? body : escapeHtml(body)}</code></pre>${copyButton()}${run}</div>\n`;
     },
   },
 });
