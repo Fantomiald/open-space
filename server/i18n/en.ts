@@ -449,6 +449,8 @@ export const en: ServerDictionary = {
       settingRefused: (key: string) => `The setting "${key}" cannot be changed from here.`,
       noMember: 'Give a name or a role.',
       unknownTool: (name: string) => `Unknown tool: ${name}`,
+      notReadOnly: (name: string) => `${name} changes something: run it with run_operation.`,
+      askedOperation: (name: string) => `${name} is a tool of its own that you call directly, not through run_operation or read_operation.`,
       noSession: (id: string) => `No session ${id}.`,
       notYourSession: 'A session only puts to sleep those it started itself with create_session.',
       noText: 'The message is empty.',

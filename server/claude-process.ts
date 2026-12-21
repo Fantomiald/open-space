@@ -9,7 +9,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import type { ClaudeSettings } from '../shared/claude-settings.ts';
 import { type ClaudeAccount, EFFORTS, type Effort, type ImageUpload, type ModelChoice, type PermissionMode, type SlashCommand, type WorkerCli, type WorktreeInfo } from '../shared/protocol.ts';
-import { ALL_PLUGINS, ALWAYS_ASKED_TOOLS, MCP_SERVER_NAME, type TriggerRestrict } from '../shared/triggers.ts';
+import { ALL_PLUGINS, ALWAYS_ASKED_TOOLS, FIND_OPERATIONS, MCP_SERVER_NAME, RUN_OPERATIONS, SESSION_OPERATIONS, type TriggerRestrict } from '../shared/triggers.ts';
 import { userPlugins } from './claude-settings.ts';
 import { st } from './i18n/index.ts';
 import { asArray, asJson, asString, isJson, type Json } from './json.ts';
@@ -198,11 +198,11 @@ export interface LaunchOptions {
 /**
  * Every session with Open Space's server is asked to say what it leaves pending at the end of a turn, and to link the
  * pull requests it opens (watching them reads them through gh or gt, for a forge the user turned on): never a permission
- * prompt for that (server/mcp.ts).
+ * prompt for that (server/mcp.ts). Nor for find_operations, which only reads the catalogue of what it can run.
  */
-export const SESSION_TOOLS = [...['set_pending', 'tag_session', 'move_to_section', 'list_section', 'link_pull_request', 'watch_pull_request', 'unwatch_pull_request'].map((tool) => `mcp__${MCP_SERVER_NAME}__${tool}`), 'Bash(os-secret ask *)', 'Bash(os-secret list)'];
+export const SESSION_TOOLS = [...[...SESSION_OPERATIONS, FIND_OPERATIONS].map((tool) => `mcp__${MCP_SERVER_NAME}__${tool}`), 'Bash(os-secret ask *)', 'Bash(os-secret list)'];
 /** What a trigger's run does to its own session without asking: name itself, say it is done, and the above. */
-export const RUN_TOOLS = [...['rename_session', 'finish_run'].map((tool) => `mcp__${MCP_SERVER_NAME}__${tool}`), ...SESSION_TOOLS];
+export const RUN_TOOLS = [...RUN_OPERATIONS.filter((tool) => !SESSION_OPERATIONS.includes(tool)).map((tool) => `mcp__${MCP_SERVER_NAME}__${tool}`), ...SESSION_TOOLS];
 
 export function buildClaudeArgs(options: Pick<LaunchOptions, 'sessionId' | 'resume' | 'model' | 'effort' | 'ultracode' | 'fastMode' | 'permissionMode' | 'name' | 'untrusted' | 'user' | 'note' | 'addDirs' | 'settings' | 'forkOf' | 'worktree' | 'mcpConfig' | 'agents' | 'chrome' | 'openSpaceMcp' | 'agent' | 'allowedTools' | 'hidden' | 'run' | 'runOf' | 'promptSuggestions' | 'restrict' | 'home' | 'workers' | 'ways'>): string[] {
   const args = [

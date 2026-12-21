@@ -23,7 +23,7 @@ import { MAX_MOD_NAME, MAX_MOD_REQUEST, MOD_ICONS, MOD_REFRESH, type ModIcon, ty
 import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-grid.ts';
 import { DASHBOARD_COLUMNS, DASHBOARD_ROW, MAX_DASHBOARD_NAME, MAX_DASHBOARDS, type Dashboard } from '../shared/dashboards.ts';
 import { addSection, MAX_SECTIONS, NO_SECTIONS, pinSession, placementOf, placeRun, placeSession, removeSection, renameSection, sectionName, shiftSection, type ListSections } from '../shared/list-sections.ts';
-import { KEEP_SIGNED_IN, UNSET_SPAWNED, MCP_SERVER_NAME, parseRunTune, providerOf, SPAWNED_POLICIES, SWITCH_BROWSER, TRIGGER_ID, type RunTune, type SpawnedPolicy, type Trigger, type TriggerAuthor, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
+import { FIND_OPERATIONS, KEEP_SIGNED_IN, MCP_SERVER_RULES, OPERATION_TOOLS, READ_OPERATION, RUN_OPERATION, RUN_OPERATIONS, UNSET_SPAWNED, MCP_SERVER_NAME, parseRunTune, providerOf, SPAWNED_POLICIES, SWITCH_BROWSER, TRIGGER_ID, type RunTune, type SpawnedPolicy, type Trigger, type TriggerAuthor, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
 import { asksUser, FINISHES, KO_POLICIES, LATE_ACTIONS, LEAD, PULL_REQUEST_EVENTS, WAIT_KINDS, newMemberId, type LaunchChoice, type Team, type TeamError, type TeamRun } from '../shared/teams.ts';
 import { type Agent, type LibraryAgent, parseAgentFields } from '../shared/agents.ts';
 import { st } from './i18n/index.ts';
@@ -708,6 +708,71 @@ export const toolsFor = (caller: Caller, workers: readonly WorkerCli[] = [], onA
   .filter((each) => givenTo(each, caller, workers) && !(onAgent && ALWAYS_ASKED.has(each.name)))
   .map(({ for: _for, needs: _needs, ...each }) => ({ ...each, description: describedFor(each, workers) }));
 
+const OPERATION_PREFIX = `mcp__${MCP_SERVER_NAME}__`;
+const MAX_FOUND = 10;
+
+/** The operations a session is given and reaches through run_operation: all it has, but the tools Claude Code always asks about. */
+const operationsFor = (caller: Caller, workers: readonly WorkerCli[], onAgent: boolean) => toolsFor(caller, workers, onAgent).filter((each) => !ALWAYS_ASKED.has(each.name));
+
+const operationRef = { type: 'string', description: 'The name of the operation, as find_operations gives it' };
+const operationArguments = { type: 'object', description: 'The operation\'s arguments, as its inputSchema says (find_operations)', additionalProperties: true };
+
+/**
+ * What a session lists as tools in place of the whole catalogue: the operations it has a tool of its own for (the ones it
+ * runs without asking, those its trigger's or pipeline's rules allow: `allowed`, the rules of --allowedTools, and the two
+ * Claude Code always asks about), then find_operations, read_operation and run_operation for the others. The external
+ * program and a messenger's agent keep the whole list: they are not charged for it as a session is.
+ */
+export function listedFor(caller: Caller, workers: readonly WorkerCli[] = [], onAgent = false, allowed: readonly string[] = []): Json[] {
+  const everything = toolsFor(caller, workers, onAgent);
+  if (!('session' in caller)) return everything;
+  const whole = allowed.some((rule) => MCP_SERVER_RULES.includes(rule));
+  const named = new Set([...RUN_OPERATIONS, ...ALWAYS_ASKED, ...allowed.filter((rule) => rule.startsWith(OPERATION_PREFIX)).map((rule) => rule.slice(OPERATION_PREFIX.length))]);
+  const operations = operationsFor(caller, workers, onAgent);
+  const find = {
+    name: FIND_OPERATIONS,
+    description: `Searches the Atrium operations you can run and gives their description and input schema. Give a query (words of the name or description) or the names you know. Run what you find with read_operation (read-only operations) or run_operation (the others). The operations: ${operations.map((each) => each.name).join(', ')}.`,
+    inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'Words to look for in the names and descriptions' }, names: { type: 'array', items: { type: 'string' }, description: 'The names of the operations to give the schema of' } } },
+    annotations: read,
+  };
+  const reading = { name: READ_OPERATION, description: 'Runs a read-only Atrium operation (list_triggers, list_mods...) by name. Refuses one that changes something: use run_operation.', inputSchema: { type: 'object', properties: { name: operationRef, arguments: operationArguments }, required: ['name'] }, annotations: read };
+  const running = { name: RUN_OPERATION, description: 'Runs an Atrium operation by name, with its arguments (find_operations gives both): the same as calling its own tool, for the operations that are not listed as tools.', inputSchema: { type: 'object', properties: { name: operationRef, arguments: operationArguments }, required: ['name'] }, annotations: write };
+  return [...everything.filter((each) => whole || named.has(each.name)), find, reading, running];
+}
+
+/** How well an operation answers the words of a search, case aside: a word in its name counts more than one in its description. */
+const matchScore = (words: readonly string[], each: { name: string; description: string }) => {
+  const description = each.description.toLowerCase();
+  let score = 0;
+  for (const word of words) {
+    if (each.name.includes(word)) score += 2;
+    else if (description.includes(word)) score += 1;
+  }
+  return score;
+};
+
+/** The three operation tools of a session (listedFor): search the operations, read with one, run one. */
+async function callOperationTool(api: OpenSpaceApi, caller: Caller, name: string, args: Json): Promise<Json> {
+  if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));
+  const operations = operationsFor(caller, api.workers.available(), onAgent(api, caller));
+  if (name === FIND_OPERATIONS) {
+    const asked = asArray(args.names).map((each) => asString(each)).filter(Boolean);
+    const words = asString(args.query).toLowerCase().split(/[^\p{L}\p{N}_]+/u).map((word) => word.replace(/s$/, '')).filter((word) => word.length > 1);
+    const ranked = words.length ? operations.map((each) => ({ each, score: matchScore(words, each) })).filter(({ score }) => score > 0).sort((left, right) => right.score - left.score).map(({ each }) => each) : operations;
+    // the names asked are the model's choice, whatever their number; a search gives the best few
+    const picked = asked.length ? operations.filter((each) => asked.includes(each.name)) : ranked.slice(0, MAX_FOUND);
+    return text(picked.map(({ name: found, description, inputSchema, annotations }) => ({ name: found, description, inputSchema, readOnly: annotations.readOnlyHint === true })));
+  }
+  const operation = asString(args.name);
+  // the operation tools do not run each other, and the two Claude Code always asks about stay behind that ask rule
+  if (OPERATION_TOOLS.includes(operation)) return failure(st.triggers.mcp.unknownTool(operation));
+  if (ALWAYS_ASKED.has(operation)) return failure(st.triggers.mcp.askedOperation(operation));
+  const found = operations.find((each) => each.name === operation);
+  if (!found) return failure(st.triggers.mcp.unknownTool(operation));
+  if (name === READ_OPERATION && found.annotations.readOnlyHint !== true) return failure(st.triggers.mcp.notReadOnly(operation));
+  return callTool(api, caller, operation, asJson(args.arguments));
+}
+
 /** A wait as the external program sees it; a request for keys only says so, it is answered from the page. */
 const shownWait = ({ requestId, tool, detail, canAlways, questions, secrets, cause }: PermissionPrompt) => (secrets
   ? { requestId, kind: 'keys', note: st.triggers.mcp.keysInPage }
@@ -743,6 +808,7 @@ const findSection = (current: ListSections, wanted: string) => (wanted ? current
 export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, args: Json): Promise<Json> {
   const folder = () => asString(args.cwd) || api.callerFolder(caller) || '';
   const relayed = (words: string) => ('messenger' in caller && api.relay ? api.relay(caller.messenger, words) : words);
+  if (OPERATION_TOOLS.includes(name)) return callOperationTool(api, caller, name, args);
   const tool = TOOLS.find((each) => each.name === name);
   if (!tool || !givenTo(tool, caller, api.workers.available())) return failure(st.triggers.mcp.unknownTool(name));
   const sessionId = asString(args.sessionId);
@@ -1387,6 +1453,11 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
 const result = (id: unknown, value: Json) => ({ jsonrpc: '2.0', id, result: value });
 const error = (id: unknown, code: number, message: string) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
 
+const INSTRUCTIONS = 'Drives Atrium, the app the sessions run in: triggers (sessions started on a schedule or by a webhook), new sessions, the crew, the mods and their dashboards, the pull requests a session links, and a few display settings.';
+
+/** What a session is told first: its tool list is short, the other operations are reached by name. */
+const SESSION_INSTRUCTIONS = 'The tools listed are the ones you use often. The other operations (notify, delegate, send_file, create_session, create_trigger, list_mods...) are not tools of their own: find_operations searches them and gives their schema, read_operation runs a read-only one, run_operation runs any other, by name with its arguments. ';
+
 /** One JSON-RPC message; null for a notification (nothing to answer). */
 async function answer(api: OpenSpaceApi, caller: Caller, message: unknown, version: string): Promise<Json | null> {
   if (!isJson(message) || message.jsonrpc !== '2.0' || typeof message.method !== 'string') return error(isJson(message) ? message.id : null, -32600, 'Invalid request');
@@ -1399,11 +1470,11 @@ async function answer(api: OpenSpaceApi, caller: Caller, message: unknown, versi
         protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: MCP_SERVER, version },
-        instructions: 'Drives Atrium, the app the sessions run in: triggers (sessions started on a schedule or by a webhook), new sessions, the crew, the mods and their dashboards, the pull requests a session links, and a few display settings.',
+        instructions: `${'session' in caller ? SESSION_INSTRUCTIONS : ''}${INSTRUCTIONS}`,
       });
     }
     case 'ping': return result(message.id, {});
-    case 'tools/list': return result(message.id, { tools: toolsFor(caller, api.workers.available(), onAgent(api, caller)) });
+    case 'tools/list': return result(message.id, { tools: listedFor(caller, api.workers.available(), onAgent(api, caller), 'session' in caller ? (api.sessions().find((each) => each.id === caller.session)?.allowedTools ?? []) : []) });
     case 'tools/call': {
       try {
         return result(message.id, await callTool(api, caller, asString(params.name), asJson(params.arguments)));

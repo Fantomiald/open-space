@@ -478,6 +478,8 @@ export const fr = {
       settingRefused: (key: string) => `Le réglage « ${key} » ne se change pas d’ici.`,
       noMember: 'Donne un nom ou un rôle.',
       unknownTool: (name: string) => `Outil inconnu: ${name}`,
+      notReadOnly: (name: string) => `${name} modifie quelque chose : lance-le avec run_operation.`,
+      askedOperation: (name: string) => `${name} est un outil à part entière, à appeler directement, pas par run_operation ni read_operation.`,
       noSession: (id: string) => `Pas de session ${id}.`,
       notYourSession: 'Une session ne met en veille que celles qu’elle a lancées elle-même avec create_session.',
       noText: 'Le message est vide.',

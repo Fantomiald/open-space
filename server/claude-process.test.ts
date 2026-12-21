@@ -72,10 +72,10 @@ describe('buildClaudeArgs', () => {
     assert.equal(args[args.indexOf('--agent') + 1], 'security-reviewer');
     const allowed = buildClaudeArgs({ ...base, allowedTools: ['Edit', 'Bash(git push *)'] });
     assert.equal(allowed[allowed.indexOf('--allowedTools') + 1], 'Edit,Bash(git push *)');
-    assert.equal(args[args.indexOf('--allowedTools') + 1], 'mcp__open-space__set_pending,mcp__open-space__tag_session,mcp__open-space__move_to_section,mcp__open-space__list_section,mcp__open-space__link_pull_request,mcp__open-space__watch_pull_request,mcp__open-space__unwatch_pull_request,Bash(os-secret ask *),Bash(os-secret list)', 'a session with the open-space server says what is left pending and links its PRs without a prompt');
+    assert.equal(args[args.indexOf('--allowedTools') + 1], 'mcp__open-space__set_pending,mcp__open-space__tag_session,mcp__open-space__move_to_section,mcp__open-space__list_section,mcp__open-space__link_pull_request,mcp__open-space__watch_pull_request,mcp__open-space__unwatch_pull_request,mcp__open-space__find_operations,Bash(os-secret ask *),Bash(os-secret list)', 'a session with the open-space server says what is left pending and links its PRs, and searches the operations it can run, without a prompt');
     assert.ok(!buildClaudeArgs(base).includes('--allowedTools'));
     const run = buildClaudeArgs({ ...base, allowedTools: ['Edit'], run: true });
-    assert.equal(run[run.indexOf('--allowedTools') + 1], 'Edit,mcp__open-space__rename_session,mcp__open-space__finish_run,mcp__open-space__set_pending,mcp__open-space__tag_session,mcp__open-space__move_to_section,mcp__open-space__list_section,mcp__open-space__link_pull_request,mcp__open-space__watch_pull_request,mcp__open-space__unwatch_pull_request,Bash(os-secret ask *),Bash(os-secret list)');
+    assert.equal(run[run.indexOf('--allowedTools') + 1], 'Edit,mcp__open-space__rename_session,mcp__open-space__finish_run,mcp__open-space__set_pending,mcp__open-space__tag_session,mcp__open-space__move_to_section,mcp__open-space__list_section,mcp__open-space__link_pull_request,mcp__open-space__watch_pull_request,mcp__open-space__unwatch_pull_request,mcp__open-space__find_operations,Bash(os-secret ask *),Bash(os-secret list)');
     // the open-space server alone does not tell the session it has a browser
     const alone = buildClaudeArgs({ ...base, openSpaceMcp: openSpace });
     assert.equal(alone[alone.indexOf('--append-system-prompt') + 1], identityPrompt('Iris', '', '', undefined, false, false, false, false, true));
