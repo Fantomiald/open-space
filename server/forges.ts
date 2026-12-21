@@ -106,12 +106,28 @@ export function forgeFor(host: string, statuses: readonly ForgeStatus[]): ForgeT
   return null;
 }
 
+/** A remote of a folder, by its name and the repository of its address. */
+export interface RemoteRef extends RepoRef { name: string }
+
+/** The remotes `git remote -v` lists, a fetch and a push address each; those that are no repository's address left out. */
+export function parseRemotes(listed: string): RemoteRef[] {
+  return listed.split('\n').flatMap((line) => {
+    const found = /^(\S+)\t(\S+)/.exec(line);
+    const ref = found && parseRemote(found[2]!);
+    return found && ref ? [{ name: found[1]!, ...ref }] : [];
+  });
+}
+
+/** Whether a remote is that repository: the same OWNER/REPO on the same host, or on an alias of ~/.ssh/config (no dot in it). */
+const isRemoteOf = (remote: RepoRef, { host, repo }: RepoRef) => remote.repo.toLowerCase() === repo.toLowerCase()
+  && (remote.host === host.toLowerCase() || remote.host === `ssh.${host.toLowerCase()}` || !remote.host.includes('.'));
+
 // ── what the CLIs answer ──
 
 /** What is read of a pull request each time. */
-export type PullRequestRead = Pick<PullRequestLink, 'number' | 'title' | 'url' | 'state' | 'checks' | 'review' | 'base' | 'head' | 'headSha' | 'changesAt' | 'checkRuns' | 'conflicts'>;
+export type PullRequestRead = Pick<PullRequestLink, 'number' | 'title' | 'url' | 'state' | 'checks' | 'review' | 'base' | 'head' | 'headSha' | 'changesAt' | 'checkRuns' | 'checksRunning' | 'conflicts' | 'crossRepository' | 'headRepo'>;
 
-export const GH_FIELDS = 'number,title,url,state,isDraft,reviewDecision,latestReviews,statusCheckRollup,baseRefName,headRefName,headRefOid,mergeable';
+export const GH_FIELDS = 'number,title,url,state,isDraft,reviewDecision,latestReviews,statusCheckRollup,baseRefName,headRefName,headRefOid,mergeable,isCrossRepository,headRepository,headRepositoryOwner';
 /** The checks of a head commit kept on its pull request, at most. */
 export const MAX_CHECK_RUNS = 30;
 export const GT_FIELDS = 'number,title,url,state,draft,merged,review_decision,reviews';
@@ -170,6 +186,13 @@ function newsMarks(headSha: string, reviews: readonly { state: string; at: strin
 
 const authorOf = (review: Json) => asString(review.author) || asString(asJson(review.author).login);
 
+/** The fork a pull request comes from, as `gh pr view` says it; nothing for one of the repository's own branches. */
+function forkOf(raw: Json): Pick<PullRequestLink, 'crossRepository' | 'headRepo'> {
+  if (raw.isCrossRepository !== true) return {};
+  const repo = `${asString(asJson(raw.headRepositoryOwner).login)}/${asString(asJson(raw.headRepository).name)}`;
+  return { crossRepository: true, ...(isRepo(repo) ? { headRepo: repo } : {}) };
+}
+
 /** What `gh pr view --json GH_FIELDS` says; null when it is not a pull request. */
 export function fromGh(raw: unknown): PullRequestRead | null {
   if (!isJson(raw)) return null;
@@ -191,6 +214,8 @@ export function fromGh(raw: unknown): PullRequestRead | null {
     ...branchesOf(asString(raw.baseRefName), asString(raw.headRefName)),
     ...newsMarks(asString(raw.headRefOid), reviews),
     ...checkRunsOf(rollup),
+    ...(checks.some((check) => checksOf([check]) === 'pending') ? { checksRunning: true as const } : {}),
+    ...forkOf(raw),
     ...(asString(raw.mergeable).toUpperCase() === 'CONFLICTING' ? { conflicts: true as const } : {}),
   };
 }
@@ -335,27 +360,42 @@ export class Forges {
     return result.code === 0 ? result.stdout.trim() : '';
   }
 
+  /** The name of the folder's remote that is a repository; null when none is, or git cannot say. */
+  async remoteOf(cwd: string, wanted: RepoRef): Promise<string | null> {
+    const listed = await this.run('git', ['remote', '-v'], cwd);
+    return parseRemotes(listed.code === 0 ? listed.stdout : '').find((remote) => isBranchName(remote.name) && isRemoteOf(remote, wanted))?.name ?? null;
+  }
+
+  /** The default branch of a GitHub repository; '' when it cannot be read. */
+  async defaultBranch(host: string, repo: string): Promise<string> {
+    const view = await this.run(CLI.github, ['repo', 'view', host === 'github.com' ? repo : `${host}/${repo}`, '--json', 'defaultBranchRef']);
+    return view.code === 0 ? asString(asJson(asJson(parsed(view.stdout)).defaultBranchRef).name) : '';
+  }
+
   /**
-   * The diff of a pull request, as git computes it in the session's folder: from the merge base of `origin/<base>` and
-   * HEAD to HEAD, `origin/<base>` fetched first only when it is missing, and only when HEAD is the pull request's head
+   * The diff of a pull request, as git computes it in the session's folder: from the merge base of `<remote>/<base>`
+   * and HEAD to HEAD, the remote being the one that is the pull request's repository (never the user's fork, whose base
+   * may be late), `<remote>/<base>` fetched first only when it is missing, and only when HEAD is the pull request's head
    * commit (when the forge gives it). Else what `gh pr diff` says, for GitHub. Null when neither works.
    */
   async pullRequestDiff(cwd: string, link: Pick<PullRequestLink, 'forge' | 'host' | 'repo' | 'number' | 'base' | 'headSha'>): Promise<string | null> {
-    const local = await this.localDiff(cwd, link.base, link.headSha);
+    const local = await this.localDiff(cwd, link);
     if (local !== null) return local;
     if (link.forge !== 'github' || !this.isOn('github')) return null;
     const remote = await this.run(CLI.github, ['pr', 'diff', String(link.number), '-R', link.host === 'github.com' ? link.repo : `${link.host}/${link.repo}`, '--color', 'never']);
     return remote.code === 0 ? remote.stdout : null;
   }
 
-  private async localDiff(cwd: string, base: string | undefined, headSha: string | undefined): Promise<string | null> {
+  private async localDiff(cwd: string, { host, repo, base, headSha }: Pick<PullRequestLink, 'host' | 'repo' | 'base' | 'headSha'>): Promise<string | null> {
     if (!base || !isBranchName(base)) return null;
     const head = await this.run('git', ['rev-parse', 'HEAD'], cwd);
     if (head.code !== 0 || (headSha && head.stdout.trim() !== headSha)) return null;
-    const ref = `refs/remotes/origin/${base}`;
+    const remote = await this.remoteOf(cwd, { host, repo });
+    if (!remote) return null;
+    const ref = `refs/remotes/${remote}/${base}`;
     const known = async () => (await this.run('git', ['rev-parse', '--verify', '--quiet', ref], cwd)).code === 0;
     if (!await known()) {
-      await this.run('git', ['fetch', '--no-tags', 'origin', `refs/heads/${base}:${ref}`], cwd);
+      await this.run('git', ['fetch', '--no-tags', remote, `refs/heads/${base}:${ref}`], cwd);
       if (!await known()) return null;
     }
     const mergeBase = await this.run('git', ['merge-base', ref, 'HEAD'], cwd);
@@ -453,7 +493,7 @@ export function mergedPilot(stepped: PilotState, started: PilotState | undefined
   if (!now) return stepped;
   const resumed = (now.granted ?? 0) !== (started?.granted ?? 0);
   const { stopped, ...rest } = stepped;
-  return { ...rest, on: now.on, actions: now.actions, ...(now.granted ? { granted: now.granted } : {}), ...(stopped && !resumed ? { stopped } : {}) };
+  return { ...rest, on: now.on, actions: now.actions, ...(now.granted ? { granted: now.granted } : {}), ...(now.finishing ? { finishing: true as const } : {}), ...(stopped && !resumed ? { stopped } : {}) };
 }
 
 /** What the page changes of a pull request's pilot: on or off, some of its actions, or going on past its guards. */
@@ -465,6 +505,8 @@ export class PullRequests {
   /** the reads that failed in a row, by address, and until when the next one waits */
   private readonly failures = new Map<string, { count: number; until: number }>();
   private polling = false;
+  /** the pull requests whose pilot is at work on a read, by session and address: a second read meanwhile leaves it alone */
+  private readonly stepping = new Set<string>();
 
   constructor(deps: PullRequestsDeps) {
     this.deps = deps;
@@ -481,11 +523,14 @@ export class PullRequests {
     const fresh = await this.deps.forges.read(target, repo, number);
     // OWNER/REPO as the forge writes it, whatever the case it was asked in
     const fullRepo = parsePullRequestUrl(fresh.url)?.repo ?? repo;
+    const linked = () => (this.session(sessionId)?.pullRequests ?? []).find((each) => samePullRequest(each, fresh.url));
+    const first = !linked()?.pilot && this.deps.pilotPreferences && target.forge === 'github' ? await this.firstPilot(session, target.host, fresh, this.deps.pilotPreferences(), fullRepo) : undefined;
     const links = this.session(sessionId)?.pullRequests ?? [];
-    const before = links.find((each) => samePullRequest(each, fresh.url));
-    const pilot = before?.pilot ?? (this.deps.pilotPreferences && target.forge === 'github' ? await this.firstPilot(session, fresh.head, this.deps.pilotPreferences(), fullRepo) : undefined);
+    const before = linked();
+    const started = before?.pilot ?? (first && { ...first, on: first.on && !this.pilotedElsewhere(sessionId, fresh.url) });
+    const pilot = started && { ...started, on: started.on && watch };
     const link: PullRequestLink = {
-      forge: target.forge, host: target.host, repo: fullRepo, ...fresh, watched: (watch || !!pilot?.on) && !ended(fresh.state), checkedAt: this.now(), ...(pilot ? { pilot } : {}),
+      forge: target.forge, host: target.host, repo: fullRepo, ...fresh, watched: watch && !ended(fresh.state), checkedAt: this.now(), ...(pilot ? { pilot } : {}),
       ...(before?.preReview ? { preReview: before.preReview } : {}),
     };
     this.deps.setLinks(sessionId, before ? links.map((each) => (each === before ? link : each)) : [...links, link].slice(-MAX_PULL_REQUESTS));
@@ -502,22 +547,39 @@ export class PullRequests {
 
   /**
    * The pilot of a pull request just linked: from its repository's rule and the settings, but on only when the pull
-   * request's head branch is the session's own (its worktree's, else the one checked out in its folder). A pull request
-   * of another branch starts off, whatever its repository's rule, for the user to turn on in its panel.
+   * request is the session's own work (isOwn). Another one starts off, whatever its repository's rule, for the user to
+   * turn on in its panel.
    */
-  private async firstPilot(session: SessionInfo, head: string | undefined, preferences: PilotPreferences, repo: string): Promise<PilotState> {
+  private async firstPilot(session: SessionInfo, host: string, fresh: PullRequestRead, preferences: PilotPreferences, repo: string): Promise<PilotState> {
     const pilot = initialPilot(preferences, repo);
-    if (!pilot.on) return pilot;
-    const branch = session.worktree?.branch || await this.deps.forges.currentBranch(session.cwd);
-    return branch && head === branch ? pilot : { ...pilot, on: false };
+    return pilot.on && !await this.isOwn(session, host, fresh, repo) ? { ...pilot, on: false } : pilot;
   }
 
-  /** Watches a linked pull request or stops (`unlink`: takes it off the session); null when the session has no such one. */
+  /**
+   * Whether a pull request is of the session's own branch: its head is the branch of the session's worktree, else the
+   * one checked out in its folder; never the base nor the default branch of the repository it is in, which a wake would
+   * have the session push to; and from a fork, only one that is a remote of the folder (a stranger's branch may well
+   * have the same name).
+   */
+  private async isOwn(session: SessionInfo, host: string, { head, base, crossRepository, headRepo }: PullRequestRead, repo: string): Promise<boolean> {
+    if (!head || head === base) return false;
+    if (head !== (session.worktree?.branch || await this.deps.forges.currentBranch(session.cwd))) return false;
+    if (crossRepository && (!headRepo || !await this.deps.forges.remoteOf(session.cwd, { host, repo: headRepo }))) return false;
+    const main = await this.deps.forges.defaultBranch(host, headRepo ?? repo);
+    return !!main && head !== main;
+  }
+
+  /** Whether the pilot of another session not closed already drives a pull request: two would push over each other. */
+  private pilotedElsewhere(sessionId: string, url: string): boolean {
+    return this.deps.sessions().some((session) => session.id !== sessionId && session.state !== 'closed' && session.pullRequests?.some((link) => link.pilot?.on && link.watched && samePullRequest(link, url)));
+  }
+
+  /** Watches a linked pull request or stops, its pilot off then too (`unlink`: takes it off the session); null when the session has no such one. */
   setWatched(sessionId: string, url: string, watched: boolean, unlink = false): PullRequestLink | null {
     const links = this.session(sessionId)?.pullRequests ?? [];
     const before = links.find((each) => samePullRequest(each, url));
     if (!before) return null;
-    const link = { ...before, watched: watched && !ended(before.state) };
+    const link: PullRequestLink = { ...before, watched: watched && !ended(before.state), ...(!watched && before.pilot ? { pilot: { ...before.pilot, on: false } } : {}) };
     this.deps.setLinks(sessionId, unlink ? links.filter((each) => each !== before) : links.map((each) => (each === before ? link : each)));
     return link;
   }
@@ -542,11 +604,12 @@ export class PullRequests {
     return link;
   }
 
-  /** Merges a session's pull request now (the user's click: whatever its repository's rule), with its repository's merge method; throws why not. */
+  /** Merges a session's pull request now (the user's click: whatever its repository's rule), with its repository's merge method, then reads it again; throws why not. */
   async mergeNow(sessionId: string, url: string): Promise<void> {
     const link = (this.session(sessionId)?.pullRequests ?? []).find((each) => samePullRequest(each, url));
     if (!link || !this.deps.pilot) throw new Error(st.forges.notLinked);
     await this.deps.pilot.merge(link, false);
+    await this.pollOne(sessionId, link, true);
   }
 
   /** Reads each watched pull request of an open session again, one after the other, and tells its session what changed. */
@@ -557,14 +620,26 @@ export class PullRequests {
       const due = this.deps.sessions().filter((session) => session.state !== 'closed').flatMap((session) => (session.pullRequests ?? [])
         .filter((link) => (link.watched || this.deps.followsAll?.()) && !ended(link.state) && this.deps.forges.isOn(link.forge)).map((link) => ({ sessionId: session.id, link })));
       for (const { sessionId, link } of due) await this.pollOne(sessionId, link);
+      await this.finishMerged();
     } finally {
       this.polling = false;
     }
   }
 
-  private async pollOne(sessionId: string, link: PullRequestLink) {
+  /** Tidies the sessions that were at work when their pull request was merged, those that no longer are. */
+  private async finishMerged() {
+    const left = this.deps.sessions().filter((session) => session.state !== 'closed').flatMap((session) => (session.pullRequests ?? []).filter((link) => link.pilot?.finishing).map((link) => ({ sessionId: session.id, link })));
+    for (const { sessionId, link } of left) {
+      if (!await this.deps.pilot?.finishLater(sessionId, link)) continue;
+      const links = this.session(sessionId)?.pullRequests ?? [];
+      this.deps.setLinks(sessionId, links.map((each) => (each.url === link.url && each.pilot ? { ...each, pilot: { ...each.pilot, finishing: undefined } } : each)));
+    }
+  }
+
+  /** `now`: read whatever its last failures, and unwatched too (it was just merged from the page). */
+  private async pollOne(sessionId: string, link: PullRequestLink, now = false) {
     const failed = this.failures.get(link.url);
-    if (failed && failed.until > this.now()) return;
+    if (!now && failed && failed.until > this.now()) return;
     let fresh: PullRequestRead;
     try {
       fresh = await this.deps.forges.read({ forge: link.forge, host: link.host }, link.repo, link.number);
@@ -579,14 +654,14 @@ export class PullRequests {
     // unwatched or unlinked while it was read
     const links = this.session(sessionId)?.pullRequests ?? [];
     const before = links.find((each) => each.url === link.url);
-    if (!before || (!before.watched && !this.deps.followsAll?.())) return;
-    const { checkRuns: _checkRuns, conflicts: _conflicts, ...kept } = before;
+    if (!before || ended(before.state) || (!now && !before.watched && !this.deps.followsAll?.())) return;
+    const { checkRuns: _checkRuns, checksRunning: _checksRunning, conflicts: _conflicts, ...kept } = before;
     const after: PullRequestLink = { ...kept, ...fresh, url: before.url, watched: before.watched && !ended(fresh.state), checkedAt: this.now() };
     this.deps.setLinks(sessionId, links.map((each) => (each === before ? after : each)));
     if (!before.watched) return;
     const news = pullRequestNews(before, after);
     const piloted = !!this.deps.pilot?.drives(after);
-    if (piloted) await this.pilotStep(sessionId, before, after, news);
+    if (piloted) await this.pilotStep(sessionId, after);
     if (!news.length) return;
     const summary = st.forges.summary(after.number, after.repo, news.map((each) => st.forges.news[each]), after.url);
     if (!piloted && news.some((each) => WAKES.has(each))) {
@@ -600,13 +675,18 @@ export class PullRequests {
   }
 
   /** What the pilot does after a read; its state is written back on the pull request as it is then. */
-  private async pilotStep(sessionId: string, before: PullRequestLink, after: PullRequestLink, news: readonly PullRequestNews[]) {
+  private async pilotStep(sessionId: string, after: PullRequestLink) {
+    const key = `${sessionId} ${after.url}`;
+    if (this.stepping.has(key) && !ended(after.state)) return;
+    this.stepping.add(key);
     let pilot: PullRequestLink['pilot'];
     try {
-      pilot = await this.deps.pilot!.step(sessionId, this.session(sessionId)?.name ?? '', before, after, news);
+      pilot = await this.deps.pilot!.step(sessionId, this.session(sessionId)?.name ?? '', after);
     } catch (error) {
       this.deps.log(`pull request ${after.url}: the pilot failed`, error);
       return;
+    } finally {
+      this.stepping.delete(key);
     }
     const links = this.session(sessionId)?.pullRequests ?? [];
     const now = links.find((each) => each.url === after.url);
@@ -636,7 +716,8 @@ export function parsePullRequestLinks(raw: unknown): PullRequestLink[] | undefin
       ...(headSha ? { headSha: headSha.slice(0, 100) } : {}), ...(changesAt ? { changesAt: changesAt.slice(0, 100) } : {}),
       watched: item.watched === true, checkedAt: Math.max(0, asNumber(item.checkedAt)),
       ...checkRunsOf(asArray(item.checkRuns).filter(isJson).map((check) => ({ name: asString(check.name), state: asString(check.state), url: asString(check.url) }))),
-      ...(item.conflicts === true ? { conflicts: true as const } : {}),
+      ...(item.conflicts === true ? { conflicts: true as const } : {}), ...(item.checksRunning === true ? { checksRunning: true as const } : {}),
+      ...(item.crossRepository === true ? { crossRepository: true as const, ...(isRepo(asString(item.headRepo)) ? { headRepo: asString(item.headRepo) } : {}) } : {}),
       ...(pilot ? { pilot } : {}),
       ...(preReview ? { preReview } : {}),
     }];

@@ -78,7 +78,7 @@ describe('what the pilot reads', () => {
       { id: 4, path: 'src/a.ts', line: null, original_line: 9, body: 'outdated', user: { login: 'jb' }, author_association: 'COLLABORATOR', created_at: '2026-12-02T09:00:40Z' },
     ];
     assert.deepEqual(reviewWords(reviews, comments, '2026-12-01T10:00:00Z'), {
-      leftOut: 0,
+      leftOut: 0, leftOutBy: [],
       reviews: [{ author: 'jb', body: 'Rename it' }],
       threads: [
         { path: 'src/stripe.ts', line: 57, comments: [{ id: 2, author: 'jb', body: 'processedEvents?' }, { id: 3, author: 'jb', body: 'yes, rename' }] },
@@ -106,16 +106,18 @@ describe('what the pilot reads', () => {
   });
 
   it('merges on GitHub’s decision when there is one, else on an owner’s or collaborator’s approval other than the author’s', () => {
-    const review = (login: string, association: string, state: string, at = '2026-12-02T09:00:00Z') => ({ user: { login }, author_association: association, state, submitted_at: at });
-    assert.equal(trustedApproval('APPROVED', [], 'octo'), true);
-    assert.equal(trustedApproval('REVIEW_REQUIRED', [review('jb', 'OWNER', 'APPROVED')], 'octo'), false, 'GitHub’s decision wins');
-    assert.equal(trustedApproval('', [review('mallory', 'NONE', 'APPROVED')], 'octo'), false, 'anyone can approve a public pull request');
-    assert.equal(trustedApproval('', [review('orgmate', 'MEMBER', 'APPROVED')], 'octo'), false);
-    assert.equal(trustedApproval('', [review('octo', 'OWNER', 'APPROVED')], 'Octo'), false, 'never the author’s own');
-    assert.equal(trustedApproval('', [review('jb', 'COLLABORATOR', 'APPROVED')], 'octo'), true);
-    assert.equal(trustedApproval('', [review('jb', 'COLLABORATOR', 'APPROVED'), review('ana', 'OWNER', 'CHANGES_REQUESTED')], 'octo'), false);
-    assert.equal(trustedApproval('', [review('jb', 'COLLABORATOR', 'APPROVED', '2026-12-02T09:00:00Z'), review('jb', 'COLLABORATOR', 'DISMISSED', '2026-12-02T10:00:00Z')], 'octo'), false, 'a dismissed approval');
-    assert.equal(trustedApproval('', [review('jb', 'COLLABORATOR', 'APPROVED'), review('jb', 'COLLABORATOR', 'COMMENTED', '2026-12-02T10:00:00Z')], 'octo'), true, 'a comment after keeps the approval');
+    const review = (login: string, association: string, state: string, at = '2026-12-02T09:00:00Z', commit = 'abc1234') => ({ user: { login }, author_association: association, state, submitted_at: at, commit_id: commit });
+    assert.equal(trustedApproval('APPROVED', [], 'octo', 'abc1234'), true);
+    assert.equal(trustedApproval('REVIEW_REQUIRED', [review('jb', 'OWNER', 'APPROVED')], 'octo', 'abc1234'), false, 'GitHub’s decision wins');
+    assert.equal(trustedApproval('', [review('mallory', 'NONE', 'APPROVED')], 'octo', 'abc1234'), false, 'anyone can approve a public pull request');
+    assert.equal(trustedApproval('', [review('orgmate', 'MEMBER', 'APPROVED')], 'octo', 'abc1234'), false);
+    assert.equal(trustedApproval('', [review('orgmate', 'MEMBER', 'APPROVED')], 'octo', 'abc1234', new Set(['orgmate'])), true, 'a member who may write to the repository');
+    assert.equal(trustedApproval('', [review('jb', 'COLLABORATOR', 'APPROVED')], 'octo', 'def5678'), false, 'approved before the last push');
+    assert.equal(trustedApproval('', [review('octo', 'OWNER', 'APPROVED')], 'Octo', 'abc1234'), false, 'never the author’s own');
+    assert.equal(trustedApproval('', [review('jb', 'COLLABORATOR', 'APPROVED')], 'octo', 'abc1234'), true);
+    assert.equal(trustedApproval('', [review('jb', 'COLLABORATOR', 'APPROVED'), review('ana', 'OWNER', 'CHANGES_REQUESTED')], 'octo', 'abc1234'), false);
+    assert.equal(trustedApproval('', [review('jb', 'COLLABORATOR', 'APPROVED', '2026-12-02T09:00:00Z'), review('jb', 'COLLABORATOR', 'DISMISSED', '2026-12-02T10:00:00Z')], 'octo', 'abc1234'), false, 'a dismissed approval');
+    assert.equal(trustedApproval('', [review('jb', 'COLLABORATOR', 'APPROVED'), review('jb', 'COLLABORATOR', 'COMMENTED', '2026-12-02T10:00:00Z')], 'octo', 'abc1234'), true, 'a comment after keeps the approval');
   });
 
   it('puts text from GitHub in a block no text can close', () => {
@@ -144,6 +146,10 @@ function world(repo = 'acme/app') {
     reviews: [] as unknown[],
     comments: [] as unknown[],
     mergeFails: false,
+    remotes: 'origin\tgit@github.com:acme/app.git (fetch)\norigin\tgit@github.com:acme/app.git (push)\n',
+    defaultBranch: 'main',
+    /** the members' permission on the repository, by login; one missing cannot be read */
+    permissions: {} as Record<string, string>,
   };
   const calls: string[] = [];
   const run: Runner = async (command, args) => {
@@ -151,6 +157,7 @@ function world(repo = 'acme/app') {
     calls.push(line);
     const answer = ((): Partial<CliResult> | undefined => {
       if (command === 'git' && args.join(' ') === 'branch --show-current') return { stdout: `${state.branch}\n` };
+      if (command === 'git' && args.join(' ') === 'remote -v') return { stdout: state.remotes };
       if (command !== 'gh') return command === 'gt' ? { code: -1, missing: true } : undefined;
       if (args[0] === '--version') return { stdout: 'gh version 2.105.0\n' };
       if (args[0] === 'auth') return { stdout: JSON.stringify({ hosts: { 'github.com': [{ state: 'success', host: 'github.com', login: 'octo' }] } }) };
@@ -158,6 +165,9 @@ function world(repo = 'acme/app') {
       if (args[0] === 'run' && args.includes('--log-failed')) return { stdout: 'tests\tRun npm test\t✖ stripe.test.ts:57 expected the old error format\n' };
       if (args[0] === 'api' && args.at(-1)?.includes('/reviews')) return { stdout: JSON.stringify(state.reviews) };
       if (args[0] === 'api' && args.at(-1)?.includes('/comments')) return { stdout: JSON.stringify(state.comments) };
+      const login = args[0] === 'api' ? /collaborators\/([^/]+)\/permission$/.exec(args.at(-1) ?? '')?.[1] : undefined;
+      if (login) return state.permissions[login] ? { stdout: JSON.stringify({ permission: state.permissions[login] }) } : { code: 1, stderr: 'HTTP 403' };
+      if (args[0] === 'repo' && args.includes('defaultBranchRef')) return { stdout: JSON.stringify({ defaultBranchRef: { name: state.defaultBranch } }) };
       if (args[0] === 'repo' && args[1] === 'view') return { stdout: JSON.stringify({ squashMergeAllowed: true, mergeCommitAllowed: true, rebaseMergeAllowed: false, viewerDefaultMergeMethod: 'SQUASH' }) };
       if (args[0] === 'pr' && args[1] === 'merge') return state.mergeFails ? { code: 1, stderr: 'GraphQL: Pull request is not mergeable' } : { stdout: '' };
       return undefined;
@@ -173,13 +183,14 @@ function harness(run: Runner, preferences: PilotPreferences = DEFAULT_PILOT_PREF
   const told: string[] = [];
   const events: PilotEvent[] = [];
   const finished: string[] = [];
-  const money = { spent: 0, busy: false };
+  const money = { spent: 0, busy: false, refuses: false };
   const settings = { preferences };
   const forges = new Forges({ enabled: () => ({ github: true }), run });
   const pilot = new Pilot({
     run, preferences: () => settings.preferences, spent: () => money.spent, busy: () => money.busy, log: () => {},
-    wake: (_id, text) => woken.push(text), notify: (_id, text) => told.push(text), announce: (_id, event) => events.push(event),
-    finish: async (id) => { finished.push(id); },
+    wake: (_id, text) => { if (money.refuses) throw new Error('too many sessions'); woken.push(text); }, notify: (_id, text) => told.push(text), announce: (_id, event) => events.push(event),
+    finish: async (id) => { if (money.busy) return 'busy'; finished.push(id); return 'done'; },
+    remote: (_id, link) => forges.remoteOf('/work/app', link),
   });
   const pullRequests = new PullRequests({
     forges, sessions: () => sessions, log: () => {}, pilot, pilotPreferences: () => settings.preferences,
@@ -272,7 +283,6 @@ describe('the pilot of a pull request', () => {
     await pullRequests.poll();
     gh.state.pr = { ...gh.state.pr, headRefOid: 'b52d0f1bb' };
     await pullRequests.poll();
-    gh.state.pr = { ...gh.state.pr, headRefOid: 'c63e1a2cc' };
     await pullRequests.poll();
     assert.equal(woken.length, 1, 'one wake, the only attempt');
     assert.equal(link().pilot?.stopped, 'attempts');
@@ -280,9 +290,10 @@ describe('the pilot of a pull request', () => {
     assert.deepEqual(events.map((event) => event.what), ['checks', 'stopped']);
     pullRequests.setPilot('s1', PR_URL, { resume: true });
     assert.equal(link().pilot?.stopped, undefined);
-    gh.state.pr = { ...gh.state.pr, headRefOid: 'd74f2b3dd' };
     await pullRequests.poll();
-    assert.equal(woken.length, 2);
+    assert.equal(woken.length, 2, 'on the very failure it stopped on, without a new push');
+    await pullRequests.poll();
+    assert.equal(woken.length, 2, 'once');
     assert.match(woken[1]!, /tentative 2 sur 2/);
   });
 
@@ -340,12 +351,12 @@ describe('the pilot of a pull request', () => {
     await pullRequests.link('s1', { url: PR_URL }, true);
     const merges = () => gh.calls.filter((call) => call.startsWith('gh pr merge'));
     gh.state.pr = { ...gh.state.pr, statusCheckRollup: passing, reviewDecision: '', latestReviews: [{ author: { login: 'mallory' }, state: 'APPROVED', submittedAt: '2026-12-02T09:00:00Z' }] };
-    gh.state.reviews = [{ user: { login: 'mallory' }, author_association: 'NONE', state: 'APPROVED', submitted_at: '2026-12-02T09:00:00Z' }];
+    gh.state.reviews = [{ user: { login: 'mallory' }, author_association: 'NONE', state: 'APPROVED', commit_id: 'a41c9e2aa', submitted_at: '2026-12-02T09:00:00Z' }];
     await pullRequests.poll();
-    gh.state.reviews = [{ user: { login: 'octo' }, author_association: 'OWNER', state: 'APPROVED', submitted_at: '2026-12-02T09:01:00Z' }];
+    gh.state.reviews = [{ user: { login: 'octo' }, author_association: 'OWNER', state: 'APPROVED', commit_id: 'a41c9e2aa', submitted_at: '2026-12-02T09:01:00Z' }];
     await pullRequests.poll();
     assert.deepEqual(merges(), [], 'the panel shows it approved, the pilot does not merge on it');
-    gh.state.reviews = [{ user: { login: 'jb' }, author_association: 'COLLABORATOR', state: 'APPROVED', submitted_at: '2026-12-02T09:02:00Z' }];
+    gh.state.reviews = [{ user: { login: 'jb' }, author_association: 'COLLABORATOR', state: 'APPROVED', commit_id: 'a41c9e2aa', submitted_at: '2026-12-02T09:02:00Z' }];
     await pullRequests.poll();
     assert.deepEqual(merges(), ['gh pr merge 12 -R acme/app --squash --auto --match-head-commit a41c9e2aa']);
   });
@@ -389,6 +400,204 @@ describe('the pilot of a pull request', () => {
     assert.ok(gh.calls.includes('gh pr merge 12 -R acme/app --squash --match-head-commit a41c9e2aa'));
     gh.state.mergeFails = true;
     await assert.rejects(pullRequests.mergeNow('s1', PR_URL), /not mergeable/);
+  });
+
+  it('starts off on a stranger’s fork, on the base and on the default branch, and on from the user’s own fork', async () => {
+    const start = async (pr: Record<string, unknown>, branch: string, remotes = '') => {
+      const gh = world();
+      Object.assign(gh.state.pr, pr);
+      gh.state.branch = branch;
+      gh.state.remotes += remotes;
+      const { pullRequests, link } = harness(gh.run, { ...DEFAULT_PILOT_PREFERENCES, repos: { 'acme/app': 'always' } });
+      await pullRequests.link('s1', { url: PR_URL }, true);
+      return link();
+    };
+    const fork = { isCrossRepository: true, headRepository: { name: 'app' }, headRepositoryOwner: { login: 'octo' } };
+    const mine = 'mine\thttps://github.com/Octo/app.git (fetch)\nmine\thttps://github.com/Octo/app.git (push)\n';
+    assert.equal((await start({ ...fork, headRefName: 'main' }, 'main')).pilot?.on, false, 'the fork’s main is not the session’s');
+    assert.equal((await start({ ...fork }, 'feat/webhook')).pilot?.on, false, 'a stranger’s branch of the same name');
+    const own = await start({ ...fork }, 'feat/webhook', mine);
+    assert.equal(own.pilot?.on, true, 'the fork is a remote of the folder');
+    assert.equal(own.headRepo, 'octo/app');
+    assert.equal((await start({ ...fork, headRefName: 'main' }, 'main', mine)).pilot?.on, false, 'never the base');
+    assert.equal((await start({ ...fork, headRefName: 'dev', baseRefName: 'dev' }, 'dev', mine)).pilot?.on, false, 'nor a base that is not the default branch');
+    assert.equal((await start({ headRefName: 'main', baseRefName: 'staging' }, 'main')).pilot?.on, false, 'never the default branch');
+    assert.equal((await start({ ...fork, headRepository: null, headRepositoryOwner: null }, 'feat/webhook', mine)).pilot?.on, false, 'a fork that is gone');
+  });
+
+  it('names the branch and the repository to push to, and brings the base in from the pull request’s repository', async () => {
+    const gh = world();
+    Object.assign(gh.state.pr, { isCrossRepository: true, headRepository: { name: 'app' }, headRepositoryOwner: { login: 'octo' }, statusCheckRollup: failing, mergeable: 'CONFLICTING' });
+    gh.state.remotes = 'origin\tgit@github.com:octo/app.git (fetch)\nupstream\tgit@github.com:acme/app.git (fetch)\n';
+    const { pullRequests, woken } = harness(gh.run);
+    await pullRequests.link('s1', { url: PR_URL }, true);
+    await pullRequests.poll();
+    assert.match(woken[0]!, /pousse sur la branche feat\/webhook du dépôt octo\/app, et nulle part ailleurs/);
+    assert.match(woken[0]!, /git fetch upstream main\), intègre-la par un merge \(git merge upstream\/main/);
+    const bare = world();
+    bare.state.remotes = 'origin\tgit@github.com:octo/app.git (fetch)\n';
+    bare.state.pr.mergeable = 'CONFLICTING';
+    const other = harness(bare.run);
+    await other.pullRequests.link('s1', { url: PR_URL }, true);
+    await other.pullRequests.poll();
+    assert.match(other.woken[0]!, /git fetch https:\/\/github\.com\/acme\/app\.git main\).*git merge FETCH_HEAD/);
+  });
+
+  it('wakes for a pull request already failing when it is linked, or when its pilot is turned on', async () => {
+    const gh = world();
+    gh.state.pr = { ...gh.state.pr, statusCheckRollup: failing, reviewDecision: 'CHANGES_REQUESTED', latestReviews: [{ author: { login: 'jb' }, state: 'CHANGES_REQUESTED', submittedAt: '2026-12-02T09:00:00Z' }] };
+    const { pullRequests, woken, link } = harness(gh.run);
+    await pullRequests.link('s1', { url: PR_URL }, true);
+    pullRequests.setPilot('s1', PR_URL, { on: false });
+    await pullRequests.poll();
+    assert.deepEqual(woken, []);
+    pullRequests.setPilot('s1', PR_URL, { on: true });
+    await pullRequests.poll();
+    await pullRequests.poll();
+    assert.equal(woken.length, 1);
+    assert.deepEqual([link().pilot?.checksAt, link().pilot?.reviewAt], ['a41c9e2aa', '2026-12-02T09:00:00Z']);
+    assert.deepEqual(parsePullRequestLinks(JSON.parse(JSON.stringify([link()])))?.[0]?.pilot, link().pilot, 'kept through a restart');
+  });
+
+  it('waits until every check of the head commit is finished, and wakes again when they are run again and fail', async () => {
+    const gh = world();
+    const { pullRequests, woken } = harness(gh.run);
+    const running = { __typename: 'CheckRun', name: 'e2e', status: 'IN_PROGRESS', conclusion: '' };
+    const failed = { __typename: 'CheckRun', name: 'e2e', status: 'COMPLETED', conclusion: 'FAILURE' };
+    await pullRequests.link('s1', { url: PR_URL }, true);
+    gh.state.pr.statusCheckRollup = [...failing, running];
+    await pullRequests.poll();
+    assert.deepEqual(woken, [], 'gh gives no log before the run is over');
+    gh.state.pr.statusCheckRollup = [...failing, failed];
+    await pullRequests.poll();
+    assert.equal(woken.length, 1);
+    assert.match(woken[0]!, /Checks en échec: tests \(ubuntu\), e2e/);
+    gh.state.pr.statusCheckRollup = [running];
+    await pullRequests.poll();
+    gh.state.pr.statusCheckRollup = failing;
+    await pullRequests.poll();
+    assert.equal(woken.length, 2);
+  });
+
+  it('tries a refused wake again at the next read, with one row in the thread and one attempt', async () => {
+    const gh = world();
+    const { pullRequests, woken, events, money, link } = harness(gh.run);
+    await pullRequests.link('s1', { url: PR_URL }, true);
+    gh.state.pr.statusCheckRollup = failing;
+    money.refuses = true;
+    await pullRequests.poll();
+    await pullRequests.poll();
+    assert.equal(link().pilot?.attempts, 0);
+    money.refuses = false;
+    await pullRequests.poll();
+    await pullRequests.poll();
+    assert.equal(woken.length, 1);
+    assert.equal(events.length, 1);
+    assert.equal(link().pilot?.attempts, 1);
+  });
+
+  it('forwards the review of a member who may write to the repository; another’s wakes nobody, costs nothing and is told once', async () => {
+    for (const [permission, wakes] of [['write', 1], ['maintain', 1], ['admin', 1], ['read', 0], ['', 0]] as const) {
+      const gh = world();
+      if (permission) gh.state.permissions.mate = permission;
+      const { pullRequests, woken, told, events, link } = harness(gh.run);
+      await pullRequests.link('s1', { url: PR_URL }, true);
+      gh.state.pr = { ...gh.state.pr, reviewDecision: 'CHANGES_REQUESTED', latestReviews: [{ author: { login: 'mate' }, state: 'CHANGES_REQUESTED', submittedAt: '2026-12-02T09:00:00Z' }] };
+      gh.state.reviews = [{ user: { login: 'mate' }, author_association: 'MEMBER', state: 'CHANGES_REQUESTED', body: 'Fix the null case', submitted_at: '2026-12-02T09:00:00Z' }];
+      await pullRequests.poll();
+      await pullRequests.poll();
+      assert.equal(woken.length, wakes, permission || 'unreadable');
+      assert.equal(link().pilot?.attempts, wakes);
+      if (wakes) assert.match(woken[0]!, /mate: Fix the null case/);
+      assert.deepEqual(events.map((event) => event.what), [wakes ? 'review' : 'leftOut']);
+      assert.equal(told.filter((text) => text.includes('n’a pas réveillé la session')).length, wakes ? 0 : 1);
+    }
+  });
+
+  it('does not merge what was pushed after the approval, unless GitHub’s own decision says it is approved', async () => {
+    const gh = world();
+    const { pullRequests } = harness(gh.run, { ...DEFAULT_PILOT_PREFERENCES, actions: { ...DEFAULT_PILOT_PREFERENCES.actions, mergeWhenGreen: true } });
+    await pullRequests.link('s1', { url: PR_URL }, true);
+    const merges = () => gh.calls.filter((call) => call.startsWith('gh pr merge')).length;
+    gh.state.reviews = [{ user: { login: 'jb' }, author_association: 'COLLABORATOR', state: 'APPROVED', commit_id: 'a41c9e2aa', submitted_at: '2026-12-02T09:00:00Z' }];
+    gh.state.pr = { ...gh.state.pr, statusCheckRollup: passing, headRefOid: 'b52d0f1bb', latestReviews: [{ author: { login: 'jb' }, state: 'APPROVED', submittedAt: '2026-12-02T09:00:00Z' }] };
+    await pullRequests.poll();
+    assert.equal(merges(), 0);
+    gh.state.pr.reviewDecision = 'APPROVED';
+    await pullRequests.poll();
+    assert.equal(merges(), 1);
+  });
+
+  it('keeps both pull requests linked at the same time', async () => {
+    const gh = world();
+    const run: Runner = async (command, args) => {
+      if (command === 'git') await new Promise((resolve) => { setTimeout(resolve, 10); });
+      const answer = await gh.run(command, args);
+      if (args[0] !== 'pr' || args[1] !== 'view') return answer;
+      return { ...answer, stdout: JSON.stringify({ ...gh.state.pr, number: Number(args[2]), url: `https://github.com/acme/app/pull/${args[2]}` }) };
+    };
+    const { pullRequests, sessions } = harness(run);
+    await Promise.all([pullRequests.link('s1', { url: PR_URL }, true), pullRequests.link('s1', { url: 'https://github.com/acme/app/pull/13' }, true)]);
+    assert.deepEqual(sessions[0]?.pullRequests?.map((each) => each.number).sort(), [12, 13]);
+  });
+
+  it('is off for a pull request linked without watching it, and once it is no longer watched', async () => {
+    const gh = world();
+    const { pullRequests, link } = harness(gh.run);
+    await pullRequests.link('s1', { url: PR_URL }, false);
+    assert.deepEqual([link().watched, link().pilot?.on], [false, false]);
+    pullRequests.setPilot('s1', PR_URL, { on: true });
+    assert.equal(link().watched, true);
+    pullRequests.setWatched('s1', PR_URL, false);
+    assert.deepEqual([link().watched, link().pilot?.on], [false, false]);
+    await pullRequests.link('s1', { url: PR_URL }, true);
+    assert.deepEqual([link().watched, link().pilot?.on], [true, false], 'linked again, it stays off');
+  });
+
+  it('starts off when another open session already pilots the pull request', async () => {
+    const gh = world();
+    const { pullRequests, sessions, woken } = harness(gh.run);
+    sessions.push({ id: 's2', name: 'Bob', cwd: '/work/app', state: 'wait' } as SessionInfo);
+    await Promise.all([pullRequests.link('s1', { url: PR_URL }, true), pullRequests.link('s2', { url: PR_URL }, true)]);
+    assert.deepEqual(sessions.map((session) => session.pullRequests?.[0]?.pilot?.on).sort(), [false, true]);
+    gh.state.pr.statusCheckRollup = failing;
+    await pullRequests.poll();
+    assert.equal(woken.filter((text) => !text.startsWith('generic')).length, 1);
+    sessions[0]!.state = 'closed';
+    pullRequests.setWatched('s2', PR_URL, false, true);
+    assert.equal((await pullRequests.link('s2', { url: PR_URL }, true)).pilot?.on, true, 'the other one is closed');
+  });
+
+  it('tidies later the session that was at work when its pull request was merged', async () => {
+    const gh = world();
+    const { pullRequests, events, finished, money, link } = harness(gh.run, { ...DEFAULT_PILOT_PREFERENCES, actions: { ...DEFAULT_PILOT_PREFERENCES.actions, mergeWhenGreen: true } });
+    await pullRequests.link('s1', { url: PR_URL }, true);
+    money.busy = true;
+    gh.state.pr.state = 'MERGED';
+    await pullRequests.poll();
+    await pullRequests.poll();
+    assert.deepEqual(finished, []);
+    assert.equal(parsePullRequestLinks(JSON.parse(JSON.stringify([link()])))?.[0]?.pilot?.finishing, true, 'kept through a restart');
+    money.busy = false;
+    await pullRequests.poll();
+    await pullRequests.poll();
+    assert.deepEqual(finished, ['s1']);
+    assert.deepEqual(events.map((event) => event.what), ['merged']);
+  });
+
+  it('reads the pull request again once merged from the page, watched or not', async () => {
+    for (const watched of [true, false]) {
+      const gh = world();
+      const run: Runner = async (command, args) => {
+        const answer = await gh.run(command, args);
+        if (args[0] === 'pr' && args[1] === 'merge') gh.state.pr.state = 'MERGED';
+        return answer;
+      };
+      const { pullRequests, link } = harness(run);
+      await pullRequests.link('s1', { url: PR_URL }, watched);
+      await pullRequests.mergeNow('s1', PR_URL);
+      assert.equal(link().state, 'merged');
+    }
   });
 
   it('is kept in sessions.json with the checks of the head commit and the conflict', async () => {

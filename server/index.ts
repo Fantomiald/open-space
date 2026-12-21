@@ -702,10 +702,15 @@ const pilot = new Pilot({
   preferences: () => settings.preferences.pilot,
   spent: (sessionId) => sessions.spent(sessionId),
   busy: (sessionId) => sessions.busy(sessionId),
-  wake: (sessionId, text) => sessions.send(sessionId, text),
+  remote: async (sessionId, link) => { const cwd = sessions.folderOf(sessionId); return cwd ? forges.remoteOf(cwd, link) : null; },
+  wake: (sessionId, text) => sessions.sendOrQueue(sessionId, text),
   notify: (sessionId, text) => { messengers.tellFollowers(sessionId, text).catch((error: unknown) => log('messengers: cannot tell the bots', error)); },
   announce: (sessionId, event) => sessions.announce(sessionId, event),
-  finish: async (sessionId) => { await sessions.finishMerged(sessionId); await browsers.stopSession(sessionId); },
+  finish: async (sessionId, link) => {
+    const end = await sessions.finishMerged(sessionId, link.head);
+    if (end === 'done') await browsers.stopSession(sessionId);
+    return end;
+  },
   log,
 });
 const pullRequests = new PullRequests({

@@ -7,12 +7,12 @@ import type { FeedItem } from '../state/feed.ts';
 
 /** The tone of each row: what failed, what waits on a review or the user, what went through. */
 const TONES: Record<PilotNews, 'error' | 'permission' | 'reply'> = {
-  checks: 'error', conflict: 'error', failed: 'error', review: 'permission', stopped: 'permission', asking: 'permission', merging: 'reply', merged: 'reply',
+  checks: 'error', conflict: 'error', failed: 'error', review: 'permission', stopped: 'permission', asking: 'permission', leftOut: 'permission', merging: 'reply', merged: 'reply',
 };
 
 export function PilotRow({ item }: { item: FeedItem & { kind: 'pilot' } }) {
   const words = t.session.feed.pilot;
-  const detail = item.what === 'merging' ? words.mergingText : item.what === 'merged' ? words.mergedText : item.detail;
+  const detail = item.what === 'merging' ? words.mergingText : item.what === 'merged' ? item.detail || words.mergedText : item.detail;
   const attempt = item.attempt && item.of ? words.attempt(item.attempt, item.of) : '';
   return (
     <li className="cp-feed__item" data-kind="pilot">

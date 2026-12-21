@@ -102,6 +102,7 @@ export const session: Dictionary['session'] = {
       stopped: 'The pilot stopped',
       asking: 'The pilot waits for your go',
       failed: 'The pilot could not merge',
+      leftOut: 'Review left out',
       attempt: (attempt, of) => `attempt ${attempt} of ${of}`,
       label: (number) => `Pilot of PR #${number}`,
     },
