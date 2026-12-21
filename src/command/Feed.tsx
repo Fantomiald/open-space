@@ -256,7 +256,9 @@ function Stamp({ at }: { at: number }) {
   return shown ? <time className="cp-feed__time" dateTime={new Date(at).toISOString()}>{formatClock(at)}</time> : null;
 }
 
+/** One entry of the thread. Memoised: it follows the time format itself, which `formatClock` reads outside React. */
 const Item = memo(function Item({ item, sessionId, speaker, openAgent, onView }: { item: ThreadEntry; sessionId: string; speaker: string; openAgent: (agentId: string) => void; onView: (image: Viewed) => void }) {
+  useSessions((s) => s.preferences.timeFormat);
   const turnDuration = useSessions((s) => s.preferences.turnDuration);
   switch (item.kind) {
     case 'tools':
