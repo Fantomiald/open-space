@@ -1,4 +1,4 @@
-import { foldTag, MAX_TAG, withoutTag, withTags } from './tags.ts';
+import { foldTag, hasTag, MAX_TAG, withoutTag, withTags, type TagsByHand } from './tags.ts';
 import { sectionName } from './list-sections.ts';
 import type { PullRequestState, ReviewState, SessionState } from './protocol.ts';
 
@@ -36,7 +36,7 @@ export interface RuleSubject {
   pullRequests?: readonly RulePullRequest[];
   state: SessionState;
   resting?: boolean;
-  manual?: { tags?: true; section?: true };
+  manual?: { tags?: true; section?: true } & TagsByHand;
 }
 
 export const MAX_RULES = 50;
@@ -176,6 +176,9 @@ export function statusRowOf(group: StatusGroup | undefined, subject: RuleSubject
   return group.rows.find((row) => row.on && ruleMatches(row, subject, relative));
 }
 
+const heldByHand = (action: RuleAction, subject: RuleSubject) =>
+  (action.kind === 'add' && hasTag(subject.manual?.removed, action.value)) || (action.kind === 'remove' && hasTag(subject.manual?.added, action.value));
+
 export interface RuleOutcome { tags: string[]; section?: string }
 
 export function ruleOutcome(rules: TagRules, subject: RuleSubject, tags: readonly string[], relative?: (folder: string) => string): RuleOutcome {
@@ -183,6 +186,7 @@ export function ruleOutcome(rules: TagRules, subject: RuleSubject, tags: readonl
   let section: string | undefined;
   const apply = (actions: readonly RuleAction[]) => {
     for (const action of actions) {
+      if (heldByHand(action, subject)) continue;
       if (action.kind === 'add') next = withTags(next, action.value);
       else if (action.kind === 'remove') next = withoutTag(next, action.value);
       else section ??= action.value;
@@ -192,7 +196,7 @@ export function ruleOutcome(rules: TagRules, subject: RuleSubject, tags: readonl
   if (row && rules.status) {
     const kept = new Set(row.actions.filter((action) => action.kind === 'add').map((action) => foldTag(action.value)));
     for (const other of rules.status.rows) {
-      for (const action of other.actions) if (action.kind === 'add' && !kept.has(foldTag(action.value))) next = withoutTag(next, action.value);
+      for (const action of other.actions) if (action.kind === 'add' && !kept.has(foldTag(action.value)) && !hasTag(subject.manual?.added, action.value)) next = withoutTag(next, action.value);
     }
     apply(row.actions);
   }
@@ -206,7 +210,7 @@ const givesSection = (rule: Pick<TagRule, 'actions'>) => rule.actions.some((acti
 
 export function ruleReach(rules: TagRules, rule: Pick<TagRule, 'when' | 'actions'> & { id?: string }, subject: RuleSubject, relative?: (folder: string) => string): 'yes' | 'manual' | 'above' | 'no' {
   if (!ruleMatches(rule, subject, relative)) return 'no';
-  if (!subject.manual?.tags && rule.actions.some((action) => action.kind !== 'section')) return 'yes';
+  if (rule.actions.some((action) => action.kind !== 'section' && !heldByHand(action, subject))) return 'yes';
   if (!givesSection(rule) || subject.manual?.section) return 'manual';
   const at = rules.rules.findIndex((each) => each.id === rule.id);
   const higher = rules.rules.slice(0, at < 0 ? rules.rules.length : at);

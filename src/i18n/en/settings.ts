@@ -355,7 +355,7 @@ export const settings: Dictionary['settings'] = {
     },
   },
   rules: {
-    intro: 'They put tags and file into a section on their own, without a model. They run as soon as the session touches its first file, links or changes a PR, changes title or state. If you change a tag or a section by hand, the rules leave that part of the session alone.',
+    intro: 'They put tags and file into a section on their own, without a model. They run as soon as the session touches its first file, links or changes a PR, changes title or state. A tag you take off by hand does not come back on that session, the others carry on. A session you file by hand stays where you put it.',
     templates: {
       status: { title: 'PR status', text: 'In progress, To staging, To MEP, Done', added: 'Already added' },
       ticket: { title: 'Ticket key', text: '« ABC- » found → a tag' },

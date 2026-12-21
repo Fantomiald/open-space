@@ -51,7 +51,7 @@ export class TagRuleRunner {
     const info = this.deps.sessions().find((each) => each.id === sessionId);
     if (!rules || !info || (!rules.rules.length && !rules.status)) return;
     const outcome = ruleOutcome(rules, info, info.tags ?? [], this.deps.relative);
-    if (!info.manual?.tags && !sameTags(outcome.tags, info.tags)) this.deps.setTags(info.id, outcome.tags);
+    if (!sameTags(outcome.tags, info.tags)) this.deps.setTags(info.id, outcome.tags);
     const section = outcome.section;
     if (section && !info.manual?.section) this.file(info.id, section);
   }

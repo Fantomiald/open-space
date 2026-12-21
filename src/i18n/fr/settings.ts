@@ -357,7 +357,7 @@ export const settings = {
     },
   },
   rules: {
-    intro: 'Elles posent des tags et rangent dans une section, toutes seules, sans modèle. Elles passent dès que la session touche son premier fichier, lie ou change de PR, change de titre ou d’état. Si tu changes un tag ou une section à la main, les règles ne touchent plus ce point sur cette session.',
+    intro: 'Elles posent des tags et rangent dans une section, toutes seules, sans modèle. Elles passent dès que la session touche son premier fichier, lie ou change de PR, change de titre ou d’état. Un tag que tu enlèves à la main ne revient pas sur cette session, les autres continuent. Une session que tu ranges à la main reste où tu l’as mise.',
     templates: {
       status: { title: 'Statut de PR', text: 'In progress, To staging, To MEP, Done', added: 'Déjà ajouté' },
       ticket: { title: 'Clé de ticket', text: '« ABC- » trouvé → un tag' },

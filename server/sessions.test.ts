@@ -873,6 +873,21 @@ describe('automatic tags', () => {
     await manager.shutdown();
   });
 
+  it('remembers which tags were taken off by hand, forgets one put back, and follows a rename', async () => {
+    const { manager, find } = setup();
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA() });
+    manager.setTags(id, ['Acme', 'In progress']);
+    assert.equal(find(id).manual, undefined);
+    manager.setTags(id, ['Acme'], true);
+    assert.deepEqual(find(id).manual, { tags: true, removed: ['In progress'] });
+    await manager.renameTag('In progress', 'Doing');
+    assert.deepEqual(find(id).manual?.removed, ['Doing']);
+    manager.setTags(id, ['Acme', 'doing', 'Mine'], true);
+    assert.deepEqual(find(id).manual, { tags: true, added: ['Mine'] });
+    await manager.shutdown();
+  });
+
   it('tags a session started by a slash command from what follows its name', async () => {
     const tags = tagging(true);
     const { manager, find } = setup({}, undefined, undefined, undefined, undefined, tags.deps);

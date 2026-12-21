@@ -13,7 +13,7 @@ import { isClaudeModel } from '../shared/usage.ts';
 import { VIDEO_EXTENSIONS } from './attachments.ts';
 import { chromeNote, placeNote, renameNote, secretsNote, sharedBrowserNote, workersNote, type ProcessFactory, type ProcessHandle } from './claude-process.ts';
 import type { KeysCard } from '../shared/secrets.ts';
-import { foldTag, renamedTags } from '../shared/tags.ts';
+import { foldTag, renamedTags, renamedTagsByHand, tagsByHand } from '../shared/tags.ts';
 import type { CodeRepo } from '../shared/tag-rules.ts';
 import { agentLaunch } from './conversations.ts';
 import { st } from './i18n/index.ts';
@@ -1471,13 +1471,14 @@ export class Session {
 
   /** Puts these labels on the session (shared/tags.ts), or takes them all off (none). */
   setTags(tags: readonly string[], byHand = false) {
+    const before = this.info.tags ?? [];
     const auto = this.info.autoTag;
     const kept = auto ? tags.find((tag) => foldTag(tag) === foldTag(auto)) : undefined;
     if (!kept) this.info.autoTag = undefined;
     const ordered = kept ? [...tags.filter((tag) => tag !== kept), kept] : tags;
     this.info.tags = ordered.length ? [...ordered] : undefined;
     this.info.suggestedTag = undefined;
-    if (byHand) this.info.manual = { ...this.info.manual, tags: true };
+    if (byHand) this.info.manual = { tags: true, ...(this.info.manual?.section ? { section: true } : {}), ...tagsByHand(this.info.manual, before, ordered) };
     this.publish();
   }
 
@@ -1505,7 +1506,9 @@ export class Session {
   renameTag(from: string, to: string) {
     const tags = renamedTags(this.info.tags ?? [], from, to);
     const suggested = this.info.suggestedTag && foldTag(this.info.suggestedTag) === foldTag(from);
-    if (!tags && !suggested) return;
+    const held = this.info.manual && renamedTagsByHand(this.info.manual, from, to);
+    if (!tags && !suggested && !held) return;
+    if (held) this.info.manual = { ...this.info.manual, ...held };
     if (tags) this.info.tags = tags;
     if (suggested) this.info.suggestedTag = to;
     if (this.info.autoTag && foldTag(this.info.autoTag) === foldTag(from)) this.info.autoTag = to;

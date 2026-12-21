@@ -33,7 +33,7 @@ import { st } from './i18n/index.ts';
 import { asArray, asJson, asNumber, asString, isJson } from './json.ts';
 import { mayRestWhenDone } from './spawned.ts';
 import { MAX_NAME } from './messages.ts';
-import { isSavedTag, storedTags, type SavedTag, type TagFallback } from '../shared/tags.ts';
+import { isSavedTag, parseTagsByHand, storedTags, type SavedTag, type TagFallback } from '../shared/tags.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
 import { parseCache } from '../shared/cache.ts';
 import { readGitPending } from './pending-git.ts';
@@ -1712,7 +1712,7 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     pullRequests: parsePullRequestLinks(raw.pullRequests),
     repo: parseCodeRepo(raw.repo),
     firstMessage: asString(raw.firstMessage).slice(0, MAX_FIRST_MESSAGE) || undefined,
-    manual: isJson(raw.manual) && (raw.manual.tags === true || raw.manual.section === true) ? { ...(raw.manual.tags === true ? { tags: true as const } : {}), ...(raw.manual.section === true ? { section: true as const } : {}) } : undefined,
+    manual: isJson(raw.manual) && (raw.manual.tags === true || raw.manual.section === true) ? { ...(raw.manual.tags === true ? { tags: true as const } : {}), ...(raw.manual.section === true ? { section: true as const } : {}), ...parseTagsByHand(raw.manual) } : undefined,
     resting: raw.resting === true || undefined,
     remoteSession: /^cse_\w{1,100}$/.test(asString(raw.remoteSession)) ? asString(raw.remoteSession) : undefined,
     untrusted: raw.untrusted === true || undefined,

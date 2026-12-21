@@ -11,6 +11,25 @@ const sameTag = (a: string, b: string) => a.toLocaleLowerCase() === b.toLocaleLo
 /** A tag as compared with another one: trimmed, without case nor accents ("Pérso" and "perso" are one tag). */
 export const foldTag = (tag: string) => tag.trim().normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase();
 
+export const hasTag = (tags: readonly string[] | undefined, tag: string) => !!tags?.some((each) => foldTag(each) === foldTag(tag));
+
+export interface TagsByHand { added?: string[]; removed?: string[] }
+
+const MAX_TAGS_BY_HAND = 50;
+
+export function tagsByHand(held: TagsByHand | undefined, before: readonly string[], after: readonly string[]): TagsByHand {
+  const added = [...(held?.added ?? []).filter((tag) => hasTag(after, tag)), ...after.filter((tag) => !hasTag(before, tag) && !hasTag(held?.added, tag) && !hasTag(held?.removed, tag))];
+  const removed = [...(held?.removed ?? []).filter((tag) => !hasTag(after, tag)), ...before.filter((tag) => !hasTag(after, tag) && !hasTag(held?.removed, tag))];
+  return { ...(added.length ? { added: added.slice(-MAX_TAGS_BY_HAND) } : {}), ...(removed.length ? { removed: removed.slice(-MAX_TAGS_BY_HAND) } : {}) };
+}
+
+export function parseTagsByHand(raw: { added?: unknown; removed?: unknown }): TagsByHand {
+  const list = (value: unknown) => (Array.isArray(value) ? value.filter((tag): tag is string => typeof tag === 'string' && !!tag.trim()).map((tag) => tag.trim().slice(0, MAX_TAG)).slice(-MAX_TAGS_BY_HAND) : []);
+  const added = list(raw.added);
+  const removed = list(raw.removed);
+  return { ...(added.length ? { added } : {}), ...(removed.length ? { removed } : {}) };
+}
+
 /** `tags` tidied: trimmed, cut to MAX_TAG, the empty ones and the doubles (whatever their case) left out, MAX_TAGS at most. */
 function tidy(tags: readonly string[]): string[] {
   const kept: string[] = [];
@@ -59,6 +78,12 @@ export function parseSavedTags(raw: unknown): SavedTag[] | undefined {
     kept.push({ name: tag, hint: typeof hint === 'string' ? hint.trim().slice(0, MAX_TAG_HINT) : '' });
   }
   return kept.slice(0, MAX_SAVED_TAGS);
+}
+
+export function renamedTagsByHand(held: TagsByHand, from: string, to: string): TagsByHand | null {
+  const added = renamedTags(held.added ?? [], from, to);
+  const removed = renamedTags(held.removed ?? [], from, to);
+  return added || removed ? { ...held, ...(added ? { added } : {}), ...(removed ? { removed } : {}) } : null;
 }
 
 export const isSavedTag = (saved: readonly SavedTag[], tag: string) => saved.some((each) => foldTag(each.name) === foldTag(tag));

@@ -22,7 +22,7 @@ import type { EditorChoice, OpenTarget, TerminalChoice, TerminalKind, TerminalMo
 import type { CostReport } from './usage.ts';
 import type { DevicePermissions, DeviceScope, DevicesState, DeviceVia } from './devices.ts';
 import type { PushDetail } from './push.ts';
-import type { SavedTag, TagFallback } from './tags.ts';
+import type { SavedTag, TagFallback, TagsByHand } from './tags.ts';
 
 /**
  * The longest text a message may carry (the server drops a longer one; the page refuses it first and keeps it in the
@@ -395,7 +395,7 @@ export interface SessionInfo {
   pullRequests?: PullRequestLink[];
   repo?: CodeRepo;
   firstMessage?: string;
-  manual?: { tags?: true; section?: true };
+  manual?: { tags?: true; section?: true } & TagsByHand;
   autoTag?: string;
   /** put to rest by the user: its process is released and it waits in the break room until it gets a message */
   resting?: boolean;

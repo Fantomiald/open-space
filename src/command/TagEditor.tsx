@@ -143,7 +143,7 @@ function TagPicker({ tags, suggested, onChange, onClose }: { tags: readonly stri
       </div>
       <div className="cp-tag-picker__foot">
         <span>{words.tagPickerHint}</span>
-        <button type="button" onClick={() => { onClose(); useSessions.getState().openSettings(true, 'sessions', 'savedTags'); }}>{words.manageTags}</button>
+        <button type="button" onClick={() => { onClose(); useSessions.getState().openSettings(true, 'tags', 'savedTags'); }}>{words.manageTags}</button>
       </div>
     </div>
   );

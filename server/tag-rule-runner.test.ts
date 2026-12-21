@@ -27,7 +27,7 @@ const rules: TagRules = { rules: [{ id: 'r', on: true, when: [{ kind: 'repo', re
 
 describe('the tag rules at work', () => {
   it('tag and file the sessions, making the section, and leave what was changed by hand', async () => {
-    const list = [session('a'), session('b', { manual: { tags: true } }), session('c', { manual: { section: true } }), session('d', { repo: undefined })];
+    const list = [session('a'), session('b', { manual: { tags: true, removed: ['Acme'] } }), session('c', { manual: { section: true } }), session('d', { repo: undefined })];
     const { run, tagged, sections } = runner(rules, list);
     run.all();
     await settle();

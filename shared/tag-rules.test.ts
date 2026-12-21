@@ -46,6 +46,15 @@ describe('the tag rules', () => {
     assert.deepEqual(ruleOutcome(status(), closed, ['To MEP'], relative), { tags: ['To MEP'] }, 'no row holds: nothing changes');
   });
 
+  it('never put back a tag taken off by hand, nor take off one added by hand, and go on with the others', () => {
+    const none = subject({ manual: { tags: true, removed: ['In progress'] } });
+    assert.deepEqual(ruleOutcome(status(), none, ['Acme'], relative).tags, ['Acme']);
+    const open = subject({ manual: { tags: true, removed: ['In progress'] }, pullRequests: [{ state: 'open', review: 'none', base: 'main' }] });
+    assert.deepEqual(ruleOutcome(status(), open, ['Acme'], relative).tags, ['Acme', 'To MEP']);
+    const added = subject({ manual: { tags: true, added: ['Done'] }, pullRequests: [{ state: 'open', review: 'none', base: 'main' }] });
+    assert.deepEqual(ruleOutcome(status(), added, ['Done', 'In progress'], relative).tags, ['Done', 'To MEP']);
+  });
+
   it('apply the PR status only on the repositories chosen', () => {
     const rules = status();
     if (rules.status) rules.status.repos = ['~/other'];
@@ -56,7 +65,8 @@ describe('the tag rules', () => {
     const rule = { when: [{ kind: 'pr' as const, state: 'changes' as const, target: 'any' as const }], actions: [{ kind: 'add' as const, value: 'Fix' }] };
     const asked = subject({ pullRequests: [{ state: 'open', review: 'changes_requested' }] });
     assert.equal(ruleReach(NO_RULES, rule, asked, relative), 'yes');
-    assert.equal(ruleReach(NO_RULES, rule, { ...asked, manual: { tags: true } }, relative), 'manual');
+    assert.equal(ruleReach(NO_RULES, rule, { ...asked, manual: { tags: true, removed: ['fix'] } }, relative), 'manual');
+    assert.equal(ruleReach(NO_RULES, rule, { ...asked, manual: { tags: true, removed: ['Other'] } }, relative), 'yes');
     assert.equal(ruleReach(NO_RULES, rule, subject(), relative), 'no');
     const filing = { id: 'b', on: true, when: [{ kind: 'repo' as const, repos: ['~/work'] }], actions: [{ kind: 'section' as const, value: 'Later' }] };
     const rules: TagRules = { rules: [{ ...filing, id: 'a', actions: [{ kind: 'section', value: 'Work' }] }, filing] };

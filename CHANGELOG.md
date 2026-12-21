@@ -1,5 +1,10 @@
 # Versions
 
+## 2.2.3
+
+- Tags: un tag que tu enlèves à la main ne revient plus sur cette session, et les règles continuent de poser les autres. Avant, changer un seul tag arrêtait toutes les règles de tags sur la session. Un tag que tu ajoutes toi-même n'est plus retiré par les règles.
+- « Gérer les tags » ouvre de nouveau la bonne page des réglages, Tags et sections.
+
 ## 2.2.2
 
 - Les petites cartes (nouvelle version prête, relier ton téléphone, soutenir Atrium) sont en bas à droite de l'écran. Sur téléphone, la nouvelle version reste dans Réglages.
