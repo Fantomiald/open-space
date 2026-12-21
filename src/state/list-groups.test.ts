@@ -77,6 +77,12 @@ describe('the list in groups', () => {
     assert.equal(order('name', ['a']), 'abdc');
   });
 
+  it('sorts by tag in the order of the saved tags, then the other tags by name, then no tag', () => {
+    const all = [session('a', { tags: ['CV'] }), session('b'), session('c', { tags: ['zed'] }), session('d', { tags: ['global', 'CV'] }), session('e', { tags: ['api'] })];
+    const savedTags = ['Global', 'CV'].map((name) => ({ name, hint: '' }));
+    assert.deepEqual(listGroups(all, { a: 1, b: 1, c: 1, d: 1, e: 1 }, { sort: 'tag', savedTags })[0].sessions.map(({ id }) => id), ['d', 'a', 'e', 'c', 'b']);
+  });
+
   it('sorts a pipeline run by its own name and tags', () => {
     const all = [session('m1', { ...team('m1'), name: 'Aaa', tags: ['aaa'] }), session('z', { name: 'Middle', tags: ['middle'] })];
     const faces = new Map([['abcdefgh12', { name: 'Zeta', tags: ['zeta'] }]]);

@@ -97,6 +97,7 @@ export function SessionList() {
   const touch = useMedia(TOUCH);
   const saveSections = (next: ListSections) => { if (next !== sections) useSessions.getState().setPreferences({ listSections: next }); };
   const byTag = useSessions((s) => s.preferences.sectionsByTag ?? true);
+  const savedTags = useSessions((s) => s.preferences.savedTags);
   const namingSection = useSessions((s) => s.namingSection);
   const nameSection = (id: string | null) => useSessions.setState({ namingSection: id });
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -109,8 +110,8 @@ export function SessionList() {
   const filed = useMemo(() => filedRuns(sections), [sections]);
   const faces = useMemo(() => new Map(runs.map((run) => [run.id, { name: run.teamName, tags: run.tags ?? [] }])), [runs]);
   const groups = useMemo(
-    () => listGroups(outsideEndedRuns(Object.values(sessions), runs, filed), seen, { sections, kept: keptNow, runs: statuses, byTag, sort, faces }),
-    [sessions, runs, filed, seen, sections, keptNow, statuses, byTag, sort, faces],
+    () => listGroups(outsideEndedRuns(Object.values(sessions), runs, filed), seen, { sections, kept: keptNow, runs: statuses, byTag, sort, faces, savedTags }),
+    [sessions, runs, filed, seen, sections, keptNow, statuses, byTag, sort, faces, savedTags],
   );
   const resting = useMemo(
     () => restingSessions(Object.values(sessions).filter((session) => !(session.team && statuses.get(session.team.runId))), runs, seen, filed).reverse(),

@@ -108,6 +108,7 @@ export interface SessionDeps {
   /** a pause of the usage limit began, moved or was lifted: the timer that resumes the sessions is set again */
   onPauseChanged?: () => void;
   codeRepo?: (file: string) => CodeRepo | null;
+  codeRepoOfCommand?: (command: string) => CodeRepo | null;
   branchAt?: (root: string) => string | undefined;
   runPermissionMs?: () => number;
 }
@@ -605,7 +606,8 @@ export class Session {
     if (!cwd) throw new Error(st.sessions.folderGone);
     const normalizer = new Normalizer({
       emit: (ev) => this.onEvent(ev),
-      onFile: (file) => this.onFile(file),
+      onFile: (file) => this.learnRepo(() => this.deps.codeRepo?.(file)),
+      onCommand: (command) => this.learnRepo(() => this.deps.codeRepoOfCommand?.(command)),
       onInit: (init) => this.onInit(init),
       onCommands: (commands) => this.deps.onCommandDetails(commands),
       onQuota: (quota) => { this.deps.onQuota(quota); this.askUsage(); },
@@ -1488,9 +1490,9 @@ export class Session {
     this.publish();
   }
 
-  private onFile(file: string) {
-    if (this.info.repo || !this.deps.codeRepo) return;
-    const repo = this.deps.codeRepo(file);
+  private learnRepo(find: () => CodeRepo | null | undefined) {
+    if (this.info.repo) return;
+    const repo = find();
     if (!repo) return;
     this.info.repo = repo;
     this.publish();

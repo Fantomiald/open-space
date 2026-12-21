@@ -43,7 +43,7 @@ import { sessionChanges } from './changes.ts';
 import { listProjectDirectories, resolveAllowedDirectory } from './paths.ts';
 import { lastConversationTimes, mostRecentFirst } from './recent-folders.ts';
 import { MAX_FIRST_MESSAGE, Session, newSessionInfo, type SessionDeps, type StoredInfo, type TurnEnd } from './session.ts';
-import { branchAt, codeRepoOf } from './code-repo.ts';
+import { branchAt, codeRepoOf, codeRepoOfCommand } from './code-repo.ts';
 import type { CodeRepo } from '../shared/tag-rules.ts';
 import { SessionLog, switchedOffFolder } from './session-log.ts';
 import { searchSessions } from './search.ts';
@@ -585,6 +585,7 @@ export class SessionManager {
       onPauseChanged: () => { this.armLimitTimer(); this.fallBack(info.id); },
       onCleared: () => this.awaitingTag.add(info.id),
       codeRepo: codeRepoOf,
+      codeRepoOfCommand,
       branchAt,
       allowedDirectory: (cwd) => resolveAllowedDirectory(cwd, this.roots()),
       saveImage: (image) => saveAttachment(attachmentsFolder(this.deps.config.dataDir), image),

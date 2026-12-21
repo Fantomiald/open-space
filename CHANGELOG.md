@@ -1,5 +1,10 @@
 # Versions
 
+## 2.2.7
+
+- Trier la liste par tag suit maintenant l'ordre de « Tes tags » dans les réglages, au lieu de l'ordre alphabétique. Les autres tags viennent après, puis les sessions sans tag.
+- Tags et sections: une session ou un pipeline qui ne passe que par des commandes (`cd`, `git -C`) est maintenant rattaché à son dépôt, donc ses règles de statut s'appliquent.
+
 ## 2.2.6
 
 - Questions: le texte des choix passe à la ligne au lieu de déborder sur le côté, les numéros sont centrés, et dans un pipeline le bouton Répondre reste visible.
