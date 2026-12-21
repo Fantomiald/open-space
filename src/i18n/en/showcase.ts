@@ -11,14 +11,13 @@ export const showcase: Dictionary['showcase'] = {
     close: 'Close',
     reopen: 'See what’s new',
     releases: {
-      '2.0': {
-        title: 'Open Space is now Atrium',
+      '2.2': {
+        title: 'Atrium sorts itself',
         items: {
-          atrium: { title: 'Welcome to Atrium', text: 'An ADE to drive your Claude Code sessions, with an interface rebuilt end to end and a new logo. The pixel art office is gone, only the aquarium stays at the bottom of the screen.' },
-          theme: { title: 'Themes redone, and a real light theme', text: 'Every theme was reworked, surfaces included, and the light theme is finally complete.' },
-          automata: { title: 'Automatons step by step', text: 'The editor moves in steps, with a preview of what the run will do. Alerts can be dismissed, and earlier versions stay restorable.' },
-          sections: { title: 'Better sorted sections', text: 'A section files the sessions of its tags on its own. What waits for you comes first, then the latest.' },
-          phone: { title: 'A clearer phone', text: 'Settings with a clear hierarchy, thumb-sized targets, and an easy way back to the list.' },
+          rules: { title: 'Rules that sort for you', text: 'Based on the repository, the title or the PR, Atrium sets the tag and files the session. The PR status template follows In progress, To staging, To MEP and Done on its own.' },
+          mcp: { title: 'Claude sets Atrium up for you', text: 'Rules, sections, tags, mods: ask a session and it configures everything over MCP.' },
+          shift: { title: 'Shift-click, one window', text: 'Shift-click a session to close the other windows and open it full size.' },
+          tags: { title: 'Safer tags', text: 'Renaming a tag renames it everywhere. A tag put on a session only joins your tags if you click the star.' },
         },
       },
     },

@@ -1,7 +1,8 @@
+import type { SessionInfo } from '../../shared/protocol.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { agentCopy, DEFAULT_TEAM, LEAD, parseTeamInput, type TeamInput, type TeamMember, type TeamRun } from '../../shared/teams.ts';
-import { FLOW_START, flowSpots, lastSentence, NODE_SIZE, runViewport, spotsBounds, uprightSpots, linkAfter, memberSpan, notHidden, outsideEndedRuns, placeMember, runState, withAgent, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, withoutMember } from './teams.ts';
+import { FLOW_START, flowSpots, lastSentence, NODE_SIZE, runViewport, spotsBounds, uprightSpots, linkAfter, memberSpan, notHidden, outsideEndedRuns, placeMember, koTakenBy, runProgress, runState, withAgent, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, withoutMember } from './teams.ts';
 import { blankAgent, copyOfAgent, freeAgentName } from './agents.ts';
 import { AGENT_ID } from '../../shared/agents.ts';
 
@@ -206,4 +207,51 @@ test('flowSpots keeps an agent on the row of the one it follows', () => {
 test('flowSpots puts an agent that waits for nobody just before the one it feeds', () => {
   const spots = flowSpots(team([member('a'), member('b', ['a']), member('q'), member('c', ['b', 'q'])]));
   assert.equal(spots.get('q')!.x, spots.get('b')!.x);
+});
+
+const progressSession = (id: string, extra: object = {}) => ({ id, state: 'wait', turns: 1, permissions: [], subagents: [], lastSeq: 1, stateSince: 0, createdAt: 0, ...extra }) as unknown as SessionInfo;
+const progressRun = (members: TeamRun['members'], extra: Partial<TeamRun> = {}): TeamRun => {
+  const own = (id: string, after: string[], afterKo?: string[]) => ({ id, name: id, job: '', command: '', prompt: '', model: '', effort: '' as const, after, ...(afterKo ? { afterKo } : {}) });
+  return {
+    id: 'run1', teamId: 't', teamName: 'T', at: 0, task: '', leadSessionId: 'lead', members, ...extra,
+    crew: { cwd: '/x', permissionMode: 'auto', language: 'fr', agents: {}, lead: { ...DEFAULT_TEAM.lead, name: 'Lead' }, members: [own('dev', [], ['review']), own('review', ['dev']), own('qa', ['review'])] },
+  };
+};
+const reasonOf = (run: TeamRun, ...sessions: SessionInfo[]) => runProgress(run, Object.fromEntries(sessions.map((each) => [each.id, each])), { lead: 1 }).reason;
+
+test('an agent that finished its turn never makes the run done while the others go on', () => {
+  const run = progressRun([{ memberId: 'dev', step: 'done', sessionId: 'd' }, { memberId: 'review', step: 'started', sessionId: 'r' }, { memberId: 'qa', step: 'waiting' }]);
+  assert.equal(reasonOf(run, progressSession('lead'), progressSession('d'), progressSession('r', { state: 'work' })), 'working');
+});
+
+test('a KO is the user\'s only when no agent takes it back', () => {
+  const ko = { memberId: 'review', step: 'done' as const, verdict: 'ko' as const, reason: 'red', sessionId: 'r' };
+  const taken = progressRun([{ memberId: 'dev', step: 'started', returnTo: 'review', sentBack: 1, sessionId: 'd' }, ko, { memberId: 'qa', step: 'waiting' }]);
+  assert.equal(reasonOf(taken, progressSession('lead'), progressSession('d', { state: 'work' }), progressSession('r')), 'working');
+  const left = progressRun([{ memberId: 'dev', step: 'done', sessionId: 'd' }, ko, { memberId: 'qa', step: 'waiting' }]);
+  assert.equal(reasonOf(left, progressSession('lead'), progressSession('d'), progressSession('r')), 'ko');
+  assert.equal(reasonOf(left, progressSession('lead', { state: 'work' }), progressSession('d'), progressSession('r')), 'working', 'the lead is deciding');
+  assert.equal(reasonOf({ ...left, halted: true }, progressSession('lead')), 'ko');
+});
+
+test('an agent quiet without a verdict waits for the user, or for the pull request it watches', () => {
+  const run = progressRun([{ memberId: 'dev', step: 'started', nudged: true, sessionId: 'd' }, { memberId: 'review', step: 'waiting' }, { memberId: 'qa', step: 'waiting' }]);
+  assert.equal(reasonOf(run, progressSession('lead'), progressSession('d')), 'answer');
+  assert.equal(reasonOf(run, progressSession('lead'), progressSession('d', { pullRequests: [{ watched: true, state: 'open' }] })), 'waiting');
+});
+
+test('a run is finished once every agent is, until the lead\'s last words are read', () => {
+  const run = progressRun([{ memberId: 'dev', step: 'done' }, { memberId: 'review', step: 'done' }, { memberId: 'qa', step: 'done' }]);
+  assert.equal(reasonOf(run, progressSession('lead', { lastSeq: 2 })), 'finished');
+  assert.equal(reasonOf(run, progressSession('lead')), 'resting');
+});
+
+test('the agents a KO sent back are read from the posts after it, up to its next KO', () => {
+  const posts = [
+    { id: 1, at: 1, kind: 'ko', from: 'review', text: 'red' }, { id: 2, at: 2, kind: 'sentBack', from: 'review', members: ['dev'] },
+    { id: 3, at: 3, kind: 'ko', from: 'review', text: 'still red' }, { id: 4, at: 4, kind: 'sentBack', members: ['dev'] },
+  ] as const;
+  assert.deepEqual(koTakenBy(posts as never, 0), ['dev']);
+  assert.deepEqual(koTakenBy(posts as never, 2), []);
+  assert.deepEqual(koTakenBy(posts as never, 1), []);
 });

@@ -5,6 +5,7 @@ import { t } from '../i18n/index.ts';
 import type { OwnName } from '../state/commands.ts';
 import { answerFromEnd, buildFeed, conversationMarkdown } from '../state/feed.ts';
 import { formatClock, homeRelative } from '../lib/format.ts';
+import { displayName } from '../state/queue.ts';
 import { can } from '../state/scope.ts';
 import { useSessions } from '../state/sessions.ts';
 
@@ -55,10 +56,10 @@ export function runOwnCommand(name: OwnName, argument: string, session: SessionI
       return true;
     }
     case 'export': {
-      const markdown = conversationMarkdown(items(), { name: session.name, folder: homeRelative(session.cwd), you: t.composer.composer.you, clock: formatClock });
+      const markdown = conversationMarkdown(items(), { name: displayName(session), folder: homeRelative(session.cwd), you: t.composer.composer.you, clock: formatClock });
       const link = document.createElement('a');
       link.href = URL.createObjectURL(new Blob([markdown], { type: 'text/markdown' }));
-      link.download = `${session.name}.md`;
+      link.download = `${displayName(session)}.md`;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
       return true;

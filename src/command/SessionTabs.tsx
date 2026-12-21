@@ -1,7 +1,7 @@
 import { Children, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { t } from '../i18n/index.ts';
 import { type PanelView, useSessions } from '../state/sessions.ts';
-import { AgentFace, type Subagent } from './Feed.tsx';
+import { AgentFace, AgentTitle, type Subagent } from './Feed.tsx';
 import { AgentIcon, ChevronDownIcon, CloseIcon, DiffIcon, FolderIcon, GlobeIcon, MessageIcon, PipelineIcon, PagesIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { useCan } from './useCan.ts';
@@ -67,9 +67,10 @@ function AgentsMenu({ agents, shown, onOpen }: { agents: readonly Subagent[]; sh
         onPointerDown={(e) => { pressedWith.current = e.pointerType; }}
         onClick={() => { setOpen(pressedWith.current === 'mouse' || !open); pressedWith.current = ''; }}
       >
-        {shown ? <><AgentFace agent={shown} /><span>{shown.name}</span></> : <><AgentIcon /><span className="cp-tabs__agents-label">{words.agents}</span></>}
+        <AgentIcon />
+        {shown && <span>{shown.name}</span>}
         {working.length > 0 && <span className="cp-tabs__count" aria-hidden="true">{working.length}</span>}
-        <ChevronDownIcon />
+        {shown && <ChevronDownIcon />}
       </button>
       {open && (
         <ul ref={menu} className="cp-detail__menu cp-tabs__menu" popover="manual" aria-label={words.agentsList}>
@@ -77,9 +78,8 @@ function AgentsMenu({ agents, shown, onOpen }: { agents: readonly Subagent[]; sh
             <li key={each.agentId}>
               <button type="button" aria-current={shown?.agentId === each.agentId} onClick={() => { onOpen(each.agentId); close(); }}>
                 <AgentFace agent={each} />
-                <span className="cp-feed__agent-name">{each.name}</span>
-                <span className="cp-feed__agent-task">{each.task}</span>
-                <span className="cp-feed__agent-status">{words.subagentStatus[each.status]}</span>
+                <AgentTitle agent={each} />
+                <span className="cp-feed__agent-status" data-status={each.status}>{words.subagentStatus[each.status]}</span>
               </button>
             </li>
           ))}
@@ -124,8 +124,7 @@ export function AgentsPanel({ agents, onOpen }: { agents: readonly Subagent[]; o
         <li key={each.agentId}>
           <button type="button" title={t.focus.agentsOpen(each.name)} onClick={() => onOpen(each.agentId)}>
             <AgentFace agent={each} />
-            <span className="cp-feed__agent-name">{each.name}</span>
-            <span className="cp-feed__agent-task">{each.task}</span>
+            <AgentTitle agent={each} />
             <span className="cp-feed__agent-status" data-status={each.status}>{words.subagentStatus[each.status]}</span>
           </button>
         </li>

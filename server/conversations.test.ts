@@ -85,12 +85,12 @@ describe('Claude Code conversations on disk', () => {
     const searched = '/Users/me/code/tagged';
     mkdirSync(projectFolder(searched, home), { recursive: true });
     writeFileSync(path.join(projectFolder(searched, home), `${A}.jsonl`), line({ type: 'user', message: { role: 'user', content: 'Corrige le build' } }));
-    writeFileSync(path.join(projectFolder(searched, home), `${B}.jsonl`), line({ type: 'user', message: { role: 'user', content: 'Le build de EX-1576 casse' } }));
-    const tags = new Map([[A, ['EX-1576', 'Acme']]]);
-    assert.deepEqual((await searchConversations(searched, 'ex-1576', new Set(), home, tags)).map(({ id, match }) => ({ id, matched: !!match })),
+    writeFileSync(path.join(projectFolder(searched, home), `${B}.jsonl`), line({ type: 'user', message: { role: 'user', content: 'Le build de PROJ-1576 casse' } }));
+    const tags = new Map([[A, ['PROJ-1576', 'Acme']]]);
+    assert.deepEqual((await searchConversations(searched, 'proj-1576', new Set(), home, tags)).map(({ id, match }) => ({ id, matched: !!match })),
       [{ id: A, matched: false }, { id: B, matched: true }]);
     assert.deepEqual((await searchConversations(searched, 'acme build', new Set(), home, tags)).map(({ id }) => id), [], 'every word in the tags, or every word in one message');
-    assert.deepEqual(await searchConversations(searched, 'ex-1576', new Set([A, B]), home, tags), []);
+    assert.deepEqual(await searchConversations(searched, 'proj-1576', new Set([A, B]), home, tags), []);
   });
 
   it('puts the name of an Atrium session (its custom title) before what it was asked', async () => {
@@ -101,6 +101,11 @@ describe('Claude Code conversations on disk', () => {
       line({ type: 'user', message: { role: 'user', content: 'Corrige le bug du login' } }),
     ].join('\n'));
     assert.deepEqual((await listConversations(named, new Set(), home)).map(({ title }) => title), ['Margot · Corrige le bug du login']);
+    writeFileSync(path.join(projectFolder(named, home), `${A}.jsonl`), [
+      line({ type: 'custom-title', customTitle: 'Session 1', sessionId: A }),
+      line({ type: 'user', message: { role: 'user', content: 'Corrige le bug du login' } }),
+    ].join('\n'));
+    assert.deepEqual((await listConversations(named, new Set(), home)).map(({ title, name }) => [title, name]), [['Corrige le bug du login', undefined]]);
   });
 
   it('lists the conversations of the folder\'s worktrees (Claude Desktop\'s), and copies one to the folder to reopen it', async () => {

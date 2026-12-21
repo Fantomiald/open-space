@@ -22,7 +22,7 @@ const ALWAYS: readonly MessageType[] = [
   // answering and writing to a session
   'answer', 'reply', 'send', 'interrupt', 'unqueue', 'sendNow', 'resumeNow', 'aside', 'asideClose', 'stopTask', 'dismissPending',
   // a session's name, tags, model and mode (one Open Space offers, messages.ts), its rest, its end (a branch's fate: `branches`), a copy of it
-  'rename', 'tags', 'tune', 'rest', 'close', 'forget', 'duplicate',
+  'rename', 'tags', 'dismissSuggestedTag', 'seen', 'tune', 'rest', 'wake', 'close', 'forget', 'duplicate',
   // a new session in an allowed folder, or one going on from a past conversation (sessions.create checks the roots and the trust)
   'create', 'directories', 'folderInfo', 'conversations',
   // what a session changed, a folder's branches, what Claude Code spent: read only
@@ -30,7 +30,7 @@ const ALWAYS: readonly MessageType[] = [
   // a mod's page shown on the phone: its news seen (the mods themselves are made and changed from the computer)
   'modSeen',
   // its own notifications (server/push.ts): its subscription, or none (the detail level stays the computer's)
-  'pushSubscribe', 'pushUnsubscribe',
+  'pushSubscribe', 'pushUnsubscribe', 'apnsRegister', 'apnsUnregister',
   'teamSay', 'approveTeamMember', 'sendBackTeamMember', 'stopTeamRun', 'haltTeamRun', 'continueTeamRun', 'reopenTeamRun', 'relaunchTeamMember', 'forgetTeamRun', 'renameTeamRun', 'tagTeamRun',
 ];
 

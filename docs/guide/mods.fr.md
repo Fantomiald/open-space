@@ -32,6 +32,10 @@ La page d'un mod peut avoir besoin d'une clé ou d'un réglage, une clé d'API p
 
 Un mod peut nommer un de tes déclencheurs. Sa page demande alors à le lancer, et Open Space te le demande à chaque fois (« Lancer … ? ») avant de le faire.
 
+## Un mod qui lance un pipeline
+
+Un mod peut aussi nommer un de tes pipelines. Sa page demande à le lancer sur une tâche, un ticket par exemple : Atrium te montre la tâche et te demande de confirmer. Le mod suit ensuite les étapes du run en direct.
+
 ## Les dashboards
 
 Un dashboard est une grille de tes mods. Crée-en un avec **Nouveau dashboard**, puis **Ajouter un mod**. Glisse un mod par son titre pour le déplacer, tire son coin pour le redimensionner. **Retirer** enlève un mod du dashboard. Supprimer un dashboard garde ses mods.

@@ -8,7 +8,6 @@ export const focus = {
   restingHide: 'Cacher les sessions en veille',
   restingGroup: 'En veille',
   goOnTitle: (names: string) => `Donner le go à ${names}`,
-  reply: 'Répondre dans la session',
   quickAnswer: (answer: string) => `Répondre « ${answer} »`,
   more: (count: number) => `+${count}`,
   moreTitle: 'Autres infos de la session',

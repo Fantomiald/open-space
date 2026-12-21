@@ -398,7 +398,7 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
 export function scheduleLabel(trigger: Pick<TriggerInput, 'kind' | 'cron'>): string {
   const words = t.automata.triggers, fields = words.fields;
   if (trigger.kind === 'webhook') return words.webhook;
-  const clock = (hour: number, minute: number) => `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  const clock = (hour: number, minute: number) => formatClock(new Date().setHours(hour, minute, 0, 0));
   const schedule = scheduleOf(trigger.cron);
   if (schedule.kind === 'custom') {
     const monthly = monthlyOf(trigger.cron);
@@ -592,7 +592,7 @@ function RunDetail({ run }: { run: AutomatonRun }) {
       {subagents.length > 0 && (
         <Segmented className="cp-automata__tabs" label={words.subagents} value={agent ?? ''} onChange={(key) => setAgent(key || null)} items={[
           { key: '', label: words.conversation },
-          ...subagents.map((item) => ({ key: item.agentId, label: `${item.name} · ${item.task}`, title: item.task })),
+          ...subagents.map((item) => ({ key: item.agentId, label: item.task ? `${item.name} · ${item.task}` : item.name, title: item.task || item.name })),
         ]} />
       )}
       {agentRole?.description && <p className="cp-automata__note">{agentRole.description}</p>}

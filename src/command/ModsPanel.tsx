@@ -7,7 +7,9 @@ import { t } from '../i18n/index.ts';
 import { modsNews } from '../state/mods-news.ts';
 import { useSessions } from '../state/sessions.ts';
 import { AlertIcon, BackIcon, CloseIcon, KeyIcon, MOD_ICONS, ModsIcon, RemoveIcon, SettingsIcon, SparklesIcon, SendUpIcon } from './Icons.tsx';
+import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
 import { Modal } from './Modal.tsx';
+import { ModMenu } from './RailMods.tsx';
 import { SecretRows } from './SecretPrompt.tsx';
 import { useCan } from './useCan.ts';
 
@@ -84,13 +86,14 @@ function ModCard({ mod }: { mod: ModInfo }) {
   const [removing, setRemoving] = useState(false);
   const configures = useCan('configureMod');
   const removes = useCan('deleteMod');
+  const { menu, close, triggers } = useContextMenu<string>();
   const words = t.mods;
   const Icon = MOD_ICONS[mod.icon];
   const chip = mod.draft ? <span className="cp-mods__chip">{words.draft}</span>
     : mod.unread && !isOpen ? <span className="cp-mods__chip" data-tone="news">{words.unread}</span>
     : isOpen ? <span className="cp-mods__chip" data-tone="open">{words.open}</span> : null;
   return (
-    <li className="cp-mods__card" data-open={isOpen} onPointerLeave={() => setRemoving(false)}>
+    <li className="cp-mods__card" data-open={isOpen} onPointerLeave={() => setRemoving(false)} {...triggers(mod.id)}>
       <button type="button" className="cp-mods__open" aria-pressed={isOpen} title={isOpen ? words.close : words.openTitle} onClick={() => (isOpen ? closeMod(mod.id) : openMod(mod.id))}>
         <span className="cp-mods__icon"><Icon /></span>
         <span className="cp-mods__text"><strong>{mod.name}</strong>{mod.description && <small>{mod.description}</small>}</span>
@@ -104,6 +107,7 @@ function ModCard({ mod }: { mod: ModInfo }) {
             : <button type="button" className="cp-icon-button" data-size="small" aria-label={words.remove} title={words.removeTitle(mod.name)} onClick={() => setRemoving(true)}><RemoveIcon /></button>}
         </span>
       </span>
+      {menu && <ContextMenu key={menu.id} menu={menu} label={words.menu(mod.name)} onClose={close}><ModMenu mod={mod} close={close} /></ContextMenu>}
     </li>
   );
 }

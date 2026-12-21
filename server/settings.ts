@@ -11,6 +11,9 @@ import { NOTE_NAME } from '../shared/journal.ts';
 import { parseClaudeSettings } from '../shared/claude-settings.ts';
 import { parseDashboards } from '../shared/dashboards.ts';
 import { parseListSections } from '../shared/list-sections.ts';
+import { parseRailMods } from '../shared/mods.ts';
+import { parseSavedTags, TAG_FALLBACKS } from '../shared/tags.ts';
+import { parseTagRules } from '../shared/tag-rules.ts';
 import { isStyleId, parseSavedStyles, parseStyleOverrides } from '../shared/custom-style.ts';
 import { CACHE_PREFERENCES } from '../shared/cache.ts';
 import { parseShortcuts } from '../shared/shortcuts.ts';
@@ -45,6 +48,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   idleCompact: 0,
   autoTag: false,
   autoTagRule: '',
+  savedTags: [],
+  autoTagFallback: 'suggest',
   sectionsByTag: true,
   pipelineNews: true,
   remoteByDefault: false,
@@ -84,7 +89,7 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (TERMINALS.includes(raw.terminal as TerminalKind)) found.terminal = raw.terminal as TerminalKind;
   if (TERMINAL_MODES.includes(raw.terminalMode as TerminalMode)) found.terminalMode = raw.terminalMode as TerminalMode;
   if (typeof raw.notifications === 'boolean') found.notifications = raw.notifications;
-  for (const key of ['copyOnSelect', 'autoPip', 'agentCursor', 'timestamps', 'turnDuration', 'detailedActions', 'promptSuggestions', 'reduceMotion', 'autoTag', 'pipelineNews', 'remoteByDefault', 'phoneAccess', 'tailscaleTrust', 'aquarium', 'terminalThread', 'automataPaused', 'accountFallback', 'cacheTimer', 'codexWorker', 'geminiWorker'] as const) if (typeof raw[key] === 'boolean') found[key] = raw[key];
+  for (const key of ['copyOnSelect', 'autoPip', 'agentCursor', 'timestamps', 'turnDuration', 'detailedActions', 'promptSuggestions', 'reduceMotion', 'autoTag', 'sectionsByTag', 'pipelineNews', 'remoteByDefault', 'phoneAccess', 'tailscaleTrust', 'aquarium', 'terminalThread', 'automataPaused', 'accountFallback', 'cacheTimer', 'codexWorker', 'geminiWorker'] as const) if (typeof raw[key] === 'boolean') found[key] = raw[key];
   if (raw.effort === '' || EFFORTS.some((effort) => effort === raw.effort)) found.effort = raw.effort as Preferences['effort'];
   if (RUN_PERMISSION_MINUTES.some((minutes) => minutes === raw.runPermissionMinutes)) found.runPermissionMinutes = raw.runPermissionMinutes as number;
   if (IDLE_COMPACT_MINUTES.some((minutes) => minutes === raw.idleCompact)) found.idleCompact = raw.idleCompact as number;
@@ -108,6 +113,10 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (dashboards) found.dashboards = dashboards;
   const listSections = parseListSections(raw.listSections);
   if (listSections) found.listSections = listSections;
+  const tagRules = parseTagRules(raw.tagRules);
+  if (tagRules) found.tagRules = tagRules;
+  const railMods = parseRailMods(raw.railMods);
+  if (railMods) found.railMods = railMods;
   const customStyles = parseSavedStyles(raw.customStyles);
   if (customStyles) found.customStyles = customStyles;
   if (isStyleId(raw.customStyleId)) found.customStyleId = raw.customStyleId;
@@ -119,6 +128,9 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (typeof raw.model === 'string' && /^[\w.:[\]-]{0,80}$/.test(raw.model)) found.model = raw.model;
   if (isPermissionMode(raw.permissionMode)) found.permissionMode = raw.permissionMode;
   if (typeof raw.agentNote === 'string') found.agentNote = raw.agentNote.trim().slice(0, MAX_AGENT_NOTE);
+  const savedTags = parseSavedTags(raw.savedTags);
+  if (savedTags) found.savedTags = savedTags;
+  if (TAG_FALLBACKS.some((fallback) => fallback === raw.autoTagFallback)) found.autoTagFallback = raw.autoTagFallback as Preferences['autoTagFallback'];
   if (typeof raw.autoTagRule === 'string') found.autoTagRule = raw.autoTagRule.trim().slice(0, MAX_TAG_RULE);
   for (const key of ['codexModel', 'geminiModel'] as const) if (typeof raw[key] === 'string') found[key] = raw[key].trim().slice(0, MAX_WORKER_MODEL);
   if (isLanguage(raw.language)) found.language = raw.language;

@@ -15,7 +15,7 @@ import { CommandField, useMentionable } from './CommandField.tsx';
 import { t } from '../i18n/index.ts';
 import { useAttachments } from './useAttachments.ts';
 import { useShortcutText } from './useShortcut.ts';
-import { BrandMark, BranchIcon, CleanIcon, CloseIcon, KeepIcon, PlusIcon, SearchIcon, SendIcon, SendUpIcon, TagIcon } from './Icons.tsx';
+import { BrandMark, BranchIcon, CleanIcon, CloseIcon, KeepIcon, PlusIcon, SearchIcon, SendIcon, SendUpIcon, InboxIcon } from './Icons.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { sessionTagHues } from '../design/tag-colors.ts';
 import { FolderMenu } from './FolderMenu.tsx';
@@ -33,6 +33,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const found = useSessions((s) => s.conversations);
   const draft = useSessions((s) => s.newSession);
   const openNewSession = useSessions((s) => s.openNewSession);
+  const section = useSessions((s) => s.preferences.listSections?.sections.find((each) => each.id === s.newSessionSection));
   const createSession = useSessions((s) => s.createSession);
   const launchTeam = useSessions((s) => s.launchTeam);
   const send = useSessions((s) => s.send);
@@ -107,7 +108,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
     if (draft.resumeIn || draft.folder) setFolder(draft.resumeIn || draft.folder || '');
     if (draft.command) setText(draft.command);
     if (folded) setExpanded(true);
-    else field.current?.focus();
+    field.current?.focus();
     openNewSession(null);
   }, [draft, folded, openNewSession, setText]);
 
@@ -186,6 +187,11 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
       onChange={setFolder} disabled={!!team} title={team ? words.pipelineFolder : undefined}
     />
   );
+  const sectionChip = section && (
+    <button type="button" className="cp-launcher__section" title={words.leaveSection} aria-label={`${words.inSection(section.name)}, ${words.leaveSection}`} onClick={() => useSessions.setState({ newSessionSection: null })}>
+      <InboxIcon /><span>{section.name}</span><CloseIcon />
+    </button>
+  );
   const isolateRow = repo && (
           <section className="cp-isolate" data-on={isolated} aria-label={branchWords.title}>
             <span className="cp-isolate__icon" aria-hidden="true"><BranchIcon /></span>
@@ -262,11 +268,13 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
             <div className="cp-launcher__where">
               {folderMenu}
               {repo?.branch && <span className="cp-launcher__branch"><BranchIcon />{repo.branch}</span>}
+              {sectionChip}
             </div>
             {shown && repo && canIsolate && (offer.shown || isolated) && isolateRow}
             <p className="cp-launcher__hint"><kbd className="cp-kbd">{quickKeys}</kbd> {words.startNowShort}</p>
           </div>
         )}
+        {folded && shown && sectionChip}
         {folded && shown && repo && canIsolate && (offer.shown || isolated) && isolateRow}
         {shown && tidy && (
           <p className="cp-launcher__tidy">
@@ -324,5 +332,5 @@ function resumeHeading({ name, title }: { name?: string; title: string }): strin
 /** The tags a conversation's session had when it left, as its session showed them. */
 function ResumeTags({ tags }: { tags: readonly string[] }) {
   const hues = sessionTagHues(tags);
-  return tags.map((tag, index) => <span key={tag} className="cp-tag cp-resume__tag" data-hue={hues[index]}><TagIcon />{tag}</span>);
+  return tags.map((tag, index) => <span key={tag} className="cp-tag cp-resume__tag" data-hue={hues[index]}>{tag}</span>);
 }

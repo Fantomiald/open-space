@@ -28,9 +28,13 @@ export function AgentFace({ agent }: { agent: Subagent }) {
   return (
     <span className="cp-agent-face" data-status={agent.status}>
       <AgentIcon />
-      <span className="cp-feed__agent-dot" aria-hidden="true" />
     </span>
   );
+}
+
+export function AgentTitle({ agent }: { agent: Subagent }) {
+  if (!agent.task) return <span className="cp-feed__agent-name" data-alone="true" title={agent.name}>{agent.name}</span>;
+  return <><span className="cp-feed__agent-name">{agent.name}</span><span className="cp-feed__agent-task">{agent.task}</span></>;
 }
 
 const ACTION_ICONS: Record<string, () => ReactNode> = {
@@ -260,7 +264,7 @@ function Item({ item, sessionId, speaker, openAgent, onView }: { item: ThreadEnt
     case 'diff':
       return item.call.diff ? <DiffBlock diff={item.call.diff} /> : null;
     case 'action':
-      return <ActionBlock call={item.call} />;
+      return <ActionBlock call={item.call} onView={onView} />;
     case 'user':
       return (
         <li className="cp-feed__item" data-kind="user">
@@ -310,7 +314,7 @@ function Item({ item, sessionId, speaker, openAgent, onView }: { item: ThreadEnt
     case 'notice':
       return <li className="cp-feed__item" data-kind="notice">{item.text}</li>;
     case 'branch':
-      return <BranchNewsItem item={item} sessionId={sessionId} speaker={speaker} />;
+      return <BranchNewsItem item={item} sessionId={sessionId} />;
     case 'files':
       return (
         <li className="cp-feed__item" data-kind="files" data-named={item.author ? 'true' : undefined}>
@@ -348,8 +352,7 @@ function SubagentLine({ item, openAgent }: { item: Subagent; openAgent: (agentId
         <span className="cp-act__icon">{item.status === 'working' ? <StartingIcon /> : item.status === 'done' ? <ReadyIcon /> : <FailedIcon />}</span>
         <button type="button" className="cp-feed__agent" onClick={() => openAgent(item.agentId)}>
           <AgentFace agent={item} />
-          <span className="cp-feed__agent-name">{item.name}</span>
-          <span className="cp-feed__agent-task">{item.task}</span>
+          <AgentTitle agent={item} />
         </button>
         <span className="cp-act__result">{item.status === 'working' ? formatDuration(now - item.at) : t.session.feed.subagentStatus[item.status]}</span>
       </div>
@@ -507,8 +510,8 @@ export function Feed({ feed, sessionId, loading, speaker, working, drafts, agent
       <div className="cp-feed" ref={scroller} onClick={(e) => copyCodeOnClick(e.target)} onCopy={copyWithLinks} onScroll={(e) => onScroll(e.currentTarget)} onWheel={onGesture} onTouchMove={onGesture} onKeyDown={onGesture} onPointerDown={onGesture} tabIndex={0} role="region" aria-label={t.session.feed.region}>
         {loading ? <FeedSkeleton label={t.session.feed.loading} /> : entries.length === 0 && !shownAgent ? <p className="cp-muted">{t.session.feed.empty}</p> : (
           <ul ref={list}>
-            {shownAgent && (
-              <li className="cp-feed__item" data-kind="brief"><span className="cp-feed__who">{t.session.feed.mission}</span><p>{shownAgent.task}</p></li>
+            {shownAgent && (shownAgent.prompt || shownAgent.task).trim() && (
+              <li className="cp-feed__item" data-kind="brief"><span className="cp-feed__who">{t.session.feed.mission}</span><p>{shownAgent.prompt || shownAgent.task}</p></li>
             )}
             {/* the last 300 entries, all of them while searching so nothing escapes the search */}
             {(searching ? entries : entries.slice(-300)).map((item) => <Item key={item.id} item={item} sessionId={sessionId} speaker={speaker} openAgent={setAgent} onView={setViewing} />)}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { MAX_TAG, MAX_TAGS, parseTags, roomTags, storedTags, withTags, withoutTag } from './tags.ts';
+import { MAX_TAG, MAX_TAGS, parseTags, renamedSavedTags, renamedTags, roomTags, storedTags, withTags, withoutTag } from './tags.ts';
 
 describe('the tags of a session', () => {
   it('reads several tags separated by commas, trimmed, without doubles whatever their case', () => {
@@ -17,6 +17,14 @@ describe('the tags of a session', () => {
     assert.deepEqual(withTags(['Pro'], 'PDF, pro'), ['Pro', 'PDF']);
     assert.deepEqual(withTags(['a', 'b', 'c', 'd', 'e'], 'f'), ['a', 'b', 'c', 'd', 'e'], 'full: nothing more goes in');
     assert.deepEqual(withoutTag(['Pro', 'PDF'], 'pdf'), ['Pro']);
+  });
+
+  it('renames a tag in place whatever its case, without a double when the new name is already there', () => {
+    assert.deepEqual(renamedTags(['Pro', 'PDF'], 'pro', 'Work'), ['Work', 'PDF']);
+    assert.deepEqual(renamedTags(['Pro', 'Équipe', 'PDF'], 'PDF', 'equipe'), ['Pro', 'Équipe']);
+    assert.equal(renamedTags(['PDF'], 'Pro', 'Work'), null, 'a session without the tag is left as it is');
+    assert.deepEqual(renamedSavedTags([{ name: 'Pro', hint: 'le taf' }, { name: 'Perso', hint: '' }], 'pro', 'Work'), [{ name: 'Work', hint: 'le taf' }, { name: 'Perso', hint: '' }]);
+    assert.deepEqual(renamedSavedTags([{ name: 'Pro', hint: '' }, { name: 'Work', hint: 'x' }], 'Pro', 'work'), [{ name: 'work', hint: '' }]);
   });
 
   it('reads the tags stored by this version, or the single tag of an older one', () => {

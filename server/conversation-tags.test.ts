@@ -41,4 +41,19 @@ describe('what a conversation keeps when its session leaves', () => {
     assert.equal(read.get('a'), undefined);
     assert.equal(read.title('a'), undefined);
   });
+
+  it('renames a tag in every conversation that has it, kept after a restart', async () => {
+    const file = path.join(base, 'renamed.json');
+    const kept = new ConversationTags(file);
+    await kept.set('a', ['Pro', 'PDF'], 'Titre');
+    await kept.set('b', ['work', 'Pro']);
+    await kept.set('c', ['Perso']);
+    await kept.renameTag('pro', 'Work');
+    const read = new ConversationTags(file);
+    await read.load();
+    assert.deepEqual(read.get('a'), ['Work', 'PDF']);
+    assert.deepEqual(read.get('b'), ['work']);
+    assert.deepEqual(read.get('c'), ['Perso']);
+    assert.equal(read.title('a'), 'Titre');
+  });
 });

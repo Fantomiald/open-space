@@ -1,5 +1,90 @@
 # Versions
 
+## 2.2.5
+
+- Pipelines: les règles de tags et sections rangent aussi les pipelines, en bloc, selon leur dépôt, leurs PR et leur état. Un pipeline que tu as déplacé ou tagué à la main garde ton choix.
+- Pipelines: le chef renomme le lancement au départ, avec la clé du ticket ou le projet (nouvel outil `pipeline_rename`).
+- « @ » propose les pipelines en cours: le message va à leur chef, qui transmet à ses agents.
+- Pipelines: un agent qui a déjà fini et à qui on pose une question répond maintenant à celui qui a demandé, et sa réponse s'affiche dans la conversation.
+- Pipelines: un agent peut être appelé par son rôle (« @Code », « @Relecture ») quand un seul agent l'a. Un KO qui tague l'agent qui reprend ne lui arrive plus qu'une fois, avec tout le message.
+- Sans prénom réglé, « le go de » dit « le go de l'utilisateur ».
+
+## 2.2.4
+
+- Mods: un kit bien plus complet. Un board en colonnes, une liste avec son détail à côté, des cartes, les étapes d'un run, une frise par jour, des icônes, des images d'app et des tags colorés. Tout s'adapte de la petite fenêtre au dashboard en pleine largeur.
+- Mods: dans une liste avec son détail, chaque côté défile seul. Un texte long est coupé après quelques lignes, avec « Voir plus ».
+- Un mod peut lancer un pipeline sur une tâche (un ticket par exemple) et suivre ses étapes en direct. Atrium te montre la tâche et te demande de confirmer.
+- La fenêtre d'un mod peut aller jusqu'à 1280 px de large.
+
+## 2.2.3
+
+- Tags: un tag que tu enlèves à la main ne revient plus sur cette session, et les règles continuent de poser les autres. Avant, changer un seul tag arrêtait toutes les règles de tags sur la session. Un tag que tu ajoutes toi-même n'est plus retiré par les règles.
+- « Gérer les tags » ouvre de nouveau la bonne page des réglages, Tags et sections.
+
+## 2.2.2
+
+- Les petites cartes (nouvelle version prête, relier ton téléphone, soutenir Atrium) sont en bas à droite de l'écran. Sur téléphone, la nouvelle version reste dans Réglages.
+- Liste des pipelines: l'heure du dernier lancement est en haut à droite et n'est plus coupée. Un nom trop long défile au survol, comme celui d'une session.
+
+## 2.2.1
+
+- Tag automatique: il passe aussi quand une règle a déjà tagué la session, et reste toujours en dernier. Il ne passe pas si tu as tagué la session à la main.
+
+## 2.2.0
+
+- Tags et sections: une page de Réglages à part, avec des règles qui posent des tags et rangent les sessions toutes seules, selon le dépôt touché, le titre, la branche, le 1er message, la PR liée et son état. Le modèle Statut de PR tient un seul statut à la fois (In progress, To staging, To MEP, Done). Un tag ou une section changés à la main gagnent toujours. « Créer une règle » dans le menu d'une session, et les règles se règlent aussi par MCP. Tes tags habituels y vivent maintenant, au lieu de Nouvelles sessions.
+- MCP: une session peut lister les autres, et les agents rangent et règlent leur liste: `create_session` (section, tags, effort, branche à part, reprise), `manage_section`, `pin_session`, `rename_tag`, `tune_session`, `duplicate_session`, `pipeline_run`, `configure_mod`, `tag_session` sur une autre session, réglages `railMods` et `automataPaused`.
+- Maj clic sur une session ferme les autres fenêtres et l'ouvre seule en grand.
+- Renommer un tag dans les réglages le renomme sur toutes les sessions.
+- Un tag ajouté à une session n'entre plus tout seul dans tes tags: une étoile dans le menu des tags le garde.
+- Le bouton « Nouvelle section » en bas de la liste est retiré: clic droit pour en créer.
+- Petites cartes en bas d'écran: nouvelle version prête, relier ton téléphone, soutenir Atrium sur GitHub (aussi dans À propos).
+- La vue d'un agent montre sa vraie tâche.
+- Une page HTML ouverte en grand reprend toute la largeur.
+- Fenêtre sortie: même en-tête et même style qu'une session dans Atrium. Le panneau À côté a la même carte que le champ, et sa réponse défile sans passer dessous.
+- En-tête de session: jamais plus de deux lignes, les tags rétrécissent avant les boutons.
+
+## 2.1.0
+
+- Sessions: une seule liste, sans groupes par état ni par projet. Tu crées tes sections et tu y ranges ce que tu veux, le reste est en haut, sans titre. Dans chaque section, ce qui t'attend passe d'abord.
+- Sessions: épingle une session en haut de sa section, trie par état, tag, nom ou date de création, monte ou descends une section. Le + d'une section y crée directement une session.
+- Clic droit (appui long au téléphone) sur une session, une section ou un mod: toutes ses actions au même endroit.
+- Veille: les sessions en veille sont rangées à part, en bas de la liste, et « Réveiller » les remet dans leur section. Une pastille colorée dit ce qui t'attend plus bas dans la liste.
+- Tags: tes tags habituels se règlent dans Réglages > Nouvelles sessions, avec quand les utiliser. La touche T ouvre le menu des tags. Le tag automatique choisit d'abord dans ta liste, et propose les autres en pointillé, à garder ou à oublier.
+- Pipelines: un seul état pour tout le pipeline, il n'est plus « fini » pendant que des agents travaillent encore. Un KO déjà repris par un agent tient sur une ligne, la carte rouge ne sort que quand c'est à toi de décider.
+- Pipelines: l'en-tête de la conversation montre les agents qui comptent, cliquables, et les autres dans un menu. Les @ prennent le nom exact des agents, et les agents doivent donner des points d'étape plus souvent. Les cartes du Suivi sont refaites.
+- Mods: épingle jusqu'à six mods dans la barre de gauche pour les ouvrir d'un clic.
+- Téléphone: le champ est prêt à écrire dès que tu ouvres « Nouvelle session », et une flèche ramène de la conversation à la liste.
+- Nouvelle session: dans une petite fenêtre, un long message ne cache plus les boutons du champ.
+
+## 2.0.5
+
+- Automates: une session d'automate n'est plus fermée au bout d'une heure pendant qu'une commande ou un sous-agent travaille encore en arrière-plan. Ses plafonds de durée et de coût s'appliquent toujours.
+
+## 2.0.4
+
+- Autorisations: chaque demande dit pourquoi Claude Code la fait, sur la carte et sur Telegram, même quand l'agent n'a rien expliqué. Quand une règle « deny » de tes réglages refuse une action, le fil le dit.
+- Pipelines et mods: Claude les crée ou les modifie en arrière-plan, sans quitter la page, et un message prévient à la fin.
+- Clés et branches: les messages disent « La session » au lieu de répéter son titre.
+- Navigateur: l'onglet de la session s'appelle « Session », et une page vide n'affiche plus about:blank.
+
+## 2.0.3
+
+- Boutons « Nouvelle session », « Nouvel automate » et les autres boutons de création: le + est à la même distance du haut, du bas et du bord gauche.
+- Accueil: les tags des conversations à reprendre montrent un point de couleur, plus une icône de tag.
+
+## 2.0.2
+
+- Sessions: le titre donné par Claude est maintenant le nom de la session partout, à la reprise, dans la recherche ⌘K, sur Telegram, dans les mods et pour les autres sessions, à la place de « Session 2 ».
+- États: bleu au travail, ambre quand une session t'attend, gris en pause.
+- Sous-agents: plus de prénoms, chacun porte le nom de sa tâche. En haut d'une session, leur bouton devient un robot avec le nombre au travail, et dans la liste un seul cadre entoure la session et ses sous-agents.
+- Liste des sessions: espacements revus, et les réponses à une question tiennent sur une ligne qui défile, avec toutes les options.
+- Nouvelle session: « Auto » devient « Par défaut » (Claude, sans agent). Le champ de message est recalé et son texte raccourci pendant que la session travaille.
+- Pipelines: un agent qui te nomme dans son message te prévient sur Telegram, passer d'un agent au groupe garde la fenêtre, et un pipeline terminé quitte la section au repos. Revenir des mods ou des pipelines ne fige plus la page (merci @JbPons).
+- Clés: quand un agent demande la clé d'un fournisseur déjà ajouté dans tes comptes, Atrium propose de donner celle du compte (merci @JbPons).
+- App mobile: le serveur est prêt pour une app iPhone native, avec ses notifications, ses mises à jour et l'état lu partagé entre l'ordinateur et le téléphone (merci @gcazin).
+- Mods: le kit suit la police, le thème et les composants d'Atrium.
+
 ## 2.0.1
 
 - Intro: elle a maintenant son propre son, et un bouton « Revoir l'intro » dans Réglages > À propos la rejoue.
@@ -7,6 +92,7 @@
 - Sessions: une nouvelle session prend tout de suite les premiers mots de son premier message comme titre, au lieu de « Session 1 », en attendant le titre de Claude.
 - Tags: toujours en couleur, le réglage « Couleur sur les tags » disparaît.
 - Polish sur ordinateur et téléphone: le + flottant est centré, les + ont un trait plus fin, marges alignées, Automates, Pipelines, Dashboards, palette ⌘K et Réglages repassés. Le titre d'une session ne rejoue plus son apparition à chaque retour à la liste.
+- Carte d'une action: marges revues, une commande sur plusieurs lignes garde ses retours à la ligne, et l'image lue par un Read s'affiche. Les anneaux du quota et du contexte montrent leur pourcentage, la croix du visualiseur se pose près de l'image, et l'éditeur de pipeline comme l'onboarding sont recalés (merci @gcazin).
 - README refait, avec de nouvelles captures.
 
 ## 2.0.0
@@ -1033,5 +1119,3 @@ Première version publique d'Open Space.
 - Persos à composer (coiffures, barbes, vêtements, chapeaux, peaux), un animal au choix, 14 fêtes et les anniversaires de l'équipe.
 - App du Dock pour macOS, mini-fenêtre au-dessus des autres apps.
 - Serveur limité à la machine, dossiers autorisés choisis par toi, accord demandé avant de lancer un dossier qui exécute du code.
-
-Open Space est parti de [bureau-des-agents](https://github.com/devlikemasta/bureau-des-agents) v0.1.0 (MIT).

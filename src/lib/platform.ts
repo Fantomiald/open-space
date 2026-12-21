@@ -7,3 +7,4 @@ export const MODIFIER = IS_MAC ? '⌘' : 'Ctrl';
 export const shortcut = (key: string) => (IS_MAC ? `⌘${key}` : `Ctrl+${key}`);
 /** The Option key as shown to the user: ⌥ on a Mac, Alt elsewhere. */
 export const OPTION = IS_MAC ? '⌥' : 'Alt';
+export const SHIFT = IS_MAC ? '⇧' : 'Shift';

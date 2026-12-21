@@ -20,6 +20,7 @@ const NO_SPOT = { left: 0, top: 0 };
 export function OutApp({ target }: { target: OutTarget }) {
   usePageStyle();
   const live = useSessions((s) => s.connection === 'live');
+  const connected = useSessions((s) => s.connection !== 'connecting');
   // the server has listed the sessions and the mods: one missing is gone
   const known = useSessions((s) => s.claude !== null);
   const session = useSessions((s) => (target.kind === 'mod' ? undefined : s.sessions[target.sessionId]));
@@ -30,7 +31,7 @@ export function OutApp({ target }: { target: OutTarget }) {
   useEffect(() => announceOut(target), [target]);
   useEffect(() => { if (gone) window.close(); }, [gone]);
   // the session this window shows is the one the keyboard and its views go to
-  useEffect(() => { if (target.kind === 'session') useSessions.getState().focus(target.sessionId); }, [target]);
+  useEffect(() => { if (live && target.kind === 'session') useSessions.getState().focus(target.sessionId); }, [target, live]);
   // what is seen here is seen in Open Space's page too
   useEffect(() => {
     if (target.kind !== 'session') return;
@@ -56,9 +57,9 @@ export function OutApp({ target }: { target: OutTarget }) {
   }, [target]);
 
   return (
-    <div className="cp-out" data-kind={target.kind}>
-      <Notices />
-      {target.kind === 'session' && session && <Detail sessionId={session.id} detached />}
+    <div className="cp-app cp-out" data-mode="focus" data-view="focus" data-kind={target.kind}>
+      {connected && <Notices />}
+      {target.kind === 'session' && session && <main className="cp-main"><Detail sessionId={session.id} detached /></main>}
       {target.kind === 'mod' && mod && <ModWindow mod={mod} depth={0} spot={NO_SPOT} detached />}
       {target.kind === 'browser' && session && <OutBrowser session={session} lane={target.lane} />}
       <CopyOnSelect />

@@ -2,15 +2,16 @@ import { useMemo, type ReactNode } from 'react';
 import { hasNews, unreadMods } from '../../shared/dashboards.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
-import { stateGroups } from '../state/status.ts';
+import { stateGroups, userQueue } from '../state/status.ts';
 import { seatedRuns } from '../state/automata.ts';
-import { runState } from '../state/teams.ts';
+import { notHidden } from '../state/teams.ts';
 import { selectOutdatedCount, useSessions } from '../state/sessions.ts';
 import { AutomatonIcon, DashboardIcon, PhoneIcon, SearchIcon, SessionsIcon, SettingsIcon, PipelineIcon, BrandMark } from './Icons.tsx';
 import { ModsButton } from './ModsPanel.tsx';
+import { RailMods } from './RailMods.tsx';
 import { QuotaMeter } from './QuotaMeter.tsx';
 import { AccountSwitcher } from './Accounts.tsx';
-import { attentionQueue, isWorking, sessionsSignal, type SessionsSignal } from '../state/queue.ts';
+import { isPaused, isWorking, sessionsSignal, type SessionsSignal } from '../state/queue.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { isDevice, isLimited } from '../state/scope.ts';
 import { usePhone } from '../lib/phone.ts';
@@ -21,7 +22,6 @@ export function Header() {
   const openAutomata = useSessions((s) => s.openAutomata);
   const teamsOpen = useSessions((s) => s.teamsOpen);
   const openTeams = useSessions((s) => s.openTeams);
-  const teamsWorking = useSessions((s) => s.teams.runs.filter((run) => runState(run, s.sessions, s.seen) !== 'resting').length);
   const setView = useSessions((s) => s.setView);
   const phone = usePhone();
   const connection = useSessions((s) => s.connection);
@@ -35,12 +35,13 @@ export function Header() {
     const unread = unreadMods(s.mods);
     return s.view !== 'dashboards' && unread.size > 0 && (s.preferences.dashboards ?? []).some((dashboard) => hasNews(dashboard, unread));
   });
+  const runs = useSessions((s) => s.teams.runs);
   const counts = useMemo(() => {
-    const list = Object.values(sessions);
-    const queue = attentionQueue(list, seen);
+    const list = Object.values(sessions).filter(notHidden);
+    const queue = userQueue(list, runs, seen);
     const active = stateGroups(list, seen, 'active').flat();
-    return { waiting: queue.length, active: active.length, signal: sessionsSignal(queue, active.some(isWorking)), automata: stateGroups(list, seen, 'automata').flat().length + seatedRuns(automata).length };
-  }, [sessions, seen, automata]);
+    return { waiting: queue.length, active: active.length, signal: sessionsSignal(queue, active.some((each) => isWorking(each) && !isPaused(each))), automata: stateGroups(list, seen, 'automata').flat().length + seatedRuns(automata).length };
+  }, [sessions, seen, automata, runs]);
 
   const words = t.common.header;
   const sessionsShown = view === 'focus' && !automataOpen && !teamsOpen;
@@ -55,12 +56,13 @@ export function Header() {
         </Tooltip>
         <nav className="cp-header__tabs" aria-label={words.rooms}>
           <Tab label={words.sessionsTab} pressed={sessionsShown} count={counts.waiting || counts.active} hot={sessionsShown && counts.waiting > 0} signal={sessionsShown ? null : counts.signal} onClick={() => { const { selectedId, closeOpen } = useSessions.getState(); if (phone && view === 'focus' && selectedId) closeOpen(selectedId); setView('focus'); }}><SessionsIcon /></Tab>
-          <Tab label={words.teamsTab} pressed={teamsOpen} count={teamsWorking} signal={!teamsOpen && teamsWorking > 0 ? 'working' : null} onClick={() => openTeams(true)}><PipelineIcon /></Tab>
+          <Tab label={words.teamsTab} pressed={teamsOpen} onClick={() => openTeams(true)}><PipelineIcon /></Tab>
           <Tab label={words.automataTab} pressed={automataOpen} count={counts.automata} signal={!automataOpen && counts.automata > 0 ? 'working' : null} onClick={() => openAutomata(true)}><AutomatonIcon /></Tab>
           {modsShown && (
             <Tab label={words.dashboards} title={dashboardsNews ? words.dashboardsNews : undefined} pressed={view === 'dashboards'} news={dashboardsNews} onClick={() => setView('dashboards')}><DashboardIcon /></Tab>
           )}
         </nav>
+        <RailMods />
       </div>
       {/* the dashboards' tabs and buttons, put here by Dashboards.tsx: the grid keeps the whole page under the header */}
       <div className="cp-header__tools"><HeaderTools /></div>

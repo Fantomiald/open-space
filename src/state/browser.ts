@@ -105,12 +105,6 @@ export function browserTool(items: readonly FeedItem[], agent: string | null = n
 /** What a Playwright tool does, as its name says after `browser_` (click, type, navigate…). */
 export const browserActionOf = (tool: string) => /__browser_(\w+)$/.exec(tool)?.[1] ?? '';
 
-/** The first names of the session's testers at work, by lane: the sub-agent of type browser-tester-<lane>. */
-export function testersAtWork(subagents: readonly SubagentInfo[]): Record<number, string> {
-  const names: Record<number, string> = {};
-  for (const agent of subagents) {
-    const lane = /^browser-tester-(\d+)$/.exec(agent.type)?.[1];
-    if (lane) names[Number(lane)] = agent.name;
-  }
-  return names;
-}
+/** The lanes of the session's testers at work: the sub-agents of type browser-tester-<lane>. */
+export const testersAtWork = (subagents: readonly SubagentInfo[]): number[] =>
+  subagents.flatMap((agent) => { const lane = /^browser-tester-(\d+)$/.exec(agent.type)?.[1]; return lane ? [Number(lane)] : []; });

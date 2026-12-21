@@ -5,7 +5,7 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import type { PullRequestLink, SessionInfo } from '../shared/protocol.ts';
 import type { LibraryAgent } from '../shared/agents.ts';
-import { DEFAULT_TEAM, heldByKo, KEPT_ENDED_POSTS, KEPT_TEAM_RUNS, MAX_CHATTER, nextSteps, parseTeamInput, taggedNames, type TeamInput, type TeamMember } from '../shared/teams.ts';
+import { DEFAULT_TEAM, heldByKo, KEPT_ENDED_POSTS, KEPT_TEAM_RUNS, MAX_CHATTER, nextSteps, parseTeamInput, taggedNames, unknownTags, type TeamInput, type TeamMember } from '../shared/teams.ts';
 import { parseClientMessage } from './messages.ts';
 import { defused, Teams, unsigned, type StartAsked, type TeamsOptions } from './teams.ts';
 
@@ -67,6 +67,23 @@ async function launched(fields: Partial<TeamInput> = {}, agents: Record<string, 
 }
 
 describe('teams', () => {
+  it('keeps two runs of the same pipeline apart: a tag reaches the agent of its own run', async () => {
+    const { teams, sent, started, team } = await launched();
+    const second = await teams.launch(team.id, 'Another ticket');
+    assert.ok('teamId' in second);
+    const malo = second.members.find((each) => each.memberId === 'm2')!.sessionId!;
+    sent.length = 0;
+    await teams.say(second.leadSessionId!, '@Malo which server?');
+    assert.deepEqual(sent.map((each) => each.sessionId), [malo]);
+    assert.ok(started[0].prompt.includes('@Zoé, @Malo, @Léo, @Lina'), 'the lead is told the exact names');
+    assert.ok(!/@(Développeur|Developer|Relecteur|Reviewer|Testeur)/.test(started.map((each) => each.prompt).join()));
+    assert.deepEqual(teams.lostTags(second.id, '@Développeur @Malo @Julien look'), ['@Développeur']);
+  });
+
+  it('finds the tags that name nobody, not a path, a package nor an email', () => {
+    assert.deepEqual(unknownTags('@Développeur and @Dev, see @src/app.ts, @types/node, a@b.fr, @README.md', ['Dev']), ['@Développeur']);
+  });
+
   it('refuses loops, unknown waits and repeated names', () => {
     assert.deepEqual(parseTeamInput(input({ members: [member('m1', 'A', { after: ['m2'] }), member('m2', 'B', { after: ['m1'] })] })), { error: 'cycle' });
     assert.deepEqual(parseTeamInput(input({ members: [member('m1', 'A', { after: ['m9'] })] })), { error: 'after' });
@@ -116,6 +133,8 @@ describe('teams', () => {
     assert.ok('teamId' in run);
     await teams.setTags(run.id, [' PROJ-1371 ', 'proj-1371', 'Acme']);
     assert.deepEqual(teams.run(run.id)!.tags, ['PROJ-1371', 'Acme']);
+    await teams.renameTag('acme', 'Globex');
+    assert.deepEqual(teams.run(run.id)!.tags, ['PROJ-1371', 'Globex']);
     await teams.setTags(run.id, []);
     assert.equal(teams.run(run.id)!.tags, undefined);
   });
@@ -1227,5 +1246,40 @@ describe('pipeline waits, KO outputs and limits', () => {
     const parsed = parseTeamInput({ ...input(), members: [{ id: 'm1', name: 'A', after: [], afterYou: true, pause: 'go MEP' }] });
     assert.ok('input' in parsed);
     assert.deepEqual(parsed.input.members[0].wait, { kind: 'you', label: 'go MEP' });
+  });
+});
+
+describe('teams talking after their part', () => {
+  it('brings the answer of an agent that had finished back to the one who asked', async () => {
+    const { teams, run, sent, said } = await launched(input({ members: [member('m1', 'Dev'), member('m2', 'QA', { after: ['m1'] })] }));
+    said.set('s2', 'Done');
+    await teams.turnEnded('s2', 'done');
+    sent.length = 0;
+    await teams.say('s1', '@Dev why not the homepage?');
+    said.set('s2', '@Nora nothing reads its collection');
+    await teams.turnEnded('s2', 'done');
+    assert.ok(sent.some((each) => each.sessionId === 's1' && each.text.includes('nothing reads its collection')));
+    assert.ok(teams.run(run.id)!.feed!.some((post) => post.kind === 'say' && post.from === 'm1' && post.text?.includes('nothing reads its collection')));
+  });
+
+  it('sends a KO that tags the agent taking it back only once, with its whole words', async () => {
+    const { teams, sent, said } = await launched(input({ members: [member('m1', 'Dev', { afterKo: ['m2'] }), member('m2', 'QA', { after: ['m1'] })] }));
+    await teams.turnEnded('s2', 'done');
+    sent.length = 0;
+    await teams.verdict('s3', false, 'jobs 500');
+    said.set('s3', '@Dev the job page breaks on a draft without skills, line 87');
+    await teams.turnEnded('s3', 'done');
+    const toDev = sent.filter((each) => each.sessionId === 's2');
+    assert.equal(toDev.length, 1);
+    assert.match(toDev[0].text, /without skills, line 87/);
+    assert.doesNotMatch(toDev[0].text, /@Dev/);
+  });
+
+  it('reaches an agent by its role when that role is its own', async () => {
+    const { teams, sent } = await launched(input({ members: [member('m1', 'Dev', { job: 'Code' }), member('m2', 'Review', { job: 'Relecture' }), member('m3', 'QA', { job: 'Relecture' })] }));
+    sent.length = 0;
+    await teams.say('s1', '@Code look at it');
+    assert.deepEqual(sent.map((each) => each.sessionId), ['s2']);
+    assert.deepEqual(teams.lostTags(teams.allRuns()[0].id, '@Code @Relecture'), ['@Relecture']);
   });
 });
