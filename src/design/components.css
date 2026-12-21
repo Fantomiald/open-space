@@ -698,7 +698,7 @@ button.cp-tag:hover { border-color: var(--color-accent); }
 .cp-change__path > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cp-change__path > span:last-child { flex: none; }
 .cp-change__note { margin: 0; padding: var(--space-2) var(--space-3); color: var(--color-text-muted); font-size: var(--text-xs); }
-.cp-diff { overflow-x: auto; }
+.cp-diff { overflow-x: auto; container-type: inline-size; }
 .cp-diff table { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.5; }
 .cp-diff td { padding: 0 var(--space-2); vertical-align: top; }
 .cp-diff__number { width: 1%; text-align: right; color: var(--color-text-muted); user-select: none; opacity: 0.7; }
@@ -720,7 +720,7 @@ button.cp-tag:hover { border-color: var(--color-accent); }
 .cp-diff tr[data-commented] > td:first-child { box-shadow: inset 2px 0 0 var(--tone-permission); }
 .cp-diff tr.cp-diff__thread > td { padding: var(--space-1) var(--space-2) var(--space-2); font-family: var(--font-ui); white-space: normal; }
 .cp-line-comment {
-  position: sticky; left: var(--space-2); max-width: 34rem; display: grid; gap: var(--space-2); padding: var(--space-2) var(--space-3);
+  position: sticky; left: var(--space-2); box-sizing: border-box; width: min(34rem, calc(100cqw - 2 * var(--space-2))); display: grid; gap: var(--space-2); padding: var(--space-2) var(--space-3);
   border: var(--border-width) solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface-raised); font-size: var(--text-sm); line-height: 1.45;
 }
 .cp-line-comment__head { display: flex; align-items: center; gap: var(--space-2); min-height: 1.5rem; font-size: var(--text-xs); }
