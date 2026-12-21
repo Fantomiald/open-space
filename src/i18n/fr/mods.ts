@@ -33,6 +33,7 @@ export const mods = {
   close: 'Fermer',
   building: (who: string | null) => (who ? `${who} le code…` : 'En création…'),
   buildingText: 'Le mod s’affiche dès que l’agent a terminé.',
+  ready: (name: string) => `« ${name} » est prêt`,
   showSession: 'Voir la session',
   /** a mod's page asking to start its trigger (the kit's OpenSpace.runTrigger) */
   runQuestion: (trigger: string) => `Lancer « ${trigger} » ?`,

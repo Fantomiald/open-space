@@ -3,6 +3,7 @@ import { t } from '../i18n/index.ts';
 import { displayName, attentionQueue } from '../state/queue.ts';
 import { onPhoneAddress } from '../net/connection.ts';
 import { useSessions } from '../state/sessions.ts';
+import { notHidden } from '../state/teams.ts';
 
 export function Notices() {
   const toasts = useSessions((s) => s.toasts);
@@ -12,7 +13,7 @@ export function Notices() {
       <div className="cp-notices__stack">
         <ConnectionNotice />
         <div className="cp-notices__toasts" role="status" aria-live="polite">
-          {toasts.map((toast) => <button key={toast.id} type="button" className="cp-notice" data-tone={toast.kind === 'error' ? 'error' : 'neutral'} onClick={() => dismiss(toast.id)}>{toast.text}</button>)}
+          {toasts.map((toast) => <button key={toast.id} type="button" className="cp-notice" data-tone={toast.kind === 'info' ? 'neutral' : toast.kind} onClick={() => dismiss(toast.id)}>{toast.text}</button>)}
         </div>
       </div>
     </div>
@@ -43,7 +44,7 @@ export function AttentionAnnouncer() {
   const [message, setMessage] = useState('');
   const known = useRef<Set<string> | null>(null);
   useEffect(() => {
-    const queue = attentionQueue(Object.values(sessions), seen);
+    const queue = attentionQueue(Object.values(sessions).filter(notHidden), seen);
     const ids = new Set(queue.map((item) => item.session.id));
     if (known.current) {
       const added = queue.filter((item) => !known.current!.has(item.session.id));

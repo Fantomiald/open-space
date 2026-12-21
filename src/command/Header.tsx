@@ -4,7 +4,7 @@ import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { stateGroups } from '../state/status.ts';
 import { seatedRuns } from '../state/automata.ts';
-import { outsideEndedRuns, runState } from '../state/teams.ts';
+import { notHidden, outsideEndedRuns, runState } from '../state/teams.ts';
 import { selectOutdatedCount, useSessions } from '../state/sessions.ts';
 import { AutomatonIcon, DashboardIcon, PhoneIcon, SearchIcon, SessionsIcon, SettingsIcon, PipelineIcon, BrandMark } from './Icons.tsx';
 import { ModsButton } from './ModsPanel.tsx';
@@ -37,7 +37,7 @@ export function Header() {
   });
   const runs = useSessions((s) => s.teams.runs);
   const counts = useMemo(() => {
-    const list = Object.values(sessions);
+    const list = Object.values(sessions).filter(notHidden);
     const queue = attentionQueue(outsideEndedRuns(list, runs), seen).filter(concernsUser);
     const active = stateGroups(list, seen, 'active').flat();
     return { waiting: queue.length, active: active.length, signal: sessionsSignal(queue, active.some((each) => isWorking(each) && !isPaused(each))), automata: stateGroups(list, seen, 'automata').flat().length + seatedRuns(automata).length };

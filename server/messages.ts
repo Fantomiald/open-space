@@ -152,6 +152,10 @@ function parseOptions(raw: unknown): SessionOptions | null {
     if (typeof options.agent !== 'string' || !AGENT_ID.test(options.agent)) return null;
     result.agent = options.agent;
   }
+  if (options.background !== undefined) {
+    if (options.background !== 'pipeline') return null;
+    result.background = options.background;
+  }
   return result;
 }
 
@@ -530,7 +534,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'externalMcp': return typeof raw.enabled === 'boolean' ? { t: 'externalMcp', enabled: raw.enabled } : null;
     case 'createMod': {
       const text = boundedString(raw.text, MAX_MOD_REQUEST)?.trim();
-      return text ? { t: 'createMod', text } : null;
+      return text ? { t: 'createMod', text, ...(raw.background === true ? { background: true as const } : {}) } : null;
     }
     case 'deleteMod': return isModId(raw.id) ? { t: 'deleteMod', id: raw.id } : null;
     case 'modSeen': return isModId(raw.id) ? { t: 'modSeen', id: raw.id } : null;

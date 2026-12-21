@@ -633,6 +633,7 @@ export interface SessionOptions {
   /** the Claude account it runs on; absent: Preferences.defaultAccount */
   account?: string;
   agent?: string;
+  background?: 'pipeline';
 }
 
 /** A Claude Code conversation found on disk for a folder, that a new session can go on with. updatedAt: ms. */
@@ -1040,7 +1041,7 @@ export type ClientMessage =
   /** the notes whose name or text holds `query`, case and accents aside */
   | { t: 'searchNotes'; query: string }
   /** a new mod (shared/mods.ts): its folder is made, and a session starts there with what the user asks it to be */
-  | { t: 'createMod'; text: string }
+  | { t: 'createMod'; text: string; background?: true }
   /** puts a mod's folder in the Trash */
   | { t: 'deleteMod'; id: string }
   /** the user has a mod's window open: its data counts as seen */

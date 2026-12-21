@@ -159,7 +159,7 @@ export function ModWindow({ mod, depth, spot, detached = false }: { mod: ModInfo
       </header>
       {!folded && (building ? (
         <div className="cp-mod__building" aria-busy="true">
-          <p className="cp-mod__building-title">{words.building(writer?.name ?? null)}</p>
+          <p className="cp-mod__building-title">{words.building(writer ? (writer.hidden ? 'Claude' : writer.name) : null)}</p>
           <p>{words.buildingText}</p>
           <span className="cp-mod__skeleton" /><span className="cp-mod__skeleton" /><span className="cp-mod__skeleton" />
           {writer && <button type="button" className="cp-button" onClick={() => show(writer.id)}>{words.showSession}</button>}

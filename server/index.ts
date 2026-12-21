@@ -516,6 +516,8 @@ async function startSession(options: SessionOptions, started: Parameters<typeof 
   return { session, takenName: asked && taken.has(asked) ? asked : null };
 }
 
+const PIPELINE_TOOLS = ['list_pipelines', 'update_pipeline', 'create_pipeline', 'list_agents', 'create_agent'].map((tool) => `mcp__${MCP_SERVER}__${tool}`);
+
 function asAgent({ agent: id, ...options }: SessionOptions): SessionOptions {
   const agent = id ? agents.get(id) : undefined;
   if (!agent) return options;
@@ -949,9 +951,9 @@ async function applyPreferences(changes: Partial<typeof settings.preferences>) {
 
 /** What the open-space MCP server reaches (server/mcp.ts). */
 /** A new mod's folder, and the session that writes it in there. */
-async function makeMod(request: string) {
+async function makeMod(request: string, background = false) {
   const mod = mods.create(request);
-  const session = await sessions.create({ cwd: mod.folder, text: st.mods.request(request) });
+  const session = await sessions.create({ cwd: mod.folder, text: st.mods.request(request) }, background ? { afterwards: 'hide' } : {});
   return { mod, sessionId: session.id };
 }
 
@@ -1349,7 +1351,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
   switch (message.t) {
     case 'create': {
       try {
-        const { session, takenName } = await startSession(asAgent(message.options));
+        const { session, takenName } = await startSession(asAgent(message.options), message.options.background === 'pipeline' ? { afterwards: 'hide', ...(fromDevice ? {} : { allowedTools: PIPELINE_TOOLS }) } : {});
         if (takenName) send({ t: 'toast', kind: 'info', text: st.server.nameTaken(takenName, session.name) });
       } catch (error) {
         // the page asks the user, then asks again with their answer (SessionOptions.trust)
@@ -1594,7 +1596,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     }
     case 'searchNotes': send({ t: 'noteMatches', query: message.query, matches: await searchNotes(settings.preferences.journalFolder, message.query) }); break;
     case 'createMod': {
-      const { mod, sessionId } = await makeMod(message.text);
+      const { mod, sessionId } = await makeMod(message.text, message.background === true);
       send({ t: 'modCreated', id: mod.id, sessionId });
       break;
     }

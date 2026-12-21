@@ -29,6 +29,7 @@ export const mods: Dictionary['mods'] = {
   unfold: 'Unfold',
   close: 'Close',
   building: (who) => (who ? `${who} is coding it…` : 'Being built…'),
+  ready: (name: string) => `“${name}” is ready`,
   buildingText: 'The mod shows up once the agent is done.',
   showSession: 'Show the session',
   runQuestion: (trigger) => `Start “${trigger}”?`,

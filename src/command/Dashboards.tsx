@@ -206,12 +206,12 @@ function NewMod({ open, onOpen: setOpen }: { open: boolean; onOpen: (open: boole
         <form className="cp-dashboards__pop" role="dialog" aria-label={words.newHeading} onSubmit={submit}>
           <div className="cp-dashboards__describe">
             <SparklesIcon />
-            <textarea
-              autoFocus value={request} maxLength={MAX_MOD_REQUEST} rows={1} placeholder={words.dashboards.describe} aria-label={words.newHeading}
+            <input
+              autoFocus value={request} maxLength={MAX_MOD_REQUEST} placeholder={words.dashboards.describe} aria-label={words.newHeading} autoComplete="off"
               onChange={(event) => setRequest(event.target.value)}
-              onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit(); } }}
+              onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); close(); } }}
             />
-            <button type="submit" className="cp-icon-button" data-variant="primary" data-size="small" aria-label={words.create} title={words.create} disabled={!request.trim()}><SendUpIcon /></button>
+            {request.trim() && <button type="submit" className="cp-icon-button" aria-label={words.create} title={words.create}><SendUpIcon /></button>}
           </div>
           <p className="cp-dashboards__pop-note">{words.dashboards.newModNote}</p>
         </form>
@@ -408,7 +408,7 @@ function Tile({ mod, box, carried, narrow, order, lit, onPress, onFollow, onDrop
       </header>
       {mod.draft ? (
         <div className="cp-mod__building" aria-busy="true">
-          <p className="cp-mod__building-title">{words.building(writer?.name ?? null)}</p>
+          <p className="cp-mod__building-title">{words.building(writer ? (writer.hidden ? 'Claude' : writer.name) : null)}</p>
           <p>{words.buildingText}</p>
           {writer && <button type="button" className="cp-button" onClick={() => show(writer.id)}>{words.showSession}</button>}
         </div>
