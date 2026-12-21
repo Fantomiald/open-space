@@ -858,10 +858,7 @@ export class SessionManager {
       hidden: this.deps.hidden,
       promptSuggestions: this.deps.promptSuggestions,
       peerName: (address) => this.peerName(address),
-      nameTaken: (name) => [...this.sessions.values()].some((session) => {
-        const other = session.snapshot();
-        return other.id !== info.id && [other.name, session.shownName, session.liveName].some((each) => each?.toLowerCase() === name.toLowerCase());
-      }),
+      nameTaken: (name) => [...this.sessions.values()].some((session) => session.id !== info.id && [session.givenName, session.shownName, session.liveName].some((each) => each?.toLowerCase() === name.toLowerCase())),
       liveCount: () => this.liveCount(),
       makeRoom: () => this.makeRoom(info.id),
       maxLive: this.deps.config.maxLive,

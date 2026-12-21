@@ -252,6 +252,8 @@ export class Session {
   }
 
   get id() { return this.info.id; }
+  /** the name given to it, before any title (SessionInfo.name) */
+  get givenName() { return this.info.name; }
   /** what the vault needs to know of it, read without a snapshot (server/secrets.ts KeyPlace) */
   get keyPlace() { return { name: this.info.name, cwd: this.info.cwd, project: this.info.project, trigger: !!this.info.trigger, untrusted: !!this.info.untrusted, spawned: !!this.info.spawned }; }
   get alive() { return !!this.process?.alive; }
@@ -262,7 +264,7 @@ export class Session {
   snapshot(): SessionInfo {
     const secrets = this.deps.secretNames?.() ?? [];
     const inherited = this.deps.inheritedSecrets?.() ?? [];
-    return { ...this.info, permissions: [...this.requests.values()].map((request) => request.prompt), lastSeq: this.deps.log.lastSeq, ...(this.checkout && !this.info.worktree ? { checkout: this.checkout } : {}), ...(this.remote ? { remote: this.remote } : {}), ...(this.chrome ? { chrome: this.chrome } : {}), ...(this.suggestion ? { suggestion: this.suggestion } : {}), ...(secrets.length ? { secrets } : {}), ...(inherited.length ? { inheritedSecrets: inherited } : {}), ...(this.liveName && this.liveName !== this.info.name ? { address: this.liveName } : {}) };
+    return { ...this.info, permissions: [...this.requests.values()].map((request) => request.prompt), lastSeq: this.deps.log.lastSeq, ...(this.checkout && !this.info.worktree ? { checkout: this.checkout } : {}), ...(this.remote ? { remote: this.remote } : {}), ...(this.chrome ? { chrome: this.chrome } : {}), ...(this.suggestion ? { suggestion: this.suggestion } : {}), ...(secrets.length ? { secrets } : {}), ...(inherited.length ? { inheritedSecrets: inherited } : {}), ...(this.addressName !== this.info.name ? { address: this.addressName } : {}) };
   }
 
   private now() { return (this.deps.now ?? Date.now)(); }

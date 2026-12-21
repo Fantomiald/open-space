@@ -367,7 +367,7 @@ export interface SessionInfo {
   /** also the Claude Code session id (the same UUID is used for --session-id and --resume) */
   id: string;
   name: string;
-  /** the name other Claude Code sessions reach it by (SendMessage "to"), when it is not `name`: its live process was launched under another one */
+  /** the name other Claude Code sessions reach it by (SendMessage "to"), when it is not `name`: its title, or the name its live process was launched under */
   address?: string;
   cwd: string;
   /** requested model alias or full name; '' = Claude Code default */
