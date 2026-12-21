@@ -6,10 +6,10 @@ import os from 'node:os';
 import { claudeCommand, type ClaudeBinary } from './claude-process.ts';
 import { signalTree } from './process-tree.ts';
 import { asString, isJson } from './json.ts';
-import { foldTag, MAX_TAG } from '../shared/tags.ts';
+import { foldTag, MAX_TAG, type SavedTag } from '../shared/tags.ts';
 
 /** The tag for a first message, or null when it has no subject yet or the call failed. */
-export type Tagger = (message: string, rule?: string, choices?: readonly string[]) => Promise<string | null>;
+export type Tagger = (message: string, rule?: string, choices?: readonly SavedTag[]) => Promise<string | null>;
 
 const TIME_LIMIT_MS = 30_000;
 /** Enough of a long message to tell what it is about. */
@@ -24,13 +24,10 @@ const SYSTEM_PROMPT = 'Give a short tag naming what a request is about, like a l
   '"refonte du paywall de l’app" gives "paywall", "fix the login crash on Android" gives "login". If the request has no subject ' +
   `yet (a greeting, "are you there?") or you are unsure, answer ${NO_TAG}. Never answer with a sentence`;
 
-/**
- * The prompt with the tags of the user's sections (shared/list-sections.ts), the one that fits answered as it is spelled,
- * and the user's rule (Preferences.autoTagRule), which wins when it applies.
- */
-export function tagPrompt(rule: string, choices: readonly string[] = []): string {
+export function tagPrompt(rule: string, choices: readonly SavedTag[] = []): string {
+  const listed = choices.map((choice) => (choice.hint ? `${JSON.stringify(choice.name)} (${choice.hint})` : JSON.stringify(choice.name)));
   const sections = choices.length
-    ? `. The user files their sessions in sections by these tags: ${choices.map((choice) => JSON.stringify(choice)).join(', ')}. ` +
+    ? `. The user files their sessions by these tags: ${listed.join(', ')}. ` +
       'When the request belongs to one of them, answer that tag exactly as written, whatever its length'
     : '';
   if (!rule) return `${SYSTEM_PROMPT}${sections}`;
@@ -38,7 +35,7 @@ export function tagPrompt(rule: string, choices: readonly string[] = []): string
     `capitals included; otherwise ignore it:\n${rule}`;
 }
 
-export function buildTagArgs(message: string, rule = '', choices: readonly string[] = []): string[] {
+export function buildTagArgs(message: string, rule = '', choices: readonly SavedTag[] = []): string[] {
   return [
     '-p', '--no-session-persistence', '--model', 'haiku', '--output-format', 'json',
     '--setting-sources', 'project', '--strict-mcp-config', '--disable-slash-commands', '--system-prompt', tagPrompt(rule, choices),
@@ -49,9 +46,9 @@ export function buildTagArgs(message: string, rule = '', choices: readonly strin
 const plainWords = (text: string) => text.replace(/[^\p{L}\p{N}\s-]/gu, ' ').split(/\s+/).filter((word) => word && word !== NO_TAG);
 
 /** The tag of `choices` the answer names, whatever its case, accents or quotes. */
-const chosenTag = (answer: string, choices: readonly string[]) => {
+const chosenTag = (answer: string, choices: readonly SavedTag[]) => {
   const named = foldTag(plainWords(answer).join(' '));
-  return named ? choices.find((choice) => foldTag(plainWords(choice).join(' ')) === named) : undefined;
+  return named ? choices.find((choice) => foldTag(plainWords(choice.name).join(' ')) === named)?.name : undefined;
 };
 
 /** The model's answer as a tag: two words at most, without quotes or punctuation; null for none. Capitals are kept only under the user's rule (a ticket key, « PROJ-1576 »). */
@@ -63,7 +60,7 @@ export function cleanTag(answer: string, keepCase = false): string | null {
 }
 
 /** The answer in the output of `claude -p --output-format json`. */
-export function readTagOutput(output: string, keepCase = false, choices: readonly string[] = []): string | null {
+export function readTagOutput(output: string, keepCase = false, choices: readonly SavedTag[] = []): string | null {
   let result: unknown;
   try { result = JSON.parse(output); } catch { return null; }
   if (!isJson(result) || result.is_error) return null;

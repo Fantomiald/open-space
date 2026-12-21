@@ -13,6 +13,14 @@ import { lastMissed, runFirstMessage, runPrompt, runRefusal, stillBusy, Triggers
 const base = mkdtempSync(path.join(os.tmpdir(), 'triggers-'));
 after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
 
+async function until(check: () => boolean) {
+  const deadline = Date.now() + 5000;
+  while (!check()) {
+    if (Date.now() > deadline) assert.fail(`still waiting for ${check}`);
+    await new Promise((resolve) => setTimeout(resolve, 2));
+  }
+}
+
 const input = (fields: Partial<TriggerInput> = {}): TriggerInput => ({ ...DEFAULT_TRIGGER, name: 'Recap', cwd: '/work/app', prompt: 'Sum up yesterday.', ...fields });
 
 function setup(now = new Date(2026, 10, 9, 8, 0, 5).getTime()) {
@@ -239,7 +247,7 @@ describe('the triggers', () => {
     await triggers.save(undefined, input({ name: 'Off', cron: '0 8 * * *', enabled: false }));
     triggers.tick();
     triggers.tick();
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await until(() => started.length > 0);
     assert.deepEqual(started.map(({ trigger }) => trigger.name), ['Recap']);
     setNow(new Date(2026, 10, 9, 8, 1).getTime());
     triggers.tick();
@@ -324,7 +332,7 @@ describe('the triggers', () => {
     states.set('session-1', 'wait');
     states.set('session-2', 'wait');
     triggers.drain();
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await until(() => started.length === 5 && triggers.recentRuns().every((run) => run.outcome !== 'queued'));
     assert.deepEqual(started.map(({ prompt }) => /\n(\w)\n<\/webhook/.exec(prompt)?.[1]), ['a', 'b', 'c', 'd', 'f'], 'oldest first, the cancelled one never');
     assert.deepEqual(triggers.recentRuns().map((run) => run.outcome).sort(), ['cancelled', 'started', 'started', 'started', 'started', 'started']);
     assert.equal(parseClientMessage({ t: 'cancelTriggerRun', id: '../x' }), null);
@@ -344,7 +352,7 @@ describe('the triggers', () => {
     assert.equal((await triggers.fire(id, 'agent', null, { model: 'sonnet', effort: 'medium' })).outcome, 'queued');
     states.set('session-1', 'wait');
     triggers.drain();
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await until(() => started.length === 4);
     assert.deepEqual([started[3].trigger.model, started[3].trigger.effort], ['sonnet', 'medium'], 'the queued call starts on its own');
     assert.deepEqual([triggers.list()[0].model, triggers.list()[0].effort], ['haiku', 'low'], 'the trigger is unchanged');
   });
@@ -555,7 +563,7 @@ describe('a trigger that runs once', () => {
     const saved = await triggers.save(undefined, input({ cron: '0 10 20 12 *', once: true }));
     assert.ok('trigger' in saved);
     triggers.tick();
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await until(() => started.length === 1 && triggers.get(saved.trigger.id)?.enabled === false);
     assert.equal(started.length, 1);
     assert.equal(triggers.get(saved.trigger.id)?.enabled, false);
     setNow(new Date(2027, 11, 20, 10, 0, 5).getTime());
@@ -653,7 +661,7 @@ describe('guards on starting a run', () => {
     assert.equal(started.length, 3, 'the queue waits for the pause to end');
     pause.on = false;
     triggers.drain();
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await until(() => started.length === 4);
     assert.equal(started.length, 4);
     assert.match(triggers.recentRuns().find((run) => run.outcome === 'skipped')?.error ?? '', /pause/);
   });
@@ -676,7 +684,7 @@ describe('runs missed while the Mac slept', () => {
     triggers.tick();
     setNow(new Date(2026, 10, 9, 9, 30).getTime());
     triggers.tick();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await until(() => missed.length === 2 && started.length === 1);
     assert.deepEqual(missed.map(({ name, caughtUp }) => [name, caughtUp]), [['Told', false], ['Caught', true]]);
     assert.deepEqual(started.map(({ trigger }) => trigger.name), ['Caught']);
     assert.equal(triggers.recentRuns().filter((run) => run.outcome === 'missed').length, 2);
@@ -692,7 +700,7 @@ describe('runs missed while the Mac slept', () => {
     triggers.tick();
     setNow(new Date(2026, 10, 9, 8, 0, 5).getTime());
     triggers.tick();
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await until(() => triggers.recentRuns()[0]?.outcome === 'started');
     await triggers.catchUp(new Date(2026, 10, 9, 7, 58).getTime(), new Date(2026, 10, 9, 9, 0).getTime());
     assert.equal(missed.length, 0);
   });
@@ -774,7 +782,7 @@ describe('a run when every live place is taken', () => {
     const saved = await triggers.save(undefined, input());
     assert.ok('trigger' in saved);
     void triggers.fire(saved.trigger.id, 'cron');
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await until(() => /"outcome":\s*"seat"/.test(readFileSync(file, 'utf8')));
     assert.equal(triggers.recentRuns()[0]?.outcome, 'seat');
     const again = new Triggers({ file, start: async () => ({}) as SessionInfo, sessionState: () => null, allowedFolder: (cwd) => cwd, onChange: () => {}, log: () => {} });
     await again.load();

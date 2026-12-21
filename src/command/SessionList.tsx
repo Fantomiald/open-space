@@ -1,36 +1,35 @@
-// Focus mode's list of every session, in place of the room: who works, what waits for the user, who left something
-// to finish, who is done, who rests (or the same by project, src/state/list-groups.ts). Each with its face (the crew member's
-// look, as in the room), its state as a sign on the face, how long it has been so, and its tags (else its last words). A click opens it beside the open ones (or goes to it when open); a
-// group folds away, and the whole list down to the faces (remembered in this browser). A project's + (on hover, or
-// Alt+its digit, App.tsx) opens a new session in its folder.
+// Focus mode's list of every session: those in no section, then the user's sections (src/state/list-groups.ts), and at the
+// bottom those that rest. Each with its state as a tile, how long it has been so and its tags. A click opens it beside
+// the open ones; a right click (a long press on a touch screen) has everything else.
 import { asksUser } from '../../shared/teams.ts';
 import { fromSentence } from '../../shared/activity.ts';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { t } from '../i18n/index.ts';
 import { formatAge, plainText } from '../lib/format.ts';
 import { useMedia, WIDE_LAYOUT } from '../lib/media.ts';
 import { CacheDot } from './CacheDot.tsx';
-import { OPTION } from '../lib/platform.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useNow } from '../lib/useNow.ts';
-import { sessionStatus, stateGroups } from '../state/status.ts';
-import { stateLabel } from '../state/labels.ts';
-import { attentionKind, isWorking } from '../state/queue.ts';
-import { LIST_GROUPINGS, listGroups, type Kept, type ListGroup, type ListGrouping } from '../state/list-groups.ts';
-import { usePendingLater } from '../state/pending-later.ts';
-import { inProject, projectDigit, projectsOf } from '../state/projects.ts';
+import { restingSessions, runStatus, runStatuses, sessionStatus } from '../state/status.ts';
+import { backgroundWork, stateLabel } from '../state/labels.ts';
+import { attentionKind, displayName, isWorking } from '../state/queue.ts';
+import { LIST_SORTS, listGroups, listRank, needOf, type Kept, type ListGroup, type ListSort } from '../state/list-groups.ts';
 import { useSessions } from '../state/sessions.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { ProviderChip } from './StateBadge.tsx';
-import { addSection, filedRuns, moveSection, NO_SECTIONS, placementOf, placeRun, placeSession, removeSection, renameSection, type ListSections } from '../../shared/list-sections.ts';
+import { addSection, filedRuns, isPinned, moveSection, NO_SECTIONS, removeSection, renameSection, shiftSection, type ListSections } from '../../shared/list-sections.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { BranchMark } from './BranchCard.tsx';
+import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
+import { fileSession, newSectionId, SessionMenuItems, useLeaving } from './SessionMenu.tsx';
+import { useBelow } from './useBelow.ts';
 import { PullRequestMark } from './PullRequestBadge.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, FilterIcon, PlayIcon, MessageIcon, MoreIcon, PlusIcon, SessionsIcon } from './Icons.tsx';
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, FilterIcon, NewFolderIcon, PencilIcon, PinIcon, PlayIcon, PlusIcon, RemoveIcon, RestIcon, SessionsIcon, SparklesIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
+import { useCanSet } from './useCan.ts';
 import { useDismiss } from './useDismiss.ts';
-import { outsideEndedRuns } from '../state/teams.ts';
+import { outsideEndedRuns, runProgress } from '../state/teams.ts';
 import { ResizeHandle } from './ResizeHandle.tsx';
 import { SessionTitle } from './SessionTitle.tsx';
 import { useMenuBelow } from './useMenuBelow.ts';
@@ -41,8 +40,10 @@ import { ListSkeleton } from './Skeleton.tsx';
 
 const AGENTS_SHOWN = 3;
 const LIST_WIDTH = { min: 220, max: 480 };
+const TOUCH = '(pointer: coarse)';
 
-type Carried = { kind: 'session' | 'section'; id: string; runId?: string };
+type Carried = { kind: 'session' | 'section'; id: string };
+type MenuTarget = { kind: 'session' | 'section'; id: string } | { kind: 'list' };
 
 export function SessionList() {
   const sessions = useSessions((s) => s.sessions);
@@ -53,11 +54,8 @@ export function SessionList() {
   const show = useSessions((s) => s.show);
   const openNewSession = useSessions((s) => s.openNewSession);
   const [folded, setFolded] = useState(() => readPreference<string[]>('listFolded', []));
-  const fold = (group: string) => {
-    const next = folded.includes(group) ? folded.filter((other) => other !== group) : [...folded, group];
-    writePreference('listFolded', next);
-    setFolded(next);
-  };
+  const saveFolded = (next: string[]) => { writePreference('listFolded', next); setFolded(next); };
+  const fold = (group: string) => saveFolded(folded.includes(group) ? folded.filter((other) => other !== group) : [...folded, group]);
   // the launcher beside the list, or under it in the one-column layout: where the empty list says to start one
   const wide = useMedia(WIDE_LAYOUT);
   const list = useRef<HTMLElement>(null);
@@ -86,63 +84,66 @@ export function SessionList() {
   };
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const unfold = (id: string) => setUnfolded((current) => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next; });
-  const project = '';
-  const [picked, setPicked] = useState<ListGrouping | null>(() => {
-    const stored = readPreference<string | null>('listGrouping', null);
-    return LIST_GROUPINGS.find((each) => each === stored) ?? null;
-  });
-  const groupBy = (next: ListGrouping) => { writePreference('listGrouping', next); setPicked(next); };
   const [restShown, setRestShown] = useState(() => readPreference<boolean>('listRestShown', false));
   const toggleRest = () => { writePreference('listRestShown', !restShown); setRestShown(!restShown); };
   const [agentsShown, setAgentsShown] = useState(() => readPreference<boolean>('listAgents', true));
   const toggleAgents = () => { writePreference('listAgents', !agentsShown); setAgentsShown(!agentsShown); };
-  // the one opened from the waiting group stays there while it is the one in front
+  const [sort, setSort] = useState<ListSort>(() => { const saved = readPreference<ListSort>('listSort', 'state'); return LIST_SORTS.includes(saved) ? saved : 'state'; });
+  const sortBy = (next: ListSort) => { writePreference('listSort', next); setSort(next); };
+  // the one opened stays at its rank while it is the one in front
   const [kept, setKept] = useState<Kept | null>(null);
   const keptNow = kept?.id === selectedId ? kept : null;
-  const later = usePendingLater((s) => s.later);
   const sections = useSessions((s) => s.preferences.listSections ?? NO_SECTIONS);
-  const grouping: ListGrouping = picked ?? (sections.sections.length ? 'sections' : 'state');
-  const setPreferences = useSessions((s) => s.setPreferences);
-  const toast = useSessions((s) => s.toast);
-  const saveSections = (next: ListSections) => { if (next !== sections) setPreferences({ listSections: next }); };
+  const edits = useCanSet('listSections');
+  const touch = useMedia(TOUCH);
+  const saveSections = (next: ListSections) => { if (next !== sections) useSessions.getState().setPreferences({ listSections: next }); };
   const byTag = useSessions((s) => s.preferences.sectionsByTag ?? true);
+  const namingSection = useSessions((s) => s.namingSection);
+  const nameSection = (id: string | null) => useSessions.setState({ namingSection: id });
   const [renaming, setRenaming] = useState<string | null>(null);
   const [carried, setCarried] = useState<Carried | null>(null);
   const [over, setOver] = useState<string | null>(null);
-  const sorting = grouping === 'sections';
+  const { menu, close: closeMenu, triggers } = useContextMenu<MenuTarget>();
+  const { leave, dialog } = useLeaving((id) => { if (useSessions.getState().openIds.includes(id)) useSessions.getState().closeOpen(id); });
   const runs = useSessions((s) => s.teams.runs);
-  const asking = useMemo(() => new Set(runs.filter((run) => !run.ended && run.members.some((member) => asksUser(run, member))).map((run) => run.id)), [runs]);
-  const listed = useMemo(
-    () => {
-      const filed = sorting ? filedRuns(sections) : new Set<string>();
-      return listGroups(outsideEndedRuns(Object.values(sessions), runs, filed).filter((session) => inProject(session, project)), seen, grouping, keptNow, later, sections, asking, filed, byTag);
-    },
-    [sessions, runs, seen, project, grouping, keptNow, later, sections, asking, sorting, byTag],
+  const statuses = useMemo(() => runStatuses(runs, sessions, seen), [runs, sessions, seen]);
+  const filed = useMemo(() => filedRuns(sections), [sections]);
+  const faces = useMemo(() => new Map(runs.map((run) => [run.id, { name: run.teamName, tags: run.tags ?? [] }])), [runs]);
+  const groups = useMemo(
+    () => listGroups(outsideEndedRuns(Object.values(sessions), runs, filed), seen, { sections, kept: keptNow, runs: statuses, byTag, sort, faces }),
+    [sessions, runs, filed, seen, sections, keptNow, statuses, byTag, sort, faces],
   );
-  const resting = useMemo(() => stateGroups(Object.values(sessions).filter((session) => !session.trigger && inProject(session, project)), seen, 'resting')[0] ?? [], [sessions, seen, project]);
-  const shownGroups = useMemo(() => {
-    const away = new Set(resting.map((session) => session.id));
-    return listed.flatMap((group) => {
-      if (group.state === 'resting') return [];
-      const kept = group.sessions.filter((session) => !away.has(session.id));
-      return kept.length || group.section !== undefined ? [{ ...group, sessions: kept }] : [];
-    });
-  }, [listed, resting]);
-  const groups = shownGroups;
+  const resting = useMemo(
+    () => restingSessions(Object.values(sessions).filter((session) => !(session.team && statuses.get(session.team.runId))), runs, seen, filed).reverse(),
+    [sessions, runs, seen, filed, statuses],
+  );
   const newSection = () => {
-    const id = crypto.randomUUID().slice(0, 8);
-    saveSections(addSection(sections, id, words.newSection));
-    setRenaming(id);
+    const id = newSectionId();
+    const next = addSection(sections, id, words.newSection);
+    if (next === sections) return;
+    saveSections(next);
+    nameSection(id);
+  };
+  const newSessionIn = (group: ListGroup) => {
+    if (folded.includes(group.key)) fold(group.key);
+    openNewSession({ section: group.section });
+  };
+  const restAll = (group: ListGroup) => {
+    const { send, closeOpen } = useSessions.getState();
+    for (const session of group.sessions) {
+      if (session.team || session.permissions.length || isWorking(session) || backgroundWork(session).length) continue;
+      send({ t: 'rest', sessionId: session.id });
+      if (openIds.includes(session.id)) closeOpen(session.id);
+    }
   };
   const endCarry = () => { setCarried(null); setOver(null); };
-  const carry = (kind: Carried['kind'], id: string, runId?: string) => (event: DragEvent<HTMLElement>) => {
+  const carry = (kind: Carried['kind'], id: string) => (event: DragEvent<HTMLElement>) => {
     event.stopPropagation();
     event.dataTransfer.effectAllowed = 'move';
     event.dataTransfer.setData('text/plain', id);
-    setCarried({ kind, id, ...(runId ? { runId } : {}) });
+    setCarried({ kind, id });
   };
-  const membersOf = (runId: string) => Object.values(sessions).filter((session) => session.team?.runId === runId).map((session) => session.id);
-  const accepts = (group: ListGroup) => carried !== null && group.section !== undefined && (carried.kind === 'session' || group.section !== null);
+  const accepts = (group: ListGroup) => carried !== null && (group.kind === 'section' || (group.kind === 'unsorted' && carried.kind === 'session'));
   const dropTarget = (group: ListGroup) => ({
     onDragOver: (event: DragEvent<HTMLElement>) => {
       if (!accepts(group)) return;
@@ -155,42 +156,100 @@ export function SessionList() {
     onDrop: (event: DragEvent<HTMLElement>) => {
       if (!carried || !accepts(group)) return;
       event.preventDefault();
-      if (carried.runId) saveSections(placeRun(sections, carried.runId, membersOf(carried.runId), group.section ?? null));
-      else if (carried.kind === 'session') {
-        const next = placeSession(sections, carried.id, group.section ?? null);
-        saveSections(next);
-        const moved = sessions[carried.id];
-        const holder = moved && next.sections.find((section) => section.id === placementOf(next, moved, byTag));
-        if (holder && holder.id !== group.section) toast('info', words.heldByTag(holder.name));
-      }
-      else saveSections(moveSection(sections, carried.id, group.section ?? null));
+      const moved = sessions[carried.id];
+      if (carried.kind === 'section') saveSections(moveSection(sections, carried.id, group.section ?? null));
+      else if (moved) fileSession(sections, moved, group.section ?? null);
       endCarry();
     },
   });
-  // the digits of Alt+1…9 follow the header's projects (by name), not the list's order, which moves with who waits
-  const projects = useMemo(() => projectsOf(Object.values(sessions), seen, runs), [sessions, seen, runs]);
-  const open = (id: string) => {
-    const waiting = groups.find((group) => group.state === 'waiting')?.sessions ?? [];
-    const index = waiting.findIndex((session) => session.id === id);
-    setKept(index >= 0 ? { id, index } : null);
-    show(id);
-  };
-  const titleOf = (group: (typeof groups)[number]) => (group.state ? words.groups[group.state] : group.section === null ? words.unsorted : (group.label ?? ''));
-  const hintOf = (group: (typeof groups)[number]) => {
-    const hint = group.state ? words.hints[group.state] : '';
-    return folded.includes(group.key) && hint ? `${hint}, ${group.sessions.length}` : hint || group.sessions.length;
+  const open = (id: string, alone = false) => {
+    const session = sessions[id];
+    if (session && id !== selectedId) setKept({ id, rank: listRank(session, seen, statuses) });
+    if (alone) useSessions.getState().select(id);
+    else show(id);
   };
   // the times go on by the second while someone works, by the minute otherwise
   const now = useNow(15_000);
   const words = t.session.list;
   const newKeys = useShortcutText('newSession');
+  const scroller = useRef<HTMLDivElement>(null);
+  const below = useBelow(scroller);
+  const target = menu?.target;
+  const menuSession = target?.kind === 'session' ? sessions[target.id] : undefined;
+  const menuGroup = target?.kind === 'section' ? groups.find((group) => group.section === target.id) : undefined;
+  const saveName = (session: SessionInfo) => (name: string) => {
+    if (name.trim() && name.trim() !== displayName(session)) useSessions.getState().send({ t: 'rename', sessionId: session.id, name: name.trim() });
+    setRenaming(null);
+  };
+  const draggable = edits && !touch;
+
+  const row = (session: SessionInfo) => {
+    const status = sessionStatus(session, seen);
+    const kind = attentionKind(session, seen);
+    const elapsed = now - (isWorking(session) ? session.busySince ?? session.stateSince : session.stateSince);
+    const pin = isPinned(sections, session) ? <span className="cp-list__pinned" title={words.pinned}><PinIcon /></span> : null;
+    const carries = draggable && !session.trigger;
+    const entry = {
+      className: 'cp-list__entry', draggable: carries, 'data-need': needOf(session, seen, statuses) ?? 'none', 'data-carried': carried?.id === session.id || undefined,
+      onDragStart: carries ? carry('session', session.id) : undefined, onDragEnd: carries ? endCarry : undefined, ...triggers({ kind: 'session', id: session.id }),
+    };
+    if (session.team) return <li key={session.id} {...entry}><TeamEntry front={session} elapsed={elapsed} selectedId={selectedId} openIds={openIds} onOpen={open} pin={pin} /></li>;
+    if (renaming === session.id) return <li key={session.id} className="cp-list__entry"><NameField name={displayName(session)} label={t.session.detail.newName} onDone={saveName(session)} onCancel={() => setRenaming(null)} /></li>;
+    return (
+      <li key={session.id} {...entry}>
+        <button
+          type="button" className="cp-list__item" data-status={status ?? 'idle'} data-active={session.id === selectedId} aria-current={openIds.includes(session.id)}
+          onClick={(event) => open(session.id, event.shiftKey)}
+        >
+          <SessionPin session={session} label={stateLabel(session, kind)} tile />
+          <span className="cp-list__text">
+            <span className="cp-list__line">
+              <SessionTitle session={session} className="cp-list__name" />
+              <ProviderChip session={session} />
+              {pin}
+              <span className="cp-list__time">{formatAge(elapsed)}</span>
+              <CacheDot session={session} />
+            </span>
+            {(session.tags?.length || session.suggestedTag || session.worktree || session.pullRequests?.length || (!agentsShown && session.subagents.length > 0)) ? (
+              <span className="cp-list__line cp-list__meta">
+                {session.tags?.length ? <FitTags tags={session.tags} className="cp-list__tags" chipClass="cp-list__tag" /> : null}
+                {!session.tags?.length && session.suggestedTag ? <span className="cp-list__suggested" title={t.session.detail.suggestedTitle}><SparklesIcon />{session.suggestedTag}</span> : null}
+                {session.worktree && <BranchMark branch={session.worktree.branch} />}
+                <PullRequestMark pullRequests={session.pullRequests} />
+                {!agentsShown && session.subagents.length > 0 && <span className="cp-list__agents" title={words.subagents(session.subagents.length)}>+{session.subagents.length}</span>}
+              </span>
+            ) : null}
+          </span>
+        </button>
+        <QuickAnswers session={session} />
+        {agentsShown && session.subagents.length > 0 && (
+          <ul className="cp-list__subagents" onClick={() => open(session.id)}>
+            {(unfolded.has(session.id) ? session.subagents : session.subagents.slice(0, AGENTS_SHOWN)).map((agent) => (
+              <li key={agent.id} className="cp-list__subagent">
+                <span className="cp-list__subagent-dot" />
+                <span className="cp-list__subagent-name">{agent.name}</span>
+                {agent.task && agent.task !== agent.name && <span className="cp-list__subagent-task">{agent.task}</span>}
+              </li>
+            ))}
+            {session.subagents.length > AGENTS_SHOWN && (
+              <li>
+                <button type="button" className="cp-list__subagents-more" onClick={(event) => { event.stopPropagation(); unfold(session.id); }}>
+                  {unfolded.has(session.id) ? words.agentsLess : words.agentsMore(session.subagents.length - AGENTS_SHOWN)}
+                </button>
+              </li>
+            )}
+          </ul>
+        )}
+      </li>
+    );
+  };
 
   return (
-    <nav ref={list} className="cp-list" aria-label={words.title}>
+    <nav ref={list} className="cp-list" aria-label={words.title} {...triggers({ kind: 'list' })}>
       {wide && <ResizeHandle className="cp-list__resize" label={words.resize} onMove={dragTo} onEnd={endDrag} onReset={resetWidth} />}
       <div className="cp-list__head">
         <h2 className="cp-list__heading">{words.title}</h2>
-        <GroupingMenu grouping={grouping} onPick={groupBy} agentsShown={agentsShown} onToggleAgents={toggleAgents} onNewSection={sorting ? newSection : undefined} />
+        <OptionsMenu sort={sort} onSort={sortBy} agentsShown={agentsShown} onToggleAgents={toggleAgents} onNewSection={edits ? newSection : undefined} />
       </div>
       <button
         type="button" className="cp-button cp-list__new" data-variant="create" aria-label={t.focus.newSession}
@@ -198,158 +257,130 @@ export function SessionList() {
       >
         <PlusIcon /> <span className="cp-list__new-label">{t.focus.newSession}</span> <kbd className="cp-kbd">{newKeys}</kbd>
       </button>
-      <div className="cp-list__body">
-        {!known && <ListSkeleton label={words.loading} />}
-        {groups.map((group) => (
-          <section
-            key={group.key} className="cp-list__group" data-group={group.state ?? (group.section !== undefined ? 'section' : 'project')}
-            data-drop={over === group.key ? carried?.kind : undefined} {...(sorting ? dropTarget(group) : {})}
-          >
-            {group.section ? (
-              <SectionTitle
-                group={group} title={titleOf(group)} hint={hintOf(group)} folded={folded.includes(group.key)} onFold={() => fold(group.key)}
-                renaming={renaming === group.section} onStartRename={() => setRenaming(group.section ?? null)}
-                onRename={(name) => { saveSections(renameSection(sections, group.section ?? '', name)); setRenaming(null); }} onCancelRename={() => setRenaming(null)}
-                onRemove={() => saveSections(removeSection(sections, group.section ?? ''))}
-                onCarry={carry('section', group.section)} onCarryEnd={endCarry} carried={carried?.kind === 'section' && carried.id === group.section}
-              />
-            ) : (
-              <h2 className="cp-list__title">
-                <button type="button" aria-expanded={!folded.includes(group.key)} aria-controls={`list-${group.key}`} title={words.collapse(titleOf(group))} onClick={() => fold(group.key)}>
-                  <ChevronDownIcon /> <span>{titleOf(group)}</span>
-                  <span className="cp-list__hint">{hintOf(group)}</span>
-                  {!group.state && folded.includes(group.key) && group.waiting > 0 && <span className="cp-list__waiting" title={words.waitingCount(group.waiting)}>{group.waiting}</span>}
-                </button>
-                {group.folder && <NewInProject folder={group.folder} label={titleOf(group)} digit={projectDigit(projects, group.folder)} onOpen={openNewSession} />}
-              </h2>
-            )}
-            <ul className="cp-list__items" id={`list-${group.key}`} hidden={folded.includes(group.key)}>
-              {group.sessions.map((session) => {
-                const status = sessionStatus(session, seen);
-                const kind = attentionKind(session, seen);
-                const working = isWorking(session);
-                const elapsed = now - (working ? session.busySince ?? session.stateSince : session.stateSince);
-                if (session.team) {
-                  const runId = session.team.runId;
-                  return (
-                    <li
-                      key={session.id} className="cp-list__entry" draggable={sorting} data-carried={carried?.runId === runId || undefined}
-                      onDragStart={sorting ? carry('session', session.id, runId) : undefined} onDragEnd={sorting ? endCarry : undefined}
-                    >
-                      <TeamEntry front={session} elapsed={elapsed} selectedId={selectedId} openIds={openIds} onOpen={open} />
-                    </li>
-                  );
-                }
-                return (
-                  <li
-                    key={session.id} className="cp-list__entry" draggable={sorting} data-carried={carried?.id === session.id || undefined}
-                    onDragStart={sorting ? carry('session', session.id) : undefined} onDragEnd={sorting ? endCarry : undefined}
-                  >
-                    <button
-                      type="button" className="cp-list__item" data-status={status ?? 'idle'} data-active={session.id === selectedId} aria-current={openIds.includes(session.id)}
-                      onClick={() => open(session.id)}
-                    >
-                      <SessionPin session={session} resting={session.resting === true || group.state === 'resting'} label={stateLabel(session, kind)} tile />
-                      <span className="cp-list__text">
-                        <span className="cp-list__line">
-                          <SessionTitle session={session} className="cp-list__name" />
-                          <ProviderChip session={session} />
-                          <span className="cp-list__time">{formatAge(elapsed)}</span>
-                          <CacheDot session={session} />
-                        </span>
-                        {(session.tags?.length || session.worktree || session.pullRequests?.length || (!agentsShown && session.subagents.length > 0)) ? (
-                          <span className="cp-list__line cp-list__meta">
-                            {session.tags?.length ? <FitTags tags={session.tags} className="cp-list__tags" chipClass="cp-list__tag" /> : null}
-                            {session.worktree && <BranchMark branch={session.worktree.branch} />}
-                            <PullRequestMark pullRequests={session.pullRequests} />
-                            {!agentsShown && session.subagents.length > 0 && <span className="cp-list__agents" title={words.subagents(session.subagents.length)}>+{session.subagents.length}</span>}
-                          </span>
-                        ) : null}
-                      </span>
-                    </button>
-                    <QuickAnswers session={session} onOpen={() => open(session.id)} />
-                    {agentsShown && session.subagents.length > 0 && (
-                      <ul className="cp-list__subagents" onClick={() => open(session.id)}>
-                        {(unfolded.has(session.id) ? session.subagents : session.subagents.slice(0, AGENTS_SHOWN)).map((agent) => (
-                          <li key={agent.id} className="cp-list__subagent">
-                            <span className="cp-list__subagent-dot" />
-                            <span className="cp-list__subagent-name">{agent.name}</span>
-                            {agent.task && agent.task !== agent.name && <span className="cp-list__subagent-task">{agent.task}</span>}
-                          </li>
-                        ))}
-                        {session.subagents.length > AGENTS_SHOWN && (
-                          <li>
-                            <button type="button" className="cp-list__subagents-more" onClick={(event) => { event.stopPropagation(); unfold(session.id); }}>
-                              {unfolded.has(session.id) ? words.agentsLess : words.agentsMore(session.subagents.length - AGENTS_SHOWN)}
-                            </button>
-                          </li>
-                        )}
-                      </ul>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        ))}
-        {sorting && carried?.kind === 'section' && (
-          <button
-            type="button" className="cp-list__add-section" data-drop={over === 'section-end' ? 'section' : undefined} onClick={newSection}
-            onDragOver={(event) => { if (carried?.kind !== 'section') return; event.preventDefault(); setOver('section-end'); }}
-            onDragLeave={() => { if (over === 'section-end') setOver(null); }}
-            onDrop={(event) => { if (carried?.kind !== 'section') return; event.preventDefault(); saveSections(moveSection(sections, carried.id, null)); endCarry(); }}
-          ><PlusIcon /><span>{words.newSection}</span></button>
+      <div className="cp-list__scroller">
+        <div ref={scroller} className="cp-list__body">
+          {!known && <ListSkeleton label={words.loading} />}
+          {groups.map((group) => {
+            const closed = group.kind !== 'unsorted' && folded.includes(group.key);
+            const id = `list-${group.key}`;
+            return (
+              <section key={group.key} className="cp-list__group" data-group={group.kind} data-drop={over === group.key ? carried?.kind : undefined} {...dropTarget(group)}>
+                {group.section && (
+                  namingSection === group.section
+                    ? <h2 className="cp-list__title"><NameField name={group.label ?? ''} label={words.sectionName} onDone={(name) => { saveSections(renameSection(sections, group.section ?? '', name)); nameSection(null); }} onCancel={() => nameSection(null)} /></h2>
+                    : (
+                      <h2
+                        className="cp-list__title" draggable={draggable} data-carried={carried?.id === group.section || undefined}
+                        onDragStart={carry('section', group.section)} onDragEnd={endCarry} {...triggers({ kind: 'section', id: group.section })}
+                      >
+                        <FoldButton group={group} title={group.label ?? ''} closed={closed} controls={id} onFold={() => fold(group.key)} onRename={edits ? () => nameSection(group.section ?? null) : undefined} />
+                        <button type="button" className="cp-list__add" aria-label={words.newIn(group.label ?? '')} title={words.newIn(group.label ?? '')} onClick={() => newSessionIn(group)}><PlusIcon /></button>
+                      </h2>
+                    )
+                )}
+                {group.kind === 'automata' && <h2 className="cp-list__title"><FoldButton group={group} title={words.automata} closed={closed} controls={id} onFold={() => fold(group.key)} /></h2>}
+                <ul className="cp-list__items" id={id} hidden={closed}>
+                  {group.sessions.map(row)}
+                  {!group.sessions.length && <li className="cp-list__empty">{words.emptySection}</li>}
+                </ul>
+              </section>
+            );
+          })}
+          {known && !groups.some((group) => group.sessions.length > 0) && !sections.sections.length && <EmptyState icon={<SessionsIcon />} title={t.common.empty.sessions} text={wide ? words.empty : words.emptyBelow} />}
+        </div>
+        {below && (
+          <button type="button" className="cp-list__below" data-need={below.need ?? undefined} onClick={below.reveal}>
+            {below.need === 'finished' ? words.finishedBelow(below.count) : below.need ? words.waitingBelow(below.count) : words.moreBelow(below.count)}<ChevronDownIcon />
+          </button>
         )}
-        {known && !groups.some((group) => group.sessions.length > 0) && <EmptyState icon={<SessionsIcon />} title={t.common.empty.sessions} text={wide ? words.empty : words.emptyBelow} />}
       </div>
       {resting.length > 0 && (
         <section className="cp-list__resting" data-open={restShown}>
           <button type="button" className="cp-list__rest" aria-expanded={restShown} aria-controls="list-resting" title={restShown ? t.focus.restingHide : t.focus.restingShow} onClick={toggleRest}>
-            <span className="cp-list__rest-faces" aria-hidden="true"><StatusPin status={null} resting /></span>
+            <RestIcon />
             <span>{t.focus.resting(resting.length)}</span>
             {restShown ? <ChevronDownIcon /> : <ChevronRightIcon />}
           </button>
           {restShown && (
             <ul className="cp-list__items cp-list__resting-items" id="list-resting">
-              {resting.map((session) => (
-                <li key={session.id} className="cp-list__entry">
-                  <button
-                    type="button" className="cp-list__item" data-status="idle" data-active={session.id === selectedId} aria-current={openIds.includes(session.id)}
-                    onClick={() => open(session.id)}
-                  >
-                    <SessionPin session={session} resting tile />
-                    <span className="cp-list__text">
-                      <span className="cp-list__line">
-                        <SessionTitle session={session} className="cp-list__name" />
-                        <span className="cp-list__time">{formatAge(now - session.stateSince)}</span>
-                      </span>
-                      {session.tags?.length ? <span className="cp-list__line cp-list__meta"><FitTags tags={session.tags} className="cp-list__tags" chipClass="cp-list__tag" /></span> : null}
-                    </span>
-                  </button>
-                </li>
-              ))}
+              {resting.map((session) => (renaming === session.id
+                ? <li key={session.id} className="cp-list__entry"><NameField name={displayName(session)} label={t.session.detail.newName} onDone={saveName(session)} onCancel={() => setRenaming(null)} /></li>
+                : (
+                  <li key={session.id} className="cp-list__entry" {...triggers({ kind: 'session', id: session.id })}>
+                    <button type="button" className="cp-list__item" data-status="idle" data-resting="true" data-active={session.id === selectedId} aria-current={openIds.includes(session.id)} onClick={() => open(session.id)}>
+                      <SessionTitle session={session} className="cp-list__name" />
+                      <span className="cp-list__time">{formatAge(now - session.stateSince)}</span>
+                    </button>
+                  </li>
+                )))}
             </ul>
           )}
         </section>
       )}
+      {menu && (menuSession || menuGroup || target?.kind === 'list') && (
+        <ContextMenu key={menu.id} menu={menu} label={menuSession ? displayName(menuSession) : menuGroup?.label ?? words.title} onClose={closeMenu}>
+          {menuSession && (
+            <SessionMenuItems
+              session={menuSession} close={closeMenu} onRename={menuSession.team ? undefined : () => setRenaming(menuSession.id)}
+              onLeave={menuSession.team ? undefined : (leaving) => leave(menuSession, leaving)}
+            />
+          )}
+          {menuGroup && (
+            <>
+              <button type="button" role="menuitem" onClick={() => { closeMenu(); newSessionIn(menuGroup); }}><PlusIcon />{words.newHere}</button>
+              {edits && <button type="button" role="menuitem" onClick={() => { closeMenu(); nameSection(menuGroup.section ?? null); }}><PencilIcon />{words.renameSection}</button>}
+              {edits && sections.sections.length > 1 && (
+                <>
+                  <button type="button" role="menuitem" disabled={menuGroup.section === sections.sections[0].id} onClick={() => { closeMenu(); saveSections(shiftSection(sections, menuGroup.section ?? '', -1)); }}><ChevronUpIcon />{words.sectionUp}</button>
+                  <button type="button" role="menuitem" disabled={menuGroup.section === sections.sections.at(-1)?.id} onClick={() => { closeMenu(); saveSections(shiftSection(sections, menuGroup.section ?? '', 1)); }}><ChevronDownIcon />{words.sectionDown}</button>
+                </>
+              )}
+              <button type="button" role="menuitem" title={words.restAllTitle} disabled={!menuGroup.sessions.length} onClick={() => { closeMenu(); restAll(menuGroup); }}><RestIcon />{words.restAll}</button>
+              {edits && <hr className="cp-list__menu-line" />}
+              {edits && <button type="button" role="menuitem" data-variant="danger" title={words.removeSectionTitle} onClick={() => { closeMenu(); saveSections(removeSection(sections, menuGroup.section ?? '')); }}><RemoveIcon />{words.removeSection}</button>}
+            </>
+          )}
+          {target?.kind === 'list' && <button type="button" role="menuitem" onClick={() => { closeMenu(); openNewSession({}); }}><PlusIcon />{t.focus.newSession}</button>}
+          {target?.kind === 'list' && edits && <button type="button" role="menuitem" onClick={() => { closeMenu(); newSection(); }}><NewFolderIcon />{words.newSection}</button>}
+        </ContextMenu>
+      )}
+      {dialog}
     </nav>
   );
 }
 
-/** A project's +, shown when its title is under the pointer (or focused): a new session in its folder, with its shortcut. */
-function NewInProject({ folder, label, digit, onOpen }: { folder: string; label: string; digit: number | null; onOpen: (draft: { folder: string }) => void }) {
+function FoldButton({ group, title, closed, controls, onFold, onRename }: { group: ListGroup; title: string; closed: boolean; controls: string; onFold: () => void; onRename?: () => void }) {
   const words = t.session.list;
-  const keys = digit ? `${OPTION}+${digit}` : '';
   return (
-    <button type="button" className="cp-list__add" aria-label={words.newIn(label)} title={keys ? `${words.newIn(label)} (${keys})` : words.newIn(label)} onClick={() => onOpen({ folder })}>
-      {keys && <kbd className="cp-kbd">{keys}</kbd>}<PlusIcon />
+    <button
+      type="button" aria-expanded={!closed} aria-controls={controls} title={onRename ? words.sectionTitle : words.collapse(title)} onClick={onFold}
+      onDoubleClick={onRename && ((event) => { event.preventDefault(); onRename(); })}
+    >
+      <ChevronDownIcon /> <span className="cp-list__label">{title}</span>
+      <span className="cp-list__hint">{group.sessions.length}</span>
+      {closed && group.need && <span className="cp-list__waiting" data-need={group.need} data-count={group.waiting} title={words.waitingCount(group.waiting)}>{group.waiting}</span>}
     </button>
   );
 }
 
-/** Who a face of the folded list is: name, tag, state and last words, beside it (as the room says what a click does). */
-/** How the list is grouped, behind a filter button: by state or by project, and whether it shows the sub-agents. */
-function GroupingMenu({ grouping, onPick, agentsShown, onToggleAgents, onNewSection }: { grouping: ListGrouping; onPick: (grouping: ListGrouping) => void; agentsShown: boolean; onToggleAgents: () => void; onNewSection?: () => void }) {
+function NameField({ name, label, onDone, onCancel }: { name: string; label: string; onDone: (name: string) => void; onCancel: () => void }) {
+  const left = useRef(false);
+  const end = (action: () => void) => { if (!left.current) { left.current = true; action(); } };
+  return (
+    <input
+      className="cp-list__rename" defaultValue={name.slice(0, 40)} maxLength={40} aria-label={label} autoFocus onFocus={(event) => { event.currentTarget.select(); event.currentTarget.scrollIntoView({ block: 'nearest' }); }}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        const { value } = event.currentTarget;
+        if (event.key === 'Enter') end(() => onDone(value));
+        if (event.key === 'Escape') end(onCancel);
+      }}
+      onBlur={(event) => { const { value } = event.currentTarget; end(() => onDone(value)); }}
+    />
+  );
+}
+
+function OptionsMenu({ sort, onSort, agentsShown, onToggleAgents, onNewSection }: { sort: ListSort; onSort: (sort: ListSort) => void; agentsShown: boolean; onToggleAgents: () => void; onNewSection?: () => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -359,17 +390,17 @@ function GroupingMenu({ grouping, onPick, agentsShown, onToggleAgents, onNewSect
   const words = t.session.list;
   return (
     <div className="cp-list__grouping" ref={box}>
-      <button
-        type="button" className="cp-icon-button" data-pressed={grouping !== 'state' || undefined} aria-expanded={open} aria-haspopup="menu"
-        aria-label={words.groupBy} title={`${words.groupBy} : ${words.groupings[grouping]}`} onClick={() => setOpen(!open)}
-      ><FilterIcon /></button>
+      <button type="button" className="cp-icon-button" aria-expanded={open} aria-haspopup="menu" data-pressed={sort !== 'state' || undefined} aria-label={words.options} title={words.options} onClick={() => setOpen(!open)}><FilterIcon /></button>
       {open && (
-        <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={words.groupBy}>
-          {LIST_GROUPINGS.map((each) => (
-            <button key={each} type="button" role="menuitemradio" aria-checked={grouping === each} onClick={() => { onPick(each); close(); }}>
-              <span className="cp-list__check">{grouping === each && <CheckIcon />}</span>{words.groupingItems[each]}
-            </button>
-          ))}
+        <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={words.options}>
+          <div className="cp-list__sorts" role="group" aria-labelledby="list-sorts">
+            <p className="cp-list__menu-title" id="list-sorts">{words.sortBy}</p>
+            {LIST_SORTS.map((each) => (
+              <button key={each} type="button" role="menuitemradio" aria-checked={sort === each} onClick={() => { onSort(each); close(); }}>
+                <span className="cp-list__check">{sort === each && <CheckIcon />}</span>{words.sorts[each]}
+              </button>
+            ))}
+          </div>
           <hr className="cp-list__menu-line" />
           <button type="button" role="menuitemcheckbox" aria-checked={agentsShown} onClick={() => { onToggleAgents(); close(); }}>
             <span className="cp-list__check">{agentsShown && <CheckIcon />}</span>{words.showAgents}
@@ -382,55 +413,8 @@ function GroupingMenu({ grouping, onPick, agentsShown, onToggleAgents, onNewSect
   );
 }
 
-function SectionTitle({ group, title, hint, folded, onFold, renaming, onStartRename, onRename, onCancelRename, onRemove, onCarry, onCarryEnd, carried }: {
-  group: ListGroup; title: string; hint: string | number; folded: boolean; onFold: () => void; renaming: boolean; onStartRename: () => void;
-  onRename: (name: string) => void; onCancelRename: () => void; onRemove: () => void; onCarry: (event: DragEvent<HTMLElement>) => void; onCarryEnd: () => void; carried: boolean;
-}) {
-  const words = t.session.list;
-  const box = useRef<HTMLHeadingElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
-  useDismiss(open, box, close);
-  useMenuBelow(open, button, menu);
-  if (renaming) {
-    return (
-      <h2 className="cp-list__title" ref={box}>
-        <input
-          className="cp-list__rename" defaultValue={title} maxLength={40} aria-label={words.sectionName} autoFocus onFocus={(event) => event.currentTarget.select()}
-          onKeyDown={(event) => { if (event.key === 'Enter') onRename(event.currentTarget.value); if (event.key === 'Escape') { event.stopPropagation(); onCancelRename(); } }}
-          onBlur={(event) => onRename(event.currentTarget.value)}
-        />
-      </h2>
-    );
-  }
-  return (
-    <h2 className="cp-list__title" ref={box} draggable onDragStart={onCarry} onDragEnd={onCarryEnd} data-carried={carried || undefined}>
-      <button
-        type="button" aria-expanded={!folded} aria-controls={`list-${group.key}`} title={words.sectionTitle} onClick={onFold}
-        onDoubleClick={(event) => { event.preventDefault(); onStartRename(); }}
-      >
-        <ChevronDownIcon /> <span>{title}</span>
-        <span className="cp-list__hint">{hint}</span>
-        {folded && group.waiting > 0 && <span className="cp-list__waiting" title={words.waitingCount(group.waiting)}>{group.waiting}</span>}
-      </button>
-      <button ref={button} type="button" className="cp-list__add" aria-label={words.sectionMenu(title)} title={words.sectionMenu(title)} aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen(!open)}>
-        <MoreIcon />
-      </button>
-      {open && (
-        <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={words.sectionMenu(title)}>
-          <button type="button" role="menuitem" onClick={() => { close(); onStartRename(); }}>{words.renameSection}</button>
-          <button type="button" role="menuitem" data-variant="danger" onClick={() => { close(); onRemove(); }}>{words.removeSection}</button>
-        </div>
-      )}
-    </h2>
-  );
-}
-
-
-function TeamEntry({ front, elapsed, selectedId, openIds, onOpen }: {
-  front: SessionInfo; elapsed: number; selectedId: string | null; openIds: readonly string[]; onOpen: (id: string) => void;
+function TeamEntry({ front, elapsed, selectedId, openIds, onOpen, pin }: {
+  front: SessionInfo; elapsed: number; selectedId: string | null; openIds: readonly string[]; onOpen: (id: string, alone?: boolean) => void; pin: ReactNode;
 }) {
   const run = useSessions((s) => s.teams.runs.find((each) => each.id === front.team?.runId));
   const team = useSessions((s) => s.teams.teams.find((each) => each.id === front.team?.teamId));
@@ -451,20 +435,22 @@ function TeamEntry({ front, elapsed, selectedId, openIds, onOpen }: {
     : spoken ? (spoken.kind === 'user' ? `${words.list.you}: ${plainText(spoken.text)}` : `${nameOf(spoken.from)}: ${plainText(spoken.text)}`)
     : fromSentence(plainText(front.lastMessage)) || stateLabel(front, attentionKind(front, seen));
   const name = run?.teamName || front.team?.name || team?.name || '';
-  const status = ready.length ? 'question' : sessionStatus(front, seen);
-  const state = ready.length ? words.list.waitsForYou(ready.map((member) => nameOf(member.memberId)).join(', ')) : stateLabel(front, attentionKind(front, seen));
+  const progress = run && !run.ended ? runProgress(run, sessions, seen) : null;
+  const status = progress ? runStatus(progress.reason) : sessionStatus(front, seen);
+  const state = progress ? words.list.progress[progress.reason](progress.members.map(nameOf).filter(Boolean).join(', ')) : stateLabel(front, attentionKind(front, seen));
   const goes = !!run && !run.halted && ready.length > 0;
   return (
     <>
     <button
       type="button" className="cp-list__item" data-status={status ?? 'idle'}
       data-active={own.some((session) => session.id === selectedId)} aria-current={own.some((session) => openIds.includes(session.id))}
-      onClick={() => { if (run) useSessions.getState().teamTab(run.id, target.id, null, target.id); else onOpen(target.id); }}
+      onClick={(event) => { if (run) useSessions.getState().teamTab(run.id, target.id, null, target.id); else onOpen(target.id, event.shiftKey); }}
     >
       <StatusPin status={status} label={state} tile />
       <span className="cp-list__text">
         <span className="cp-list__line" title={last}>
           <span className="cp-list__name">{name}</span>
+          {pin}
           <span className="cp-list__time">{formatAge(elapsed)}</span>
         </span>
         {tags.length || pullRequests.length ? (
@@ -487,9 +473,7 @@ function TeamEntry({ front, elapsed, selectedId, openIds, onOpen }: {
   );
 }
 
-const QUICK_ANSWERS = 3;
-
-function QuickAnswers({ session, onOpen }: { session: SessionInfo; onOpen: () => void }) {
+function QuickAnswers({ session }: { session: SessionInfo }) {
   const answerQuestions = useSessions((s) => s.answerQuestions);
   const prompt = session.permissions[0];
   const question = prompt?.questions?.length === 1 ? prompt.questions[0] : undefined;
@@ -497,10 +481,9 @@ function QuickAnswers({ session, onOpen }: { session: SessionInfo; onOpen: () =>
   const words = t.focus;
   return (
     <div className="cp-list__answers">
-      {question.options.slice(0, QUICK_ANSWERS).map((option) => (
-        <button key={option.label} type="button" className="cp-button" data-size="small" title={words.quickAnswer(option.label)} onClick={() => answerQuestions(session.id, prompt.requestId, { [question.question]: option.label })}>{option.label}</button>
+      {question.options.map((option) => (
+        <button key={option.label} type="button" className="cp-button" data-size="small" title={words.quickAnswer(option.label)} onClick={() => answerQuestions(session.id, prompt.requestId, { [question.question]: option.label })}><span>{option.label}</span></button>
       ))}
-      <button type="button" className="cp-button" data-size="small" aria-label={words.reply} title={words.reply} onClick={onOpen}><MessageIcon /></button>
     </div>
   );
 }

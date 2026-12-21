@@ -1,9 +1,10 @@
 import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { MAX_TEAM_TASK } from '../../shared/teams.ts';
 import { isModStoreName, modPageUrl, type ModInfo } from '../../shared/mods.ts';
 import type { ClientMessage, SessionState } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
-import { awaitModEnv, costsForMods, isModData, MOD_TOKENS, onModStore, quotaForMods, sessionsForMods, type ModData } from '../state/mods.ts';
+import { awaitModEnv, costsForMods, isModData, MOD_TOKENS, onModStore, pipelineForMods, quotaForMods, sessionsForMods, type ModData } from '../state/mods.ts';
 import { canNow } from './useCan.ts';
 import { useSessions, type CommandPostState } from '../state/sessions.ts';
 import { Modal } from './Modal.tsx';
@@ -19,14 +20,15 @@ const RUN_CAP_MS = 30 * 60_000;
 const RUN_BUSY: readonly SessionState[] = ['starting', 'work', 'perm'];
 
 /** What Open Space tells a mod's page asking for `name`. */
-function dataFor(name: ModData, s: CommandPostState) {
+function dataFor(name: ModData, s: CommandPostState, pipeline: string | null) {
   switch (name) {
     case 'sessions': return sessionsForMods(Object.values(s.sessions));
     case 'quota': return quotaForMods(s.quota);
     case 'costs': return costsForMods(s.costs, Date.now());
+    case 'pipeline': return pipelineForMods(s.teams, pipeline);
   }
 }
-const pick = (name: ModData) => (s: CommandPostState) => (name === 'sessions' ? s.sessions : name === 'quota' ? s.quota : s.costs);
+const pick = (name: ModData) => (s: CommandPostState) => (name === 'sessions' ? s.sessions : name === 'quota' ? s.quota : name === 'costs' ? s.costs : s.teams);
 
 /** The design tokens of Open Space's page as they are now: the user's window style, for the mod to dress in. */
 function currentTheme() {
@@ -55,8 +57,8 @@ export function useModPage(mod: ModInfo, paced: boolean) {
   const [loads, setLoads] = useState(0);
   // the height its page says its content needs
   const [fit, setFit] = useState<number | null>(null);
-  // the trigger its page asked to start, until the user says yes or no
-  const [asked, setAsked] = useState<{ id: string; name: string } | null>(null);
+  // the trigger or the pipeline its page asked to start, until the user says yes or no
+  const [asked, setAsked] = useState<{ kind: 'trigger' | 'pipeline'; id: string; name: string; task: string } | null>(null);
   // set while the page refreshes itself (the kit's OpenSpace.onRefresh): a refresh tells it rather than loading it again
   const pageRefresh = useRef<{ run: () => void; replies: boolean } | null>(null);
   const refresh = () => (pageRefresh.current ? pageRefresh.current.run() : setLoads((count) => count + 1));
@@ -131,7 +133,7 @@ export function useModPage(mod: ModInfo, paced: boolean) {
     // to the mod's own origin only: its variables never reach a page it navigated to
     const post = (message: object) => frame.current?.contentWindow?.postMessage(message, new URL(modPageUrl(mod.url, location)).origin);
     const tellTheme = () => post({ openSpace: 'theme', ...currentTheme() });
-    const tell = (name: ModData) => post({ openSpace: 'data', name, value: dataFor(name, useSessions.getState()) });
+    const tell = (name: ModData) => post({ openSpace: 'data', name, value: dataFor(name, useSessions.getState(), mod.pipeline) });
     const envWaits = new Set<() => void>();
     pageRefresh.current = null;
     let costsAsked = 0;
@@ -145,7 +147,14 @@ export function useModPage(mod: ModInfo, paced: boolean) {
         case 'run-trigger': {
           // only the trigger its mod.json names, and only once the user confirmed
           const trigger = useSessions.getState().triggers.triggers.find((each) => each.id === mod.trigger && each.enabled);
-          if (trigger) setAsked({ id: trigger.id, name: trigger.name });
+          if (trigger) setAsked({ kind: 'trigger', id: trigger.id, name: trigger.name, task: '' });
+          break;
+        }
+        case 'launch-pipeline': {
+          // only the pipeline its mod.json names, on a task the user reads before saying yes
+          const { task } = message as { task?: unknown };
+          const team = useSessions.getState().teams.teams.find((each) => each.id === mod.pipeline);
+          if (team && canNow('launchTeam') && typeof task === 'string' && task.trim()) setAsked({ kind: 'pipeline', id: team.id, name: team.name, task: task.trim().slice(0, MAX_TEAM_TASK) });
           break;
         }
         case 'env': {
@@ -186,7 +195,7 @@ export function useModPage(mod: ModInfo, paced: boolean) {
     const stopStore = onModStore(mod.id, (name, value) => post({ openSpace: 'store', name, value }));
     const restyle = useSessions.subscribe((s, before) => {
       const now = s.preferences, then = before.preferences;
-      if (now.windowStyle !== then.windowStyle || now.language !== then.language || now.reduceMotion !== then.reduceMotion) requestAnimationFrame(tellTheme);
+      if (now.windowStyle !== then.windowStyle || now.customStyleId !== then.customStyleId || now.customStyles !== then.customStyles || now.styleOverrides !== then.styleOverrides || now.language !== then.language || now.reduceMotion !== then.reduceMotion) requestAnimationFrame(tellTheme);
     });
     const costsTimer = setInterval(() => { if (watched.has('costs')) askCosts(); }, COSTS_EVERY_MS);
     return () => {
@@ -198,7 +207,7 @@ export function useModPage(mod: ModInfo, paced: boolean) {
       for (const stop of envWaits) stop();
       pageRefresh.current = null;
     };
-  }, [loads, mod.version, mod.id, mod.url, mod.trigger, send, quietSend]);
+  }, [loads, mod.version, mod.id, mod.url, mod.trigger, mod.pipeline, send, quietSend]);
 
   const page = (
     <iframe
@@ -208,12 +217,19 @@ export function useModPage(mod: ModInfo, paced: boolean) {
       referrerPolicy="no-referrer" onLoad={() => refreshed.current()}
     />
   );
+  const start = () => {
+    if (!asked) return;
+    if (asked.kind === 'trigger') useSessions.getState().runTrigger(asked.id);
+    else useSessions.getState().launchTeam(asked.id, asked.task);
+    setAsked(null);
+  };
   const question = asked && createPortal(
     <Modal title={words.runQuestion(asked.name)} onClose={() => setAsked(null)}>
-      <p className="cp-muted">{words.runText(mod.name)}</p>
+      <p className="cp-muted">{asked.kind === 'trigger' ? words.runText(mod.name) : words.launchText(mod.name)}</p>
+      {asked.task && <p className="cp-mod__task">{asked.task}</p>}
       <div className="cp-form__actions">
         <button type="button" className="cp-button" onClick={() => setAsked(null)}>{words.cancel}</button>
-        <button type="button" className="cp-button" data-variant="primary" data-autofocus onClick={() => { useSessions.getState().runTrigger(asked.id); setAsked(null); }}>{words.run}</button>
+        <button type="button" className="cp-button" data-variant="primary" data-autofocus onClick={start}>{words.run}</button>
       </div>
     </Modal>,
     document.body,

@@ -2,8 +2,9 @@
 // plus the first names given to sub-agents and small text helpers.
 import { KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL } from './triggers.ts';
 
-/** First names for sub-agents (never the same twice in a session). */
-export const SUBAGENT_NAMES = ['Bob', 'Lulu', 'Gaston', 'Nina', 'Momo', 'Kiki', 'Fifi', 'Riri', 'Loulou', 'Zazie', 'Titi', 'Coco'];
+const FORMER_SUBAGENT_NAME = /^(Bob|Lulu|Gaston|Nina|Momo|Kiki|Fifi|Riri|Loulou|Zazie|Titi|Coco|Renfort \d+|Helper \d+)$/;
+
+export const subagentName = ({ name, task }: { name: string; task: string }) => (!name || FORMER_SUBAGENT_NAME.test(name) ? task : name);
 
 export const cut = (s: unknown, n = 60) => {
   const t = String(s ?? '').replace(/\s+/g, ' ').trim();

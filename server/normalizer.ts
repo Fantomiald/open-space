@@ -2,7 +2,7 @@
 // `who` is "chef" (the main agent of the session) or the tool_use id of the Task/Agent call that
 // started a sub-agent (every message of that sub-agent carries it as parent_tool_use_id).
 import path from 'node:path';
-import { actDetail, isSubagentHandback, permissionDetail, SUBAGENT_NAMES, cut } from '../shared/activity.ts';
+import { actDetail, isSubagentHandback, permissionDetail, cut } from '../shared/activity.ts';
 import { cacheRequest } from '../shared/cache.ts';
 import { type BackgroundTask, type CacheRequest, type ImageType, type ImageUpload, type OfficeEvent, type PlanItem, type Question, type Quota, quotaOf, type SlashCommand } from '../shared/protocol.ts';
 import { ALWAYS_ASKED_TOOLS } from '../shared/triggers.ts';
@@ -22,7 +22,7 @@ export interface InitInfo { model: string; commands: string[]; socket: string; c
 
 /** A can_use_tool control request: a tool call (or an AskUserQuestion call) waiting for the user. */
 /** `callId`: the tool call the request is about (its tool_use_id), when Claude Code or the agent names it. */
-export interface ToolRequest { requestId: string; who: string; tool: string; input: Record<string, unknown>; suggestions: Json[]; callId?: string }
+export interface ToolRequest { requestId: string; who: string; tool: string; input: Record<string, unknown>; suggestions: Json[]; cause?: string; callId?: string }
 
 export type AskEvent = Extract<OfficeEvent, { k: 'ask' }>;
 
@@ -70,10 +70,15 @@ export function chromeSight(content: unknown): ChromeSight | null {
   if (!tab) return null;
   const line = new RegExp(`tabId ${tab}: "(.*)" \\("(.*)"\\)\\s*$`, 'm').exec(text);
   if (!line?.[2]) return null;
-  const image = blocks.map((block) => asJson(block.source)).find((source) => source.type === 'base64' && asString(source.data));
-  const mediaType = asString(image?.media_type);
-  const picture = image && Object.hasOwn(IMAGE_EXTENSIONS, mediaType) ? { mediaType: mediaType as ImageType, data: asString(image.data) } : undefined;
+  const picture = pictureOf(content);
   return { url: line[2], title: line[1], ...(picture ? { picture } : {}) };
+}
+
+/** The first picture of a tool result (an image block in base64 of a type the thread shows), or null. */
+export function pictureOf(content: unknown): ImageUpload | null {
+  const image = asArray(content).map(asJson).map((block) => asJson(block.source)).find((source) => source.type === 'base64' && asString(source.data));
+  const mediaType = asString(image?.media_type);
+  return image && Object.hasOwn(IMAGE_EXTENSIONS, mediaType) ? { mediaType: mediaType as ImageType, data: asString(image.data) } : null;
 }
 
 /**
@@ -98,6 +103,7 @@ export interface AgentLaunch { call: string; type: string; description?: string 
 
 export interface NormalizerOptions {
   emit: (event: OfficeEvent) => void;
+  onFile?: (file: string) => void;
   onInit: (info: InitInfo) => void;
   onCommands: (commands: SlashCommand[]) => void;
   onQuota: (quota: Quota) => void;
@@ -125,6 +131,8 @@ export interface NormalizerOptions {
   onPartial: (who: string, text: string) => void;
   /** files Claude sent the user (SendUserFile, see claude-process.ts): their paths as Claude Code checked them */
   onFiles?: (who: string, caption: string, files: readonly { path: string; size: number; image: boolean }[], display: string) => void;
+  /** stores a picture a Read call gave back and returns its name; left out, the thread only says the call gave nothing to show */
+  saveImage?: (image: ImageUpload) => string;
   /**
    * a page Claude published with its Artifact tool: its claude.ai address, the local HTML file it came from, and the local
    * files it loads by the path it names them with (its own files, and the assets uploaded to it as "_blob/<id>")
@@ -144,8 +152,6 @@ export interface NormalizerOptions {
   onSuggestion?: (suggestion: string) => void;
   /** the turn stopped on the usage limit: told once per turn, from the answer's error or the result's text */
   onLimitHit?: (hit: LimitHit) => void;
-  /** first names already taken by sub-agents of this session (shared across resumes) */
-  names: Set<string>;
   /** the name of the session a SendMessage call goes to: its `to` is a name, or a socket address when answering one */
   peerName?: (address: string) => string;
   /** how a sub-agent was launched, by its agentId: one woken up again may come from an earlier process of the conversation */
@@ -212,13 +218,6 @@ export class Normalizer {
 
   /** A message of the user's went to Claude Code now: the next answer's request is taken to start here. */
   prompted() { this.askedAt = this.now(); }
-
-  private pickName() {
-    const { names } = this.options;
-    const name = SUBAGENT_NAMES.find((candidate) => !names.has(candidate)) ?? st.normalizer.extraSubagent(names.size + 1);
-    names.add(name);
-    return name;
-  }
 
   /** Handles one line of the stream. Returns the id of a control request that must be refused (unknown kind), else null. */
   handle(message: Json): string | null {
@@ -308,6 +307,7 @@ export class Normalizer {
       tool: asString(request.tool_name),
       input: asJson(request.input) as Record<string, unknown>,
       suggestions: asArray(request.permission_suggestions).map(asJson).filter((s) => s.type === 'addRules'),
+      cause: permissionCause(request),
       ...(asString(request.tool_use_id) ? { callId: asString(request.tool_use_id) } : {}),
     });
     return null;
@@ -415,7 +415,8 @@ export class Normalizer {
   private hire(id: string, type: string, task: string, prompt: string, workflow?: string) {
     this.present.add(id);
     this.hired.add(id);
-    this.options.emit({ k: 'hire', id, type, name: this.pickName(), task: cut(task || type, 48), prompt: cut(prompt, 2000), ...(workflow === undefined ? {} : { workflow: cut(workflow, 90) }) });
+    const title = cut(task || type, 48);
+    this.options.emit({ k: 'hire', id, type, name: title, task: title, prompt: cut(prompt, 2000), ...(workflow === undefined ? {} : { workflow: cut(workflow, 90) }) });
   }
 
   /** One agent of a workflow, as its row stands: hired when first listed, gone once done or failed, with its result. */
@@ -502,6 +503,8 @@ export class Normalizer {
     const input = asJson(block.input) as Record<string, unknown>;
     // how a sub-agent hands its report back: the report itself comes with its end
     if (name === 'SubagentHandback') return;
+    const file = asString(input.file_path) || asString(input.notebook_path);
+    if (file) this.options.onFile?.(file);
     this.whoOfTool.set(id, who);
     this.toolOf.set(id, name);
     // the files are shown with the call's result, no action line
@@ -598,8 +601,11 @@ export class Normalizer {
       }
       // the result of a Task call whose sub-agent already left with its task_notification
       if (this.hired.has(id)) continue;
-      const output = toolOutput(tool, block.content, asJson(message.tool_use_result));
+      const picture = tool === 'Read' && this.options.saveImage ? pictureOf(block.content) : null;
+      const output = picture && this.options.saveImage ? { lines: [], total: 0, image: this.options.saveImage(picture) } : toolOutput(tool, block.content, asJson(message.tool_use_result));
       this.options.emit({ k: 'act_done', who, id, ok: !block.is_error, ...(output ? { output } : {}), ...(block.quiet === true && !output ? { quiet: true as const } : {}) });
+      const refusal = asArray(message.tool_result_meta).map(asJson).find((meta) => meta.id === id);
+      if (refusal?.refused_by === 'rule') this.options.emit({ k: 'note', text: st.normalizer.refusedByRule(tool) });
     }
   }
 
@@ -746,6 +752,20 @@ export function ruleText(rule: Json): string {
   return st.normalizer.ruleToolOn(tool, content);
 }
 
+const PROTECTED_FILE = /requested permissions to (?:edit|write to) (.+?),? (?:which|but it) is a sensitive file/;
+
+/** Why Claude Code asks, in words: its own reason when it gives one, else what the request says of itself. */
+export function permissionCause(request: Json): string {
+  const words = st.normalizer.cause;
+  const given = asString(request.decision_reason).trim();
+  const file = PROTECTED_FILE.exec(given)?.[1];
+  if (file) return words.protectedFile(path.basename(file));
+  if (given) return words.given(cut(given, 400));
+  if (request.decision_reason_type === 'rule') return words.askRule;
+  const blocked = asString(request.blocked_path);
+  return blocked ? words.path(blocked) : words.unknown;
+}
+
 /** The `ask` event shown for a request. An AskUserQuestion call with readable questions becomes a question, anything else a yes/no. */
 export function describeRequest(request: ToolRequest, folder: string): AskEvent {
   const asked = describeAsk(request, folder);
@@ -753,15 +773,15 @@ export function describeRequest(request: ToolRequest, folder: string): AskEvent 
 }
 
 function describeAsk(request: ToolRequest, folder: string): AskEvent {
-  const { requestId, who, tool, input, suggestions } = request;
+  const { requestId, who, tool, input, suggestions, cause } = request;
   const questions = tool === 'AskUserQuestion' ? parseQuestions(input) : null;
   if (questions) {
     return { k: 'ask', who, requestId, tool, detail: questions.map((question) => question.question).join('\n'), canAlways: false, questions };
   }
   const always = suggestions.flatMap((suggestion) => asArray(suggestion.rules).map(asJson)).map(ruleText);
   // "always" would add an allow rule, which the ask rule on switch_browser or keep_signed_in outweighs: it would ask again anyway
-  if (ALWAYS_ASKED_TOOLS.includes(tool)) return { k: 'ask', who, requestId, tool, detail: permissionDetail(tool, input, folder), canAlways: false };
+  if (ALWAYS_ASKED_TOOLS.includes(tool)) return { k: 'ask', who, requestId, tool, detail: permissionDetail(tool, input, folder), canAlways: false, ...(cause ? { cause } : {}) };
   const diff = requestDiff(tool, input, folder);
   const description = typeof input.description === 'string' ? input.description.trim() : '';
-  return { k: 'ask', who, requestId, tool, detail: permissionDetail(tool, input, folder), canAlways: suggestions.length > 0, ...(always.length ? { always } : {}), ...(diff ? { diff } : {}), ...(description ? { reason: description } : {}) };
+  return { k: 'ask', who, requestId, tool, detail: permissionDetail(tool, input, folder), canAlways: suggestions.length > 0, ...(always.length ? { always } : {}), ...(diff ? { diff } : {}), ...(description ? { reason: description } : {}), ...(cause ? { cause } : {}) };
 }

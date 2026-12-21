@@ -101,7 +101,7 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
   const words = t.composer.composer;
   const placeholder = note ?? (shellCommand !== null ? words.placeholderShell : stopped ? words.placeholderStopped
     : session.state === 'perm' ? words.placeholderPermission
-      : busy ? words.placeholderBusy(displayName(session))
+      : busy ? words.placeholderBusy
         : stacked || phone ? words.placeholderShort : words.placeholder);
 
   const sendLabel = shellCommand !== null ? words.run : providerCan(session.provider, 'aside') && asideQuestion(text) !== null ? words.askAside : stopped ? words.resumeAndSend : waits ? words.queue : words.send;

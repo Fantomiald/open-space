@@ -1,16 +1,17 @@
 import { lazy, memo, Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { providerCan, providerName, type SessionInfo } from '../../shared/protocol.ts';
+import { providerCan, type SessionInfo } from '../../shared/protocol.ts';
+import { LEAD } from '../../shared/teams.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { drivesBrowser } from '../state/browser.ts';
 import { buildFeed, claudePageLinks, lastNewPage, publishedPages } from '../state/feed.ts';
-import { backgroundWork, isRunning, stateLabel } from '../state/labels.ts';
+import { isRunning, stateLabel } from '../state/labels.ts';
 import { useMedia } from '../lib/media.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { BackgroundTasks } from './BackgroundTasks.tsx';
-import { displayName, attentionKind, isWorking } from '../state/queue.ts';
+import { displayName, attentionKind, isPaused, isWorking } from '../state/queue.ts';
 import { type PanelView, useSessions } from '../state/sessions.ts';
-import { openTerminal, useTerminals } from '../state/terminals.ts';
+import { useTerminals } from '../state/terminals.ts';
 import { DropOverlay } from './Attachments.tsx';
 import { AsidePanel } from './AsidePanel.tsx';
 import { BrowserView } from './BrowserView.tsx';
@@ -27,24 +28,20 @@ import { AgentsPanel, ChipLine, SessionTabs, WorkTabs } from './SessionTabs.tsx'
 import { TeamBar } from './TeamBar.tsx';
 import { RunFlowView, TeamSalon } from './TeamSalon.tsx';
 import { useRoomy, useSplitShare } from './useRoomy.ts';
-import { BackIcon, BranchIcon, CheckIcon, ChevronLeftIcon, DiffIcon, CloseIcon, PanelRightIcon, CodeIcon, DuplicateIcon, FolderIcon, FolderOpenIcon, InboxIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PencilIcon, PhoneIcon, PopOutIcon, PowerIcon, RestIcon, SearchIcon, ShieldOffIcon, TerminalIcon, FailedIcon } from './Icons.tsx';
+import { BackIcon, BranchIcon, ChevronLeftIcon, DiffIcon, CloseIcon, PanelRightIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PopOutIcon, PinIcon, PutBackIcon, UnpinIcon, SearchIcon, ShieldOffIcon, FailedIcon } from './Icons.tsx';
+import { putBack } from '../net/out.ts';
 import { PullRequestPill } from './PullRequestBadge.tsx';
-import { OutControls } from './OutControls.tsx';
-import { Modal } from './Modal.tsx';
+import { useKeepOnTop } from './OutControls.tsx';
 import { PermissionPrompt } from './PermissionPrompt.tsx';
 import { PagesView } from './PagesView.tsx';
 import { QuestionPrompt } from './QuestionPrompt.tsx';
 import { useShortcutText } from './useShortcut.ts';
 import { SecretPrompt, SecretsDialog } from './SecretPrompt.tsx';
+import { SessionMenuItems, useLeaving, type Leaving } from './SessionMenu.tsx';
 import { ProviderChip } from './StateBadge.tsx';
-import { Submenu } from './Submenu.tsx';
-import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
-import { SwitchOffDialog } from './SwitchOffDialog.tsx';
-import { asksBeforeSwitchingOff } from '../state/worktrees.ts';
 import { useAttachments } from './useAttachments.ts';
-import { useCan, useCanSet } from './useCan.ts';
+import { useCan } from './useCan.ts';
 import { usePhone } from '../lib/phone.ts';
-import { NO_SECTIONS, placementOf, placeRun, placeSession } from '../../shared/list-sections.ts';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
 import { TagEditor } from './TagEditor.tsx';
@@ -66,8 +63,7 @@ function TerminalSlot({ sessionId }: { sessionId: string }) {
  * What a session's head keeps out of sight, so it has room for its name: zoom (also a double click on the head), taking
  * it out, search, Remote Control, rest, switch off. `zoom` and `popOut` are absent where they do not apply.
  */
-function SessionMenu({ session, searchOpen, onSearch, onKeys, onRest, onSwitchOff, onRename, zoom, popOut }: { session: SessionInfo; searchOpen: boolean; onSearch: () => void; onKeys: () => void; onRest: () => void; onSwitchOff: () => void; onRename: () => void; zoom?: { zoomed: boolean; toggle: () => void }; popOut?: () => void }) {
-  const send = useSessions((s) => s.send);
+function SessionMenu({ session, searchOpen, onSearch, onKeys, onLeave, onRename, zoom, popOut, detached = false }: { session: SessionInfo; searchOpen: boolean; onSearch: () => void; onKeys: () => void; onLeave: (leaving: Leaving) => void; onRename: () => void; zoom?: { zoomed: boolean; toggle: () => void }; popOut?: () => void; detached?: boolean }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -77,27 +73,8 @@ function SessionMenu({ session, searchOpen, onSearch, onKeys, onRest, onSwitchOf
   const words = t.session.detail;
   const searchKeys = useShortcutText('threadSearch');
   const pick = (action: () => void) => () => { action(); close(); };
-  // a linked phone has no Remote Control to turn on, no keys to give, no terminal (server/device-scope.ts)
-  const remotes = useCan('remoteControl'), keys = useCan('secrets'), terminal = useCan('openTerminal'), opens = useCan('openIn');
-  const editors = useSessions((s) => s.editors);
-  const fileManager = IS_MAC ? 'Finder' : IS_WINDOWS ? words.explorer : words.files;
-  const phone = usePhone();
-  const sections = useSessions((s) => s.preferences.listSections ?? NO_SECTIONS);
-  const byTag = useSessions((s) => s.preferences.sectionsByTag ?? true);
-  const filing = useCanSet('listSections') && sections.sections.length > 0;
-  const fileIn = (section: string | null) => {
-    const { sessions, setPreferences, toast } = useSessions.getState();
-    const runId = session.team?.runId;
-    if (runId) {
-      const members = Object.values(sessions).filter((each) => each.team?.runId === runId).map((each) => each.id);
-      setPreferences({ listSections: placeRun(sections, runId, members, section) });
-      return;
-    }
-    const next = placeSession(sections, session.id, section);
-    setPreferences({ listSections: next });
-    const holder = next.sections.find((each) => each.id === placementOf(next, session, byTag));
-    if (holder && holder.id !== section) toast('info', t.session.list.heldByTag(holder.name));
-  };
+  const keys = useCan('secrets');
+  const keepOnTop = useKeepOnTop();
   return (
     <div className="cp-detail__more" ref={box}>
       <Tooltip text={words.more}>
@@ -105,39 +82,19 @@ function SessionMenu({ session, searchOpen, onSearch, onKeys, onRest, onSwitchOf
       </Tooltip>
       {open && (
         <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={words.more}>
-          <button type="button" role="menuitem" title={t.session.detail.renameHint} onClick={pick(onRename)}><PencilIcon />{t.session.detail.rename}</button>
-          <button type="button" role="menuitem" onClick={pick(onSearch)}><SearchIcon />{searchOpen ? words.searchClose : words.search}<kbd className="cp-kbd">{searchKeys}</kbd></button>
-          {session.resumable && providerCan(session.provider, 'duplicate') && (
-            <button type="button" role="menuitem" title={words.duplicateTitle} onClick={pick(() => useSessions.getState().duplicateSession(session.id))}><DuplicateIcon />{words.duplicate}</button>
-          )}
-          {zoom && <button type="button" role="menuitem" title={zoom.zoomed ? t.session.detail.unzoomTitle : undefined} onClick={pick(zoom.toggle)}>{zoom.zoomed ? <MinimizeIcon /> : <MaximizeIcon />}{zoom.zoomed ? t.session.detail.unzoom : t.session.detail.zoom}</button>}
-          {popOut && <button type="button" role="menuitem" onClick={pick(popOut)}><PopOutIcon />{t.common.out.popOut}</button>}
-          {((remotes && (providerCan(session.provider, 'remote') || session.remote)) || keys || opens || terminal || filing) && <hr className="cp-list__menu-line" />}
-          {remotes && (providerCan(session.provider, 'remote') || session.remote) && (
-            <button type="button" role="menuitemcheckbox" aria-checked={!!session.remote} title={session.remote ? t.session.remote.on(t.session.remote.states[session.remote.state]) : t.session.remote.off} onClick={pick(() => send({ t: 'remoteControl', sessionId: session.id, enabled: !session.remote }))}>
-              <PhoneIcon />{t.focus.remoteOn}<span className="cp-switch cp-detail__menu-switch" aria-hidden="true"><span className="cp-switch__thumb" /></span>
-            </button>
-          )}
-          {keys && <button type="button" role="menuitem" title={words.keysTitle} onClick={pick(onKeys)}><KeyIcon />{words.keys}{session.secrets?.length ? <span className="cp-detail__menu-count">{session.secrets.length}</span> : null}</button>}
-          {filing && (
-            <Submenu icon={<InboxIcon />} label={words.fileIn}>
-              {[{ id: null, name: t.session.list.unsorted }, ...sections.sections].map((section) => (
-                <button key={section.id ?? ''} type="button" role="menuitemradio" aria-checked={placementOf(sections, session, byTag) === (section.id ?? undefined)} onClick={pick(() => fileIn(section.id))}>
-                  {section.name}{placementOf(sections, session, byTag) === (section.id ?? undefined) && <span className="cp-detail__menu-check"><CheckIcon /></span>}
-                </button>
-              ))}
-            </Submenu>
-          )}
-          {(opens || terminal) && !phone && (
-            <Submenu icon={<FolderOpenIcon />} label={words.openIn}>
-              {opens && <button type="button" role="menuitem" onClick={pick(() => send({ t: 'openIn', sessionId: session.id, target: 'folder' }))}><FolderIcon />{fileManager}</button>}
-              {terminal && <button type="button" role="menuitem" onClick={pick(() => openTerminal(session.id))}><TerminalIcon />{words.terminal}</button>}
-              {opens && editors.map((editor) => <button key={editor.id} type="button" role="menuitem" onClick={pick(() => send({ t: 'openIn', sessionId: session.id, target: editor.id }))}><CodeIcon />{editor.name}</button>)}
-            </Submenu>
-          )}
-          <hr className="cp-list__menu-line" />
-          {!session.resting && <button type="button" role="menuitem" title={words.restTitle} onClick={pick(onRest)}><RestIcon />{words.rest}</button>}
-          <button type="button" role="menuitem" data-variant="danger" title={words.switchOffTitle} onClick={pick(onSwitchOff)}><PowerIcon />{words.switchOff}</button>
+          <SessionMenuItems
+            session={session} close={close} onRename={onRename} onLeave={onLeave}
+            find={<button type="button" role="menuitem" onClick={pick(onSearch)}><SearchIcon />{searchOpen ? words.searchClose : words.search}<kbd className="cp-kbd">{searchKeys}</kbd></button>}
+            keys={keys && <button type="button" role="menuitem" title={words.keysTitle} onClick={pick(onKeys)}><KeyIcon />{words.keys}{session.secrets?.length ? <span className="cp-detail__menu-count">{session.secrets.length}</span> : null}</button>}
+            view={(
+              <>
+                {zoom && <button type="button" role="menuitem" title={zoom.zoomed ? words.unzoomTitle : undefined} onClick={pick(zoom.toggle)}>{zoom.zoomed ? <MinimizeIcon /> : <MaximizeIcon />}{zoom.zoomed ? words.unzoom : words.zoom}</button>}
+                {popOut && <button type="button" role="menuitem" onClick={pick(popOut)}><PopOutIcon />{t.common.out.popOut}</button>}
+                {detached && keepOnTop.onTop !== null && <button type="button" role="menuitem" onClick={pick(keepOnTop.toggle)}>{keepOnTop.onTop ? <UnpinIcon /> : <PinIcon />}{keepOnTop.onTop ? t.common.out.unpin : t.common.out.pin}</button>}
+                {detached && <button type="button" role="menuitem" onClick={pick(() => putBack({ kind: 'session', sessionId: session.id }))}><PutBackIcon />{t.common.out.putBack}</button>}
+              </>
+            )}
+          />
         </div>
       )}
     </div>
@@ -180,7 +137,11 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const focus = useSessions((s) => s.focus);
   const closeOpen = useSessions((s) => s.closeOpen);
   const popOut = useSessions((s) => s.popOut);
-  const hide = detached ? () => window.close() : () => closeOpen(sessionId);
+  // an agent of a running pipeline goes back to its group's conversation, in the same window (TeamBar's back); any other session closes
+  const runOfAgent = useSessions((s) => (session?.team && session.team.member !== LEAD ? s.teams.runs.find((run) => run.id === session.team!.runId) : undefined));
+  const hide = detached ? () => window.close()
+    : runOfAgent ? () => useSessions.getState().teamTab(runOfAgent.id, sessionId, null, runOfAgent.leadSessionId ?? sessionId)
+    : () => closeOpen(sessionId);
   const several = useSessions((s) => s.openIds.length > 1);
   const zoomed = useSessions((s) => s.zoomedId === sessionId);
   const zoom = useSessions((s) => s.zoom);
@@ -240,12 +201,9 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   }, [sessionId, live, turns, helpers, isolated, branches, send]);
   const openBranches = useSessions((s) => s.openBranches);
   const [editing, setEditing] = useState<'name' | null>(null);
-  const [switchingOff, setSwitchingOff] = useState(false);
-  const [restAsked, setRestAsked] = useState(false);
+  const { leave, dialog } = useLeaving(hide);
   const secretsOpen = useSessions((s) => (s.secretsOpen?.sessionId === session.id ? s.secretsOpen : null));
   const openSecrets = useSessions((s) => s.openSecrets);
-  const preferences = useSessions((s) => s.preferences);
-  const rest = () => { send({ t: 'rest', sessionId }); hide(); };
   // the sub-agent whose thread is shown, null for the conversation
   const [agent, setAgent] = useState<string | null>(null);
   // the pictures of the next message: dropped anywhere on the panel, pasted or picked in the composer (App keys the
@@ -280,6 +238,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
     : panelView === 'agents' ? <AgentsPanel agents={agents} onOpen={(agentId) => { setAgent(agentId); if (!split) back(); }} />
     : <ChangesView session={session} changes={changes} onRefresh={() => send({ t: 'changes', sessionId: session.id })} />;
   const planLabel = t.session.detail.plan(feed.plan.filter((item) => item.status === 'completed').length, feed.plan.length);
+  const asidePanel = <CodeRunContext value={session.id}><AsidePanel session={session} /></CodeRunContext>;
   const bottom = (
     <>
       {first && (first.secrets ? <SecretPrompt key={first.requestId} sessionId={session.id} prompt={first} />
@@ -291,7 +250,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const tabs = <SessionTabs view={panelView} pages={pages.length} driving={driving} agents={agents} agent={agent} setAgent={setAgent} flow={team} changes={changes?.files.length ?? 0} />;
   return (
     <aside
-      ref={panel} className="cp-detail" data-active={active} data-working={isWorking(session) || undefined} data-view={panelView} data-split={split || undefined} data-attention={attentionKind(session, seen) ?? undefined} aria-label={t.session.detail.label(displayName(session))} {...attachments.dropTarget}
+      ref={panel} className="cp-detail" data-active={active} data-working={(isWorking(session) && !isPaused(session)) || undefined} data-view={panelView} data-split={split || undefined} data-attention={attentionKind(session, seen) ?? undefined} aria-label={t.session.detail.label(displayName(session))} {...attachments.dropTarget}
       onPointerDownCapture={() => focus(session.id)} onFocusCapture={() => focus(session.id)}
       onClickCapture={(event) => {
         const link = (event.target as Element).closest('.cp-prose a[href], a.cp-artifact__title');
@@ -318,7 +277,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
             </h2>
           )}
           <ProviderChip session={session} />
-          <span className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={session.id} /></span>
+          <span className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={session.id} suggested={session.suggestedTag} onDropSuggested={() => send({ t: 'dismissSuggestedTag', sessionId: session.id })} /></span>
           <ChipLine compact={several || narrowScreen}>
             {[
               session.pullRequests?.length ? <PullRequestPill key="pr" session={session} /> : null,
@@ -354,39 +313,16 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
                 <button type="button" className="cp-icon-button" aria-label={t.focus.panelOpen} onClick={() => { keepPanelClosed(false); showPanel(sideView); }}><PanelRightIcon /></button>
               </Tooltip>
             )}
-            <SessionMenu session={session} searchOpen={searchOpen} onSearch={() => openSearch(!searchOpen)} onKeys={() => openSecrets(session.id)} onRest={() => (backgroundWork(session).length ? setRestAsked(true) : rest())} onSwitchOff={() => setSwitchingOff(true)} onRename={() => setEditing('name')}
-              zoom={several ? { zoomed, toggle: toggleZoom } : undefined} popOut={detached || phone ? undefined : () => popOut({ kind: 'session', sessionId: session.id })}
+            <SessionMenu session={session} searchOpen={searchOpen} onSearch={() => openSearch(!searchOpen)} onKeys={() => openSecrets(session.id)} onLeave={(leaving) => leave(session, leaving)} onRename={() => setEditing('name')}
+              zoom={several ? { zoomed, toggle: toggleZoom } : undefined} popOut={detached || phone ? undefined : () => popOut({ kind: 'session', sessionId: session.id })} detached={detached}
             />
-            {detached ? <OutControls target={{ kind: 'session', sessionId: session.id }} variant="outlined" />
-              : (
-                <Tooltip text={t.session.detail.hide}>
-                  <button type="button" className="cp-icon-button cp-detail__hide" aria-label={t.session.detail.hide} onClick={hide}><CloseIcon /></button>
-                </Tooltip>
-              )}
+            <Tooltip text={detached ? t.common.out.close : t.session.detail.hide}>
+              <button type="button" className="cp-icon-button cp-detail__hide" aria-label={detached ? t.common.out.close : t.session.detail.hide} onClick={hide}><CloseIcon /></button>
+            </Tooltip>
           </div>
         </div>
-        {switchingOff && asksBeforeSwitchingOff(session) && <SwitchOffDialog session={session} onClose={() => setSwitchingOff(false)} />}
-        {switchingOff && !asksBeforeSwitchingOff(session) && (
-          <Modal title={t.session.detail.switchOffQuestion(displayName(session))} onClose={() => setSwitchingOff(false)}>
-            <p className="cp-muted">{!session.provider ? t.session.detail.switchOffText : session.resumable ? t.session.detail.switchOffAgent(providerName(session.provider, preferences)) : t.session.detail.switchOffAgentOnly(providerName(session.provider, preferences))}</p>
-            {backgroundWork(session).length > 0 && <p className="cp-muted">{t.session.detail.stopsWith(backgroundWork(session).join(', '))}</p>}
-            {session.worktree?.borrowed && <p className="cp-muted">{t.branches.switchOff.desktop}</p>}
-            <div className="cp-form__actions">
-              <button type="button" className="cp-button" onClick={() => setSwitchingOff(false)}>{t.session.detail.cancel}</button>
-              <button type="button" className="cp-button" data-variant="danger" data-autofocus onClick={() => { send({ t: 'forget', sessionId: session.id }); setSwitchingOff(false); hide(); }}>{t.session.detail.switchOff}</button>
-            </div>
-          </Modal>
-        )}
+        {dialog}
         {secretsOpen && <SecretsDialog session={session} name={secretsOpen.name} onClose={() => openSecrets(null)} />}
-        {restAsked && (
-          <Modal title={t.session.detail.restQuestion(displayName(session))} onClose={() => setRestAsked(false)}>
-            <p className="cp-muted">{t.session.detail.stopsWith(backgroundWork(session).join(', '))}</p>
-            <div className="cp-form__actions">
-              <button type="button" className="cp-button" onClick={() => setRestAsked(false)}>{t.session.detail.cancel}</button>
-              <button type="button" className="cp-button" data-variant="danger" data-autofocus onClick={() => { setRestAsked(false); rest(); }}>{t.session.detail.rest}</button>
-            </div>
-          </Modal>
-        )}
         {session.error && <p className="cp-detail__error" role="alert"><FailedIcon /><span>{session.error}</span></p>}
       </header>
       {session.team && <TeamBar session={session} />}
@@ -397,6 +333,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
             <CodeRunContext value={session.id}>
               <Feed feed={feed} sessionId={session.id} loading={!loaded} speaker={displayName(session)} working={isRunning(session) && session.state !== 'perm'} drafts={drafts} agent={agent} setAgent={setAgent} />
             </CodeRunContext>
+            {asidePanel}
             {bottom}
           </div>
           <section className="cp-work" aria-label={t.focus.panelTabs}>
@@ -414,8 +351,8 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
                   <Feed feed={feed} sessionId={session.id} loading={!loaded} speaker={displayName(session)} working={isRunning(session) && session.state !== 'perm'} drafts={drafts} agent={agent} setAgent={setAgent} />
                 </CodeRunContext>
               )}
-      <CodeRunContext value={session.id}><AsidePanel session={session} /></CodeRunContext>
       {/* at the bottom, by the field, as in Claude Code */}
+      {!split && asidePanel}
       {!split && bottom}
       {/* at the very bottom, as a drawer (VS Code's panel) */}
       <TerminalSlot sessionId={session.id} />

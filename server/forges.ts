@@ -106,9 +106,9 @@ export function forgeFor(host: string, statuses: readonly ForgeStatus[]): ForgeT
 // ── what the CLIs answer ──
 
 /** What is read of a pull request each time. */
-export type PullRequestRead = Pick<PullRequestLink, 'number' | 'title' | 'url' | 'state' | 'checks' | 'review'>;
+export type PullRequestRead = Pick<PullRequestLink, 'number' | 'title' | 'url' | 'state' | 'checks' | 'review' | 'base' | 'head'>;
 
-export const GH_FIELDS = 'number,title,url,state,isDraft,reviewDecision,latestReviews,statusCheckRollup';
+export const GH_FIELDS = 'number,title,url,state,isDraft,reviewDecision,latestReviews,statusCheckRollup,baseRefName,headRefName';
 export const GT_FIELDS = 'number,title,url,state,draft,merged,review_decision,reviews';
 
 const FAILED = new Set(['failure', 'error', 'timed_out', 'cancelled', 'action_required', 'startup_failure']);
@@ -141,6 +141,8 @@ function reviewOf(decision: string, reviews: readonly { author: string; state: s
   return kinds.has('commented') || kinds.has('comment') ? 'commented' : 'none';
 }
 
+const branchesOf = (base: string, head: string) => ({ ...(base ? { base: base.slice(0, 200) } : {}), ...(head ? { head: head.slice(0, 200) } : {}) });
+
 const authorOf = (review: Json) => asString(review.author) || asString(asJson(review.author).login);
 
 /** What `gh pr view --json GH_FIELDS` says; null when it is not a pull request. */
@@ -158,6 +160,7 @@ export function fromGh(raw: unknown): PullRequestRead | null {
     number, url, title: asString(raw.title),
     state: state === 'MERGED' ? 'merged' : state === 'CLOSED' ? 'closed' : raw.isDraft === true ? 'draft' : 'open',
     checks: checksOf(checks), review: reviewOf(asString(raw.reviewDecision), reviews),
+    ...branchesOf(asString(raw.baseRefName), asString(raw.headRefName)),
   };
 }
 
@@ -362,6 +365,7 @@ export interface PullRequestsDeps {
   notify: (sessionId: string, text: string) => void;
   log: (message: string, error?: unknown) => void;
   now?: () => number;
+  followsAll?: () => boolean;
 }
 
 /** The pull requests linked to the sessions: linking, watching, and the reads of the watched ones. */
@@ -408,7 +412,7 @@ export class PullRequests {
     this.polling = true;
     try {
       const due = this.deps.sessions().filter((session) => session.state !== 'closed').flatMap((session) => (session.pullRequests ?? [])
-        .filter((link) => link.watched && !ended(link.state) && this.deps.forges.isOn(link.forge)).map((link) => ({ sessionId: session.id, link })));
+        .filter((link) => (link.watched || this.deps.followsAll?.()) && !ended(link.state) && this.deps.forges.isOn(link.forge)).map((link) => ({ sessionId: session.id, link })));
       for (const { sessionId, link } of due) await this.pollOne(sessionId, link);
     } finally {
       this.polling = false;
@@ -432,9 +436,10 @@ export class PullRequests {
     // unwatched or unlinked while it was read
     const links = this.session(sessionId)?.pullRequests ?? [];
     const before = links.find((each) => each.url === link.url);
-    if (!before?.watched) return;
-    const after: PullRequestLink = { ...before, ...fresh, url: before.url, watched: !ended(fresh.state), checkedAt: this.now() };
+    if (!before || (!before.watched && !this.deps.followsAll?.())) return;
+    const after: PullRequestLink = { ...before, ...fresh, url: before.url, watched: before.watched && !ended(fresh.state), checkedAt: this.now() };
     this.deps.setLinks(sessionId, links.map((each) => (each === before ? after : each)));
+    if (!before.watched) return;
     const news = pullRequestNews(before, after);
     if (!news.length) return;
     const summary = st.forges.summary(after.number, after.repo, news.map((each) => st.forges.news[each]), after.url);
@@ -459,12 +464,12 @@ const REVIEW_STATES: ReadonlySet<string> = new Set<ReviewState>(['approved', 'ch
 export function parsePullRequestLinks(raw: unknown): PullRequestLink[] | undefined {
   const links = asArray(raw).filter(isJson).flatMap((item): PullRequestLink[] => {
     const forge = FORGES.find((each) => each === item.forge);
-    const [host, repo, url, title, state, checks, review] = [item.host, item.repo, item.url, item.title, item.state, item.checks, item.review].map((value) => asString(value));
+    const [host, repo, url, title, state, checks, review, base, head] = [item.host, item.repo, item.url, item.title, item.state, item.checks, item.review, item.base, item.head].map((value) => asString(value));
     const number = asNumber(item.number);
     if (!forge || !host || host.length > 300 || !isRepo(repo) || !Number.isInteger(number) || number < 1) return [];
     if (!parsePullRequestUrl(url) || url.length > 2000 || !PULL_REQUEST_STATES.has(state) || !CHECKS_STATES.has(checks) || !REVIEW_STATES.has(review)) return [];
     return [{
-      forge, host, repo, number, url, title: title.slice(0, 300), state: state as PullRequestState, checks: checks as ChecksState, review: review as ReviewState,
+      forge, host, repo, number, url, title: title.slice(0, 300), state: state as PullRequestState, ...branchesOf(base, head), checks: checks as ChecksState, review: review as ReviewState,
       watched: item.watched === true, checkedAt: Math.max(0, asNumber(item.checkedAt)),
     }];
   }).slice(-MAX_PULL_REQUESTS);

@@ -5,7 +5,7 @@ import { followInTopLayer } from './top-layer.ts';
 
 const OPEN_DELAY_MS = 80;
 const CLOSE_DELAY_MS = 200;
-const SUBMENU_GAP = 6;
+const SUBMENU_GAP = 8;
 
 /**
  * An item of a menu that opens a menu of its own beside it, on the side where it fits (src/lib/submenu.ts): on hover,

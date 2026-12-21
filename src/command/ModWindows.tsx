@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { ModInfo } from '../../shared/mods.ts';
 import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
@@ -16,6 +16,8 @@ import { FreeHandles } from './FreeHandles.tsx';
 import { ChevronDownIcon, ChevronUpIcon, CloseIcon, MOD_ICONS, MoreIcon, PopOutIcon, RefreshIcon, SettingsIcon } from './Icons.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
+import { MenuItems, type MenuItem } from './MenuItems.tsx';
+import { useRailPin } from './RailMods.tsx';
 import { OutControls } from './OutControls.tsx';
 import { useModPage } from './useModPage.tsx';
 import { INTERACTIVE } from './useWindowDrag.ts';
@@ -52,6 +54,7 @@ export function ModWindows() {
 export function ModWindow({ mod, depth, spot, detached = false }: { mod: ModInfo; depth: number; spot: { left: number; top: number }; detached?: boolean }) {
   const words = t.mods;
   const { closeMod, openModSettings, popOut, show } = useSessions.getState();
+  const pin = useRailPin(mod.id);
   const configures = useCan('configureMod');
   const openMod = (id: string) => { if (!detached) useSessions.getState().openMod(id); };
   const writer = useSessions((s) => Object.values(s.sessions).find((session) => session.cwd === mod.folder));
@@ -151,6 +154,7 @@ export function ModWindow({ mod, depth, spot, detached = false }: { mod: ModInfo
             items={[
               ...(configures ? [{ label: words.settings, icon: <SettingsIcon />, run: () => openModSettings(mod.id) }] : []),
               ...(!docked && !detached ? [{ label: placement.folded ? words.unfold : words.fold, icon: placement.folded ? <ChevronDownIcon /> : <ChevronUpIcon />, run: fold }] : []),
+              ...pin,
               ...(detached ? [] : [{ label: t.common.out.popOut, icon: <PopOutIcon />, run: () => popOut({ kind: 'mod', modId: mod.id }) }]),
             ]}
           />
@@ -159,7 +163,7 @@ export function ModWindow({ mod, depth, spot, detached = false }: { mod: ModInfo
       </header>
       {!folded && (building ? (
         <div className="cp-mod__building" aria-busy="true">
-          <p className="cp-mod__building-title">{words.building(writer?.name ?? null)}</p>
+          <p className="cp-mod__building-title">{words.building(writer ? (writer.hidden ? 'Claude' : writer.name) : null)}</p>
           <p>{words.buildingText}</p>
           <span className="cp-mod__skeleton" /><span className="cp-mod__skeleton" /><span className="cp-mod__skeleton" />
           {writer && <button type="button" className="cp-button" onClick={() => show(writer.id)}>{words.showSession}</button>}
@@ -170,9 +174,6 @@ export function ModWindow({ mod, depth, spot, detached = false }: { mod: ModInfo
     </section>
   );
 }
-
-/** An item of a menu (ActionMenu): `danger` in red, for what cannot be undone. */
-export interface MenuItem { label: string; title?: string; icon: ReactNode; run: () => void; danger?: boolean; apart?: boolean }
 
 /**
  * A menu under a round button: a mod's actions out of sight, as a session's window keeps its own (its settings,
@@ -193,12 +194,7 @@ export function ActionMenu({ items, trigger }: { items: readonly MenuItem[]; tri
       </button>
       {open && (
         <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={label}>
-          {items.map((item, index) => (
-            <Fragment key={item.label}>
-              {index > 0 && (item.apart || item.danger) && <hr className="cp-detail__separator" />}
-              <button type="button" role="menuitem" title={item.title} data-variant={item.danger ? 'danger' : undefined} onClick={() => { close(); item.run(); }}>{item.icon}{item.label}</button>
-            </Fragment>
-          ))}
+          <MenuItems items={items} close={close} />
         </div>
       )}
     </div>

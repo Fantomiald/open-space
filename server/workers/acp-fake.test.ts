@@ -28,7 +28,7 @@ function run(cwd: string, extra: Partial<AcpLaunch> = {}, env: NodeJS.ProcessEnv
   const normalizer = new Normalizer({
     emit: (event) => seen.events.push(event), onInit: () => {}, onCommands: (commands) => seen.commands.push(commands), onQuota: () => {},
     onResult: (result) => seen.results.push(result), onRequest: (request) => seen.requests.push(request), onElicitation: (request) => seen.elicitations.push(request),
-    onCancel: () => {}, onPartial: () => {}, onContext: (context) => seen.contexts.push(context), onSpend: (dollars) => seen.spent.push(dollars), names: new Set(), cwd,
+    onCancel: () => {}, onPartial: () => {}, onContext: (context) => seen.contexts.push(context), onSpend: (dollars) => seen.spent.push(dollars), cwd,
   });
   let wake: (() => void) | null = null;
   const handle: ProcessHandle = factory({

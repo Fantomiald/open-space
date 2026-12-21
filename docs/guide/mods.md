@@ -32,6 +32,10 @@ A mod's page can need a key or a setting, such as an API key. You fill these in 
 
 A mod can name one of your triggers. Its page then asks to start it, and Open Space asks you each time ("Start ...?") before it runs.
 
+## A mod that launches a pipeline
+
+A mod can also name one of your pipelines. Its page asks to launch it on a task, a ticket for example: Atrium shows you the task and asks you to confirm. The mod then follows the steps of the run live.
+
 ## Dashboards
 
 A dashboard is a grid of your mods. Make one with **New dashboard**, then **Add a mod**. Drag a mod by its title to move it, pull its corner to resize it. **Take off** removes a mod from the dashboard. Deleting a dashboard keeps its mods.

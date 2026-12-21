@@ -6,6 +6,11 @@ export const mods = {
   title: 'Mods',
   news: 'Mods: du nouveau dans un mod',
   heading: 'Tes mods',
+  rail: 'Mods épinglés',
+  pin: 'Épingler au rail',
+  unpin: 'Retirer du rail',
+  railFull: (count: number) => `${count} mods au plus dans le rail`,
+  menu: (name: string) => `Actions de ${name}`,
   /** on a linked phone, in place of what invites to make one */
   fromComputer: 'Les mods se créent depuis l’ordinateur ; ceux que tu as apparaissent ici.',
   open: 'ouvert',
@@ -33,10 +38,12 @@ export const mods = {
   close: 'Fermer',
   building: (who: string | null) => (who ? `${who} le code…` : 'En création…'),
   buildingText: 'Le mod s’affiche dès que l’agent a terminé.',
+  ready: (name: string) => `« ${name} » est prêt`,
   showSession: 'Voir la session',
   /** a mod's page asking to start its trigger (the kit's OpenSpace.runTrigger) */
   runQuestion: (trigger: string) => `Lancer « ${trigger} » ?`,
   runText: (mod: string) => `Le mod ${mod} demande à démarrer une session avec ce déclencheur.`,
+  launchText: (mod: string) => `Le mod ${mod} demande à lancer ce pipeline sur:`,
   run: 'Lancer',
   cancel: 'Annuler',
   /** a mod's settings (ModsPanel.tsx), in the mods' dialog */

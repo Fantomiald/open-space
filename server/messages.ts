@@ -12,7 +12,7 @@ import { MAX_FILES, UPLOAD_ID } from './uploads.ts';
 import { MAX_NOTE, NOTE_NAME } from '../shared/journal.ts';
 import { isEntryName } from './files.ts';
 import { isPasteScope, isSecretName, MAX_SECRET_LENGTH, MAX_SECRETS, type SecretEntry } from '../shared/secrets.ts';
-import { storedTags } from '../shared/tags.ts';
+import { MAX_TAG, storedTags } from '../shared/tags.ts';
 import { isModId, isModStoreName, MAX_MOD_DESCRIPTION, MAX_MOD_ENV, MAX_MOD_NAME, MAX_MOD_REQUEST, MAX_MOD_STORE, MOD_ICONS, MOD_REFRESH, type ModSettings } from '../shared/mods.ts';
 import type { BrowserAction, BrowserInput, MouseButton } from '../shared/browser.ts';
 import { MAX_TERMINAL_INPUT, OPEN_TARGETS, type OpenTarget } from '../shared/terminal.ts';
@@ -21,6 +21,7 @@ import { CONVERSATION_ID } from './conversations.ts';
 import { asJson, asNumber, isJson } from './json.ts';
 import { DEVICE_VIAS, deviceName, type DeviceVia } from '../shared/devices.ts';
 import { ID as DEVICE_ID, SECRET as DEVICE_SECRET } from './devices.ts';
+import { parseApnsRegistration } from './apns.ts';
 import { browserSubscription, parsePushSubscription } from './push.ts';
 import { isLimitChoice } from './limit-question.ts';
 import { isWorkerCli } from '../shared/protocol.ts';
@@ -162,6 +163,10 @@ function parseOptions(raw: unknown): SessionOptions | null {
     if (typeof options.agent !== 'string' || !AGENT_ID.test(options.agent)) return null;
     result.agent = options.agent;
   }
+  if (options.background !== undefined) {
+    if (options.background !== 'pipeline') return null;
+    result.background = options.background;
+  }
   return result;
 }
 
@@ -262,6 +267,16 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return subscription ? { t: 'pushSubscribe', subscription: browserSubscription(subscription) } : null;
     }
     case 'pushUnsubscribe': return { t: 'pushUnsubscribe' };
+    case 'apnsRegister': {
+      const registration = parseApnsRegistration(raw);
+      return registration ? { t: 'apnsRegister', ...registration } : null;
+    }
+    case 'apnsUnregister': return { t: 'apnsUnregister' };
+    case 'renameTag': {
+      const from = typeof raw.from === 'string' ? raw.from.trim().slice(0, MAX_TAG) : '';
+      const to = typeof raw.to === 'string' ? raw.to.trim().slice(0, MAX_TAG) : '';
+      return from && to && from !== to ? { t: 'renameTag', from, to } : null;
+    }
     case 'preferences': return { t: 'preferences', preferences: parsePreferences(raw.preferences) };
     case 'suggestRoots': return { t: 'suggestRoots' };
     case 'forges': return { t: 'forges' };
@@ -304,11 +319,14 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return sessionId && name !== null ? { t: 'rename', sessionId, name } : null;
     }
     case 'rest': return sessionId ? { t: 'rest', sessionId } : null;
+    case 'wake': return sessionId ? { t: 'wake', sessionId } : null;
     case 'tags': return sessionId && Array.isArray(raw.tags) ? { t: 'tags', sessionId, tags: storedTags({ tags: raw.tags }) } : null;
+    case 'seen': return sessionId && typeof raw.seq === 'number' && Number.isInteger(raw.seq) && raw.seq >= 0 ? { t: 'seen', sessionId, seq: raw.seq } : null;
     case 'pullRequest': {
       const url = boundedString(raw.url, 2000);
       return sessionId && url && raw.watched === false ? { t: 'pullRequest', sessionId, url, watched: false, ...(raw.unlink === true ? { unlink: true as const } : {}) } : null;
     }
+    case 'dismissSuggestedTag': return sessionId ? { t: 'dismissSuggestedTag', sessionId } : null;
     case 'dismissPending': {
       const id = boundedString(raw.id, 40);
       return sessionId && id ? { t: 'dismissPending', sessionId, id } : null;
@@ -541,7 +559,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'externalMcp': return typeof raw.enabled === 'boolean' ? { t: 'externalMcp', enabled: raw.enabled } : null;
     case 'createMod': {
       const text = boundedString(raw.text, MAX_MOD_REQUEST)?.trim();
-      return text ? { t: 'createMod', text } : null;
+      return text ? { t: 'createMod', text, ...(raw.background === true ? { background: true as const } : {}) } : null;
     }
     case 'deleteMod': return isModId(raw.id) ? { t: 'deleteMod', id: raw.id } : null;
     case 'modSeen': return isModId(raw.id) ? { t: 'modSeen', id: raw.id } : null;

@@ -17,6 +17,15 @@ export function Row({ id, icon, title, badge, hint, config, extra, wide, sub, fl
   );
 }
 
+export function Block({ id, hint, flash, children }: { id: string; hint: ReactNode; flash?: boolean; children: ReactNode }) {
+  return (
+    <div className="cp-prefs__row cp-prefs__block" id={`setting-${id}`} data-wide="true" data-flash={flash}>
+      <span className="cp-prefs__row-hint">{hint}</span>
+      {children}
+    </div>
+  );
+}
+
 export function EmptyState({ icon, title, text, children }: { icon: ReactNode; title: string; text?: string; children?: ReactNode }) {
   return (
     <div className="cp-empty">

@@ -3,14 +3,14 @@
 .cp-app .cp-detail > .cp-detail__head { position: relative; }
 .cp-app .cp-detail[data-working] > .cp-detail__head::after {
   content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; pointer-events: none;
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--tone-permission) 70%, white) 50%, transparent) no-repeat;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--tone-work) 70%, rgb(var(--ink))) 50%, transparent) no-repeat;
   background-size: 22% 100%; background-position: -30% 0; opacity: 0.85;
 }
 
 .cp-pin[data-tile]:is([data-status='working'], [data-status='compacting']) { isolation: isolate; }
 .cp-pin[data-tile]:is([data-status='working'], [data-status='compacting'])::before {
   content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; padding: 1px; pointer-events: none;
-  background: conic-gradient(from var(--beam-angle), transparent 0 64%, color-mix(in srgb, var(--pin) 30%, transparent) 76%, color-mix(in srgb, var(--pin) 60%, white) 86%, transparent 94%);
+  background: conic-gradient(from var(--beam-angle), transparent 0 64%, color-mix(in srgb, var(--pin) 30%, transparent) 76%, color-mix(in srgb, var(--pin) 60%, rgb(var(--ink))) 86%, transparent 94%);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
 }
 
@@ -19,14 +19,14 @@
   :root:not([data-motion='reduced']) .cp-pin[data-tile]:is([data-status='working'], [data-status='compacting'])::before { animation: cp-fibre-turn 2.4s linear infinite; }
 }
 @keyframes cp-fibre-run { from { background-position: -30% 0; } to { background-position: 130% 0; } }
-.cp-app :is(.cp-flow__prompt > .cp-teams__describe, .cp-dashboards__describe) { position: relative; }
-.cp-app :is(.cp-flow__prompt > .cp-teams__describe, .cp-dashboards__describe)[data-busy]::after {
+.cp-app :is(.cp-flow__prompt, .cp-teams__content) > .cp-teams__describe { position: relative; }
+.cp-app :is(:is(.cp-flow__prompt, .cp-teams__content) > .cp-teams__describe[data-busy], .cp-dashboards__tile[data-building='true'])::after {
   content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
   background: conic-gradient(from var(--beam-angle), transparent 0 72%, rgb(190 205 255 / 0.15) 80%, rgb(235 240 255 / 0.9) 88%, transparent 92%);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
 }
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion='reduced']) .cp-app :is(.cp-flow__prompt > .cp-teams__describe, .cp-dashboards__describe)[data-busy]::after { animation: cp-fibre-turn 3.2s linear infinite; }
+  :root:not([data-motion='reduced']) .cp-app :is(:is(.cp-flow__prompt, .cp-teams__content) > .cp-teams__describe[data-busy], .cp-dashboards__tile[data-building='true'])::after { animation: cp-fibre-turn 3.2s linear infinite; }
 }
 @keyframes cp-fibre-turn { to { --beam-angle: 360deg; } }
 .cp-app .cp-header[data-rail] .cp-header__room-count[data-signal='working']::before {
@@ -46,6 +46,8 @@
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-motion='reduced']) .cp-app .cp-launcher[data-redesign] .cp-launcher__mark::after { animation: cp-fibre-turn 4s linear infinite; }
 }
+.cp-app .cp-teams__describe > input:read-only { color: var(--color-text-muted); cursor: default; text-overflow: ellipsis; }
+.cp-app .cp-teams__describe > .cp-describe__see { flex: none; height: 1.75rem; min-height: 0; padding-inline: 0.625rem; font-size: var(--text-xs); white-space: nowrap; }
 .cp-describe__busy { flex: none; display: grid; place-items: center; width: 1.75rem; height: 1.75rem; color: var(--color-text-muted); }
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-motion='reduced']) .cp-describe__busy > .cp-icon { animation: cp-spin 0.9s linear infinite; }

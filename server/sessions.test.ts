@@ -9,6 +9,7 @@ import { after, before, describe, it, mock } from 'node:test';
 import type { AccountsBrowser, GitPending, PullRequestLink, ServerMessage, SessionInfo, WorkerCli } from '../shared/protocol.ts';
 import type { CatalogProbe, ElicitationAnswer, LaunchOptions, PermissionAnswer, ProcessFactory, ProcessHandle, ProcessHandlers } from './claude-process.ts';
 import type { Config } from './config.ts';
+import type { SavedTag } from '../shared/tags.ts';
 import { asJson } from './json.ts';
 import { projectFolder } from './conversations.ts';
 import { ATTACHMENT_NAME } from './attachments.ts';
@@ -189,6 +190,31 @@ describe('how a trigger\'s run ended', () => {
     processes[2].feed('simple-turn');
     assert.equal(find(plain.id).runEnd, undefined);
     await manager.shutdown();
+  });
+
+  it('closes a run left alone for an hour, but not while its command is still at work', async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const { manager, processes, find } = setup();
+      await manager.init();
+      const { id } = await manager.create({ cwd: projectA() }, RUN);
+      manager.send(id, 'go');
+      const background = (...tasks: Record<string, unknown>[]) => processes[0].handlers.onMessage({ type: 'system', subtype: 'background_tasks_changed', tasks });
+      const hour = async () => { mock.timers.tick(60 * 60_000); await new Promise((resolve) => setImmediate(resolve)); };
+      background({ task_id: 'b1', task_type: 'local_bash', description: 'Collect' });
+      processes[0].feed('simple-turn');
+      await hour();
+      await hour();
+      assert.equal(find(id).state, 'wait', 'its command still runs');
+      background();
+      await hour();
+      mock.timers.tick(5_000);
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(find(id).state, 'closed');
+      await manager.shutdown();
+    } finally {
+      mock.timers.reset();
+    }
   });
 
   it('errored when Claude Code ends the turn on an error or its process dies', async () => {
@@ -783,16 +809,34 @@ describe('automatic tags', () => {
     await manager.shutdown();
   });
 
-  it('gives the tagger the tags of the user\'s sections', async () => {
-    const given: (readonly string[] | undefined)[] = [];
-    const tagger = (_message: string, _rule?: string, choices?: readonly string[]) => { given.push(choices); return Promise.resolve('Pro'); };
-    const { manager, find } = setup({}, undefined, undefined, undefined, undefined, { tagger, autoTag: () => true, tagChoices: () => ['Pro', 'Perso'] });
+  it('gives the tagger the user\'s tags', async () => {
+    const given: (readonly SavedTag[] | undefined)[] = [];
+    const choices = [{ name: 'Pro', hint: 'le travail' }, { name: 'Perso', hint: '' }];
+    const tagger = (_message: string, _rule?: string, offered?: readonly SavedTag[]) => { given.push(offered); return Promise.resolve('Pro'); };
+    const { manager, find } = setup({}, undefined, undefined, undefined, undefined, { tagger, autoTag: () => true, tagChoices: () => choices, tagFallback: () => 'suggest' });
     await manager.init();
     const { id } = await manager.create({ cwd: projectA(), text: 'refais le paywall' });
     await new Promise((resolve) => setImmediate(resolve));
-    assert.deepEqual(given, [['Pro', 'Perso']]);
+    assert.deepEqual(given, [choices]);
     assert.deepEqual(find(id).tags, ['Pro']);
     await manager.shutdown();
+  });
+
+  it('suggests a tag outside the user\'s ones, or puts none, as set', async () => {
+    for (const fallback of ['suggest', 'none'] as const) {
+      const tagger = () => Promise.resolve('tilt');
+      const { manager, find } = setup({}, undefined, undefined, undefined, undefined, { tagger, autoTag: () => true, tagChoices: () => [{ name: 'Pro', hint: '' }], tagFallback: () => fallback });
+      await manager.init();
+      const { id } = await manager.create({ cwd: projectA(), text: 'les captures de Tilt' });
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(find(id).tags, undefined);
+      assert.equal(find(id).suggestedTag, fallback === 'suggest' ? 'tilt' : undefined);
+      if (fallback === 'suggest') {
+        manager.setTags(id, ['tilt']);
+        assert.equal(find(id).suggestedTag, undefined);
+      }
+      await manager.shutdown();
+    }
   });
 
   it('keeps a tag the user put meanwhile, waits for a message with words, and asks nothing when off', async () => {
@@ -803,7 +847,7 @@ describe('automatic tags', () => {
     assert.deepEqual(tags.asked, []);
     processes[0].feed('simple-turn');
     manager.send(id, 'la page de vente');
-    manager.setTags(id, ['vente']);
+    manager.setTags(id, ['vente'], true);
     tags.answer('landing');
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(find(id).tags, ['vente']);
@@ -815,6 +859,35 @@ describe('automatic tags', () => {
     await second.manager.create({ cwd: projectA(), text: 'refais le paywall' });
     assert.deepEqual(off.asked, []);
     await second.manager.shutdown();
+  });
+
+  it('adds the automatic tag after the tags of the rules, and keeps it last', async () => {
+    const tags = tagging(true);
+    const { manager, find } = setup({}, undefined, undefined, undefined, undefined, tags.deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'refais le paywall' });
+    manager.setTags(id, ['Acme']);
+    tags.answer('paywall');
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(find(id).tags, ['Acme', 'paywall']);
+    manager.setTags(id, ['Acme', 'paywall', 'To MEP']);
+    assert.deepEqual(find(id).tags, ['Acme', 'To MEP', 'paywall']);
+    await manager.shutdown();
+  });
+
+  it('remembers which tags were taken off by hand, forgets one put back, and follows a rename', async () => {
+    const { manager, find } = setup();
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA() });
+    manager.setTags(id, ['Acme', 'In progress']);
+    assert.equal(find(id).manual, undefined);
+    manager.setTags(id, ['Acme'], true);
+    assert.deepEqual(find(id).manual, { tags: true, removed: ['In progress'] });
+    await manager.renameTag('In progress', 'Doing');
+    assert.deepEqual(find(id).manual?.removed, ['Doing']);
+    manager.setTags(id, ['Acme', 'doing', 'Mine'], true);
+    assert.deepEqual(find(id).manual, { tags: true, added: ['Mine'] });
+    await manager.shutdown();
   });
 
   it('tags a session started by a slash command from what follows its name', async () => {
@@ -878,7 +951,7 @@ describe('resuming a conversation started elsewhere', () => {
     const { manager, processes, messages, find, dataDir } = setup({}, undefined, undefined, home);
     await manager.init();
     const { id } = await manager.create({ cwd: projectA(), name: 'Zard', text: 'Fais la story' });
-    manager.setTags(id, ['EX-1576']);
+    manager.setTags(id, ['PROJ-1576']);
     await manager.forget(id);
     assert.ok(existsSync(path.join(dataDir, 'logs', 'off', `${id}.jsonl`)));
     const folder = projectFolder(projectA(), home);
@@ -888,14 +961,30 @@ describe('resuming a conversation started elsewhere', () => {
       JSON.stringify({ type: 'user', message: { content: 'Fais la story' } }),
     ].join('\n'));
     assert.equal((await manager.conversations(projectA()))[0].name, 'Zard');
-    assert.deepEqual((await manager.conversations(projectA(), 'ex-1576')).map(({ id: found, tags }) => ({ found, tags })), [{ found: id, tags: ['EX-1576'] }], 'found by the tag its session had');
+    assert.deepEqual((await manager.conversations(projectA(), 'proj-1576')).map(({ id: found, tags }) => ({ found, tags })), [{ found: id, tags: ['PROJ-1576'] }], 'found by the tag its session had');
     messages.length = 0;
     await manager.create({ cwd: projectA(), resumeId: id, text: 'Et en anglais ?' });
     assert.equal(find(id).name, 'Zard');
-    assert.deepEqual(find(id).tags, ['EX-1576']);
+    assert.deepEqual(find(id).tags, ['PROJ-1576']);
     assert.equal(processes[1].sent.at(-1), 'Et en anglais ?');
     assert.ok(manager.logSince(id, 0).events.some((logged) => logged.ev.k === 'start' && logged.ev.text === 'Fais la story'));
     assert.ok(!existsSync(path.join(dataDir, 'logs', 'off', `${id}.jsonl`)));
+    await manager.shutdown();
+  });
+
+  it('resumes a session that only had a number under what it was about', async () => {
+    const home = path.join(base, `home-${++counter}`);
+    const id = '6d7a1f00-0000-4000-8000-000000000002';
+    const folder = projectFolder(projectA(), home);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(path.join(folder, `${id}.jsonl`), [JSON.stringify({ type: 'custom-title', customTitle: 'Session 1' }), JSON.stringify({ type: 'user', message: { content: 'Corrige le bug du login' } })].join('\n'));
+    const { manager, messages, find } = setup({}, undefined, undefined, home);
+    await manager.init();
+    await manager.create({ cwd: projectA(), resumeId: id });
+    assert.equal(find(id).title, 'Corrige le bug du login');
+    const notes = messages.flatMap((m) => (m.t === 'ev' && m.sessionId === id && m.ev.k === 'note' ? [m.ev.text] : []));
+    assert.ok(notes.some((text) => text.includes('« Corrige le bug du login »')));
+    assert.ok(notes.every((text) => !text.includes('Session 1')));
     await manager.shutdown();
   });
 
@@ -914,6 +1003,32 @@ describe('resuming a conversation started elsewhere', () => {
   });
 });
 
+describe('what the user has seen of a session, on every screen', () => {
+  it('keeps the furthest event seen, never past the last one nor back, across a restart, and tells every page', async () => {
+    const dataDir = path.join(base, `data-seen-${++counter}`);
+    const first = setup({}, dataDir);
+    await first.manager.init();
+    const { id } = await first.manager.create({ cwd: projectA(), text: 'hi' });
+    first.processes[0].feed('simple-turn');
+    const last = first.find(id).lastSeq;
+    assert.ok(last > 2);
+    assert.equal(first.find(id).seenSeq, undefined);
+    first.manager.markSeen(id, 2);
+    assert.equal(first.find(id).seenSeq, 2);
+    const told = first.messages.filter((message) => message.t === 'session' && message.session.id === id).at(-1);
+    assert.equal(told?.t === 'session' && told.session.seenSeq, 2, 'every page is told');
+    first.manager.markSeen(id, 1);
+    assert.equal(first.find(id).seenSeq, 2, 'never back: another screen saw further');
+    first.manager.markSeen(id, last + 50);
+    assert.equal(first.find(id).seenSeq, last, 'never past what exists');
+    await first.manager.shutdown();
+    const second = setup({}, dataDir);
+    await second.manager.init();
+    assert.equal(second.find(id).seenSeq, last);
+    await second.manager.shutdown();
+  });
+});
+
 describe('tags', () => {
   it('puts several tags on a session, keeps them across a restart, and removes them all with none', async () => {
     const dataDir = path.join(base, `data-tag-${++counter}`);
@@ -927,6 +1042,26 @@ describe('tags', () => {
     assert.deepEqual(second.find(id).tags, ['Pro', 'PDF']);
     second.manager.setTags(id, []);
     assert.equal(second.find(id).tags, undefined);
+    await second.manager.shutdown();
+  });
+
+  it('renames a tag on every session that has it, kept across a restart', async () => {
+    const dataDir = path.join(base, `data-tag-${++counter}`);
+    const first = setup({}, dataDir);
+    await first.manager.init();
+    const { id: tagged } = await first.manager.create({ cwd: projectA(), text: 'hi' });
+    const { id: both } = await first.manager.create({ cwd: projectA(), text: 'hi' });
+    const { id: other } = await first.manager.create({ cwd: projectA(), text: 'hi' });
+    first.manager.setTags(tagged, ['Pro', 'PDF']);
+    first.manager.setTags(both, ['Work', 'pro']);
+    first.manager.setTags(other, ['Perso']);
+    await first.manager.renameTag('pro', 'work');
+    await first.manager.shutdown();
+    const second = setup({}, dataDir);
+    await second.manager.init();
+    assert.deepEqual(second.find(tagged).tags, ['work', 'PDF']);
+    assert.deepEqual(second.find(both).tags, ['Work']);
+    assert.deepEqual(second.find(other).tags, ['Perso']);
     await second.manager.shutdown();
   });
 
@@ -1137,6 +1272,31 @@ describe('mentions', () => {
     await manager.shutdown();
   });
 
+  it('never introduces the agent of another pipeline to one that names its own teammate', async () => {
+    const { manager, processes } = setup({}, undefined, undefined, undefined, undefined, { teamNames: () => ['Lead', 'QA'] });
+    await manager.init();
+    await manager.create({ cwd: projectA(), name: 'QA', text: 'hi' });
+    await manager.create({ cwd: projectA(), name: 'Dev', text: '@QA à toi' }, { team: { runId: 'run0000001', teamId: 'team000001', name: 'Ticket', member: 'm1' } });
+    const dev = processes.find((process) => process.sent.some((text) => text.startsWith('@QA')))!;
+    assert.equal(dev.sent[0], '@QA à toi');
+    await manager.shutdown();
+  });
+
+  it('sends a pipeline named by "@" to its lead, rather than to each of its agents tagged the same', async () => {
+    let leadId = '';
+    const { manager, processes } = setup({}, undefined, undefined, undefined, undefined, { pipelines: () => [{ id: 'run0000001', name: 'Ticket PROJ-1371', tags: ['PROJ-1371'], leadSessionId: leadId }] });
+    await manager.init();
+    const team = { runId: 'run0000001', teamId: 'team000001', name: 'Ticket PROJ-1371' };
+    leadId = (await manager.create({ cwd: projectA(), name: 'Lead', text: 'hi' }, { team: { ...team, member: 'lead' } })).id;
+    const dev = await manager.create({ cwd: projectA(), name: 'Dev', text: 'hi' }, { team: { ...team, member: 'm1' } });
+    manager.setTags(dev.id, ['PROJ-1371']);
+    await manager.create({ cwd: projectA(), name: 'Iris', text: 'demande à @PROJ-1371 où il en est' });
+    const asking = processes.find((process) => process.sent.some((text) => text.startsWith('demande')))!;
+    assert.match(asking.sent[0], /\n\n@PROJ-1371: le pipeline « Ticket PROJ-1371 » d’Atrium, mené par sa session « Lead »[\s\S]*to: "Lead"/);
+    assert.ok(!asking.sent[0].includes('« Dev »'));
+    await manager.shutdown();
+  });
+
   it('finds a session by its tag, and gives Claude its name to write to it', async () => {
     const { manager, processes } = setup();
     await manager.init();
@@ -1145,6 +1305,46 @@ describe('mentions', () => {
     await manager.create({ cwd: projectA(), name: 'Iris', text: 'demande à @Paywall où il en est' });
     const asking = processes.find((process) => process.sent.some((text) => text.startsWith('demande')));
     assert.match(asking!.sent[0], /\n\n@paywall: la session « PL » d’Atrium, taguée « paywall »[\s\S]*to: "PL"/);
+    await manager.shutdown();
+  });
+
+  it('calls a session by its title, with the name its process still answers to', async () => {
+    FakeProcess.title = 'Kit des mods';
+    const { manager, processes } = setup();
+    await manager.init();
+    const { id, name } = await manager.create({ cwd: projectA(), text: 'refais le kit' });
+    await new Promise((resolve) => setImmediate(resolve));
+    FakeProcess.title = '';
+    processes[0].feed('simple-turn');
+    const asking = await manager.create({ cwd: projectA(), name: 'Iris', text: 'demande à @Kit des mods' });
+    const iris = processes.find((process) => process.sent.some((text) => text.startsWith('demande')))!;
+    assert.match(iris.sent[0], /\n\n@Kit des mods: la session « Kit des mods » d’Atrium \(/);
+    assert.ok(iris.sent[0].includes(`to: "${name}"`), 'the running process keeps the name it was launched with');
+    manager.send(id, 'continue');
+    assert.match(processes[0].sent.at(-1)!, /« Kit des mods »[\s\S]*continue$/);
+    processes[0].feed('simple-turn');
+    await manager.rest(id);
+    iris.feed('simple-turn');
+    manager.send(asking.id, `redemande à @${name}`);
+    assert.equal(processes.at(-1)!.launch.name, 'Kit des mods');
+    assert.match(iris.sent.at(-1)!, /« Kit des mods » d’Atrium \([\s\S]*to: "Kit des mods"/);
+    await manager.shutdown();
+  });
+
+  it('two sessions with the same title keep their own names as addresses', async () => {
+    FakeProcess.title = 'Salut';
+    const { manager, processes } = setup();
+    await manager.init();
+    const first = await manager.create({ cwd: projectA(), text: 'salut' });
+    const second = await manager.create({ cwd: projectA(), text: 'salut' });
+    await new Promise((resolve) => setImmediate(resolve));
+    FakeProcess.title = '';
+    for (const process of processes) process.feed('simple-turn');
+    await manager.rest(first.id);
+    await manager.rest(second.id);
+    manager.send(first.id, 'encore');
+    manager.send(second.id, 'encore');
+    assert.deepEqual(processes.slice(-2).map((each) => each.launch.name), [first.name, second.name]);
     await manager.shutdown();
   });
 });
@@ -1189,6 +1389,20 @@ describe('the break room', () => {
     assert.equal(second.find(id).resting, undefined);
     assert.deepEqual(second.processes[0].sent, ['back to work']);
     await second.manager.shutdown();
+  });
+});
+
+describe('calling a session back by hand', () => {
+  it('wakes it without a message, ready again', async () => {
+    const { manager, processes, find } = setup();
+    const { id } = await manager.create({ cwd: projectA(), text: 'hi' });
+    processes[0].feed('simple-turn');
+    await manager.rest(id);
+    manager.callBack(id);
+    assert.equal(find(id).resting, undefined);
+    assert.equal(find(id).state, 'wait');
+    assert.deepEqual(processes[1].sent, []);
+    await manager.shutdown();
   });
 });
 

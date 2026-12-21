@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { Activity, useEffect } from 'react';
 import { BoardDialog } from './command/BoardDialog.tsx';
 import { BranchesDialog } from './command/BranchesDialog.tsx';
 import { AutomataPage } from './command/AutomataBoard.tsx';
@@ -24,6 +24,7 @@ import { parseBackHash, parseOut } from './state/out.ts';
 import { Stack } from './command/Stack.tsx';
 import { TrustDialog } from './command/TrustDialog.tsx';
 import { WhatsNew } from './command/WhatsNewDialog.tsx';
+import { NoticeCards } from './command/NoticeCards.tsx';
 import { useAltKey } from './lib/drag.ts';
 import { defaultFolder } from './lib/format.ts';
 import { readPreference, writePreference } from './lib/preferences.ts';
@@ -37,6 +38,7 @@ import { tabTitle } from './state/queue.ts';
 import { usePhone } from './lib/phone.ts';
 import { usePhoneBack } from './command/usePhoneBack.ts';
 import { actionOf, comboOf, resolveShortcuts, type ShortcutAction } from '../shared/shortcuts.ts';
+import { TAG_PICKER_EVENT } from './command/TagEditor.tsx';
 
 /** What tells that the user is at this computer's page, reported every 30 s at most (presence `input`). */
 const TOUCHES = ['pointerdown', 'keydown', 'wheel'] as const;
@@ -68,6 +70,7 @@ export function App() {
   const onDevice = useSessions((s) => s.device !== null);
   const automataPage = useSessions((s) => s.automataOpen && s.view === 'focus');
   const teamsPage = useSessions((s) => s.teamsOpen && s.view === 'focus');
+  const covered = view === 'dashboards' || automataPage || teamsPage;
   usePageStyle();
   useCacheAlerts();
 
@@ -161,6 +164,11 @@ export function App() {
             return true;
           // quickSession: a session at once, in the project picked in the header (else the default folder) with the
           // default model and mode, opened to write to it; newSession: the launcher's field
+          case 'tagSession':
+            if (!state.selectedId) return false;
+            e.preventDefault();
+            window.dispatchEvent(new CustomEvent(TAG_PICKER_EVENT, { detail: state.selectedId }));
+            return true;
           case 'newSession': case 'quickSession': {
             e.preventDefault();
             const { preferences } = state;
@@ -241,10 +249,11 @@ export function App() {
       {/* the dashboards show no session: one still selected must not take their place on a narrow screen */}
       <main className="cp-main" data-detail={view !== 'dashboards' && !automataPage && !teamsPage && selectedId !== null} data-view={view} data-page={automataPage || teamsPage ? 'automata' : undefined}>
         <div className="cp-main__content">
-          {teamsPage ? <TeamsPage /> : automataPage ? <AutomataPage /> : view === 'dashboards' ? <Dashboards /> : <SessionList />}
+          {teamsPage ? <TeamsPage /> : automataPage ? <AutomataPage /> : view === 'dashboards' ? <Dashboards /> : null}
+          <Activity mode={covered ? 'hidden' : 'visible'}><SessionList /></Activity>
         </div>
         {/* docked mods keep their place in the grid, the launcher beside them; the dashboards are the mods alone */}
-        {view === 'dashboards' || automataPage || teamsPage ? null : openIds.length || docked ? <Stack /> : <Launcher />}
+        {openIds.length || docked ? <Activity mode={covered ? 'hidden' : 'visible'}><Stack /></Activity> : covered ? null : <Launcher />}
       </main>
       {aquarium && <Aquarium />}
       {view !== 'dashboards' && <ModWindows />}
@@ -257,6 +266,7 @@ export function App() {
       <ModsDialog />
       <TrustDialog />
       {known && <WhatsNew />}
+      {known && <NoticeCards />}
       <AttentionAnnouncer />
     </div>
   );

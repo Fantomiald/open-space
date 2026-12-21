@@ -33,6 +33,7 @@ const allowed: ClientMessage[] = [
   { t: 'tune', sessionId: 's1', permissionMode: 'plan' },
   { t: 'stopTask', sessionId: 's1', taskId: 't1' },
   { t: 'rest', sessionId: 's1' },
+  { t: 'wake', sessionId: 's1' },
   { t: 'dismissPending', sessionId: 's1', id: 'p1' },
   { t: 'changes', sessionId: 's1' },
   { t: 'branches', cwd: '/work/app' },

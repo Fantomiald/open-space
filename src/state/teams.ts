@@ -1,9 +1,15 @@
 import type { SessionInfo } from '../../shared/protocol.ts';
-import { asksUser, DEFAULT_TEAM, isDownstream, LEAD, membersWithout, newMemberId, type TeamInput, type TeamMember, type TeamPost, type TeamRun, type TeamRunMember, type TeamSpot, type TeamWait } from '../../shared/teams.ts';
+import { asksUser, DEFAULT_TEAM, isDownstream, koPending, LEAD, MEMBER_ENDS, membersWithout, newMemberId, type TeamInput, type TeamMember, type TeamPost, type TeamRun, type TeamRunMember, type TeamSpot, type TeamWait } from '../../shared/teams.ts';
 import { plainText } from '../lib/format.ts';
 import { attentionKind, isWorking, type SeenSequences } from './queue.ts';
 
-export type RunState = 'working' | 'asking' | 'failed' | 'resting' | 'halted';
+export type RunState = 'working' | 'asking' | 'waiting' | 'failed' | 'resting' | 'halted';
+
+export type RunReason = 'permission' | 'question' | 'go' | 'blocked' | 'interrupted' | 'answer' | 'ko' | 'halted' | 'working' | 'failed' | 'waiting' | 'finished' | 'resting';
+export interface RunProgress { reason: RunReason; members: string[] }
+
+const NEEDS_USER: ReadonlySet<RunReason> = new Set(['permission', 'question', 'go', 'blocked', 'interrupted', 'answer', 'ko']);
+export const runNeedsUser = ({ reason }: RunProgress) => NEEDS_USER.has(reason);
 
 export const failedMember = (run: Pick<TeamRun, 'members'>): TeamRunMember | undefined => run.members.find((member) => member.step === 'failed');
 
@@ -21,10 +27,44 @@ export const runSessions = (run: TeamRun, sessions: Readonly<Record<string, Sess
 export function runState(run: TeamRun | null, sessions: Readonly<Record<string, SessionInfo>>, seen: SeenSequences): RunState {
   if (!run || run.ended) return 'resting';
   if (run.halted) return 'halted';
+  const progress = runProgress(run, sessions, seen);
+  if (runNeedsUser(progress)) return 'asking';
+  if (progress.reason === 'working' || progress.reason === 'waiting' || progress.reason === 'failed') return progress.reason;
+  return 'resting';
+}
+
+const watchesPullRequest = (session: SessionInfo) => (session.pullRequests ?? []).some((link) => link.watched && link.state !== 'merged' && link.state !== 'closed');
+
+export function runProgress(run: TeamRun, sessions: Readonly<Record<string, SessionInfo>>, seen: SeenSequences): RunProgress {
   const own = runSessions(run, sessions);
-  if (run.members.some((member) => asksUser(run, member) || member.step === 'interrupted' || member.step === 'blocked') || own.some((session) => attentionKind(session, seen) === 'permission' || attentionKind(session, seen) === 'question')) return 'asking';
-  if (own.some(isWorking)) return 'working';
-  return failedMember(run) ? 'failed' : 'resting';
+  const idOf = (session: SessionInfo) => run.members.find((member) => member.sessionId === session.id)?.memberId ?? LEAD;
+  const at = (reason: RunReason, members: readonly TeamRunMember[] = []): RunProgress => ({ reason, members: members.map((member) => member.memberId) });
+  for (const reason of ['permission', 'question'] as const) {
+    const asking = own.filter((session) => attentionKind(session, seen) === reason);
+    if (asking.length) return { reason, members: asking.map(idOf) };
+  }
+  const ko = run.crew ? koPending(run.crew, run.members) : [];
+  if (run.halted) return ko.length ? { reason: 'ko', members: ko } : at('halted');
+  const ready = run.members.filter((member) => asksUser(run, member));
+  if (ready.length) return at('go', ready);
+  for (const step of ['blocked', 'interrupted'] as const) {
+    const stuck = run.members.filter((member) => member.step === step);
+    if (stuck.length) return at(step, stuck);
+  }
+  const lead = run.leadSessionId ? sessions[run.leadSessionId] : undefined;
+  if (!lead || !isWorking(lead)) {
+    if (ko.length) return { reason: 'ko', members: ko };
+    const silent = run.members.filter((member) => {
+      const session = member.sessionId ? sessions[member.sessionId] : undefined;
+      return member.step === 'started' && member.nudged && !!session && session.state === 'wait' && !isWorking(session) && !watchesPullRequest(session);
+    });
+    if (silent.length) return at('answer', silent);
+  }
+  if (own.some(isWorking)) return at('working');
+  const failed = run.members.filter((member) => member.step === 'failed');
+  if (failed.length) return at('failed', failed);
+  if (run.members.some((member) => !MEMBER_ENDS.includes(member.step))) return at('waiting', run.members.filter((member) => member.step === 'ready' || member.step === 'started'));
+  return at(lead && attentionKind(lead, seen) === 'finished' ? 'finished' : 'resting');
 }
 
 export function newMember(team: TeamInput, name: string): TeamMember {
@@ -322,6 +362,15 @@ export function outsideEndedRuns<T extends Pick<SessionInfo, 'team' | 'state' | 
   const ended = new Set(runs.filter((run) => run.ended && !kept.has(run.id)).map((run) => run.id));
   const known = new Set(runs.map((run) => run.id));
   return sessions.filter((session) => notHidden(session) && (!session.team || (known.has(session.team.runId) ? !ended.has(session.team.runId) : session.state !== 'closed')));
+}
+
+export function koTakenBy(posts: readonly TeamPost[], index: number): string[] {
+  const ko = posts[index];
+  if (ko?.kind !== 'ko') return [];
+  const after = posts.slice(index + 1);
+  const next = after.findIndex((post) => post.kind === 'ko' && post.from === ko.from);
+  const own = next < 0 ? after : after.slice(0, next);
+  return [...new Set(own.filter((post) => post.kind === 'sentBack' && post.from === ko.from).flatMap((post) => post.members ?? []))];
 }
 
 const STARTS: readonly TeamPost['kind'][] = ['unlock', 'go', 'event', 'sentBack', 'resumed'];

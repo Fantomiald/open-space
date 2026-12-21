@@ -13,7 +13,7 @@ export interface Viewed { src: string; alt: string; kind: ViewedKind; caption?: 
 
 /**
  * A picture, a page, a video or a text of the thread in large, over the page, on the native <dialog> (Escape and the
- * focus come with it): a click beside it or on the cross closes it; the original opens in a tab of its own (a published
+ * focus come with it): a click beside it or on the cross at its corner closes it; the original opens in a tab of its own (a published
  * page: on claude.ai, where it is the real one) or is downloaded.
  */
 export function Viewer({ viewed, onClose }: { viewed: Viewed; onClose: () => void }) {
@@ -35,7 +35,10 @@ export function Viewer({ viewed, onClose }: { viewed: Viewed; onClose: () => voi
   return (
     <dialog ref={dialog} className="cp-viewer" aria-label={viewed.caption || viewed.alt} onClose={onClose} onClick={(e) => { if (e.target === dialog.current) onClose(); }}>
       <figure className="cp-viewer__figure" data-kind={viewed.kind}>
-        <Shown viewed={viewed} />
+        <div className="cp-viewer__stage">
+          <Shown viewed={viewed} />
+          <button type="button" className="cp-icon-button cp-viewer__close" aria-label={words.close} title={words.close} onClick={onClose} autoFocus><CloseIcon /></button>
+        </div>
         <figcaption className="cp-viewer__bar">
           <span className="cp-viewer__caption">{viewed.caption}</span>
           {(viewed.kind === 'image' || viewed.kind === 'video') && (
@@ -44,7 +47,6 @@ export function Viewer({ viewed, onClose }: { viewed: Viewed; onClose: () => voi
           <a className="cp-button" data-variant="quiet" href={viewed.link?.href ?? viewed.src} download={viewed.link?.download} target="_blank" rel="noopener noreferrer">{viewed.link?.label ?? words.original}</a>
         </figcaption>
       </figure>
-      <button type="button" className="cp-icon-button cp-viewer__close" aria-label={words.close} title={words.close} onClick={onClose} autoFocus><CloseIcon /></button>
     </dialog>
   );
 }

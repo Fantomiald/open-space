@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { NO_TOKENS } from '../../shared/usage.ts';
-import { costsForMods, isModData, MOD_HEAD, modBox, NOT_PLACED, openingSpots, resizeMod } from './mods.ts';
+import type { Team, TeamRun } from '../../shared/teams.ts';
+import { costsForMods, isModData, MOD_HEAD, modBox, NOT_PLACED, openingSpots, pipelineForMods, resizeMod } from './mods.ts';
 
 const page = { width: 1440, height: 900 };
 
@@ -72,5 +73,23 @@ describe('mod windows', () => {
     assert.deepEqual(costs.projects, [{ name: 'office', usd: 20 }, { name: 'shop', usd: 0.5 }]);
     assert.equal(costs.models[0].usd, 20);
     assert.equal(costsForMods(null, now), null);
+  });
+});
+
+describe('the pipeline a mod follows', () => {
+  const team = { id: 'ticket01', name: 'Ticket', members: [{ id: 'm1', name: 'Dev', job: 'Code' }, { id: 'm2', name: 'QA', job: '' }] } as Team;
+  const run = (id: string, at: number, steps: ['started' | 'waiting' | 'done' | 'blocked' | 'interrupted', 'started' | 'waiting' | 'done' | 'blocked' | 'interrupted'], teamId = 'ticket01') =>
+    ({ id, teamId, teamName: 'Ticket', at, task: `task ${id}`, members: [{ memberId: 'm1', step: steps[0] }, { memberId: 'm2', step: steps[1] }] }) as TeamRun;
+
+  it('tells its own runs only, the latest first, each step by its state', () => {
+    const seen = pipelineForMods({ teams: [team], runs: [run('a', 1, ['done', 'started']), run('b', 2, ['blocked', 'waiting']), run('c', 3, ['done', 'done'], 'other001')] }, 'ticket01');
+    assert.deepEqual(seen?.runs.map((each) => each.task), ['task b', 'task a']);
+    assert.deepEqual(seen?.runs[0].steps.map(({ name, state, blocked }) => [name, state, blocked]), [['Dev', 'now', true], ['QA', 'next', false]]);
+    assert.deepEqual(seen?.runs[1].steps.map((step) => step.state), ['done', 'now']);
+  });
+
+  it('tells nothing to a mod that names no pipeline, or one that is gone', () => {
+    assert.equal(pipelineForMods({ teams: [team], runs: [] }, null), null);
+    assert.equal(pipelineForMods({ teams: [], runs: [run('a', 1, ['done', 'done'])] }, 'ticket01'), null);
   });
 });

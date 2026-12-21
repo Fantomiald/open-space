@@ -1,5 +1,5 @@
 // Turns a session's event log into the thread shown in the detail panel. Pure function.
-import { isSubagentHandback } from '../../shared/activity.ts';
+import { isSubagentHandback, subagentName } from '../../shared/activity.ts';
 import type { BranchNews, FileDiff, LoggedEvent, PlanItem, SentFile, ToolOutput, UploadedFile, WorkerCli } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 
@@ -10,7 +10,7 @@ export type FeedItem =
   | { id: number; kind: 'assistant'; at: number; text: string; author: string | null; agent: string | null; /** said by Codex or Gemini, in a session that runs on it */ provider?: WorkerCli }
   /** `diff`: what an Edit, MultiEdit or Write call changed in its file; `output`: what another call gave back */
   | { id: number; kind: 'tool'; at: number; tool: string; detail: string; author: string | null; agent: string | null; ok: boolean | null; callId: string; diff?: FileDiff; output?: ToolOutput; quiet?: true; asked?: true }
-  | { id: number; kind: 'subagent'; at: number; agentId: string; name: string; task: string; status: 'working' | 'done' | 'failed'; report: string }
+  | { id: number; kind: 'subagent'; at: number; agentId: string; name: string; task: string; prompt: string; status: 'working' | 'done' | 'failed'; report: string }
   /** question: an AskUserQuestion call (allowed = answered) */
   | { id: number; kind: 'permission'; at: number; requestId: string; callId?: string; tool: string; detail: string; author: string | null; agent: string | null; question: boolean; status: 'pending' | 'allowed' | 'denied' | 'cancelled' }
   /** a message from another Claude Code session (`from`: its name) */
@@ -60,7 +60,8 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
       case 'say': items.push({ id: seq, kind: 'assistant', at, text: ev.text, author: author(ev.who), agent: agent(ev.who), ...(ev.provider ? { provider: ev.provider } : {}) }); break;
       case 'plan': plan = ev.items; break;
       case 'hire': {
-        const item = { id: seq, kind: 'subagent' as const, at, agentId: ev.id, name: ev.name, task: ev.task, status: 'working' as const, report: '' };
+        const name = subagentName(ev);
+        const item = { id: seq, kind: 'subagent' as const, at, agentId: ev.id, name, task: ev.task === name ? '' : ev.task, prompt: ev.prompt ?? '', status: 'working' as const, report: '' };
         subagents.set(ev.id, item);
         items.push(item);
         break;

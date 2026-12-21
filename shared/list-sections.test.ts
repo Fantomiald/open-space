@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { addSection, filedRuns, keepOpenSessions, moveSection, NO_SECTIONS, parseListSections, placementOf, placeRun, placeSession, removeSection, renameSection, runKey, sectionTags } from './list-sections.ts';
+import { addSection, filedRuns, isPinned, keepOpenSessions, moveSection, NO_SECTIONS, parseListSections, pinSession, placementOf, placeRun, placeSession, removeSection, renameSection, renameTagSections, runKey, sectionTags, shiftSection } from './list-sections.ts';
 
 describe('the user\'s sections of the list', () => {
   it('reads back only what is valid', () => {
@@ -21,6 +21,15 @@ describe('the user\'s sections of the list', () => {
     assert.deepEqual(placeSession(current, 's1', null).placed, { s2: 'b' });
     current = removeSection(current, 'a');
     assert.deepEqual(current, { sections: [{ id: 'b', name: 'MEP' }], placed: { s2: 'b' } });
+  });
+
+  it('moves a section one step up or down, never past an end', () => {
+    const three = { sections: ['a', 'b', 'c'].map((id) => ({ id, name: id })), placed: {} };
+    const order = (id: string, by: 1 | -1) => shiftSection(three, id, by).sections.map((section) => section.id).join('');
+    assert.deepEqual([order('c', -1), order('b', -1), order('a', 1), order('b', 1)], ['acb', 'bac', 'bac', 'acb']);
+    assert.equal(shiftSection(three, 'a', -1), three);
+    assert.equal(shiftSection(three, 'c', 1), three);
+    assert.equal(shiftSection(three, 'gone', 1), three);
   });
 
   it('forgets the sessions that are no longer open', () => {
@@ -71,3 +80,30 @@ describe('the user\'s sections of the list', () => {
   });
 });
 
+describe('a tag renamed in the settings', () => {
+  it('renames the section named like it, unless one already has the new name', () => {
+    const current = { sections: [{ id: 'a', name: 'Pro' }, { id: 'b', name: 'Perso' }], placed: {} };
+    assert.deepEqual(renameTagSections(current, 'pro', 'Work').sections, [{ id: 'a', name: 'Work' }, { id: 'b', name: 'Perso' }]);
+    assert.equal(renameTagSections(current, 'Pro', 'perso'), current);
+    assert.equal(renameTagSections(current, 'Other', 'Work'), current);
+  });
+});
+
+describe('pinned sessions', () => {
+  const run = { id: 'm1', team: { runId: 'abcdefgh12' } };
+
+  it('pins a session or its whole run, and takes it off', () => {
+    const pinned = pinSession(pinSession(NO_SECTIONS, { id: 's1' }, true), run, true);
+    assert.deepEqual(pinned.pinned, ['s1', 'run:abcdefgh12']);
+    assert.equal(isPinned(pinned, { id: 'lead1', team: { runId: 'abcdefgh12' } }), true);
+    assert.deepEqual(pinSession(pinSession(pinned, run, false), { id: 's1' }, false), NO_SECTIONS);
+  });
+
+  it('keeps the pins of open sessions only, through the settings file too', () => {
+    const current = { sections: [], placed: {}, pinned: ['s1', 's2'] };
+    assert.deepEqual(keepOpenSessions(current, new Set(['s2'])).pinned, ['s2']);
+    assert.equal(keepOpenSessions(current, new Set(['s1', 's2'])), current);
+    assert.deepEqual(parseListSections({ sections: [], placed: {}, pinned: ['s1', 's1', 4, '../x'] })?.pinned, ['s1']);
+    assert.deepEqual(parseListSections({ sections: [], placed: {} }), NO_SECTIONS, 'a file from before');
+  });
+});

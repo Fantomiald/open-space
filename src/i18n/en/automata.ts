@@ -1,7 +1,7 @@
 import type { Dictionary } from '../index.ts';
 
 export const automata: Dictionary['automata'] = {
-  title: 'Automata',
+  title: 'Automatons',
   spawned: {
     title: 'Sessions it starts',
     hint: 'Sessions started by its agents (create_session). Closed, they go to sleep once their work is done, free their place and resume when written to.',
@@ -27,7 +27,7 @@ export const automata: Dictionary['automata'] = {
     },
     day: {
       title: '24 h before, 24 h after', now: 'now', hour: (hour: number) => `${hour}:00`,
-      legend: { ok: 'succeeded', capped: 'hit its cap', bad: 'failed', live: 'running', planned: 'planned' },
+      legend: { ok: 'succeeded', capped: 'hit its cap', bad: 'failed', ask: 'waiting for you', live: 'running', planned: 'planned' },
     },
     filters: { all: 'All', cron: 'On schedule', webhook: 'Webhook', paused: 'Paused', check: 'To check' },
     filtersLabel: 'Filter the automatons',
@@ -63,7 +63,7 @@ export const automata: Dictionary['automata'] = {
       notifyIssue: 'on issues', notifyDone: 'and when done', tools: 'Allowed tools', toolsCount: (count: number) => (count ? `${count} rule${count > 1 ? 's' : ''}` : 'none extra'),
       role: 'Role', effort: 'Effort', mode: 'Permissions', copyHook: 'Copy the webhook address', hookCopied: 'Address copied',
       okCount: (ok: number, total: number) => `${ok} of ${total}`,
-      days: 'Last 14 days', today: 'today', launches: 'Starts', session: (model: string) => `A ${model} session`,
+      days: 'Last 14 days', today: 'today', launches: 'Starts', session: (model: string) => `${/^[aeiou]/i.test(model) ? 'An' : 'A'} ${model} session`,
     },
   },
 
@@ -140,9 +140,9 @@ export const automata: Dictionary['automata'] = {
     create: 'Create',
     byHook: 'Starts when its webhook is called.',
     errors: {
-      invalid: 'Invalid settings.', name: 'Give the trigger a name.', folder: 'This folder is not among the allowed folders.',
+      invalid: 'Invalid settings.', name: 'Give the automaton a name.', folder: 'This folder is not among the allowed folders.',
       prompt: 'Write the first message.', cron: 'The schedule is not a 5-field cron expression.', role: 'Invalid role name.',
-      model: 'Invalid model name.', effort: 'This effort is not one Claude Code takes: low, medium, high, xhigh or max.', mode: 'This permission mode is not offered.', rules: 'Invalid rule: a tool, and what it applies to in brackets, like Bash(git push *). 40 at most.', unknown: 'This trigger no longer exists.', tooMany: 'Too many triggers (50 at most).',
+      model: 'Invalid model name.', effort: 'This effort is not one Claude Code takes: low, medium, high, xhigh or max.', mode: 'This permission mode is not offered.', rules: 'Invalid rule: a tool, and what it applies to in brackets, like Bash(git push *). 40 at most.', unknown: 'This automaton no longer exists.', tooMany: 'Too many automatons (50 at most).',
       restrict: 'Invalid restriction: plugins as name@marketplace or *, server names, CLAUDE.md as absolute paths or globs, 50 of each at most.',
       ownServer: 'This MCP server is one Atrium gives its sessions: its runs need it.',
       mayStart: 'The triggers it may start are not a list of trigger ids (50 at most).',

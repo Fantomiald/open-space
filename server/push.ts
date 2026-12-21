@@ -11,6 +11,7 @@ import { cut } from '../shared/activity.ts';
 import type { PushDetail, PushPayload } from '../shared/push.ts';
 import type { AttentionKind, LimitQuestion, SessionInfo } from '../shared/protocol.ts';
 import { st } from './i18n/index.ts';
+import { ApnsTokens, sendApns, type ApnsConfig, type ApnsRegistration, type ApnsTransport } from './apns.ts';
 import { limitQuestionText } from './limit-question.ts';
 import { isJson } from './json.ts';
 
@@ -191,6 +192,13 @@ export function pushRecipients(subscribed: readonly string[], pages: readonly Pa
 /** Whether "Refuser" on a notification may answer this request: it still waits in that session, and is a yes or no (never a question). */
 export const deniable = (session: SessionInfo | undefined, requestId: string) => !!session?.permissions.some((prompt) => prompt.requestId === requestId && !prompt.questions);
 
+/**
+ * Whether "Autoriser" from the native app's Live Activity may answer this request: as for "Refuser", and never one that
+ * asks for keys (a phone never hands secrets over: those are answered on the computer).
+ */
+export const allowable = (session: SessionInfo | undefined, requestId: string) =>
+  !!session?.permissions.some((prompt) => prompt.requestId === requestId && !prompt.questions && !prompt.secrets?.length && !prompt.keys);
+
 /** The tools whose detail is a command, a path or an address: shown in full detail; any other's input (JSON, which may hold anything) is not. */
 const SHOWN_DETAIL = new Set(['Bash', 'Read', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Glob', 'Grep']);
 const SUMMARY = 120;
@@ -228,6 +236,21 @@ interface PushSenderDeps {
   log: (message: string) => void;
   now?: () => number;
   fetcher?: Fetcher;
+  /** the native app's notifications (server/apns.ts): absent, or a null config, and none goes to Apple */
+  apns?: ApnsDeps;
+}
+
+export interface ApnsTarget { deviceId: string; registration: ApnsRegistration }
+
+/** What the native app is told of: what waits for an answer, or broke. The end of a turn shows in its list and its Live Activity, not as a notification. */
+const APNS_KINDS: ReadonlySet<AttentionKind> = new Set(['permission', 'question', 'error']);
+
+interface ApnsDeps {
+  config: () => ApnsConfig | null;
+  targets: () => ApnsTarget[];
+  /** Apple no longer knows this token: it goes, unless the device registered anew meanwhile */
+  drop: (deviceId: string, token: string) => void;
+  transport: ApnsTransport;
 }
 
 /**
@@ -243,8 +266,14 @@ export class PushSender {
     this.deps = deps;
   }
 
+  private readonly apnsTokens = new ApnsTokens();
+
+  private apnsTargets(): ApnsTarget[] {
+    return this.deps.apns?.config() ? this.deps.apns.targets() : [];
+  }
+
   attention(kind: AttentionKind, session: SessionInfo) {
-    if (!this.deps.targets().length) return;
+    if (!this.deps.targets().length && !this.apnsTargets().length) return;
     clearTimeout(this.waiting.get(session.id));
     const timer = setTimeout(() => {
       this.waiting.delete(session.id);
@@ -256,27 +285,50 @@ export class PushSender {
 
   /** Claude's usage limit asks what its stopped sessions do: one notification for the whole question, opening its first session. */
   limitQuestion(question: LimitQuestion) {
-    if (!this.deps.targets().length || !question.sessions.length) return;
+    if ((!this.deps.targets().length && !this.apnsTargets().length) || !question.sessions.length) return;
     const words = st.push;
     const body = this.deps.detail() === 'discreet' ? words.discreet : limitQuestionText(question);
     const payload: PushPayload = { title: 'Atrium', body: cut(body, SUMMARY), sessionId: question.sessions[0], kind: 'question', labels: { allow: words.allow, deny: words.deny, denied: words.denied } };
-    this.send(payload, true).catch((error: unknown) => this.deps.log(`push failed: ${error instanceof Error ? error.message : String(error)}`));
+    this.send(payload, 'question').catch((error: unknown) => this.deps.log(`push failed: ${error instanceof Error ? error.message : String(error)}`));
   }
 
   private async flush(sessionId: string, kind: AttentionKind) {
     const session = this.deps.session(sessionId);
     if (!session || ((kind === 'permission' || kind === 'question') && !session.permissions.length)) return;
-    await this.send(pushPayload(session, kind, this.deps.detail()), kind === 'permission' || kind === 'question');
+    await this.send(pushPayload(session, kind, this.deps.detail()), kind);
   }
 
-  private async send(payload: PushPayload, urgent: boolean) {
+  private async send(payload: PushPayload, kind: AttentionKind) {
     const now = (this.deps.now ?? Date.now)();
     const targets = this.deps.targets();
-    const to = new Set(pushRecipients(targets.map((target) => target.deviceId), this.deps.pages(), now));
+    const apnsTargets = this.apnsTargets();
+    const to = new Set(pushRecipients([...targets, ...apnsTargets].map((target) => target.deviceId), this.deps.pages(), now));
     if (!to.size) return;
+    await Promise.all([
+      this.sendWeb(targets.filter((target) => to.has(target.deviceId)), payload, kind, now),
+      this.sendApns(APNS_KINDS.has(kind) ? apnsTargets.filter((target) => to.has(target.deviceId)) : [], payload, now),
+    ]);
+  }
+
+  private async sendApns(targets: ApnsTarget[], payload: PushPayload, now: number) {
+    const apns = this.deps.apns;
+    const config = apns?.config();
+    if (!apns || !config || !targets.length) return;
+    const jwt = this.apnsTokens.token(config, now);
+    await Promise.all(targets.map(async ({ deviceId, registration }) => {
+      const outcome = await sendApns(registration, payload, config, jwt, now, apns.transport);
+      if (outcome.kind === 'gone') {
+        apns.drop(deviceId, registration.token);
+        this.deps.log(`push: Apple no longer knows a device's token (${outcome.status}${outcome.reason ? ` ${outcome.reason}` : ''}), dropped`);
+      } else if (outcome.kind !== 'sent') this.deps.log(`push to Apple ${outcome.kind}${outcome.status ? ` (${outcome.status}${outcome.reason ? ` ${outcome.reason}` : ''})` : ''}`);
+    }));
+  }
+
+  private async sendWeb(targets: PushTarget[], payload: PushPayload, kind: AttentionKind, now: number) {
+    if (!targets.length) return;
     const keys = this.deps.keys();
-    await Promise.all(targets.filter((target) => to.has(target.deviceId)).map(async ({ deviceId, subscription }) => {
-      const outcome = await sendPush(subscription, payload, keys, { urgent, now }, this.deps.fetcher);
+    await Promise.all(targets.map(async ({ deviceId, subscription }) => {
+      const outcome = await sendPush(subscription, payload, keys, { urgent: kind === 'permission' || kind === 'question', now }, this.deps.fetcher);
       // the host only: the rest of the address is the phone's own
       const host = pushEndpoint(subscription.endpoint)?.host ?? '?';
       if (outcome.kind === 'gone') {

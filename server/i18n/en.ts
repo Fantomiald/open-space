@@ -58,7 +58,8 @@ export const en: ServerDictionary = {
     },
     idleCompact: '/compact Keep what is needed to go on without explaining anything again: where things stand (branch, uncommitted files), each decision and why, what the user asked for or refused in their own words, what is left to do, the key files and the pitfalls already met.',
     /** another session named by "@" in the user's message */
-    mention: (mention: string, name: string, folder: string) => `@${mention}: the Atrium session "${name}"${mention === name ? '' : `, tagged "${mention}"`} (folder ${folder}). To write to it: SendMessage with to: "${name}".`,
+    mentionPipeline: (mention: string, pipeline: string, lead: string, address: string) => `@${mention}: the Atrium pipeline "${pipeline}", led by its session "${lead}". To write to it: SendMessage with to: "${address}", its lead passes it on to its agents.`,
+    mention: (mention: string, name: string, folder: string, address: string, tagged: boolean) => `@${mention}: the Atrium session "${name}"${!tagged ? '' : `, tagged "${mention}"`} (folder ${folder}). To write to it: SendMessage with to: "${address}".`,
     attached: (paths: readonly string[]) => (paths.length === 1 ? `Attached file: ${paths[0]}` : `Attached files:\n${paths.map((file) => `- ${file}`).join('\n')}`),
     rename: (name: string) => `(Note from Atrium: your name is now "${name}". Keep this name.)\n\n`,
     sharedBrowserNote: (user: string) => `(Note from Atrium: you now have a shared browser. ${en.prompt.sharedBrowser(user || 'the user')})\n\n`,
@@ -185,12 +186,12 @@ export const en: ServerDictionary = {
   worktree: {
     preparing: 'Getting the branch ready…',
     preparingRetry: 'The branch is still being prepared, try again in a moment.',
-    prepareFailed: (reason: string, name: string, folder: string) => `The branch couldn’t be prepared (${reason}). ${name} stays in ${folder}; your message waits above the field.`,
+    prepareFailed: (reason: string, folder: string) => `The branch couldn’t be prepared (${reason}). The session stays in ${folder}; your message waits above the field.`,
     notRepo: 'this folder is not in a git repository',
     noBase: 'the main folder is on no branch',
     noCommit: 'the repository has no commit yet',
     unknownBase: (base: string) => `there is no branch “${base}”`,
-    notCopied: (name: string) => `The dependencies and .env files of the main folder couldn’t be copied: ${name} will install what is needed.`,
+    notCopied: 'The dependencies and .env files of the main folder couldn’t be copied: the session will install what is needed.',
     revived: (branch: string) => `Found the branch “${branch}”: its folder is made again.`,
     borrowed: (branch: string) => `A Claude Desktop conversation: the session goes on in its folder, on the branch “${branch}”. Don’t continue it in Desktop at the same time. Merging, keeping or throwing the branch away here also takes this folder from Desktop.`,
     folderGone: (branch: string, folder: string) => `The folder of the branch “${branch}” is gone: the session goes on in ${folder}.`,
@@ -201,7 +202,7 @@ export const en: ServerDictionary = {
     midOperation: 'a rebase, a merge or a cherry-pick is under way in the branch’s folder',
     putAwayFailed: (name: string, reason: string) => `${name}’s branch couldn’t be put away (${reason}). Nothing was removed: the session and its folder stay.`,
     outsideRoots: (folder: string) => `the repository starts above your allowed folders (${folder})`,
-    restricted: (name: string) => `The branch runs code (hooks, MCP servers) the main folder does not: ${name} works there without the project’s settings.`,
+    restricted: 'The branch runs code (hooks, MCP servers) the main folder does not: the session works there without the project’s settings.',
     mergeBubble: (base: string) => `Merge into ${base}`,
     catchUpBubble: (base: string) => `Catch up with ${base}`,
     prBubble: (base: string) => `Open a PR into ${base}`,
@@ -212,13 +213,20 @@ export const en: ServerDictionary = {
     peerUnknown: 'Another session',
     recipientUnknown: 'another session',
     sentTo: (recipient: string, text: string) => `→ ${recipient}: ${text}`,
-    extraSubagent: (number: number) => `Helper ${number}`,
     searchIn: 'in',
     thisTool: 'this tool',
     ruleWholeTool: (tool: string) => `${tool}, for everything`,
     ruleCommandsStartingWith: (prefix: string) => `commands starting with “${prefix}”`,
     ruleCommand: (command: string) => `the command “${command}”`,
     ruleToolOn: (tool: string, content: string) => `${tool} on “${content}”`,
+    cause: {
+      protectedFile: (file: string) => `Claude Code thinks this action may change a protected file: ${file}.`,
+      given: (reason: string) => `Claude Code’s reason: ${reason}`,
+      askRule: 'A rule in your settings asks for your approval of this action.',
+      path: (file: string) => `This action touches ${file}.`,
+      unknown: 'Claude Code asks for your approval without saying why.',
+    },
+    refusedByRule: (tool: string) => `${tool} refused by a deny rule in your Claude Code settings. Claude Code does not say which one.`,
   },
   notifier: {
     testTitle: 'Atrium',
@@ -331,7 +339,7 @@ export const en: ServerDictionary = {
     memberDoneSaid: (name: string) => `[Pipeline] ${name} finished their part. What they said is in the conversation.`,
     memberKo: (name: string, reason: string, user: string) => `[Pipeline] ${name} finished their part KO${reason ? `: ${reason}` : ''}. Those waiting for them do not start. Decide: pipeline_send_back to have them rework it, start_pipeline_agent to start the next ones anyway, or ask ${user || 'the user'} with pipeline_say.`,
     memberKoGoesOn: (name: string, reason: string) => `[Pipeline] ${name} finished their part KO${reason ? `: ${reason}` : ''}. The pipeline goes on anyway (set that way).`,
-    waitYou: (user: string) => `${user}'s go`,
+    waitYou: (user: string) => (user ? `${user}'s go` : "the user's go"),
     waitLead: (lead: string) => `a signal from ${lead || 'the lead'} (start_pipeline_agent)`,
     waitDelay: (minutes: number) => `${minutes >= 60 && minutes % 60 === 0 ? `${minutes / 60} h` : `${minutes} min`} of waiting`,
     waitPullRequest: (event: string, from: string, repo: string, all: boolean) => `${all ? 'all' : 'one'} of ${from}'s pull requests${repo ? ` (${repo})` : ''} ${event}`,
@@ -344,7 +352,7 @@ export const en: ServerDictionary = {
     koGoesTo: (names: string[]) => `on KO, ${names.join(' and ')} takes over`,
     waitsFor: (name: string, what: string) => `[Pipeline] ${name} waits for ${what} before it starts. Atrium starts it by itself as soon as it happens.`,
     memberNoVerdict: (name: string, said: string) => `[Pipeline] ${name} ended its turn without a verdict: its part is not done, it is probably waiting for something (a pull request, a task). What it says:\n${said || '(nothing)'}`,
-    memberKoRouted: (name: string, reason: string, names: string[]) => `[Pipeline] ${name} finished its part KO${reason ? `: ${reason}` : ''}. ${names.join(' and ')} takes over, as the pipeline says.`,
+    memberKoRouted: (name: string, reason: string, names: string[]) => `[Pipeline] ${name} finished its part KO${reason ? `: ${reason}` : ''}. ${names.join(' and ')} takes over, as the pipeline says. Nothing to pass on: end your turn without writing anything.`,
     memberLate: (name: string, minutes: number, user: string) => `[Pipeline] ${name} has been working for more than ${minutes} min, longer than planned. See where it stands (pipeline_status, its session) and tell ${user || 'the user'} if something needs deciding.`,
     lateNotice: (name: string, minutes: number, halted: boolean) => `${name} is past ${minutes} min.${halted ? ' Pipeline stopped.' : ''}`,
     onKo: { halt: 'if KO, the pipeline stops', lead: 'if KO, the lead decides', continue: 'if KO, the next ones start anyway' },
@@ -361,28 +369,31 @@ export const en: ServerDictionary = {
     paused: (count: number, user: string) => `[Pipeline] ${count} messages between you since ${user || 'the user'} last wrote: messages are no longer passed on. Sum up in the room (where you are, what blocks) and ask whether to go on; it resumes as soon as they write.`,
     readyNotice: (name: string) => `${name} waits for your go to start`,
     message: (from: string, text: string) => `[Message from ${from}] ${text}`,
-    sentBack: (from: string, note: string) => `[Pipeline] ${from} sends your part back to you.${note ? ` Their note:\n${note}` : ''}\nRework it, then end your turn as the first time: your work goes back to them.`,
+    sentBack: (from: string, note: string, news: boolean) => `[Pipeline] ${from} sends your part back to you.${note ? ` Their note:\n${note}` : ''}\nRework it, then end your turn as the first time: your work goes back to them.${news ? ' On the way, a pipeline_say with news: true once you found the cause, then once it is fixed.' : ''}`,
     returned: (name: string, said: string) => `[Pipeline] ${name} reworked what you sent back. What they say:\n${said || '(nothing)'}\nCheck it and finish your part, or send it back again with pipeline_send_back.`,
     goWith: (user: string, words: string) => `[${user || 'The user'}'s go] ${words}`,
     declined: (name: string, user: string, words: string) => `[Pipeline] ${user || 'The user'} does not give ${name} the go, who keeps waiting.${words ? ` Their words: ${words}` : ''}`,
-    leadPrompt: ({ team, lead, user, brief, roster, task }: { team: string; lead: string; user: string; brief: string; roster: string; task: string }) =>
-      `You are ${lead}, lead of the pipeline "${team}". ${user || 'The user'} starts you on the task below. If the run has no tag yet, give it one with pipeline_tag naming what it handles (the ticket key or the project, such as PROJ-1371 or Acme): that is what tells it apart from the others in the list.${brief ? `\nYour role: ${brief}` : ''}\n\n` +
-      `Your pipeline, each in an Atrium session of their own:\n${roster || '(no agent)'}\n\n` +
+    leadPrompt: ({ mate, names, team, lead, user, brief, roster, task }: { mate: string; names: string[]; team: string; lead: string; user: string; brief: string; roster: string; task: string }) =>
+      `You are ${lead}, lead of the pipeline "${team}". ${user || 'The user'} starts you on the task below. At the start, if its name does not say yet what it handles, rename the run with pipeline_rename (its name then the ticket key or the project, such as "${team} PROJ-1371"), and if it has no tag, give it one with pipeline_tag naming the key or the project (PROJ-1371, Acme): that is what tells it apart from the others in the list.${brief ? `\nYour role: ${brief}` : ''}\n\n` +
+      `Your pipeline, each in an Atrium session of their own:\n${roster || '(no agent)'}\n\n${names.length ? `Their exact names, the only ones that work after @: ${names.map((each) => `@${each}`).join(', ')}. Never their job.\n\n` : ''}` +
       `Atrium starts each agent on its own at the right time: at launch, or once those it waits for are done (and ${user || 'the user'}'s go when it waits for it). You get a message when an agent starts, finishes or stops, with what it said. ` +
-      `open-space tools: pipeline_say (speak in the pipeline's room, as in a chat: short, @Role to talk to someone (« @Developer »)), pipeline_status (where each one stands), start_pipeline_agent (wake an agent still waiting, only when nothing blocks it any more or ${user || 'the user'} asks), pipeline_send_back (give an agent who is done their part back to rework, with a note). Each agent gives an OK or KO verdict; a KO holds those waiting for them as its "if KO" setting says (in the list), and you get a message when it is yours to decide. ` +
-      `Do not redo the agents' work nor run commands to check it: trust what they say. Split it, link them, answer ${user || 'the user'}, and at the end sum up what is done and what is left. The pipeline's conversation only shows what you write with pipeline_say, plus the comings and goings Atrium shows itself; what you write at the end of a turn stays in your session. Stay quiet: write in the conversation to answer ${user || 'the user'}, unblock someone, decide, or when an agent stops on an error; never to announce, sum up, confirm what an agent just said or cheer. Each agent already gets the task, what those it waits for said and the messages addressed to it: never pass on an instruction or a review already written, even reworded. An agent talking to you without a question expects no answer. Write like a colleague on Slack: one or two short sentences, @Role to address someone, no headings, no lists, no « Done / Left », no full paths, for example « The login test fails on Safari. @Developer can you take it? » or « All good on my side, everything is in the report folder. ». You decide when the goal is reached: then stop the back-and-forth and sum up. If two agents go in circles, decide.\n\nTask:\n${task || '(no detail)'}`,
-    memberPrompt: ({ team, name, job, lead, user, brief, roster, task, before, ways, news, gate, verdict }: { team: string; name: string; job: string; lead: string; user: string; brief: string; roster: string; task: string; before: string[]; ways: { prompt: string; skills: string[] } | null; news: boolean; gate: string[]; verdict?: boolean }) =>
-      `You are ${name}${job ? `, ${job}` : ''}, in the pipeline "${team}" led by ${lead}.${brief ? `\nYour part: ${brief}` : ''}\n\nThe pipeline:\n${roster}\n\nShared task:\n${task || '(no detail)'}\n\n` +
+      `open-space tools: pipeline_say (speak in the pipeline's room, as in a chat: short, @Name to talk to someone (« @${mate} »)), pipeline_status (where each one stands), start_pipeline_agent (wake an agent still waiting, only when nothing blocks it any more or ${user || 'the user'} asks), pipeline_send_back (give an agent who is done their part back to rework, with a note). Each agent gives an OK or KO verdict; a KO holds those waiting for them as its "if KO" setting says (in the list), and you get a message when it is yours to decide. ` +
+      `Do not redo the agents' work nor run commands to check it: trust what they say. Split it, link them, answer ${user || 'the user'}, and at the end sum up what is done and what is left. The pipeline's conversation only shows what you write with pipeline_say, plus the comings and goings Atrium shows itself; what you write at the end of a turn stays in your session. Stay quiet: write in the conversation to answer ${user || 'the user'}, unblock someone, decide, or when an agent stops on an error; never to announce, sum up, confirm what an agent just said or cheer. Each agent already gets the task, what those it waits for said and the messages addressed to it: never pass on an instruction or a review already written, even reworded. An agent talking to you without a question expects no answer. Write like a colleague on Slack: one or two short sentences, @Name to address someone, no headings, no lists, no « Done / Left », no full paths, for example « The login test fails on Safari. @${mate} can you take it? » or « All good on my side, everything is in the report folder. ». You decide when the goal is reached: then stop the back-and-forth and sum up. If two agents go in circles, decide.\n\nTask:\n${task || '(no detail)'}`,
+    memberPrompt: ({ mate, names, team, name, job, lead, user, brief, roster, task, before, ways, news, gate, verdict }: { mate: string; names: string[]; team: string; name: string; job: string; lead: string; user: string; brief: string; roster: string; task: string; before: string[]; ways: { prompt: string; skills: string[] } | null; news: boolean; gate: string[]; verdict?: boolean }) =>
+      `You are ${name}${job ? `, ${job}` : ''}, in the pipeline "${team}" led by ${lead}.${brief ? `\nYour part: ${brief}` : ''}\n\nThe pipeline:\n${roster}\n\n${names.length ? `The exact names, the only ones that work after @: ${names.map((each) => `@${each}`).join(', ')}. Never a job.\n\n` : ''}Shared task:\n${task || '(no detail)'}\n\n` +
       (before.length ? `What those you waited for did:\n${before.join('\n\n')}\n\n` : '') +
       (ways?.prompt ? `How you work:\n${ways.prompt}\n\n` : '') + (ways?.skills.length ? `Your skills: ${ways.skills.map((skill) => `/${skill}`).join(', ')}\n\n` : '') +
       `Do your part, only your part. For a decision of ${user || 'the user'}, ask with AskUserQuestion. Your sub-agents are yours to run. ` +
-      `The pipeline's conversation shows what you write with pipeline_say of open-space, the files and screenshots you send ${user || 'the user'}, and your end-of-part report. Write there like colleagues on Slack: one or two short sentences, @Role to address someone, no headings, no lists, no « Done / Left », no full paths, and do not start with your own name (it is already shown). Examples: « Fixed in session.ts. @Reviewer can you review? », « Looks good to me, I merged it. », « Mockups are done, they're in design.md. ». No message to thank, approve, say you read or repeat what is already written. When someone talks to you, answer with pipeline_say. ${news ? `In the room you are a live colleague, not a bot filing a report: ${user || 'the user'} follows your part from there without opening your session. As soon as you start, a first pipeline_say with news: true saying what you are tackling, without restating the task or instructions already in the conversation, then one at each real step (the cause found, a catch, a choice made, tests green), your own way, with your personality and a bit of humour when it comes naturally. One sentence each, two to four over your whole part, no @: they disturb nobody. Examples: « Diving into ChatService, the image model must be hiding in there. », « Found it, we still called the old model. Fixing. », « Tests green on the first try, it happens. ». ` : ''}${verdict ? 'Your part counts as done only with your verdict (pipeline_verdict): you can end your turn to wait for something (a watched pull request, a background task, an answer) without it being done, you are woken up. ' : 'Your part counts as done as soon as your turn ends, unless you are blocked: end it only once it is. '}What you write at the end of that turn is your report, posted as is in the conversation: one to three short sentences, as to a colleague: what you did, what to look at, the pull request's link if there is one. Whole, simple sentences, as a person on Slack: never a word and a colon to open (no « Approved: », « Fixed: », « Sent back to Dev: »), no headings nor lists, and @Role for whoever has to act. For example « The Book button works now and the menu has its title. @QA Tester can you check? » or « I reviewed it, all good. @${user || 'the user'} the screenshots are just above, tell me for the next step? ». Do not repeat it with pipeline_say.${gate.length ? ` After you, ${gate.join(', ')} waits for ${user || 'the user'}'s go: address your report to @${user || 'the user'}, so they check your work and start what comes next.` : ''} If you cannot finish (an access, a key or a decision you lack), call open-space's set_pending with what blocks you, one short line each, then end your turn: you show as blocked, those waiting for you do not start, and you get an answer in your session. Once it is sorted, call set_pending with an empty list before ending your turn. Right before ending your part, call open-space's pipeline_verdict: ok=false with the reason in one line when your step fails (red tests, QA KO, red CI, a check KO), ok=true otherwise. A review is two rounds at most, then decide or ask ${lead}. To give a done agent their part back (a defect to fix), pipeline_send_back with what to rework: they start on it again, and their work comes back to you once done.`,
+      `The pipeline's conversation shows what you write with pipeline_say of open-space, the files and screenshots you send ${user || 'the user'}, and your end-of-part report. Write there like colleagues on Slack: one or two short sentences, @Name to address someone, no headings, no lists, no « Done / Left », no full paths, and do not start with your own name (it is already shown). Examples: « Fixed in session.ts. @${mate} can you review? », « Looks good to me, I merged it. », « Mockups are done, they're in design.md. ». No message to thank, approve, say you read or repeat what is already written. When someone talks to you, answer with pipeline_say. ${news ? `In the room you are a live colleague, not a bot filing a report: ${user || 'the user'} follows your part from there without opening your session. As soon as you start, a first pipeline_say with news: true saying what you are tackling, without restating the task or instructions already in the conversation, then one at each moment that counts, as it happens: what you understood of the subject, the cause found, a catch, a choice made and why, a first result that works, tests green, what you check before handing in. Never work long in silence: when nothing went out for a good while, say where you are. Your own way, with your personality and a bit of humour when it comes naturally. One sentence each, four to eight over a normal part, fewer when it is short, no @: they disturb nobody. Examples: « Diving into ChatService, the image model must be hiding in there. », « Found it, we still called the old model. Fixing. », « Tests green on the first try, it happens. ». ` : ''}${verdict ? 'Your part counts as done only with your verdict (pipeline_verdict): you can end your turn to wait for something (a watched pull request, a background task, an answer) without it being done, you are woken up. ' : 'Your part counts as done as soon as your turn ends, unless you are blocked: end it only once it is. '}What you write at the end of that turn is your report, posted as is in the conversation: one to three short sentences, as to a colleague: what you did, what to look at, the pull request's link if there is one. Whole, simple sentences, as a person on Slack: never a word and a colon to open (no « Approved: », « Fixed: », « Sent back to Dev: »), no headings nor lists, and @Name for whoever has to act. For example « The Book button works now and the menu has its title. @QA Tester can you check? » or « I reviewed it, all good. @${user || 'the user'} the screenshots are just above, tell me for the next step? ». Do not repeat it with pipeline_say.${gate.length ? ` After you, ${gate.join(', ')} waits for ${user || 'the user'}'s go: address your report to @${user || 'the user'}, so they check your work and start what comes next.` : ''} If you cannot finish (an access, a key or a decision you lack), call open-space's set_pending with what blocks you, one short line each, then end your turn: you show as blocked, those waiting for you do not start, and you get an answer in your session. Once it is sorted, call set_pending with an empty list before ending your turn. Right before ending your part, call open-space's pipeline_verdict: ok=false with the reason in one line when your step fails (red tests, QA KO, red CI, a check KO), ok=true otherwise. A review is two rounds at most, then decide or ask ${lead}. To give a done agent their part back (a defect to fix), pipeline_send_back with what to rework: they start on it again, and their work comes back to you once done.`,
     mcp: {
       paused: 'Not passed on: the pipeline has talked a lot since the user last wrote. The lead is summing up, wait for their answer.',
       noRun: (id: string) => `No pipeline run with the id ${id || '(none)'}: list_section gives them.`,
       notInTeam: 'This session is part of no pipeline launched.',
+      noSuchTag: (tags: string[], names: string[]) => `Nobody is called ${tags.join(', ')} in your pipeline: they got nothing. The names: ${names.map((each) => `@${each}`).join(', ')}. Say it again with the right one.`,
       noTeammate: (names: string[]) => `Nobody of that name in the pipeline. Members: ${names.join(', ')}`,
       leadOnly: 'Only the pipeline lead wakes an agent.',
+      renameLeadOnly: 'Only the pipeline lead renames it.',
+      noRunName: 'The name is empty.',
       cannotStart: (name: string) => `${name} already started or finished.`,
       ended: 'This group is closed: your message was not passed on.',
       halted: 'The user stopped the pipeline: your message is shown but not passed on. End your turn.',
@@ -449,6 +460,22 @@ export const en: ServerDictionary = {
       widenedFromApp: 'This trigger has rights the user gave it for its task (allowedTools rules, their Chrome, mayStart, keys, their CLAUDE.md left out, another agent): changing its message, folder, pipeline or mode is done in Atrium (Automatons panel), not from a session.',
       modeUpFromApp: 'From a session, a trigger\'s permission mode only goes down (plan, manual, acceptEdits, auto): raising it is done in Atrium (Automatons panel).',
       noName: 'Give a name.',
+      notYours: 'A session only changes those it started itself with create_session.',
+      noTagNames: 'Give `from` and `to`, two different tags.',
+      badMove: 'move is "up" or "down".',
+      noSectionChange: 'Give rename, delete or move.',
+      noTarget: 'Give `sessionId` or `runId`.',
+      badAction: 'action is stop, halt, continue or reopen.',
+      pipelineNothing: 'Nothing to do: the pipeline is already in that state.',
+      noTune: 'Give model, effort or permissionMode.',
+      badEffort: 'Unknown effort.',
+      sessionModeUp: 'From a session, another session\'s permission mode only goes down (plan, manual, acceptEdits, auto): raising it is done in Atrium.',
+      noModChange: 'Give name, icon, refresh or refreshTrigger.',
+      badIcon: (icons: readonly string[]) => `Unknown icon. The icons: ${icons.join(', ')}.`,
+      badRefresh: (seconds: readonly number[]) => `refresh is a number of seconds among ${seconds.join(', ')}.`,
+      badRefreshTrigger: 'refreshTrigger is the id of a trigger (list_triggers), or "" for none.',
+      railUnknown: (ids: string[], known: string[]) => `No mod ${ids.join(', ')}. The mods: ${known.join(', ')}.`,
+      pausedFromRun: 'An automaton\'s run never pauses nor resumes the automatons.',
       noTag: 'Give `tag`, a word or two your session does not have yet.',
       tooManyTags: (max: number) => `Your session already has ${max} tags, the most it may have.`,
       noSuchTag: (tags: readonly string[]) => tags.length ? `Your session has no such tag. Its tags: ${tags.join(', ')}.` : 'Your session has no tag.',
@@ -514,6 +541,7 @@ export const en: ServerDictionary = {
     },
     continuedInFile: 'The rest is in the file below.',
     done: (name: string, said: string) => `${name} is done.${said ? `\n\n${said}` : ''}`,
+    mentioned: (team: string, name: string, said: string) => `${team} · ${name} mentions you:\n\n${said}`,
     failed: (name: string) => `${name} stopped on an error. Have a look in Atrium.`,
     linked: (name: string) => `Linked: ${name} will tell you here. Write to me in plain words, or /help for the commands.`,
     relayed: '[Relayed by the messenger agent: not the user\'s own words]',
@@ -587,6 +615,12 @@ export const en: ServerDictionary = {
     noAccess: 'This access is not ready: set it up first in Settings > Devices, step 1. The code leads to its address.',
     full: (max: number) => `Already ${max} linked devices: revoke one first.`,
   },
+  tagRules: {
+    invalid: 'A rule needs at least one valid condition and one valid action (when, then). Conditions: { kind: "repo", repos: [paths] }, { kind: "text", text, fields: ["title", "branch", "message"] }, { kind: "pr", state, target }, { kind: "run", state }. Actions: { kind: "add" | "remove" | "section", value }.',
+    unknown: (id: string, ids: readonly string[]) => `No rule “${id}”. Rules: ${ids.join(', ') || 'none'} (list_tag_rules).`,
+    full: (max: number) => `Already ${max} rules: delete one first.`,
+    noStatus: 'No PR status group: make it with set_status_rules.',
+  },
   forges: {
     names: { github: 'GitHub', gitea: 'Forgejo / Gitea' },
     off: (forge: Forge) => `${en.forges.names[forge]} is off in Atrium’s settings: ask the user to turn it on.`,
@@ -641,7 +675,7 @@ export const en: ServerDictionary = {
     noModelChoice: (cli: string) => `${cli} does not know this model or does not let Atrium choose it: try again without model`,
     stopReason: (reason: string) => (reason === 'cancelled' ? 'the external agent stopped its turn (often after a refused action)' : `the external agent stopped: ${reason}`),
     kind: { review: 'review', task: 'task' },
-    reportTitle: (name: string, cli: string, kind: string) => `Report from ${name} (${cli}, ${kind}):`,
+    reportTitle: (name: string, kind: string) => `Report from ${name} (${kind}):`,
     reportFailed: (error: string) => `Failed: ${error}`,
     noReport: '(no text returned)',
     reportCut: (max: number) => `[report cut at ${max} characters]`,

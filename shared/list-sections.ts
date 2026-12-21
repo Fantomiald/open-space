@@ -1,15 +1,16 @@
-// The user's own sections of the session list (src/state/list-groups.ts, grouping 'sections'): named by them, in their
-// order, each session placed in one by hand; the others wait in "to sort". Kept in the settings
+// The user's own sections of the session list (src/state/list-groups.ts): named by them, in their order, each session
+// placed in one by hand; the others come first, without a title. Kept in the settings
 // (Preferences.listSections), so every browser and the phone see the same ones.
 
 import { foldTag } from './tags.ts';
 
 export interface ListSection { id: string; name: string }
-export interface ListSections { sections: ListSection[]; placed: Record<string, string> }
+export interface ListSections { sections: ListSection[]; placed: Record<string, string>; pinned?: string[] }
 
 export const MAX_SECTIONS = 30;
 export const MAX_SECTION_NAME = 40;
 const MAX_PLACED = 2000;
+const MAX_PINNED = 200;
 
 export const NO_SECTIONS: ListSections = { sections: [], placed: {} };
 
@@ -38,7 +39,8 @@ export function parseListSections(raw: unknown): ListSections | null {
   const placed = Object.fromEntries(
     Object.entries(placedRaw).filter((entry): entry is [string, string] => isPlacedKey(entry[0]) && typeof entry[1] === 'string' && ids.has(entry[1])).slice(-MAX_PLACED),
   );
-  return { sections, placed };
+  const pinned = [...new Set((Array.isArray(given.pinned) ? given.pinned : []).filter((key): key is string => typeof key === 'string' && isPlacedKey(key)))].slice(-MAX_PINNED);
+  return { sections, placed, ...(pinned.length ? { pinned } : {}) };
 }
 
 export function addSection(current: ListSections, id: string, name: string): ListSections {
@@ -55,6 +57,7 @@ export function renameSection(current: ListSections, id: string, name: string): 
 
 export function removeSection(current: ListSections, id: string): ListSections {
   return {
+    ...current,
     sections: current.sections.filter((section) => section.id !== id),
     placed: Object.fromEntries(Object.entries(current.placed).filter(([, section]) => section !== id)),
   };
@@ -65,12 +68,30 @@ export function placeSession(current: ListSections, sessionId: string, section: 
   return { ...current, placed: section ? { ...placed, [sessionId]: section } : placed };
 }
 
+export const listKey = (session: { id: string; team?: { runId: string } }) => (session.team ? runKey(session.team.runId) : session.id);
+
+export const isPinned = (current: ListSections, session: { id: string; team?: { runId: string } }) => current.pinned?.includes(listKey(session)) ?? false;
+
+export function pinSession(current: ListSections, session: { id: string; team?: { runId: string } }, pinned: boolean): ListSections {
+  const { pinned: before = [], ...rest } = current;
+  const key = listKey(session);
+  const next = [...before.filter((each) => each !== key), ...(pinned ? [key] : [])];
+  return next.length ? { ...rest, pinned: next } : rest;
+}
+
 export function moveSection(current: ListSections, id: string, before: string | null): ListSections {
   const moving = current.sections.find((section) => section.id === id);
   if (!moving || id === before) return current;
   const rest = current.sections.filter((section) => section.id !== id);
   const at = before === null ? rest.length : rest.findIndex((section) => section.id === before);
   return { ...current, sections: [...rest.slice(0, at < 0 ? rest.length : at), moving, ...rest.slice(at < 0 ? rest.length : at)] };
+}
+
+export function shiftSection(current: ListSections, id: string, by: 1 | -1): ListSections {
+  const at = current.sections.findIndex((section) => section.id === id);
+  const to = at + by;
+  if (at < 0 || to < 0 || to >= current.sections.length) return current;
+  return moveSection(current, id, current.sections[by < 0 ? to : to + 1]?.id ?? null);
 }
 
 /** The sections' names, one per spelling: the tags the automatic tag picks from when sessions are filed by tag. */
@@ -102,12 +123,21 @@ export function placeRun(current: ListSections, runId: string, memberIds: readon
 
 export function keepOpenSessions(current: ListSections, open: ReadonlySet<string>, runs: ReadonlyMap<string, readonly string[]> = new Map()): ListSections {
   const runOf = new Map([...runs].flatMap(([runId, members]) => members.map((member) => [member, runId] as const)));
+  const known = (key: string) => (key.startsWith('run:') ? runs.has(key.slice(4)) : open.has(key));
   const placed: Record<string, string> = {};
   for (const [key, section] of Object.entries(current.placed)) {
     const runId = runOf.get(key);
     if (runId) placed[runKey(runId)] ??= current.placed[runKey(runId)] ?? section;
-    else if (key.startsWith('run:') ? runs.has(key.slice(4)) : open.has(key)) placed[key] = section;
+    else if (known(key)) placed[key] = section;
   }
-  const same = Object.keys(placed).length === Object.keys(current.placed).length && Object.entries(placed).every(([key, section]) => current.placed[key] === section);
-  return same ? current : { ...current, placed };
+  const pinned = current.pinned?.filter(known);
+  const same = pinned?.length === current.pinned?.length && Object.keys(placed).length === Object.keys(current.placed).length && Object.entries(placed).every(([key, section]) => current.placed[key] === section);
+  if (same) return current;
+  return { sections: current.sections, placed, ...(pinned?.length ? { pinned } : {}) };
+}
+
+export function renameTagSections(current: ListSections, from: string, to: string): ListSections {
+  if (current.sections.some((section) => foldTag(section.name) === foldTag(to))) return current;
+  const named = current.sections.find((section) => foldTag(section.name) === foldTag(from));
+  return named ? renameSection(current, named.id, to) : current;
 }

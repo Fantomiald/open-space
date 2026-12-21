@@ -153,6 +153,25 @@ export const common: Dictionary['common'] = {
     tooLong: (max) => `Too long to send: ${max.toLocaleString('en')} characters at most. Your text is still in the field.`,
     waitingForYou: (name) => `${name} is waiting for your answer`,
   },
+  appCard: {
+    title: 'New version ready',
+    text: (version: string) => `Atrium ${version} installs when you restart. Your sessions pick up where they were.`,
+    later: 'Later',
+    close: 'Close',
+  },
+  phoneCard: {
+    title: 'Alerts on your phone',
+    text: 'Link your phone to know when a session finishes or needs you, even away from your computer.',
+    link: 'Link my phone',
+    close: 'Close',
+  },
+  star: {
+    title: 'Support Atrium',
+    text: 'Atrium is free and open source. If it helps you, a GitHub star helps other developers find it.',
+    star: 'Open GitHub',
+    later: 'Later',
+    close: 'Don’t ask again',
+  },
   commandField: {
     commands: 'Commands',
   },

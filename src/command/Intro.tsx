@@ -104,6 +104,7 @@ export function Intro({ onDone }: { onDone: () => void }) {
 
 export function IntroReplay({ onDone }: { onDone: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => { dialog.current?.showModal(); }, []);
-  return createPortal(<dialog ref={dialog} className="cp-onb" data-replay="" onCancel={(event) => event.preventDefault()}><Intro onDone={onDone} /></dialog>, document.body);
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => { dialog.current?.showModal(); setOpen(true); }, []);
+  return createPortal(<dialog ref={dialog} className="cp-onb" data-replay="" onCancel={(event) => event.preventDefault()}>{open && <Intro onDone={onDone} />}</dialog>, document.body);
 }

@@ -8,7 +8,6 @@ import { useSessions } from '../state/sessions.ts';
 import { branchCard, branchSignature } from '../state/worktrees.ts';
 import { BranchIcon, CheckIcon, MergeIcon, MoreIcon, PullRequestIcon, RefreshIcon, RemoveIcon, TimerIcon, FailedIcon } from './Icons.tsx';
 import { useDismiss } from './useDismiss.ts';
-import { displayName } from '../state/queue.ts';
 
 /** "3 commits": the number in bold, the word as it is. */
 function Count({ text }: { text: string }) {
@@ -25,16 +24,16 @@ export const BranchMark = ({ branch }: { branch: string }) => (
 export const BranchName = ({ name }: { name: string }) => <code className="cp-branch-name">{name}</code>;
 
 /** What became of the session's branch, told in its thread as a card (its base moved on, merged, thrown away…). */
-export function BranchNewsItem({ item, sessionId, speaker }: { item: FeedItem & { kind: 'branch' }; sessionId: string; speaker: string }) {
+export function BranchNewsItem({ item, sessionId }: { item: FeedItem & { kind: 'branch' }; sessionId: string }) {
   const folder = useSessions((s) => folderName(s.sessions[sessionId]?.worktree?.home ?? s.sessions[sessionId]?.cwd ?? ''));
   const words = t.branches.card;
   const [tone, icon, title, text] = ((): [string, ReactNode, string, string] => {
     switch (item.what) {
-      case 'moved': return ['moved', <RefreshIcon key="i" />, words.moved(item.base), words.movedText(speaker, item.base, item.behind)];
-      case 'merged': return ['done', <CheckIcon key="i" />, words.merged(item.base), words.mergedText(speaker, folder, item.base)];
-      case 'discarded': return ['quiet', <RemoveIcon key="i" />, words.discarded, words.discardedText(item.branch, speaker, folder)];
+      case 'moved': return ['moved', <RefreshIcon key="i" />, words.moved(item.base), words.movedText(item.base, item.behind)];
+      case 'merged': return ['done', <CheckIcon key="i" />, words.merged(item.base), words.mergedText(folder, item.base)];
+      case 'discarded': return ['quiet', <RemoveIcon key="i" />, words.discarded, words.discardedText(item.branch, folder)];
       case 'kept': return ['quiet', <BranchIcon key="i" />, words.kept, words.keptText(item.branch)];
-      case 'cleaned': return ['quiet', <BranchIcon key="i" />, words.cleaned, words.cleanedText(item.branch, speaker, folder)];
+      case 'cleaned': return ['quiet', <BranchIcon key="i" />, words.cleaned, words.cleanedText(item.branch, folder)];
     }
   })();
   return (
@@ -51,12 +50,12 @@ const problemText = (problem: MergeProblem, session: SessionInfo) => {
   const words = t.branches.card.problems;
   const base = session.worktree?.base ?? '';
   switch (problem.kind) {
-    case 'dirty': return words.dirty(displayName(session), problem.count);
+    case 'dirty': return words.dirty(problem.count);
     case 'behind': return words.behind(base);
     case 'overlap': return words.overlap(folderName(session.worktree?.home ?? session.cwd), problem.count);
     case 'elsewhere': return words.elsewhere(base, folderName(problem.folder));
     case 'git': return words.git(problem.text);
-    case 'stopped': return words.stopped(displayName(session));
+    case 'stopped': return words.stopped;
   }
 };
 
@@ -109,7 +108,7 @@ export function BranchCardView({ sessionId }: { sessionId: string }) {
   const desktop = worktree.borrowed ? <p className="cp-branch-card__text">{words.desktop}</p> : null;
   const discard = confirming ? (
     <div className="cp-branch-card__confirm" role="alert">
-      <p><b>{words.discardQuestion(worktree.branch)}</b> {words.discardText(displayName(session), folderName(worktree.home))}{worktree.borrowed ? ` ${words.desktop}` : ''}</p>
+      <p><b>{words.discardQuestion(worktree.branch)}</b> {words.discardText(folderName(worktree.home))}{worktree.borrowed ? ` ${words.desktop}` : ''}</p>
       <div className="cp-branch-card__actions">
         <button type="button" className="cp-button" data-size="small" onClick={() => setConfirming(false)}>{words.cancel}</button>
         <button type="button" className="cp-button" data-size="small" data-variant="danger" disabled={pending} autoFocus onClick={() => act('discard')}><RemoveIcon />{words.discardConfirm}</button>
@@ -151,8 +150,8 @@ export function BranchCardView({ sessionId }: { sessionId: string }) {
         {!discard && desktop}
         {discard ?? (
           <div className="cp-branch-card__actions">
-            <button type="button" className="cp-button" data-size="small" data-variant="primary" title={words.mergeTitle(displayName(session), worktree.base)} disabled={pending} onClick={() => act('merge')}><MergeIcon />{words.merge}</button>
-            {worktree.canPr && <button type="button" className="cp-button" data-size="small" title={words.pullRequestTitle(displayName(session), worktree.base)} disabled={pending} onClick={() => act('pr')}><PullRequestIcon />{words.pullRequest}</button>}
+            <button type="button" className="cp-button" data-size="small" data-variant="primary" title={words.mergeTitle(worktree.base)} disabled={pending} onClick={() => act('merge')}><MergeIcon />{words.merge}</button>
+            {worktree.canPr && <button type="button" className="cp-button" data-size="small" title={words.pullRequestTitle(worktree.base)} disabled={pending} onClick={() => act('pr')}><PullRequestIcon />{words.pullRequest}</button>}
             <CardMenu onLater={() => snooze(sessionId, branchSignature(status))} onDiscard={discardable} />
           </div>
         )}

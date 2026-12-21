@@ -23,6 +23,7 @@ import type { KeyConsent, SecretStore } from './secrets.ts';
 import type { KeysCard, SecretEntry } from '../shared/secrets.ts';
 import type { ShellRunner } from './shell.ts';
 import { findMentions, isNamedBy, mentionNames } from '../shared/mentions.ts';
+import { isNumberedName } from '../shared/session-names.ts';
 import type { AgentTurn } from '../shared/agent-usage.ts';
 import type { LimitChoice, LimitQuestion, QueuedMessage, AccountsBrowser, Aside, SentFile, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import type { AsideRunner } from './aside.ts';
@@ -38,16 +39,18 @@ import { st } from './i18n/index.ts';
 import { asArray, asJson, asNumber, asString, isJson } from './json.ts';
 import { mayRestWhenDone } from './spawned.ts';
 import { MAX_NAME } from './messages.ts';
-import { storedTags } from '../shared/tags.ts';
+import { isSavedTag, parseTagsByHand, storedTags, type SavedTag, type TagFallback } from '../shared/tags.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
 import { parseCache } from '../shared/cache.ts';
 import { readGitPending } from './pending-git.ts';
 import { parsePullRequestLinks } from './forges.ts';
-import { pickSessionName } from './names.ts';
+import { draftTitle, pickSessionName } from './names.ts';
 import { loggedFiles, sessionChanges } from './changes.ts';
 import { listProjectDirectories, resolveAllowedDirectory } from './paths.ts';
 import { lastConversationTimes, mostRecentFirst } from './recent-folders.ts';
-import { Session, newSessionInfo, type SessionDeps, type StoredInfo, type TurnEnd } from './session.ts';
+import { MAX_FIRST_MESSAGE, Session, newSessionInfo, type SessionDeps, type StoredInfo, type TurnEnd } from './session.ts';
+import { branchAt, codeRepoOf } from './code-repo.ts';
+import type { CodeRepo } from '../shared/tag-rules.ts';
 import { SessionLog, switchedOffFolder } from './session-log.ts';
 import { searchSessions } from './search.ts';
 import {
@@ -84,6 +87,8 @@ export interface SessionManagerDeps {
   config: Config;
   /** null when Claude Code is not installed: sessions can be listed but not started */
   spawnProcess: ProcessFactory | null;
+  teamNames?: (runId: string) => string[];
+  pipelines?: () => readonly { id: string; name: string; tags: readonly string[]; leadSessionId: string }[];
   broadcast: (message: ServerMessage) => void;
   log: (message: string, error?: unknown) => void;
   now?: () => number;
@@ -118,8 +123,8 @@ export interface SessionManagerDeps {
   autoTag?: () => boolean;
   /** Preferences.autoTagRule */
   tagRule?: () => string;
-  /** the tags of the user's sections (shared/list-sections.ts), the automatic tag picks one when it fits */
-  tagChoices?: () => string[];
+  tagChoices?: () => SavedTag[];
+  tagFallback?: () => 'set' | TagFallback;
   /** Preferences.remoteByDefault */
   remoteByDefault?: () => boolean;
   /** runs a command typed with "!" (see shell.ts) */
@@ -745,13 +750,25 @@ export class SessionManager {
    */
   private introduceMentioned(sessionId: string, text: string): string {
     const others = [...this.sessions.values()].map((session) => ({ session, info: session.snapshot() })).filter(({ info }) => info.id !== sessionId);
-    const mentions = findMentions(text, mentionNames(others.map(({ info }) => info)));
+    const runId = this.sessions.get(sessionId)?.snapshot().team?.runId;
+    const mates = new Set((runId ? this.deps.teamNames?.(runId) ?? [] : []).map((name) => name.toLowerCase()));
+    const runs = (this.deps.pipelines?.() ?? []).filter((run) => run.id !== runId);
+    const mentions = findMentions(text, mentionNames([...others.map(({ info }) => info), ...runs])).filter((each) => !mates.has(each.name.toLowerCase()));
+    const pipelines = runs.flatMap((run) => {
+      const mention = mentions.find((each) => isNamedBy(each.name, run));
+      const lead = this.sessions.get(run.leadSessionId);
+      return mention && lead ? [{ run, lead, mention: mention.name }] : [];
+    });
     const found = others.flatMap(({ session, info }) => {
-      const mention = mentions.find((each) => isNamedBy(each.name, info));
+      const mention = mentions.find((each) => isNamedBy(each.name, info) && !pipelines.some((named) => named.run.id === info.team?.runId && named.mention === each.name));
       return mention ? [{ session, info, mention: mention.name }] : [];
     });
     for (const { session } of found) session.wake();
-    return found.map(({ info, mention }) => st.prompt.mention(mention, info.name, info.cwd.replace(os.homedir(), '~'))).join('\n');
+    for (const { lead } of pipelines) lead.wake();
+    return [
+      ...pipelines.map(({ run, lead, mention }) => st.prompt.mentionPipeline(mention, run.name, lead.shownName, lead.addressName)),
+      ...found.map(({ session, info, mention }) => st.prompt.mention(mention, session.shownName, info.cwd.replace(os.homedir(), '~'), session.addressName, !isNamedBy(mention, { name: info.name, title: info.title }))),
+    ].join('\n');
   }
 
   private createSession(info: StoredInfo, log: SessionLog): Session {
@@ -792,6 +809,8 @@ export class SessionManager {
       knownReset: () => this.knownReset(this.accountOf(info.id)),
       onPauseChanged: () => { this.armLimitTimer(); this.fallBack(info.id); },
       onCleared: () => this.awaitingTag.add(info.id),
+      codeRepo: codeRepoOf,
+      branchAt,
       onAgentTurn: (tokens) => this.recordAgentTurn(info.id, tokens),
       allowedDirectory: (cwd) => resolveAllowedDirectory(cwd, this.roots()),
       saveImage: (image) => saveAttachment(attachmentsFolder(this.deps.config.dataDir), image),
@@ -813,6 +832,10 @@ export class SessionManager {
       hidden: this.deps.hidden,
       promptSuggestions: this.deps.promptSuggestions,
       peerName: (address) => this.peerName(address),
+      nameTaken: (name) => [...this.sessions.values()].some((session) => {
+        const other = session.snapshot();
+        return other.id !== info.id && [other.name, session.shownName, session.liveName].some((each) => each?.toLowerCase() === name.toLowerCase());
+      }),
       liveCount: () => this.liveCount(),
       makeRoom: () => this.makeRoom(info.id),
       maxLive: this.deps.config.maxLive,
@@ -831,8 +854,9 @@ export class SessionManager {
    * one of ours answered at its socket by its name, any other socket as "another session" (st.normalizer.recipientUnknown).
    */
   private peerName(address: string): string {
-    if (!address.startsWith('uds:') && !address.startsWith('/')) return address;
-    return [...this.sessions.values()].find((session) => session.answersAt(address))?.snapshot().name ?? st.normalizer.recipientUnknown;
+    const sessions = [...this.sessions.values()];
+    if (!address.startsWith('uds:') && !address.startsWith('/')) return sessions.find((session) => session.addressName === address)?.shownName ?? address;
+    return sessions.find((session) => session.answersAt(address))?.shownName ?? st.normalizer.recipientUnknown;
   }
 
   // ── read side ──
@@ -1132,13 +1156,15 @@ export class SessionManager {
     const name = options.name?.trim().slice(0, MAX_NAME) || formerName || pickSessionName(taken);
     // a resumed conversation keeps its id: the session goes on with it through --resume
     const info = newSessionInfo({ id: options.resumeId ?? randomUUID(), name, cwd, model: options.model ?? '', permissionMode: options.permissionMode ?? DEFAULT_PERMISSION_MODE }, this.now());
-    if (options.name?.trim() || formerName) info.named = true;
+    if (options.name?.trim() || (formerName && !isNumberedName(formerName))) info.named = true;
     if (options.resumeId) info.resumable = true;
     if (formerName) info.introducedAs = formerName;
     const formerTags = resumeId && this.conversationTags.get(resumeId);
     if (formerTags) info.tags = [...formerTags];
     const formerTitle = resumeId && this.conversationTags.title(resumeId);
+    const found = resumeId ? (await listConversations(cwd, new Set(), this.deps.home)).find((conversation) => conversation.id === resumeId) : undefined;
     if (formerTitle) info.title = formerTitle;
+    else if (found && !info.named) info.title = (found.preview.startsWith(found.title) ? draftTitle(found.title) : found.title) || undefined;
     // switched off, its session left its thread aside (see forget): it comes back whole
     const restored = options.resumeId ? await rename(this.switchedOffLog(options.resumeId), path.join(this.logsDir, `${options.resumeId}.jsonl`)).then(() => true, () => false) : false;
     if (options.effort) info.effort = options.effort;
@@ -1186,8 +1212,7 @@ export class SessionManager {
     this.save();
     if (!this.folderCommands.has(cwd)) void this.probeFolder(cwd, !!info.untrusted);
     if (options.resumeId) {
-      const found = (await listConversations(cwd, new Set(), this.deps.home)).find((conversation) => conversation.id === options.resumeId);
-      session.showHistory(found?.title ?? st.sessions.untitledConversation, restored ? [] : await lastExchanges(cwd, options.resumeId, 8, this.deps.home));
+      session.showHistory(info.title ?? found?.title ?? st.sessions.untitledConversation, restored ? [] : await lastExchanges(cwd, options.resumeId, 8, this.deps.home));
       // its prompt cache as the conversation left it: the first message tells whether it expired meanwhile
       const { cache } = await lastUse(cwd, options.resumeId, this.deps.home);
       if (cache) session.recallCache(cache);
@@ -1279,7 +1304,7 @@ export class SessionManager {
       const made = await createWorktree({ mainRoot: repo.root, name: info.name, about: info.tags?.[0] || about, base, note: { name: info.name, sub: repo.sub, conversation: info.id } });
       await this.settleWorktree(session, repo, made.root, made.branch, base, cwd);
     } catch (error) {
-      session.announce({ k: 'note', text: st.worktree.prepareFailed(error instanceof Error ? error.message : String(error), info.name, path.basename(cwd)) });
+      session.announce({ k: 'note', text: st.worktree.prepareFailed(error instanceof Error ? error.message : String(error), path.basename(cwd)) });
       session.finishPreparing(false);
     }
   }
@@ -1295,7 +1320,7 @@ export class SessionManager {
       session.announce({ k: 'note', text: st.worktree.revived(branch) });
       await this.settleWorktree(session, repo, root, branch, base || repo.branch, info.cwd);
     } catch (error) {
-      session.announce({ k: 'note', text: st.worktree.prepareFailed(error instanceof Error ? error.message : String(error), info.name, path.basename(info.cwd)) });
+      session.announce({ k: 'note', text: st.worktree.prepareFailed(error instanceof Error ? error.message : String(error), path.basename(info.cwd)) });
       session.finishPreparing(false);
     }
   }
@@ -1315,7 +1340,7 @@ export class SessionManager {
     } catch (error) {
       // it goes on in the main folder, where --resume needs its transcripts
       await importConversation(info.cwd, info.id, this.deps.home).catch(() => {});
-      session.announce({ k: 'note', text: st.worktree.prepareFailed(error instanceof Error ? error.message : String(error), info.name, path.basename(info.cwd)) });
+      session.announce({ k: 'note', text: st.worktree.prepareFailed(error instanceof Error ? error.message : String(error), path.basename(info.cwd)) });
       session.finishPreparing(false);
     }
   }
@@ -1338,7 +1363,7 @@ export class SessionManager {
       await deleteBranch(repo.root, branch, base).catch((error) => this.deps.log(`cannot delete the branch ${branch}`, error));
       return;
     }
-    if (copied.failed) session.announce({ k: 'note', text: st.worktree.notCopied(session.snapshot().name) });
+    if (copied.failed) session.announce({ k: 'note', text: st.worktree.notCopied });
     const worktree: WorktreeInfo = { branch, base, root, mainRoot: repo.root, home, canPr: await canOpenPullRequest(repo.root).catch(() => false), ...(borrowed ? { borrowed: true as const } : {}) };
     const inside = path.join(root, repo.sub);
     const cwd = existsSync(inside) ? inside : root;
@@ -1346,7 +1371,7 @@ export class SessionManager {
     const info = session.snapshot();
     if (!info.untrusted && runsCode(folderCode(cwd)) && codeOf(cwd) !== codeOf(home) && !this.trusted.has(cwd) && !trustedInClaudeCode(cwd, this.deps.home)) {
       session.restrict();
-      session.announce({ k: 'note', text: st.worktree.restricted(info.name) });
+      session.announce({ k: 'note', text: st.worktree.restricted });
     }
     // a conversation that goes on (resumed) is looked for by its folder: its transcripts follow it
     if (info.resumable && !borrowed) await moveConversation(info.cwd, cwd, this.conversationIds(info), this.deps.home).catch((error) => this.deps.log(`cannot move the conversation of ${info.name}`, error));
@@ -1692,11 +1717,15 @@ export class SessionManager {
     const subject = text.trimStart().startsWith('/') ? text.trimStart().replace(/^\/\S*/, '').trim() : text.trim() && text;
     if (!subject) return;
     this.awaitingTag.delete(info.id);
-    if (!tagger || !this.deps.autoTag?.() || info.tags?.length) return;
-    void tagger(subject, this.deps.tagRule?.(), this.deps.tagChoices?.()).then((tag) => {
+    if (!tagger || !this.deps.autoTag?.() || info.manual?.tags || info.autoTag) return;
+    const choices = this.deps.tagChoices?.() ?? [];
+    void tagger(subject, this.deps.tagRule?.(), choices).then((tag) => {
       const current = this.sessions.get(info.id);
-      if (!tag || !current || current.snapshot().tags?.length) return;
-      current.setTags([tag]);
+      const now = current?.snapshot();
+      if (!tag || !current || !now || now.manual?.tags || now.autoTag) return;
+      const fallback = this.deps.tagFallback?.() ?? 'set';
+      if (fallback === 'set' || isSavedTag(choices, tag)) current.addAutoTag(tag);
+      else if (fallback === 'suggest') current.suggestTag(tag);
       this.save();
     });
   }
@@ -1776,12 +1805,21 @@ export class SessionManager {
     this.session(id).rename(clean);
   }
 
-  setTags(id: string, tags: readonly string[]) { this.session(id).setTags(tags); }
+  setTags(id: string, tags: readonly string[], byHand = false) { this.session(id).setTags(tags, byHand); }
+  sectionByHand(id: string) { this.sessions.get(id)?.sectionByHand(); }
+  async renameTag(from: string, to: string) {
+    for (const session of this.sessions.values()) session.renameTag(from, to);
+    await this.conversationTags.renameTag(from, to);
+  }
+  /** The user saw the session up to `seq`, on one of their screens (SessionInfo.seenSeq); nothing for a session gone meanwhile. */
+  markSeen(id: string, seq: number) { this.sessions.get(id)?.markSeen(seq); }
   setPending(id: string, items: readonly unknown[]): string[] { return this.session(id).setPending(items); }
   dismissPending(id: string, itemId: string) { this.session(id).dismissPending(itemId); }
+  dismissSuggestedTag(id: string) { this.session(id).suggestTag(undefined); this.save(); }
   /** the pull requests linked to a session (server/forges.ts); nothing for a session gone meanwhile */
   setPullRequests(id: string, links: readonly PullRequestLink[]) { this.sessions.get(id)?.setPullRequests(links); }
   rest(id: string) { return this.session(id).rest(); }
+  callBack(id: string) { this.session(id).callBack(); }
   release(id: string) { this.sessions.get(id)?.release(st.sessions.stopped.idle); }
   remoteControl(id: string, enabled: boolean) {
     if (enabled) this.requireCan(id, 'remote');
@@ -1953,15 +1991,21 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     permissionMode: isPermissionMode(raw.permissionMode) ? raw.permissionMode : 'manual',
     introducedAs: asString(raw.introducedAs) || undefined,
     title: asString(raw.title).trim().slice(0, 120) || undefined,
+    titleDraft: raw.titleDraft === true ? true : undefined,
     forkOf: /^[\w-]{1,100}$/.test(asString(raw.forkOf)) ? asString(raw.forkOf) : undefined,
     quietFrom: typeof raw.quietFrom === 'number' && Number.isInteger(raw.quietFrom) && raw.quietFrom >= 0 ? raw.quietFrom : undefined,
     conversationId: /^[\w-]{1,100}$/.test(asString(raw.conversationId)) ? asString(raw.conversationId) : undefined,
     context: isJson(raw.context) && asNumber(raw.context.max) > 0 ? { used: asNumber(raw.context.used), max: asNumber(raw.context.max) } : undefined,
     cache: parseCache(raw.cache),
     tags: storedTags(raw).length ? storedTags(raw) : undefined,
+    seenSeq: typeof raw.seenSeq === 'number' && Number.isInteger(raw.seenSeq) && raw.seenSeq > 0 ? raw.seenSeq : undefined,
+    suggestedTag: storedTags({ tag: raw.suggestedTag })[0],
     pending: parsePending(raw.pending),
     dismissedPending: parseDismissed(raw.dismissedPending),
     pullRequests: parsePullRequestLinks(raw.pullRequests),
+    repo: parseCodeRepo(raw.repo),
+    firstMessage: asString(raw.firstMessage).slice(0, MAX_FIRST_MESSAGE) || undefined,
+    manual: isJson(raw.manual) && (raw.manual.tags === true || raw.manual.section === true) ? { ...(raw.manual.tags === true ? { tags: true as const } : {}), ...(raw.manual.section === true ? { section: true as const } : {}), ...parseTagsByHand(raw.manual) } : undefined,
     resting: raw.resting === true || undefined,
     remoteSession: /^cse_\w{1,100}$/.test(asString(raw.remoteSession)) ? asString(raw.remoteSession) : undefined,
     untrusted: raw.untrusted === true || undefined,
@@ -2003,6 +2047,13 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     stateSince: asNumber(raw.stateSince), createdAt: asNumber(raw.createdAt), turns: asNumber(raw.turns),
     subagents: [], command: asString(raw.command), lastMessage: asString(raw.lastMessage), lastWords: asString(raw.lastWords) || undefined, error: asString(raw.error) || undefined, resumable: raw.resumable === true,
   };
+}
+
+function parseCodeRepo(raw: unknown): CodeRepo | undefined {
+  if (!isJson(raw)) return undefined;
+  const [root, main, branch] = [raw.root, raw.main, raw.branch].map((value) => asString(value));
+  if (!path.isAbsolute(root) || !path.isAbsolute(main)) return undefined;
+  return { root, main, ...(branch ? { branch: branch.slice(0, 200) } : {}) };
 }
 
 /** The restrictions of a saved session; undefined when none, or when they no longer fit. */
