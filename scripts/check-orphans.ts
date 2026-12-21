@@ -2,16 +2,16 @@
 // styled nowhere. A merge that drops a mount point (or a feature left half wired) shows up here, not in the types.
 // `npm run orphans`; known exceptions are listed in scripts/orphans-allow.json, each with its reason.
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SKIPPED = new Set(['node_modules', 'dist', 'out', '.git', 'fixtures']);
 
-/** Every file under `dir` whose name ends with one of `extensions`, tests left out. */
+/** Every file under `dir` whose name ends with one of `extensions`, tests left out, as a path with forward slashes on every system. */
 function filesIn(dir: string, extensions: string[]): string[] {
   return readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((entry) => {
-    const path = join(dir, entry.name);
+    const path = `${dir}/${entry.name}`;
     if (entry.isDirectory()) return SKIPPED.has(entry.name) ? [] : filesIn(path, extensions);
     return extensions.some((extension) => entry.name.endsWith(extension)) && !entry.name.includes('.test.') ? [path] : [];
   });
@@ -52,7 +52,7 @@ function unusedComponents(files: string[]): string[] {
       const word = new RegExp(`\\b${name}\\b`, 'g');
       if ((own.match(word) ?? []).length > 1) return false;
       return ![...texts].some(([other, text]) => other !== file && word.test(text));
-    }).map((name) => `${relative(ROOT, join(ROOT, file))}: ${name}`);
+    }).map((name) => `${file}: ${name}`);
   });
 }
 
