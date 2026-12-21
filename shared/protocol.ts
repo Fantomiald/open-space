@@ -1070,8 +1070,8 @@ export type ClientMessage =
   | { t: 'seen'; sessionId: string; seq: number }
   /** the user opened the session's diff: its changes are no longer "to review" */
   | { t: 'reviewed'; sessionId: string }
-  /** the user asks another agent to read the session's changes now (Preferences.preReview) */
-  | { t: 'preReview'; sessionId: string }
+  /** the user asks another agent to read the session's changes now (Preferences.preReview); with `url`, the diff of that linked pull request, read before or not */
+  | { t: 'preReview'; sessionId: string; url?: string }
   | { t: 'dismissPending'; sessionId: string; id: string }
   | { t: 'dismissSuggestedTag'; sessionId: string }
   | { t: 'renameTag'; from: string; to: string }

@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { FileChange, PullRequestLink, SessionChanges, WorkerCli } from '../shared/protocol.ts';
 import type { Provider } from '../shared/providers.ts';
 import { DEFAULT_PRE_REVIEW, type PreReview, type PreReviewSettings, type PullRequestPreReview, type ReviewMark } from '../shared/pre-review.ts';
-import { endedReview, maskedDiff, nextMark, PRE_REVIEW_DIFF_MAX, preReviewPrompt, type PreReviewHost, PreReviews, type ReviewDriver, reviewDiff } from './pre-review.ts';
+import { diffLimit, endedReview, maskedDiff, nextMark, PRE_REVIEW_DIFF_MAX, PRE_REVIEW_DIFF_MIN, preReviewPrompt, type PreReviewHost, PreReviews, type ReviewDriver, reviewDiff } from './pre-review.ts';
 import { createEventQueue } from './workers/run.ts';
 import type { WorkerDriver, WorkerEvent, WorkerRunOptions } from './workers/types.ts';
 
@@ -26,6 +26,7 @@ const fakeDriver = (cli: WorkerCli) => {
 const change = (file: string, patch: string, added = 1, removed = 0): FileChange => ({ path: `/work/${file}`, status: 'modified', added, removed, patch });
 
 interface Fake extends PreReviewHost {
+  linked: PullRequestLink[];
   state: { turns: number; provider?: WorkerCli; untrusted?: boolean; automated?: boolean; review?: ReviewMark; preReview?: PreReview };
   files: FileChange[];
   announced: PreReview[];
@@ -34,6 +35,8 @@ interface Fake extends PreReviewHost {
 const fakeHost = (state: Fake['state'] = { turns: 1 }): Fake => {
   const host: Fake = {
     state,
+    linked: [],
+    pullRequest: (url) => host.linked.find((link) => link.url === url),
     files: [],
     announced: [],
     info: () => ({ cwd: '/work', ...host.state }),
@@ -169,6 +172,19 @@ describe('a pre-review at the end of a turn', () => {
     assert.deepEqual(host.announced[0].points, [{ text: 'Half read.' }]);
   });
 
+  it('stopped at its cap, it is not run again by itself, but is when the user asks', async () => {
+    const { host, codex, reviews } = setup();
+    host.files = [change('a.ts', '@@ a')];
+    await reviews.turnEnded('s1');
+    codex.runs[0].push({ t: 'end', ok: false, text: '', error: 'capped', files: [], denied: 0, capped: true });
+    await until(() => host.announced.length === 1);
+    await reviews.turnEnded('s1');
+    assert.equal(codex.runs.length, 1);
+    assert.equal(await reviews.request('s1'), null);
+    assert.equal(codex.runs.length, 2);
+    assert.match(codex.runs[1].options.prompt ?? '', /b\/a\.ts/);
+  });
+
   it('a failure is a quiet note, and the next review reads those files again', async () => {
     const { host, codex, reviews } = setup();
     host.files = [change('a.ts', '@@ a')];
@@ -240,6 +256,13 @@ describe('the pieces of a pre-review', () => {
     const prompt = preReviewPrompt('x'.repeat(PRE_REVIEW_DIFF_MAX + 10));
     assert.match(prompt, /diff coupé/);
     assert.ok(prompt.length < PRE_REVIEW_DIFF_MAX + 2000);
+  });
+
+  it('gives Claude the part of the diff its cap can pay for, the other agents all of it', () => {
+    assert.equal(diffLimit('claude', 0.2), 48_000);
+    assert.equal(diffLimit('claude', 0.1), PRE_REVIEW_DIFF_MIN);
+    assert.equal(diffLimit('claude', 1), PRE_REVIEW_DIFF_MAX);
+    assert.equal(diffLimit('codex', 0.1), PRE_REVIEW_DIFF_MAX);
   });
 
   it('an answer that cannot be read is a failure, not a risk', () => {
@@ -320,6 +343,28 @@ describe('a pre-review once a pull request is linked', () => {
     assert.equal(empty.claude.runs.length, 0);
   });
 
+  it('stopped at its cap, it runs again when the user asks for that pull request, whatever the settings but never', async () => {
+    const { host, claude, reviews, marks } = setup({ settings: { when: 'onPullRequest' }, ready: ['claude'], prDiff: async () => PR_DIFF });
+    host.linked = [prLink('h1')];
+    await reviews.pullRequestLinked('s1', host.linked[0]);
+    claude.runs[0].push({ t: 'end', ok: false, text: '', error: 'error_max_budget_usd', files: [], denied: 0, capped: true });
+    await until(() => host.announced.length === 1);
+    host.linked = [prLink('h1', { preReview: marks.at(-1)?.mark })];
+    assert.equal(await reviews.pullRequestLinked('s1', host.linked[0]), 'nothingNew');
+    assert.equal(await reviews.request('s1', PR_URL), null);
+    assert.equal(claude.runs.length, 2);
+    assert.match(await reviews.request('s1', 'https://github.com/acme/app/pull/99') ?? '', /./);
+    assert.equal(claude.runs.length, 2);
+  });
+
+  it('cuts a diff its cap cannot pay for, and the review says so', async () => {
+    const { host, claude, reviews } = setup({ settings: { when: 'onPullRequest', capUsd: 0.2 }, ready: ['claude'], prDiff: async () => `${PR_DIFF}diff --git a/big.ts b/big.ts\n--- a/big.ts\n+++ b/big.ts\n@@ -0,0 +1,20000 @@\n${'+line\n'.repeat(20_000)}` });
+    await reviews.pullRequestLinked('s1', prLink('h1'));
+    assert.ok((claude.runs[0].options.prompt ?? '').length < 50_000);
+    assert.match(claude.runs[0].options.prompt ?? '', /diff coupé/);
+    assert.equal(host.state.preReview?.cut, true);
+  });
+
   it('keeps the uncommitted changes covered by the last review of them', async () => {
     const { host, claude, reviews } = setup({ settings: { when: 'onPullRequest' }, ready: ['claude'], prDiff: async () => PR_DIFF });
     host.state.preReview = { id: 'r0', by: 'claude', at: 1, turn: 1, status: 'done', risk: 'low', points: [], added: 1, removed: 0, files: 1, covered: { '/work/a.ts': '0a1b2c3d' } };
@@ -337,6 +382,9 @@ describe('a git diff for a reviewer', () => {
     assert.ok(!masked.diff.includes('hunter2'));
     assert.match(masked.diff, /\.env\.production/);
     assert.deepEqual({ added: masked.added, removed: masked.removed, files: masked.files }, { added: 3, removed: 1, files: 2 });
+    const quoted = maskedDiff('diff --git "a/\\303\\251t\\303\\251/.env" "b/\\303\\251t\\303\\251/.env"\nnew file mode 100644\n--- /dev/null\n+++ "b/\\303\\251t\\303\\251/.env"\n@@ -0,0 +1 @@\n+PLAIN=visible\n');
+    assert.ok(!quoted.diff.includes('visible'), 'a path git quotes is read too');
+    assert.match(quoted.diff, /été\/\.env/);
     assert.deepEqual(maskedDiff(''), { diff: '', added: 0, removed: 0, files: 0 });
   });
 });

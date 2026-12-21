@@ -19,9 +19,26 @@ import type { WorkerEvent, WorkerRun, WorkerRunOptions } from './workers/types.t
 
 /** The diff a pre-review reads at most, in characters: past it, the rest is cut and said so. */
 export const PRE_REVIEW_DIFF_MAX = 120_000;
+/** The least a pre-review reads, whatever its cap. */
+export const PRE_REVIEW_DIFF_MIN = 12_000;
+/** What a Claude review costs before its diff, in dollars: its own prompt, the files it opens, its answer. */
+const CLAUDE_REVIEW_BASE_USD = 0.12;
+/** Characters of diff a dollar buys on Opus: $5 per million tokens written to the cache, about 3 characters a token. */
+const DIFF_CHARS_PER_USD = 600_000;
+
+/**
+ * How much of the diff a reviewer reads, in characters: for Claude, what its cap can pay for, so that it ends before
+ * being stopped with nothing said; the other agents, whose price is not known, read up to PRE_REVIEW_DIFF_MAX.
+ */
+export function diffLimit(reviewer: Provider, capUsd: number): number {
+  if (reviewer !== 'claude') return PRE_REVIEW_DIFF_MAX;
+  return Math.min(PRE_REVIEW_DIFF_MAX, Math.max(PRE_REVIEW_DIFF_MIN, Math.round((capUsd - CLAUDE_REVIEW_BASE_USD) * DIFF_CHARS_PER_USD)));
+}
 
 /** A session as the pre-review sees it. */
 export interface PreReviewHost {
+  /** a pull request linked to it */
+  pullRequest(url: string): PullRequestLink | undefined;
   info(): { cwd: string; turns: number; provider?: WorkerCli; account?: string; untrusted?: boolean; automated?: boolean; review?: ReviewMark; preReview?: PreReview } | undefined;
   changes(): Promise<SessionChanges>;
   /** writes the ended review in the thread */
@@ -67,28 +84,41 @@ export function reviewDiff(files: readonly FileChange[], cwd: string, mask: (tex
   return secret.length ? `${diff}${st.preReview.secretFiles(secret.map(({ name }) => name))}` : diff;
 }
 
+/** A path as git prints it in a diff's header: in quotes, its bytes past ASCII and its special characters escaped, when it has some. */
+function headerPath(printed: string): string {
+  const quoted = /^"(.*)"$/.exec(printed.trim())?.[1];
+  if (quoted === undefined) return printed.trim();
+  const bytes = quoted.split(/(\\[0-7]{3}|\\.)/).map((part) => (/^\\[0-7]{3}$/.test(part) ? Buffer.from([Number.parseInt(part.slice(1), 8)]) : Buffer.from(/^\\["\\]$/.test(part) ? part.slice(1) : part)));
+  return Buffer.concat(bytes).toString('utf8');
+}
+
+/** The file a section of a unified diff is about: its new path, else the old one. */
+function sectionPath(section: string): string {
+  const printed = /^\+\+\+ ("?b\/.+)$/m.exec(section)?.[1] ?? /^--- ("?a\/.+)$/m.exec(section)?.[1] ?? /^diff --git "?a\/.+? ("?b\/.+)$/m.exec(section)?.[1] ?? '';
+  return headerPath(printed).slice(2);
+}
+
 /**
  * A unified diff as git writes it, through the same masks as reviewDiff, without the files whose name says they hold
  * keys (named at the end), with its counts.
  */
 export function maskedDiff(text: string, mask: (text: string) => string = redactor()): { diff: string; added: number; removed: number; files: number } {
   const sections = text.split(/^(?=diff --git )/m).filter((section) => section.startsWith('diff --git '));
-  const nameOf = (section: string) => /^\+\+\+ b\/(.+)$/m.exec(section)?.[1] ?? /^--- a\/(.+)$/m.exec(section)?.[1] ?? /^diff --git a\/.+? b\/(.+)$/m.exec(section)?.[1] ?? '';
-  const secret = sections.filter((section) => SECRET_FILE.test(path.posix.basename(nameOf(section).trim())));
+  const secret = sections.filter((section) => SECRET_FILE.test(path.posix.basename(sectionPath(section))));
   const kept = sections.filter((section) => !secret.includes(section));
   const lines = sections.flatMap((section) => section.split('\n'));
   const diff = kept.map((section) => section.split('\n').map(mask).join('\n')).join('');
   return {
-    diff: secret.length ? `${diff}${diff.endsWith('\n') || !diff ? '' : '\n'}${st.preReview.secretFiles(secret.map((section) => nameOf(section).trim()))}` : diff,
+    diff: secret.length ? `${diff}${diff.endsWith('\n') || !diff ? '' : '\n'}${st.preReview.secretFiles(secret.map(sectionPath))}` : diff,
     added: lines.filter((line) => line.startsWith('+') && !line.startsWith('+++')).length,
     removed: lines.filter((line) => line.startsWith('-') && !line.startsWith('---')).length,
     files: sections.length,
   };
 }
 
-/** The prompt of a pre-review, its diff cut at PRE_REVIEW_DIFF_MAX; `pullRequest`: the number of the one it reads. */
-export function preReviewPrompt(diff: string, pullRequest?: number): string {
-  const shown = diff.length > PRE_REVIEW_DIFF_MAX ? `${diff.slice(0, PRE_REVIEW_DIFF_MAX)}\n${st.preReview.diffCut(PRE_REVIEW_DIFF_MAX, diff.length)}` : diff;
+/** The prompt of a pre-review, its diff cut at `limit` characters; `pullRequest`: the number of the one it reads. */
+export function preReviewPrompt(diff: string, limit = PRE_REVIEW_DIFF_MAX, pullRequest?: number): string {
+  const shown = diff.length > limit ? `${diff.slice(0, limit)}\n${st.preReview.diffCut(limit, diff.length)}` : diff;
   return st.preReview.prompt(shown, pullRequest);
 }
 
@@ -135,44 +165,54 @@ export class PreReviews {
     this.start(sessionId, 'turnEnd', host, changes);
   }
 
-  /** The user asked for a pre-review now: null once it started, else why not. */
-  async request(sessionId: string): Promise<string | null> {
+  /**
+   * The user asked for a pre-review now, of the session's changes or of a pull request linked to it (`url`), even one
+   * read already: null once it started, else why not.
+   */
+  async request(sessionId: string, url?: string): Promise<string | null> {
     const host = this.deps.host(sessionId);
     if (!host?.info()) return st.preReview.refuse.gone;
+    if (url !== undefined) {
+      const link = host.pullRequest(url);
+      const refused = link ? await this.pullRequestLinked(sessionId, link, 'demand') : 'nothingNew';
+      return refused ? st.preReview.refuse[refused] : null;
+    }
     const why = this.start(sessionId, 'demand', host, await host.changes());
     return why ? st.preReview.refuse[why] : null;
   }
 
   /**
    * A pull request was linked to the session: when the settings say so, its diff against its base is reviewed, once per
-   * head commit (a failed review is tried again at the next link). Null once it started, else why not.
+   * head commit (a failed review is tried again at the next link). `demand`: the user asked, whatever was read before.
+   * Null once it started, else why not.
    */
-  async pullRequestLinked(sessionId: string, link: PullRequestLink): Promise<PreReviewRefusal | null> {
+  async pullRequestLinked(sessionId: string, link: PullRequestLink, cause: 'pullRequest' | 'demand' = 'pullRequest'): Promise<PreReviewRefusal | null> {
     const host = this.deps.host(sessionId);
     const info = host?.info();
     if (!host || !info || !this.deps.pullRequestDiff) return 'off';
     if (link.state === 'merged' || link.state === 'closed') return 'nothingNew';
     const head = link.headSha ?? '';
     const key = `${link.url}#${head}`;
-    if (this.pullRequestHeads.has(key) || (link.preReview?.head === head && link.preReview.status !== 'failed')) return 'nothingNew';
+    if (cause === 'pullRequest' && (this.pullRequestHeads.has(key) || (link.preReview?.head === head && link.preReview.status !== 'failed'))) return 'nothingNew';
     const settings = this.deps.settings();
     const reviewer = this.reviewer(info, settings);
-    const early = preReviewStarts({ when: settings.when, cause: 'pullRequest', changedFiles: 1, running: this.running.has(sessionId), reviewer, untrusted: !!info.untrusted, automated: !!info.automated });
+    const early = preReviewStarts({ when: settings.when, cause, changedFiles: 1, running: this.running.has(sessionId), reviewer, untrusted: !!info.untrusted, automated: !!info.automated });
     if (!early.start) return early.why;
     this.pullRequestHeads.add(key);
     const raw = await this.deps.pullRequestDiff(info.cwd, link).catch((error: unknown) => { this.deps.log?.('cannot read the diff of a pull request', error); return null; });
     const masked = maskedDiff(raw ?? '');
     const now = host.info();
-    const verdict = now && preReviewStarts({ when: settings.when, cause: 'pullRequest', changedFiles: masked.files, running: this.running.has(sessionId), reviewer, untrusted: !!now.untrusted, automated: !!now.automated });
+    const verdict = now && preReviewStarts({ when: settings.when, cause, changedFiles: masked.files, running: this.running.has(sessionId), reviewer, untrusted: !!now.untrusted, automated: !!now.automated });
     if (!now || !verdict?.start || !reviewer) {
       this.pullRequestHeads.delete(key);
       return verdict && !verdict.start ? verdict.why : 'off';
     }
+    const limit = diffLimit(reviewer, settings.capUsd);
     const review: PreReview = {
-      ...this.fresh(reviewer, now.turns), added: masked.added, removed: masked.removed, files: masked.files,
+      ...this.fresh(reviewer, now.turns), added: masked.added, removed: masked.removed, files: masked.files, ...(masked.diff.length > limit ? { cut: true as const } : {}),
       ...(now.preReview?.covered ? { covered: now.preReview.covered } : {}), pullRequest: { url: link.url, number: link.number, head },
     };
-    const launched = this.launch(sessionId, host, now, reviewer, review, preReviewPrompt(masked.diff, link.number), settings.capUsd);
+    const launched = this.launch(sessionId, host, now, reviewer, review, preReviewPrompt(masked.diff, limit, link.number), settings.capUsd);
     if (!launched) this.pullRequestHeads.delete(key);
     return launched ? null : 'noReviewer';
   }
@@ -212,15 +252,17 @@ export class PreReviews {
     if (!info) return 'off';
     const settings = this.deps.settings();
     const covered = diffHashes(changes.files);
-    const moved = new Set(movedFiles(covered, info.preReview?.covered));
+    const moved = new Set(movedFiles(covered, cause === 'demand' && info.preReview?.status === 'capped' ? undefined : info.preReview?.covered));
     const reviewer = this.reviewer(info, settings);
     const verdict = preReviewStarts({ when: settings.when, cause, changedFiles: moved.size, running: this.running.has(sessionId), reviewer, untrusted: !!info.untrusted, automated: !!info.automated });
     if (!verdict.start || !reviewer) return verdict.start ? 'noReviewer' : verdict.why;
     const files = changes.files.filter((file) => moved.has(file.path));
+    const diff = reviewDiff(files, info.cwd);
+    const limit = diffLimit(reviewer, settings.capUsd);
     const review: PreReview = {
-      ...this.fresh(reviewer, info.turns), added: files.reduce((sum, file) => sum + file.added, 0), removed: files.reduce((sum, file) => sum + file.removed, 0), files: files.length, covered,
+      ...this.fresh(reviewer, info.turns), ...(diff.length > limit ? { cut: true as const } : {}), added: files.reduce((sum, file) => sum + file.added, 0), removed: files.reduce((sum, file) => sum + file.removed, 0), files: files.length, covered,
     };
-    return this.launch(sessionId, host, info, reviewer, review, preReviewPrompt(reviewDiff(files, info.cwd)), settings.capUsd) ? null : 'noReviewer';
+    return this.launch(sessionId, host, info, reviewer, review, preReviewPrompt(diff, limit), settings.capUsd) ? null : 'noReviewer';
   }
 
   private launch(sessionId: string, host: PreReviewHost, info: NonNullable<ReturnType<PreReviewHost['info']>>, reviewer: Provider, review: PreReview, prompt: string, capUsd: number): boolean {

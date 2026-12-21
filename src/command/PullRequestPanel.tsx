@@ -3,6 +3,7 @@
 // open it on its forge. Several pull requests: the latest shown, the others picked in a list.
 import { useState } from 'react';
 import { PILOT_ACTIONS, type PilotAction } from '../../shared/pilot.ts';
+import { DEFAULT_PRE_REVIEW } from '../../shared/pre-review.ts';
 import type { PullRequestLink, SessionInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { formatDollars } from '../lib/format.ts';
@@ -36,7 +37,7 @@ export function PullRequestPanel({ session }: { session: SessionInfo }) {
         <span className="cp-pr-panel__status" data-tone={STATUS_TONES[pullRequestStatus(link)]}>{words.status[pullRequestStatus(link)]}</span>
       </header>
       <div className="cp-panel-view__body cp-pr-panel__body">
-        <Checks link={link} />
+        <Checks session={session} link={link} />
         <Pilot session={session} link={link} />
         <Actions session={session} link={link} />
       </div>
@@ -44,7 +45,7 @@ export function PullRequestPanel({ session }: { session: SessionInfo }) {
   );
 }
 
-function Checks({ link }: { link: PullRequestLink }) {
+function Checks({ session, link }: { session: SessionInfo; link: PullRequestLink }) {
   const words = t.session.pullRequests.panel;
   const runs = link.checkRuns ?? [];
   return (
@@ -63,14 +64,17 @@ function Checks({ link }: { link: PullRequestLink }) {
         <span className="cp-pr-panel__label">{words.review}</span>
         <span className="cp-pr-panel__value">{words.reviewState[link.review]}</span>
       </div>
-      {link.preReview && <PreReviewRow review={link.preReview} />}
+      {link.preReview && <PreReviewRow review={link.preReview} session={session} link={link} />}
     </div>
   );
 }
 
-/** « Pré-revue : risque élevé · 2 points », which leads to its card in the thread. */
-function PreReviewRow({ review }: { review: NonNullable<PullRequestLink['preReview']> }) {
+/** « Pré-revue : risque élevé · 2 points », which leads to its card in the thread; one stopped at its cap or failed can be asked again. */
+function PreReviewRow({ review, session, link }: { review: NonNullable<PullRequestLink['preReview']>; session: SessionInfo; link: PullRequestLink }) {
   const words = t.session.pullRequests.panel;
+  const when = useSessions((s) => (s.preferences.preReview ?? DEFAULT_PRE_REVIEW).when);
+  const asks = useCan('preReview');
+  const again = asks && when !== 'never' && link.state !== 'merged' && link.state !== 'closed' && (review.status === 'capped' || review.status === 'failed');
   const value = review.status === 'running' ? words.preReviewState.running : review.risk ? `${t.session.preReview.risk[review.risk]} · ${t.session.preReview.points(review.points)}` : words.preReviewState.failed;
   const show = () => document.getElementById(preReviewAnchor(review.id))?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   return (
@@ -78,6 +82,7 @@ function PreReviewRow({ review }: { review: NonNullable<PullRequestLink['preRevi
       <span className="cp-pr-panel__dot" aria-hidden="true" />
       <span className="cp-pr-panel__label">{words.preReview}</span>
       <button type="button" className="cp-pr-panel__value cp-pr-panel__jump" title={words.preReviewTitle} onClick={show}>{value}</button>
+      {again && <button type="button" className="cp-button" data-size="small" onClick={() => useSessions.getState().send({ t: 'preReview', sessionId: session.id, url: link.url })}>{words.preReviewAgain}</button>}
     </div>
   );
 }

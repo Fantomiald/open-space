@@ -1612,7 +1612,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'seen': sessions.markSeen(message.sessionId, message.seq); break;
     case 'reviewed': preReviewsLater?.seen(message.sessionId); break;
     case 'preReview': {
-      const refused = await preReviewsLater?.request(message.sessionId);
+      const refused = await preReviewsLater?.request(message.sessionId, message.url);
       if (refused) send({ t: 'toast', kind: 'info', text: refused });
       break;
     }

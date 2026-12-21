@@ -2035,6 +2035,7 @@ export class SessionManager {
         };
       },
       changes: () => this.changes(id),
+      pullRequest: (url) => session.snapshot().pullRequests?.find((link) => link.url === url),
       announce: (review) => session.announce({ k: 'prereview', review }),
       setPreReview: (review) => session.setPreReview(review),
       setReview: (mark) => session.setReview(mark),
@@ -2138,8 +2139,8 @@ export class SessionManager {
     }
     this.closeAside(id);
     this.sessions.delete(id);
-    const repository = worktree?.mainRoot ?? session.snapshot().cwd;
     this.toldTooBig.delete(id);
+    const repository = worktree?.mainRoot ?? session.snapshot().cwd;
     void inTurn(id, () => dropCheckpoints(repository, id)).catch((error) => this.deps.log(`cannot drop the checkpoints of ${session.snapshot().name}`, error));
     this.limitQuestions.drop(id);
     this.launchedBrowsers.delete(id);

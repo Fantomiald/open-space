@@ -20,14 +20,20 @@ export const preReviewAnchor = (id: string) => `prereview-${id}`;
 /** "2 points · $0.08", and that it stopped at the cap. */
 function facts(review: PreReview) {
   const words = t.session.preReview;
-  return [words.points(review.points.length), review.costUsd !== undefined ? formatDollars(review.costUsd) : '', review.status === 'capped' ? words.capped : ''].filter(Boolean).join(' · ');
+  return [words.points(review.points.length), review.costUsd !== undefined ? formatDollars(review.costUsd) : '', review.status === 'capped' ? words.capped : '', review.cut ? words.cut : ''].filter(Boolean).join(' · ');
 }
 
-/** A pre-review in the thread: its risk and points, each leading to its line in the diff; a failure, a quiet line. */
+/**
+ * A pre-review in the thread: its risk and points, each leading to its line in the diff; a failure, a quiet line. A pull
+ * request's leads to its files on the forge, unless the session has a branch of its own: its changes are committed, and
+ * the diff panel only shows the commits of an isolated session.
+ */
 export function PreReviewItem({ item, sessionId }: { item: FeedItem & { kind: 'prereview' }; sessionId: string }) {
   const preferences = useSessions((s) => s.preferences);
   const focusDiff = useSessions((s) => s.focusDiff);
+  const isolated = useSessions((s) => !!s.sessions[sessionId]?.worktree);
   const { review } = item;
+  const onForge = review.pullRequest && !isolated ? `${review.pullRequest.url}/files` : null;
   const words = t.session.preReview;
   const agent = agentName(review.by, preferences);
   const anchor = preReviewAnchor(review.id);
@@ -48,7 +54,8 @@ export function PreReviewItem({ item, sessionId }: { item: FeedItem & { kind: 'p
                 <span className="cp-prereview__dot" aria-hidden="true" />
                 <span>
                   {point.text}
-                  {point.path && <> <button type="button" className="cp-prereview__where" title={words.goTo(point.path)} onClick={() => focusDiff(sessionId, point.path ?? '', point.line)}>{where}</button></>}
+                  {point.path && onForge && <> <a className="cp-prereview__where" href={onForge} target="_blank" rel="noreferrer" title={words.goToForge(point.path)}>{where}</a></>}
+                  {point.path && !onForge && <> <button type="button" className="cp-prereview__where" title={words.goTo(point.path)} onClick={() => focusDiff(sessionId, point.path ?? '', point.line)}>{where}</button></>}
                 </span>
               </li>
             );

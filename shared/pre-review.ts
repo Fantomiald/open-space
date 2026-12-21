@@ -58,6 +58,8 @@ export interface PreReview {
   added: number;
   removed: number;
   files: number;
+  /** the diff was longer than what the reviewer was given: only its start was read */
+  cut?: true;
   note?: string;
   covered?: Record<string, string>;
   /** a pull request's diff it read, instead of the session's uncommitted changes */
@@ -215,7 +217,7 @@ export function parseStoredPreReview(raw: unknown): PreReview | undefined {
   const costUsd = typeof raw.costUsd === 'number' && Number.isFinite(raw.costUsd) && raw.costUsd >= 0 ? raw.costUsd : undefined;
   return {
     id: raw.id, by: raw.by, at: count(raw.at), turn: count(raw.turn), status, points, added: count(raw.added), removed: count(raw.removed), files: count(raw.files),
-    ...(risk ? { risk } : {}), ...(costUsd !== undefined ? { costUsd } : {}), ...(typeof raw.note === 'string' && raw.note ? { note: oneLine(raw.note, MAX_NOTE) } : {}),
+    ...(risk ? { risk } : {}), ...(raw.cut === true ? { cut: true as const } : {}), ...(costUsd !== undefined ? { costUsd } : {}), ...(typeof raw.note === 'string' && raw.note ? { note: oneLine(raw.note, MAX_NOTE) } : {}),
     ...(covered && Object.keys(covered).length ? { covered } : {}),
     ...pullRequestOf(raw.pullRequest),
   };
