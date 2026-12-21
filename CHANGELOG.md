@@ -1,5 +1,18 @@
 # Versions
 
+## 2.1.0
+
+- Sessions: une seule liste, sans groupes par état ni par projet. Tu crées tes sections et tu y ranges ce que tu veux, le reste est en haut, sans titre. Dans chaque section, ce qui t'attend passe d'abord.
+- Sessions: épingle une session en haut de sa section, trie par état, tag, nom ou date de création, monte ou descends une section. Le + d'une section y crée directement une session.
+- Clic droit (appui long au téléphone) sur une session, une section ou un mod: toutes ses actions au même endroit.
+- Veille: les sessions en veille sont rangées à part, en bas de la liste, et « Réveiller » les remet dans leur section. Une pastille colorée dit ce qui t'attend plus bas dans la liste.
+- Tags: tes tags habituels se règlent dans Réglages > Nouvelles sessions, avec quand les utiliser. La touche T ouvre le menu des tags. Le tag automatique choisit d'abord dans ta liste, et propose les autres en pointillé, à garder ou à oublier.
+- Pipelines: un seul état pour tout le pipeline, il n'est plus « fini » pendant que des agents travaillent encore. Un KO déjà repris par un agent tient sur une ligne, la carte rouge ne sort que quand c'est à toi de décider.
+- Pipelines: l'en-tête de la conversation montre les agents qui comptent, cliquables, et les autres dans un menu. Les @ prennent le nom exact des agents, et les agents doivent donner des points d'étape plus souvent. Les cartes du Suivi sont refaites.
+- Mods: épingle jusqu'à six mods dans la barre de gauche pour les ouvrir d'un clic.
+- Téléphone: le champ est prêt à écrire dès que tu ouvres « Nouvelle session », et une flèche ramène de la conversation à la liste.
+- Nouvelle session: dans une petite fenêtre, un long message ne cache plus les boutons du champ.
+
 ## 2.0.5
 
 - Automates: une session d'automate n'est plus fermée au bout d'une heure pendant qu'une commande ou un sous-agent travaille encore en arrière-plan. Ses plafonds de durée et de coût s'appliquent toujours.

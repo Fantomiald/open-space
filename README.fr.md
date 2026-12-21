@@ -15,7 +15,7 @@
 
 <p align="center"><a href="#installer"><b>Télécharger</b></a> · <a href="#lancer-depuis-le-code">Lancer depuis le code</a> · <a href="docs/guide/README.fr.md">Guide</a> · <a href="CHANGELOG.md">Nouveautés</a></p>
 
-![Les sessions rangées par état à gauche, une session au travail au milieu, les fichiers modifiés à droite](docs/images/sessions.png)
+![Les sessions rangées dans des sections à gauche, une session au travail au milieu, les fichiers modifiés à droite](docs/images/sessions.png)
 
 Atrium est un environnement de développement agentique. Des agents tournent côte à côte et la liste montre d'un coup d'œil lequel attend une réponse. Les tâches s'enchaînent en pipelines, partent à heure fixe, et se suivent aussi sur téléphone. Atrium lance le `claude` déjà installé sur la machine: skills, plugins, `CLAUDE.md` et réglages s'appliquent comme dans le terminal, sans migration.
 

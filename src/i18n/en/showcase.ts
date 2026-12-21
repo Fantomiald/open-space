@@ -11,14 +11,15 @@ export const showcase: Dictionary['showcase'] = {
     close: 'Close',
     reopen: 'See what’s new',
     releases: {
-      '2.0': {
-        title: 'Open Space is now Atrium',
+      '2.1': {
+        title: 'One list, sorted your way',
         items: {
-          atrium: { title: 'Welcome to Atrium', text: 'An ADE to drive your Claude Code sessions, with an interface rebuilt end to end and a new logo. The pixel art office is gone, only the aquarium stays at the bottom of the screen.' },
-          theme: { title: 'Themes redone, and a real light theme', text: 'Every theme was reworked, surfaces included, and the light theme is finally complete.' },
-          automata: { title: 'Automatons step by step', text: 'The editor moves in steps, with a preview of what the run will do. Alerts can be dismissed, and earlier versions stay restorable.' },
-          sections: { title: 'Better sorted sections', text: 'A section files the sessions of its tags on its own. What waits for you comes first, then the latest.' },
-          phone: { title: 'A clearer phone', text: 'Settings with a clear hierarchy, thumb-sized targets, and an easy way back to the list.' },
+          list: { title: 'Your sessions in your sections', text: 'No more groups by state or project: create your sections, pin what matters, and what waits for you comes first. Sleeping sessions sit apart, at the bottom.' },
+          menu: { title: 'Everything on right-click', text: 'On a session, a section or a mod, and with a long press on the phone. The list also sorts by tag, name or creation date.' },
+          tags: { title: 'Your usual tags', text: 'Say when to use each one: the automatic tag picks from them first. Press T to open the tag menu.' },
+          pipelines: { title: 'Clearer pipelines', text: 'One state for the whole pipeline, and the agents at work one click away in the header. A KO already picked up fits on one line.' },
+          mods: { title: 'Your mods in the left bar', text: 'Pin up to six, one click opens them.' },
+          phone: { title: 'Write right away on the phone', text: '“New session” opens with the field ready, and an arrow takes you back to the list.' },
         },
       },
     },

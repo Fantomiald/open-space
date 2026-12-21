@@ -3,7 +3,7 @@ import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useSessions } from '../state/sessions.ts';
 import { captureOf, type MinorNotes, parseChangelog, releaseToShow, type Release } from '../state/whats-new.ts';
-import { AutomatonIcon, BackIcon, ChevronRightIcon, CloseIcon, ExternalLinkIcon, PaletteIcon, PhoneIcon, SessionsIcon, SparklesIcon } from './Icons.tsx';
+import { BackIcon, ChevronRightIcon, CloseIcon, CursorIcon, ExternalLinkIcon, ModsIcon, PhoneIcon, PipelineIcon, SessionsIcon, TagIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
 
@@ -15,12 +15,13 @@ type Action = 'automata' | 'mods' | 'settings' | 'dashboards' | 'keys' | 'accoun
 interface Item { id: string; icon: ComponentType; action?: Action }
 
 const LOOKS: Record<Release, { items: readonly Item[] }> = {
-  '2.0': {
+  '2.1': {
     items: [
-      { id: 'atrium', icon: SparklesIcon },
-      { id: 'theme', icon: PaletteIcon, action: 'look' },
-      { id: 'automata', icon: AutomatonIcon, action: 'automata' },
-      { id: 'sections', icon: SessionsIcon },
+      { id: 'list', icon: SessionsIcon },
+      { id: 'menu', icon: CursorIcon },
+      { id: 'tags', icon: TagIcon, action: 'settings' },
+      { id: 'pipelines', icon: PipelineIcon, action: 'pipelines' },
+      { id: 'mods', icon: ModsIcon, action: 'mods' },
       { id: 'phone', icon: PhoneIcon, action: 'devices' },
     ],
   },

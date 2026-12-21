@@ -15,7 +15,7 @@
 
 <p align="center"><a href="#install"><b>Download</b></a> · <a href="#run-from-source">Run from source</a> · <a href="docs/guide/README.md">User guide</a> · <a href="CHANGELOG.md">Changelog</a> (in French)</p>
 
-![Sessions grouped by state on the left, a session at work in the middle, the changed files on the right](docs/images/sessions.png)
+![Sessions sorted into sections on the left, a session at work in the middle, the changed files on the right](docs/images/sessions.png)
 
 Atrium is an agentic development environment. Agents run side by side, and the list shows at a glance which one is waiting for an answer. Tasks chain into pipelines, run on a schedule, and can be followed from a phone. Atrium runs the `claude` already installed on the machine, so skills, plugins, `CLAUDE.md` and settings apply exactly as in the terminal. Nothing to migrate.
 
