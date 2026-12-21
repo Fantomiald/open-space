@@ -111,7 +111,8 @@ export type OfficeEvent =
   /**
    * what the pull request pilot did on pull request `number` (server/pilot.ts): woke the session for a failed check, a
    * review or a conflict (`attempt` of `of`), asked GitHub to merge it, saw it merged, stopped past its guards, or
-   * asks the user whether to go on; `detail`: the checks, the reviewer, the reason
+   * asks the user whether to go on, or left a review out (nobody it may forward wrote it); `detail`: the checks, the
+   * reviewer, the reason
    */
   | { k: 'pilot'; what: PilotNews; number: number; detail?: string; attempt?: number; of?: number };
 
@@ -126,7 +127,7 @@ export const PROOF_DAYS = [1, 7, 30] as const;
 export const DEFAULT_PROOF_DAYS = 7;
 
 /** What a pilot row in the thread tells (OfficeEvent 'pilot'). */
-export type PilotNews = 'checks' | 'review' | 'conflict' | 'merging' | 'merged' | 'stopped' | 'asking' | 'failed';
+export type PilotNews = 'checks' | 'review' | 'conflict' | 'merging' | 'merged' | 'stopped' | 'asking' | 'failed' | 'leftOut';
 
 /**
  * A file a session sent: `title` its own name; `stored` the copy under /attachments/ (null when it could not be kept: too
@@ -900,6 +901,9 @@ export interface PullRequestLink {
   state: PullRequestState;
   base?: string;
   head?: string;
+  /** its head branch is in another repository than its base (a fork's); `headRepo`: that one's OWNER/REPO, absent when it is gone */
+  crossRepository?: true;
+  headRepo?: string;
   checks: ChecksState;
   review: ReviewState;
   /** the head commit its checks are of (GitHub): a new one that fails is news even when the previous one failed too */
@@ -912,6 +916,8 @@ export interface PullRequestLink {
   checkedAt: number;
   /** each check of the head commit, as the forge names it, with where to read it */
   checkRuns?: CheckRun[];
+  /** a check of the head commit has not finished yet, even when `checks` says that another one failed */
+  checksRunning?: true;
   /** it cannot be merged as it is: its branch conflicts with its base (GitHub's mergeable) */
   conflicts?: true;
   /** the pull request pilot (shared/pilot.ts); absent: off */

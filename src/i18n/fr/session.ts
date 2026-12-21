@@ -102,6 +102,7 @@ export const session = {
       stopped: 'Le pilote s’est arrêté',
       asking: 'Le pilote attend ton accord',
       failed: 'Le pilote n’a pas pu merger',
+      leftOut: 'Review laissée de côté',
       attempt: (attempt: number, of: number) => `tentative ${attempt} sur ${of}`,
       label: (number: number) => `Pilote de la PR #${number}`,
     },

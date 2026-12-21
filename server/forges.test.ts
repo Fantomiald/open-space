@@ -346,10 +346,11 @@ describe('the pull requests of a saved session', () => {
 describe('the diff of a pull request, for its pre-review', () => {
   const HEAD = 'a'.repeat(40);
   const link = { forge: 'github' as const, host: 'github.com', repo: 'acme/app', number: 12, base: 'main', headSha: HEAD };
-  const git = (world: { remoteRef: boolean; head?: string; fetchWorks?: boolean }) => fakeRunner((command, args) => {
+  const git = (world: { remoteRef: boolean; head?: string; fetchWorks?: boolean; remotes?: string }) => fakeRunner((command, args) => {
     if (args[0] === '--version') return command === 'gh' ? { stdout: 'gh version 2.105.0\n' } : { code: -1, missing: true };
     if (command === 'gh' && args[0] === 'auth') return { stdout: JSON.stringify({ hosts: { 'github.com': [{ state: 'success', host: 'github.com', login: 'octo' }] } }) };
     const line = `${command} ${args.join(' ')}`;
+    if (line === 'git remote -v') return { stdout: world.remotes ?? 'origin\tgit@github.com:acme/app.git (fetch)\n' };
     if (line === 'git rev-parse HEAD') return { stdout: `${world.head ?? HEAD}\n` };
     if (line === 'git rev-parse --verify --quiet refs/remotes/origin/main') return world.remoteRef ? { stdout: 'b'.repeat(40) } : { code: 1 };
     if (line === 'git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main') { if (world.fetchWorks) world.remoteRef = true; return world.fetchWorks ? {} : { code: 128 }; }
@@ -383,6 +384,16 @@ describe('the diff of a pull request, for its pre-review', () => {
       assert.equal(await forges.pullRequestDiff('/work/app', asked), 'diff --git a/x b/x\n+remote\n');
       assert.ok(!calls.some((call) => call.includes('--upload-pack')), calls.join('\n'));
     }
+  });
+
+  it('takes the base of the pull request’s repository, never the one of the fork the folder was cloned from', async () => {
+    const { run } = git({ remoteRef: true, remotes: 'origin\thttps://github.com/octo/app.git (fetch)\n' });
+    const { forges } = harness(run);
+    await forges.detect();
+    assert.equal(await forges.pullRequestDiff('/work/app', link), 'diff --git a/x b/x\n+remote\n', 'no remote is acme/app: gh says it');
+    const listed = fakeRunner(() => ({ stdout: 'origin\thttps://github.com/octo/app.git (fetch)\nupstream\tgit@work:Acme/App.git (fetch)\nupstream\tgit@work:Acme/App.git (push)\n' }));
+    assert.equal(await harness(listed.run).forges.remoteOf('/work/app', link), 'upstream', 'by an alias of the SSH config too');
+    assert.equal(await harness(fakeRunner(() => ({ stdout: 'origin\thttps://git.example.com/acme/app.git (fetch)\n' })).run).forges.remoteOf('/work/app', link), null, 'another host');
   });
 
   it('is null when GitHub is off and git cannot compute it', async () => {

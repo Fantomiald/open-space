@@ -60,6 +60,12 @@ export interface PilotState {
   mergeAsked?: string;
   /** the head commit it last woke the session for a conflict on */
   conflictAt?: string;
+  /** the head commit it last woke the session for failed checks on; gone once its checks no longer fail */
+  checksAt?: string;
+  /** the time of the latest review asking for changes it dealt with ('' when GitHub gave none) */
+  reviewAt?: string;
+  /** merged while the session was at work: it rests and its worktree is tidied once it is done */
+  finishing?: true;
 }
 
 const OWNER_REPO = /^[\w.-]+\/(?:[\w.-]+|\*)$/;
@@ -130,6 +136,7 @@ export function parsePilotState(raw: unknown): PilotState | undefined {
   const granted = finite(raw.granted);
   const mergeAsked = sha(raw.mergeAsked);
   const conflictAt = sha(raw.conflictAt);
+  const checksAt = sha(raw.checksAt);
   return {
     on: raw.on, actions: parseActions(raw.actions, { fixChecks: false, answerReviews: false, resolveConflicts: false, mergeWhenGreen: false }),
     attempts: Math.floor(finite(raw.attempts) ?? 0), costUsd: finite(raw.costUsd) ?? 0,
@@ -138,5 +145,8 @@ export function parsePilotState(raw: unknown): PilotState | undefined {
     ...(granted ? { granted: Math.floor(granted) } : {}),
     ...(mergeAsked ? { mergeAsked } : {}),
     ...(conflictAt ? { conflictAt } : {}),
+    ...(checksAt ? { checksAt } : {}),
+    ...(typeof raw.reviewAt === 'string' && raw.reviewAt.length <= 100 ? { reviewAt: raw.reviewAt } : {}),
+    ...(raw.finishing === true ? { finishing: true as const } : {}),
   };
 }

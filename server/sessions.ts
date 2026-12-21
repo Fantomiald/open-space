@@ -47,6 +47,7 @@ import type { PreReviewHost } from './pre-review.ts';
 import { parseCache } from '../shared/cache.ts';
 import { readGitPending } from './pending-git.ts';
 import { parsePullRequestLinks } from './forges.ts';
+import type { Finish } from './pilot.ts';
 import { draftTitle, pickSessionName } from './names.ts';
 import { loggedFiles, sessionChanges } from './changes.ts';
 import { CHECKPOINT_LIMIT, type CheckpointGuard, dropCheckpoints, inTurn, repositoryOf, restoreCheckpoint, RestoreBlocked, takeCheckpoint } from './checkpoints.ts';
@@ -1910,6 +1911,16 @@ export class SessionManager {
     this.tagFromFirstMessage(session, text);
   }
 
+  /** Sends a message, or leaves it in the session's queue when no process can start for it now; throws when it was not taken at all. */
+  sendOrQueue(id: string, text: string) {
+    try {
+      this.send(id, text);
+    } catch (error) {
+      if (!this.sessions.get(id)?.snapshot().queued?.some((message) => message.text === text.trim())) throw error;
+      this.deps.log('a message waits in the queue of a session that cannot start', error);
+    }
+  }
+
   /** A new conversation without tags gets one from its first message, a little later, unless the user put some meanwhile. */
   private tagFromFirstMessage(session: Session, text: string) {
     const info = session.snapshot();
@@ -2051,17 +2062,24 @@ export class SessionManager {
    * Once its pull request is merged: an isolated session leaves its worktree for the main checkout when git, read
    * again now, says nothing in it is left uncommitted or unpushed, then rests. It leaves as a merge does: the folder
    * removed without force, the branch deleted only when all of it is in the base. A session at work, or in a folder
-   * not trusted (its git config could run code), is left alone.
+   * not trusted (its git config could run code), is left alone, and so is one whose worktree is of another branch than
+   * the pull request's (`head`): its own work is not merged. A message that came meanwhile keeps it awake.
    */
-  async finishMerged(id: string) {
+  async finishMerged(id: string, head: string | undefined): Promise<Finish> {
     const session = this.sessions.get(id);
-    if (!session) return;
+    if (!session) return 'done';
     const info = session.snapshot();
-    if (this.isBusy(info) || info.state === 'closed') return;
-    if (info.worktree && !info.untrusted && !session.isPreparing && (await (this.deps.readGit ?? readGitPending)(info.cwd)) === null) {
+    if (info.state === 'closed') return 'done';
+    if (info.worktree && info.worktree.branch !== head) return 'elsewhere';
+    if (this.isBusy(info)) return 'busy';
+    const clean = !!info.worktree && !info.untrusted && !session.isPreparing && (await (this.deps.readGit ?? readGitPending)(info.cwd)) === null;
+    if (clean && !this.isBusy(session.snapshot())) {
       await this.leaveWorktree(session, 'merged').catch((error: unknown) => this.deps.log(`cannot leave the worktree of ${info.name}`, error));
     }
+    if (this.sessions.get(id) !== session) return 'done';
+    if (this.isBusy(session.snapshot())) return 'busy';
     await this.rest(id);
+    return 'done';
   }
   callBack(id: string) { this.session(id).callBack(); }
   release(id: string) { this.sessions.get(id)?.release(st.sessions.stopped.idle); }

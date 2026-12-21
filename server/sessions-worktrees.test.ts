@@ -219,11 +219,47 @@ describe('an isolated session', () => {
     processes[0].turn(id);
     commit(worktree.root, 'pay.ts', 'pay\n');
     git(repo, 'merge', '-q', '--ff-only', worktree.branch);
-    await manager.finishMerged(id);
+    await manager.finishMerged(id, worktree.branch);
     assert.ok(!existsSync(worktree.root));
     assert.equal(find(id).cwd, repo);
     assert.equal(git(repo, 'branch', '--list', worktree.branch), '');
     assert.ok(events(id).some((ev) => ev.k === 'branch' && ev.what === 'merged'));
+    await manager.shutdown();
+  });
+
+  it('a pull request of another branch merged, it keeps its worktree and stays; at work, it is left for later', async () => {
+    const { manager, processes, find, id } = await isolated();
+    const worktree = find(id).worktree!;
+    assert.equal(await manager.finishMerged(id, worktree.branch), 'busy');
+    processes[0].turn(id);
+    assert.equal(await manager.finishMerged(id, 'feat/other'), 'elsewhere');
+    assert.ok(existsSync(worktree.root));
+    assert.ok(!find(id).resting);
+    await manager.shutdown();
+  });
+
+  it('a message sent while git is read or while it leaves its merged worktree keeps it awake', async () => {
+    let onRead = () => {};
+    let onLeft = () => {};
+    const { manager, processes, find, repo, id } = await isolated(undefined, undefined, undefined, {
+      readGit: async () => { onRead(); return null; },
+      broadcast: (message) => { if (message.t === 'ev' && message.ev.k === 'branch' && message.ev.what === 'merged') onLeft(); },
+    });
+    const worktree = find(id).worktree!;
+    processes[0].turn(id);
+    commit(worktree.root, 'pay.ts', 'pay\n');
+    git(repo, 'merge', '-q', '--ff-only', worktree.branch);
+    onRead = () => manager.send(id, 'attends');
+    assert.equal(await manager.finishMerged(id, worktree.branch), 'busy');
+    assert.ok(existsSync(worktree.root), 'its turn keeps its folder');
+    onRead = () => {};
+    processes[0].turn(id);
+    onLeft = () => manager.send(id, 'et la suite ?');
+    assert.equal(await manager.finishMerged(id, worktree.branch), 'busy');
+    assert.ok(!existsSync(worktree.root));
+    assert.ok(!find(id).resting);
+    assert.match(processes.at(-1)!.sent.at(-1)!, /et la suite/);
+    assert.equal(processes.at(-1)!.alive, true);
     await manager.shutdown();
   });
 
@@ -232,7 +268,7 @@ describe('an isolated session', () => {
     const worktree = squashed.find(squashed.id).worktree!;
     squashed.processes[0].turn(squashed.id);
     commit(worktree.root, 'pay.ts', 'pay\n');
-    await squashed.manager.finishMerged(squashed.id);
+    await squashed.manager.finishMerged(squashed.id, worktree.branch);
     assert.ok(!existsSync(worktree.root));
     assert.notEqual(git(squashed.repo, 'branch', '--list', worktree.branch), '', 'its commits are not in the base: kept');
     await squashed.manager.shutdown();
@@ -240,7 +276,7 @@ describe('an isolated session', () => {
     const kept = dirty.find(dirty.id).worktree!;
     dirty.processes[0].turn(dirty.id);
     write(path.join(kept.root, 'draft.ts'), 'draft\n');
-    await dirty.manager.finishMerged(dirty.id);
+    await dirty.manager.finishMerged(dirty.id, kept.branch);
     assert.ok(existsSync(path.join(kept.root, 'draft.ts')));
     assert.equal(dirty.find(dirty.id).worktree?.root, kept.root);
     await dirty.manager.shutdown();
