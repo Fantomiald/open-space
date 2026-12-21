@@ -4659,6 +4659,7 @@ describe('checkpoints per turn', () => {
     mkdirSync(folder, { recursive: true });
     const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: folder, encoding: 'utf8' });
     git('init', '-q', '-b', 'main');
+    git('config', 'core.autocrlf', 'false');
     writeFileSync(path.join(folder, 'app.ts'), 'start\n');
     git('add', '.');
     git('commit', '-q', '-m', 'init');
@@ -4700,6 +4701,7 @@ describe('checkpoints per turn', () => {
     mkdirSync(path.join(folder, 'web'), { recursive: true });
     const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: folder, encoding: 'utf8' });
     git('init', '-q', '-b', 'main');
+    git('config', 'core.autocrlf', 'false');
     writeFileSync(path.join(folder, 'app.ts'), 'start\n');
     git('add', '.');
     git('commit', '-q', '-m', 'init');

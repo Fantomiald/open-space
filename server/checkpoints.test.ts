@@ -250,13 +250,14 @@ test('a submodule added since is left alone, and the rest of the restore goes th
   const root = repository();
   await takeCheckpoint(root, 'u');
   sh(root, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', library, 'vendor');
+  const vendored = read(path.join(root, 'vendor', 'app.ts'));
   write(path.join(root, 'app.ts'), 'two\n');
   write(path.join(root, 'zed.ts'), 'zed\n');
   await takeCheckpoint(root, 'u');
   await restoreCheckpoint(root, 'u', 1);
   assert.equal(read(path.join(root, 'app.ts')), 'one\n');
   assert.equal(existsSync(path.join(root, 'zed.ts')), false);
-  assert.equal(read(path.join(root, 'vendor', 'app.ts')), 'one\n');
+  assert.equal(read(path.join(root, 'vendor', 'app.ts')), vendored);
 });
 
 test('a restore that fails once begun says which checkpoint holds the files as they were', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
