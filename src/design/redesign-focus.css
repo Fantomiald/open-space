@@ -216,7 +216,7 @@
 .cp-app[data-mode='focus'] .cp-list .cp-list__head { min-height: 2.75rem; height: 2.75rem; padding: 0 var(--space-2) 0 var(--space-4); gap: 2px; border-bottom: 0; }
 .cp-app[data-mode='focus'] .cp-list .cp-list__heading { font-size: var(--text-sm); font-weight: var(--weight-semibold); }
 .cp-app[data-mode='focus'] .cp-list .cp-list__head .cp-icon-button { width: var(--control-height); height: var(--control-height); color: var(--color-text-muted); }
-.cp-app[data-mode='focus'] .cp-list .cp-list__head .cp-icon-button[data-pressed='true'] { color: var(--color-text-muted); background: none; }
+.cp-app[data-mode='focus'] .cp-list .cp-list__head .cp-icon-button[data-pressed='true'] { color: var(--color-accent); background: none; }
 .cp-app[data-mode='focus'] .cp-list .cp-list__head .cp-icon-button:hover { color: var(--color-text); background: var(--panel-selected); }
 
 .cp-app[data-mode='focus'] .cp-list > .cp-list__new {

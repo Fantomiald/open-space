@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { addSection, filedRuns, isPinned, keepOpenSessions, moveSection, NO_SECTIONS, parseListSections, pinSession, placementOf, placeRun, placeSession, removeSection, renameSection, runKey, sectionTags } from './list-sections.ts';
+import { addSection, filedRuns, isPinned, keepOpenSessions, moveSection, NO_SECTIONS, parseListSections, pinSession, placementOf, placeRun, placeSession, removeSection, renameSection, runKey, sectionTags, shiftSection } from './list-sections.ts';
 
 describe('the user\'s sections of the list', () => {
   it('reads back only what is valid', () => {
@@ -21,6 +21,15 @@ describe('the user\'s sections of the list', () => {
     assert.deepEqual(placeSession(current, 's1', null).placed, { s2: 'b' });
     current = removeSection(current, 'a');
     assert.deepEqual(current, { sections: [{ id: 'b', name: 'MEP' }], placed: { s2: 'b' } });
+  });
+
+  it('moves a section one step up or down, never past an end', () => {
+    const three = { sections: ['a', 'b', 'c'].map((id) => ({ id, name: id })), placed: {} };
+    const order = (id: string, by: 1 | -1) => shiftSection(three, id, by).sections.map((section) => section.id).join('');
+    assert.deepEqual([order('c', -1), order('b', -1), order('a', 1), order('b', 1)], ['acb', 'bac', 'bac', 'acb']);
+    assert.equal(shiftSection(three, 'a', -1), three);
+    assert.equal(shiftSection(three, 'c', 1), three);
+    assert.equal(shiftSection(three, 'gone', 1), three);
   });
 
   it('forgets the sessions that are no longer open', () => {

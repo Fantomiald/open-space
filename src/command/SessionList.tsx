@@ -13,10 +13,10 @@ import { useNow } from '../lib/useNow.ts';
 import { restingSessions, runStatus, runStatuses, sessionStatus } from '../state/status.ts';
 import { backgroundWork, stateLabel } from '../state/labels.ts';
 import { attentionKind, displayName, isWorking } from '../state/queue.ts';
-import { listGroups, listRank, needOf, type Kept, type ListGroup } from '../state/list-groups.ts';
+import { LIST_SORTS, listGroups, listRank, needOf, type Kept, type ListGroup, type ListSort } from '../state/list-groups.ts';
 import { useSessions } from '../state/sessions.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
-import { addSection, filedRuns, isPinned, moveSection, NO_SECTIONS, removeSection, renameSection, type ListSections } from '../../shared/list-sections.ts';
+import { addSection, filedRuns, isPinned, moveSection, NO_SECTIONS, removeSection, renameSection, shiftSection, type ListSections } from '../../shared/list-sections.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { BranchMark } from './BranchCard.tsx';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
@@ -24,7 +24,7 @@ import { fileSession, newSectionId, SessionMenuItems, useLeaving } from './Sessi
 import { useBelow } from './useBelow.ts';
 import { PullRequestMark } from './PullRequestBadge.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, FilterIcon, NewFolderIcon, PencilIcon, PinIcon, PlayIcon, PlusIcon, RemoveIcon, RestIcon, SessionsIcon, SparklesIcon } from './Icons.tsx';
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, FilterIcon, NewFolderIcon, PencilIcon, PinIcon, PlayIcon, PlusIcon, RemoveIcon, RestIcon, SessionsIcon, SparklesIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { useCanSet } from './useCan.ts';
 import { useDismiss } from './useDismiss.ts';
@@ -87,6 +87,8 @@ export function SessionList() {
   const toggleRest = () => { writePreference('listRestShown', !restShown); setRestShown(!restShown); };
   const [agentsShown, setAgentsShown] = useState(() => readPreference<boolean>('listAgents', true));
   const toggleAgents = () => { writePreference('listAgents', !agentsShown); setAgentsShown(!agentsShown); };
+  const [sort, setSort] = useState<ListSort>(() => { const saved = readPreference<ListSort>('listSort', 'state'); return LIST_SORTS.includes(saved) ? saved : 'state'; });
+  const sortBy = (next: ListSort) => { writePreference('listSort', next); setSort(next); };
   // the one opened stays at its rank while it is the one in front
   const [kept, setKept] = useState<Kept | null>(null);
   const keptNow = kept?.id === selectedId ? kept : null;
@@ -105,9 +107,10 @@ export function SessionList() {
   const runs = useSessions((s) => s.teams.runs);
   const statuses = useMemo(() => runStatuses(runs, sessions, seen), [runs, sessions, seen]);
   const filed = useMemo(() => filedRuns(sections), [sections]);
+  const faces = useMemo(() => new Map(runs.map((run) => [run.id, { name: run.teamName, tags: run.tags ?? [] }])), [runs]);
   const groups = useMemo(
-    () => listGroups(outsideEndedRuns(Object.values(sessions), runs, filed), seen, { sections, kept: keptNow, runs: statuses, byTag }),
-    [sessions, runs, filed, seen, sections, keptNow, statuses, byTag],
+    () => listGroups(outsideEndedRuns(Object.values(sessions), runs, filed), seen, { sections, kept: keptNow, runs: statuses, byTag, sort, faces }),
+    [sessions, runs, filed, seen, sections, keptNow, statuses, byTag, sort, faces],
   );
   const resting = useMemo(
     () => restingSessions(Object.values(sessions).filter((session) => !(session.team && statuses.get(session.team.runId))), runs, seen, filed).reverse(),
@@ -243,7 +246,7 @@ export function SessionList() {
       {wide && <ResizeHandle className="cp-list__resize" label={words.resize} onMove={dragTo} onEnd={endDrag} onReset={resetWidth} />}
       <div className="cp-list__head">
         <h2 className="cp-list__heading">{words.title}</h2>
-        <OptionsMenu agentsShown={agentsShown} onToggleAgents={toggleAgents} onNewSection={edits ? newSection : undefined} />
+        <OptionsMenu sort={sort} onSort={sortBy} agentsShown={agentsShown} onToggleAgents={toggleAgents} onNewSection={edits ? newSection : undefined} />
       </div>
       <button
         type="button" className="cp-button cp-list__new" data-variant="create" aria-label={t.focus.newSession}
@@ -331,6 +334,12 @@ export function SessionList() {
             <>
               <button type="button" role="menuitem" onClick={() => { closeMenu(); newSessionIn(menuGroup); }}><PlusIcon />{words.newHere}</button>
               {edits && <button type="button" role="menuitem" onClick={() => { closeMenu(); nameSection(menuGroup.section ?? null); }}><PencilIcon />{words.renameSection}</button>}
+              {edits && sections.sections.length > 1 && (
+                <>
+                  <button type="button" role="menuitem" disabled={menuGroup.section === sections.sections[0].id} onClick={() => { closeMenu(); saveSections(shiftSection(sections, menuGroup.section ?? '', -1)); }}><ChevronUpIcon />{words.sectionUp}</button>
+                  <button type="button" role="menuitem" disabled={menuGroup.section === sections.sections.at(-1)?.id} onClick={() => { closeMenu(); saveSections(shiftSection(sections, menuGroup.section ?? '', 1)); }}><ChevronDownIcon />{words.sectionDown}</button>
+                </>
+              )}
               <button type="button" role="menuitem" title={words.restAllTitle} disabled={!menuGroup.sessions.length} onClick={() => { closeMenu(); restAll(menuGroup); }}><RestIcon />{words.restAll}</button>
               {edits && <hr className="cp-list__menu-line" />}
               {edits && <button type="button" role="menuitem" data-variant="danger" title={words.removeSectionTitle} onClick={() => { closeMenu(); saveSections(removeSection(sections, menuGroup.section ?? '')); }}><RemoveIcon />{words.removeSection}</button>}
@@ -376,7 +385,7 @@ function NameField({ name, label, onDone, onCancel }: { name: string; label: str
   );
 }
 
-function OptionsMenu({ agentsShown, onToggleAgents, onNewSection }: { agentsShown: boolean; onToggleAgents: () => void; onNewSection?: () => void }) {
+function OptionsMenu({ sort, onSort, agentsShown, onToggleAgents, onNewSection }: { sort: ListSort; onSort: (sort: ListSort) => void; agentsShown: boolean; onToggleAgents: () => void; onNewSection?: () => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -386,9 +395,18 @@ function OptionsMenu({ agentsShown, onToggleAgents, onNewSection }: { agentsShow
   const words = t.session.list;
   return (
     <div className="cp-list__grouping" ref={box}>
-      <button type="button" className="cp-icon-button" aria-expanded={open} aria-haspopup="menu" aria-label={words.options} title={words.options} onClick={() => setOpen(!open)}><FilterIcon /></button>
+      <button type="button" className="cp-icon-button" aria-expanded={open} aria-haspopup="menu" data-pressed={sort !== 'state' || undefined} aria-label={words.options} title={words.options} onClick={() => setOpen(!open)}><FilterIcon /></button>
       {open && (
         <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={words.options}>
+          <div className="cp-list__sorts" role="group" aria-labelledby="list-sorts">
+            <p className="cp-list__menu-title" id="list-sorts">{words.sortBy}</p>
+            {LIST_SORTS.map((each) => (
+              <button key={each} type="button" role="menuitemradio" aria-checked={sort === each} onClick={() => { onSort(each); close(); }}>
+                <span className="cp-list__check">{sort === each && <CheckIcon />}</span>{words.sorts[each]}
+              </button>
+            ))}
+          </div>
+          <hr className="cp-list__menu-line" />
           <button type="button" role="menuitemcheckbox" aria-checked={agentsShown} onClick={() => { onToggleAgents(); close(); }}>
             <span className="cp-list__check">{agentsShown && <CheckIcon />}</span>{words.showAgents}
           </button>

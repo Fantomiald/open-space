@@ -1,7 +1,9 @@
 // The session list (SessionList.tsx): the sessions in no section first, then the user's own sections in their order,
-// the triggers' runs last. In each: the pinned ones, what waits for the user, who works, then the others.
+// the triggers' runs last. In each: the pinned ones, then the order the user picked (ListSort), by state at first: what
+// waits for the user, who works, then the others.
+import { foldTag } from '../../shared/tags.ts';
 import { attentionOf, NO_STATUSES, stateGroups, type RunStatuses } from './status.ts';
-import { ATTENTION_RANK, attentionKind, byLatest, isWorking, type AttentionKind, type SeenSequences } from './queue.ts';
+import { ATTENTION_RANK, attentionKind, byLatest, displayName, isWorking, type AttentionKind, type SeenSequences } from './queue.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { isPinned, NO_SECTIONS, placementOf, type ListSections } from '../../shared/list-sections.ts';
 
@@ -42,17 +44,36 @@ export interface ListGroup { key: string; kind: 'unsorted' | 'section' | 'automa
 /** The session just opened, kept at the rank it had until another is opened: it would jump away under the pointer. */
 export interface Kept { id: string; rank: number }
 
-export interface ListOptions { sections?: ListSections; kept?: Kept | null; runs?: RunStatuses; byTag?: boolean }
+export const LIST_SORTS = ['state', 'tag', 'name', 'created'] as const;
+export type ListSort = (typeof LIST_SORTS)[number];
 
-export function listGroups(all: readonly SessionInfo[], seen: SeenSequences, { sections = NO_SECTIONS, kept = null, runs = NO_STATUSES, byTag = false }: ListOptions = {}): ListGroup[] {
+export interface RunFace { name: string; tags: readonly string[] }
+
+export interface ListOptions { sections?: ListSections; kept?: Kept | null; runs?: RunStatuses; byTag?: boolean; sort?: ListSort; faces?: ReadonlyMap<string, RunFace> }
+
+const compareText = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+const compareTag = (a: string | undefined, b: string | undefined) => (a === undefined || b === undefined ? Number(a === undefined) - Number(b === undefined) : compareText(a, b));
+
+export function listGroups(all: readonly SessionInfo[], seen: SeenSequences, { sections = NO_SECTIONS, kept = null, runs = NO_STATUSES, byTag = false, sort = 'state', faces = new Map() }: ListOptions = {}): ListGroup[] {
   const fronts = new Set([...teamFronts(all, seen).values()].map((session) => session.id));
   const shown = all.filter((session) => !session.team || fronts.has(session.id));
   const rank = (session: SessionInfo) => {
     const own = listRank(session, seen, runs);
     return own === IDLE_RANK && session.id === kept?.id ? kept.rank : own;
   };
+  const faceOf = (session: SessionInfo) => (session.team ? faces.get(session.team.runId) : undefined);
+  const nameOf = (session: SessionInfo) => (session.team ? faceOf(session)?.name || session.team.name : displayName(session));
+  const tagOf = (session: SessionInfo, section: string | undefined) => (faceOf(session)?.tags ?? session.tags ?? []).find((tag) => foldTag(tag) !== foldTag(section ?? ''));
+  const byState = (a: SessionInfo, b: SessionInfo) => rank(a) - rank(b) || byLatest(a, b);
+  const orders: Record<ListSort, (section?: string) => (a: SessionInfo, b: SessionInfo) => number> = {
+    state: () => byState,
+    tag: (section) => (a, b) => compareTag(tagOf(a, section), tagOf(b, section)) || byState(a, b),
+    name: () => (a, b) => compareText(nameOf(a), nameOf(b)) || byLatest(a, b),
+    created: () => (a, b) => b.createdAt - a.createdAt,
+  };
   const group = (base: Pick<ListGroup, 'key' | 'kind' | 'section' | 'label'>, list: readonly SessionInfo[]): ListGroup => {
-    const sessions = [...list].sort((a, b) => Number(isPinned(sections, b)) - Number(isPinned(sections, a)) || rank(a) - rank(b) || byLatest(a, b));
+    const order = orders[sort](base.label);
+    const sessions = [...list].sort((a, b) => Number(isPinned(sections, b)) - Number(isPinned(sections, a)) || order(a, b));
     const needs = sessions.map((session) => needOf(session, seen, runs));
     return { ...base, sessions, waiting: needs.filter(Boolean).length, need: mostUrgent(needs) };
   };

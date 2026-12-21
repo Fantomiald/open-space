@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { SessionInfo } from '../../shared/protocol.ts';
-import { listGroups, listRank } from './list-groups.ts';
+import { listGroups, listRank, type ListSort } from './list-groups.ts';
 
 const session = (id: string, extra: object = {}) =>
   ({ id, name: id, cwd: '/code/app', state: 'wait', turns: 1, permissions: [], subagents: [], createdAt: 0, stateSince: 0, lastSeq: 1, ...extra }) as unknown as SessionInfo;
@@ -63,6 +63,24 @@ describe('the list in groups', () => {
     const rank = listRank(unseen, {});
     assert.deepEqual(keys(listGroups(all, { a: 1 })), [['section:', ['w', 'a']]]);
     assert.deepEqual(keys(listGroups(all, { a: 1 }, { kept: { id: 'a', rank } })), [['section:', ['a', 'w']]]);
+  });
+
+  it('sorts inside each section by tag, name or creation, the pinned ones still on top', () => {
+    const all = [
+      session('a', { name: 'Zoo', tags: ['shop', 'web'], stateSince: 1, createdAt: 9 }), session('b', { name: 'écran', stateSince: 3, createdAt: 2 }),
+      session('c', { name: 'Page 10', tags: ['Shop', 'api'], stateSince: 2, createdAt: 5 }), session('d', { name: 'Page 2', tags: ['web'], stateSince: 4, createdAt: 1 }),
+    ];
+    const placed = { a: 's', b: 's', c: 's', d: 's' }, read = { a: 1, b: 1, c: 1, d: 1 };
+    const sections = { sections: [{ id: 's', name: 'Shop' }], placed };
+    const order = (sort: ListSort, pinned: string[] = []) => listGroups(all, read, { sections: { ...sections, pinned }, sort })[0].sessions.map(({ id }) => id).join('');
+    assert.deepEqual((['tag', 'name', 'created'] as const).map((sort) => order(sort)), ['cdab', 'bdca', 'acbd']);
+    assert.equal(order('name', ['a']), 'abdc');
+  });
+
+  it('sorts a pipeline run by its own name and tags', () => {
+    const all = [session('m1', { ...team('m1'), name: 'Aaa', tags: ['aaa'] }), session('z', { name: 'Middle', tags: ['middle'] })];
+    const faces = new Map([['abcdefgh12', { name: 'Zeta', tags: ['zeta'] }]]);
+    for (const sort of ['name', 'tag'] as const) assert.deepEqual(listGroups(all, { m1: 1, z: 1 }, { sort, faces })[0].sessions.map(({ id }) => id), ['z', 'm1']);
   });
 
   it('puts the runs of triggers last, apart', () => {

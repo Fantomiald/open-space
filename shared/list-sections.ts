@@ -87,6 +87,13 @@ export function moveSection(current: ListSections, id: string, before: string | 
   return { ...current, sections: [...rest.slice(0, at < 0 ? rest.length : at), moving, ...rest.slice(at < 0 ? rest.length : at)] };
 }
 
+export function shiftSection(current: ListSections, id: string, by: 1 | -1): ListSections {
+  const at = current.sections.findIndex((section) => section.id === id);
+  const to = at + by;
+  if (at < 0 || to < 0 || to >= current.sections.length) return current;
+  return moveSection(current, id, current.sections[by < 0 ? to : to + 1]?.id ?? null);
+}
+
 /** The sections' names, one per spelling: the tags the automatic tag picks from when sessions are filed by tag. */
 export function sectionTags(current: ListSections): string[] {
   const seen = new Set<string>();
