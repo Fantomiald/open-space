@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { callPictures, PICTURE_MAX_BYTES, PICTURE_MAX_COUNT, pictureSize, readPicture, resolvePictures, textPictures, waitForPicture } from './pictures.ts';
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]), Buffer.from('IHDR'), Buffer.from([0, 0, 4, 0xe6, 0, 0, 2, 0x10])]);
@@ -41,8 +42,9 @@ describe('callPictures', () => {
   });
 
   it('takes a picture linked as a file:// URI, and none from a call that only read an image', () => {
-    const content = [{ type: 'content', content: { type: 'resource_link', name: 'a', uri: 'file:///home/u/.codex/generated_images/t/a.png' } }];
-    assert.deepEqual(callPictures({ content, rawOutput: { fileId: 'f' } }), [{ file: path.join('/home/u/.codex/generated_images/t/a.png') }]);
+    const saved = path.resolve('/home/u/.codex/generated_images/t/a.png');
+    const content = [{ type: 'content', content: { type: 'resource_link', name: 'a', uri: pathToFileURL(saved).href } }];
+    assert.deepEqual(callPictures({ content, rawOutput: { fileId: 'f' } }), [{ file: saved }]);
     assert.deepEqual(callPictures({ kind: 'read', rawOutput: { result: b64(PNG) } }), [], 'view_image: looked at, not made');
   });
 
