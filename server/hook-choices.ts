@@ -20,18 +20,25 @@ function parsedChoices(body: string, accounts: readonly AccountInfo[]): { choice
   if (!Array.isArray(parsed.members)) return { error: st.triggers.hookChoices.members };
   const choices: LaunchChoice[] = [];
   for (const [index, entry] of asArray(parsed.members).entries()) {
-    const texts = isJson(entry) ? [entry.name, entry.model, entry.effort, entry.account] : [];
-    if (!isJson(entry) || !asString(entry.name).trim() || texts.some((value) => value !== undefined && typeof value !== 'string')) return { error: st.triggers.hookChoices.choice(index + 1) };
-    const account = entry.account === undefined || entry.account === '' ? undefined : findAccount(accounts, entry.account);
-    if (account && 'error' in account) return { error: account.error };
-    choices.push({
-      name: asString(entry.name),
-      ...(entry.model !== undefined ? { model: asString(entry.model) } : {}),
-      ...(entry.effort !== undefined ? { effort: asString(entry.effort) as LaunchChoice['effort'] } : {}),
-      ...(account ? { account: account.id || 'main' } : {}),
-    });
+    const choice = choiceOf(entry, index, accounts);
+    if ('error' in choice) return choice;
+    choices.push(choice);
   }
   return { choices };
+}
+
+/** One entry of `members`: a name and, as text, an optional model, effort and account (which must be known and signed in). */
+function choiceOf(entry: unknown, index: number, accounts: readonly AccountInfo[]): LaunchChoice | { error: string } {
+  const texts = isJson(entry) ? [entry.name, entry.model, entry.effort, entry.account] : [];
+  if (!isJson(entry) || !asString(entry.name).trim() || texts.some((value) => value !== undefined && typeof value !== 'string')) return { error: st.triggers.hookChoices.choice(index + 1) };
+  const account = entry.account === undefined || entry.account === '' ? undefined : findAccount(accounts, entry.account);
+  if (account && 'error' in account) return { error: account.error };
+  return {
+    name: asString(entry.name),
+    ...(entry.model !== undefined ? { model: asString(entry.model) } : {}),
+    ...(entry.effort !== undefined ? { effort: asString(entry.effort) as LaunchChoice['effort'] } : {}),
+    ...(account ? { account: account.id || 'main' } : {}),
+  };
 }
 
 /**
