@@ -30,12 +30,13 @@ describe('the repository of a command', () => {
   mkdirSync(path.join(root, 'plain'));
   writeFileSync(path.join(repo, '.git', 'HEAD'), 'ref: refs/heads/EX-1\n');
   const found = { root: repo, main: repo, branch: 'EX-1' };
+  const typed = (folder: string) => folder.replaceAll('\\', '/');
 
   it('finds the repository a command works in, past the folders without one', () => {
-    assert.deepEqual(codeRepoOfCommand(`cd ${root}/plain; cd ${repo} && git push`), found);
-    assert.deepEqual(codeRepoOfCommand(`cd ${repo}/src && ls`), found);
+    assert.deepEqual(codeRepoOfCommand(`cd ${typed(root)}/plain; cd ${typed(repo)} && git push`), found);
+    assert.deepEqual(codeRepoOfCommand(`cd ${typed(repo)}/src && ls`), found);
     assert.deepEqual(codeRepoOf(path.join(repo, 'src', 'a.ts')), found);
-    assert.equal(codeRepoOfCommand(`cd ${root}/plain && ls`), null);
+    assert.equal(codeRepoOfCommand(`cd ${typed(root)}/plain && ls`), null);
   });
 
   it('is given the commands of Bash only', () => {

@@ -1,5 +1,17 @@
 # Versions
 
+## 2.3.0
+
+- Une session peut tourner sur un autre agent que Claude Code: Codex, Gemini, Kimi, OpenCode, ou n'importe quel agent qui parle ACP. Son fil, ses diffs, ses demandes d'autorisation et son navigateur s'affichent comme sous Claude.
+- Changer d'agent en cours de route garde la conversation: l'agent qui reprend reçoit ce qui s'est dit avant lui, et Claude retrouve sa propre conversation à son retour.
+- Quand Claude atteint sa limite, les sessions arrêtées peuvent continuer sur un autre agent, puis revenir sur Claude. Atrium demande d'abord, ou le fait tout seul si tu le choisis dans Réglages > Comptes.
+- Les agents sont dans la même liste que tes comptes: dans le menu d'une session, dans le menu des comptes en bas à gauche avec leur usage, et dans Réglages > Comptes.
+- Les automates et les agents d'un pipeline peuvent aussi tourner sur un autre agent.
+- Claude Code peut tourner sur un modèle de ton ordinateur, avec Ollama ou LM Studio.
+- Sur un autre agent, ce qui n'existe que dans Claude Code (effort, mode rapide, ultracode, `/btw`…) est caché, ou grisé avec la raison.
+- Une session renommée, ou qui reçoit son titre, prend tout de suite son nouveau nom auprès des autres sessions. Avant, ses messages restaient signés « Session 6 » jusqu'à son redémarrage.
+- Merci à gcazin et JbPons pour les agents et les modèles locaux.
+
 ## 2.2.7
 
 - Trier la liste par tag suit maintenant l'ordre de « Tes tags » dans les réglages, au lieu de l'ordre alphabétique. Les autres tags viennent après, puis les sessions sans tag.

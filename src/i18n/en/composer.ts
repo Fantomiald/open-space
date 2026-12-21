@@ -123,7 +123,7 @@ export const composer: Dictionary['composer'] = {
     startNow: (folder: string) => `start a session right away in ${folder}`,
     commandKey: 'at the start of a message for a command',
     searching: (folder: string) => `Looking for conversations in ${folder}…`,
-    resumeOnAgent: (agent: string) => `Resuming picks up a Claude Code conversation: the new session starts on ${agent}, which cannot resume one. Choose Claude in Runs on to see them.`,
+    resumeOnAgent: (agent: string) => `Resuming picks up a Claude Code conversation: the new session starts on ${agent}, which cannot resume one. Choose a Claude account to see them.`,
     noConversation: (folder: string) => `No Claude Code conversations in ${folder} (or they’re already open here).`,
     archived: 'archived',
     archivedTitle: 'Archived in Claude Desktop',
