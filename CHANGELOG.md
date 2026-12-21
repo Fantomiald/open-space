@@ -1,5 +1,14 @@
 # Versions
 
+## 2.2.5
+
+- Pipelines: les règles de tags et sections rangent aussi les pipelines, en bloc, selon leur dépôt, leurs PR et leur état. Un pipeline que tu as déplacé ou tagué à la main garde ton choix.
+- Pipelines: le chef renomme le lancement au départ, avec la clé du ticket ou le projet (nouvel outil `pipeline_rename`).
+- « @ » propose les pipelines en cours: le message va à leur chef, qui transmet à ses agents.
+- Pipelines: un agent qui a déjà fini et à qui on pose une question répond maintenant à celui qui a demandé, et sa réponse s'affiche dans la conversation.
+- Pipelines: un agent peut être appelé par son rôle (« @Code », « @Relecture ») quand un seul agent l'a. Un KO qui tague l'agent qui reprend ne lui arrive plus qu'une fois, avec tout le message.
+- Sans prénom réglé, « le go de » dit « le go de l'utilisateur ».
+
 ## 2.2.4
 
 - Mods: un kit bien plus complet. Un board en colonnes, une liste avec son détail à côté, des cartes, les étapes d'un run, une frise par jour, des icônes, des images d'app et des tags colorés. Tout s'adapte de la petite fenêtre au dashboard en pleine largeur.

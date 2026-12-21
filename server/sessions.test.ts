@@ -1280,6 +1280,21 @@ describe('mentions', () => {
     await manager.shutdown();
   });
 
+  it('sends a pipeline named by "@" to its lead, rather than to each of its agents tagged the same', async () => {
+    let leadId = '';
+    const { manager, processes } = setup({}, undefined, undefined, undefined, undefined, { pipelines: () => [{ id: 'run0000001', name: 'Ticket PROJ-1371', tags: ['PROJ-1371'], leadSessionId: leadId }] });
+    await manager.init();
+    const team = { runId: 'run0000001', teamId: 'team000001', name: 'Ticket PROJ-1371' };
+    leadId = (await manager.create({ cwd: projectA(), name: 'Lead', text: 'hi' }, { team: { ...team, member: 'lead' } })).id;
+    const dev = await manager.create({ cwd: projectA(), name: 'Dev', text: 'hi' }, { team: { ...team, member: 'm1' } });
+    manager.setTags(dev.id, ['PROJ-1371']);
+    await manager.create({ cwd: projectA(), name: 'Iris', text: 'demande à @PROJ-1371 où il en est' });
+    const asking = processes.find((process) => process.sent.some((text) => text.startsWith('demande')))!;
+    assert.match(asking.sent[0], /\n\n@PROJ-1371: le pipeline « Ticket PROJ-1371 » d’Atrium, mené par sa session « Lead »[\s\S]*to: "Lead"/);
+    assert.ok(!asking.sent[0].includes('« Dev »'));
+    await manager.shutdown();
+  });
+
   it('finds a session by its tag, and gives Claude its name to write to it', async () => {
     const { manager, processes } = setup();
     await manager.init();

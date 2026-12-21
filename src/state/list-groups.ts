@@ -82,7 +82,7 @@ export function listGroups(all: readonly SessionInfo[], seen: SeenSequences, { s
   const inRun = shown.filter((session) => runStatusOf(session, runs) !== undefined);
   const alone = shown.filter((session) => runStatusOf(session, runs) === undefined);
   for (const session of [...stateGroups(alone, seen, 'active').flat(), ...inRun.filter((each) => runStatusOf(each, runs) || !each.resting)]) {
-    const wanted = placementOf(sections, session, byTag);
+    const wanted = placementOf(sections, session.team ? { ...session, tags: faceOf(session)?.tags ?? session.tags } : session, byTag);
     const section = wanted && known.has(wanted) ? wanted : null;
     placed.set(section, [...(placed.get(section) ?? []), session]);
   }

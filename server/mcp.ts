@@ -22,7 +22,7 @@ import type { AgentRole } from '../shared/automata.ts';
 import { MAX_MOD_NAME, MAX_MOD_REQUEST, MOD_ICONS, MOD_REFRESH, type ModIcon, type ModInfo, type ModSettings } from '../shared/mods.ts';
 import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-grid.ts';
 import { DASHBOARD_COLUMNS, DASHBOARD_ROW, MAX_DASHBOARD_NAME, MAX_DASHBOARDS, type Dashboard } from '../shared/dashboards.ts';
-import { addSection, MAX_SECTIONS, NO_SECTIONS, pinSession, placementOf, placeRun, placeSession, removeSection, renameSection, runKey, sectionName, shiftSection, type ListSections } from '../shared/list-sections.ts';
+import { addSection, MAX_SECTIONS, NO_SECTIONS, pinSession, placementOf, placeRun, placeSession, removeSection, renameSection, sectionName, shiftSection, type ListSections } from '../shared/list-sections.ts';
 import { KEEP_SIGNED_IN, UNSET_SPAWNED, MCP_SERVER_NAME, parseRunTune, SPAWNED_POLICIES, SWITCH_BROWSER, TRIGGER_ID, type RunTune, type SpawnedPolicy, type Trigger, type TriggerAuthor, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
 import { asksUser, FINISHES, KO_POLICIES, LATE_ACTIONS, LEAD, PULL_REQUEST_EVENTS, WAIT_KINDS, newMemberId, type LaunchChoice, type Team, type TeamError, type TeamRun } from '../shared/teams.ts';
 import { type Agent, type LibraryAgent, parseAgentFields } from '../shared/agents.ts';
@@ -464,6 +464,7 @@ export const TOOLS: Tool[] = [
   },
   { name: 'pipeline_status', for: ['session'], description: 'Your pipeline (when your session is one of a pipeline): who is who, and where each agent stands (waiting, ready = waits for the user\'s go, started, blocked = left pending lines, done, failed, interrupted), their verdict (ok or ko) and who a KO holds, and whether the user stopped it.', inputSchema: { type: 'object', properties: {} }, annotations: read },
   { name: 'pipeline_say', for: ['session'], description: 'Speaks in your pipeline\'s room, the chat the user and the whole pipeline read. Short, like a chat message. Tag @Name to talk to someone (they get it as a message; one not started yet gets it when it starts); with no tag, it goes to the lead. Use it when it helps another: what is ready for them, what you need from them. With news: true and no tag, it is a progress update for the room: shown, sent to nobody, the lead is not woken.', inputSchema: { type: 'object', properties: { text: { type: 'string' }, news: { type: 'boolean', description: 'A progress update (what you are tackling, a step reached): shown in the room, sent to nobody' } }, required: ['text'] }, annotations: write },
+  { name: 'pipeline_rename', for: ['session'], description: 'Lead only: renames your pipeline\'s run, as the user does by hand, so the list tells it apart (e.g. "Ticket PROJ-1371"). Short: the pipeline and what it handles.', inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] }, annotations: write },
   { name: 'pipeline_tag', for: ['session'], description: `Puts a tag on your pipeline's run, as the user does by hand: what it is about, such as a ticket key or a project ("PROJ-1371", "Acme"). Added to its tags (${MAX_TAGS} at most, ${MAX_TAG} characters each), or taken off with remove: true; the answer lists them.`, inputSchema: { type: 'object', properties: { tag: { type: 'string' }, remove: { type: 'boolean', description: 'Takes this tag off instead (default false)' } }, required: ['tag'] }, annotations: write },
   { name: 'pipeline_verdict', for: ['session'], description: 'Agents of a pipeline: your step\'s outcome, given right before ending your part. ok=false when it fails (red tests, QA KO, red CI, a check KO): those waiting for you then wait as your "if KO" setting says; ok=true otherwise. Without it, your part counts as OK.', inputSchema: { type: 'object', properties: { ok: { type: 'boolean' }, reason: { type: 'string', description: 'Why, in one short line' } }, required: ['ok', 'reason'] }, annotations: write },
   { name: 'start_pipeline_agent', for: ['session'], description: 'Lead only: starts an agent of your pipeline that still waits, now.', inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'First name' } }, required: ['name'] }, annotations: write },
@@ -920,7 +921,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       for (const run of runs) {
         const members = all.filter((each) => each.team?.runId === run.id);
         const open = members.filter((each) => each.state !== 'closed');
-        const placed = current.placed[runKey(run.id)] ?? members.map((each) => current.placed[each.id]).find(Boolean);
+        const placed = placementOf(current, { id: run.id, team: { runId: run.id }, tags: run.tags }, api.settings().sectionsByTag ?? true) ?? members.map((each) => current.placed[each.id]).find(Boolean);
         if (!inSection(placed) || (run.ended ? !section : !open.length)) continue;
         const state = run.ended ? 'ended' : run.halted ? 'halted' : open.some((each) => each.state === 'perm') || run.members.some((member) => asksUser(run, member) || member.step === 'blocked') ? 'perm' : open.some((each) => each.state === 'work' || each.state === 'starting') ? 'work' : 'wait';
         entries.push({ id: run.id, kind: 'run', name: run.teamName, state, task: run.task.slice(0, 300), sessions: members.map((each) => ({ id: each.id, name: each.name, state: each.state })) });
@@ -1144,6 +1145,15 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const given = await api.teamVerdict(caller.session, ok, asString(args.reason));
       if ('ok' in given) return text(ok ? 'ok' : 'ko');
       return failure(given.error === 'lead' ? st.teams.mcp.verdictLead : given.error === 'ended' ? st.teams.mcp.ended : st.teams.mcp.notInTeam);
+    }
+    case 'pipeline_rename': {
+      const own = 'session' in caller ? api.teamOf(caller.session) : null;
+      if (!own) return failure(st.teams.mcp.notInTeam);
+      if (own.member !== LEAD) return failure(st.teams.mcp.renameLeadOnly);
+      const wanted = asString(args.name).replace(/\s+/g, ' ').trim();
+      if (!wanted) return failure(st.teams.mcp.noRunName);
+      await api.renameTeamRun(own.run.id, wanted);
+      return text({ name: wanted.slice(0, 60) });
     }
     case 'pipeline_tag': {
       const own = 'session' in caller ? api.teamOf(caller.session) : null;

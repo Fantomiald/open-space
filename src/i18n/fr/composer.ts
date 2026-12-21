@@ -59,6 +59,7 @@ export const composer = {
     you: 'Toi',
     /** a session offered after "@", in the break room (a message wakes it up) */
     resting: 'en veille, sera relancée',
+    pipeline: (lead: string) => `pipeline, va à ${lead}`,
   },
   tune: {
     title: 'Modèle, effort, permissions, ultracode et mode rapide',

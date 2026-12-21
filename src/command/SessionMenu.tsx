@@ -41,6 +41,7 @@ export function SessionMenuItems({ session, close, onRename, onLeave, find, keys
   const editors = useSessions((s) => s.editors);
   const sections = useSessions((s) => s.preferences.listSections ?? NO_SECTIONS);
   const byTag = useSessions((s) => s.preferences.sectionsByTag ?? true);
+  const runTags = useSessions((s) => (session.team ? s.teams.runs.find((run) => run.id === session.team?.runId)?.tags : undefined));
   const phone = usePhone();
   const files = useCanSet('listSections');
   const rules = useCanSet('tagRules');
@@ -48,7 +49,7 @@ export function SessionMenuItems({ session, close, onRename, onLeave, find, keys
   const words = t.session.detail;
   const asleep = session.resting === true || session.state === 'closed';
   const pinned = isPinned(sections, session);
-  const placement = placementOf(sections, session, byTag);
+  const placement = placementOf(sections, session.team ? { ...session, tags: runTags ?? session.tags } : session, byTag);
   const shownIn = sections.sections.some((section) => section.id === placement) ? placement : null;
   const pick = (action: () => void) => () => { close(); action(); };
   const fileInNew = () => {

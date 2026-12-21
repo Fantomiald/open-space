@@ -17,7 +17,7 @@ import { inspect } from 'node:util';
 import type { WebSocket } from 'ws';
 import { defaultFolder } from '../shared/folders.ts';
 import { CAPABILITIES } from '../shared/capabilities.ts';
-import { repoMatches } from '../shared/teams.ts';
+import { repoMatches, type TeamRun } from '../shared/teams.ts';
 import { keepOpenSessions, NO_SECTIONS, renameTagSections, sectionTags } from '../shared/list-sections.ts';
 import { isSavedTag, renamedSavedTags } from '../shared/tags.ts';
 import { isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
@@ -390,9 +390,11 @@ await terminals.init();
 
 let teamsLater: Teams | undefined;
 let tagRuleRunner: TagRuleRunner | undefined;
+let pipelineRuns: () => readonly TeamRun[] = () => [];
 const sessions = new SessionManager({
   config,
   teamNames: (runId) => teams.namesOf(runId),
+  pipelines: () => pipelineRuns().flatMap((run) => (!run.ended && run.leadSessionId ? [{ id: run.id, name: run.teamName, tags: run.tags ?? [], leadSessionId: run.leadSessionId }] : [])),
   accounts: {
     env: (id) => accounts.env(id), has: (id) => accounts.has(id), nameOf: (id) => (id ? accountName(id) : accounts.mainName()) || account?.email || 'main',
     ids: () => accounts.list().map((each) => each.id), signedIn: (id) => (id ? accountStates.get(id)?.loggedIn : account?.loggedIn) === true && !movedAccount(id),
@@ -461,6 +463,8 @@ tagRuleRunner = new TagRuleRunner({
   rules: () => settings.preferences.tagRules,
   sessions: () => sessions.list(),
   setTags: (sessionId, tags) => sessions.setTags(sessionId, tags),
+  runs: () => pipelineRuns(),
+  setRunTags: (runId, tags) => { teams.setTags(runId, tags).catch((error: unknown) => log('cannot tag a pipeline by its rules', error)); },
   sections: () => settings.preferences.listSections,
   saveSections: (listSections) => applyPreferences({ listSections }),
   relative: homeRelativePath(os.homedir()),
@@ -694,7 +698,7 @@ const triggers = new Triggers({
   log,
 });
 
-const TEAM_TOOLS = ['pipeline_status', 'pipeline_say', 'pipeline_verdict', 'start_pipeline_agent', 'pipeline_send_back', 'pipeline_tag'].map((tool) => `mcp__${MCP_SERVER}__${tool}`);
+const TEAM_TOOLS = ['pipeline_status', 'pipeline_say', 'pipeline_verdict', 'start_pipeline_agent', 'pipeline_send_back', 'pipeline_tag', 'pipeline_rename'].map((tool) => `mcp__${MCP_SERVER}__${tool}`);
 /** The teams (server/teams.ts): their lead and agents are sessions started by startSession, tagged with their team's run. */
 const teams = new Teams({
   file: path.join(config.dataDir, 'teams.json'),
@@ -727,7 +731,10 @@ const teams = new Teams({
   allowedFolder: (cwd) => resolveAllowedDirectory(cwd, config.roots),
   user: () => crew.selfName ?? '',
   news: () => settings.preferences.pipelineNews,
-  onChange: () => broadcast(teamsMessage()),
+  onChange: () => {
+    broadcast(teamsMessage());
+    for (const run of teams.allRuns()) tagRuleRunner?.considerRun(run.id);
+  },
   agent: (id) => agents.get(id),
   release: (sessionId) => sessions.release(sessionId),
   rest: (ids) => { restTeamSessions(ids).catch((error: unknown) => log('teams: cannot rest the sessions', error)); },
@@ -753,6 +760,7 @@ async function forgetTeamSessions(ids: readonly string[]) {
 }
 await teams.load();
 await teams.relinkAgents(adoptedAgents);
+pipelineRuns = () => teams.allRuns();
 await teams.renameAgents(agents.renamed);
 teams.start();
 teamsLater = teams;
@@ -1417,7 +1425,9 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       const placedBefore = settings.preferences.listSections?.placed ?? {};
       await applyPreferences(message.preferences);
       const placedAfter = message.preferences.listSections?.placed;
-      if (placedAfter) for (const id of new Set([...Object.keys(placedBefore), ...Object.keys(placedAfter)])) if (!id.startsWith('run:') && placedBefore[id] !== placedAfter[id]) sessions.sectionByHand(id);
+      if (placedAfter) for (const id of new Set([...Object.keys(placedBefore), ...Object.keys(placedAfter)])) if (placedBefore[id] !== placedAfter[id]) {
+        if (id.startsWith('run:')) await teams.sectionByHand(id.slice(4)); else sessions.sectionByHand(id);
+      }
       break;
     }
     case 'onboard': {
@@ -1689,7 +1699,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       await dropClosedFromSections();
       break;
     case 'renameTeamRun': await teams.rename(message.runId, message.name); break;
-    case 'tagTeamRun': await teams.setTags(message.runId, message.tags); break;
+    case 'tagTeamRun': await teams.setTags(message.runId, message.tags, true); break;
     case 'teamSecrets': {
       const ids = teams.sessionsOfRun(message.runId);
       if (!ids.length) break;

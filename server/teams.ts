@@ -5,7 +5,7 @@
 import { randomBytes } from 'node:crypto';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { isLanguage, type Language } from '../shared/i18n.ts';
-import { renamedTags, storedTags } from '../shared/tags.ts';
+import { parseTagsByHand, renamedTags, renamedTagsByHand, storedTags, tagsByHand } from '../shared/tags.ts';
 import { isPermissionMode, type ImageUpload, type PermissionMode, type PullRequestLink, type SentFile, type SessionInfo } from '../shared/protocol.ts';
 import {
   agentCopy, canRelaunch, canSendBack, effortOf, heldByKo, isRecord, koPolicyOf, KEPT_ENDED_POSTS, KEPT_POSTS, KEPT_TEAM_RUNS, LEAD, MAX_CHATTER, MAX_POST, MAX_TEAMS, MAX_VERDICT, MEMBER_ENDS, MEMBER_STEPS, MODEL_NAME, nextSteps,
@@ -104,6 +104,11 @@ export const unsigned = (text: string, name: string) => {
   return colon > 0 && plain(text.slice(0, colon).trim()) === plain(name) ? text.slice(colon + 1).trim() : text;
 };
 
+const withoutLeadingTag = (text: string, name: string) => {
+  const tag = `@${name}`;
+  return plain(text.slice(0, tag.length)) === plain(tag) && !/[\p{L}\p{N}_-]/u.test(text.charAt(tag.length)) ? text.slice(tag.length).replace(/^[\s,:]+/, '') : text;
+};
+
 const blockedOf = (raw: unknown) => asArray(raw).filter((each): each is string => typeof each === 'string' && each.trim() !== '').slice(0, 10).map((each) => each.slice(0, 300));
 const working = (state: SessionInfo['state'] | null) => state === 'work' || state === 'perm' || state === 'starting';
 
@@ -189,7 +194,9 @@ function parseStored(raw: unknown): TeamsState {
       }];
     }).slice(ended ? -KEPT_ENDED_POSTS : -KEPT_POSTS);
     const crew = parseCrew(entry.crew);
+    const manual = isJson(entry.manual) ? { ...(entry.manual.tags === true ? { tags: true as const } : {}), ...(entry.manual.section === true ? { section: true as const } : {}), ...parseTagsByHand(entry.manual) } : undefined;
     return [{
+      ...(manual && Object.keys(manual).length ? { manual } : {}),
       id: asString(entry.id), teamId: asString(entry.teamId), teamName: asString(entry.teamName).slice(0, 60), ...(asString(entry.leadName) ? { leadName: asString(entry.leadName).slice(0, 40) } : {}), at: asNumber(entry.at), task: asString(entry.task),
       members, ...(feed.length ? { feed } : {}), ...(asArray(entry.replyDue).length ? { replyDue: asArray(entry.replyDue).filter((each): each is string => typeof each === 'string') } : {}), ...(asArray(entry.spoke).length ? { spoke: asArray(entry.spoke).filter((each): each is string => typeof each === 'string') } : {}), ...(lead ? { leadSessionId: lead } : {}), ...(typeof entry.account === 'string' ? { account: entry.account } : {}), ...(spawnedPolicyOf(entry.spawned) ? { spawned: spawnedPolicyOf(entry.spawned)! } : {}), ...(asString(entry.error) ? { error: asString(entry.error).slice(0, 300) } : {}), ...(ended ? { ended: true } : {}), ...(entry.reopened === true ? { reopened: true } : {}), ...(entry.auto === true && !ended ? { auto: true } : {}), ...(entry.halted === true && !ended ? { halted: true } : {}), ...(asArray(entry.cut).length && !ended ? { cut: asArray(entry.cut).filter((each): each is string => typeof each === 'string') } : {}), ...(crew ? { crew } : {}), ...(asNumber(entry.chatter) ? { chatter: Math.max(0, Math.floor(asNumber(entry.chatter)!)) } : {}), ...(storedTags({ tags: entry.tags }).length ? { tags: storedTags({ tags: entry.tags }) } : {}),
     }];
@@ -237,13 +244,15 @@ export class Teams {
   state(): TeamsState {
     return {
       teams: this.teams.map((team) => ({ ...team })),
-      runs: this.runs.map(({ replyDue: _replyDue, spoke: _spoke, ...run }) => ({
+      runs: this.runs.map(({ replyDue: _replyDue, spoke: _spoke, askedBy: _askedBy, ...run }) => ({
         ...run, members: run.members.map((member) => ({ ...member })), ...(run.feed ? { feed: run.ended ? run.feed.slice(-KEPT_ENDED_POSTS) : [...run.feed] } : {}),
       })),
     };
   }
 
   list(): Team[] { return this.state().teams; }
+
+  allRuns(): readonly TeamRun[] { return this.runs; }
   get(id: string): Team | undefined { return this.teams.find((team) => team.id === id); }
   run(id: string): TeamRun | undefined { return this.runs.find((run) => run.id === id); }
   liveRuns(teamId: string): TeamRun[] { return this.runs.filter((run) => run.teamId === teamId && !run.ended); }
@@ -576,11 +585,20 @@ export class Teams {
     await this.store();
   }
 
-  async setTags(runId: string, tags: string[]) {
+  async setTags(runId: string, tags: string[], byHand = false) {
     const run = this.run(runId);
     if (!run) return;
+    const before = run.tags ?? [];
     const kept = storedTags({ tags });
     if (kept.length) run.tags = kept; else delete run.tags;
+    if (byHand) run.manual = { ...run.manual, tags: true, ...tagsByHand(run.manual, before, kept) };
+    await this.store();
+  }
+
+  async sectionByHand(runId: string) {
+    const run = this.run(runId);
+    if (!run || run.manual?.section) return;
+    run.manual = { ...run.manual, section: true };
     await this.store();
   }
 
@@ -589,6 +607,8 @@ export class Teams {
     for (const run of this.runs) {
       const tags = run.tags && renamedTags(run.tags, from, to);
       if (tags) { run.tags = tags; changed = true; }
+      const held = run.manual && renamedTagsByHand(run.manual, from, to);
+      if (held) { run.manual = { ...run.manual, ...held }; changed = true; }
     }
     if (changed) await this.store();
   }
@@ -610,7 +630,9 @@ export class Teams {
 
   lostTags(runId: string, text: string): string[] {
     const user = this.options.user();
-    return unknownTags(text, [...this.namesOf(runId), ...(user ? [user] : [])]);
+    const run = this.run(runId);
+    const plan = run && this.planOf(run);
+    return unknownTags(text, [...(plan ? this.mentionIds(plan).keys() : []), ...(user ? [user] : [])]);
   }
 
   sessionsOfRun(runId: string): string[] {
@@ -668,6 +690,12 @@ export class Teams {
     if (spoke) run.spoke = run.spoke!.filter((each) => each !== found.member);
     const answered = how === 'done' && !!said && replying && !spoke;
     if (answered) this.post(run, { kind: 'say', from: found.member, text: said });
+    const asker = run.askedBy?.[found.member];
+    if (asker) {
+      const { [found.member]: _answered, ...others } = run.askedBy!;
+      run.askedBy = others;
+      if (answered && plan) this.deliver(run, asker, words.message(this.nameOf(plan, found.member), said), false);
+    }
     const member = run.members.find((each) => each.memberId === found.member);
     if (found.member === LEAD || !member) { await this.store(); return; }
     const name = plan ? this.nameOf(plan, member.memberId) : member.name ?? member.memberId;
@@ -732,7 +760,7 @@ export class Teams {
     const report = !!said && !answered && !reworking && !justSaid;
     const back = member.returnTo ? run.members.find((each) => each.memberId === member.returnTo) : undefined;
     const recheck = plan && member.sentBack && !back && !ko ? run.members.filter((each) => each.step === 'done' && plan.members.find((own) => own.id === each.memberId)?.after.includes(member.memberId)) : [];
-    const asked = report && plan ? this.tagged(plan, said).filter((id) => id !== member.memberId && id !== LEAD && !recheck.some((each) => each.memberId === id)) : [];
+    const asked = report && plan ? this.tagged(plan, said).filter((id) => id !== member.memberId && id !== LEAD && !recheck.some((each) => each.memberId === id) && !koTargets.some((each) => each.id === id)) : [];
     if (report) this.post(run, { kind: 'say', from: member.memberId, text: said, ...(asked.length ? { members: asked } : {}) });
     for (const id of asked) this.deliver(run, id, words.message(name, said), true);
     if (ko) this.post(run, { kind: 'ko', from: member.memberId, ...(reason ? { text: reason } : {}) });
@@ -754,7 +782,8 @@ export class Teams {
     for (const each of recheck) await this.wake(plan!, run, each, words.returned(name, said));
     for (const target of koTargets) {
       const live = run.members.find((each) => each.memberId === target.id);
-      if (live && MEMBER_ENDS.includes(live.step)) await this.sendBack(run.id, target.id, reason || said, member.memberId);
+      const whole = report && plan && this.tagged(plan, said).includes(target.id) ? withoutLeadingTag(said, target.name) : '';
+      if (live && MEMBER_ENDS.includes(live.step)) await this.sendBack(run.id, target.id, whole || reason || said, member.memberId);
     }
     if (plan) await this.advance(run);
     this.rest(run, member);
@@ -821,7 +850,12 @@ export class Teams {
     const from = this.nameOf(plan, found.member);
     this.post(found.run, { kind: 'message', from: found.member, text: words, ...(to.length ? { members: to } : {}) });
     found.run.spoke = [...new Set([...(found.run.spoke ?? []), found.member])];
-    for (const id of to) this.deliver(found.run, id, this.words(found.run).message(from, words), false);
+    for (const id of to) {
+      const step = found.run.members.find((each) => each.memberId === id)?.step;
+      const finished = !!step && MEMBER_ENDS.includes(step);
+      if (finished) found.run.askedBy = { ...found.run.askedBy, [id]: found.member };
+      this.deliver(found.run, id, this.words(found.run).message(from, words), finished);
+    }
     if (chatter === MAX_CHATTER) this.tellLead(found.run, this.words(found.run).paused(MAX_CHATTER, this.options.user()), true);
     await this.store();
     return { ok: true, to: to.map((id) => this.nameOf(plan, id)) };
@@ -862,8 +896,18 @@ export class Teams {
 
   /** The team's members tagged in a text with @Name (any case), the lead as LEAD. */
   private tagged(plan: TeamPlan, text: string): string[] {
+    const ids = this.mentionIds(plan);
+    return [...new Set(taggedNames(text, [...ids.keys()]).flatMap((name) => { const id = ids.get(name.toLowerCase()); return id ? [id] : []; }))];
+  }
+
+  private mentionIds(plan: TeamPlan): Map<string, string> {
     const ids = new Map([[plan.lead.name.toLowerCase(), LEAD], ...plan.members.map((member) => [member.name.toLowerCase(), member.id] as const)]);
-    return [...new Set(taggedNames(text, [plan.lead.name, ...plan.members.map((member) => member.name)]).flatMap((name) => { const id = ids.get(name.toLowerCase()); return id ? [id] : []; }))];
+    const jobs = plan.members.map((member) => this.jobOf(plan, member).trim().toLowerCase());
+    plan.members.forEach((member, index) => {
+      const job = jobs[index]!;
+      if (job && /^[\p{L}][\p{L}\p{N}_-]*$/u.test(job) && !ids.has(job) && jobs.indexOf(job) === jobs.lastIndexOf(job)) ids.set(job, member.id);
+    });
+    return ids;
   }
 
   private nameOf(plan: TeamPlan, id: string) { return id === LEAD ? plan.lead.name : plan.members.find((each) => each.id === id)?.name ?? id; }

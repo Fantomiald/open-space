@@ -82,6 +82,7 @@ export interface SessionManagerDeps {
   /** null when Claude Code is not installed: sessions can be listed but not started */
   spawnProcess: ProcessFactory | null;
   teamNames?: (runId: string) => string[];
+  pipelines?: () => readonly { id: string; name: string; tags: readonly string[]; leadSessionId: string }[];
   broadcast: (message: ServerMessage) => void;
   log: (message: string, error?: unknown) => void;
   now?: () => number;
@@ -532,13 +533,23 @@ export class SessionManager {
     const others = [...this.sessions.values()].map((session) => ({ session, info: session.snapshot() })).filter(({ info }) => info.id !== sessionId);
     const runId = this.sessions.get(sessionId)?.snapshot().team?.runId;
     const mates = new Set((runId ? this.deps.teamNames?.(runId) ?? [] : []).map((name) => name.toLowerCase()));
-    const mentions = findMentions(text, mentionNames(others.map(({ info }) => info))).filter((each) => !mates.has(each.name.toLowerCase()));
+    const runs = (this.deps.pipelines?.() ?? []).filter((run) => run.id !== runId);
+    const mentions = findMentions(text, mentionNames([...others.map(({ info }) => info), ...runs])).filter((each) => !mates.has(each.name.toLowerCase()));
+    const pipelines = runs.flatMap((run) => {
+      const mention = mentions.find((each) => isNamedBy(each.name, run));
+      const lead = this.sessions.get(run.leadSessionId);
+      return mention && lead ? [{ run, lead, mention: mention.name }] : [];
+    });
     const found = others.flatMap(({ session, info }) => {
-      const mention = mentions.find((each) => isNamedBy(each.name, info));
+      const mention = mentions.find((each) => isNamedBy(each.name, info) && !pipelines.some((named) => named.run.id === info.team?.runId && named.mention === each.name));
       return mention ? [{ session, info, mention: mention.name }] : [];
     });
     for (const { session } of found) session.wake();
-    return found.map(({ session, info, mention }) => st.prompt.mention(mention, session.shownName, info.cwd.replace(os.homedir(), '~'), session.addressName, !isNamedBy(mention, { name: info.name, title: info.title }))).join('\n');
+    for (const { lead } of pipelines) lead.wake();
+    return [
+      ...pipelines.map(({ run, lead, mention }) => st.prompt.mentionPipeline(mention, run.name, lead.shownName, lead.addressName)),
+      ...found.map(({ session, info, mention }) => st.prompt.mention(mention, session.shownName, info.cwd.replace(os.homedir(), '~'), session.addressName, !isNamedBy(mention, { name: info.name, title: info.title }))),
+    ].join('\n');
   }
 
   private createSession(info: StoredInfo, log: SessionLog): Session {

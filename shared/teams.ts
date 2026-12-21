@@ -2,6 +2,7 @@
 // session; an agent starts at launch, or once the agents it waits for are done (and the user's go, when it asks for
 // it). The lead hears when each agent starts and finishes, and answers the user (server/teams.ts).
 import { findMentions } from './mentions.ts';
+import type { TagsByHand } from './tags.ts';
 import type { Language } from './i18n.ts';
 import { ACCOUNT_ID, EFFORTS, isPermissionMode, type Effort, type PermissionMode, type SentFile } from './protocol.ts';
 import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, spawnedPolicyOf, type SpawnedPolicy, type TriggerRestrict } from './triggers.ts';
@@ -200,8 +201,10 @@ export interface TeamRun {
   /** the agents written to since their last turn: their next words go to the feed */
   replyDue?: string[];
   spoke?: string[];
+  askedBy?: Record<string, string>;
   chatter?: number;
   tags?: string[];
+  manual?: { tags?: true; section?: true } & TagsByHand;
 }
 
 export interface TeamTag {

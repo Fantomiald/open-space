@@ -57,6 +57,7 @@ export const composer: Dictionary['composer'] = {
     you: 'You',
     /** a session offered after "@", in the break room (a message wakes it up) */
     resting: 'asleep, will be resumed',
+    pipeline: (lead: string) => `pipeline, goes to ${lead}`,
   },
   tune: {
     title: 'Model, effort, permissions, ultracode and fast mode',

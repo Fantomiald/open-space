@@ -1248,3 +1248,38 @@ describe('pipeline waits, KO outputs and limits', () => {
     assert.deepEqual(parsed.input.members[0].wait, { kind: 'you', label: 'go MEP' });
   });
 });
+
+describe('teams talking after their part', () => {
+  it('brings the answer of an agent that had finished back to the one who asked', async () => {
+    const { teams, run, sent, said } = await launched(input({ members: [member('m1', 'Dev'), member('m2', 'QA', { after: ['m1'] })] }));
+    said.set('s2', 'Done');
+    await teams.turnEnded('s2', 'done');
+    sent.length = 0;
+    await teams.say('s1', '@Dev why not the homepage?');
+    said.set('s2', '@Nora nothing reads its collection');
+    await teams.turnEnded('s2', 'done');
+    assert.ok(sent.some((each) => each.sessionId === 's1' && each.text.includes('nothing reads its collection')));
+    assert.ok(teams.run(run.id)!.feed!.some((post) => post.kind === 'say' && post.from === 'm1' && post.text?.includes('nothing reads its collection')));
+  });
+
+  it('sends a KO that tags the agent taking it back only once, with its whole words', async () => {
+    const { teams, sent, said } = await launched(input({ members: [member('m1', 'Dev', { afterKo: ['m2'] }), member('m2', 'QA', { after: ['m1'] })] }));
+    await teams.turnEnded('s2', 'done');
+    sent.length = 0;
+    await teams.verdict('s3', false, 'jobs 500');
+    said.set('s3', '@Dev the job page breaks on a draft without skills, line 87');
+    await teams.turnEnded('s3', 'done');
+    const toDev = sent.filter((each) => each.sessionId === 's2');
+    assert.equal(toDev.length, 1);
+    assert.match(toDev[0].text, /without skills, line 87/);
+    assert.doesNotMatch(toDev[0].text, /@Dev/);
+  });
+
+  it('reaches an agent by its role when that role is its own', async () => {
+    const { teams, sent } = await launched(input({ members: [member('m1', 'Dev', { job: 'Code' }), member('m2', 'Review', { job: 'Relecture' }), member('m3', 'QA', { job: 'Relecture' })] }));
+    sent.length = 0;
+    await teams.say('s1', '@Code look at it');
+    assert.deepEqual(sent.map((each) => each.sessionId), ['s2']);
+    assert.deepEqual(teams.lostTags(teams.allRuns()[0].id, '@Code @Relecture'), ['@Relecture']);
+  });
+});

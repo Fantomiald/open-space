@@ -47,6 +47,7 @@ export const en: ServerDictionary = {
     },
     idleCompact: '/compact Keep what is needed to go on without explaining anything again: where things stand (branch, uncommitted files), each decision and why, what the user asked for or refused in their own words, what is left to do, the key files and the pitfalls already met.',
     /** another session named by "@" in the user's message */
+    mentionPipeline: (mention: string, pipeline: string, lead: string, address: string) => `@${mention}: the Atrium pipeline "${pipeline}", led by its session "${lead}". To write to it: SendMessage with to: "${address}", its lead passes it on to its agents.`,
     mention: (mention: string, name: string, folder: string, address: string, tagged: boolean) => `@${mention}: the Atrium session "${name}"${!tagged ? '' : `, tagged "${mention}"`} (folder ${folder}). To write to it: SendMessage with to: "${address}".`,
     attached: (paths: readonly string[]) => (paths.length === 1 ? `Attached file: ${paths[0]}` : `Attached files:\n${paths.map((file) => `- ${file}`).join('\n')}`),
     rename: (name: string) => `(Note from Atrium: your name is now "${name}". Keep this name.)\n\n`,
@@ -304,7 +305,7 @@ export const en: ServerDictionary = {
     memberDoneSaid: (name: string) => `[Pipeline] ${name} finished their part. What they said is in the conversation.`,
     memberKo: (name: string, reason: string, user: string) => `[Pipeline] ${name} finished their part KO${reason ? `: ${reason}` : ''}. Those waiting for them do not start. Decide: pipeline_send_back to have them rework it, start_pipeline_agent to start the next ones anyway, or ask ${user || 'the user'} with pipeline_say.`,
     memberKoGoesOn: (name: string, reason: string) => `[Pipeline] ${name} finished their part KO${reason ? `: ${reason}` : ''}. The pipeline goes on anyway (set that way).`,
-    waitYou: (user: string) => `${user}'s go`,
+    waitYou: (user: string) => (user ? `${user}'s go` : "the user's go"),
     waitLead: (lead: string) => `a signal from ${lead || 'the lead'} (start_pipeline_agent)`,
     waitDelay: (minutes: number) => `${minutes >= 60 && minutes % 60 === 0 ? `${minutes / 60} h` : `${minutes} min`} of waiting`,
     waitPullRequest: (event: string, from: string, repo: string, all: boolean) => `${all ? 'all' : 'one'} of ${from}'s pull requests${repo ? ` (${repo})` : ''} ${event}`,
@@ -317,7 +318,7 @@ export const en: ServerDictionary = {
     koGoesTo: (names: string[]) => `on KO, ${names.join(' and ')} takes over`,
     waitsFor: (name: string, what: string) => `[Pipeline] ${name} waits for ${what} before it starts. Atrium starts it by itself as soon as it happens.`,
     memberNoVerdict: (name: string, said: string) => `[Pipeline] ${name} ended its turn without a verdict: its part is not done, it is probably waiting for something (a pull request, a task). What it says:\n${said || '(nothing)'}`,
-    memberKoRouted: (name: string, reason: string, names: string[]) => `[Pipeline] ${name} finished its part KO${reason ? `: ${reason}` : ''}. ${names.join(' and ')} takes over, as the pipeline says.`,
+    memberKoRouted: (name: string, reason: string, names: string[]) => `[Pipeline] ${name} finished its part KO${reason ? `: ${reason}` : ''}. ${names.join(' and ')} takes over, as the pipeline says. Nothing to pass on: end your turn without writing anything.`,
     memberLate: (name: string, minutes: number, user: string) => `[Pipeline] ${name} has been working for more than ${minutes} min, longer than planned. See where it stands (pipeline_status, its session) and tell ${user || 'the user'} if something needs deciding.`,
     lateNotice: (name: string, minutes: number, halted: boolean) => `${name} is past ${minutes} min.${halted ? ' Pipeline stopped.' : ''}`,
     onKo: { halt: 'if KO, the pipeline stops', lead: 'if KO, the lead decides', continue: 'if KO, the next ones start anyway' },
@@ -339,7 +340,7 @@ export const en: ServerDictionary = {
     goWith: (user: string, words: string) => `[${user || 'The user'}'s go] ${words}`,
     declined: (name: string, user: string, words: string) => `[Pipeline] ${user || 'The user'} does not give ${name} the go, who keeps waiting.${words ? ` Their words: ${words}` : ''}`,
     leadPrompt: ({ mate, names, team, lead, user, brief, roster, task }: { mate: string; names: string[]; team: string; lead: string; user: string; brief: string; roster: string; task: string }) =>
-      `You are ${lead}, lead of the pipeline "${team}". ${user || 'The user'} starts you on the task below. If the run has no tag yet, give it one with pipeline_tag naming what it handles (the ticket key or the project, such as PROJ-1371 or Acme): that is what tells it apart from the others in the list.${brief ? `\nYour role: ${brief}` : ''}\n\n` +
+      `You are ${lead}, lead of the pipeline "${team}". ${user || 'The user'} starts you on the task below. At the start, if its name does not say yet what it handles, rename the run with pipeline_rename (its name then the ticket key or the project, such as "${team} PROJ-1371"), and if it has no tag, give it one with pipeline_tag naming the key or the project (PROJ-1371, Acme): that is what tells it apart from the others in the list.${brief ? `\nYour role: ${brief}` : ''}\n\n` +
       `Your pipeline, each in an Atrium session of their own:\n${roster || '(no agent)'}\n\n${names.length ? `Their exact names, the only ones that work after @: ${names.map((each) => `@${each}`).join(', ')}. Never their job.\n\n` : ''}` +
       `Atrium starts each agent on its own at the right time: at launch, or once those it waits for are done (and ${user || 'the user'}'s go when it waits for it). You get a message when an agent starts, finishes or stops, with what it said. ` +
       `open-space tools: pipeline_say (speak in the pipeline's room, as in a chat: short, @Name to talk to someone (« @${mate} »)), pipeline_status (where each one stands), start_pipeline_agent (wake an agent still waiting, only when nothing blocks it any more or ${user || 'the user'} asks), pipeline_send_back (give an agent who is done their part back to rework, with a note). Each agent gives an OK or KO verdict; a KO holds those waiting for them as its "if KO" setting says (in the list), and you get a message when it is yours to decide. ` +
@@ -357,6 +358,8 @@ export const en: ServerDictionary = {
       noSuchTag: (tags: string[], names: string[]) => `Nobody is called ${tags.join(', ')} in your pipeline: they got nothing. The names: ${names.map((each) => `@${each}`).join(', ')}. Say it again with the right one.`,
       noTeammate: (names: string[]) => `Nobody of that name in the pipeline. Members: ${names.join(', ')}`,
       leadOnly: 'Only the pipeline lead wakes an agent.',
+      renameLeadOnly: 'Only the pipeline lead renames it.',
+      noRunName: 'The name is empty.',
       cannotStart: (name: string) => `${name} already started or finished.`,
       ended: 'This group is closed: your message was not passed on.',
       halted: 'The user stopped the pipeline: your message is shown but not passed on. End your turn.',

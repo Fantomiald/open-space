@@ -57,6 +57,7 @@ export const fr = {
     /** sent by Open Space itself to a conversation left alone (Preferences.idleCompact) */
     idleCompact: '/compact Garde ce qu’il faut pour continuer sans rien réexpliquer: où on en est (branche, fichiers non commités), chaque décision et pourquoi, ce que l’utilisateur a demandé ou refusé avec ses mots, ce qui reste à faire, les fichiers clés et les pièges déjà rencontrés.',
     /** another session named by "@" in the user's message */
+    mentionPipeline: (mention: string, pipeline: string, lead: string, address: string) => `@${mention}: le pipeline « ${pipeline} » d’Atrium, mené par sa session « ${lead} ». Pour lui écrire: SendMessage avec to: "${address}", son chef transmet à ses agents.`,
     mention: (mention: string, name: string, folder: string, address: string, tagged: boolean) => `@${mention}: la session « ${name} » d’Atrium${!tagged ? '' : `, taguée « ${mention} »`} (dossier ${folder}). Pour lui écrire: SendMessage avec to: "${address}".`,
     attached: (paths: readonly string[]) => (paths.length === 1 ? `Fichier joint: ${paths[0]}` : `Fichiers joints :\n${paths.map((file) => `- ${file}`).join('\n')}`),
     rename: (name: string) => `(Note d'Atrium: tu t'appelles désormais « ${name} ». Garde ce nom.)\n\n`,
@@ -333,7 +334,7 @@ export const fr = {
     memberDoneSaid: (name: string) => `[Pipeline] ${name} a fini sa part. Ce qu’il a dit est dans la conversation.`,
     memberKo: (name: string, reason: string, user: string) => `[Pipeline] ${name} a fini sa part en KO${reason ? `: ${reason}` : ''}. Ceux qui l’attendent ne démarrent pas. Décide: pipeline_send_back pour qu’il reprenne, start_pipeline_agent pour lancer la suite quand même, ou demande à ${user || 'l’utilisateur'} avec pipeline_say.`,
     memberKoGoesOn: (name: string, reason: string) => `[Pipeline] ${name} a fini sa part en KO${reason ? `: ${reason}` : ''}. Le pipeline continue quand même (réglé ainsi).`,
-    waitYou: (user: string) => `le go de ${user}`,
+    waitYou: (user: string) => `le go de ${user || 'l’utilisateur'}`,
     waitLead: (lead: string) => `${lead ? `le signal de ${lead}` : 'le signal du chef'} (start_pipeline_agent)`,
     waitDelay: (minutes: number) => `${minutes >= 60 && minutes % 60 === 0 ? `${minutes / 60} h` : `${minutes} min`} d’attente`,
     waitPullRequest: (event: string, from: string, repo: string, all: boolean) => `${all ? 'toutes les PR' : 'une PR'} de ${from}${repo ? ` (${repo})` : ''} ${event}`,
@@ -346,7 +347,7 @@ export const fr = {
     koGoesTo: (names: string[]) => `si KO, ${names.join(' et ')} prend la suite`,
     waitsFor: (name: string, what: string) => `[Pipeline] ${name} attend ${what} avant de démarrer. Atrium le lance tout seul dès que c’est le cas.`,
     memberNoVerdict: (name: string, said: string) => `[Pipeline] ${name} a fini son tour sans verdict: sa part n’est pas finie, il attend sans doute quelque chose (une PR, une tâche). Ce qu’il dit:\n${said || '(rien)'}`,
-    memberKoRouted: (name: string, reason: string, names: string[]) => `[Pipeline] ${name} a fini sa part en KO${reason ? `: ${reason}` : ''}. ${names.join(' et ')} prend la suite, comme réglé dans le pipeline.`,
+    memberKoRouted: (name: string, reason: string, names: string[]) => `[Pipeline] ${name} a fini sa part en KO${reason ? `: ${reason}` : ''}. ${names.join(' et ')} prend la suite, comme réglé dans le pipeline. Rien à relayer: termine ton tour sans rien écrire.`,
     memberLate: (name: string, minutes: number, user: string) => `[Pipeline] ${name} travaille depuis plus de ${minutes} min, plus que prévu. Regarde où il en est (pipeline_status, sa session) et dis-le à ${user || 'l’utilisateur'} s’il faut décider quelque chose.`,
     lateNotice: (name: string, minutes: number, halted: boolean) => `${name} dépasse ${minutes} min.${halted ? ' Pipeline arrêté.' : ''}`,
     onKo: { halt: 'si KO, le pipeline s’arrête', lead: 'si KO, le chef décide', continue: 'si KO, la suite démarre quand même' },
@@ -368,7 +369,7 @@ export const fr = {
     goWith: (user: string, words: string) => `[Go de ${user || 'l’utilisateur'}] ${words}`,
     declined: (name: string, user: string, words: string) => `[Pipeline] ${user || 'L’utilisateur'} ne donne pas son go à ${name}, qui attend toujours.${words ? ` Ses mots: ${words}` : ''}`,
     leadPrompt: ({ mate, names, team, lead, user, brief, roster, task }: { mate: string; names: string[]; team: string; lead: string; user: string; brief: string; roster: string; task: string }) =>
-      `Tu es ${lead}, chef du pipeline « ${team} ». ${user || 'L’utilisateur'} te lance sur la tâche ci-dessous. Si le lancement n’a pas encore de tag, pose-lui avec pipeline_tag ce qu’il traite (la clé du ticket ou le projet, par exemple PROJ-1371 ou Acme): c’est ce qui le distingue des autres dans la liste.${brief ? `\nTon rôle: ${brief}`: ''}\n\n` +
+      `Tu es ${lead}, chef du pipeline « ${team} ». ${user || 'L’utilisateur'} te lance sur la tâche ci-dessous. Au début, si son nom ne dit pas encore ce qu’il traite, renomme le lancement avec pipeline_rename (son nom suivi de la clé du ticket ou du projet, par exemple « ${team} PROJ-1371 »), et s’il n’a pas de tag, pose-lui avec pipeline_tag la clé ou le projet (PROJ-1371, Acme): c’est ce qui le distingue des autres dans la liste.${brief ? `\nTon rôle: ${brief}`: ''}\n\n` +
       `Ton pipeline, chacun dans sa propre session Atrium:\n${roster || '(aucun agent)'}\n\n${names.length ? `Leurs noms exacts, les seuls qui marchent après @: ${names.map((each) => `@${each}`).join(', ')}. Jamais leur métier.\n\n` : ''}` +
       `Atrium démarre chaque agent tout seul au bon moment: au lancement, ou quand ceux qu’il attend ont fini (et le feu vert de ${user || 'l’utilisateur'} quand il l’attend). Tu reçois un message quand un agent démarre, finit ou s’arrête, avec ce qu’il a dit. ` +
       `Outils d’open-space: pipeline_say (parler dans le salon du pipeline, comme sur Slack: court, @Nom pour s’adresser à quelqu’un (« @${mate} »)), pipeline_status (où en est chacun), start_pipeline_agent (réveiller un agent qui attend encore, seulement si plus rien ne le bloque ou si ${user || 'l’utilisateur'} le demande), pipeline_send_back (renvoyer à un agent qui a fini sa part à reprendre, avec une note). Chaque agent rend un verdict OK ou KO; un KO bloque ceux qui l’attendent selon son réglage « si KO » (dans la liste), et quand c’est à toi de décider, tu reçois un message. ` +
@@ -386,6 +387,8 @@ export const fr = {
       noSuchTag: (tags: string[], names: string[]) => `Personne ne s’appelle ${tags.join(', ')} dans ton pipeline: ils n’ont rien reçu. Les noms: ${names.map((each) => `@${each}`).join(', ')}. Redis-le avec le bon.`,
       noTeammate: (names: string[]) => `Personne de ce nom dans le pipeline. Membres: ${names.join(', ')}`,
       leadOnly: 'Seul le chef du pipeline réveille un agent.',
+      renameLeadOnly: 'Seul le chef du pipeline le renomme.',
+      noRunName: 'Le nom est vide.',
       cannotStart: (name: string) => `${name} a déjà démarré ou fini.`,
       ended: 'Ce groupe est clos: ton message n’est pas transmis.',
       halted: 'Le pipeline est arrêté par l’utilisateur: ton message est affiché mais pas transmis. Termine ton tour.',
