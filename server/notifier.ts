@@ -42,6 +42,15 @@ export function notify(session: SessionInfo, kind: AttentionKind, log: (message:
   notifyText(title, body, log, session.id);
 }
 
+/** How a notice of Atrium reaches the user at this computer: a page in front shows it itself, else the desktop does. */
+export interface Desk { pageInFront: boolean; toast: (text: string) => void; banner: (title: string, body: string) => void }
+
+/** Tells the user at this computer: a toast in the page in front, under the title when the text does not name it, else a notification of the desktop. */
+export function tellDesk(title: string, text: string, desk: Desk) {
+  if (desk.pageInFront) desk.toast(text.includes(title) ? text : `${title}: ${text}`);
+  else desk.banner(title, text);
+}
+
 /** A notification of the desktop, about a session (a click opens it) or about Open Space itself (`sessionId` ''). */
 export function notifyText(title: string, body: string, log: (message: string, error?: unknown) => void, sessionId = '') {
   if (appPort) { appPort.postMessage({ t: 'notify', title, body, sessionId }); return; }

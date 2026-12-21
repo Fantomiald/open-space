@@ -70,7 +70,7 @@ import { Messengers } from './messengers.ts';
 import { createTranscriber } from './voice.ts';
 import { Forges, PULL_REQUEST_POLL_MS, PullRequests, runCli } from './forges.ts';
 import { createMessengerAgent } from './messenger-agent.ts';
-import { notify, notifyText } from './notifier.ts';
+import { notify, notifyText, tellDesk } from './notifier.ts';
 import { setServerLanguage, st } from './i18n/index.ts';
 import { Settings } from './settings.ts';
 import { findTerminals, installedEditors, openFolder, openInEditor, openTerminal, openWebPage } from './desktop.ts';
@@ -176,8 +176,9 @@ const presence = new Map<WebSocket, { active: boolean; inputAt: number }>();
 let pushAttention: (kind: AttentionKind, session: SessionInfo) => void = () => {};
 /** the phones' notification for a question of Claude's usage limit (pushSender): nothing before */
 let pushLimitQuestion: (question: LimitQuestion, words: { title: string; body: string }) => void = () => {};
-/** Whether a page of Atrium is in front: a notification then rings there, not as a macOS banner. */
-const pageInFront = () => [...presence.values()].some((page) => page.active);
+/** The pages of Atrium in front: a notification is then for them, not a macOS banner. */
+const pagesInFront = () => [...presence].flatMap(([socket, page]) => (page.active ? [socket] : []));
+const pageInFront = () => pagesInFront().length > 0;
 /** A notice about a session to the phones (pushSender, set up once the devices are): nothing before. */
 let pushNotice: (title: string, body: string, sessionId: string | undefined, kind: AttentionKind, brief?: string) => void = () => {};
 const settings = new Settings(path.join(config.dataDir, 'settings.json'));
@@ -825,7 +826,7 @@ const teams = new Teams({
   paused: (sessionId) => sessions.list().find((session) => session.id === sessionId)?.pausedUntil !== undefined,
   capacity: () => config.maxLive,
   onReady: (run, memberId, name, last) => {
-    if (settings.notifications && !pageInFront()) notifyText(run.teamName, st.teams.readyNotice(name), log, run.leadSessionId ?? '');
+    tellScreen(run.teamName, st.teams.readyNotice(name), run.leadSessionId);
     pushNotice(run.teamName, st.teams.readyNotice(name), run.leadSessionId, 'question');
     // the go can also be given from Telegram, with the user's words
     void messengers.askGo(run.id, memberId, st.messengers.go.ask(run.tags?.length ? `${run.teamName} ${run.tags.join(' ')}` : run.teamName, name, last)).catch((error: unknown) => log('cannot ask the bots for a go', error));
@@ -855,9 +856,15 @@ await teams.renameAgents(agents.renamed);
 teams.start();
 teamsLater = teams;
 
+/** Tells the user at this computer, when the bell is on: a toast in the pages in front, else a notification of the desktop. */
+function tellScreen(title: string, text: string, sessionId = '') {
+  if (!settings.notifications) return;
+  tellDesk(title, text, { pageInFront: pageInFront(), toast: (words) => sendTo(pagesInFront(), { t: 'toast', kind: 'info', text: words }), banner: (heading, body) => notifyText(heading, body, log, sessionId) });
+}
+
 function tellUser(title: string, text: string, sessionId = '') {
   void messengers.broadcast(text, sessionId || undefined).catch((error: unknown) => log('cannot tell the bots', error));
-  if (settings.notifications && !pageInFront()) notifyText(title, text, log, sessionId);
+  tellScreen(title, text, sessionId);
 }
 await triggers.load();
 // keys of triggers deleted before their keys went with them; not when triggers.json could not be read (its triggers are unknown)
