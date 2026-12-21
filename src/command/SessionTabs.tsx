@@ -90,7 +90,7 @@ function AgentsMenu({ agents, shown, onOpen }: { agents: readonly Subagent[]; sh
   );
 }
 
-export function WorkTabs({ view, pages, driving, agents, flow, changes, onClose }: { view: PanelView; pages: number; driving: boolean; agents: readonly Subagent[]; flow: boolean; changes: number; onClose: () => void }) {
+export function WorkTabs({ view, pages, driving, agents, flow, changes, pullRequests, onClose }: { view: PanelView; pages: number; driving: boolean; agents: readonly Subagent[]; flow: boolean; changes: number; pullRequests: number; onClose: () => void }) {
   const showPanel = useSessions((s) => s.showPanel);
   const browserAvailable = useSessions((s) => s.browserAvailable);
   const browsesFiles = useCan('listFolder');
@@ -105,6 +105,7 @@ export function WorkTabs({ view, pages, driving, agents, flow, changes, onClose 
     <div className="cp-work__tabs">
       <div className="cp-segmented" role="tablist" aria-label={t.focus.panelTabs}>
         {tab('changes', words.changes, <DiffIcon />, changes)}
+        {pullRequests > 0 && tab('pullRequest', words.pullRequest, <PullRequestIcon />)}
         {browsesFiles && tab('files', words.files, <FolderIcon />)}
         {browserAvailable && tab('browser', words.browser, <GlobeIcon />, 0, driving)}
         {(pages > 0 || !!window.openSpaceDesktop) && tab('pages', words.pages, <PagesIcon />, pages)}
