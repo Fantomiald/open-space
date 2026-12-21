@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdtemp, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -16,6 +17,7 @@ import { AcpAgent, type AcpActivity, type AcpCall, type AcpTransport, callPaths,
 import { acpMcpServers, askedTool, changesOf, choose, commandsOf, editResult, inputOf, planInput } from './acp-lines.ts';
 import { allowedByRules } from './acp-rules.ts';
 import { type AgentLaunch, AGENTS, forbiddenMode } from './agents.ts';
+import { PICTURE_WAIT_MS, type PictureRef, pictureSize, resolvePictures, textPictures } from './pictures.ts';
 
 export { acpMcpServers } from './acp-lines.ts';
 
@@ -118,6 +120,10 @@ class AcpProcess implements ProcessHandle {
   private costSeen: number | null = null;
   private metered = false;
   private modelsTold = '';
+  /** where a picture its agent names may be read from (AgentSpec.images); none for an agent that draws nothing */
+  private readonly pictureFolders: string[];
+  /** a private folder of its own (mkdtemp, 0700) the pictures it shows are written to before the thread copies them */
+  private pictureDir: Promise<string> | null = null;
   /** the running turn reached a key file: nothing more of it reaches the thread, and the agent's conversation is dropped */
   private sealed = false;
   private readonly keyCalls = new Set<string>();
@@ -134,6 +140,7 @@ class AcpProcess implements ProcessHandle {
     const modeEnv = AGENTS[launch.provider].modeEnv?.(launch.permissionMode) ?? {};
     this.modeEnv = JSON.stringify(modeEnv);
     const env = { ...agentLaunch.env, ...modeEnv, ...launch.env };
+    this.pictureFolders = AGENTS[launch.provider].images?.folders(env) ?? [];
     // what an agent's MCP servers need of its environment: it may start them with only what it is given
     this.serverEnv = Object.fromEntries(SERVER_ENV.flatMap((name) => (env[name] ? [[name, env[name] as string]] : [])));
     const transport = deps.transport ? deps.transport(launch.cwd, agentLaunch) : spawnTransport(agentLaunch.file, agentLaunch.args, launch.cwd, env, agentLaunch.masked);
@@ -488,6 +495,34 @@ class AcpProcess implements ProcessHandle {
       this.assistant([{ type: 'tool_use', id: event.id, name: event.tool, input }]);
     } else {
       this.done(event);
+    }
+    const pictures = event.t === 'act_done' ? event.pictures ?? [] : event.t === 'say' ? textPictures(event.text) : [];
+    if (pictures.length && this.pictureFolders.length) void this.showPictures(pictures);
+  }
+
+  /**
+   * The pictures its agent made with its own tool (Codex's image_gen, Antigravity's image-generator, OpenCode's
+   * generate_image): read as an image run reads them, then sent to the thread as a SendUserFile call would be.
+   */
+  private async showPictures(refs: readonly PictureRef[]) {
+    const pictures = await resolvePictures(refs, this.pictureFolders, { timeoutMs: PICTURE_WAIT_MS, stopped: () => this.exitedOnce });
+    for (const picture of pictures) {
+      const bytes = Buffer.from(picture.data, 'base64');
+      let file: string;
+      try {
+        this.pictureDir ??= mkdtemp(path.join(os.tmpdir(), 'open-space-pictures-'));
+        file = path.join(await this.pictureDir, `${createHash('sha256').update(bytes).digest('hex')}.${picture.mediaType.split('/')[1]}`);
+        await writeFile(file, bytes, { mode: 0o600, flag: 'wx' }).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'EEXIST') throw error; });
+      } catch {
+        continue;
+      }
+      const id = `picture-${randomUUID()}`;
+      const generated = { by: this.launch.provider, prompt: '', ...pictureSize(bytes) };
+      this.assistant([{ type: 'tool_use', id, name: 'SendUserFile', input: { display: 'render' } }]);
+      this.handlers.onMessage({
+        type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: '' }] },
+        tool_use_result: { caption: st.workers.imageCaption(CLI_LABEL[this.launch.provider]), attachments: [{ path: file, size: bytes.length, isImage: true }], generated },
+      });
     }
   }
 

@@ -1,6 +1,6 @@
 // Turns a session's event log into the thread shown in the detail panel. Pure function.
 import { isSubagentHandback, subagentName } from '../../shared/activity.ts';
-import type { BranchNews, FileDiff, LoggedEvent, PlanItem, SentFile, ToolOutput, UploadedFile, WorkerCli } from '../../shared/protocol.ts';
+import type { BranchNews, FileDiff, GeneratedPicture, LoggedEvent, PlanItem, SentFile, ToolOutput, UploadedFile, WorkerCli } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 
 /** `agent`: the sub-agent that said or did it (its id), null for the session's own agent; `author` is its name. */
@@ -10,7 +10,8 @@ export type FeedItem =
   | { id: number; kind: 'assistant'; at: number; text: string; author: string | null; agent: string | null; /** said by Codex or Gemini, in a session that runs on it */ provider?: WorkerCli }
   /** `diff`: what an Edit, MultiEdit or Write call changed in its file; `output`: what another call gave back */
   | { id: number; kind: 'tool'; at: number; tool: string; detail: string; author: string | null; agent: string | null; ok: boolean | null; callId: string; diff?: FileDiff; output?: ToolOutput; quiet?: true; asked?: true }
-  | { id: number; kind: 'subagent'; at: number; agentId: string; name: string; task: string; prompt: string; status: 'working' | 'done' | 'failed'; report: string }
+  /** `image`: an external agent drawing a picture (the generate_image tool), shown in its place until the picture comes */
+  | { id: number; kind: 'subagent'; at: number; agentId: string; name: string; task: string; prompt: string; status: 'working' | 'done' | 'failed'; report: string; image?: true }
   /** question: an AskUserQuestion call (allowed = answered) */
   | { id: number; kind: 'permission'; at: number; requestId: string; callId?: string; tool: string; detail: string; author: string | null; agent: string | null; question: boolean; status: 'pending' | 'allowed' | 'denied' | 'cancelled' }
   /** a message from another Claude Code session (`from`: its name) */
@@ -21,7 +22,8 @@ export type FeedItem =
   /** what became of the session's own branch: its base moved on, merged, thrown away, kept, cleaned */
   | { id: number; kind: 'branch'; at: number; what: BranchNews; branch: string; base: string; behind?: number }
   /** files the session (or a sub-agent: `agent`) sent the user, with what it said of them */
-  | { id: number; kind: 'files'; at: number; author: string | null; agent: string | null; caption: string; files: SentFile[] }
+  /** `generated`: pictures an agent made with the generate_image tool, shown with who made them and their size */
+  | { id: number; kind: 'files'; at: number; author: string | null; agent: string | null; caption: string; files: SentFile[]; generated?: GeneratedPicture }
   | { id: number; kind: 'artifact'; at: number; author: string | null; agent: string | null; title: string; url: string; stored: string | null; bundle: string | null }
   /** a command the user ran with "!": `code` null while it runs (or when stopped after too long), `done` once it ended */
   | { id: number; kind: 'shell'; at: number; shellId: string; command: string; output: string; code: number | null; done: boolean; ms: number; byUser: boolean };
@@ -49,7 +51,7 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
     if (!turnFirst && ev.k !== 'state' && ev.k !== 'init' && ev.k !== 'shell' && ev.k !== 'shell_done') turnFirst = seq;
     switch (ev.k) {
       // the thread handed to another provider (server/handoff.ts): its note says so, the text is not the user's
-      case 'start': if (!ev.handoff) items.push({ id: seq, kind: 'user', at, text: ev.text, images: ev.images ?? [], files: ev.files ?? [] }); turnStart = items.length; break;
+      case 'start': if (!ev.handoff && !ev.quiet) items.push({ id: seq, kind: 'user', at, text: ev.text, images: ev.images ?? [], files: ev.files ?? [] }); turnStart = items.length; break;
       // older logs hold the sub-agents' hand-backs as messages from another session: their report is in their tab
       case 'peer': {
         if (isSubagentHandback(ev.text)) break;
@@ -61,7 +63,7 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
       case 'plan': plan = ev.items; break;
       case 'hire': {
         const name = subagentName(ev);
-        const item = { id: seq, kind: 'subagent' as const, at, agentId: ev.id, name, task: ev.task === name ? '' : ev.task, prompt: ev.prompt ?? '', status: 'working' as const, report: '' };
+        const item = { id: seq, kind: 'subagent' as const, at, agentId: ev.id, name, task: ev.task === name ? '' : ev.task, prompt: ev.prompt ?? '', status: 'working' as const, report: '', ...(ev.worker && ev.type === 'image' ? { image: true as const } : {}) };
         subagents.set(ev.id, item);
         items.push(item);
         break;
@@ -115,7 +117,7 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
         break;
       }
       case 'end': items.push({ id: seq, kind: 'turn', at, ok: ev.ok, stopped: ev.stopped === true, ms: ev.ms, startId: turnFirst || seq }); turnStart = items.length; turnFirst = 0; break;
-      case 'files': items.push({ id: seq, kind: 'files', at, author: author(ev.who), agent: agent(ev.who), caption: ev.caption ?? '', files: ev.files }); break;
+      case 'files': items.push({ id: seq, kind: 'files', at, author: author(ev.who), agent: agent(ev.who), caption: ev.caption ?? '', files: ev.files, ...(ev.generated ? { generated: ev.generated } : {}) }); break;
       case 'artifact': items.push({ id: seq, kind: 'artifact', at, author: author(ev.who), agent: agent(ev.who), title: ev.title, url: ev.url, stored: ev.stored, bundle: ev.bundle ?? null }); break;
       case 'shell': {
         const item = { id: seq, kind: 'shell' as const, at, shellId: ev.id, command: ev.command, output: '', code: null, done: false, ms: 0, byUser: false };

@@ -10,6 +10,7 @@ import { toolOutput } from '../actions.ts';
 import { asArray, asJson, asString, type Json } from '../json.ts';
 import { signalTree } from '../process-tree.ts';
 import type { WorkerLimit } from '../../shared/protocol.ts';
+import { callPictures } from './pictures.ts';
 import { limitsOfQuota } from './quota.ts';
 import type { WorkerEvent } from './types.ts';
 
@@ -535,8 +536,10 @@ export class AcpAgent {
     if (ok && call.kind && WRITES.includes(call.kind)) {
       for (const file of callPaths(call)) if (insideFolder(this.options.cwd, file)) this.files.add(path.relative(this.options.cwd, path.resolve(this.options.cwd, file)));
     }
-    const output = toolOutput('Bash', outputOf(call), {});
-    this.options.onActivity({ t: 'act_done', id, ok, ...(output ? { output } : {}) });
+    const text = outputOf(call);
+    const output = toolOutput('Bash', text, {});
+    const pictures = ok ? callPictures(call, text) : [];
+    this.options.onActivity({ t: 'act_done', id, ok, ...(output ? { output } : {}), ...(pictures.length ? { pictures } : {}) });
   }
 
   /**

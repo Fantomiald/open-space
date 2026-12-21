@@ -34,7 +34,8 @@ import { FOLLOW_MODES, MESSENGER_MODELS, type FollowMode } from '../shared/messe
 import { asArray, asBoolean, asJson, asString, isJson, type Json } from './json.ts';
 import { restRefusal, spawnedPolicy } from './spawned.ts';
 import type { WorkerCli, WorkerInfo } from '../shared/protocol.ts';
-import { CLI_LABEL, parseDelegate, type DelegateRequest } from './workers/registry.ts';
+import { imageAgents } from './workers/agents.ts';
+import { CLI_LABEL, isModelName, parseDelegate, type DelegateRequest } from './workers/registry.ts';
 
 /** The protocol versions known; another asked for gets the newest. */
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -171,6 +172,8 @@ export interface OpenSpaceApi {
   /** the Codex and Gemini workers a session delegates to (server/workers/registry.ts) */
   workers: {
     available(): WorkerCli[];
+    /** the available agents that draw, first one first */
+    imageWorkers(): WorkerCli[];
     delegate(sessionId: string, request: DelegateRequest): { id: string; name: string } | { error: string };
     list(sessionId: string): WorkerInfo[];
     /** false when the session has no such worker */
@@ -199,11 +202,12 @@ export interface OpenSpaceApi {
   teamVerdict: (sessionId: string, ok: boolean, reason: string) => Promise<{ ok: true } | { error: 'notInTeam' | 'ended' | 'lead' }>;
 }
 
-/** `for`: who is given it (everyone when absent); `needs: 'workers'`: only while a worker's CLI is there. */
-interface Tool { name: string; description: string; inputSchema: Json; annotations: Json; for?: readonly Audience[]; needs?: 'workers' }
+/** `for`: who is given it (everyone when absent); `needs`: only while a worker's CLI is there, or one that generates images. */
+interface Tool { name: string; description: string; inputSchema: Json; annotations: Json; for?: readonly Audience[]; needs?: 'workers' | 'images' }
 
 const FOLLOWERS: readonly Audience[] = ['external', 'messenger'];
 const DELEGATE = 'delegate';
+const GENERATE_IMAGE = 'generate_image';
 const MESSENGER_TOOLS = new Set(['list_sessions', 'send_message', 'stop_session', 'rest_session', 'set_remote', 'create_session', 'list_accounts', 'switch_account', 'list_triggers', 'run_trigger', 'send_file', 'set_model', 'follow_session', 'list_pipelines', 'launch_pipeline']);
 
 const restrictField: Json = {
@@ -434,6 +438,19 @@ export const TOOLS: Tool[] = [
         },
       },
       required: ['worker', 'kind', 'task'],
+    },
+    annotations: write,
+  },
+  {
+    name: GENERATE_IMAGE, for: ['session'], needs: 'images',
+    description: 'Generates an image from a description, by an external agent that can (you cannot make one yourself): use it whenever the user asks you to create, draw or generate a picture, an illustration, a logo or a mockup as a bitmap, without being asked for an external agent. Nothing is written in your folder: the image shows in the thread, and the report, which comes to you as a message, gives its path (copy it into the project if it belongs there, or send_file it). End your turn rather than wait in a loop. Not for videos, nor for what code draws better (SVG, HTML, a chart).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string', description: 'The image in full (subject, style, framing, size or ratio, text in it): the external agent knows nothing of your conversation' },
+        model: { type: 'string', description: 'The external agent\'s model (optional; default: the one of the settings, else its own)' },
+      },
+      required: ['prompt'],
     },
     annotations: write,
   },
@@ -692,7 +709,8 @@ const onAgent = (api: OpenSpaceApi, caller: Caller) => 'session' in caller && !!
 
 const givenTo = (tool: Tool, caller: Caller, workers: readonly WorkerCli[] = []) => {
   const audience = audienceOf(caller);
-  return (!tool.for || tool.for.includes(audience)) && (audience !== 'messenger' || MESSENGER_TOOLS.has(tool.name)) && (tool.needs !== 'workers' || workers.length > 0);
+  const needed = tool.needs === 'images' ? imageAgents(workers) : tool.needs === 'workers' ? workers : [null];
+  return (!tool.for || tool.for.includes(audience)) && (audience !== 'messenger' || MESSENGER_TOOLS.has(tool.name)) && needed.length > 0;
 };
 
 /** delegate names the workers there are, and only those. */
@@ -794,6 +812,17 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if (enabled === null) return failure(st.triggers.mcp.noEnabled);
       api.remote(session().id, enabled);
       return text(enabled ? 'on' : 'off');
+    }
+    case GENERATE_IMAGE: {
+      if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));
+      const [worker] = api.workers.imageWorkers();
+      if (!worker) return failure(st.workers.refuse.noImageAgent);
+      const prompt = asString(args.prompt).trim();
+      if (!prompt) return failure(st.workers.refuse.prompt);
+      const model = asString(args.model).trim();
+      if (model && !isModelName(model)) return failure(st.workers.refuse.model);
+      const given = api.workers.delegate(caller.session, { worker, kind: 'image', task: prompt, ...(model ? { model } : {}), scope: { uncommitted: true } });
+      return 'error' in given ? failure(given.error) : text(given);
     }
     case DELEGATE: case 'list_workers': case 'stop_worker': {
       if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));

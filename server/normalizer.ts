@@ -4,7 +4,7 @@
 import path from 'node:path';
 import { actDetail, isSubagentHandback, permissionDetail, cut } from '../shared/activity.ts';
 import { cacheRequest } from '../shared/cache.ts';
-import { type BackgroundTask, type CacheRequest, type ImageType, type ImageUpload, type OfficeEvent, type PlanItem, type Question, type Quota, quotaOf, type SlashCommand } from '../shared/protocol.ts';
+import { type BackgroundTask, type CacheRequest, type GeneratedPicture, type ImageType, type ImageUpload, isWorkerCli, type OfficeEvent, type PlanItem, type Question, type Quota, quotaOf, type SlashCommand } from '../shared/protocol.ts';
 import { ALWAYS_ASKED_TOOLS } from '../shared/triggers.ts';
 import { toolOutput } from './actions.ts';
 import { IMAGE_EXTENSIONS } from './attachments.ts';
@@ -74,6 +74,15 @@ export function chromeSight(content: unknown): ChromeSight | null {
   return { url: line[2], title: line[1], ...(picture ? { picture } : {}) };
 }
 
+/** What a session on an agent says of a picture its agent made (server/workers/acp-session.ts), when it is well formed. */
+function generatedOf(value: unknown): GeneratedPicture | undefined {
+  const generated = asJson(value);
+  if (!isWorkerCli(generated.by)) return undefined;
+  const width = asNumber(generated.width);
+  const height = asNumber(generated.height);
+  return { by: generated.by, prompt: asString(generated.prompt), ...(width > 0 && height > 0 ? { width, height } : {}) };
+}
+
 /** The first picture of a tool result (an image block in base64 of a type the thread shows), or null. */
 export function pictureOf(content: unknown): ImageUpload | null {
   const image = asArray(content).map(asJson).map((block) => asJson(block.source)).find((source) => source.type === 'base64' && asString(source.data));
@@ -131,7 +140,7 @@ export interface NormalizerOptions {
   /** the text of a message still being written, so far (it then arrives whole as a `say` event) */
   onPartial: (who: string, text: string) => void;
   /** files Claude sent the user (SendUserFile, see claude-process.ts): their paths as Claude Code checked them */
-  onFiles?: (who: string, caption: string, files: readonly { path: string; size: number; image: boolean }[], display: string) => void;
+  onFiles?: (who: string, caption: string, files: readonly { path: string; size: number; image: boolean }[], display: string, generated?: GeneratedPicture) => void;
   /** stores a picture a Read call gave back and returns its name; left out, the thread only says the call gave nothing to show */
   saveImage?: (image: ImageUpload) => string;
   /**
@@ -554,7 +563,7 @@ export class Normalizer {
         const result = asJson(message.tool_use_result);
         const files = asArray(result.attachments).map(asJson).filter((file) => asString(file.path) && file.pathValidated !== false)
           .map((file) => ({ path: asString(file.path), size: asNumber(file.size), image: file.isImage === true }));
-        if (files.length) this.options.onFiles?.(who, asString(result.caption), files, display);
+        if (files.length) this.options.onFiles?.(who, asString(result.caption), files, display, generatedOf(result.generated));
         continue;
       }
       const schedule = this.scheduling.get(id);

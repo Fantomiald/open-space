@@ -1,6 +1,9 @@
 import type { PermissionMode, WorkerCli, WorkerKind } from '../../shared/protocol.ts';
 import type { CustomCommand } from '../../shared/custom-command.ts';
+import os from 'node:os';
+import path from 'node:path';
 import { PROVIDERS } from '../../shared/providers.ts';
+import { codexHome } from './codex-info.ts';
 
 /** How an agent is started; `masked`: values of its environment never shown (a custom command's NAME=value words). */
 export interface AgentLaunch { file: string; args: string[]; env: NodeJS.ProcessEnv; masked?: string[] }
@@ -18,8 +21,8 @@ export interface AgentSpec {
   /** its command, and the folders under the home it installs to besides PATH */
   binary: { name: string; windows: readonly string[]; homeFolders: readonly string[] };
   launch(file: string, tools: LaunchTools, env: NodeJS.ProcessEnv): AgentLaunch | null;
-  /** a delegated review or task */
-  modes: Record<WorkerKind, readonly string[]>;
+  /** a delegated review or task; an image runs in the review's modes, as it writes nothing */
+  modes: Record<Exclude<WorkerKind, 'image'>, readonly string[]>;
   /** a session running on it, by the session's permission mode */
   sessionModes: Record<PermissionMode, readonly string[]>;
   /** its modes that leave the folder's sandbox or skip the permission prompts: never asked for */
@@ -28,7 +31,21 @@ export interface AgentSpec {
   modeEnv?: (mode: PermissionMode) => NodeJS.ProcessEnv;
   /** an agent Open Space knows nothing about: when it offers none of the wanted modes, it keeps its own default (plan excepted) */
   lenientModes?: true;
+  /**
+   * It generates pictures, so sessions may hand it the generate_image tool's work: `folders`, the only ones a picture
+   * file it names is read from (server/workers/pictures.ts); `env`, what an image run adds to its environment.
+   */
+  images?: { folders(env: NodeJS.ProcessEnv): string[]; env?(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv };
 }
+
+/** OpenCode's image runs: its plan rules (nothing written), its image tool on (opt-in before 2.6.6) and allowed without asking. */
+export function openCodeImageEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const config = JSON.parse(openCodeModeEnv('plan').OPENCODE_CONFIG_CONTENT ?? '{}') as { permission?: Record<string, unknown> };
+  return { ...env, OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...config, permission: { ...config.permission, generate_image: 'allow' }, experimental: { image_generate: true } }) };
+}
+
+/** The agents that generate pictures, of those given. */
+export const imageAgents = (clis: readonly WorkerCli[]): WorkerCli[] => clis.filter((cli) => AGENTS[cli].images);
 
 /**
  * What OpenCode may do without asking in every mode: only read (its .env files still asked, as its own defaults do),
@@ -78,6 +95,8 @@ export const AGENTS: Record<WorkerCli, AgentSpec> = {
     modes: { review: ['read-only'], task: ['workspace-write'] },
     sessionModes: { auto: ['workspace-write'], acceptEdits: ['workspace-write'], manual: ['read-only'], plan: ['read-only'] },
     never: ['agent-full-access'],
+    /** codex-acp 2.16.1 gives the image in base64, or the file Codex saved under $CODEX_HOME/generated_images */
+    images: { folders: (env) => [path.join(codexHome(env), 'generated_images')] },
   },
   gemini: {
     cli: 'gemini',
@@ -87,6 +106,8 @@ export const AGENTS: Record<WorkerCli, AgentSpec> = {
     modes: { review: ['plan'], task: ['accept-edits'] },
     sessionModes: { auto: ['auto'], acceptEdits: ['accept-edits'], manual: ['default'], plan: ['plan'] },
     never: [],
+    /** agy 1.5.30's image-generator sub-agent saves the picture in its brain folder and answers with its path */
+    images: { folders: (env) => [path.join(env.HOME || os.homedir(), '.gemini', 'antigravity-cli', 'brain')] },
   },
   kimi: {
     cli: 'kimi',
@@ -106,6 +127,8 @@ export const AGENTS: Record<WorkerCli, AgentSpec> = {
     sessionModes: { auto: ['build'], acceptEdits: ['build'], manual: ['build'], plan: ['plan'] },
     never: [],
     modeEnv: openCodeModeEnv,
+    /** OpenCode 2.6.6's generate_image saves under $TMPDIR/opencode/images/<session>/, once an image model is connected */
+    images: { folders: (env) => [path.join(env.TMPDIR || os.tmpdir(), 'opencode', 'images')], env: openCodeImageEnv },
   },
   // launched from Preferences.customCommand (customLaunch), never found by name
   custom: {

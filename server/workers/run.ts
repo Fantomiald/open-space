@@ -15,6 +15,7 @@ import { parseCustomCommand } from '../../shared/custom-command.ts';
 export { type AgentLaunch, AGENTS, type AgentSpec } from './agents.ts';
 import { isGitRef, PLAIN_DIFF, workerGit as git } from './git.ts';
 import { CLI_LABEL } from './registry.ts';
+import { type PictureRef, resolvePictures, textPictures } from './pictures.ts';
 import type { WorkerDriver, WorkerEvent, WorkerRun, WorkerRunOptions, WorkerScope } from './types.ts';
 
 export const WORKER_TIMEOUT_MS = 30 * 60_000;
@@ -129,7 +130,7 @@ const READS: readonly ToolKind[] = ['read', 'search', 'think'];
 
 export const allows = (kind: WorkerKind, cwd: string) => (call: ToolCallUpdate) => {
   if (call.kind && READS.includes(call.kind)) return true;
-  if (kind === 'review' || !call.kind || !WRITES.includes(call.kind)) return false;
+  if (kind !== 'task' || !call.kind || !WRITES.includes(call.kind)) return false;
   const paths = callPaths(call);
   return paths.length > 0 && paths.every((file) => insideFolder(cwd, file));
 };
@@ -158,8 +159,16 @@ export interface AcpDriverOptions {
 
 const transportOf = (options: Pick<AcpDriverOptions, 'launch' | 'transport'>, env: NodeJS.ProcessEnv = {}) => options.transport ?? ((cwd: string) => spawnTransport(options.launch.file, options.launch.args, cwd, { ...options.launch.env, ...env }, options.launch.masked));
 
-/** A delegated review runs as a plan session would (nothing written), a task as a manual one (every write asked, then judged by `allows`). */
-const modeEnvOf = (spec: AgentSpec, kind: WorkerKind) => spec.modeEnv?.(kind === 'review' ? 'plan' : 'manual') ?? {};
+/** A delegated review or image runs as a plan session would (nothing written), a task as a manual one (every write asked, then judged by `allows`). */
+const modeEnvOf = (spec: AgentSpec, kind: WorkerKind) => (kind === 'image' && spec.images?.env ? spec.images.env({}) : spec.modeEnv?.(kind === 'task' ? 'manual' : 'plan') ?? {});
+
+/** The agent's modes a run asks for: an image the review's, as it writes nothing. */
+const modesOf = (spec: AgentSpec, kind: WorkerKind) => spec.modes[kind === 'image' ? 'review' : kind];
+
+async function promptOf(options: WorkerRunOptions): Promise<string> {
+  if (options.kind === 'review') return reviewPrompt(options.task, options.scope, await scopeDiff(options.cwd, options.scope));
+  return options.kind === 'image' ? st.workers.imagePrompt(options.task) : options.task;
+}
 
 export function createAcpDriver(options: AcpDriverOptions): WorkerDriver {
   return { cli: options.spec.cli, run: (run) => startAcpRun(options, run) };
@@ -172,6 +181,7 @@ function startAcpRun(driver: AcpDriverOptions, options: WorkerRunOptions): Worke
   let agent: AcpAgent | null = null;
   let finished = false;
   let prompting = false;
+  const pictures: PictureRef[] = [];
   const end = (ok: boolean, error?: string) => {
     if (finished) return;
     finished = true;
@@ -184,13 +194,17 @@ function startAcpRun(driver: AcpDriverOptions, options: WorkerRunOptions): Worke
   const timer = setTimeout(() => end(false, st.workers.timeout(Math.ceil(timeoutMs / 60_000))), timeoutMs);
   const reachesKey = (call: Parameters<typeof touchesKeyFile>[0]) => touchesKeyFile(call, driver.hidden ?? [], options.cwd);
   const drive = async () => {
-    const prompt = options.kind === 'review' ? reviewPrompt(options.task, options.scope, await scopeDiff(options.cwd, options.scope)) : options.task;
+    const prompt = await promptOf(options);
     if (finished) return;
     const current = new AcpAgent(transportOf(driver, modeEnvOf(driver.spec, options.kind))(options.cwd), {
       cwd: options.cwd,
       client: driver.client,
       allow: (call) => !reachesKey(call) && allows(options.kind, options.cwd)(call),
-      onActivity: (event) => { if (!finished) queue.push(event); },
+      onActivity: (event) => {
+        if (finished) return;
+        if (options.kind === 'image') pictures.push(...(event.t === 'act_done' ? event.pictures ?? [] : event.t === 'say' ? textPictures(event.text) : []));
+        queue.push(event);
+      },
       onCall: (_id, call) => { if (!finished && reachesKey(call)) end(false, st.workers.keyFile); },
     });
     agent = current;
@@ -199,7 +213,7 @@ function startAcpRun(driver: AcpDriverOptions, options: WorkerRunOptions): Worke
     if (finished) return;
     const offered = offeredModes(session);
     const asks = (id: string) => !forbiddenMode(driver.spec, offered.find((each) => each.id === id) ?? { id });
-    const known = driver.spec.modes[options.kind];
+    const known = modesOf(driver.spec, options.kind);
     const wanted = known.filter(asks);
     const picked = pickMode(session, wanted);
     // an agent Open Space knows nothing about keeps its own default for a task; a review that cannot be read only does not run
@@ -209,13 +223,17 @@ function startAcpRun(driver: AcpDriverOptions, options: WorkerRunOptions): Worke
     } else {
       const mode = picked ?? wanted[0];
       if (!mode) return end(false, st.sessions.agentForbiddenMode(known[0] ?? options.kind));
-      if (!(await current.setMode(session, mode)) && options.kind === 'review') return end(false, st.workers.noReadOnly(label, mode));
+      if (!(await current.setMode(session, mode)) && options.kind !== 'task') return end(false, st.workers.noReadOnly(label, mode));
     }
     if (options.model && !(await current.setModel(session, options.model))) return end(false, st.workers.noModelChoice(label));
     if (finished) return;
     prompting = true;
     const reason = await current.prompt(prompt);
     prompting = false;
+    if (reason === 'end_turn' && options.kind === 'image') {
+      const folders = driver.spec.images?.folders(driver.launch.env) ?? [];
+      for (const picture of await resolvePictures(pictures, folders, { stopped: () => finished })) if (!finished) queue.push({ t: 'picture', picture });
+    }
     end(reason === 'end_turn', reason === 'end_turn' ? undefined : st.workers.stopReason(reason));
   };
   drive().catch((error: unknown) => {

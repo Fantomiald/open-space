@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { IMAGE_AGENTS, imageOrder, type WorkerCli } from './providers.ts';
+
+const ALL: WorkerCli[] = ['codex', 'gemini', 'kimi', 'opencode', 'custom'];
+
+describe('imageOrder', () => {
+  it('in automatic, the agents that draw in the accounts’ order, then the others that draw', () => {
+    assert.deepEqual(imageOrder({ imageAgent: 'auto', providerFallbackOrder: ['kimi', 'gemini'] }, ALL), ['gemini', 'codex', 'opencode']);
+    assert.deepEqual(imageOrder({}, ALL), [...IMAGE_AGENTS]);
+    assert.deepEqual(imageOrder({ imageAgent: 'auto' }, ['kimi', 'custom']), [], 'Kimi and the custom agent never draw');
+  });
+
+  it('a chosen agent first, then the others when it may hand over, alone when it may not', () => {
+    const order: WorkerCli[] = ['codex', 'gemini', 'opencode'];
+    assert.deepEqual(imageOrder({ imageAgent: 'gemini', imageRelay: true, providerFallbackOrder: order }, ALL), ['gemini', 'codex', 'opencode']);
+    assert.deepEqual(imageOrder({ imageAgent: 'gemini', imageRelay: false, providerFallbackOrder: order }, ALL), ['gemini']);
+  });
+
+  it('a chosen agent that is not available counts as automatic, relay or not', () => {
+    assert.deepEqual(imageOrder({ imageAgent: 'opencode', imageRelay: false, providerFallbackOrder: ['gemini'] }, ['codex', 'gemini']), ['gemini', 'codex']);
+  });
+});

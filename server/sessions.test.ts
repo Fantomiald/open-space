@@ -3081,6 +3081,18 @@ describe('workers (Codex, Gemini) a session delegated to', () => {
     await manager.shutdown();
   });
 
+  it('a picture an agent generated goes into the conversation\'s thread', async () => {
+    const { manager, processes, messages } = setup();
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('simple-turn');
+    manager.workerHost(id)?.record({ k: 'files', who: 'chef', caption: 'Générée par Codex', generated: { by: 'codex', prompt: 'un phare', width: 1254, height: 1254 }, files: [{ title: 'p.png', stored: 'p.png', image: true, size: 9 }] });
+    const shown = messages.find((message) => message.t === 'ev' && message.sessionId === id && message.ev.k === 'files');
+    assert.ok(shown, 'the files event reaches the page');
+    assert.deepEqual(shown?.t === 'ev' && shown.ev.k === 'files' && shown.ev.generated, { by: 'codex', prompt: 'un phare', width: 1254, height: 1254 });
+    await manager.shutdown();
+  });
+
   it('close and forget stop the session workers, shutdown stops them all', async () => {
     const { manager } = setup();
     await manager.init();

@@ -11,7 +11,7 @@ import { useSessions } from '../state/sessions.ts';
 import { AccountActionItems, LogoutWarning } from './AccountAction.tsx';
 import { AccountDialog } from './AccountDialog.tsx';
 import { Meter } from './AccountMeter.tsx';
-import { AgentLimitRow, AgentRows } from './AgentAccounts.tsx';
+import { AgentLimitRow, AgentRows, ImageAgentSection } from './AgentAccounts.tsx';
 import { agentDefault } from '../state/agent-accounts.ts';
 import { AutomatonIcon, ChartIcon, CheckIcon, ChevronDownIcon, ClockIcon, ItsMeIcon, KeyIcon, MoreIcon, PencilIcon, PROVIDER_ICONS, RefreshIcon, RemoveIcon, SettingsIcon, StarIcon, LoginIcon } from './Icons.tsx';
 import { Row } from './PrefsRow.tsx';
@@ -259,6 +259,7 @@ export function AccountsPanel() {
           </div>
         </section>
       )}
+      <ImageAgentSection />
     </>
   );
 }

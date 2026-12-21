@@ -41,6 +41,24 @@ export function newSessionProvider(preferences: { defaultProvider?: WorkerCli | 
 }
 
 /** What only Claude Code does: the page hides these controls for any other provider and the server refuses them. */
+/** The agents that draw pictures (server/workers/agents.ts AgentSpec.images says how): the generate_image tool hands them its work. */
+export const IMAGE_AGENTS: readonly WorkerCli[] = ['codex', 'gemini', 'opencode'];
+
+/** Preferences.imageAgent: one agent that draws first, or 'auto' for the order of the accounts. */
+export type ImageAgentChoice = WorkerCli | 'auto';
+
+/**
+ * The agents an image run tries, first one first, of those `available`: the chosen one, then, when it may hand over
+ * (`imageRelay`, always so in automatic), the others that draw in the accounts' order, then the rest. A chosen agent
+ * that is not available counts as automatic.
+ */
+export function imageOrder(preferences: { imageAgent?: ImageAgentChoice; imageRelay?: boolean; providerFallbackOrder?: readonly WorkerCli[] }, available: readonly WorkerCli[]): WorkerCli[] {
+  const order = [...(preferences.providerFallbackOrder ?? []), ...IMAGE_AGENTS].filter((cli, index, all) => all.indexOf(cli) === index && IMAGE_AGENTS.includes(cli) && available.includes(cli));
+  const chosen = preferences.imageAgent;
+  if (!chosen || chosen === 'auto' || !order.includes(chosen)) return order;
+  return preferences.imageRelay === false ? [chosen] : [chosen, ...order.filter((cli) => cli !== chosen)];
+}
+
 export type ProviderCapability = 'effort' | 'fastMode' | 'ultracode' | 'account' | 'remote' | 'duplicate' | 'aside' | 'views' | 'suggestions' | 'cacheTimer' | 'compact' | 'chrome' | 'testers' | 'resumeList' | 'roles' | 'restrict' | 'slashCommands';
 
 /** `roles` is the role file applied natively (tools, model, skills); an agent still gets the role's text (server/agent-roles.ts), so the role field is shown for every agent. */

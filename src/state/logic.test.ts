@@ -202,6 +202,24 @@ describe('a handoff to another provider in the thread', () => {
   });
 });
 
+describe('a picture an agent generated in the thread', () => {
+  it('shows the picture, the drawing agent as an image card, and not its report as a message of the user', () => {
+    const events: OfficeEvent[] = [
+      { k: 'hire', id: 'w1', type: 'image', name: 'Codex', task: 'un phare', prompt: 'un phare', worker: 'codex' },
+      { k: 'files', who: 'chef', caption: 'Générée par Codex', generated: { by: 'codex', prompt: 'un phare', width: 1254, height: 1254 }, files: [{ title: 'p.png', stored: 'p.png', image: true, size: 9 }] },
+      { k: 'report', who: 'w1', text: 'Rapport de Codex (image): …' }, { k: 'leave', who: 'w1', ok: true, tokens: 0, tools: 1, ms: 5 },
+      { k: 'start', text: 'Rapport de Codex (image): …', quiet: true }, { k: 'say', who: 'chef', text: 'Voilà le phare.' },
+    ];
+    const items = buildFeed(events.map((ev, index) => logged(index + 1, ev))).items;
+    assert.equal(items.some((item) => item.kind === 'user'), false);
+    const card = items.find((item) => item.kind === 'subagent');
+    assert.equal(card?.kind === 'subagent' && card.image, true);
+    const picture = items.find((item) => item.kind === 'files');
+    assert.deepEqual(picture?.kind === 'files' && picture.generated, { by: 'codex', prompt: 'un phare', width: 1254, height: 1254 });
+    assert.equal(picture?.kind === 'files' && picture.agent, null, 'in the conversation, not in the agent\'s tab');
+  });
+});
+
 describe('runningShells', () => {
   it('lists the "!" commands started and not ended yet', () => {
     const events = [logged(1, { k: 'shell', id: 'a', command: 'ls' }), logged(2, { k: 'shell', id: 'b', command: 'npm run dev' }), logged(3, { k: 'shell_done', id: 'a', code: 0, output: '', ms: 5 })];

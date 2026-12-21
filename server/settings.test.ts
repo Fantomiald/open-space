@@ -8,6 +8,16 @@ import { DEFAULT_PREFERENCES, Settings, parsePreferences } from './settings.ts';
 const folder = mkdtempSync(path.join(os.tmpdir(), 'office-settings-'));
 after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 10 }));
 
+describe('the image settings', () => {
+  it('default to automatic with the relay on, keep an agent that draws, drop any other', () => {
+    assert.equal(DEFAULT_PREFERENCES.imageAgent, 'auto');
+    assert.equal(DEFAULT_PREFERENCES.imageRelay, true);
+    assert.deepEqual(parsePreferences({ imageAgent: 'gemini', imageRelay: false }), { imageAgent: 'gemini', imageRelay: false });
+    assert.deepEqual(parsePreferences({ imageAgent: 'kimi' }), {}, 'Kimi draws nothing');
+    assert.deepEqual(parsePreferences({ imageAgent: 'claude', imageRelay: 'yes' }), {});
+  });
+});
+
 describe('settings', () => {
   it('keeps only what is valid from the page: absolute folders, known modes, a short note', () => {
     assert.deepEqual(parsePreferences({ roots: ['~/radar', '~'] }, '/home/me'), { roots: [path.resolve('/home/me/radar'), path.resolve('/home/me')] });

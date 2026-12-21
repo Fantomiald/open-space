@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, describe, it } from 'node:test';
+import { replay } from './acp-replay.ts';
+import { AGENTS, type AgentLaunch, createAcpDriver } from './run.ts';
+import { IMAGE_AGENTS, type WorkerCli } from '../../shared/protocol.ts';
+import type { WorkerEvent } from './types.ts';
+
+const CLIENT = { name: 'open-space', version: '0.0.0' };
+const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, 0, 1, 0, 1, 3, 0, 0, 0]);
+const home = mkdtempSync(path.join(os.tmpdir(), 'run-images-'));
+after(() => rmSync(home, { recursive: true, force: true }));
+
+const runImage = async (cli: WorkerCli, fixture: string, launchEnv: NodeJS.ProcessEnv = {}, rewrite?: (line: string) => string) => {
+  const played = replay(fixture, rewrite);
+  const launch: AgentLaunch = { file: 'unused', args: [], env: launchEnv };
+  const driver = createAcpDriver({ spec: AGENTS[cli], launch, client: CLIENT, transport: () => played.transport });
+  const events: WorkerEvent[] = [];
+  for await (const event of driver.run({ cwd: '/work/image-dir', kind: 'image', task: 'a small blue square on a white background', scope: { uncommitted: true } }).events) events.push(event);
+  return { events, sent: played.sent, end: events.at(-1) as Extract<WorkerEvent, { t: 'end' }> };
+};
+
+describe('an image run (recorded on 2026-12-21)', () => {
+  it('Codex: read-only mode, then the picture codex-acp gave in base64, before the end', async () => {
+    const { events, sent, end } = await runImage('codex', 'acp-codex-image.jsonl');
+    const mode = sent.find((message) => message.method === 'session/set_config_option')?.params as { value?: string } | undefined;
+    assert.equal(mode?.value, 'read-only');
+    const pictures = events.filter((event) => event.t === 'picture');
+    assert.equal(pictures.length, 1);
+    assert.equal(pictures[0].t === 'picture' && pictures[0].picture.mediaType, 'image/png');
+    assert.equal(events.indexOf(pictures[0]), events.length - 2, 'the picture comes right before the end');
+    assert.equal(end.ok, true);
+    assert.deepEqual(end.files, []);
+  });
+
+  it('Gemini (Antigravity): the picture its image-generator saved and linked in its answer, read from its brain folder', async () => {
+    const file = path.join(home, '.gemini', 'antigravity-cli', 'brain', '38859c0c-4ad2-40d6-88ce-41e7e326ddbe', 'small_blue_square_1797866057264.jpg');
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, JPEG);
+    const { events, end } = await runImage('gemini', 'acp-agy-image.jsonl', { HOME: home }, (line) => line.replaceAll('/Users/u/.gemini', `${home}/.gemini`));
+    const pictures = events.flatMap((event) => (event.t === 'picture' ? [event.picture] : []));
+    assert.deepEqual(pictures, [{ mediaType: 'image/jpeg', data: JPEG.toString('base64') }]);
+    assert.equal(end.ok, true);
+  });
+
+  it('Gemini: a picture its answer links outside its brain folder is not read', async () => {
+    const { events } = await runImage('gemini', 'acp-agy-image.jsonl', { HOME: path.join(home, 'nobody') }, (line) => line.replaceAll('/Users/u/.gemini', `${home}/.gemini`));
+    assert.equal(events.filter((event) => event.t === 'picture').length, 0);
+  });
+
+  it('OpenCode: the image run turns its image tool on and lets it run, with its plan rules kept', () => {
+    const config = JSON.parse(AGENTS.opencode.images?.env?.({}).OPENCODE_CONFIG_CONTENT ?? '{}');
+    assert.deepEqual(config.experimental, { image_generate: true });
+    assert.equal(config.permission.generate_image, 'allow');
+    assert.equal(config.permission.edit, 'deny');
+    assert.equal(config.permission['*'], 'ask');
+    assert.deepEqual(AGENTS.opencode.images?.folders({ TMPDIR: '/var/tmp' }), ['/var/tmp/opencode/images']);
+  });
+
+  it('only Codex, Gemini and OpenCode draw', () => {
+    assert.deepEqual((Object.keys(AGENTS) as WorkerCli[]).filter((cli) => AGENTS[cli].images), [...IMAGE_AGENTS], 'the agents that draw are the same for the page and the server');
+    assert.deepEqual(AGENTS.codex.images?.folders({ CODEX_HOME: '/c' }), ['/c/generated_images']);
+  });
+});

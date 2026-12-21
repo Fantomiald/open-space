@@ -144,6 +144,17 @@ export const session = {
       note: 'Claude la verra avec ton prochain message.',
     },
     /** the files a session sent (SendUserFile) and the picture viewer */
+    image: {
+      by: (agent: string) => `Générée par ${agent}`,
+      expand: 'Agrandir',
+      download: 'Télécharger',
+      again: 'Une autre version',
+      againText: (file: string) => `Fais une autre version de l’image ${file}.`,
+      drawing: (agent: string) => `${agent} dessine l’image`,
+      placeholder: 'L’image s’affichera ici, en général en moins d’une minute',
+      failed: (agent: string) => `${agent} n’a généré aucune image`,
+      failedHint: 'Son rapport dit pourquoi.',
+    },
     files: { read: 'Lire', open: 'Voir en grand', play: 'Lire la vidéo', listen: 'Écouter', pause: 'Pause', seek: 'Avancer dans le son', unplayable: 'Ce son ne se lit pas ici', download: 'Télécharger', missing: 'pas gardé (trop gros ou introuvable)' },
     viewer: { loading: 'Chargement…', unreadable: 'Impossible de lire ce fichier.', close: 'Fermer', original: 'Ouvrir l’original', onClaude: 'Ouvrir sur claude.ai' },
     /** a page a session published on claude.ai (its Artifact tool) */

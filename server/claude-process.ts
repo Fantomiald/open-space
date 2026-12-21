@@ -15,6 +15,7 @@ import { st } from './i18n/index.ts';
 import { asArray, asJson, asString, isJson, type Json } from './json.ts';
 import { signalTree } from './process-tree.ts';
 import { hasSharedBrowser } from './browser.ts';
+import { imageAgents } from './workers/agents.ts';
 import { CLI_LABEL } from './workers/registry.ts';
 
 /** Runs what npm's Claude shim points to, keeping JSON arguments out of cmd.exe: the native claude.exe, or cli.js through Node for older versions. */
@@ -311,12 +312,12 @@ export function acpIdentityPrompt(name: string, provider: WorkerCli, user = '', 
 }
 
 /** What a session is told of the workers it may delegate to (see identityPrompt). */
-const workersPrompt = (workers: readonly WorkerCli[]) => st.prompt.workers(workerNames(workers), workers.includes('gemini'));
+const workersPrompt = (workers: readonly WorkerCli[]) => st.prompt.workers(workerNames(workers), workers.includes('gemini'), workerNames(imageAgents(workers)));
 
 const workerNames = (workers: readonly WorkerCli[]) => workers.map((cli) => CLI_LABEL[cli]).join(', ');
 
 /** Told once to a conversation started before it had workers to delegate to (see identityPrompt). */
-export const workersNote = (workers: readonly WorkerCli[]) => st.prompt.workersNote(workerNames(workers), workers.includes('gemini'));
+export const workersNote = (workers: readonly WorkerCli[]) => st.prompt.workersNote(workerNames(workers), workers.includes('gemini'), workerNames(imageAgents(workers)));
 
 /**
  * Told in the next message when a session moved since its conversation started: into its worktree (a kept branch

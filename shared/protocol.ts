@@ -9,7 +9,7 @@ import type { CodeRepo, TagRules } from './tag-rules.ts';
 import type { AgentRole, AutomataState } from './automata.ts';
 import type { RunEnd, TriggerInput, TriggerRestrict, TriggersState, TriggerTag } from './triggers.ts';
 import type { Agent, LibraryAgent } from './agents.ts';
-import { type WorkerCli, WORKER_CLIS as WORKER_CLI_LIST } from './providers.ts';
+import { type ImageAgentChoice, type WorkerCli, WORKER_CLIS as WORKER_CLI_LIST } from './providers.ts';
 import type { TeamInput, TeamsState, TeamTag } from './teams.ts';
 import type { KeysCard, KeysState, SecretEntry, VaultScope } from './secrets.ts';
 import type { MessengerInput } from './messengers.ts';
@@ -40,7 +40,7 @@ export interface PlanItem { text: string; status: 'pending' | 'in_progress' | 'c
 export type OfficeEvent =
   /** a message was sent to the session */
   /** a message from the user; `images`: the pictures sent with it, by name under /attachments/; `files`: the other files */
-  | { k: 'start'; text: string; images?: string[]; files?: UploadedFile[]; /** the handoff to another provider, not the user's words */ handoff?: true }
+  | { k: 'start'; text: string; images?: string[]; files?: UploadedFile[]; /** the handoff to another provider, not the user's words */ handoff?: true; /** an external agent's report the thread shows otherwise (an image's): not the user's words either */ quiet?: true }
   | { k: 'init'; model: string }
   | { k: 'think'; who: string }
   /** `provider`: said by an agent, in a session that runs on it (absent: Claude) */
@@ -78,7 +78,8 @@ export type OfficeEvent =
   /** `code` null: stopped, by the user (`byUser`) or after two minutes */
   | { k: 'shell_done'; id: string; code: number | null; output: string; ms: number; byUser?: true }
   /** files a session's Claude (or one of its sub-agents) sent the user with its SendUserFile tool, and what it said of them */
-  | { k: 'files'; who: string; caption?: string; files: SentFile[] }
+  /** `generated`: a picture an agent made for the session (the generate_image tool): who made it, from what, its size in pixels */
+  | { k: 'files'; who: string; caption?: string; files: SentFile[]; generated?: GeneratedPicture }
   /** a page Claude published on claude.ai with its Artifact tool: its address there, and `stored` the copy of its HTML under /attachments/ (null when it could not be kept) */
   | { k: 'artifact'; who: string; title: string; url: string; stored: string | null; /** the page with the files it loads, served under /pages/ */ bundle?: string }
   /** the conversation was summarized to free its context (/compact, or automatically when full): its size before and after, in tokens */
@@ -103,6 +104,9 @@ export type OfficeEvent =
  */
 /** Sent files read in the viewer (Markdown rendered), served as plain text so they never run in the page. */
 export const TEXT_EXTENSIONS: ReadonlySet<string> = new Set(['md', 'markdown', 'txt', 'log', 'csv', 'tsv', 'json', 'yaml', 'yml', 'toml']);
+
+/** A picture an agent made with the generate_image tool (server/workers/registry.ts). */
+export interface GeneratedPicture { by: WorkerCli; prompt: string; width?: number; height?: number }
 
 export interface SentFile { title: string; stored: string | null; image: boolean; page?: true; video?: true; size: number }
 
@@ -200,7 +204,7 @@ export const isPermissionMode = (value: unknown): value is PermissionMode => PER
 
 /** A sub-agent at work: `id` is the id of the Agent/Task call that started it (the `who` of its events). */
 export interface SubagentInfo { id: string; name: string; type: string; task?: string }
-export { isWorkerCli, PROVIDER_NAMES, providerCan, providerName, WORKER_CLIS, type ProviderCapability, type WorkerCli } from './providers.ts';
+export { IMAGE_AGENTS, type ImageAgentChoice, imageOrder, isWorkerCli, PROVIDER_NAMES, providerCan, providerName, WORKER_CLIS, type ProviderCapability, type WorkerCli } from './providers.ts';
 /**
  * Each agent of shared/providers.ts in the settings: `<cli>Worker`, whether sessions may hand it work or run on it, when its
  * CLI is found; `<cli>Model`, the model it runs on when the session names none ('' for the CLI's own).
@@ -211,7 +215,8 @@ export const workerModelKey = (cli: WorkerCli) => `${cli}Model` as const;
 /** Every agent on, on its own model. */
 export const DEFAULT_WORKER_PREFERENCES = Object.fromEntries(WORKER_CLI_LIST.flatMap((cli) => [[workerKey(cli), true], [workerModelKey(cli), '']])) as WorkerPreferences;
 /** A review reads and answers; a task may change files. */
-export type WorkerKind = 'review' | 'task';
+/** `image`: a picture generated from a description, shown in the thread; nothing written in the folder. */
+export type WorkerKind = 'review' | 'task' | 'image';
 export type WorkerSignIn = 'ready' | 'signedOut';
 export interface WorkerModel { id: string; name: string }
 export interface WorkerLimit { percent: number; windowMinutes: number; resetsAt: number }
@@ -240,7 +245,7 @@ export type LimitChoice = WorkerCli | 'claude' | 'wait' | 'stay' | `account:${st
  */
 export interface LimitQuestion { id: string; account: string; direction: 'away' | 'back'; resetsAt: number | null; sessions: string[]; answer?: LimitChoice; /** the agent at its quota, not Claude: go on with Claude or the other agent */ agent?: WorkerCli }
 
-export interface QueuedMessage { id: string; text: string; /** how many pictures go with it */ images?: number; /** how many other files */ files?: number; /** the thread so far, for a provider taking over (server/handoff.ts): sent alone, shown as one line */ handoff?: WorkerCli | 'claude'; /** with `handoff`: who handed over and from which event, told again with the next message if its turn fails */ relay?: { from: 'claude' | WorkerCli; since: number | null } }
+export interface QueuedMessage { id: string; text: string; /** how many pictures go with it */ images?: number; /** how many other files */ files?: number; /** the thread so far, for a provider taking over (server/handoff.ts): sent alone, shown as one line */ handoff?: WorkerCli | 'claude'; /** with `handoff`: who handed over and from which event, told again with the next message if its turn fails */ relay?: { from: 'claude' | WorkerCli; since: number | null }; /** an external agent's report the thread already shows (an image's): sent alone, not shown */ quiet?: true }
 
 /** A file of any kind the user sent with a message: `id` as uploaded (POST /upload, see server/uploads.ts) */
 export interface UploadedFile { id: string; name: string; size: number }
@@ -797,6 +802,10 @@ export interface Preferences extends WorkerPreferences {
   providerFallback: boolean;
   /** the agents tried at Claude's limit, first one first */
   providerFallbackOrder: WorkerCli[];
+  /** the agent that draws the pictures Claude is asked for (the generate_image tool), or 'auto': the first of the accounts' order that draws */
+  imageAgent: ImageAgentChoice;
+  /** with a chosen imageAgent: when it makes no picture, the next agent that draws tries (always so in automatic) */
+  imageRelay: boolean;
   /** the agent a new session starts on when the page does not say ('claude' when absent); never a run's, a pipeline's nor create_session's */
   defaultProvider?: WorkerCli | 'claude';
   /** what the custom agent is called wherever a provider shows a name; never changed from a linked device nor by the MCP server */

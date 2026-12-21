@@ -1,12 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import { isWorkerCli, type OfficeEvent, PROVIDER_NAMES, providerName, type WorkerCli, type WorkerInfo, type WorkerKind } from '../../shared/protocol.ts';
+import path from 'node:path';
+import { type ImageUpload, isWorkerCli, type OfficeEvent, PROVIDER_NAMES, providerName, type WorkerCli, type WorkerInfo, type WorkerKind } from '../../shared/protocol.ts';
 import { st } from '../i18n/index.ts';
 import { isGitRef } from './git.ts';
+import { imageAgents } from './agents.ts';
 import { changedControlFiles, controlFiles, folderFingerprint, isControlFile } from './guard.ts';
+import { pictureSize } from './pictures.ts';
 import type { WorkerDriver, WorkerEvent, WorkerRun, WorkerRunOptions, WorkerScope } from './types.ts';
 
 export const MAX_WORKERS = 3;
 export const REPORT_MAX = 8_000;
+/** how much of an image's description the thread keeps with it (its alt text) */
+const PROMPT_KEPT = 2_000;
 
 const FILES_SHOWN = 30;
 let customName = '';
@@ -20,7 +25,8 @@ export interface WorkerHost {
   info(): { cwd: string; untrusted?: boolean; workers?: WorkerInfo[]; names?: string[] } | undefined;
   record(ev: OfficeEvent): void;
   setWorkers(list: WorkerInfo[]): void;
-  send(text: string): void;
+  /** `quiet`: the thread already shows what it says (an image run's picture): Claude reads it, the thread does not show it */
+  send(text: string, quiet?: boolean): void;
 }
 
 export interface WorkersDeps {
@@ -33,6 +39,10 @@ export interface WorkersDeps {
   newId?: () => string;
   /** a worker run of that agent is over: its usage moved */
   onFinished?: (cli: WorkerCli) => void;
+  /** keeps a picture a worker generated: its name under /attachments/ (the thread shows it) and its path on disk (the report gives it) */
+  saveImage?: (image: ImageUpload) => { name: string; path: string; size: number };
+  /** the agents an image run tries, first one first, of the available ones (shared/providers.ts imageOrder); by default the agents that draw in their usual order */
+  imageOrder?: (available: readonly WorkerCli[]) => WorkerCli[];
 }
 
 export interface DelegateRequest { worker: WorkerCli; kind: WorkerKind; task: string; model?: string; scope: WorkerScope }
@@ -69,7 +79,7 @@ export function parseDelegate(args: Record<string, unknown>): DelegateRequest | 
 }
 
 /** The message a worker's session receives when it is done. */
-export function workerReport(input: { name: string; cli: WorkerCli; kind: WorkerKind; ok: boolean; text: string; error?: string; files: string[]; denied: number; moved: boolean; control?: string[]; cost?: { amount: number; currency: string } }): string {
+export function workerReport(input: { name: string; cli: WorkerCli; kind: WorkerKind; ok: boolean; text: string; error?: string; files: string[]; denied: number; moved: boolean; control?: string[]; cost?: { amount: number; currency: string }; images?: string[] }): string {
   const body = input.text.trim();
   const sections = [
     st.workers.reportTitle(input.name, st.workers.kind[input.kind]),
@@ -77,6 +87,7 @@ export function workerReport(input: { name: string; cli: WorkerCli; kind: Worker
     input.moved ? st.workers.moved : '',
     input.ok ? '' : st.workers.reportFailed(input.error || st.workers.failed),
     body ? (body.length > REPORT_MAX ? `${body.slice(0, REPORT_MAX)}\n${st.workers.reportCut(REPORT_MAX)}` : body) : input.ok ? st.workers.noReport : '',
+    input.images?.length ? st.workers.images(input.images) : '',
     input.files.length ? st.workers.changedFiles(input.files.slice(0, FILES_SHOWN), Math.max(0, input.files.length - FILES_SHOWN)) : '',
     input.denied ? st.workers.denied(input.denied) : '',
     input.cost ? st.workers.cost(input.cost.amount, input.cost.currency) : '',
@@ -119,6 +130,12 @@ export class Workers {
 
   available(): WorkerCli[] {
     return (Object.keys(this.deps.drivers()) as WorkerCli[]).filter((cli) => this.deps.drivers()[cli]);
+  }
+
+  /** The available agents that draw, in the order an image run tries them. */
+  imageWorkers(): WorkerCli[] {
+    const available = imageAgents(this.available());
+    return (this.deps.imageOrder?.(available) ?? available).filter((cli) => available.includes(cli));
   }
 
   delegate(sessionId: string, request: DelegateRequest): { id: string; name: string } | { error: string } {
@@ -184,35 +201,82 @@ export class Workers {
   }
 
   private async drive(entry: Entry, driver: WorkerDriver, cwd: string, request: DelegateRequest) {
-    const review = request.kind === 'review';
+    const review = request.kind !== 'task';
     const before = review ? await this.fingerprint(cwd) : '';
     const controlBefore = await this.controlFiles(cwd);
     if (entry.stopped) return this.finish(entry);
+    const images: string[] = [];
+    const relays: string[] = [];
+    const tried: WorkerCli[] = [request.worker];
+    let tools = 0;
+    let current = { driver, worker: request.worker };
+    let end = await this.runOnce(entry, current.driver, cwd, { ...request, worker: current.worker }, images, () => tools++);
+    for (let next = this.nextImageAgent(request, images, tried); next && !entry.stopped; next = this.nextImageAgent(request, images, tried)) {
+      const why = end.ok ? st.workers.noImage : end.error || st.workers.failed;
+      relays.push(st.workers.imageRelay(CLI_LABEL[current.worker], why, CLI_LABEL[next.worker]));
+      this.recordTo(entry.sessionId, { k: 'say', who: entry.info.id, text: relays.at(-1)! });
+      tried.push(next.worker);
+      current = next;
+      entry.info = { ...entry.info, worker: next.worker, name: CLI_LABEL[next.worker] };
+      this.publish(entry.sessionId);
+      end = await this.runOnce(entry, current.driver, cwd, { ...request, worker: current.worker, model: undefined }, images, () => tools++);
+    }
+
+    const after = review && before !== '' ? await this.fingerprint(cwd) : before;
+    const control = [...new Set([...changedControlFiles(controlBefore, await this.controlFiles(cwd)), ...end.files.filter(isControlFile)])].sort();
+    const pictureMissing = request.kind === 'image' && end.ok && !images.length;
+    const ok = end.ok && !pictureMissing && !entry.stopped;
+    const text = [...relays, end.text].filter(Boolean).join('\n\n');
+    if (!entry.stopped) this.report(entry, workerReport({ name: entry.info.name, cli: entry.info.worker, kind: entry.info.kind, ok: end.ok && !pictureMissing, text, error: pictureMissing ? st.workers.noImage : end.error, files: end.files, denied: end.denied, moved: after !== before, control, images, ...(end.cost ? { cost: end.cost } : {}) }));
+    this.finish(entry, { ok, tokens: 0, tools });
+  }
+
+  /** One run of one agent, written into the thread; each picture it made is kept and shown at once. */
+  private async runOnce(entry: Entry, driver: WorkerDriver, cwd: string, request: DelegateRequest, images: string[], onTool: () => void): Promise<Extract<WorkerEvent, { t: 'end' }>> {
     const settingsModel = this.deps.model(request.worker);
     const model = request.model || (isModelName(settingsModel) ? settingsModel : undefined);
     entry.run = startRun(driver, { cwd, kind: request.kind, task: request.task, scope: request.scope, ...(model ? { model } : {}) });
-
-    let tools = 0;
     let end: Extract<WorkerEvent, { t: 'end' }> = { t: 'end', ok: false, text: '', error: st.workers.failed, files: [], denied: 0 };
     const who = entry.info.id;
     for await (const event of entry.run.events) {
       if (event.t === 'act') {
-        tools++;
+        onTool();
         this.recordTo(entry.sessionId, { k: 'act', who, id: `${who}:${event.id}`, tool: event.tool, detail: event.detail });
       } else if (event.t === 'act_done') {
         this.recordTo(entry.sessionId, { k: 'act_done', who, id: `${who}:${event.id}`, ok: event.ok, ...(event.output ? { output: event.output } : {}) });
       } else if (event.t === 'say') {
         this.recordTo(entry.sessionId, { k: 'say', who, text: event.text });
+      } else if (event.t === 'picture') {
+        const saved = this.savePicture(event.picture);
+        if (saved) {
+          images.push(saved.path);
+          this.recordTo(entry.sessionId, {
+            k: 'files', who: 'chef', caption: st.workers.imageCaption(CLI_LABEL[request.worker]),
+            generated: { by: request.worker, prompt: request.task.slice(0, PROMPT_KEPT), ...pictureSize(Buffer.from(event.picture.data, 'base64')) },
+            files: [{ title: path.basename(saved.path), stored: saved.name, image: true, size: saved.size }],
+          });
+        }
       } else {
         end = event;
       }
     }
+    return end;
+  }
 
-    const after = review && before !== '' ? await this.fingerprint(cwd) : before;
-    const control = [...new Set([...changedControlFiles(controlBefore, await this.controlFiles(cwd)), ...end.files.filter(isControlFile)])].sort();
-    const ok = end.ok && !entry.stopped;
-    if (!entry.stopped) this.report(entry, workerReport({ name: entry.info.name, cli: entry.info.worker, kind: entry.info.kind, ok: end.ok, text: end.text, error: end.error, files: end.files, denied: end.denied, moved: after !== before, control, ...(end.cost ? { cost: end.cost } : {}) }));
-    this.finish(entry, { ok, tokens: 0, tools });
+  /** The agent that draws next when an image run made no picture: the next of imageWorkers not tried yet. */
+  private nextImageAgent(request: DelegateRequest, images: readonly string[], tried: readonly WorkerCli[]): { driver: WorkerDriver; worker: WorkerCli } | null {
+    if (request.kind !== 'image' || images.length) return null;
+    const worker = this.imageWorkers().find((cli) => !tried.includes(cli));
+    const driver = worker ? this.deps.drivers()[worker] : undefined;
+    return worker && driver ? { driver, worker } : null;
+  }
+
+  private savePicture(picture: ImageUpload) {
+    try {
+      return this.deps.saveImage?.(picture) ?? null;
+    } catch {
+      return null;
+    }
   }
 
   private fail(entry: Entry, error: unknown) {
@@ -227,7 +291,7 @@ export class Workers {
   private report(entry: Entry, text: string) {
     entry.reported = true;
     this.recordTo(entry.sessionId, { k: 'report', who: entry.info.id, text });
-    this.sendTo(entry.sessionId, text);
+    this.sendTo(entry.sessionId, text, entry.info.kind === 'image');
   }
 
   private finish(entry: Entry, result = { ok: false, tokens: 0, tools: 0 }) {
@@ -249,9 +313,9 @@ export class Workers {
     } catch {}
   }
 
-  private sendTo(sessionId: string, text: string) {
+  private sendTo(sessionId: string, text: string, quiet = false) {
     try {
-      this.deps.host(sessionId)?.send(text);
+      this.deps.host(sessionId)?.send(text, quiet);
     } catch {}
   }
 }

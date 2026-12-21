@@ -1725,13 +1725,13 @@ export class SessionManager {
     return session.snapshot();
   }
 
-  send(id: string, text: string, images?: readonly ImageUpload[], files?: readonly string[]) {
+  send(id: string, text: string, images?: readonly ImageUpload[], files?: readonly string[], quiet = false) {
     const session = this.session(id);
     // writing to the session again moves on from a failed merge: its card would stay over the new work
     const worktree = session.snapshot().worktree;
     if (worktree?.merge?.step === 'failed') session.setWorktree({ ...worktree, merge: undefined });
-    session.send(text, images, files);
-    this.tagFromFirstMessage(session, text);
+    session.send(text, images, files, quiet);
+    if (!quiet) this.tagFromFirstMessage(session, text);
   }
 
   /** A new conversation without tags gets one from its first message, a little later, unless the user put some meanwhile. */
@@ -1814,10 +1814,10 @@ export class SessionManager {
         return { cwd: info.cwd, untrusted: info.untrusted || !this.sessionTrusted(info) || undefined, workers: info.workers, names: info.subagents.map((subagent) => subagent.name) };
       },
       record: (ev) => {
-        if (ev.k === 'hire' || ev.k === 'act' || ev.k === 'act_done' || ev.k === 'say' || ev.k === 'report' || ev.k === 'leave') session.recordWorker(ev);
+        if (ev.k === 'hire' || ev.k === 'act' || ev.k === 'act_done' || ev.k === 'say' || ev.k === 'report' || ev.k === 'leave' || ev.k === 'files') session.recordWorker(ev);
       },
       setWorkers: (list: WorkerInfo[]) => session.setWorkers(list),
-      send: (text) => this.send(id, text),
+      send: (text, quiet) => this.send(id, text, undefined, undefined, quiet),
     };
   }
   finishAfterTurn(id: string, quiet = false) { this.session(id).finishAfterTurn(quiet); }

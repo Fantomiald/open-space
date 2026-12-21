@@ -282,6 +282,8 @@ export const settings: Dictionary['settings'] = {
       customCommand: { title: 'Custom agent’s command', hint: 'One line: the program and its arguments, after any NAME=value variables. Quotes group words, nothing is expanded and no pipe or redirect is allowed. The agent’s own API key (OPENAI_API_KEY...) is not passed on: list its name in OFFICE_ENV_PASSTHROUGH before starting Atrium, or write NAME=value in front. Applies to sessions started afterwards. To drive a local model, use an agent that does it itself (OpenCode with its own config, MODEL_PROVIDER=ollama npx @agentclientprotocol/codex-acp).', placeholder: 'goose acp' },
       defaultProvider: { title: 'Agent for new sessions', hint: 'What the launcher and Shift+N start on. Claude when that agent is not ready or the folder is not trusted. Runs and pipelines name their own.' },
       providerFallback: { title: 'Go on automatically', hint: 'When Claude hits its limit, the stopped sessions move to another agent, then back to Claude when it resets, without asking you. Off: Atrium asks you.' },
+      imageAgent: { title: 'Who draws the images', hint: 'Claude does not generate images: it has Codex, Gemini or OpenCode draw them. Automatic takes the first of the Accounts list that draws.' },
+      imageRelay: { title: 'Image relay', hint: 'When the agent chosen for images makes none, the next one that draws takes over.' },
       providerFallbackOrder: { title: 'Agent taking over', hint: 'The one offered at the limit, or that takes over on its own. The others are used only when it is not signed in.' },
       isolate: {
         title: 'Isolate sessions',
