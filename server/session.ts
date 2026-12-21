@@ -8,7 +8,7 @@ import { cut, tail } from '../shared/activity.ts';
 import { addRequest } from '../shared/cache.ts';
 import type { ClaudeSettings } from '../shared/claude-settings.ts';
 import { cleanPending, MAX_DISMISSED } from '../shared/pending.ts';
-import type { AccountsBrowser, AttentionKind, SentFile, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionPrompt, PullRequestLink, Quota, RemoteControl, ServerMessage, SessionCache, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
+import type { AccountsBrowser, AttentionKind, SentFile, QueuedMessage, BackgroundTask, ChromeView, GitPending, ImageUpload, Inspection, InspectView, McpAction, OfficeEvent, PermissionDecision, PermissionMode, PermissionPrompt, PullRequestLink, Quota, RemoteControl, ServerMessage, SessionCache, SessionInfo, SlashCommand, SessionState, TuneChange, UsageReport, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import { isClaudeModel } from '../shared/usage.ts';
 import { VIDEO_EXTENSIONS } from './attachments.ts';
 import { chromeNote, placeNote, renameNote, secretsNote, sharedBrowserNote, workersNote, type ProcessFactory, type ProcessHandle } from './claude-process.ts';
@@ -16,6 +16,8 @@ import type { KeysCard } from '../shared/secrets.ts';
 import { foldTag, renamedTags, renamedTagsByHand, tagsByHand } from '../shared/tags.ts';
 import type { CodeRepo } from '../shared/tag-rules.ts';
 import { agentLaunch } from './conversations.ts';
+import { providerCan } from '../shared/providers.ts';
+import { handoffText, PROVIDER_LABEL, type Provider } from './handoff.ts';
 import { st } from './i18n/index.ts';
 import { asString, type Json } from './json.ts';
 import { parseContextUsage, parseMcpServers, parseUsageReport, quotaFromUsage } from './inspect.ts';
@@ -37,6 +39,8 @@ export interface SessionDeps {
   onCommandDetails: (commands: SlashCommand[]) => void;
   onQuota: (quota: Quota) => void;
   onSpend?: (dollars: number) => void;
+  /** the session runs on a model on this computer (an Ollama or LM Studio account): it costs nothing, whatever price its name matches */
+  costless?: () => boolean;
   /** the real path of the working directory if it is still allowed, otherwise null */
   allowedDirectory: (cwd: string) => string | null;
   /** the session now waits for the user (a turn ended, a permission or a question, an error) */
@@ -99,6 +103,8 @@ export interface SessionDeps {
    * what a merge under way waits for
    */
   onTurnEnd?: (session: SessionInfo, how: TurnEnd) => void;
+  /** every turn that ends on a session run on another agent than Claude Code, queued messages or not (the usage ledger) */
+  onAgentTurn?: (tokens?: number) => void;
   /** a compaction asked by autoCompact ended without compacting (the session limit reached, most often) */
   onAutoCompactFailed?: () => void;
   /** /clear started a new conversation: its tags are gone, its first plain message may name new ones */
@@ -145,6 +151,15 @@ const USAGE_EVERY_MS = 5 * 60_000;
 const UNKNOWN_RESET_PAUSE_MS = 5 * 60 * 60_000;
 /** The pause when the reset given is already past while the limit still holds. */
 const PAST_RESET_PAUSE_MS = 15 * 60_000;
+/** An agent stopped by a rate limit that names no reset: tried again after this (times the tries so far), so many times, then paused this long. */
+const AGENT_RETRY_MS = 30_000;
+const AGENT_RETRIES = 3;
+const AGENT_UNKNOWN_PAUSE_MS = 60 * 60_000;
+/** The states a switch of provider waiting for its moment can happen in: between turns, the process gone or not. */
+const SWITCHABLE: ReadonlySet<SessionState> = new Set(['wait', 'error', 'done']);
+
+/** Who handed the thread over, and from which event: what a turn carries when it tells a provider what it missed. */
+type Relay = { from: Provider; since: number | null };
 
 export class Session {
   private info: StoredInfo;
@@ -160,7 +175,21 @@ export class Session {
   /** wake-ups and cron jobs the process holds (they die with it) */
   private schedules: Schedules = noSchedules();
   private stopRequest: StopRequest = null;
+  /** the provider it ran on before switches that no message followed yet: the thread names who takes over once, when one goes */
+  private switchedFrom: Provider | null = null;
+  /** the handoff the turn under way carries: dropped once it succeeds, told again with the next message if it fails */
+  private carried: Relay | null = null;
+  /** the last event before the turn under way's message: an agent that lost its conversation is told the thread up to it */
+  private askedAfter = 0;
+  /** the message of the turn under way, sent again when a short rate limit of its agent stops it */
+  private lastAsk: Omit<QueuedMessage, 'id' | 'images' | 'files'> & { images: readonly ImageUpload[]; files: readonly string[] } | null = null;
+  /** short rate limits of its agent in a row; the turn under way stopped on one and is sent again shortly */
+  private agentRetries = 0;
+  private retryShortly = false;
+  private retryTimer: NodeJS.Timeout | null = null;
   private interrupted = false;
+  /** a mode its agent takes only when it starts was chosen during a turn: its process is released at the turn's end */
+  private releaseAfterTurn = false;
   /** the pictures of the queued messages, by queue id: kept in memory only (a restart keeps the texts, not them) */
   private finishing = false;
   /** finish_run said this turn has nothing for the user: the bots are not told it ended; the next message lifts it */
@@ -304,6 +333,13 @@ export class Session {
     if (files.length) this.queuedFiles.set(id, files);
     this.info.queued = [...(this.info.queued ?? []), { id, text: clean, ...(images.length ? { images: images.length } : {}), ...(files.length ? { files: files.length } : {}) }];
     if (this.busy || this.preparing || this.paused) { this.publish(); return; }
+    const pending = this.info.pendingSwitch;
+    if (pending) {
+      if (!this.canHandOver()) { this.publish(); return; }
+      const stopping = !!this.process?.alive;
+      this.handOver(pending.to, pending.reason, stopping);
+      if (stopping) return;
+    }
     this.sendQueued();
   }
 
@@ -350,6 +386,7 @@ export class Session {
     const resume = { id: randomUUID(), text: st.limit.resume(lost) };
     // a /clear sent meanwhile starts a new conversation: there is nothing to go on with
     if (!this.info.queued?.[0]?.text.startsWith('/clear')) this.info.queued = [resume, ...(this.info.queued ?? [])];
+    if (this.retrySwitch()) return;
     if (this.busy || this.preparing) { this.publish(); return; }
     try {
       this.sendQueued();
@@ -381,9 +418,165 @@ export class Session {
     return true;
   }
 
+  /**
+   * The session goes on with another provider (Claude or an agent), its thread kept: between two turns only, so a
+   * switch asked during one waits for its end (SessionInfo.pendingSwitch). Asking for the provider it is on calls off a
+   * switch still waiting. 'refused': untrusted folder, closed, or already on it with nothing waiting.
+   */
+  switchProvider(to: Provider, reason: 'limit' | 'user'): 'now' | 'afterTurn' | 'refused' {
+    if (this.info.untrusted || this.context.state === 'closed') return 'refused';
+    if (to === (this.info.provider ?? 'claude')) {
+      if (!this.info.pendingSwitch) return 'refused';
+      this.info.pendingSwitch = undefined;
+      this.publish();
+      return 'now';
+    }
+    if (this.busy || !this.canHandOver()) {
+      this.info.pendingSwitch = { to, reason };
+      this.publish();
+      return 'afterTurn';
+    }
+    this.handOver(to, reason);
+    return 'now';
+  }
+
+  /**
+   * A switch that waited for a turn, sub-agents, background work or a process stopping: done once none is left. true:
+   * it happened. `send` false: the queue stays (its folder could not be made).
+   */
+  private retrySwitch(send = true): boolean {
+    const pending = this.info.pendingSwitch;
+    if (!pending || !SWITCHABLE.has(this.context.state) || this.busy || !this.canHandOver()) return false;
+    this.handOver(pending.to, pending.reason, send);
+    return true;
+  }
+
+  private canHandOver(): boolean {
+    return !this.requests.size && !this.info.subagents.length && !this.info.background && !this.preparing && !this.stopRequest;
+  }
+
+  /** `send` false: the queue does not leave with the switch. */
+  private handOver(to: Provider, reason: 'limit' | 'user', send = true) {
+    this.info.pendingSwitch = undefined;
+    this.clearRetry();
+    this.agentRetries = 0;
+    const from = this.info.provider ?? 'claude';
+    const paused = this.paused;
+    const since = this.seenBy(to);
+    const text = handoffText(this.deps.log.inMemory, { since, from, to });
+    this.switchedFrom ??= from;
+    this.info.provider = to === 'claude' ? undefined : to;
+    this.info.commands = undefined;
+    if (to === 'claude') { this.info.limitHandoff = undefined; this.info.claudeBackAt = undefined; }
+    else if (reason === 'limit' && from === 'claude') {
+      this.info.limitHandoff = true;
+      this.info.claudeBackAt = this.info.pausedUntil ?? this.info.claudeBackAt;
+    }
+    const note = st.sessions.providerTakes(PROVIDER_LABEL[to]);
+    const before = this.info.pendingHandoff?.from;
+    if (reason === 'user') this.info.pendingHandoff = text ? { from: before && before !== to ? before : from, since } : undefined;
+    else {
+      this.info.pendingHandoff = undefined;
+      if (text) this.info.queued = [{ id: randomUUID(), text, handoff: to, relay: { from, since } }, ...(this.info.queued ?? [])];
+      else if (paused && !this.info.queued?.[0]?.text.startsWith('/clear')) this.info.queued = [{ id: randomUUID(), text: st.limit.resume(this.info.pausedCrons ?? 0) }, ...(this.info.queued ?? [])];
+    }
+    const go = () => {
+      this.liftPause();
+      if (this.retrySwitch(send)) return;
+      if (send && SWITCHABLE.has(this.context.state) && !this.busy) this.sendQueuedOrSay();
+      this.publish();
+    };
+    if (this.process?.alive) {
+      this.clearIdleTimer();
+      this.stopRequest = { reason: 'idle', note, after: go };
+      void this.process.stop(2000);
+      return;
+    }
+    go();
+  }
+
+  /**
+   * The last event of the thread a provider has seen, while it still holds its own conversation: an agent that lost
+   * it (dropped after a key file, or not kept through a restart) starts a new one and is told the whole thread (null).
+   */
+  private seenBy(provider: Provider): number | null {
+    const seen = this.info.providerSeen?.[provider];
+    if (seen === undefined || (provider !== 'claude' && !this.info.providerConversations?.[provider])) return null;
+    return seen;
+  }
+
+  /** Claude's limit has reset: the time to offer going back is past (SessionManager.claudeIsBack). */
+  claudeBack() {
+    this.info.claudeBackAt = undefined;
+    this.publish();
+  }
+
+  /** The user would rather stay on the agent: no more offer to go back to Claude. */
+  stayOnProvider() {
+    this.info.limitHandoff = undefined;
+    this.info.claudeBackAt = undefined;
+    this.publish();
+  }
+
+  private onProviderConversation(provider: WorkerCli, id: string) {
+    this.info.providerConversations = { ...this.info.providerConversations, [provider]: id };
+    this.publish();
+  }
+
+  /**
+   * The turn stopped on a usage limit. An agent's that names no reset may be a short rate limit (a 429): its message is
+   * sent again shortly, a few times, before it is paused; and it never waits for Claude's own reset.
+   */
   private onLimitHit(hit: LimitHit) {
-    const until = hit.resetsAt ?? this.deps.knownReset?.() ?? this.now() + UNKNOWN_RESET_PAUSE_MS;
+    const agent = this.info.provider;
+    if (agent && hit.resetsAt === null && this.lastAsk && this.agentRetries < AGENT_RETRIES) {
+      this.agentRetries++;
+      this.retryShortly = true;
+      return;
+    }
+    const until = hit.resetsAt ?? (agent ? this.now() + AGENT_UNKNOWN_PAUSE_MS : this.deps.knownReset?.() ?? this.now() + UNKNOWN_RESET_PAUSE_MS);
     this.pause(until > this.now() ? until : this.now() + PAST_RESET_PAUSE_MS);
+  }
+
+  /** The message a short rate limit stopped goes first in the queue, and the queue leaves a little later (or with the next message). */
+  private retrySoon(provider: WorkerCli) {
+    if (!this.requeueLastAsk()) return;
+    const delay = AGENT_RETRY_MS * this.agentRetries;
+    this.record({ k: 'note', text: st.sessions.agentBusy(PROVIDER_LABEL[provider], Math.round(delay / 1000)) });
+    this.clearRetry();
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      if (!SWITCHABLE.has(this.context.state) || this.busy || this.paused || this.preparing || this.stopRequest) return;
+      this.sendQueuedOrSay();
+    }, delay);
+    this.retryTimer.unref();
+  }
+
+  /** The message of the turn that just failed goes first in the queue again. false: there is none. */
+  private requeueLastAsk(): boolean {
+    const ask = this.lastAsk;
+    if (!ask) return false;
+    const id = randomUUID();
+    if (ask.images.length) this.queuedImages.set(id, ask.images);
+    if (ask.files.length) this.queuedFiles.set(id, ask.files);
+    const { images, files, ...message } = ask;
+    this.info.queued = [{ id, ...message, ...(images.length ? { images: images.length } : {}), ...(files.length ? { files: files.length } : {}) }, ...(this.info.queued ?? [])];
+    return true;
+  }
+
+  private clearRetry() {
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+  }
+
+  /** The queue leaves now; when no process can start (too many alive), it stays and the thread says why. */
+  private sendQueuedOrSay() {
+    try {
+      this.sendQueued();
+    } catch (error) {
+      this.record({ k: 'note', text: error instanceof Error ? error.message : String(error) });
+      this.publish();
+    }
   }
 
   /**
@@ -406,7 +599,7 @@ export class Session {
   finishPreparing(send: boolean) {
     this.preparing = false;
     this.apply({ type: 'prepared' });
-    if (!send || this.context.state !== 'wait') return;
+    if (this.retrySwitch(send) || !send || this.context.state !== 'wait') return;
     try {
       this.sendQueued();
     } catch (error) {
@@ -415,9 +608,18 @@ export class Session {
     }
   }
 
-  /** From its next launch, without the folder's own settings (see trust.ts): its new folder runs code the user never accepted. */
+  /**
+   * From its next launch, without the folder's own settings (see trust.ts): its new folder runs code the user never
+   * accepted. No agent runs there (it would load them): a session on one goes back to Claude as soon as it can.
+   */
   restrict() {
     this.info.untrusted = true;
+    const agent = this.info.provider;
+    if (agent) {
+      this.record({ k: 'note', text: st.sessions.agentUntrustedMoved(PROVIDER_LABEL[agent]) });
+      this.info.pendingSwitch = { to: 'claude', reason: 'user' };
+      if (this.retrySwitch()) return;
+    }
     this.publish();
   }
 
@@ -501,20 +703,23 @@ export class Session {
   private sendQueued() {
     const queued = this.info.queued ?? [];
     if (!queued.length || this.paused) return;
-    const isCommand = (message: { text: string }) => message.text.startsWith('/');
-    const firstCommand = queued.findIndex(isCommand);
-    const count = firstCommand === 0 ? 1 : firstCommand === -1 ? queued.length : firstCommand;
+    const isAlone = (message: { text: string; handoff?: unknown }) => message.text.startsWith('/') || !!message.handoff;
+    const firstAlone = queued.findIndex(isAlone);
+    const count = firstAlone === 0 ? 1 : firstAlone === -1 ? queued.length : firstAlone;
     const batch = queued.slice(0, count);
+    const handoff = batch[0].handoff;
+    const relay = handoff ? batch[0].relay ?? { from: 'claude' as const, since: this.info.providerSeen?.[handoff] ?? null } : undefined;
     // the queue only shrinks once the message has left: a refusal (too many live sessions) keeps it
-    this.deliver(batch.map((message) => message.text).filter(Boolean).join('\n\n'), batch.flatMap((message) => this.queuedImages.get(message.id) ?? []), batch.flatMap((message) => this.queuedFiles.get(message.id) ?? []));
+    this.deliver(batch.map((message) => message.text).filter(Boolean).join('\n\n'), batch.flatMap((message) => this.queuedImages.get(message.id) ?? []), batch.flatMap((message) => this.queuedFiles.get(message.id) ?? []), handoff ? st.handoff.shown(PROVIDER_LABEL[handoff]) : undefined, relay);
     for (const message of batch) { this.queuedImages.delete(message.id); this.queuedFiles.delete(message.id); }
     this.info.queued = queued.length > count ? queued.slice(count) : undefined;
     this.publish();
   }
 
-  /** `shown`: what the thread shows instead of the text. */
-  private deliver(clean: string, images: readonly ImageUpload[], files: readonly string[] = [], shown?: string) {
+  /** `shown`: what the thread shows instead of the text; `handoff`: the text is the thread handed over, from there. */
+  private deliver(clean: string, images: readonly ImageUpload[], files: readonly string[] = [], shown?: string, handoff?: Relay) {
     this.clearIdleTimer();
+    this.clearRetry();
     this.suggestion = undefined;
     this.turnOutput = false;
     this.interrupted = false;
@@ -585,6 +790,18 @@ export class Session {
     }
     const mentioned = command ? '' : this.deps.mentioned?.(clean);
     if (mentioned) outgoing = `${outgoing}\n\n${mentioned}`;
+    const provider = this.info.provider ?? 'claude';
+    const pending = command || handoff ? undefined : this.info.pendingHandoff ?? this.lostThread(provider);
+    this.carried = handoff ?? pending ?? null;
+    if (pending) {
+      const thread = handoffText(this.deps.log.inMemory, { since: pending.since, from: pending.from, to: provider });
+      if (thread) outgoing = `${thread}\n\n${outgoing}`;
+    }
+    this.lastAsk = shown && !handoff ? null : { text: clean, images, files, ...(handoff ? { handoff: provider, relay: handoff } : {}) };
+    if (this.switchedFrom !== null) {
+      if (this.switchedFrom !== provider) this.record({ k: 'note', text: st.sessions.providerTakes(PROVIDER_LABEL[provider]) });
+      this.switchedFrom = null;
+    }
     const names = images.map((image) => this.deps.saveImage(image));
     // like a file dropped in the terminal: its path in the message, Claude opens it with its tools
     const uploaded = files.flatMap((id) => {
@@ -592,7 +809,8 @@ export class Session {
       return file ? [{ id, name: path.basename(file), size: statSync(file).size, file }] : [];
     });
     if (uploaded.length) outgoing = [outgoing, st.prompt.attached(uploaded.map((upload) => upload.file))].filter(Boolean).join('\n\n');
-    this.record({ k: 'start', text: shown ?? clean, ...(names.length ? { images: names } : {}), ...(uploaded.length ? { files: uploaded.map(({ id, name, size }) => ({ id, name, size })) } : {}) });
+    this.askedAfter = this.deps.log.lastSeq;
+    this.record({ k: 'start', text: shown ?? clean, ...(handoff ? { handoff: true as const } : {}), ...(names.length ? { images: names } : {}), ...(uploaded.length ? { files: uploaded.map(({ id, name, size }) => ({ id, name, size })) } : {}) });
     if (uploaded.length < files.length) this.record({ k: 'note', text: st.sessions.uploadsGone(files.length - uploaded.length) });
     this.apply({ type: spawning ? 'spawn' : 'send' });
     this.normalizer?.prompted();
@@ -609,9 +827,11 @@ export class Session {
       onFile: (file) => this.learnRepo(() => this.deps.codeRepo?.(file)),
       onCommand: (command) => this.learnRepo(() => this.deps.codeRepoOfCommand?.(command)),
       onInit: (init) => this.onInit(init),
-      onCommands: (commands) => this.deps.onCommandDetails(commands),
+      // an agent's commands are its session's own: Claude Code's are the folder's
+      onCommands: (commands) => { if (this.info.provider) { this.info.commands = commands; this.publish(); } else this.deps.onCommandDetails(commands); },
       onQuota: (quota) => { this.deps.onQuota(quota); this.askUsage(); },
       onSpend: (dollars, model) => this.onSpend(dollars, model),
+      onTurnTokens: (tokens) => { this.agentTokens += tokens; },
       // kept whether the cache timer is shown or not: turned on, it has the session's last answers at once
       onAnswer: (request, reset) => { this.info.cache = addRequest(this.info.cache, request, reset); this.publish(); },
       onCompacting: () => { this.info.compacting ??= 'auto'; this.publish(); },
@@ -655,8 +875,10 @@ export class Session {
       now: () => this.now(),
     });
     this.launchedName = this.launchName;
+    const provider = this.info.provider;
+    const acp = provider ? { acp: { provider, ...(this.info.providerConversations?.[provider] ? { conversation: this.info.providerConversations[provider] } : {}), onConversation: (id: string) => this.onProviderConversation(provider, id), history: () => this.lostHistory(provider) } } : {};
     const handle: ProcessHandle = this.deps.spawnProcess(
-      { cwd, sessionId: this.conversationId, resume: this.info.resumable, model: this.info.model, ...(this.info.effort ? { effort: this.info.effort } : {}), ...(this.info.ultracode ? { ultracode: true } : {}), ...(this.info.fastMode ? { fastMode: true } : {}), permissionMode: this.info.permissionMode, name: this.launchedName, ...this.deps.identity?.(), ...(this.info.agent && this.deps.agentWays?.(this.info.agent) ? { ways: this.deps.agentWays(this.info.agent) } : {}), ...(this.info.untrusted ? { untrusted: true } : {}), ...(this.deps.claudeSettings ? { settings: this.deps.claudeSettings() } : {}), ...(this.deps.promptSuggestions?.() && !this.info.trigger ? { promptSuggestions: true } : {}), ...(this.info.forkOf ? { forkOf: this.info.forkOf } : {}), ...(this.info.worktree ? { worktree: this.info.worktree } : {}), ...(this.info.role ? { agent: this.info.role } : {}), ...(this.info.trigger ? { run: true, runOf: this.info.trigger.name } : {}), ...(this.info.allowedTools?.length ? { allowedTools: this.info.allowedTools } : {}), ...(this.info.restrict ? { restrict: this.info.restrict } : {}), ...(this.deps.hidden?.length ? { hidden: this.deps.hidden } : {}) },
+      { ...acp, cwd, sessionId: this.conversationId, resume: this.info.resumable, model: this.info.model, ...(this.info.effort ? { effort: this.info.effort } : {}), ...(this.info.ultracode ? { ultracode: true } : {}), ...(this.info.fastMode ? { fastMode: true } : {}), permissionMode: this.info.permissionMode, name: this.launchedName, ...this.deps.identity?.(), ...(this.info.agent && this.deps.agentWays?.(this.info.agent) ? { ways: this.deps.agentWays(this.info.agent) } : {}), ...(this.info.untrusted ? { untrusted: true } : {}), ...(this.deps.claudeSettings ? { settings: this.deps.claudeSettings() } : {}), ...(this.deps.promptSuggestions?.() && !this.info.trigger ? { promptSuggestions: true } : {}), ...(this.info.forkOf ? { forkOf: this.info.forkOf } : {}), ...(this.info.worktree ? { worktree: this.info.worktree } : {}), ...(this.info.role ? { agent: this.info.role } : {}), ...(this.info.trigger ? { run: true, runOf: this.info.trigger.name } : {}), ...(this.info.allowedTools?.length ? { allowedTools: this.info.allowedTools } : {}), ...(this.info.restrict ? { restrict: this.info.restrict } : {}), ...(this.deps.hidden?.length ? { hidden: this.deps.hidden } : {}) },
       {
         onMessage: (message) => {
           if (this.process !== handle) return; // a previous process still talking
@@ -670,6 +892,24 @@ export class Session {
     this.folder = cwd;
     this.stopRequest = null;
     this.process = handle;
+  }
+
+  /**
+   * The whole thread, for an agent that has seen it but holds no conversation of its own any more (seenBy): its next
+   * message carries it, as a handoff would.
+   */
+  private lostThread(provider: Provider): Relay | undefined {
+    if (provider === 'claude' || this.info.providerSeen?.[provider] === undefined || this.seenBy(provider) !== null) return undefined;
+    return { from: provider, since: null };
+  }
+
+  /**
+   * The thread an agent that lost its own conversation is told before its first message: up to that message, and only
+   * up to what the handoff that message carries does not tell already.
+   */
+  private lostHistory(provider: WorkerCli): string {
+    const until = this.carried ? this.carried.since : this.askedAfter;
+    return until === null ? '' : handoffText(this.deps.log.inMemory, { since: null, from: provider, to: provider, until });
   }
 
   /** A context use found on disk, kept unless the session reported one meanwhile. */
@@ -713,8 +953,8 @@ export class Session {
     this.info.activeModel = init.model;
     this.info.claudeVersion = init.version || undefined;
     this.info.forkOf = undefined;
-    this.info.resumable = true;
-    this.deps.onInitCommands(init.commands);
+    if (!this.info.provider) this.info.resumable = true;
+    if (!this.info.provider) this.deps.onInitCommands(init.commands);
     this.apply({ type: 'init' });
   }
 
@@ -894,6 +1134,7 @@ export class Session {
     // the last one is done: the idle process may now be released
     if (!tasks.length && this.context.state === 'wait') this.armIdleTimer();
     this.publish();
+    if (!tasks.length) this.retrySwitch();
   }
 
   private onSchedule(change: ScheduleChange) {
@@ -924,7 +1165,8 @@ export class Session {
   private onEvent(event: OfficeEvent) {
     // what Claude says while Open Space compacts on its own (an error, the session limit) is not shown
     if (event.k === 'say' && this.autoCompaction) return;
-    const ev: OfficeEvent = event.k === 'compact' && this.autoCompaction ? { ...event, idle: true } : event;
+    const signed: OfficeEvent = (event.k === 'say' || event.k === 'report') && event.who === 'chef' && this.info.provider ? { ...event, provider: this.info.provider } : event;
+    const ev: OfficeEvent = signed.k === 'compact' && this.autoCompaction ? { ...signed, idle: true } : signed;
     if (ev.k === 'compact') { this.info.compacting = undefined; if (this.autoCompaction) this.autoCompaction.compacted = true; this.publish(); }
     // the whole message is here: what was left of it to send is not needed any more
     if (ev.k === 'say') this.partials.delete(ev.who);
@@ -953,6 +1195,7 @@ export class Session {
     if (ev.k === 'files') this.deps.onFiles?.(ev.caption ?? '', ev.files);
     this.record(ev);
     if (ev.k === 'hire' || ev.k === 'leave' || ev.k === 'say') this.publish();
+    if (ev.k === 'leave') this.retrySwitch();
   }
 
   private onRequest(request: ToolRequest) {
@@ -1097,7 +1340,7 @@ export class Session {
    */
   autoCompact(command: string): boolean {
     const idle = this.context.state === 'wait' || (this.info.resting === true && (this.context.state === 'closed' || this.context.state === 'done'));
-    if (!idle || this.busy || this.preparing || this.stopRequest || this.autoCompaction || !this.info.resumable || this.info.queued?.length || this.info.subagents.length || this.info.background) return false;
+    if (!idle || this.info.provider || this.busy || this.preparing || this.stopRequest || this.autoCompaction || !this.info.resumable || this.info.queued?.length || this.info.subagents.length || this.info.background) return false;
     const hadProcess = !!this.process?.alive;
     if (!hadProcess) this.startProcess();
     this.autoCompaction = { resting: this.info.resting === true, hadProcess, compacted: false };
@@ -1167,10 +1410,16 @@ export class Session {
     this.capLeft = Math.max(0, this.capDeadline - this.now());
   }
 
+  /** what the agent said its running turn used (input plus output), for the usage ledger */
+  private agentTokens = 0;
+
   private onSpend(dollars: number, model: string) {
+    const free = !!this.deps.costless?.();
+    if (free) dollars = 0;
     this.spent += dollars;
+    if (this.info.provider && dollars > 0) this.info.agentCostUsd = (this.info.agentCostUsd ?? 0) + dollars;
     this.deps.onSpend?.(dollars);
-    if (model && model !== '<synthetic>' && !isClaudeModel(model)) this.otherProvider = true;
+    if (free || (model && model !== '<synthetic>' && !isClaudeModel(model))) this.otherProvider = true;
     if (this.caps.cost && this.spent >= this.caps.cost) this.stopCapped(st.sessions.capped.cost(this.caps.cost));
   }
 
@@ -1198,19 +1447,44 @@ export class Session {
 
   private endTurn(tell: boolean, how: TurnEnd = 'done') {
     this.turnOutput = false;
+    const carried = this.carried;
+    this.carried = null;
+    const retry = this.retryShortly;
+    this.retryShortly = false;
     if (this.info.trigger) this.info.runEnd = this.paused ? 'limited' : how === 'failed' ? 'errored' : how === 'done' && this.finishing ? 'succeeded' : 'unfinished';
     // a /compact that ended without compacting (nothing to compact, refused): it is not under way any more
     this.info.compacting = undefined;
     this.apply({ type: 'turn_result' });
+    this.settleRelay(how === 'done', carried, retry);
+    if (this.info.provider) this.deps.onAgentTurn?.(this.agentTokens || undefined);
+    this.agentTokens = 0;
     if (this.context.state !== 'wait') return;
+    if (retry && this.info.pendingSwitch && !this.lastAsk?.handoff) this.requeueLastAsk();
+    if (this.retrySwitch()) {
+      this.deps.onTurnEnd?.(this.snapshot(), how);
+      return;
+    }
+    if (retry && this.info.provider) {
+      this.retrySoon(this.info.provider);
+      this.armIdleTimer();
+      this.publish();
+      this.deps.onTurnEnd?.(this.snapshot(), how);
+      return;
+    }
     // a turn that went through during the pause (a wake-up of its own): the limit has reset already
     if (how === 'done' && this.paused) {
       this.deps.onTurnEnd?.(this.snapshot(), how);
       this.resumeAfterLimit();
       return;
     }
+    const queued = !!this.info.queued?.length && !this.paused;
+    // a mode the agent takes only at start, asked during the turn: released first, so the queue leaves in that mode
+    if (this.releaseAfterTurn && this.release(st.sessions.stopped.agentMode, queued ? () => this.sendQueued() : undefined)) {
+      this.releaseAfterTurn = false;
+      if (queued) return;
+    }
     // queued messages leave at once: the session works again, nothing to tell the user
-    if (this.info.queued?.length && !this.paused) { this.sendQueued(); return; }
+    if (queued) { this.sendQueued(); return; }
     this.armIdleTimer();
     // a turn the user stopped themselves needs no telling either, nor one the usage limit paused
     if (tell && !this.paused) this.deps.onAttention?.('finished', this.snapshot());
@@ -1221,6 +1495,20 @@ export class Session {
     // to tell it finished), else after an hour left alone; a turn since keeps it
     const closeIn = this.finishing ? FINISH_DELAY_MS : this.info.trigger ? RUN_LEFT_MS : null;
     if (closeIn !== null) this.closeLeftRunIn(closeIn);
+  }
+
+  /**
+   * A turn is over. The handoff it carried is dropped once it succeeded; a failed one leaves it for the next message,
+   * unless that very message is sent again (`resent`). What the provider has seen moves on only when no handoff is left
+   * for it: it got the thread, and answered (a turn that failed after it got its message has seen that message).
+   */
+  private settleRelay(succeeded: boolean, carried: Relay | null, resent: boolean) {
+    const again = resent && !!this.lastAsk?.relay;
+    if (succeeded) {
+      this.agentRetries = 0;
+      if (carried) this.info.pendingHandoff = undefined;
+    } else if (carried && !again) this.info.pendingHandoff ??= carried;
+    if (!this.info.pendingHandoff && !again) this.info.providerSeen = { ...this.info.providerSeen, [this.info.provider ?? 'claude']: this.deps.log.lastSeq };
   }
 
   private pending(requestId: string): PendingRequest {
@@ -1282,12 +1570,18 @@ export class Session {
    */
   async tune(change: TuneChange) {
     const process = this.process?.alive ? this.process : null;
-    const model = change.model !== undefined && change.model !== this.info.model ? change.model : null;
+    const provider = this.info.provider;
+    const model = change.model !== undefined && change.model !== (provider ? this.info.providerModels?.[provider] ?? '' : this.info.model) ? change.model : null;
+    if (provider && !providerCan(provider, 'effort') && (change.effort !== undefined || change.ultracode !== undefined || change.fastMode !== undefined)) throw new Error(st.sessions.claudeOnly(PROVIDER_LABEL[provider]));
     const effort = change.effort !== undefined && change.effort !== (this.info.effort ?? '') ? change.effort : null;
     const ultracode = change.ultracode !== undefined && change.ultracode !== !!this.info.ultracode ? change.ultracode : null;
     const fastMode = change.fastMode !== undefined && change.fastMode !== !!this.info.fastMode ? change.fastMode : null;
     const permissionMode = change.permissionMode !== undefined && change.permissionMode !== this.info.permissionMode ? change.permissionMode : null;
-    if (model !== null) {
+    // on another agent, the model is that agent's (providerModels), and only the model and the mode apply at once
+    if (model !== null && provider) {
+      this.info.providerModels = { ...this.info.providerModels, [provider]: model || undefined };
+      this.info.activeModel = '';
+    } else if (model !== null) {
       this.info.model = model;
       // the model in use is known again at the next init; until then the session shows the one asked for
       this.info.activeModel = '';
@@ -1298,6 +1592,7 @@ export class Session {
     if (fastMode !== null) Object.assign(this.info, { fastMode: fastMode || undefined, fastModeBlocked: undefined });
     if (permissionMode !== null) this.info.permissionMode = permissionMode;
     this.publish();
+    if (provider) { await this.tuneAgent(process, model, permissionMode); return; }
     if (model !== null) await process?.control({ subtype: 'set_model', model: model || 'default' });
     if (effort !== null) await process?.control({ subtype: 'apply_flag_settings', settings: { effortLevel: effort || null } });
     // Claude Code takes "manual" as its "default" mode
@@ -1305,6 +1600,25 @@ export class Session {
     if (fastMode !== null) await this.applyOrUndo(process, { fastMode }, () => { this.info.fastMode = !fastMode || undefined; });
     // refused when dynamic workflows are off in Claude Code's /config
     if (ultracode !== null) await this.applyOrUndo(process, { ultracode }, () => { this.info.ultracode = !ultracode || undefined; });
+  }
+
+  /**
+   * A session on another agent takes a model and a mode at once (server/workers/acp-session.ts); a mode it can only take
+   * when it starts (its variables change) releases the process, now or at the end of its turn, so the next message starts
+   * it in that mode.
+   */
+  private async tuneAgent(process: ProcessHandle | null, model: string | null, permissionMode: PermissionMode | null) {
+    if (model !== null && process) {
+      const answer = await process.control({ subtype: 'set_model', model: model || 'default' });
+      this.info.activeModel = asString(answer.model);
+      this.publish();
+    }
+    if (permissionMode === null || !process) return;
+    try {
+      await process.control({ subtype: 'set_permission_mode', mode: permissionMode });
+    } catch {
+      if (!this.release(st.sessions.stopped.agentMode)) this.releaseAfterTurn = true;
+    }
   }
 
   /** Flag settings for the running process: refused, the session stays as it was (`undo`). */
@@ -1387,12 +1701,12 @@ export class Session {
 
   /**
    * Lets the process go while the session waits, so that its next message starts the Claude Code installed since.
-   * false: it is at work, or keeps its process for its background work or Remote Control.
+   * false: it is at work, or keeps its process for its background work or Remote Control. `after`: once it is gone.
    */
-  release(note = st.sessions.stopped.updated): boolean {
+  release(note = st.sessions.stopped.updated, after?: () => void): boolean {
     if (!this.process?.alive || this.context.state !== 'wait' || this.keepsProcess() || scheduledUntil(this.schedules, this.now())) return false;
     this.clearIdleTimer();
-    this.stopRequest = { reason: 'idle', note };
+    this.stopRequest = { reason: 'idle', note, ...(after ? { after } : {}) };
     void this.process.stop(2000);
     return true;
   }
@@ -1539,6 +1853,7 @@ export class Session {
   async close(note = st.sessions.stopped.byUser) {
     // closed by the user (or its caps): it waits for the reset no more, what it queued goes with the next message
     this.liftPause();
+    this.clearRetry();
     await Promise.all([this.setRemote(false), this.stopShells()]);
     this.clearIdleTimer();
     if (this.process?.alive) {
@@ -1552,6 +1867,7 @@ export class Session {
   /** The server is stopping: release the process. A waiting session stays waiting, a working one is marked closed (it can be resumed). */
   async shutdown() {
     this.clearIdleTimer();
+    this.clearRetry();
     await this.stopShells();
     if (!this.process?.alive) return;
     const waiting = this.context.state === 'wait';
@@ -1589,6 +1905,7 @@ export class Session {
     this.partials.clear();
     this.process = null;
     this.normalizer = null;
+    this.releaseAfterTurn = false;
     this.remote = undefined;
     this.info.claudeVersion = undefined;
     this.info.compacting = undefined;
@@ -1602,11 +1919,15 @@ export class Session {
     this.info.scheduled = undefined;
     const requested = this.stopRequest;
     this.stopRequest = null;
+    if (this.carried) this.info.pendingHandoff ??= this.carried;
+    this.carried = null;
+    this.retryShortly = false;
     if (requested) {
       if (this.info.trigger && requested.reason === 'closed' && (wasBusy || !this.info.runEnd)) this.info.runEnd = this.capped ? 'capped' : 'unfinished';
       this.apply({ type: 'exit', reason: requested.reason }, requested.note);
       if (requested.reason === 'closed') this.deps.onTurnEnd?.(this.snapshot(), 'exited');
       requested.after?.();
+      this.retrySwitch();
       return;
     }
     if (code === 0 && signal === null) this.apply({ type: 'exit', reason: 'clean' }, st.sessions.stopped.ended);
@@ -1618,6 +1939,7 @@ export class Session {
       this.record({ k: 'error', message });
       this.apply({ type: 'exit', reason: 'failed' }, message);
     }
+    this.retrySwitch();
     this.deps.onTurnEnd?.(this.snapshot(), 'exited');
   }
 }

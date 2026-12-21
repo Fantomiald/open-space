@@ -112,6 +112,8 @@ export async function findClaude(env: NodeJS.ProcessEnv = process.env): Promise<
 
 export interface LaunchOptions {
   cwd: string;
+  /** it runs on an ACP agent instead of claude (server/workers/acp-session.ts): which one, and its own conversation */
+  acp?: { provider: WorkerCli; conversation?: string; onConversation: (id: string) => void; history?: () => string };
   /** Claude Code session id: created with --session-id, reopened with --resume */
   sessionId: string;
   resume: boolean;
@@ -198,9 +200,9 @@ export interface LaunchOptions {
  * pull requests it opens (watching them reads them through gh or gt, for a forge the user turned on): never a permission
  * prompt for that (server/mcp.ts).
  */
-const SESSION_TOOLS = [...['set_pending', 'tag_session', 'move_to_section', 'list_section', 'link_pull_request', 'watch_pull_request', 'unwatch_pull_request'].map((tool) => `mcp__${MCP_SERVER_NAME}__${tool}`), 'Bash(os-secret ask *)', 'Bash(os-secret list)'];
+export const SESSION_TOOLS = [...['set_pending', 'tag_session', 'move_to_section', 'list_section', 'link_pull_request', 'watch_pull_request', 'unwatch_pull_request'].map((tool) => `mcp__${MCP_SERVER_NAME}__${tool}`), 'Bash(os-secret ask *)', 'Bash(os-secret list)'];
 /** What a trigger's run does to its own session without asking: name itself, say it is done, and the above. */
-const RUN_TOOLS = [...['rename_session', 'finish_run'].map((tool) => `mcp__${MCP_SERVER_NAME}__${tool}`), ...SESSION_TOOLS];
+export const RUN_TOOLS = [...['rename_session', 'finish_run'].map((tool) => `mcp__${MCP_SERVER_NAME}__${tool}`), ...SESSION_TOOLS];
 
 export function buildClaudeArgs(options: Pick<LaunchOptions, 'sessionId' | 'resume' | 'model' | 'effort' | 'ultracode' | 'fastMode' | 'permissionMode' | 'name' | 'untrusted' | 'user' | 'note' | 'addDirs' | 'settings' | 'forkOf' | 'worktree' | 'mcpConfig' | 'agents' | 'chrome' | 'openSpaceMcp' | 'agent' | 'allowedTools' | 'hidden' | 'run' | 'runOf' | 'promptSuggestions' | 'restrict' | 'home' | 'workers' | 'ways'>): string[] {
   const args = [
@@ -288,6 +290,24 @@ export function hiddenRules(files: readonly string[]): string[] {
 export function identityPrompt(name: string, user = '', note = '', worktree?: LaunchOptions['worktree'], browser = false, shared = false, chrome = false, run = false, pending = false, workers: readonly WorkerCli[] = [], ways?: LaunchOptions['ways']): string {
   const identity = st.prompt.identity(name, user.trim(), note.trim(), browser, shared, chrome);
   return [identity, ...(pending ? [st.prompt.pending(user.trim()), st.prompt.pullRequests] : []), ...(workers.length ? [workersPrompt(workers)] : []), ...(worktree ? [st.prompt.worktree(worktree)] : []), ...(run ? [st.prompt.run] : []), ...(ways?.prompt.trim() ? [st.prompt.ways(ways.prompt.trim(), ways.skills)] : [])].join('\n\n');
+}
+
+/** What a session on another agent is told besides its name: its role's text, its worktree, a run's rules. */
+export interface AcpIdentityExtras { role?: string; worktree?: LaunchOptions['worktree']; run?: boolean; browser?: boolean; shared?: boolean }
+
+/**
+ * The identity of a session that runs on another agent than Claude: its name, its provider, the keys, set_pending when it
+ * has the MCP, the ways of its agent (not its skills, Claude Code's). Never Claude Code's own tools (sub-agent testers,
+ * SendUserFile, Artifact, claude-in-chrome). A role (a run's, a pipeline agent's) comes first, as the agent has no --agent.
+ */
+export function acpIdentityPrompt(name: string, provider: WorkerCli, user = '', note = '', pending = false, ways?: LaunchOptions['ways'], extras: AcpIdentityExtras = {}): string {
+  return [
+    ...(extras.role?.trim() ? [extras.role.trim()] : []),
+    st.prompt.acpIdentity(name, CLI_LABEL[provider], user.trim(), note.trim()), ...(extras.browser ? [st.prompt.acpBrowser(user.trim(), !!extras.shared)] : []),
+    ...(pending ? [st.prompt.pending(user.trim()), st.prompt.pullRequests] : []),
+    ...(extras.worktree ? [st.prompt.worktree(extras.worktree)] : []), ...(extras.run && pending ? [st.prompt.run] : []),
+    ...(ways?.prompt.trim() ? [st.prompt.ways(ways.prompt.trim(), [])] : []),
+  ].join('\n\n');
 }
 
 /** What a session is told of the workers it may delegate to (see identityPrompt). */

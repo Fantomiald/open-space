@@ -1,18 +1,18 @@
 // Turns a session's event log into the thread shown in the detail panel. Pure function.
 import { isSubagentHandback, subagentName } from '../../shared/activity.ts';
-import type { BranchNews, FileDiff, LoggedEvent, PlanItem, SentFile, ToolOutput, UploadedFile } from '../../shared/protocol.ts';
+import type { BranchNews, FileDiff, LoggedEvent, PlanItem, SentFile, ToolOutput, UploadedFile, WorkerCli } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 
 /** `agent`: the sub-agent that said or did it (its id), null for the session's own agent; `author` is its name. */
 export type FeedItem =
   /** images: the pictures sent with the message, by name under /attachments/ */
   | { id: number; kind: 'user'; at: number; text: string; images: string[]; files: UploadedFile[] }
-  | { id: number; kind: 'assistant'; at: number; text: string; author: string | null; agent: string | null }
+  | { id: number; kind: 'assistant'; at: number; text: string; author: string | null; agent: string | null; /** said by Codex or Gemini, in a session that runs on it */ provider?: WorkerCli }
   /** `diff`: what an Edit, MultiEdit or Write call changed in its file; `output`: what another call gave back */
-  | { id: number; kind: 'tool'; at: number; tool: string; detail: string; author: string | null; agent: string | null; ok: boolean | null; callId: string; diff?: FileDiff; output?: ToolOutput }
+  | { id: number; kind: 'tool'; at: number; tool: string; detail: string; author: string | null; agent: string | null; ok: boolean | null; callId: string; diff?: FileDiff; output?: ToolOutput; quiet?: true; asked?: true }
   | { id: number; kind: 'subagent'; at: number; agentId: string; name: string; task: string; prompt: string; status: 'working' | 'done' | 'failed'; report: string }
   /** question: an AskUserQuestion call (allowed = answered) */
-  | { id: number; kind: 'permission'; at: number; requestId: string; tool: string; detail: string; author: string | null; agent: string | null; question: boolean; status: 'pending' | 'allowed' | 'denied' | 'cancelled' }
+  | { id: number; kind: 'permission'; at: number; requestId: string; callId?: string; tool: string; detail: string; author: string | null; agent: string | null; question: boolean; status: 'pending' | 'allowed' | 'denied' | 'cancelled' }
   /** a message from another Claude Code session (`from`: its name) */
   | { id: number; kind: 'peer'; at: number; from: string; text: string; subagent: { agentId: string; name: string } | null }
   /** `startId`: the first item of the turn, which picks its word (see turnWord) */
@@ -33,6 +33,8 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
   const subagents = new Map<string, FeedItem & { kind: 'subagent' }>();
   const tools = new Map<string, FeedItem & { kind: 'tool' }>();
   const permissions = new Map<string, FeedItem & { kind: 'permission' }>();
+  /** the calls a permission request waits for or was refused for: their permission line says it, their own line is left out */
+  const asking = new Set<string>();
   const shells = new Map<string, FeedItem & { kind: 'shell' }>();
   let plan: PlanItem[] = [];
   /** where the running turn's items start: a message from another session is told at the end of the turn it started */
@@ -46,7 +48,8 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
     // a command run with "!" is the user's own, outside the turns
     if (!turnFirst && ev.k !== 'state' && ev.k !== 'init' && ev.k !== 'shell' && ev.k !== 'shell_done') turnFirst = seq;
     switch (ev.k) {
-      case 'start': items.push({ id: seq, kind: 'user', at, text: ev.text, images: ev.images ?? [], files: ev.files ?? [] }); turnStart = items.length; break;
+      // the thread handed to another provider (server/handoff.ts): its note says so, the text is not the user's
+      case 'start': if (!ev.handoff) items.push({ id: seq, kind: 'user', at, text: ev.text, images: ev.images ?? [], files: ev.files ?? [] }); turnStart = items.length; break;
       // older logs hold the sub-agents' hand-backs as messages from another session: their report is in their tab
       case 'peer': {
         if (isSubagentHandback(ev.text)) break;
@@ -54,7 +57,7 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
         items.splice(turnStart, 0, { id: seq, kind: 'peer', at, from: ev.from, text: ev.text, subagent: writer });
         break;
       }
-      case 'say': items.push({ id: seq, kind: 'assistant', at, text: ev.text, author: author(ev.who), agent: agent(ev.who) }); break;
+      case 'say': items.push({ id: seq, kind: 'assistant', at, text: ev.text, author: author(ev.who), agent: agent(ev.who), ...(ev.provider ? { provider: ev.provider } : {}) }); break;
       case 'plan': plan = ev.items; break;
       case 'hire': {
         const name = subagentName(ev);
@@ -74,14 +77,15 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
         break;
       }
       case 'act': {
-        const item = { id: seq, kind: 'tool' as const, at, tool: ev.tool, detail: ev.detail, author: author(ev.who), agent: agent(ev.who), ok: null, callId: ev.id };
+        const item: FeedItem & { kind: 'tool' } = { id: seq, kind: 'tool' as const, at, tool: ev.tool, detail: ev.detail, author: author(ev.who), agent: agent(ev.who), ok: null, callId: ev.id };
+        if (asking.has(ev.id)) item.asked = true;
         tools.set(ev.id, item);
         items.push(item);
         break;
       }
       case 'act_done': {
         const item = tools.get(ev.id);
-        if (item) Object.assign(item, { ok: ev.ok }, ev.output ? { output: ev.output } : {});
+        if (item) Object.assign(item, { ok: ev.ok }, ev.output ? { output: ev.output } : {}, ev.quiet ? { quiet: true } : {});
         break;
       }
       case 'diff': {
@@ -90,14 +94,24 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
         break;
       }
       case 'ask': {
-        const item = { id: seq, kind: 'permission' as const, at, requestId: ev.requestId, tool: ev.tool, detail: ev.detail, author: author(ev.who), agent: agent(ev.who), question: !!ev.questions, status: 'pending' as const };
+        const item = { id: seq, kind: 'permission' as const, at, requestId: ev.requestId, ...(ev.callId ? { callId: ev.callId } : {}), tool: ev.tool, detail: ev.detail, author: author(ev.who), agent: agent(ev.who), question: !!ev.questions, status: 'pending' as const };
         permissions.set(ev.requestId, item);
+        if (ev.callId && !ev.questions) {
+          asking.add(ev.callId);
+          const call = tools.get(ev.callId);
+          if (call) call.asked = true;
+        }
         items.push(item);
         break;
       }
       case 'ask_done': {
         const item = permissions.get(ev.requestId);
         if (item) item.status = ev.cancelled ? 'cancelled' : ev.allow ? 'allowed' : 'denied';
+        if (item?.callId && ev.allow && !ev.cancelled) {
+          asking.delete(item.callId);
+          const call = tools.get(item.callId);
+          if (call) delete call.asked;
+        }
         break;
       }
       case 'end': items.push({ id: seq, kind: 'turn', at, ok: ev.ok, stopped: ev.stopped === true, ms: ev.ms, startId: turnFirst || seq }); turnStart = items.length; turnFirst = 0; break;
@@ -210,7 +224,8 @@ export function lastNewPage(items: readonly FeedItem[]): { id: number; url: stri
  * What one tab of the thread shows. The conversation (`agent` null): the user, the session's own agent, the
  * questions and permissions of everyone, one card per sub-agent, the turns. A sub-agent's tab: only what it said and
  * did. In both, consecutive tool calls are gathered into one run; with `detailed`, each call stands on its own, as in
- * Claude Code: with its diff when it changed a file, else with what it gave back.
+ * Claude Code: with its diff when it changed a file, else with what it gave back. A call waiting for the user's go, or
+ * refused, is left out: its permission line says so.
  */
 export function threadOf(items: readonly FeedItem[], agent: string | null, detailed = false): ThreadEntry[] {
   const entries: ThreadEntry[] = [];
@@ -221,6 +236,7 @@ export function threadOf(items: readonly FeedItem[], agent: string | null, detai
       : (item.kind === 'assistant' || item.kind === 'tool' || item.kind === 'permission' || item.kind === 'files' || item.kind === 'artifact') && owner === agent;
     if (!shown) continue;
     if (item.kind !== 'tool') { entries.push(item); continue; }
+    if (item.asked) continue;
     if (detailed) { entries.push({ id: item.id, kind: item.diff ? 'diff' : 'action', call: item }); continue; }
     const last = entries.at(-1);
     if (last?.kind === 'tools') last.tools.push(item);

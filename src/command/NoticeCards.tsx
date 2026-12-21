@@ -3,13 +3,14 @@ import { t } from '../i18n/index.ts';
 import { usePhone } from '../lib/phone.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { noticeShown } from '../state/notice-cards.ts';
-import { attentionKind, isWorking } from '../state/queue.ts';
+import { attentionKind, isWorking, limitQuestionLines } from '../state/queue.ts';
 import { isDevice, isLimited } from '../state/scope.ts';
 import { useSessions } from '../state/sessions.ts';
 import { starDue, withDay, withFinished, type StarPrompt } from '../state/star-prompt.ts';
 import { notHidden } from '../state/teams.ts';
 import { RestartButton } from './AppUpdateAction.tsx';
 import { DownloadIcon, PhoneIcon } from './Icons.tsx';
+import { LimitQuestionCard } from './LimitQuestion.tsx';
 import { NoticeCard } from './NoticeCard.tsx';
 import { IN_APP } from './SettingsDialog.tsx';
 import { readStar, saveStar, StarCard } from './StarPrompt.tsx';
@@ -24,6 +25,7 @@ export function NoticeCards() {
   const update = useSessions((s) => s.appUpdate);
   const scope = useSessions((s) => s.scope);
   const devices = useSessions((s) => s.devices.devices.length);
+  const limitQuestions = useSessions((s) => s.limitQuestions);
   const phone = usePhone();
   const [star, setStar] = useState(() => saveStar(withDay(readStar(), Date.now())));
   const [updateDismissed, setUpdateDismissed] = useState(() => readPreference(UPDATE_KEY, ''));
@@ -44,10 +46,12 @@ export function NoticeCards() {
 
   const looked = armed !== null && (!sessions[armed] || attentionKind(sessions[armed], seen) !== 'finished');
   const blocked = Object.values(sessions).some((session) => { const kind = attentionKind(session, seen); return kind === 'permission' || kind === 'question'; });
-  if (covered || blocked) return null;
+  if (covered) return null;
 
+  const limit = limitQuestionLines(limitQuestions, Object.values(sessions))[0];
   const ready = update?.state === 'ready' ? update.version : null;
   const shown = noticeShown({
+    limit: !!limit, blocked,
     ready, updateDismissed, canRestart: !phone && (IN_APP || (isDevice(scope) && !isLimited(scope))),
     phoneDone, phonePossible: !phone && !isDevice(scope), devices, looked, starDue: !phone && starDue(star, Date.now()),
   });
@@ -56,6 +60,7 @@ export function NoticeCards() {
   const endPhone = () => { writePreference(PHONE_KEY, true); setPhoneDone(true); setArmed(null); };
   const dismissUpdate = () => { if (ready) { writePreference(UPDATE_KEY, ready); setUpdateDismissed(ready); setArmed(null); } };
 
+  if (shown === 'limit' && limit) return <LimitQuestionCard key={limit.question.id} line={limit} />;
   if (shown === 'update' && ready) {
     const words = t.common.appCard;
     return (

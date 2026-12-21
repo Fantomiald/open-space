@@ -21,7 +21,8 @@ export interface TurnResult { ok: boolean; text: string; ms: number }
 export interface InitInfo { model: string; commands: string[]; socket: string; conversationId: string; version: string }
 
 /** A can_use_tool control request: a tool call (or an AskUserQuestion call) waiting for the user. */
-export interface ToolRequest { requestId: string; who: string; tool: string; input: Record<string, unknown>; suggestions: Json[]; cause?: string }
+/** `callId`: the tool call the request is about (its tool_use_id), when Claude Code or the agent names it. */
+export interface ToolRequest { requestId: string; who: string; tool: string; input: Record<string, unknown>; suggestions: Json[]; cause?: string; callId?: string }
 
 export type AskEvent = Extract<OfficeEvent, { k: 'ask' }>;
 
@@ -110,6 +111,8 @@ export interface NormalizerOptions {
   /** what an answer cost, in dollars at list prices, once per answer (sub-agents' too) */
   /** what an answer cost at list prices, and the model that gave it */
   onSpend?: (dollars: number, model: string) => void;
+  /** the tokens an agent says its turn used (input plus output), when it says them */
+  onTurnTokens?: (tokens: number) => void;
   /**
    * each answer of the session's own agent (sub-agents left out), once: the request it answered, for the prompt cache
    * (shared/cache.ts); `reset` when a compaction came before it
@@ -241,7 +244,8 @@ export class Normalizer {
         // the window of the model that answered (Claude Code tells it per model at a turn's end)
         const windows = Object.values(asJson(message.modelUsage)).map((usage) => asNumber(asJson(usage).contextWindow)).filter(Boolean);
         if (windows.length) this.options.onContext?.({ max: Math.max(...windows) });
-        if (message.is_error && LIMIT_TEXT.test(asString(message.result))) this.tellLimit();
+        // `limit`: an ACP agent at its own quota (server/workers/acp-session.ts), whatever its words
+        if (message.is_error && (LIMIT_TEXT.test(asString(message.result)) || message.limit === true)) this.tellLimit();
         this.limitTold = false;
         // what was given to answer was answered (or was a command with no request): a turn Claude Code starts next is its own.
         // After an answer, what is still asked was sent once the turn's last answer: it keeps its time.
@@ -265,6 +269,18 @@ export class Normalizer {
         });
         const quota = quotaOf(windows);
         if (quota) this.options.onQuota(quota);
+        break;
+      }
+      case 'agent_usage': {
+        // an ACP agent's meter (server/workers/acp-session.ts): its context as it says it, and what it spent in dollars,
+        // which Claude Code says through its answers' usage and a price table an agent has none of
+        const used = asNumber(message.used);
+        const max = asNumber(message.size);
+        if (used || max) this.options.onContext?.({ ...(used ? { used } : {}), ...(max ? { max } : {}) });
+        const dollars = asNumber(message.cost_usd);
+        if (dollars > 0) this.options.onSpend?.(dollars, asString(message.model));
+        const turnTokens = asNumber(message.turn_input) + asNumber(message.turn_output);
+        if (turnTokens > 0) this.options.onTurnTokens?.(turnTokens);
         break;
       }
       case 'prompt_suggestion': {
@@ -293,6 +309,7 @@ export class Normalizer {
       input: asJson(request.input) as Record<string, unknown>,
       suggestions: asArray(request.permission_suggestions).map(asJson).filter((s) => s.type === 'addRules'),
       cause: permissionCause(request),
+      ...(asString(request.tool_use_id) ? { callId: asString(request.tool_use_id) } : {}),
     });
     return null;
   }
@@ -588,7 +605,7 @@ export class Normalizer {
       if (this.hired.has(id)) continue;
       const picture = tool === 'Read' && this.options.saveImage ? pictureOf(block.content) : null;
       const output = picture && this.options.saveImage ? { lines: [], total: 0, image: this.options.saveImage(picture) } : toolOutput(tool, block.content, asJson(message.tool_use_result));
-      this.options.emit({ k: 'act_done', who, id, ok: !block.is_error, ...(output ? { output } : {}) });
+      this.options.emit({ k: 'act_done', who, id, ok: !block.is_error, ...(output ? { output } : {}), ...(block.quiet === true && !output ? { quiet: true as const } : {}) });
       const refusal = asArray(message.tool_result_meta).map(asJson).find((meta) => meta.id === id);
       if (refusal?.refused_by === 'rule') this.options.emit({ k: 'note', text: st.normalizer.refusedByRule(tool) });
     }
@@ -753,6 +770,11 @@ export function permissionCause(request: Json): string {
 
 /** The `ask` event shown for a request. An AskUserQuestion call with readable questions becomes a question, anything else a yes/no. */
 export function describeRequest(request: ToolRequest, folder: string): AskEvent {
+  const asked = describeAsk(request, folder);
+  return request.callId ? { ...asked, callId: request.callId } : asked;
+}
+
+function describeAsk(request: ToolRequest, folder: string): AskEvent {
   const { requestId, who, tool, input, suggestions, cause } = request;
   const questions = tool === 'AskUserQuestion' ? parseQuestions(input) : null;
   if (questions) {

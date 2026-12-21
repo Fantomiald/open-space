@@ -3,7 +3,7 @@ import { DEFAULT_DEVICE_PERMISSIONS } from '../../shared/devices.ts';
 import { LANGUAGES } from '../../shared/i18n.ts';
 import { isFullPath } from '../../shared/paths.ts';
 import { DEFAULT_PUSH_DETAIL } from '../../shared/push.ts';
-import type { IsolateMode, PermissionMode, Preferences } from '../../shared/protocol.ts';
+import { DEFAULT_WORKER_PREFERENCES, type IsolateMode, type PermissionMode, type Preferences, WORKER_CLIS } from '../../shared/protocol.ts';
 import { CACHE_PREFERENCES } from '../../shared/cache.ts';
 import { t } from '../i18n/index.ts';
 import { homeRelative } from '../lib/format.ts';
@@ -14,6 +14,7 @@ import {
 import { Intro, introSkipped } from './Intro.tsx';
 import { LANGUAGE_NAMES } from './PreferenceFields.tsx';
 import { markNewsSeen } from './WhatsNewDialog.tsx';
+import { agentName } from '../state/agent-name.ts';
 
 const STEPS = ['check', 'folders', 'work', 'notify', 'launch'] as const;
 const MODES: { mode: PermissionMode; icon: ReactNode }[] = [
@@ -33,6 +34,9 @@ export function Onboarding() {
   const [step, setStep] = useState(0);
   const [leaving, setLeaving] = useState(false);
   const claude = useSessions((s) => s.claude);
+  const workerStatus = useSessions((s) => s.workerStatus);
+  const storedPreferences = useSessions((s) => s.preferences);
+  const readyAgents = WORKER_CLIS.filter((cli) => workerStatus[cli] === 'ready').map((cli) => agentName(cli, storedPreferences)).join(', ');
   const account = useSessions((s) => s.claudeAccount);
   const forges = useSessions((s) => s.forges);
   const git = useSessions((s) => s.setupGit);
@@ -70,7 +74,7 @@ export function Onboarding() {
     const preferences: Preferences = {
       notifications: true, defaultFolder: home, model, permissionMode: mode, agentNote: '', isolate, autoPip: true, agentCursor: true, autoTag: false, autoTagRule: '', savedTags: [], autoTagFallback: 'suggest', sectionsByTag: true, pipelineNews: true,
       journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '',
-      copyOnSelect: false, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, aquarium: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, idleCompact: 0, accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', automataPaused: false, runPermissionMinutes: 10, codexWorker: true, codexModel: '', geminiWorker: true, geminiModel: '',
+      copyOnSelect: false, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, aquarium: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, idleCompact: 0, accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', automataPaused: false, runPermissionMinutes: 10, ...DEFAULT_WORKER_PREFERENCES, providerFallback: false, providerFallbackOrder: [...WORKER_CLIS],
       ...CACHE_PREFERENCES,
       language, roots: chosen,
     };
@@ -96,7 +100,7 @@ export function Onboarding() {
   const rows: Row[] = [
     claude === null ? { key: 'claude', icon: <TerminalIcon />, title: words.check.claude, text: '', state: 'busy' }
       : claude.found ? { key: 'claude', icon: <TerminalIcon />, title: words.check.claude, text: words.check.claudeFound(claude.version ?? ''), state: 'ok' }
-        : { key: 'claude', icon: <TerminalIcon />, title: words.check.claude, text: words.check.claudeMissing, state: 'warn', badge: words.check.toInstall, command: 'npm install -g @anthropic-ai/claude-code' },
+        : { key: 'claude', icon: <TerminalIcon />, title: words.check.claude, text: readyAgents ? words.check.claudeMissingAgents(readyAgents) : words.check.claudeMissing, state: 'warn', badge: words.check.toInstall, command: 'npm install -g @anthropic-ai/claude-code' },
     !claude?.found ? { key: 'account', icon: <PersonIcon />, title: words.check.account, text: claude ? words.check.accountWaits : '', state: claude ? 'idle' : 'busy', badge: words.check.waiting }
       : account === null || account.busy ? { key: 'account', icon: <PersonIcon />, title: words.check.account, text: '', state: 'busy' }
         : account.loggedIn ? { key: 'account', icon: <PersonIcon />, title: words.check.account, text: words.check.accountOn(planName(account.plan)), state: 'ok' }

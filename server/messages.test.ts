@@ -57,6 +57,9 @@ describe('parseClientMessage', () => {
 
 
   it('accepts every well-formed message', () => {
+    assert.deepEqual(parseClientMessage({ t: 'create', options: { cwd: '/a/b', provider: 'codex' } }), { t: 'create', options: { cwd: '/a/b', provider: 'codex' } });
+    assert.equal(parseClientMessage({ t: 'create', options: { cwd: '/a/b', provider: 'openai' } }), null);
+    assert.deepEqual(parseClientMessage({ t: 'create', options: { cwd: '/a/b', provider: 'claude' } }), { t: 'create', options: { cwd: '/a/b', provider: 'claude' } });
     assert.deepEqual(parseClientMessage({ t: 'create', options: { cwd: '/a/b', model: 'haiku', permissionMode: 'plan', name: 'Zoé', text: '/kit:new' } }),
       { t: 'create', options: { cwd: '/a/b', model: 'haiku', permissionMode: 'plan', name: 'Zoé', text: '/kit:new' } });
     assert.deepEqual(parseClientMessage({ t: 'create', options: { cwd: '/a', effort: 'max', ultracode: true } }), { t: 'create', options: { cwd: '/a', effort: 'max', ultracode: true } });

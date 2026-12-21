@@ -1,7 +1,8 @@
 // The Claude accounts: the header's switch of the account new sessions start on, and Settings > Accounts, where they
 // are added (signed in in the browser), made the default, signed in again or removed (server/accounts.ts).
 import { useCallback, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { MODEL_ALIASES, type ApiModels } from '../../shared/api-accounts.ts';
+import { WORKER_CLIS } from '../../shared/protocol.ts';
+import { isFreeApi, MODEL_ALIASES, type ApiModels } from '../../shared/api-accounts.ts';
 import { accountMoved, MAIN_ACCOUNT, type AccountInfo, type Quota, type QuotaWindow } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { capitalized, formatAgo, formatDollars, liveQuota, quotaWindowName, resetLabel, usageLevel } from '../lib/format.ts';
@@ -9,6 +10,9 @@ import { useNow } from '../lib/useNow.ts';
 import { useSessions } from '../state/sessions.ts';
 import { AccountActionItems, LogoutWarning } from './AccountAction.tsx';
 import { AccountDialog } from './AccountDialog.tsx';
+import { Meter } from './AccountMeter.tsx';
+import { AgentLimitRow, AgentRows } from './AgentAccounts.tsx';
+import { agentDefault } from '../state/agent-accounts.ts';
 import { AutomatonIcon, ChartIcon, CheckIcon, ChevronDownIcon, ClockIcon, ItsMeIcon, KeyIcon, MoreIcon, PencilIcon, PROVIDER_ICONS, RefreshIcon, RemoveIcon, SettingsIcon, StarIcon, LoginIcon } from './Icons.tsx';
 import { Row } from './PrefsRow.tsx';
 import { Ring } from './QuotaMeter.tsx';
@@ -219,51 +223,43 @@ export function AccountsPanel() {
   const chosen = useDefaultAccount();
   const fallback = useSessions((s) => s.preferences.accountFallback);
   const automata = useSessions((s) => s.preferences.automataAccount);
+  const agentChosen = useSessions((s) => agentDefault(s.preferences, s.workerStatus));
+  const agentsReady = useSessions((s) => WORKER_CLIS.some((cli) => s.workerStatus[cli] === 'ready'));
   const [editing, setEditing] = useState<AccountInfo | null>(null);
   const words = t.common.accounts;
   const store = useSessions.getState;
   const sorted = defaultFirst(accounts, chosen);
-  const subscriptions = sorted.filter((account) => !account.api);
-  const keys = sorted.filter((account) => account.api);
-  const rows = (list: AccountInfo[]) => list.map((account) => (
-    <AccountRow key={account.id} account={account} isDefault={account.id === chosen} count={counts[account.id] ?? 0} onEdit={() => setEditing(account)} />
-  ));
+  const listed = [...sorted.filter((account) => !account.api), ...sorted.filter((account) => account.api)];
   return (
     <>
-      <section className="cp-prefs__group cp-accounts" aria-label={words.subscriptions}>
-        <h4 className="cp-prefs__group-title">{words.subscriptions}</h4>
-        <div className="cp-prefs__card">{rows(subscriptions)}</div>
+      <section className="cp-prefs__group cp-accounts" aria-label={t.settings.prefs.sections.accounts}>
+        <div className="cp-prefs__card">
+          {listed.map((account) => (
+            <AccountRow key={account.id} account={account} isDefault={!agentChosen && account.id === chosen} count={counts[account.id] ?? 0} onEdit={() => setEditing(account)} />
+          ))}
+          <AgentRows />
+        </div>
       </section>
-      {keys.length > 0 && (
-        <section className="cp-prefs__group cp-accounts" aria-label={words.apiKeys}>
-          <h4 className="cp-prefs__group-title">{words.apiKeys}</h4>
-          <div className="cp-prefs__card">{rows(keys)}</div>
-        </section>
-      )}
       {editing && <AccountDialog account={editing} onClose={() => setEditing(null)} />}
-      {accounts.length > 1 && (
+      {(accounts.length > 1 || agentsReady) && (
         <section className="cp-prefs__group" aria-label={words.atLimit}>
           <h4 className="cp-prefs__group-title">{words.atLimit}</h4>
           <div className="cp-prefs__card">
-            <Row id="accountFallback" icon={<RefreshIcon />} title={words.fallback} hint={words.fallbackHint}>
-              <Switch checked={fallback} label={words.fallback} onChange={(checked) => store().setPreferences({ accountFallback: checked })} />
-            </Row>
-            <Row id="automataAccount" icon={<AutomatonIcon />} title={words.automata} hint={words.automataHint}>
-              <AccountMenu field value={automata} inherit={words.automataDefault} heading={words.automata} label={(name) => `${words.automata}: ${name}`} onChange={(id) => store().setPreferences({ automataAccount: id })} />
-            </Row>
+            {accounts.length > 1 && (
+              <Row id="accountFallback" icon={<RefreshIcon />} title={words.fallback} hint={words.fallbackHint}>
+                <Switch checked={fallback} label={words.fallback} onChange={(checked) => store().setPreferences({ accountFallback: checked })} />
+              </Row>
+            )}
+            <AgentLimitRow />
+            {accounts.length > 1 && (
+              <Row id="automataAccount" icon={<AutomatonIcon />} title={words.automata} hint={words.automataHint}>
+                <AccountMenu field value={automata} inherit={words.automataDefault} heading={words.automata} label={(name) => `${words.automata}: ${name}`} onChange={(id) => store().setPreferences({ automataAccount: id })} />
+              </Row>
+            )}
           </div>
         </section>
       )}
     </>
-  );
-}
-
-function Meter({ label, value, shown }: { label: string; value: number | null; shown?: string }) {
-  return (
-    <span className="cp-accounts__meter" data-level={value === null ? undefined : value >= 90 ? 'high' : value >= 70 ? 'mid' : undefined}>
-      <span className="cp-accounts__meter-text"><span>{label}</span><span>{shown ?? (value === null ? '-' : `${value} %`)}</span></span>
-      <span className="cp-accounts__meter-bar" style={{ '--fill': `${value ?? 0}%` } as CSSProperties} />
-    </span>
   );
 }
 
@@ -293,7 +289,7 @@ function AccountRow({ account, isDefault, count, onEdit }: { account: AccountInf
   };
   const pick = (action: () => void) => () => { close(); action(); };
   const hint = account.api
-    ? [account.loggedIn ? words.kinds.api : words.noKey, words.payAsYouGo, count > 0 && words.sessions(count)]
+    ? [account.loggedIn ? words.kinds.api : words.noKey, isFreeApi(account.api) ? words.onThisComputer : words.payAsYouGo, count > 0 && words.sessions(count)]
     : account.busy === 'login' ? [words.signingIn] : account.loggedIn ? [account.plan && words.plan(capitalized(account.plan)), account.email, count > 0 && words.sessions(count)] : [words.signedOut];
   return (
     <div className="cp-prefs__row cp-accounts__row" data-default={isDefault || undefined}>
@@ -332,7 +328,7 @@ function AccountRow({ account, isDefault, count, onEdit }: { account: AccountInf
         <button type="button" className="cp-icon-button" aria-expanded={open} aria-haspopup="menu" aria-label={words.more(name)} title={words.more(name)} onClick={() => (open ? close() : setOpen(true))}><MoreIcon /></button>
         {open && (
           <div className="cp-detail__menu cp-accounts__menu" role="menu" aria-label={words.more(name)} ref={menu} popover="manual">
-            {account.loggedIn && !isDefault && <button type="button" role="menuitem" onClick={pick(() => store().setPreferences({ defaultAccount: account.id }))}><StarIcon />{words.makeDefault}</button>}
+            {account.loggedIn && !isDefault && <button type="button" role="menuitem" onClick={pick(() => store().setPreferences({ defaultAccount: account.id, defaultProvider: 'claude' }))}><StarIcon />{words.makeDefault}</button>}
             <button type="button" role="menuitem" onClick={pick(() => setRenaming(account.name))}><PencilIcon />{words.rename}</button>
             {account.api && <button type="button" role="menuitem" onClick={pick(onEdit)}><KeyIcon />{words.edit}</button>}
             {main && <AccountActionItems onPick={close} onLogout={() => setWarned(true)} />}

@@ -26,6 +26,7 @@ export const onboarding: Dictionary['onboarding'] = {
     claude: 'Claude Code',
     claudeFound: (version: string) => `Installed, version ${version}`,
     claudeMissing: 'Not found on this computer. Install it, then restart Atrium.',
+    claudeMissingAgents: (agents: string) => `Not found: your sessions run on ${agents} meanwhile. Install it, then restart Atrium.`,
     account: 'Your Claude account',
     accountOn: (plan: string) => (plan ? `Signed in, ${plan} plan` : 'Signed in'),
     accountOff: 'Not signed in',

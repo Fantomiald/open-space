@@ -27,7 +27,7 @@ Atrium is an agentic development environment. Agents run side by side, and the l
 - **Every change in view**: `+X −Y` in the header, a diff per file, the context gauge, sub-agents and their reports.
 - **A branch per session.** When another session already works in the folder, the new one starts in its own git worktree. When done, Merge or Open a PR.
 - **A browser per session**, driven by Playwright and shown live. One click inside it unblocks an agent stuck on a login.
-- Several Claude accounts or API keys, with a switch when one hits its limit. Codex and Gemini can take a task or a review. Cmd+K searches everything.
+- Several Claude accounts or API keys, with a switch when one hits its limit. Codex, Gemini, Kimi, OpenCode or your own ACP agent can take a task or a review, or run a whole session. Cmd+K searches everything.
 
 ![A permission card in the thread: the command, the agent's reason for it, and Allow, Deny, Always this session](docs/images/thread.png)
 
@@ -40,6 +40,36 @@ A chef and a crew of agents on one task, for example a dev, a reviewer and a QA 
 - Agents talk in one group thread and tag each other. Questions and reports land in one place.
 
 ![A pipeline on its canvas: a chef, then dev, review and QA, and a pause before the PR waiting for a go](docs/images/pipelines.png)
+
+## Agents and models
+
+Claude Code comes first, and it is what every session runs on unless you pick another agent. Atrium also drives other coding agents over the [Agent Client Protocol](https://agentclientprotocol.com) (ACP): in the launcher's Agent field, in a session's settings menu, or as the agent of a trigger or of a pipeline step. Their thoughts, plans, diffs, commands, models and cost show in the thread like Claude's do. What only Claude Code does (effort, Remote Control, accounts, /btw...) is hidden for the others.
+
+**Hand a task to another agent**: "have Codex review it", and the session passes the work or a review to the other agent, on that agent's own subscription, then reads its report.
+
+| Agent | What Atrium runs | Sign in |
+|---|---|---|
+| Codex | the `codex-acp` adapter over your `codex` | `codex login` |
+| Gemini | `agy acp` | `agy acp --login` |
+| Kimi | `kimi acp` | `kimi`, then `/login` |
+| OpenCode | `opencode acp` | `opencode auth login` (its free models need none) |
+| Custom | the command you type in Settings > Accounts | whatever that command needs |
+
+**Another agent**: type its ACP command in the Custom slot and give it a name (the name is what shows everywhere). A few that speak ACP:
+
+- `goose acp`
+- `copilot --acp --stdio`
+- `qwen --acp`
+- `cline --acp`
+- `gemini --acp`
+
+Words at the start like `NAME=value` are environment variables for that command. Nothing is expanded and no shell runs: a pipe or a `;` is refused. An agent needs its own key (`OPENAI_API_KEY`, `GEMINI_API_KEY`...), and Atrium does not hand your shell's variables over by default: list their names in `OFFICE_ENV_PASSTHROUGH` (see [Good to know](#good-to-know)). Settings > Accounts also sets the default agent, and Atrium starts without Claude Code when at least one agent is ready.
+
+**Usage windows**: next to Claude's, the header's usage meter shows an agent's own windows (Codex: 5 hours and the week) when it reports them, with the same rings and details, and the context gauge of a session on that agent lists them. Codex's come from its own session files and from ACP's `quota/status`; Gemini, Kimi and OpenCode report none, so nothing is shown for them.
+
+**Other agents' usage**: Settings > Usage and costs shows Claude Code's figures, read from its own history on this computer (including what ran outside Atrium). A second block, "Other agents", covers only the sessions run in Atrium on Codex, OpenCode and the others, from what each agent reports (tokens and cost when it tells them, a dash otherwise: there is no price table for them). Atrium keeps it in its own small file for 90 days; a Codex or OpenCode run in a terminal is not in it.
+
+**Local models**: add an Ollama or LM Studio account (Settings > Accounts) to run Claude Code on a model of your computer: no key, no budget, and the session costs nothing. The model needs a large context: Claude Code alone sends tens of thousands of tokens, and a smaller context gives an empty answer with no error (with Ollama, set `OLLAMA_CONTEXT_LENGTH` to 64000 or more and pick a model that has it). Or use an agent that drives them itself: OpenCode with its own config, or the Custom slot.
 
 ## Automations
 
@@ -125,7 +155,7 @@ The server opens **http://127.0.0.1:4848** with a one-time "Allow a browser" lin
 | `OFFICE_MAX_LIVE` | Sessions running at the same time | `12` |
 | `OFFICE_SEAT_WAIT_MINUTES` | How long a run waits for a free place before it fails | `120` |
 | `OFFICE_IDLE_MINUTES` | After this, an idle session releases its process | `30` |
-| `OFFICE_ENV_PASSTHROUGH` | Extra shell variables passed to sessions | none |
+| `OFFICE_ENV_PASSTHROUGH` | Extra variables from your shell to pass to sessions and to external agents (an agent's API key, for example) | none |
 
 </details>
 

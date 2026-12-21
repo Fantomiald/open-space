@@ -11,7 +11,7 @@ import { REPOSITORY } from './SettingsDialog.tsx';
 export const SEEN_KEY = 'whats-new';
 export const markNewsSeen = () => writePreference(SEEN_KEY, __APP_VERSION__);
 
-type Action = 'automata' | 'mods' | 'settings' | 'dashboards' | 'keys' | 'accounts' | 'devices' | 'shortcuts' | 'look' | 'pipelines' | 'external' | 'connections';
+type Action = 'automata' | 'mods' | 'settings' | 'dashboards' | 'keys' | 'accounts' | 'devices' | 'shortcuts' | 'look' | 'pipelines' | 'connections';
 interface Item { id: string; icon: ComponentType; action?: Action }
 
 const LOOKS: Record<Release, { items: readonly Item[] }> = {
@@ -36,7 +36,6 @@ function act(action: Action) {
   else if (action === 'shortcuts') store.openSettings(true, 'shortcuts');
   else if (action === 'look') store.openSettings(true, 'office', 'windowStyle');
   else if (action === 'pipelines') store.openTeams(true);
-  else if (action === 'external') store.openSettings(true, 'external');
   else if (action === 'connections') store.openSettings(true, 'connections');
   else store.openSettings(true, 'tags', 'tagRules');
 }

@@ -24,6 +24,7 @@ export const onboarding = {
     claude: 'Claude Code',
     claudeFound: (version: string) => `Installé, version ${version}`,
     claudeMissing: 'Introuvable sur cet ordinateur. Installe-le, puis relance Atrium.',
+    claudeMissingAgents: (agents: string) => `Introuvable: tes sessions tournent sur ${agents} en attendant. Installe-le, puis relance Atrium.`,
     account: 'Ton compte Claude',
     accountOn: (plan: string) => (plan ? `Connecté, abonnement ${plan}` : 'Connecté'),
     accountOff: 'Pas connecté',

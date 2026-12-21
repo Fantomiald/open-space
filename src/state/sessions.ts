@@ -27,8 +27,9 @@ import type { ClaudeDefaults } from '../../shared/claude-settings.ts';
 import { setClockFormat } from '../lib/format.ts';
 import { languageOf, type Language } from '../../shared/i18n.ts';
 import type { EditorChoice, TerminalChoice } from '../../shared/terminal.ts';
-import { MAX_SERVER_LOG } from '../../shared/protocol.ts';
-import type { AccountInfo, AppUpdate, Aside, BranchRow, WorkerCli, WorkerDetails, WorkerSignIn, FolderRepo, LogEntry, ClaudeAccount, ClaudeInfo, ClaudeUpdate, ClientMessage, ForgeStatus, Note, NoteFile, NoteMatch, Preferences, RootSuggestion, Conversation, CrewMember, FolderCode, ImageUpload, ContextUsage, InspectView, LoggedEvent, McpServer, UsageReport, PermissionDecision, SearchHit, Quota, ServerMessage, SessionChanges, SessionInfo, SessionOptions, SlashCommand, ModelChoice } from '../../shared/protocol.ts';
+import { DEFAULT_WORKER_PREFERENCES, MAX_SERVER_LOG, WORKER_CLIS } from '../../shared/protocol.ts';
+import { providerCan } from '../../shared/providers.ts';
+import type { AccountInfo, AppUpdate, Aside, BranchRow, LimitQuestion, WorkerCli, WorkerDetails, WorkerSignIn, FolderRepo, LogEntry, ClaudeAccount, ClaudeInfo, ClaudeUpdate, ClientMessage, ForgeStatus, Note, NoteFile, NoteMatch, Preferences, RootSuggestion, Conversation, CrewMember, FolderCode, ImageUpload, ContextUsage, InspectView, LoggedEvent, McpServer, UsageReport, PermissionDecision, SearchHit, Quota, ServerMessage, SessionChanges, SessionInfo, SessionOptions, SlashCommand, ModelChoice } from '../../shared/protocol.ts';
 import type { CostReport } from '../../shared/usage.ts';
 import { chime, errorChime, sampleChime } from '../lib/chime.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
@@ -71,7 +72,7 @@ export function withBoxOf(free: FreeLayout, previous: string, next: string): Fre
 export const maxColumnsHere = () => maxColumns(window.innerWidth, TILING);
 
 /** The parts of the settings dialog, in the order of its menu. */
-export const SETTINGS_SECTIONS = ['general', 'office', 'sessions', 'tags', 'claude', 'accounts', 'external', 'folders', 'connections', 'devices', 'keys', 'usage', 'shortcuts', 'logs', 'about'] as const;
+export const SETTINGS_SECTIONS = ['general', 'office', 'sessions', 'tags', 'claude', 'accounts', 'folders', 'connections', 'devices', 'keys', 'usage', 'shortcuts', 'logs', 'about'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 export interface RuleDraft { repo?: string; branch?: string; tags: string[] }
 
@@ -245,6 +246,8 @@ export interface CommandPostState {
   rootsLocked: boolean;
   workerStatus: Partial<Record<WorkerCli, WorkerSignIn>>;
   workerDetails: Partial<Record<WorkerCli, WorkerDetails>>;
+  /** the questions of Claude's usage limit still open (server/limit-question.ts) */
+  limitQuestions: LimitQuestion[];
   /** what Claude Code runs with where Open Space sets nothing, and its output styles */
   claudeDefaults: ClaudeDefaults;
   /** where the last `claude update` asked from the page is (null: none since the page opened) */
@@ -334,6 +337,8 @@ export interface CommandPostState {
   fitOpen: () => void;
   /** shows a view in the open session's panel; one of Claude Code's is asked for at once */
   showPanel: (view: PanelView) => void;
+  /** asks Claude Code one of its views of a session (/mcp, /context, /usage); false, and nothing sent, for a session on an agent (providerCan) */
+  inspect: (sessionId: string, view: InspectView) => boolean;
   openSecrets: (sessionId: string | null, name?: string) => void;
   showBrowserLane: (sessionId: string, lane: number) => void;
   /** the page a session's Pages view shows, by its claude.ai address */
@@ -591,12 +596,13 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   project: readPreference('project', ''),
   // the server's setting, given with its hello
   // the server's settings, given with its hello
-  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, aquarium: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', savedTags: [], autoTagFallback: 'suggest', sectionsByTag: true, pipelineNews: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, automataPaused: false, runPermissionMinutes: 10, codexWorker: true, codexModel: '', geminiWorker: true, geminiModel: '', ...CACHE_PREFERENCES },
+  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, aquarium: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', savedTags: [], autoTagFallback: 'suggest', sectionsByTag: true, pipelineNews: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, automataPaused: false, runPermissionMinutes: 10, ...DEFAULT_WORKER_PREFERENCES, providerFallback: false, providerFallbackOrder: [...WORKER_CLIS], ...CACHE_PREFERENCES },
   onboarded: true,
   language: initialLanguage,
   rootsLocked: false,
   workerStatus: {},
   workerDetails: {},
+  limitQuestions: [],
   claudeDefaults: { current: {}, outputStyles: [] },
   claudeUpdate: null,
   claudeAccount: null,
@@ -659,7 +665,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
           ...languageState(message.preferences),
           claude: message.claude, roots: message.roots, crew: message.crew, sessions, commands: message.commands, // a server started before these existed does not send them
           folderCommands: message.folderCommands ?? {}, models: message.models ?? [], quota: message.quota,
-          preferences: message.preferences, onboarded: message.onboarded, rootsLocked: message.rootsLocked, workerStatus: message.workerStatus ?? {}, workerDetails: message.workerDetails ?? {}, claudeDefaults: message.claudeDefaults, appUpdate: message.appUpdate,
+          preferences: message.preferences, onboarded: message.onboarded, rootsLocked: message.rootsLocked, workerStatus: message.workerStatus ?? {}, workerDetails: message.workerDetails ?? {}, limitQuestions: message.limitQuestions ?? [], claudeDefaults: message.claudeDefaults, appUpdate: message.appUpdate,
           browsers: message.browsers ?? {}, browserAvailable: message.browserAvailable ?? false, mods: message.mods ?? null, editors: message.editors ?? [],
         });
         // after a reconnection the windows stay; after a reload they come back as they were
@@ -712,6 +718,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         break;
       }
       case 'workerStatus': set({ workerStatus: message.workers, ...(message.details ? { workerDetails: message.details } : {}) }); break;
+      case 'limitQuestions': set({ limitQuestions: message.questions }); break;
       case 'preferences': set({ ...languageState(message.preferences), preferences: message.preferences, roots: message.roots, onboarded: message.onboarded, claudeDefaults: message.claudeDefaults }); break;
       case 'rootSuggestions': set({ rootSuggestions: message.suggestions }); break;
       case 'setup': set({ setupGit: message.git }); break;
@@ -1033,7 +1040,13 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   showPanel: (view) => {
     const s = get();
     set({ panelView: view });
-    if (s.selectedId && view !== 'thread' && view !== 'changes' && view !== 'browser' && view !== 'files' && view !== 'pages' && view !== 'flow' && view !== 'agents') s.send({ t: 'inspect', sessionId: s.selectedId, view });
+    if (s.selectedId && view !== 'thread' && view !== 'changes' && view !== 'browser' && view !== 'files' && view !== 'pages' && view !== 'flow' && view !== 'agents') s.inspect(s.selectedId, view);
+  },
+
+  inspect: (sessionId, view) => {
+    const s = get();
+    if (!providerCan(s.sessions[sessionId]?.provider, 'views')) return false;
+    return s.send({ t: 'inspect', sessionId, view });
   },
 
   openSecrets: (sessionId, name = '') => set({ secretsOpen: sessionId ? { sessionId, name } : null }),
@@ -1318,7 +1331,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     const request = get().trustRequest;
     set({ trustRequest: null });
     if (!request || !choice) { set({ awaitingNew: false, teamWriters: withoutPending(get().teamWriters) }); return; }
-    get().createSession({ ...request.options, trust: choice });
+    const agent = request.options.provider !== undefined && request.options.provider !== 'claude';
+    get().createSession({ ...request.options, ...(agent && choice === 'restricted' ? { provider: 'claude' as const, providerModel: undefined } : {}), trust: choice });
   },
   sendText: (sessionId, text, images, files) => get().send({ t: 'send', sessionId, text, ...(images?.length ? { images } : {}), ...(files?.length ? { files } : {}) }),
   answerPermission: (sessionId, requestId, decision) => {

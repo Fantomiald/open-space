@@ -1,6 +1,10 @@
-export type Notice = 'update' | 'phone' | 'star';
+export type Notice = 'limit' | 'update' | 'phone' | 'star';
 
 export interface NoticeFacts {
+  /** a usage limit stopped sessions and asks what they do: first, even over a waiting permission, and on a phone */
+  limit: boolean;
+  /** a session waits for a permission or the answer to a question: nothing else covers it */
+  blocked: boolean;
   ready: string | null;
   updateDismissed: string;
   canRestart: boolean;
@@ -12,6 +16,8 @@ export interface NoticeFacts {
 }
 
 export function noticeShown(facts: NoticeFacts): Notice | null {
+  if (facts.limit) return 'limit';
+  if (facts.blocked) return null;
   if (facts.ready && facts.canRestart && facts.ready !== facts.updateDismissed) return 'update';
   if (!facts.looked) return null;
   if (!facts.phoneDone && facts.phonePossible && facts.devices === 0) return 'phone';

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { TEXT_EXTENSIONS, type SentFile, type UploadedFile } from '../../shared/protocol.ts';
 import { previewOf } from '../state/files.ts';
 import { t } from '../i18n/index.ts';
@@ -389,6 +389,22 @@ function PeerMessage({ item, speaker }: { item: FeedItem & { kind: 'peer' }; spe
   );
 }
 
+/**
+ * A message being written that no longer fits above the bottom of the thread: its top is put back at the top, and the
+ * thread stops following, so a long answer reads at the user's pace as it grows (going back down, or sending, follows
+ * again). A short one, or the many short ones an agent writes between its actions, keeps the thread at the bottom.
+ */
+function draftOutgrew(thread: HTMLElement): boolean {
+  const drafted = thread.querySelector<HTMLElement>('[data-draft="true"]');
+  if (!drafted) return false;
+  const above = thread.getBoundingClientRect().top - drafted.getBoundingClientRect().top;
+  if (above <= 0) return false;
+  thread.scrollTop -= above;
+  return true;
+}
+
+/** this much of the thread hidden below, and the button to go down shows */
+const BELOW_PX = 120;
 /** What the pill counts as new while the user reads higher up: what was said or asked, not the tool calls. */
 const UNREAD_KINDS: ReadonlySet<ThreadEntry['kind']> = new Set(['assistant', 'peer', 'permission', 'subagent', 'notice', 'files', 'artifact', 'branch']);
 
@@ -463,18 +479,13 @@ export function Feed({ feed, sessionId, loading, speaker, working, drafts, agent
   }, [entries.length, agent, working]);
   // scrolled up: how many entries the thread had then; what came since shows in a pill that brings the user down
   const [awayFrom, setAwayFrom] = useState<number | null>(null);
-  // a message starts being written: the thread stops following, so it reads at the user's pace as it grows (the
-  // user going back down, or sending, follows again); the pill counts what comes after it
-  const writing = !!draft;
   const count = useRef(entries.length);
   count.current = entries.length;
-  useEffect(() => {
-    if (!writing || !stuck.current) return;
-    stuck.current = false;
-    setAwayFrom(count.current + 1);
-  }, [writing]);
   useEffect(() => { setAwayFrom(null); stuck.current = true; }, [agent]);
-  const unread = awayFrom === null || stuck.current ? 0 : entries.slice(awayFrom).filter((entry) => UNREAD_KINDS.has(entry.kind)).length;
+  // the thread has more below what is shown: a button brings the user down, with what came since when there is any
+  const [below, setBelow] = useState(false);
+  const measureBelow = useCallback((el: HTMLDivElement) => setBelow(el.scrollHeight - el.scrollTop - el.clientHeight > BELOW_PX), []);
+  const unread = !below || awayFrom === null || stuck.current ? 0 : entries.slice(awayFrom).filter((entry) => UNREAD_KINDS.has(entry.kind)).length;
   // only the user's own scrolling counts: the thread's height changing (a message replacing its draft) scrolls it too
   const gesture = useRef(0);
   const onGesture = () => { gesture.current = Date.now(); };
@@ -485,14 +496,21 @@ export function Feed({ feed, sessionId, loading, speaker, working, drafts, agent
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    const follow = () => { if (stuck.current) el.scrollTop = el.scrollHeight; };
+    const follow = () => {
+      if (stuck.current) {
+        el.scrollTop = el.scrollHeight;
+        if (draftOutgrew(el)) { stuck.current = false; setAwayFrom(count.current + 1); }
+      }
+      measureBelow(el);
+    };
     const box = new ResizeObserver(follow);
     box.observe(el);
     const content = new ResizeObserver(() => { if (Date.now() - gesture.current > 1000) follow(); });
     if (list.current) content.observe(list.current);
     return () => { box.disconnect(); content.disconnect(); };
-  }, [listShown]);
+  }, [listShown, measureBelow]);
   const onScroll = (el: HTMLDivElement) => {
+    measureBelow(el);
     if (Date.now() - gesture.current > 1000) return;
     stuck.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
     if (stuck.current) setAwayFrom(null);
@@ -532,9 +550,13 @@ export function Feed({ feed, sessionId, loading, speaker, working, drafts, agent
         )}
       </div>
       {viewing && <Viewer viewed={viewing} onClose={() => setViewing(null)} />}
-      {unread > 0 && (
+      {unread > 0 ? (
         <button type="button" className="cp-thread__unread" onClick={toBottom}>
           {t.session.feed.unread(unread)}<ChevronDownIcon />
+        </button>
+      ) : below && (
+        <button type="button" className="cp-thread__unread" data-bare="true" aria-label={t.session.feed.toBottom} title={t.session.feed.toBottom} onClick={toBottom}>
+          <ChevronDownIcon />
         </button>
       )}
     </div>

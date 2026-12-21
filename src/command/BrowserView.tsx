@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { browserId, CHROME_LANE, FORMATS, lanesOf, SHARED_LANE, shownFormat, type BrowserAction, type BrowserFormat, type BrowserInput, type BrowserState, type MouseButton } from '../../shared/browser.ts';
-import type { SessionInfo } from '../../shared/protocol.ts';
+import { providerCan, type SessionInfo } from '../../shared/protocol.ts';
 import { buildFeed } from '../state/feed.ts';
 import { isRunning } from '../state/labels.ts';
 import { darkEnoughForWhite, tagColor } from '../design/tag-colors.ts';
@@ -45,7 +45,7 @@ export function useDriver(session: SessionInfo, lane: number): Driver | null {
 export function useLanes(session: SessionInfo, liveOnly = false) {
   const lanes = useSessions((s) => lanesOf(Object.keys(s.browsers), session.id).join(','));
   const used = usedAccountsLane(useAccountsBrowser(session));
-  const accounts = accountsLanes(!!session.untrusted, useSessions((s) => s.browserAvailable)).filter((lane) => !liveOnly || lane !== CHROME_LANE);
+  const accounts = accountsLanes(!!session.untrusted, useSessions((s) => s.browserAvailable)).filter((lane) => lane !== CHROME_LANE || (!liveOnly && providerCan(session.provider, 'chrome')));
   const running = lanes ? lanes.split(',').map(Number) : [];
   const atWork = testersAtWork(session.subagents);
   const words = t.session.browser;

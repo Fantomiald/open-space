@@ -7,6 +7,7 @@ import { followInTopLayer } from './top-layer.ts';
  * under the button's (moved in when it would pass the window's), its bottom just over the button's top, and its height
  * capped to the room there (`--panel-max`, scrolling inside), so it is never cut off. Below the button when there is more
  * room there and it does not fit above (`--panel-top`). See .cp-popup. With `sameWidth`, as wide as its button (`--panel-width`).
+ * It stays over its own session's window: its right edge never passes the window's, onto the one beside it.
  */
 export function usePanelAbove(open: boolean, button: RefObject<HTMLElement | null>, panel: RefObject<HTMLElement | null>, sameWidth = false) {
   useLayoutEffect(() => {
@@ -24,8 +25,32 @@ export function usePanelAbove(open: boolean, button: RefObject<HTMLElement | nul
       element.style.setProperty('--panel-max', `${Math.max(0, Math.floor(under ? below : above))}px`);
       element.style.setProperty('--panel-top', under ? `${Math.round(box.bottom + gap)}px` : 'auto');
       element.style.setProperty('--panel-bottom', under ? 'auto' : `${Math.round(screen.clientHeight - box.top + gap)}px`);
-      const left = Math.min(box.left, screen.clientWidth - element.offsetWidth - gap);
-      element.style.setProperty('--panel-left', `${Math.round(Math.max(gap, left))}px`);
+      const pane = anchor.closest('.cp-detail')?.getBoundingClientRect();
+      const right = Math.min(screen.clientWidth, pane?.right ?? Number.POSITIVE_INFINITY) - gap;
+      const left = Math.min(box.left, right - element.offsetWidth);
+      element.style.setProperty('--panel-left', `${Math.round(Math.max(pane ? pane.left + gap : gap, gap, left))}px`);
     });
   }, [open, button, panel, sameWidth]);
+}
+
+/**
+ * A panel whose content changes while it is open (an agent chosen hides the model's effort and switches) keeps the
+ * tallest height it had since it opened (`--panel-min`): it never jumps under the pointer. Back to its own height once closed.
+ */
+export function useSteadyPanel(open: boolean, panel: RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const element = panel.current;
+    if (!open || !element) return;
+    let tallest = 0;
+    const keep = () => {
+      const height = element.offsetHeight;
+      if (height <= tallest) return;
+      tallest = height;
+      element.style.setProperty('--panel-min', `${tallest}px`);
+    };
+    keep();
+    const observer = new ResizeObserver(keep);
+    observer.observe(element);
+    return () => { observer.disconnect(); element.style.removeProperty('--panel-min'); };
+  }, [open, panel]);
 }

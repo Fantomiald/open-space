@@ -9,9 +9,10 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { cut } from '../shared/activity.ts';
 import type { PushDetail, PushPayload } from '../shared/push.ts';
-import type { AttentionKind, SessionInfo } from '../shared/protocol.ts';
+import type { AttentionKind, LimitQuestion, SessionInfo } from '../shared/protocol.ts';
 import { st } from './i18n/index.ts';
 import { ApnsTokens, sendApns, type ApnsConfig, type ApnsRegistration, type ApnsTransport } from './apns.ts';
+import { limitQuestionText } from './limit-question.ts';
 import { isJson } from './json.ts';
 
 /** A device's subscription as kept: the push service's address, the phone's public key and its auth secret (base64url). */
@@ -282,15 +283,27 @@ export class PushSender {
     this.waiting.set(session.id, timer);
   }
 
+  /** Claude's usage limit asks what its stopped sessions do: one notification for the whole question, opening its first session. */
+  limitQuestion(question: LimitQuestion) {
+    if ((!this.deps.targets().length && !this.apnsTargets().length) || !question.sessions.length) return;
+    const words = st.push;
+    const body = this.deps.detail() === 'discreet' ? words.discreet : limitQuestionText(question);
+    const payload: PushPayload = { title: 'Atrium', body: cut(body, SUMMARY), sessionId: question.sessions[0], kind: 'question', labels: { allow: words.allow, deny: words.deny, denied: words.denied } };
+    this.send(payload, 'question').catch((error: unknown) => this.deps.log(`push failed: ${error instanceof Error ? error.message : String(error)}`));
+  }
+
   private async flush(sessionId: string, kind: AttentionKind) {
     const session = this.deps.session(sessionId);
     if (!session || ((kind === 'permission' || kind === 'question') && !session.permissions.length)) return;
+    await this.send(pushPayload(session, kind, this.deps.detail()), kind);
+  }
+
+  private async send(payload: PushPayload, kind: AttentionKind) {
     const now = (this.deps.now ?? Date.now)();
     const targets = this.deps.targets();
     const apnsTargets = this.apnsTargets();
     const to = new Set(pushRecipients([...targets, ...apnsTargets].map((target) => target.deviceId), this.deps.pages(), now));
     if (!to.size) return;
-    const payload = pushPayload(session, kind, this.deps.detail());
     await Promise.all([
       this.sendWeb(targets.filter((target) => to.has(target.deviceId)), payload, kind, now),
       this.sendApns(APNS_KINDS.has(kind) ? apnsTargets.filter((target) => to.has(target.deviceId)) : [], payload, now),

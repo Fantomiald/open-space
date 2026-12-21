@@ -8,6 +8,7 @@ import { isLanguage } from '../shared/i18n.ts';
 import { isAutomataFolder } from '../shared/automata.ts';
 import { hooksAddressOf } from '../shared/triggers.ts';
 import { NOTE_NAME } from '../shared/journal.ts';
+import { MAX_CUSTOM_COMMAND } from '../shared/custom-command.ts';
 import { parseClaudeSettings } from '../shared/claude-settings.ts';
 import { parseDashboards } from '../shared/dashboards.ts';
 import { parseListSections } from '../shared/list-sections.ts';
@@ -19,7 +20,7 @@ import { CACHE_PREFERENCES } from '../shared/cache.ts';
 import { parseShortcuts } from '../shared/shortcuts.ts';
 import { DEFAULT_DEVICE_PERMISSIONS, parseDevicePermissions } from '../shared/devices.ts';
 import { DEFAULT_PUSH_DETAIL, isPushDetail } from '../shared/push.ts';
-import { ACCOUNT_ID, ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, DEFAULT_PERMISSION_MODE, EFFORTS, FORGES, IDLE_COMPACT_MINUTES, ISOLATE_MODES, isPermissionMode, RUN_PERMISSION_MINUTES, THREAD_FONTS, TIME_FORMATS, WINDOW_STYLES, type Preferences } from '../shared/protocol.ts';
+import { ACCOUNT_ID, ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, DEFAULT_PERMISSION_MODE, EFFORTS, FORGES, IDLE_COMPACT_MINUTES, ISOLATE_MODES, isPermissionMode, isWorkerCli, RUN_PERMISSION_MINUTES, THREAD_FONTS, TIME_FORMATS, WINDOW_STYLES, DEFAULT_WORKER_PREFERENCES, WORKER_CLIS, workerKey, workerModelKey, type Preferences } from '../shared/protocol.ts';
 import { asArray, isJson } from './json.ts';
 import { expandHomePath, isFullPath } from '../shared/paths.ts';
 import { TERMINAL_MODES, TERMINALS, type TerminalKind, type TerminalMode } from '../shared/terminal.ts';
@@ -69,16 +70,19 @@ export const DEFAULT_PREFERENCES: Preferences = {
   automataAccount: '',
   automataPaused: false,
   runPermissionMinutes: 10,
-  codexWorker: true,
-  codexModel: '',
-  geminiWorker: true,
-  geminiModel: '',
+  ...DEFAULT_WORKER_PREFERENCES,
+  providerFallback: false,
+  providerFallbackOrder: [...WORKER_CLIS],
+  defaultProvider: 'claude',
+  customName: '',
+  customCommand: '',
   ...CACHE_PREFERENCES,
 };
 
 export const MAX_AGENT_NOTE = 600;
 export const MAX_TAG_RULE = 300;
 const MAX_WORKER_MODEL = 100;
+const MAX_CUSTOM_NAME = 30;
 const MAX_ROOTS = 20;
 const MAX_FAVORITE_NOTES = 200;
 
@@ -89,7 +93,7 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (TERMINALS.includes(raw.terminal as TerminalKind)) found.terminal = raw.terminal as TerminalKind;
   if (TERMINAL_MODES.includes(raw.terminalMode as TerminalMode)) found.terminalMode = raw.terminalMode as TerminalMode;
   if (typeof raw.notifications === 'boolean') found.notifications = raw.notifications;
-  for (const key of ['copyOnSelect', 'autoPip', 'agentCursor', 'timestamps', 'turnDuration', 'detailedActions', 'promptSuggestions', 'reduceMotion', 'autoTag', 'sectionsByTag', 'pipelineNews', 'remoteByDefault', 'phoneAccess', 'tailscaleTrust', 'aquarium', 'terminalThread', 'automataPaused', 'accountFallback', 'cacheTimer', 'codexWorker', 'geminiWorker'] as const) if (typeof raw[key] === 'boolean') found[key] = raw[key];
+  for (const key of ['copyOnSelect', 'autoPip', 'agentCursor', 'timestamps', 'turnDuration', 'detailedActions', 'promptSuggestions', 'reduceMotion', 'autoTag', 'sectionsByTag', 'pipelineNews', 'remoteByDefault', 'phoneAccess', 'tailscaleTrust', 'aquarium', 'terminalThread', 'automataPaused', 'accountFallback', 'cacheTimer'] as const) if (typeof raw[key] === 'boolean') found[key] = raw[key];
   if (raw.effort === '' || EFFORTS.some((effort) => effort === raw.effort)) found.effort = raw.effort as Preferences['effort'];
   if (RUN_PERMISSION_MINUTES.some((minutes) => minutes === raw.runPermissionMinutes)) found.runPermissionMinutes = raw.runPermissionMinutes as number;
   if (IDLE_COMPACT_MINUTES.some((minutes) => minutes === raw.idleCompact)) found.idleCompact = raw.idleCompact as number;
@@ -132,7 +136,18 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   if (savedTags) found.savedTags = savedTags;
   if (TAG_FALLBACKS.some((fallback) => fallback === raw.autoTagFallback)) found.autoTagFallback = raw.autoTagFallback as Preferences['autoTagFallback'];
   if (typeof raw.autoTagRule === 'string') found.autoTagRule = raw.autoTagRule.trim().slice(0, MAX_TAG_RULE);
-  for (const key of ['codexModel', 'geminiModel'] as const) if (typeof raw[key] === 'string') found[key] = raw[key].trim().slice(0, MAX_WORKER_MODEL);
+  for (const cli of WORKER_CLIS) {
+    const on = raw[workerKey(cli)];
+    const model = raw[workerModelKey(cli)];
+    if (typeof on === 'boolean') found[workerKey(cli)] = on;
+    if (typeof model === 'string') found[workerModelKey(cli)] = model.trim().slice(0, MAX_WORKER_MODEL);
+  }
+  if (raw.defaultProvider === 'claude' || isWorkerCli(raw.defaultProvider)) found.defaultProvider = raw.defaultProvider;
+  // one line, no control characters: the name shows in labels, the command is parsed at launch (shared/custom-command.ts)
+  if (typeof raw.customName === 'string') found.customName = raw.customName.replace(/\p{Cc}/gu, ' ').trim().slice(0, MAX_CUSTOM_NAME);
+  if (typeof raw.customCommand === 'string' && raw.customCommand.length <= MAX_CUSTOM_COMMAND) found.customCommand = raw.customCommand.trim();
+  if (typeof raw.providerFallback === 'boolean') found.providerFallback = raw.providerFallback;
+  if (Array.isArray(raw.providerFallbackOrder)) found.providerFallbackOrder = [...new Set([...raw.providerFallbackOrder.filter(isWorkerCli), ...WORKER_CLIS])];
   if (isLanguage(raw.language)) found.language = raw.language;
   if (typeof raw.journalFolder === 'string' && isFullPath(raw.journalFolder.trim())) {
     const folder = expandHomePath(raw.journalFolder.trim(), home);

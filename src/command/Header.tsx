@@ -87,7 +87,7 @@ function HeaderTools() {
           <SearchIcon /><span className="cp-header__search-label">{t.focus.searchEverywhere}</span><kbd className="cp-kbd">{paletteKeys}</kbd>
         </button>
       </Tooltip>
-      {quota && !severalAccounts && <QuotaMeter quota={quota} />}
+      <QuotaMeter quota={severalAccounts ? null : quota} />
       <AccountSwitcher />
       <PhoneAccessAlert />
       {modsShown && <ModsButton />}

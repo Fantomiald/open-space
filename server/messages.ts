@@ -1,6 +1,6 @@
 // Runtime validation of what a WebSocket client sends. Nothing from the network is trusted: unknown or
 // malformed messages are dropped (null), strings are bounded.
-import { MAX_KEY, parseAccountApi } from '../shared/api-accounts.ts';
+import { apiKeyFor, MAX_KEY, parseAccountApi } from '../shared/api-accounts.ts';
 import { MESSENGER_ID, parseMessengerInput } from '../shared/messengers.ts';
 import { RUN_ID } from '../shared/automata.ts';
 import { MAX_HOOK_BODY, parseTriggerInput, TRIGGER_ID } from '../shared/triggers.ts';
@@ -23,6 +23,8 @@ import { DEVICE_VIAS, deviceName, type DeviceVia } from '../shared/devices.ts';
 import { ID as DEVICE_ID, SECRET as DEVICE_SECRET } from './devices.ts';
 import { parseApnsRegistration } from './apns.ts';
 import { browserSubscription, parsePushSubscription } from './push.ts';
+import { isLimitChoice } from './limit-question.ts';
+import { isWorkerCli } from '../shared/protocol.ts';
 
 export const MAX_NAME = 40;
 /** The search over every session's threads takes a few words. */
@@ -30,7 +32,8 @@ const MAX_QUERY = 200;
 /** Pictures per message, and the size of one in base64 (Claude takes 5 MB a picture; the page shrinks them first). */
 export const MAX_IMAGES = 8;
 const MAX_IMAGE_BASE64 = Math.floor(5 * 1024 * 1024 * 4 / 3);
-const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._[\]-]{0,79}$/;
+// "provider/model" and "model:tag" are what some agents list
+const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/[\]-]{0,99}$/;
 
 const boundedString = (value: unknown, max: number): string | null => (typeof value === 'string' && value.length <= max ? value : null);
 const INSPECT_VIEWS: ReadonlySet<InspectView> = new Set(['mcp', 'context', 'usage']);
@@ -99,6 +102,10 @@ function parseOptions(raw: unknown): SessionOptions | null {
     if (typeof options.model !== 'string' || (options.model !== '' && !MODEL_PATTERN.test(options.model))) return null;
     result.model = options.model;
   }
+  if (options.providerModel !== undefined) {
+    if (typeof options.providerModel !== 'string' || (options.providerModel !== '' && !MODEL_PATTERN.test(options.providerModel))) return null;
+    result.providerModel = options.providerModel;
+  }
   if (options.effort !== undefined) {
     if (!(EFFORTS as readonly unknown[]).includes(options.effort)) return null;
     result.effort = options.effort as Effort;
@@ -143,6 +150,10 @@ function parseOptions(raw: unknown): SessionOptions | null {
     const base = isJson(options.isolate) ? options.isolate.base : null;
     if (base !== undefined && !isBranchName(base)) return null;
     result.isolate = base ? { base: base as string } : {};
+  }
+  if (options.provider !== undefined) {
+    if (options.provider !== 'claude' && !isWorkerCli(options.provider)) return null;
+    result.provider = options.provider;
   }
   if (options.account !== undefined) {
     if (typeof options.account !== 'string' || !ACCOUNT_ID.test(options.account)) return null;
@@ -239,6 +250,11 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     }
     case 'sendNow': return sessionId ? { t: 'sendNow', sessionId } : null;
     case 'resumeNow': return sessionId ? { t: 'resumeNow', sessionId } : null;
+    case 'limitAnswer': {
+      const questionId = boundedString(raw.questionId, 100);
+      return questionId && isLimitChoice(raw.choice) ? { t: 'limitAnswer', questionId, choice: raw.choice } : null;
+    }
+    case 'switchProvider': return sessionId && (raw.to === 'claude' || isWorkerCli(raw.to)) ? { t: 'switchProvider', sessionId, to: raw.to } : null;
     case 'aside': {
       const question = boundedString(raw.question, MAX_TEXT)?.trim();
       return sessionId && question ? { t: 'aside', sessionId, question, ...(raw.follow === true ? { follow: true } : {}) } : null;
@@ -338,8 +354,10 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     }
     case 'addApiAccount': {
       const name = boundedString(raw.name, MAX_NAME)?.trim();
-      const key = boundedString(raw.key, MAX_KEY)?.trim();
+      const typed = raw.key === undefined ? '' : boundedString(raw.key, MAX_KEY)?.trim();
       const api = parseAccountApi(raw.api);
+      // a model on this computer is sent a placeholder token: no key is asked for it
+      const key = typed === undefined || 'error' in api ? undefined : apiKeyFor(api, typed);
       return name && key && !('error' in api) ? { t: 'addApiAccount', name, api, key } : null;
     }
     case 'updateApiAccount': {

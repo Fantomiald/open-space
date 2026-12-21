@@ -355,7 +355,13 @@ describe('AskUserQuestion', () => {
 });
 
 describe('Normalizer on a real permission request (denied by the host)', () => {
-  const { events, results } = replay('permission-denied');
+  const { events, results, requests } = replay('permission-denied');
+
+  it('names the tool call the request is about', () => {
+    const act = events.find((event) => event.k === 'act');
+    assert.ok(act && act.k === 'act');
+    assert.equal(requests[0]?.callId, act.id);
+  });
 
   it('marks the tool call as failed', () => {
     const done = events.find((event) => event.k === 'act_done');
@@ -799,5 +805,47 @@ describe('Normalizer robustness', () => {
     const { normalizer, commands } = createNormalizer();
     normalizer.handle({ type: 'system', subtype: 'commands_changed', commands: [{ name: 'kit:new', description: 'Start a project', argumentHint: '<idea>', builtin: false }, { description: 'no name' }] });
     assert.deepEqual(commands, [[{ name: 'kit:new', description: 'Start a project', argumentHint: '<idea>' }]]);
+  });
+});
+
+describe('Normalizer on an ACP agent\'s meter (agent_usage, server/workers/acp-session.ts)', () => {
+  it('fills the context gauge and counts what it spent, never at a price of its own', () => {
+    const contexts: { used?: number; max?: number }[] = [];
+    const spent: [number, string][] = [];
+    const normalizer = new Normalizer({
+      emit: () => {}, onInit: () => {}, onCommands: () => {}, onQuota: () => {}, onResult: () => {}, onRequest: () => {}, onCancel: () => {}, onPartial: () => {},
+      onContext: (context) => contexts.push(context), onSpend: (dollars, model) => spent.push([dollars, model]),
+    });
+    normalizer.handle({ type: 'agent_usage', used: 19489, size: 258400 });
+    normalizer.handle({ type: 'agent_usage', used: 19557, size: 258400, cost_usd: 0.012, model: 'gpt-6-astra' });
+    normalizer.handle({ type: 'assistant', message: { id: 'a1', model: 'gpt-6-astra', content: [{ type: 'thinking', thinking: '' }] } });
+    assert.deepEqual(contexts, [{ used: 19489, max: 258400 }, { used: 19557, max: 258400 }]);
+    assert.deepEqual(spent, [[0.012, 'gpt-6-astra']]);
+  });
+});
+
+describe('Normalizer on an agent\'s turn tokens (agent_usage turn_input, turn_output)', () => {
+  it('hands the turn\'s input plus output to onTurnTokens, and nothing when the agent said none', () => {
+    const tokens: number[] = [];
+    const normalizer = new Normalizer({
+      emit: () => {}, onInit: () => {}, onCommands: () => {}, onQuota: () => {}, onResult: () => {}, onRequest: () => {}, onCancel: () => {}, onPartial: () => {},
+      onTurnTokens: (count) => tokens.push(count),
+    });
+    normalizer.handle({ type: 'agent_usage', used: 5000, size: 200000 });
+    normalizer.handle({ type: 'agent_usage', turn_input: 6673, turn_output: 12 });
+    assert.deepEqual(tokens, [6685]);
+  });
+});
+
+describe('Normalizer on an agent\'s empty result', () => {
+  it('passes `quiet` from an ok tool_result with no output to the call\'s end, so the page shows no "(No content)"', () => {
+    const events: OfficeEvent[] = [];
+    const normalizer = new Normalizer({
+      emit: (event) => events.push(event), onInit: () => {}, onCommands: () => {}, onQuota: () => {}, onResult: () => {}, onRequest: () => {}, onCancel: () => {}, onPartial: () => {},
+    });
+    normalizer.handle({ type: 'assistant', message: { id: 'a1', content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'true' } }] } });
+    normalizer.handle({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: '', is_error: false, quiet: true }] } });
+    const done = events.find((event) => event.k === 'act_done');
+    assert.equal(done?.k === 'act_done' && done.quiet, true);
   });
 });

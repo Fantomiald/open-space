@@ -70,6 +70,8 @@ export const session = {
     restQuestion: (name: string) => `Mettre ${name} en veille ?`,
     stopsWith: (work: string) => `Ce qu’elle a lancé s’arrête avec elle: ${work}.`,
     switchOffText: 'La session quitte Atrium. « Reprendre » la relance avec son nom et son historique, gardé 30 jours.',
+    switchOffAgent: (agent: string) => `Elle quitte Atrium. « Reprendre » ne retrouve que sa conversation avec Claude: ce qui s’est fait sur ${agent} n’y sera pas.`,
+    switchOffAgentOnly: (agent: string) => `Elle quitte Atrium. Elle n’a tourné que sur ${agent}: « Reprendre » ne pourra pas la retrouver.`,
     cancel: 'Annuler',
     plan: (done: number, total: number) => `Plan (${done}/${total})`,
   },
@@ -130,6 +132,7 @@ export const session = {
     ],
     working: (word: string, elapsed: string, doing: string) => `${word}… ${elapsed} · ${doing}`,
     unread: (count: number) => (count === 1 ? '1 nouveau message' : `${count} nouveaux messages`),
+    toBottom: 'Descendre en bas de la conversation',
     /** a command run with "!" in the session's folder (like Claude Code's bash mode) */
     shell: {
       running: 'en cours…',
@@ -206,6 +209,8 @@ export const session = {
   context: {
     label: 'Contexte',
     asking: 'Requête à Claude Code…',
+    agentLimit: (window: string, percent: string, reset: string) => `${window}: ${percent}, repart à zéro ${reset}`,
+    agentSpent: (dollars: string) => `Dépensé par l’agent dans cette session: ${dollars}`,
     summary: (used: string, max: string, percent: string) => `${used} sur ${max} jetons · ${percent}`,
     windowLabel: (percent: string) => `Fenêtre de contexte remplie à ${percent}`,
     /** Claude Code's names of what fills the context */
@@ -468,6 +473,18 @@ export const session = {
   },
   /** where the sessions are at, in the corner of the screen */
   status: {
+    limitAwayTitle: 'Claude a atteint sa limite',
+    limitAgentTitle: (agent: string) => `${agent} a atteint sa limite`,
+    limitBackTitle: 'La limite de Claude est repartie à zéro',
+    limitStopped: (count: number) => `${count > 1 ? `${count} sessions arrêtées` : '1 session arrêtée'}. Continuer avec…`,
+    limitBackText: (count: number) => `${count > 1 ? `${count} sessions sont` : '1 session est'} sur un autre agent. Revenir sur Claude ?`,
+    limitWait: (when: string) => `Attendre ${when}`,
+    limitWaitPlain: 'Attendre',
+    limitBackYes: 'Revenir sur Claude',
+    limitStay: 'Rester',
+    limitSignIn: (command: string) => `Pas connecté: lance ${command}`,
+    limitKey: (name: string) => `${name} (payé à l’usage)`,
+    limitKeyTitle: 'Claude Code continue avec cette Clé API, la conversation gardée telle quelle ; chaque message est facturé',
     title: 'État',
     resize: 'Redimensionner (double-clic: taille par défaut)',
     waiting: 'À toi',
