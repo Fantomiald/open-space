@@ -11,15 +11,13 @@ import { useSessions } from '../state/sessions.ts';
 import { AccountActionItems, LogoutWarning } from './AccountAction.tsx';
 import { AccountDialog } from './AccountDialog.tsx';
 import { Meter } from './AccountMeter.tsx';
-import { AgentBadge, AgentLimitRow, AgentRow, ImageAgentSection, useAgentRows } from './AgentAccounts.tsx';
-import { accountKey, accountOfKey, agentKey, agentOfKey, agentsInOrder, movedRow, type RowKey, rowOrder } from '../../shared/account-order.ts';
-import { type Sortable, useSortableRow } from './SortableRow.tsx';
+import { AgentBadge, AgentLimitRow, AgentRows, ImageAgentSection } from './AgentAccounts.tsx';
 import { agentName } from '../state/agent-name.ts';
 import { limitWindowName, liveLimits, shortestLimit } from '../state/agent-usage.ts';
 import { agentOn } from '../state/queue.ts';
 import { isLimited } from '../state/scope.ts';
 import { agentDefault } from '../state/agent-accounts.ts';
-import { AutomatonIcon, ChartIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, ClockIcon, ItsMeIcon, KeyIcon, LoginIcon, MoreIcon, PROVIDER_ICONS, PencilIcon, RefreshIcon, RemoveIcon, SettingsIcon, StarIcon } from './Icons.tsx';
+import { AutomatonIcon, ChartIcon, CheckIcon, ChevronDownIcon, ClockIcon, ItsMeIcon, KeyIcon, MoreIcon, PencilIcon, PROVIDER_ICONS, RefreshIcon, RemoveIcon, SettingsIcon, StarIcon, LoginIcon } from './Icons.tsx';
 import { Row } from './PrefsRow.tsx';
 import { Ring } from './QuotaMeter.tsx';
 import { Switch } from './Switch.tsx';
@@ -303,30 +301,16 @@ export function AccountsPanel() {
   const [editing, setEditing] = useState<AccountInfo | null>(null);
   const words = t.common.accounts;
   const store = useSessions.getState;
-  const savedOrder = useSessions((s) => s.preferences.accountOrder);
-  const agents = useAgentRows();
-  const customName = useSessions((s) => s.preferences.customName);
-  const mainFirst = [...accounts].sort((a, b) => Number(b.id === MAIN_ACCOUNT) - Number(a.id === MAIN_ACCOUNT));
-  const listed = [...mainFirst.filter((account) => !account.api), ...mainFirst.filter((account) => account.api)];
-  const order = rowOrder(savedOrder, listed.map((account) => account.id), agents.found);
-  const move = (key: RowKey, to: number) => {
-    const next = movedRow(order, key, to);
-    store().setPreferences({ accountOrder: next, providerFallbackOrder: agentsInOrder(next) });
-  };
-  const sortable = (key: RowKey, name: string): Sortable => ({ key, index: order.indexOf(key), count: order.length, name, move });
+  const sorted = defaultFirst(accounts, chosen);
+  const listed = [...sorted.filter((account) => !account.api), ...sorted.filter((account) => account.api)];
   return (
     <>
       <section className="cp-prefs__group cp-accounts" aria-label={t.settings.prefs.sections.accounts}>
         <div className="cp-prefs__card">
-          {order.length > 1 && <p className="cp-accounts__order-hint">{words.orderHint}</p>}
-          {order.map((key) => {
-            const cli = agentOfKey(key);
-            if (cli) return <AgentRow key={key} cli={cli} isDefault={cli === agents.chosen} sortable={sortable(key, agentName(cli, { customName }))} order={order} />;
-            const account = listed.find((each) => each.id === accountOfKey(key));
-            if (!account) return null;
-            return <AccountRow key={key} account={account} isDefault={!agentChosen && account.id === chosen} count={counts[account.id] ?? 0} onEdit={() => setEditing(account)} sortable={sortable(accountKey(account.id), accountName(account))} order={order} />;
-          })}
-          {agents.missing.map((cli) => <AgentRow key={agentKey(cli)} cli={cli} isDefault={false} />)}
+          {listed.map((account) => (
+            <AccountRow key={account.id} account={account} isDefault={!agentChosen && account.id === chosen} count={counts[account.id] ?? 0} onEdit={() => setEditing(account)} />
+          ))}
+          <AgentRows />
         </div>
       </section>
       {editing && <AccountDialog account={editing} onClose={() => setEditing(null)} />}
@@ -353,7 +337,7 @@ export function AccountsPanel() {
   );
 }
 
-function AccountRow({ account, isDefault, count, onEdit, sortable, order = [] }: { account: AccountInfo; isDefault: boolean; count: number; onEdit: () => void; sortable?: Sortable; order?: readonly RowKey[] }) {
+function AccountRow({ account, isDefault, count, onEdit }: { account: AccountInfo; isDefault: boolean; count: number; onEdit: () => void }) {
   const [open, setOpen] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -378,13 +362,11 @@ function AccountRow({ account, isDefault, count, onEdit, sortable, order = [] }:
     setRenaming(null);
   };
   const pick = (action: () => void) => () => { close(); action(); };
-  const { row, grip, moves } = useSortableRow(sortable, order);
   const hint = account.api
     ? [account.loggedIn ? words.kinds.api : words.noKey, isFreeApi(account.api) ? words.onThisComputer : words.payAsYouGo, count > 0 && words.sessions(count)]
     : account.busy === 'login' ? [words.signingIn] : account.loggedIn ? [account.plan && words.plan(capitalized(account.plan)), account.email, count > 0 && words.sessions(count)] : [words.signedOut];
   return (
-    <div className="cp-prefs__row cp-accounts__row" data-default={isDefault || undefined} data-sortable={sortable ? true : undefined} {...row}>
-      {grip}
+    <div className="cp-prefs__row cp-accounts__row" data-default={isDefault || undefined}>
       <AccountBadge account={account} />
       <div className="cp-prefs__row-text">
         {renaming !== null ? (
@@ -422,8 +404,6 @@ function AccountRow({ account, isDefault, count, onEdit, sortable, order = [] }:
           <div className="cp-detail__menu cp-accounts__menu" role="menu" aria-label={words.more(name)} ref={menu} popover="manual">
             {account.loggedIn && !isDefault && <button type="button" role="menuitem" onClick={pick(() => store().setPreferences({ defaultAccount: account.id, defaultProvider: 'claude' }))}><StarIcon />{words.makeDefault}</button>}
             <button type="button" role="menuitem" onClick={pick(() => setRenaming(account.name))}><PencilIcon />{words.rename}</button>
-            {moves?.up && <button type="button" role="menuitem" onClick={pick(moves.up)}><ChevronUpIcon />{words.agents.moveUp}</button>}
-            {moves?.down && <button type="button" role="menuitem" onClick={pick(moves.down)}><ChevronDownIcon />{words.agents.moveDown}</button>}
             {account.api && <button type="button" role="menuitem" onClick={pick(onEdit)}><KeyIcon />{words.edit}</button>}
             {main && <AccountActionItems onPick={close} onLogout={() => setWarned(true)} />}
             {!main && !account.api && !account.loggedIn && (
