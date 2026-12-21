@@ -11,6 +11,8 @@
 - Petites cartes en bas d'écran: nouvelle version prête, relier ton téléphone, soutenir Atrium sur GitHub (aussi dans À propos).
 - La vue d'un agent montre sa vraie tâche.
 - Une page HTML ouverte en grand reprend toute la largeur.
+- Fenêtre sortie: même en-tête et même style qu'une session dans Atrium. Le panneau À côté a la même carte que le champ, et sa réponse défile sans passer dessous.
+- En-tête de session: jamais plus de deux lignes, les tags rétrécissent avant les boutons.
 
 ## 2.1.0
 
