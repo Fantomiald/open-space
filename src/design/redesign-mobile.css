@@ -158,3 +158,6 @@
   .cp-usage__tiles > .cp-usage__tile { grid-row: span 3; grid-template-rows: subgrid; row-gap: var(--space-1); align-items: end; }
   .cp-usage__tiles > .cp-usage__tile > .cp-usage__tile-label { align-self: start; }
 }
+@media (max-width: 40rem) {
+  .cp-app[data-mode='focus'][data-view] .cp-notice-card { left: var(--float-gap); right: var(--float-gap); bottom: calc(var(--float-gap) + env(safe-area-inset-bottom)); width: auto; }
+}

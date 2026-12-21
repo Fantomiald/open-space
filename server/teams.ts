@@ -5,7 +5,7 @@
 import { randomBytes } from 'node:crypto';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { isLanguage, type Language } from '../shared/i18n.ts';
-import { storedTags } from '../shared/tags.ts';
+import { renamedTags, storedTags } from '../shared/tags.ts';
 import { isPermissionMode, type ImageUpload, type PermissionMode, type PullRequestLink, type SentFile, type SessionInfo } from '../shared/protocol.ts';
 import {
   agentCopy, canRelaunch, canSendBack, effortOf, heldByKo, isRecord, koPolicyOf, KEPT_ENDED_POSTS, KEPT_POSTS, KEPT_TEAM_RUNS, LEAD, MAX_CHATTER, MAX_POST, MAX_TEAMS, MAX_VERDICT, MEMBER_ENDS, MEMBER_STEPS, MODEL_NAME, nextSteps,
@@ -582,6 +582,15 @@ export class Teams {
     const kept = storedTags({ tags });
     if (kept.length) run.tags = kept; else delete run.tags;
     await this.store();
+  }
+
+  async renameTag(from: string, to: string) {
+    let changed = false;
+    for (const run of this.runs) {
+      const tags = run.tags && renamedTags(run.tags, from, to);
+      if (tags) { run.tags = tags; changed = true; }
+    }
+    if (changed) await this.store();
   }
 
   async forget(runId: string): Promise<string[]> {

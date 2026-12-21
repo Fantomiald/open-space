@@ -35,6 +35,7 @@ function fakeApi() {
     ],
   }] as unknown as SessionInfo[];
   const runs: { id: string; tune?: RunTune }[] = [];
+  const runsOfTeams = [{ id: 'run1', teamName: 'Release' }] as unknown as TeamRun[];
   const delegated: { sessionId: string; request: DelegateRequest }[] = [];
   let available: WorkerCli[] = [];
   const api: OpenSpaceApi = {
@@ -126,9 +127,19 @@ function fakeApi() {
       list: () => [{ id: 'w1', name: 'Bob', worker: 'codex', kind: 'review', since: 1 }],
       stop: (_sessionId, id) => id === 'w1',
     },
-    teams: () => [], teamRuns: () => [], saveTeam: async () => ({ error: 'unknown' as const }), launchTeam: async () => ({ error: 'unknown' }),
+    teams: () => [], teamRuns: () => runsOfTeams, saveTeam: async () => ({ error: 'unknown' as const }), launchTeam: async () => ({ error: 'unknown' }),
     teamOf: () => null, teamStatus: () => null, startTeammate: async () => false, teamSay: async () => ({ error: 'notInTeam' as const }), teamSendBack: async () => ({ error: 'unknown' as const }),
     tagTeamRun: async () => {},
+    stopTeamRun: async (runId) => { done.push(`stop run ${runId}`); },
+    haltTeamRun: async (runId) => { done.push(`halt run ${runId}`); return runId === 'run1'; },
+    continueTeamRun: async (runId) => { done.push(`continue run ${runId}`); return false; },
+    reopenTeamRun: async (runId) => { done.push(`reopen run ${runId}`); return { error: 'This run cannot reopen.' }; },
+    renameTeamRun: async (runId, name) => { done.push(`rename run ${runId} ${name}`); },
+    dismissSuggestedTag: (id) => { done.push(`dismiss ${id}`); },
+    renameTag: async (from, to) => { done.push(`retag ${from} ${to}`); },
+    tune: async (id, change) => { done.push(`tune ${id} ${JSON.stringify(change)}`); },
+    duplicate: async (id) => { done.push(`duplicate ${id}`); return { id: 's10', name: 'Copy' } as SessionInfo; },
+    configureMod: async (id, settings) => { done.push(`configure ${id} ${JSON.stringify(settings)}`); },
     teamVerdict: async () => ({ error: 'notInTeam' as const }),
   };
   return { api, triggers, history, deleted, sessions, agents, done, runs, delegated, preferences: () => preferences, hire: (clis: WorkerCli[]) => { available = clis; } };
@@ -152,9 +163,9 @@ describe('the open-space MCP server', () => {
   it('lets the external program alone follow the sessions and answer them, never a request for keys', async () => {
     const { api, done } = fakeApi();
     const external = (await call(api, 'tools/list', {}, EXTERNAL)).result!.tools as { name: string }[];
-    assert.equal(external.length, TOOLS.length - 22, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, notify, its pull requests and its team and its workers included');
+    assert.equal(external.length, TOOLS.length - 21, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, notify, its pull requests and its team and its workers included');
     assert.ok(external.every((each) => !('for' in each)));
-    assert.ok(!toolsFor(S1).some((each) => ['list_sessions', 'send_message', 'answer_permission', 'stop_session'].includes(each.name)));
+    assert.ok(!toolsFor(S1).some((each) => ['send_message', 'answer_permission', 'stop_session'].includes(each.name)));
     assert.equal((await tool(api, 'answer_permission', { sessionId: 's5', requestId: 'r1', decision: 'allow' })).isError, true, 'a session cannot approve');
     const widened = { name: 'Push', prompt: 'Go', kind: 'cron', allowedTools: ['Bash(git push *)'] };
     assert.equal((await tool(api, 'create_trigger', widened)).isError, true, 'nor give a trigger rights');
@@ -269,7 +280,7 @@ describe('the open-space MCP server', () => {
 
   it('gives a messenger\'s agent only the tools it needs', () => {
     assert.deepEqual(toolsFor(BOT).map((each) => each.name).sort(), ['create_session', 'follow_session', 'launch_pipeline', 'list_accounts', 'list_pipelines', 'list_sessions', 'list_triggers', 'rest_session', 'run_trigger', 'send_file', 'send_message', 'set_model', 'set_remote', 'stop_session', 'switch_account']);
-    assert.ok(JSON.stringify(toolsFor(BOT)).length < 8000, 'a few thousand tokens at most');
+    assert.ok(JSON.stringify(toolsFor(BOT)).length < 9500, 'a few thousand tokens at most');
   });
 
   it('lets a messenger\'s agent launch a pipeline, its words relayed as the task', async () => {
@@ -398,8 +409,7 @@ describe('the open-space MCP server', () => {
   it('lets a session tag itself, added to the tags it has, and take a tag off', async () => {
     const { api, done } = fakeApi();
     const RUN: Caller = { session: 's5' };
-    assert.ok(!toolsFor(EXTERNAL).some((each) => each.name === 'tag_session'));
-    assert.equal((await tool(api, 'tag_session', { tag: 'paroles' }, EXTERNAL)).isError, true, 'not from outside a session');
+    assert.equal((await tool(api, 'tag_session', { tag: 'paroles' }, EXTERNAL)).isError, true, 'from outside, a session to tag is given');
     assert.deepEqual(JSON.parse((await tool(api, 'tag_session', { tag: ' paroles ' }, RUN)).text), { tags: ['paroles'] });
     assert.equal((await tool(api, 'tag_session', { tag: ' ' }, RUN)).isError, true);
     assert.equal((await tool(api, 'tag_session', {}, RUN)).isError, true, 'a call without its arguments');
@@ -408,6 +418,148 @@ describe('the open-space MCP server', () => {
     assert.equal((await tool(api, 'tag_session', { tag: 'pdf', remove: true }, RUN)).isError, true, 'a tag it does not have');
     assert.deepEqual(JSON.parse((await tool(api, 'tag_session', { tag: 'Paroles', remove: true }, RUN)).text), { tags: ['mode karaoké'] });
     assert.deepEqual(done, ['tags s5 paroles', 'tags s5 paroles|mode karaoké', 'tags s5 mode karaoké']);
+  });
+
+  it('lets a session list the others, without the hidden ones that ask nothing', async () => {
+    const { api } = fakeApi();
+    assert.ok(toolsFor(S1).some((each) => each.name === 'list_sessions'));
+    const all = [
+      { id: 'a', name: 'Ada', cwd: '/w', state: 'wait', stateSince: 0, permissions: [] },
+      { id: 'b', name: 'Bob', cwd: '/w', state: 'wait', stateSince: 0, permissions: [], hidden: true },
+      { id: 'c', name: 'Cy', cwd: '/w', state: 'perm', stateSince: 0, permissions: [], hidden: true },
+      { id: 'd', name: 'Di', cwd: '/w', state: 'closed', stateSince: 0, permissions: [] },
+    ] as unknown as SessionInfo[];
+    const withAll: OpenSpaceApi = { ...api, sessions: () => all };
+    assert.deepEqual(JSON.parse((await tool(withAll, 'list_sessions')).text).map((each: { id: string }) => each.id), ['a', 'c']);
+    assert.deepEqual(JSON.parse((await tool(withAll, 'list_sessions', {}, EXTERNAL)).text).map((each: { id: string }) => each.id), ['a', 'b', 'c']);
+  });
+
+  it('tags, tunes and duplicates the sessions a session started, and any from outside', async () => {
+    const { api, done } = fakeApi();
+    const family = [
+      { id: 's1', name: 'Ada', cwd: '/w', state: 'wait', permissions: [], permissionMode: 'auto' },
+      { id: 'child', name: 'Bob', cwd: '/w', state: 'wait', permissions: [], spawnedBy: 's1', permissionMode: 'acceptEdits' },
+      { id: 'stranger', name: 'Cy', cwd: '/w', state: 'wait', permissions: [], spawnedBy: 's7', permissionMode: 'manual' },
+    ] as unknown as SessionInfo[];
+    const withFamily: OpenSpaceApi = { ...api, sessions: () => family };
+    assert.deepEqual(JSON.parse((await tool(withFamily, 'tag_session', { sessionId: 'child', tag: 'qa' })).text), { tags: ['qa'] });
+    assert.match((await tool(withFamily, 'tag_session', { sessionId: 'stranger', tag: 'qa' })).text, /create_session/);
+    assert.equal((await tool(withFamily, 'tag_session', { sessionId: 'stranger', tag: 'qa' }, EXTERNAL)).isError, false);
+    assert.equal((await tool(withFamily, 'tag_session', { sessionId: 'child', dismissSuggested: true })).isError, false);
+    assert.equal((await tool(withFamily, 'tag_session', { sessionId: 'stranger', dismissSuggested: true })).isError, true);
+    assert.equal((await tool(withFamily, 'tag_session', { sessionId: 'nope', tag: 'qa' }, EXTERNAL)).isError, true);
+    assert.equal((await tool(withFamily, 'tune_session', { sessionId: 'child', model: 'opus', effort: 'high', permissionMode: 'plan' })).isError, false);
+    assert.equal((await tool(withFamily, 'tune_session', { sessionId: 'child', permissionMode: 'auto' })).isError, true, 'a permission mode only goes down from a session');
+    assert.equal((await tool(withFamily, 'tune_session', { sessionId: 'stranger', model: 'opus' })).isError, true);
+    assert.equal((await tool(withFamily, 'tune_session', { sessionId: 'child', effort: 'huge' })).isError, true);
+    assert.equal((await tool(withFamily, 'tune_session', { sessionId: 'child' })).isError, true, 'nothing to change');
+    assert.equal((await tool(withFamily, 'tune_session', { sessionId: 'stranger', permissionMode: 'auto' }, EXTERNAL)).isError, false);
+    assert.equal(JSON.parse((await tool(withFamily, 'duplicate_session', { sessionId: 'child' })).text).id, 's10');
+    assert.equal((await tool(withFamily, 'duplicate_session', { sessionId: 'stranger' })).isError, true);
+    assert.equal((await tool(withFamily, 'duplicate_session', { sessionId: 'stranger' }, EXTERNAL)).isError, false);
+    assert.ok(!toolsFor(BOT).some((each) => ['tag_session', 'tune_session', 'duplicate_session', 'rename_tag'].includes(each.name)));
+    assert.deepEqual(done, ['tags child qa', 'tags stranger qa', 'dismiss child', 'tune child {"model":"opus","effort":"high","permissionMode":"plan"}', 'tune stranger {"permissionMode":"auto"}', 'duplicate child', 'duplicate stranger']);
+  });
+
+  it('renames a tag everywhere', async () => {
+    const { api, done } = fakeApi();
+    assert.equal((await tool(api, 'rename_tag', { from: 'paroles', to: 'lyrics' })).isError, false);
+    assert.equal((await tool(api, 'rename_tag', { from: 'a', to: 'A ' }, EXTERNAL)).isError, false);
+    assert.equal((await tool(api, 'rename_tag', { from: 'lyrics', to: ' lyrics ' })).isError, true, 'the same tag');
+    assert.equal((await tool(api, 'rename_tag', { from: 'lyrics' })).isError, true);
+    assert.deepEqual(done, ['retag paroles lyrics', 'retag a A']);
+  });
+
+  it('pins, renames, moves and deletes sections by name', async () => {
+    const { api, preferences } = fakeApi();
+    const RUN: Caller = { session: 's5' };
+    await tool(api, 'move_to_section', { section: 'Un', create: true }, RUN);
+    await tool(api, 'move_to_section', { section: 'Deux', create: true, sessionId: 's5' }, EXTERNAL);
+    const names = () => preferences().listSections!.sections.map((each) => each.name);
+    assert.deepEqual(names(), ['Un', 'Deux']);
+    assert.equal((await tool(api, 'manage_section', { section: 'trois', delete: true })).isError, true, 'never made here');
+    assert.equal((await tool(api, 'manage_section', { section: 'deux' })).isError, true, 'no change given');
+    assert.equal((await tool(api, 'manage_section', { section: 'deux', move: 'left' })).isError, true);
+    await tool(api, 'manage_section', { section: 'deux', move: 'up' });
+    assert.deepEqual(names(), ['Deux', 'Un']);
+    await tool(api, 'manage_section', { section: 'un', rename: ' Premier ' });
+    assert.deepEqual(names(), ['Deux', 'Premier']);
+    assert.equal(preferences().listSections!.placed.s5, preferences().listSections!.sections[0].id);
+    const gone = JSON.parse((await tool(api, 'manage_section', { section: 'DEUX', delete: true })).text);
+    assert.deepEqual(gone, { sections: ['Premier'], deleted: 'Deux' });
+    assert.equal(preferences().listSections!.placed.s5, undefined, 'its sessions go back to To sort');
+    assert.equal((await tool(api, 'pin_session', { pinned: 'yes' }, RUN)).isError, true);
+    assert.equal((await tool(api, 'pin_session', { pinned: true }, S1)).isError, true, 'not a live session');
+    await tool(api, 'pin_session', { pinned: true }, RUN);
+    assert.deepEqual(preferences().listSections!.pinned, ['s5']);
+    await tool(api, 'pin_session', { pinned: true, runId: 'run1' }, EXTERNAL);
+    assert.deepEqual(preferences().listSections!.pinned, ['s5', 'run:run1']);
+    assert.equal((await tool(api, 'pin_session', { pinned: true, runId: 'nope' }, EXTERNAL)).isError, true);
+    await tool(api, 'pin_session', { pinned: false, sessionId: 's5' }, EXTERNAL);
+    assert.deepEqual(preferences().listSections!.pinned, ['run:run1']);
+  });
+
+  it('files a new session in a section, tags it, and passes its effort, isolation and conversation', async () => {
+    const { api, sessions, preferences, done } = fakeApi();
+    await tool(api, 'move_to_section', { section: 'À MEP', create: true }, { session: 's5' });
+    const refused = await tool(api, 'create_session', { prompt: 'Go', cwd: '/work/app', section: 'Nulle part' }, EXTERNAL);
+    assert.equal(refused.isError, true, 'a section is never made by create_session');
+    assert.equal(sessions.length, 0);
+    assert.equal((await tool(api, 'create_session', { prompt: 'Go', cwd: '/work/app', effort: 'huge' }, EXTERNAL)).isError, true);
+    const made = JSON.parse((await tool(api, 'create_session', { prompt: 'Go', cwd: '/work/app', section: 'a mep', tags: ['qa', 'pdf, x'], effort: 'high', isolate: true, resumeId: 'abc' }, EXTERNAL)).text);
+    assert.deepEqual(made.tags, ['qa', 'pdf x']);
+    assert.equal(made.section, 'À MEP');
+    assert.equal(preferences().listSections!.placed.s9, preferences().listSections!.sections[0].id);
+    assert.deepEqual(done, ['tags s9 qa|pdf x']);
+    assert.equal(sessions[0].effort, 'high');
+    assert.equal(sessions[0].isolate, true);
+    assert.equal(sessions[0].resumeId, 'abc');
+  });
+
+  it('stops, halts, continues, reopens and renames a pipeline run, never from its own agents', async () => {
+    const { api, done } = fakeApi();
+    assert.ok(!toolsFor(BOT).some((each) => each.name === 'pipeline_run'));
+    assert.equal((await tool(api, 'pipeline_run', { runId: 'nope', action: 'stop' }, EXTERNAL)).isError, true);
+    assert.equal((await tool(api, 'pipeline_run', { runId: 'run1', action: 'burn' }, EXTERNAL)).isError, true);
+    assert.equal((await tool(api, 'pipeline_run', { runId: 'run1' }, EXTERNAL)).isError, true, 'nothing asked');
+    assert.equal((await tool(api, 'pipeline_run', { runId: 'run1', action: 'stop' }, EXTERNAL)).isError, false);
+    assert.equal((await tool(api, 'pipeline_run', { runId: 'run1', action: 'halt', name: 'Release 2' })).isError, false);
+    assert.equal((await tool(api, 'pipeline_run', { runId: 'run1', action: 'continue' })).isError, true, 'not halted');
+    assert.equal((await tool(api, 'pipeline_run', { runId: 'run1', action: 'reopen' })).text, 'This run cannot reopen.');
+    const member: OpenSpaceApi = { ...api, sessions: () => [{ id: 's1', name: 'Ada', cwd: '/w', state: 'work', permissions: [], team: { runId: 'run1' } }] as unknown as SessionInfo[] };
+    assert.equal((await tool(member, 'pipeline_run', { runId: 'run1', action: 'stop' })).isError, true, 'not from a pipeline\'s agent');
+    assert.deepEqual(done, ['stop run run1', 'rename run run1 Release 2', 'halt run run1', 'continue run run1', 'reopen run run1']);
+  });
+
+  it('changes a mod\'s name, icon and pace, keeping its variables', async () => {
+    const { api, done } = fakeApi();
+    await tool(api, 'create_mod', { request: 'costs' }, EXTERNAL);
+    const trigger = (await tool(api, 'create_trigger', { name: 'T', prompt: 'Go', kind: 'cron', cron: '0 8 * * *', cwd: '/work/app' }, EXTERNAL)).text;
+    const triggerId = JSON.parse(trigger).id as string;
+    assert.equal((await tool(api, 'configure_mod', { id: 'nope', name: 'x' })).isError, true);
+    assert.equal((await tool(api, 'configure_mod', { id: 'couts' })).isError, true, 'nothing given');
+    assert.equal((await tool(api, 'configure_mod', { id: 'couts', icon: 'rocket' })).isError, true);
+    assert.equal((await tool(api, 'configure_mod', { id: 'couts', refresh: 42 })).isError, true);
+    assert.equal((await tool(api, 'configure_mod', { id: 'couts', refreshTrigger: '916f9cd5fbc90b8c' })).isError, true, 'a trigger there is');
+    assert.equal((await tool(api, 'configure_mod', { id: 'couts', env: [{ name: 'A', value: '1' }] })).isError, true, 'no variables from here');
+    const changed = JSON.parse((await tool(api, 'configure_mod', { id: 'couts', name: ' Coûts ', icon: 'coins', refresh: 300, refreshTrigger: triggerId })).text);
+    assert.deepEqual(changed, { id: 'couts', name: 'Coûts', icon: 'coins', refresh: 300, refreshTrigger: triggerId });
+    assert.equal(done.filter((each) => each.startsWith('configure')).length, 1);
+    assert.match(done.at(-1)!, /"env":\[\]/);
+  });
+
+  it('pins mods in the rail, and pauses the automatons except from one of their runs', async () => {
+    const { api, preferences } = fakeApi();
+    await tool(api, 'create_mod', { request: 'costs' }, EXTERNAL);
+    assert.ok((MCP_SETTINGS as readonly string[]).includes('railMods') && (MCP_SETTINGS as readonly string[]).includes('automataPaused'));
+    assert.equal((await tool(api, 'update_settings', { settings: { railMods: ['couts', 'ghost'] } })).isError, true, 'a mod there is');
+    assert.equal((await tool(api, 'update_settings', { settings: { railMods: ['couts'] } })).isError, false);
+    assert.deepEqual(preferences().railMods, ['couts']);
+    assert.equal((await tool(api, 'update_settings', { settings: { automataPaused: true } })).isError, false);
+    assert.equal(preferences().automataPaused, true);
+    const RUN: Caller = { session: 's5' };
+    assert.equal((await tool(api, 'update_settings', { settings: { automataPaused: false } }, RUN)).isError, true, 'not from an automaton\'s run');
+    assert.equal(preferences().automataPaused, true);
   });
 
   it('moves a session into a section by name, and makes one only when asked', async () => {
@@ -788,8 +940,8 @@ describe('the open-space MCP server', () => {
   it('reads and changes the harmless settings only', async () => {
     const { api, preferences } = fakeApi();
     const shown = JSON.parse((await tool(api, 'get_settings')).text);
-    // the language is left out until chosen
-    assert.deepEqual(Object.keys(shown), MCP_SETTINGS.filter((key) => key !== 'language'));
+    // the language and the rail's mods are left out until chosen
+    assert.deepEqual(Object.keys(shown), MCP_SETTINGS.filter((key) => key !== 'language' && key !== 'railMods' && key !== 'tagRules'));
     for (const key of ['roots', 'agentNote', 'permissionMode', 'automataFolder', 'claude', 'accountsBrowser', 'keptSites', 'journalFolder']) assert.ok(!(MCP_SETTINGS as readonly string[]).includes(key), key);
     const refused = await tool(api, 'update_settings', { settings: { roots: ['/'], timestamps: true } });
     assert.equal(refused.isError, true);
@@ -1044,5 +1196,47 @@ describe('the workers a session delegates to over MCP', () => {
     assert.equal(JSON.parse((await tool(api, 'list_workers')).text)[0].name, 'Bob');
     assert.equal((await tool(api, 'stop_worker', { id: 'w1' })).isError, false);
     assert.equal((await tool(api, 'stop_worker', { id: 'nope' })).isError, true);
+  });
+
+  it('sets up the rules of Tags and sections: the PR status group, rules with several conditions and actions, their order', async () => {
+    const { api, preferences } = fakeApi();
+    const seen = [
+      { id: 'a', name: 'Ada', cwd: '/work', state: 'wait', permissions: [], repo: { root: '/work/acme-api', main: '/work/acme-api' } },
+      { id: 'b', name: 'Bob', cwd: '/work', state: 'wait', permissions: [], repo: { root: '/work/acme-api/.claude/worktrees/x', main: '/work/acme-api' } },
+    ] as unknown as SessionInfo[];
+    const withRepos: OpenSpaceApi = { ...api, sessions: () => seen };
+    const listed = JSON.parse((await tool(withRepos, 'list_tag_rules')).text);
+    assert.deepEqual(listed.rules, []);
+    assert.deepEqual(listed.repos, [{ folder: '/work', sessions: 2, repos: [{ path: '/work/acme-api', sessions: 2, workingCopies: 1 }] }]);
+
+    const status = JSON.parse((await tool(api, 'set_status_rules', { repos: ['~/work'] })).text);
+    assert.deepEqual(status.rows.map((row: { actions: { value: string }[] }) => row.actions.map((action) => action.value)), [['To MEP', 'To MEP'], ['To staging', 'To staging'], ['Done', 'Done'], ['In progress', 'In progress']]);
+    assert.deepEqual(status.repos, ['~/work']);
+    assert.deepEqual(preferences().savedTags.map((tag) => tag.name), ['To MEP', 'To staging', 'Done', 'In progress']);
+    const plain = JSON.parse((await tool(api, 'set_status_rules', { sections: false })).text);
+    assert.ok(plain.rows.every((row: { actions: { kind: string }[] }) => row.actions.every((action) => action.kind === 'add')));
+
+    const made = JSON.parse((await tool(api, 'save_tag_rule', {
+      when: [{ kind: 'text', text: 'PROJ-', fields: ['branch'] }, { kind: 'repo', repos: ['~/work/acme-api'] }],
+      actions: [{ kind: 'add', value: 'Acme' }, { kind: 'section', value: 'Work' }],
+    })).text);
+    assert.equal(made.when.length, 2);
+    const second = JSON.parse((await tool(api, 'save_tag_rule', { when: [{ kind: 'run', state: 'waiting' }], actions: [{ kind: 'remove', value: 'Acme' }], position: 0 })).text);
+    assert.deepEqual(preferences().tagRules?.rules.map((rule) => rule.id), [second.id, made.id]);
+    await tool(api, 'move_tag_rule', { id: made.id, position: 0 });
+    assert.deepEqual(preferences().tagRules?.rules.map((rule) => rule.id), [made.id, second.id]);
+    await tool(api, 'save_tag_rule', { id: made.id, on: false, when: made.when, actions: made.actions });
+    assert.equal(preferences().tagRules?.rules[0].on, false);
+    assert.equal((await tool(api, 'save_tag_rule', { when: [], actions: [{ kind: 'add', value: 'x' }] })).isError, true);
+    assert.equal((await tool(api, 'save_tag_rule', { id: 'nope', when: made.when, actions: made.actions })).isError, true);
+
+    const row = preferences().tagRules?.status?.rows[2];
+    await tool(api, 'save_tag_rule', { id: row?.id, when: row?.when, actions: [{ kind: 'add', value: 'Shipped' }] });
+    assert.deepEqual(preferences().tagRules?.status?.rows[2].actions, [{ kind: 'add', value: 'Shipped' }]);
+    await tool(api, 'delete_tag_rule', { id: second.id });
+    assert.equal(preferences().tagRules?.rules.length, 1);
+    await tool(api, 'set_status_rules', { delete: true });
+    assert.equal(preferences().tagRules?.status, undefined);
+    assert.equal((await tool(api, 'set_status_rules', { delete: true })).isError, true);
   });
 });

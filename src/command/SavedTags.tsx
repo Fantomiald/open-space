@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { foldTag, MAX_SAVED_TAGS, MAX_TAG, MAX_TAG_HINT, usualTags, type SavedTag } from '../../shared/tags.ts';
 import { tagHue } from '../design/tag-colors.ts';
 import { t } from '../i18n/index.ts';
@@ -13,6 +13,7 @@ export function SavedTags({ value, onChange }: { value: readonly SavedTag[]; onC
   const sessions = useSessions((s) => s.sessions);
   const tagLists = Object.values(sessions).map((session) => session.tags);
   const [noUsual, setNoUsual] = useState(false);
+  const named = useRef('');
   const count = (name: string) => tagLists.filter((tags) => tags?.some((tag) => foldTag(tag) === foldTag(name))).length;
   const full = value.length >= MAX_SAVED_TAGS;
 
@@ -40,7 +41,9 @@ export function SavedTags({ value, onChange }: { value: readonly SavedTag[]; onC
             <div key={index} className="cp-saved-tags__row">
               <span className="cp-saved-tags__name">
                 <i className="cp-tag-dot" data-hue={tagHue(tag.name)} aria-hidden="true" />
-                <input aria-label={words.name} value={tag.name} maxLength={MAX_TAG} placeholder={words.newName} autoFocus={!tag.name} spellCheck={false} onChange={(e) => update(index, { name: e.target.value })} />
+                <input aria-label={words.name} value={tag.name} maxLength={MAX_TAG} placeholder={words.newName} autoFocus={!tag.name} spellCheck={false} onChange={(e) => update(index, { name: e.target.value })}
+                  onFocus={() => { named.current = tag.name.trim(); }}
+                  onBlur={(e) => { const name = e.target.value.trim(); if (named.current && name && name !== named.current) useSessions.getState().send({ t: 'renameTag', from: named.current, to: name }); }} />
               </span>
               <input aria-label={words.when} value={tag.hint} maxLength={MAX_TAG_HINT} placeholder={words.whenPlaceholder} onChange={(e) => update(index, { hint: e.target.value })} />
               <span className="cp-saved-tags__count">{tag.name.trim() ? count(tag.name) : ''}</span>

@@ -13,11 +13,7 @@ import { displayName } from '../state/queue.ts';
  */
 export function AppUpdateAction() {
   const update = useSessions((s) => s.appUpdate);
-  const sessions = useSessions((s) => s.sessions);
-  const [warned, setWarned] = useState(false);
-  const [restarting, setRestarting] = useState(false);
   const words = t.settings.prefs.update;
-  const restart = () => { setWarned(false); setRestarting(true); useSessions.getState().restartApp(); };
 
   if (update?.state === 'downloading') {
     const percent = new Intl.NumberFormat(locale(), { style: 'percent' }).format(update.percent / 100);
@@ -28,33 +24,40 @@ export function AppUpdateAction() {
       </span>
     );
   }
-  if (update?.state === 'ready') {
-    const busy = busySessions(Object.values(sessions));
-    const names = new Intl.ListFormat(locale(), { type: 'conjunction' }).format(busy.map((session) => displayName(session)));
-    return (
-      <>
-        <button type="button" className="cp-button" data-variant="primary" disabled={restarting} aria-busy={restarting || undefined} onClick={() => (busy.length ? setWarned(true) : restart())}>
-          {restarting && <RefreshIcon />}{words.appRestart}
-        </button>
-        {/* out of the settings, whose panel styles would reach into it */}
-        {warned && createPortal(
-          <Modal title={words.restartQuestion} onClose={() => setWarned(false)}>
-            <p className="cp-muted">{words.restartBusy(busy.length, names)}</p>
-            <div className="cp-form__actions">
-              <button type="button" className="cp-button" onClick={() => setWarned(false)}>{words.cancel}</button>
-              <button type="button" className="cp-button" data-variant="primary" data-autofocus onClick={restart}>{words.restartAnyway}</button>
-            </div>
-          </Modal>,
-          document.body,
-        )}
-      </>
-    );
-  }
+  if (update?.state === 'ready') return <RestartButton />;
   return (
     <CheckButton
       busy={update?.state === 'checking'} done={update?.state === 'upToDate' ? words.upToDate : undefined}
       failure={update?.state === 'failed' ? update.text : undefined} onClick={() => useSessions.getState().checkApp()}
     />
+  );
+}
+
+export function RestartButton() {
+  const sessions = useSessions((s) => s.sessions);
+  const [warned, setWarned] = useState(false);
+  const [restarting, setRestarting] = useState(false);
+  const words = t.settings.prefs.update;
+  const restart = () => { setWarned(false); setRestarting(true); useSessions.getState().restartApp(); };
+  const busy = busySessions(Object.values(sessions));
+  const names = new Intl.ListFormat(locale(), { type: 'conjunction' }).format(busy.map((session) => displayName(session)));
+  return (
+    <>
+      <button type="button" className="cp-button" data-variant="primary" disabled={restarting} aria-busy={restarting || undefined} onClick={() => (busy.length ? setWarned(true) : restart())}>
+        {restarting && <RefreshIcon />}{words.appRestart}
+      </button>
+      {/* out of the settings, whose panel styles would reach into it */}
+      {warned && createPortal(
+        <Modal title={words.restartQuestion} onClose={() => setWarned(false)}>
+          <p className="cp-muted">{words.restartBusy(busy.length, names)}</p>
+          <div className="cp-form__actions">
+            <button type="button" className="cp-button" onClick={() => setWarned(false)}>{words.cancel}</button>
+            <button type="button" className="cp-button" data-variant="primary" data-autofocus onClick={restart}>{words.restartAnyway}</button>
+          </div>
+        </Modal>,
+        document.body,
+      )}
+    </>
   );
 }
 

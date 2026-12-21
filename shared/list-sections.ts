@@ -135,3 +135,9 @@ export function keepOpenSessions(current: ListSections, open: ReadonlySet<string
   if (same) return current;
   return { sections: current.sections, placed, ...(pinned?.length ? { pinned } : {}) };
 }
+
+export function renameTagSections(current: ListSections, from: string, to: string): ListSections {
+  if (current.sections.some((section) => foldTag(section.name) === foldTag(to))) return current;
+  const named = current.sections.find((section) => foldTag(section.name) === foldTag(from));
+  return named ? renameSection(current, named.id, to) : current;
+}

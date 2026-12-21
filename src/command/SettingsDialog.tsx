@@ -18,7 +18,7 @@ import { outdatedSessions, selectOutdatedCount, SETTINGS_SECTIONS, useSessions, 
 import { CONFIG_LABELS, rowShown, sectionsShown, settingEntries, type SettingRow } from '../state/settings-index.ts';
 import { can, changedSettings, isDevice, isLimited } from '../state/scope.ts';
 import {
-  ActivityIcon, AgentIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FolderIcon, GeminiIcon, OpenAIIcon, BrandMark, ClaudeIcon, CompactIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon, PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, PagesIcon,
+  ActivityIcon, AgentIcon, ChevronLeftIcon, ChevronRightIcon, LayersIcon, PlusIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FolderIcon, GeminiIcon, OpenAIIcon, BrandMark, ClaudeIcon, CompactIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon, PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, PagesIcon,
 } from './Icons.tsx';
 import { Copyable } from './Copyable.tsx';
 import { AccountsPanel } from './Accounts.tsx';
@@ -36,14 +36,17 @@ import { DevicesPanel } from './DevicesPanel.tsx';
 import { PushPhoneRow } from './PushPhoneRow.tsx';
 import { useAutosave } from './useAutosave.ts';
 import { useCan } from './useCan.ts';
-import { Choice, EmptyState, Row } from './PrefsRow.tsx';
+import { Block, Choice, EmptyState, Row } from './PrefsRow.tsx';
+import { TagRules } from './TagRules.tsx';
+import { NO_RULES } from '../../shared/tag-rules.ts';
+import { markStarred } from './StarPrompt.tsx';
 import { IntroReplay } from './Intro.tsx';
 import { SavedTags } from './SavedTags.tsx';
 import { TAG_FALLBACKS } from '../../shared/tags.ts';
 
 export const REPOSITORY = 'https://github.com/Fantomiald/open-space';
 /** The page runs in the Mac app (its window is Electron's), not in a browser. */
-const IN_APP = /Electron/.test(navigator.userAgent);
+export const IN_APP = /Electron/.test(navigator.userAgent);
 
 function workerLimit(details: WorkerDetails | undefined): WorkerLimit | null {
   const now = Date.now();
@@ -52,14 +55,14 @@ function workerLimit(details: WorkerDetails | undefined): WorkerLimit | null {
 }
 
 const SECTION_ICONS: Record<SettingsSection, () => ReactNode> = {
-  general: SettingsIcon, sessions: TuneIcon, claude: TerminalIcon, accounts: ItsMeIcon, external: AgentIcon, folders: FolderIcon, office: PaletteIcon, connections: AutomatonIcon, devices: PhoneIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, logs: LogsIcon, about: InfoIcon,
+  general: SettingsIcon, sessions: TuneIcon, tags: LayersIcon, claude: TerminalIcon, accounts: ItsMeIcon, external: AgentIcon, folders: FolderIcon, office: PaletteIcon, connections: AutomatonIcon, devices: PhoneIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, logs: LogsIcon, about: InfoIcon,
 };
 
 const WIDE_SECTIONS: ReadonlySet<SettingsSection> = new Set(['usage', 'keys', 'logs']);
 
 const NAV: readonly (readonly [keyof typeof t.settings.prefs.navGroups | null, readonly SettingsSection[]])[] = [
   [null, ['general', 'office', 'shortcuts']],
-  ['sessions', ['sessions', 'claude', 'external', 'folders']],
+  ['sessions', ['sessions', 'tags', 'claude', 'external', 'folders']],
   ['access', ['accounts', 'keys', 'devices', 'connections']],
   ['follow', ['usage', 'logs', 'about']],
 ];
@@ -68,7 +71,8 @@ type Group = keyof typeof t.settings.prefs.groups;
 /** The rows of each section, by group, in the order shown. */
 const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group, readonly SettingRow[]])[]>>> = {
   general: [['appearance', ['language', 'timeFormat']], ['system', IS_WINDOWS ? ['terminalMode', 'terminal'] : ['terminalMode']], ['text', ['timestamps', 'turnDuration', 'detailedActions', 'copyOnSelect']], ['alerts', ['sound', 'notifications', 'pushPhone']]],
-  sessions: [['defaults', ['model', 'effort', 'permissions', 'remoteByDefault']], ['agents', ['agentNote', 'pipelineNews']], ['tags', ['savedTags', 'autoTag', 'autoTagFallback', 'autoTagRule', 'sectionsByTag']], ['branches', ['isolate']], ['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']]],
+  sessions: [['defaults', ['model', 'effort', 'permissions', 'remoteByDefault']], ['agents', ['agentNote', 'pipelineNews']], ['branches', ['isolate']], ['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']]],
+  tags: [['rules', ['tagRules']], ['yourTags', ['savedTags']], ['autoTag', ['autoTag', 'autoTagFallback', 'autoTagRule']], ['byTag', ['sectionsByTag']]],
   external: [['workers', ['codexWorker', 'codexModel', 'geminiWorker', 'geminiModel']]],
   claude: [
     ['reasoning', ['thinking', 'outputStyle', 'responseLanguage', 'promptSuggestions']], ['autonomy', ['autoCompact', 'idleCompact', 'autoContinue', 'autoModeInPlan']],
@@ -78,7 +82,7 @@ const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group
   office: [['appearance', ['windowStyle', 'threadFont', 'terminalThread', 'aquarium', 'reduceMotion']]],
   // what starts sessions without the user at the keyboard, and the chat bots and programs that reach Open Space (body())
   connections: [['automata', ['automata', 'automataPaused', 'runPermissionMinutes', 'hooksAddress', 'automataFolder']], ['phone', ['phoneAccess', 'tailscaleTrust']]],
-  about: [['appearance', ['version', 'claude', 'links', 'dockApp']]],
+  about: [['appearance', ['version', 'claude', 'links', 'star', 'dockApp']]],
 };
 
 /** At the top of the settings while the Mac app downloads a new Open Space, then to restart on it. */
@@ -272,7 +276,7 @@ function SettingsEditor() {
     const wrongSite = (next.keptSites ?? []).find((site) => site.trim() && !keptSiteOf(site));
     if (wrongSite !== undefined) return t.settings.dialog.keptSiteInvalid(wrongSite.trim());
     // a phone sends only what it changed of the settings it may change: the server refuses a message with any other
-    const changes = changedSettings(scope, preferences, { ...next, keptSites: keptSitesOf(next.keptSites ?? []) });
+    const changes = changedSettings(scope, preferences, { ...next, keptSites: keptSitesOf(next.keptSites ?? []), listSections: preferences.listSections });
     if (!Object.keys(changes).length) return null;
     return store().setPreferences(changes) ? null : t.settings.noServer;
   });
@@ -540,13 +544,18 @@ function SettingsEditor() {
           <Switch checked={draft.pipelineNews} onChange={(pipelineNews) => change({ pipelineNews })} label={rows.pipelineNews.title} />
         </Row>
       );
+      case 'tagRules': return (
+        <Block key={id} id={id} flash={flash} hint={t.settings.rules.intro}>
+          <TagRules value={draft.tagRules ?? NO_RULES} savedTags={draft.savedTags ?? []} onChange={change} />
+        </Block>
+      );
       case 'savedTags': return (
-        <Row key={id} id={id} flash={flash} wide icon={<TagIcon />} title={rows.savedTags.title} hint={rows.savedTags.hint}>
+        <Block key={id} id={id} flash={flash} hint={rows.savedTags.hint}>
           <SavedTags value={draft.savedTags ?? []} onChange={(savedTags) => change({ savedTags })} />
-        </Row>
+        </Block>
       );
       case 'autoTagFallback': return !draft.autoTag || !draft.savedTags?.length ? null : (
-        <Row key={id} id={id} flash={flash} sub icon={<SparklesIcon />} title={rows.autoTagFallback.title} hint={rows.autoTagFallback.hint}>
+        <Row key={id} id={id} flash={flash} icon={<SparklesIcon />} title={rows.autoTagFallback.title} hint={rows.autoTagFallback.hint}>
           <Choice labelledBy={`setting-${id}-title`} value={draft.autoTagFallback ?? 'suggest'} onChange={(autoTagFallback) => change({ autoTagFallback })} options={TAG_FALLBACKS.map((fallback) => [fallback, rows.autoTagFallback.options[fallback]] as const)} />
         </Row>
       );
@@ -561,7 +570,7 @@ function SettingsEditor() {
         </Row>
       );
       case 'autoTagRule': return !draft.autoTag ? null : (
-        <Row key={id} id={id} flash={flash} wide sub icon={<TagIcon />} title={rows.autoTagRule.title} hint={rows.autoTagRule.hint}>
+        <Row key={id} id={id} flash={flash} wide icon={<TagIcon />} title={rows.autoTagRule.title} hint={rows.autoTagRule.hint}>
           <textarea aria-labelledby={`setting-${id}-title`} rows={2} maxLength={300} value={draft.autoTagRule} onChange={(e) => change({ autoTagRule: e.target.value })} placeholder={rows.autoTagRule.placeholder} />
         </Row>
       );
@@ -698,6 +707,11 @@ function SettingsEditor() {
             <button type="button" className="cp-button" onClick={() => setReplaying(true)}>{rows.links.intro}</button>
             {replaying && <IntroReplay onDone={() => setReplaying(false)} />}
           </span>
+        </Row>
+      );
+      case 'star': return (
+        <Row key={id} id={id} flash={flash} icon={<StarIcon />} title={rows.star.title} hint={rows.star.hint}>
+          <a className="cp-button" href={REPOSITORY} target="_blank" rel="noreferrer" onClick={markStarred}><StarIcon />{rows.star.action}</a>
         </Row>
       );
       case 'dockApp': return IN_APP || !IS_MAC || onDevice ? null : (

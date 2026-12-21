@@ -102,6 +102,7 @@ export interface AgentLaunch { call: string; type: string; description?: string 
 
 export interface NormalizerOptions {
   emit: (event: OfficeEvent) => void;
+  onFile?: (file: string) => void;
   onInit: (info: InitInfo) => void;
   onCommands: (commands: SlashCommand[]) => void;
   onQuota: (quota: Quota) => void;
@@ -485,6 +486,8 @@ export class Normalizer {
     const input = asJson(block.input) as Record<string, unknown>;
     // how a sub-agent hands its report back: the report itself comes with its end
     if (name === 'SubagentHandback') return;
+    const file = asString(input.file_path) || asString(input.notebook_path);
+    if (file) this.options.onFile?.(file);
     this.whoOfTool.set(id, who);
     this.toolOf.set(id, name);
     // the files are shown with the call's result, no action line

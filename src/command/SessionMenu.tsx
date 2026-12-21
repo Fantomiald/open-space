@@ -9,7 +9,7 @@ import { displayName } from '../state/queue.ts';
 import { useSessions } from '../state/sessions.ts';
 import { openTerminal } from '../state/terminals.ts';
 import { asksBeforeSwitchingOff } from '../state/worktrees.ts';
-import { CheckIcon, CodeIcon, DuplicateIcon, FolderIcon, FolderOpenIcon, InboxIcon, PencilIcon, PhoneIcon, PinIcon, PlusIcon, PowerIcon, RestIcon, TerminalIcon, UnpinIcon, WakeIcon } from './Icons.tsx';
+import { CheckIcon, CodeIcon, DuplicateIcon, FolderIcon, FolderOpenIcon, InboxIcon, LayersIcon, PencilIcon, PhoneIcon, PinIcon, PlusIcon, PowerIcon, RestIcon, TerminalIcon, UnpinIcon, WakeIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { Submenu } from './Submenu.tsx';
 import { SwitchOffDialog } from './SwitchOffDialog.tsx';
@@ -43,6 +43,7 @@ export function SessionMenuItems({ session, close, onRename, onLeave, find, keys
   const byTag = useSessions((s) => s.preferences.sectionsByTag ?? true);
   const phone = usePhone();
   const files = useCanSet('listSections');
+  const rules = useCanSet('tagRules');
   const remotes = useCan('remoteControl'), terminal = useCan('openTerminal'), opens = useCan('openIn');
   const words = t.session.detail;
   const asleep = session.resting === true || session.state === 'closed';
@@ -73,6 +74,7 @@ export function SessionMenuItems({ session, close, onRename, onLeave, find, keys
             {!phone && line}
             {!phone && <button type="button" role="menuitem" onClick={pick(fileInNew)}><PlusIcon />{t.session.list.newSection}</button>}
           </Submenu>
+          {rules && !session.team && <button type="button" role="menuitem" onClick={pick(() => useSessions.getState().makeRule(session))}><LayersIcon />{words.makeRule}</button>}
         </>
       )}
       {onRename && (asleep || (files && !session.trigger)) && line}

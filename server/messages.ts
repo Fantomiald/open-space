@@ -12,7 +12,7 @@ import { MAX_FILES, UPLOAD_ID } from './uploads.ts';
 import { MAX_NOTE, NOTE_NAME } from '../shared/journal.ts';
 import { isEntryName } from './files.ts';
 import { isPasteScope, isSecretName, MAX_SECRET_LENGTH, MAX_SECRETS, type SecretEntry } from '../shared/secrets.ts';
-import { storedTags } from '../shared/tags.ts';
+import { MAX_TAG, storedTags } from '../shared/tags.ts';
 import { isModId, isModStoreName, MAX_MOD_DESCRIPTION, MAX_MOD_ENV, MAX_MOD_NAME, MAX_MOD_REQUEST, MAX_MOD_STORE, MOD_ICONS, MOD_REFRESH, type ModSettings } from '../shared/mods.ts';
 import type { BrowserAction, BrowserInput, MouseButton } from '../shared/browser.ts';
 import { MAX_TERMINAL_INPUT, OPEN_TARGETS, type OpenTarget } from '../shared/terminal.ts';
@@ -256,6 +256,11 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return registration ? { t: 'apnsRegister', ...registration } : null;
     }
     case 'apnsUnregister': return { t: 'apnsUnregister' };
+    case 'renameTag': {
+      const from = typeof raw.from === 'string' ? raw.from.trim().slice(0, MAX_TAG) : '';
+      const to = typeof raw.to === 'string' ? raw.to.trim().slice(0, MAX_TAG) : '';
+      return from && to && from !== to ? { t: 'renameTag', from, to } : null;
+    }
     case 'preferences': return { t: 'preferences', preferences: parsePreferences(raw.preferences) };
     case 'suggestRoots': return { t: 'suggestRoots' };
     case 'forges': return { t: 'forges' };

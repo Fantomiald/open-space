@@ -152,6 +152,17 @@ describe('a pipeline run in its window', () => {
     assert.equal(useSessions.getState().selectedId, 'lead');
   });
 
+  it('opens one session alone, closing the others and the enlargement', () => {
+    setUp();
+    useSessions.getState().select('other');
+    useSessions.getState().show('lead');
+    useSessions.getState().zoom('other');
+    useSessions.getState().select('lead');
+    assert.deepEqual(useSessions.getState().openIds, ['lead']);
+    assert.equal(useSessions.getState().selectedId, 'lead');
+    assert.equal(useSessions.getState().zoomedId, null);
+  });
+
   it('keeps its place beside another window, and its zoom', () => {
     setUp();
     useSessions.getState().select('other');

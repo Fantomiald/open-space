@@ -161,10 +161,11 @@ export function SessionList() {
       endCarry();
     },
   });
-  const open = (id: string) => {
+  const open = (id: string, alone = false) => {
     const session = sessions[id];
     if (session && id !== selectedId) setKept({ id, rank: listRank(session, seen, statuses) });
-    show(id);
+    if (alone) useSessions.getState().select(id);
+    else show(id);
   };
   // the times go on by the second while someone works, by the minute otherwise
   const now = useNow(15_000);
@@ -197,7 +198,7 @@ export function SessionList() {
       <li key={session.id} {...entry}>
         <button
           type="button" className="cp-list__item" data-status={status ?? 'idle'} data-active={session.id === selectedId} aria-current={openIds.includes(session.id)}
-          onClick={() => open(session.id)}
+          onClick={(event) => open(session.id, event.shiftKey)}
         >
           <SessionPin session={session} label={stateLabel(session, kind)} tile />
           <span className="cp-list__text">
@@ -283,14 +284,6 @@ export function SessionList() {
               </section>
             );
           })}
-          {known && edits && (groups.length > 0 || resting.length > 0) && (
-            <button
-              type="button" className="cp-list__add-section" data-drop={over === 'section-end' ? 'section' : undefined} onClick={newSection}
-              onDragOver={(event) => { if (carried?.kind !== 'section') return; event.preventDefault(); setOver('section-end'); }}
-              onDragLeave={() => { if (over === 'section-end') setOver(null); }}
-              onDrop={(event) => { if (carried?.kind !== 'section') return; event.preventDefault(); saveSections(moveSection(sections, carried.id, null)); endCarry(); }}
-            ><PlusIcon /><span>{words.newSection}</span></button>
-          )}
           {known && !groups.some((group) => group.sessions.length > 0) && !sections.sections.length && <EmptyState icon={<SessionsIcon />} title={t.common.empty.sessions} text={wide ? words.empty : words.emptyBelow} />}
         </div>
         {below && (
@@ -419,7 +412,7 @@ function OptionsMenu({ sort, onSort, agentsShown, onToggleAgents, onNewSection }
 }
 
 function TeamEntry({ front, elapsed, selectedId, openIds, onOpen, pin }: {
-  front: SessionInfo; elapsed: number; selectedId: string | null; openIds: readonly string[]; onOpen: (id: string) => void; pin: ReactNode;
+  front: SessionInfo; elapsed: number; selectedId: string | null; openIds: readonly string[]; onOpen: (id: string, alone?: boolean) => void; pin: ReactNode;
 }) {
   const run = useSessions((s) => s.teams.runs.find((each) => each.id === front.team?.runId));
   const team = useSessions((s) => s.teams.teams.find((each) => each.id === front.team?.teamId));
@@ -449,7 +442,7 @@ function TeamEntry({ front, elapsed, selectedId, openIds, onOpen, pin }: {
     <button
       type="button" className="cp-list__item" data-status={status ?? 'idle'}
       data-active={own.some((session) => session.id === selectedId)} aria-current={own.some((session) => openIds.includes(session.id))}
-      onClick={() => { if (run) useSessions.getState().teamTab(run.id, target.id, null, target.id); else onOpen(target.id); }}
+      onClick={(event) => { if (run) useSessions.getState().teamTab(run.id, target.id, null, target.id); else onOpen(target.id, event.shiftKey); }}
     >
       <StatusPin status={status} label={state} tile />
       <span className="cp-list__text">

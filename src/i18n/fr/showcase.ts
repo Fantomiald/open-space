@@ -10,15 +10,13 @@ export const showcase = {
     /** the button in the settings' About that opens it again */
     reopen: 'Voir les nouveautés',
     releases: {
-      '2.1': {
-        title: 'Une seule liste, rangée comme tu veux',
+      '2.2': {
+        title: 'Atrium range tout seul',
         items: {
-          list: { title: 'Tes sessions dans tes sections', text: 'Plus de groupes par état ni par projet: tu crées tes sections, tu épingles ce qui compte, et ce qui t’attend passe d’abord. La veille est rangée à part, en bas.' },
-          menu: { title: 'Tout au clic droit', text: 'Sur une session, une section ou un mod, et par un appui long au téléphone. La liste se trie aussi par tag, nom ou date de création.' },
-          tags: { title: 'Tes tags habituels', text: 'Note quand utiliser chacun: le tag automatique choisit d’abord parmi eux. La touche T ouvre le menu des tags.' },
-          pipelines: { title: 'Des pipelines plus clairs', text: 'Un seul état pour tout le pipeline, et les agents au travail à portée de clic dans l’en-tête. Un KO déjà repris tient sur une ligne.' },
-          mods: { title: 'Tes mods dans la barre de gauche', text: 'Épingles-en jusqu’à six, un clic les ouvre.' },
-          phone: { title: 'Écris tout de suite au téléphone', text: '« Nouvelle session » s’ouvre avec le champ prêt, et une flèche ramène à la liste.' },
+          rules: { title: 'Des règles qui rangent pour toi', text: 'Selon le dépôt, le titre ou la PR, Atrium pose le tag et range la session. Le modèle Statut de PR suit In progress, To staging, To MEP et Done tout seul.' },
+          mcp: { title: 'Claude règle Atrium pour toi', text: 'Règles, sections, tags, mods: demande à une session, elle configure tout par MCP.' },
+          shift: { title: 'Maj clic, une seule fenêtre', text: 'Maj clic sur une session ferme les autres fenêtres et l’ouvre en grand.' },
+          tags: { title: 'Des tags plus sûrs', text: 'Renommer un tag le renomme partout. Un tag posé sur une session n’entre dans tes tags que si tu cliques l’étoile.' },
         },
       },
     },

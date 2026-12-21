@@ -71,8 +71,9 @@ export function withBoxOf(free: FreeLayout, previous: string, next: string): Fre
 export const maxColumnsHere = () => maxColumns(window.innerWidth, TILING);
 
 /** The parts of the settings dialog, in the order of its menu. */
-export const SETTINGS_SECTIONS = ['general', 'office', 'sessions', 'claude', 'accounts', 'external', 'folders', 'connections', 'devices', 'keys', 'usage', 'shortcuts', 'logs', 'about'] as const;
+export const SETTINGS_SECTIONS = ['general', 'office', 'sessions', 'tags', 'claude', 'accounts', 'external', 'folders', 'connections', 'devices', 'keys', 'usage', 'shortcuts', 'logs', 'about'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
+export interface RuleDraft { repo?: string; branch?: string; tags: string[] }
 
 /** The latest search sent over every session's thread: only its answer is kept. */
 let searchId = 0;
@@ -110,6 +111,7 @@ export interface CommandPostState {
   settingsSection: SettingsSection;
   /** the row of the settings to bring into view and light up (picked in the search palette) */
   settingsRow: string | null;
+  ruleDraft: RuleDraft | null;
   /** what Claude Code spent on this computer, as last read (null: not asked for yet) */
   costs: CostReport | null;
   /** the search over every session's thread: its latest answer, for `query` */
@@ -378,6 +380,7 @@ export interface CommandPostState {
   loadCosts: (fresh?: boolean) => void;
   openShowcase: (showcase: 'whatsNew' | null) => void;
   openSettings:(open: boolean, section?: SettingsSection, row?: string) => void;
+  makeRule: (session: SessionInfo) => void;
   /** runs `claude update` on the server */
   updateClaude: () => void;
   /** runs `claude auth login` (the browser opens) or `claude auth logout` on the server */
@@ -518,6 +521,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   settingsOpen: false,
   settingsSection: 'general',
   settingsRow: null,
+  ruleDraft: null,
   costs: null,
   searchResults: null,
   boardOpen: false,
@@ -866,7 +870,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   select: (sessionId) => {
         // the other sessions close, docked or floating; the docked mods stay
     const s = get(), mods = modsOnly(s.columns);
-    set({ free: { boxes: {}, order: [] } });
+    set({ free: { boxes: {}, order: [] }, zoomedId: null });
     get().arrange(sessionId ? (addTo(mods, sessionId, maxColumnsHere(), TILING) ?? [[sessionId]]) : mods, { boxes: {}, order: [] });
     if (sessionId) get().focus(sessionId);
     else set({ selectedId: null, searchOpen: false, panelView: 'thread' });
@@ -1204,6 +1208,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   restartApp: () => { get().send({ t: 'restartApp' }); },
   checkApp: () => { get().send({ t: 'checkApp' }); },
   // opened without a section: from the top (General), not where they were last left
+  makeRule: (session) => set({ settingsOpen: true, settingsSection: 'tags', settingsRow: 'tagRules', ruleDraft: { repo: session.repo?.main, branch: session.repo?.branch || session.pullRequests?.at(-1)?.head || session.worktree?.branch, tags: session.tags ?? [] } }),
   openSettings: (open, section, row) => set((state) => ({ settingsOpen: open, settingsRow: row ?? null, settingsSection: section ?? (open && !state.settingsOpen ? 'general' : state.settingsSection) })),
   openBoard: (open) => set({ boardOpen: open, ...(open ? {} : { lastNote: null }) }),
   openAutomata: (open, runId = null, agent = null, fresh = false) => {

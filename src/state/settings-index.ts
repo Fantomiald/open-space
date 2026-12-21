@@ -14,7 +14,7 @@ export type SettingRow = keyof typeof t.settings.prefs.rows;
 export const ROWS: Readonly<Record<SettingRow, SettingsSection>> = {
   language: 'general', timeFormat: 'general', reduceMotion: 'office', windowStyle: 'office', threadFont: 'office', terminalThread: 'office', aquarium: 'office', sound: 'general', notifications: 'general', pushPhone: 'general', terminalMode: 'general', terminal: 'general',
   timestamps: 'general', turnDuration: 'general', detailedActions: 'general', copyOnSelect: 'general',
-  model: 'sessions', effort: 'sessions', permissions: 'sessions', agentNote: 'sessions', savedTags: 'sessions', autoTag: 'sessions', autoTagFallback: 'sessions', autoTagRule: 'sessions', sectionsByTag: 'sessions', pipelineNews: 'sessions', remoteByDefault: 'sessions', isolate: 'sessions', accountsBrowser: 'sessions', keptSites: 'sessions', autoPip: 'sessions', agentCursor: 'sessions',
+  model: 'sessions', effort: 'sessions', permissions: 'sessions', agentNote: 'sessions', tagRules: 'tags', savedTags: 'tags', autoTag: 'tags', autoTagFallback: 'tags', autoTagRule: 'tags', sectionsByTag: 'tags', pipelineNews: 'sessions', remoteByDefault: 'sessions', isolate: 'sessions', accountsBrowser: 'sessions', keptSites: 'sessions', autoPip: 'sessions', agentCursor: 'sessions',
   cacheTimer: 'sessions', cacheTtl: 'sessions', cacheLead: 'sessions', cacheCostLimit: 'sessions', cacheCostStyle: 'sessions',
   codexWorker: 'external', codexModel: 'external', geminiWorker: 'external', geminiModel: 'external',
   thinking: 'claude', outputStyle: 'claude', responseLanguage: 'claude', promptSuggestions: 'claude', autoCompact: 'claude', idleCompact: 'claude', autoContinue: 'claude', autoModeInPlan: 'claude',
@@ -22,7 +22,7 @@ export const ROWS: Readonly<Record<SettingRow, SettingsSection>> = {
   roots: 'folders', defaultFolder: 'folders',
   automata: 'connections', automataPaused: 'connections', runPermissionMinutes: 'connections', hooksAddress: 'connections', phoneAccess: 'connections', tailscaleTrust: 'connections',
   journalFolder: 'folders', automataFolder: 'connections',
-  version: 'about', claude: 'about', account: 'about', links: 'about', dockApp: 'about',
+  version: 'about', claude: 'about', account: 'about', links: 'about', star: 'about', dockApp: 'about',
 };
 
 /** The rows that are also in Claude Code's /config, by their name there: shown on the row, and found by it. */
@@ -45,7 +45,7 @@ const ROW_NEEDS: Readonly<Record<SettingRow, RowNeed>> = {
   language: { set: 'language' }, timeFormat: { set: 'timeFormat' }, reduceMotion: { set: 'reduceMotion' }, windowStyle: { set: 'windowStyle' }, threadFont: { set: 'threadFont' }, terminalThread: { set: 'terminalThread' },
   aquarium: { set: 'aquarium' }, sound: null, notifications: { set: 'notifications' }, pushPhone: PHONE, terminal: { set: 'terminal' }, timestamps: { set: 'timestamps' },
   turnDuration: { set: 'turnDuration' }, detailedActions: { set: 'detailedActions' }, copyOnSelect: { set: 'copyOnSelect' },
-  model: { set: 'model' }, effort: { set: 'effort' }, permissions: { set: 'permissionMode' }, agentNote: { set: 'agentNote' }, savedTags: { set: 'savedTags' }, autoTag: { set: 'autoTag' }, autoTagFallback: { set: 'autoTagFallback' }, autoTagRule: { set: 'autoTagRule' }, sectionsByTag: { set: 'sectionsByTag' }, pipelineNews: { set: 'pipelineNews' },
+  model: { set: 'model' }, effort: { set: 'effort' }, permissions: { set: 'permissionMode' }, agentNote: { set: 'agentNote' }, tagRules: { set: 'tagRules' }, savedTags: { set: 'savedTags' }, autoTag: { set: 'autoTag' }, autoTagFallback: { set: 'autoTagFallback' }, autoTagRule: { set: 'autoTagRule' }, sectionsByTag: { set: 'sectionsByTag' }, pipelineNews: { set: 'pipelineNews' },
   remoteByDefault: { set: 'remoteByDefault' }, isolate: { set: 'isolate' }, accountsBrowser: { set: 'accountsBrowser' }, keptSites: { set: 'keptSites' }, autoPip: { set: 'autoPip' }, agentCursor: { set: 'agentCursor' },
   thinking: CLAUDE, outputStyle: CLAUDE, responseLanguage: CLAUDE, promptSuggestions: { set: 'promptSuggestions' }, autoCompact: CLAUDE, idleCompact: { set: 'idleCompact' },
   autoContinue: CLAUDE, autoModeInPlan: CLAUDE, workflows: CLAUDE, ultracodeKeyword: CLAUDE, workflowSize: CLAUDE, inbound: CLAUDE, artifacts: CLAUDE,
@@ -54,7 +54,7 @@ const ROW_NEEDS: Readonly<Record<SettingRow, RowNeed>> = {
   journalFolder: { set: 'journalFolder' }, automataFolder: { set: 'automataFolder' }, automataPaused: { set: 'automataPaused' }, runPermissionMinutes: { set: 'runPermissionMinutes' },
   cacheTimer: { set: 'cacheTimer' }, cacheTtl: { set: 'cacheTtl' }, cacheLead: { set: 'cacheLead' }, cacheCostLimit: { set: 'cacheCostLimit' }, cacheCostStyle: { set: 'cacheCostStyle' },
   codexWorker: { set: 'codexWorker' }, codexModel: { set: 'codexModel' }, geminiWorker: { set: 'geminiWorker' }, geminiModel: { set: 'geminiModel' },
-  version: null, claude: null, account: null, links: null, dockApp: DESKTOP, terminalMode: DESKTOP,
+  version: null, claude: null, account: null, links: null, star: null, dockApp: DESKTOP, terminalMode: DESKTOP,
 };
 /** The sections without rows, by what they send; the keyboard's shortcuts, by the computer. */
 const SECTION_NEEDS: Readonly<Partial<Record<SettingsSection, ClientMessage['t'] | typeof DESKTOP>>> = { accounts: DESKTOP, devices: 'deviceOffer', keys: 'saveKey', usage: 'costs', shortcuts: DESKTOP, logs: 'getLogs' };

@@ -18,8 +18,8 @@ import type { WebSocket } from 'ws';
 import { defaultFolder } from '../shared/folders.ts';
 import { CAPABILITIES } from '../shared/capabilities.ts';
 import { repoMatches } from '../shared/teams.ts';
-import { keepOpenSessions, NO_SECTIONS, sectionTags } from '../shared/list-sections.ts';
-import { isSavedTag } from '../shared/tags.ts';
+import { keepOpenSessions, NO_SECTIONS, renameTagSections, sectionTags } from '../shared/list-sections.ts';
+import { isSavedTag, renamedSavedTags } from '../shared/tags.ts';
 import { isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
 import { KEY_NAMES, runsClaude } from '../shared/api-accounts.ts';
 import { Accounts } from './accounts.ts';
@@ -54,6 +54,8 @@ import { changeFiles, fileAt, listFolder, readSessionFile, revealFile, writeSess
 import { pathFinder } from './file-mentions.ts';
 import { windowsKnownFolders } from './system-folders.ts';
 import { SessionManager, TrustNeeded } from './sessions.ts';
+import { TagRuleRunner, usesPullRequests } from './tag-rule-runner.ts';
+import { homeRelativePath } from '../shared/tag-rules.ts';
 import { UsageLedger } from './usage.ts';
 import { prepareSounds, soundsFolder } from './sounds.ts';
 import { attachmentsFolder } from './attachments.ts';
@@ -387,6 +389,7 @@ const terminals = new TerminalManager({ environment: buildClaudeEnvironment(proc
 await terminals.init();
 
 let teamsLater: Teams | undefined;
+let tagRuleRunner: TagRuleRunner | undefined;
 const sessions = new SessionManager({
   config,
   teamNames: (runId) => teams.namesOf(runId),
@@ -424,7 +427,9 @@ const sessions = new SessionManager({
   runPermissionMs: () => settings.preferences.runPermissionMinutes * 60_000,
   // a forgotten session's tabs go with it, whatever forgot it (a merge, a failed first message)...
   broadcast: (message) => {
+    if (message.t === 'session') tagRuleRunner?.consider(message.session);
     if (message.t === 'forgotten') {
+      tagRuleRunner?.forget(message.sessionId);
       terminals.closeSession(message.sessionId);
       dropClosedFromSections().catch((error: unknown) => log('cannot update the list sections', error));
     }
@@ -452,6 +457,15 @@ const sessions = new SessionManager({
   },
 });
 await sessions.init();
+tagRuleRunner = new TagRuleRunner({
+  rules: () => settings.preferences.tagRules,
+  sessions: () => sessions.list(),
+  setTags: (sessionId, tags) => sessions.setTags(sessionId, tags),
+  sections: () => settings.preferences.listSections,
+  saveSections: (listSections) => applyPreferences({ listSections }),
+  relative: homeRelativePath(os.homedir()),
+  log,
+});
 const WORKER_DETAILS_EVERY_MS = 60_000;
 const workerEnv = withoutClaudeOnly(buildClaudeEnvironment(process.env, config.passthrough));
 const workerClient = { name: 'Atrium', version: VERSION };
@@ -580,6 +594,7 @@ const pullRequests = new PullRequests({
   wake: (sessionId, text) => sessions.send(sessionId, text),
   notify: (sessionId, text) => { messengers.tellFollowers(sessionId, text).catch((error: unknown) => log('messengers: cannot tell the bots', error)); },
   log,
+  followsAll: () => usesPullRequests(settings.preferences.tagRules),
 });
 const forgesMessage = (): ServerMessage => ({ t: 'forges', forges: forges.status });
 /** Reads the forges' CLIs again and tells every page. */
@@ -926,6 +941,13 @@ async function dropClosedFromSections() {
   if (kept !== current) await applyPreferences({ listSections: kept });
 }
 
+async function renameTag(from: string, to: string) {
+  await sessions.renameTag(from, to);
+  await teams.renameTag(from, to);
+  const { savedTags, sectionsByTag, listSections } = settings.preferences;
+  await applyPreferences({ savedTags: renamedSavedTags(savedTags, from, to), ...(sectionsByTag && listSections ? { listSections: renameTagSections(listSections, from, to) } : {}) });
+}
+
 /** Changes settings the page or the MCP server sent (already checked), and tells every page. */
 async function applyPreferences(changes: Partial<typeof settings.preferences>) {
   const { roots, ...rest } = changes;
@@ -935,6 +957,7 @@ async function applyPreferences(changes: Partial<typeof settings.preferences>) {
   const accountsBefore = settings.preferences.accountsBrowser;
   const defaultBefore = defaultAccount();
   const forgesBefore = JSON.stringify(settings.preferences.forges ?? {});
+  const rulesBefore = JSON.stringify(settings.preferences.tagRules ?? null);
   // a forge left out of the change keeps its setting
   const forgesChange = rest.forges ? { forges: { ...settings.preferences.forges, ...rest.forges } } : {};
   if (rest.defaultAccount !== undefined && !accounts.has(rest.defaultAccount)) delete rest.defaultAccount;
@@ -950,6 +973,7 @@ async function applyPreferences(changes: Partial<typeof settings.preferences>) {
   if (devicePermissions().full !== fullBefore) reconnectDevices();
   else if (JSON.stringify(devicePermissions()) !== permissionsBefore) sendDeviceScopes();
   await sessions.applySettings(changedSettings(before, settings.preferences.claude));
+  if (JSON.stringify(settings.preferences.tagRules ?? null) !== rulesBefore) tagRuleRunner?.all();
   if (settings.preferences.accountsBrowser !== accountsBefore) sessions.accountsBrowserChanged();
   if (JSON.stringify(settings.preferences.forges ?? {}) !== forgesBefore) detectForges().catch((error: unknown) => log('cannot read the forges', error));
   await applyPhoneAccess();
@@ -1009,12 +1033,12 @@ const mcpApi: OpenSpaceApi = {
   triggerHasKeys: (id) => triggerKeys.names(id).length > 0 || (vaultElsewhere?.triggers[id]?.length ?? 0) > 0,
   accounts: () => ({ list: accountsList(), defaultId: defaultAccount() }),
   setAccount: (sessionId, account) => sessions.setAccount(sessionId, account),
-  startSession: async ({ cwd, prompt, name, model, permissionMode, role, remote, account, spawnedBy, afterwards }) => {
+  startSession: async ({ cwd, prompt, name, model, effort, isolate, resumeId, permissionMode, role, remote, account, spawnedBy, afterwards }) => {
     const mode = permissionMode === undefined ? settings.preferences.permissionMode : isPermissionMode(permissionMode) ? permissionMode : null;
     if (!mode) throw new Error(st.triggers.errors.mode);
     if (role && !ROLE_NAME.test(role)) throw new Error(st.triggers.errors.role);
     try {
-      const { session } = await startSession({ cwd, text: prompt, permissionMode: mode, ...(account !== undefined ? { account } : {}), ...(name ? { name } : {}), ...(model || settings.preferences.model ? { model: model || settings.preferences.model } : {}) }, { ...(role ? { role } : {}), remote, spawned: true, ...(spawnedBy ? { spawnedBy } : {}), ...(afterwards ? { afterwards } : {}) });
+      const { session } = await startSession({ cwd, text: prompt, permissionMode: mode, ...(effort ? { effort } : {}), ...(isolate ? { isolate: {} } : {}), ...(resumeId ? { resumeId } : {}), ...(account !== undefined ? { account } : {}), ...(name ? { name } : {}), ...(model || settings.preferences.model ? { model: model || settings.preferences.model } : {}) }, { ...(role ? { role } : {}), remote, spawned: true, ...(spawnedBy ? { spawnedBy } : {}), ...(afterwards ? { afterwards } : {}) });
       return session;
     } catch (error) {
       if (error instanceof TrustNeeded) throw new Error(st.triggers.trustNeeded(error.cwd));
@@ -1036,6 +1060,7 @@ const mcpApi: OpenSpaceApi = {
     const allowed = Object.fromEntries(Object.entries(changes).filter(([key]) => (MCP_SETTINGS as readonly string[]).includes(key)));
     await applyPreferences(parsePreferences(allowed));
   },
+  configureMod: (id, modSettings) => mods.configure(id, modSettings),
   saveDashboards: (dashboards) => applyPreferences({ dashboards }),
   saveListSections: (listSections) => applyPreferences({ listSections }),
   callerFolder: (caller) => ('session' in caller ? sessions.folderOf(caller.session) ?? null : null),
@@ -1053,6 +1078,10 @@ const mcpApi: OpenSpaceApi = {
   remote: (sessionId, enabled) => { void sessions.remoteControl(sessionId, enabled); },
   rename: (sessionId, name) => sessions.rename(sessionId, name),
   setTags: (sessionId, tags) => sessions.setTags(sessionId, tags),
+  dismissSuggestedTag: (sessionId) => sessions.dismissSuggestedTag(sessionId),
+  renameTag,
+  tune: (sessionId, change) => sessions.tune(sessionId, change),
+  duplicate: (sessionId) => sessions.duplicate(sessionId),
   setPending: (sessionId, items) => sessions.setPending(sessionId, items),
   finish: (sessionId, quiet) => sessions.finishAfterTurn(sessionId, quiet),
   switchBrowser: (sessionId, browser) => sessions.switchBrowserOnRequest(sessionId, browser),
@@ -1081,6 +1110,11 @@ const mcpApi: OpenSpaceApi = {
   teamSendBack: (runId, memberId, note, from) => teams.sendBack(runId, memberId, note, from),
   teamVerdict: (sessionId, ok, reason) => teams.verdict(sessionId, ok, reason),
   tagTeamRun: (runId, tags) => teams.setTags(runId, tags),
+  stopTeamRun: async (runId) => { await restTeamSessions(await teams.end(runId)); },
+  haltTeamRun: (runId) => teams.halt(runId),
+  continueTeamRun: (runId) => teams.continue(runId),
+  reopenTeamRun: (runId) => teams.reopen(runId),
+  renameTeamRun: (runId, name) => teams.rename(runId, name),
 };
 
 
@@ -1379,7 +1413,13 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'resumeNow': sessions.resumeNow(message.sessionId); break;
     case 'aside': sessions.aside(message.sessionId, message.question, message.follow); break;
     case 'asideClose': sessions.closeAside(message.sessionId); break;
-    case 'preferences': await applyPreferences(message.preferences); break;
+    case 'preferences': {
+      const placedBefore = settings.preferences.listSections?.placed ?? {};
+      await applyPreferences(message.preferences);
+      const placedAfter = message.preferences.listSections?.placed;
+      if (placedAfter) for (const id of new Set([...Object.keys(placedBefore), ...Object.keys(placedAfter)])) if (!id.startsWith('run:') && placedBefore[id] !== placedAfter[id]) sessions.sectionByHand(id);
+      break;
+    }
     case 'onboard': {
       const { roots, ...rest } = message.preferences;
       const chosen = settings.returning ? { defaultFolder: rest.defaultFolder, model: rest.model, permissionMode: rest.permissionMode, isolate: rest.isolate, language: rest.language } : rest;
@@ -1396,10 +1436,11 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'close': await sessions.close(message.sessionId); break;
     case 'tune': await sessions.tune(message.sessionId, { model: message.model, effort: message.effort, ultracode: message.ultracode, fastMode: message.fastMode, permissionMode: message.permissionMode }); break;
     case 'rename': sessions.rename(message.sessionId, message.name); break;
-    case 'tags': sessions.setTags(message.sessionId, message.tags); break;
+    case 'tags': sessions.setTags(message.sessionId, message.tags, true); break;
     case 'seen': sessions.markSeen(message.sessionId, message.seq); break;
     case 'dismissPending': sessions.dismissPending(message.sessionId, message.id); break;
     case 'dismissSuggestedTag': sessions.dismissSuggestedTag(message.sessionId); break;
+    case 'renameTag': await renameTag(message.from, message.to); break;
     case 'forges': await detectForges(); break;
     case 'checkSetup': {
       await Promise.all([checkAccount(), detectForges()]);
@@ -1869,6 +1910,7 @@ function watchPhoneAccess() {
 }
 watchPhoneAccess();
 
+tagRuleRunner?.all();
 server.listen(config.port, HOST, () => {
   applyPhoneAccess().catch((error: unknown) => log('phone access', error));
   hooksServer.listen(config.hooksPort, HOST, () => {

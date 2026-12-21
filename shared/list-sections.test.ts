@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { addSection, filedRuns, isPinned, keepOpenSessions, moveSection, NO_SECTIONS, parseListSections, pinSession, placementOf, placeRun, placeSession, removeSection, renameSection, runKey, sectionTags, shiftSection } from './list-sections.ts';
+import { addSection, filedRuns, isPinned, keepOpenSessions, moveSection, NO_SECTIONS, parseListSections, pinSession, placementOf, placeRun, placeSession, removeSection, renameSection, renameTagSections, runKey, sectionTags, shiftSection } from './list-sections.ts';
 
 describe('the user\'s sections of the list', () => {
   it('reads back only what is valid', () => {
@@ -77,6 +77,15 @@ describe('the user\'s sections of the list', () => {
     assert.equal(placementOf(placeSession(base, 's1', 'b'), { id: 's1', tags: ['Facturation'] }), 'b', 'the setting off: by hand only');
     assert.equal(placementOf(renameSection(base, 'a', 'Clients'), { id: 's1', tags: ['Facturation'] }, true), undefined, 'renamed, its tag follows its name');
     assert.deepEqual(sectionTags(addSection(base, 'c', 'perso')), ['Facturation', 'Perso'], 'one tag per spelling, for the automatic tag');
+  });
+});
+
+describe('a tag renamed in the settings', () => {
+  it('renames the section named like it, unless one already has the new name', () => {
+    const current = { sections: [{ id: 'a', name: 'Pro' }, { id: 'b', name: 'Perso' }], placed: {} };
+    assert.deepEqual(renameTagSections(current, 'pro', 'Work').sections, [{ id: 'a', name: 'Work' }, { id: 'b', name: 'Perso' }]);
+    assert.equal(renameTagSections(current, 'Pro', 'perso'), current);
+    assert.equal(renameTagSections(current, 'Other', 'Work'), current);
   });
 });
 

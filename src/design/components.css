@@ -1131,7 +1131,7 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-viewer__bar { display: flex; align-items: center; gap: var(--space-3); max-width: min(92vw, 60rem); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); border-radius: var(--radius-md); background: var(--color-overlay-strong); color: var(--color-text); font-size: var(--text-sm); }
 .cp-viewer__caption { min-width: 0; overflow-wrap: anywhere; }
 .cp-viewer__stage { position: relative; display: grid; justify-items: center; min-width: 0; min-height: 0; max-width: 100%; }
-.cp-viewer__figure:is([data-kind='page'], [data-kind='pdf'], [data-kind='markdown'], [data-kind='text']) > .cp-viewer__stage { justify-items: stretch; height: 100%; }
+.cp-viewer__figure:is([data-kind='page'], [data-kind='pdf'], [data-kind='markdown'], [data-kind='text']) > .cp-viewer__stage { justify-self: stretch; justify-items: stretch; width: 100%; height: 100%; }
 /* beside the picture's top right corner, in the room the viewer keeps on its sides; inside the corner on a small screen */
 .cp-viewer__close { position: absolute; top: 0; left: calc(100% + var(--space-2)); background: var(--color-overlay-strong); }
 @media (min-width: 40.01rem) { .cp-viewer { padding-inline: 3.5rem; } }
@@ -1180,7 +1180,7 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-fold[open] .cp-fold__preview { display: none; }
 .cp-fold > .cp-feed__text { padding-left: var(--space-4); border-left: var(--border-width) solid var(--color-border); margin-left: 0.125rem; }
 .cp-feed__item[data-kind='tools'] ul { display: grid; gap: 2px; padding: var(--space-1) 0 var(--space-1) var(--space-4); border-left: var(--border-width) solid var(--color-border); margin-left: 0.125rem; }
-.cp-feed__item[data-kind='brief'] p { font-size: var(--text-sm); color: var(--color-text-muted); }
+.cp-feed__item[data-kind='brief'] p { font-size: var(--text-sm); color: var(--color-text-muted); white-space: pre-wrap; }
 /* ── A file a session changed in the thread, with its diff in the table of .cp-diff (DiffBlock, Preferences.detailedActions), and an action with what it gave back (ActionBlock) ── */
 .cp-edit { display: grid; gap: 2px; min-width: 0; }
 .cp-edit__head { margin: 0; font-family: var(--font-mono); overflow-wrap: anywhere; }
@@ -1936,12 +1936,8 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-list__add .cp-kbd { font-weight: var(--weight-regular); }
 .cp-list__title .cp-list__add .cp-icon { width: 0.875rem; height: 0.875rem; color: inherit; }
 .cp-list__group[data-drop='session'] { border-radius: var(--radius-md); background: var(--color-accent-soft); }
-.cp-list__group[data-drop='section'], .cp-list__add-section[data-drop='section'] { box-shadow: inset 0 2px 0 var(--color-accent); }
+.cp-list__group[data-drop='section'] { box-shadow: inset 0 2px 0 var(--color-accent); }
 :is(.cp-list__entry, .cp-list__title)[data-carried] { opacity: 0.35; }
-.cp-list__add-section { width: calc(100% - 1rem); display: flex; align-items: center; gap: var(--space-2); margin: var(--space-2) 0.5rem 0; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-border-strong); border-radius: var(--radius-md); background: none; color: var(--color-text-muted); font: inherit; font-size: var(--text-sm); font-weight: var(--weight-medium); cursor: pointer; transition: color var(--duration) var(--easing), border-color var(--duration) var(--easing), background var(--duration) var(--easing); }
-.cp-list__add-section:hover { border-style: solid; border-color: var(--color-accent); background: var(--color-accent-soft); color: var(--color-text); }
-.cp-list__add-section .cp-icon { width: 0.875rem; height: 0.875rem; }
-.cp-list__add-section:hover .cp-icon { color: var(--color-accent); }
 .cp-list__rename { width: 100%; height: 1.75rem; padding: 0 var(--space-2); border: var(--border-width) solid var(--color-focus); border-radius: var(--radius-sm); background: var(--color-surface-sunken); color: var(--color-text); font: inherit; font-size: var(--text-sm); text-transform: none; letter-spacing: 0; outline: none; }
 .cp-list__hint { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: var(--weight-regular); color: var(--color-text-muted); }
 .cp-list__item {

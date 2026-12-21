@@ -73,3 +73,12 @@ export function usualTags(tagLists: readonly (readonly string[] | undefined)[], 
   }
   return [...counts.values()].sort((a, b) => b.count - a.count);
 }
+
+export function renamedTags(tags: readonly string[], from: string, to: string): string[] | null {
+  if (!tags.some((tag) => foldTag(tag) === foldTag(from))) return null;
+  const seen = new Set<string>();
+  return tidy(tags.map((tag) => (foldTag(tag) === foldTag(from) ? to : tag)).filter((tag) => !seen.has(foldTag(tag)) && seen.add(foldTag(tag))));
+}
+
+export const renamedSavedTags = (saved: readonly SavedTag[], from: string, to: string): SavedTag[] =>
+  parseSavedTags(saved.map((tag) => (foldTag(tag.name) === foldTag(from) ? { ...tag, name: to } : tag))) ?? [];

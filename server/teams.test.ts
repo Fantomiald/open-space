@@ -133,6 +133,8 @@ describe('teams', () => {
     assert.ok('teamId' in run);
     await teams.setTags(run.id, [' PROJ-1371 ', 'proj-1371', 'Acme']);
     assert.deepEqual(teams.run(run.id)!.tags, ['PROJ-1371', 'Acme']);
+    await teams.renameTag('acme', 'Globex');
+    assert.deepEqual(teams.run(run.id)!.tags, ['PROJ-1371', 'Globex']);
     await teams.setTags(run.id, []);
     assert.equal(teams.run(run.id)!.tags, undefined);
   });

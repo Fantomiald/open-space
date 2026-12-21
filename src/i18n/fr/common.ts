@@ -143,6 +143,25 @@ export const common = {
     tooLong: (max: number) => `Trop long pour partir: ${max.toLocaleString('fr')} caractères au plus. Ton texte est resté dans le champ.`,
     waitingForYou: (name: string) => `${name} attend ta réponse`,
   },
+  appCard: {
+    title: 'Nouvelle version prête',
+    text: (version: string) => `Atrium ${version} s’installe au redémarrage. Tes sessions reprennent où elles en étaient.`,
+    later: 'Plus tard',
+    close: 'Fermer',
+  },
+  phoneCard: {
+    title: 'Alertes sur ton téléphone',
+    text: 'Relie ton téléphone pour savoir quand une session finit ou t’attend, même loin de l’ordi.',
+    link: 'Relier mon téléphone',
+    close: 'Fermer',
+  },
+  star: {
+    title: 'Soutenir Atrium',
+    text: 'Atrium est gratuit et open source. Si ça t’aide, une étoile sur GitHub aide d’autres devs à le découvrir.',
+    star: 'Ouvrir GitHub',
+    later: 'Plus tard',
+    close: 'Ne plus demander',
+  },
   commandField: {
     commands: 'Commandes',
   },

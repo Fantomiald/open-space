@@ -13,6 +13,8 @@ import { isClaudeModel } from '../shared/usage.ts';
 import { VIDEO_EXTENSIONS } from './attachments.ts';
 import { chromeNote, placeNote, renameNote, secretsNote, sharedBrowserNote, workersNote, type ProcessFactory, type ProcessHandle } from './claude-process.ts';
 import type { KeysCard } from '../shared/secrets.ts';
+import { foldTag, renamedTags } from '../shared/tags.ts';
+import type { CodeRepo } from '../shared/tag-rules.ts';
 import { agentLaunch } from './conversations.ts';
 import { st } from './i18n/index.ts';
 import { asString, type Json } from './json.ts';
@@ -105,6 +107,8 @@ export interface SessionDeps {
   knownReset?: () => number | null;
   /** a pause of the usage limit began, moved or was lifted: the timer that resumes the sessions is set again */
   onPauseChanged?: () => void;
+  codeRepo?: (file: string) => CodeRepo | null;
+  branchAt?: (root: string) => string | undefined;
   runPermissionMs?: () => number;
 }
 
@@ -127,6 +131,7 @@ const FINISH_DELAY_MS = 5000;
 const RUN_LEFT_MS = 60 * 60_000;
 const LAST_MESSAGE_LENGTH = 400;
 const LAST_WORDS_LENGTH = 240;
+export const MAX_FIRST_MESSAGE = 300;
 const REASON_LENGTH = 600;
 const GRACE_MS = 3000;
 /** The text being written is sent at most this often: one message per chunk would flood the clients. */
@@ -264,6 +269,7 @@ export class Session {
       }
       this.info.state = next.state;
       this.info.stateSince = this.now();
+      this.refreshBranch();
       this.record({ k: 'state', state: next.state, reason });
     }
     this.publish();
@@ -291,6 +297,7 @@ export class Session {
     const clean = text.trim();
     if (!clean && !images.length && !files.length) return;
     if (this.stopRequest) throw new Error(st.sessions.closing);
+    if (!this.info.firstMessage && clean && !clean.startsWith('/')) this.info.firstMessage = clean.slice(0, MAX_FIRST_MESSAGE);
     const id = randomUUID();
     if (images.length) this.queuedImages.set(id, images);
     if (files.length) this.queuedFiles.set(id, files);
@@ -598,6 +605,7 @@ export class Session {
     if (!cwd) throw new Error(st.sessions.folderGone);
     const normalizer = new Normalizer({
       emit: (ev) => this.onEvent(ev),
+      onFile: (file) => this.onFile(file),
       onInit: (init) => this.onInit(init),
       onCommands: (commands) => this.deps.onCommandDetails(commands),
       onQuota: (quota) => { this.deps.onQuota(quota); this.askUsage(); },
@@ -1461,9 +1469,40 @@ export class Session {
   }
 
   /** Puts these labels on the session (shared/tags.ts), or takes them all off (none). */
-  setTags(tags: readonly string[]) {
+  setTags(tags: readonly string[], byHand = false) {
     this.info.tags = tags.length ? [...tags] : undefined;
     this.info.suggestedTag = undefined;
+    if (byHand) this.info.manual = { ...this.info.manual, tags: true };
+    this.publish();
+  }
+
+  sectionByHand() {
+    if (this.info.manual?.section) return;
+    this.info.manual = { ...this.info.manual, section: true };
+    this.publish();
+  }
+
+  private onFile(file: string) {
+    if (this.info.repo || !this.deps.codeRepo) return;
+    const repo = this.deps.codeRepo(file);
+    if (!repo) return;
+    this.info.repo = repo;
+    this.publish();
+  }
+
+  private refreshBranch() {
+    const repo = this.info.repo;
+    if (!repo || !this.deps.branchAt) return;
+    const branch = this.deps.branchAt(repo.root);
+    if (branch && branch !== repo.branch) this.info.repo = { ...repo, branch };
+  }
+
+  renameTag(from: string, to: string) {
+    const tags = renamedTags(this.info.tags ?? [], from, to);
+    const suggested = this.info.suggestedTag && foldTag(this.info.suggestedTag) === foldTag(from);
+    if (!tags && !suggested) return;
+    if (tags) this.info.tags = tags;
+    if (suggested) this.info.suggestedTag = to;
     this.publish();
   }
 

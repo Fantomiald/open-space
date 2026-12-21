@@ -2,7 +2,7 @@
 // find a conversation by its tags (a ticket key put only there) and the session gets them back when it is resumed.
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { asJson, isJson } from './json.ts';
-import { storedTags } from '../shared/tags.ts';
+import { renamedTags, storedTags } from '../shared/tags.ts';
 
 export class ConversationTags {
   private tags = new Map<string, string[]>();
@@ -33,6 +33,15 @@ export class ConversationTags {
   /** All of them, for a search: a copy that does not change after. */
   all(): ReadonlyMap<string, readonly string[]> { return new Map(this.tags); }
 
+  async renameTag(from: string, to: string) {
+    let changed = false;
+    for (const [id, tags] of this.tags) {
+      const next = renamedTags(tags, from, to);
+      if (next) { this.tags.set(id, next); changed = true; }
+    }
+    if (changed) await this.write();
+  }
+
   /** Keeps `tags` and `title` for the conversation, or forgets them when there are none. */
   async set(id: string, tags: readonly string[], title?: string) {
     const changed = tags.length || title || this.tags.has(id) || this.titles.has(id);
@@ -40,7 +49,10 @@ export class ConversationTags {
     else this.tags.delete(id);
     if (title) this.titles.set(id, title);
     else this.titles.delete(id);
-    if (!changed) return;
+    if (changed) await this.write();
+  }
+
+  private async write() {
     const temporary = `${this.file}.${process.pid}.tmp`;
     const ids = new Set([...this.tags.keys(), ...this.titles.keys()]);
     const conversations = Object.fromEntries([...ids].map((key) => [key, { tags: this.tags.get(key) ?? [], ...(this.titles.has(key) ? { title: this.titles.get(key) } : {}) }]));

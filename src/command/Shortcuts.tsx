@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { comboOf, DEFAULT_SHORTCUTS, resolveShortcuts, shortcutProblem, withShortcut, type ShortcutAction, type Shortcuts as Combos } from '../../shared/shortcuts.ts';
 import { t } from '../i18n/index.ts';
-import { MODIFIER, OPTION } from '../lib/platform.ts';
+import { MODIFIER, OPTION, SHIFT } from '../lib/platform.ts';
 import { useSessions } from '../state/sessions.ts';
 import { UndoIcon } from './Icons.tsx';
 import { shortcutKeys, shortcutText } from './useShortcut.ts';
@@ -58,7 +58,7 @@ export function Shortcuts() {
     [words.groups.everywhere, [{ action: 'search' }, { action: 'settings' }, { action: 'usage' }, { action: 'terminal' }]],
     [words.groups.sessions, [
       { action: 'newSession' }, { action: 'quickSession' }, { action: 'tagSession' }, { label: words.projectSession, keys: [OPTION, '1…9'] }, { label: words.command, keys: ['/'] },
-      { action: 'threadSearch' }, { label: words.interrupt, keys: ['esc'] },
+      { action: 'threadSearch' }, { label: words.interrupt, keys: ['esc'] }, { label: words.openAlone, keys: [SHIFT, words.click] },
     ]],
     [words.groups.windows, [{ label: words.move, keys: [OPTION, words.drag] }, { label: words.magnets, keys: [MODIFIER] }]],
   ];

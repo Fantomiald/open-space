@@ -5,6 +5,7 @@ import type { CustomStyle, SavedStyle } from './custom-style.ts';
 import type { AccountApi } from './api-accounts.ts';
 import type { Dashboard } from './dashboards.ts';
 import type { ListSections } from './list-sections.ts';
+import type { CodeRepo, TagRules } from './tag-rules.ts';
 import type { AgentRole, AutomataState } from './automata.ts';
 import type { RunEnd, TriggerInput, TriggerRestrict, TriggersState, TriggerTag } from './triggers.ts';
 import type { Agent, LibraryAgent } from './agents.ts';
@@ -392,6 +393,9 @@ export interface SessionInfo {
   git?: GitPending;
   /** the pull requests its agent linked (link_pull_request, server/forges.ts), oldest first; absent: none */
   pullRequests?: PullRequestLink[];
+  repo?: CodeRepo;
+  firstMessage?: string;
+  manual?: { tags?: true; section?: true };
   /** put to rest by the user: its process is released and it waits in the break room until it gets a message */
   resting?: boolean;
   /** messages sent during a turn, oldest first: they leave together when the turn ends */
@@ -740,6 +744,7 @@ export interface Preferences {
   dashboards?: Dashboard[];
   /** the user's own sections of the session list (shared/list-sections.ts); absent until the first one is made */
   listSections?: ListSections;
+  tagRules?: TagRules;
   railMods?: string[];
   automataPaused: boolean;
   runPermissionMinutes: number;
@@ -800,6 +805,8 @@ export interface PullRequestLink {
   url: string;
   title: string;
   state: PullRequestState;
+  base?: string;
+  head?: string;
   checks: ChecksState;
   review: ReviewState;
   /** the server polls it and wakes the session when its checks fail or changes are requested (the rest only updates it) */
@@ -945,6 +952,7 @@ export type ClientMessage =
   | { t: 'seen'; sessionId: string; seq: number }
   | { t: 'dismissPending'; sessionId: string; id: string }
   | { t: 'dismissSuggestedTag'; sessionId: string }
+  | { t: 'renameTag'; from: string; to: string }
   /** the browser of the user's accounts this session uses, whatever the setting (the setting's own: it follows the setting again) */
   | { t: 'accountsBrowser'; sessionId: string; browser: AccountsBrowser }
   /** sends the session to the break room (its process is released; a message calls it back) */

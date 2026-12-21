@@ -3,7 +3,7 @@ import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useSessions } from '../state/sessions.ts';
 import { captureOf, type MinorNotes, parseChangelog, releaseToShow, type Release } from '../state/whats-new.ts';
-import { BackIcon, ChevronRightIcon, CloseIcon, CursorIcon, ExternalLinkIcon, ModsIcon, PhoneIcon, PipelineIcon, SessionsIcon, TagIcon } from './Icons.tsx';
+import { BackIcon, ChevronRightIcon, CloseIcon, CursorIcon, ExternalLinkIcon, McpIcon, StarIcon, TagIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
 
@@ -15,14 +15,12 @@ type Action = 'automata' | 'mods' | 'settings' | 'dashboards' | 'keys' | 'accoun
 interface Item { id: string; icon: ComponentType; action?: Action }
 
 const LOOKS: Record<Release, { items: readonly Item[] }> = {
-  '2.1': {
+  '2.2': {
     items: [
-      { id: 'list', icon: SessionsIcon },
-      { id: 'menu', icon: CursorIcon },
-      { id: 'tags', icon: TagIcon, action: 'settings' },
-      { id: 'pipelines', icon: PipelineIcon, action: 'pipelines' },
-      { id: 'mods', icon: ModsIcon, action: 'mods' },
-      { id: 'phone', icon: PhoneIcon, action: 'devices' },
+      { id: 'rules', icon: TagIcon, action: 'settings' },
+      { id: 'mcp', icon: McpIcon },
+      { id: 'shift', icon: CursorIcon },
+      { id: 'tags', icon: StarIcon },
     ],
   },
 };
@@ -40,7 +38,7 @@ function act(action: Action) {
   else if (action === 'pipelines') store.openTeams(true);
   else if (action === 'external') store.openSettings(true, 'external');
   else if (action === 'connections') store.openSettings(true, 'connections');
-  else store.openSettings(true, 'sessions', 'autoTag');
+  else store.openSettings(true, 'tags', 'tagRules');
 }
 
 function Inline({ text }: { text: string }) {

@@ -24,6 +24,7 @@ import { parseBackHash, parseOut } from './state/out.ts';
 import { Stack } from './command/Stack.tsx';
 import { TrustDialog } from './command/TrustDialog.tsx';
 import { WhatsNew } from './command/WhatsNewDialog.tsx';
+import { NoticeCards } from './command/NoticeCards.tsx';
 import { useAltKey } from './lib/drag.ts';
 import { defaultFolder } from './lib/format.ts';
 import { readPreference, writePreference } from './lib/preferences.ts';
@@ -265,6 +266,7 @@ export function App() {
       <ModsDialog />
       <TrustDialog />
       {known && <WhatsNew />}
+      {known && <NoticeCards />}
       <AttentionAnnouncer />
     </div>
   );

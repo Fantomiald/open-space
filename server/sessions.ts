@@ -42,7 +42,9 @@ import { draftTitle, pickSessionName } from './names.ts';
 import { sessionChanges } from './changes.ts';
 import { listProjectDirectories, resolveAllowedDirectory } from './paths.ts';
 import { lastConversationTimes, mostRecentFirst } from './recent-folders.ts';
-import { Session, newSessionInfo, type SessionDeps, type StoredInfo, type TurnEnd } from './session.ts';
+import { MAX_FIRST_MESSAGE, Session, newSessionInfo, type SessionDeps, type StoredInfo, type TurnEnd } from './session.ts';
+import { branchAt, codeRepoOf } from './code-repo.ts';
+import type { CodeRepo } from '../shared/tag-rules.ts';
 import { SessionLog, switchedOffFolder } from './session-log.ts';
 import { searchSessions } from './search.ts';
 import {
@@ -571,6 +573,8 @@ export class SessionManager {
       knownReset: () => this.knownReset(this.accountOf(info.id)),
       onPauseChanged: () => { this.armLimitTimer(); this.fallBack(info.id); },
       onCleared: () => this.awaitingTag.add(info.id),
+      codeRepo: codeRepoOf,
+      branchAt,
       allowedDirectory: (cwd) => resolveAllowedDirectory(cwd, this.roots()),
       saveImage: (image) => saveAttachment(attachmentsFolder(this.deps.config.dataDir), image),
       uploadPath: (id) => uploadPath(uploadsFolder(this.deps.config.dataDir), id),
@@ -1527,7 +1531,12 @@ export class SessionManager {
     this.session(id).rename(clean);
   }
 
-  setTags(id: string, tags: readonly string[]) { this.session(id).setTags(tags); }
+  setTags(id: string, tags: readonly string[], byHand = false) { this.session(id).setTags(tags, byHand); }
+  sectionByHand(id: string) { this.sessions.get(id)?.sectionByHand(); }
+  async renameTag(from: string, to: string) {
+    for (const session of this.sessions.values()) session.renameTag(from, to);
+    await this.conversationTags.renameTag(from, to);
+  }
   /** The user saw the session up to `seq`, on one of their screens (SessionInfo.seenSeq); nothing for a session gone meanwhile. */
   markSeen(id: string, seq: number) { this.sessions.get(id)?.markSeen(seq); }
   setPending(id: string, items: readonly unknown[]): string[] { return this.session(id).setPending(items); }
@@ -1700,6 +1709,9 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     pending: parsePending(raw.pending),
     dismissedPending: parseDismissed(raw.dismissedPending),
     pullRequests: parsePullRequestLinks(raw.pullRequests),
+    repo: parseCodeRepo(raw.repo),
+    firstMessage: asString(raw.firstMessage).slice(0, MAX_FIRST_MESSAGE) || undefined,
+    manual: isJson(raw.manual) && (raw.manual.tags === true || raw.manual.section === true) ? { ...(raw.manual.tags === true ? { tags: true as const } : {}), ...(raw.manual.section === true ? { section: true as const } : {}) } : undefined,
     resting: raw.resting === true || undefined,
     remoteSession: /^cse_\w{1,100}$/.test(asString(raw.remoteSession)) ? asString(raw.remoteSession) : undefined,
     untrusted: raw.untrusted === true || undefined,
@@ -1730,6 +1742,13 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     stateSince: asNumber(raw.stateSince), createdAt: asNumber(raw.createdAt), turns: asNumber(raw.turns),
     subagents: [], command: asString(raw.command), lastMessage: asString(raw.lastMessage), lastWords: asString(raw.lastWords) || undefined, error: asString(raw.error) || undefined, resumable: raw.resumable === true,
   };
+}
+
+function parseCodeRepo(raw: unknown): CodeRepo | undefined {
+  if (!isJson(raw)) return undefined;
+  const [root, main, branch] = [raw.root, raw.main, raw.branch].map((value) => asString(value));
+  if (!path.isAbsolute(root) || !path.isAbsolute(main)) return undefined;
+  return { root, main, ...(branch ? { branch: branch.slice(0, 200) } : {}) };
 }
 
 /** The restrictions of a saved session; undefined when none, or when they no longer fit. */

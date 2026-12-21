@@ -1,5 +1,17 @@
 # Versions
 
+## 2.2.0
+
+- Tags et sections: une page de Réglages à part, avec des règles qui posent des tags et rangent les sessions toutes seules, selon le dépôt touché, le titre, la branche, le 1er message, la PR liée et son état. Le modèle Statut de PR tient un seul statut à la fois (In progress, To staging, To MEP, Done). Un tag ou une section changés à la main gagnent toujours. « Créer une règle » dans le menu d'une session, et les règles se règlent aussi par MCP. Tes tags habituels y vivent maintenant, au lieu de Nouvelles sessions.
+- MCP: une session peut lister les autres, et les agents rangent et règlent leur liste: `create_session` (section, tags, effort, branche à part, reprise), `manage_section`, `pin_session`, `rename_tag`, `tune_session`, `duplicate_session`, `pipeline_run`, `configure_mod`, `tag_session` sur une autre session, réglages `railMods` et `automataPaused`.
+- Maj clic sur une session ferme les autres fenêtres et l'ouvre seule en grand.
+- Renommer un tag dans les réglages le renomme sur toutes les sessions.
+- Un tag ajouté à une session n'entre plus tout seul dans tes tags: une étoile dans le menu des tags le garde.
+- Le bouton « Nouvelle section » en bas de la liste est retiré: clic droit pour en créer.
+- Petites cartes en bas d'écran: nouvelle version prête, relier ton téléphone, soutenir Atrium sur GitHub (aussi dans À propos).
+- La vue d'un agent montre sa vraie tâche.
+- Une page HTML ouverte en grand reprend toute la largeur.
+
 ## 2.1.0
 
 - Sessions: une seule liste, sans groupes par état ni par projet. Tu crées tes sections et tu y ranges ce que tu veux, le reste est en haut, sans titre. Dans chaque section, ce qui t'attend passe d'abord.

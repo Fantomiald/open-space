@@ -1,0 +1,77 @@
+import { useEffect, useRef, useState } from 'react';
+import { t } from '../i18n/index.ts';
+import { usePhone } from '../lib/phone.ts';
+import { readPreference, writePreference } from '../lib/preferences.ts';
+import { noticeShown } from '../state/notice-cards.ts';
+import { attentionKind, isWorking } from '../state/queue.ts';
+import { isDevice, isLimited } from '../state/scope.ts';
+import { useSessions } from '../state/sessions.ts';
+import { starDue, withDay, withFinished, type StarPrompt } from '../state/star-prompt.ts';
+import { notHidden } from '../state/teams.ts';
+import { RestartButton } from './AppUpdateAction.tsx';
+import { DownloadIcon, PhoneIcon } from './Icons.tsx';
+import { NoticeCard } from './NoticeCard.tsx';
+import { IN_APP } from './SettingsDialog.tsx';
+import { readStar, saveStar, StarCard } from './StarPrompt.tsx';
+
+const UPDATE_KEY = 'update-card';
+const PHONE_KEY = 'phone-card';
+
+export function NoticeCards() {
+  const sessions = useSessions((s) => s.sessions);
+  const seen = useSessions((s) => s.seen);
+  const covered = useSessions((s) => s.settingsOpen || s.showcase !== null);
+  const update = useSessions((s) => s.appUpdate);
+  const scope = useSessions((s) => s.scope);
+  const devices = useSessions((s) => s.devices.devices.length);
+  const phone = usePhone();
+  const [star, setStar] = useState(() => saveStar(withDay(readStar(), Date.now())));
+  const [updateDismissed, setUpdateDismissed] = useState(() => readPreference(UPDATE_KEY, ''));
+  const [phoneDone, setPhoneDone] = useState(() => readPreference(PHONE_KEY, false));
+  const [armed, setArmed] = useState<string | null>(null);
+  const working = useRef(new Set<string>());
+
+  useEffect(() => {
+    const finished: string[] = [];
+    for (const session of Object.values(sessions).filter(notHidden)) {
+      if (isWorking(session)) working.current.add(session.id);
+      else if (working.current.delete(session.id) && session.state === 'wait' && !session.turnFailed) finished.push(session.id);
+    }
+    if (!finished.length) return;
+    setStar(saveStar(withDay(finished.reduce(withFinished, readStar()), Date.now())));
+    setArmed(finished[0]);
+  }, [sessions]);
+
+  const looked = armed !== null && (!sessions[armed] || attentionKind(sessions[armed], seen) !== 'finished');
+  const blocked = Object.values(sessions).some((session) => { const kind = attentionKind(session, seen); return kind === 'permission' || kind === 'question'; });
+  if (covered || blocked) return null;
+
+  const ready = update?.state === 'ready' ? update.version : null;
+  const shown = noticeShown({
+    ready, updateDismissed, canRestart: IN_APP || (isDevice(scope) && !isLimited(scope)),
+    phoneDone, phonePossible: !phone && !isDevice(scope), devices, looked, starDue: !phone && starDue(star, Date.now()),
+  });
+
+  const answerStar = (next: StarPrompt) => { setStar(saveStar(next)); setArmed(null); };
+  const endPhone = () => { writePreference(PHONE_KEY, true); setPhoneDone(true); setArmed(null); };
+  const dismissUpdate = () => { if (ready) { writePreference(UPDATE_KEY, ready); setUpdateDismissed(ready); setArmed(null); } };
+
+  if (shown === 'update' && ready) {
+    const words = t.common.appCard;
+    return (
+      <NoticeCard icon={<DownloadIcon />} title={words.title} text={words.text(ready)} close={words.close} onClose={dismissUpdate}>
+        <RestartButton />
+        <button type="button" className="cp-button" onClick={dismissUpdate}>{words.later}</button>
+      </NoticeCard>
+    );
+  }
+  if (shown === 'phone') {
+    const words = t.common.phoneCard;
+    return (
+      <NoticeCard icon={<PhoneIcon />} title={words.title} text={words.text} close={words.close} onClose={endPhone}>
+        <button type="button" className="cp-button" data-variant="primary" onClick={() => { endPhone(); useSessions.getState().openSettings(true, 'devices'); }}><PhoneIcon />{words.link}</button>
+      </NoticeCard>
+    );
+  }
+  return shown === 'star' ? <StarCard prompt={star} onAnswer={answerStar} /> : null;
+}

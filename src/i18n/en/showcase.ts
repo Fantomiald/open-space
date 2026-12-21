@@ -11,15 +11,13 @@ export const showcase: Dictionary['showcase'] = {
     close: 'Close',
     reopen: 'See what’s new',
     releases: {
-      '2.1': {
-        title: 'One list, sorted your way',
+      '2.2': {
+        title: 'Atrium sorts itself',
         items: {
-          list: { title: 'Your sessions in your sections', text: 'No more groups by state or project: create your sections, pin what matters, and what waits for you comes first. Sleeping sessions sit apart, at the bottom.' },
-          menu: { title: 'Everything on right-click', text: 'On a session, a section or a mod, and with a long press on the phone. The list also sorts by tag, name or creation date.' },
-          tags: { title: 'Your usual tags', text: 'Say when to use each one: the automatic tag picks from them first. Press T to open the tag menu.' },
-          pipelines: { title: 'Clearer pipelines', text: 'One state for the whole pipeline, and the agents at work one click away in the header. A KO already picked up fits on one line.' },
-          mods: { title: 'Your mods in the left bar', text: 'Pin up to six, one click opens them.' },
-          phone: { title: 'Write right away on the phone', text: '“New session” opens with the field ready, and an arrow takes you back to the list.' },
+          rules: { title: 'Rules that sort for you', text: 'Based on the repository, the title or the PR, Atrium sets the tag and files the session. The PR status template follows In progress, To staging, To MEP and Done on its own.' },
+          mcp: { title: 'Claude sets Atrium up for you', text: 'Rules, sections, tags, mods: ask a session and it configures everything over MCP.' },
+          shift: { title: 'Shift-click, one window', text: 'Shift-click a session to close the other windows and open it full size.' },
+          tags: { title: 'Safer tags', text: 'Renaming a tag renames it everywhere. A tag put on a session only joins your tags if you click the star.' },
         },
       },
     },

@@ -37,7 +37,7 @@ La clé est gardée dans `mcp-key` sous `OFFICE_DIR`.
 | `create_trigger` | Tous | Crée un déclencheur cron ou webhook. `name`, `prompt` et `kind` sont obligatoires. Le dossier est par défaut celui de l'appelant. |
 | `update_trigger` | Tous | Modifie un déclencheur. Seuls les champs donnés changent. |
 | `run_trigger` | Tous | Lance un déclencheur tout de suite. Un déclencheur webhook qui tourne déjà 3 fois le met en file. Un déclencheur cron dont le run précédent travaille encore l'ignore (un run qui attend seulement la réponse à sa question ne compte pas) ; seuls **Lancer maintenant** et `/run` sur Telegram partent à côté. Depuis un run, seulement un déclencheur que le sien liste dans `mayStart` (jamais en mode plan). |
-| `create_session` | Tous | Lance une session avec un premier message. `prompt` est obligatoire. Facultatifs : `cwd`, `name`, `model`, `permissionMode`, `role`, `remote` (par défaut `false`). Lancée par un run d'automate ou un agent de pipeline, la session suit le réglage « Sessions lancées » de son déclencheur ou de son pipeline : par défaut, elle passe au repos dès qu'un de ses tours finit sans rien laisser pour toi (`restsWhenDone` dans la réponse) ; masquée (`hidden`), elle n'apparaît ni dans la liste ni dans la salle tant qu'elle ne demande rien. |
+| `create_session` | Tous | Lance une session avec un premier message. `prompt` est obligatoire. Facultatifs : `cwd`, `name`, `model`, `permissionMode`, `role`, `remote` (par défaut `false`), `section` (une section existante de la liste), `tags`, `effort`, `isolate` (une branche à elle) et `resumeId` (reprendre une conversation). Lancée par un run d'automate ou un agent de pipeline, la session suit le réglage « Sessions lancées » de son déclencheur ou de son pipeline : par défaut, elle passe au repos dès qu'un de ses tours finit sans rien laisser pour toi (`restsWhenDone` dans la réponse) ; masquée (`hidden`), elle n'apparaît ni dans la liste ni dans la salle tant qu'elle ne demande rien. |
 | `list_roles` | Tous | Liste les rôles Claude Code (`.claude/agents`) qu'un dossier peut utiliser. |
 | `create_agent` | Tous | Ajoute quelqu'un à l'équipe, avec des métiers facultatifs parmi `cyber`, `devops`, `tech`, `product`, `design`, `data`, `marketing`, `hr`. |
 | `list_mods` | Tous | Liste les mods avec leur id, leur nom et leur dossier. |
@@ -49,11 +49,24 @@ La clé est gardée dans `mcp-key` sous `OFFICE_DIR`.
 | `delete_dashboard` | Tous | Supprime un dashboard. Ses mods restent. |
 | `get_settings` | Tous | Lit les réglages listés plus bas. |
 | `update_settings` | Tous | Change certains de ces réglages. Toute autre clé fait refuser toute la demande. |
-| `list_sessions` | Externe, bot | Liste les sessions : état, ce qu'elles attendent, ce qu'elles ont dit en dernier. |
+| `list_sessions` | Tous | Liste les sessions : état, ce qu'elles attendent, ce qu'elles ont dit en dernier. Une session ne voit pas les masquées qui ne demandent rien. |
 | `send_message` | Externe, bot | Envoie un message à une session, comme tapé dans Open Space. Il attend la fin d'un tour en cours. |
 | `stop_session` | Externe, bot | Interrompt ce que fait une session, comme Interrompre dans Open Space. La session reste ouverte et garde sa place. |
 | `rest_session` | Tous | Met une session au repos, comme Repos dans Open Space : son processus et son navigateur s'arrêtent, ce qui libère sa place. Un tour en cours est coupé, sans demander. Son prochain message la réveille. Une session ne peut y mettre que celles qu'elle a lancées elle-même avec `create_session` ; toute autre est refusée. |
 | `set_remote` | Externe, bot | Active ou coupe Remote Control pour une session. |
+| `tag_session` | Session, externe | Met un tag sur la session appelante, ou l'enlève avec `remove: true`. `sessionId` en tague une autre: depuis une session, seulement une qu'elle a lancée avec `create_session`; depuis l'extérieur, n'importe laquelle. `dismissSuggested: true` écarte le tag suggéré. |
+| `list_tag_rules` | Session, externe | Liste les règles de Réglages > Tags et sections (le groupe Statut de PR puis les autres, dans l'ordre), les dépôts déjà vus avec leurs sessions et leurs copies de travail, tes tags et tes sections. |
+| `save_tag_rule` | Session, externe | Crée une règle ou en remplace une (`id`, une ligne du Statut de PR aussi): `when` (toutes doivent coller: `repo`, `text`, `pr`, `run`) et `actions` (`add`, `remove` un tag, `section`), `on`, `position`. Un nouveau tag rejoint tes tags. |
+| `delete_tag_rule` | Session, externe | Supprime une règle ou une ligne du Statut de PR. Les tags et sections posés restent. |
+| `move_tag_rule` | Session, externe | Déplace une règle (ou une ligne dans son groupe) à `position`: la règle la plus haute gagne la section. |
+| `set_status_rules` | Session, externe | Crée le groupe Statut de PR (ouverte vers main ou master: To MEP, vers staging: To staging, mergée: Done, aucune PR: In progress), ou le change: `on`, `repos`, `sections` (ranger aussi dans une section du même nom), `reset`, `delete`. |
+| `rename_tag` | Session, externe | Renomme un tag partout: sessions, lancements de pipeline, tes tags habituels et les sections rangées par tag. |
+| `tune_session` | Session, externe | Change le `model`, l'`effort` ou le `permissionMode` d'une session. Depuis une session, seulement une qu'elle a lancée avec `create_session`, et le mode de permission ne fait que baisser. |
+| `duplicate_session` | Session, externe | Copie la conversation d'une session dans une nouvelle session. Depuis une session, seulement une qu'elle a lancée avec `create_session`. |
+| `pin_session` | Tous | Épingle une session (`sessionId`, sinon la sienne) ou un lancement de pipeline (`runId`) en haut de la liste, ou le désépingle (`pinned`). |
+| `manage_section` | Tous | Renomme (`rename`), déplace (`move`: `up` ou `down`) ou supprime (`delete: true`) une section de la liste, trouvée par son nom. Ses sessions retournent dans « À ranger ». |
+| `pipeline_run` | Tous sauf les agents du pipeline | Agit sur un lancement de pipeline: `action` vaut `stop`, `halt`, `continue` ou `reopen`; `name` le renomme. |
+| `configure_mod` | Tous | Change le `name`, l'`icon`, le `refresh` (secondes) ou le `refreshTrigger` d'un mod. Ses variables ne sont jamais touchées d'ici. |
 | `answer_permission` | Externe | Répond à ce qu'une session attend : une permission avec `allow`, `deny` ou `always` (quand c'est proposé), ou une question avec ses réponses. Une demande de clés ne se répond que dans Open Space. |
 | `send_file` | Session, bot | Envoie un fichier dans ta conversation Telegram par son chemin absolu, avec une légende facultative. Le bot est facultatif quand tu n'en as qu'un. |
 | `rename_session` | Session | Renomme la session qui appelle. |
@@ -67,4 +80,4 @@ Une session ou un bot ne peut pas fixer les règles d'un déclencheur (`allowedT
 
 ## Les réglages accessibles par MCP
 
-`language`, `theme`, `pet`, `festivals`, `officeLife`, `notifications`, `autoTag`, `autoTagRule`, `remoteByDefault`, `model`, `effort`, `idleCompact`, `timeFormat`, `timestamps`, `turnDuration`, `detailedActions`, `reduceMotion`, `windowStyle`, `tagColors`, `copyOnSelect`, `autoPip`.
+`language`, `theme`, `pet`, `festivals`, `officeLife`, `notifications`, `autoTag`, `autoTagRule`, `remoteByDefault`, `model`, `effort`, `idleCompact`, `timeFormat`, `timestamps`, `turnDuration`, `detailedActions`, `reduceMotion`, `windowStyle`, `tagColors`, `copyOnSelect`, `autoPip`, `railMods` (6 mods au plus), `automataPaused` (jamais depuis un run d'automate) et `tagRules` (les règles d'un bloc: les outils plus haut sont plus simples).

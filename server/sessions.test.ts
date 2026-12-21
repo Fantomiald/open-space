@@ -1014,6 +1014,26 @@ describe('tags', () => {
     await second.manager.shutdown();
   });
 
+  it('renames a tag on every session that has it, kept across a restart', async () => {
+    const dataDir = path.join(base, `data-tag-${++counter}`);
+    const first = setup({}, dataDir);
+    await first.manager.init();
+    const { id: tagged } = await first.manager.create({ cwd: projectA(), text: 'hi' });
+    const { id: both } = await first.manager.create({ cwd: projectA(), text: 'hi' });
+    const { id: other } = await first.manager.create({ cwd: projectA(), text: 'hi' });
+    first.manager.setTags(tagged, ['Pro', 'PDF']);
+    first.manager.setTags(both, ['Work', 'pro']);
+    first.manager.setTags(other, ['Perso']);
+    await first.manager.renameTag('pro', 'work');
+    await first.manager.shutdown();
+    const second = setup({}, dataDir);
+    await second.manager.init();
+    assert.deepEqual(second.find(tagged).tags, ['work', 'PDF']);
+    assert.deepEqual(second.find(both).tags, ['Work']);
+    assert.deepEqual(second.find(other).tags, ['Perso']);
+    await second.manager.shutdown();
+  });
+
   it('keeps the single tag a session was saved with by an older version', async () => {
     const dataDir = path.join(base, `data-tag-${++counter}`);
     const first = setup({}, dataDir);
