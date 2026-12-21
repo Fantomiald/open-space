@@ -1,4 +1,5 @@
-import type { LoggedEvent, OfficeEvent, WorkerCli } from '../shared/protocol.ts';
+import type { Provider } from '../shared/providers.ts';
+import type { LoggedEvent, OfficeEvent } from '../shared/protocol.ts';
 import { st } from './i18n/index.ts';
 import { CLI_LABEL } from './workers/registry.ts';
 
@@ -13,7 +14,7 @@ const LINE_BREAK = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/;
 /** What starts each following line of a message: no speaker's line, action or cut starts this way. */
 const FOLLOWING = '    | ';
 
-export type Provider = 'claude' | WorkerCli;
+export type { Provider };
 
 export const PROVIDER_LABEL: Record<Provider, string> = CLI_LABEL;
 

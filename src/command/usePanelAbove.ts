@@ -32,25 +32,3 @@ export function usePanelAbove(open: boolean, button: RefObject<HTMLElement | nul
     });
   }, [open, button, panel, sameWidth]);
 }
-
-/**
- * A panel whose content changes while it is open (an agent chosen hides the model's effort and switches) keeps the
- * tallest height it had since it opened (`--panel-min`): it never jumps under the pointer. Back to its own height once closed.
- */
-export function useSteadyPanel(open: boolean, panel: RefObject<HTMLElement | null>) {
-  useLayoutEffect(() => {
-    const element = panel.current;
-    if (!open || !element) return;
-    let tallest = 0;
-    const keep = () => {
-      const height = element.offsetHeight;
-      if (height <= tallest) return;
-      tallest = height;
-      element.style.setProperty('--panel-min', `${tallest}px`);
-    };
-    keep();
-    const observer = new ResizeObserver(keep);
-    observer.observe(element);
-    return () => { observer.disconnect(); element.style.removeProperty('--panel-min'); };
-  }, [open, panel]);
-}

@@ -285,7 +285,7 @@ describe('Normalizer on a real permission request (allowed)', () => {
     const file = '/Users/me/.claude/projects/p/tool-results/b.txt';
     const reason = `Claude requested permissions to edit ${file} which is a sensitive file. /x resolves through a symlink to ${file}.`;
     assert.equal(permissionCause({ decision_reason: reason, decision_reason_type: 'subcommandResults' }), 'Claude Code pense que cette action peut modifier un fichier protégé: b.txt.');
-    assert.equal(permissionCause({ decision_reason: 'Some other reason' }), 'Raison de Claude Code: Some other reason');
+    assert.equal(permissionCause({ decision_reason: 'Some other reason' }), 'Raison donnée: Some other reason');
     assert.match(permissionCause({ decision_reason_type: 'rule' }), /règle de tes réglages/);
     assert.equal(permissionCause({ blocked_path: '/w/a.txt' }), 'Cette action touche /w/a.txt.');
     assert.match(permissionCause({}), /sans préciser pourquoi/);

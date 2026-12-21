@@ -173,7 +173,7 @@ describe('sending to the subscribed phones', () => {
   it('sends Claude’s limit question once, urgent, opening its first session', async () => {
     const { push, calls, sent } = sender(201);
     const done = sent();
-    push.limitQuestion({ id: 'q1', account: '', direction: 'away', resetsAt: null, sessions: ['s1', 's2'] });
+    push.limitQuestion({ id: 'q1', account: '', direction: 'away', resetsAt: null, sessions: ['s1', 's2'] }, { title: 'Claude a atteint sa limite', body: '2 sessions arrêtées.' });
     await done;
     assert.equal(calls().length, 1);
     assert.equal(new Headers(calls()[0]?.headers).get('Urgency'), 'high');

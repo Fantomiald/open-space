@@ -1,3 +1,4 @@
+import { ACCOUNT_COLORS, type AccountColor } from '../../shared/account-colors.ts';
 import type { CustomStyle, MoreStyleKey } from '../../shared/custom-style.ts';
 import type { WindowStyle } from '../../shared/protocol.ts';
 
@@ -34,6 +35,8 @@ export type ProviderHue = 'codex' | 'gemini' | 'kimi' | 'opencode' | 'custom';
 export const PROVIDER_HUES: readonly ProviderHue[] = ['codex', 'gemini', 'kimi', 'opencode', 'custom'];
 const DARK_PROVIDERS: Record<ProviderHue, string> = { codex: '#d6d9e0', gemini: '#8e9cff', kimi: '#5cc8e6', opencode: '#c4e06a', custom: '#c8b8a2' };
 const LIGHT_PROVIDERS: Record<ProviderHue, string> = { codex: '#52525b', gemini: '#4f46e5', kimi: '#0e7490', opencode: '#4d7c0f', custom: '#78716c' };
+const DARK_ACCOUNTS: Record<AccountColor, string> = { orange: '#d97757', green: '#6fdc9b', violet: '#c9a6ff', pink: '#f29bd2', teal: '#4fd1c5', sand: '#c8b8a2' };
+const LIGHT_ACCOUNTS: Record<AccountColor, string> = { orange: '#b4532f', green: '#15803d', violet: '#7c3aed', pink: '#be185d', teal: '#0f766e', sand: '#78716c' };
 const BLACK = '#000000';
 const WHITE = '#ffffff';
 
@@ -92,7 +95,7 @@ export interface ThemeColors {
   accentText: string;
   focus: string;
   tones: Record<ToneKey, { tone: string; soft: string }>;
-  providers: Record<ProviderHue, string>;
+  providers: Record<ProviderHue, string>; accounts: Record<AccountColor, string>;
 }
 
 export function themeColors(style: CustomStyle): ThemeColors {
@@ -121,7 +124,9 @@ export function themeColors(style: CustomStyle): ThemeColors {
   })) as ThemeColors['tones'];
   const hues = light ? LIGHT_PROVIDERS : DARK_PROVIDERS;
   const providers = Object.fromEntries(PROVIDER_HUES.map((cli) => [cli, readable(hues[cli], [work, nav, field, node], RATIOS.tone, text)])) as ThemeColors['providers'];
-  return { light, floor, nav, work, head, field, canvas, node, border: style.border, line: mix(style.border, text, light ? 0.06 : 0.1), text, secondary, muted, faint, accent: style.accent, accentText, focus: more.focus ?? style.accent, tones, providers };
+  const accountHues = light ? LIGHT_ACCOUNTS : DARK_ACCOUNTS;
+  const accounts = Object.fromEntries(ACCOUNT_COLORS.map((color) => [color, readable(accountHues[color], [work, nav, field, node], RATIOS.tone, text)])) as ThemeColors['accounts'];
+  return { accounts, light, floor, nav, work, head, field, canvas, node, border: style.border, line: mix(style.border, text, light ? 0.06 : 0.1), text, secondary, muted, faint, accent: style.accent, accentText, focus: more.focus ?? style.accent, tones, providers };
 }
 
 export const surfacesOf = (colors: ThemeColors) => [colors.floor, colors.nav, colors.work, colors.head, colors.field, colors.canvas, colors.node];
@@ -204,6 +209,7 @@ export function themeVariables(style: CustomStyle): Record<string, string> {
     '--tone-compact': t.compact.tone,
     '--tone-compact-soft': t.compact.soft,
     ...Object.fromEntries(PROVIDER_HUES.map((cli) => [`--provider-${cli}`, c.providers[cli]])),
+    ...Object.fromEntries(ACCOUNT_COLORS.map((color) => [`--account-${color}`, c.accounts[color]])),
     '--diff-add': t.reply.tone,
     '--diff-add-soft': t.reply.soft,
     '--diff-remove': t.error.tone,

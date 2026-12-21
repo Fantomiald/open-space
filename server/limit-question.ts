@@ -8,11 +8,16 @@ const CHOICES: readonly string[] = ['claude', 'wait', 'stay'];
 export const isLimitChoice = (value: unknown): value is LimitChoice =>
   isWorkerCli(value) || CHOICES.includes(value as string) || (typeof value === 'string' && value.startsWith('account:') && ACCOUNT_ID.test(value.slice('account:'.length)));
 
-/** What a limit question says, for the messengers and the phones: who is at its limit, or that Claude is back. */
-export function limitQuestionText(question: LimitQuestion): string {
-  const count = question.sessions.length;
-  if (question.direction === 'back') return st.messengers.limitBack(count);
-  return question.agent ? st.messengers.limitAgent(CLI_LABEL[question.agent], count) : st.messengers.limitAway(count);
+/** `relays`: who may take over; `running`: who the sessions run on meanwhile; `name`: the session's, when it is alone. */
+export interface LimitDetails { relays: string[]; running: string[]; name?: string }
+
+/** What a limit question says, for the messengers and the phones: who is at its limit or back, then what is asked. */
+export function limitQuestionText(question: LimitQuestion, { relays, running, name }: LimitDetails): { title: string; body: string } {
+  const words = st.messengers;
+  const agent = CLI_LABEL[question.agent ?? 'claude'];
+  const alone = question.sessions.length === 1 ? name : undefined;
+  if (question.direction === 'back') return { title: words.limitBackTitle(agent), body: words.limitBack(agent, running, question.sessions.length, alone) };
+  return { title: words.limitTitle(agent), body: words.limitAway(relays, question.sessions.length, alone) };
 }
 
 /** The API-key account a choice names ('account:<id>'), or null. */
@@ -21,6 +26,7 @@ export const choiceAccount = (choice: LimitChoice | undefined): string | null =>
 /**
  * The questions the usage limit asks, one per account and direction: the sessions it stopped join the open one, and
  * once it is answered a session stopped later by the same limit follows that answer (`answered`) until it is forgotten.
+ * An answer for some of the sessions only holds for them: a later one asks again (`forget`).
  */
 export class LimitQuestions {
   private questions: LimitQuestion[];

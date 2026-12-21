@@ -10,11 +10,11 @@ export const board = {
   badName: 'Lettres, chiffres, espaces, « - » et « _ » seulement.',
   empty: (folder: string) => `Aucune note dans ${folder} pour l’instant: chaque fichier .md de ce dossier devient une note du tableau.`,
   // before the line for CLAUDE.md (claudeLine)
-  emptyHint: 'Écris ici, ou laisse tes sessions Claude y écrire, par exemple avec cette ligne dans ton CLAUDE.md: ',
+  emptyHint: 'Écris ici, ou laisse tes sessions y écrire, par exemple avec cette ligne dans ton CLAUDE.md: ',
   help: 'À quoi sert le tableau',
   helpWhat: (folder: string) => `Le tableau montre les fichiers .md de ton dossier de notes (${folder}), une note par fichier. Tu peux y écrire ici.`,
   // before the line for CLAUDE.md (claudeLine)
-  helpSessions: 'Tes sessions Claude peuvent y écrire aussi: ajoute par exemple à ton CLAUDE.md une ligne comme ',
+  helpSessions: 'Tes sessions peuvent y écrire aussi: ajoute par exemple à ton CLAUDE.md une ligne comme ',
   helpFolder: 'Le dossier des notes se change dans les Réglages.',
   /** an example of a line for CLAUDE.md that makes sessions keep the notes */
   claudeLine: (folder: string) => `Quand une tâche est finie, ajoute une ligne dans ${folder}/<projet>.md`,

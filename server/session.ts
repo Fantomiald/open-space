@@ -499,11 +499,8 @@ export class Session {
     this.switchedFrom ??= from;
     this.info.provider = to === 'claude' ? undefined : to;
     this.info.commands = undefined;
-    if (to === 'claude') { this.info.limitHandoff = undefined; this.info.claudeBackAt = undefined; }
-    else if (reason === 'limit' && from === 'claude') {
-      this.info.limitHandoff = true;
-      this.info.claudeBackAt = this.info.pausedUntil ?? this.info.claudeBackAt;
-    }
+    if (reason === 'user' || to === this.info.limitOrigin?.agent) this.info.limitOrigin = undefined;
+    else this.info.limitOrigin ??= { agent: from, ...(this.info.pausedUntil === undefined ? {} : { backAt: this.info.pausedUntil }) };
     const note = st.sessions.providerTakes(PROVIDER_LABEL[to]);
     const before = this.info.pendingHandoff?.from;
     this.info.queued = this.info.queued?.filter((message) => !message.handoff);
@@ -540,16 +537,15 @@ export class Session {
     return seen;
   }
 
-  /** Claude's limit has reset: the time to offer going back is past (SessionManager.claudeIsBack). */
-  claudeBack() {
-    this.info.claudeBackAt = undefined;
+  /** The limit of the agent it left has reset: the time to offer going back is past (SessionManager.originIsBack). */
+  originBack() {
+    if (this.info.limitOrigin) this.info.limitOrigin = { agent: this.info.limitOrigin.agent };
     this.publish();
   }
 
-  /** The user would rather stay on the agent: no more offer to go back to Claude. */
+  /** The user would rather stay where it is: no more offer to go back. */
   stayOnProvider() {
-    this.info.limitHandoff = undefined;
-    this.info.claudeBackAt = undefined;
+    this.info.limitOrigin = undefined;
     this.publish();
   }
 

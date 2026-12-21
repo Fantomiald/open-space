@@ -140,6 +140,29 @@ describe('renaming', () => {
   });
 });
 
+describe('the colour of an account', () => {
+  it('gives one to each subscription, keeps the one chosen, and none to a key', async () => {
+    const home = fakeHome();
+    const dataDir = path.join(base, 'data-colors');
+    const accounts = new Accounts({ dataDir, env: {}, home });
+    await accounts.load();
+    await accounts.add('Taf');
+    await accounts.add('Client');
+    await accounts.setColor('client', 'pink');
+    await accounts.setColor('nope', 'pink');
+    await accounts.remove('taf');
+    const again = new Accounts({ dataDir, env: {}, home });
+    await again.load();
+    assert.deepEqual(['', 'client', 'taf', 'nope'].map((id) => again.colorOf(id)), ['orange', 'pink', undefined, undefined]);
+  });
+
+  it('checks the colour the page sends', () => {
+    assert.deepEqual(parseClientMessage({ t: 'accountColor', id: '', color: 'pink' }), { t: 'accountColor', id: '', color: 'pink' });
+    assert.equal(parseClientMessage({ t: 'accountColor', id: '', color: 'red' }), null);
+    assert.equal(parseClientMessage({ t: 'accountColor', id: '../x', color: 'pink' }), null);
+  });
+});
+
 describe('account messages', () => {
   it('checks what the page sends', () => {
     assert.deepEqual(parseClientMessage({ t: 'addAccount', name: ' Taf ' }), { t: 'addAccount', name: 'Taf' });

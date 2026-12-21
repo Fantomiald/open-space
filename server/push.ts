@@ -12,7 +12,6 @@ import { ID_PATTERN, type PushDetail, type PushPayload } from '../shared/push.ts
 import type { AttentionKind, LimitQuestion, SessionInfo } from '../shared/protocol.ts';
 import { st } from './i18n/index.ts';
 import { ApnsTokens, sendApns, type ApnsConfig, type ApnsRegistration, type ApnsTransport } from './apns.ts';
-import { limitQuestionText } from './limit-question.ts';
 import { isJson } from './json.ts';
 
 /** A device's subscription as kept: the push service's address, the phone's public key and its auth secret (base64url). */
@@ -326,12 +325,12 @@ export class PushSender {
     this.deps.log(`push failed: ${error instanceof Error ? error.message : String(error)}`);
   }
 
-  /** Claude's usage limit asks what its stopped sessions do: one notification for the whole question, opening its first session. */
-  limitQuestion(question: LimitQuestion) {
+  /** A usage limit asks what its stopped sessions do: one notification for the whole question, opening its first session. */
+  limitQuestion(question: LimitQuestion, said: { title: string; body: string }) {
     if ((!this.deps.targets().length && !this.apnsTargets().length) || !question.sessions.length) return;
     const words = st.push;
-    const body = this.deps.detail() === 'discreet' ? words.discreet : limitQuestionText(question);
-    const payload: PushPayload = { title: 'Atrium', body: cut(body, SUMMARY), sessionId: question.sessions[0], kind: 'question', labels: { allow: words.allow, deny: words.deny, denied: words.denied } };
+    const { title, body } = this.deps.detail() === 'discreet' ? { title: 'Atrium', body: words.discreet } : said;
+    const payload: PushPayload = { title, body: cut(body, SUMMARY), sessionId: question.sessions[0], kind: 'question', labels: { allow: words.allow, deny: words.deny, denied: words.denied } };
     this.send(payload, 'question').catch((error: unknown) => this.failed(error));
   }
 

@@ -10,7 +10,7 @@ import path from 'node:path';
 import { ACCOUNT_ID, DEFAULT_PERMISSION_MODE, EFFORTS, MAIN_ACCOUNT, isPermissionMode, isWorkerCli, providerCan, quotaPeak, WORKER_CLIS, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type ProviderCapability, type TuneChange } from '../shared/protocol.ts';
 import { LEAD, MEMBER_ID, TEAM_ID, type TeamTag } from '../shared/teams.ts';
 import { AGENT_ID } from '../shared/agents.ts';
-import { PROVIDERS } from '../shared/providers.ts';
+import { agentsAtLimit, ALL_PROVIDERS, PROVIDERS, relayOrder } from '../shared/providers.ts';
 import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, RUN_ENDS, TRIGGER_ID, type SpawnedPolicy, type TriggerRestrict, type TriggerTag } from '../shared/triggers.ts';
 import { roleText } from './agent-roles.ts';
 import { ATTACHMENT_PATTERN, attachmentsFolder, bundlePage, copyAttachment, namedInLogs, saveAttachment, sweepAttachments } from './attachments.ts';
@@ -23,14 +23,14 @@ import type { KeyConsent, SecretStore } from './secrets.ts';
 import type { KeysCard, SecretEntry } from '../shared/secrets.ts';
 import type { ShellRunner } from './shell.ts';
 import { findMentions, isNamedBy, mentionNames } from '../shared/mentions.ts';
-import { isNumberedName } from '../shared/session-names.ts';
+import { displayName, isNumberedName } from '../shared/session-names.ts';
 import type { AgentTurn } from '../shared/agent-usage.ts';
 import type { LimitChoice, LimitQuestion, QueuedMessage, AccountsBrowser, Aside, SentFile, BranchRow, CleanedBranch, FolderCode, FolderRepo, GitPending, InspectView, McpAction, MergeProblem, PendingItem, PullRequestLink, SessionChanges, WorkerCli, WorkerInfo, WorktreeInfo } from '../shared/protocol.ts';
 import type { AsideRunner } from './aside.ts';
 import type { Tagger } from './auto-tag.ts';
 import { acpIdentityPrompt, type CatalogProbe, type LaunchOptions, type ProcessFactory, type ProcessHandle, type ProcessHandlers } from './claude-process.ts';
 import type { Provider } from './handoff.ts';
-import { choiceAccount, LimitQuestions } from './limit-question.ts';
+import { choiceAccount, type LimitDetails, limitQuestionText, LimitQuestions } from './limit-question.ts';
 import type { AcpLaunch } from './workers/acp-session.ts';
 import { desktopArchived, desktopSourceBranch } from './claude-desktop.ts';
 import type { Config } from './config.ts';
@@ -157,10 +157,12 @@ export interface SessionManagerDeps {
   spawnAcpProcess?: (launch: AcpLaunch, handlers: ProcessHandlers) => ProcessHandle;
   /** Preferences.codexModel / geminiModel: the model of an agent when the session chose none ('' : the agent's own) */
   providerModel?: (provider: WorkerCli) => string;
-  /** Preferences.providerFallback: at Claude's limit, go on with an agent and back without asking */
+  /** Preferences.providerFallback: at a usage limit, go on with another agent and back without asking */
   providerFallback?: () => boolean;
   /** Preferences.providerFallbackOrder */
-  providerFallbackOrder?: () => WorkerCli[];
+  providerFallbackOrder?: () => Provider[];
+  /** Preferences.defaultProvider: the first to take over at a usage limit */
+  defaultProvider?: () => Provider;
   /** the agents found and signed in, that a session may go on with */
   agentsReady?: () => WorkerCli[];
   /** the agents found, signed in or not: a run named on one of the others is not installed */
@@ -168,7 +170,7 @@ export interface SessionManagerDeps {
   /** an agent the user turned off in Settings > Accounts (its switch): never started nor switched to */
   agentOff?: (cli: WorkerCli) => boolean;
   /** a limit question was just asked (its first session joined it): the phones are told once */
-  onLimitQuestion?: (question: LimitQuestion) => void;
+  onLimitQuestion?: (question: LimitQuestion, words: { title: string; body: string }) => void;
   /** the keys the user gives the sessions, and the variables that let a session's os-secret reach them (server/secrets.ts) */
   secrets?: { store: SecretStore; env: (sessionId: string) => Record<string, string> };
   /** what git says a folder holds that is not committed or not pushed (server/pending-git.ts) */
@@ -233,10 +235,10 @@ export class SessionManager {
   private switchingBrowsers = new Set<string>();
   /** the sessions switch_browser switches: they go on by themselves once relaunched (see switchBrowserOnRequest) */
   private browserRequests = new Map<string, AccountsBrowser>();
+  /** the agents a usage limit stopped, until when (epoch ms): kept apart from the sessions, which a later limit moves on and agentsAtLimit then no longer sees */
+  private agentLimits = new Map<WorkerCli, number>();
   /** the Codex and Gemini workers the sessions delegated to (attachWorkers): stopped with their session */
   private workers: Pick<Workers, 'stopSession' | 'stopAll' | 'available'> | null = null;
-  /** the agents at their own usage limit, until when (epoch ms): no session is moved to one of them before */
-  private agentLimits = new Map<WorkerCli, number>();
 
   constructor(deps: SessionManagerDeps) {
     this.deps = deps;
@@ -296,54 +298,59 @@ export class SessionManager {
         session.resumeAfterLimit();
         this.leaveLimitQuestion(session.snapshot().id);
       }
-      const back = session.snapshot().claudeBackAt;
-      if (back !== undefined && back + LIMIT_RESUME_DELAY_MS <= now) this.claudeIsBack(session.snapshot().id);
+      const origin = session.snapshot().limitOrigin;
+      if (origin?.backAt !== undefined && origin.backAt + LIMIT_RESUME_DELAY_MS <= now) this.originIsBack(session.snapshot().id, origin.agent);
     }
     this.armLimitTimer();
   }
 
   /**
-   * Claude's limit has reset for a session that left it for Codex or Gemini: back to Claude at once
-   * (Preferences.providerFallback), or the user is asked, once for every session of that limit.
+   * The limit of the agent a session left has reset: back to it at once (Preferences.providerFallback), or the user is
+   * asked, once for every session that left it. An agent not signed in (or not found yet, as the server starts) is
+   * tried again later (armLimitTimer).
    */
-  private claudeIsBack(id: string) {
+  private originIsBack(id: string, agent: Provider) {
+    if (agent !== 'claude' && !(this.deps.agentsReady?.() ?? []).includes(agent)) return;
     const session = this.session(id);
-    session.claudeBack();
-    const account = this.accountOf(id);
+    session.originBack();
+    const account = agent === 'claude' ? this.accountOf(id) : `agent:${agent}`;
     this.limitQuestions.forget(account, 'away');
-    if (this.deps.providerFallback?.()) this.switchProvider(id, 'claude', 'limit');
-    else {
-      const answered = this.limitQuestions.answered(account, 'back', this.now());
-      if (answered?.answer === 'claude') this.switchProvider(id, 'claude', 'limit');
-      else if (answered?.answer === 'stay') session.stayOnProvider();
-      else this.askLimit(account, 'back', id, null);
-    }
+    const answered = this.limitQuestions.answered(account, 'back', this.now());
+    if (this.deps.providerFallback?.() || answered?.answer === agent) {
+      if (this.switchProvider(id, agent, 'limit')) this.leaveLimitQuestion(id);
+    } else if (answered?.answer === 'stay') session.stayOnProvider();
+    else this.askLimit(account, 'back', id, null, agent === 'claude' ? undefined : agent);
     this.limitQuestionsChanged();
   }
 
+  /** Who could take a stopped session over now, first one first: never the agent it is on, nor one at its own limit. */
+  private relaysFor(info: SessionInfo): Provider[] {
+    const now = this.now();
+    const limited = [...agentsAtLimit(this.list(), now), ...[...this.agentLimits].filter(([, until]) => until > now).map(([cli]) => cli)];
+    const ready = (info.untrusted || !this.deps.spawnAcpProcess ? [] : this.deps.agentsReady?.() ?? []).filter((cli) => cli !== info.provider && !limited.includes(cli));
+    const claude = !!info.provider && this.claudeCanResume(info);
+    return relayOrder(this.deps.providerFallbackOrder?.() ?? ALL_PROVIDERS, this.deps.defaultProvider?.()).filter((each) => (each === 'claude' ? claude : ready.includes(each)));
+  }
+
   /**
-   * Claude's limit stopped a session and no other Claude account took it: it goes on with Codex or Gemini at once
-   * (Preferences.providerFallback), follows what the user answered for this limit, or joins the question.
+   * A usage limit stopped a session and no other Claude account took it: it goes on with the first agent that can at
+   * once (Preferences.providerFallback), follows what the user answered for this limit, or joins the question. With
+   * nobody to take over, nothing is asked: it waits.
    */
   private offerAgents(id: string) {
     const info = this.session(id).snapshot();
     const limited = info.provider;
     if (limited && info.pausedUntil !== undefined) this.agentLimits.set(limited, Math.max(this.agentLimits.get(limited) ?? 0, info.pausedUntil));
     if (info.trigger || info.team) return;
-    const ready = (info.untrusted || !this.deps.spawnAcpProcess ? [] : this.agentsFree()).filter((cli) => cli !== limited);
-    const claude = !!limited && this.claudeCanResume(info);
-    const keys = limited ? [] : this.keyAccounts();
-    if (!ready.length && !claude && !keys.length) return;
+    const relays = this.relaysFor(info);
+    if (!relays.length && (limited || !this.keyAccounts().length)) return;
     const account = limited ? `agent:${limited}` : this.accountOf(id);
-    if (this.deps.providerFallback?.()) {
-      const to = (this.deps.providerFallbackOrder?.() ?? WORKER_CLIS).find((cli) => ready.includes(cli)) ?? (claude ? 'claude' : undefined);
-      if (to) { this.switchProvider(id, to, 'limit'); return; }
-    }
+    if (this.deps.providerFallback?.() && relays[0]) { this.switchProvider(id, relays[0], 'limit'); return; }
     this.limitQuestions.forget(account, 'back');
     const answered = this.limitQuestions.answered(account, 'away', this.now());
     if (answered) {
-      if (isWorkerCli(answered.answer) && ready.includes(answered.answer)) this.switchProvider(id, answered.answer, 'limit');
-      if (answered.answer === 'claude' && claude) this.switchProvider(id, 'claude', 'limit');
+      const relay = relays.find((each) => each === answered.answer);
+      if (relay) this.switchProvider(id, relay, 'limit');
       const onKey = choiceAccount(answered.answer);
       if (onKey !== null) this.goOnAccount(id, onKey);
       return;
@@ -352,24 +359,19 @@ export class SessionManager {
     this.limitQuestionsChanged();
   }
 
-  /** The agents ready whose own usage limit, if one stopped a session, has reset. */
-  private agentsFree(): WorkerCli[] {
-    const now = this.now();
-    return (this.deps.agentsReady?.() ?? []).filter((cli) => (this.agentLimits.get(cli) ?? 0) <= now);
-  }
-
   /**
    * Whether a session of a limit question is still where the question found it: paused on the provider at its limit
-   * ('away'), or on the agent Claude's limit sent it to ('back'). One that moved or resumed since is left alone.
+   * ('away'), or away from the agent whose limit it left ('back'). One that moved or resumed since is left alone.
    */
   private stillAsked(question: LimitQuestion, info: SessionInfo): boolean {
-    if (question.direction === 'back') return !!info.provider && !!info.limitHandoff;
+    const origin = question.agent ?? 'claude';
+    if (question.direction === 'back') return info.limitOrigin?.agent === origin && (info.provider ?? 'claude') !== origin;
     return info.pausedUntil !== undefined && info.provider === question.agent;
   }
 
   /** Whether Claude is at its own limit for this session: it left Claude for it and the limit has not reset yet. */
   private claudeLimited(info: SessionInfo): boolean {
-    return info.claudeBackAt !== undefined && info.claudeBackAt > this.now();
+    return info.limitOrigin?.agent === 'claude' && (info.limitOrigin.backAt ?? 0) > this.now();
   }
 
   /** Whether Claude could take this session back now: Claude Code is there, past the limit the session left it for, and its account not at its limit. */
@@ -386,22 +388,26 @@ export class SessionManager {
   }
 
   /**
-   * The user answered a limit question: every session of it goes on with that choice. false: no such open question,
-   * or a choice that cannot be taken now (an agent not ready, Claude unable to resume, an account gone).
+   * The user answered a limit question: every session of it goes on with that choice, or only `chosen`, the others
+   * waiting. false: no such open question, none of its sessions chosen, or a choice that cannot be taken now (an agent
+   * not ready, Claude unable to resume, an account gone).
    */
-  limitAnswer(questionId: string, choice: LimitChoice): boolean {
+  limitAnswer(questionId: string, choice: LimitChoice, chosen?: readonly string[]): boolean {
     const onKey = choiceAccount(choice);
     if (onKey !== null && !this.keyAccounts().includes(onKey)) return false;
-    if (isWorkerCli(choice) && !this.agentsFree().includes(choice)) return false;
+    if (isWorkerCli(choice) && !(this.deps.agentsReady?.() ?? []).includes(choice)) return false;
     const open = this.limitQuestions.open().find((each) => each.id === questionId);
-    if (choice === 'claude' && open && !this.claudeFor(open)) return false;
-    const question = this.limitQuestions.answer(questionId, choice);
-    if (!question) return false;
-    for (const id of question.sessions.filter((each) => this.sessions.has(each) && this.stillAsked(question, this.session(each).snapshot()))) {
-      if (question.direction === 'away' && onKey !== null) this.goOnAccount(id, onKey);
-      else if (question.direction === 'away' && isWorkerCli(choice)) this.switchProvider(id, choice, 'limit');
-      else if (choice === 'claude' && this.claudeCanResume(this.session(id).snapshot())) this.switchProvider(id, 'claude', 'limit');
-      else if (question.direction === 'back' && choice === 'stay') this.session(id).stayOnProvider();
+    if (!open) return false;
+    if (choice === 'claude' && !this.claudeFor(open)) return false;
+    if (open.direction === 'back' && choice !== 'stay' && choice !== (open.agent ?? 'claude')) return false;
+    const going = open.sessions.filter((id) => this.sessions.has(id) && (!chosen || chosen.includes(id)) && this.stillAsked(open, this.session(id).snapshot()));
+    if (chosen && !going.length) return false;
+    this.limitQuestions.answer(questionId, choice);
+    if (going.length < open.sessions.length) this.limitQuestions.forget(open.account, open.direction);
+    for (const id of going) {
+      if (choice === 'stay') { if (open.direction === 'back') this.session(id).stayOnProvider(); }
+      else if (onKey !== null) { if (open.direction === 'away') this.goOnAccount(id, onKey); }
+      else if (isWorkerCli(choice) || (choice === 'claude' && this.claudeCanResume(this.session(id).snapshot()))) this.switchProvider(id, choice, 'limit');
     }
     this.limitQuestionsChanged();
     return true;
@@ -411,7 +417,23 @@ export class SessionManager {
   private askLimit(account: string, direction: LimitQuestion['direction'], id: string, resetsAt: number | null, agent?: WorkerCli) {
     const asked = this.limitQuestions.open().some((question) => question.account === account && question.direction === direction);
     const question = this.limitQuestions.add(account, direction, id, resetsAt, agent);
-    if (!asked) this.deps.onLimitQuestion?.({ ...question, sessions: [...question.sessions] });
+    if (!asked) this.deps.onLimitQuestion?.({ ...question, sessions: [...question.sessions] }, this.limitWords(question));
+  }
+
+  /** What a limit question says outside the page (limitQuestionText), as things are now. */
+  limitWords(question: LimitQuestion): { title: string; body: string } {
+    const sessions = question.sessions.flatMap((id) => this.sessions.get(id)?.snapshot() ?? []);
+    const details: LimitDetails = {
+      relays: this.relaysOf(question).map((each) => CLI_LABEL[each]), running: [...new Set(sessions.map((info) => CLI_LABEL[info.provider ?? 'claude']))],
+      ...(sessions.length === 1 ? { name: displayName(sessions[0]!) } : {}),
+    };
+    return limitQuestionText(question, details);
+  }
+
+  /** Who may take over a question's sessions now: whoever could take one of them. */
+  private relaysOf(question: LimitQuestion): Provider[] {
+    const able = question.sessions.flatMap((id) => { const info = this.sessions.get(id)?.snapshot(); return info ? this.relaysFor(info) : []; });
+    return relayOrder(this.deps.providerFallbackOrder?.() ?? ALL_PROVIDERS, this.deps.defaultProvider?.()).filter((each) => able.includes(each));
   }
 
   /** The signed-in accounts on an API key (OpenRouter, DeepSeek…): offered at the limit, paid per use. */
@@ -428,16 +450,13 @@ export class SessionManager {
     if (!session.resumeElsewhere(st.sessions.stopped.fallback(this.deps.accounts?.nameOf(account) ?? ''))) session.setAccount(current || undefined);
   }
 
-  /** What a limit question offers now, for the messengers: the agents ready and the API-key accounts, or back and stay. */
+  /** What a limit question offers now, for the messengers: who can take over and the API-key accounts, or back and stay. */
   limitOptions(question: LimitQuestion, withAccounts: boolean): { text: string; choice: LimitChoice }[] {
     const words = st.messengers;
-    if (question.direction === 'back') return [{ text: words.limitBackYes, choice: 'claude' }, { text: words.limitStay, choice: 'stay' }];
-    const ready = (this.deps.spawnAcpProcess ? this.agentsFree() : []).filter((cli) => cli !== question.agent);
-    const agent = (this.deps.providerFallbackOrder?.() ?? WORKER_CLIS).find((cli) => ready.includes(cli));
+    if (question.direction === 'back') return [{ text: words.limitBackYes(CLI_LABEL[question.agent ?? 'claude']), choice: question.agent ?? 'claude' }, { text: words.limitStay, choice: 'stay' }];
     return [
-      ...(agent ? [{ text: CLI_LABEL[agent], choice: agent }] : []),
-      ...(question.agent && this.claudeFor(question) ? [{ text: CLI_LABEL.claude, choice: 'claude' as const }] : []),
-      ...(withAccounts && !question.agent ? this.keyAccounts() : []).map((id) => ({ text: words.limitKey(this.deps.accounts?.nameOf(id) ?? id), choice: `account:${id}` as const })),
+      ...this.relaysOf(question).map((each) => ({ text: CLI_LABEL[each], choice: each })),
+      ...(withAccounts && !question.agent ? this.keyAccounts() : []).map((id) => ({ text: this.deps.accounts?.nameOf(id) ?? id, choice: `account:${id}` as const })),
       { text: words.limitWait, choice: 'wait' as const },
     ];
   }
@@ -453,9 +472,11 @@ export class SessionManager {
   private armLimitTimer() {
     if (this.limitTimer) clearTimeout(this.limitTimer);
     this.limitTimer = null;
-    const pauses = [...this.sessions.values()].flatMap((session) => [session.pausedUntil ?? [], session.snapshot().claudeBackAt ?? []].flat());
+    const pauses = [...this.sessions.values()].flatMap((session) => [session.pausedUntil ?? [], session.snapshot().limitOrigin?.backAt ?? []].flat());
     if (!pauses.length || this.stopping) return;
-    this.limitTimer = setTimeout(() => this.resumeDue(), Math.min(MAX_TIMER_MS, Math.max(0, Math.min(...pauses) + LIMIT_RESUME_DELAY_MS - this.now())));
+    // already due: an agent to go back to that is not signed in, looked at again in a minute
+    const next = Math.min(...pauses) + LIMIT_RESUME_DELAY_MS - this.now();
+    this.limitTimer = setTimeout(() => this.resumeDue(), Math.min(MAX_TIMER_MS, next > 0 ? next : LIMIT_RESUME_DELAY_MS));
     this.limitTimer.unref();
   }
 
@@ -601,9 +622,17 @@ export class SessionManager {
 
   /**
    * The user moved a session from its pause banner or its own bar: only to an agent signed in now, and it leaves the
-   * limit's question, whose later answer must not move it again. The agent it is on calls off a switch still waiting.
+   * limit's question, whose later answer must not move it again. The agent it is on calls off a switch still waiting,
+   * or the offer to go back to the one a limit made it leave.
    */
   switchByHand(id: string, to: Provider): boolean {
+    const { provider, pendingSwitch, limitOrigin } = this.session(id).snapshot();
+    if (to === (provider ?? 'claude') && !pendingSwitch && limitOrigin) {
+      this.session(id).stayOnProvider();
+      this.leaveLimitQuestion(id);
+      this.save();
+      return true;
+    }
     if (to !== 'claude' && to !== this.session(id).snapshot().provider && !(this.deps.agentsReady?.() ?? []).includes(to)) return false;
     const moved = this.switchProvider(id, to, this.session(id).paused ? 'limit' : 'user');
     if (moved) this.leaveLimitQuestion(id);
@@ -1831,6 +1860,8 @@ export class SessionManager {
     return session.close();
   }
 
+  attachClaude(runners: Pick<SessionManagerDeps, 'spawnProcess' | 'probeCatalog' | 'askAside' | 'tagger'>) { Object.assign(this.deps, runners); }
+
   /** Set once the registry of workers exists: it needs the sessions, and they stop its workers with them. */
   attachWorkers(workers: Pick<Workers, 'stopSession' | 'stopAll' | 'available'>) { this.workers = workers; }
 
@@ -2048,17 +2079,20 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
   const cwd = asString(raw.cwd);
   const state = asString(raw.state);
   if (!/^[\w-]{1,100}$/.test(id) || !cwd || !STATES.has(state)) return null;
+  const name = asString(raw.name, id.slice(0, 8));
+  const strayTitle = raw.titleDraft === true && !isNumberedName(name);
+  const title = strayTitle ? undefined : asString(raw.title).trim().slice(0, 120) || undefined;
   return {
-    id, cwd, state: state as SessionInfo['state'], name: asString(raw.name, id.slice(0, 8)), model: asString(raw.model), activeModel: asString(raw.activeModel),
+    id, cwd, state: state as SessionInfo['state'], name, model: asString(raw.model), activeModel: asString(raw.activeModel),
     effort: (EFFORTS as readonly unknown[]).includes(raw.effort) ? raw.effort as Effort : undefined,
     ultracode: raw.ultracode === true || undefined,
     fastMode: raw.fastMode === true || undefined,
     // sessions saved before the mode was selectable were all launched in manual mode
     permissionMode: isPermissionMode(raw.permissionMode) ? raw.permissionMode : 'manual',
     introducedAs: asString(raw.introducedAs) || undefined,
-    title: asString(raw.title).trim().slice(0, 120) || undefined,
-    titleDraft: raw.titleDraft === true ? true : undefined,
-    named: raw.named === true || undefined,
+    title,
+    titleDraft: title && raw.titleDraft === true ? true : undefined,
+    named: raw.named === true || (!title && asNumber(raw.turns) > 0) || undefined,
     forkOf: /^[\w-]{1,100}$/.test(asString(raw.forkOf)) ? asString(raw.forkOf) : undefined,
     quietFrom: typeof raw.quietFrom === 'number' && Number.isInteger(raw.quietFrom) && raw.quietFrom >= 0 ? raw.quietFrom : undefined,
     conversationId: /^[\w-]{1,100}$/.test(asString(raw.conversationId)) ? asString(raw.conversationId) : undefined,
@@ -2096,12 +2130,11 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     providerConversations: storedByCli(raw.providerConversations, WORKER_CLIS, (value) => (typeof value === 'string' && AGENT_CONVERSATION.test(value) ? value : undefined)),
     providerSeen: storedByCli(raw.providerSeen, ['claude', ...WORKER_CLIS], (value) => (typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined)),
     providerModels: storedByCli(raw.providerModels, WORKER_CLIS, (value) => (typeof value === 'string' && isModelName(value) ? value : undefined)),
-    limitHandoff: raw.limitHandoff === true || undefined,
+    limitOrigin: parseLimitOrigin(raw),
     pendingHandoff: parseRelay(raw.pendingHandoff),
     pendingSwitch: isJson(raw.pendingSwitch) && (raw.pendingSwitch.to === 'claude' || isWorkerCli(raw.pendingSwitch.to)) && (raw.pendingSwitch.reason === 'limit' || raw.pendingSwitch.reason === 'user')
       ? { to: raw.pendingSwitch.to, reason: raw.pendingSwitch.reason }
       : undefined,
-    claudeBackAt: typeof raw.claudeBackAt === 'number' && raw.claudeBackAt > 0 ? raw.claudeBackAt : undefined,
     accountChosen: raw.accountChosen === true || undefined,
     toldSecrets: raw.toldSecrets === true || undefined,
     toldWorkers: raw.toldWorkers === true || undefined,
@@ -2190,6 +2223,13 @@ function parseWorktree(raw: unknown): WorktreeInfo | undefined {
 function parseRelay(raw: unknown): SessionInfo['pendingHandoff'] {
   if (!isJson(raw) || !(raw.from === 'claude' || isWorkerCli(raw.from))) return undefined;
   return { from: raw.from, since: typeof raw.since === 'number' && Number.isInteger(raw.since) && raw.since >= 0 ? raw.since : null };
+}
+
+/** The agent a limit made it leave; before 2.3.1 only Claude, as two fields. */
+function parseLimitOrigin(raw: Record<string, unknown>): SessionInfo['limitOrigin'] {
+  const { agent, backAt } = isJson(raw.limitOrigin) ? raw.limitOrigin : { agent: raw.limitHandoff === true ? 'claude' : undefined, backAt: raw.claudeBackAt };
+  if (agent !== 'claude' && !isWorkerCli(agent)) return undefined;
+  return { agent, ...(typeof backAt === 'number' && backAt > 0 ? { backAt } : {}) };
 }
 
 /** The queued messages of a saved session, with how many pictures and files each had (their content is lost: see Session.dropLostAttachments). */

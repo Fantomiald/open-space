@@ -1,5 +1,18 @@
 # Versions
 
+## 2.3.1
+
+- Atrium ne suppose plus que tu as Claude. L'onboarding montre les agents trouvés sur l'ordinateur, donne la commande pour installer ou connecter ceux qui manquent, et demande lequel utiliser par défaut.
+- Quand un agent atteint sa limite, Claude ou un autre, une carte liste les sessions arrêtées: tu coches celles qui continuent et tu choisis l'agent qui prend le relais. À la remise à zéro, elles peuvent revenir sur l'agent d'où elles viennent.
+- L'ordre des agents qui prennent le relais se règle dans Réglages > Comptes, « Qui prend le relais ».
+- Le menu des comptes en bas à gauche tient sur une ligne par compte, défile quand la liste est longue, et donne le détail au survol.
+- Chaque compte Claude a sa couleur, à changer dans Gérer les comptes.
+- Codex ne plante plus au démarrage quand le Node du terminal est trop vieux: Atrium cherche un Node 18 ou plus récent sur l'ordinateur.
+- Une session garde son nom après un redémarrage d'Atrium, au lieu de prendre celui de ton message suivant.
+- Le menu de réglage d'une session prend la taille de son contenu, sans vide en bas quand un agent cache l'effort.
+- Au survol, un nom trop long défile jusqu'à sa dernière lettre. La liste des pull requests fait pareil, et sa croix reste toujours à droite.
+- Une session peut renommer une autre session ou un pipeline avec l'outil `rename_session`.
+
 ## 2.3.0
 
 - Une session peut tourner sur un autre agent que Claude Code: Codex, Gemini, Kimi, OpenCode, ou n'importe quel agent qui parle ACP. Son fil, ses diffs, ses demandes d'autorisation et son navigateur s'affichent comme sous Claude.
