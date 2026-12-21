@@ -85,6 +85,7 @@ import { Seats, SeatTimeout } from './seats.ts';
 import { KeyFile } from './key-file.ts';
 import { ACCOUNT_KEY, migrateShelf, pruneShelf, readVaultOwners, Vault, VaultShelf, writeVaultOwners, type KeyShelf } from './vault.ts';
 import { projectOf } from './worktrees.ts';
+import { hookChoices } from './hook-choices.ts';
 import { ExternalKey, handleMcp, MCP_SERVER, MCP_SETTINGS, messengerMcpKey, openSpaceMcpConfig, sessionMcpKey, type OpenSpaceApi } from './mcp.ts';
 import { changedFields, inputOf, parseTriggerInput, ROLE_NAME, type RunTune, type Trigger, type TriggersState } from '../shared/triggers.ts';
 import { parsePreferences } from './settings.ts';
@@ -720,9 +721,9 @@ const runRefused = (fired: Trigger, tune: RunTune) => runRefusal(triggers.get(fi
 /** The triggers (server/triggers.ts): their runs are sessions started by startSession, in Remote Control when they say so, with their trigger's keys. */
 const triggers = new Triggers({
   file: path.join(config.dataDir, 'triggers.json'),
-  start: async (trigger, prompt, onWait, tune) => {
+  start: async (trigger, prompt, onWait, tune, choices) => {
     if (trigger.team) {
-      const run = await teams.launch(trigger.team, prompt, undefined, [], true, onWait);
+      const run = await teams.launch(trigger.team, prompt, undefined, choices, true, onWait);
       if (!('id' in run)) throw new Error(run.error);
       if (run.error) throw new Error(run.error);
       const lead = sessions.list().find((session) => session.id === run.leadSessionId);
@@ -1341,7 +1342,10 @@ const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: D
   hooks: async (id, token, body) => {
     const trigger = triggers.hook(id, token);
     if (!trigger) return 'unknown';
-    return (await triggers.fire(trigger.id, 'webhook', body)).outcome;
+    // the call's own model, effort and account for some agents, read only when the trigger allows it, and checked before anything starts
+    const picked = hookChoices(trigger, body, accountsList(), (team, choices) => teams.checkChoices(team, choices));
+    if ('refused' in picked) return picked;
+    return (await triggers.fire(trigger.id, 'webhook', body, {}, picked.choices)).outcome;
   },
   mcp: {
     key: (sessionId) => sessionMcpKey(secret, sessionId),

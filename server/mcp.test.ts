@@ -854,6 +854,7 @@ describe('the open-space MCP server', () => {
       [{ allowedTools: ['Bash(git push *)'] }, st.triggers.mcp.rulesFromPage],
       [{ browser: 'chrome' }, st.triggers.mcp.browserFromPage],
       [{ mayStart: ['worker0001'] }, st.triggers.mcp.mayStartFromPage],
+      [{ launchChoices: true }, st.triggers.mcp.launchChoicesFromPage],
       [{ spawned: 'hide' }, st.triggers.mcp.spawnedFromPage],
       [{ restrict: { claudeMd: [userRules] } }, st.triggers.mcp.claudeMdFromPage],
     ] as const) {
@@ -862,7 +863,7 @@ describe('the open-space MCP server', () => {
       assert.equal(refused.text, refusal, JSON.stringify(change));
     }
     assert.equal(triggers[0].prompt, 'Check the house.', 'a refused change changes nothing');
-    assert.deepEqual([triggers[0].allowedTools, triggers[0].browser, triggers[0].mayStart], [[], '', []]);
+    assert.deepEqual([triggers[0].allowedTools, triggers[0].browser, triggers[0].mayStart, triggers[0].launchChoices], [[], '', [], false]);
   });
 
   it('keeps every trigger out of a run\'s reach, but lets it delete its own', async () => {
@@ -1183,6 +1184,19 @@ describe('the Claude accounts over MCP', () => {
     assert.deepEqual(sentBack, [['abcdefgh34', 'm2', 'Fix the 500', 'm1']]);
     const refused: OpenSpaceApi = { ...teamsApi, teamSendBack: async () => ({ error: 'notDone' as const }) };
     assert.equal((await tool(refused, 'pipeline_send_back', { name: 'Bo', note: 'again' })).text, st.teams.mcp.sendBack.notDone);
+  });
+
+  it('launches with an account of its own for some agents, by name, email or id, and refuses one that is unknown', async () => {
+    const { api } = fakeApi();
+    const choices: unknown[] = [];
+    const teamsApi: OpenSpaceApi = { ...api, launchTeam: async (_id, _task, _account, given = []) => { choices.push(...given); return { error: 'none' }; } };
+    await tool(teamsApi, 'launch_pipeline', { id: 'abcdefgh12', task: 'go', members: [{ name: 'Bo', account: 'perso@example.com' }, { name: 'Nora', account: 'main', model: 'sonnet' }, { name: 'Léo' }] }, EXTERNAL);
+    assert.deepEqual(choices, [{ name: 'Bo', account: 'perso' }, { name: 'Nora', model: 'sonnet', account: 'main' }, { name: 'Léo' }]);
+    choices.length = 0;
+    const refused = await tool(teamsApi, 'launch_pipeline', { id: 'abcdefgh12', task: 'go', members: [{ name: 'Bo', account: 'Boulot' }] }, EXTERNAL);
+    assert.equal(refused.isError, true);
+    assert.match(refused.text, /No such account/);
+    assert.deepEqual(choices, [], 'nothing launched');
   });
 
   it('tells a launch made by an automaton\'s run from one made by a session the user follows', async () => {

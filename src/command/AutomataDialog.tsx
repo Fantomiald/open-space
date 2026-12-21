@@ -320,6 +320,11 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
               </div>
             </Row>
           )}
+          {draft.kind === 'webhook' && draft.team && (
+            <Row id="trigger-launch-choices" icon={<PipelineIcon />} title={fields.launchChoices} hint={fields.launchChoicesHint}>
+              <Switch checked={draft.launchChoices} label={fields.launchChoices} onChange={(launchChoices) => change({ launchChoices })} />
+            </Row>
+          )}
           {trigger && (
             <Row id="trigger-keys" wide icon={<KeyIcon />} title={fields.keys} hint={fields.keysHint}>
               <TriggerKeys triggerId={trigger.id} />

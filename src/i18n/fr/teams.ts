@@ -293,7 +293,7 @@ export const teams = {
     invalid: 'Pipeline illisible.', name: 'Il faut un nom au pipeline.', folder: 'Choisis un dossier autorisé.', lead: 'Le lead doit avoir un nom.',
     member: 'Chaque agent a un nom, différent des autres.', after: 'Un agent attend quelqu’un qui n’est pas dans le pipeline.', cycle: 'Deux agents s’attendent l’un l’autre.',
     model: 'Modèle inconnu.', effort: 'Effort inconnu.', mode: 'Mode inconnu.', command: 'Commande invalide (ex. review).', tooMany: 'Trop de pipelines ou d’agents.', unknown: 'Pipeline inconnu.',
-    role: 'Rôle invalide (le nom d’un fichier de .claude/agents).', rules: 'Règle de permission invalide (ex. Bash(git push *)).', restrict: 'Restriction invalide.',
+    role: 'Rôle invalide (le nom d’un fichier de .claude/agents).', rules: 'Règle de permission invalide (ex. Bash(git push *)).', restrict: 'Restriction invalide.', account: 'Compte invalide.',
   },
   views: { missions: 'Pipelines', agents: 'Agents' },
   agents: {
