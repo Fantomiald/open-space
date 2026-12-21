@@ -1,12 +1,13 @@
 import { use, useState } from 'react';
+import type { Provider } from '../../shared/providers.ts';
 import { MAIN_ACCOUNT, providerCan, type SessionInfo, type SlashCommand, type WorkerCli } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { asideQuestion, nativeView, ownCommand, tuning } from '../state/commands.ts';
 import { withDictated } from '../state/dictation.ts';
 import { readDraft, writeDraft } from '../state/drafts.ts';
-import { contextLevel, isRunning, pauseLabel } from '../state/labels.ts';
-import { claudeCanResume, displayName, isPaused, preferredAgent } from '../state/queue.ts';
+import { contextLevel, isRunning, pauseTime } from '../state/labels.ts';
+import { displayName, isPaused } from '../state/queue.ts';
 import { closeCompact, compactClosed } from '../state/hints.ts';
 import { useSessions } from '../state/sessions.ts';
 import { useNow } from '../lib/useNow.ts';
@@ -15,7 +16,7 @@ import { CacheBand } from './CacheBand.tsx';
 import { ContextMeter } from './ClaudeViews.tsx';
 import { CommandField, useMentionable } from './CommandField.tsx';
 import { Dictation, DictationNote, useDictation } from './Dictation.tsx';
-import { AlertIcon, ClaudeIcon, CloseIcon, FileIcon, ImageIcon, PauseIcon, PencilIcon, SendUpIcon, SquareStopIcon } from './Icons.tsx';
+import { AlertIcon, CloseIcon, FileIcon, ImageIcon, PauseIcon, PencilIcon, SendUpIcon, SquareStopIcon } from './Icons.tsx';
 import { PendingStrip } from './PendingStrip.tsx';
 import { useCan } from './useCan.ts';
 import { runOwnCommand } from './ownCommands.ts';
@@ -24,7 +25,8 @@ import type { Attachments } from './useAttachments.ts';
 import { WindowCompactContext } from './useWindowDrag.ts';
 import { usePhone } from '../lib/phone.ts';
 import { agentName } from '../state/agent-name.ts';
-import { AgentLogo } from './ProviderChip.tsx';
+import { ProviderLogo } from './ProviderChip.tsx';
+import { useRelays } from './useRelays.ts';
 
 const NO_COMMANDS: readonly SlashCommand[] = [];
 
@@ -166,7 +168,7 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
       )}
       <PendingStrip session={session} />
       {paused && <PauseBanner session={session} until={session.pausedUntil!} />}
-      {session.provider && session.limitHandoff && !paused && <ProviderBanner session={session} provider={session.provider} />}
+      {session.limitOrigin && !paused && !session.pendingSwitch && <OriginBanner session={session} origin={session.limitOrigin} />}
       {session.pendingSwitch && <PendingSwitchBanner session={session} to={session.pendingSwitch.to} />}
       {providerCan(session.provider, 'compact') && <CompactHint session={session} />}
       {providerCan(session.provider, 'cacheTimer') && <CacheBand session={session} />}
@@ -193,42 +195,24 @@ export function Composer({ session, attachments }: { session: SessionInfo; attac
   );
 }
 
-/** Whether Claude could take the session back now: installed, past its reset, and the session's account not full. */
-function useClaudeCanResume(session: SessionInfo, now: number): boolean {
-  const found = useSessions((s) => s.claude?.found !== false);
-  const quota = useSessions((s) => s.accounts.find((account) => account.id === (session.account ?? MAIN_ACCOUNT))?.quota ?? s.quota);
-  return claudeCanResume(found, quota, session.claudeBackAt, now);
-}
-
-/**
- * A usage limit paused the session: until when, what happens then, and the ways not to wait. On an agent, its limit:
- * another agent is offered (never the one that hit it), and Claude when it can take the session back.
- */
+/** A usage limit paused the session: whose, until when, and the ways not to wait: the first agent that can take over, or trying again. */
 function PauseBanner({ session, until }: { session: SessionInfo; until: number }) {
   const send = useSessions((s) => s.send);
-  const workerStatus = useSessions((s) => s.workerStatus);
   const preferences = useSessions((s) => s.preferences);
   const words = t.composer.composer;
   const now = useNow(60_000);
-  const claudeBack = useClaudeCanResume(session, now);
-  const agent = session.untrusted ? null : preferredAgent(preferences.providerFallbackOrder, workerStatus, preferences, session.provider);
-  const switchTo = (to: WorkerCli | 'claude') => send({ t: 'switchProvider', sessionId: session.id, to });
+  const [relay] = useRelays([session]);
   return (
     <div className="cp-compact-hint" data-level="paused" role="status">
       <PauseIcon />
-      <span>{pauseLabel(until, new Date(now), 'sentence')}</span>
-      {session.provider && claudeBack && (
-        <button type="button" className="cp-button" data-size="small" title={words.backToClaudeTitle} onClick={() => switchTo('claude')}>
-          {words.backToClaude}
+      <span>{words.atLimit(agentName(session.provider ?? 'claude', preferences), pauseTime(until, new Date(now)))}</span>
+      {relay && (
+        <button type="button" className="cp-button" data-size="small" title={words.goOnWithTitle(agentName(relay, preferences))} onClick={() => send({ t: 'switchProvider', sessionId: session.id, to: relay })}>
+          {words.goOnWith(agentName(relay, preferences))}
         </button>
       )}
-      {agent && (
-        <button type="button" className="cp-button" data-size="small" title={words.goOnWithTitle(agentName(agent, preferences))} onClick={() => switchTo(agent)}>
-          {words.goOnWith(agentName(agent, preferences))}
-        </button>
-      )}
-      <button type="button" className="cp-button" data-size="small" title={words.resumeNowTitle} onClick={() => send({ t: 'resumeNow', sessionId: session.id })}>
-        {words.resumeNow}
+      <button type="button" className="cp-button" data-size="small" title={words.tryAgainTitle} onClick={() => send({ t: 'resumeNow', sessionId: session.id })}>
+        {words.tryAgain}
       </button>
     </div>
   );
@@ -241,7 +225,7 @@ function PendingSwitchBanner({ session, to }: { session: SessionInfo; to: Worker
   const words = t.composer.composer;
   return (
     <div className="cp-compact-hint" data-level="provider" role="status">
-      {to === 'claude' ? <ClaudeIcon /> : <AgentLogo cli={to} />}
+      <ProviderLogo provider={to} />
       <span>{words.pendingSwitch(agentName(to, { customName }))}</span>
       <button type="button" className="cp-button" data-size="small" title={words.cancelSwitchTitle} onClick={() => send({ t: 'switchProvider', sessionId: session.id, to: session.provider ?? 'claude' })}>
         {words.cancelSwitch}
@@ -250,18 +234,22 @@ function PendingSwitchBanner({ session, to }: { session: SessionInfo; to: Worker
   );
 }
 
-/** Claude's limit sent the session to another agent: says so, and offers to go back. */
-function ProviderBanner({ session, provider }: { session: SessionInfo; provider: WorkerCli }) {
+/** A usage limit made the session leave its agent: says until when, then offers to go back or stay. */
+function OriginBanner({ session, origin }: { session: SessionInfo; origin: NonNullable<SessionInfo['limitOrigin']> }) {
   const send = useSessions((s) => s.send);
-  const customName = useSessions((s) => s.preferences.customName);
+  const preferences = useSessions((s) => s.preferences);
   const words = t.composer.composer;
+  const now = useNow(60_000);
+  const here = session.provider ?? 'claude';
+  const [home, running] = [agentName(origin.agent, preferences), agentName(here, preferences)];
+  const waiting = origin.backAt !== undefined && origin.backAt > now;
+  const move = (to: Provider) => send({ t: 'switchProvider', sessionId: session.id, to });
   return (
-    <div className="cp-compact-hint" data-level="provider" data-provider={provider} role="status">
-      <AgentLogo cli={provider} />
-      <span>{words.onProviderLimit(agentName(provider, { customName }))}</span>
-      <button type="button" className="cp-button" data-size="small" title={words.backToClaudeTitle} onClick={() => send({ t: 'switchProvider', sessionId: session.id, to: 'claude' })}>
-        {words.backToClaude}
-      </button>
+    <div className="cp-compact-hint" data-level="provider" data-provider={session.provider} role="status">
+      <ProviderLogo provider={here} />
+      <span>{waiting ? words.meanwhile(running, home, pauseTime(origin.backAt!, new Date(now))) : words.isBack(home)}</span>
+      {!waiting && <button type="button" className="cp-button" data-size="small" title={words.backToTitle(home)} onClick={() => move(origin.agent)}>{words.backTo(home)}</button>}
+      {!waiting && <button type="button" className="cp-button" data-size="small" onClick={() => move(here)}>{words.stayOn(running)}</button>}
     </div>
   );
 }

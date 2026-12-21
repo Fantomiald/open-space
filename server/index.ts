@@ -26,7 +26,7 @@ import { Accounts } from './accounts.ts';
 import { ACCESS_CHECK_MS, ACCESS_RETRY_MS, accessNews, serveAgain, tailscaleState, type AccessState, type AccessWatch, type TailscaleSeen } from '../shared/access.ts';
 import { createAsideRunner } from './aside.ts';
 import { createTagger } from './auto-tag.ts';
-import { createCatalogProbe, createProcessFactory, findClaude, readAccount, readVersion, runAuth, runUpdate } from './claude-process.ts';
+import { type ClaudeBinary, createCatalogProbe, createProcessFactory, findClaude, readAccount, readVersion, runAuth, runUpdate } from './claude-process.ts';
 import { loadConfig } from './config.ts';
 import { Crew } from './crew.ts';
 import { Agents } from './agents.ts';
@@ -38,9 +38,9 @@ import { CLI_LABEL, setCustomName, Workers } from './workers/registry.ts';
 import { codexHome, readCodexDetails } from './workers/codex-info.ts';
 import { composeWorkerDetails } from './workers/worker-details.ts';
 import { createUsageRefresher } from './workers/reread.ts';
-import { type AgentLaunch, AGENTS, codexAcpScript, createAcpDriver, findAgents, findCli, findCustomAgent, NODE_BINARY, signInState } from './workers/run.ts';
+import { type AgentLaunch, AGENTS, codexAcpScript, createAcpDriver, findAgents, findCustomAgent, findNode, signInState } from './workers/run.ts';
 import { createAcpProcessFactory } from './workers/acp-session.ts';
-import { type WorkerCli, type WorkerDetails, type WorkerLimit, type WorkerModel, type WorkerSignIn, workerKey, workerModelKey } from '../shared/protocol.ts';
+import { WORKER_CLIS, type WorkerCli, type WorkerDetails, type WorkerLimit, type WorkerModel, type WorkerSignIn, workerKey, workerModelKey } from '../shared/protocol.ts';
 import type { WorkerDriver } from './workers/types.ts';
 import { createWebServer } from './http.ts';
 import { mobileUpdatesFolder } from './mobile-updates.ts';
@@ -158,7 +158,7 @@ const config = loadConfig(process.env, os.homedir());
 const secret = readOrCreateSecret(path.join(config.dataDir, 'secret'));
 keyStores.secret = secret;
 const policy = loopbackPolicy(DEV ? [config.port, DEV_PORT] : [config.port], secret);
-const claude = await findClaude();
+let claude = await findClaude();
 // the compiled UI's version: an open tab reloads itself when it changes
 const BUILD = (() => { try { return String(Math.round(statSync(path.join(DIST, 'index.html')).mtimeMs)); } catch { return 'dev'; } })();
 
@@ -173,7 +173,7 @@ const presence = new Map<WebSocket, { active: boolean; inputAt: number }>();
 /** the phones' notifications for a session's event (pushSender, set up once the devices are): nothing before */
 let pushAttention: (kind: AttentionKind, session: SessionInfo) => void = () => {};
 /** the phones' notification for a question of Claude's usage limit (pushSender): nothing before */
-let pushLimitQuestion: (question: LimitQuestion) => void = () => {};
+let pushLimitQuestion: (question: LimitQuestion, words: { title: string; body: string }) => void = () => {};
 const settings = new Settings(path.join(config.dataDir, 'settings.json'));
 await settings.load();
 setServerLanguage(settings.preferences.language ?? 'fr');
@@ -360,19 +360,20 @@ const pinned = (id: string) => {
   return email ? { pinnedEmail: email } : {};
 };
 const accountsList = (): AccountInfo[] => [
-  { ...(account ?? { loggedIn: false }), id: MAIN_ACCOUNT, name: accounts.mainName(), quota: sessions.quotaOf(MAIN_ACCOUNT), ...pinned(MAIN_ACCOUNT) },
+  { ...(account ?? { loggedIn: false }), id: MAIN_ACCOUNT, name: accounts.mainName(), quota: sessions.quotaOf(MAIN_ACCOUNT), color: accounts.colorOf(MAIN_ACCOUNT), ...pinned(MAIN_ACCOUNT) },
   ...accounts.list().map((each) => (each.api
     ? { loggedIn: !!accountKey(each.id), id: each.id, name: each.name, quota: null, api: each.api, spent: accounts.spentOf(each.id, Date.now()) }
-    : { ...(accountStates.get(each.id) ?? { loggedIn: false }), id: each.id, name: each.name, quota: sessions.quotaOf(each.id), ...pinned(each.id) })),
+    : { ...(accountStates.get(each.id) ?? { loggedIn: false }), id: each.id, name: each.name, quota: sessions.quotaOf(each.id), color: accounts.colorOf(each.id), ...pinned(each.id) })),
 ];
 const broadcastAccounts = () => broadcast({ t: 'accounts', accounts: accountsList() });
 const accountEnv = (id: string) => ({ ...buildClaudeEnvironment(process.env, config.passthrough), ...accounts.env(id) });
 /** Reads again who each added account is signed in as. */
 async function checkAccounts() {
   if (!claude) return;
+  const { path: file } = claude;
   await Promise.all(accounts.list().map(async ({ id, api }) => {
     if (api || accountStates.get(id)?.busy) return;
-    accountStates.set(id, await readAccount(claude.path, accountEnv(id)) ?? { loggedIn: false });
+    accountStates.set(id, await readAccount(file, accountEnv(id)) ?? { loggedIn: false });
     await pinFirstEmail(id);
   }));
   broadcastAccounts();
@@ -402,6 +403,10 @@ let pipelineRuns: () => readonly TeamRun[] = () => [];
 /** the agents found and signed in, once they are looked for (below) */
 let agentsReady = (): WorkerCli[] => [];
 let agentsFound = (): WorkerCli[] => [];
+const claudeRunners = (binary: ClaudeBinary) => {
+  const environment = buildClaudeEnvironment(process.env, config.passthrough);
+  return { spawnProcess: createProcessFactory(binary, environment), probeCatalog: createCatalogProbe(binary, environment), askAside: createAsideRunner(binary, environment), tagger: createTagger(binary, environment) };
+};
 const agentUsage = new AgentUsage({ file: path.join(config.dataDir, 'agent-usage.json'), log });
 const sessions = new SessionManager({
   agentTurn: (turn) => agentUsage.record(turn),
@@ -418,16 +423,14 @@ const sessions = new SessionManager({
   accountFallback: () => settings.preferences.accountFallback,
   providerFallback: () => settings.preferences.providerFallback,
   providerFallbackOrder: () => settings.preferences.providerFallbackOrder,
+  defaultProvider: () => settings.preferences.defaultProvider ?? 'claude',
   agentsReady: () => agentsReady(),
   agentsFound: () => agentsFound(),
   agentOff: (cli) => settings.preferences[workerKey(cli)] === false,
-  onLimitQuestion: (question) => pushLimitQuestion(question),
+  onLimitQuestion: (question, words) => pushLimitQuestion(question, words),
   defaultAccount,
   onAccountQuota: () => broadcastAccounts(),
-  spawnProcess: claude ? createProcessFactory(claude, buildClaudeEnvironment(process.env, config.passthrough)) : null,
-  probeCatalog: claude ? createCatalogProbe(claude, buildClaudeEnvironment(process.env, config.passthrough)) : null,
-  askAside: claude ? createAsideRunner(claude, buildClaudeEnvironment(process.env, config.passthrough)) : null,
-  tagger: claude ? createTagger(claude, buildClaudeEnvironment(process.env, config.passthrough)) : null,
+  ...(claude ? claudeRunners(claude) : { spawnProcess: null }),
   autoTag: () => settings.preferences.autoTag,
   tagRule: () => settings.preferences.autoTagRule,
   tagChoices: () => {
@@ -495,8 +498,8 @@ tagRuleRunner = new TagRuleRunner({
 const WORKER_DETAILS_EVERY_MS = 60_000;
 const workerEnv = withoutClaudeOnly(buildClaudeEnvironment(process.env, config.passthrough));
 const workerClient = { name: 'Atrium', version: VERSION };
-const nodeRuntime = process.versions.electron ? await findCli(NODE_BINARY, workerEnv) : process.execPath;
-const workerLaunches = await findAgents({ node: nodeRuntime, codexScript: codexAcpScript(ROOT) }, workerEnv);
+const agentTools = async () => ({ node: process.versions.electron ? await findNode(workerEnv) : process.execPath, codexScript: codexAcpScript(ROOT) });
+const workerLaunches = await findAgents(await agentTools(), workerEnv);
 const workerStatus: Partial<Record<WorkerCli, WorkerSignIn>> = Object.fromEntries(Object.keys(workerLaunches).map((cli) => [cli, 'ready']));
 let workerDetails: Partial<Record<WorkerCli, WorkerDetails>> = {};
 const setWorkerStatus = (cli: WorkerCli, state: WorkerSignIn) => {
@@ -551,6 +554,18 @@ const checkWorkersSignIn = async () => {
     const state = await signInState({ launch, client: workerClient });
     if (state) setWorkerStatus(cli as WorkerCli, state);
   }));
+};
+const refreshAgents = async () => {
+  const found = await findAgents(await agentTools(), workerEnv);
+  for (const [cli, launch] of Object.entries(found) as [WorkerCli, AgentLaunch][]) {
+    if (workerLaunches[cli]) continue;
+    workerLaunches[cli] = launch;
+    workerDrivers[cli] = makeWorkerDriver(cli, launch);
+    workerStatus[cli] = 'ready';
+  }
+  await checkWorkersSignIn();
+  await readWorkerDetails();
+  broadcast({ t: 'workerStatus', workers: { ...workerStatus }, details: workerDetails });
 };
 setCustomName(settings.preferences.customName ?? '');
 await refreshCustomAgent();
@@ -641,6 +656,7 @@ const messengers = new Messengers({
   giveSecrets: (sessionId, requestId, entries) => sessions.giveSecrets(sessionId, requestId, entries),
   teamGo: (runId, memberId, go, words) => (go ? teams.approve(runId, memberId, words) : teams.decline(runId, memberId, words)),
   limitQuestions: () => sessions.openLimitQuestions(),
+  limitWords: (question) => sessions.limitWords(question),
   limitOptions: (question) => sessions.limitOptions(question, false),
   limitAnswer: (questionId, choice) => sessions.limitAnswer(questionId, choice),
   onChange: () => broadcast(triggersMessage()),
@@ -899,7 +915,7 @@ const pushSender = new PushSender({
   log: (message) => console.log(`  ·  ${message}`),
 });
 pushAttention = (kind, session) => pushSender.attention(kind, session);
-pushLimitQuestion = (question) => pushSender.limitQuestion(question);
+pushLimitQuestion = (question, words) => pushSender.limitQuestion(question, words);
 /** A device's subscription came or went: its own pages are told, and the desktop's Settings > Devices. */
 function pushChanged(deviceId: string) {
   const payload = JSON.stringify({ t: 'push', on: devices.pushOn(deviceId) } satisfies ServerMessage);
@@ -1198,6 +1214,15 @@ async function checkClaudeVersion() {
   installedClaude = version;
   broadcast({ t: 'claude', claude: claudeInfo() });
 }
+async function refreshClaude() {
+  if (claude) return;
+  const found = await findClaude();
+  if (!found) return;
+  claude = found;
+  installedClaude = found.version;
+  sessions.attachClaude(claudeRunners(found));
+  broadcast({ t: 'claude', claude: claudeInfo() });
+}
 /** who Claude Code is signed in as, as last told to the pages; read again when a page connects (a terminal login changes it too) */
 let account: ClaudeAccount | null = null;
 /** a `claude auth login` or `logout` is running: another click waits for it */
@@ -1479,7 +1504,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'unqueue': sessions.unqueue(message.sessionId, message.queueId); break;
     case 'sendNow': sessions.sendNow(message.sessionId); break;
     case 'resumeNow': sessions.resumeNow(message.sessionId); break;
-    case 'limitAnswer': sessions.limitAnswer(message.questionId, message.choice); break;
+    case 'limitAnswer': sessions.limitAnswer(message.questionId, message.choice, message.sessions); break;
     case 'switchProvider': sessions.switchByHand(message.sessionId, message.to); break;
     case 'aside': sessions.aside(message.sessionId, message.question, message.follow); break;
     case 'asideClose': sessions.closeAside(message.sessionId); break;
@@ -1494,7 +1519,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     }
     case 'onboard': {
       const { roots, ...rest } = message.preferences;
-      const chosen = settings.returning ? { defaultFolder: rest.defaultFolder, model: rest.model, permissionMode: rest.permissionMode, isolate: rest.isolate, language: rest.language } : rest;
+      const chosen = settings.returning ? { defaultFolder: rest.defaultFolder, model: rest.model, permissionMode: rest.permissionMode, isolate: rest.isolate, language: rest.language, defaultProvider: rest.defaultProvider, ...Object.fromEntries(WORKER_CLIS.map((cli) => [workerModelKey(cli), rest[workerModelKey(cli)]])) } : rest;
       await settings.update({ ...chosen, ...(!config.rootsLocked ? { roots } : {}) }, true);
       setServerLanguage(settings.preferences.language ?? 'fr');
       applyRoots();
@@ -1515,7 +1540,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'renameTag': await renameTag(message.from, message.to); break;
     case 'forges': await detectForges(); break;
     case 'checkSetup': {
-      await Promise.all([checkAccount(), detectForges()]);
+      await Promise.all([refreshClaude().then(() => checkAccount()), refreshAgents(), detectForges()]);
       const git = await runCli('git', ['--version']);
       send({ t: 'setup', git: git.code === 0 ? git.stdout.trim().replace(/^git version /, '').split(/\s/)[0] ?? null : null });
       break;
@@ -1602,6 +1627,11 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'renameAccount': {
       if (!accounts.has(message.id)) break;
       await accounts.rename(message.id, message.name);
+      broadcastAccounts();
+      break;
+    }
+    case 'accountColor': {
+      await accounts.setColor(message.id, message.color);
       broadcastAccounts();
       break;
     }

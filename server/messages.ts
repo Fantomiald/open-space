@@ -1,5 +1,6 @@
 // Runtime validation of what a WebSocket client sends. Nothing from the network is trusted: unknown or
 // malformed messages are dropped (null), strings are bounded.
+import { isAccountColor } from '../shared/account-colors.ts';
 import { apiKeyFor, MAX_KEY, parseAccountApi } from '../shared/api-accounts.ts';
 import { MESSENGER_ID, parseMessengerInput } from '../shared/messengers.ts';
 import { RUN_ID } from '../shared/automata.ts';
@@ -18,7 +19,7 @@ import type { BrowserAction, BrowserInput, MouseButton } from '../shared/browser
 import { MAX_TERMINAL_INPUT, OPEN_TARGETS, type OpenTarget } from '../shared/terminal.ts';
 import { DEFAULT_PREFERENCES, parsePreferences } from './settings.ts';
 import { CONVERSATION_ID } from './conversations.ts';
-import { asJson, asNumber, isJson } from './json.ts';
+import { asArray, asJson, asNumber, isJson } from './json.ts';
 import { DEVICE_VIAS, deviceName, type DeviceVia } from '../shared/devices.ts';
 import { ID as DEVICE_ID, SECRET as DEVICE_SECRET } from './devices.ts';
 import { parseApnsRegistration } from './apns.ts';
@@ -252,7 +253,10 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'resumeNow': return sessionId ? { t: 'resumeNow', sessionId } : null;
     case 'limitAnswer': {
       const questionId = boundedString(raw.questionId, 100);
-      return questionId && isLimitChoice(raw.choice) ? { t: 'limitAnswer', questionId, choice: raw.choice } : null;
+      if (!questionId || !isLimitChoice(raw.choice)) return null;
+      if (raw.sessions === undefined) return { t: 'limitAnswer', questionId, choice: raw.choice };
+      const sessions = asArray(raw.sessions).slice(0, 1000).flatMap((id) => identifier(id) ?? []);
+      return sessions.length ? { t: 'limitAnswer', questionId, choice: raw.choice, sessions } : null;
     }
     case 'switchProvider': return sessionId && (raw.to === 'claude' || isWorkerCli(raw.to)) ? { t: 'switchProvider', sessionId, to: raw.to } : null;
     case 'aside': {
@@ -352,6 +356,8 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       if (typeof raw.id !== 'string' || !ACCOUNT_ID.test(raw.id) || (raw.id && !name)) return null;
       return { t: 'renameAccount', id: raw.id, name };
     }
+    case 'accountColor':
+      return typeof raw.id === 'string' && ACCOUNT_ID.test(raw.id) && isAccountColor(raw.color) ? { t: 'accountColor', id: raw.id, color: raw.color } : null;
     case 'addApiAccount': {
       const name = boundedString(raw.name, MAX_NAME)?.trim();
       const typed = raw.key === undefined ? '' : boundedString(raw.key, MAX_KEY)?.trim();

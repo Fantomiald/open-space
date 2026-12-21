@@ -354,7 +354,7 @@ export const TOOLS: Tool[] = [
   { name: 'rest_session', description: 'Puts a session to rest (like Rest in Atrium): its process and browser stop, freeing its place; a turn under way is cut short. Its conversation stays, and its next message wakes it up. From a session, only one it started with create_session, once done with your task.', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' } }, required: ['sessionId'] }, annotations: write },
   { name: 'set_remote', for: FOLLOWERS, description: 'Turns Remote Control on or off for a session, to follow and answer it from the Claude app of the phone.', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' }, enabled: { type: 'boolean' } }, required: ['sessionId', 'enabled'] }, annotations: write },
   // what a session does to itself only, nothing of the user's: read-only to Claude Code, so that a run in plan mode may too
-  { name: 'rename_session', for: ['session'], description: 'Renames your own session in Atrium: a short name for what you work on, e.g. a ticket\'s key.', inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] }, annotations: read },
+  { name: 'rename_session', description: 'Renames a session or a pipeline run in Atrium: a short name for what it works on, e.g. a ticket\'s key. From a session, sessionId left out renames your own; another one only when the user asks for it.', inputSchema: { type: 'object', properties: { name: { type: 'string' }, sessionId: { type: 'string', description: 'The session (list_sessions); left out, your own' }, runId: { type: 'string', description: 'A pipeline run (list_section), instead of a session' } }, required: ['name'] }, annotations: read },
   { name: 'tag_session', for: ['session', 'external'], description: `Puts a tag on your own session in Atrium, as the user does by hand: one or two words naming what it is about, e.g. "lyrics" for a ticket on a lyrics option. Added to its tags (${MAX_TAGS} at most, ${MAX_TAG} characters each), or taken off with remove: true; the answer lists them. sessionId tags another session instead: from a session only one it started with create_session, always given from outside a session. dismissSuggested: true drops the tag Atrium suggests for the session, without adding one.`, inputSchema: { type: 'object', properties: { tag: { type: 'string' }, remove: { type: 'boolean', description: 'Takes this tag off instead (default false)' }, sessionId: { type: 'string', description: 'The session to tag (list_sessions); from a session, your own when left out' }, dismissSuggested: { type: 'boolean', description: 'true: dismisses the suggested tag; no tag needed' } } }, annotations: read },
   { name: 'rename_tag', for: ['session', 'external'], description: 'Renames a tag everywhere, as the tag menu does: on every session and pipeline run, in the user\'s saved tags and in the sections filed by tag. Case and accents aside, a tag already there merges.', inputSchema: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' } }, required: ['from', 'to'] }, annotations: write },
   { name: 'tune_session', for: ['session', 'external'], description: 'Changes the model, the effort or the permission mode of a session, as the picker of its composer does: at once if it runs, else from its next start. From a session, only one it started with create_session, and its permission mode only goes down (plan, manual, acceptEdits, auto).', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' }, model: { type: 'string' }, effort: { type: 'string', enum: ['', ...EFFORTS], description: '"" for the default' }, permissionMode: { type: 'string', enum: ['plan', 'manual', 'acceptEdits', 'auto'] } }, required: ['sessionId'] }, annotations: write },
@@ -914,7 +914,22 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       await api.saveListSections(next);
       return text({ sections: next.sections.map((each) => each.name), ...(args.delete === true ? { deleted: section.name } : {}) });
     }
-    case 'rename_session': case 'finish_run': case 'set_pending': {
+    case 'rename_session': {
+      const named = asString(args.name).replace(/\s+/g, ' ').trim();
+      if (!named) return failure(st.triggers.mcp.noName);
+      const runId = asString(args.runId);
+      if (runId) {
+        if (!api.teamRuns().some((each) => each.id === runId)) return failure(st.teams.mcp.noRun(runId));
+        await api.renameTeamRun(runId, named);
+        return text('renamed');
+      }
+      const target = sessionId || ('session' in caller ? caller.session : '');
+      if (!target) return failure(st.triggers.mcp.noTarget);
+      if (sessionId && !api.sessions().some((each) => each.id === sessionId)) return failure(st.triggers.mcp.noSession(sessionId));
+      api.rename(target, named);
+      return text('renamed');
+    }
+    case 'finish_run': case 'set_pending': {
       if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));
       if (name === 'set_pending') {
         // a call made before Claude Code has the tool's schema comes without arguments: never read that as clearing the list
@@ -922,12 +937,6 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
         const removed = api.setPending(caller.session, args.items);
         const saved = args.items.length > MAX_PENDING ? `saved the first ${MAX_PENDING} lines` : 'saved';
         return text(removed.length ? `${saved}; left out, the user removed them and does not want them again: ${removed.join(' | ')}` : saved);
-      }
-      if (name === 'rename_session') {
-        const named = asString(args.name).trim();
-        if (!named) return failure(st.triggers.mcp.noName);
-        api.rename(caller.session, named);
-        return text('renamed');
       }
       if (!api.sessions().find((each) => each.id === caller.session)?.trigger) return failure(st.triggers.mcp.notARun);
       const quiet = args.quiet === true;

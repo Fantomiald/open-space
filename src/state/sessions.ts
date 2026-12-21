@@ -1,5 +1,7 @@
 // The browser-side state of Open Space: connection, sessions, the log of the followed session,
 // slash commands and UI selection. Server messages go through `receive`; user actions through the `send` set by net/connection.ts.
+import type { AccountColor } from '../../shared/account-colors.ts';
+import { ALL_PROVIDERS } from '../../shared/providers.ts';
 import { placeSession } from '../../shared/list-sections.ts';
 import type { AccountApi } from '../../shared/api-accounts.ts';
 import { NO_AUTOMATA, type AgentRole, type AutomataState } from '../../shared/automata.ts';
@@ -27,7 +29,7 @@ import type { ClaudeDefaults } from '../../shared/claude-settings.ts';
 import { setClockFormat } from '../lib/format.ts';
 import { languageOf, type Language } from '../../shared/i18n.ts';
 import type { EditorChoice, TerminalChoice } from '../../shared/terminal.ts';
-import { DEFAULT_WORKER_PREFERENCES, MAX_SERVER_LOG, WORKER_CLIS } from '../../shared/protocol.ts';
+import { DEFAULT_WORKER_PREFERENCES, MAX_SERVER_LOG } from '../../shared/protocol.ts';
 import { providerCan } from '../../shared/providers.ts';
 import type { AccountInfo, AppUpdate, Aside, BranchRow, LimitQuestion, WorkerCli, WorkerDetails, WorkerSignIn, FolderRepo, LogEntry, ClaudeAccount, ClaudeInfo, ClaudeUpdate, ClientMessage, ForgeStatus, Note, NoteFile, NoteMatch, Preferences, RootSuggestion, Conversation, CrewMember, FolderCode, ImageUpload, ContextUsage, InspectView, LoggedEvent, McpServer, UsageReport, PermissionDecision, SearchHit, Quota, ServerMessage, SessionChanges, SessionInfo, SessionOptions, SlashCommand, ModelChoice } from '../../shared/protocol.ts';
 import type { CostReport } from '../../shared/usage.ts';
@@ -261,6 +263,7 @@ export interface CommandPostState {
   /** folders offered at the onboarding, once asked for */
   rootSuggestions: RootSuggestion[] | null;
   setupGit: string | null | undefined;
+  setupChecks: number;
   terminals: TerminalChoice[];
   /** what the forges' CLIs (gh, gt) say, once the server has told (null until then) */
   forges: ForgeStatus[] | null;
@@ -396,6 +399,7 @@ export interface CommandPostState {
   updateApiAccount: (id: string, api: AccountApi, key: string) => void;
   accountLogin: (id: string) => void;
   confirmAccount: (id: string) => void;
+  setAccountColor: (id: string, color: AccountColor) => void;
   renameAccount: (id: string, name: string) => void;
   removeAccount: (id: string) => void;
   setSessionAccount: (sessionId: string, account: string) => void;
@@ -596,7 +600,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   project: readPreference('project', ''),
   // the server's setting, given with its hello
   // the server's settings, given with its hello
-  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, aquarium: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', savedTags: [], autoTagFallback: 'suggest', sectionsByTag: true, pipelineNews: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, automataPaused: false, runPermissionMinutes: 10, ...DEFAULT_WORKER_PREFERENCES, providerFallback: false, providerFallbackOrder: [...WORKER_CLIS], imageAgent: 'auto', imageRelay: true, ...CACHE_PREFERENCES },
+  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, aquarium: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', savedTags: [], autoTagFallback: 'suggest', sectionsByTag: true, pipelineNews: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, automataPaused: false, runPermissionMinutes: 10, ...DEFAULT_WORKER_PREFERENCES, providerFallback: false, providerFallbackOrder: [...ALL_PROVIDERS], imageAgent: 'auto', imageRelay: true, ...CACHE_PREFERENCES },
   onboarded: true,
   language: initialLanguage,
   rootsLocked: false,
@@ -610,6 +614,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   appUpdate: null,
   rootSuggestions: null,
   setupGit: undefined,
+  setupChecks: 0,
   terminals: [],
   forges: null,
   // a window out stays quiet: Open Space's page rings already
@@ -721,7 +726,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'limitQuestions': set({ limitQuestions: message.questions }); break;
       case 'preferences': set({ ...languageState(message.preferences), preferences: message.preferences, roots: message.roots, onboarded: message.onboarded, claudeDefaults: message.claudeDefaults }); break;
       case 'rootSuggestions': set({ rootSuggestions: message.suggestions }); break;
-      case 'setup': set({ setupGit: message.git }); break;
+      case 'setup': set((s) => ({ setupGit: message.git, setupChecks: s.setupChecks + 1 })); break;
       case 'terminals': set({ terminals: message.choices }); break;
       case 'forges': set({ forges: message.forges }); break;
       case 'trustNeeded': if (lastCreate) set({ trustRequest: { cwd: message.cwd, code: message.code, options: lastCreate } }); break;
@@ -1213,6 +1218,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   addApiAccount: (name, api, key) => { get().send({ t: 'addApiAccount', name, api, key }); },
   updateApiAccount: (id, api, key) => { get().send({ t: 'updateApiAccount', id, api, ...(key ? { key } : {}) }); },
   accountLogin: (id) => { get().send({ t: 'accountLogin', id }); },
+  setAccountColor: (id, color) => { get().send({ t: 'accountColor', id, color }); },
   confirmAccount: (id) => { get().send({ t: 'confirmAccount', id }); },
   renameAccount: (id, name) => { get().send({ t: 'renameAccount', id, name }); },
   removeAccount: (id) => { get().send({ t: 'removeAccount', id }); },

@@ -164,7 +164,7 @@ describe('the open-space MCP server', () => {
   it('lets the external program alone follow the sessions and answer them, never a request for keys', async () => {
     const { api, done } = fakeApi();
     const external = (await call(api, 'tools/list', {}, EXTERNAL)).result!.tools as { name: string }[];
-    assert.equal(external.length, TOOLS.length - 23, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, notify, its pull requests and its team, its workers and generate_image included');
+    assert.equal(external.length, TOOLS.length - 22, 'all but send_file, set_model and follow_session, for a chat, and what a session does to itself, notify, its pull requests and its team, its workers and generate_image included');
     assert.ok(external.every((each) => !('for' in each)));
     assert.ok(!toolsFor(S1).some((each) => ['send_message', 'answer_permission', 'stop_session'].includes(each.name)));
     assert.equal((await tool(api, 'answer_permission', { sessionId: 's5', requestId: 'r1', decision: 'allow' })).isError, true, 'a session cannot approve');
@@ -425,11 +425,25 @@ describe('the open-space MCP server', () => {
     assert.equal((await tool(api, 'create_trigger', { name: 'Team', prompt: 'Go', kind: 'cron', cwd: '/work/app', restrict: { claudeMd: [userRules, '**/legacy/CLAUDE.md'] } }, EXTERNAL)).isError, false);
   });
 
+  it('renames another session or a pipeline run', async () => {
+    const { api, done } = fakeApi();
+    const runs: string[] = [];
+    api.renameTeamRun = async (runId, name) => { runs.push(`${runId} ${name}`); };
+    assert.equal((await tool(api, 'rename_session', { name: 'PROJ-1', sessionId: 's5' }, S1)).isError, false);
+    assert.equal((await tool(api, 'rename_session', { name: 'PROJ-2', sessionId: 's5' }, EXTERNAL)).isError, false);
+    assert.equal((await tool(api, 'rename_session', { name: 'PROJ-3', runId: 'run1' }, S1)).isError, false);
+    assert.equal((await tool(api, 'rename_session', { name: 'PROJ-4', sessionId: 'nope' }, S1)).isError, true);
+    assert.equal((await tool(api, 'rename_session', { name: 'PROJ-4', runId: 'nope' }, S1)).isError, true);
+    assert.equal((await tool(api, 'rename_session', { name: 'PROJ-4' }, EXTERNAL)).isError, true, 'no session of its own');
+    assert.deepEqual(done, ['rename s5 PROJ-1', 'rename s5 PROJ-2']);
+    assert.deepEqual(runs, ['run1 PROJ-3']);
+  });
+
   it('lets a session rename itself, and a trigger\'s run say it is done', async () => {
     const { api, done } = fakeApi();
     const RUN: Caller = { session: 's5' };
     assert.ok(toolsFor(S1).some((each) => each.name === 'finish_run'));
-    assert.ok(!toolsFor(EXTERNAL).some((each) => ['rename_session', 'finish_run'].includes(each.name)));
+    assert.ok(!toolsFor(EXTERNAL).some((each) => each.name === 'finish_run'));
     await tool(api, 'rename_session', { name: ' PROJ-1549 ' }, RUN);
     assert.equal((await tool(api, 'rename_session', { name: ' ' }, RUN)).isError, true);
     assert.equal((await tool(api, 'finish_run', {}, S1)).isError, true, 'not a run');

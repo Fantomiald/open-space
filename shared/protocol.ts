@@ -1,6 +1,7 @@
 // The contract between the browser and the bridge (the Node server driving Claude Code).
 // Everything goes through one JSON WebSocket. Erasable syntax only: Node reads this file as is
 // (no compilation step), and so does Vite.
+import type { AccountColor } from './account-colors.ts';
 import type { CustomStyle, SavedStyle } from './custom-style.ts';
 import type { AccountApi } from './api-accounts.ts';
 import type { Dashboard } from './dashboards.ts';
@@ -129,7 +130,7 @@ export const ACCOUNT_ID = /^[a-z0-9-]{0,24}$/;
  * A Claude account the sessions can run on: the main one (id MAIN_ACCOUNT), or one added in Open Space, signed in in a
  * Claude Code config folder of its own whose other files are the main one's (server/accounts.ts). `quota`: its last usage.
  */
-export interface AccountInfo extends ClaudeAccount { id: string; name: string; quota: Quota | null; api?: AccountApi; spent?: number; pinnedEmail?: string }
+export interface AccountInfo extends ClaudeAccount { id: string; name: string; quota: Quota | null; api?: AccountApi; spent?: number; pinnedEmail?: string; color?: AccountColor }
 
 export function accountMoved(account: Pick<AccountInfo, 'loggedIn' | 'email' | 'pinnedEmail'>): boolean {
   return account.loggedIn && !!account.email && !!account.pinnedEmail && account.email.toLowerCase() !== account.pinnedEmail.toLowerCase();
@@ -236,14 +237,14 @@ export type AttentionKind = 'permission' | 'question' | 'finished' | 'error';
 /** What a folder would run of its own with a session: its hooks and MCP servers ("event : command", "name : command"), and whether it has a CLAUDE.md. */
 export interface FolderCode { hooks: string[]; mcpServers: string[]; settings: string[]; instructions: boolean }
 
-/** What the user chose when Claude hit its usage limit ('away') or when it came back ('back'). */
+/** What the user chose when an agent hit its usage limit ('away') or when it came back ('back'). */
 export type LimitChoice = WorkerCli | 'claude' | 'wait' | 'stay' | `account:${string}`;
 
 /**
  * One question for every session the same usage limit stopped (server/limit-question.ts): go on with another agent or
- * wait ('away'), or, once the limit resets, go back to Claude or stay ('back').
+ * wait ('away'), or, once the limit resets, go back to the agent they left or stay ('back').
  */
-export interface LimitQuestion { id: string; account: string; direction: 'away' | 'back'; resetsAt: number | null; sessions: string[]; answer?: LimitChoice; /** the agent at its quota, not Claude: go on with Claude or the other agent */ agent?: WorkerCli }
+export interface LimitQuestion { id: string; account: string; direction: 'away' | 'back'; resetsAt: number | null; sessions: string[]; answer?: LimitChoice; /** the agent that hit its limit, or that is back; absent: Claude */ agent?: WorkerCli }
 
 export interface QueuedMessage { id: string; text: string; /** how many pictures go with it */ images?: number; /** how many other files */ files?: number; /** the thread so far, for a provider taking over (server/handoff.ts): sent alone, shown as one line */ handoff?: WorkerCli | 'claude'; /** with `handoff`: who handed over and from which event, told again with the next message if its turn fails */ relay?: { from: 'claude' | WorkerCli; since: number | null }; /** an external agent's report the thread already shows (an image's): sent alone, not shown */ quiet?: true }
 
@@ -510,14 +511,12 @@ export interface SessionInfo {
   providerModels?: Partial<Record<WorkerCli, string>>;
   /** the slash commands of the agent it runs on (ACP available_commands_update), offered by "/" instead of Claude Code's; not kept */
   commands?: SlashCommand[];
-  /** it left Claude because of the usage limit: it is offered to go back when the limit resets */
-  limitHandoff?: true;
+  /** the agent a usage limit made it leave, and when that limit resets (epoch ms, absent once it did): it is offered to go back there */
+  limitOrigin?: { agent: 'claude' | WorkerCli; backAt?: number };
   /** switched by hand, or a handoff whose turn failed: the thread goes, from `since`, with the next message to the provider now running it, until a turn carrying it succeeds */
   pendingHandoff?: { from: 'claude' | WorkerCli; since: number | null };
   /** a switch of agent asked while it could not happen (a turn, sub-agents, a process stopping): done as soon as it can */
   pendingSwitch?: { to: 'claude' | WorkerCli; reason: 'limit' | 'user' };
-  /** epoch ms when Claude's limit resets, for a session that left it (limitHandoff) */
-  claudeBackAt?: number;
   /** the user put it on that account by hand: the fallback (Preferences.accountFallback) no longer moves it, it waits for that account's reset */
   accountChosen?: true;
   /** it works on a branch of its own, in a worktree */
@@ -798,11 +797,11 @@ export interface Preferences extends WorkerPreferences {
   railMods?: string[];
   automataPaused: boolean;
   runPermissionMinutes: number;
-  /** when Claude hits its usage limit, the sessions it stopped go on with another agent, and back, without asking */
+  /** when an agent hits its usage limit, the sessions it stopped go on with another one, and back, without asking */
   providerFallback: boolean;
-  /** the agents tried at Claude's limit, first one first */
-  providerFallbackOrder: WorkerCli[];
-  /** the agent that draws the pictures Claude is asked for (the generate_image tool), or 'auto': the first of the accounts' order that draws */
+  /** who takes over at a usage limit, Claude included, first one first; the default agent always goes before them (relayOrder) */
+  providerFallbackOrder: ('claude' | WorkerCli)[];
+  /** the agent that draws the pictures Claude is asked for (the generate_image tool), or 'auto': the first that draws in providerFallbackOrder */
   imageAgent: ImageAgentChoice;
   /** with a chosen imageAgent: when it makes no picture, the next agent that draws tries (always so in automatic) */
   imageRelay: boolean;
@@ -973,7 +972,7 @@ export type ClientMessage =
   /** lifts a pause of the usage limit at once: the session resumes, then sends its queue */
   | { t: 'resumeNow'; sessionId: string }
   /** the answer to a question of Claude's usage limit, for all its sessions */
-  | { t: 'limitAnswer'; questionId: string; choice: LimitChoice }
+  | { t: 'limitAnswer'; questionId: string; choice: LimitChoice; /** the sessions that go on; the question's others wait. Absent: all of them */ sessions?: string[] }
   /** one session goes on with another provider than the one its limit question chose */
   | { t: 'switchProvider'; sessionId: string; to: WorkerCli | 'claude' }
   /** a side question (/btw): answered from the session's conversation without interrupting it nor entering it */
@@ -1054,6 +1053,7 @@ export type ClientMessage =
   /** signs an added account in again */
   | { t: 'accountLogin'; id: string }
   | { t: 'confirmAccount'; id: string }
+  | { t: 'accountColor'; id: string; color: AccountColor }
   | { t: 'addApiAccount'; name: string; api: AccountApi; key: string }
   | { t: 'updateApiAccount'; id: string; api: AccountApi; key?: string }
   /** signs an added account out and forgets it; its sessions go back to the main one */

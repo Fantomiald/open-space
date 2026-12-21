@@ -1,16 +1,17 @@
 // The other agents in Settings > Accounts: one row each, beside the Claude accounts, with its usage, the default one,
-// the order they take over in at Claude's limit, and its sheet (on or off, model, the custom agent's command).
+// the order they take over in at a usage limit, and its sheet (on or off, model, the custom agent's command).
 import { useCallback, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { parseCustomCommand } from '../../shared/custom-command.ts';
-import { IMAGE_AGENTS, type ImageAgentChoice, imageOrder, WORKER_CLIS, workerKey, workerModelKey, type WorkerCli } from '../../shared/protocol.ts';
+import type { Provider } from '../../shared/providers.ts';
+import { IMAGE_AGENTS, type ImageAgentChoice, imageOrder, isWorkerCli, WORKER_CLIS, workerKey, workerModelKey, type WorkerCli } from '../../shared/protocol.ts';
 import { agentDefault, agentOrder, movedAgent, workerLimit } from '../state/agent-accounts.ts';
 import { t } from '../i18n/index.ts';
 import { capitalized, resetLabel } from '../lib/format.ts';
 import { useSessions } from '../state/sessions.ts';
 import { Meter } from './AccountMeter.tsx';
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon, ImageIcon, MoreIcon, RefreshIcon, PauseIcon, PowerIcon, RemoveIcon, SettingsIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon } from './Icons.tsx';
-import { AgentLogo } from './ProviderChip.tsx';
+import { AgentLogo, ProviderLogo } from './ProviderChip.tsx';
 import { Modal } from './Modal.tsx';
 import { Choice, Row } from './PrefsRow.tsx';
 import { Switch } from './Switch.tsx';
@@ -39,25 +40,25 @@ function useAgentStatus(cli: WorkerCli) {
   return { preferences, status, details, limit, hint, name: agentName(cli, preferences) };
 }
 
-/** The rows of the agents, in the order they take over at Claude's limit; the custom agent only once it has a command. */
+/** The rows of the agents, in the order they take over at a usage limit; the custom agent only once it has a command. */
 export function AgentRows() {
   const order = useSessions((s) => s.preferences.providerFallbackOrder);
   const customCommand = useSessions((s) => s.preferences.customCommand);
   const status = useSessions((s) => s.workerStatus);
   const preferences = useSessions((s) => s.preferences);
   const chosen = agentDefault(preferences, status);
-  const shown = agentOrder(order).filter((cli) => cli !== 'custom' || !!customCommand?.trim() || !!status.custom);
+  const shown = agentOrder(order).filter(isWorkerCli).filter((cli) => cli !== 'custom' || !!customCommand?.trim() || !!status.custom);
   const found = shown.filter((cli) => status[cli]);
   const missing = shown.filter((cli) => !status[cli]);
   return (
     <>
-      {found.map((cli, index) => <AgentRow key={cli} cli={cli} isDefault={cli === chosen} first={index === 0} last={index === found.length - 1} />)}
-      {missing.map((cli) => <AgentRow key={cli} cli={cli} isDefault={false} first last />)}
+      {found.map((cli) => <AgentRow key={cli} cli={cli} isDefault={cli === chosen} />)}
+      {missing.map((cli) => <AgentRow key={cli} cli={cli} isDefault={false} />)}
     </>
   );
 }
 
-function AgentRow({ cli, isDefault, first, last }: { cli: WorkerCli; isDefault: boolean; first: boolean; last: boolean }) {
+function AgentRow({ cli, isDefault }: { cli: WorkerCli; isDefault: boolean }) {
   const [open, setOpen] = useState(false);
   const [sheet, setSheet] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -65,12 +66,11 @@ function AgentRow({ cli, isDefault, first, last }: { cli: WorkerCli; isDefault: 
   const close = useCallback(() => setOpen(false), []);
   useDismiss(open, box, close);
   useMenuBelow(open, box, menu);
-  const { preferences, status, limit, hint, name } = useAgentStatus(cli);
+  const { status, limit, hint, name } = useAgentStatus(cli);
   const words = t.common.accounts;
   const rows = t.settings.prefs.rows;
   const store = useSessions.getState;
   const pick = (action: () => void) => () => { close(); action(); };
-  const move = (by: -1 | 1) => store().setPreferences({ providerFallbackOrder: movedAgent(preferences.providerFallbackOrder, cli, by) });
   return (
     <div className="cp-prefs__row cp-accounts__row" id={`setting-${workerKey(cli)}`} data-default={isDefault || undefined} data-missing={!status || undefined}>
       <AgentBadge cli={cli} missing={!status} />
@@ -94,8 +94,6 @@ function AgentRow({ cli, isDefault, first, last }: { cli: WorkerCli; isDefault: 
             <div className="cp-detail__menu cp-accounts__menu" role="menu" aria-label={words.more(name)} ref={menu} popover="manual">
               {status === 'ready' && !isDefault && <button type="button" role="menuitem" onClick={pick(() => store().setPreferences({ defaultProvider: cli }))}><StarIcon />{words.makeDefault}</button>}
               <button type="button" role="menuitem" onClick={pick(() => setSheet(true))}><SettingsIcon />{words.agents.settings}</button>
-              {!first && <button type="button" role="menuitem" onClick={pick(() => move(-1))}><ChevronUpIcon />{words.agents.moveUp}</button>}
-              {!last && <button type="button" role="menuitem" onClick={pick(() => move(1))}><ChevronDownIcon />{words.agents.moveDown}</button>}
             </div>
           )}
         </div>
@@ -231,7 +229,7 @@ export function AddAgent({ onDone, onBack }: { onDone: () => void; onBack: () =>
   );
 }
 
-/** What the stopped sessions do once no Claude account has room left: ask, or go on with the first agent of the list. */
+/** What the sessions a usage limit stops do: ask, or go on with the first agent of the list. */
 export function AgentLimitRow() {
   const status = useSessions((s) => s.workerStatus);
   const go = useSessions((s) => s.preferences.providerFallback);
@@ -312,6 +310,49 @@ export function ImageAgentSection() {
         <Row id="imageRelay" icon={<RefreshIcon />} title={words.relay} hint={chosen === 'auto' ? words.relayAuto : words.relayHint}>
           {chosen === 'auto' ? <Switch checked label={words.relay} disabled onChange={() => undefined} /> : <Switch checked={preferences.imageRelay} label={words.relay} onChange={(checked) => store().setPreferences({ imageRelay: checked })} />}
         </Row>
+      </div>
+    </section>
+  );
+}
+
+/** Who takes over at a usage limit: the default agent, always first, then the others in the order the user sets. */
+export function RelayOrder() {
+  const preferences = useSessions((s) => s.preferences);
+  const status = useSessions((s) => s.workerStatus);
+  const accounts = useSessions((s) => s.accounts);
+  const claudeFound = useSessions((s) => s.claude?.found !== false);
+  const words = t.common.accounts;
+  const first: Provider = agentDefault(preferences, status) ?? 'claude';
+  const signedIn = accounts.filter((account) => account.loggedIn && !account.api).length;
+  const shown = agentOrder(preferences.providerFallbackOrder).filter((each) => each !== first && (each === 'claude' ? claudeFound : !!status[each] && preferences[workerKey(each)] !== false));
+  if (!shown.length || !WORKER_CLIS.some((cli) => status[cli] === 'ready')) return null;
+  const hint = (agent: Provider) => (agent === first ? words.agents.relayFirst
+    : agent === 'claude' ? words.agents.relayClaude(signedIn)
+    : status[agent] === 'ready' ? words.agents.relayReady : words.agents.relaySignedOut);
+  const move = (agent: Provider, by: -1 | 1) => useSessions.getState().setPreferences({ providerFallbackOrder: movedAgent(preferences.providerFallbackOrder, shown, agent, by) });
+  return (
+    <section className="cp-prefs__group" id="setting-providerFallbackOrder" aria-label={words.agents.relays}>
+      <h4 className="cp-prefs__group-title">{words.agents.relays}</h4>
+      <div className="cp-prefs__card">
+        {[first, ...shown].map((agent, index) => {
+          const name = agentName(agent, preferences);
+          const missing = agent === 'claude' ? !signedIn : status[agent] !== 'ready';
+          return (
+            <div key={agent} className="cp-prefs__row cp-accounts__row cp-accounts__relay" data-missing={missing || undefined}>
+              <span className="cp-account__badge cp-provider" data-agent={agent} data-provider={agent} data-missing={missing || undefined} aria-hidden="true"><ProviderLogo provider={agent} /></span>
+              <div className="cp-prefs__row-text">
+                <span className="cp-prefs__row-title">{name}{index === 0 && <span className="cp-accounts__tag">{words.isDefault}</span>}</span>
+                <span className="cp-prefs__row-hint">{hint(agent)}</span>
+              </div>
+              {index > 0 && (
+                <span className="cp-accounts__moves">
+                  <button type="button" className="cp-icon-button" aria-label={`${words.agents.moveUp}: ${name}`} title={words.agents.moveUp} disabled={index === 1} onClick={() => move(agent, -1)}><ChevronUpIcon /></button>
+                  <button type="button" className="cp-icon-button" aria-label={`${words.agents.moveDown}: ${name}`} title={words.agents.moveDown} disabled={index === shown.length} onClick={() => move(agent, 1)}><ChevronDownIcon /></button>
+                </span>
+              )}
+            </div>
+          );
+        })}
       </div>
     </section>
   );

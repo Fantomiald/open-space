@@ -5,8 +5,9 @@ import { IMAGE_AGENTS, imageOrder, type WorkerCli } from './providers.ts';
 const ALL: WorkerCli[] = ['codex', 'gemini', 'kimi', 'opencode', 'custom'];
 
 describe('imageOrder', () => {
-  it('in automatic, the agents that draw in the accounts’ order, then the others that draw', () => {
+  it('in automatic, the agents that draw in the order of who takes over, then the others that draw', () => {
     assert.deepEqual(imageOrder({ imageAgent: 'auto', providerFallbackOrder: ['kimi', 'gemini'] }, ALL), ['gemini', 'codex', 'opencode']);
+    assert.deepEqual(imageOrder({ imageAgent: 'auto', providerFallbackOrder: ['claude', 'opencode', 'codex'] }, ALL), ['opencode', 'codex', 'gemini'], 'Claude, in that order since 2.3.1, never draws');
     assert.deepEqual(imageOrder({}, ALL), [...IMAGE_AGENTS]);
     assert.deepEqual(imageOrder({ imageAgent: 'auto' }, ['kimi', 'custom']), [], 'Kimi and the custom agent never draw');
   });

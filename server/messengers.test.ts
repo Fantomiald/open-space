@@ -801,6 +801,7 @@ describe('the bot of December, smarter', () => {
     const answers: string[] = [];
     const { fake, messengers, link } = setup('messengers-limit.json', {
       limitQuestions: () => open,
+      limitWords: () => ({ title: 'Claude a atteint sa limite', body: '2 sessions arrêtées. Continuer avec Codex ?' }),
       limitOptions: () => [{ text: 'Codex', choice: 'codex' }, { text: 'Attendre', choice: 'wait' }],
       limitAnswer: (id, choice) => { answers.push(`${id} ${choice}`); return true; },
     });
