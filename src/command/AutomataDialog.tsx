@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { automatonPersonId, roleLabel, type AutomatonRun } from '../../shared/automata.ts';
-import { ACCOUNTS_BROWSERS, EFFORTS, PERMISSION_MODES, providerCan, providerName, type PermissionMode } from '../../shared/protocol.ts';
+import { ACCOUNTS_BROWSERS, EFFORTS, PERMISSION_MODES, providerCan, type PermissionMode } from '../../shared/protocol.ts';
 import { ALL_PLUGINS, ALLOW_PRESETS, DEFAULT_TRIGGER, hookUrl, inputOf, MAX_RUN_COST, MAX_RUN_MINUTES, parseTriggerInput, type AllowPreset, type Trigger, type TriggerAuthor, type TriggerInput, type TriggerRestrict } from '../../shared/triggers.ts';
 import { locale, t } from '../i18n/index.ts';
 import { capitalized, formatAgo, formatClock, formatDuration, homeRelative } from '../lib/format.ts';
@@ -27,6 +27,7 @@ import { Segmented } from './Segmented.tsx';
 import { Switch } from './Switch.tsx';
 import { AccountMenu } from './Accounts.tsx';
 import { useAutosave } from './useAutosave.ts';
+import { agentName } from '../state/agent-name.ts';
 
 const MODEL_FAMILIES = ['opus', 'sonnet', 'haiku', 'fable'];
 
@@ -109,7 +110,7 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
   const nextLabel = next === undefined ? fields.scheduleHint
     : next === null ? fields.noNext
     : fields.next(`${new Date(next).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' })} ${formatClock(next)}`);
-  const runsOn = draft.provider ? [providerName(draft.provider, defaults), draft.model].filter(Boolean).join(' ') : familyOf(draft.model || defaults.model || 'Claude');
+  const runsOn = draft.provider ? [agentName(draft.provider, defaults), draft.model].filter(Boolean).join(' ') : familyOf(draft.model || defaults.model || 'Claude');
   const sections: Section[] = draft.team ? ['what', 'when'] : providerCan(draft.provider, 'restrict') ? ['what', 'when', 'how', 'rules', 'restrict', 'options'] : ['what', 'when', 'how', 'rules', 'options'];
 
   useEffect(() => {

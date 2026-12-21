@@ -8,7 +8,6 @@ export interface AskedCall { tool: string; kind?: ToolKind | null; command?: str
 
 const RULE = /^([A-Za-z][\w-]*)(?:\(([^()\n]*)\))?$/;
 const WRITE_TOOLS: readonly string[] = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'];
-const WRITE_KINDS: readonly ToolKind[] = ['edit', 'delete', 'move'];
 /** what separates the commands of a compound one (`;`, `&`, `&&`, `|`, `||`, `|&`, a new line): each must be allowed */
 const SEPARATOR = /[;&|\n]/;
 /** the characters of a plain word, outside quotes; anything else (expansions, redirections, groups, globs, escapes) is asked */
@@ -34,10 +33,10 @@ export function commandMatches(pattern: string, command: string): boolean {
   return new RegExp(`^${source}$`, 's').test(command);
 }
 
-/** Whether a rule without a command covers the call's tool: by name, by MCP server, or by kind for file tools. */
+/** Whether a rule without a command covers the call's tool: by name, by MCP server, or by kind for file tools (a file rule never covers a delete or a move). */
 function toolMatches(rule: Rule, call: AskedCall): boolean {
   if (rule.name.startsWith('mcp__')) return call.tool === rule.name || call.tool.startsWith(`${rule.name}__`);
-  if (WRITE_TOOLS.includes(rule.name)) return WRITE_TOOLS.includes(call.tool) || (!!call.kind && WRITE_KINDS.includes(call.kind));
+  if (WRITE_TOOLS.includes(rule.name)) return call.kind ? call.kind === 'edit' : WRITE_TOOLS.includes(call.tool);
   if (rule.name === 'Read') return call.tool === 'Read' || call.kind === 'read';
   return call.tool === rule.name;
 }

@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { lstat, open } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,8 +7,9 @@ import { promisify } from 'node:util';
 import type { ToolCallUpdate, ToolKind } from '@agentclientprotocol/sdk';
 import { WORKER_CLIS, type WorkerCli, type WorkerKind } from '../../shared/protocol.ts';
 import { st } from '../i18n/index.ts';
-import { AcpAgent, AcpSignedOut, type AcpTransport, callPaths, insideFolder, pickMode, type SignIn, spawnTransport, WRITES } from './acp.ts';
-import { type AgentLaunch, AGENTS, type AgentSpec, customLaunch, type LaunchTools } from './agents.ts';
+import { AcpAgent, AcpSignedOut, type AcpTransport, callPaths, currentMode, insideFolder, offeredModes, pickMode, type SignIn, spawnTransport, WRITES } from './acp.ts';
+import { type AgentLaunch, AGENTS, type AgentSpec, customLaunch, forbiddenMode, type LaunchTools } from './agents.ts';
+import { touchesKeyFile } from './acp-session.ts';
 import { parseCustomCommand } from '../../shared/custom-command.ts';
 
 export { type AgentLaunch, AGENTS, type AgentSpec } from './agents.ts';
@@ -75,26 +76,48 @@ export async function findCli(binary: AgentSpec['binary'], env: NodeJS.ProcessEn
   return null;
 }
 
+/** the target of an npm or pnpm shim (cmd-shim): `"%dp0%\<target>" %*`, the last one of the file */
+const SHIM_TARGET = /"%~?dp0%?\\([^"%]+)"\s+%\*/gi;
+
+/**
+ * What a Windows `.cmd` shim runs, for a launch without a shell (Node refuses to spawn a `.cmd` since 18.20.2 and
+ * 20.12.2, EINVAL): its target, through the shim's `node.exe` or the one on the PATH when the target is a script, as
+ * claudeCommand does for Claude. Anything else, or a shim it cannot read, is launched as it is.
+ */
+export function unshimmed(launch: AgentLaunch, platform: NodeJS.Platform = process.platform): AgentLaunch {
+  if (platform !== 'win32' || !/\.cmd$/i.test(launch.file)) return launch;
+  let text = '';
+  try { text = readFileSync(launch.file, 'utf8'); } catch { return launch; }
+  const relative = [...text.matchAll(SHIM_TARGET)].at(-1)?.[1];
+  if (!relative) return launch;
+  const folder = path.dirname(launch.file);
+  const target = path.join(folder, ...relative.split(/[\\/]/).filter(Boolean));
+  if (/\.exe$/i.test(target)) return { ...launch, file: target };
+  const node = path.join(folder, 'node.exe');
+  return { ...launch, file: existsSync(node) ? node : 'node.exe', args: [target, ...launch.args] };
+}
+
 /** Where each agent found on this computer is launched from, by the registry (agents.ts). */
 export async function findAgents(tools: LaunchTools, env: NodeJS.ProcessEnv): Promise<Partial<Record<WorkerCli, AgentLaunch>>> {
   const found = await Promise.all(WORKER_CLIS.filter((cli) => cli !== 'custom').map(async (cli) => {
     const file = await findCli(AGENTS[cli].binary, env);
     const launch = file ? AGENTS[cli].launch(file, tools, env) : null;
-    return launch ? [[cli, launch] as const] : [];
+    return launch ? [[cli, unshimmed(launch)] as const] : [];
   }));
   return Object.fromEntries(found.flat());
 }
 
 /**
  * The custom agent's launch from its command line: the program on the cleaned PATH (or an absolute path), found without
- * running it. Null when the line is refused (parseCustomCommand) or the program is not there.
+ * running it, under Windows its `.exe` then its `.cmd` (unshimmed) before the bare name. Null when the line is refused
+ * (parseCustomCommand) or the program is not there.
  */
 export async function findCustomAgent(line: string, env: NodeJS.ProcessEnv): Promise<AgentLaunch | null> {
   const parsed = parseCustomCommand(line);
   if (!parsed.ok) return null;
   const { program } = parsed.command;
-  const file = path.isAbsolute(program) ? (existsSync(program) ? program : null) : /[\\/]/.test(program) ? null : await findCli({ name: program, windows: [program, `${program}.exe`, `${program}.cmd`], homeFolders: [] }, env, false);
-  return file ? customLaunch(file, parsed.command, env) : null;
+  const file = path.isAbsolute(program) ? (existsSync(program) ? program : null) : /[\\/]/.test(program) ? null : await findCli({ name: program, windows: [`${program}.exe`, `${program}.cmd`, program], homeFolders: [] }, env, false);
+  return file ? unshimmed(customLaunch(file, parsed.command, env)) : null;
 }
 
 export function codexAcpScript(root: string): string | null {
@@ -129,9 +152,11 @@ export interface AcpDriverOptions {
   onSignIn?: (state: SignIn) => void;
   transport?: (cwd: string) => AcpTransport;
   timeoutMs?: number;
+  /** Atrium's key files: a call that names one ends the run, nothing of it reported */
+  hidden?: readonly string[];
 }
 
-const transportOf = (options: Pick<AcpDriverOptions, 'launch' | 'transport'>, env: NodeJS.ProcessEnv = {}) => options.transport ?? ((cwd: string) => spawnTransport(options.launch.file, options.launch.args, cwd, { ...options.launch.env, ...env }));
+const transportOf = (options: Pick<AcpDriverOptions, 'launch' | 'transport'>, env: NodeJS.ProcessEnv = {}) => options.transport ?? ((cwd: string) => spawnTransport(options.launch.file, options.launch.args, cwd, { ...options.launch.env, ...env }, options.launch.masked));
 
 /** A delegated review runs as a plan session would (nothing written), a task as a manual one (every write asked, then judged by `allows`). */
 const modeEnvOf = (spec: AgentSpec, kind: WorkerKind) => spec.modeEnv?.(kind === 'review' ? 'plan' : 'manual') ?? {};
@@ -157,24 +182,33 @@ function startAcpRun(driver: AcpDriverOptions, options: WorkerRunOptions): Worke
     agent?.close();
   };
   const timer = setTimeout(() => end(false, st.workers.timeout(Math.ceil(timeoutMs / 60_000))), timeoutMs);
+  const reachesKey = (call: Parameters<typeof touchesKeyFile>[0]) => touchesKeyFile(call, driver.hidden ?? [], options.cwd);
   const drive = async () => {
     const prompt = options.kind === 'review' ? reviewPrompt(options.task, options.scope, await scopeDiff(options.cwd, options.scope)) : options.task;
     if (finished) return;
     const current = new AcpAgent(transportOf(driver, modeEnvOf(driver.spec, options.kind))(options.cwd), {
       cwd: options.cwd,
       client: driver.client,
-      allow: allows(options.kind, options.cwd),
+      allow: (call) => !reachesKey(call) && allows(options.kind, options.cwd)(call),
       onActivity: (event) => { if (!finished) queue.push(event); },
+      onCall: (_id, call) => { if (!finished && reachesKey(call)) end(false, st.workers.keyFile); },
     });
     agent = current;
     const session = await current.open();
     driver.onSignIn?.('ready');
     if (finished) return;
-    const wanted = driver.spec.modes[options.kind];
+    const offered = offeredModes(session);
+    const asks = (id: string) => !forbiddenMode(driver.spec, offered.find((each) => each.id === id) ?? { id });
+    const known = driver.spec.modes[options.kind];
+    const wanted = known.filter(asks);
     const picked = pickMode(session, wanted);
     // an agent Open Space knows nothing about keeps its own default for a task; a review that cannot be read only does not run
-    if (!picked && driver.spec.lenientModes && options.kind === 'task') { /* its own default */ } else {
+    if (!picked && driver.spec.lenientModes && options.kind === 'task') {
+      const own = currentMode(session);
+      if (own && !asks(own)) return end(false, st.sessions.agentForbiddenMode(own));
+    } else {
       const mode = picked ?? wanted[0];
+      if (!mode) return end(false, st.sessions.agentForbiddenMode(known[0] ?? options.kind));
       if (!(await current.setMode(session, mode)) && options.kind === 'review') return end(false, st.workers.noReadOnly(label, mode));
     }
     if (options.model && !(await current.setModel(session, options.model))) return end(false, st.workers.noModelChoice(label));

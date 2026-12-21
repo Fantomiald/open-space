@@ -104,6 +104,7 @@ export const en: ServerDictionary = {
     user: 'User',
     ran: (command: string) => `ran ${command}`,
     changed: (file: string) => `changed ${file}`,
+    read: (file: string) => `read ${file}`,
     cut: (count: number) => `(${count} older messages cut; the folder and git show the work done)`,
   },
   process: {
@@ -168,6 +169,7 @@ export const en: ServerDictionary = {
     stoppingNoCreate: 'The server is stopping: no session can be created.',
     claudeMissing: 'Claude Code is not installed on this computer.',
     providerMissing: (provider: string) => `${provider} is not installed on this computer.`,
+    providerOff: (provider: string) => `${provider} is turned off in Settings > Accounts: turn “Use ${provider}” back on to start a session on it.`,
     providerTakes: (provider: string) => `${provider} takes over.`,
     claudeOnly: (provider: string) => `${provider} cannot do this: only Claude Code can.`,
     providerMode: (mode: string) => `The agent has no “${mode}” mode: nothing was run.`,
@@ -178,6 +180,12 @@ export const en: ServerDictionary = {
     planNoWrite: 'Plan mode does not write or run anything: the agent was refused.',
     agentNoImages: (provider: string) => `${provider} takes no image: nothing was sent. Send the message again without the image.`,
     agentUntrusted: (provider: string) => `This folder was never approved: nothing runs on ${provider} in it. Open a session in this folder once from Atrium to approve it.`,
+    agentUntrustedStart: (provider: string) => `${provider} does not run in a folder that was never approved: the session started on Claude.`,
+    agentUntrustedMoved: (provider: string) => `Its new folder was never approved: ${provider} does not run there, the session goes back to Claude.`,
+    agentBusy: (provider: string, seconds: number) => `${provider} is busy for a moment (rate limit): trying again in ${seconds} s.`,
+    agentKeyFile: 'The agent reached one of Atrium’s key files: its turn was stopped, nothing it read was shown, and its next message starts a new conversation.',
+    keyFileRefused: 'One of Atrium’s key files: stopped.',
+    agentForbiddenMode: (mode: string) => `The agent’s “${mode}” mode never asks before acting: Atrium does not run it.`,
     notFound: 'This session doesn’t exist.',
     alreadyOpen: 'This conversation is already open here.',
     emptyName: 'The name can’t be empty.',
@@ -449,6 +457,7 @@ export const en: ServerDictionary = {
       rulesFromPage: 'What a trigger does without asking is set in Atrium, not from a session.',
       browserFromPage: 'A trigger\'s browser is set in Atrium, not from a session.',
       providerFromPage: 'The agent a trigger, one of its runs or a pipeline agent works on is set in Atrium or by the external program, not from a session.',
+      sessionProviderFromPage: 'A new session’s agent is chosen in Atrium or by the external program, not from a session or a chat: leave provider out, it starts on Claude.',
       mayStartFromPage: 'Which triggers a trigger\'s runs may start is set in Atrium, not from a session.',
       spawnedFromPage: 'What becomes of the sessions a trigger or a pipeline starts (close, hide, keep) is set in Atrium, not from a session.',
       claudeMdFromPage: 'A session may leave out project CLAUDE.md files by their path, not the user\'s ~/.claude ones nor a glob: set those in Atrium.',
@@ -658,6 +667,7 @@ export const en: ServerDictionary = {
     stopHint: '  To stop: Ctrl + C. Open tabs reconnect on their own at the next launch.',
   },
   workers: {
+    customAgent: 'Custom agent',
     reviewPrompt: (task: string, scope: string, diff: string) =>
       `Review these changes without modifying anything. What you are asked: ${task}\n\nThe review covers ${scope}. The diff:\n\n\`\`\`diff\n${diff}\n\`\`\`\n\n${REVIEW_ANSWER}`,
     scope: {
@@ -668,6 +678,7 @@ export const en: ServerDictionary = {
     diffCut: (shown: number, total: number) => `[diff cut: ${shown} of ${total} characters shown]`,
     failed: 'the external agent stopped without a report',
     stopped: 'external agent stopped',
+    keyFile: 'stopped: the external agent reached one of Atrium’s key files, nothing of its work is reported',
     timeout: (minutes: number) => `timeout: the external agent was stopped after ${minutes} min`,
     signedOut: (cli: string, login: string) => `${cli} is not signed in. Ask the user to run \`${login}\` in a terminal, then try again.`,
     signedOutOwn: (cli: string) => `${cli} is not signed in: it signs in the way its own command says. Ask the user to do that, then try again.`,

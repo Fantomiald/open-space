@@ -124,6 +124,7 @@ export const fr = {
     user: 'Utilisateur',
     ran: (command: string) => `a lancé ${command}`,
     changed: (file: string) => `a modifié ${file}`,
+    read: (file: string) => `a lu ${file}`,
     cut: (count: number) => `(${count} messages plus anciens coupés ; le dossier et git montrent le travail fait)`,
   },
   process: {
@@ -189,6 +190,7 @@ export const fr = {
     stoppingNoCreate: 'Le serveur s’arrête: aucune session ne peut être créée.',
     claudeMissing: 'Claude Code n’est pas installé sur cet ordinateur.',
     providerMissing: (provider: string) => `${provider} n’est pas installé sur cet ordinateur.`,
+    providerOff: (provider: string) => `${provider} est coupé dans Réglages > Comptes : rallume « Utiliser ${provider} » pour lancer une session dessus.`,
     providerTakes: (provider: string) => `${provider} prend la suite.`,
     claudeOnly: (provider: string) => `${provider} ne peut pas le faire: seul Claude Code le peut.`,
     providerMode: (mode: string) => `L’agent ne propose pas le mode « ${mode} »: rien n’a été lancé.`,
@@ -199,6 +201,12 @@ export const fr = {
     planNoWrite: 'Le mode plan n’écrit ni ne lance rien: l’agent a été refusé.',
     agentNoImages: (provider: string) => `${provider} ne prend pas d’image: rien n’a été envoyé. Renvoie le message sans image.`,
     agentUntrusted: (provider: string) => `Ce dossier n’est pas approuvé: rien n’y tourne sur ${provider}. Ouvre une fois une session dans ce dossier depuis Atrium pour l’approuver.`,
+    agentUntrustedStart: (provider: string) => `${provider} ne tourne pas dans un dossier non approuvé : la session est partie sur Claude.`,
+    agentUntrustedMoved: (provider: string) => `Son nouveau dossier n’est pas approuvé : ${provider} n’y tourne pas, la session repasse sur Claude.`,
+    agentBusy: (provider: string, seconds: number) => `${provider} est saturé un instant (limite de débit) : nouvel essai dans ${seconds} s.`,
+    agentKeyFile: 'L’agent a touché un des fichiers de clés d’Atrium : son tour a été arrêté, rien de ce qu’il a lu n’est montré, et son prochain message ouvre une nouvelle conversation.',
+    keyFileRefused: 'Un des fichiers de clés d’Atrium : arrêté.',
+    agentForbiddenMode: (mode: string) => `Le mode « ${mode} » de l’agent ne demande jamais avant d’agir : Atrium ne le lance pas.`,
     notFound: 'Cette session n’existe pas.',
     alreadyOpen: 'Cette conversation est déjà ouverte ici.',
     emptyName: 'Le nom ne peut pas être vide.',
@@ -478,6 +486,7 @@ export const fr = {
       rulesFromPage: 'Ce qu’un déclencheur fait sans demander se règle dans Atrium, pas depuis une session.',
       browserFromPage: 'Le navigateur d’un déclencheur se règle dans Atrium, pas depuis une session.',
       providerFromPage: 'L’agent sur lequel travaille un déclencheur, un de ses runs ou un agent de pipeline se règle dans Atrium ou par le programme externe, pas depuis une session.',
+      sessionProviderFromPage: 'L’agent d’une nouvelle session se choisit dans Atrium ou par le programme externe, pas depuis une session ni une discussion : laisse provider vide, elle part sur Claude.',
       mayStartFromPage: 'Les déclencheurs que les runs d’un déclencheur peuvent lancer se règlent dans Atrium, pas depuis une session.',
       spawnedFromPage: 'Ce que deviennent les sessions lancées par un déclencheur ou un pipeline (fermer, masquer, garder) se règle dans Atrium, pas depuis une session.',
       claudeMdFromPage: 'Une session peut écarter des CLAUDE.md de projet par leur chemin, pas ceux de ~/.claude de l’utilisateur ni un motif: ceux-là se règlent dans Atrium.',
@@ -693,6 +702,7 @@ export const fr = {
   },
   /** the helpers a session's Claude hands work to (server/workers/) */
   workers: {
+    customAgent: 'Agent perso',
     reviewPrompt: (task: string, scope: string, diff: string) =>
       `Relis ces changements, sans rien modifier. Ce qu'on te demande: ${task}\n\nLa relecture porte sur ${scope}. Le diff:\n\n\`\`\`diff\n${diff}\n\`\`\`\n\n${REVIEW_ANSWER}`,
     scope: {
@@ -703,6 +713,7 @@ export const fr = {
     diffCut: (shown: number, total: number) => `[diff coupé: ${shown} caractères montrés sur ${total}]`,
     failed: 'l’agent externe s’est arrêté sans rapport',
     stopped: 'agent externe arrêté',
+    keyFile: 'arrêté : l’agent externe a touché un des fichiers de clés d’Atrium, rien de son travail n’est rapporté',
     timeout: (minutes: number) => `délai dépassé: l’agent externe a été arrêté au bout de ${minutes} min`,
     signedOut: (cli: string, login: string) => `${cli} n’est pas connecté. Demande à l’utilisateur de lancer \`${login}\` dans un terminal, puis relance.`,
     signedOutOwn: (cli: string) => `${cli} n’est pas connecté: il se connecte comme sa propre commande le dit. Demande à l’utilisateur de le faire, puis relance.`,

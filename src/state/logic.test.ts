@@ -8,7 +8,7 @@ import { addTo, fitColumns, FOCUS_TILING, isFull, maxColumns, nextFocus, placeme
 import { answerFromEnd, buildFeed, conversationMarkdown, lastNewPage, publishedPages, threadOf, currentTurn, turnPhase, turnWord, runningShells, type FeedItem } from './feed.ts';
 import { matchFolders } from './folders.ts';
 import { appendLive, CLIENT_LOG_LIMIT, mergeLog } from './log.ts';
-import { attentionKind, attentionQueue, concernsUser, limitQuestionLines, newlyWaiting, otherSessions, preferredAgent, sessionsSignal, tabTitle } from './queue.ts';
+import { attentionKind, attentionQueue, claudeCanResume, concernsUser, limitQuestionLines, newlyWaiting, otherSessions, preferredAgent, sessionsSignal, tabTitle } from './queue.ts';
 import { sessionStatus } from './status.ts';
 import { afterEvent, withPartial } from './partials.ts';
 import { questionAnswers } from './questions.ts';
@@ -165,6 +165,23 @@ describe('the usage limit questions in “your turn”', () => {
     assert.equal(preferredAgent(['gemini', 'codex'], { codex: 'ready', gemini: 'ready' }), 'gemini');
     assert.equal(preferredAgent(['codex', 'gemini'], { codex: 'signedOut', gemini: 'ready' }), 'gemini');
     assert.equal(preferredAgent(['codex', 'gemini'], {}), null);
+  });
+
+  it('never offers the agent that hit the limit, nor one switched off', () => {
+    assert.equal(preferredAgent(['codex', 'gemini'], { codex: 'ready', gemini: 'ready' }, {}, 'codex'), 'gemini');
+    assert.equal(preferredAgent(['codex'], { codex: 'ready' }, {}, 'codex'), null);
+    assert.equal(preferredAgent(['codex', 'gemini'], { codex: 'ready', gemini: 'ready' }, { codexWorker: false }), 'gemini');
+    assert.equal(preferredAgent(['codex', 'gemini'], { codex: 'ready', gemini: 'ready' }, { codexWorker: false }, 'gemini'), null);
+  });
+
+  it('offers Claude back only when it is installed and has room', () => {
+    const now = 1_700_000_000_000;
+    const full = { fiveHour: 1, resetsAt: now / 1000 + 600, windows: [{ name: 'five_hour', utilization: 1, resetsAt: now / 1000 + 600 }] };
+    assert.equal(claudeCanResume(true, null, undefined, now), true);
+    assert.equal(claudeCanResume(false, null, undefined, now), false);
+    assert.equal(claudeCanResume(true, full, undefined, now), false);
+    assert.equal(claudeCanResume(true, full, undefined, now + 601_000), true);
+    assert.equal(claudeCanResume(true, null, now + 1000, now), false);
   });
 
   it('answered or without sessions left, it is not there', () => {

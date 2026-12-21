@@ -1507,17 +1507,17 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 @property --more-below { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @keyframes cp-more { from { --more-above: 0px; --more-below: 2rem; } to { --more-above: 2rem; --more-below: 0px; } }
 .cp-tag[data-more='true'] { background: transparent; color: var(--color-text-muted); }
-/* the agent a session runs on instead of Claude: a pill of the tags' family, in its CLI's tone; in a session's header it
-   gives way first (its name cut with an ellipsis), before the tags and the chips beside it are squeezed */
-.cp-tag.cp-provider { flex: none; max-width: 9rem; border-color: transparent; background: color-mix(in srgb, var(--provider) 14%, transparent); color: var(--provider); }
-.cp-provider__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* the agent's tag keeps its whole name (its min-content, up to its 9rem max-width): the chips and the tags beside it give room first, the name is cut with an ellipsis only past 9rem */
-.cp-detail__title > .cp-tag.cp-provider { flex: 0 0.01 auto; min-width: auto; }
-.cp-provider[data-provider='codex'] { --provider: var(--color-text-secondary); }
-.cp-provider[data-provider='gemini'] { --provider: var(--tone-work); }
-.cp-provider[data-provider='kimi'] { --provider: var(--tone-reply); }
-.cp-provider[data-provider='opencode'] { --provider: var(--tone-peer); }
-.cp-provider[data-provider='custom'] { --provider: var(--tone-idle); }
+/* the colour of each agent a session may run on (tokens.css --provider-*): a tag's dot, a logo's tile, a pipeline's badge */
+[data-provider='codex'] { --provider: var(--provider-codex); }
+[data-provider='gemini'] { --provider: var(--provider-gemini); }
+[data-provider='kimi'] { --provider: var(--provider-kimi); }
+[data-provider='opencode'] { --provider: var(--provider-opencode); }
+[data-provider='custom'] { --provider: var(--provider-custom); }
+/* the agent a session runs on instead of Claude: a tag (hairline --tint-2, secondary text) whose dot is its agent's colour;
+   it gives way before the session's title (which shrinks at 100), its name cut with an ellipsis down to its dot and two letters */
+:root .cp-app .cp-tag.cp-tag.cp-provider { display: inline-flex; align-items: center; flex: 0 100000 auto; min-width: 2.25rem; max-width: 9rem; overflow: hidden; border-color: var(--tint-2); background: transparent; color: var(--color-text-secondary); }
+:root .cp-app .cp-tag.cp-provider::before { content: ''; flex: none; width: 0.375rem; height: 0.375rem; margin-right: 0.3125rem; border-radius: 50%; background: var(--provider); }
+.cp-provider__name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cp-feed__compacting { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--tone-compact); }
 @keyframes cp-status-pulse { 50% { opacity: 0.35; } }
 
@@ -3273,7 +3273,7 @@ a.cp-button { text-decoration: none; }
 .cp-accounts__monogram[data-provider="deepseek"], .cp-account__badge[data-provider="deepseek"] { background: color-mix(in srgb, #4d6bfe 18%, transparent); color: #6f88ff; }
 .cp-accounts__monogram[data-provider="openrouter"], .cp-account__badge[data-provider="openrouter"] { background: var(--color-surface-raised); color: var(--color-text); }
 .cp-accounts__monogram[data-provider="bedrock"], .cp-account__badge[data-provider="bedrock"] { background: color-mix(in srgb, #ff9900 18%, transparent); color: #ff9900; }
-.cp-accounts__monogram[data-provider="ollama"], .cp-account__badge[data-provider="ollama"], .cp-accounts__monogram[data-provider="lmstudio"], .cp-account__badge[data-provider="lmstudio"] { background: color-mix(in srgb, var(--tone-reply) 16%, transparent); color: var(--tone-reply); }
+.cp-accounts__monogram[data-provider="ollama"], .cp-account__badge[data-provider="ollama"], .cp-accounts__monogram[data-provider="lmstudio"], .cp-account__badge[data-provider="lmstudio"] { background: var(--tint-2); color: var(--color-text-secondary); }
 .cp-accounts__monogram[data-provider="custom"], .cp-account__badge[data-provider="custom"] { background: var(--color-surface-raised); color: var(--color-text-muted); }
 .cp-accounts__claude { display: contents; }
 .cp-choice .cp-accounts__claude .cp-icon { color: #d97757; }

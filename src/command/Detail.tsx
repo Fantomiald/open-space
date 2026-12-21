@@ -38,7 +38,7 @@ import { QuestionPrompt } from './QuestionPrompt.tsx';
 import { useShortcutText } from './useShortcut.ts';
 import { SecretPrompt, SecretsDialog } from './SecretPrompt.tsx';
 import { SessionMenuItems, useLeaving, type Leaving } from './SessionMenu.tsx';
-import { ProviderChip } from './StateBadge.tsx';
+import { ProviderChip } from './ProviderChip.tsx';
 import { useAttachments } from './useAttachments.ts';
 import { useCan } from './useCan.ts';
 import { usePhone } from '../lib/phone.ts';

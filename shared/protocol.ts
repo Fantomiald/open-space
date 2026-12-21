@@ -43,7 +43,7 @@ export type OfficeEvent =
   | { k: 'start'; text: string; images?: string[]; files?: UploadedFile[]; /** the handoff to another provider, not the user's words */ handoff?: true }
   | { k: 'init'; model: string }
   | { k: 'think'; who: string }
-  /** `provider`: said by Codex or Gemini, in a session that runs on it (absent: Claude) */
+  /** `provider`: said by an agent, in a session that runs on it (absent: Claude) */
   | { k: 'say'; who: string; text: string; provider?: WorkerCli }
   | { k: 'plan'; items: PlanItem[] }
   /** `workflow`: the workflow it works in, by its description (Claude Code's Workflow tool), absent for an Agent call */
@@ -240,7 +240,7 @@ export type LimitChoice = WorkerCli | 'claude' | 'wait' | 'stay' | `account:${st
  */
 export interface LimitQuestion { id: string; account: string; direction: 'away' | 'back'; resetsAt: number | null; sessions: string[]; answer?: LimitChoice; /** the agent at its quota, not Claude: go on with Claude or the other agent */ agent?: WorkerCli }
 
-export interface QueuedMessage { id: string; text: string; /** how many pictures go with it */ images?: number; /** how many other files */ files?: number; /** the thread so far, for a provider taking over (server/handoff.ts): sent alone, shown as one line */ handoff?: WorkerCli | 'claude' }
+export interface QueuedMessage { id: string; text: string; /** how many pictures go with it */ images?: number; /** how many other files */ files?: number; /** the thread so far, for a provider taking over (server/handoff.ts): sent alone, shown as one line */ handoff?: WorkerCli | 'claude'; /** with `handoff`: who handed over and from which event, told again with the next message if its turn fails */ relay?: { from: 'claude' | WorkerCli; since: number | null } }
 
 /** A file of any kind the user sent with a message: `id` as uploaded (POST /upload, see server/uploads.ts) */
 export interface UploadedFile { id: string; name: string; size: number }
@@ -449,7 +449,7 @@ export interface SessionInfo {
   hidden?: true;
   /** sub-agents currently working, oldest first */
   subagents: SubagentInfo[];
-  /** helpers its Claude delegated to (Codex, Gemini) still working, oldest first; absent when none; not saved */
+  /** helpers its Claude delegated to (other agents) still working, oldest first; absent when none; not saved */
   workers?: WorkerInfo[];
   /** commands it left running in the background, oldest first; absent when none */
   background?: BackgroundTask[];
@@ -499,7 +499,7 @@ export interface SessionInfo {
   provider?: WorkerCli;
   /** each agent's own conversation for this session, to load it again */
   providerConversations?: Partial<Record<WorkerCli, string>>;
-  /** the last event of the thread each one has seen, so a handoff tells it only what happened without it */
+  /** the last event of the thread each one has seen, moved only once it got the thread and answered, so a handoff tells it only what happened without it */
   providerSeen?: Partial<Record<'claude' | WorkerCli, number>>;
   /** the model chosen in this session for each agent */
   providerModels?: Partial<Record<WorkerCli, string>>;
@@ -507,8 +507,10 @@ export interface SessionInfo {
   commands?: SlashCommand[];
   /** it left Claude because of the usage limit: it is offered to go back when the limit resets */
   limitHandoff?: true;
-  /** switched by hand: the thread goes, from `since`, with the next message to the provider now running it */
+  /** switched by hand, or a handoff whose turn failed: the thread goes, from `since`, with the next message to the provider now running it, until a turn carrying it succeeds */
   pendingHandoff?: { from: 'claude' | WorkerCli; since: number | null };
+  /** a switch of agent asked while it could not happen (a turn, sub-agents, a process stopping): done as soon as it can */
+  pendingSwitch?: { to: 'claude' | WorkerCli; reason: 'limit' | 'user' };
   /** epoch ms when Claude's limit resets, for a session that left it (limitHandoff) */
   claudeBackAt?: number;
   /** the user put it on that account by hand: the fallback (Preferences.accountFallback) no longer moves it, it waits for that account's reset */

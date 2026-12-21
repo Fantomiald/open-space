@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BRANCH_PREFIX, workSlug } from '../../shared/worktrees.ts';
 import { providerCan, type Effort, type PermissionMode, type TuneChange, WORKER_CLIS, type WorkerCli } from '../../shared/protocol.ts';
 import { newSessionProvider } from '../../shared/providers.ts';
@@ -6,7 +6,9 @@ import { useDefaultAccount } from './Accounts.tsx';
 import { defaultFolder, folderName, formatAge, homeRelative } from '../lib/format.ts';
 import { useProjects } from '../state/useProjects.ts';
 import { useSessions } from '../state/sessions.ts';
-import { can } from '../state/scope.ts';
+import { agentOn } from '../state/queue.ts';
+import { agentName } from '../state/agent-name.ts';
+import { can, isLimited } from '../state/scope.ts';
 import { LAUNCHER_DRAFT, readDraft, writeDraft } from '../state/drafts.ts';
 import { isolationOffer, occupants } from '../state/worktrees.ts';
 import { BranchName } from './BranchCard.tsx';
@@ -62,13 +64,16 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const [account, setAccount] = useState<string | null>(null);
   const workerStatus = useSessions((s) => s.workerStatus);
   const claudeFound = useSessions((s) => s.claude?.found !== false);
-  const readyAgents = WORKER_CLIS.filter((cli) => workerStatus[cli] === 'ready');
+  const limited = useSessions((s) => isLimited(s.scope));
+  const readyAgents = limited ? [] : WORKER_CLIS.filter((cli) => workerStatus[cli] === 'ready' && agentOn(cli, preferences));
   const startsOn = newSessionProvider(preferences, readyAgents, claudeFound);
-  const [provider, setProvider] = useState<WorkerCli | 'claude'>(startsOn);
-  useEffect(() => { setProvider(startsOn); }, [startsOn]);
-  const [agentModel, setAgentModel] = useState('');
+  const [chosenProvider, setChosenProvider] = useState<WorkerCli | 'claude' | null>(null);
+  const provider = chosenProvider === 'claude' || (chosenProvider && readyAgents.includes(chosenProvider)) ? chosenProvider : startsOn;
+  const [agentPick, setAgentPick] = useState<{ provider: WorkerCli | 'claude'; model: string } | null>(null);
+  const agentModel = agentPick?.provider === provider ? agentPick.model : '';
+  const setAgentModel = (model: string) => setAgentPick({ provider, model });
   const onAgent = provider !== 'claude';
-  const chooseProvider = (next: WorkerCli | 'claude') => { setProvider(next); setAgentModel(''); if (next !== 'claude') setResumeId(null); };
+  const chooseProvider = (next: WorkerCli | 'claude') => { setChosenProvider(next); setAgentPick(null); if (next !== 'claude') setResumeId(null); };
   // the settings arrive with the server's hello, maybe after the launcher showed
   useEffect(() => { setModel(preferences.model); setEffort(preferences.effort || undefined); setPermissionMode(preferences.permissionMode); }, [preferences.model, preferences.effort, preferences.permissionMode]);
   // kept while a session is open in its place: going back finds it again
@@ -80,6 +85,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const [allShown, setAllShown] = useState(false);
   const wanted = query.trim();
   const field = useRef<HTMLTextAreaElement>(null);
+  const resumeBox = useResumeHeight();
   const attachments = useAttachments('launcher');
   // a project picked in the header is where a new session goes, while it is one the sessions may work in
   const { project } = useProjects();
@@ -139,7 +145,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   };
 
   const message = text.trim();
-  const ready = team ? message !== '' : !attachments.preparing;
+  const ready = team ? message !== '' : !attachments.preparing && (message !== '' || attachments.items.length > 0 || resuming);
   const chooseWho = (next: Who) => {
     setAsked(next);
     const chosen = next.kind === 'agent' ? agents.find((each) => each.id === next.id) : undefined;
@@ -265,7 +271,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
                 <TuneMenu
                   tuning={onAgent ? { model: agentModel, permissionMode } : { model, effort, ultracode, fastMode, permissionMode }} cwd={cwd} onChange={tune}
                   isolation={canIsolate && !(repo && (offer.shown || isolated)) ? { isolated, onChange: chooseIsolated } : undefined} account={{ id: account ?? defaultAccount, onChange: setAccount }}
-                  provider={resuming ? undefined : { value: provider, onChange: chooseProvider }}
+                  provider={resuming || limited ? undefined : { value: provider, onChange: chooseProvider }}
                 />
               )}
               {sendButton}
@@ -295,7 +301,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
         )}
 
         {shown && !team && providerCan(provider, 'resumeList') && (
-          <section className="cp-resume" aria-label={words.conversationsOf(homeRelative(cwd))}>
+          <section ref={resumeBox.list} className="cp-resume" aria-label={words.conversationsOf(homeRelative(cwd))}>
             <div className="cp-resume__head">
               <h3>{words.resume}</h3>
               <label className="cp-resume__find">
@@ -332,9 +338,30 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
             )}
           </section>
         )}
+        {shown && !team && !providerCan(provider, 'resumeList') && (
+          <section ref={resumeBox.note} className="cp-resume" data-agent aria-label={words.resume}>
+            <div className="cp-resume__head"><h3>{words.resume}</h3></div>
+            <p className="cp-resume__status cp-muted">{words.resumeOnAgent(agentName(provider, preferences))}</p>
+          </section>
+        )}
       </form>
     </aside>
   );
+}
+
+/**
+ * The Resume list's last height, kept by the sentence that replaces it on an agent: the launcher, centred, does not jump
+ * under the settings menu when the agent changes there.
+ */
+function useResumeHeight() {
+  const list = useRef<HTMLElement>(null);
+  const note = useRef<HTMLElement>(null);
+  const height = useRef(0);
+  useLayoutEffect(() => {
+    if (list.current) height.current = list.current.offsetHeight;
+    if (note.current && height.current) note.current.style.setProperty('--resume-height', `${height.current}px`);
+  });
+  return { list, note };
 }
 
 function resumeHeading({ name, title }: { name?: string; title: string }): string {

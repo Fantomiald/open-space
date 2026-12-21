@@ -23,6 +23,7 @@ const allowed: ClientMessage[] = [
   { t: 'create', options: { cwd: '/work/app', permissionMode: 'acceptEdits' } },
   { t: 'create', options: { cwd: '/work/app', trust: 'restricted' } },
   { t: 'create', options: { cwd: '/work/app', resumeId: 'c1' } },
+  { t: 'create', options: { cwd: '/work/app', provider: 'claude' } },
   { t: 'conversations', cwd: '/work/app' },
   { t: 'presence', active: true },
   { t: 'close', sessionId: 's1' },
@@ -46,6 +47,7 @@ const allowed: ClientMessage[] = [
 /** Never a device's, whatever the desktop switched on. */
 const refused: ClientMessage[] = [
   { t: 'create', options: { cwd: '/work/app', trust: 'folder' } },
+  { t: 'create', options: { cwd: '/work/app', provider: 'opencode', permissionMode: 'auto' } },
   { t: 'saveKey', name: 'TOKEN', value: 'x', scope: { kind: 'all' } },
   { t: 'secrets', sessionId: 's1', entries: [{ name: 'TOKEN', value: 'x' }] },
   { t: 'externalMcp', enabled: true },
@@ -101,6 +103,12 @@ describe('what a linked device may send', () => {
     assert.equal(deviceMay({ t: 'switchProvider', sessionId: 's1', to: 'gemini' }, NONE), true);
     assert.equal(deviceMay({ t: 'limitAnswer', questionId: 'q1', choice: 'account:router' }, ALL), false);
     assert.equal(deviceMay({ t: 'limitAnswer', questionId: 'q1', choice: 'account:router' }, { ...ALL, full: true }), true);
+  });
+
+  it('starts a session on another agent than Claude only with full access', () => {
+    const onAgent: ClientMessage = { t: 'create', options: { cwd: '/work/app', provider: 'codex', permissionMode: 'manual' } };
+    assert.equal(deviceMay(onAgent, ALL), false);
+    assert.equal(deviceMay(onAgent, { ...ALL, full: true }), true);
   });
 
   it('is refused a message type nobody listed for it', () => {

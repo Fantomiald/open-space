@@ -389,10 +389,24 @@ function PeerMessage({ item, speaker }: { item: FeedItem & { kind: 'peer' }; spe
   );
 }
 
-/** What the pill counts as new while the user reads higher up: what was said or asked, not the tool calls. */
+/**
+ * A message being written that no longer fits above the bottom of the thread: its top is put back at the top, and the
+ * thread stops following, so a long answer reads at the user's pace as it grows (going back down, or sending, follows
+ * again). A short one, or the many short ones an agent writes between its actions, keeps the thread at the bottom.
+ */
+function draftOutgrew(thread: HTMLElement): boolean {
+  const drafted = thread.querySelector<HTMLElement>('[data-draft="true"]');
+  if (!drafted) return false;
+  const above = thread.getBoundingClientRect().top - drafted.getBoundingClientRect().top;
+  if (above <= 0) return false;
+  thread.scrollTop -= above;
+  return true;
+}
+
 /** this much of the thread hidden below, and the button to go down shows */
 const BELOW_PX = 120;
-const UNREAD_KINDS: ReadonlySet<ThreadEntry['kind']> =new Set(['assistant', 'peer', 'permission', 'subagent', 'notice', 'files', 'artifact', 'branch']);
+/** What the pill counts as new while the user reads higher up: what was said or asked, not the tool calls. */
+const UNREAD_KINDS: ReadonlySet<ThreadEntry['kind']> = new Set(['assistant', 'peer', 'permission', 'subagent', 'notice', 'files', 'artifact', 'branch']);
 
 /** "Brewed for 10 s · done 22:53": how long the turn took and when it ended, like Claude Code's own line. */
 function turnLine(item: FeedItem & { kind: 'turn' }) {
@@ -465,16 +479,8 @@ export function Feed({ feed, sessionId, loading, speaker, working, drafts, agent
   }, [entries.length, agent, working]);
   // scrolled up: how many entries the thread had then; what came since shows in a pill that brings the user down
   const [awayFrom, setAwayFrom] = useState<number | null>(null);
-  // a message starts being written: the thread stops following, so it reads at the user's pace as it grows (the
-  // user going back down, or sending, follows again); the pill counts what comes after it
-  const writing = !!draft;
   const count = useRef(entries.length);
   count.current = entries.length;
-  useEffect(() => {
-    if (!writing || !stuck.current) return;
-    stuck.current = false;
-    setAwayFrom(count.current + 1);
-  }, [writing]);
   useEffect(() => { setAwayFrom(null); stuck.current = true; }, [agent]);
   // the thread has more below what is shown: a button brings the user down, with what came since when there is any
   const [below, setBelow] = useState(false);
@@ -490,7 +496,13 @@ export function Feed({ feed, sessionId, loading, speaker, working, drafts, agent
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    const follow = () => { if (stuck.current) el.scrollTop = el.scrollHeight; measureBelow(el); };
+    const follow = () => {
+      if (stuck.current) {
+        el.scrollTop = el.scrollHeight;
+        if (draftOutgrew(el)) { stuck.current = false; setAwayFrom(count.current + 1); }
+      }
+      measureBelow(el);
+    };
     const box = new ResizeObserver(follow);
     box.observe(el);
     const content = new ResizeObserver(() => { if (Date.now() - gesture.current > 1000) follow(); });

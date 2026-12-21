@@ -14,7 +14,8 @@ describe('the rules that let an agent\'s request through (allowedByRules)', () =
 
   it('Edit and Write cover every change of a file, Read every read, by the agent\'s kind', () => {
     assert.equal(allowedByRules(['Edit'], { tool: 'Edit', kind: 'edit' }), true);
-    assert.equal(allowedByRules(['Write'], { tool: 'Edit', kind: 'delete' }), true);
+    assert.equal(allowedByRules(['Write'], { tool: 'Edit', kind: 'delete' }), false, 'a file rule never covers a delete');
+    assert.equal(allowedByRules(['Edit'], { tool: 'Edit', kind: 'move' }), false, 'nor a move');
     assert.equal(allowedByRules(['Edit'], { tool: 'Bash', kind: 'execute', command: 'rm a.txt' }), false);
     assert.equal(allowedByRules(['Read'], { tool: 'Read', kind: 'read' }), true);
     assert.equal(allowedByRules(['Read'], { tool: 'Edit', kind: 'edit' }), false);

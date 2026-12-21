@@ -17,6 +17,7 @@ describe('limitWindowName', () => {
     assert.equal(limitWindowName(1440), '1 day');
     assert.equal(limitWindowName(43_200), '30 days');
     assert.equal(limitWindowName(45), '45 minutes');
+    assert.equal(limitWindowName(1), '1 minute');
   });
 
   it('shortens a window for a ring', () => {
@@ -24,6 +25,7 @@ describe('limitWindowName', () => {
     assert.equal(limitWindowShort(10_080), '7 d');
     assert.equal(limitWindowShort(120), '2 h');
     assert.equal(limitWindowShort(20_160), '14 d');
+    assert.equal(limitWindowShort(30), '30 min');
   });
 });
 

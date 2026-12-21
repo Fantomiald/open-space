@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
-import { providerName, type WorkerCli } from '../../shared/providers.ts';
+import type { WorkerCli } from '../../shared/providers.ts';
 import { dayOf, HOUR_MS, isPriced, modelName, totalTokens, USAGE_DAYS, type CostReport, type Tokens } from '../../shared/usage.ts';
 import { locale, t } from '../i18n/index.ts';
 import { folderName, formatClock, formatDollars, formatHour, formatMinutes, formatPercent, formatTokens, homeRelative } from '../lib/format.ts';
@@ -13,6 +13,7 @@ import {
   ActivityIcon, CacheIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, CostIcon, FolderIcon, PeakIcon, RefreshIcon, TrendIcon, WeekIcon, GaugeIcon,
 } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
+import { agentName } from '../state/agent-name.ts';
 
 const DAYS_SHOWN = 7;
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
@@ -306,7 +307,7 @@ function AgentBlock({ report, period }: { report: CostReport; period: Period }) 
         {rows.map((row) => (
           <li key={`${row.provider}|${row.model}`}>
             <span className="cp-usage__ranking-text">
-              <span className="cp-usage__ranking-title">{providerName(row.provider as WorkerCli, preferences)}{row.model && <> · {row.model}</>}</span>
+              <span className="cp-usage__ranking-title">{agentName(row.provider as WorkerCli, preferences)}{row.model && <> · {row.model}</>}</span>
               <span className="cp-usage__ranking-detail">{[t.usage.turns(row.turns), row.tokens ? t.usage.tokensShort(formatTokens(row.tokens)) : ''].filter(Boolean).join(' · ')}</span>
             </span>
             <span className="cp-usage__ranking-cost">{row.costUsd ? formatDollars(row.costUsd) : words.noCost}</span>

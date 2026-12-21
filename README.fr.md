@@ -27,14 +27,11 @@ Atrium est un environnement de développement agentique. Des agents tournent cô
 - **Chaque changement visible**: `+X −Y` dans l'en-tête, le diff de chaque fichier, la jauge de contexte, les sous-agents et leurs comptes rendus.
 - **Une branche par session.** Quand une autre session occupe déjà le dossier, la nouvelle démarre dans son propre worktree git. À la fin, Fusionner ou Ouvrir une PR.
 - **Un navigateur par session**, piloté par Playwright et affiché en direct. Un clic dedans débloque l'agent coincé sur une connexion.
-- Plusieurs comptes Claude ou clés d'API, avec bascule quand l'un atteint sa limite. Codex et Gemini peuvent prendre une tâche ou une relecture. Cmd+K cherche partout.
+- Plusieurs comptes Claude ou clés d'API, avec bascule quand l'un atteint sa limite. Codex, Gemini, Kimi, OpenCode ou ton propre agent ACP peuvent prendre une tâche ou une relecture, ou faire tourner une session entière. Cmd+K cherche partout.
 
 ![Une demande d'autorisation dans le fil: la commande, la raison donnée par l'agent, et Autoriser, Refuser, Toujours dans cette session](docs/images/thread.png)
 
 ## Pipelines
-- **Confier une tâche à Codex, Gemini, Kimi ou OpenCode**: « fais relire par Codex », et la session passe le travail ou une relecture à l'autre agent, sur son propre abonnement (Réglages > Comptes). Une session peut aussi tourner dessus dès le départ.
-- **Amener ton propre agent**: tout agent qui parle ACP tient dans l'emplacement Agent perso (Réglages > Comptes): écris sa commande, par exemple `goose acp`, `copilot --acp --stdio` ou `qwen --acp`. Sa propre clé API (`OPENAI_API_KEY`...) n'est pas transmise par défaut: mets son nom dans `OFFICE_ENV_PASSTHROUGH`.
-- **Modèles locaux**: ajoute un compte Ollama ou LM Studio (Réglages > Comptes, sans clé ni coût) pour faire tourner Claude Code sur un modèle de ton ordinateur, ou prends un agent qui les pilote lui-même (OpenCode avec sa propre config, ou l'agent perso).
 
 Un chef et son équipe d'agents sur une même tâche, par exemple un dev, un relecteur et un testeur QA. Le canvas dessine qui attend qui.
 
@@ -46,7 +43,9 @@ Un chef et son équipe d'agents sur une même tâche, par exemple un dev, un rel
 
 ## Agents et modèles
 
-Claude Code passe en premier: c'est lui qui fait tourner toute session, sauf si tu en choisis un autre. Atrium pilote aussi d'autres agents de code par l'[Agent Client Protocol](https://agentclientprotocol.com) (ACP): dans le champ Agent du lanceur, dans le menu de réglage d'une session, ou comme agent d'un déclencheur ou d'une étape de pipeline. Leurs réflexions, plans, diffs, commandes, modèles et coût apparaissent dans le fil comme ceux de Claude. Ce que seul Claude Code fait (effort, Remote Control, comptes, /btw, rôles…) est caché pour les autres.
+Claude Code passe en premier: c'est lui qui fait tourner toute session, sauf si tu en choisis un autre. Atrium pilote aussi d'autres agents de code par l'[Agent Client Protocol](https://agentclientprotocol.com) (ACP): dans le champ Agent du lanceur, dans le menu de réglage d'une session, ou comme agent d'un déclencheur ou d'une étape de pipeline. Leurs réflexions, plans, diffs, commandes, modèles et coût apparaissent dans le fil comme ceux de Claude. Ce que seul Claude Code fait (effort, Remote Control, comptes, /btw…) est caché pour les autres.
+
+**Confier une tâche à un autre agent**: « fais relire par Codex », et la session passe le travail ou une relecture à l'autre agent, sur l'abonnement de cet agent, puis lit son compte rendu.
 
 | Agent | Ce qu'Atrium lance | Se connecter |
 |---|---|---|
@@ -56,7 +55,7 @@ Claude Code passe en premier: c'est lui qui fait tourner toute session, sauf si 
 | OpenCode | `opencode acp` | `opencode auth login` (ses modèles gratuits n'en demandent pas) |
 | Perso | la commande écrite dans Réglages > Comptes | ce que cette commande demande |
 
-**Un autre agent** : écris sa commande ACP dans l'emplacement Perso et donne-lui un nom (c'est ce nom qui s'affiche partout). Quelques agents qui parlent ACP :
+**Un autre agent**: écris sa commande ACP dans l'emplacement Perso et donne-lui un nom (c'est ce nom qui s'affiche partout). Quelques agents qui parlent ACP:
 
 - `goose acp`
 - `copilot --acp --stdio`
@@ -66,11 +65,11 @@ Claude Code passe en premier: c'est lui qui fait tourner toute session, sauf si 
 
 Des mots `NOM=valeur` au début sont des variables d'environnement pour cette commande. Rien n'est développé et aucun shell ne tourne: un tube ou un `;` est refusé. Un agent a besoin de sa propre clé (`OPENAI_API_KEY`, `GEMINI_API_KEY`…), et Atrium ne passe pas par défaut les variables de ton shell: liste leurs noms dans `OFFICE_ENV_PASSTHROUGH` (voir [Bon à savoir](#bon-à-savoir)). Réglages > Comptes règle aussi l'agent par défaut, et Atrium démarre sans Claude Code dès qu'un agent est prêt.
 
-**Fenêtres d'usage** : à côté de celles de Claude, le compteur d'usage de l'en-tête montre les fenêtres propres d'un agent (Codex: 5 heures et la semaine) quand il les donne, avec les mêmes anneaux et le même détail, et la jauge de contexte d'une session sur cet agent les liste. Celles de Codex viennent de ses fichiers de session et du `quota/status` d'ACP ; Gemini, Kimi et OpenCode n'en donnent aucune, donc rien n'est affiché pour eux.
+**Fenêtres d'usage**: à côté de celles de Claude, le compteur d'usage de l'en-tête montre les fenêtres propres d'un agent (Codex: 5 heures et la semaine) quand il les donne, avec les mêmes anneaux et le même détail, et la jauge de contexte d'une session sur cet agent les liste. Celles de Codex viennent de ses fichiers de session et du `quota/status` d'ACP ; Gemini, Kimi et OpenCode n'en donnent aucune, donc rien n'est affiché pour eux.
 
-**Usage des autres agents** : Réglages > Usage et coûts montre les chiffres de Claude Code, lus dans son propre historique sur cet ordinateur (y compris ce qui a tourné hors d'Atrium). Un second bloc, « Les autres agents », ne couvre que les sessions lancées dans Atrium sur Codex, OpenCode et les autres, d'après ce que chacun annonce (jetons et coût quand il les donne, un tiret sinon: aucune grille de prix pour eux). Atrium le garde dans son propre petit fichier pendant 90 jours ; un Codex ou un OpenCode lancé dans un terminal n'y est pas.
+**Usage des autres agents**: Réglages > Usage et coûts montre les chiffres de Claude Code, lus dans son propre historique sur cet ordinateur (y compris ce qui a tourné hors d'Atrium). Un second bloc, « Les autres agents », ne couvre que les sessions lancées dans Atrium sur Codex, OpenCode et les autres, d'après ce que chacun annonce (jetons et coût quand il les donne, un tiret sinon: aucune grille de prix pour eux). Atrium le garde dans son propre petit fichier pendant 90 jours ; un Codex ou un OpenCode lancé dans un terminal n'y est pas.
 
-**Modèles locaux** : ajoute un compte Ollama ou LM Studio (Réglages > Comptes) pour faire tourner Claude Code sur un modèle de ton ordinateur: sans clé, sans budget, et la session ne coûte rien. Le modèle doit avoir un grand contexte: Claude Code envoie à lui seul des dizaines de milliers de jetons, et un contexte plus petit donne une réponse vide sans erreur (avec Ollama, règle `OLLAMA_CONTEXT_LENGTH` à 64000 ou plus et prends un modèle qui l'a). Ou prends un agent qui les pilote lui-même: OpenCode avec sa propre config, ou l'emplacement Perso.
+**Modèles locaux**: ajoute un compte Ollama ou LM Studio (Réglages > Comptes) pour faire tourner Claude Code sur un modèle de ton ordinateur: sans clé, sans budget, et la session ne coûte rien. Le modèle doit avoir un grand contexte: Claude Code envoie à lui seul des dizaines de milliers de jetons, et un contexte plus petit donne une réponse vide sans erreur (avec Ollama, règle `OLLAMA_CONTEXT_LENGTH` à 64000 ou plus et prends un modèle qui l'a). Ou prends un agent qui les pilote lui-même: OpenCode avec sa propre config, ou l'emplacement Perso.
 
 ## Automates
 

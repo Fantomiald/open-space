@@ -1331,7 +1331,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     const request = get().trustRequest;
     set({ trustRequest: null });
     if (!request || !choice) { set({ awaitingNew: false, teamWriters: withoutPending(get().teamWriters) }); return; }
-    get().createSession({ ...request.options, trust: choice });
+    const agent = request.options.provider !== undefined && request.options.provider !== 'claude';
+    get().createSession({ ...request.options, ...(agent && choice === 'restricted' ? { provider: 'claude' as const, providerModel: undefined } : {}), trust: choice });
   },
   sendText: (sessionId, text, images, files) => get().send({ t: 'send', sessionId, text, ...(images?.length ? { images } : {}), ...(files?.length ? { files } : {}) }),
   answerPermission: (sessionId, requestId, decision) => {

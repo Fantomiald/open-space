@@ -4,7 +4,7 @@ import type { LibraryAgent } from '../../shared/agents.ts';
 import { asksUser, DEFAULT_KO, DEFAULT_TEAM, FINISHES, heldByKo, isDownstream, KO_POLICIES, koPolicyOf, koStarts, koTakers, LATE_ACTIONS, LEAD, PULL_REQUEST_EVENTS, WAIT_KINDS, type PullRequestEvent, type Team, type TeamInput, type TeamMember, type TeamRun, type TeamRunMember, type TeamSpot, type TeamWait } from '../../shared/teams.ts';
 import { NO_RESTRICT, type TriggerRestrict } from '../../shared/triggers.ts';
 import { runsClaude } from '../../shared/api-accounts.ts';
-import { EFFORTS, MAIN_ACCOUNT, PERMISSION_MODES, providerCan, providerName, type Effort, type PermissionMode, type WorkerCli } from '../../shared/protocol.ts';
+import { EFFORTS, MAIN_ACCOUNT, PERMISSION_MODES, providerCan, type Effort, type PermissionMode, type WorkerCli } from '../../shared/protocol.ts';
 import { AccountMenu, keyModels } from './Accounts.tsx';
 import { AgentModel, AgentSelect, useOffersAgents } from './AgentFields.tsx';
 import { LinesField } from './AutomataDialog.tsx';
@@ -20,6 +20,7 @@ import { useNow } from '../lib/useNow.ts';
 import { formatDuration } from '../lib/format.ts';
 import { shortcut } from '../lib/platform.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
+import { agentName } from '../state/agent-name.ts';
 
 interface Flow {
   draft: TeamInput;
@@ -511,7 +512,7 @@ function memberOf(team: TeamInput, agent: Picked): TeamMember {
 /** A member on another agent: the agent, then its model when one is chosen. */
 function ProviderBadge({ provider, model }: { provider: WorkerCli; model: string }) {
   const preferences = useSessions((s) => s.preferences);
-  const name = providerName(provider, preferences);
+  const name = agentName(provider, preferences);
   return <span className="cp-pipes__badge" data-provider={provider} title={model ? `${name} · ${model}` : name}>{model ? `${name} · ${model}` : name}</span>;
 }
 

@@ -314,8 +314,8 @@ function secretsEnv(sessionId: string): Record<string, string> {
   };
 }
 
-/** Open Space's keys: no session's file tools reach them (claude-process.ts hiddenRules) */
-const HIDDEN_FILES = [...['secret', 'mcp-key', 'trigger-keys.json', 'mods-env.json', 'account-keys.json', 'messengers.json', 'push-vapid.json', 'devices.json'].map((file) => path.join(config.dataDir, file)), ...(vaultAt ? [vaultAt.file] : [])];
+/** Open Space's keys, the settings included (the custom agent's NAME=value words): no session's file tools reach them (claude-process.ts hiddenRules, acp-session.ts touchesKeyFile) */
+const HIDDEN_FILES = [...['secret', 'mcp-key', 'trigger-keys.json', 'mods-env.json', 'account-keys.json', 'messengers.json', 'push-vapid.json', 'devices.json', 'settings.json'].map((file) => path.join(config.dataDir, file)), ...(vaultAt ? [vaultAt.file] : [])];
 
 const crew = new Crew(path.join(config.dataDir, 'crew.json'));
 await crew.load();
@@ -420,6 +420,7 @@ const sessions = new SessionManager({
   providerFallbackOrder: () => settings.preferences.providerFallbackOrder,
   agentsReady: () => agentsReady(),
   agentsFound: () => agentsFound(),
+  agentOff: (cli) => settings.preferences[workerKey(cli)] === false,
   onLimitQuestion: (question) => pushLimitQuestion(question),
   defaultAccount,
   onAccountQuota: () => broadcastAccounts(),
@@ -524,7 +525,7 @@ await readWorkerDetails().catch(() => {});
 /** a turn on Codex (or a worker run of it) just ended: its usage windows moved, not worth waiting for the timer */
 const refreshUsageOf = createUsageRefresher({ codex: readWorkerDetails });
 setInterval(() => { readWorkerDetails().catch(() => {}); }, WORKER_DETAILS_EVERY_MS).unref();
-const makeWorkerDriver = (cli: WorkerCli, launch: AgentLaunch) => createAcpDriver({ spec: AGENTS[cli], launch, client: workerClient, onSignIn: (state) => setWorkerStatus(cli, state) });
+const makeWorkerDriver = (cli: WorkerCli, launch: AgentLaunch) => createAcpDriver({ spec: AGENTS[cli], launch, client: workerClient, hidden: HIDDEN_FILES, onSignIn: (state) => setWorkerStatus(cli, state) });
 const workerDrivers: Partial<Record<WorkerCli, WorkerDriver>> = Object.fromEntries(Object.entries(workerLaunches).map(([cli, launch]) => [cli, makeWorkerDriver(cli as WorkerCli, launch)]));
 const workersFound = () => Object.keys(workerDrivers) as WorkerCli[];
 /** The custom agent is its command line (Preferences.customCommand): found again when the line changes, so sessions started afterwards take the new launch. */
@@ -564,7 +565,7 @@ const workers = new Workers({
 });
 sessions.attachWorkers(workers);
 const spawnAgent = createAcpProcessFactory({ launches: workerLaunches, client: workerClient, onModels: (cli, models) => { agentModels[cli] = models; modelMemory.set(cli, models); tellWorkerDetails(); }, onLimits: (cli, limits) => { liveLimits[cli] = limits; tellWorkerDetails(); } });
-agentsReady = () => workersFound().filter((cli) => workerStatus[cli] === 'ready');
+agentsReady = () => workersFound().filter((cli) => workerStatus[cli] === 'ready' && workerChosen(cli).on !== false);
 agentsFound = () => workersFound();
 sessions.attachAgents(spawnAgent, (cli) => workerChosen(cli).model);
 browsers.sweepProfiles(new Set(sessions.list().map((session) => session.id))).catch((error: unknown) => log('cannot sweep the browser profiles', error));
@@ -696,6 +697,8 @@ async function seated<T>(title: string, onWait: (places: number) => void, refuse
 }
 
 /** Why a run that waited for a place must not start (server/triggers.ts runRefusal), or null. */
+/** A run's model: the trigger's belongs to the trigger's own agent, so a run moved to another one (run_trigger's provider) takes only a model given with it. */
+const runModel = (fired: Trigger, tune: RunTune): string | undefined => (tune.model || !tune.provider || tune.provider === (triggers.get(fired.id)?.provider ?? 'claude') ? fired.model || undefined : undefined);
 const runRefused = (fired: Trigger, tune: RunTune) => runRefusal(triggers.get(fired.id), fired, tune, !!settings.preferences.automataPaused);
 
 /** The triggers (server/triggers.ts): their runs are sessions started by startSession, in Remote Control when they say so, with their trigger's keys. */
@@ -713,8 +716,9 @@ const triggers = new Triggers({
     // its keys are in the app's vault, out of reach: no run without them
     if (vaultElsewhere?.triggers[trigger.id]?.some((name) => !triggerKeys.names(trigger.id).includes(name))) throw new Error(st.triggers.keysElsewhere);
     try {
+      const model = runModel(trigger, tune);
       const { session } = await seated(trigger.name, onWait, () => runRefused(trigger, tune), () => startSession(
-        { cwd: trigger.cwd, text: prompt, name: trigger.name, ...(trigger.model ? (trigger.provider ? { providerModel: trigger.model } : { model: trigger.model }) : {}), ...(trigger.effort ? { effort: trigger.effort } : {}), permissionMode: trigger.permissionMode, ...runAccount(trigger.account) },
+        { cwd: trigger.cwd, text: prompt, name: trigger.name, ...(model ? (trigger.provider ? { providerModel: model } : { model }) : {}), ...(trigger.effort ? { effort: trigger.effort } : {}), permissionMode: trigger.permissionMode, ...runAccount(trigger.account) },
         { trigger: { id: trigger.id, name: trigger.name, ...(trigger.role ? { role: trigger.role } : {}) }, ...(trigger.role ? { role: trigger.role } : {}), allowedTools: trigger.allowedTools, restrict: trigger.restrict, remote: trigger.remote, caps: { cost: trigger.maxCost, minutes: trigger.maxMinutes }, ...(trigger.browser ? { accountsBrowser: trigger.browser } : {}), ...(trigger.provider ? { provider: trigger.provider } : {}) },
       ));
       const keys = triggerKeys.entries(trigger.id);
@@ -1097,7 +1101,7 @@ const mcpApi: OpenSpaceApi = {
     if (!mode) throw new Error(st.triggers.errors.mode);
     if (role && !ROLE_NAME.test(role)) throw new Error(st.triggers.errors.role);
     try {
-      const { session } = await startSession({ cwd, text: prompt, permissionMode: mode, ...(effort ? { effort } : {}), ...(isolate ? { isolate: {} } : {}), ...(resumeId ? { resumeId } : {}), ...(account !== undefined ? { account } : {}), ...(provider ? { provider } : {}), ...(name ? { name } : {}), ...(model || settings.preferences.model ? { model: model || settings.preferences.model } : {}) }, { ...(role ? { role } : {}), remote, spawned: true, ...(spawnedBy ? { spawnedBy } : {}), ...(afterwards ? { afterwards } : {}) });
+      const { session } = await startSession({ cwd, text: prompt, permissionMode: mode, ...(effort ? { effort } : {}), ...(isolate ? { isolate: {} } : {}), ...(resumeId ? { resumeId } : {}), ...(account !== undefined ? { account } : {}), ...(provider ? { provider } : {}), ...(name ? { name } : {}), ...(provider ? (model ? { providerModel: model } : {}) : model || settings.preferences.model ? { model: model || settings.preferences.model } : {}) }, { ...(role ? { role } : {}), remote, spawned: true, ...(spawnedBy ? { spawnedBy } : {}), ...(afterwards ? { afterwards } : {}) });
       return session;
     } catch (error) {
       if (error instanceof TrustNeeded) throw new Error(st.triggers.trustNeeded(error.cwd));

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import type { PermissionMode } from '../../shared/protocol.ts';
 import { AGENTS, openCodeModeEnv } from './agents.ts';
-import { findCustomAgent } from './run.ts';
+import { findCustomAgent, unshimmed } from './run.ts';
 
 const bin = mkdtempSync(path.join(os.tmpdir(), 'open-space-custom-'));
 const program = path.join(bin, process.platform === 'win32' ? 'my-agent.cmd' : 'my-agent');
@@ -16,7 +16,7 @@ const env = { PATH: bin, HOME: bin };
 describe('the custom agent’s launch', () => {
   it('finds its program on the cleaned PATH and passes the arguments and the line’s own environment', async () => {
     const launch = await findCustomAgent('MODEL_PROVIDER=ollama my-agent --acp "two words"', env);
-    assert.deepEqual(launch, { file: program, args: ['--acp', 'two words'], env: { ...env, MODEL_PROVIDER: 'ollama' } });
+    assert.deepEqual(launch, { file: program, args: ['--acp', 'two words'], env: { ...env, MODEL_PROVIDER: 'ollama' }, masked: ['ollama'] });
   });
 
   it('takes an absolute path as it is', async () => {
@@ -30,6 +30,22 @@ describe('the custom agent’s launch', () => {
     assert.equal(await findCustomAgent('absent-agent acp', env), null);
     assert.equal(await findCustomAgent('./my-agent acp', env), null, 'no program is looked for relative to a folder');
     assert.equal(await findCustomAgent(`${path.join(bin, 'absent')} acp`, env), null);
+  });
+
+  it('runs what a Windows .cmd shim points to, never the shim itself', () => {
+    const shims = mkdtempSync(path.join(os.tmpdir(), 'open-space-shim-'));
+    const script = path.join(shims, 'script.cmd');
+    writeFileSync(script, '@ECHO off\r\nIF EXIST "%dp0%\\node.exe" (\r\n  SET "_prog=%dp0%\\node.exe"\r\n)\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\opencode-ai\\bin\\opencode" %*\r\n');
+    assert.deepEqual(unshimmed({ file: script, args: ['acp'], env: {} }, 'win32'), { file: 'node.exe', args: [path.join(shims, 'node_modules', 'opencode-ai', 'bin', 'opencode'), 'acp'], env: {} });
+    writeFileSync(path.join(shims, 'node.exe'), '');
+    assert.equal(unshimmed({ file: script, args: ['acp'], env: {} }, 'win32').file, path.join(shims, 'node.exe'), 'the node next to the shim first');
+    const native = path.join(shims, 'native.cmd');
+    writeFileSync(native, '@ECHO off\r\n"%~dp0\\node_modules\\kimi\\kimi.exe"   %*\r\n');
+    assert.deepEqual(unshimmed({ file: native, args: ['acp'], env: {} }, 'win32'), { file: path.join(shims, 'node_modules', 'kimi', 'kimi.exe'), args: ['acp'], env: {} });
+    const unknown = path.join(shims, 'unknown.cmd');
+    writeFileSync(unknown, '@echo off\r\nkimi %*\r\n');
+    assert.deepEqual(unshimmed({ file: unknown, args: ['acp'], env: {} }, 'win32'), { file: unknown, args: ['acp'], env: {} });
+    assert.deepEqual(unshimmed({ file: script, args: ['acp'], env: {} }, 'darwin'), { file: script, args: ['acp'], env: {} });
   });
 
   it('is never found by name like the registry’s agents', () => {
@@ -56,8 +72,8 @@ describe('OpenCode’s permission modes', () => {
     return rules.filter(([name, each]) => glob(name, tool) && glob(each, pattern)).at(-1)?.[2];
   };
 
-  it('asks for every tool first, MCP tools included, then allows what only reads, in manual, accept edits and plan', () => {
-    for (const mode of ['manual', 'acceptEdits', 'plan'] as const) {
+  it('asks for every tool first, MCP tools included, then allows what only reads, in every mode, auto included', () => {
+    for (const mode of ['manual', 'acceptEdits', 'plan', 'auto'] as const) {
       assert.equal(Object.keys(permission(mode))[0], '*', `${mode}: "*" leads, so the rules after it win`);
       for (const tool of ['bash', 'webfetch', 'websearch', 'task', 'open-space_create_session', 'open-space_create_trigger', 'playwright_browser_click']) assert.equal(decides(mode, tool), 'ask', `${mode} ${tool}`);
       for (const tool of ['read', 'glob', 'grep', 'list', 'todowrite', 'todoread']) assert.equal(decides(mode, tool), 'allow', `${mode} ${tool}`);
@@ -65,8 +81,8 @@ describe('OpenCode’s permission modes', () => {
     }
     assert.equal(decides('manual', 'edit'), 'ask');
     assert.equal(decides('acceptEdits', 'edit'), 'allow');
-    assert.equal(permission('auto'), null);
-    assert.deepEqual(openCodeModeEnv('auto'), {});
+    assert.equal(decides('auto', 'edit'), 'allow', 'auto edits as accept edits does, and puts the rest to Open Space');
+    assert.equal(decides('auto', 'bash'), 'ask');
   });
 
   it('never lets plan write: its plan agent, and edits denied on top', () => {

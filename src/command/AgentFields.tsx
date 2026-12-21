@@ -1,13 +1,15 @@
-import { providerName, WORKER_CLIS, type WorkerCli } from '../../shared/protocol.ts';
+import { WORKER_CLIS, type WorkerCli } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
+import { agentName } from '../state/agent-name.ts';
+import { agentOn } from '../state/queue.ts';
 
-/** The agents Open Space found (signed in or not), then the one a saved trigger or pipeline names even if it is gone. */
+/** The agents Open Space found (signed in or not) and that are on, then the one a saved trigger or pipeline names even if it is gone or off. */
 function useAgentChoices(chosen: WorkerCli | undefined) {
   const workerStatus = useSessions((s) => s.workerStatus);
   const preferences = useSessions((s) => s.preferences);
-  const found = WORKER_CLIS.filter((cli) => workerStatus[cli] || cli === chosen);
-  return { found, name: (cli: WorkerCli | 'claude') => providerName(cli, preferences) };
+  const found = WORKER_CLIS.filter((cli) => (workerStatus[cli] && agentOn(cli, preferences)) || cli === chosen);
+  return { found, name: (cli: WorkerCli | 'claude') => agentName(cli, preferences) };
 }
 
 /** Whether a trigger or pipeline agent has any other agent to work on than Claude Code. */
@@ -31,11 +33,11 @@ export function AgentModel({ provider, value, onChange }: { provider: WorkerCli;
   if (models?.length) {
     return (
       <select value={value} aria-label={t.composer.tune.model} onChange={(e) => onChange(e.target.value)}>
-        <option value="">{t.session.models.default}</option>
+        <option value="">{t.composer.tune.agentDefault}</option>
         {models.map((model) => <option key={model.id} value={model.id}>{model.name || model.id}</option>)}
         {value && !models.some((model) => model.id === value) && <option value={value}>{value}</option>}
       </select>
     );
   }
-  return <input type="text" value={value} maxLength={80} placeholder={t.composer.tune.agentModelFree} aria-label={t.composer.tune.model} autoComplete="off" spellCheck={false} onChange={(e) => onChange(e.target.value.trim())} />;
+  return <input type="text" value={value} maxLength={80} placeholder={t.composer.tune.agentDefault} aria-label={t.composer.tune.model} autoComplete="off" spellCheck={false} onChange={(e) => onChange(e.target.value.trim())} />;
 }

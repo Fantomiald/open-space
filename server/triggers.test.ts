@@ -146,6 +146,18 @@ describe('the triggers', () => {
     assert.equal(parseRunTune({ provider: 'nope' }), 'invalid');
   });
 
+  it('takes an agent\'s own model ids ("provider/model", "name:tag"), and a local model\'s "name:tag" on Claude', () => {
+    const model = (raw: Record<string, unknown>) => { const parsed = parseTriggerInput({ ...input(), ...raw }); return 'input' in parsed ? parsed.input.model : parsed.error; };
+    assert.equal(model({ provider: 'opencode', model: 'opencode/big-pickle' }), 'opencode/big-pickle');
+    assert.equal(model({ provider: 'custom', model: 'qwen3:8b' }), 'qwen3:8b');
+    assert.equal(model({ model: 'qwen3:8b' }), 'qwen3:8b', 'an Ollama account under Claude Code');
+    assert.equal(model({ model: 'anthropic/claude' }), 'model', 'no provider path on Claude');
+    assert.equal(model({ provider: 'codex', model: 'gpt x' }), 'model');
+    assert.deepEqual(parseRunTune({ provider: 'opencode', model: 'opencode/big-pickle' }), { provider: 'opencode', model: 'opencode/big-pickle' });
+    assert.deepEqual(parseRunTune({ model: 'opencode/big-pickle' }), { model: 'opencode/big-pickle' }, 'the trigger may be on an agent');
+    assert.equal(parseRunTune({ provider: 'claude', model: 'anthropic/claude' }), 'model');
+  });
+
   it('takes a cost cap and a time cap, both optional, within bounds', () => {
     const plain = parseTriggerInput(input());
     assert.ok('input' in plain && plain.input.maxCost === 0 && plain.input.maxMinutes === 0, 'no cap by default');

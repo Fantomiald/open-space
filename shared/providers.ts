@@ -1,6 +1,6 @@
 /**
  * The command-line agents a session can hand work to, or run on instead of Claude, over ACP. Adding one: its entry here,
- * its launch and modes in server/workers/agents.ts, its ring in src/design/room-palette.ts, its settings rows in the i18n.
+ * its launch and modes in server/workers/agents.ts, its colour (--provider-<cli>) in src/design/tokens.css, its settings rows in the i18n.
  */
 export interface ProviderInfo {
   /** its name, shown as is in every language */
@@ -24,8 +24,11 @@ export const isWorkerCli = (value: unknown): value is WorkerCli => WORKER_CLIS.s
 /** The name of each provider a session may run on, Claude included. */
 export const PROVIDER_NAMES: Record<WorkerCli | 'claude', string> = { claude: 'Claude', ...Object.fromEntries(WORKER_CLIS.map((cli) => [cli, PROVIDERS[cli].name])) } as Record<WorkerCli | 'claude', string>;
 
-/** What a provider is called in a person's words: the custom agent by the name its owner gave it. */
-export const providerName = (cli: WorkerCli | 'claude', preferences?: { customName?: string }): string => (cli === 'custom' ? preferences?.customName?.trim() || PROVIDERS.custom.name : PROVIDER_NAMES[cli]);
+/**
+ * What a provider is called in a person's words: the custom agent by the name its owner gave it, else `unnamed`, the
+ * words of the reader's language for it (the page passes its own; "Custom" is only a last resort).
+ */
+export const providerName = (cli: WorkerCli | 'claude', preferences?: { customName?: string }, unnamed: string = PROVIDERS.custom.name): string => (cli === 'custom' ? preferences?.customName?.trim() || unnamed : PROVIDER_NAMES[cli]);
 
 /**
  * What a session the page starts without naming an agent runs on: the default agent when it is ready; without Claude Code,

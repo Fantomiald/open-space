@@ -1,6 +1,6 @@
 // What a linked device (a phone, server/devices.ts) may do on the WebSocket: follow the sessions and their threads,
 // answer their permissions and questions, write to them, interrupt, rename, tag, tune, rest or switch them off, and
-// start one in a folder already allowed with a mode Open Space offers. On top of that, what the desktop switched on in
+// start one on Claude in a folder already allowed with a mode Open Space offers. On top of that, what the desktop switched on in
 // Settings > Devices (Preferences.devicePermissions, shared/devices.ts): the notes, reading the files, the branches, the
 // triggers' runs, the display settings. Deny by default: a message type added later is refused to devices until it is
 // listed here. The decisions of trust stay at the desktop: settings, trusting a folder (server/trust.ts), the roots, the
@@ -70,8 +70,9 @@ export function deviceMay(message: ClientMessage, permissions: DevicePermissions
   const scope = deviceScope(permissions);
   if (!scope.messages.includes(message.t)) return false;
   switch (message.t) {
-    // trusting a folder that runs code of its own is the desktop's decision; running it without its settings is not
-    case 'create': return message.options.trust !== 'folder';
+    // trusting a folder that runs code of its own is the desktop's decision; running it without its settings is not.
+    // Another agent than Claude too: a session the phone starts runs on Claude
+    case 'create': return message.options.trust !== 'folder' && (message.options.provider === undefined || message.options.provider === 'claude');
     // merging a branch or throwing it away on switching off is a branch's action
     case 'forget': return message.branch === undefined || message.branch === 'keep' || permissions.branches;
     // every setting carried must be one the device may change, or nothing is

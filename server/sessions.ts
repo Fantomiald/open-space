@@ -165,6 +165,8 @@ export interface SessionManagerDeps {
   agentsReady?: () => WorkerCli[];
   /** the agents found, signed in or not: a run named on one of the others is not installed */
   agentsFound?: () => WorkerCli[];
+  /** an agent the user turned off in Settings > Accounts (its switch): never started nor switched to */
+  agentOff?: (cli: WorkerCli) => boolean;
   /** a limit question was just asked (its first session joined it): the phones are told once */
   onLimitQuestion?: (question: LimitQuestion) => void;
   /** the keys the user gives the sessions, and the variables that let a session's os-secret reach them (server/secrets.ts) */
@@ -182,6 +184,8 @@ const HIDDEN_WINDOW = 'seven_day_overage_included';
 const FIVE_HOUR = 'five_hour';
 /** an account's usage from which it is taken as at its limit (Preferences.accountFallback) */
 const FULL_ACCOUNT = 0.9;
+/** An agent's own conversation id as stored: whatever it chose, one printable word. */
+const AGENT_CONVERSATION = /^[\x21-\x7e]{1,200}$/;
 export class SessionManager {
   private sessions = new Map<string, Session>();
   private logs = new Map<string, SessionLog>();
@@ -323,7 +327,7 @@ export class SessionManager {
     if (info.trigger || info.team) return;
     const limited = info.provider;
     const ready = (info.untrusted || !this.deps.spawnAcpProcess ? [] : this.deps.agentsReady?.() ?? []).filter((cli) => cli !== limited);
-    const claude = !!limited && !this.claudeLimited(info);
+    const claude = !!limited && this.claudeCanResume(info);
     const keys = limited ? [] : this.keyAccounts();
     if (!ready.length && !claude && !keys.length) return;
     const account = limited ? `agent:${limited}` : this.accountOf(id);
@@ -349,16 +353,35 @@ export class SessionManager {
     return info.claudeBackAt !== undefined && info.claudeBackAt > this.now();
   }
 
-  /** The user answered a limit question: every session of it goes on with that choice. false: no such open question. */
+  /** Whether Claude could take this session back now: Claude Code is there, past the limit the session left it for, and its account not at its limit. */
+  private claudeCanResume(info: SessionInfo): boolean {
+    return !!this.deps.spawnProcess && !this.claudeLimited(info) && !this.full(this.accountOf(info.id), 1);
+  }
+
+  /** Whether Claude may take over one of a question's sessions now (claudeCanResume). */
+  private claudeFor(question: LimitQuestion): boolean {
+    return question.sessions.some((id) => {
+      const info = this.sessions.get(id)?.snapshot();
+      return !!info && this.claudeCanResume(info);
+    });
+  }
+
+  /**
+   * The user answered a limit question: every session of it goes on with that choice. false: no such open question,
+   * or a choice that cannot be taken now (an agent not ready, Claude unable to resume, an account gone).
+   */
   limitAnswer(questionId: string, choice: LimitChoice): boolean {
     const onKey = choiceAccount(choice);
     if (onKey !== null && !this.keyAccounts().includes(onKey)) return false;
+    if (isWorkerCli(choice) && !(this.deps.agentsReady?.() ?? []).includes(choice)) return false;
+    const open = this.limitQuestions.open().find((each) => each.id === questionId);
+    if (choice === 'claude' && open && !this.claudeFor(open)) return false;
     const question = this.limitQuestions.answer(questionId, choice);
     if (!question) return false;
     for (const id of question.sessions.filter((each) => this.sessions.has(each))) {
       if (question.direction === 'away' && onKey !== null) this.goOnAccount(id, onKey);
       else if (question.direction === 'away' && isWorkerCli(choice)) this.switchProvider(id, choice, 'limit');
-      else if (choice === 'claude') this.switchProvider(id, 'claude', 'limit');
+      else if (choice === 'claude' && this.claudeCanResume(this.session(id).snapshot())) this.switchProvider(id, 'claude', 'limit');
       else if (question.direction === 'back' && choice === 'stay') this.session(id).stayOnProvider();
     }
     this.limitQuestionsChanged();
@@ -394,7 +417,7 @@ export class SessionManager {
     const agent = (this.deps.providerFallbackOrder?.() ?? WORKER_CLIS).find((cli) => ready.includes(cli));
     return [
       ...(agent ? [{ text: CLI_LABEL[agent], choice: agent }] : []),
-      ...(question.agent ? [{ text: CLI_LABEL.claude, choice: 'claude' as const }] : []),
+      ...(question.agent && this.claudeFor(question) ? [{ text: CLI_LABEL.claude, choice: 'claude' as const }] : []),
       ...(withAccounts && !question.agent ? this.keyAccounts() : []).map((id) => ({ text: words.limitKey(this.deps.accounts?.nameOf(id) ?? id), choice: `account:${id}` as const })),
       { text: words.limitWait, choice: 'wait' as const },
     ];
@@ -558,10 +581,10 @@ export class SessionManager {
 
   /**
    * The user moved a session from its pause banner or its own bar: only to an agent signed in now, and it leaves the
-   * limit's question, whose later answer must not move it again.
+   * limit's question, whose later answer must not move it again. The agent it is on calls off a switch still waiting.
    */
   switchByHand(id: string, to: Provider): boolean {
-    if (to !== 'claude' && !(this.deps.agentsReady?.() ?? []).includes(to)) return false;
+    if (to !== 'claude' && to !== this.session(id).snapshot().provider && !(this.deps.agentsReady?.() ?? []).includes(to)) return false;
     const moved = this.switchProvider(id, to, this.session(id).paused ? 'limit' : 'user');
     if (moved) this.leaveLimitQuestion(id);
     return moved;
@@ -570,6 +593,7 @@ export class SessionManager {
   /** Why a session cannot start on this agent now (not installed, signed out), or null when it can. */
   private agentRefused(provider: WorkerCli): string | null {
     if (this.deps.spawnAcpProcess && (this.deps.agentsReady?.() ?? []).includes(provider)) return null;
+    if (this.deps.agentOff?.(provider)) return st.sessions.providerOff(CLI_LABEL[provider]);
     const found = this.deps.spawnAcpProcess && (this.deps.agentsFound?.() ?? []).includes(provider);
     return found ? st.sessions.providerSignedOut(CLI_LABEL[provider], PROVIDERS[provider].signIn) : st.sessions.providerMissing(CLI_LABEL[provider]);
   }
@@ -593,13 +617,13 @@ export class SessionManager {
     return account && this.deps.accounts?.has(account) ? account : MAIN_ACCOUNT;
   }
 
-  /** Whether an account's last usage says it is at its limit (or close): a window at 90 % or more that has not reset. */
-  private full(account: string): boolean {
+  /** Whether an account's last usage says it is at its limit (or close): a window at `threshold` (90 %) or more that has not reset. */
+  private full(account: string, threshold = FULL_ACCOUNT): boolean {
     const quota = this.quotaOf(account);
     if (!quota) return false;
     const now = this.now();
     const ahead = (resetsAt: number | null) => resetsAt === null || (resetsAt < 1e12 ? resetsAt * 1000 : resetsAt) > now;
-    return (quota.fiveHour !== null && quota.fiveHour >= FULL_ACCOUNT && ahead(quota.resetsAt)) || quota.windows.some((window) => window.utilization >= FULL_ACCOUNT && ahead(window.resetsAt));
+    return (quota.fiveHour !== null && quota.fiveHour >= threshold && ahead(quota.resetsAt)) || quota.windows.some((window) => window.utilization >= threshold && ahead(window.resetsAt));
   }
 
   /** The signed-in account other than `besides` with the most usage left and not at its limit, or null. */
@@ -801,7 +825,7 @@ export class SessionManager {
       onCommandDetails: (details) => { if (!this.deps.probeCatalog) this.setCommandDetails(details); },
       onQuota: (quota) => this.setQuota(quota, this.accountOf(info.id)),
       // what an agent spends is its own account's, never a Claude account's budget
-      costless: () => !!this.deps.accounts?.free?.(this.accountOf(info.id)),
+      costless: () => !this.sessions.get(info.id)?.snapshot().provider && !!this.deps.accounts?.free?.(this.accountOf(info.id)),
       onSpend: (dollars) => {
         if (!this.sessions.get(info.id)?.snapshot().provider) this.deps.accounts?.spend?.(this.accountOf(info.id), dollars);
         else if (dollars > 0) this.agentSpent.set(info.id, (this.agentSpent.get(info.id) ?? 0) + dollars);
@@ -1211,6 +1235,7 @@ export class SessionManager {
     this.deps.broadcast({ t: 'session', session: session.snapshot() });
     this.save();
     if (!this.folderCommands.has(cwd)) void this.probeFolder(cwd, !!info.untrusted);
+    if (info.untrusted && !info.provider && isWorkerCli(options.provider)) session.announce({ k: 'note', text: st.sessions.agentUntrustedStart(CLI_LABEL[options.provider]) });
     if (options.resumeId) {
       session.showHistory(info.title ?? found?.title ?? st.sessions.untitledConversation, restored ? [] : await lastExchanges(cwd, options.resumeId, 8, this.deps.home));
       // its prompt cache as the conversation left it: the first message tells whether it expired meanwhile
@@ -1402,7 +1427,7 @@ export class SessionManager {
     this.agentSpent.delete(id);
     const info = this.sessions.get(id)?.snapshot();
     if (!info?.provider || !this.deps.agentTurn) return;
-    this.deps.agentTurn({ at: Date.now(), provider: info.provider, model: info.providerModels?.[info.provider] ?? '', project: info.cwd, ...(tokens ? { tokens } : {}), ...(costUsd ? { costUsd } : {}) });
+    this.deps.agentTurn({ at: Date.now(), provider: info.provider, model: info.activeModel || info.providerModels?.[info.provider] || '', project: info.cwd, ...(tokens ? { tokens } : {}), ...(costUsd ? { costUsd } : {}) });
   }
 
   /** A turn of an isolated session is over: the merge it was asked for is checked and done, or its branch looked at again. */
@@ -2026,12 +2051,13 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     provider: isWorkerCli(raw.provider) ? raw.provider : undefined,
     // an agent's own commands (a session on Claude has its folder's): offered before its process starts again
     commands: isWorkerCli(raw.provider) && Array.isArray(raw.commands) && raw.commands.length ? storedCommands(raw.commands) : undefined,
-    providerConversations: storedByCli(raw.providerConversations, WORKER_CLIS, (value) => (typeof value === 'string' && /^[\w-]{1,100}$/.test(value) ? value : undefined)),
+    providerConversations: storedByCli(raw.providerConversations, WORKER_CLIS, (value) => (typeof value === 'string' && AGENT_CONVERSATION.test(value) ? value : undefined)),
     providerSeen: storedByCli(raw.providerSeen, ['claude', ...WORKER_CLIS], (value) => (typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined)),
     providerModels: storedByCli(raw.providerModels, WORKER_CLIS, (value) => (typeof value === 'string' && isModelName(value) ? value : undefined)),
     limitHandoff: raw.limitHandoff === true || undefined,
-    pendingHandoff: isJson(raw.pendingHandoff) && (raw.pendingHandoff.from === 'claude' || isWorkerCli(raw.pendingHandoff.from))
-      ? { from: raw.pendingHandoff.from, since: typeof raw.pendingHandoff.since === 'number' && raw.pendingHandoff.since >= 0 ? raw.pendingHandoff.since : null }
+    pendingHandoff: parseRelay(raw.pendingHandoff),
+    pendingSwitch: isJson(raw.pendingSwitch) && (raw.pendingSwitch.to === 'claude' || isWorkerCli(raw.pendingSwitch.to)) && (raw.pendingSwitch.reason === 'limit' || raw.pendingSwitch.reason === 'user')
+      ? { to: raw.pendingSwitch.to, reason: raw.pendingSwitch.reason }
       : undefined,
     claudeBackAt: typeof raw.claudeBackAt === 'number' && raw.claudeBackAt > 0 ? raw.claudeBackAt : undefined,
     accountChosen: raw.accountChosen === true || undefined,
@@ -2118,12 +2144,19 @@ function parseWorktree(raw: unknown): WorktreeInfo | undefined {
   };
 }
 
+/** Who handed a thread over and from which event, as stored; undefined when it does not fit. */
+function parseRelay(raw: unknown): SessionInfo['pendingHandoff'] {
+  if (!isJson(raw) || !(raw.from === 'claude' || isWorkerCli(raw.from))) return undefined;
+  return { from: raw.from, since: typeof raw.since === 'number' && Number.isInteger(raw.since) && raw.since >= 0 ? raw.since : null };
+}
+
 function parseQueue(raw: unknown): SessionInfo['queued'] {
   if (!Array.isArray(raw)) return undefined;
   const queued = raw.flatMap((item): QueuedMessage[] => {
     if (!isJson(item) || !asString(item.id) || !asString(item.text)) return [];
     const handoff = item.handoff === 'claude' || isWorkerCli(item.handoff) ? item.handoff : undefined;
-    return [{ id: asString(item.id), text: asString(item.text), ...(handoff ? { handoff } : {}) }];
+    const relay = handoff ? parseRelay(item.relay) : undefined;
+    return [{ id: asString(item.id), text: asString(item.text), ...(handoff ? { handoff } : {}), ...(relay ? { relay } : {}) }];
   });
   return queued.length ? queued : undefined;
 }

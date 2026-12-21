@@ -4,7 +4,7 @@ import { API_PROVIDERS, isFreeApi, isLocalApi, MODEL_ALIASES, PRESETS, parseAcco
 import type { AccountInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
-import { AgentMarkIcon, ChevronDownIcon, ClaudeIcon, KeyIcon, PROVIDER_ICONS } from './Icons.tsx';
+import { AgentLogoIcon, ChevronDownIcon, ClaudeIcon, KeyIcon, PROVIDER_ICONS } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { AddAgent } from './AgentAccounts.tsx';
 
@@ -31,7 +31,7 @@ export function AccountDialog({ account, onClose }: { account?: AccountInfo; onC
             <KeyIcon /><strong>{words.kinds.api}</strong><span>{words.kindsText.api}</span>
           </button>
           <button type="button" className="cp-choice" onClick={() => setStep({ kind: 'agent' })}>
-            <AgentMarkIcon /><strong>{words.kinds.agent}</strong><span>{words.kindsText.agent}</span>
+            <AgentLogoIcon /><strong>{words.kinds.agent}</strong><span>{words.kindsText.agent}</span>
           </button>
         </div>
       )}

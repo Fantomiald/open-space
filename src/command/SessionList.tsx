@@ -16,7 +16,7 @@ import { attentionKind, displayName, isWorking } from '../state/queue.ts';
 import { LIST_SORTS, listGroups, listRank, needOf, type Kept, type ListGroup, type ListSort } from '../state/list-groups.ts';
 import { useSessions } from '../state/sessions.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
-import { ProviderChip } from './StateBadge.tsx';
+import { ProviderChip } from './ProviderChip.tsx';
 import { addSection, filedRuns, isPinned, moveSection, NO_SECTIONS, removeSection, renameSection, shiftSection, type ListSections } from '../../shared/list-sections.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { BranchMark } from './BranchCard.tsx';

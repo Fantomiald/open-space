@@ -40,6 +40,8 @@ import { Block, Choice, EmptyState, Row } from './PrefsRow.tsx';
 import { TagRules } from './TagRules.tsx';
 import { NO_RULES } from '../../shared/tag-rules.ts';
 import { markStarred } from './StarPrompt.tsx';
+import { agentName } from '../state/agent-name.ts';
+import { agentOn } from '../state/queue.ts';
 import { IntroReplay } from './Intro.tsx';
 import { SavedTags } from './SavedTags.tsx';
 import { TAG_FALLBACKS } from '../../shared/tags.ts';
@@ -662,7 +664,7 @@ function SettingsEditor() {
         </Row>
       );
       case 'claude': return (
-        <Row key={id} id={id} flash={flash} icon={<ClaudeIcon />} title={rows.claude.title} badge={claude?.found ? claude.version : undefined} hint={claude?.found ? claude.path && <code>{homeRelative(claude.path)}</code> : rows.claude.missing}>
+        <Row key={id} id={id} flash={flash} icon={<ClaudeIcon />} title={rows.claude.title} badge={claude?.found ? claude.version : undefined} hint={claude?.found ? claude.path && <code>{homeRelative(claude.path)}</code> : <ClaudeMissing />}>
           {claude?.found && can(scope, 'updateClaude') && (
             <CheckButton
               busy={claudeUpdate?.state === 'checking'}
@@ -799,4 +801,15 @@ function SettingsEditor() {
       {adding && <AccountDialog onClose={() => setAdding(false)} />}
     </div>
   );
+}
+
+/** Claude Code not found: the agents the sessions run on meanwhile, when one is ready, and how to add Claude Code. */
+function ClaudeMissing() {
+  const workerStatus = useSessions((s) => s.workerStatus);
+  const preferences = useSessions((s) => s.preferences);
+  const words = t.settings.prefs.rows.claude;
+  const ready = WORKER_CLIS.filter((cli) => workerStatus[cli] === 'ready' && agentOn(cli, preferences)).map((cli) => agentName(cli, preferences));
+  if (!ready.length) return <>{words.missing}</>;
+  const [lead, run, end] = words.missingAgents(ready.join(', '));
+  return <>{lead}<code>npm install -g @anthropic-ai/claude-code</code>{run}<code>claude</code>{end}</>;
 }

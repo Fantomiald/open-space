@@ -3,7 +3,7 @@ import { DEFAULT_DEVICE_PERMISSIONS } from '../../shared/devices.ts';
 import { LANGUAGES } from '../../shared/i18n.ts';
 import { isFullPath } from '../../shared/paths.ts';
 import { DEFAULT_PUSH_DETAIL } from '../../shared/push.ts';
-import { DEFAULT_WORKER_PREFERENCES, type IsolateMode, type PermissionMode, type Preferences, providerName, WORKER_CLIS } from '../../shared/protocol.ts';
+import { DEFAULT_WORKER_PREFERENCES, type IsolateMode, type PermissionMode, type Preferences, WORKER_CLIS } from '../../shared/protocol.ts';
 import { CACHE_PREFERENCES } from '../../shared/cache.ts';
 import { t } from '../i18n/index.ts';
 import { homeRelative } from '../lib/format.ts';
@@ -14,6 +14,7 @@ import {
 import { Intro, introSkipped } from './Intro.tsx';
 import { LANGUAGE_NAMES } from './PreferenceFields.tsx';
 import { markNewsSeen } from './WhatsNewDialog.tsx';
+import { agentName } from '../state/agent-name.ts';
 
 const STEPS = ['check', 'folders', 'work', 'notify', 'launch'] as const;
 const MODES: { mode: PermissionMode; icon: ReactNode }[] = [
@@ -35,7 +36,7 @@ export function Onboarding() {
   const claude = useSessions((s) => s.claude);
   const workerStatus = useSessions((s) => s.workerStatus);
   const storedPreferences = useSessions((s) => s.preferences);
-  const readyAgents = WORKER_CLIS.filter((cli) => workerStatus[cli] === 'ready').map((cli) => providerName(cli, storedPreferences)).join(', ');
+  const readyAgents = WORKER_CLIS.filter((cli) => workerStatus[cli] === 'ready').map((cli) => agentName(cli, storedPreferences)).join(', ');
   const account = useSessions((s) => s.claudeAccount);
   const forges = useSessions((s) => s.forges);
   const git = useSessions((s) => s.setupGit);

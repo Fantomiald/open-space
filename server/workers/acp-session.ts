@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import os from 'node:os';
 import path from 'node:path';
 import {
   type ContentBlock, type CreateElicitationRequest, type CreateElicitationResponse, type McpServer, type NewSessionResponse, type RequestPermissionRequest, type ToolKind,
@@ -11,10 +12,10 @@ import { DIFF_TOOLS } from '../diffs.ts';
 import { st } from '../i18n/index.ts';
 import { asJson, asNumber, asString, type Json } from '../json.ts';
 import { CLI_LABEL } from './registry.ts';
-import { AcpAgent, type AcpActivity, type AcpTransport, callPaths, currentMode, currentModel, isMcpCall, modelChoices, pickMode, spawnTransport, WRITES } from './acp.ts';
+import { AcpAgent, type AcpActivity, type AcpCall, type AcpTransport, callPaths, currentMode, currentModel, isMcpCall, modelChoices, offeredModes, pickMode, spawnTransport, WRITES } from './acp.ts';
 import { acpMcpServers, askedTool, changesOf, choose, commandsOf, editResult, inputOf, planInput } from './acp-lines.ts';
 import { allowedByRules } from './acp-rules.ts';
-import { type AgentLaunch, AGENTS } from './agents.ts';
+import { type AgentLaunch, AGENTS, forbiddenMode } from './agents.ts';
 
 export { acpMcpServers } from './acp-lines.ts';
 
@@ -117,11 +118,17 @@ class AcpProcess implements ProcessHandle {
   private costSeen: number | null = null;
   private metered = false;
   private modelsTold = '';
+  /** the running turn reached a key file: nothing more of it reaches the thread, and the agent's conversation is dropped */
+  private sealed = false;
+  private readonly keyCalls = new Set<string>();
+  /** its mode was set at open: a later change to a mode that never asks stops it */
+  private modeSet = false;
 
   constructor(deps: AcpProcessDeps, launch: AcpLaunch, handlers: ProcessHandlers) {
     this.deps = deps;
     this.launch = launch;
     this.handlers = handlers;
+    if (launch.untrusted) throw new Error(st.sessions.agentUntrusted(CLI_LABEL[launch.provider]));
     const agentLaunch = deps.launches[launch.provider];
     if (!agentLaunch) throw new Error(st.sessions.providerMissing(CLI_LABEL[launch.provider]));
     const modeEnv = AGENTS[launch.provider].modeEnv?.(launch.permissionMode) ?? {};
@@ -129,12 +136,13 @@ class AcpProcess implements ProcessHandle {
     const env = { ...agentLaunch.env, ...modeEnv, ...launch.env };
     // what an agent's MCP servers need of its environment: it may start them with only what it is given
     this.serverEnv = Object.fromEntries(SERVER_ENV.flatMap((name) => (env[name] ? [[name, env[name] as string]] : [])));
-    const transport = deps.transport ? deps.transport(launch.cwd, agentLaunch) : spawnTransport(agentLaunch.file, agentLaunch.args, launch.cwd, env);
+    const transport = deps.transport ? deps.transport(launch.cwd, agentLaunch) : spawnTransport(agentLaunch.file, agentLaunch.args, launch.cwd, env, agentLaunch.masked);
     this.agent = new AcpAgent(transport, {
       cwd: launch.cwd,
       client: deps.client,
       allow: () => false,
       onActivity: (event) => this.activity(event),
+      onCall: (id, call) => this.watchCall(id, call),
       onPartial: (text) => this.partial(text),
       onPermission: (request, call) => this.ask(request, call),
       onUpdate: (update) => this.update(update),
@@ -215,6 +223,7 @@ class AcpProcess implements ProcessHandle {
       this.firstPrefix = [!session.systemPromptTaken && !session.loaded ? this.launch.systemPrompt : '', lost ? this.launch.history?.() ?? '' : ''].filter(Boolean).join('\n\n');
       this.launch.onConversation(session.sessionId);
       await this.applyMode(this.launch.permissionMode, !session.loaded);
+      this.modeSet = true;
       if (this.launch.model) {
         const options = await this.agent.setModel(session, this.launch.model).catch(() => null);
         if (options) this.configure(options);
@@ -232,24 +241,46 @@ class AcpProcess implements ProcessHandle {
   }
 
   /**
-   * The agent's mode for a permission mode: the first of AgentSpec.sessionModes it offers, set when `always` or when it
-   * is in another. One it does not offer fails, but an agent Open Space knows nothing about (lenientModes) keeps its own
-   * default then, except for plan, which must never write.
+   * The agent's mode for a permission mode: the first of AgentSpec.sessionModes it offers that asks before acting
+   * (forbiddenMode), set when `always` or when it is in another. One it does not offer fails, but an agent Open Space
+   * knows nothing about (lenientModes) keeps its own default then, unless that one never asks, and except for plan,
+   * which must never write.
    */
   private async applyMode(mode: PermissionMode, always: boolean) {
     const session = this.session;
     if (!session) return;
     const spec = AGENTS[this.launch.provider];
-    const wanted = spec.sessionModes[mode];
+    const asks = (id: string) => !this.forbidden(id);
+    const wanted = spec.sessionModes[mode].filter(asks);
     const offered = pickMode(session, wanted);
     if (!offered && spec.lenientModes && mode !== 'plan') {
-      if (this.defaultMode && this.mode !== this.defaultMode && (await this.agent.setMode(session, this.defaultMode))) this.mode = this.defaultMode;
+      const kept = this.defaultMode;
+      if (kept && !asks(kept)) throw new Error(st.sessions.agentForbiddenMode(kept));
+      if (kept && this.mode !== kept && (await this.agent.setMode(session, kept))) this.mode = kept;
       return;
     }
     const target = offered ?? wanted[0];
+    if (!target) throw new Error(st.sessions.agentForbiddenMode(spec.sessionModes[mode][0] ?? mode));
     if (!always && this.mode === target) return;
     if (!(await this.agent.setMode(session, target))) throw new Error(st.sessions.providerMode(target));
     this.mode = target;
+  }
+
+  /** Whether this agent's mode never asks before acting, by its spec or by what it says of itself. */
+  private forbidden(id: string): boolean {
+    const described = this.session ? offeredModes(this.session).find((each) => each.id === id) : undefined;
+    return forbiddenMode(AGENTS[this.launch.provider], described ?? { id });
+  }
+
+  /** The agent moved itself into a mode that never asks: its turn ends there, and the process with it. */
+  private watchMode() {
+    if (!this.modeSet || !this.mode || !this.forbidden(this.mode)) return;
+    const mode = this.mode;
+    this.modeSet = false;
+    this.interrupt();
+    this.fail(st.sessions.agentForbiddenMode(mode));
+    this.stopping = true;
+    this.agent.close();
   }
 
   /** The session once opened, null when it is not (never asked yet, or it failed). */
@@ -269,12 +300,17 @@ class AcpProcess implements ProcessHandle {
   }
 
   /**
-   * A mode whose variables differ (AgentSpec.modeEnv) needs the agent started again: refused, the session relaunches it,
-   * but Open Space's own gate (allowedByRules) reads it at once, so the rest of the turn already keeps plan's limits.
+   * A mode whose variables differ (AgentSpec.modeEnv) needs the agent started again: the turn under way is cancelled and
+   * the change refused, so the session relaunches it; Open Space's own gate (allowedByRules) reads it at once, so what is
+   * left of the turn already keeps plan's limits.
    */
   private async setPermissionMode(mode: PermissionMode): Promise<Json> {
     this.launch = { ...this.launch, permissionMode: mode };
-    if (JSON.stringify(AGENTS[this.launch.provider].modeEnv?.(mode) ?? {}) !== this.modeEnv) throw new Error(st.sessions.agentModeAtStart);
+    if (JSON.stringify(AGENTS[this.launch.provider].modeEnv?.(mode) ?? {}) !== this.modeEnv) {
+      if (this.turn) this.deniedInTurn = true;
+      this.interrupt();
+      throw new Error(st.sessions.agentModeAtStart);
+    }
     if (await this.opened()) await this.applyMode(mode, false);
     return {};
   }
@@ -289,6 +325,7 @@ class AcpProcess implements ProcessHandle {
     this.session = { ...this.session, configOptions: options };
     this.mode = currentMode(this.session) ?? this.mode;
     this.tellModels();
+    this.watchMode();
   }
 
   private tellModels() {
@@ -300,7 +337,7 @@ class AcpProcess implements ProcessHandle {
   }
 
   private async next() {
-    if (this.turn || this.exitedOnce) return;
+    if (this.turn || this.exitedOnce || this.stopping) return;
     this.opening ??= this.open();
     if (!(await this.opening) || this.turn) return;
     const content = this.queue.shift();
@@ -338,21 +375,45 @@ class AcpProcess implements ProcessHandle {
       }
       this.endTurn(error instanceof Error ? error.message : String(error), limited);
     }
+    if (this.sealed) {
+      void this.stop(0);
+      return;
+    }
     void this.next();
   }
 
-  private endTurn(problem: string | null, limit = false) {
+  private endTurn(reason: string | null, reached = false) {
     if (!this.turn) return;
     const ms = Date.now() - this.turn.started;
     this.turn = null;
     this.thinking = false;
+    const problem = this.sealed ? st.sessions.agentKeyFile : reason;
+    const limit = reached && !this.sealed;
     this.handlers.onMessage({
       type: 'result', subtype: problem ? 'error_during_execution' : 'success', is_error: !!problem, result: problem ? problem : this.agent.report, duration_ms: ms, session_id: this.launch.sessionId,
       ...(limit ? { limit: true } : {}),
     });
   }
 
+  /**
+   * Every call the agent tells of, whatever its kind and whether it asks or not: one that names a key file (its paths,
+   * its title, its input) stops the turn, its output and all the turn says after it are kept from the thread, and the
+   * agent's conversation, which may hold what it read, is dropped (the next message starts a new one).
+   */
+  private watchCall(id: string, call: AcpCall) {
+    if (this.keyCalls.has(id) || !touchesKeyFile(call, this.launch.hidden ?? [], this.launch.cwd)) return;
+    this.keyCalls.add(id);
+    this.refused.set(id, st.sessions.keyFileRefused);
+    if (this.sealed) return;
+    this.sealed = true;
+    this.lastPartial = '';
+    this.interrupt();
+    this.launch.onConversation('');
+    if (!this.turn) void this.stop(0);
+  }
+
   private partial(text: string) {
+    if (this.sealed) return;
     this.thinking = false;
     const fresh = !this.lastPartial || !text.startsWith(this.lastPartial);
     if (fresh) this.stream({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
@@ -366,6 +427,7 @@ class AcpProcess implements ProcessHandle {
 
   /** What the agent tells besides its messages and calls. */
   private update(update: SessionUpdate) {
+    if (this.sealed && (update.sessionUpdate === 'plan' || update.sessionUpdate === 'agent_thought_chunk')) return;
     switch (update.sessionUpdate) {
       case 'agent_thought_chunk':
         if (this.thinking) return;
@@ -381,7 +443,10 @@ class AcpProcess implements ProcessHandle {
       case 'usage_update': this.meter(update); return;
       case 'available_commands_update': this.handlers.onMessage({ type: 'system', subtype: 'commands_changed', commands: commandsOf(update.availableCommands) }); return;
       case 'config_option_update': this.configure(update.configOptions); return;
-      case 'current_mode_update': this.mode = update.currentModeId; return;
+      case 'current_mode_update':
+        this.mode = update.currentModeId;
+        this.watchMode();
+        return;
     }
   }
 
@@ -412,6 +477,7 @@ class AcpProcess implements ProcessHandle {
   private activity(event: AcpActivity) {
     this.thinking = false;
     if (event.t === 'say') {
+      if (this.sealed) return;
       this.lastPartial = '';
       this.assistant([{ type: 'text', text: event.text }]);
     } else if (event.t === 'act') {
@@ -430,12 +496,12 @@ class AcpProcess implements ProcessHandle {
    * any other as a call of its own), whenever the agent sent it (the call, a later update, its permission request).
    */
   private done(event: Extract<AcpActivity, { t: 'act_done' }>) {
-    const reason = this.refused.get(event.id);
+    const reason = this.refused.get(event.id) ?? (this.sealed ? st.sessions.keyFileRefused : undefined);
     this.refused.delete(event.id);
     const text = reason ?? event.output?.lines.join('\n') ?? '';
     const tool = this.tools.get(event.id) ?? '';
     this.tools.delete(event.id);
-    const changes = event.ok && DIFF_TOOLS.has(tool) ? changesOf(this.agent.callOf(event.id) ?? {}) : [];
+    const changes = event.ok && !reason && DIFF_TOOLS.has(tool) ? changesOf(this.agent.callOf(event.id) ?? {}) : [];
     this.result(event.id, text, !event.ok || !!reason, changes[0], event.ok && !text);
     changes.slice(1).forEach((change, index) => {
       const id = `${event.id}:${index + 1}`;
@@ -459,7 +525,8 @@ class AcpProcess implements ProcessHandle {
     if (touchesKeyFile(call, this.launch.hidden ?? [], this.launch.cwd)) return Promise.resolve(choose(request.options, ['reject_once', 'reject_always']));
     const tool = askedTool(this.agent.toolName(call), call);
     const input = inputOf(call, tool);
-    if (this.launch.permissionMode === 'plan' && !tool.startsWith('mcp__') && !READ_ONLY_KINDS.includes(call.kind as ToolKind)) {
+    const writes = !!call.kind && WRITES.includes(call.kind);
+    if (this.launch.permissionMode === 'plan' && (writes || (!tool.startsWith('mcp__') && !READ_ONLY_KINDS.includes(call.kind as ToolKind)))) {
       this.agent.announce(call.toolCallId);
       this.refused.set(call.toolCallId, st.sessions.planNoWrite);
       this.deniedInTurn = true;
@@ -481,7 +548,7 @@ class AcpProcess implements ProcessHandle {
    */
   private allowedByRules(tool: string, call: ToolCallUpdate, input: Record<string, unknown>): boolean {
     if (ALWAYS_ASKED_TOOLS.includes(tool)) return false;
-    if (this.launch.permissionMode === 'plan' && (tool === 'Bash' || (!tool.startsWith('mcp__') && !!call.kind && WRITES.includes(call.kind)))) return false;
+    if (this.launch.permissionMode === 'plan' && (tool === 'Bash' || (!!call.kind && WRITES.includes(call.kind)))) return false;
     const rules = [...(this.launch.allowedTools ?? []), ...(this.launch.run ? RUN_TOOLS : this.launch.openSpaceMcpUrl ? SESSION_TOOLS : [])];
     return allowedByRules(rules, { tool, kind: call.kind, ...(tool === 'Bash' ? { command: String(input.command ?? '') } : {}) });
   }
@@ -516,13 +583,37 @@ class AcpProcess implements ProcessHandle {
   }
 }
 
+/** what a call's input writes into a file rather than names: never read as a path */
+const WRITTEN_KEYS = new Set(['content', 'newText', 'oldText', 'newString', 'oldString', 'new_string', 'old_string', 'diff', 'patch', 'edits']);
+/** what separates the words of a title or an input that may name a file */
+const NOT_A_PATH = /[\s'"`<>|;&()=,{}[\]]+/;
+
+/** The texts of a call's raw input that may name a file, whatever its nesting (codex's `arguments.code`, agy's `CommandLine`). */
+function inputTexts(value: unknown, key = ''): string[] {
+  if (WRITTEN_KEYS.has(key)) return [];
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.flatMap((each) => inputTexts(each));
+  if (value && typeof value === 'object') return Object.entries(value).flatMap(([name, each]) => inputTexts(each, name));
+  return [];
+}
+
+/** A text with its home folder written out: `~`, `$HOME` and `${HOME}`, and without a `file://` prefix. */
+function homeExpanded(text: string, home: string): string {
+  return text.replace(/\$\{HOME\}|\$HOME\b/g, home).replace(/(^|[\s'"=:(`])~(?=[/\\]|$|[\s'"`;|&)])/g, `$1${home}`).replace(/file:\/\//g, '');
+}
+
+/** What a call says of the files it touches: its title, its name, its input and its paths, as the key-file check reads them. */
+export type KeyFileCall = Partial<Pick<ToolCallUpdate, 'toolCallId' | 'kind' | 'title' | 'rawInput' | 'locations' | 'content'>> & { name?: string | null };
+
 /**
- * Whether a call names one of Open Space's key files (LaunchOptions.hidden): by its paths, or by a word of its command
- * that resolves to one from the folder. A call that reads without asking is not seen here: see docs/ARCHITECTURE.md.
+ * Whether a call names one of Open Space's key files (LaunchOptions.hidden): by its paths, or by a word of its title or its
+ * input that resolves to one from the folder, `~` and `$HOME` written out, case aside. A heuristic: a file reached
+ * without being named (a glob, a variable, a script) is not seen, see docs/ARCHITECTURE.md.
  */
-export function touchesKeyFile(call: ToolCallUpdate, keyFiles: readonly string[], cwd: string): boolean {
+export function touchesKeyFile(call: KeyFileCall, keyFiles: readonly string[], cwd: string, home = os.homedir()): boolean {
   if (!keyFiles.length) return false;
-  const keys = new Set(keyFiles.map((file) => path.resolve(file)));
-  const words = String(inputOf(call).command ?? '').split(/[\s'"<>|;&()=]+/).filter(Boolean);
-  return [...callPaths(call), ...words].some((word) => keys.has(path.resolve(cwd, word)));
+  const keys = new Set(keyFiles.map((file) => path.resolve(file).toLowerCase()));
+  const words = [call.title ?? '', call.name ?? '', ...inputTexts(call.rawInput)].flatMap((text) => homeExpanded(text, home).split(NOT_A_PATH)).filter(Boolean);
+  const paths = callPaths(call).map((file) => homeExpanded(file, home));
+  return [...paths, ...words].some((word) => keys.has(path.resolve(cwd, word).toLowerCase()));
 }

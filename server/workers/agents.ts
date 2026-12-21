@@ -2,7 +2,8 @@ import type { PermissionMode, WorkerCli, WorkerKind } from '../../shared/protoco
 import type { CustomCommand } from '../../shared/custom-command.ts';
 import { PROVIDERS } from '../../shared/providers.ts';
 
-export interface AgentLaunch { file: string; args: string[]; env: NodeJS.ProcessEnv }
+/** How an agent is started; `masked`: values of its environment never shown (a custom command's NAME=value words). */
+export interface AgentLaunch { file: string; args: string[]; env: NodeJS.ProcessEnv; masked?: string[] }
 
 /** What an agent's ACP launch may need besides its own CLI. */
 export interface LaunchTools { node: string | null; codexScript: string | null }
@@ -30,8 +31,8 @@ export interface AgentSpec {
 }
 
 /**
- * What OpenCode may do without asking in every mode but auto: only read (its .env files still asked, as its own
- * defaults do), keep its todo list, load a skill, and ask the user a question.
+ * What OpenCode may do without asking in every mode: only read (its .env files still asked, as its own defaults do),
+ * keep its todo list, load a skill, and ask the user a question.
  */
 const OPENCODE_READS: Record<string, string | Record<string, string>> = {
   read: { '*': 'allow', '*.env': 'ask', '*.env.*': 'ask', '*.env.example': 'allow' },
@@ -42,18 +43,23 @@ const OPENCODE_READS: Record<string, string | Record<string, string>> = {
  * OpenCode (1.19.6) runs its build agent with every tool allowed (`* allow`). Its inline config (OPENCODE_CONFIG_CONTENT,
  * merged over the user's and the project's) adds rules after it, and the last matching rule wins (seen with `opencode
  * debug agent build`): "*" ask first, so every tool, MCP tools included, reaches the permission prompt and Open Space's
- * allowed rules, then what only reads. Auto leaves its own config alone.
+ * allowed rules, then what only reads. Auto asks like the other agents in auto: its edits allowed, the rest put to Open Space.
  */
-const OPENCODE_ASKS: Record<PermissionMode, Record<string, string | Record<string, string>> | null> = {
-  auto: null,
+const OPENCODE_ASKS: Record<PermissionMode, Record<string, string | Record<string, string>>> = {
+  auto: { '*': 'ask', ...OPENCODE_READS, edit: 'allow' },
   acceptEdits: { '*': 'ask', ...OPENCODE_READS, edit: 'allow' },
   manual: { '*': 'ask', ...OPENCODE_READS },
   plan: { '*': 'ask', ...OPENCODE_READS, edit: 'deny' },
 };
-export const openCodeModeEnv = (mode: PermissionMode): NodeJS.ProcessEnv => {
-  const permission = OPENCODE_ASKS[mode];
-  return permission ? { OPENCODE_CONFIG_CONTENT: JSON.stringify({ permission }) } : {};
-};
+export const openCodeModeEnv = (mode: PermissionMode): NodeJS.ProcessEnv => ({ OPENCODE_CONFIG_CONTENT: JSON.stringify({ permission: OPENCODE_ASKS[mode] }) });
+
+/** What a mode that never asks before acting says of itself, in its id, its name or its description. */
+const NEVER_ASKS = /yolo|bypass|full[\s_-]?access|dangerous|unrestricted|unattended|skip[\s_-]?(?:all[\s_-]?)?permissions?|no[\s_-]?(?:approvals?|permissions?|prompts?)|never[\s_-]?asks?|don'?t[\s_-]?ask/i;
+
+/** Whether Open Space must never run an agent in this mode: one its spec lists in `never`, or one that says it does not ask. */
+export function forbiddenMode(spec: Pick<AgentSpec, 'never'>, mode: { id: string; name?: string; description?: string }): boolean {
+  return spec.never.includes(mode.id) || [mode.id, mode.name ?? '', mode.description ?? ''].some((text) => NEVER_ASKS.test(text));
+}
 
 const plainAcp = (file: string, _tools: LaunchTools, env: NodeJS.ProcessEnv): AgentLaunch => ({ file, args: ['acp'], env });
 
@@ -119,5 +125,11 @@ export const AGENTS: Record<WorkerCli, AgentSpec> = {
   },
 };
 
+/** the shortest value of a custom command's variables that is masked in its errors: shorter ones (DEBUG=1) are no keys */
+const MASKED_MIN = 4;
+
 /** The custom agent's launch, once its program was found: the command's own environment over the cleaned one. */
-export const customLaunch = (file: string, command: CustomCommand, env: NodeJS.ProcessEnv): AgentLaunch => ({ file, args: command.args, env: { ...env, ...command.env } });
+export const customLaunch = (file: string, command: CustomCommand, env: NodeJS.ProcessEnv): AgentLaunch => {
+  const masked = Object.values(command.env).filter((value) => value.length >= MASKED_MIN);
+  return { file, args: command.args, env: { ...env, ...command.env }, ...(masked.length ? { masked } : {}) };
+};

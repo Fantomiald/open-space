@@ -27,14 +27,11 @@ Atrium is an agentic development environment. Agents run side by side, and the l
 - **Every change in view**: `+X −Y` in the header, a diff per file, the context gauge, sub-agents and their reports.
 - **A branch per session.** When another session already works in the folder, the new one starts in its own git worktree. When done, Merge or Open a PR.
 - **A browser per session**, driven by Playwright and shown live. One click inside it unblocks an agent stuck on a login.
-- Several Claude accounts or API keys, with a switch when one hits its limit. Codex and Gemini can take a task or a review. Cmd+K searches everything.
+- Several Claude accounts or API keys, with a switch when one hits its limit. Codex, Gemini, Kimi, OpenCode or your own ACP agent can take a task or a review, or run a whole session. Cmd+K searches everything.
 
 ![A permission card in the thread: the command, the agent's reason for it, and Allow, Deny, Always this session](docs/images/thread.png)
 
 ## Pipelines
-- **Hand a task to Codex, Gemini, Kimi or OpenCode**: "have Codex review it", and the session passes the work or a review to the other agent, on its own subscription (Settings > Accounts). A session can also run on one of them from the start.
-- **Bring your own agent**: any agent that speaks ACP fits the Custom agent slot (Settings > Accounts): type its command, for example `goose acp`, `copilot --acp --stdio` or `qwen --acp`. Its own API key (`OPENAI_API_KEY`...) is not passed on by default: list its name in `OFFICE_ENV_PASSTHROUGH`.
-- **Local models**: add an Ollama or LM Studio account (Settings > Accounts, no key, no cost) to run Claude Code on a model of your computer, or use an agent that drives them itself (OpenCode with its own config, or the Custom agent).
 
 A chef and a crew of agents on one task, for example a dev, a reviewer and a QA tester. The canvas shows who waits for whom.
 
@@ -46,7 +43,9 @@ A chef and a crew of agents on one task, for example a dev, a reviewer and a QA 
 
 ## Agents and models
 
-Claude Code comes first, and it is what every session runs on unless you pick another agent. Atrium also drives other coding agents over the [Agent Client Protocol](https://agentclientprotocol.com) (ACP): in the launcher's Agent field, in a session's settings menu, or as the agent of a trigger or of a pipeline step. Their thoughts, plans, diffs, commands, models and cost show in the thread like Claude's do. What only Claude Code does (effort, Remote Control, accounts, /btw, roles...) is hidden for the others.
+Claude Code comes first, and it is what every session runs on unless you pick another agent. Atrium also drives other coding agents over the [Agent Client Protocol](https://agentclientprotocol.com) (ACP): in the launcher's Agent field, in a session's settings menu, or as the agent of a trigger or of a pipeline step. Their thoughts, plans, diffs, commands, models and cost show in the thread like Claude's do. What only Claude Code does (effort, Remote Control, accounts, /btw...) is hidden for the others.
+
+**Hand a task to another agent**: "have Codex review it", and the session passes the work or a review to the other agent, on that agent's own subscription, then reads its report.
 
 | Agent | What Atrium runs | Sign in |
 |---|---|---|

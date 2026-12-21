@@ -1,7 +1,7 @@
 // The "your turn" queue: which sessions wait for the user, in which order, and why. Pure functions.
 // A finished turn (or an error) only waits for the user until they have seen it: `seen` holds, per session,
 // the last event sequence number shown to the user.
-import type { AttentionKind, LimitQuestion, SessionInfo, WorkerCli, WorkerSignIn } from '../../shared/protocol.ts';
+import { workerKey, type AttentionKind, type LimitQuestion, type Quota, type SessionInfo, type WorkerCli, type WorkerPreferences, type WorkerSignIn } from '../../shared/protocol.ts';
 
 export { displayName } from '../../shared/session-names.ts';
 
@@ -9,9 +9,21 @@ export type { AttentionKind };
 
 export interface LimitQuestionLine { question: LimitQuestion; sessions: SessionInfo[] }
 
-/** The agent offered at Claude's limit: the first of the settings' order that is signed in, or null. */
-export function preferredAgent(order: readonly WorkerCli[], status: Partial<Record<WorkerCli, WorkerSignIn>>): WorkerCli | null {
-  return order.find((cli) => status[cli] === 'ready') ?? null;
+/** Whether an agent is on: its switch in Settings > Accounts cuts it off entirely (sessions, the limit, tasks). */
+export const agentOn = (cli: WorkerCli, preferences: Partial<WorkerPreferences>): boolean => preferences[workerKey(cli)] !== false;
+
+/** The agent offered at a limit: the first of the settings' order that is on and signed in, `except` the one that hit it, or null. */
+export function preferredAgent(order: readonly WorkerCli[], status: Partial<Record<WorkerCli, WorkerSignIn>>, preferences: Partial<WorkerPreferences> = {}, except?: WorkerCli): WorkerCli | null {
+  return order.find((cli) => cli !== except && status[cli] === 'ready' && agentOn(cli, preferences)) ?? null;
+}
+
+/** Whether Claude could take a session back now: installed, past the reset the session left it for, and its account not full. */
+export function claudeCanResume(found: boolean, quota: Quota | null, backAt: number | undefined, now: number): boolean {
+  if (!found || (backAt !== undefined && backAt > now)) return false;
+  const passed = (resetsAt: number | null) => resetsAt !== null && (resetsAt < 1e12 ? resetsAt * 1000 : resetsAt) <= now;
+  if (!quota) return true;
+  const full = (utilization: number | null, resetsAt: number | null) => utilization !== null && utilization >= 1 && !passed(resetsAt);
+  return !full(quota.fiveHour, quota.resetsAt) && !quota.windows.some((window) => full(window.utilization, window.resetsAt));
 }
 
 /** The open questions of Claude's usage limit, each one line of "your turn" with the sessions it still holds. */

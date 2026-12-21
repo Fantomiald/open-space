@@ -1,24 +1,22 @@
 // The other agents in Settings > Accounts: one row each, beside the Claude accounts, with its usage, the default one,
-// the order they take over in at Claude's limit, and its sheet (model, tasks and reviews, the custom agent's command).
+// the order they take over in at Claude's limit, and its sheet (on or off, model, the custom agent's command).
 import { useCallback, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { parseCustomCommand } from '../../shared/custom-command.ts';
-import { providerName, WORKER_CLIS, workerKey, workerModelKey, type WorkerCli } from '../../shared/protocol.ts';
+import { WORKER_CLIS, workerKey, workerModelKey, type WorkerCli } from '../../shared/protocol.ts';
 import { agentDefault, agentOrder, movedAgent, workerLimit } from '../state/agent-accounts.ts';
 import { t } from '../i18n/index.ts';
 import { capitalized, resetLabel } from '../lib/format.ts';
 import { useSessions } from '../state/sessions.ts';
 import { Meter } from './AccountMeter.tsx';
-import { AgentMarkIcon, ChevronDownIcon, ChevronUpIcon, GeminiIcon, KimiIcon, MoreIcon, OpenAIIcon, OpenCodeIcon, RemoveIcon, SettingsIcon, StarIcon } from './Icons.tsx';
+import { ChevronDownIcon, ChevronUpIcon, MoreIcon, PauseIcon, PowerIcon, RemoveIcon, SettingsIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon } from './Icons.tsx';
+import { AgentLogo } from './ProviderChip.tsx';
 import { Modal } from './Modal.tsx';
 import { Choice, Row } from './PrefsRow.tsx';
 import { Switch } from './Switch.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
-
-export function AgentLogo({ cli }: { cli: WorkerCli }) {
-  return cli === 'gemini' ? <GeminiIcon /> : cli === 'codex' ? <OpenAIIcon /> : cli === 'kimi' ? <KimiIcon /> : cli === 'opencode' ? <OpenCodeIcon /> : <AgentMarkIcon />;
-}
+import { agentName } from '../state/agent-name.ts';
 
 function AgentBadge({ cli, missing }: { cli: WorkerCli; missing: boolean }) {
   return <span className="cp-account__badge cp-provider" data-agent={cli} data-provider={cli} data-missing={missing || undefined} aria-hidden="true"><AgentLogo cli={cli} /></span>;
@@ -33,11 +31,12 @@ function useAgentStatus(cli: WorkerCli) {
   const limit = status === 'ready' ? workerLimit(details) : null;
   const missing = (): string => {
     if (cli !== 'custom') return words.missing;
+    if (preferences.customCommand === undefined) return rows.customWorker.onComputer;
     const parsed = parseCustomCommand(preferences.customCommand ?? '');
     return parsed.ok ? rows.customWorker.notFound : rows.customWorker.invalid[parsed.error];
   };
   const hint = status === 'ready' ? t.common.accounts.agents.ready(details?.plan && capitalized(details.plan)) : status === 'signedOut' ? words.signedOut : missing();
-  return { preferences, status, details, limit, hint, name: providerName(cli, preferences) };
+  return { preferences, status, details, limit, hint, name: agentName(cli, preferences) };
 }
 
 /** The rows of the agents, in the order they take over at Claude's limit; the custom agent only once it has a command. */
@@ -108,7 +107,7 @@ function AgentRow({ cli, isDefault, first, last }: { cli: WorkerCli; isDefault: 
   );
 }
 
-/** An agent's sheet: its usage, its model, whether sessions may hand it tasks and reviews, and the custom agent's name and command. */
+/** An agent's sheet: its usage, its switch (off, Atrium never uses it), its model, and the custom agent's name and command. */
 function AgentSheet({ cli, isDefault, onClose }: { cli: WorkerCli; isDefault: boolean; onClose: () => void }) {
   const { preferences, status, details, hint, name } = useAgentStatus(cli);
   const words = t.common.accounts.agents;
@@ -129,8 +128,11 @@ function AgentSheet({ cli, isDefault, onClose }: { cli: WorkerCli; isDefault: bo
           </div>
         )}
         <div className="cp-prefs__card">
-          {cli === 'custom' && <CustomFields />}
-          <Row id={`sheet-${modelKey}`} icon={<AgentLogo cli={cli} />} title={words.model} hint={words.modelHint}>
+          {cli === 'custom' && preferences.customCommand !== undefined && <CustomFields />}
+          <Row id={`sheet-${workerKey(cli)}`} icon={<PowerIcon />} title={words.use(name)} hint={words.useHint}>
+            <Switch checked={preferences[workerKey(cli)]} label={words.use(name)} onChange={(on) => store().setPreferences({ [workerKey(cli)]: on })} />
+          </Row>
+          <Row id={`sheet-${modelKey}`} icon={<SparklesIcon />} title={words.model} hint={words.modelHint}>
             {models.length ? (
               <select aria-labelledby={`setting-sheet-${modelKey}-title`} value={chosen} onChange={(event) => setModel(event.target.value)}>
                 <option value="">{rows[modelKey].placeholder}</option>
@@ -139,13 +141,10 @@ function AgentSheet({ cli, isDefault, onClose }: { cli: WorkerCli; isDefault: bo
               </select>
             ) : <SavedInput label={`setting-sheet-${modelKey}-title`} value={chosen} placeholder={rows[modelKey].placeholder} maxLength={100} onSave={setModel} />}
           </Row>
-          <Row id={`sheet-${workerKey(cli)}`} icon={<SettingsIcon />} title={words.delegate} hint={words.delegateHint}>
-            <Switch checked={preferences[workerKey(cli)]} label={words.delegate} onChange={(on) => store().setPreferences({ [workerKey(cli)]: on })} />
-          </Row>
         </div>
         <p className="cp-muted">{words.claudeOnly}</p>
         <div className="cp-form__actions">
-          {cli === 'custom' && <button type="button" className="cp-button" data-variant="danger" onClick={() => { store().setPreferences({ customCommand: '', customName: '' }); onClose(); }}><RemoveIcon />{words.removeCustom}</button>}
+          {cli === 'custom' && preferences.customCommand !== undefined && <button type="button" className="cp-button" data-variant="danger" onClick={() => { store().setPreferences({ customCommand: '', customName: '' }); onClose(); }}><RemoveIcon />{words.removeCustom}</button>}
           {status === 'ready' && !isDefault && <button type="button" className="cp-button" onClick={() => store().setPreferences({ defaultProvider: cli })}><StarIcon />{t.common.accounts.makeDefault}</button>}
           <button type="button" className="cp-button" data-variant="primary" data-autofocus onClick={onClose}>{words.done}</button>
         </div>
@@ -173,10 +172,10 @@ function CustomFields() {
   const store = useSessions.getState;
   return (
     <>
-      <Row id="customName" icon={<AgentMarkIcon />} title={rows.customName.title} hint={rows.customName.hint}>
+      <Row id="customName" icon={<TypeIcon />} title={rows.customName.title} hint={rows.customName.hint}>
         <SavedInput label="setting-customName-title" value={preferences.customName ?? ''} placeholder={rows.customName.placeholder} maxLength={30} onSave={(customName) => store().setPreferences({ customName })} />
       </Row>
-      <Row id="customCommand" wide icon={<SettingsIcon />} title={rows.customCommand.title} hint={rows.customCommand.hint}>
+      <Row id="customCommand" wide icon={<TerminalIcon />} title={rows.customCommand.title} hint={rows.customCommand.hint}>
         <SavedInput label="setting-customCommand-title" mono value={preferences.customCommand ?? ''} placeholder={rows.customCommand.placeholder} maxLength={1000} onSave={(customCommand) => store().setPreferences({ customCommand })} />
       </Row>
     </>
@@ -205,7 +204,7 @@ export function AddAgent({ onDone, onBack }: { onDone: () => void; onBack: () =>
           <div key={cli} className="cp-prefs__row cp-accounts__row" data-missing={!status[cli] || undefined}>
             <AgentBadge cli={cli} missing={!status[cli]} />
             <div className="cp-prefs__row-text">
-              <span className="cp-prefs__row-title">{providerName(cli, preferences)}</span>
+              <span className="cp-prefs__row-title">{agentName(cli, preferences)}</span>
               <span className="cp-prefs__row-hint">{status[cli] ? words.agents.inList : rows[workerKey(cli)].missing}</span>
             </div>
           </div>
@@ -239,7 +238,7 @@ export function AgentLimitRow() {
   const words = t.common.accounts.agents;
   if (!WORKER_CLIS.some((cli) => status[cli] === 'ready')) return null;
   return (
-    <Row id="providerFallback" icon={<AgentMarkIcon />} title={words.atLimit} hint={words.atLimitHint}>
+    <Row id="providerFallback" icon={<PauseIcon />} title={words.atLimit} hint={words.atLimitHint}>
       <Choice labelledBy="setting-providerFallback-title" value={go ? 'go' : 'ask'} options={[['ask', words.ask], ['go', words.go]]} onChange={(value) => useSessions.getState().setPreferences({ providerFallback: value === 'go' })} />
     </Row>
   );

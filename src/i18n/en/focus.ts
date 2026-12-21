@@ -5,6 +5,7 @@ export const focus: Dictionary['focus'] = {
   quotaShort: { five_hour: '5 h', seven_day: '7 d', seven_day_opus: '7 d Opus', seven_day_sonnet: '7 d Sonnet', seven_day_fable: '7 d Fable' },
   quotaShortHours: (count) => `${count} h`,
   quotaShortDays: (count) => `${count} d`,
+  quotaShortMinutes: (count) => `${count} min`,
   quotaLabel: (window, percent) => `${window} · ${percent}%`,
   newSession: 'New session',
   resting: (count) => `${count} asleep`,

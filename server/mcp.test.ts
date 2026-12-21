@@ -225,6 +225,23 @@ describe('the open-space MCP server', () => {
     assert.deepEqual(sessions.map((each) => [each.spawnedBy, each.afterwards]), [['run1', 'hide'], ['agent1', 'keep'], ['mine', 'keep'], [undefined, undefined]]);
   });
 
+  it('starts no session on another agent from a session or a chat, and never above the calling session\'s mode', async () => {
+    const { api, sessions } = fakeApi();
+    const callers = [{ id: 'careful', name: 'Max', cwd: '/work/app', state: 'work', permissions: [], permissionMode: 'manual' }] as unknown as SessionInfo[];
+    const wired: OpenSpaceApi = { ...api, sessions: () => callers, settings: () => ({ ...api.settings(), permissionMode: 'auto' }) };
+    for (const caller of [{ session: 'careful' }, BOT]) {
+      const refused = await tool(wired, 'create_session', { prompt: 'Go', cwd: '/work/app', provider: 'opencode', permissionMode: 'auto' }, caller);
+      assert.equal(refused.isError, true, JSON.stringify(caller));
+      assert.match(refused.text, /Atrium/);
+    }
+    assert.equal(sessions.length, 0, 'nothing started');
+    await tool(wired, 'create_session', { prompt: 'Go', permissionMode: 'auto' }, { session: 'careful' });
+    await tool(wired, 'create_session', { prompt: 'Go' }, { session: 'careful' });
+    await tool(wired, 'create_session', { prompt: 'Go', permissionMode: 'plan' }, { session: 'careful' });
+    await tool(wired, 'create_session', { prompt: 'Go', cwd: '/work/app', provider: 'opencode', permissionMode: 'auto' }, EXTERNAL);
+    assert.deepEqual(sessions.map((each) => [each.permissionMode, each.provider]), [['manual', undefined], ['manual', undefined], ['plan', undefined], ['auto', 'opencode']]);
+  });
+
   it('lets only the external program choose what becomes of the sessions a trigger or a pipeline starts', async () => {
     const { api } = fakeApi();
     const hiding = { name: 'Night', prompt: 'Go', kind: 'cron', cwd: '/work/app', spawned: 'hide' };

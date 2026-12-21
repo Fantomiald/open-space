@@ -178,7 +178,7 @@ export const TrendIcon = icon(TrendingUp);
 export const WeekIcon = icon(CalendarDays);
 export const AgentIcon = icon(Bot);
 /** The custom agent, which has no logo of its own, shown where the agents' logos are. */
-export const AgentMarkIcon = () => <Bot className="cp-icon" data-brand size={16} strokeWidth={1.75} aria-hidden="true" />;
+export const AgentLogoIcon = () => <Bot className="cp-icon" data-brand size={16} strokeWidth={1.75} aria-hidden="true" />;
 /** an automaton: a headless agent of the user's orchestrator, watched read-only (shared/automata.ts) */
 export const AutomatonIcon = icon(CalendarClock);
 export const WebhookIcon = icon(Webhook);

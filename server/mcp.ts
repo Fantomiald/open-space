@@ -310,7 +310,7 @@ export const TOOLS: Tool[] = [
   { name: 'delete_trigger', description: 'Deletes a trigger (its past runs stay in their sessions). The user is told and can restore it from the Automatons panel. From an automaton\'s run, only its own trigger (a one-off task done).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: { ...write, destructiveHint: true } },
   { name: 'run_trigger', description: 'Starts a trigger\'s run now (a new session); never a trigger turned off. From an automaton\'s run, only a trigger its own trigger lists in mayStart (list_triggers), set by the user. A webhook trigger already running 3 queues it; a cron trigger whose previous run still works skips it. model, effort and provider change this run only, never the trigger.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, model: { type: 'string', description: 'Model alias or name for this run only (optional; the trigger\'s otherwise)' }, effort: { type: 'string', enum: ['', ...EFFORTS], description: 'Effort for this run only (optional; the trigger\'s otherwise)' }, provider: { type: 'string', enum: PROVIDER_CHOICES, description: 'Agent for this run only ("claude": Claude Code). Only the external program sets it, never a session' } }, required: ['id'] }, annotations: write },
   {
-    name: 'create_session', description: 'Starts a new Atrium session in a project folder with a first message.',
+    name: 'create_session', description: 'Starts a new Atrium session in a project folder with a first message. From a session, its permission mode never goes above the caller\'s own (plan, manual, acceptEdits, auto).',
     inputSchema: { type: 'object', properties: {
       cwd: triggerFields.cwd, prompt: { type: 'string', description: 'First message' }, name: { type: 'string', description: 'Crew member or name (optional)' },
       model: triggerFields.model, permissionMode: triggerFields.permissionMode, role: triggerFields.role,
@@ -321,7 +321,7 @@ export const TOOLS: Tool[] = [
       effort: triggerFields.effort,
       isolate: { type: 'boolean', description: 'true: on a branch of its own, in a worktree of the folder\'s repository' },
       resumeId: { type: 'string', description: 'A Claude Code conversation of the folder to go on with, instead of a new one' },
-      provider: { type: 'string', enum: [...WORKER_CLIS], description: 'Start it on another agent instead of Claude, when that agent is signed in (else it starts on Claude)' },
+      provider: { type: 'string', enum: [...WORKER_CLIS], description: 'Start it on another agent instead of Claude, when that agent is signed in and turned on (else it starts on Claude). Only the external program sets it, never a session nor a chat' },
     }, required: ['prompt'] },
     annotations: write,
   },
@@ -627,6 +627,13 @@ function rewriteRefusal(api: OpenSpaceApi, before: Trigger, fields: Record<strin
 const hasWidenedTeam = (team: Team) => team.members.some((member) => (member.allowedTools?.length ?? 0) > 0 || dropsUserRules(member.restrict));
 
 /** Who changes a trigger through the MCP server, as the user's notification and the trigger's history name them. */
+/** The mode of a session another starts: as asked (empty: the default), but never above the caller's own. */
+function spawnedMode(asked: string, calling: Pick<SessionInfo, 'permissionMode'> | undefined, fallback: PermissionMode): string {
+  if (!calling || (asked && !isPermissionMode(asked))) return asked;
+  const wanted = isPermissionMode(asked) ? asked : fallback;
+  return MODE_RANK[wanted] > MODE_RANK[calling.permissionMode] ? calling.permissionMode : asked;
+}
+
 function authorOf(api: OpenSpaceApi, caller: Caller, calling: SessionInfo | undefined): TriggerAuthor {
   if ('session' in caller) return { kind: 'session', name: calling?.name ?? caller.session };
   if ('messenger' in caller) return { kind: 'messenger', name: api.bots().find((bot) => bot.id === caller.messenger)?.name ?? caller.messenger };
@@ -1087,13 +1094,15 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if (args.effort !== undefined && args.effort !== '' && !effort) return failure(st.triggers.mcp.badEffort);
       const chosen = args.account === undefined || args.account === '' ? null : findAccount(api.accounts().list, args.account);
       if (chosen && 'error' in chosen) return failure(chosen.error);
+      if (!('external' in caller) && args.provider !== undefined && args.provider !== '') return failure(st.triggers.mcp.sessionProviderFromPage);
       const provider = isWorkerCli(args.provider) ? args.provider : undefined;
+      const permissionMode = spawnedMode(asString(args.permissionMode), calling, api.settings().permissionMode);
       const session = await api.startSession({
         ...(chosen ? { account: chosen.id } : {}), ...(provider ? { provider } : {}),
         cwd: folder(), prompt: relayed(asString(args.prompt)), remote: asBoolean(args.remote) === true,
         ...(calling ? { spawnedBy: calling.id, afterwards: spawnedPolicy(calling, { trigger: (id) => api.triggers().find((each) => each.id === id)?.spawned, run: (id) => api.teamRuns().find((each) => each.id === id)?.spawned }) } : {}),
         ...(asString(args.name) ? { name: asString(args.name) } : {}), ...(asString(args.model) ? { model: asString(args.model) } : {}),
-        ...(asString(args.permissionMode) ? { permissionMode: asString(args.permissionMode) } : {}), ...(asString(args.role) ? { role: asString(args.role) } : {}),
+        ...(permissionMode ? { permissionMode } : {}), ...(asString(args.role) ? { role: asString(args.role) } : {}),
         ...(effort ? { effort } : {}), ...(args.isolate === true ? { isolate: true } : {}), ...(asString(args.resumeId) ? { resumeId: asString(args.resumeId) } : {}),
       });
       const tags = withTags([], asArray(args.tags).filter((each): each is string => typeof each === 'string').map((each) => each.replace(/\s*,\s*/g, ' ')).join(','));

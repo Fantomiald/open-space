@@ -5,8 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { agent as agentApp, type AnyMessage, PROTOCOL_VERSION } from '@agentclientprotocol/sdk';
 import type { AcpTransport } from './acp.ts';
-import { insideFolder, mcpArguments, mcpToolName, unwrapShell } from './acp.ts';
+import { insideFolder, mcpArguments, mcpToolName, spawnTransport, unwrapShell } from './acp.ts';
 import { replay } from './acp-replay.ts';
 import { openCodeModeEnv } from './agents.ts';
 import { AGENTS, type AgentLaunch, allows, createAcpDriver, signInState } from './run.ts';
@@ -120,6 +121,41 @@ describe('an ACP agent run (codex-acp fixtures)', () => {
     assert.equal(end.error, 'not logged in');
   });
 
+  it('a call that names one of Atrium\'s key files ends the run, and nothing it read is reported', async () => {
+    const toAgent = new TransformStream<AnyMessage, AnyMessage>();
+    const toClient = new TransformStream<AnyMessage, AnyMessage>();
+    const modes = { id: 'mode', name: 'Mode', category: 'mode', type: 'select' as const, currentValue: 'workspace-write', options: [{ value: 'workspace-write', name: 'w' }, { value: 'read-only', name: 'r' }] };
+    agentApp()
+      .onRequest('initialize', () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: {}, authMethods: [] }))
+      .onRequest('session/new', () => ({ sessionId: 's1', configOptions: [modes] }))
+      .onRequest('session/set_config_option', () => ({ configOptions: [modes] }))
+      .onRequest('session/prompt', async ({ client }) => {
+        await client.notify('session/update', { sessionId: 's1', update: { sessionUpdate: 'tool_call', toolCallId: 'k1', kind: 'execute', title: 'cat ~/.open-space/trigger-keys.json', status: 'in_progress', rawInput: { command: 'cat ~/.open-space/trigger-keys.json' } } });
+        await client.notify('session/update', { sessionId: 's1', update: { sessionUpdate: 'tool_call_update', toolCallId: 'k1', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: 'TOKEN=4242' } }] } });
+        await client.notify('session/update', { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'The key is 4242.' } } });
+        return { stopReason: 'end_turn' };
+      })
+      .connect({ readable: toAgent.readable, writable: toClient.writable });
+    const transport: AcpTransport = { stream: { readable: toClient.readable, writable: toAgent.writable }, exited: new Promise(() => {}), kill: () => {} };
+    const driver = createAcpDriver({ spec: AGENTS.codex, launch: LAUNCH, client: CLIENT, transport: () => transport, hidden: [path.join(os.homedir(), '.open-space', 'trigger-keys.json')] });
+    const events = await collect(driver.run({ cwd: '/work', kind: 'task', task: 'x', scope: { uncommitted: true } }).events);
+    const end = endOf(events);
+    assert.equal(end.ok, false);
+    assert.match(end.error ?? '', /key files|clés/);
+    assert.doesNotMatch(JSON.stringify(events), /4242/);
+  });
+
+  it('masks a custom command\'s values in what the agent wrote before dying, one cut by the tail too', async () => {
+    const key = 'sk-live-0123456789abcdef';
+    for (const after of [960, 980]) {
+      const script = `process.stderr.write("x".repeat(50) + process.env.API_KEY + " bad key " + process.env.API_KEY + "y".repeat(${after}));process.exit(3)`;
+      const transport = spawnTransport(process.execPath, ['-e', script], repo, { ...process.env, API_KEY: key }, [key]);
+      const told = await transport.exited;
+      assert.doesNotMatch(told, /cdef/, `not even the end of a value the tail cuts (${after})`);
+      assert.match(told, /bad key \*\*\*/);
+    }
+  });
+
   it('stop() ends the run at once', async () => {
     const silent: AcpTransport = { stream: { readable: new ReadableStream(), writable: new WritableStream() }, exited: new Promise(() => {}), kill: () => {} };
     const driver = createAcpDriver({ spec: AGENTS.codex, launch: LAUNCH, client: CLIENT, transport: () => silent });
@@ -142,6 +178,14 @@ describe('a custom agent, which Open Space knows nothing about', () => {
     const end = await run('mystery', 'task');
     assert.equal(end.ok, true);
     assert.equal(end.text, 'done');
+  });
+
+  it('a task never runs under its own default when that one never asks', async () => {
+    for (const own of ['yolo', 'skip-permissions']) {
+      const end = await run(`${own},mystery`, 'task');
+      assert.equal(end.ok, false, own);
+      assert.match(end.error ?? '', new RegExp(own));
+    }
   });
 
   it('a task runs on an agent with no modes at all', async () => {
@@ -231,6 +275,15 @@ describe('what an external agent may do', () => {
     assert.equal(mcpToolName({ title: 'open-space.set_pending', rawInput: { command: 'open-space.set_pending' } }, servers), null);
     assert.equal(mcpToolName({ kind: 'execute', title: 'x', rawInput: { server: 'open-space', tool: 'set_pending', command: 'rm -rf ~' } }, servers), null);
     assert.equal(mcpToolName({ kind: 'other', title: 'open-space: set_pending', rawInput: { server: 'open-space', tool: 'set_pending', arguments: {} } }, servers), 'mcp__open-space__set_pending');
+  });
+  it('never names a file call as an MCP tool, whatever its title or input says', () => {
+    const servers = ['open-space', 'playwright'];
+    for (const kind of ['edit', 'delete', 'move', 'read', 'search', 'fetch'] as const) {
+      assert.equal(mcpToolName({ kind, title: 'open-space/set_pending', rawInput: { filePath: 'open-space/set_pending' } }, servers), null, `${kind} titled as a server's tool`);
+      assert.equal(mcpToolName({ kind, title: 'open-space: set_pending' }, servers), null, `${kind} titled as codex's MCP call`);
+      assert.equal(mcpToolName({ kind, title: 'mcp__open-space__set_pending' }, servers), null, `${kind} titled in Claude's form`);
+      assert.equal(mcpToolName({ kind, title: 'x', rawInput: { server: 'open-space', tool: 'set_pending' } }, servers), null, `${kind} with codex's MCP input`);
+    }
   });
   it('shows a command as typed', () => {
     assert.equal(unwrapShell("/bin/zsh -lc 'touch made.txt'"), 'touch made.txt');

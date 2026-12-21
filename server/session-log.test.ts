@@ -59,6 +59,22 @@ describe('SessionLog', () => {
     rmSync(base, { recursive: true, force: true, maxRetries: 10 });
   });
 
+  it('once released keeps what a handoff reads: the main agent\'s commands, reads and edits', async () => {
+    const base = mkdtempSync(path.join(os.tmpdir(), 'office-log-'));
+    const log = new SessionLog(path.join(base, 's.jsonl'), () => {});
+    log.append(1, { k: 'start', text: 'fix it' });
+    log.append(2, { k: 'act', who: 'chef', id: 'a1', tool: 'Bash', detail: 'npm test' });
+    log.append(3, { k: 'act_done', who: 'chef', id: 'a1', ok: true });
+    log.append(4, { k: 'act', who: 'chef', id: 'a2', tool: 'Read', detail: 'src/a.ts' });
+    log.append(5, { k: 'act', who: 'chef', id: 'a3', tool: 'Edit', detail: 'src/a.ts' });
+    log.append(6, { k: 'act', who: 'sub-1', id: 'a4', tool: 'Bash', detail: 'ls' });
+    await log.close();
+    log.release();
+    assert.deepEqual(log.inMemory.map((event) => event.seq), [1, 2, 4, 5]);
+    await log.close();
+    rmSync(base, { recursive: true, force: true, maxRetries: 10 });
+  });
+
   it('keeps in memory on release what is not written yet', async () => {
     const base = mkdtempSync(path.join(os.tmpdir(), 'office-log-'));
     const log = new SessionLog(path.join(base, 's.jsonl'), () => {});

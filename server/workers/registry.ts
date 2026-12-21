@@ -13,7 +13,7 @@ let customName = '';
 /** The name the user gave the custom agent, for every label below. */
 export const setCustomName = (name: string) => { customName = name; };
 /** What each agent is called in the words of the server: the custom one by its owner's name. */
-export const CLI_LABEL: Record<WorkerCli | 'claude', string> = { ...PROVIDER_NAMES, get custom() { return providerName('custom', { customName }); } };
+export const CLI_LABEL: Record<WorkerCli | 'claude', string> = { ...PROVIDER_NAMES, get custom() { return providerName('custom', { customName }, st.workers.customAgent); } };
 
 /** The session a worker reports to, as the registry sees it. `names` lists the sub-agent names already in use there. */
 export interface WorkerHost {

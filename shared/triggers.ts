@@ -240,7 +240,10 @@ export function parseAllowRules(raw: unknown): string[] | null {
   return rules.length <= MAX_ALLOW_RULES && rules.every((rule) => ALLOW_RULE.test(rule)) ? rules : null;
 }
 
-const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._[\]-]{0,79}$/;
+/** A model of Claude Code: an alias, a full id, or a local model's "name:tag" (an Ollama or LM Studio account). */
+const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,79}$/;
+/** A model of another agent: its own ids, such as "provider/model" or "name:tag". */
+const AGENT_MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/@[\]-]{0,79}$/;
 
 export const NO_RESTRICT: TriggerRestrict = { plugins: [], mcpServers: [], claudeMd: [], skills: [], autoMemoryOff: false };
 /** In TriggerRestrict.plugins: every plugin turned on in the user's ~/.claude/settings.json, read when a run starts. */
@@ -360,7 +363,7 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
   if (!input.prompt.trim()) return { error: 'prompt' };
   if (input.kind === 'cron' && !isCron(input.cron)) return { error: 'cron' };
   if (input.role && !ROLE_NAME.test(input.role)) return { error: 'role' };
-  if (input.model && !MODEL_NAME.test(input.model)) return { error: 'model' };
+  if (input.model && !(input.provider ? AGENT_MODEL_NAME : MODEL_NAME).test(input.model)) return { error: 'model' };
   return { input };
 }
 
@@ -380,14 +383,17 @@ export function providerOf(raw: unknown): WorkerCli | undefined | null {
  */
 export interface RunTune { model?: string; effort?: Effort; provider?: WorkerCli | 'claude' }
 
-/** A run's model, effort and agent from outside, the trigger's for one left out or empty; the error's key when one does not fit. */
+/**
+ * A run's model, effort and agent from outside, the trigger's for one left out or empty; the error's key when one does
+ * not fit. With no agent named, the trigger's may be one: its model is checked as an agent's.
+ */
 export function parseRunTune(raw: { model?: unknown; effort?: unknown; provider?: unknown }): RunTune | 'model' | 'effort' | 'invalid' {
   const model = raw.model === undefined ? '' : typeof raw.model === 'string' ? raw.model.trim() : null;
-  if (model === null || (model && !MODEL_NAME.test(model))) return 'model';
-  const effort = raw.effort ?? '';
-  if (effort !== '' && !(EFFORTS as readonly unknown[]).includes(effort)) return 'effort';
   const provider = raw.provider === undefined || raw.provider === '' ? undefined : raw.provider === 'claude' ? 'claude' : providerOf(raw.provider);
   if (provider === null) return 'invalid';
+  if (model === null || (model && !(provider === 'claude' ? MODEL_NAME : AGENT_MODEL_NAME).test(model))) return 'model';
+  const effort = raw.effort ?? '';
+  if (effort !== '' && !(EFFORTS as readonly unknown[]).includes(effort)) return 'effort';
   return { ...(model ? { model } : {}), ...(effort ? { effort: effort as Effort } : {}), ...(provider ? { provider } : {}) };
 }
 

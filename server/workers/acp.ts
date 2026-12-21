@@ -32,6 +32,8 @@ export interface AcpAgentOptions {
   client: { name: string; version: string };
   allow: (call: ToolCallUpdate) => boolean;
   onActivity: (event: AcpActivity) => void;
+  /** A session's agent: every call it tells of, as known so far, before the thread hears of it. */
+  onCall?: (id: string, call: AcpCall) => void;
   /** A session's agent: the user answers its permission requests, instead of `allow`. */
   onPermission?: (request: RequestPermissionRequest, call: ToolCallUpdate) => Promise<RequestPermissionResponse>;
   /** The message being written, whole so far, before its `say`. */
@@ -68,23 +70,49 @@ interface Call {
   terminal?: string;
 }
 
+/** What the agent said of a call so far. */
+export type AcpCall = Readonly<Call>;
+
 /** Whether a call says what it does: an input beyond its folder, or a diff (OpenCode's first message has only its folder or nothing). */
 function callKnown(call: Call): boolean {
   const input = asJson(call.rawInput);
   return Object.keys(input).some((key) => key !== 'cwd') || (call.content ?? []).some((each) => each.type === 'diff');
 }
 
-export function spawnTransport(file: string, args: string[], cwd: string, env: NodeJS.ProcessEnv): AcpTransport {
+/** A text with each of these values written as `***`, the longest first. */
+export function masked(text: string, values: readonly string[]): string {
+  return [...values].filter(Boolean).sort((a, b) => b.length - a.length).reduce((shown, value) => shown.split(value).join('***'), text);
+}
+
+/** A text cut on its left: the end of a value it starts with is written as `***` too. */
+function maskedCut(text: string, values: readonly string[]): string {
+  const ends = values.flatMap((value) => Array.from({ length: value.length - 1 }, (_, index) => value.slice(index + 1))).sort((a, b) => b.length - a.length);
+  const end = ends.find((each) => text.startsWith(each));
+  return masked(end ? `***${text.slice(end.length)}` : text, values);
+}
+
+/**
+ * The agent's process, JSON-RPC on its stdin and stdout. The end of its stderr becomes the error a session shows, devices
+ * included: the values of `secrets` (a custom command's NAME=value words) are masked in it, a value cut by the kept tail too.
+ */
+export function spawnTransport(file: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, secrets: readonly string[] = []): AcpTransport {
   const child = spawn(file, args, { cwd, env, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  const longest = Math.max(0, ...secrets.map((value) => value.length));
   let stderr = '';
+  let cut = false;
   let closed = false;
-  child.stderr.on('data', (chunk: Buffer) => { stderr = (stderr + chunk.toString('utf8')).slice(-STDERR_TAIL); });
+  child.stderr.on('data', (chunk: Buffer) => {
+    const kept = stderr + chunk.toString('utf8');
+    cut ||= kept.length > STDERR_TAIL + longest;
+    stderr = kept.slice(-(STDERR_TAIL + longest));
+  });
   child.stdin.on('error', () => {});
+  const tail = () => (cut ? maskedCut(stderr, secrets) : masked(stderr, secrets)).slice(-STDERR_TAIL).trim();
   const exited = new Promise<string>((resolve) => {
-    child.on('error', (error) => resolve(error.message));
+    child.on('error', (error) => resolve(masked(error.message, secrets)));
     child.on('close', (code, signal) => {
       closed = true;
-      resolve(stderr.trim() || `code ${code ?? signal}`);
+      resolve(tail() || `code ${code ?? signal}`);
     });
   });
   return {
@@ -123,6 +151,19 @@ export function currentMode(session: NewSessionResponse): string | null {
   return (option ? asString(asJson(option).currentValue) : session.modes?.currentModeId) || null;
 }
 
+/** A mode the session offers, with what the agent says of it. */
+export interface OfferedMode { id: string; name: string; description: string }
+
+/** The modes the session offers (its `mode` option, else its modes), with their names and descriptions. */
+export function offeredModes(session: NewSessionResponse): OfferedMode[] {
+  const option = findOption(session.configOptions ?? [], 'mode');
+  if (option) {
+    const entries = asArray(asJson(option).options).flatMap((each) => { const entry = asJson(each); return 'group' in entry ? asArray(entry.options).map(asJson) : [entry]; });
+    return entries.filter((entry) => asString(entry.value)).map((entry) => ({ id: asString(entry.value), name: asString(entry.name), description: asString(entry.description) }));
+  }
+  return (session.modes?.availableModes ?? []).map((each) => ({ id: each.id, name: each.name ?? '', description: each.description ?? '' }));
+}
+
 /** The first of the wanted modes the session offers, or null when it offers none of them. */
 export function pickMode(session: NewSessionResponse, wanted: readonly string[]): string | null {
   const option = findOption(session.configOptions ?? [], 'mode');
@@ -156,20 +197,24 @@ export function isMcpCall(rawInput: unknown): boolean {
   return !!asString(raw.server) && !carriesCommand(raw);
 }
 
+/** the kinds an MCP call comes as: codex-acp's {server, tool} input as execute, OpenCode's titled call as other, or none */
+const MCP_INPUT_KINDS: readonly (ToolKind | null | undefined)[] = ['execute', 'other', null, undefined];
+const MCP_TITLE_KINDS: readonly (ToolKind | null | undefined)[] = ['other', null, undefined];
+
 /**
  * The MCP tool a call runs, named as under Claude (mcp__<server>__<tool>), or null; only ever a server Open Space gave the
- * session (`servers`), never a call that carries a command. codex-acp gives it in its raw input ({server, tool,
- * arguments}, of kind execute: fixtures/acp-codex-key-files.jsonl) and titles it "<server>: <tool>"; for any other call
- * but a command (codex and agy title a command with its own text, so `open-space/set_pending` could pass for the tool),
- * a title in Claude's form, or a title or name that starts with one of the servers ("<server>: <tool>",
- * "<server>.<tool>", "<server>__<tool>", "mcp_<server>_<tool>", and for a call of kind other "<server>_<tool>" as OpenCode gives
- * it), its dashes maybe turned into underscores.
+ * session (`servers`), never a call that carries a command, and never a call of a kind that reads, writes, deletes, moves
+ * or fetches (OpenCode titles a write with its file: `open-space/set_pending` would pass for the tool). codex-acp gives it
+ * in its raw input ({server, tool, arguments}, of kind execute: fixtures/acp-codex-key-files.jsonl) and titles it
+ * "<server>: <tool>"; for a call of kind other or none, a title in Claude's form, or a title or name that starts with one of
+ * the servers ("<server>: <tool>", "<server>.<tool>", "<server>__<tool>", "mcp_<server>_<tool>", and for a call of kind
+ * other "<server>_<tool>" as OpenCode gives it), its dashes maybe turned into underscores.
  */
 export function mcpToolName(call: { kind?: ToolKind | null; title?: string | null; name?: string | null; rawInput?: unknown }, servers: readonly string[]): string | null {
   const raw = asJson(call.rawInput);
-  if (carriesCommand(raw)) return null;
+  if (carriesCommand(raw) || !MCP_INPUT_KINDS.includes(call.kind)) return null;
   if (asString(raw.server)) return servers.includes(asString(raw.server)) && MCP_TOOL.test(asString(raw.tool)) ? `mcp__${asString(raw.server)}__${asString(raw.tool)}` : null;
-  if (call.kind === 'execute') return null;
+  if (!MCP_TITLE_KINDS.includes(call.kind)) return null;
   const labels = [call.title, call.name].map((label) => (label ?? '').trim()).filter(Boolean);
   const byLength = [...servers].sort((a, b) => b.length - a.length);
   const named = labels.find((label) => MCP_NAME.test(label) && byLength.some((server) => label.startsWith(`mcp__${server}__`) && MCP_TOOL.test(label.slice(`mcp__${server}__`.length))));
@@ -177,7 +222,6 @@ export function mcpToolName(call: { kind?: ToolKind | null; title?: string | nul
   for (const label of labels) {
     for (const server of byLength) {
       for (const spelled of new Set([server, server.replace(/-/g, '_')])) {
-        // OpenCode titles its MCP call "<server>_<tool>" and gives it kind other (fixtures/acp-opencode-session.jsonl)
         const starts = [...SEPARATORS.map((separator) => `${spelled}${separator}`), `mcp_${spelled}_`, ...(call.kind === 'other' ? [`${spelled}_`] : [])];
         const start = starts.find((each) => label.startsWith(each));
         const tool = start ? label.slice(start.length).trim() : '';
@@ -472,6 +516,7 @@ export class AcpAgent {
     }
     const printed = terminalDelta(update);
     if (printed && (call.terminal?.length ?? 0) < TERMINAL_KEPT) call.terminal = ((call.terminal ?? '') + printed).slice(0, TERMINAL_KEPT);
+    this.options.onCall?.(id, call);
     if (callKnown(call)) this.announce(id);
     if (!call.done && (update.status === 'completed' || update.status === 'failed')) this.finishCall(id, call, update.status === 'completed');
   }
