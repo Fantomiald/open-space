@@ -93,6 +93,8 @@ export const teams: Dictionary['teams'] = {
     go: (name: string) => `Start ${name}`,
     label: (team: string) => `${team} conversation`,
     working: (count: number) => `${count} at work`,
+    asking: (count: number) => `${count} need you`,
+    failing: (count: number) => `${count} failed`,
     done: (done: number, total: number) => `${done}/${total} done`,
     more: (count: number) => `and ${count} more`,
     ended: 'Ended',

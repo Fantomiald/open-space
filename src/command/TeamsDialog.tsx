@@ -166,7 +166,7 @@ function TeamDot({ team }: { team: Team }) {
 function StatePill({ status, label }: { status: RunState; label?: string }) {
   return (
     <span className="cp-teams__state" data-state={status}>
-      {status === 'working' ? <StartingIcon /> : <span className="cp-teams__dot" data-state={status} aria-hidden="true" />}
+      <span className="cp-teams__dot" data-state={status} aria-hidden="true" />
       {label ?? t.teams.states[status]}
     </span>
   );
@@ -490,10 +490,10 @@ function TeamRunRow({ run, reopenable }: { run: TeamRun; reopenable: boolean }) 
   return (
     <li data-outcome={run.error ? 'failed' : finished ? 'done' : status === 'failed' ? 'stuck' : status}>
       <span className="cp-trigger__run-text">
-        <span className="cp-teams__run-head">
+        {(finished || run.error || status !== 'working') && <span className="cp-teams__run-head">
           {finished || run.error ? <span className="cp-teams__state" data-state={run.error ? 'failed' : 'done'}>{run.error ? <span className="cp-teams__dot" data-state="failed" aria-hidden="true" /> : <CheckIcon />}{outcome}</span> : <StatePill status={status} label={failed ? words.waitsFailed(failed.name ?? failed.memberId) : undefined} />}
           {waiting && <span className="cp-teams__run-who" data-step={waiting.step}>{waiting.step === 'ready' ? words.waitsGo(waitingName) : words.waitsBlocked(waitingName)}</span>}
-        </span>
+        </span>}
         <span className="cp-trigger__outcome">{task || words.noTask}</span>
         {!finished && !run.error && run.members.length > 0 && (
           <span className="cp-teams__run-steps" aria-hidden="true">

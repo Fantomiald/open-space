@@ -91,6 +91,8 @@ export const teams = {
     go: (name: string) => `Lancer ${name}`,
     label: (team: string) => `Conversation de ${team}`,
     working: (count: number) => `${count} au travail`,
+    asking: (count: number) => `${count} t’attendent`,
+    failing: (count: number) => `${count} en erreur`,
     done: (done: number, total: number) => `${done}/${total} finis`,
     more: (count: number) => `et ${count} autres`,
     ended: 'Terminée',

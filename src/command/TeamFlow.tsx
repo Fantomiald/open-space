@@ -16,7 +16,7 @@ import { AlertIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, FastIcon, Info
 import { AgentMark, type MarkSize } from './AgentMark.tsx';
 import { Segmented } from './Segmented.tsx';
 import { useNow } from '../lib/useNow.ts';
-import { formatDuration, since } from '../lib/format.ts';
+import { formatDuration } from '../lib/format.ts';
 import { shortcut } from '../lib/platform.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 
@@ -888,7 +888,7 @@ function LeadNode({ selected }: NodeProps) {
   return (
     <div className="cp-flow__node" data-lead="true" data-selected={selected || undefined} data-open={expanded || undefined} title={run ? words.flow.openOf(lead.name) : undefined}>
       <div className="cp-flow__card">
-        {face(lead.name, undefined, 'lg')}
+        {face(lead.name, undefined, run ? 'md' : 'lg')}
         <span className="cp-flow__text"><b>{lead.name || words.flow.lead}</b><small>{lead.name ? words.flow.lead : words.flow.unnamed}</small></span>
       </div>
     </div>
@@ -930,18 +930,19 @@ function AgentNode({ id, selected }: NodeProps) {
         </span>
       )}
       <div className="cp-flow__card">
-        {face(member.name, member.agent, 'lg')}
+        {face(member.name, member.agent, run ? 'md' : 'lg')}
         <span className="cp-flow__text">
-          <span className="cp-flow__title"><b title={run ? undefined : member.name}>{member.name}</b>{live && <RunStatus member={live} own={member} held={held.map((other) => draft.members.find((each) => each.id === other)?.name ?? other)} />}</span>
-          {run ? job && <small>{job}</small> : (
+          <span className="cp-flow__title"><b title={run ? undefined : member.name}>{member.name}</b></span>
+          {run ? <RunFacts run={run} member={live} job={job} /> : (
             <span className="cp-flow__role">
               {job && <small title={job}>{job}</small>}
               <ModelBadge model={member.model || agentOf(agents, member.agent)?.model || ''} />
             </span>
           )}
-          {run && live && <RunDetail run={run} member={live} />}
         </span>
+        {live && <RunStatus member={live} own={member} held={held.map((other) => draft.members.find((each) => each.id === other)?.name ?? other)} />}
       </div>
+      {live && <RunSaid member={live} />}
       {!run && footed && (
         <div className="cp-pipes__foot">
           {member.command ? <code title={`/${member.command}`}>/{member.command}</code> : <span />}
@@ -979,21 +980,23 @@ function RunStatus({ member, own, held }: { member: TeamRunMember; own: TeamMemb
     : member.step === 'interrupted' ? { tone: 'ko', icon: <PauseIcon />, label: steps.interrupted }
     : null;
   if (!shown) return null;
-  return <span className="cp-flow__status" data-tone={shown.tone} title={'title' in shown ? shown.title : undefined}>{shown.icon}{shown.label}</span>;
+  return <span className="cp-flow__status" data-tone={shown.tone} title={'title' in shown ? shown.title : shown.label}>{shown.icon}<span>{shown.label}</span></span>;
 }
 
-function RunDetail({ run, member }: { run: TeamRun; member: TeamRunMember }) {
+function RunFacts({ run, member, job }: { run: TeamRun; member?: TeamRunMember; job: string | null }) {
   const now = useNow(30_000);
+  const session = useSessions((s) => (member?.sessionId ? s.sessions[member.sessionId] : undefined));
+  const { from, to } = member ? memberSpan(run, member, session) : {};
+  const end = member?.step === 'started' ? now : to;
+  const time = from !== undefined && end !== undefined && end > from ? formatDuration(end - from) : '';
+  if (!job && !time) return null;
+  return <small className="cp-flow__facts">{job && <span>{job}</span>}{time && <time>{time}</time>}</small>;
+}
+
+function RunSaid({ member }: { member: TeamRunMember }) {
   const session = useSessions((s) => (member.sessionId ? s.sessions[member.sessionId] : undefined));
-  const { from, to } = memberSpan(run, member, session);
   const said = member.step === 'done' && member.verdict === 'ko' ? '' : lastSentence(session?.lastWords ?? session?.lastMessage ?? '');
-  const time = from === undefined ? '' : member.step === 'started' ? since(from, now) : to !== undefined && to > from ? formatDuration(to - from) : '';
-  return (
-    <>
-      {time && <small className="cp-flow__time">{time}</small>}
-      {said && <small className="cp-flow__said" title={said}>{said}</small>}
-    </>
-  );
+  return said ? <p className="cp-flow__said" title={said}>{said}</p> : null;
 }
 
 function RunPanel({ run, draft }: { run: TeamRun; draft: TeamInput }) {

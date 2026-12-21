@@ -4,7 +4,7 @@ import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { stateGroups } from '../state/status.ts';
 import { seatedRuns } from '../state/automata.ts';
-import { notHidden, outsideEndedRuns, runState } from '../state/teams.ts';
+import { notHidden, outsideEndedRuns } from '../state/teams.ts';
 import { selectOutdatedCount, useSessions } from '../state/sessions.ts';
 import { AutomatonIcon, DashboardIcon, PhoneIcon, SearchIcon, SessionsIcon, SettingsIcon, PipelineIcon, BrandMark } from './Icons.tsx';
 import { ModsButton } from './ModsPanel.tsx';
@@ -21,7 +21,6 @@ export function Header() {
   const openAutomata = useSessions((s) => s.openAutomata);
   const teamsOpen = useSessions((s) => s.teamsOpen);
   const openTeams = useSessions((s) => s.openTeams);
-  const teamsWorking = useSessions((s) => s.teams.runs.filter((run) => runState(run, s.sessions, s.seen) !== 'resting').length);
   const setView = useSessions((s) => s.setView);
   const phone = usePhone();
   const connection = useSessions((s) => s.connection);
@@ -54,7 +53,7 @@ export function Header() {
         <BrandMark />
         <nav className="cp-header__tabs" aria-label={words.rooms}>
           <Tab label={words.sessionsTab} pressed={sessionsShown} count={counts.waiting || counts.active} hot={sessionsShown && counts.waiting > 0} signal={sessionsShown ? null : counts.signal} onClick={() => { const { selectedId, closeOpen } = useSessions.getState(); if (phone && view === 'focus' && selectedId) closeOpen(selectedId); setView('focus'); }}><SessionsIcon /></Tab>
-          <Tab label={words.teamsTab} pressed={teamsOpen} count={teamsWorking} signal={!teamsOpen && teamsWorking > 0 ? 'working' : null} onClick={() => openTeams(true)}><PipelineIcon /></Tab>
+          <Tab label={words.teamsTab} pressed={teamsOpen} onClick={() => openTeams(true)}><PipelineIcon /></Tab>
           <Tab label={words.automataTab} pressed={automataOpen} count={counts.automata} signal={!automataOpen && counts.automata > 0 ? 'working' : null} onClick={() => openAutomata(true)}><AutomatonIcon /></Tab>
           {modsShown && (
             <Tab label={words.dashboards} title={dashboardsNews ? words.dashboardsNews : undefined} pressed={view === 'dashboards'} news={dashboardsNews} onClick={() => setView('dashboards')}><DashboardIcon /></Tab>

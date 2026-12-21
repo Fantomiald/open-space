@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { LoggedEvent, SessionInfo } from '../../shared/protocol.ts';
 import type { LibraryAgent } from '../../shared/agents.ts';
 import { asksUser, canSendBack, heldByKo, LEAD, type MemberStep, type Team, type TeamPost, type TeamRun } from '../../shared/teams.ts';
@@ -15,9 +15,10 @@ import { isRunning, stateLabel } from '../state/labels.ts';
 import { attentionKind } from '../state/queue.ts';
 import { useSessions } from '../state/sessions.ts';
 import { failedMember, runSessions, runState } from '../state/teams.ts';
+import { AgentMark } from './AgentMark.tsx';
 import { AddMenu, AttachmentStrip } from './Attachments.tsx';
 import { CommandField, type Mentionable } from './CommandField.tsx';
-import { BranchIcon, DiffIcon, GlobeIcon, CheckIcon, TurnLeftIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, KeyIcon, LockOpenIcon, MaximizeIcon, MessageIcon, MinimizeIcon, MoreIcon, PencilIcon, PlayIcon, PopOutIcon, PowerIcon, ResetIcon, RestIcon, SearchIcon, SendUpIcon, PersonIcon, PipelineIcon, PagesIcon } from './Icons.tsx';
+import { BranchIcon, DiffIcon, GlobeIcon, CheckIcon, TurnLeftIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, KeyIcon, LockOpenIcon, MaximizeIcon, MessageIcon, MinimizeIcon, MoreIcon, PencilIcon, PlayIcon, PopOutIcon, PowerIcon, ResetIcon, RestIcon, SearchIcon, SendUpIcon, PersonIcon, PipelineIcon, PagesIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { Modal } from './Modal.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
@@ -164,8 +165,7 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
   const asking = waiting && !run.ended;
   const stateText = asking ? t.teams.list.waitsForYou(waiting.name)
     : run.ended ? words.ended : shownState === 'finished' ? words.finished : status === 'working' ? words.working(working) : failed ? t.teams.run.waitsFailed(failed.name ?? failed.memberId) : t.teams.states[status];
-  const stateTone = asking ? 'permission' : status === 'failed' || status === 'halted' ? 'error' : shownState === 'finished' ? 'reply' : status === 'working' ? 'work' : 'idle';
-  const progress = run.members.length > 0 && !run.ended && shownState !== 'finished';
+  const stateTone = asking || (status === 'asking' && !run.ended) ? 'permission' : status === 'failed' || status === 'halted' ? 'error' : shownState === 'finished' ? 'reply' : status === 'working' ? 'work' : 'idle';
   const sideTab = (target: SideView, label: string, icon: ReactNode, count = 0, busy = false) => (
     <button key={target} type="button" role="tab" aria-selected={sideView === target} data-live={busy || undefined} title={label} onClick={() => showPanel(target)}>
       {icon}<span className="cp-work__label">{label}</span>{count > 0 && <span className="cp-tabs__count" data-quiet="true" aria-hidden="true">{count}</span>}
@@ -185,6 +185,9 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
         className="cp-detail__head cp-salon__head" onPointerDown={(e) => { if (carry && !(e.target as Element).closest(INTERACTIVE)) carry(sessionId, e); }}
         onDoubleClick={(e) => { if (several && !(e.target as Element).closest('button, input, form')) toggleZoom(); }}>
         <div className="cp-detail__title">
+          {!detached && (
+            <button type="button" className="cp-icon-button cp-detail__back" aria-label={t.focus.back} onClick={hide}><ChevronLeftIcon /></button>
+          )}
           {renaming ? (
             <form className="cp-detail__edit" data-kind="name" onSubmit={(e) => {
               e.preventDefault();
@@ -196,37 +199,32 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
               <input id={`group-name-${run.id}`} name="value" autoFocus defaultValue={name} maxLength={60} onBlur={() => setRenaming(false)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setRenaming(false); } }} />
             </form>
           ) : (
-            <h2><span className="cp-detail__name" title={t.session.detail.renameHint} onDoubleClick={(e) => { e.stopPropagation(); setRenaming(true); }}>{name}</span></h2>
+            <h2><span className="cp-badge" data-tone={stateTone} title={stateText}><span className="cp-badge__label">{stateText}</span></span><span className="cp-detail__name" title={t.session.detail.renameHint} onDoubleClick={(e) => { e.stopPropagation(); setRenaming(true); }}>{name}</span></h2>
           )}
-          <span className="cp-badge" data-tone={stateTone} title={stateText}><span className="cp-badge__label">{stateText}</span></span>
-          {progress && <span className="cp-salon__count" title={t.teams.pipes.progress(done, run.members.length)}>{done}/{run.members.length}</span>}
           <span className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={run.id} /></span>
-          <ChipLine compact={several}>
-            {[
-              lead.worktree ? <span key="branch" className="cp-branch-pill" title={lead.worktree.branch}><BranchIcon /><span className="cp-branch-pill__name">{lead.worktree.branch}</span></span> : null,
-              ...runSessions(run, sessions).filter((each) => each.pullRequests?.length).map((each) => <PullRequestPill key={`pr:${each.id}`} session={each} />),
-              changes && changes.files.length > 0 ? <button key="changes" type="button" className="cp-changes-chip" aria-pressed={sideView === 'changes' && view === 'changes'} onClick={() => showPanel('changes')}><LineCounts added={changes.added} removed={changes.removed} /></button> : null,
-            ]}
-          </ChipLine>
+          <div className="cp-crew-row">
+            <Crew run={run} people={people} sessions={sessions} seen={seen} from={sessionId} done={done} />
+            <ChipLine compact={several}>
+              {[
+                lead.worktree ? <span key="branch" className="cp-branch-pill" title={lead.worktree.branch}><BranchIcon /><span className="cp-branch-pill__name">{lead.worktree.branch}</span></span> : null,
+                ...runSessions(run, sessions).filter((each) => each.pullRequests?.length).map((each) => <PullRequestPill key={`pr:${each.id}`} session={each} />),
+                changes && changes.files.length > 0 ? <button key="changes" type="button" className="cp-changes-chip" aria-pressed={sideView === 'changes' && view === 'changes'} onClick={() => showPanel('changes')}><LineCounts added={changes.added} removed={changes.removed} /></button> : null,
+              ]}
+            </ChipLine>
+            {!split && <SalonTabs flow={flow} />}
+          </div>
           <div className="cp-detail__controls">
-            <MembersMenu run={run} people={people} sessions={sessions} seen={seen} from={sessionId} />
             {runState(run, sessions, seen) !== 'resting' && <HaltButton run={run} iconOnly />}
             <GroupMenu
               run={run} team={team} name={name} session={session} onOff={hide} onRename={() => setRenaming(true)} searching={searching} onSearch={() => openSearch(!searching)}
               zoom={several ? { zoomed, toggle: toggleZoom } : undefined} popOut={detached ? undefined : () => popOut({ kind: 'session', sessionId })}
             />
             <Tooltip text={t.session.detail.hide}>
-              <button type="button" className="cp-icon-button" aria-label={t.session.detail.hide} onClick={hide}><CloseIcon /></button>
+              <button type="button" className="cp-icon-button cp-detail__hide" aria-label={t.session.detail.hide} onClick={hide}><CloseIcon /></button>
             </Tooltip>
           </div>
         </div>
-        {progress && (
-          <span className="cp-pipes__segments" aria-hidden="true">
-            {run.members.map((member) => <i key={member.memberId} data-step={member.step === 'ready' && asksUser(run, member) ? 'asking' : member.step} />)}
-          </span>
-        )}
       </header>
-      {!split && <SalonTabs flow={flow} />}
       {split ? (
         <div ref={splitter.box} className="cp-detail__split" style={splitter.style}>
           <div className="cp-detail__thread">
@@ -256,13 +254,13 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
   );
 }
 
-function useMenu() {
+function useMenu(align?: 'start') {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(open, box, close);
-  useMenuBelow(open, box, menu);
+  useMenuBelow(open, box, menu, align);
   return { open, setOpen, box, menu, close };
 }
 
@@ -275,16 +273,50 @@ function stepText(person: Person, own: SessionInfo | undefined, seen: Seen) {
   return person.step === 'lead' ? '' : t.teams.run.steps[person.step];
 }
 
-function MembersMenu({ run, people, sessions, seen, from }: { run: TeamRun; people: Person[]; sessions: Readonly<Record<string, SessionInfo>>; seen: Seen; from: string }) {
-  const { open, setOpen, box, menu, close } = useMenu();
+type CrewState = 'done' | 'working' | 'asking' | 'failed' | 'waiting';
+const CREW_SHOWN = 3;
+const CREW_GROUPS = ['asking', 'failed', 'working'] as const;
+
+function crewState(run: TeamRun, person: Person, own: SessionInfo | undefined, seen: Seen): CrewState {
+  if (person.step === 'failed' || person.ko !== undefined) return 'failed';
+  if (person.step === 'blocked' || person.step === 'interrupted') return 'asking';
+  if (person.step === 'ready' && asksUser(run, { memberId: person.id, step: 'ready' })) return 'asking';
+  const attention = own && attentionKind(own, seen);
+  if (attention === 'permission' || attention === 'question') return 'asking';
+  if (attention === 'error') return 'failed';
+  if (own && isRunning(own)) return 'working';
+  return person.step === 'waiting' || person.step === 'ready' ? 'waiting' : 'done';
+}
+
+function Crew({ run, people, sessions, seen, from, done }: { run: TeamRun; people: Person[]; sessions: Readonly<Record<string, SessionInfo>>; seen: Seen; from: string; done: number }) {
+  const { open, setOpen, box, menu, close } = useMenu('start');
   const { teamTab } = useSessions.getState();
-  const face = useTeamFace(run.teamId, people);
   const words = t.teams.salon;
+  const crew = people.map((person) => {
+    const own = person.sessionId ? sessions[person.sessionId] : undefined;
+    return { person, own, state: crewState(run, person, own, seen) };
+  });
+  const groups = run.ended ? [] : CREW_GROUPS.map((state) => ({ state, agents: crew.filter((each) => each.state === state) })).filter((group) => group.agents.length > 0);
+  const groupLabel = { asking: words.asking, failed: words.failing, working: words.working };
+  const openAgent = (own: SessionInfo | undefined) => { if (own) teamTab(run.id, from, own.id, run.leadSessionId ?? from); };
   return (
-    <div className="cp-detail__more" ref={box}>
-      <button type="button" className="cp-salon__people" aria-expanded={open} aria-haspopup="menu" aria-label={words.members} title={words.members} onClick={() => setOpen(!open)}>
-        {people.slice(0, 4).map((person) => <Fragment key={person.id}>{face(person.name, person.agent, 'md')}</Fragment>)}
-        {people.length > 4 && <span>+{people.length - 4}</span>}
+    <div className="cp-crew" ref={box}>
+      {groups.map(({ state, agents }) => (
+        <span key={state} className="cp-crew__group" data-state={state} data-many={agents.length > 1 || undefined} data-more={agents.length > CREW_SHOWN || undefined}>
+          {agents.slice(0, CREW_SHOWN).map(({ person, own }) => {
+            const label = [person.name, stepText(person, own, seen)].filter(Boolean).join(' · ');
+            return (
+              <button key={person.id} type="button" className="cp-crew__agent" aria-disabled={!own} aria-label={label} title={label} onClick={() => openAgent(own)}>
+                <AgentMark name={person.name} about={[person.job]} size="sm" />
+                {agents.length === 1 && <span className="cp-crew__name">{person.name}</span>}
+              </button>
+            );
+          })}
+          {agents.length > 1 && <button type="button" className="cp-crew__name" aria-label={groupLabel[state](agents.length)} onClick={() => setOpen(!open)}><span>{groupLabel[state](agents.length)}</span><b>{agents.length}</b></button>}
+        </span>
+      ))}
+      <button type="button" className="cp-crew__count" aria-expanded={open} aria-haspopup="menu" aria-label={words.members} title={t.teams.pipes.progress(done, run.members.length)} onClick={() => setOpen(!open)}>
+        {done}/{run.members.length}<ChevronDownIcon />
       </button>
       {open && (
         <div ref={menu} className="cp-detail__menu cp-salon__members" popover="manual" role="menu" aria-label={words.members}>
@@ -293,9 +325,9 @@ function MembersMenu({ run, people, sessions, seen, from }: { run: TeamRun; peop
             const own = person.sessionId ? sessions[person.sessionId] : undefined;
             return (
               <button key={person.id} type="button" role="menuitem" disabled={!own} onClick={() => { close(); if (own) teamTab(run.id, from, own.id, run.leadSessionId ?? from); }}>
-                {own ? <SessionPin session={own} /> : <span className="cp-salon__nohead" />}
+                <AgentMark name={person.name} about={[person.job]} size="sm" />
                 <span className="cp-salon__member-name">{person.name}<small>{person.job}</small></span>
-                <span className="cp-salon__member-state" data-step={person.step}>{stepText(person, own, seen)}</span>
+                <span className="cp-salon__member-state" data-step={person.step} data-state={crewState(run, person, own, seen)}>{stepText(person, own, seen)}</span>
               </button>
             );
           })}
@@ -527,7 +559,7 @@ function Thread({ run, people, names, sessions, from, searching }: { run: TeamRu
             {typing.length > 0 && (
               <li className="cp-chat__message cp-chat__typing" aria-live="polite">
                 <span className="cp-chat__avatar cp-chat__faces" data-count={Math.min(typing.length, 3)}>
-                  {typing.slice(0, 3).map((person) => <Fragment key={person.id}>{face(person.name, person.agent, 'md')}</Fragment>)}
+                  {typing.slice(0, 3).map((person) => <button key={person.id} type="button" title={t.teams.flow.openOf(person.name)} aria-label={t.teams.flow.openOf(person.name)} onClick={() => openOwn(person.id)}>{face(person.name, person.agent, 'md')}</button>)}
                 </span>
                 <div className="cp-chat__body">
                   <span className="cp-chat__typing-line">
@@ -582,7 +614,7 @@ function Requests({ run, people, sessions, from }: { run: TeamRun; people: Perso
       <header className="cp-salon__requests-head" hidden={item.kind === 'go' && items.length === 1}>
         {item.kind === 'ask'
           ? <button type="button" className="cp-salon__ask-who" title={t.teams.flow.openOf(item.person.name)} onClick={() => teamTab(run.id, from, item.own.id, run.leadSessionId ?? from)}><SessionPin session={item.own} /><span>{title}</span></button>
-          : <span className="cp-salon__ask-who" data-kind={item.kind}>{face(item.person.name, item.person.agent, 'xs')}<span>{title}</span></span>}
+          : <button type="button" className="cp-salon__ask-who" data-kind={item.kind} disabled={!item.person.sessionId || !sessions[item.person.sessionId]} title={t.teams.flow.openOf(item.person.name)} onClick={() => { if (item.person.sessionId) teamTab(run.id, from, item.person.sessionId, run.leadSessionId ?? from); }}>{face(item.person.name, item.person.agent, 'xs')}<span>{title}</span></button>}
         {items.length > 1 && (
           <span className="cp-salon__pager">
             <button type="button" className="cp-icon-button" aria-label={words.previousRequest} title={words.previousRequest} onClick={() => move(-1)}><ChevronLeftIcon /></button>
