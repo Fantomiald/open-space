@@ -1,5 +1,9 @@
 # Versions
 
+## 2.0.5
+
+- Automates: une session d'automate n'est plus fermée au bout d'une heure pendant qu'une commande ou un sous-agent travaille encore en arrière-plan. Ses plafonds de durée et de coût s'appliquent toujours.
+
 ## 2.0.4
 
 - Autorisations: chaque demande dit pourquoi Claude Code la fait, sur la carte et sur Telegram, même quand l'agent n'a rien expliqué. Quand une règle « deny » de tes réglages refuse une action, le fil le dit.
