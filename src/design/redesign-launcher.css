@@ -4,7 +4,7 @@
 }
 :is(.cp-tune, .cp-detail .cp-composer .cp-composer__tools .cp-tune) > .cp-button.cp-tune__chip:is(:hover:not(:disabled), [aria-expanded='true']) { border-color: var(--color-focus); background: var(--color-surface-raised); }
 .cp-tune__chip > .cp-account__badge { width: 1.25rem; height: 1.25rem; font-size: var(--text-2xs); }
-.cp-tune__chip > .cp-icon:last-child { width: 0.875rem; height: 0.875rem; margin-left: var(--space-1); color: var(--color-text-muted); }
+.cp-tune__chip > .cp-icon:last-of-type { width: 0.875rem; height: 0.875rem; margin-left: var(--space-1); color: var(--color-text-muted); }
 .cp-tune__account-chip { margin-left: var(--space-1); }
 .cp-tune__dot { margin: 0 var(--space-1); color: var(--color-text-muted); }
 .cp-tune__mode { color: var(--color-text-faint); }
@@ -333,7 +333,7 @@
   .cp-app .cp-launcher[data-redesign] .cp-launcher__options .cp-tune__chip :is(.cp-muted, .cp-tune__mode) { display: none; }
   /* on an agent, the chip is its name alone (no effort): the mode stays beside it, « Codex · plan » */
   .cp-app .cp-launcher[data-redesign] .cp-launcher__options .cp-tune__chip[data-agent] .cp-tune__mode { display: inline; }
-  .cp-app .cp-launcher[data-redesign] .cp-launcher__options .cp-tune__chip > .cp-icon:last-child { display: none; }
+  .cp-app .cp-launcher[data-redesign] .cp-launcher__options .cp-tune__chip > .cp-icon:last-of-type { display: none; }
 }
 .cp-app .cp-stack:not([data-count='1']) .cp-launcher[data-redesign] .cp-launcher__intro h2 { font-size: var(--text-lg); }
 .cp-context-meter { position: relative; flex: none; display: inline-flex; }

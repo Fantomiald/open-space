@@ -16,6 +16,7 @@ import { agentOf, blankAgent, freeAgentName } from '../state/agents.ts';
 import { AlertIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, FastIcon, InfoIcon, MessageIcon, UltracodeIcon, ClockIcon, CloseIcon, CrewIcon, DuplicateIcon, FailedIcon, HandIcon, LeadIcon, LockIcon, MergeIcon, MinusIcon, NextIcon, PauseIcon, PlayIcon, PlusIcon, RedoIcon, RemoveIcon, SearchIcon, ReadyIcon, StartingIcon, StopIcon, TurnLeftIcon, UndoIcon, FitIcon } from './Icons.tsx';
 import { AgentMark, type MarkSize } from './AgentMark.tsx';
 import { Segmented } from './Segmented.tsx';
+import { Fibre } from './Fibre.tsx';
 import { useNow } from '../lib/useNow.ts';
 import { formatDuration } from '../lib/format.ts';
 import { shortcut } from '../lib/platform.ts';
@@ -989,6 +990,7 @@ function AgentNode({ id, selected }: NodeProps) {
       <Handle type="source" id="ok" position={vertical ? Position.Bottom : Position.Right} className="cp-flow__handle" data-out="ok" title={manages ? words.flow.okHandle : undefined} />
       {(manages || forwardKo) && <Handle type="source" id="ko" position={vertical ? Position.Bottom : Position.Right} className="cp-flow__handle" data-out="ko" title={manages ? words.flow.koHandle : undefined} />}
       <GrowButton from={id} />
+      {(member.ultracode || (live?.step === 'started' && !ko && held.length === 0)) && <Fibre />}
     </div>
   );
 }

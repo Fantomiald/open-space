@@ -14,6 +14,7 @@ import {
 import { Intro, introSkipped } from './Intro.tsx';
 import { LANGUAGE_NAMES } from './PreferenceFields.tsx';
 import { markNewsSeen } from './WhatsNewDialog.tsx';
+import { Fibre } from './Fibre.tsx';
 import { agentName } from '../state/agent-name.ts';
 
 const STEPS = ['check', 'folders', 'work', 'notify', 'launch'] as const;
@@ -261,7 +262,7 @@ function Step({ index, step, children }: { index: number; step: number; children
 }
 
 function Orb({ lit, children }: { lit?: boolean; children: ReactNode }) {
-  return <span className="cp-onb__orb" data-beam={lit || undefined} aria-hidden="true">{children}</span>;
+  return <span className="cp-onb__orb" data-beam={lit || undefined} aria-hidden="true">{children}{lit && <Fibre />}</span>;
 }
 
 function Tick() {

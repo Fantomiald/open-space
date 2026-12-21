@@ -78,6 +78,8 @@ h1, h2, p { margin: 0; }
 }
 .cp-icon { flex: none; stroke-width: 1.25; }
 .cp-icon :is(path, circle, rect, line, polyline, polygon, ellipse) { vector-effect: non-scaling-stroke; }
+.cp-spinner { display: inline-block; width: 1rem; height: 1rem; }
+.cp-spinner__shape { display: block; width: 100%; height: 100%; stroke-width: inherit; }
 .cp-kbd {
   display: inline-grid; place-items: center; min-width: 1.375rem; height: 1.375rem; padding: 0 0.4em; border: var(--border-width) solid var(--color-border-strong); border-bottom-width: 2px; border-radius: var(--radius-sm);
   font: var(--weight-medium) var(--text-xs) / 1 var(--font-ui); color: var(--color-text-muted); background: var(--color-surface-sunken);
@@ -507,7 +509,9 @@ button.cp-tag:hover { border-color: var(--color-accent); }
 .cp-changes-chip .cp-icon { width: 0.75rem; height: 0.75rem; }
 /* ── A session's browser: a chip in its header (lit while its agent drives), a view in place of the thread (BrowserView.tsx) ── */
 /* its agent is at work in its browser */
-.cp-tabs__list [data-live='true'] .cp-icon { color: var(--tone-work); animation: cp-pulse 1.4s ease-in-out infinite; }
+.cp-tabs__list [data-live='true'] .cp-icon { color: var(--tone-work); }
+.cp-tabs__pulse { display: inline-flex; flex: none; }
+.cp-tabs__list [data-live='true'] .cp-tabs__pulse { animation: cp-pulse 1.4s ease-in-out infinite; }
 .cp-browser__bar { gap: var(--space-1); padding-inline: var(--space-2); }
 .cp-browser__nav { display: flex; flex: none; }
 .cp-browser__address { flex: 1 1 auto; min-width: 6rem; display: flex; }
@@ -1843,21 +1847,13 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-tune__fast .cp-icon { width: 0.875rem; height: 0.875rem; }
 .cp-tune__note { margin: calc(-1 * var(--space-2)) 0 0; font-size: var(--text-xs); color: var(--color-text-muted); }
 /* ultracode on: a rainbow edge turning around the panel and the chip */
-@property --ultracode-angle { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
 .cp-tune__chip { position: relative; }
-.cp-tune[data-ultracode] :is(.cp-tune__panel, .cp-tune__chip)::after {
-  content: ''; position: absolute; inset: 0; padding: 1.5px; border-radius: inherit; pointer-events: none;
-  background: conic-gradient(from var(--ultracode-angle), var(--rainbow));
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
-  animation: cp-ultracode-turn 3.6s linear infinite;
-}
+.cp-tune[data-ultracode] :is(.cp-tune__panel, .cp-tune__chip) > .cp-fibre { display: block; --fibre-width: 1.5px; --fibre-pace: 3.6s; --fibre-stops: var(--rainbow); }
 .cp-tune[data-ultracode] .cp-tune__panel { box-shadow: var(--glass-shadow), 0 0 28px color-mix(in srgb, var(--tone-peer) 22%, transparent); }
 @keyframes cp-effort-throb { 50% { box-shadow: 0 1px 3px var(--shade-3), 0 0 22px 7px color-mix(in srgb, var(--heat) 80%, transparent); } }
 @keyframes cp-shimmer { to { background-position: -200% 0; } }
-@keyframes cp-ultracode-turn { to { --ultracode-angle: 360deg; } }
 @media (prefers-reduced-motion: reduce) {
-  .cp-effort output, .cp-tune__level, .cp-ultracode strong, .cp-ultracode input,
-  .cp-tune[data-ultracode] :is(.cp-tune__panel, .cp-tune__chip)::after { animation: none; }
+  .cp-effort output, .cp-tune__level, .cp-ultracode strong, .cp-ultracode input { animation: none; }
   .cp-tune[data-effort='max'] .cp-effort input[type='range']::-webkit-slider-thumb, .cp-tune[data-effort='max'] .cp-effort input[type='range']::-moz-range-thumb { animation: none; }
 }
 .cp-launcher__attach { flex: none; }

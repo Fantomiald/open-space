@@ -42,6 +42,7 @@ import { useShortcutText } from './useShortcut.ts';
 import { useDismiss } from './useDismiss.ts';
 import { useAttachments } from './useAttachments.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
+import { Fibre } from './Fibre.tsx';
 
 const NO_POSTS: readonly TeamPost[] = [];
 const NO_EVENTS: readonly LoggedEvent[] = [];
@@ -171,7 +172,7 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
   const stateTone = asking || (status === 'asking' && !run.ended) ? 'permission' : status === 'failed' || status === 'halted' ? 'error' : shownState === 'finished' ? 'reply' : status === 'working' ? 'work' : 'idle';
   const sideTab = (target: SideView, label: string, icon: ReactNode, count = 0, busy = false) => (
     <button key={target} type="button" role="tab" aria-selected={sideView === target} data-live={busy || undefined} title={label} onClick={() => showPanel(target)}>
-      {icon}<span className="cp-work__label">{label}</span>{count > 0 && <span className="cp-tabs__count" data-quiet="true" aria-hidden="true">{count}</span>}
+      {busy ? <span className="cp-tabs__pulse">{icon}</span> : icon}<span className="cp-work__label">{label}</span>{count > 0 && <span className="cp-tabs__count" data-quiet="true" aria-hidden="true">{count}</span>}
     </button>
   );
   const setTags = (next: string[]) => send({ t: 'tagTeamRun', runId: run.id, tags: next });
@@ -316,6 +317,7 @@ function Crew({ run, people, sessions, seen, from, done }: { run: TeamRun; peopl
             );
           })}
           {agents.length > 1 && <button type="button" className="cp-crew__name" aria-label={groupLabel[state](agents.length)} onClick={() => setOpen(!open)}><span>{groupLabel[state](agents.length)}</span><b>{agents.length}</b></button>}
+          {state === 'working' && <Fibre />}
         </span>
       ))}
       <button type="button" className="cp-crew__count" aria-expanded={open} aria-haspopup="menu" aria-label={words.members} title={t.teams.pipes.progress(done, run.members.length)} onClick={() => setOpen(!open)}>

@@ -46,6 +46,7 @@ import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
 import { TagEditor } from './TagEditor.tsx';
 import { SessionTitle } from './SessionTitle.tsx';
+import { FibreLine } from './Fibre.tsx';
 
 const NO_EVENTS: never[] = [];
 const COMPACT_CHIPS = '(max-width: 84.5rem)';
@@ -248,9 +249,10 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
     </>
   );
   const tabs = <SessionTabs view={panelView} pages={pages.length} driving={driving} agents={agents} agent={agent} setAgent={setAgent} flow={team} changes={changes?.files.length ?? 0} />;
+  const working = (isWorking(session) && !isPaused(session)) || undefined;
   return (
     <aside
-      ref={panel} className="cp-detail" data-active={active} data-working={(isWorking(session) && !isPaused(session)) || undefined} data-view={panelView} data-split={split || undefined} data-attention={attentionKind(session, seen) ?? undefined} aria-label={t.session.detail.label(displayName(session))} {...attachments.dropTarget}
+      ref={panel} className="cp-detail" data-active={active} data-working={working} data-view={panelView} data-split={split || undefined} data-attention={attentionKind(session, seen) ?? undefined} aria-label={t.session.detail.label(displayName(session))} {...attachments.dropTarget}
       onPointerDownCapture={() => focus(session.id)} onFocusCapture={() => focus(session.id)}
       onClickCapture={(event) => {
         const link = (event.target as Element).closest('.cp-prose a[href], a.cp-artifact__title');
@@ -324,6 +326,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
         {dialog}
         {secretsOpen && <SecretsDialog session={session} name={secretsOpen.name} onClose={() => openSecrets(null)} />}
         {session.error && <p className="cp-detail__error" role="alert"><FailedIcon /><span>{session.error}</span></p>}
+        {working && <FibreLine />}
       </header>
       {session.team && <TeamBar session={session} />}
       {split ? (
