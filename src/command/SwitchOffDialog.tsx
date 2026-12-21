@@ -37,7 +37,7 @@ export function SwitchOffDialog({ session, onClose }: { session: SessionInfo; on
       <div className="cp-choices">
         {branches && (
           <button type="button" className="cp-choice" data-variant="primary" data-autofocus onClick={() => switchOff('merge')}>
-            <MergeIcon /><strong>{words.merge}</strong><span>{words.mergeText(displayName(session), worktree.base)}</span>
+            <MergeIcon /><strong>{words.merge}</strong><span>{words.mergeText(worktree.base)}</span>
           </button>
         )}
         <button type="button" className="cp-choice" data-autofocus={!branches || undefined} onClick={() => switchOff('keep')}>

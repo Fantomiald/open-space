@@ -3,7 +3,7 @@ import type { SessionInfo } from '../../shared/protocol.ts';
 import { sessionStatus, type Status } from '../state/status.ts';
 import { useSessions } from '../state/sessions.ts';
 import { AgentMark, type MarkSize } from './AgentMark.tsx';
-import { FailedIcon, QuestionIcon, ReadyIcon, StartingIcon, PermissionIcon } from './Icons.tsx';
+import { FailedIcon, PauseIcon, QuestionIcon, ReadyIcon, StartingIcon, PermissionIcon } from './Icons.tsx';
 
 export interface TeamFace { name: string; agent?: string; job?: string; command?: string }
 const NO_FACES: readonly TeamFace[] = [];
@@ -17,7 +17,7 @@ export function useTeamFace(_teamId: string, members: readonly TeamFace[] = NO_F
   }, [agents, members]);
 }
 
-const STATUS_ICONS: Partial<Record<Exclude<Status, null>, () => ReactNode>> = { working: StartingIcon, compacting: StartingIcon, permission: PermissionIcon, question: QuestionIcon, finished: ReadyIcon, error: FailedIcon };
+const STATUS_ICONS: Partial<Record<Exclude<Status, null>, () => ReactNode>> = { working: StartingIcon, compacting: StartingIcon, paused: PauseIcon, permission: PermissionIcon, question: QuestionIcon, finished: ReadyIcon, error: FailedIcon };
 
 export function StatusPin({ status, resting = false, label, tile = false }: { status: Status; resting?: boolean; label?: string; tile?: boolean }) {
   const icon = tile && status ? STATUS_ICONS[status] : undefined;

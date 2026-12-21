@@ -109,6 +109,16 @@ describe('parseClientMessage', () => {
     assert.equal(parseClientMessage({ t: 'reply', sessionId: 's1', requestId: 'r', answers: { a: '1', b: '2', c: '3', d: '4', e: '5' } }), null);
   });
 
+  it('takes a session made in the background for a pipeline only', () => {
+    assert.deepEqual(parseClientMessage({ t: 'create', options: { cwd: '/a', background: 'pipeline' } }), { t: 'create', options: { cwd: '/a', background: 'pipeline' } });
+    assert.equal(parseClientMessage({ t: 'create', options: { cwd: '/a', background: true } }), null);
+  });
+
+  it('takes a mod made in the background, as true only', () => {
+    assert.deepEqual(parseClientMessage({ t: 'createMod', text: 'x', background: true }), { t: 'createMod', text: 'x', background: true });
+    assert.deepEqual(parseClientMessage({ t: 'createMod', text: 'x', background: 'yes' }), { t: 'createMod', text: 'x' });
+  });
+
   it('refuses model values that could be mistaken for a flag', () => {
     assert.equal(parseClientMessage({ t: 'create', options: { cwd: '/a', model: '--dangerously-skip-permissions' } }), null);
     assert.equal(parseClientMessage({ t: 'create', options: { cwd: '/a', model: 'a b' } }), null);

@@ -61,12 +61,12 @@ describe('whether a session drives its browser', () => {
 });
 
 describe('the testers of a session', () => {
-  it('are named after the sub-agent at work in each lane', () => {
+  it('are found by the lane of each sub-agent at work', () => {
     assert.deepEqual(testersAtWork([
-      { id: 'a', name: 'Inès', type: 'browser-tester-2' },
-      { id: 'b', name: 'Tom', type: 'Explore' },
-      { id: 'c', name: 'Léa', type: 'browser-tester-1' },
-    ]), { 1: 'Léa', 2: 'Inès' });
+      { id: 'a', name: 'Checkout', type: 'browser-tester-2' },
+      { id: 'b', name: 'Search', type: 'Explore' },
+      { id: 'c', name: 'Sign up', type: 'browser-tester-1' },
+    ]), [2, 1]);
   });
 });
 

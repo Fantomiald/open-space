@@ -5,15 +5,16 @@ import { PERMISSION_MODES } from '../../shared/protocol.ts';
 import { defaultFolder } from '../../shared/folders.ts';
 import { inputOfTeam, lastTeamRuns, MAX_MEMBERS, parseTeamInput, type Team, type TeamError, type TeamInput, type TeamRun } from '../../shared/teams.ts';
 import { t } from '../i18n/index.ts';
-import { formatAgo, homeRelative } from '../lib/format.ts';
+import { formatAge, formatAgo, homeRelative } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
 import { modeLabel } from '../state/labels.ts';
-import { isWorking } from '../state/queue.ts';
+import { isWriting, type TeamWriter } from '../state/team-writer.ts';
 import { useSessions } from '../state/sessions.ts';
 import { folderChoices } from '../state/triggers.ts';
 import { failedMember, liveCounts, newTeamInput, runState, type RunState } from '../state/teams.ts';
 import { useDismiss } from './useDismiss.ts';
 import { blankAgent, freeAgentName } from '../state/agents.ts';
+import { ScrollingName } from './ScrollingName.tsx';
 import { useTeamFace } from './SessionFace.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
 import { AccountMenu, accountName } from './Accounts.tsx';
@@ -82,13 +83,13 @@ function Teams({ page = false }: { page?: boolean }) {
   const agentPage = shownAgent === null ? null : (
     <AgentPage key={`${visit}:${shownAgent}`} id={shownAgent} fresh={fresh?.id === shownAgent ? fresh : null} onPick={(id, made) => openAgent(id ?? agents.find((each) => each.id !== shownAgent)?.id ?? null, made)} onMission={pickMission} close={page ? undefined : close} back={page ? () => setAgent(null) : undefined} />
   );
-  const detail = shown === null ? null : <TeamDetail key={shown} team={team} close={close} onDescribed={() => openTeams(false)} onAgent={pickAgent} />;
+  const detail = shown === null ? null : <TeamDetail key={shown} team={team} close={close} onAgent={pickAgent} />;
   if (page) {
     const current = shown ?? state.teams[0]?.id ?? null;
     const currentTeam = current && current !== 'new' ? state.teams.find((each) => each.id === current) ?? null : null;
     const main = view === 'agents'
       ? agentPage ?? <p className="cp-prefs__empty">{words.agents.none}</p>
-      : current === null ? <TeamBoard onPick={setShown} /> : <TeamDetail key={current} team={currentTeam} page close={close} onDescribed={() => openTeams(false)} onAgent={pickAgent} />;
+      : current === null ? <TeamBoard onPick={setShown} /> : <TeamDetail key={current} team={currentTeam} page close={close} onAgent={pickAgent} />;
     const opened = view === 'agents' ? shownAgent !== null && agent !== null : shown !== null;
     return (
       <section className="cp-automata-page cp-teams-page cp-pipes" aria-label={view === 'agents' ? words.agents.title : words.title} data-open={opened || undefined}>
@@ -166,7 +167,7 @@ function TeamDot({ team }: { team: Team }) {
 function StatePill({ status, label }: { status: RunState; label?: string }) {
   return (
     <span className="cp-teams__state" data-state={status}>
-      {status === 'working' ? <StartingIcon /> : <span className="cp-teams__dot" data-state={status} aria-hidden="true" />}
+      <span className="cp-teams__dot" data-state={status} aria-hidden="true" />
       {label ?? t.teams.states[status]}
     </span>
   );
@@ -192,9 +193,9 @@ function PipelineRow({ team, current, onPick }: { team: Team; current: boolean; 
   const last = lastTeamRuns(runs).get(team.id);
   return (
     <button type="button" className="cp-pipes__row" aria-current={current ? 'page' : undefined} onClick={onPick}>
-      <span className="cp-pipes__row-title"><b>{team.name}</b>{counts.live > 0 && <span className="cp-pipes__live" data-state={counts.failed ? 'failed' : counts.asking ? 'asking' : 'working'}>{counts.failed ? words.pipes.failed : words.pipes.live}</span>}</span>
+      <span className="cp-pipes__row-title"><ScrollingName className="cp-pipes__row-name">{team.name}</ScrollingName>{counts.live > 0 && <span className="cp-pipes__live" data-state={counts.failed ? 'failed' : counts.asking ? 'asking' : 'working'}>{counts.failed ? words.pipes.failed : words.pipes.live}</span>}{last && <time className="cp-pipes__row-time" dateTime={new Date(last.at).toISOString()} title={formatAgo(now - last.at)}>{formatAge(now - last.at)}</time>}</span>
       {team.note && <small className="cp-pipes__row-note">{team.note}</small>}
-      <span className="cp-pipes__row-meta"><Heads team={team} /><small>{[words.list.agents(team.members.length), last ? formatAgo(now - last.at) : ''].filter(Boolean).join(' · ')}</small></span>
+      <span className="cp-pipes__row-meta"><Heads team={team} /><small>{words.list.agents(team.members.length)}</small></span>
     </button>
   );
 }
@@ -214,7 +215,7 @@ function TeamBoard({ onPick }: { onPick: (id: Shown) => void }) {
   );
 }
 
-function TeamDetail({ team, page = false, close, onDescribed, onAgent }: { team: Team | null; page?: boolean; close: () => void; onDescribed: () => void; onAgent: (name: string | 'new') => void }) {
+function TeamDetail({ team, page = false, close, onAgent }: { team: Team | null; page?: boolean; close: () => void; onAgent: (name: string | 'new') => void }) {
   const roots = useSessions((s) => s.roots);
   const defaults = useSessions((s) => s.preferences);
   const sessions = useSessions((s) => s.sessions);
@@ -223,7 +224,8 @@ function TeamDetail({ team, page = false, close, onDescribed, onAgent }: { team:
   const runs = useSessions((s) => s.teams.runs);
   const accounts = useSessions((s) => s.accounts);
   const { saveTeam, deleteTeam, launchTeam, describeTeam, send } = useSessions.getState();
-  const describing = useSessions((s) => { const writer = s.sessions[s.teamWriters[team?.id ?? ''] ?? '']; return !!writer && isWorking(writer); });
+  const writer = useSessions((s) => s.teamWriters[team?.id ?? '']);
+  const revision = useSessions((s) => s.teamRevisions[team?.id ?? ''] ?? 0);
   const manages = useCan('saveTeam'), launches = useCan('launchTeam');
   const words = t.teams;
   const [draft, setDraft] = useState<TeamInput>(() => (team ? inputOfTeam(team) : newTeamInput(defaultFolder(roots, defaults.defaultFolder), defaults.model, defaults.permissionMode)));
@@ -253,16 +255,22 @@ function TeamDetail({ team, page = false, close, onDescribed, onAgent }: { team:
     if ('error' in parsed) return words.errors[parsed.error];
     return saveTeam(team?.id ?? null, parsed.input) ? null : words.noServer;
   };
-  const { status } = useAutosave(draft, (input) => (team ? sendTeam(input) : null));
+  const { status, start } = useAutosave(draft, (input) => (team ? sendTeam(input) : null));
+  const shownRevision = useRef(revision);
+  useEffect(() => {
+    if (!team || shownRevision.current === revision) return;
+    shownRevision.current = revision;
+    const next = inputOfTeam(team);
+    start(next);
+    history.change(next);
+  }, [team, revision, start, history]);
   const justSaved = useJustSaved(status.state);
   const create = () => setProblem(sendTeam(draft));
   const describe = () => {
     const text = description.trim();
     if (!text) return;
-    if (describeTeam(team?.id ?? '', { cwd: draft.cwd || defaultFolder(roots, defaults.defaultFolder), text: words.describe.prompt(text, team?.id ?? null), permissionMode: defaults.permissionMode, ...(defaults.model ? { model: defaults.model } : {}) })) {
-      setDescription('');
-      onDescribed();
-    }
+    const options = { cwd: draft.cwd || defaultFolder(roots, defaults.defaultFolder), text: words.describe.prompt(text, team?.id ?? null), permissionMode: defaults.permissionMode, ...(defaults.model ? { model: defaults.model } : {}) };
+    if (describeTeam(team?.id ?? '', text, options)) setDescription('');
   };
   const launch = () => {
     if (!team) return;
@@ -308,15 +316,7 @@ function TeamDetail({ team, page = false, close, onDescribed, onAgent }: { team:
       </div>
     </section>
   );
-  const describer = manages && (
-    <div className="cp-teams__describe" data-busy={describing || undefined} aria-busy={describing || undefined}>
-      <SparklesIcon />
-      <input value={description} placeholder={words.describe.title} aria-label={words.describe.title}
-        onChange={(e) => setDescription(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); describe(); } }} />
-      {description.trim() && <button type="button" className="cp-icon-button cp-teams__send" aria-label={words.describe.send} title={words.describe.send} onClick={describe}><SendUpIcon /></button>}
-      {describing && !description.trim() && <span className="cp-describe__busy" role="status" title={words.describe.busy}><StartingIcon /><span className="cp-sr-only">{words.describe.busy}</span></span>}
-    </div>
-  );
+  const describer = manages && <DescribeField value={description} writer={writer} onChange={setDescription} onSend={describe} />;
   return (
     <div className="cp-pipes__detail" data-view={view}>
       <header className="cp-pipes__head">
@@ -390,6 +390,29 @@ function TeamDetail({ team, page = false, close, onDescribed, onAgent }: { team:
           </div>
         </footer>
       )}
+    </div>
+  );
+}
+
+function DescribeField({ value, writer, onChange, onSend }: { value: string; writer?: TeamWriter; onChange: (value: string) => void; onSend: () => void }) {
+  const session = useSessions((s) => (writer?.sessionId ? s.sessions[writer.sessionId] : undefined));
+  const { show, openTeams } = useSessions.getState();
+  const words = t.teams.describe;
+  const writing = isWriting(writer);
+  const asking = writing && session?.state === 'perm';
+  const busy = writing && !asking;
+  const follow = () => { if (session) { openTeams(false); show(session.id); } };
+  const answered = !writing && !value && session && (writer?.step === 'unchanged' || writer?.step === 'failed');
+  return (
+    <div className="cp-teams__describe" data-busy={busy || undefined} aria-busy={busy || undefined}>
+      <SparklesIcon />
+      <input value={writing ? writer?.request ?? '' : value} readOnly={writing} placeholder={words.title} aria-label={words.title}
+        onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && !writing) { e.preventDefault(); onSend(); } }} />
+      {busy && <span className="cp-sr-only" role="status">{words.busy}</span>}
+      {busy && <button type="button" className="cp-icon-button cp-describe__busy" aria-label={words.follow} title={words.follow} disabled={!session} onClick={follow}><StartingIcon /></button>}
+      {asking && <button type="button" className="cp-button cp-describe__see" onClick={follow}>{words.asking}</button>}
+      {answered && <button type="button" className="cp-button cp-describe__see" onClick={follow}>{words.see}</button>}
+      {!writing && value.trim() && <button type="button" className="cp-icon-button cp-teams__send" aria-label={words.send} title={words.send} onClick={onSend}><SendUpIcon /></button>}
     </div>
   );
 }
@@ -468,10 +491,10 @@ function TeamRunRow({ run, reopenable }: { run: TeamRun; reopenable: boolean }) 
   return (
     <li data-outcome={run.error ? 'failed' : finished ? 'done' : status === 'failed' ? 'stuck' : status}>
       <span className="cp-trigger__run-text">
-        <span className="cp-teams__run-head">
+        {(finished || run.error || status !== 'working') && <span className="cp-teams__run-head">
           {finished || run.error ? <span className="cp-teams__state" data-state={run.error ? 'failed' : 'done'}>{run.error ? <span className="cp-teams__dot" data-state="failed" aria-hidden="true" /> : <CheckIcon />}{outcome}</span> : <StatePill status={status} label={failed ? words.waitsFailed(failed.name ?? failed.memberId) : undefined} />}
           {waiting && <span className="cp-teams__run-who" data-step={waiting.step}>{waiting.step === 'ready' ? words.waitsGo(waitingName) : words.waitsBlocked(waitingName)}</span>}
-        </span>
+        </span>}
         <span className="cp-trigger__outcome">{task || words.noTask}</span>
         {!finished && !run.error && run.members.length > 0 && (
           <span className="cp-teams__run-steps" aria-hidden="true">

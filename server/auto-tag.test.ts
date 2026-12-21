@@ -20,14 +20,15 @@ describe('automatic tag', () => {
     assert.ok(!tagPrompt('').includes('rule'));
   });
 
-  it('picks among the tags of the user\'s sections, spelled as theirs', () => {
-    const prompt = tagPrompt('', ['Pro', 'Icarus Media']);
-    assert.match(prompt, /"Pro", "Icarus Media"/);
-    assert.ok(!tagPrompt('').includes('sections'));
-    assert.ok(buildTagArgs('fix the paywall', '', ['Pro', 'Icarus Media']).includes(prompt));
-    assert.equal(readTagOutput(JSON.stringify({ result: '"icarus média".' }), false, ['Pro', 'Icarus Media']), 'Icarus Media');
-    assert.equal(readTagOutput(JSON.stringify({ result: 'Icarus Media Digital' }), false, ['Icarus Media Digital']), 'Icarus Media Digital', 'a section\'s tag may be longer than two words');
-    assert.equal(readTagOutput(JSON.stringify({ result: 'Paywall' }), false, ['Pro']), 'paywall', 'none fits: a tag of its own, lowercase');
+  it('picks among the user\'s tags, spelled as theirs, with what each is for', () => {
+    const named = (...names: string[]) => names.map((name) => ({ name, hint: '' }));
+    const prompt = tagPrompt('', [{ name: 'Pro', hint: 'work tickets' }, { name: 'Acme Media', hint: '' }]);
+    assert.match(prompt, /"Pro" \(work tickets\), "Acme Media"/);
+    assert.ok(!tagPrompt('').includes('files their sessions'));
+    assert.ok(buildTagArgs('fix the paywall', '', named('Pro', 'Acme Media')).includes(tagPrompt('', named('Pro', 'Acme Media'))));
+    assert.equal(readTagOutput(JSON.stringify({ result: '"acme média".' }), false, named('Pro', 'Acme Media')), 'Acme Media');
+    assert.equal(readTagOutput(JSON.stringify({ result: 'Acme Media Digital' }), false, named('Acme Media Digital')), 'Acme Media Digital', 'a saved tag may be longer than two words');
+    assert.equal(readTagOutput(JSON.stringify({ result: 'Paywall' }), false, named('Pro')), 'paywall', 'none fits: a tag of its own, lowercase');
   });
 
   it('reads the answer of claude -p, and nothing from an error', () => {

@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import type { BackgroundTask, CacheRequest, OfficeEvent, Quota, SlashCommand } from '../shared/protocol.ts';
 import { asJson } from './json.ts';
 import { TRAIL_IDS } from './usage.ts';
-import { Normalizer, describeRequest, ruleText, type AgentLaunch, type ChromeSight, type InitInfo, type LimitHit, type ScheduleChange, type ToolRequest, type TurnResult } from './normalizer.ts';
+import { Normalizer, describeRequest, permissionCause, ruleText, type AgentLaunch, type ChromeSight, type InitInfo, type LimitHit, type ScheduleChange, type ToolRequest, type TurnResult } from './normalizer.ts';
 
 function createNormalizer(peerName?: (address: string) => string, agentLaunch?: (agentId: string) => AgentLaunch | null) {
   const files: { who: string; caption: string; files: readonly { path: string; size: number; image: boolean }[]; display: string }[] = [];
@@ -18,7 +18,7 @@ function createNormalizer(peerName?: (address: string) => string, agentLaunch?: 
     onBackground: (tasks) => seen.background.push(tasks), onSchedule: (change) => seen.schedules.push(change), onChrome: (sight) => seen.chrome.push(sight),
     onSuggestion: (suggestion) => { seen.suggestions.push(suggestion); seen.order.push('suggestion'); },
     onLimitHit: (hit) => seen.limits.push(hit),
-    names: new Set(), peerName, agentLaunch, onFiles: (who, caption, sent, display) => files.push({ who, caption, files: sent, display }),
+    peerName, agentLaunch, onFiles: (who, caption, sent, display) => files.push({ who, caption, files: sent, display }),
   });
   return { normalizer, ...seen };
 }
@@ -35,12 +35,43 @@ function replay(fixture: string, agentLaunch?: (agentId: string) => AgentLaunch 
   return { ...created, refused };
 }
 
+describe('Normalizer on a Read of a picture', () => {
+  const readPicture = (saveImage?: (image: { mediaType: string; data: string }) => string) => {
+    const events: OfficeEvent[] = [];
+    const saved: { mediaType: string; data: string }[] = [];
+    const normalizer = new Normalizer({
+      emit: (event) => events.push(event), onInit: () => {}, onCommands: () => {}, onQuota: () => {}, onResult: () => {}, onRequest: () => {}, onCancel: () => {}, onPartial: () => {},
+      ...(saveImage ? { saveImage: (image) => { saved.push(image); return saveImage(image); } } : {}),
+    });
+    normalizer.handle(asJson({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'read-1', name: 'Read', input: { file_path: '/tmp/shot.png' } }] } }));
+    normalizer.handle(asJson({
+      type: 'user',
+      message: { content: [{ type: 'tool_result', tool_use_id: 'read-1', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } }] }] },
+      tool_use_result: { type: 'image', file: { base64: 'iVBORw0KGgo=', type: 'image/png', originalSize: 8 } },
+    }));
+    return { done: events.find((event) => event.k === 'act_done'), saved };
+  };
+
+  it('stores the picture and names it in the call’s end', () => {
+    const { done, saved } = readPicture(() => 'a.png');
+    assert.deepEqual(saved, [{ mediaType: 'image/png', data: 'iVBORw0KGgo=' }]);
+    assert.ok(done?.k === 'act_done');
+    assert.deepEqual(done.output, { lines: [], total: 0, image: 'a.png' });
+  });
+
+  it('gives nothing to show without a place to store it', () => {
+    const { done } = readPicture();
+    assert.ok(done?.k === 'act_done');
+    assert.equal(done.output, undefined);
+  });
+});
+
 describe('Normalizer on fast mode', () => {
   const blocks = (messages: Record<string, unknown>[]) => {
     const seen: (string | undefined)[] = [];
     const normalizer = new Normalizer({
       emit: () => {}, onInit: () => {}, onCommands: () => {}, onQuota: () => {}, onResult: () => {}, onRequest: () => {}, onCancel: () => {}, onPartial: () => {},
-      names: new Set(), onFastMode: (blocked) => seen.push(blocked),
+      onFastMode: (blocked) => seen.push(blocked),
     });
     for (const message of messages) normalizer.handle(asJson(message));
     return seen;
@@ -248,6 +279,31 @@ describe('Normalizer on a real permission request (allowed)', () => {
     assert.equal(ask.questions, undefined);
     assert.equal(ask.detail, 'touch created-by-bureau.txt');
     assert.deepEqual(ask.always, ['la commande « touch created-by-bureau.txt »'], 'what "Toujours" allows');
+  });
+
+  it('says why Claude Code asks, always', () => {
+    const file = '/Users/me/.claude/projects/p/tool-results/b.txt';
+    const reason = `Claude requested permissions to edit ${file} which is a sensitive file. /x resolves through a symlink to ${file}.`;
+    assert.equal(permissionCause({ decision_reason: reason, decision_reason_type: 'subcommandResults' }), 'Claude Code pense que cette action peut modifier un fichier protégé: b.txt.');
+    assert.equal(permissionCause({ decision_reason: 'Some other reason' }), 'Raison de Claude Code: Some other reason');
+    assert.match(permissionCause({ decision_reason_type: 'rule' }), /règle de tes réglages/);
+    assert.equal(permissionCause({ blocked_path: '/w/a.txt' }), 'Cette action touche /w/a.txt.');
+    assert.match(permissionCause({}), /sans préciser pourquoi/);
+    assert.ok(describeRequest(request, '/work/lab1').cause);
+  });
+
+  it('tells in the thread that a deny rule refused a call', () => {
+    const events: OfficeEvent[] = [];
+    const normalizer = new Normalizer({ cwd: '/w', emit: (event: OfficeEvent) => events.push(event) } as unknown as ConstructorParameters<typeof Normalizer>[0]);
+    const refuse = (id: string, meta: object) => {
+      normalizer.handle({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command: 'echo no' } }] } });
+      normalizer.handle({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content: 'Permission to use Bash with command echo no has been denied.' }] }, tool_result_meta: [{ id, ...meta }] });
+    };
+    refuse('t1', { refused_by: 'rule', non_execution_kind: 'permission-rule' });
+    refuse('t2', { refused_by: 'user' });
+    const notes = events.filter((event) => event.k === 'note');
+    assert.equal(notes.length, 1);
+    assert.match(notes[0].text, /^Bash refusé par une règle « deny »/);
   });
 
   it('says in words what a suggested rule allows', () => {
@@ -522,7 +578,7 @@ describe('Normalizer on what the answers cost', () => {
     const models: string[] = [];
     const normalizer = new Normalizer({
       emit: () => {}, onInit: () => {}, onCommands: () => {}, onQuota: () => {}, onResult: () => {}, onRequest: () => {}, onCancel: () => {}, onPartial: () => {},
-      names: new Set(), onSpend: (dollars, model) => { spent.push(dollars); models.push(model); },
+      onSpend: (dollars, model) => { spent.push(dollars); models.push(model); },
     });
     const usage = { input_tokens: 1_000_000, output_tokens: 100_000, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
     const answer = (id: string, content: object[], model = 'claude-opus-5-5') => normalizer.handle({ type: 'assistant', message: { id, model, usage, content } });
@@ -542,7 +598,7 @@ describe('Normalizer on the prompt cache', () => {
     const answers: { request: CacheRequest; reset?: 'compact' }[] = [];
     const normalizer = new Normalizer({
       emit: () => {}, onInit: () => {}, onCommands: () => {}, onQuota: () => {}, onResult: () => {}, onRequest: () => {}, onCancel: () => {}, onPartial: () => {},
-      names: new Set(), onAnswer: (request, reset) => answers.push({ request, ...(reset ? { reset } : {}) }), now: () => clock.now,
+      onAnswer: (request, reset) => answers.push({ request, ...(reset ? { reset } : {}) }), now: () => clock.now,
     });
     return { normalizer, clock, answers };
   };
@@ -581,7 +637,7 @@ describe('Normalizer on the answers of the prompt cache', () => {
     const answers: CacheRequest[] = [];
     const normalizer = new Normalizer({
       emit: () => {}, onInit: () => {}, onCommands: () => {}, onQuota: () => {}, onResult: () => {}, onRequest: () => {}, onCancel: () => {}, onPartial: () => {},
-      names: new Set(), onAnswer: (request) => answers.push(request), now: () => clock.now,
+      onAnswer: (request) => answers.push(request), now: () => clock.now,
     });
     const usage = { input_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 10, output_tokens: 1 };
     const answer = (id: string) => normalizer.handle({ type: 'assistant', message: { id, model: 'claude-opus-5-5', usage, content: [] } });
@@ -619,7 +675,7 @@ describe('Normalizer on pages Claude publishes (Artifact, as in the transcripts 
     const events: OfficeEvent[] = [];
     const normalizer = new Normalizer({
       emit: (event) => events.push(event), onInit: () => {}, onCommands: () => {}, onQuota: () => {}, onResult: () => {}, onRequest: () => {}, onCancel: () => {}, onPartial: () => {},
-      names: new Set(), onArtifact: (who, artifact) => published.push({ who, artifact }),
+      onArtifact: (who, artifact) => published.push({ who, artifact }),
     });
     const url = 'https://claude.ai/code/artifact/45d6ab09-7dfe-4be7-b936-67421f2ca900';
     const call = (id: string, input: object, result: object, isError = false) => {
@@ -638,7 +694,7 @@ describe('Normalizer on pages Claude publishes (Artifact, as in the transcripts 
     const published: { url: string; path: string; title: string }[] = [];
     const normalizer = new Normalizer({
       emit: () => {}, onInit: () => {}, onCommands: () => {}, onQuota: () => {}, onResult: () => {}, onRequest: () => {}, onCancel: () => {}, onPartial: () => {},
-      names: new Set(), onArtifact: (_who, artifact) => published.push({ url: artifact.url, path: artifact.path, title: artifact.title }),
+      onArtifact: (_who, artifact) => published.push({ url: artifact.url, path: artifact.path, title: artifact.title }),
     });
     const call = (id: string, name: string, input: object, result: string, isError = false) => {
       normalizer.handle({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } });
@@ -659,7 +715,7 @@ describe('Normalizer on pages Claude publishes (Artifact, as in the transcripts 
     const published: Record<string, string>[] = [];
     const normalizer = new Normalizer({
       emit: () => {}, onInit: () => {}, onCommands: () => {}, onQuota: () => {}, onResult: () => {}, onRequest: () => {}, onCancel: () => {}, onPartial: () => {},
-      names: new Set(), onArtifact: (_who, artifact) => published.push(artifact.files), cwd: '/work',
+      onArtifact: (_who, artifact) => published.push(artifact.files), cwd: '/work',
     });
     const url = 'https://claude.ai/artifact/abc123';
     const call = (id: string, input: object, result: object) => {
@@ -685,7 +741,7 @@ describe('Normalizer on the context (as seen with 2.1.302)', () => {
     const seen: OfficeEvent[] = [];
     const normalizer = new Normalizer({
       emit: (event) => seen.push(event), onInit: () => {}, onCommands: () => {}, onQuota: () => {}, onResult: () => {}, onRequest: () => {}, onCancel: () => {}, onPartial: () => {},
-      names: new Set(), onContext: (context) => contexts.push(context),
+      onContext: (context) => contexts.push(context),
     });
     normalizer.handle({ type: 'assistant', message: { content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 2, cache_creation_input_tokens: 14454, cache_read_input_tokens: 15310, output_tokens: 4 } } });
     normalizer.handle({ type: 'assistant', parent_tool_use_id: 'agent', message: { content: [{ type: 'text', text: 'sub' }], usage: { input_tokens: 999 } } });

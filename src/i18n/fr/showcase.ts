@@ -10,14 +10,13 @@ export const showcase = {
     /** the button in the settings' About that opens it again */
     reopen: 'Voir les nouveautés',
     releases: {
-      '2.0': {
-        title: 'Open Space devient Atrium',
+      '2.2': {
+        title: 'Atrium range tout seul',
         items: {
-          atrium: { title: 'Bienvenue dans Atrium', text: 'Un ADE pour piloter tes sessions Claude Code, avec une interface refaite de bout en bout et un nouveau logo. Le bureau en pixel art s’en va, seul l’aquarium reste en bas de l’écran.' },
-          theme: { title: 'Des thèmes refaits, et un vrai thème clair', text: 'Chaque thème a été repris, surfaces comprises, et le thème clair est enfin complet.' },
-          automata: { title: 'Un automate pas à pas', text: 'L’éditeur avance par étapes, avec un aperçu de ce que fera le run. Les alertes se ferment, et les versions précédentes restent restaurables.' },
-          sections: { title: 'Des sections mieux rangées', text: 'Une section range d’office les sessions de ses tags. Ce qui t’attend passe en tête, puis le plus récent.' },
-          phone: { title: 'Le téléphone, plus lisible', text: 'Des réglages hiérarchisés, des cibles à la taille du pouce, et un retour simple à la liste.' },
+          rules: { title: 'Des règles qui rangent pour toi', text: 'Selon le dépôt, le titre ou la PR, Atrium pose le tag et range la session. Le modèle Statut de PR suit In progress, To staging, To MEP et Done tout seul.' },
+          mcp: { title: 'Claude règle Atrium pour toi', text: 'Règles, sections, tags, mods: demande à une session, elle configure tout par MCP.' },
+          shift: { title: 'Maj clic, une seule fenêtre', text: 'Maj clic sur une session ferme les autres fenêtres et l’ouvre en grand.' },
+          tags: { title: 'Des tags plus sûrs', text: 'Renommer un tag le renomme partout. Un tag posé sur une session n’entre dans tes tags que si tu cliques l’étoile.' },
         },
       },
     },

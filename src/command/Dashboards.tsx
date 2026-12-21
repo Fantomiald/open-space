@@ -11,7 +11,9 @@ import { useCan, useCanSet, useIsLimited } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { boxVariables } from './boxes.ts';
 import { CloseIcon, DashboardIcon, GripIcon, MOD_ICONS, ModsIcon, PencilIcon, PlusIcon, PopOutIcon, ReadyIcon, RefreshIcon, RemoveIcon, SettingsIcon, SparklesIcon, StartingIcon, SendUpIcon } from './Icons.tsx';
-import { ActionMenu, type MenuItem } from './ModWindows.tsx';
+import type { MenuItem } from './MenuItems.tsx';
+import { ActionMenu } from './ModWindows.tsx';
+import { useRailPin } from './RailMods.tsx';
 import { Modal } from './Modal.tsx';
 import { ModSettingsView } from './ModsPanel.tsx';
 import { useDismiss } from './useDismiss.ts';
@@ -158,12 +160,14 @@ function useModMenu(mod: ModInfo, placed: boolean, onPlace?: (here: boolean) => 
   const { openMod, closeMod, deleteMod, openModSettings } = useSessions.getState();
   const configures = useCan('configureMod');
   const removes = useCan('deleteMod');
+  const pin = useRailPin(mod.id);
   const [removing, setRemoving] = useState(false);
   const items: MenuItem[] = [
     ...(configures ? [{ label: words.settings, icon: <SettingsIcon />, run: () => openModSettings(mod.id) }] : []),
     isOpen
       ? { label: words.dashboards.closeWindow, icon: <CloseIcon />, run: () => closeMod(mod.id) }
       : { label: words.dashboards.openWindow, icon: <PopOutIcon />, run: () => openMod(mod.id) },
+    ...pin,
     ...(onPlace ? [placed
       ? { label: words.dashboards.takeOff, icon: <CloseIcon />, run: () => onPlace(false) }
       : { label: words.dashboards.putHere, icon: <PlusIcon />, run: () => onPlace(true) }] : []),
@@ -206,12 +210,12 @@ function NewMod({ open, onOpen: setOpen }: { open: boolean; onOpen: (open: boole
         <form className="cp-dashboards__pop" role="dialog" aria-label={words.newHeading} onSubmit={submit}>
           <div className="cp-dashboards__describe">
             <SparklesIcon />
-            <textarea
-              autoFocus value={request} maxLength={MAX_MOD_REQUEST} rows={1} placeholder={words.dashboards.describe} aria-label={words.newHeading}
+            <input
+              autoFocus value={request} maxLength={MAX_MOD_REQUEST} placeholder={words.dashboards.describe} aria-label={words.newHeading} autoComplete="off"
               onChange={(event) => setRequest(event.target.value)}
-              onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit(); } }}
+              onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); close(); } }}
             />
-            <button type="submit" className="cp-icon-button" data-variant="primary" data-size="small" aria-label={words.create} title={words.create} disabled={!request.trim()}><SendUpIcon /></button>
+            {request.trim() && <button type="submit" className="cp-icon-button" aria-label={words.create} title={words.create}><SendUpIcon /></button>}
           </div>
           <p className="cp-dashboards__pop-note">{words.dashboards.newModNote}</p>
         </form>
@@ -408,7 +412,7 @@ function Tile({ mod, box, carried, narrow, order, lit, onPress, onFollow, onDrop
       </header>
       {mod.draft ? (
         <div className="cp-mod__building" aria-busy="true">
-          <p className="cp-mod__building-title">{words.building(writer?.name ?? null)}</p>
+          <p className="cp-mod__building-title">{words.building(writer ? (writer.hidden ? 'Claude' : writer.name) : null)}</p>
           <p>{words.buildingText}</p>
           {writer && <button type="button" className="cp-button" onClick={() => show(writer.id)}>{words.showSession}</button>}
         </div>

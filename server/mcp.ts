@@ -17,18 +17,19 @@ import os from 'node:os';
 import path from 'node:path';
 import { keptSiteOf, MAX_KEPT_SITES } from '../shared/browser.ts';
 import { isKept } from './shared-browser.ts';
-import { ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, type AccountInfo, type PermissionMode, type Quota, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type SessionInfo } from '../shared/protocol.ts';
+import { ACCOUNTS_BROWSERS, EFFORTS, isPermissionMode, type AccountInfo, type PermissionMode, type Quota, type AccountsBrowser, type PermissionDecision, type PermissionPrompt, type Preferences, type PullRequestLink, type SessionInfo, type TuneChange, type Effort } from '../shared/protocol.ts';
 import type { AgentRole } from '../shared/automata.ts';
-import { MAX_MOD_REQUEST, type ModInfo } from '../shared/mods.ts';
+import { MAX_MOD_NAME, MAX_MOD_REQUEST, MOD_ICONS, MOD_REFRESH, type ModIcon, type ModInfo, type ModSettings } from '../shared/mods.ts';
 import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-grid.ts';
 import { DASHBOARD_COLUMNS, DASHBOARD_ROW, MAX_DASHBOARD_NAME, MAX_DASHBOARDS, type Dashboard } from '../shared/dashboards.ts';
-import { addSection, MAX_SECTIONS, NO_SECTIONS, placementOf, placeRun, placeSession, runKey, sectionName, type ListSections } from '../shared/list-sections.ts';
-import { KEEP_SIGNED_IN, UNSET_SPAWNED, MCP_SERVER_NAME, parseRunTune, SPAWNED_POLICIES, SWITCH_BROWSER, type RunTune, type SpawnedPolicy, type Trigger, type TriggerAuthor, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
+import { addSection, MAX_SECTIONS, NO_SECTIONS, pinSession, placementOf, placeRun, placeSession, removeSection, renameSection, sectionName, shiftSection, type ListSections } from '../shared/list-sections.ts';
+import { KEEP_SIGNED_IN, UNSET_SPAWNED, MCP_SERVER_NAME, parseRunTune, SPAWNED_POLICIES, SWITCH_BROWSER, TRIGGER_ID, type RunTune, type SpawnedPolicy, type Trigger, type TriggerAuthor, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
 import { asksUser, FINISHES, KO_POLICIES, LATE_ACTIONS, LEAD, PULL_REQUEST_EVENTS, WAIT_KINDS, newMemberId, type LaunchChoice, type Team, type TeamError, type TeamRun } from '../shared/teams.ts';
 import { type Agent, type LibraryAgent, parseAgentFields } from '../shared/agents.ts';
 import { st } from './i18n/index.ts';
 import { MAX_PENDING } from '../shared/pending.ts';
-import { MAX_TAG, MAX_TAGS, withoutTag, withTags } from '../shared/tags.ts';
+import { isSavedTag, MAX_SAVED_TAGS, MAX_TAG, MAX_TAGS, withoutTag, withTags } from '../shared/tags.ts';
+import { homeRelativePath, MAX_RULES, NO_RULES, parseRule, RULE_PR_STATES, RULE_PR_TARGETS, RULE_RUN_STATES, seenRepos, STATUS_TAGS, statusRows, type RuleAction, type TagRules } from '../shared/tag-rules.ts';
 import { FOLLOW_MODES, MESSENGER_MODELS, type FollowMode } from '../shared/messengers.ts';
 import { asArray, asBoolean, asJson, asString, isJson, type Json } from './json.ts';
 import { restRefusal, spawnedPolicy } from './spawned.ts';
@@ -44,9 +45,9 @@ export const MCP_SERVER = MCP_SERVER_NAME;
 
 /** The settings the MCP server reads and changes: how the office looks and behaves, nothing about access or safety. */
 export const MCP_SETTINGS = [
-  'language', 'notifications', 'autoTag', 'autoTagRule', 'sectionsByTag', 'pipelineNews', 'remoteByDefault', 'model', 'effort',
+  'language', 'notifications', 'autoTag', 'autoTagRule', 'savedTags', 'autoTagFallback', 'sectionsByTag', 'pipelineNews', 'remoteByDefault', 'model', 'effort',
   'idleCompact', 'timeFormat', 'timestamps', 'turnDuration', 'detailedActions', 'reduceMotion', 'windowStyle', 'threadFont', 'terminalThread', 'aquarium',
-  'copyOnSelect', 'autoPip', 'agentCursor', 'defaultAccount', 'accountFallback', 'automataAccount',
+  'copyOnSelect', 'autoPip', 'agentCursor', 'defaultAccount', 'accountFallback', 'automataAccount', 'railMods', 'automataPaused', 'tagRules',
 ] as const satisfies readonly (keyof Preferences)[];
 
 /** A session's key to the MCP server, from Open Space's secret. */
@@ -100,7 +101,7 @@ export interface OpenSpaceApi {
   triggerHasKeys: (id: string) => boolean;
   /** starts a session like the page (crew name, trust rules); `remote`: Remote Control on */
   /** `spawnedBy`: the session that asks; `afterwards`: what becomes of the new session once done (server/spawned.ts) */
-  startSession: (options: { cwd: string; prompt: string; name?: string; model?: string; permissionMode?: string; role?: string; remote: boolean; account?: string; spawnedBy?: string; afterwards?: SpawnedPolicy }) => Promise<SessionInfo>;
+  startSession: (options: { cwd: string; prompt: string; name?: string; model?: string; effort?: Effort; isolate?: boolean; resumeId?: string; permissionMode?: string; role?: string; remote: boolean; account?: string; spawnedBy?: string; afterwards?: SpawnedPolicy }) => Promise<SessionInfo>;
   /** the Claude accounts the sessions can run on, the main one first, and the default one's id */
   accounts: () => { list: AccountInfo[]; defaultId: string };
   /** the session goes on on another account (its next message starts on it); throws when the session is unknown */
@@ -126,6 +127,13 @@ export interface OpenSpaceApi {
   remote: (sessionId: string, enabled: boolean) => void;
   rename: (sessionId: string, name: string) => void;
   setTags: (sessionId: string, tags: readonly string[]) => void;
+  dismissSuggestedTag: (sessionId: string) => void;
+  /** renames a tag everywhere: the sessions, the pipeline runs, Your tags and the sections filed by tag */
+  renameTag: (from: string, to: string) => Promise<void>;
+  /** changes the model, effort or permission mode of a session (TuneChange), at once if its process runs; throws when the session is unknown */
+  tune: (sessionId: string, change: TuneChange) => Promise<void>;
+  /** a copy of the session's conversation, as Duplicate in Atrium; throws why not */
+  duplicate: (sessionId: string) => Promise<SessionInfo>;
   /** replaces what the session leaves pending with these lines, untrusted (shared/pending.ts tidies them); returns those the user removed before, left out */
   setPending: (sessionId: string, items: unknown[]) => string[];
   /** closes the session once its turn ends (`quiet`: nothing in it for the user, the bots are not told it finished) */
@@ -146,6 +154,8 @@ export interface OpenSpaceApi {
   /** keeps these dashboards of mods (Preferences.dashboards), every page shown them at once */
   saveDashboards: (dashboards: Dashboard[]) => Promise<void>;
   saveListSections: (sections: ListSections) => Promise<void>;
+  /** the mod's name, icon and pace as the settings of its window change them; `env` as given (a name with '' keeps its value) */
+  configureMod: (id: string, settings: ModSettings) => Promise<void>;
   /** puts the mod's folder in the Trash; false when there is no such mod */
   deleteMod: (id: string) => Promise<boolean>;
   /** sends a file of an allowed folder to a bot's chat */
@@ -175,10 +185,17 @@ export interface OpenSpaceApi {
   teamOf: (sessionId: string) => { run: TeamRun; member: string } | null;
   teamStatus: (runId: string) => unknown;
   startTeammate: (runId: string, memberId: string) => Promise<boolean>;
+  teamLostTags?: (runId: string, text: string) => { tags: string[]; names: string[] };
   teamSay: (sessionId: string, text: string, news?: boolean) => Promise<{ ok: true; to: string[]; paused?: true; halted?: true } | { error: 'notInTeam' | 'ended' }>;
   /** sends a done member back to work with a note, from a session of its run (server/teams.ts sendBack) */
   teamSendBack: (runId: string, memberId: string, note: string, from: string) => Promise<{ ok: true } | { error: 'unknown' | 'ended' | 'self' | 'notDone' | 'tooMany' }>;
   tagTeamRun: (runId: string, tags: string[]) => Promise<void>;
+  /** ends a pipeline run and puts its sessions to rest */
+  stopTeamRun: (runId: string) => Promise<void>;
+  haltTeamRun: (runId: string) => Promise<boolean>;
+  continueTeamRun: (runId: string) => Promise<boolean>;
+  reopenTeamRun: (runId: string) => Promise<{ ok: true } | { error: string }>;
+  renameTeamRun: (runId: string, name: string) => Promise<void>;
   teamVerdict: (sessionId: string, ok: boolean, reason: string) => Promise<{ ok: true } | { error: 'notInTeam' | 'ended' | 'lead' }>;
 }
 
@@ -290,6 +307,11 @@ export const TOOLS: Tool[] = [
       model: triggerFields.model, permissionMode: triggerFields.permissionMode, role: triggerFields.role,
       remote: { type: 'boolean', description: 'Remote Control on, to follow and answer it from the Claude app (default false)' },
       account: { type: 'string', description: 'The Claude account it runs on: its name, email or id (list_accounts); the default account when left out' },
+      section: { type: 'string', description: 'One of the user\'s sections of the session list, by name like move_to_section (never made here); the new session is filed in it' },
+      tags: { type: 'array', items: { type: 'string' }, description: `Tags put on it, one or two words each (${MAX_TAGS} at most)` },
+      effort: triggerFields.effort,
+      isolate: { type: 'boolean', description: 'true: on a branch of its own, in a worktree of the folder\'s repository' },
+      resumeId: { type: 'string', description: 'A Claude Code conversation of the folder to go on with, instead of a new one' },
     }, required: ['prompt'] },
     annotations: write,
   },
@@ -306,7 +328,7 @@ export const TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: { name: { type: 'string' }, role: { type: 'string', description: 'Their job in a pipeline, e.g. Designer' }, prompt: { type: 'string', description: 'How they work: their rules and habits, written to them' }, model: { type: 'string' }, skills: { type: 'array', items: { type: 'string' }, description: 'Skills or commands they use, e.g. kit:design' } }, required: ['name'] },
     annotations: write,
   },
-  { name: 'list_sessions', for: FOLLOWERS, description: 'Lists the Atrium sessions: state (work, perm = waits for an answer, wait = done with its turn), what they wait for (permissions and questions, with their requestId) and what they said last. Poll it to relay permissions.', inputSchema: { type: 'object', properties: {} }, annotations: read },
+  { name: 'list_sessions', for: ['session', 'external', 'messenger'], description: 'Lists the Atrium sessions: state (work, perm = waits for an answer, wait = done with its turn), what they wait for (permissions and questions, with their requestId) and what they said last. Poll it to relay permissions.', inputSchema: { type: 'object', properties: {} }, annotations: read },
   { name: 'send_message', for: FOLLOWERS, description: 'Sends a message to a session, as if typed in Atrium (it waits for the end of a turn under way).', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' }, text: { type: 'string' } }, required: ['sessionId', 'text'] }, annotations: write },
   {
     name: 'answer_permission', for: ['external'],
@@ -319,7 +341,17 @@ export const TOOLS: Tool[] = [
   { name: 'set_remote', for: FOLLOWERS, description: 'Turns Remote Control on or off for a session, to follow and answer it from the Claude app of the phone.', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' }, enabled: { type: 'boolean' } }, required: ['sessionId', 'enabled'] }, annotations: write },
   // what a session does to itself only, nothing of the user's: read-only to Claude Code, so that a run in plan mode may too
   { name: 'rename_session', for: ['session'], description: 'Renames your own session in Atrium: a short name for what you work on, e.g. a ticket\'s key.', inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] }, annotations: read },
-  { name: 'tag_session', for: ['session'], description: `Puts a tag on your own session in Atrium, as the user does by hand: one or two words naming what it is about, e.g. "lyrics" for a ticket on a lyrics option. Added to its tags (${MAX_TAGS} at most, ${MAX_TAG} characters each), or taken off with remove: true; the answer lists them.`, inputSchema: { type: 'object', properties: { tag: { type: 'string' }, remove: { type: 'boolean', description: 'Takes this tag off instead (default false)' } }, required: ['tag'] }, annotations: read },
+  { name: 'tag_session', for: ['session', 'external'], description: `Puts a tag on your own session in Atrium, as the user does by hand: one or two words naming what it is about, e.g. "lyrics" for a ticket on a lyrics option. Added to its tags (${MAX_TAGS} at most, ${MAX_TAG} characters each), or taken off with remove: true; the answer lists them. sessionId tags another session instead: from a session only one it started with create_session, always given from outside a session. dismissSuggested: true drops the tag Atrium suggests for the session, without adding one.`, inputSchema: { type: 'object', properties: { tag: { type: 'string' }, remove: { type: 'boolean', description: 'Takes this tag off instead (default false)' }, sessionId: { type: 'string', description: 'The session to tag (list_sessions); from a session, your own when left out' }, dismissSuggested: { type: 'boolean', description: 'true: dismisses the suggested tag; no tag needed' } } }, annotations: read },
+  { name: 'rename_tag', for: ['session', 'external'], description: 'Renames a tag everywhere, as the tag menu does: on every session and pipeline run, in the user\'s saved tags and in the sections filed by tag. Case and accents aside, a tag already there merges.', inputSchema: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' } }, required: ['from', 'to'] }, annotations: write },
+  { name: 'tune_session', for: ['session', 'external'], description: 'Changes the model, the effort or the permission mode of a session, as the picker of its composer does: at once if it runs, else from its next start. From a session, only one it started with create_session, and its permission mode only goes down (plan, manual, acceptEdits, auto).', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' }, model: { type: 'string' }, effort: { type: 'string', enum: ['', ...EFFORTS], description: '"" for the default' }, permissionMode: { type: 'string', enum: ['plan', 'manual', 'acceptEdits', 'auto'] } }, required: ['sessionId'] }, annotations: write },
+  { name: 'duplicate_session', for: ['session', 'external'], description: 'Makes a copy of a session\'s conversation in a new session, as Duplicate in Atrium (it needs a conversation to copy). From a session, only one it started with create_session. Gives the new session\'s id.', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' } }, required: ['sessionId'] }, annotations: write },
+  { name: 'pin_session', description: 'Pins a session or a pipeline run at the top of the session list, or unpins it. From a session, sessionId left out pins your own.', inputSchema: { type: 'object', properties: { pinned: { type: 'boolean' }, sessionId: { type: 'string', description: 'The session (list_sessions); left out, your own' }, runId: { type: 'string', description: 'A pipeline run (list_section), instead of a session' } }, required: ['pinned'] }, annotations: read },
+  {
+    name: 'manage_section',
+    description: 'Renames, moves or deletes one of the user\'s own sections of the session list, as the right click on its title does, matched by name like move_to_section (never made here: move_to_section makes them). delete sends its sessions back to "To sort". Only when the user asked for it.',
+    inputSchema: { type: 'object', properties: { section: { type: 'string', description: 'The section\'s name' }, rename: { type: 'string', description: 'Its new name' }, move: { type: 'string', enum: ['up', 'down'], description: 'One place up or down the list' }, delete: { type: 'boolean', description: 'true: deletes the section; its sessions stay, unfiled' } }, required: ['section'] },
+    annotations: { ...write, destructiveHint: true },
+  },
   {
     name: 'move_to_section',
     description: 'Moves a session into one of the user\'s own sections of Atrium\'s session list ("My sections" grouping), e.g. "move it to À MEP". The section is matched by name, case and accents aside; with no match nothing moves and the answer lists the sections there are: pick the one the user meant (a typo, another wording) and call again, or ask them. Make a new section (create: true) only when the user asks for a new one in so many words. section "" sends it back to "To sort". From a session, sessionId left out moves your own. A pipeline run moves as one: a session of a run, or its runId, moves the whole run. With the user\'s "file by tag" setting on, a section also takes the sessions tagged with its name, and the tag wins: the answer says heldByTag when a tag keeps the session elsewhere.',
@@ -410,6 +442,11 @@ export const TOOLS: Tool[] = [
     annotations: write,
   },
   { name: 'list_pipelines', description: 'Lists the Atrium pipelines: a lead and agents prepared ahead, launched together on one task. Each agent starts at launch, after the agents it waits for (all or any), on a KO of another (afterKo), and after its wait (the user\'s go, a pull request event, a delay, the lead).', inputSchema: { type: 'object', properties: {} }, annotations: read },
+  {
+    name: 'pipeline_run', description: 'Acts on a pipeline run (list_section gives their ids): stop ends it and puts its sessions to rest, halt pauses it (the sessions at work are cut), continue resumes a halted one, reopen reopens an ended one. name renames the run, alone or with an action. Never from a pipeline\'s own agents.',
+    inputSchema: { type: 'object', properties: { runId: { type: 'string' }, action: { type: 'string', enum: ['stop', 'halt', 'continue', 'reopen'] }, name: { type: 'string', description: 'The run\'s new name' } }, required: ['runId'] },
+    annotations: { ...write, destructiveHint: true },
+  },
   { name: 'create_pipeline', description: 'Creates an Atrium pipeline: a lead who answers the user and agents, each a session of its own, that start at launch or once the agents they wait for are done. Give each agent a short part; a skill or slash command when one fits. The user launches it from Atrium (or launch_pipeline).', inputSchema: { type: 'object', properties: teamFields, required: ['name', 'lead', 'members'] }, annotations: write },
   { name: 'update_pipeline', description: 'Changes a pipeline; only the fields given change (members given replace them all).', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...teamFields }, required: ['id'] }, annotations: write },
   {
@@ -427,6 +464,7 @@ export const TOOLS: Tool[] = [
   },
   { name: 'pipeline_status', for: ['session'], description: 'Your pipeline (when your session is one of a pipeline): who is who, and where each agent stands (waiting, ready = waits for the user\'s go, started, blocked = left pending lines, done, failed, interrupted), their verdict (ok or ko) and who a KO holds, and whether the user stopped it.', inputSchema: { type: 'object', properties: {} }, annotations: read },
   { name: 'pipeline_say', for: ['session'], description: 'Speaks in your pipeline\'s room, the chat the user and the whole pipeline read. Short, like a chat message. Tag @Name to talk to someone (they get it as a message; one not started yet gets it when it starts); with no tag, it goes to the lead. Use it when it helps another: what is ready for them, what you need from them. With news: true and no tag, it is a progress update for the room: shown, sent to nobody, the lead is not woken.', inputSchema: { type: 'object', properties: { text: { type: 'string' }, news: { type: 'boolean', description: 'A progress update (what you are tackling, a step reached): shown in the room, sent to nobody' } }, required: ['text'] }, annotations: write },
+  { name: 'pipeline_rename', for: ['session'], description: 'Lead only: renames your pipeline\'s run, as the user does by hand, so the list tells it apart (e.g. "Ticket PROJ-1371"). Short: the pipeline and what it handles.', inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] }, annotations: write },
   { name: 'pipeline_tag', for: ['session'], description: `Puts a tag on your pipeline's run, as the user does by hand: what it is about, such as a ticket key or a project ("PROJ-1371", "Acme"). Added to its tags (${MAX_TAGS} at most, ${MAX_TAG} characters each), or taken off with remove: true; the answer lists them.`, inputSchema: { type: 'object', properties: { tag: { type: 'string' }, remove: { type: 'boolean', description: 'Takes this tag off instead (default false)' } }, required: ['tag'] }, annotations: write },
   { name: 'pipeline_verdict', for: ['session'], description: 'Agents of a pipeline: your step\'s outcome, given right before ending your part. ok=false when it fails (red tests, QA KO, red CI, a check KO): those waiting for you then wait as your "if KO" setting says; ok=true otherwise. Without it, your part counts as OK.', inputSchema: { type: 'object', properties: { ok: { type: 'boolean' }, reason: { type: 'string', description: 'Why, in one short line' } }, required: ['ok', 'reason'] }, annotations: write },
   { name: 'start_pipeline_agent', for: ['session'], description: 'Lead only: starts an agent of your pipeline that still waits, now.', inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'First name' } }, required: ['name'] }, annotations: write },
@@ -436,6 +474,12 @@ export const TOOLS: Tool[] = [
     name: 'create_mod',
     description: 'Makes a new mod, e.g. "my Claude costs this week". From a session: makes its folder (a draft from the starter) and gives you its path and the rules; you then write the mod yourself, there. build: "session" instead hands it to a new session that builds it in the background, like Mods > New mod (always the case from outside a session).',
     inputSchema: { type: 'object', properties: { request: { type: 'string', description: 'What the mod should show or do, in the user\'s words' }, build: { type: 'string', enum: ['self', 'session'] } }, required: ['request'] },
+    annotations: write,
+  },
+  {
+    name: 'configure_mod',
+    description: 'Changes a mod\'s settings, as its window\'s settings do: name, icon, how often it refreshes (seconds) and the trigger that refreshes it. Only the fields given change; its variables (keys) are never touched from here.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, icon: { type: 'string', enum: [...MOD_ICONS] }, refresh: { type: 'integer', enum: [...MOD_REFRESH], description: 'Seconds between two refreshes, 0: only when asked' }, refreshTrigger: { type: 'string', description: 'Id of a trigger (list_triggers) its refresh button starts; "" for none' } }, required: ['id'] },
     annotations: write,
   },
   { name: 'update_mod', description: 'Asks for a change to a mod: its session (or a new one in its folder) makes it.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, request: { type: 'string', description: 'The change, in the user\'s words' } }, required: ['id', 'request'] }, annotations: write },
@@ -456,8 +500,35 @@ export const TOOLS: Tool[] = [
     annotations: write,
   },
   { name: 'delete_dashboard', description: 'Deletes a dashboard (its mods stay).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: { ...write, destructiveHint: true } },
+  { name: 'list_tag_rules', description: 'Lists the rules of Settings > Tags and sections: the PR status group (one row at a time, the first that holds wins and replaces the tags and section of the others) and the other rules, in order (a session has one section: the highest rule wins). Also gives the repositories already seen (where sessions read or changed files, by folder, with their sessions and working copies), the user\'s tags and sections. A tag the user took off a session by hand is never put back on it by the rules, one they added is never taken off, and a session they filed by hand stays there; the other tags go on.', inputSchema: { type: 'object', properties: {} }, annotations: read },
+  {
+    name: 'save_tag_rule',
+    description: `Makes a rule of Settings > Tags and sections, or replaces one (its id, a PR status row too). when: every condition must hold; actions: every action is done. Conditions: { kind: "repo", repos: ["~/work", "~/Code/*", "/abs/path"] } (the git repository of the first file the session reads or changes: a folder covers what is inside it, a repository covers its worktrees); { kind: "text", text: "PROJ-", fields: ["title", "branch", "message"] } (message: its first one); { kind: "pr", state: one of ${RULE_PR_STATES.join(', ')}, target: one of ${RULE_PR_TARGETS.join(', ')} } (its latest linked pull request; open includes drafts; main means main or master); { kind: "run", state: one of ${RULE_RUN_STATES.join(', ')} }. Actions: { kind: "add" | "remove", value: tag } or { kind: "section", value: section name, made when missing }. A new tag is added to the user's tags. The rules run when a session touches its first file, links a pull request or its state changes, is renamed or changes state, and right away on the open sessions.`,
+    inputSchema: { type: 'object', properties: {
+      id: { type: 'string', description: 'The rule to replace (list_tag_rules); left out, a new one' },
+      on: { type: 'boolean', description: 'false: kept but off (default true)' },
+      when: { type: 'array', items: { type: 'object' } },
+      actions: { type: 'array', items: { type: 'object' } },
+      position: { type: 'integer', description: 'Its place in the list, from 0; left out, the end (or where it was)' },
+    }, required: ['when', 'actions'] },
+    annotations: write,
+  },
+  { name: 'delete_tag_rule', description: 'Deletes a rule of Settings > Tags and sections (list_tag_rules), a PR status row too. The tags and sections it gave stay.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: { ...write, destructiveHint: true } },
+  { name: 'move_tag_rule', description: 'Moves a rule (or a PR status row, within its group) to another place, from 0: the highest rule wins the section.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, position: { type: 'integer' } }, required: ['id', 'position'] }, annotations: write },
+  {
+    name: 'set_status_rules',
+    description: `Makes, changes or deletes the PR status group of Settings > Tags and sections. Made with 4 rows: PR open to main or master: ${STATUS_TAGS.main}; to staging: ${STATUS_TAGS.staging}; merged: ${STATUS_TAGS.merged}; no PR: ${STATUS_TAGS.none}. One row at a time: the first that holds wins and replaces the tags and section of the others. Change a row with save_tag_rule.`,
+    inputSchema: { type: 'object', properties: {
+      on: { type: 'boolean' },
+      repos: { type: 'array', items: { type: 'string' }, description: 'The repositories or folders it applies to (paths like the repo condition); [] for all' },
+      sections: { type: 'boolean', description: 'Also file each session in a section named like its row\'s tag (default true)' },
+      reset: { type: 'boolean', description: 'Puts the 4 rows back as made' },
+      delete: { type: 'boolean', description: 'Deletes the group; the tags it gave stay' },
+    } },
+    annotations: write,
+  },
   { name: 'get_settings', description: `Reads Atrium settings that are safe to change: ${MCP_SETTINGS.join(', ')}.`, inputSchema: { type: 'object', properties: {} }, annotations: read },
-  { name: 'update_settings', description: `Changes some of these Atrium settings: ${MCP_SETTINGS.join(', ')}. Others are refused.`, inputSchema: { type: 'object', properties: { settings: { type: 'object' } }, required: ['settings'] }, annotations: write },
+  { name: 'update_settings', description: `Changes some of these Atrium settings: ${MCP_SETTINGS.join(', ')}. Others are refused. railMods: the ids of 6 mods at most (list_mods) pinned in the rail; automataPaused: pauses or resumes every automaton, never from an automaton's run.`, inputSchema: { type: 'object', properties: { settings: { type: 'object' } }, required: ['settings'] }, annotations: write },
 ];
 
 /** A team as a tool gives it: agents named, "after" by first names; turned into ids for the server. */
@@ -611,10 +682,18 @@ export const toolsFor = (caller: Caller, workers: readonly WorkerCli[] = []) => 
   .map(({ for: _for, needs: _needs, ...each }) => ({ ...each, description: describedFor(each, workers) }));
 
 /** A wait as the external program sees it; a request for keys only says so, it is answered from the page. */
-const shownWait = ({ requestId, tool, detail, canAlways, questions, secrets }: PermissionPrompt) => (secrets
+const shownWait = ({ requestId, tool, detail, canAlways, questions, secrets, cause }: PermissionPrompt) => (secrets
   ? { requestId, kind: 'keys', note: st.triggers.mcp.keysInPage }
   : questions ? { requestId, kind: 'question', questions: questions.map(({ question, options, multiSelect }) => ({ question, options: options.map((option) => option.label), multiSelect })) }
-  : { requestId, kind: 'permission', tool, detail, canAlways });
+  : { requestId, kind: 'permission', tool, detail, canAlways, ...(cause ? { cause } : {}) });
+
+const allRuleIds = (rules: TagRules) => [...(rules.status?.rows ?? []), ...rules.rules].map((rule) => rule.id);
+
+async function saveRules(api: OpenSpaceApi, rules: TagRules, actions: readonly RuleAction[]) {
+  const saved = api.settings().savedTags;
+  const added = [...new Set(actions.filter((action) => action.kind === 'add').map((action) => action.value))].filter((tag) => !isSavedTag(saved, tag));
+  await api.changeSettings({ tagRules: rules as unknown as Json, ...(added.length ? { savedTags: [...saved, ...added.map((tag) => ({ name: tag, hint: '' }))].slice(0, MAX_SAVED_TAGS) } : {}) });
+}
 
 const text = (value: unknown) => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }] });
 const failure = (message: string) => ({ ...text(message), isError: true });
@@ -649,7 +728,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
     return found;
   };
   switch (name) {
-    case 'list_sessions': return text(api.sessions().filter((each) => each.state !== 'closed').map((each) => ({
+    case 'list_sessions': return text(api.sessions().filter((each) => each.state !== 'closed' && (!('session' in caller) || !each.hidden || each.state === 'perm' || each.state === 'error')).map((each) => ({
       id: each.id, name: each.name, cwd: each.cwd, state: each.state, since: new Date(each.stateSince).toISOString(),
       ...(each.trigger ? { trigger: each.trigger.name } : {}), remote: Boolean(each.remoteSession), account: each.account || 'main',
       waitsFor: each.permissions.map(shownWait), lastWords: api.lastWords(each.id).slice(0, 2000),
@@ -699,7 +778,88 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const given = api.workers.delegate(caller.session, request);
       return 'error' in given ? failure(given.error) : text(given);
     }
-    case 'rename_session': case 'tag_session': case 'finish_run': case 'set_pending': {
+    case 'tag_session': {
+      const ownId = 'session' in caller ? caller.session : '';
+      const targetId = sessionId || ownId;
+      const target = api.sessions().find((each) => each.id === targetId);
+      if (!target) return failure(st.triggers.mcp.noSession(targetId));
+      if ('session' in caller && target.id !== caller.session && target.spawnedBy !== caller.session) return failure(st.triggers.mcp.notYours);
+      if (args.dismissSuggested === true) {
+        api.dismissSuggestedTag(target.id);
+        return text('dismissed');
+      }
+      const current = target.tags ?? [];
+      const tag = asString(args.tag).replace(/\s*,\s*/g, ' ').trim();
+      const tags = args.remove === true ? withoutTag(current, tag) : withTags(current, tag);
+      if (args.remove === true && tags.length === current.length) return failure(st.triggers.mcp.noSuchTag(current));
+      if (tags.length === current.length) return failure(tags.length >= MAX_TAGS ? st.triggers.mcp.tooManyTags(MAX_TAGS) : st.triggers.mcp.noTag);
+      api.setTags(target.id, tags);
+      return text({ tags });
+    }
+    case 'rename_tag': {
+      const from = asString(args.from).trim().slice(0, MAX_TAG);
+      const to = asString(args.to).trim().slice(0, MAX_TAG);
+      if (!from || !to || from === to) return failure(st.triggers.mcp.noTagNames);
+      await api.renameTag(from, to);
+      return text({ renamed: { from, to } });
+    }
+    case 'tune_session': {
+      const target = api.sessions().find((each) => each.id === sessionId);
+      if (!target) return failure(st.triggers.mcp.noSession(sessionId));
+      if ('session' in caller && target.spawnedBy !== caller.session) return failure(st.triggers.mcp.notYours);
+      const change: TuneChange = {};
+      if (typeof args.model === 'string' && args.model.trim()) change.model = args.model.trim();
+      if (args.effort !== undefined) {
+        const effort = EFFORTS.find((known) => known === args.effort);
+        if (args.effort !== '' && !effort) return failure(st.triggers.mcp.badEffort);
+        change.effort = effort ?? '';
+      }
+      if (args.permissionMode !== undefined) {
+        if (!isPermissionMode(args.permissionMode)) return failure(st.triggers.errors.mode);
+        if ('session' in caller && MODE_RANK[args.permissionMode] > (MODE_RANK[target.permissionMode] ?? 0)) return failure(st.triggers.mcp.sessionModeUp);
+        change.permissionMode = args.permissionMode;
+      }
+      if (!Object.keys(change).length) return failure(st.triggers.mcp.noTune);
+      await api.tune(target.id, change);
+      return text({ id: target.id, ...change });
+    }
+    case 'duplicate_session': {
+      const target = api.sessions().find((each) => each.id === sessionId);
+      if (!target) return failure(st.triggers.mcp.noSession(sessionId));
+      if ('session' in caller && target.spawnedBy !== caller.session) return failure(st.triggers.mcp.notYours);
+      const copy = await api.duplicate(target.id);
+      return text({ id: copy.id, name: copy.name });
+    }
+    case 'pin_session': {
+      const pinned = asBoolean(args.pinned);
+      if (pinned === null) return failure(st.triggers.mcp.noEnabled);
+      const runId = asString(args.runId);
+      const target = runId ? '' : sessionId || ('session' in caller ? caller.session : '');
+      const found = target ? api.sessions().find((each) => each.id === target) : undefined;
+      if (runId ? !api.teamRuns().some((each) => each.id === runId) : !found) return failure(runId ? st.teams.mcp.noRun(runId) : target ? st.triggers.mcp.noSession(target) : st.triggers.mcp.noTarget);
+      const current = api.settings().listSections ?? NO_SECTIONS;
+      await api.saveListSections(pinSession(current, runId ? { id: runId, team: { runId } } : found!, pinned));
+      return text(pinned ? 'pinned' : 'unpinned');
+    }
+    case 'manage_section': {
+      if (typeof args.section !== 'string') return failure(st.triggers.mcp.noSection);
+      const current = api.settings().listSections ?? NO_SECTIONS;
+      const wanted = sectionName(args.section);
+      const section = findSection(current, wanted);
+      if (!section) return failure(st.triggers.mcp.noSuchSection(wanted, current.sections.map((each) => each.name)));
+      const renamed = asString(args.rename).trim() ? sectionName(asString(args.rename)) : '';
+      if (args.move !== undefined && args.move !== 'up' && args.move !== 'down') return failure(st.triggers.mcp.badMove);
+      if (args.delete !== true && !renamed && args.move === undefined) return failure(st.triggers.mcp.noSectionChange);
+      let next = current;
+      if (args.delete === true) next = removeSection(next, section.id);
+      else {
+        if (renamed) next = renameSection(next, section.id, renamed);
+        if (args.move) next = shiftSection(next, section.id, args.move === 'up' ? -1 : 1);
+      }
+      await api.saveListSections(next);
+      return text({ sections: next.sections.map((each) => each.name), ...(args.delete === true ? { deleted: section.name } : {}) });
+    }
+    case 'rename_session': case 'finish_run': case 'set_pending': {
       if (!('session' in caller)) return failure(st.triggers.mcp.unknownTool(name));
       if (name === 'set_pending') {
         // a call made before Claude Code has the tool's schema comes without arguments: never read that as clearing the list
@@ -713,15 +873,6 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
         if (!named) return failure(st.triggers.mcp.noName);
         api.rename(caller.session, named);
         return text('renamed');
-      }
-      if (name === 'tag_session') {
-        const current = api.sessions().find((each) => each.id === caller.session)?.tags ?? [];
-        const tag = asString(args.tag).replace(/\s*,\s*/g, ' ').trim();
-        const tags = args.remove === true ? withoutTag(current, tag) : withTags(current, tag);
-        if (args.remove === true && tags.length === current.length) return failure(st.triggers.mcp.noSuchTag(current));
-        if (tags.length === current.length) return failure(tags.length >= MAX_TAGS ? st.triggers.mcp.tooManyTags(MAX_TAGS) : st.triggers.mcp.noTag);
-        api.setTags(caller.session, tags);
-        return text({ tags });
       }
       if (!api.sessions().find((each) => each.id === caller.session)?.trigger) return failure(st.triggers.mcp.notARun);
       const quiet = args.quiet === true;
@@ -770,7 +921,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       for (const run of runs) {
         const members = all.filter((each) => each.team?.runId === run.id);
         const open = members.filter((each) => each.state !== 'closed');
-        const placed = current.placed[runKey(run.id)] ?? members.map((each) => current.placed[each.id]).find(Boolean);
+        const placed = placementOf(current, { id: run.id, team: { runId: run.id }, tags: run.tags }, api.settings().sectionsByTag ?? true) ?? members.map((each) => current.placed[each.id]).find(Boolean);
         if (!inSection(placed) || (run.ended ? !section : !open.length)) continue;
         const state = run.ended ? 'ended' : run.halted ? 'halted' : open.some((each) => each.state === 'perm') || run.members.some((member) => asksUser(run, member) || member.step === 'blocked') ? 'perm' : open.some((each) => each.state === 'work' || each.state === 'starting') ? 'work' : 'wait';
         entries.push({ id: run.id, kind: 'run', name: run.teamName, state, task: run.task.slice(0, 300), sessions: members.map((each) => ({ id: each.id, name: each.name, state: each.state })) });
@@ -906,6 +1057,12 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       return text(`switching to ${account.label}: the next message starts on it`);
     }
     case 'create_session': {
+      const wantedSection = typeof args.section === 'string' ? sectionName(args.section) : '';
+      const listed = api.settings().listSections ?? NO_SECTIONS;
+      const filedIn = findSection(listed, wantedSection);
+      if (wantedSection && !filedIn) return failure(st.triggers.mcp.noSuchSection(wantedSection, listed.sections.map((each) => each.name)));
+      const effort = args.effort === undefined || args.effort === '' ? undefined : EFFORTS.find((known) => known === args.effort);
+      if (args.effort !== undefined && args.effort !== '' && !effort) return failure(st.triggers.mcp.badEffort);
       const chosen = args.account === undefined || args.account === '' ? null : findAccount(api.accounts().list, args.account);
       if (chosen && 'error' in chosen) return failure(chosen.error);
       const session = await api.startSession({
@@ -914,8 +1071,12 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
         ...(calling ? { spawnedBy: calling.id, afterwards: spawnedPolicy(calling, { trigger: (id) => api.triggers().find((each) => each.id === id)?.spawned, run: (id) => api.teamRuns().find((each) => each.id === id)?.spawned }) } : {}),
         ...(asString(args.name) ? { name: asString(args.name) } : {}), ...(asString(args.model) ? { model: asString(args.model) } : {}),
         ...(asString(args.permissionMode) ? { permissionMode: asString(args.permissionMode) } : {}), ...(asString(args.role) ? { role: asString(args.role) } : {}),
+        ...(effort ? { effort } : {}), ...(args.isolate === true ? { isolate: true } : {}), ...(asString(args.resumeId) ? { resumeId: asString(args.resumeId) } : {}),
       });
-      return text({ id: session.id, name: session.name, cwd: session.cwd, permissionMode: session.permissionMode, account: session.account || 'main', ...(session.restWhenDone ? { restsWhenDone: true } : {}), ...(session.hidden ? { hidden: true } : {}) });
+      const tags = withTags([], asArray(args.tags).filter((each): each is string => typeof each === 'string').map((each) => each.replace(/\s*,\s*/g, ' ')).join(','));
+      if (tags.length) api.setTags(session.id, tags);
+      if (filedIn) await api.saveListSections(placeSession(listed, session.id, filedIn.id));
+      return text({ id: session.id, name: session.name, cwd: session.cwd, permissionMode: session.permissionMode, account: session.account || 'main', ...(tags.length ? { tags } : {}), ...(filedIn ? { section: filedIn.name } : {}), ...(session.restWhenDone ? { restsWhenDone: true } : {}), ...(session.hidden ? { hidden: true } : {}) });
     }
     case 'list_roles': return text(await api.roles(folder()));
     case 'list_agents': return text(api.agents().map(shownAgent));
@@ -950,6 +1111,25 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       if ('error' in saved) return failure(st.teams.errors[saved.error]);
       return text(shownTeam(saved.team, api.teamRuns()));
     }
+    case 'pipeline_run': {
+      if (fromTeam) return failure(st.teams.mcp.notFromTeam);
+      const runId = asString(args.runId);
+      const run = api.teamRuns().find((each) => each.id === runId);
+      if (!run) return failure(st.teams.mcp.noRun(runId));
+      const action = asString(args.action);
+      const renamed = asString(args.name).trim();
+      if (action && !['stop', 'halt', 'continue', 'reopen'].includes(action)) return failure(st.triggers.mcp.badAction);
+      if (!action && !renamed) return failure(st.triggers.mcp.badAction);
+      if (renamed) await api.renameTeamRun(runId, renamed);
+      if (action === 'stop') await api.stopTeamRun(runId);
+      else if (action === 'halt' && !(await api.haltTeamRun(runId))) return failure(st.triggers.mcp.pipelineNothing);
+      else if (action === 'continue' && !(await api.continueTeamRun(runId))) return failure(st.triggers.mcp.pipelineNothing);
+      else if (action === 'reopen') {
+        const reopened = await api.reopenTeamRun(runId);
+        if ('error' in reopened) return failure(reopened.error);
+      }
+      return text({ runId, ...(action ? { done: action } : {}), ...(renamed ? { name: renamed.slice(0, 60) } : {}) });
+    }
     case 'launch_pipeline': {
       if (fromTeam) return failure(st.teams.mcp.notFromTeam);
       const account = toolAccount(api.accounts().list, args.account);
@@ -965,6 +1145,15 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const given = await api.teamVerdict(caller.session, ok, asString(args.reason));
       if ('ok' in given) return text(ok ? 'ok' : 'ko');
       return failure(given.error === 'lead' ? st.teams.mcp.verdictLead : given.error === 'ended' ? st.teams.mcp.ended : st.teams.mcp.notInTeam);
+    }
+    case 'pipeline_rename': {
+      const own = 'session' in caller ? api.teamOf(caller.session) : null;
+      if (!own) return failure(st.teams.mcp.notInTeam);
+      if (own.member !== LEAD) return failure(st.teams.mcp.renameLeadOnly);
+      const wanted = asString(args.name).replace(/\s+/g, ' ').trim();
+      if (!wanted) return failure(st.teams.mcp.noRunName);
+      await api.renameTeamRun(own.run.id, wanted);
+      return text({ name: wanted.slice(0, 60) });
     }
     case 'pipeline_tag': {
       const own = 'session' in caller ? api.teamOf(caller.session) : null;
@@ -996,7 +1185,9 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
         if (!words) return failure(st.triggers.mcp.noText);
         const said = await api.teamSay((caller as { session: string }).session, words, args.news === true);
         if (!('ok' in said)) return failure(said.error === 'ended' ? st.teams.mcp.ended : st.teams.mcp.notInTeam);
-        return text(said.halted ? st.teams.mcp.halted : said.paused ? st.teams.mcp.paused : said.to.length ? `sent to ${said.to.join(', ')}` : 'posted');
+        if (said.halted || said.paused) return text(said.halted ? st.teams.mcp.halted : st.teams.mcp.paused);
+        const lost = api.teamLostTags?.(own.run.id, words);
+        return text([said.to.length ? `sent to ${said.to.join(', ')}` : 'posted', lost?.tags.length ? st.teams.mcp.noSuchTag(lost.tags, lost.names) : ''].filter(Boolean).join('. '));
       }
       const roster = own.run.crew?.members ?? api.teams().find((each) => each.id === own.run.teamId)?.members ?? [];
       const wanted = asString(args.name).trim().replace(/^@/, '').toLowerCase();
@@ -1014,6 +1205,22 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const { mod, sessionId } = await api.createMod(request, !self);
       if (!self) return text({ id: mod.id, folder: mod.folder, sessionId });
       return text({ id: mod.id, folder: mod.folder, next: BUILD_IT_YOURSELF, guide: api.modGuide() });
+    }
+    case 'configure_mod': {
+      const mod = api.mods().find((each) => each.id === asString(args.id));
+      if (!mod) return failure(st.mods.mcp.unknown(api.mods().map((each) => each.id)));
+      if (['name', 'icon', 'refresh', 'refreshTrigger'].every((key) => args[key] === undefined)) return failure(st.triggers.mcp.noModChange);
+      const icon = args.icon === undefined ? mod.icon : MOD_ICONS.find((known: ModIcon) => known === args.icon);
+      if (!icon) return failure(st.triggers.mcp.badIcon(MOD_ICONS));
+      const refresh = args.refresh === undefined ? mod.refresh : MOD_REFRESH.find((known) => known === args.refresh);
+      if (refresh === undefined) return failure(st.triggers.mcp.badRefresh(MOD_REFRESH));
+      const given = args.refreshTrigger;
+      if (given !== undefined && given !== '' && !(typeof given === 'string' && TRIGGER_ID.test(given) && api.triggers().some((each) => each.id === given))) return failure(st.triggers.mcp.badRefreshTrigger);
+      const name = args.name === undefined ? mod.name : asString(args.name).replace(/\s+/g, ' ').trim().slice(0, MAX_MOD_NAME);
+      if (!name) return failure(st.triggers.mcp.noName);
+      const settings: ModSettings = { name, description: mod.description, icon, refresh, refreshTrigger: given === undefined ? mod.refreshTrigger : given === '' ? null : (given as string), env: mod.envSet.map((each) => ({ name: each, value: '' })) };
+      await api.configureMod(mod.id, settings);
+      return text({ id: mod.id, name, icon, refresh, refreshTrigger: settings.refreshTrigger });
     }
     case 'update_mod': {
       const request = asString(args.request).trim().slice(0, MAX_MOD_REQUEST);
@@ -1051,6 +1258,60 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       await api.saveDashboards(dashboards.filter((each) => each.id !== id));
       return text('deleted');
     }
+    case 'list_tag_rules': {
+      const settings = api.settings();
+      const relative = homeRelativePath(os.homedir());
+      const repos = seenRepos(api.sessions()).map((folder) => ({ folder: relative(folder.folder), sessions: folder.count, repos: folder.repos.map((repo) => ({ path: relative(repo.main), sessions: repo.count, workingCopies: repo.copies })) }));
+      return text({ ...(settings.tagRules ?? NO_RULES), repos, tags: settings.savedTags.map((tag) => tag.name), sections: (settings.listSections ?? NO_SECTIONS).sections.map((section) => section.name) });
+    }
+    case 'save_tag_rule': {
+      const current = api.settings().tagRules ?? NO_RULES;
+      const id = asString(args.id);
+      const inStatus = !!id && !!current.status?.rows.some((row) => row.id === id);
+      const list = inStatus ? current.status?.rows ?? [] : current.rules;
+      const at = list.findIndex((rule) => rule.id === id);
+      if (id && at < 0 && !inStatus) return failure(st.tagRules.unknown(id, allRuleIds(current)));
+      if (at < 0 && current.rules.length >= MAX_RULES) return failure(st.tagRules.full(MAX_RULES));
+      const rule = parseRule({ ...args, id: at < 0 ? undefined : id }, new Set(allRuleIds(current).filter((each) => each !== id)));
+      if (!rule) return failure(st.tagRules.invalid);
+      const rest = list.filter((each) => each.id !== rule.id);
+      const place = typeof args.position === 'number' ? Math.max(0, Math.min(rest.length, Math.floor(args.position))) : at < 0 ? rest.length : at;
+      const next = [...rest.slice(0, place), rule, ...rest.slice(place)];
+      await saveRules(api, inStatus && current.status ? { ...current, status: { ...current.status, rows: next } } : { ...current, rules: next }, rule.actions);
+      return text(rule);
+    }
+    case 'delete_tag_rule':
+    case 'move_tag_rule': {
+      const current = api.settings().tagRules ?? NO_RULES;
+      const id = asString(args.id);
+      const inStatus = !!current.status?.rows.some((row) => row.id === id);
+      const list = inStatus ? current.status?.rows ?? [] : current.rules;
+      const rule = list.find((each) => each.id === id);
+      if (!rule) return failure(st.tagRules.unknown(id, allRuleIds(current)));
+      const rest = list.filter((each) => each !== rule);
+      const place = Math.max(0, Math.min(rest.length, Math.floor(Number(args.position) || 0)));
+      const next = name === 'delete_tag_rule' ? rest : [...rest.slice(0, place), rule, ...rest.slice(place)];
+      const status = inStatus && current.status ? (next.length ? { ...current.status, rows: next } : undefined) : current.status;
+      await saveRules(api, { rules: inStatus ? current.rules : next, ...(status ? { status } : {}) }, []);
+      return text(name === 'delete_tag_rule' ? 'deleted' : next.map((each) => each.id));
+    }
+    case 'set_status_rules': {
+      const current = api.settings().tagRules ?? NO_RULES;
+      if (args.delete === true) {
+        if (!current.status) return failure(st.tagRules.noStatus);
+        await saveRules(api, { rules: current.rules }, []);
+        return text('deleted');
+      }
+      const withSections = args.sections !== false;
+      const before = args.reset === true ? undefined : current.status;
+      const rows = (before?.rows ?? statusRows(withSections)).map((row) => (args.sections === undefined || !before ? row : {
+        ...row, actions: [...row.actions.filter((action) => action.kind !== 'section'), ...(withSections ? row.actions.filter((action) => action.kind === 'add').slice(0, 1).map((action) => ({ kind: 'section' as const, value: action.value })) : [])],
+      }));
+      const repos = Array.isArray(args.repos) ? args.repos : before?.repos ?? [];
+      const status = { on: typeof args.on === 'boolean' ? args.on : before?.on ?? true, repos, rows };
+      await saveRules(api, { ...current, status } as TagRules, rows.flatMap((row) => row.actions));
+      return text(api.settings().tagRules?.status ?? null);
+    }
     case 'get_settings': {
       const settings = api.settings();
       return text(Object.fromEntries(MCP_SETTINGS.map((key) => [key, settings[key]])));
@@ -1059,6 +1320,13 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const asked = asJson(args.settings);
       const refused = Object.keys(asked).filter((key) => !(MCP_SETTINGS as readonly string[]).includes(key));
       if (refused.length) return failure(refused.map((key) => st.triggers.mcp.settingRefused(key)).join('\n'));
+      if (fromRun && asked.automataPaused !== undefined) return failure(st.triggers.mcp.pausedFromRun);
+      if (asked.railMods !== undefined) {
+        const known = api.mods().map((mod) => mod.id);
+        const ids = asArray(asked.railMods).filter((each): each is string => typeof each === 'string');
+        const unknown = ids.filter((id) => !known.includes(id));
+        if (unknown.length) return failure(st.triggers.mcp.railUnknown(unknown, known));
+      }
       await api.changeSettings(asked);
       const settings = api.settings();
       return text(Object.fromEntries(Object.keys(asked).map((key) => [key, settings[key as keyof Preferences]])));

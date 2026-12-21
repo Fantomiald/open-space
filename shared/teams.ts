@@ -2,6 +2,7 @@
 // session; an agent starts at launch, or once the agents it waits for are done (and the user's go, when it asks for
 // it). The lead hears when each agent starts and finishes, and answers the user (server/teams.ts).
 import { findMentions } from './mentions.ts';
+import type { TagsByHand } from './tags.ts';
 import type { Language } from './i18n.ts';
 import { ACCOUNT_ID, EFFORTS, isPermissionMode, type Effort, type PermissionMode, type SentFile } from './protocol.ts';
 import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, spawnedPolicyOf, type SpawnedPolicy, type TriggerRestrict } from './triggers.ts';
@@ -200,8 +201,10 @@ export interface TeamRun {
   /** the agents written to since their last turn: their next words go to the feed */
   replyDue?: string[];
   spoke?: string[];
+  askedBy?: Record<string, string>;
   chatter?: number;
   tags?: string[];
+  manual?: { tags?: true; section?: true } & TagsByHand;
 }
 
 export interface TeamTag {
@@ -449,6 +452,18 @@ export function heldByKo(team: Pick<Team, 'members'>, members: readonly TeamRunM
   });
 }
 
+const TAKES_KO: readonly MemberStep[] = ['started', 'blocked', 'interrupted'];
+export function koTakers(team: Pick<Team, 'members'>, members: readonly TeamRunMember[], id: string): string[] {
+  return members
+    .filter((each) => each.memberId !== id && TAKES_KO.includes(each.step) && (each.returnTo === id || !!team.members.find((own) => own.id === each.memberId)?.afterKo?.includes(id)))
+    .map((each) => each.memberId);
+}
+
+export function koPending(team: Pick<Team, 'members'>, members: readonly TeamRunMember[]): string[] {
+  const holding = new Set(members.flatMap((member) => heldByKo(team, members, member.memberId)));
+  return [...holding].filter((id) => !koTakers(team, members, id).length);
+}
+
 export const runIsLive = (run: TeamRun) => !run.ended;
 
 export const MEMBER_ENDS: readonly MemberStep[] = ['done', 'failed'];
@@ -464,6 +479,12 @@ export function agentCopy(members: readonly Pick<TeamMember, 'name' | 'agent'>[]
 
 export function taggedNames(text: string, names: readonly string[]): string[] {
   return [...new Set(findMentions(text, names).map((mention) => names.find((name) => name.toLowerCase() === mention.name.toLowerCase()) ?? mention.name))];
+}
+
+const TAG = /(?<![\p{L}\p{N}._-])@([\p{L}][\p{L}\p{N}_-]*)(?![\p{L}\p{N}_/\\-]|\.[\p{L}\p{N}_-])/gu;
+export function unknownTags(text: string, names: readonly string[]): string[] {
+  const known = findMentions(text, names).map((mention) => mention.start);
+  return [...new Set([...text.matchAll(TAG)].filter((match) => !known.includes(match.index)).map((match) => match[0]))];
 }
 
 export function lastTeamRuns(runs: readonly TeamRun[]): Map<string, TeamRun> {

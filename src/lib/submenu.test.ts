@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { submenuPlace } from './submenu.ts';
+import { menuPlace, submenuPlace } from './submenu.ts';
 
 const view = { width: 1000, height: 800 };
 const size = { width: 200, height: 150 };
@@ -20,4 +20,12 @@ it('takes the side with more room and stays inside the window when neither side 
 
 it('raises it when it would pass the bottom of the window', () => {
   assert.equal(submenuPlace({ left: 300, right: 500, top: 750 }, size, view).top, 646);
+});
+
+it('opens a menu at the pointer, on its left near the right edge, raised near the bottom', () => {
+  const menu = { width: 200, height: 300 }, screen = { width: 1000, height: 800 };
+  assert.deepEqual(menuPlace({ x: 100, y: 50 }, menu, screen), { left: 100, top: 50 });
+  assert.deepEqual(menuPlace({ x: 950, y: 50 }, menu, screen), { left: 750, top: 50 });
+  assert.deepEqual(menuPlace({ x: 100, y: 700 }, menu, screen), { left: 100, top: 492 });
+  assert.deepEqual(menuPlace({ x: 150, y: 700 }, menu, { width: 300, height: 200 }), { left: 8, top: 8 });
 });

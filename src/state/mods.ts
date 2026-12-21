@@ -2,6 +2,8 @@
 // tells a mod's page when it asks (the kit's OpenSpace.watch). Pure functions.
 import { MOD_SIZE, type ModInfo } from '../../shared/mods.ts';
 import type { Quota, SessionInfo } from '../../shared/protocol.ts';
+import type { MemberStep, TeamsState } from '../../shared/teams.ts';
+import { displayName } from '../../shared/session-names.ts';
 import { costOf, dayOf, modelName, type CostReport } from '../../shared/usage.ts';
 import { PIP_MARGIN, placePip, type Surface } from './pip.ts';
 import type { Box } from './room-frame.ts';
@@ -98,7 +100,7 @@ export function heardModStore(id: string, name: string, value: unknown) {
 }
 
 /** What a mod may ask Open Space for (OpenSpace.watch in the kit). */
-export const MOD_DATA = ['sessions', 'quota', 'costs'] as const;
+export const MOD_DATA = ['sessions', 'quota', 'costs', 'pipeline'] as const;
 export type ModData = (typeof MOD_DATA)[number];
 export const isModData = (name: unknown): name is ModData => MOD_DATA.some((each) => each === name);
 
@@ -107,7 +109,7 @@ const folderName = (folder: string) => folder.split(/[\\/]/).filter(Boolean).pop
 /** The sessions as a mod sees them: what the office shows of each, without its conversation. */
 export function sessionsForMods(sessions: readonly SessionInfo[]) {
   return sessions.map((session) => ({
-    id: session.id, name: session.name, state: session.state, resting: !!session.resting, folder: folderName(session.checkout ?? session.cwd), tags: session.tags ?? [],
+    id: session.id, name: displayName(session), state: session.state, resting: !!session.resting, folder: folderName(session.checkout ?? session.cwd), tags: session.tags ?? [],
     model: modelName(session.activeModel || session.model), turns: session.turns, createdAt: session.createdAt, stateSince: session.stateSince,
     busySince: session.busySince ?? null, subagents: session.subagents.length, context: session.context ?? null,
   }));
@@ -116,6 +118,21 @@ export function sessionsForMods(sessions: readonly SessionInfo[]) {
 /** The quota as a mod sees it: each window's share used (0 to 1) and when it starts again. */
 export function quotaForMods(quota: Quota | null) {
   return quota ? { fiveHour: quota.fiveHour, resetsAt: quota.resetsAt, windows: quota.windows } : null;
+}
+
+const STEP_STATES: Record<MemberStep, 'next' | 'now' | 'done' | 'failed'> = { waiting: 'next', ready: 'next', started: 'now', blocked: 'now', done: 'done', failed: 'failed', interrupted: 'failed' };
+
+/** The pipeline a mod's mod.json names, as the mod sees it: its agents in order, and each of its runs with where they are (latest first). */
+export function pipelineForMods({ teams, runs }: TeamsState, id: string | null) {
+  const team = teams.find((each) => each.id === id);
+  if (!team) return null;
+  return {
+    id: team.id, name: team.name, steps: team.members.map((member) => ({ name: member.name, job: member.job })),
+    runs: runs.filter((run) => run.teamId === id).sort((a, b) => b.at - a.at).map((run) => ({
+      id: run.id, task: run.task, at: run.at, ended: !!run.ended, halted: !!run.halted,
+      steps: run.members.map((member) => ({ name: member.name ?? team.members.find((each) => each.id === member.memberId)?.name ?? '', state: STEP_STATES[member.step], blocked: member.step === 'blocked', startedAt: member.startedAt ?? null })),
+    })),
+  };
 }
 
 const round = (dollars: number) => Math.round(dollars * 100) / 100;
@@ -150,7 +167,7 @@ export function costsForMods(report: CostReport | null, now: number, days = 30) 
 
 /** The design tokens a mod's page is dressed with: the ones of the user's window style, read from Open Space's page. */
 export const MOD_TOKENS = [
-  '--font-ui', '--font-mono', '--radius-sm', '--radius-md', '--color-text', '--color-text-muted', '--color-accent', '--color-accent-text', '--color-accent-soft',
-  '--color-focus', '--color-border', '--color-border-strong', '--glass-tint', '--glass-edge', '--menu-solid', '--track', '--chart-grid',
+  '--font-ui', '--font-mono', '--radius-sm', '--radius-md', '--color-text', '--color-text-secondary', '--color-text-muted', '--color-accent', '--color-accent-text', '--color-accent-soft',
+  '--color-focus', '--color-border', '--color-border-strong', '--glass-tint', '--glass-edge', '--menu-solid', '--track', '--chart-grid', '--shade-1', '--shade-2', '--shade-3',
   'color-scheme', '--tone-reply', '--tone-permission', '--tone-error', '--tone-work', '--tone-idle', '--chart-1', '--chart-2', '--chart-3', '--chart-4', '--chart-5', '--chart-6', '--chart-7', '--chart-8',
 ] as const;

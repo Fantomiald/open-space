@@ -3,6 +3,8 @@
 // the last event sequence number shown to the user.
 import type { AttentionKind, SessionInfo } from '../../shared/protocol.ts';
 
+export { displayName } from '../../shared/session-names.ts';
+
 export type { AttentionKind };
 
 export interface AttentionItem { session: SessionInfo; kind: AttentionKind }
@@ -10,12 +12,18 @@ export interface AttentionItem { session: SessionInfo; kind: AttentionKind }
 /** Last event sequence number the user has seen, by session id. */
 export type SeenSequences = Readonly<Record<string, number>>;
 
+/** What this page saw, raised to what the user saw on another screen (SessionInfo.seenSeq); the same object when nothing moves. */
+export function adoptSeen(seen: SeenSequences, sessions: readonly Pick<SessionInfo, 'id' | 'seenSeq'>[]): SeenSequences {
+  const raised = sessions.filter((session) => (session.seenSeq ?? 0) > (seen[session.id] ?? 0));
+  return raised.length ? { ...seen, ...Object.fromEntries(raised.map((session) => [session.id, session.seenSeq as number])) } : seen;
+}
+
 /** What came after `quietFrom` was Open Space compacting the conversation on its own: nothing new to read. */
 const unseen = (session: SessionInfo, seen: SeenSequences) => (session.quietFrom ?? session.lastSeq) > (seen[session.id] ?? 0);
 
 /** The reason a session needs the user, or null. A question is an AskUserQuestion call waiting for its answers, or keys asked by os-secret. */
 export function attentionKind(session: SessionInfo, seen: SeenSequences = {}): AttentionKind | null {
-  if (session.state === 'perm') return session.permissions[0]?.questions || session.permissions[0]?.secrets ? 'question' : 'permission';
+  if (session.state === 'perm' || session.permissions.length) return session.permissions[0]?.questions || session.permissions[0]?.secrets ? 'question' : 'permission';
   if (session.state === 'error') return unseen(session, seen) ? 'error' : null;
   if (session.state === 'wait' && session.turns > 0 && !isPaused(session) && unseen(session, seen)) return session.turnFailed ? 'error' : 'finished';
   return null;
@@ -78,5 +86,3 @@ export function sessionsSignal(queue: readonly AttentionItem[], working: boolean
   if (kinds.has('finished')) return 'finished';
   return working ? 'working' : null;
 }
-
-export const displayName = (session: Pick<SessionInfo, 'name' | 'title'>) => session.title || session.name;

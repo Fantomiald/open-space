@@ -58,6 +58,7 @@ describe('attention queue', () => {
   it('knows why a session needs the user', () => {
     assert.equal(attentionKind(session('a', 'perm', { permissions: [{ requestId: 'r', who: 'chef', tool: 'Bash', detail: 'ls', canAlways: false }] })), 'permission');
     assert.equal(attentionKind(session('a', 'perm', { permissions: [{ requestId: 'q', who: 'chef', tool: 'AskUserQuestion', detail: 'Which?', canAlways: false, questions: [question] }] })), 'question');
+    assert.equal(attentionKind(session('a', 'wait', { permissions: [{ requestId: 'q', who: 't1', tool: 'AskUserQuestion', detail: 'Which?', canAlways: false, questions: [question] }] })), 'question', 'a background sub-agent asks after the turn ended');
     assert.equal(attentionKind(session('a', 'wait')), 'finished');
     // a message that ends with "?" is not a question any more: only AskUserQuestion is
     assert.equal(attentionKind(session('a', 'wait', { lastMessage: 'Tu veux que je continue ?' })), 'finished');
@@ -117,13 +118,14 @@ describe('attention queue', () => {
     assert.equal(attentionKind(rendering, {}), 'finished', 'what it said before going on still waits to be read');
   });
 
-  it('counts a session the usage limit paused as working, not as a turn to read, and says until when', () => {
+  it('lists a session the usage limit paused with those at work, shown as paused, not as a turn to read, and says until when', () => {
     const now = new Date(2026, 10, 13, 15, 20);
     const paused = session('p', 'wait', { turns: 3, lastSeq: 9, pausedUntil: new Date(2026, 10, 13, 19, 0).getTime() });
     assert.equal(attentionKind(paused, {}), null);
     assert.deepEqual(otherSessions([paused]).working.map((s) => s.id), ['p']);
-    assert.equal(sessionStatus(paused, {}), 'working');
-    assert.equal(toneOf(paused, null), 'work');
+    assert.equal(sessionStatus(paused, {}), 'paused');
+    assert.equal(toneOf(paused, null), 'idle');
+    assert.equal(stateLabel(paused, null), 'En pause (limite d’usage)');
     assert.equal(pauseLabel(paused.pausedUntil!, now), 'en pause jusqu’à 19:00');
     assert.equal(pauseLabel(new Date(2026, 10, 14, 8, 5).getTime(), now), 'en pause jusqu’à demain à 08:05');
   });
@@ -179,7 +181,7 @@ describe('buildFeed', () => {
   it('builds the thread in order, updating tools, sub-agents and permissions in place', () => {
     assert.deepEqual(feed.items.map((item) => item.kind), ['user', 'assistant', 'subagent', 'tool', 'permission', 'notice', 'notice', 'turn']);
     const tool = feed.items.find((item) => item.kind === 'tool');
-    assert.ok(tool && tool.kind === 'tool' && tool.ok === true && tool.author === 'Bob');
+    assert.ok(tool && tool.kind === 'tool' && tool.ok === true && tool.author === 'look');
     const sub = feed.items.find((item) => item.kind === 'subagent');
     assert.ok(sub && sub.kind === 'subagent' && sub.status === 'done' && sub.report === 'found');
     const permission = feed.items.find((item) => item.kind === 'permission');

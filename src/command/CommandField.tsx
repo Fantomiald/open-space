@@ -18,13 +18,23 @@ import { useShortcutText } from './useShortcut.ts';
 const MAX_SUGGESTIONS = 8;
 
 /** A session the field can name with "@", and a word on it (its folder, at rest). */
-export interface Mentionable { name: string; detail: string; session: SessionInfo }
+export interface Mentionable { name: string; detail: string; session: SessionInfo; run?: string }
 
 /** The sessions to name with "@" (the server introduces them to Claude, see Sessions.introduceMentioned), but `exceptId`. */
 export function useMentionable(exceptId?: string): Mentionable[] {
   const sessions = useSessions((s) => s.sessions);
-  return useMemo(() => Object.values(sessions).filter((other) => other.id !== exceptId)
-    .map((other) => ({ name: other.name, session: other, detail: [folderName(other.cwd), other.resting ? t.composer.composer.resting : ''].filter(Boolean).join(' · ') })), [sessions, exceptId]);
+  const runs = useSessions((s) => s.teams.runs);
+  return useMemo(() => {
+    const own = exceptId ? sessions[exceptId]?.team?.runId : undefined;
+    const pipelines = runs.flatMap((run) => {
+      const lead = run.leadSessionId ? sessions[run.leadSessionId] : undefined;
+      if (run.ended || !lead || run.id === own) return [];
+      return [{ name: run.teamName, run: run.id, session: { ...lead, name: run.teamName, title: run.teamName, tags: run.tags ?? [] }, detail: t.composer.composer.pipeline(lead.name) }];
+    });
+    const others = Object.values(sessions).filter((other) => other.id !== exceptId)
+      .map((other) => ({ name: other.name, session: other, detail: [folderName(other.cwd), other.resting ? t.composer.composer.resting : ''].filter(Boolean).join(' · ') }));
+    return [...pipelines, ...others];
+  }, [sessions, runs, exceptId]);
 }
 
 /**
@@ -45,7 +55,7 @@ function mentionSuggestions(people: readonly Mentionable[], typed: string): Sugg
     const { name, session: { title, tags = [] } } = person;
     const written = (title && test(foldQuery(title)) ? title : null) ?? (test(foldQuery(name)) ? name : null) ?? tags.find((tag) => test(foldQuery(tag))) ?? null;
     if (!written) return null;
-    return { key: `session:${person.session.id}`, label: `@${title || name}`, aside: tags.join(', ') || undefined, description: person.detail, insert: `@${written} `, whole: `@${written}`, face: person.session };
+    return { key: person.run ? `run:${person.run}` : `session:${person.session.id}`, label: `@${title || name}`, aside: tags.join(', ') || undefined, description: person.detail, insert: `@${written} `, whole: `@${written}`, face: person.session };
   };
   const starting = people.map((person) => line(person, (folded) => folded.startsWith(word)));
   const holding = people.map((person, index) => (starting[index] ? null : line(person, (folded) => folded.includes(word))));

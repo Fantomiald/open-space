@@ -1,8 +1,8 @@
 {
   "name": "open-space",
-  "version": "2.0.1",
+  "version": "2.2.5",
   "private": true,
-  "description": "Un bureau en pixel art pour piloter plusieurs sessions Claude Code en même temps, depuis le navigateur.",
+  "description": "The ADE to run a whole team of coding agents: sessions, pipelines, automations and dashboards in one app.",
   "author": "Fantomiald",
   "license": "MIT",
   "homepage": "https://github.com/Fantomiald/open-space#readme",

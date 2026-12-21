@@ -27,7 +27,7 @@ export const automata = {
     },
     day: {
       title: '24 h avant, 24 h après', now: 'maintenant', hour: (hour: number) => `${hour} h`,
-      legend: { ok: 'réussi', capped: 'coupé au plafond', bad: 'échoué', live: 'en cours', planned: 'prévu' },
+      legend: { ok: 'réussi', capped: 'coupé au plafond', bad: 'échoué', ask: 'attend ta réponse', live: 'en cours', planned: 'prévu' },
     },
     filters: { all: 'Tous', cron: 'À l’heure', webhook: 'Webhook', paused: 'En pause', check: 'À vérifier' },
     filtersLabel: 'Filtrer les automates',
@@ -139,9 +139,9 @@ export const automata = {
     create: 'Créer',
     byHook: 'Part quand son webhook est appelé.',
     errors: {
-      invalid: 'Réglages invalides.', name: 'Donne un nom au déclencheur.', folder: 'Ce dossier n’est pas dans les dossiers autorisés.',
+      invalid: 'Réglages invalides.', name: 'Donne un nom à l’automate.', folder: 'Ce dossier n’est pas dans les dossiers autorisés.',
       prompt: 'Écris le message de départ.', cron: 'L’horaire n’est pas une expression cron à 5 champs.', role: 'Nom de rôle invalide.',
-      model: 'Nom de modèle invalide.', effort: 'Cet effort n’est pas un de ceux de Claude Code: low, medium, high, xhigh ou max.', mode: 'Ce mode de permission n’est pas proposé.', rules: 'Règle invalide: un outil, et entre parenthèses ce qu’il vise, comme Bash(git push *). 40 au plus.', unknown: 'Ce déclencheur n’existe plus.', tooMany: 'Trop de déclencheurs (50 au plus).',
+      model: 'Nom de modèle invalide.', effort: 'Cet effort n’est pas un de ceux de Claude Code: low, medium, high, xhigh ou max.', mode: 'Ce mode de permission n’est pas proposé.', rules: 'Règle invalide: un outil, et entre parenthèses ce qu’il vise, comme Bash(git push *). 40 au plus.', unknown: 'Cet automate n’existe plus.', tooMany: 'Trop d’automates (50 au plus).',
       restrict: 'Restriction invalide: les plugins en nom@marketplace ou *, des noms de serveurs, les CLAUDE.md en chemins absolus ou motifs, 50 de chaque au plus.',
       ownServer: 'Ce serveur MCP est un de ceux qu’Atrium donne à ses sessions: ses runs en ont besoin.',
       mayStart: 'Les déclencheurs qu’il peut lancer ne sont pas une liste d’identifiants de déclencheurs (50 au plus).',

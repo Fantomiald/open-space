@@ -4,8 +4,13 @@
 <title>Mod kit</title>
 <link rel="stylesheet" href="kit.css">
 <script src="kit.js"></script>
-<style>html { background: #141a2e; }</style>
-<!-- Every component of the kit with example data, to see them at a mod's widths (240 to 960 px). Not a mod. -->
+<style>
+  :root:not([data-window-style]) { background: #13151a; }
+  .line { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+</style>
+<!-- Every component of the kit with example data, to see them at a mod's widths (240 to 1280 px). Not a mod. -->
+
+<os-head tone="warn" title="Trois tickets attendent ta relecture" text="7 en cours, 2 sur staging"><button class="os-button">Régler</button></os-head>
 
 <os-section title="Chiffres clés" action="30 jours">
   <os-stats>
@@ -24,6 +29,8 @@
 <os-section title="Une courbe remplie"><os-line id="area" area></os-line></os-section>
 
 <os-section title="Barres" action="14 jours"><os-bars id="bars" unit="$"></os-bars></os-section>
+
+<os-section title="Barres avec des noms, hauteur fixe"><os-bars id="named" unit="ms" height="120"></os-bars></os-section>
 
 <os-row>
   <os-section title="Classement"><os-rows id="rows" colors></os-rows></os-section>
@@ -45,23 +52,82 @@
 
 <os-section title="Tableau"><os-table id="table"></os-table></os-section>
 
-<os-section title="Petits éléments">
-  <div style="display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center">
-    <os-badge tone="good">en hausse</os-badge><os-badge tone="warn">à surveiller</os-badge><os-badge tone="bad">en baisse</os-badge><os-badge>neutre</os-badge>
+<os-section title="Badges, mini-courbe, date">
+  <div class="line">
+    <os-badge tone="good">en hausse</os-badge><os-badge tone="warn">à surveiller</os-badge><os-badge tone="bad">en baisse</os-badge><os-badge tone="info">nouveau</os-badge><os-badge tone="idle">en pause</os-badge><os-badge>neutre</os-badge><os-badge>12</os-badge>
     <os-spark values="[3,4,6,5,9,8,12]" tone="good"></os-spark>
   </div>
-  <os-tabs options='["Jour","Semaine","Mois"]' value="Semaine"></os-tabs>
-  <div style="display:flex;gap:var(--space-2)"><input class="os-input" placeholder="Chercher…"><button class="os-button">Filtrer</button><button class="os-button" data-variant="primary">Ajouter</button></div>
   <os-updated id="updated" label="RevenueCat"></os-updated>
+  <p class="os-note">Une note discrète, pour dire d'où vient un chiffre.</p>
+</os-section>
+
+<os-section title="Contrôles">
+  <os-tabs options='["Jour","Semaine","Mois"]' value="Semaine"></os-tabs>
+  <div class="line">
+    <button class="os-button" data-variant="primary">Ajouter</button><button class="os-button">Filtrer</button><button class="os-button" data-variant="quiet">Annuler</button><button class="os-button" data-variant="danger">Supprimer</button><button class="os-button" data-size="small">Petit</button><button class="os-button" disabled>Désactivé</button><button class="os-button" data-variant="primary" disabled>Désactivé</button>
+  </div>
+  <input class="os-input" placeholder="Chercher…">
+  <select class="os-select"><option>Toutes les apps</option><option>SteadyMen</option></select>
+  <textarea class="os-input" placeholder="Écrire une réponse…"></textarea>
+</os-section>
+
+<os-section title="Un titre de section beaucoup trop long pour tenir sur une seule ligne de carte" action="une action trop longue elle aussi">
+  <os-stats>
+    <os-stat label="Chiffre d'affaires cumulé depuis le lancement" value="1 284 563 214,50 $" delta="+1 284,5 %" tone="good"></os-stat>
+    <os-stat label="Sans donnée"></os-stat>
+    <os-stat label="Essais" value="41"></os-stat>
+  </os-stats>
+  <os-rows id="longRows"></os-rows>
+  <os-meter label="api-gateway-production-europe-west-3.acme.internal" value="91" text="912 480 sur 1 000 000 requêtes" tone="bad"></os-meter>
+  <os-row><os-ring label="requetes-par-seconde-production" value="91" text="912 480"></os-ring><os-ring label="Vide" value="0"></os-ring></os-row>
+  <os-line id="longLine" unit="$" legend height="110"></os-line>
+  <os-bars id="longBars" height="110"></os-bars>
+  <os-list id="longList"></os-list>
+  <os-table id="longTable"></os-table>
+  <div class="line"><os-badge tone="warn">feature/refonte-complete-du-tunnel-de-paiement-et-des-abonnements</os-badge></div>
+  <os-tabs options='["acme-web-production","acme-api-production-europe","acme-ios"]'></os-tabs>
+</os-section>
+
+<os-section title="Cartes">
+  <os-cards>
+    <os-card><header><os-avatar name="Acme" size="24"></os-avatar><span>Acme</span><os-tag color="good">90</os-tag></header><h3>Product engineer</h3><p>Remote, équipe de huit personnes.</p><footer><button class="os-button" data-size="small">Envoyer</button><button class="os-button" data-size="small" data-variant="quiet">Passer</button></footer></os-card>
+    <os-card action selected><header><span>WEB-12</span><os-icon name="chevrons-up"></os-icon></header><h3>Un titre de ticket assez long pour passer sur deux ou trois lignes selon la largeur</h3><footer><os-steps compact class="run"></os-steps><span>5 pts</span></footer></os-card>
+    <os-card action><header><span>WEB-13</span><span>hier</span></header><h3>Une carte qu'on ouvre</h3><footer><os-tag color="warn" icon="git-pull-request">2 retours</os-tag><span>2 pts</span></footer></os-card>
+  </os-cards>
+</os-section>
+
+<os-grid>
+  <os-section title="Étapes d'un run"><os-steps class="run"></os-steps></os-section>
+  <os-section title="Nom et valeur"><os-facts id="facts"></os-facts></os-section>
+  <os-section title="Jour par jour" action="14 jours"><os-history id="history" slots="14"></os-history></os-section>
+</os-grid>
+
+<os-section title="Icônes, pastilles, tags">
+  <div class="line">
+    <os-tile icon="code-xml" color="1"></os-tile><os-tile icon="eye" color="2"></os-tile><os-tile icon="flask-conical" color="3" state="now"></os-tile><os-tile icon="git-merge" state="next"></os-tile>
+    <os-avatar name="Lina"></os-avatar><os-avatar name="Marc" size="24"></os-avatar><os-tag color="5">Web</os-tag><os-tag>neutre</os-tag>
+    <os-state progress="0"></os-state><os-state progress="0.4" tone="warn"></os-state><os-state progress="0.75" tone="info"></os-state><os-state progress="1" tone="good"></os-state>
+    <button class="os-button" data-icon title="Actualiser"><os-icon name="refresh-cw"></os-icon></button><button class="os-button" data-variant="primary" data-size="large"><os-icon name="play"></os-icon>Lancer</button>
+  </div>
 </os-section>
 
 <os-section title="États">
   <os-loading rows="2" block></os-loading>
   <os-empty title="Pas encore de ventes" text="Elles s'afficheront ici."></os-empty>
   <os-error title="Impossible de lire les ventes" text="La clé RevenueCat a expiré."></os-error>
+  <os-list data="[]" empty="Aucun avis aujourd'hui."></os-list>
+  <os-bars data="[]"></os-bars>
 </os-section>
 
 <script>
+  for (const run of document.querySelectorAll('.run')) run.data = [
+    { title: 'Dev', text: 'Code le ticket', icon: 'code-xml', color: '1', state: 'done', value: '24 min' },
+    { title: 'Review', text: 'Relit le diff', icon: 'eye', color: '2', state: 'done', value: '6 min' },
+    { title: 'QA', text: 'Teste et capture', icon: 'flask-conical', color: '3', state: 'now', value: 'en cours' },
+    { title: 'PR', text: 'Attend ton accord', icon: 'git-merge', color: '5', state: 'next' },
+  ];
+  facts.data = [{ label: 'État', value: 'En cours' }, { label: 'Priorité', value: 'Haute', icon: 'chevrons-up', tone: 'bad' }, { label: 'Branche', value: 'feature/refonte-complete-du-tunnel-de-paiement-et-des-abonnements' }];
+  document.getElementById('history').data = ['good', 'good', 'warn', 'good', 'good', 'bad', 'good', 'good', 'good', 'good'].map((tone) => ({ tone }));
   const days = Array.from({ length: 30 }, (_, at) => OpenSpace.format.date(Date.now() - (29 - at) * 86400000));
   const walk = (start, drift) => Array.from({ length: 30 }, (_, at) => Math.max(0, Math.round(start + drift * at + Math.sin(at * 1.7) * 3)));
   line.series = [{ name: 'SteadyMen', values: walk(4, 0.9) }, { name: 'Last Page', values: walk(10, 0.25) }, { name: 'Thai Everyday', values: walk(0, 0.7) }, { name: 'Lilies', values: walk(6, -0.1) }];
@@ -69,6 +135,14 @@
   area.series = [{ name: 'Sessions', values: walk(2, 0.3) }];
   area.labels = days;
   bars.data = walk(20, 1.2).slice(-14).map((value, at) => ({ label: days[16 + at].split(' ')[0], value }));
+  named.data = [['acme-web', 182], ['acme-api-production', 240], ['webhooks', 96], ['acme-ios', 131], ['tâches planifiées', 60]].map(([label, value]) => ({ label, value }));
+  longRows.data = [{ label: 'feature/refonte-complete-du-tunnel-de-paiement', value: 9120480, text: '9 120 480 requêtes par jour' }, { label: 'main', value: 1240 }];
+  longLine.series = [{ name: 'api-gateway-production-europe-west-3.acme.internal', values: [1200000, 2400000, 1800000, 3100000] }, { name: 'main', values: [400000, 300000, 900000, 1200000] }];
+  longLine.labels = ['semaine du 24 novembre', 'semaine du 1 décembre', 'semaine du 8 décembre', 'semaine du 15 décembre'];
+  longBars.data = ['api-gateway-production', 'front', 'tâches de nuit planifiées'].map((label, at) => ({ label, value: 1200 * (at + 1) }));
+  longList.data = [{ title: 'feature/refonte-complete-du-tunnel-de-paiement-et-des-abonnements', text: 'acme-web-production-europe-west-3, déployé par une session au nom interminable', tone: 'warn', value: '1 284 563 214,50 $ cumulés' }, { title: 'main', value: 'à l’instant' }];
+  longTable.columns = [{ key: 'app', label: 'Dépôt', wide: true }, { key: 'branch', label: 'Branche' }, { key: 'spent', label: 'Dépense', align: 'right' }];
+  longTable.rows = [{ app: 'acme-web-production-europe-west-3.acme.internal', branch: 'feature/refonte-complete-du-tunnel-de-paiement', spent: '1 284 563,50 $' }, { app: 'Site', branch: 'main', spent: '4 $' }];
   rows.data = [['Ismaël', 6.1], ['Mayeu', 4.3], ['JBP', 3.2], ['Zard', 1.8], ['Sofia-Charlotte Delacroix', 0.9]].map(([label, value]) => ({ label, value, text: OpenSpace.format.money(value) }));
   list.data = [
     { title: '« Enfin une app qui marche »', text: 'SteadyMen · 5 étoiles · il y a 2 h', tone: 'good', value: '★ 5' },

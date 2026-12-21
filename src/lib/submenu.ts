@@ -15,3 +15,11 @@ export function submenuPlace(item: Box, size: Size, view: Size, gap = 4): { left
   const top = Math.max(gap, Math.min(item.top - gap, view.height - gap - size.height));
   return { left, top, side };
 }
+
+export interface Point { x: number; y: number }
+
+export function menuPlace(at: Point, size: Size, view: Size, edge = 8): { left: number; top: number } {
+  const left = at.x + size.width <= view.width - edge ? at.x : at.x - size.width;
+  const top = at.y + size.height <= view.height - edge ? at.y : view.height - edge - size.height;
+  return { left: Math.max(edge, Math.min(left, view.width - edge - size.width)), top: Math.max(edge, top) };
+}

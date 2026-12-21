@@ -94,16 +94,16 @@ export function SecretRows({ rows, setRows, fixed, kept, hints, scopes, addLabel
   );
 }
 
-/** Keys of the vault offered to a session: its name and where it is kept, and, when `skipped` is given, a button to leave it out or take it back. */
+/** Keys of the vault offered to a session: its name and where it is kept (or the API account it is the key of), and, when `skipped` is given, a button to leave it out or take it back. */
 function StoredChips({ stored, skipped, toggle }: { stored: readonly StoredOffer[]; skipped?: ReadonlySet<string>; toggle?: (name: string) => void }) {
   const words = t.composer.secrets;
   return (
     <ul className="cp-secrets__stored">
-      {stored.map(({ name, scope }) => {
+      {stored.map(({ name, scope, account }) => {
         const off = skipped?.has(name) ?? false;
         return (
           <li key={name} data-off={off}>
-            <Tooltip text={name}><code>{name}</code></Tooltip><small>{words.scopes[scope]}</small>
+            <Tooltip text={name}><code>{name}</code></Tooltip><small>{scope === 'account' ? words.fromAccount(account ?? '') : words.scopes[scope]}</small>
             {toggle && (
               <button type="button" className="cp-icon-button" data-size="small" aria-label={off ? words.giveBack(name) : words.dontGive(name)} title={off ? words.giveBack(name) : words.dontGive(name)} aria-pressed={off} onClick={() => toggle(name)}>
                 {off ? <UndoIcon /> : <CloseIcon />}
@@ -123,24 +123,23 @@ function StoredChips({ stored, skipped, toggle }: { stored: readonly StoredOffer
  * saved one fails. Mount with `key={prompt.requestId}`.
  */
 export function SecretPrompt({ sessionId, prompt }: { sessionId: string; prompt: PermissionPrompt }) {
-  const who = useSessions((s) => s.sessions[sessionId]?.name) ?? '';
   const card = prompt.keys;
   const paste = prompt.secrets ?? [];
   // a linked phone never hands over a key: it may only refuse (server/device-scope.ts)
   const gives = useCan('secrets');
-  if (!gives) return <RefuseOnly sessionId={sessionId} prompt={prompt} who={who} />;
-  if (card?.stored.length && !paste.length) return <StoredPrompt sessionId={sessionId} prompt={prompt} who={who} stored={card.stored} canAlways={!!card.canAlways} />;
-  return <PastePrompt sessionId={sessionId} prompt={prompt} who={who} />;
+  if (!gives) return <RefuseOnly sessionId={sessionId} prompt={prompt} />;
+  if (card?.stored.length && !paste.length) return <StoredPrompt sessionId={sessionId} prompt={prompt} stored={card.stored} canAlways={!!card.canAlways} />;
+  return <PastePrompt sessionId={sessionId} prompt={prompt} />;
 }
 
-function RefuseOnly({ sessionId, prompt, who }: { sessionId: string; prompt: PermissionPrompt; who: string }) {
+function RefuseOnly({ sessionId, prompt }: { sessionId: string; prompt: PermissionPrompt }) {
   const answerPermission = useSessions((s) => s.answerPermission);
   const buttons = useAnswerButtons();
   const words = t.composer.secrets;
   const count = (prompt.secrets?.length ?? 0) + (prompt.keys?.stored.length ?? 0);
   return (
     <div className="cp-permission cp-secrets" role="group" aria-label={words.askLabel}>
-      <div className="cp-permission__what"><KeyIcon /><strong>{who ? words.asksCount(who, count) : words.asks(count)}</strong></div>
+      <div className="cp-permission__what"><KeyIcon /><strong>{words.asksCount(count)}</strong></div>
       {prompt.detail && <p className="cp-secrets__why">{prompt.detail}</p>}
       <div className="cp-permission__actions">
         <button type="button" className="cp-button" disabled={buttons.disabled} onClick={() => buttons.sent(answerPermission(sessionId, prompt.requestId, 'deny'))}>{words.refuse}</button>
@@ -150,7 +149,7 @@ function RefuseOnly({ sessionId, prompt, who }: { sessionId: string; prompt: Per
   );
 }
 
-function StoredPrompt({ sessionId, prompt, who, stored, canAlways }: { sessionId: string; prompt: PermissionPrompt; who: string; stored: readonly StoredOffer[]; canAlways: boolean }) {
+function StoredPrompt({ sessionId, prompt, stored, canAlways }: { sessionId: string; prompt: PermissionPrompt; stored: readonly StoredOffer[]; canAlways: boolean }) {
   const giveSecrets = useSessions((s) => s.giveSecrets);
   const answerPermission = useSessions((s) => s.answerPermission);
   const buttons = useAnswerButtons();
@@ -158,7 +157,7 @@ function StoredPrompt({ sessionId, prompt, who, stored, canAlways }: { sessionId
   const give = (always: boolean) => buttons.sent(giveSecrets(sessionId, prompt.requestId, [], { stored: stored.map((each) => each.name), always }));
   return (
     <div className="cp-permission cp-secrets" role="group" aria-label={words.askLabel}>
-      <div className="cp-permission__what"><KeyIcon /><strong>{words.wantsStored(who, stored.length)}</strong></div>
+      <div className="cp-permission__what"><KeyIcon /><strong>{words.wantsStored(stored.length)}</strong></div>
       {prompt.detail && <p className="cp-secrets__why">{prompt.detail}</p>}
       <StoredChips stored={stored} />
       <div className="cp-permission__actions">
@@ -166,12 +165,12 @@ function StoredPrompt({ sessionId, prompt, who, stored, canAlways }: { sessionId
         <button type="button" className="cp-button" data-variant={canAlways ? undefined : 'primary'} disabled={buttons.disabled} onClick={() => give(false)}>{words.once}</button>
         <button type="button" className="cp-button" disabled={buttons.disabled} onClick={() => buttons.sent(answerPermission(sessionId, prompt.requestId, 'deny'))}>{words.refuse}</button>
       </div>
-      <p className="cp-secrets__note">{words.onlyNames(who)}</p>
+      <p className="cp-secrets__note">{words.onlyNames}</p>
     </div>
   );
 }
 
-function PastePrompt({ sessionId, prompt, who }: { sessionId: string; prompt: PermissionPrompt; who: string }) {
+function PastePrompt({ sessionId, prompt }: { sessionId: string; prompt: PermissionPrompt }) {
   const giveSecrets = useSessions((s) => s.giveSecrets);
   const answerPermission = useSessions((s) => s.answerPermission);
   const buttons = useAnswerButtons();
@@ -193,7 +192,7 @@ function PastePrompt({ sessionId, prompt, who }: { sessionId: string; prompt: Pe
   const grouped = stored.length > 0 || !!card?.again;
   return (
     <form className="cp-permission cp-secrets" aria-label={words.askLabel} onSubmit={(e) => { e.preventDefault(); give(); }}>
-      <div className="cp-permission__what"><KeyIcon /><strong>{card?.again ? words.again : who ? words.asksCount(who, asked.length + stored.length) : words.asks(asked.length)}</strong></div>
+      <div className="cp-permission__what"><KeyIcon /><strong>{card?.again ? words.again : words.asksCount(asked.length + stored.length)}</strong></div>
       {prompt.detail && <p className="cp-secrets__why">{prompt.detail}</p>}
       {stored.length > 0 && (
         <div className="cp-secrets__group">
@@ -211,7 +210,7 @@ function PastePrompt({ sessionId, prompt, who }: { sessionId: string; prompt: Pe
         <button type="submit" className="cp-button" data-variant="primary" disabled={buttons.disabled || !ready}>{words.give}</button>
         <button type="button" className="cp-button" disabled={buttons.disabled} onClick={() => buttons.sent(answerPermission(sessionId, prompt.requestId, 'deny'))}>{words.refuse}</button>
       </div>
-      <p className="cp-secrets__note">{card?.canSave && who ? words.onlyNames(who) : words.never}</p>
+      <p className="cp-secrets__note">{card?.canSave ? words.onlyNames : words.never}</p>
     </form>
   );
 }

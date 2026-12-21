@@ -110,7 +110,7 @@ export class RunThread {
     this.max = max;
     const ignore = () => {};
     this.normalizer = new Normalizer({
-      emit: (ev) => this.push(ev), names: new Set(), cwd,
+      emit: (ev) => this.push(ev), cwd,
       onInit: ignore, onCommands: ignore, onQuota: ignore, onResult: ignore, onRequest: ignore, onCancel: ignore, onPartial: ignore,
     });
   }

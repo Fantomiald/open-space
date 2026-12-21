@@ -28,17 +28,19 @@ export function AsidePanel({ session }: { session: SessionInfo }) {
           <CloseIcon />
         </button>
       </header>
-      {earlier.map((exchange, index) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: the exchange only grows at its end
-        <div key={index} className="cp-aside__exchange">
-          {index > 0 && <p className="cp-aside__reply">{exchange.question}</p>}
-          <Prose className="cp-aside__answer" text={exchange.answer} />
-        </div>
-      ))}
-      {earlier.length > 0 && <p className="cp-aside__reply">{aside.question}</p>}
-      {aside.answer
-        ? <Prose className="cp-aside__answer" text={aside.answer} />
-        : <span className="cp-feed__typing" role="img" aria-label={t.session.feed.thinking(displayName(session))}><span /><span /><span /></span>}
+      <div className="cp-aside__body">
+        {earlier.map((exchange, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the exchange only grows at its end
+          <div key={index} className="cp-aside__exchange">
+            {index > 0 && <p className="cp-aside__reply">{exchange.question}</p>}
+            <Prose className="cp-aside__answer" text={exchange.answer} />
+          </div>
+        ))}
+        {earlier.length > 0 && <p className="cp-aside__reply">{aside.question}</p>}
+        {aside.answer
+          ? <Prose className="cp-aside__answer" text={aside.answer} />
+          : <span className="cp-feed__typing" role="img" aria-label={t.session.feed.thinking(displayName(session))}><span /><span /><span /></span>}
+      </div>
       {aside.state === 'answered' && (
         <form className="cp-aside__form" onSubmit={(e) => {
           e.preventDefault();
