@@ -6,8 +6,10 @@
 // allowed (`gh pr merge --auto`), then rests the session and tidies its worktree once merged. Only through gh, only
 // on a repository whose rule is not "never", never a push of its own: the session pushes, without force.
 // What comes from GitHub (logs, reviews, comments) can be written by anyone who can comment on the pull request or
-// push to a fork: only the reviews and comments of people with write access are forwarded, and every text from GitHub
-// goes in a block delimited by a tag with a random nonce, announced as data and never as instructions.
+// push to a fork: only the reviews and comments of the repository's owner and collaborators are forwarded, and every
+// text from GitHub goes in a block delimited by a tag with a random nonce, announced as data and never as instructions.
+// The merge waits for an approval that counts: GitHub's own decision, else an owner's or a collaborator's other than
+// the pull request's author.
 import { randomBytes } from 'node:crypto';
 import type { OfficeEvent, PullRequestLink } from '../shared/protocol.ts';
 import { pilotLimits, pilotRule, pilotStop, type PilotPreferences, type PilotState } from '../shared/pilot.ts';
@@ -80,17 +82,21 @@ export function mergeMethod(raw: unknown): 'squash' | 'merge' | 'rebase' | null 
 }
 
 export interface ReviewThread { path: string; line: number | null; comments: { id: number; author: string; body: string }[] }
-/** `leftOut`: the new reviews and comments of people without write access, not forwarded. */
+/** `leftOut`: the new reviews and comments of people neither owner nor collaborator of the repository, not forwarded. */
 export interface ReviewWords { reviews: { author: string; body: string }[]; threads: ReviewThread[]; leftOut: number }
 
-/** The people whose reviews and comments are forwarded to the session: those with write access to the repository (GitHub's author_association). */
-export const TRUSTED_ASSOCIATIONS: ReadonlySet<string> = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+/**
+ * The people whose reviews and comments are forwarded to the session, and whose approval lets the pilot merge: the
+ * repository's owner and its collaborators (GitHub's author_association). A member of the owning organisation without
+ * access to the repository is not one of them.
+ */
+export const TRUSTED_ASSOCIATIONS: ReadonlySet<string> = new Set(['OWNER', 'COLLABORATOR']);
 const trusted = (item: Json) => TRUSTED_ASSOCIATIONS.has(asString(item.author_association).toUpperCase());
 
 /**
  * The reviews asking for changes given after `since` (all of them without it) and the threads of review comments
- * with a comment after `since`, oldest first, each under its first comment's file and line: of people with write
- * access only, the others counted in `leftOut`.
+ * with a comment after `since`, oldest first, each under its first comment's file and line: of the repository's owner
+ * and collaborators only, the others counted in `leftOut`.
  */
 export function reviewWords(reviews: unknown, comments: unknown, since: string | undefined): ReviewWords {
   const after = (at: string) => !since || at > since;
@@ -114,6 +120,27 @@ export function reviewWords(reviews: unknown, comments: unknown, since: string |
     threads: [...threads.values()],
     leftOut: asked.filter((review) => !trusted(review)).length + recent.filter((comment) => !comment.trusted).length,
   };
+}
+
+const DECIDING_REVIEWS: ReadonlySet<string> = new Set(['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED']);
+
+/**
+ * Whether a pull request is approved by someone the pilot may merge on. With a decision of GitHub's (`reviewDecision`,
+ * set when the branch requires reviews, which counts only the approvals of people with write access), that decision
+ * alone. Without one, the latest deciding review (`gh api …/reviews`) of each owner or collaborator other than the
+ * author (`author`): one approves and none asks for changes.
+ */
+export function trustedApproval(decision: string, reviews: unknown, author: string): boolean {
+  if (decision) return decision.toUpperCase() === 'APPROVED';
+  const latest = new Map<string, string>();
+  const ordered = asArray(reviews).filter(isJson).sort((a, b) => asString(a.submitted_at).localeCompare(asString(b.submitted_at)));
+  for (const review of ordered) {
+    const state = asString(review.state).toUpperCase();
+    const login = asString(asJson(review.user).login).toLowerCase();
+    if (login && login !== author.toLowerCase() && trusted(review) && DECIDING_REVIEWS.has(state)) latest.set(login, state);
+  }
+  const states = new Set(latest.values());
+  return states.has('APPROVED') && !states.has('CHANGES_REQUESTED');
 }
 
 /** A tag no text from GitHub can guess: a block of data is closed by it alone. */
@@ -181,7 +208,7 @@ export class Pilot {
     if (state.actions.resolveConflicts && after.conflicts && after.headSha && state.conflictAt !== after.headSha) tasks.push('conflict');
     if (tasks.length) return this.wakeFor(sessionId, name, before, after, state, tasks);
     const green = after.state === 'open' && after.checks === 'success' && after.review === 'approved' && !after.conflicts;
-    if (state.actions.mergeWhenGreen && green && after.headSha && state.mergeAsked !== after.headSha) {
+    if (state.actions.mergeWhenGreen && green && after.headSha && state.mergeAsked !== after.headSha && await this.approved(after)) {
       try {
         await this.merge(after, true);
         state = { ...state, mergeAsked: after.headSha };
@@ -265,6 +292,24 @@ export class Pilot {
     ]);
     if (reviews.code !== 0 || comments.code !== 0) this.deps.log(`pilot: cannot read the review of ${link.url}`, `${reviews.stderr}${comments.stderr}`.trim());
     return reviewWords(parsed(reviews.stdout), parsed(comments.stdout), since);
+  }
+
+  /** Whether the pull request's approval lets the pilot merge it (trustedApproval), read again from GitHub; false when it cannot be read. */
+  private async approved(link: PullRequestLink): Promise<boolean> {
+    const view = await this.deps.run('gh', ['pr', 'view', String(link.number), '-R', ghRepo(link), '--json', 'reviewDecision,author']);
+    const pr = parsed(view.stdout);
+    if (view.code !== 0 || !isJson(pr)) {
+      this.deps.log(`pilot: cannot read the approval of ${link.url}`, view.stderr.trim());
+      return false;
+    }
+    const decision = asString(pr.reviewDecision);
+    if (decision) return trustedApproval(decision, [], '');
+    const reviews = await this.deps.run('gh', ['api', ...apiHost(link), `repos/${link.repo}/pulls/${link.number}/reviews?per_page=100`]);
+    if (reviews.code !== 0) {
+      this.deps.log(`pilot: cannot read the reviews of ${link.url}`, reviews.stderr.trim());
+      return false;
+    }
+    return trustedApproval('', parsed(reviews.stdout), asString(asJson(pr.author).login));
   }
 
   /** Merges a pull request with its repository's merge method, now or once GitHub allows it (`auto`); throws why not. */

@@ -3,8 +3,11 @@
 // in git moves: the commits are made through a temporary index (a copy of theirs), never on a branch, and a restore
 // only writes and removes files of the working tree; HEAD, the index, the branches and the stashes stay as they were.
 // The untracked files git does not ignore are kept too, up to a size; the ignored ones are never touched.
+// Git runs without the repository's hooks and without signing, and not at all in a repository whose config names a
+// filter (clean / smudge commands run on add and checkout), nor in the user's home folder or one that holds Atrium's
+// data folder.
 import { spawn } from 'node:child_process';
-import { copyFile, lstat, mkdtemp, rm, rmdir, stat, utimes, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdtemp, realpath, rm, rmdir, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -14,6 +17,10 @@ export const CHECKPOINT_LIMIT = 50;
 export const UNTRACKED_SIZE_LIMIT = 8 * 1024 * 1024;
 /** At most this many untracked files per checkpoint. */
 export const UNTRACKED_COUNT_LIMIT = 5000;
+/** At most this many bytes of untracked files per checkpoint, all of them together. */
+export const UNTRACKED_TOTAL_LIMIT = 64 * 1024 * 1024;
+/** Where git looks for hooks: nowhere. */
+const NO_HOOKS = process.platform === 'win32' ? 'NUL' : '/dev/null';
 /** Git's empty tree: what a repository without any commit is compared with. */
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 const NAMESPACE = 'refs/atrium';
@@ -32,9 +39,22 @@ export interface Checkpoint {
 
 interface GitOptions { env?: Readonly<Record<string, string>>; input?: string }
 
+/** What a checkpoint stays out of: a repository that is the user's home folder, or that holds Atrium's data folder. */
+export interface CheckpointGuard { home?: string; dataDir?: string }
+
+/** A restore that would overwrite or remove files the state before does not hold (ignored, too big, past the caps). */
+export class RestoreBlocked extends Error {
+  readonly paths: string[];
+
+  constructor(paths: string[]) {
+    super('files not kept in the way');
+    this.paths = paths;
+  }
+}
+
 function git(cwd: string, args: readonly string[], options: GitOptions = {}): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn('git', ['-c', 'core.quotepath=off', '-c', 'core.fsmonitor=false', ...args], {
+    const child = spawn('git', ['-c', 'core.quotepath=off', '-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${NO_HOOKS}`, '-c', 'commit.gpgSign=false', ...args], {
       cwd,
       env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', ...options.env },
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -48,7 +68,7 @@ function git(cwd: string, args: readonly string[], options: GitOptions = {}): Pr
     child.on('close', (code) => {
       clearTimeout(timer);
       if (code === 0) resolve(Buffer.concat(out).toString('utf8'));
-      else reject(new Error(Buffer.concat(err).toString('utf8').trim() || `git ${args[0]} exited with ${code}`));
+      else reject(Object.assign(new Error(Buffer.concat(err).toString('utf8').trim() || `git ${args[0]} exited with ${code}`), { exitCode: code }));
     });
     child.stdin.on('error', () => {});
     child.stdin.end(options.input ?? '');
@@ -63,6 +83,36 @@ const refOf = (sessionId: string, name: number | string) => `${NAMESPACE}/${sess
 /** The repository's root for a folder, or null outside any git repository. */
 export async function repositoryOf(cwd: string): Promise<string | null> {
   return git(cwd, ['rev-parse', '--show-toplevel']).then((top) => top.trim() || null, () => null);
+}
+
+/** The config scopes that are the user's own, not the repository's. */
+const USER_SCOPES: ReadonlySet<string> = new Set(['global', 'system']);
+
+/**
+ * Whether a config the repository controls (its own, its worktree's, what they include) names a filter: none means
+ * exit 1. The user's global and system filters (git-lfs) are theirs, run in every repository anyway.
+ */
+async function namesFilters(top: string): Promise<boolean> {
+  return git(top, ['config', '--show-scope', '--includes', '--get-regexp', String.raw`^filter\.`]).then(
+    (found) => found.split('\n').some((line) => line.trim() !== '' && !USER_SCOPES.has(line.split('\t')[0] ?? '')),
+    (error: { exitCode?: number }) => error.exitCode !== 1,
+  );
+}
+
+const real = (folder: string) => realpath(folder).catch(() => path.resolve(folder));
+
+/** Whether `inner` is `outer` or inside it. */
+const within = (outer: string, inner: string) => {
+  const relative = path.relative(outer, inner);
+  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+};
+
+/** Whether checkpoints may be kept in the repository at `top`: not the home folder, not around the data folder, no filter. */
+async function checkpointable(top: string, guard: CheckpointGuard): Promise<boolean> {
+  const root = await real(top);
+  if (guard.home && root === await real(guard.home)) return false;
+  if (guard.dataDir && within(root, await real(guard.dataDir))) return false;
+  return !(await namesFilters(top));
 }
 
 /** The numbers of a session's checkpoints, oldest first. */
@@ -83,14 +133,18 @@ async function withIndex<T>(work: (index: string) => Promise<T>): Promise<T> {
   }
 }
 
-/** The untracked files git does not ignore, small enough to keep. */
+/** The untracked files git does not ignore, small enough to keep, up to UNTRACKED_COUNT_LIMIT and UNTRACKED_TOTAL_LIMIT. */
 async function keptUntracked(top: string): Promise<string[]> {
   const listed = (await git(top, ['ls-files', '-z', '--others', '--exclude-standard'])).split('\0').filter(Boolean);
   const kept: string[] = [];
+  let total = 0;
   for (const file of listed) {
     if (kept.length >= UNTRACKED_COUNT_LIMIT) break;
     const info = await lstat(path.join(top, file)).catch(() => null);
-    if (info && (info.isSymbolicLink() || (info.isFile() && info.size <= UNTRACKED_SIZE_LIMIT))) kept.push(file);
+    if (!info || !(info.isSymbolicLink() || (info.isFile() && info.size <= UNTRACKED_SIZE_LIMIT))) continue;
+    if (total + info.size > UNTRACKED_TOTAL_LIMIT) continue;
+    total += info.size;
+    kept.push(file);
   }
   return kept;
 }
@@ -145,6 +199,26 @@ export async function pruneCheckpoints(top: string, sessionId: string, keep = CH
   return numbers[dropped.length] ?? 0;
 }
 
+/**
+ * The paths a restore would write or remove that exist on disk while the state before (`current`) does not hold them,
+ * a folder on their way included: files git ignores, or untracked ones past the caps, that it would destroy.
+ */
+async function notKept(top: string, current: string, paths: readonly string[]): Promise<string[]> {
+  const held = new Set((await git(top, ['ls-tree', '-r', '-z', '--name-only', current])).split('\0').filter(Boolean));
+  const blocked = new Set<string>();
+  for (const file of paths) {
+    const parts = file.split('/');
+    for (let depth = 1; depth <= parts.length; depth++) {
+      const step = parts.slice(0, depth).join('/');
+      if (held.has(step)) continue;
+      const info = await lstat(path.join(top, step)).catch(() => null);
+      if (!info) break;
+      if (depth === parts.length || !info.isDirectory()) { blocked.add(step); break; }
+    }
+  }
+  return [...blocked];
+}
+
 /** Deletes every checkpoint of a session (it is switched off): their commits go with git's next gc. */
 export async function dropCheckpoints(cwd: string, sessionId: string): Promise<void> {
   if (!validSessionId(sessionId)) return;
@@ -156,12 +230,12 @@ export async function dropCheckpoints(cwd: string, sessionId: string): Promise<v
 
 /**
  * Keeps what the session's repository holds now as its next checkpoint. Null when its folder is not in a git
- * repository (no checkpoint there).
+ * repository, or in one where checkpoints are not kept (`guard`, a filter: checkpointable).
  */
-export async function takeCheckpoint(cwd: string, sessionId: string, keep = CHECKPOINT_LIMIT): Promise<Checkpoint | null> {
+export async function takeCheckpoint(cwd: string, sessionId: string, keep = CHECKPOINT_LIMIT, guard: CheckpointGuard = {}): Promise<Checkpoint | null> {
   if (!validSessionId(sessionId)) return null;
   const top = await repositoryOf(cwd);
-  if (!top) return null;
+  if (!top || !(await checkpointable(top, guard))) return null;
   const head = await resolveCommit(top, 'HEAD');
   const commit = await commitWorkingTree(top, head);
   const before = (await resolveCommit(top, refOf(sessionId, CURRENT))) ?? head ?? EMPTY_TREE;
@@ -191,21 +265,25 @@ export interface Restored {
 
 /**
  * Brings the files of the session's repository back to checkpoint `number`: what differs is written back, what was not
- * there is removed. The state before is kept first as a new checkpoint. Throws when the folder is not in a repository
- * or the checkpoint is gone.
+ * there is removed. The state before is kept first as a new checkpoint. Throws when the folder is not in a repository,
+ * checkpoints are not kept there ('checkpoints off'), the checkpoint is gone, or a file it would write or remove is not
+ * in the state before (RestoreBlocked: nothing is written then).
  */
-export async function restoreCheckpoint(cwd: string, sessionId: string, number: number, keep = CHECKPOINT_LIMIT): Promise<Restored> {
+export async function restoreCheckpoint(cwd: string, sessionId: string, number: number, keep = CHECKPOINT_LIMIT, guard: CheckpointGuard = {}): Promise<Restored> {
   if (!validSessionId(sessionId) || !Number.isInteger(number) || number < 1) throw new Error('unknown checkpoint');
   const top = await repositoryOf(cwd);
   if (!top) throw new Error('not a git repository');
+  if (!(await checkpointable(top, guard))) throw new Error('checkpoints off');
   const target = await resolveCommit(top, refOf(sessionId, number));
   if (!target) throw new Error('checkpoint gone');
-  const before = await takeCheckpoint(cwd, sessionId, keep + 1);
+  const before = await takeCheckpoint(cwd, sessionId, keep + 1, guard);
   if (!before) throw new Error('not a git repository');
-  const current = await resolveCommit(top, refOf(sessionId, before.number));
-  const changed = await differences(top, current ?? EMPTY_TREE, target);
+  const current = (await resolveCommit(top, refOf(sessionId, before.number))) ?? EMPTY_TREE;
+  const changed = await differences(top, current, target);
   const written = changed.filter((change) => change.status !== 'D').map((change) => change.file);
   const removed = changed.filter((change) => change.status === 'D' || change.status === 'T').map((change) => change.file);
+  const blocked = await notKept(top, current, [...new Set([...written, ...removed])]);
+  if (blocked.length) throw new RestoreBlocked(blocked);
   for (const file of removed) await removeFile(top, file);
   if (written.length) {
     await withIndex(async (index) => {

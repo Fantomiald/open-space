@@ -7,6 +7,7 @@ import type { PullRequestLink, SessionInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { formatDollars } from '../lib/format.ts';
 import { pilotView, pullRequestStatus } from '../state/pilot.ts';
+import { preReviewAnchor } from './PreReview.tsx';
 import { useSessions } from '../state/sessions.ts';
 import { ExternalLinkIcon, MergeIcon, PullRequestIcon } from './Icons.tsx';
 import { Switch } from './Switch.tsx';
@@ -15,6 +16,7 @@ import { useCan } from './useCan.ts';
 const STATUS_TONES = { merged: 'reply', ready: 'reply', closed: 'quiet', draft: 'quiet', review: 'quiet', running: 'permission', changes: 'permission', conflicts: 'error', failing: 'error' } as const;
 const CHECK_TONES = { pending: 'permission', success: 'reply', failure: 'error' } as const;
 const REVIEW_TONES = { approved: 'reply', changes_requested: 'permission', commented: 'quiet', none: 'quiet' } as const;
+const RISK_TONES = { low: 'reply', medium: 'permission', high: 'error' } as const;
 
 export function PullRequestPanel({ session }: { session: SessionInfo }) {
   const pullRequests = session.pullRequests ?? [];
@@ -61,6 +63,21 @@ function Checks({ link }: { link: PullRequestLink }) {
         <span className="cp-pr-panel__label">{words.review}</span>
         <span className="cp-pr-panel__value">{words.reviewState[link.review]}</span>
       </div>
+      {link.preReview && <PreReviewRow review={link.preReview} />}
+    </div>
+  );
+}
+
+/** « Pré-revue : risque élevé · 2 points », which leads to its card in the thread. */
+function PreReviewRow({ review }: { review: NonNullable<PullRequestLink['preReview']> }) {
+  const words = t.session.pullRequests.panel;
+  const value = review.status === 'running' ? words.preReviewState.running : review.risk ? `${t.session.preReview.risk[review.risk]} · ${t.session.preReview.points(review.points)}` : words.preReviewState.failed;
+  const show = () => document.getElementById(preReviewAnchor(review.id))?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  return (
+    <div className="cp-pr-panel__row" data-tone={review.risk && review.status !== 'running' ? RISK_TONES[review.risk] : 'quiet'}>
+      <span className="cp-pr-panel__dot" aria-hidden="true" />
+      <span className="cp-pr-panel__label">{words.preReview}</span>
+      <button type="button" className="cp-pr-panel__value cp-pr-panel__jump" title={words.preReviewTitle} onClick={show}>{value}</button>
     </div>
   );
 }

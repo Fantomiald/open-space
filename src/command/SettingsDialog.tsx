@@ -478,6 +478,7 @@ function SettingsEditor() {
         <Row key={id} id={id} flash={flash} sub icon={<AgentIcon />} title={rows.preReviewer.title} hint={rows.preReviewer.hint}>
           <select aria-labelledby={`setting-${id}-title`} disabled={preReview.when === 'never'} value={preReview.reviewer} onChange={(e) => changePreReview({ reviewer: e.target.value as PreReviewer })}>
             <option value="auto">{rows.preReviewer.auto}</option>
+            <option value="claude">{rows.preReviewer.claude}</option>
             {WORKER_CLIS.map((cli) => <option key={cli} value={cli}>{agentName(cli, draft)}</option>)}
           </select>
         </Row>

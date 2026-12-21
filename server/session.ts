@@ -227,8 +227,6 @@ export class Session {
   private socket = '';
   /** the commands run with "!" since the last message, with what they wrote, in Claude Code's own format: they go with the next one */
   private shellNotes: string[] = [];
-  /** told with the next message: where the browser captures of the last turn are (server/proofs.ts) */
-  private proofsNote: string | null = null;
   /** the "!" commands still running, by their id, to stop them */
   /** the "!" commands still running: how to stop each, and its end */
   private shells = new Map<string, { stop: AbortController; done: Promise<unknown> }>();
@@ -335,11 +333,10 @@ export class Session {
     this.publish();
   }
 
-  /** The browser captures of the turn that just ended, in the thread; the agent is told where its copies are with the next message. */
-  recordProofs(captures: ProofCapture[], folder: string | null) {
+  /** The browser captures of the turn that just ended, in the thread. */
+  recordProofs(captures: ProofCapture[]) {
     if (!captures.length) return;
     this.record({ k: 'proofs', captures });
-    if (folder) this.proofsNote = st.prompt.proofsNote(folder, captures.length);
   }
 
   /** Whether a turn runs. */
@@ -854,10 +851,6 @@ export class Session {
     if (this.info.restoredTo !== undefined && !command) {
       outgoing = st.prompt.restored(this.info.restoredTo) + outgoing;
       this.info.restoredTo = undefined;
-    }
-    if (this.proofsNote && !command) {
-      outgoing = this.proofsNote + outgoing;
-      this.proofsNote = null;
     }
     if (this.shellNotes.length && !command) {
       outgoing = `${this.shellNotes.join('\n\n')}\n\n${outgoing}`;

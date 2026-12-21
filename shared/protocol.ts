@@ -18,7 +18,7 @@ import type { BrowserAction, BrowserInput, BrowserState } from './browser.ts';
 import type { PathEntry } from './file-mentions.ts';
 import type { ClaudeDefaults, ClaudeSettings } from './claude-settings.ts';
 import type { Language } from './i18n.ts';
-import type { PreReview, PreReviewSettings, ReviewMark } from './pre-review.ts';
+import type { PreReview, PreReviewSettings, PullRequestPreReview, ReviewMark } from './pre-review.ts';
 import type { ShortcutAction } from './shortcuts.ts';
 import type { ModInfo, ModSettings } from './mods.ts';
 import type { EditorChoice, OpenTarget, TerminalChoice, TerminalKind, TerminalMode, TerminalTab } from './terminal.ts';
@@ -916,6 +916,8 @@ export interface PullRequestLink {
   conflicts?: true;
   /** the pull request pilot (shared/pilot.ts); absent: off */
   pilot?: PilotState;
+  /** its pre-review, run once it was linked (Preferences.preReview `onPullRequest`), once per head commit; absent: none */
+  preReview?: PullRequestPreReview;
 }
 
 /** One check of a pull request's head commit. */

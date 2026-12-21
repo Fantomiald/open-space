@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  DEFAULT_PRE_REVIEW, diffHashes, maxRisk, movedFiles, parsePreReviewAnswer, parsePreReviewSettings, parseReviewMark, parseStoredPreReview, pickReviewer, preReviewStarts,
+  DEFAULT_PRE_REVIEW, diffHashes, maxRisk, movedFiles, parsePreReviewAnswer, parsePreReviewSettings, parsePullRequestPreReview, parseReviewMark, parseStoredPreReview, pickReviewer,
+  PRE_REVIEW_WHEN, preReviewStarts,
 } from './pre-review.ts';
 
 describe('the pre-review settings', () => {
@@ -9,15 +10,37 @@ describe('the pre-review settings', () => {
     assert.equal(parsePreReviewSettings(undefined), null);
     assert.deepEqual(parsePreReviewSettings({}), DEFAULT_PRE_REVIEW);
     assert.deepEqual(parsePreReviewSettings({ when: 'onDemand', reviewer: 'gemini', capUsd: 0.5 }), { when: 'onDemand', reviewer: 'gemini', capUsd: 0.5 });
-    assert.deepEqual(parsePreReviewSettings({ when: 'always', reviewer: 'claude', capUsd: 3 }), DEFAULT_PRE_REVIEW);
+    assert.deepEqual(parsePreReviewSettings({ when: 'always', reviewer: 'nobody', capUsd: 3 }), DEFAULT_PRE_REVIEW);
+    assert.deepEqual(parsePreReviewSettings({ when: 'onPullRequest', reviewer: 'auto' }), { when: 'onPullRequest', reviewer: 'auto', capUsd: 0.2 });
   });
 
-  it('are on at the end of a turn, by any other agent, up to 0.20 $, by default', () => {
-    assert.deepEqual(DEFAULT_PRE_REVIEW, { when: 'turnEnd', reviewer: 'auto', capUsd: 0.2 });
+  it('run once a pull request is linked, by Claude, up to 0.20 $, by default', () => {
+    assert.deepEqual(DEFAULT_PRE_REVIEW, { when: 'onPullRequest', reviewer: 'claude', capUsd: 0.2 });
+    assert.deepEqual(parsePreReviewSettings({}), { when: 'onPullRequest', reviewer: 'claude', capUsd: 0.2 });
+  });
+
+  it('are offered in the order Never, once a PR is linked, end of turn, on demand', () => {
+    assert.deepEqual(PRE_REVIEW_WHEN, ['never', 'onPullRequest', 'turnEnd', 'onDemand']);
+  });
+
+  it('keep the reviewer chosen when the stored settings say so', () => {
+    assert.equal(parsePreReviewSettings({ reviewer: 'codex' })?.reviewer, 'codex');
+    assert.equal(parsePreReviewSettings({ reviewer: 'auto' })?.reviewer, 'auto');
+  });
+
+  it('keep the end of a turn when the stored settings say so', () => {
+    assert.equal(parsePreReviewSettings({ when: 'turnEnd' })?.when, 'turnEnd');
   });
 });
 
 describe('who reviews', () => {
+  it('Claude by default and in auto when it is there, even for a session that runs on Claude', () => {
+    assert.equal(pickReviewer('claude', 'claude', ['claude', 'codex']), 'claude');
+    assert.equal(pickReviewer('auto', 'claude', ['codex', 'claude']), 'claude');
+    assert.equal(pickReviewer('auto', 'codex', ['codex', 'claude']), 'claude');
+    assert.equal(pickReviewer('claude', 'claude', ['gemini', 'codex']), 'codex', 'Claude missing: Codex');
+  });
+
   it('Codex when it is ready, else the next agent ready', () => {
     assert.equal(pickReviewer('auto', 'claude', ['gemini', 'codex']), 'codex');
     assert.equal(pickReviewer('auto', 'claude', ['kimi', 'gemini']), 'gemini');
@@ -33,6 +56,31 @@ describe('who reviews', () => {
     assert.equal(pickReviewer('gemini', 'claude', ['codex', 'gemini']), 'gemini');
     assert.equal(pickReviewer('gemini', 'claude', ['codex']), 'codex');
     assert.equal(pickReviewer('auto', 'claude', []), null);
+  });
+});
+
+describe('when the pre-review of a pull request starts', () => {
+  const base = { when: 'onPullRequest' as const, cause: 'pullRequest' as const, changedFiles: 2, running: false, reviewer: 'claude' as const, untrusted: false, automated: false };
+
+  it('once linked when set so, and not in the other modes', () => {
+    assert.deepEqual(preReviewStarts(base), { start: true });
+    for (const when of ['turnEnd', 'onDemand'] as const) assert.deepEqual(preReviewStarts({ ...base, when }), { start: false, why: 'notNow' });
+    assert.deepEqual(preReviewStarts({ ...base, when: 'never' }), { start: false, why: 'off' });
+  });
+
+  it('never in an untrusted folder nor for an automated run, while the button still works in that mode', () => {
+    assert.deepEqual(preReviewStarts({ ...base, untrusted: true }), { start: false, why: 'untrusted' });
+    assert.deepEqual(preReviewStarts({ ...base, automated: true }), { start: false, why: 'automated' });
+    assert.deepEqual(preReviewStarts({ ...base, cause: 'demand' }), { start: true });
+    assert.deepEqual(preReviewStarts({ ...base, cause: 'turnEnd' }), { start: false, why: 'notNow' });
+  });
+
+  it('a stored review by Claude of a pull request, and the mark kept on the link, are read back', () => {
+    const review = { id: 'r1', by: 'claude', at: 1, turn: 2, status: 'done', risk: 'high', points: [], added: 3, removed: 1, files: 1, pullRequest: { url: 'https://github.com/a/b/pull/3', number: 3, head: 'abc123' } };
+    assert.deepEqual(parseStoredPreReview(review), review);
+    assert.equal(parseStoredPreReview({ ...review, pullRequest: { url: 'javascript:alert(1)', number: 3 } })?.pullRequest, undefined);
+    assert.deepEqual(parsePullRequestPreReview({ id: 'r1', head: 'abc123', status: 'capped', risk: 'medium', points: 9 }), { id: 'r1', head: 'abc123', status: 'capped', risk: 'medium', points: 5 });
+    assert.equal(parsePullRequestPreReview({ id: 'r1', head: 'abc', status: 'running', points: 0 }), undefined);
   });
 });
 
@@ -112,7 +160,7 @@ describe('what a session keeps', () => {
     const stored = { id: 'r1', by: 'codex', at: 5, turn: 4, status: 'done', risk: 'medium', points: [{ path: 'a.ts', line: 2, text: 'x' }], costUsd: 0.08, added: 10, removed: 2, files: 3, covered: { '/w/a.ts': '0a1b2c3d', '/w/b.ts': 'nope' } };
     assert.deepEqual(parseStoredPreReview(stored), { ...stored, covered: { '/w/a.ts': '0a1b2c3d' } });
     assert.equal(parseStoredPreReview({ ...stored, status: 'running' }), undefined);
-    assert.equal(parseStoredPreReview({ ...stored, by: 'claude' }), undefined);
+    assert.equal(parseStoredPreReview({ ...stored, by: 'someone' }), undefined);
   });
 
   it('a stored review mark, none without a turn', () => {

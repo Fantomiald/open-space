@@ -15,7 +15,7 @@ import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, RUN_ENDS, TRIG
 import { roleText } from './agent-roles.ts';
 import { ATTACHMENT_PATTERN, attachmentsFolder, bundlePage, copyAttachment, namedInLogs, saveAttachment, sweepAttachments } from './attachments.ts';
 import { sweepUploads, UPLOAD_PATTERN, uploadPath, uploadsFolder } from './uploads.ts';
-import { expiredProofs, type ProofRecorder, proofsFolder, storeProofs, sweepAgentProofs, writeAgentProofs } from './proofs.ts';
+import { expiredProofs, type ProofRecorder, storeProofs } from './proofs.ts';
 import { modsFolder } from './mods.ts';
 import { ConversationTags } from './conversation-tags.ts';
 import { TrustedFolders, folderCode, runsCode, trustedInClaudeCode } from './trust.ts';
@@ -49,7 +49,7 @@ import { readGitPending } from './pending-git.ts';
 import { parsePullRequestLinks } from './forges.ts';
 import { draftTitle, pickSessionName } from './names.ts';
 import { loggedFiles, sessionChanges } from './changes.ts';
-import { dropCheckpoints, inTurn, restoreCheckpoint, takeCheckpoint } from './checkpoints.ts';
+import { CHECKPOINT_LIMIT, type CheckpointGuard, dropCheckpoints, inTurn, repositoryOf, restoreCheckpoint, RestoreBlocked, takeCheckpoint } from './checkpoints.ts';
 import { listProjectDirectories, resolveAllowedDirectory } from './paths.ts';
 import { lastConversationTimes, mostRecentFirst } from './recent-folders.ts';
 import { MAX_FIRST_MESSAGE, Session, newSessionInfo, type SessionDeps, type StoredInfo, type TurnEnd } from './session.ts';
@@ -778,10 +778,8 @@ export class SessionManager {
     await this.dropOldThreads().catch((error) => this.deps.log('cannot drop the old threads', error));
     const [pictures, uploads] = await namedInLogs(this.logsDir, [ATTACHMENT_PATTERN, UPLOAD_PATTERN]);
     const days = this.deps.proofDays?.();
-    if (days) {
-      for (const name of await expiredProofs(this.logsDir, days, this.now())) pictures.delete(name);
-      await sweepAgentProofs(proofsFolder(this.deps.config.dataDir), days, this.now()).catch((error) => this.deps.log('cannot sweep the browser captures', error));
-    }
+    if (days) for (const name of await expiredProofs(this.logsDir, days, this.now())) pictures.delete(name);
+    await rm(path.join(uploadsFolder(this.deps.config.dataDir), 'proofs'), { recursive: true, force: true }).catch((error) => this.deps.log('cannot remove the old copies of the browser captures', error));
     await sweepAttachments(attachmentsFolder(this.deps.config.dataDir), pictures, this.now(), this.chromePictures())
       .catch((error) => this.deps.log('cannot sweep the attachments', error));
     await sweepUploads(uploadsFolder(this.deps.config.dataDir), uploads, this.now())
@@ -1072,14 +1070,18 @@ export class SessionManager {
 
   /**
    * Keeps what a session's repository holds at the end of turn `turn` (server/checkpoints.ts), and says so in its
-   * thread; nothing for a folder outside git. A checkpoint that fails is only logged: the turn is not the worse for it.
+   * thread; nothing for a folder outside git, nor for a session whose folder is not trusted or that runs restricted
+   * (git would read a repository config that may run code). A checkpoint that fails is only logged: the turn is not the
+   * worse for it.
    */
   async checkpoint(id: string, turn: number): Promise<void> {
     const session = this.sessions.get(id);
     if (!session) return;
-    const cwd = session.snapshot().cwd;
+    const info = session.snapshot();
+    if (!this.checkpointsAllowed(info)) return;
+    const cwd = info.cwd;
     try {
-      const taken = await inTurn(id, () => takeCheckpoint(cwd, id));
+      const taken = await inTurn(id, () => takeCheckpoint(cwd, id, CHECKPOINT_LIMIT, this.checkpointGuard()));
       if (taken && this.sessions.get(id) === session) session.recordCheckpoint({ k: 'checkpoint', n: taken.number, turn, files: taken.files }, taken.oldest);
     } catch (error) {
       this.deps.log(`cannot keep a checkpoint of ${session.snapshot().name}`, error);
@@ -1094,18 +1096,44 @@ export class SessionManager {
     const session = this.session(id);
     const info = session.snapshot();
     if (!session.restorable) throw new Error(st.checkpoints.working(info.name));
+    if (!this.checkpointsAllowed(info)) throw new Error(st.checkpoints.off);
     const turn = await this.checkpointTurn(id, checkpoint);
+    const sharing = await this.sharingRepository(id, info.cwd);
+    if (sharing.length) throw new Error(st.checkpoints.shared(sharing));
     if (!session.restorable) throw new Error(st.checkpoints.working(info.name));
     session.hold();
     try {
-      const restored = await inTurn(id, () => restoreCheckpoint(info.cwd, id, checkpoint));
+      const restored = await inTurn(id, () => restoreCheckpoint(info.cwd, id, checkpoint, CHECKPOINT_LIMIT, this.checkpointGuard()));
       session.recordCheckpoint({ k: 'checkpoint', n: restored.before.number, turn: info.turns, files: restored.files, undo: turn }, restored.before.oldest);
     } catch (error) {
+      if (error instanceof RestoreBlocked) throw new Error(st.checkpoints.notKept(error.paths.slice(0, 3), error.paths.length));
       const reason = error instanceof Error ? error.message : String(error);
-      throw new Error(reason === 'checkpoint gone' ? st.checkpoints.gone : reason === 'not a git repository' ? st.checkpoints.notRepo : st.checkpoints.failed(reason));
+      const known: Record<string, string> = { 'checkpoint gone': st.checkpoints.gone, 'not a git repository': st.checkpoints.notRepo, 'checkpoints off': st.checkpoints.off };
+      throw new Error(known[reason] ?? st.checkpoints.failed(reason));
     } finally {
       session.finishPreparing(true);
     }
+  }
+
+  /** Whether git may run for a session's checkpoints: its folder trusted, and no restriction of a trigger on it. */
+  private checkpointsAllowed(info: SessionInfo): boolean {
+    return !info.untrusted && this.sessionTrusted(info) && !info.restrict;
+  }
+
+  /** Where checkpoints are never kept: a repository that is the home folder, or that holds Atrium's data folder. */
+  private checkpointGuard(): CheckpointGuard {
+    return { home: this.deps.home ?? os.homedir(), dataDir: this.deps.config.dataDir };
+  }
+
+  /** The names of the other sessions not closed that work in the same repository as `cwd` (the same top level). */
+  private async sharingRepository(id: string, cwd: string): Promise<string[]> {
+    const top = await repositoryOf(cwd);
+    if (!top) return [];
+    const others = [...this.sessions.values()].map((session) => session.snapshot())
+      .filter((other) => other.id !== id && other.state !== 'closed' && (other.cwd === top || other.cwd.startsWith(top + path.sep)));
+    const names: string[] = [];
+    for (const other of others) if (await repositoryOf(other.cwd) === top) names.push(other.name);
+    return names;
   }
 
   /** The turn a checkpoint of a session was kept at, from its thread. */
@@ -1563,15 +1591,12 @@ export class SessionManager {
     this.deps.agentTurn({ at: Date.now(), provider: info.provider, model: info.activeModel || info.providerModels?.[info.provider] || '', project: info.cwd, ...(tokens ? { tokens } : {}), ...(costUsd ? { costUsd } : {}) });
   }
 
-  /** The browser captures of the turn that just ended (server/proofs.ts): in the thread, and copied for the session's agent. */
+  /** The browser captures of the turn that just ended (server/proofs.ts): in the thread, for the user only. */
   private async keepProofs(id: string) {
     const shots = this.deps.proofs?.finish(id) ?? [];
     const session = this.sessions.get(id);
     if (!shots.length || !session) return;
-    const captures = storeProofs(attachmentsFolder(this.deps.config.dataDir), shots);
-    const folder = await writeAgentProofs(proofsFolder(this.deps.config.dataDir), id, captures, shots, this.now())
-      .catch((error) => { this.deps.log('cannot copy the browser captures for the session', error); return null; });
-    session.recordProofs(captures, folder);
+    session.recordProofs(storeProofs(attachmentsFolder(this.deps.config.dataDir), shots));
   }
 
   /** Whether the session's turn runs (its browser's pictures are kept then, server/proofs.ts). */
@@ -1754,7 +1779,7 @@ export class SessionManager {
   }
 
   /** moveOut, with nothing starting in the worktree meanwhile, and nothing else touching the branch. */
-  private async leaveWorktree(session: Session, what: 'discarded' | 'cleaned') {
+  private async leaveWorktree(session: Session, what: 'merged' | 'discarded' | 'cleaned') {
     if (session.isPreparing) throw new Error(st.worktree.waitTurn(session.snapshot().name));
     session.hold();
     try {
@@ -1982,7 +2007,7 @@ export class SessionManager {
         if (!this.sessions.has(id)) return undefined;
         const info = session.snapshot();
         return {
-          cwd: info.cwd, turns: info.turns, provider: info.provider, untrusted: info.untrusted || !this.sessionTrusted(info) || undefined,
+          cwd: info.cwd, turns: info.turns, provider: info.provider, account: info.account, untrusted: info.untrusted || !this.sessionTrusted(info) || undefined,
           automated: !!(info.trigger || info.hidden) || undefined, review: info.review, preReview: info.preReview,
         };
       },
@@ -2023,16 +2048,19 @@ export class SessionManager {
   busy(id: string): boolean { const info = this.sessions.get(id)?.snapshot(); return !!info && this.isBusy(info); }
 
   /**
-   * Once its pull request is merged: an isolated session leaves its worktree for the main checkout (folder and branch
-   * removed) when nothing in it is left uncommitted or unpushed, then rests. A session at work is left alone.
+   * Once its pull request is merged: an isolated session leaves its worktree for the main checkout when git, read
+   * again now, says nothing in it is left uncommitted or unpushed, then rests. It leaves as a merge does: the folder
+   * removed without force, the branch deleted only when all of it is in the base. A session at work, or in a folder
+   * not trusted (its git config could run code), is left alone.
    */
   async finishMerged(id: string) {
     const session = this.sessions.get(id);
     if (!session) return;
     const info = session.snapshot();
     if (this.isBusy(info) || info.state === 'closed') return;
-    const clean = !!info.git && info.git.dirty === 0 && info.git.unpushed === 0;
-    if (info.worktree && clean && !session.isPreparing) await this.leaveWorktree(session, 'cleaned');
+    if (info.worktree && !info.untrusted && !session.isPreparing && (await (this.deps.readGit ?? readGitPending)(info.cwd)) === null) {
+      await this.leaveWorktree(session, 'merged').catch((error: unknown) => this.deps.log(`cannot leave the worktree of ${info.name}`, error));
+    }
     await this.rest(id);
   }
   callBack(id: string) { this.session(id).callBack(); }

@@ -101,6 +101,7 @@ import { browserId, keptSitesOf, laneOf, sessionOfBrowser } from '../shared/brow
 import { maskKnown, redact } from '../shared/redact.ts';
 import { ServerLog } from './server-log.ts';
 import { PreReviews } from './pre-review.ts';
+import { createClaudeReviewer } from './claude-review.ts';
 import { DEFAULT_PRE_REVIEW } from '../shared/pre-review.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -600,8 +601,13 @@ sessions.attachWorkers(workers);
 preReviewsLater = new PreReviews({
   host: (sessionId) => sessions.preReviewHost(sessionId),
   settings: () => settings.preferences.preReview ?? DEFAULT_PRE_REVIEW,
-  drivers: () => Object.fromEntries(workersFound().filter((cli) => workerChosen(cli).on && workerStatus[cli] === 'ready').map((cli) => [cli, workerDrivers[cli]])),
+  drivers: () => ({
+    ...(claude ? { claude: createClaudeReviewer({ binary: claude, env: (id) => accountEnv(id ?? MAIN_ACCOUNT), hidden: HIDDEN_FILES }) } : {}),
+    ...Object.fromEntries(workersFound().filter((cli) => workerChosen(cli).on && workerStatus[cli] === 'ready').map((cli) => [cli, workerDrivers[cli]])),
+  }),
   model: (cli) => workerChosen(cli).model,
+  pullRequestDiff: (cwd, link) => forges.pullRequestDiff(cwd, link),
+  markPullRequest: (sessionId, url, mark) => pullRequests.setPreReview(sessionId, url, mark),
   log,
 });
 const spawnAgent = createAcpProcessFactory({ launches: workerLaunches, client: workerClient, onModels: (cli, models) => { agentModels[cli] = models; modelMemory.set(cli, models); tellWorkerDetails(); }, onLimits: (cli, limits) => { liveLimits[cli] = limits; tellWorkerDetails(); } });
@@ -712,6 +718,7 @@ const pullRequests = new PullRequests({
   followsAll: () => usesPullRequests(settings.preferences.tagRules),
   pilot,
   pilotPreferences: () => settings.preferences.pilot,
+  onLinked: (sessionId, link) => { preReviewsLater?.pullRequestLinked(sessionId, link).catch((error: unknown) => log('cannot pre-review a pull request', error)); },
 });
 const forgesMessage = (): ServerMessage => ({ t: 'forges', forges: forges.status });
 /** Reads the forges' CLIs again and tells every page. */

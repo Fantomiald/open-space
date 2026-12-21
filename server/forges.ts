@@ -8,6 +8,7 @@
 import { execFile } from 'node:child_process';
 import { FORGES, type CheckRun, type ChecksState, type Forge, type ForgeStatus, type PullRequestLink, type PullRequestState, type ReviewState, type SessionInfo } from '../shared/protocol.ts';
 import { initialPilot, parsePilotState, PILOT_ACTIONS, pilotRule, type PilotActions, type PilotPreferences, type PilotState } from '../shared/pilot.ts';
+import { parsePullRequestPreReview, type PullRequestPreReview } from '../shared/pre-review.ts';
 import { st } from './i18n/index.ts';
 import { asArray, asJson, asNumber, asString, isJson, type Json } from './json.ts';
 import type { Pilot } from './pilot.ts';
@@ -153,6 +154,9 @@ function checkRunsOf(checks: readonly { name: string; state: string; url: string
   });
   return runs.length ? { checkRuns: runs } : {};
 }
+
+/** A branch name git takes as one, never as an option nor a way out of refs/heads. */
+const isBranchName = (name: string) => /^[\w][\w./-]{0,199}$/.test(name) && !name.includes('..') && !name.endsWith('/') && !name.endsWith('.lock');
 
 const branchesOf = (base: string, head: string) => ({ ...(base ? { base: base.slice(0, 200) } : {}), ...(head ? { head: head.slice(0, 200) } : {}) });
 
@@ -325,6 +329,42 @@ export class Forges {
     if (!unknown && !status.accounts.some((account) => account.host.toLowerCase() === host)) throw new Error(st.forges.signedOut(CLI[target.forge], target.host));
   }
 
+  /** The branch checked out in a folder (`git branch --show-current`); '' when there is none or it cannot be read. */
+  async currentBranch(cwd: string): Promise<string> {
+    const result = await this.run('git', ['branch', '--show-current'], cwd);
+    return result.code === 0 ? result.stdout.trim() : '';
+  }
+
+  /**
+   * The diff of a pull request, as git computes it in the session's folder: from the merge base of `origin/<base>` and
+   * HEAD to HEAD, `origin/<base>` fetched first only when it is missing, and only when HEAD is the pull request's head
+   * commit (when the forge gives it). Else what `gh pr diff` says, for GitHub. Null when neither works.
+   */
+  async pullRequestDiff(cwd: string, link: Pick<PullRequestLink, 'forge' | 'host' | 'repo' | 'number' | 'base' | 'headSha'>): Promise<string | null> {
+    const local = await this.localDiff(cwd, link.base, link.headSha);
+    if (local !== null) return local;
+    if (link.forge !== 'github' || !this.isOn('github')) return null;
+    const remote = await this.run(CLI.github, ['pr', 'diff', String(link.number), '-R', link.host === 'github.com' ? link.repo : `${link.host}/${link.repo}`, '--color', 'never']);
+    return remote.code === 0 ? remote.stdout : null;
+  }
+
+  private async localDiff(cwd: string, base: string | undefined, headSha: string | undefined): Promise<string | null> {
+    if (!base || !isBranchName(base)) return null;
+    const head = await this.run('git', ['rev-parse', 'HEAD'], cwd);
+    if (head.code !== 0 || (headSha && head.stdout.trim() !== headSha)) return null;
+    const ref = `refs/remotes/origin/${base}`;
+    const known = async () => (await this.run('git', ['rev-parse', '--verify', '--quiet', ref], cwd)).code === 0;
+    if (!await known()) {
+      await this.run('git', ['fetch', '--no-tags', 'origin', `refs/heads/${base}:${ref}`], cwd);
+      if (!await known()) return null;
+    }
+    const mergeBase = await this.run('git', ['merge-base', ref, 'HEAD'], cwd);
+    const from = mergeBase.stdout.trim();
+    if (mergeBase.code !== 0 || !/^[0-9a-f]{7,64}$/i.test(from)) return null;
+    const diff = await this.run('git', ['diff', '--no-color', '--no-ext-diff', `${from}..HEAD`], cwd);
+    return diff.code === 0 ? diff.stdout : null;
+  }
+
   /** Reads a pull request from its forge; throws why it could not. */
   async read(target: ForgeTarget, repo: string, number: number): Promise<PullRequestRead> {
     this.usable(target);
@@ -401,6 +441,8 @@ export interface PullRequestsDeps {
   /** the pull request pilot (server/pilot.ts) and its settings; absent: no pilot */
   pilot?: Pilot;
   pilotPreferences?: () => PilotPreferences;
+  /** a pull request was just linked, or linked again (the pre-review, server/pre-review.ts) */
+  onLinked?: (sessionId: string, link: PullRequestLink) => void;
 }
 
 /**
@@ -441,10 +483,33 @@ export class PullRequests {
     const fullRepo = parsePullRequestUrl(fresh.url)?.repo ?? repo;
     const links = this.session(sessionId)?.pullRequests ?? [];
     const before = links.find((each) => samePullRequest(each, fresh.url));
-    const pilot = before?.pilot ?? (this.deps.pilotPreferences && target.forge === 'github' ? initialPilot(this.deps.pilotPreferences(), fullRepo) : undefined);
-    const link: PullRequestLink = { forge: target.forge, host: target.host, repo: fullRepo, ...fresh, watched: (watch || !!pilot?.on) && !ended(fresh.state), checkedAt: this.now(), ...(pilot ? { pilot } : {}) };
+    const pilot = before?.pilot ?? (this.deps.pilotPreferences && target.forge === 'github' ? await this.firstPilot(session, fresh.head, this.deps.pilotPreferences(), fullRepo) : undefined);
+    const link: PullRequestLink = {
+      forge: target.forge, host: target.host, repo: fullRepo, ...fresh, watched: (watch || !!pilot?.on) && !ended(fresh.state), checkedAt: this.now(), ...(pilot ? { pilot } : {}),
+      ...(before?.preReview ? { preReview: before.preReview } : {}),
+    };
     this.deps.setLinks(sessionId, before ? links.map((each) => (each === before ? link : each)) : [...links, link].slice(-MAX_PULL_REQUESTS));
+    this.deps.onLinked?.(sessionId, link);
     return link;
+  }
+
+  /** Writes what a pull request's pre-review came to on its link; nothing when it is no longer linked. */
+  setPreReview(sessionId: string, url: string, preReview: PullRequestPreReview) {
+    const links = this.session(sessionId)?.pullRequests ?? [];
+    const before = links.find((each) => samePullRequest(each, url));
+    if (before) this.deps.setLinks(sessionId, links.map((each) => (each === before ? { ...before, preReview } : each)));
+  }
+
+  /**
+   * The pilot of a pull request just linked: from its repository's rule and the settings, but on only when the pull
+   * request's head branch is the session's own (its worktree's, else the one checked out in its folder). A pull request
+   * of another branch starts off, whatever its repository's rule, for the user to turn on in its panel.
+   */
+  private async firstPilot(session: SessionInfo, head: string | undefined, preferences: PilotPreferences, repo: string): Promise<PilotState> {
+    const pilot = initialPilot(preferences, repo);
+    if (!pilot.on) return pilot;
+    const branch = session.worktree?.branch || await this.deps.forges.currentBranch(session.cwd);
+    return branch && head === branch ? pilot : { ...pilot, on: false };
   }
 
   /** Watches a linked pull request or stops (`unlink`: takes it off the session); null when the session has no such one. */
@@ -565,6 +630,7 @@ export function parsePullRequestLinks(raw: unknown): PullRequestLink[] | undefin
     if (!forge || !host || host.length > 300 || !isRepo(repo) || !Number.isInteger(number) || number < 1) return [];
     if (!parsePullRequestUrl(url) || url.length > 2000 || !PULL_REQUEST_STATES.has(state) || !CHECKS_STATES.has(checks) || !REVIEW_STATES.has(review)) return [];
     const pilot = parsePilotState(item.pilot);
+    const preReview = parsePullRequestPreReview(item.preReview);
     return [{
       forge, host, repo, number, url, title: title.slice(0, 300), state: state as PullRequestState, ...branchesOf(base, head), checks: checks as ChecksState, review: review as ReviewState,
       ...(headSha ? { headSha: headSha.slice(0, 100) } : {}), ...(changesAt ? { changesAt: changesAt.slice(0, 100) } : {}),
@@ -572,6 +638,7 @@ export function parsePullRequestLinks(raw: unknown): PullRequestLink[] | undefin
       ...checkRunsOf(asArray(item.checkRuns).filter(isJson).map((check) => ({ name: asString(check.name), state: asString(check.state), url: asString(check.url) }))),
       ...(item.conflicts === true ? { conflicts: true as const } : {}),
       ...(pilot ? { pilot } : {}),
+      ...(preReview ? { preReview } : {}),
     }];
   }).slice(-MAX_PULL_REQUESTS);
   return links.length ? links : undefined;

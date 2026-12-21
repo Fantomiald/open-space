@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { FileChange, SessionChanges, WorkerCli } from '../shared/protocol.ts';
-import { DEFAULT_PRE_REVIEW, type PreReview, type PreReviewSettings, type ReviewMark } from '../shared/pre-review.ts';
-import { endedReview, nextMark, PRE_REVIEW_DIFF_MAX, preReviewPrompt, type PreReviewHost, PreReviews, reviewDiff } from './pre-review.ts';
+import type { FileChange, PullRequestLink, SessionChanges, WorkerCli } from '../shared/protocol.ts';
+import type { Provider } from '../shared/providers.ts';
+import { DEFAULT_PRE_REVIEW, type PreReview, type PreReviewSettings, type PullRequestPreReview, type ReviewMark } from '../shared/pre-review.ts';
+import { endedReview, maskedDiff, nextMark, PRE_REVIEW_DIFF_MAX, preReviewPrompt, type PreReviewHost, PreReviews, type ReviewDriver, reviewDiff } from './pre-review.ts';
 import { createEventQueue } from './workers/run.ts';
 import type { WorkerDriver, WorkerEvent, WorkerRunOptions } from './workers/types.ts';
 
@@ -10,9 +11,9 @@ interface FakeRun { options: WorkerRunOptions; push(event: WorkerEvent): void; s
 
 const fakeDriver = (cli: WorkerCli) => {
   const runs: FakeRun[] = [];
-  const driver: WorkerDriver = {
+  const driver: WorkerDriver & ReviewDriver = {
     cli,
-    run(options) {
+    run(options: WorkerRunOptions) {
       const queue = createEventQueue();
       const run: FakeRun = { options, push: (event) => queue.push(event), stopped: false };
       runs.push(run);
@@ -52,22 +53,28 @@ const until = async (condition: () => boolean) => {
   assert.fail('condition never met');
 };
 
-const setup = (options: { host?: Fake; settings?: Partial<PreReviewSettings>; ready?: WorkerCli[] } = {}) => {
+const setup = (options: { host?: Fake; settings?: Partial<PreReviewSettings>; ready?: Provider[]; prDiff?: (cwd: string, link: PullRequestLink) => Promise<string | null> } = {}) => {
   const host = options.host ?? fakeHost();
   const codex = fakeDriver('codex');
   const gemini = fakeDriver('gemini');
-  const all: Partial<Record<WorkerCli, WorkerDriver>> = { codex: codex.driver, gemini: gemini.driver };
+  const claude = fakeDriver('codex');
+  const all: Partial<Record<Provider, ReviewDriver>> = { codex: codex.driver, gemini: gemini.driver, claude: claude.driver };
   const ready = options.ready ?? ['codex', 'gemini'];
+  const marks: { url: string; mark: PullRequestPreReview }[] = [];
+  const diffs: string[] = [];
   let time = 1000;
+  let ids = 0;
   const reviews = new PreReviews({
     host: (id) => (id === 's1' ? host : undefined),
-    settings: () => ({ ...DEFAULT_PRE_REVIEW, ...options.settings }),
+    settings: () => ({ ...DEFAULT_PRE_REVIEW, when: 'turnEnd' as const, reviewer: 'auto' as const, ...options.settings }),
     drivers: () => Object.fromEntries(ready.map((cli) => [cli, all[cli]])),
     model: () => '',
     now: () => time++,
-    newId: () => 'r1',
+    newId: () => (ids++ ? `r${ids}` : 'r1'),
+    pullRequestDiff: async (cwd, link) => { diffs.push(`${cwd} ${link.url}#${link.headSha ?? ''}`); return options.prDiff ? options.prDiff(cwd, link) : null; },
+    markPullRequest: (_id, url, mark) => marks.push({ url, mark }),
   });
-  return { host, codex, gemini, reviews };
+  return { host, codex, gemini, claude, reviews, marks, diffs };
 };
 
 const answer = (text: string, cost?: number): Extract<WorkerEvent, { t: 'end' }> => ({ t: 'end', ok: true, text, files: [], denied: 0, ...(cost !== undefined ? { cost: { amount: cost, currency: 'USD' } } : {}) });
@@ -116,6 +123,15 @@ describe('a pre-review at the end of a turn', () => {
     assert.equal(gemini.runs.length, 1);
   });
 
+  it('waits for the user with the default settings', async () => {
+    const { host, codex, reviews } = setup({ settings: DEFAULT_PRE_REVIEW });
+    host.files = [change('a.ts', '@@ a')];
+    await reviews.turnEnded('s1');
+    assert.equal(codex.runs.length, 0);
+    assert.equal(await reviews.request('s1'), null);
+    assert.equal(codex.runs.length, 1);
+  });
+
   it('waits for the user when set to on demand, and stays off when set to never', async () => {
     const onDemand = setup({ settings: { when: 'onDemand' } });
     onDemand.host.files = [change('a.ts', '@@ a')];
@@ -133,7 +149,7 @@ describe('a pre-review at the end of a turn', () => {
   it('says why it cannot run: no other agent, already running', async () => {
     const alone = setup({ host: fakeHost({ turns: 1, provider: 'codex' }), ready: ['codex'] });
     alone.host.files = [change('a.ts', '@@ a')];
-    assert.match(await alone.reviews.request('s1') ?? '', /Aucun autre agent/);
+    assert.match(await alone.reviews.request('s1') ?? '', /Personne n’est prêt/);
     const busy = setup();
     busy.host.files = [change('a.ts', '@@ a')];
     await busy.reviews.request('s1');
@@ -201,6 +217,25 @@ describe('the pieces of a pre-review', () => {
     assert.equal(diff, 'diff --git a/src/new.ts b/src/new.ts\n--- /dev/null\n+++ b/src/new.ts\n@@ -0,0 +1 @@\n+x\ndiff --git a/old.ts b/old.ts\n--- a/old.ts\n+++ /dev/null\n@@ -1 +0,0 @@\n-y\n');
   });
 
+  it('a diff with its keys masked and without the files whose name says they hold keys', () => {
+    const files = [
+      change('src/config.ts', '@@ -1 +1 @@\n-const a = 1;\n+const apiKey = "sk-live0123456789abcdefABCDEF";\n+headers.Authorization = `Bearer abcdef123456`;\n'),
+      change('.env.local', '@@ -0,0 +1 @@\n+STRIPE_SECRET=whsec_verysecretvalue\n'),
+      change('deploy/server.pem', '@@ -0,0 +1 @@\n+MIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n'),
+      change('keys/id_rsa', '@@ -0,0 +1 @@\n+b3BlbnNzaC1rZXktdjEAAAAABG5vbmU\n'),
+      change('AuthKey_ABC.p8', '@@ -0,0 +1 @@\n+x\n'),
+      change('credentials.json', '@@ -0,0 +1 @@\n+{"client_secret":"abc"}\n'),
+      change('tls/app.key', '@@ -0,0 +1 @@\n+x\n'),
+    ];
+    const diff = reviewDiff(files, '/work');
+    assert.match(diff, /diff --git a\/src\/config\.ts/);
+    assert.ok(!diff.includes('sk-live0123456789abcdefABCDEF'), diff);
+    assert.ok(!diff.includes('abcdef123456'), diff);
+    for (const leaked of ['whsec_verysecretvalue', 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC', 'b3BlbnNzaC1rZXktdjEAAAAABG5vbmU', 'client_secret']) assert.ok(!diff.includes(leaked), leaked);
+    assert.ok(!/diff --git a\/(\.env|deploy|keys|AuthKey|credentials|tls)/.test(diff));
+    assert.match(diff, /laissés de côté.*\.env\.local, deploy\/server\.pem, keys\/id_rsa, AuthKey_ABC\.p8, credentials\.json, tls\/app\.key/);
+  });
+
   it('a prompt whose diff is cut past its limit, and says so', () => {
     const prompt = preReviewPrompt('x'.repeat(PRE_REVIEW_DIFF_MAX + 10));
     assert.match(prompt, /diff coupé/);
@@ -212,5 +247,96 @@ describe('the pieces of a pre-review', () => {
     assert.equal(endedReview(running, answer('All good!')).status, 'failed');
     assert.equal(endedReview(running, answer('{"risk":"low"}')).risk, 'low');
     assert.equal(endedReview(running, { ...answer('{"risk":"low"}'), cost: { amount: 3, currency: 'EUR' } }).costUsd, undefined);
+  });
+});
+
+const PR_URL = 'https://github.com/acme/app/pull/12';
+const prLink = (headSha: string, extra: Partial<PullRequestLink> = {}): PullRequestLink => ({
+  forge: 'github', host: 'github.com', repo: 'acme/app', number: 12, url: PR_URL, title: 'Login', state: 'open', base: 'main', head: 'login', checks: 'pending', review: 'none', headSha, watched: true, checkedAt: 1, ...extra,
+});
+const PR_DIFF = [
+  'diff --git a/src/login.ts b/src/login.ts', 'index 1..2 100644', '--- a/src/login.ts', '+++ b/src/login.ts', '@@ -1 +1,2 @@', '-old', '+const token = "ghp_abcdefghijklmnopqrstuvwxyz0123";', '+next',
+  'diff --git a/.env.production b/.env.production', 'new file mode 100644', '--- /dev/null', '+++ b/.env.production', '@@ -0,0 +1 @@', '+DATABASE_URL=postgres://u:hunter2@db/app', '',
+].join('\n');
+
+describe('a pre-review once a pull request is linked', () => {
+  it('reads the pull request\'s diff, masked and without its key files, by Claude, once per head commit', async () => {
+    const { host, claude, codex, reviews, marks, diffs } = setup({ settings: { when: 'onPullRequest', reviewer: 'claude' }, ready: ['claude', 'codex'], prDiff: async () => PR_DIFF });
+    assert.equal(await reviews.pullRequestLinked('s1', prLink('h1')), null);
+    assert.deepEqual(diffs, ['/work https://github.com/acme/app/pull/12#h1']);
+    assert.equal(codex.runs.length, 0);
+    assert.equal(claude.runs.length, 1);
+    const prompt = claude.runs[0].options.prompt ?? '';
+    assert.match(prompt, /pull request #12/);
+    assert.match(prompt, /\+\+\+ b\/src\/login\.ts/);
+    assert.ok(!prompt.includes('ghp_abcdefghijklmnopqrstuvwxyz0123'), 'keys masked');
+    assert.ok(!prompt.includes('hunter2') && !/diff --git a\/\.env/.test(prompt), 'key files left out');
+    assert.match(prompt, /laissés de côté.*\.env\.production/);
+    assert.deepEqual(host.state.preReview?.pullRequest, { url: PR_URL, number: 12, head: 'h1' });
+    assert.deepEqual(marks.at(-1), { url: PR_URL, mark: { id: 'r1', head: 'h1', status: 'running', points: 0 } });
+    claude.runs[0].push(answer('{"risk":"high","points":["Token in the code."]}', 0.12));
+    await until(() => host.announced.length === 1);
+    assert.deepEqual(marks.at(-1), { url: PR_URL, mark: { id: 'r1', head: 'h1', status: 'done', risk: 'high', points: 1 } });
+    assert.deepEqual({ added: host.announced[0].added, removed: host.announced[0].removed, files: host.announced[0].files }, { added: 3, removed: 1, files: 2 });
+    assert.deepEqual(host.state.review, { added: 3, removed: 1, files: 2, turns: 1, since: 1001, risk: 'high' }, 'the session goes to « À relire »');
+    assert.equal(await reviews.pullRequestLinked('s1', prLink('h1', { preReview: marks.at(-1)?.mark })), 'nothingNew');
+    assert.equal(claude.runs.length, 1, 'once per head commit');
+    assert.equal(await reviews.pullRequestLinked('s1', prLink('h2', { preReview: marks.at(-1)?.mark })), null);
+    assert.equal(claude.runs.length, 2, 'a new head, linked again');
+  });
+
+  it('runs with the default settings, but not at a turn\'s end', async () => {
+    const { host, claude, reviews } = setup({ settings: DEFAULT_PRE_REVIEW, ready: ['claude'], prDiff: async () => PR_DIFF });
+    host.files = [change('a.ts', '@@ a')];
+    await reviews.turnEnded('s1');
+    assert.equal(claude.runs.length, 0);
+    assert.equal(await reviews.pullRequestLinked('s1', prLink('h1')), null);
+    assert.equal(claude.runs.length, 1);
+  });
+
+  it('does nothing when the settings say the end of a turn, on demand or never, in an untrusted folder, or for a trigger\'s run', async () => {
+    for (const when of ['turnEnd', 'onDemand', 'never'] as const) {
+      const { claude, reviews, diffs } = setup({ settings: { when }, ready: ['claude'], prDiff: async () => PR_DIFF });
+      assert.notEqual(await reviews.pullRequestLinked('s1', prLink('h1')), null);
+      assert.equal(claude.runs.length + diffs.length, 0, when);
+    }
+    for (const state of [{ turns: 1, untrusted: true }, { turns: 1, automated: true }]) {
+      const { claude, reviews, diffs } = setup({ host: fakeHost(state), settings: { when: 'onPullRequest' }, ready: ['claude'], prDiff: async () => PR_DIFF });
+      assert.notEqual(await reviews.pullRequestLinked('s1', prLink('h1')), null);
+      assert.equal(claude.runs.length + diffs.length, 0, JSON.stringify(state));
+    }
+  });
+
+  it('a failed one is tried again at the next link of the same head; an empty diff runs nothing', async () => {
+    const { host, claude, reviews, marks } = setup({ settings: { when: 'onPullRequest' }, ready: ['claude'], prDiff: async () => PR_DIFF });
+    await reviews.pullRequestLinked('s1', prLink('h1'));
+    claude.runs[0].push({ t: 'end', ok: false, text: '', error: 'boom', files: [], denied: 0 });
+    await until(() => host.announced.length === 1);
+    assert.equal(marks.at(-1)?.mark.status, 'failed');
+    assert.equal(await reviews.pullRequestLinked('s1', prLink('h1', { preReview: marks.at(-1)?.mark })), null);
+    assert.equal(claude.runs.length, 2);
+    const empty = setup({ settings: { when: 'onPullRequest' }, ready: ['claude'], prDiff: async () => null });
+    assert.equal(await empty.reviews.pullRequestLinked('s1', prLink('h1')), 'nothingNew');
+    assert.equal(empty.claude.runs.length, 0);
+  });
+
+  it('keeps the uncommitted changes covered by the last review of them', async () => {
+    const { host, claude, reviews } = setup({ settings: { when: 'onPullRequest' }, ready: ['claude'], prDiff: async () => PR_DIFF });
+    host.state.preReview = { id: 'r0', by: 'claude', at: 1, turn: 1, status: 'done', risk: 'low', points: [], added: 1, removed: 0, files: 1, covered: { '/work/a.ts': '0a1b2c3d' } };
+    await reviews.pullRequestLinked('s1', prLink('h1'));
+    claude.runs[0].push(answer('{"risk":"low","points":[]}'));
+    await until(() => host.announced.length === 1);
+    assert.deepEqual(host.state.preReview?.covered, { '/work/a.ts': '0a1b2c3d' });
+  });
+});
+
+describe('a git diff for a reviewer', () => {
+  it('masks its keys, leaves the key files out, and counts it', () => {
+    const masked = maskedDiff(PR_DIFF);
+    assert.ok(!masked.diff.includes('ghp_abcdefghijklmnopqrstuvwxyz0123'));
+    assert.ok(!masked.diff.includes('hunter2'));
+    assert.match(masked.diff, /\.env\.production/);
+    assert.deepEqual({ added: masked.added, removed: masked.removed, files: masked.files }, { added: 3, removed: 1, files: 2 });
+    assert.deepEqual(maskedDiff(''), { diff: '', added: 0, removed: 0, files: 0 });
   });
 });

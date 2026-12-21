@@ -1,13 +1,10 @@
 // The proofs of a turn: a few pictures of what the session's own browser showed while the turn ran, taken once a page
 // has loaded and once the agent has clicked or typed (server/browser.ts), kept with the thread (OFFICE_DIR/attachments,
-// named by an event `proofs` after the turn's end) and copied where the session's agent can read them
-// (OFFICE_DIR/uploads/proofs/<session>/<turn>/, which every session may read), so it can mention them.
+// named by an event `proofs` after the turn's end), for the user only: no copy goes where the agents can read them.
 //
 // Never the shared browser (other owners' tabs, the user's own accounts), never a page of a kept site, never a page the
 // user is typing in, and none for a while after `os-secret type` put a key in a field (see ProofRecorder.secretTyped).
-// Kept Preferences.proofDays days, then swept with the attachments (expiredProofs, sweepAgentProofs).
-import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import path from 'node:path';
+// Kept Preferences.proofDays days, then swept with the attachments (expiredProofs).
 import { laneOf, SHARED_LANE } from '../shared/browser.ts';
 import type { LoggedEvent, ProofCapture } from '../shared/protocol.ts';
 import { eachLogLine, storeBytes } from './attachments.ts';
@@ -26,8 +23,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A picture as taken: its JPEG bytes, the address of its page, and when it was asked for. */
 export interface Shot { data: Buffer; url: string; at: number }
-
-export const proofsFolder = (dataDir: string) => path.join(dataDir, 'uploads', 'proofs');
 
 /** The page's path, as the thread shows it: no host, query nor fragment (a query can hold a token). */
 export function proofPath(url: string): string {
@@ -130,22 +125,6 @@ export function storeProofs(attachments: string, shots: readonly Shot[]): ProofC
   return shots.map((shot) => ({ stored: storeBytes(attachments, shot.data, 'jpg'), at: shot.at, path: proofPath(shot.url) }));
 }
 
-const clock = (at: number) => new Date(at).toTimeString().slice(0, 8);
-
-/**
- * The turn's pictures copied for the session's agent, in a folder of their own with an index.md (time, page path,
- * file), so it can mention them; returns that folder.
- */
-export async function writeAgentProofs(folder: string, sessionId: string, captures: readonly ProofCapture[], shots: readonly Shot[], endedAt: number): Promise<string> {
-  const turn = path.join(folder, sessionId, new Date(endedAt).toISOString().replace(/[:.]/g, '-'));
-  await mkdir(turn, { recursive: true, mode: 0o700 });
-  const files = captures.map((_, index) => `${String(index + 1).padStart(2, '0')}.jpg`);
-  await Promise.all(shots.map((shot, index) => writeFile(path.join(turn, files[index]), shot.data, { mode: 0o600 })));
-  const lines = captures.map((capture, index) => `- ${clock(capture.at)} · ${capture.path} · ${files[index]}`);
-  await writeFile(path.join(turn, 'index.md'), `# Browser captures of the turn\n\n${lines.join('\n')}\n`, { mode: 0o600 });
-  return turn;
-}
-
 /** The stored names of the pictures older than `days` that no fresher turn names too. */
 export async function expiredProofs(logsDir: string, days: number, now = Date.now()): Promise<Set<string>> {
   const old = new Set<string>();
@@ -163,21 +142,4 @@ export async function expiredProofs(logsDir: string, days: number, now = Date.no
   });
   for (const name of fresh) old.delete(name);
   return old;
-}
-
-/** Removes the agents' copies of the turns older than `days`, and the sessions' folders left empty. */
-export async function sweepAgentProofs(folder: string, days: number, now = Date.now()): Promise<number> {
-  let removed = 0;
-  for (const session of await readdir(folder).catch(() => [] as string[])) {
-    const sessionFolder = path.join(folder, session);
-    const turns = await readdir(sessionFolder).catch(() => [] as string[]);
-    for (const turn of turns) {
-      const turnFolder = path.join(sessionFolder, turn);
-      if (now - (await stat(turnFolder)).mtimeMs <= days * DAY_MS) continue;
-      await rm(turnFolder, { recursive: true, force: true });
-      removed++;
-    }
-    if (!(await readdir(sessionFolder).catch(() => [''])).length) await rm(sessionFolder, { recursive: true, force: true });
-  }
-  return removed;
 }

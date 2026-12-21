@@ -63,7 +63,6 @@ export const en: ServerDictionary = {
     mentionAsleep: (mention: string, name: string) => `@${mention}: the Atrium session "${name}" is asleep, and too many sessions are at work to wake it: a SendMessage would not reach it. Tell the user, or try again once a session is done.`,
     attached: (paths: readonly string[]) => (paths.length === 1 ? `Attached file: ${paths[0]}` : `Attached files:\n${paths.map((file) => `- ${file}`).join('\n')}`),
     rename: (name: string) => `(Note from Atrium: your name is now "${name}". Keep this name.)\n\n`,
-    proofsNote: (folder: string, count: number) => `(Note from Atrium: Atrium kept ${count === 1 ? 'a capture' : `${count} captures`} of your browser during your last turn, in ${folder} (index.md lists the time and the page path of each). Mention them when they show what you checked, for example in a pull request description; never upload them anywhere unless the user asks.)\n\n`,
     sharedBrowserNote: (user: string) => `(Note from Atrium: you now have a shared browser. ${en.prompt.sharedBrowser(user || 'the user')})\n\n`,
     chromeNote: (user: string) => `(Note from Atrium: the shared browser is gone, you now have ${user ? `${user}'s` : "the user's"} Chrome. ${en.prompt.chrome(user || 'the user')})\n\n`,
     browserSwitched: (browser: 'chrome' | 'shared') => `(Atrium note: your session was relaunched on ${browser === 'chrome' ? 'the user\'s own Chrome (the claude-in-chrome tools)' : 'the shared browser'}, as asked. Go on with your task where you left it.)`,
@@ -201,6 +200,9 @@ export const en: ServerDictionary = {
     gone: 'This checkpoint no longer exists (only the last 50 are kept).',
     notRepo: 'This folder is not in a git repository: no checkpoints.',
     failed: (reason: string) => `The files could not be brought back: ${reason}`,
+    off: 'No checkpoints for this session: its folder is not trusted, it runs restricted, or its repository is the home folder, holds Atrium’s data or runs git filters.',
+    shared: (names: readonly string[]) => `${names.join(', ')} ${names.length > 1 ? 'work' : 'works'} in the same repository: going back would change their files too. Close ${names.length > 1 ? 'them' : 'it'} first.`,
+    notKept: (paths: readonly string[], total: number) => `Going back would overwrite or remove files the checkpoints do not keep (ignored or too big): ${paths.join(', ')}${total > paths.length ? ` and ${total - paths.length} more` : ''}. Nothing was changed.`,
   },
   worktree: {
     preparing: 'Getting the branch ready…',
@@ -681,7 +683,7 @@ export const en: ServerDictionary = {
     log: (name: string, log: string) => `Log of the job “${name}” (gh run view --log-failed, its end):\n\`\`\`\n${log}\n\`\`\``,
     noLog: (why: string) => `(unreadable log${why ? `: ${why}` : ''})`,
     elsewhere: (name: string, url: string) => `“${name}” is not a GitHub Actions job: read it at ${url || 'GitHub'}.`,
-    review: (repo: string, number: number, leftOut: number) => `New review asking for changes: its comments, with their file, line and thread, are in the block below. Address each point, run the tests, commit and push. Then reply in each thread with what you did: gh api repos/${repo}/pulls/${number}/comments/ID/replies -f body='…' (ID: the thread’s number).${leftOut ? ` ${leftOut} comment${leftOut === 1 ? '' : 's'} from people without write access to the repository ${leftOut === 1 ? 'was' : 'were'} left out: ask the user whether to take ${leftOut === 1 ? 'it' : 'them'} into account.` : ''}`,
+    review: (repo: string, number: number, leftOut: number) => `New review asking for changes: its comments, with their file, line and thread, are in the block below. Address each point, run the tests, commit and push. Then reply in each thread with what you did: gh api repos/${repo}/pulls/${number}/comments/ID/replies -f body='…' (ID: the thread’s number).${leftOut ? ` ${leftOut} comment${leftOut === 1 ? '' : 's'} from people who are neither owner nor collaborator of the repository ${leftOut === 1 ? 'was' : 'were'} left out: ask the user whether to take ${leftOut === 1 ? 'it' : 'them'} into account.` : ''}`,
     reviewBody: (author: string, body: string) => `${author || 'Review'}: ${body}`,
     thread: (path: string, line: number | null, id: number, comments: readonly string[]) => `${path}${line !== null ? `:${line}` : ''} (thread ${id})\n${comments.map((comment) => `  ${comment}`).join('\n')}`,
     noComment: '(no comment to forward: read the review on GitHub)',
@@ -761,10 +763,13 @@ export const en: ServerDictionary = {
     },
   },
   preReview: {
-    prompt: (diff: string) =>
-      `Review, without modifying anything, the changes another agent just made in this folder, before the person who started it reads them. Judge their risk (bugs, security, lost data, regressions, missing tests) and give at most 5 concrete points, the most serious first, each with its file and its line in the new version. No point if nothing deserves one.\n\nAnswer with a JSON object only, no text around it:\n{"risk": "low" | "medium" | "high", "points": [{"path": "folder/file.ts", "line": 42, "text": "what is wrong, in one sentence"}]}\n\nThe diff:\n\n\`\`\`diff\n${diff}\n\`\`\``,
+    prompt: (diff: string, pullRequest?: number) =>
+      `Review, without modifying anything, ${pullRequest ? `the changes of pull request #${pullRequest} against its base, made by another agent in this folder,` : 'the changes another agent just made in this folder,'} before the person who started it reads them. Judge their risk (bugs, security, lost data, regressions, missing tests) and give at most 5 concrete points, the most serious first, each with its file and its line in the new version. No point if nothing deserves one.\n\nAnswer with a JSON object only, no text around it:\n{"risk": "low" | "medium" | "high", "points": [{"path": "folder/file.ts", "line": 42, "text": "what is wrong, in one sentence"}]}\n\nThe diff:\n\n\`\`\`diff\n${diff}\n\`\`\``,
     diffCut: (shown: number, total: number) => `[diff cut: ${shown} of ${total} characters shown]`,
+    secretFiles: (names: readonly string[]) => `[left out, their names say they may hold keys: ${names.join(', ')}]\n`,
     unreadable: 'unreadable answer: no risk level',
+    tooLong: 'no answer after 5 minutes',
+    noAnswer: 'Claude Code stopped without answering',
     nothingSaid: 'stopped at the cap before concluding',
     refuse: {
       off: 'Pre-review is off in the settings.',
@@ -773,7 +778,7 @@ export const en: ServerDictionary = {
       untrusted: 'No pre-review in a folder that is not trusted.',
       running: 'A pre-review of this session is already running.',
       nothingNew: 'Nothing new to review since the last pre-review.',
-      noReviewer: 'No other agent is ready to review: sign in Codex, Gemini or another agent in Settings > Accounts.',
+      noReviewer: 'Nobody is ready to review: Claude Code was not found and no other agent is signed in (Settings > Accounts).',
       gone: 'This session no longer exists.',
     },
   },

@@ -213,6 +213,39 @@ describe('an isolated session', () => {
     await manager.shutdown();
   });
 
+  it('its pull request merged, it leaves its clean worktree as a merge does, the branch deleted only when it is in the base', async () => {
+    const { manager, processes, find, events, repo, id } = await isolated();
+    const worktree = find(id).worktree!;
+    processes[0].turn(id);
+    commit(worktree.root, 'pay.ts', 'pay\n');
+    git(repo, 'merge', '-q', '--ff-only', worktree.branch);
+    await manager.finishMerged(id);
+    assert.ok(!existsSync(worktree.root));
+    assert.equal(find(id).cwd, repo);
+    assert.equal(git(repo, 'branch', '--list', worktree.branch), '');
+    assert.ok(events(id).some((ev) => ev.k === 'branch' && ev.what === 'merged'));
+    await manager.shutdown();
+  });
+
+  it('its pull request squashed, it leaves its clean worktree but keeps the branch; with changes left, it stays', async () => {
+    const squashed = await isolated();
+    const worktree = squashed.find(squashed.id).worktree!;
+    squashed.processes[0].turn(squashed.id);
+    commit(worktree.root, 'pay.ts', 'pay\n');
+    await squashed.manager.finishMerged(squashed.id);
+    assert.ok(!existsSync(worktree.root));
+    assert.notEqual(git(squashed.repo, 'branch', '--list', worktree.branch), '', 'its commits are not in the base: kept');
+    await squashed.manager.shutdown();
+    const dirty = await isolated();
+    const kept = dirty.find(dirty.id).worktree!;
+    dirty.processes[0].turn(dirty.id);
+    write(path.join(kept.root, 'draft.ts'), 'draft\n');
+    await dirty.manager.finishMerged(dirty.id);
+    assert.ok(existsSync(path.join(kept.root, 'draft.ts')));
+    assert.equal(dirty.find(dirty.id).worktree?.root, kept.root);
+    await dirty.manager.shutdown();
+  });
+
   it('switched off with work, its branch is kept (wip) and comes back with its conversation', async () => {
     const { manager, find, repo, id } = await isolated();
     const worktree = find(id).worktree!;

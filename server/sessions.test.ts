@@ -17,6 +17,7 @@ import { saveUpload } from './uploads.ts';
 import { SecretStore } from './secrets.ts';
 import { st } from './i18n/index.ts';
 import { SessionManager, type SessionManagerDeps } from './sessions.ts';
+import { ProofRecorder } from './proofs.ts';
 import type { AcpLaunch } from './workers/acp-session.ts';
 import { browserMcpConfig } from './browser.ts';
 import { isDeepSeekPeak } from '../shared/usage.ts';
@@ -4680,6 +4681,48 @@ describe('checkpoints per turn', () => {
     await manager.shutdown();
   });
 
+  const repositoryFolder = () => {
+    const folder = path.join(root, `project-checkpoints-${++counter}`);
+    mkdirSync(path.join(folder, 'web'), { recursive: true });
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: folder, encoding: 'utf8' });
+    git('init', '-q', '-b', 'main');
+    writeFileSync(path.join(folder, 'app.ts'), 'start\n');
+    git('add', '.');
+    git('commit', '-q', '-m', 'init');
+    return folder;
+  };
+
+  it('refuses to go back while another session not closed works in the same repository', async () => {
+    const folder = repositoryFolder();
+    const { manager, processes, messages, find } = setup({});
+    await manager.init();
+    const { id } = await manager.create({ cwd: folder, text: 'hi' });
+    writeFileSync(path.join(folder, 'app.ts'), 'turn one\n');
+    processes[0].feed('simple-turn');
+    await until(() => checkpoints(messages, id).length === 1);
+    const other = await manager.create({ cwd: path.join(folder, 'web') });
+    await assert.rejects(manager.restoreCheckpoint(id, 1), { message: st.checkpoints.shared([find(other.id).name]) });
+    assert.equal(readFileSync(path.join(folder, 'app.ts'), 'utf8'), 'turn one\n');
+    await manager.forget(other.id);
+    await manager.restoreCheckpoint(id, 1);
+    await manager.shutdown();
+  });
+
+  it('keeps none for a run its trigger restricts', async () => {
+    const folder = repositoryFolder();
+    const { manager, processes, messages, find } = setup({});
+    await manager.init();
+    const restrict = { plugins: ['*'], mcpServers: [], claudeMd: [], skills: [], autoMemoryOff: false };
+    const { id } = await manager.create({ cwd: folder, text: 'go' }, { trigger: { id: 't1', name: 'Lean' }, restrict });
+    writeFileSync(path.join(folder, 'app.ts'), 'turn one\n');
+    processes[0].feed('simple-turn');
+    await until(() => find(id).turns === 1);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.deepEqual(checkpoints(messages, id), []);
+    await assert.rejects(manager.restoreCheckpoint(id, 1), { message: st.checkpoints.off });
+    await manager.shutdown();
+  });
+
   it('keeps none for a folder outside git', async () => {
     const { manager, processes, messages, find } = setup({});
     await manager.init();
@@ -4689,6 +4732,23 @@ describe('checkpoints per turn', () => {
     await new Promise((resolve) => setTimeout(resolve, 200));
     assert.deepEqual(checkpoints(messages, id), []);
     assert.equal(find(id).checkpointFrom, undefined);
+    await manager.shutdown();
+  });
+});
+
+describe('the browser captures of a turn', () => {
+  it('stay in the thread for the user: no copy any session can read, no note to the agent', async () => {
+    const dataDir = path.join(base, `data-proofs-${++counter}`);
+    const proofs = new ProofRecorder({ enabled: () => true, working: () => true });
+    const { manager, processes, messages } = setup({}, dataDir, undefined, undefined, undefined, { proofs });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'bonjour' });
+    proofs.offer(id, { data: Buffer.alloc(40, 1), url: 'https://app.test/paid', at: Date.now() });
+    processes[0].feed('simple-turn');
+    await until(() => messages.some((m) => m.t === 'ev' && m.sessionId === id && m.ev.k === 'proofs'));
+    manager.send(id, 'merci');
+    assert.equal(processes[0].sent.at(-1), 'merci');
+    assert.equal(existsSync(path.join(dataDir, 'uploads', 'proofs')), false);
     await manager.shutdown();
   });
 });

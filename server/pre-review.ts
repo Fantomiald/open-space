@@ -1,25 +1,28 @@
-// The pre-review (shared/pre-review.ts): at the end of a turn that changed files, or when the user asks, another agent
-// than the session's reads its diff since the last review, read only, through the same drivers as the delegated
-// reviews (server/workers), and says how risky it looks. It never writes to the session nor wakes it: the result goes
-// on the session (SessionInfo.preReview, review) and in its thread. Each turn's end also keeps what the user has not
+// The pre-review (shared/pre-review.ts): at the end of a turn that changed files, once a pull request is linked, or when
+// the user asks, another agent reads the diff, read only, and says how risky it looks: Claude through a `claude -p` of
+// its own (server/claude-review.ts), the other agents through the same drivers as the delegated reviews (server/workers).
+// It never writes to the session nor wakes it: the result goes on the session (SessionInfo.preReview, review), on the
+// pull request it read (PullRequestLink.preReview) and in its thread. Each turn's end also keeps what the user has not
 // looked at yet (SessionInfo.review), for the "To review" part of the sessions list.
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import type { FileChange, SessionChanges, WorkerCli } from '../shared/protocol.ts';
-import type { Provider } from '../shared/providers.ts';
+import type { FileChange, PullRequestLink, SessionChanges, WorkerCli } from '../shared/protocol.ts';
+import { redactor } from '../shared/redact.ts';
+import { isWorkerCli, type Provider } from '../shared/providers.ts';
 import {
-  diffHashes, maxRisk, movedFiles, parsePreReviewAnswer, pickReviewer, type PreReview, type PreReviewCause, type PreReviewRefusal, preReviewStarts, type PreReviewSettings, type ReviewMark,
+  diffHashes, maxRisk, movedFiles, parsePreReviewAnswer, pickReviewer, type PreReview, type PreReviewCause, type PreReviewRefusal, preReviewStarts, type PreReviewSettings,
+  type PullRequestPreReview, type ReviewMark,
 } from '../shared/pre-review.ts';
 import { st } from './i18n/index.ts';
 import { isModelName } from './workers/registry.ts';
-import type { WorkerDriver, WorkerEvent } from './workers/types.ts';
+import type { WorkerEvent, WorkerRun, WorkerRunOptions } from './workers/types.ts';
 
 /** The diff a pre-review reads at most, in characters: past it, the rest is cut and said so. */
 export const PRE_REVIEW_DIFF_MAX = 120_000;
 
 /** A session as the pre-review sees it. */
 export interface PreReviewHost {
-  info(): { cwd: string; turns: number; provider?: WorkerCli; untrusted?: boolean; automated?: boolean; review?: ReviewMark; preReview?: PreReview } | undefined;
+  info(): { cwd: string; turns: number; provider?: WorkerCli; account?: string; untrusted?: boolean; automated?: boolean; review?: ReviewMark; preReview?: PreReview } | undefined;
   changes(): Promise<SessionChanges>;
   /** writes the ended review in the thread */
   announce(review: PreReview): void;
@@ -27,31 +30,66 @@ export interface PreReviewHost {
   setReview(mark: ReviewMark | undefined): void;
 }
 
+/** What runs a review: an agent's WorkerDriver, or Claude's (server/claude-review.ts), which runs on the session's account. */
+export interface ReviewDriver { run(options: WorkerRunOptions & { account?: string }): WorkerRun }
+
 export interface PreReviewDeps {
   host(sessionId: string): PreReviewHost | undefined;
   settings(): PreReviewSettings;
-  /** the agents ready to review: found, signed in and switched on */
-  drivers(): Partial<Record<WorkerCli, WorkerDriver>>;
+  /** who is ready to review: Claude when its CLI was found, the agents found, signed in and switched on */
+  drivers(): Partial<Record<Provider, ReviewDriver>>;
   model(cli: WorkerCli): string;
+  /** a linked pull request's diff against its base (Forges.pullRequestDiff); null when it cannot be had */
+  pullRequestDiff?(cwd: string, link: PullRequestLink): Promise<string | null>;
+  /** writes a pull request's pre-review on its link (PullRequests.setPreReview) */
+  markPullRequest?(sessionId: string, url: string, mark: PullRequestPreReview): void;
   now?: () => number;
   newId?: () => string;
   log?: (message: string, error?: unknown) => void;
 }
 
-/** The diff of the files a review reads, each file under its path in the folder. */
-export function reviewDiff(files: readonly FileChange[], cwd: string): string {
-  return files.filter((file) => file.patch).map((file) => {
-    const name = path.relative(cwd, file.path).split(path.sep).join('/');
+/** A file whose name says it holds keys (.env*, *.pem, *.key, *.p8, id_rsa*, credentials*): its diff never goes to a reviewer. */
+export const SECRET_FILE = /^(?:\.env.*|.*\.pem|.*\.key|.*\.p8|id_rsa.*|credentials.*)$/i;
+
+/**
+ * The diff of the files a review reads, each file under its path in the folder, each line of it through the masks of
+ * the logs (shared/redact.ts: keys, tokens, home folders); the files whose name says they hold keys are left out, named.
+ */
+export function reviewDiff(files: readonly FileChange[], cwd: string, mask: (text: string) => string = redactor()): string {
+  const named = files.filter((file) => file.patch).map((file) => ({ file, name: path.relative(cwd, file.path).split(path.sep).join('/') }));
+  const secret = named.filter(({ name }) => SECRET_FILE.test(path.posix.basename(name)));
+  const diff = named.filter((each) => !secret.includes(each)).map(({ file, name }) => {
     const from = file.status === 'added' ? '/dev/null' : `a/${name}`;
     const to = file.status === 'deleted' ? '/dev/null' : `b/${name}`;
-    return `diff --git a/${name} b/${name}\n--- ${from}\n+++ ${to}\n${file.patch}${file.patch.endsWith('\n') ? '' : '\n'}`;
+    const patch = file.patch.split('\n').map(mask).join('\n');
+    return `diff --git a/${name} b/${name}\n--- ${from}\n+++ ${to}\n${patch}${patch.endsWith('\n') ? '' : '\n'}`;
   }).join('');
+  return secret.length ? `${diff}${st.preReview.secretFiles(secret.map(({ name }) => name))}` : diff;
 }
 
-/** The prompt of a pre-review, its diff cut at PRE_REVIEW_DIFF_MAX. */
-export function preReviewPrompt(diff: string): string {
+/**
+ * A unified diff as git writes it, through the same masks as reviewDiff, without the files whose name says they hold
+ * keys (named at the end), with its counts.
+ */
+export function maskedDiff(text: string, mask: (text: string) => string = redactor()): { diff: string; added: number; removed: number; files: number } {
+  const sections = text.split(/^(?=diff --git )/m).filter((section) => section.startsWith('diff --git '));
+  const nameOf = (section: string) => /^\+\+\+ b\/(.+)$/m.exec(section)?.[1] ?? /^--- a\/(.+)$/m.exec(section)?.[1] ?? /^diff --git a\/.+? b\/(.+)$/m.exec(section)?.[1] ?? '';
+  const secret = sections.filter((section) => SECRET_FILE.test(path.posix.basename(nameOf(section).trim())));
+  const kept = sections.filter((section) => !secret.includes(section));
+  const lines = sections.flatMap((section) => section.split('\n'));
+  const diff = kept.map((section) => section.split('\n').map(mask).join('\n')).join('');
+  return {
+    diff: secret.length ? `${diff}${diff.endsWith('\n') || !diff ? '' : '\n'}${st.preReview.secretFiles(secret.map((section) => nameOf(section).trim()))}` : diff,
+    added: lines.filter((line) => line.startsWith('+') && !line.startsWith('+++')).length,
+    removed: lines.filter((line) => line.startsWith('-') && !line.startsWith('---')).length,
+    files: sections.length,
+  };
+}
+
+/** The prompt of a pre-review, its diff cut at PRE_REVIEW_DIFF_MAX; `pullRequest`: the number of the one it reads. */
+export function preReviewPrompt(diff: string, pullRequest?: number): string {
   const shown = diff.length > PRE_REVIEW_DIFF_MAX ? `${diff.slice(0, PRE_REVIEW_DIFF_MAX)}\n${st.preReview.diffCut(PRE_REVIEW_DIFF_MAX, diff.length)}` : diff;
-  return st.preReview.prompt(shown);
+  return st.preReview.prompt(shown, pullRequest);
 }
 
 /** The review as its run ended: what the agent answered, read; stopped at the cap, what it said by then. */
@@ -76,6 +114,8 @@ export class PreReviews {
   private readonly running = new Map<string, { stop(): void }>();
   /** each session's files by the hash of their diff at its last turn's end: what the next one changed */
   private readonly lastTurn = new Map<string, Record<string, string>>();
+  /** the pull requests reviewed, or being reviewed, at a head commit (`url#head`): once each */
+  private readonly pullRequestHeads = new Set<string>();
 
   constructor(deps: PreReviewDeps) {
     this.deps = deps;
@@ -103,6 +143,40 @@ export class PreReviews {
     return why ? st.preReview.refuse[why] : null;
   }
 
+  /**
+   * A pull request was linked to the session: when the settings say so, its diff against its base is reviewed, once per
+   * head commit (a failed review is tried again at the next link). Null once it started, else why not.
+   */
+  async pullRequestLinked(sessionId: string, link: PullRequestLink): Promise<PreReviewRefusal | null> {
+    const host = this.deps.host(sessionId);
+    const info = host?.info();
+    if (!host || !info || !this.deps.pullRequestDiff) return 'off';
+    if (link.state === 'merged' || link.state === 'closed') return 'nothingNew';
+    const head = link.headSha ?? '';
+    const key = `${link.url}#${head}`;
+    if (this.pullRequestHeads.has(key) || (link.preReview?.head === head && link.preReview.status !== 'failed')) return 'nothingNew';
+    const settings = this.deps.settings();
+    const reviewer = this.reviewer(info, settings);
+    const early = preReviewStarts({ when: settings.when, cause: 'pullRequest', changedFiles: 1, running: this.running.has(sessionId), reviewer, untrusted: !!info.untrusted, automated: !!info.automated });
+    if (!early.start) return early.why;
+    this.pullRequestHeads.add(key);
+    const raw = await this.deps.pullRequestDiff(info.cwd, link).catch((error: unknown) => { this.deps.log?.('cannot read the diff of a pull request', error); return null; });
+    const masked = maskedDiff(raw ?? '');
+    const now = host.info();
+    const verdict = now && preReviewStarts({ when: settings.when, cause: 'pullRequest', changedFiles: masked.files, running: this.running.has(sessionId), reviewer, untrusted: !!now.untrusted, automated: !!now.automated });
+    if (!now || !verdict?.start || !reviewer) {
+      this.pullRequestHeads.delete(key);
+      return verdict && !verdict.start ? verdict.why : 'off';
+    }
+    const review: PreReview = {
+      ...this.fresh(reviewer, now.turns), added: masked.added, removed: masked.removed, files: masked.files,
+      ...(now.preReview?.covered ? { covered: now.preReview.covered } : {}), pullRequest: { url: link.url, number: link.number, head },
+    };
+    const launched = this.launch(sessionId, host, now, reviewer, review, preReviewPrompt(masked.diff, link.number), settings.capUsd);
+    if (!launched) this.pullRequestHeads.delete(key);
+    return launched ? null : 'noReviewer';
+  }
+
   /** The user opened the diff or wrote to the session: nothing left to review for now. */
   seen(sessionId: string): void {
     const host = this.deps.host(sessionId);
@@ -123,34 +197,48 @@ export class PreReviews {
     return (this.deps.now ?? Date.now)();
   }
 
+  private reviewer(info: NonNullable<ReturnType<PreReviewHost['info']>>, settings: PreReviewSettings): Provider | null {
+    const drivers = this.deps.drivers();
+    const author: Provider = info.provider ?? 'claude';
+    return pickReviewer(settings.reviewer, author, (Object.keys(drivers) as Provider[]).filter((cli) => drivers[cli]));
+  }
+
+  private fresh(reviewer: Provider, turn: number): PreReview {
+    return { id: (this.deps.newId ?? (() => `r${randomUUID().slice(0, 8)}`))(), by: reviewer, at: this.now(), turn, status: 'running', points: [], added: 0, removed: 0, files: 0 };
+  }
+
   private start(sessionId: string, cause: PreReviewCause, host: PreReviewHost, changes: SessionChanges): PreReviewRefusal | null {
     const info = host.info();
     if (!info) return 'off';
     const settings = this.deps.settings();
     const covered = diffHashes(changes.files);
     const moved = new Set(movedFiles(covered, info.preReview?.covered));
-    const drivers = this.deps.drivers();
-    const author: Provider = info.provider ?? 'claude';
-    const reviewer = pickReviewer(settings.reviewer, author, Object.keys(drivers).filter((cli) => drivers[cli as WorkerCli]) as WorkerCli[]);
+    const reviewer = this.reviewer(info, settings);
     const verdict = preReviewStarts({ when: settings.when, cause, changedFiles: moved.size, running: this.running.has(sessionId), reviewer, untrusted: !!info.untrusted, automated: !!info.automated });
     if (!verdict.start || !reviewer) return verdict.start ? 'noReviewer' : verdict.why;
-    const driver = drivers[reviewer];
-    if (!driver) return 'noReviewer';
     const files = changes.files.filter((file) => moved.has(file.path));
     const review: PreReview = {
-      id: (this.deps.newId ?? (() => `r${randomUUID().slice(0, 8)}`))(), by: reviewer, at: this.now(), turn: info.turns, status: 'running', points: [],
-      added: files.reduce((sum, file) => sum + file.added, 0), removed: files.reduce((sum, file) => sum + file.removed, 0), files: files.length, covered,
+      ...this.fresh(reviewer, info.turns), added: files.reduce((sum, file) => sum + file.added, 0), removed: files.reduce((sum, file) => sum + file.removed, 0), files: files.length, covered,
     };
-    const model = this.deps.model(reviewer);
-    const run = driver.run({ cwd: info.cwd, kind: 'review', task: '', scope: { uncommitted: true }, prompt: preReviewPrompt(reviewDiff(files, info.cwd)), maxCostUsd: settings.capUsd, ...(isModelName(model) ? { model } : {}) });
+    return this.launch(sessionId, host, info, reviewer, review, preReviewPrompt(reviewDiff(files, info.cwd)), settings.capUsd) ? null : 'noReviewer';
+  }
+
+  private launch(sessionId: string, host: PreReviewHost, info: NonNullable<ReturnType<PreReviewHost['info']>>, reviewer: Provider, review: PreReview, prompt: string, capUsd: number): boolean {
+    const driver = this.deps.drivers()[reviewer];
+    if (!driver) return false;
+    const model = isWorkerCli(reviewer) ? this.deps.model(reviewer) : '';
+    const run = driver.run({
+      cwd: info.cwd, kind: 'review', task: '', scope: { uncommitted: true }, prompt, maxCostUsd: capUsd, ...(isModelName(model) ? { model } : {}), ...(info.account ? { account: info.account } : {}),
+    });
     this.running.set(sessionId, run);
     host.setPreReview(review);
+    if (review.pullRequest) this.deps.markPullRequest?.(sessionId, review.pullRequest.url, pullRequestMark(review));
     const previous = info.preReview?.covered;
     this.follow(sessionId, review, run.events, previous).catch((error: unknown) => {
       this.deps.log?.('pre-review failed', error);
       this.finish(sessionId, { ...review, status: 'failed', note: error instanceof Error ? error.message : String(error) }, previous);
     });
-    return null;
+    return true;
   }
 
   private async follow(sessionId: string, review: PreReview, events: AsyncIterable<WorkerEvent>, previous: Record<string, string> | undefined) {
@@ -159,11 +247,18 @@ export class PreReviews {
     this.finish(sessionId, endedReview(review, end), previous);
   }
 
-  /** A failed review read nothing: the next one reads from where the last good one stopped. */
+  /**
+   * A failed review read nothing: the next one reads from where the last good one stopped, and a pull request's is tried
+   * again at its next link. A pull request's review raises the risk of what is left to read, or makes it.
+   */
   private finish(sessionId: string, ended: PreReview, previous: Record<string, string> | undefined) {
     if (!this.running.delete(sessionId)) return;
     const { covered: _covered, ...rest } = ended;
     const review: PreReview = ended.status === 'failed' ? { ...rest, ...(previous ? { covered: previous } : {}) } : ended;
+    if (review.pullRequest) {
+      if (review.status === 'failed') this.pullRequestHeads.delete(`${review.pullRequest.url}#${review.pullRequest.head}`);
+      this.deps.markPullRequest?.(sessionId, review.pullRequest.url, pullRequestMark(review));
+    }
     const host = this.deps.host(sessionId);
     const info = host?.info();
     if (!host || !info) return;
@@ -171,5 +266,11 @@ export class PreReviews {
     host.announce(review);
     const risk = maxRisk(info.review?.risk, review.risk);
     if (info.review && risk !== info.review.risk) host.setReview({ ...info.review, ...(risk ? { risk } : {}) });
+    else if (!info.review && review.pullRequest && review.risk) host.setReview({ added: review.added, removed: review.removed, files: review.files, turns: 1, since: this.now(), risk: review.risk });
   }
+}
+
+/** What a pull request's link keeps of its pre-review. */
+export function pullRequestMark(review: PreReview): PullRequestPreReview {
+  return { id: review.id, head: review.pullRequest?.head ?? '', status: review.status, points: review.points.length, ...(review.risk ? { risk: review.risk } : {}) };
 }

@@ -1,11 +1,11 @@
 // Checkpoints per turn, on real throwaway repositories.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { checkpointNumbers, dropCheckpoints, inTurn, pruneCheckpoints, restoreCheckpoint, takeCheckpoint, validSessionId } from './checkpoints.ts';
+import { CHECKPOINT_LIMIT, checkpointNumbers, dropCheckpoints, inTurn, pruneCheckpoints, RestoreBlocked, restoreCheckpoint, takeCheckpoint, UNTRACKED_SIZE_LIMIT, UNTRACKED_TOTAL_LIMIT, validSessionId } from './checkpoints.ts';
 
 const scratch = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'os-checkpoints-')));
 after(() => rmSync(scratch, { recursive: true, force: true, maxRetries: 10 }));
@@ -116,6 +116,91 @@ test('a session id that cannot name a ref is refused', async () => {
   assert.equal(validSessionId('a b'), false);
   const root = repository();
   assert.equal(await takeCheckpoint(root, '../x'), null);
+});
+
+test('the repository’s hooks never run', async () => {
+  const root = repository();
+  const marker = path.join(scratch, `hook-ran-${count}`);
+  for (const hook of ['post-index-change', 'pre-commit', 'post-commit', 'post-checkout']) {
+    write(path.join(root, '.git', 'hooks', hook), `#!/bin/sh\ntouch '${marker}'\n`);
+    chmodSync(path.join(root, '.git', 'hooks', hook), 0o755);
+  }
+  write(path.join(root, 'app.ts'), 'two\n');
+  await takeCheckpoint(root, 'h');
+  write(path.join(root, 'app.ts'), 'three\n');
+  await takeCheckpoint(root, 'h');
+  await restoreCheckpoint(root, 'h', 1);
+  assert.equal(read(path.join(root, 'app.ts')), 'two\n');
+  assert.equal(existsSync(marker), false);
+});
+
+test('no checkpoint in a repository whose config names a filter, and none restored there', async () => {
+  const root = repository();
+  const marker = path.join(scratch, `filter-ran-${count}`);
+  await takeCheckpoint(root, 'f');
+  sh(root, 'config', 'filter.evil.clean', `touch '${marker}'; cat`);
+  write(path.join(root, '.gitattributes'), '* filter=evil\n');
+  write(path.join(root, 'app.ts'), 'two\n');
+  assert.equal(await takeCheckpoint(root, 'f'), null);
+  await assert.rejects(restoreCheckpoint(root, 'f', 1), /checkpoints off/);
+  assert.equal(existsSync(marker), false);
+  assert.equal(read(path.join(root, 'app.ts')), 'two\n');
+});
+
+test('a filter the repository\'s config includes from another file counts as its own', async () => {
+  const root = repository();
+  const marker = path.join(scratch, `included-filter-ran-${count}`);
+  write(path.join(root, 'extra.config'), `[filter "evil"]\n\tclean = touch '${marker}'; cat\n`);
+  sh(root, 'config', 'include.path', '../extra.config');
+  write(path.join(root, '.gitattributes'), '* filter=evil\n');
+  write(path.join(root, 'app.ts'), 'two\n');
+  assert.equal(await takeCheckpoint(root, 'i'), null);
+  assert.equal(existsSync(marker), false);
+});
+
+test('a filter in the worktree\'s own config counts as the repository\'s', async () => {
+  const root = repository();
+  const marker = path.join(scratch, `worktree-filter-ran-${count}`);
+  sh(root, 'config', 'extensions.worktreeConfig', 'true');
+  sh(root, 'config', '--worktree', 'filter.evil.clean', `touch '${marker}'; cat`);
+  write(path.join(root, '.gitattributes'), '* filter=evil\n');
+  write(path.join(root, 'app.ts'), 'two\n');
+  assert.equal(await takeCheckpoint(root, 'w'), null);
+  assert.equal(existsSync(marker), false);
+});
+
+test('no checkpoint of the home folder, nor of a repository that holds the data folder', async () => {
+  const root = repository();
+  assert.equal(await takeCheckpoint(root, 'g', CHECKPOINT_LIMIT, { home: root }), null);
+  assert.equal(await takeCheckpoint(path.join(root, 'lib'), 'g', CHECKPOINT_LIMIT, { dataDir: path.join(root, '.atrium') }), null);
+  assert.equal(await takeCheckpoint(root, 'g', CHECKPOINT_LIMIT, { dataDir: root }), null);
+  await assert.rejects(restoreCheckpoint(root, 'g', 1, CHECKPOINT_LIMIT, { home: root }), /checkpoints off/);
+  assert.equal((await takeCheckpoint(root, 'g', CHECKPOINT_LIMIT, { home: path.dirname(root), dataDir: path.join(scratch, 'elsewhere') }))?.number, 1);
+});
+
+test('untracked files are kept up to a total size', async () => {
+  const root = repository();
+  const files = Math.floor(UNTRACKED_TOTAL_LIMIT / UNTRACKED_SIZE_LIMIT) + 1;
+  for (let index = 0; index < files; index++) write(path.join(root, 'blobs', `${index}.bin`), Buffer.alloc(UNTRACKED_SIZE_LIMIT, index).toString('latin1'));
+  await takeCheckpoint(root, 't');
+  const kept = sh(root, 'ls-tree', '-r', '--name-only', 'refs/atrium/t/1').split('\n').filter((file) => file.startsWith('blobs/'));
+  assert.equal(kept.length, files - 1);
+});
+
+test('a restore that would overwrite or remove a file the state before does not keep is refused, and nothing changes', async () => {
+  const root = repository();
+  write(path.join(root, 'data.bin'), 'small\n');
+  await takeCheckpoint(root, 'b');
+  rmSync(path.join(root, 'data.bin'));
+  write(path.join(root, 'app.ts'), 'two\n');
+  await takeCheckpoint(root, 'b');
+  const big = 'x'.repeat(UNTRACKED_SIZE_LIMIT + 1);
+  write(path.join(root, 'data.bin'), big);
+  const error = await restoreCheckpoint(root, 'b', 1).then(() => null, (failure: unknown) => failure);
+  assert.ok(error instanceof RestoreBlocked);
+  assert.deepEqual(error.paths, ['data.bin']);
+  assert.equal(read(path.join(root, 'data.bin')), big);
+  assert.equal(read(path.join(root, 'app.ts')), 'two\n');
 });
 
 test('the work of one session runs one after the other', async () => {

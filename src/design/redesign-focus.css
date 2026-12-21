@@ -1377,6 +1377,8 @@ a.cp-pr-panel__name:hover { text-decoration: underline; }
 .cp-pr-panel__label small { font-size: var(--text-xs); color: var(--color-text-muted); }
 .cp-pr-panel__value { flex: none; font-size: var(--text-sm); color: var(--color-text-muted); }
 .cp-pr-panel__value[data-mono] { font-family: var(--font-mono); color: var(--color-text); }
+.cp-pr-panel__jump { padding: 0; border: 0; background: none; font: inherit; font-size: var(--text-sm); cursor: pointer; }
+.cp-pr-panel__jump:hover, .cp-pr-panel__jump:focus-visible { color: var(--color-text); text-decoration: underline; }
 .cp-pr-panel__stopped { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: color-mix(in srgb, var(--tone-permission) 12%, transparent); font-size: var(--text-sm); }
 .cp-pr-panel__stopped > span { flex: 1 1 auto; }
 .cp-pr-panel__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }

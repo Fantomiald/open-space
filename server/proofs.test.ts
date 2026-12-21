@@ -7,7 +7,7 @@ import { browserId, SHARED_LANE } from '../shared/browser.ts';
 import type { LoggedEvent } from '../shared/protocol.ts';
 import { ATTACHMENT_PATTERN, namedInLogs, sweepAttachments } from './attachments.ts';
 import { Browsers } from './browser.ts';
-import { expiredProofs, keepShot, MAX_PROOFS, mayCapture, ProofRecorder, proofPath, SECRET_QUIET_MS, SETTLE_MS, type Shot, storeProofs, sweepAgentProofs, writeAgentProofs } from './proofs.ts';
+import { expiredProofs, keepShot, MAX_PROOFS, mayCapture, ProofRecorder, proofPath, SECRET_QUIET_MS, SETTLE_MS, type Shot, storeProofs } from './proofs.ts';
 
 const base = mkdtempSync(path.join(os.tmpdir(), 'office-proofs-'));
 after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
@@ -144,17 +144,13 @@ describe('the browsers’ captures', () => {
 });
 
 describe('the captures kept on disk', () => {
-  it('are stored as attachments, and copied for the agent with their time and path', async () => {
+  it('are stored as attachments, named by their page path only', () => {
     const attachments = path.join(base, 'attachments');
     const shots = [shot('https://app.test/checkout?token=s3cr3t', 50, Date.UTC(2026, 0, 1, 14, 8)), shot('https://app.test/paid', 60, Date.UTC(2026, 0, 1, 14, 9), 2)];
     const captures = storeProofs(attachments, shots);
     assert.deepEqual(captures.map((capture) => capture.path), ['/checkout', '/paid']);
     assert.ok(captures.every((capture) => existsSync(path.join(attachments, capture.stored))));
-    const folder = await writeAgentProofs(path.join(base, 'agents'), 's1', captures, shots, Date.UTC(2026, 0, 1, 14, 10));
-    const index = readFileSync(path.join(folder, 'index.md'), 'utf8');
-    assert.match(index, /\/checkout · 01\.jpg/);
-    assert.doesNotMatch(index, /s3cr3t/);
-    assert.deepEqual(readFileSync(path.join(folder, '02.jpg')), shots[1].data);
+    assert.deepEqual(readFileSync(path.join(attachments, captures[1].stored)), shots[1].data);
   });
 
   it('are swept once older than the days they are kept, unless a fresher turn names them too', async () => {
@@ -173,20 +169,5 @@ describe('the captures kept on disk', () => {
     assert.equal(await sweepAttachments(attachments, named, now), 1);
     assert.equal(existsSync(path.join(attachments, old)), false);
     assert.ok(existsSync(path.join(attachments, both)) && existsSync(path.join(attachments, fresh)));
-  });
-
-  it('copied for the agent go with their turn once older than the days they are kept', async () => {
-    const now = Date.UTC(2026, 5, 1);
-    const folder = path.join(base, 'agent-sweep');
-    for (const [session, turn, age] of [['s1', 'old', 2 * DAY], ['s1', 'fresh', DAY / 2], ['s2', 'old', 2 * DAY]] as const) {
-      const turnFolder = path.join(folder, session, turn);
-      mkdirSync(turnFolder, { recursive: true });
-      writeFileSync(path.join(turnFolder, 'index.md'), '');
-      utimesSync(turnFolder, new Date(now - age), new Date(now - age));
-    }
-    assert.equal(await sweepAgentProofs(folder, 1, now), 2);
-    assert.ok(existsSync(path.join(folder, 's1', 'fresh')));
-    assert.equal(existsSync(path.join(folder, 's1', 'old')), false);
-    assert.equal(existsSync(path.join(folder, 's2')), false, 'a session left without captures goes');
   });
 });

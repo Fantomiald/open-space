@@ -74,7 +74,6 @@ export const fr = {
     attached: (paths: readonly string[]) => (paths.length === 1 ? `Fichier joint: ${paths[0]}` : `Fichiers joints :\n${paths.map((file) => `- ${file}`).join('\n')}`),
     rename: (name: string) => `(Note d'Atrium: tu t'appelles désormais « ${name} ». Garde ce nom.)\n\n`,
     /** told once to a conversation started before it had the shared browser */
-    proofsNote: (folder: string, count: number) => `(Note d'Atrium: Atrium a gardé ${count === 1 ? 'une capture' : `${count} captures`} de ton navigateur pendant ton dernier tour, dans ${folder} (index.md donne l'heure et le chemin de la page de chacune). Mentionne-les quand elles montrent ce que tu as vérifié, par exemple dans la description d'une pull request ; ne les envoie nulle part sans que l'utilisateur le demande.)\n\n`,
     sharedBrowserNote: (user: string) => `(Note d'Atrium: tu as maintenant un navigateur partagé. ${fr.prompt.sharedBrowser(user || 'l’utilisateur')})\n\n`,
     /** told once to a conversation whose process now has the user's own Chrome, the shared browser gone */
     chromeNote: (user: string) => `(Note d'Atrium: le navigateur partagé n’est plus là, tu as maintenant accès au Chrome de ${user || 'l’utilisateur'}. ${fr.prompt.chrome(user || 'l’utilisateur')})\n\n`,
@@ -223,6 +222,9 @@ export const fr = {
     gone: 'Ce point de retour n’existe plus (seuls les 50 derniers sont gardés).',
     notRepo: 'Ce dossier n’est pas dans un repo git: pas de point de retour.',
     failed: (reason: string) => `Les fichiers n’ont pas pu être ramenés: ${reason}`,
+    off: 'Pas de point de retour pour cette session: son dossier n’est pas approuvé, elle tourne restreinte, ou son repo est le dossier personnel, contient les données d’Atrium ou lance des filtres git.',
+    shared: (names: readonly string[]) => `${names.join(', ')} ${names.length > 1 ? 'travaillent' : 'travaille'} dans le même repo: revenir en arrière changerait aussi ${names.length > 1 ? 'leurs' : 'ses'} fichiers. Ferme-${names.length > 1 ? 'les' : 'la'} d’abord.`,
+    notKept: (paths: readonly string[], total: number) => `Revenir en arrière écraserait ou supprimerait des fichiers que les points de retour ne gardent pas (ignorés ou trop gros): ${paths.join(', ')}${total > paths.length ? ` et ${total - paths.length} autres` : ''}. Rien n’a été changé.`,
   },
   worktree: {
     preparing: 'Préparation de la branche…',
@@ -717,7 +719,7 @@ export const fr = {
     log: (name: string, log: string) => `Log du job « ${name} » (gh run view --log-failed, la fin):\n\`\`\`\n${log}\n\`\`\``,
     noLog: (why: string) => `(log illisible${why ? `: ${why}` : ''})`,
     elsewhere: (name: string, url: string) => `« ${name} » n’est pas un job GitHub Actions: lis-le sur ${url || 'GitHub'}.`,
-    review: (repo: string, number: number, leftOut: number) => `Nouvelle review qui demande des changements: ses commentaires, avec leur fichier, leur ligne et leur fil, sont dans le bloc ci-dessous. Traite chaque point, relance les tests, commite et pousse. Puis réponds dans chaque fil à ce que tu as fait: gh api repos/${repo}/pulls/${number}/comments/ID/replies -f body='…' (ID: le numéro du fil).${leftOut ? ` ${leftOut} commentaire${leftOut > 1 ? 's' : ''} de personnes sans droit d’écriture sur le dépôt ${leftOut > 1 ? 'ont été laissés' : 'a été laissé'} de côté: demande à l’utilisateur s’il faut en tenir compte.` : ''}`,
+    review: (repo: string, number: number, leftOut: number) => `Nouvelle review qui demande des changements: ses commentaires, avec leur fichier, leur ligne et leur fil, sont dans le bloc ci-dessous. Traite chaque point, relance les tests, commite et pousse. Puis réponds dans chaque fil à ce que tu as fait: gh api repos/${repo}/pulls/${number}/comments/ID/replies -f body='…' (ID: le numéro du fil).${leftOut ? ` ${leftOut} commentaire${leftOut > 1 ? 's' : ''} de personnes qui ne sont ni propriétaire ni collaborateur du dépôt ${leftOut > 1 ? 'ont été laissés' : 'a été laissé'} de côté: demande à l’utilisateur s’il faut en tenir compte.` : ''}`,
     reviewBody: (author: string, body: string) => `${author || 'Review'}: ${body}`,
     thread: (path: string, line: number | null, id: number, comments: readonly string[]) => `${path}${line !== null ? `:${line}` : ''} (fil ${id})\n${comments.map((comment) => `  ${comment}`).join('\n')}`,
     noComment: '(aucun commentaire à transmettre: lis la review sur GitHub)',
@@ -798,10 +800,13 @@ export const fr = {
     },
   },
   preReview: {
-    prompt: (diff: string) =>
-      `Tu relis, sans rien modifier, les changements qu'un autre agent vient de faire dans ce dossier, avant que la personne qui l'a lancé ne les lise. Juge leur risque (bugs, sécurité, données perdues, régressions, tests manquants) et donne au plus 5 points concrets, le plus grave d'abord, chacun avec son fichier et sa ligne dans la nouvelle version. Aucun point si rien ne le mérite.\n\nRéponds uniquement par un objet JSON, sans texte autour :\n{"risk": "low" | "medium" | "high", "points": [{"path": "dossier/fichier.ts", "line": 42, "text": "ce qui ne va pas, en une phrase"}]}\n\nLe diff :\n\n\`\`\`diff\n${diff}\n\`\`\``,
+    prompt: (diff: string, pullRequest?: number) =>
+      `Tu relis, sans rien modifier, ${pullRequest ? `les changements de la pull request #${pullRequest} par rapport à sa base, faits par un autre agent dans ce dossier,` : `les changements qu'un autre agent vient de faire dans ce dossier,`} avant que la personne qui l'a lancé ne les lise. Juge leur risque (bugs, sécurité, données perdues, régressions, tests manquants) et donne au plus 5 points concrets, le plus grave d'abord, chacun avec son fichier et sa ligne dans la nouvelle version. Aucun point si rien ne le mérite.\n\nRéponds uniquement par un objet JSON, sans texte autour :\n{"risk": "low" | "medium" | "high", "points": [{"path": "dossier/fichier.ts", "line": 42, "text": "ce qui ne va pas, en une phrase"}]}\n\nLe diff :\n\n\`\`\`diff\n${diff}\n\`\`\``,
     diffCut: (shown: number, total: number) => `[diff coupé : ${shown} caractères montrés sur ${total}]`,
+    secretFiles: (names: readonly string[]) => `[laissés de côté, leur nom dit qu'ils peuvent contenir des clés : ${names.join(', ')}]\n`,
     unreadable: 'réponse illisible : pas de niveau de risque',
+    tooLong: 'plus de 5 minutes sans réponse',
+    noAnswer: 'Claude Code s’est arrêté sans répondre',
     nothingSaid: 'arrêtée au plafond avant de conclure',
     refuse: {
       off: 'La pré-revue est coupée dans les réglages.',
@@ -810,7 +815,7 @@ export const fr = {
       untrusted: 'Pas de pré-revue dans un dossier qui n’est pas approuvé.',
       running: 'Une pré-revue de cette session est déjà en cours.',
       nothingNew: 'Rien de nouveau à relire depuis la dernière pré-revue.',
-      noReviewer: 'Aucun autre agent n’est prêt à relire : connecte Codex, Gemini ou un autre agent dans Réglages > Comptes.',
+      noReviewer: 'Personne n’est prêt à relire : Claude Code est introuvable et aucun autre agent n’est connecté (Réglages > Comptes).',
       gone: 'Cette session n’existe plus.',
     },
   },

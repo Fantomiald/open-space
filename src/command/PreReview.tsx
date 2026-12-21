@@ -14,6 +14,9 @@ export function RiskPill({ risk }: { risk: Risk }) {
   return <span className="cp-risk" data-risk={risk}>{t.session.preReview.risk[risk]}</span>;
 }
 
+/** The id of a pre-review's card in the thread, which the pull request panel scrolls to. */
+export const preReviewAnchor = (id: string) => `prereview-${id}`;
+
 /** "2 points · $0.08", and that it stopped at the cap. */
 function facts(review: PreReview) {
   const words = t.session.preReview;
@@ -27,9 +30,10 @@ export function PreReviewItem({ item, sessionId }: { item: FeedItem & { kind: 'p
   const { review } = item;
   const words = t.session.preReview;
   const agent = agentName(review.by, preferences);
-  if (review.status === 'failed' || !review.risk) return <li className="cp-feed__item" data-kind="notice">{words.failed(agent, review.note ?? '')}</li>;
+  const anchor = preReviewAnchor(review.id);
+  if (review.status === 'failed' || !review.risk) return <li id={anchor} className="cp-feed__item" data-kind="notice">{words.failed(agent, review.note ?? '')}</li>;
   return (
-    <li className="cp-feed__item cp-prereview" data-kind="prereview" data-risk={review.risk}>
+    <li id={anchor} className="cp-feed__item cp-prereview" data-kind="prereview" data-risk={review.risk}>
       <div className="cp-prereview__head">
         <b className="cp-prereview__title">{words.by(agent)}</b>
         <RiskPill risk={review.risk} />
@@ -51,7 +55,7 @@ export function PreReviewItem({ item, sessionId }: { item: FeedItem & { kind: 'p
           })}
         </ul>
       ) : <p className="cp-prereview__none">{words.noPoint}</p>}
-      <p className="cp-prereview__scope">{words.scope(review.added, review.removed, review.files)}</p>
+      <p className="cp-prereview__scope">{review.pullRequest ? words.pullRequestScope(review.pullRequest.number, review.added, review.removed, review.files) : words.scope(review.added, review.removed, review.files)}</p>
     </li>
   );
 }
