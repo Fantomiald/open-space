@@ -1,0 +1,47 @@
+// What of Atrium's own folder (OFFICE_DIR) no session's file tools reach (claude-process.ts hiddenRules, the ACP bridge's
+// touchesKeyFile, a bot's send_file), nor a device's file explorer (files.ts): all of it but the folders sessions are given
+// to read. A list of paths rather than one rule for the folder: Claude Code's deny rules win over --add-dir, so the folder
+// is closed entry by entry, the open ones left out. A folder's path ends with the separator and stands for all it holds.
+import { readdirSync, realpathSync } from 'node:fs';
+import path from 'node:path';
+import { isWithin } from './paths.ts';
+
+/** The folders of OFFICE_DIR a session reads: the files the user sends and the mods (both --add-dir), the files kept for the thread. */
+export const OPEN_FOLDERS: readonly string[] = ['uploads', 'mods', 'attachments'];
+
+/** What Atrium writes in OFFICE_DIR at any time, hidden before it exists: a session started earlier must not reach it either. */
+const WRITTEN: readonly string[] = [
+  'secret', 'mcp-key', 'settings.json', 'apns.json', 'triggers.json', 'trigger-keys.json', 'mods-env.json', 'account-keys.json', 'messengers.json',
+  'push-vapid.json', 'devices.json', 'vault-keys.json', 'accounts/', 'browsers/', 'logs/', 'messenger-agent/', 'bin/',
+];
+
+/** The entries of a folder, a folder's name ending with "/"; none when it cannot be read. */
+function entriesOf(folder: string): string[] {
+  try { return readdirSync(folder, { withFileTypes: true }).map((entry) => (entry.isDirectory() ? `${entry.name}/` : entry.name)); } catch { return []; }
+}
+
+/** The real path of a folder, or the folder as given when it is not there yet. */
+function realFolder(folder: string): string {
+  try { return realpathSync(folder); } catch { return folder; }
+}
+
+/** Every entry of `dataDir` but OPEN_FOLDERS, those found now and those Atrium writes later, under its path as given and its real one. */
+export function hiddenPaths(dataDir: string): string[] {
+  const names = [...new Set([...WRITTEN, ...entriesOf(dataDir)])].filter((name) => !OPEN_FOLDERS.includes(name.replace(/\/$/, '')));
+  const folders = [...new Set([path.resolve(dataDir), realFolder(dataDir)])];
+  return folders.flatMap((folder) => names.map((name) => (name.endsWith('/') ? `${path.join(folder, name.slice(0, -1))}${path.sep}` : path.join(folder, name))));
+}
+
+/** Whether a path is one of `hidden` (hiddenPaths), or inside one of its folders; case aside, as the disks of a Mac and of Windows. */
+export function isHiddenPath(file: string, hidden: readonly string[]): boolean {
+  const target = path.resolve(file).toLowerCase();
+  return hidden.some((each) => {
+    const entry = each.toLowerCase();
+    return entry.endsWith(path.sep) ? isWithin(entry.slice(0, -1), target) : path.resolve(entry) === target;
+  });
+}
+
+/** Whether a real path is inside `dataDir` (a real path) but outside its OPEN_FOLDERS: what a device's file explorer never shows. */
+export function inDataDir(real: string, dataDir: string): boolean {
+  return isWithin(dataDir, real) && !OPEN_FOLDERS.some((folder) => isWithin(path.join(dataDir, folder), real));
+}

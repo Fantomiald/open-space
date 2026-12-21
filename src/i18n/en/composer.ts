@@ -31,7 +31,7 @@ export const composer: Dictionary['composer'] = {
     groupEnded: 'The group has ended',
     queueLabel: 'Queued messages',
     queued: (count: number) => plural(count, 'queued message', 'queued messages'),
-    leaveAtTurnEnd: ', sent when the turn ends',
+    leaveAtTurnEnd: () => ', sent when the turn ends',
     leaveAtResume: () => ', sent when it resumes',
     resumeNow: 'Resume now',
     goOnWith: (provider: string) => `Go on with ${provider}`,

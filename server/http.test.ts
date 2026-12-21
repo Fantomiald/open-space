@@ -483,6 +483,7 @@ describe('a phone linked under the Tailscale name', () => {
       policy, distDir: path.join(phoneBase, 'dist'), soundsDir: phoneBase, attachmentsDir: phoneBase, uploadsDir: phoneBase, dev: false, devPort: 5174, onConnection: () => {}, log: () => {},
       sessionFile: (sessionId, relative) => (sessionId === 's1' ? resolveInside(path.join(phoneBase, 'dist'), relative) : null),
       devicePermissions: () => permissions,
+      mcp: { key: (sessionId) => `key-of-${sessionId}`, known: (sessionId) => sessionId === 's1', external: () => 'k'.repeat(43), messenger: () => null, handle: async (caller) => ({ status: 200, json: { caller } }) },
       devices: {
         authenticate: (value, via) => devices.authenticate(value, via)?.id ?? null, challenge: (id) => devices.challenge(id), proofValid: (id, given) => devices.proofValid(id, given),
         offerOpen: (via) => devices.offerOpen(via), link: (input, via) => devices.link(input, via), claim: (requestId, code, via) => devices.claim(requestId, code, via),
@@ -626,6 +627,11 @@ describe('a phone linked under the Tailscale name', () => {
       assert.equal(linked.headers['content-type']?.split(';')[0], type, target);
       assert.equal(linked.headers['cache-control'], 'no-cache', target);
     }
+  });
+
+  it('never answers the MCP server under the phone\'s name, even with a good key', async () => {
+    assert.equal((await request('POST', `/mcp/external/${'k'.repeat(43)}`, { 'Content-Type': 'application/json' }, '{}')).status, 404);
+    assert.equal((await request('POST', '/mcp/s1/key-of-s1', { 'Content-Type': 'application/json' }, '{}')).status, 404);
   });
 
   it('shuts a revoked device out', async () => {
@@ -778,5 +784,31 @@ describe('the triggers\' webhooks and the open-space MCP server', () => {
     assert.deepEqual(JSON.parse((await rawPost('/mcp/messenger/bot00001/bot-key', '{}')).body).caller, { messenger: 'bot00001' });
     assert.equal((await rawPost('/mcp/messenger/bot00001/wrong', '{}')).status, 404);
     assert.equal((await rawPost('/mcp/messenger/bot00002/bot-key', '{}')).status, 404, 'an unknown bot');
+  });
+});
+
+describe('the log of a request that failed', () => {
+  it('keeps the first segment of its address, never the keys after it', async () => {
+    const KEY = 'z'.repeat(43);
+    const logged: string[] = [];
+    const logBase = mkdtempSync(path.join(os.tmpdir(), 'office-http-log-'));
+    const [logPort, logModsPort] = [await freePort(), await freePort()];
+    const failing = createWebServer({
+      policy: loopbackPolicy([logPort], SECRET), distDir: logBase, soundsDir: logBase, attachmentsDir: logBase, uploadsDir: logBase, dev: false, devPort: 5174,
+      onConnection: () => {}, log: (message) => { logged.push(message); },
+      secrets: { key: () => KEY, known: () => true, answer: async () => { throw new Error('broken'); } },
+      mods: { kitDir: logBase, port: logModsPort, key: () => KEY, file: () => { throw new Error('broken'); } },
+    });
+    await new Promise<void>((resolve) => failing.server.listen(logPort, '127.0.0.1', resolve));
+    await new Promise<void>((resolve) => failing.modsServer.listen(logModsPort, '127.0.0.1', resolve));
+    try {
+      assert.equal((await rawPost(`/secrets/s1/${KEY}/value`, 'name=TOKEN', {}, `127.0.0.1:${logPort}`, logPort)).status, 500);
+      assert.equal((await rawRequest(`/mods/${KEY}/ventes/index.html`, `ventes.localhost:${logModsPort}`, logModsPort)).status, 500);
+      assert.deepEqual(logged, ['request failed: POST /secrets/…', 'mod request failed: /mods/…']);
+    } finally {
+      failing.server.close();
+      failing.modsServer.close();
+      rmSync(logBase, { recursive: true, force: true, maxRetries: 10 });
+    }
   });
 });

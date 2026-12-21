@@ -218,6 +218,46 @@ describe('how a trigger\'s run ended', () => {
     }
   });
 
+  it('takes finish_run for the turn it was called in only: a turn after it is unfinished, and stays open', async () => {
+    const { manager, processes, find } = setup();
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA() }, RUN);
+    manager.send(id, 'go');
+    manager.finishAfterTurn(id);
+    processes[0].feed('simple-turn');
+    assert.equal(find(id).runEnd, 'succeeded');
+    manager.send(id, 'a delegate reported back');
+    processes[0].feed('simple-turn');
+    assert.equal(find(id).runEnd, 'unfinished', 'it did not say it is done again');
+    await new Promise((resolve) => setTimeout(resolve, 5_200));
+    assert.equal(find(id).state, 'wait', 'not closed 5 s later');
+    await manager.shutdown();
+  });
+
+  it('keeps a run open past the hour while it watches a pull request, and closes it once none is watched', async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const { manager, processes, find } = setup();
+      await manager.init();
+      const { id } = await manager.create({ cwd: projectA() }, RUN);
+      manager.send(id, 'go');
+      const link: PullRequestLink = { forge: 'github', host: 'github.com', repo: 'acme/app', number: 12, url: 'https://github.com/acme/app/pull/12', title: 'Fix', state: 'open', checks: 'pending', review: 'none', watched: true, checkedAt: 1 };
+      manager.setPullRequests(id, [link]);
+      processes[0].feed('simple-turn');
+      const hour = async () => { mock.timers.tick(60 * 60_000); await new Promise((resolve) => setImmediate(resolve)); };
+      await hour();
+      await hour();
+      assert.equal(find(id).state, 'wait', 'it waits for its checks or a review');
+      manager.setPullRequests(id, [{ ...link, state: 'merged', watched: false }]);
+      await hour();
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(find(id).state, 'closed');
+      await manager.shutdown();
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
   it('errored when Claude Code ends the turn on an error or its process dies', async () => {
     const { manager, processes, find } = setup();
     await manager.init();
@@ -477,6 +517,55 @@ describe('names', () => {
     await manager.shutdown();
   });
 
+  it('cuts a name too long, whoever renames it (the open-space tools too)', async () => {
+    const { manager, find } = setup();
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA() });
+    manager.rename(id, `  ${'Zéphyrin '.repeat(20)}`);
+    assert.equal(find(id).name, 'Zéphyrin Zéphyrin Zéphyrin Zéphyrin Zéph');
+    await manager.shutdown();
+  });
+
+  it('never gives two sessions the same name, in any case: a name taken gets a number', async () => {
+    const { manager, processes, find } = setup();
+    await manager.init();
+    await manager.create({ cwd: projectA(), name: 'Margot', text: 'hi' });
+    const other = await manager.create({ cwd: projectA(), name: 'Iris', text: 'hi' });
+    for (const process of processes) process.feed('simple-turn');
+    manager.rename(other.id, 'margot');
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(find(other.id).name, 'margot 2');
+    assert.deepEqual(processes[1].controls.filter((request) => request.subtype === 'rename_session').map((request) => request.title), ['margot 2'], 'its process takes a name of its own');
+    manager.rename(other.id, 'Margot 2');
+    assert.equal(find(other.id).name, 'Margot 2', 'its own name is not taken from itself');
+    const third = await manager.create({ cwd: projectA(), name: 'MARGOT', text: 'hi' });
+    assert.equal(third.name, 'MARGOT 3');
+    assert.equal(processes[2].launch.name, 'MARGOT 3');
+    await manager.create({ cwd: projectA(), name: 'x'.repeat(40) });
+    assert.equal(manager.freeName('x'.repeat(40)), `${'x'.repeat(38)} 2`, 'a number never makes it too long');
+    await manager.shutdown();
+  });
+
+  it('a session renamed keeps its name after a restart: no title replaces it', async () => {
+    FakeProcess.title = 'Connexion Google';
+    const dataDir = path.join(base, `data-named-${++counter}`);
+    const first = setup({}, dataDir);
+    await first.manager.init();
+    const { id } = await first.manager.create({ cwd: projectA(), text: '/kit:status' });
+    first.processes[0].feed('simple-turn');
+    first.manager.rename(id, 'Redesign');
+    await first.manager.shutdown();
+    const second = setup({}, dataDir);
+    await second.manager.init();
+    second.manager.send(id, 'corrige la connexion google');
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(second.processes[0].titleRequests, []);
+    assert.equal(second.find(id).title, undefined);
+    assert.equal(second.find(id).named, true);
+    FakeProcess.title = '';
+    await second.manager.shutdown();
+  });
+
   it('a new session learns its name from the system prompt; after a rename, the next plain message tells the new one', async () => {
     const { manager, processes, find } = setup();
     await manager.init();
@@ -642,6 +731,23 @@ describe('the user’s own Chrome', () => {
     assert.deepEqual(processes[1].remoteCalls, [true], 'Remote Control on again');
     assert.equal(find(id).accountsBrowser, 'chrome');
     assert.equal(manager.switchBrowserOnRequest(id, 'chrome'), 'same');
+    await manager.shutdown();
+  });
+
+  it('a release asked while a relaunch stops the process leaves the relaunch be: it still goes on by itself', async () => {
+    const setting = { browser: 'shared' as AccountsBrowser };
+    const { manager, processes } = setup({}, undefined, undefined, undefined, undefined, byChoice(setting));
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: '/tz-arcade' });
+    processes[0].stop = (graceMs: number) => { processes[0].stopCalls.push(graceMs); return Promise.resolve(); };
+    assert.equal(manager.switchBrowserOnRequest(id, 'chrome'), 'switching');
+    turn(processes[0], id);
+    assert.deepEqual(processes[0].stopCalls, [2000], 'stopping, not gone yet');
+    manager.release(id);
+    assert.deepEqual(processes[0].stopCalls, [2000], 'no second stop');
+    processes[0].exit(0, null, '');
+    assert.equal(processes[1]?.launch.chrome, true);
+    assert.match(processes[1].sent.at(-1)!, /relancée sur Mon Chrome/);
     await manager.shutdown();
   });
 
@@ -1296,6 +1402,43 @@ describe('mentions', () => {
     await manager.shutdown();
   });
 
+  it('at the limit, waking the session named never lets the process of the one naming it go', async () => {
+    let clock = 1_000;
+    const { manager, processes, find } = setup({ maxLive: 2 }, undefined, () => clock);
+    await manager.init();
+    const pl = await manager.create({ cwd: projectA(), name: 'PL', text: 'hi' });
+    processes[0].feed('simple-turn');
+    await manager.rest(pl.id);
+    const iris = await manager.create({ cwd: projectA(), name: 'Iris', text: 'hi' });
+    processes[1].feed('simple-turn');
+    clock += 1_000;
+    await manager.create({ cwd: projectA(), name: 'Bob', text: 'hi' });
+    processes[2].feed('simple-turn');
+    clock += 1_000;
+    manager.send(iris.id, 'demande à @PL');
+    assert.equal(processes[1].alive, true, 'Iris keeps the process its message went to');
+    assert.match(processes[1].sent.at(-1)!, /^demande à @PL\n\n@PL: /);
+    assert.equal(find(iris.id).state, 'work');
+    assert.equal(processes[2].alive, false, 'the other session waiting lets its process go instead');
+    assert.equal(processes.at(-1)!.alive, true, 'PL woke up');
+    await manager.shutdown();
+  });
+
+  it('tells Claude a session named cannot be reached when no process is free to wake it', async () => {
+    const { manager, processes } = setup({ maxLive: 2 });
+    await manager.init();
+    const pl = await manager.create({ cwd: projectA(), name: 'PL', text: 'hi' });
+    processes[0].feed('simple-turn');
+    await manager.rest(pl.id);
+    const iris = await manager.create({ cwd: projectA(), name: 'Iris', text: 'hi' });
+    processes[1].feed('simple-turn');
+    await manager.create({ cwd: projectA(), name: 'Bob', text: 'busy' });
+    manager.send(iris.id, 'demande à @PL');
+    assert.equal(processes.length, 3, 'PL stays asleep');
+    assert.equal(processes[1].sent.at(-1), `demande à @PL\n\n${st.prompt.mentionAsleep('PL', 'PL')}`);
+    await manager.shutdown();
+  });
+
   it('never introduces the agent of another pipeline to one that names its own teammate', async () => {
     const { manager, processes } = setup({}, undefined, undefined, undefined, undefined, { teamNames: () => ['Lead', 'QA'] });
     await manager.init();
@@ -1413,6 +1556,19 @@ describe('the break room', () => {
     assert.equal(second.find(id).resting, undefined);
     assert.deepEqual(second.processes[0].sent, ['back to work']);
     await second.manager.shutdown();
+  });
+
+  it('a message that cannot start a process (too many at work) leaves a resting session as it was', async () => {
+    const { manager, processes, find } = setup({ maxLive: 1 });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'hi' });
+    processes[0].feed('simple-turn');
+    await manager.rest(id);
+    await manager.create({ cwd: projectA(), text: 'busy' });
+    assert.throws(() => manager.send(id, '/compact'), /Trop de sessions au travail/);
+    assert.equal(find(id).resting, true);
+    assert.equal(find(id).compacting, undefined);
+    await manager.shutdown();
   });
 });
 
@@ -1546,6 +1702,28 @@ describe('a normal turn', () => {
     await manager.shutdown();
   });
 
+  it('a resting session called back while it compacts on its own stays awake once it is done', async () => {
+    let clock = 1_000_000;
+    const { manager, processes, find } = setup({}, undefined, () => clock);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'hi' });
+    const first = processes[0];
+    first.handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: id });
+    first.handlers.onMessage({ type: 'assistant', message: { content: [{ type: 'text', text: 'Long answer' }], usage: { input_tokens: 120_000, output_tokens: 500 } } });
+    first.handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'Long answer', duration_ms: 9, modelUsage: { m: { contextWindow: 200_000 } } });
+    await manager.rest(id);
+    clock += 31 * 60_000;
+    manager.compactIdle(30);
+    const second = processes[1];
+    manager.callBack(id);
+    second.handlers.onMessage({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual', pre_tokens: 120_000, post_tokens: 9_000 } });
+    second.handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: '', duration_ms: 900 });
+    assert.deepEqual(second.stopCalls, [], 'called back: its process stays');
+    assert.equal(find(id).resting, undefined);
+    assert.equal(find(id).state, 'wait');
+    await manager.shutdown();
+  });
+
   it('compacts a long conversation left alone, quietly, and sends a resting one back to rest', async () => {
     let clock = 1_000_000;
     const { manager, processes, messages, find, attention } = setup({}, undefined, () => clock);
@@ -1640,6 +1818,7 @@ describe('a normal turn', () => {
     assert.equal(processes[1].launch.forkOf, id);
     assert.equal(processes[1].launch.sessionId, copy.id);
     assert.match(processes[1].sent[0], /Bob/, 'told its new name');
+    assert.deepEqual(processes[1].titleRequests, [], 'a name chosen: no title replaces it');
     processes[1].handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: copy.id });
     assert.equal(find(copy.id).forkOf, undefined, 'a fork once: its own conversation from now on');
     await manager.shutdown();
@@ -2781,6 +2960,24 @@ describe('process life cycle', () => {
 });
 
 describe('persistence and resynchronisation', () => {
+  it('a restart loses the pictures and files of the queued messages: the thread says so, a message left with nothing is dropped', async () => {
+    const dataDir = path.join(base, `data-queued-files-${++counter}`);
+    const first = setup({}, dataDir);
+    await first.manager.init();
+    const { id } = await first.manager.create({ cwd: projectA(), text: 'hi' });
+    const image = { mediaType: 'image/png' as const, data: Buffer.from('a picture').toString('base64') };
+    first.manager.send(id, '', [image]);
+    first.manager.send(id, 'regarde ça', [image]);
+    assert.deepEqual(first.find(id).queued?.map(({ text, images }) => ({ text, images })), [{ text: '', images: 1 }, { text: 'regarde ça', images: 1 }]);
+    await first.manager.shutdown();
+    const second = setup({}, dataDir);
+    await second.manager.init();
+    assert.deepEqual(second.find(id).queued?.map(({ text, images }) => ({ text, images })), [{ text: 'regarde ça', images: undefined }]);
+    const notes = second.messages.flatMap((message) => (message.t === 'ev' && message.sessionId === id && message.ev.k === 'note' ? [message.ev.text] : []));
+    assert.ok(notes.includes(st.sessions.queuedAttachmentsLost(2)), notes.join(' | '));
+    await second.manager.shutdown();
+  });
+
   it('restores names and logs after a restart', async () => {
     const first = setup();
     await first.manager.init();
@@ -3565,10 +3762,14 @@ describe('a session handed over to another provider (Codex, Gemini)', () => {
     assert.equal(said.at(-1)?.provider, 'codex');
     assert.equal(find(id).providerSeen?.codex, find(id).lastSeq);
     manager.switchProvider(id, 'claude', 'limit');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(processes.length, 1, 'nothing was under way: no turn before the next message');
+    manager.send(id, 'what next?');
     await until(() => processes.length === 2);
     assert.equal(processes[1].launch.resume, true);
     assert.equal(processes[1].launch.sessionId, id);
     assert.match(processes[1].sent[0], /^Pendant ton absence, Codex a pris la suite/);
+    assert.match(processes[1].sent[0], /what next\?$/);
     assert.match(processes[1].sent[0], /Codex : codex did the work/);
     assert.doesNotMatch(processes[1].sent[0], /first question/);
     assert.equal(find(id).provider, undefined);
@@ -3673,7 +3874,7 @@ describe('Claude’s usage limit and the other agents', () => {
     assert.ok(info.claudeBackAt && info.claudeBackAt > NOW);
     assert.equal(info.pausedUntil, undefined);
     assert.deepEqual(questionsOf(first.messages), []);
-    agents[0].handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: id });
+    agents[0].handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: info.conversationId ?? id });
     agents[0].handlers.onMessage({ type: 'assistant', message: { id: 'g1', content: [{ type: 'text', text: 'gemini went on' }] } });
     agents[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'gemini went on', duration_ms: 5 });
     const backAt = info.claudeBackAt as number;
@@ -3681,10 +3882,12 @@ describe('Claude’s usage limit and the other agents', () => {
     now = backAt + 120_000;
     const second = setup({}, first.dataDir, () => now, undefined, undefined, deps);
     await second.manager.init();
+    assert.equal(second.find(id).provider, undefined);
+    assert.equal(second.processes.length, 0, 'Gemini had finished: Claude waits for the next message');
+    second.manager.send(id, 'and now?');
     await until(() => second.processes.length === 1);
     assert.equal(second.processes[0].launch.resume, true);
     assert.match(second.processes[0].sent[0], /^Pendant ton absence, Gemini a pris la suite/);
-    assert.equal(second.find(id).provider, undefined);
     await second.manager.shutdown();
   });
 
@@ -4169,6 +4372,160 @@ describe('a relay that keeps the thread (#99)', () => {
     agents[0].handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: id });
     agents[0].handlers.onMessage({ type: 'agent_usage', used: 5000, size: 200000, cost_usd: 2, model: 'gpt-x' });
     await until(() => find(id).state === 'closed');
+    await manager.shutdown();
+  });
+
+  const atLimit = (fake: FakeProcess, id: string, resetsAt = NOW / 1000 + 3600) => {
+    fake.handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: id });
+    fake.handlers.onMessage({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt, rateLimitType: 'five_hour' } });
+    fake.handlers.onMessage({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'You have hit your usage limit.', duration_ms: 5, limit: true });
+  };
+  const questions = (messages: ServerMessage[]) => messages.flatMap((message) => (message.t === 'limitQuestions' ? [message.questions] : [])).at(-1) ?? [];
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 30));
+  /** The session id of the rate-limit-hit fixture: a session that saw it starts from it, so the fixture reads as its own. */
+  const LIMIT_CONVERSATION = '5f0c2a8e-61b3-4d0e-9a8e-2b7c41d0e6a1';
+
+  it('an agent at its own limit is never taken again before its reset: from Claude to Codex to Gemini, then the session stays paused', async () => {
+    const { agents, deps } = relayDeps(['codex', 'gemini'], { providerFallback: () => true, providerFallbackOrder: () => ['codex', 'gemini'] });
+    const { manager, processes, find } = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].feed('rate-limit-hit');
+    await until(() => agents.length === 1);
+    assert.equal(providerOf(agents[0]), 'codex');
+    atLimit(agents[0], id);
+    await until(() => agents.length === 2);
+    assert.equal(providerOf(agents[1]), 'gemini');
+    atLimit(agents[1], id);
+    await pause();
+    assert.equal(agents.length, 2, 'Codex has not reset yet');
+    assert.equal(processes.length, 1, 'nor has Claude');
+    assert.equal(find(id).provider, 'gemini');
+    assert.ok(find(id).pausedUntil);
+    await manager.shutdown();
+  });
+
+  it('a limit question answered after its session went back to Claude leaves it there', async () => {
+    let now = NOW;
+    const { agents, deps } = relayDeps();
+    const first = setup({}, undefined, () => now, undefined, undefined, deps);
+    await first.manager.init();
+    const { id } = await first.manager.create({ cwd: projectA(), text: 'go' });
+    first.processes[0].feed('rate-limit-hit');
+    assert.equal(first.manager.limitAnswer(questions(first.messages)[0].id, 'codex'), true);
+    await until(() => agents.length === 1);
+    const backAt = first.find(id).claudeBackAt as number;
+    atLimit(agents[0], id, backAt / 1000 + 7200);
+    const [codexOut] = questions(first.messages);
+    assert.equal(codexOut.agent, 'codex');
+    await first.manager.shutdown();
+    now = backAt + 120_000;
+    const second = setup({}, first.dataDir, () => now, undefined, undefined, deps);
+    await second.manager.init();
+    const back = second.manager.openLimitQuestions().find((question) => question.direction === 'back');
+    assert.ok(back);
+    assert.equal(second.manager.limitAnswer(back.id, 'claude'), true);
+    await until(() => second.processes.length === 1);
+    assert.equal(second.find(id).provider, undefined);
+    assert.equal(second.manager.limitAnswer(codexOut.id, 'gemini'), true);
+    await pause();
+    assert.equal(second.find(id).pendingSwitch, undefined);
+    assert.equal(second.find(id).provider, undefined);
+    assert.equal(agents.length, 1);
+    await second.manager.shutdown();
+  });
+
+  it('a switch the limit asked, waiting for a sub-agent, is called off when the limit resets first', async () => {
+    const { agents, deps } = relayDeps(['codex'], { providerFallback: () => true });
+    const { manager, processes, find } = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    processes[0].handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: LIMIT_CONVERSATION });
+    processes[0].handlers.onMessage({ type: 'assistant', message: { id: 'a', content: [{ type: 'tool_use', id: 'task-1', name: 'Agent', input: { subagent_type: 'general-purpose', description: 'look', prompt: 'p', run_in_background: true } }] } });
+    processes[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'working on it', duration_ms: 5 });
+    manager.send(id, 'next');
+    processes[0].feed('rate-limit-hit', 1);
+    assert.ok(find(id).pausedUntil);
+    assert.deepEqual(find(id).pendingSwitch, { to: 'codex', reason: 'limit' });
+    manager.resumeNow(id);
+    assert.equal(find(id).pendingSwitch, undefined);
+    processes[0].handlers.onMessage({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'task-1', content: 'done' }] } });
+    processes[0].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: 'went on', duration_ms: 5 });
+    await pause();
+    assert.equal(agents.length, 0);
+    assert.equal(find(id).provider, undefined);
+    await manager.shutdown();
+  });
+
+  it('after /clear, a handoff tells nothing from before it, and an agent seen before starts a new conversation', async () => {
+    const { agents, deps } = relayDeps();
+    const { manager, processes, find } = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'Topic A please' });
+    turn(processes[0], id, 'about A');
+    assert.equal(manager.switchByHand(id, 'codex'), true);
+    manager.send(id, 'more on A');
+    await until(() => agents.length === 1);
+    conversation(agents[0], 'codex-1');
+    turn(agents[0], id, 'codex did A');
+    assert.equal(manager.switchByHand(id, 'claude'), true);
+    manager.send(id, '/clear');
+    await until(() => processes.length === 2);
+    processes[1].handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: 'after-clear' });
+    processes[1].handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: '', duration_ms: 5 });
+    await until(() => find(id).state === 'wait');
+    assert.equal(find(id).pendingHandoff, undefined);
+    manager.send(id, 'Topic B please');
+    turn(processes[1], 'after-clear', 'about B');
+    assert.doesNotMatch(processes[1].sent.at(-1) ?? '', /codex did A/);
+    assert.equal(manager.switchByHand(id, 'codex'), true);
+    manager.send(id, 'go on');
+    await until(() => agents.length === 2);
+    assert.equal((agents[1].launch as AcpLaunch).conversation, undefined);
+    assert.match(agents[1].sent[0], /Topic B please[\s\S]*about B[\s\S]*go on$/);
+    assert.doesNotMatch(agents[1].sent[0], /Topic A|about A|codex did A/);
+    await manager.shutdown();
+  });
+
+  it('an agent turned off takes no session: a switch waiting for it is called off, and a session on it does not start again', async () => {
+    const off = new Set<WorkerCli>();
+    const { agents, deps } = relayDeps(['codex', 'gemini'], { agentOff: (cli) => off.has(cli) });
+    const { manager, processes, find } = setup({}, undefined, () => NOW, undefined, undefined, deps);
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'go' });
+    assert.equal(manager.switchProvider(id, 'codex', 'user'), true);
+    assert.equal(find(id).pendingSwitch?.to, 'codex');
+    off.add('codex');
+    turn(processes[0], id, 'done');
+    await pause();
+    assert.equal(find(id).pendingSwitch, undefined);
+    assert.equal(find(id).provider, undefined);
+    assert.ok(manager.logSince(id, 0).events.some((logged) => logged.ev.k === 'note' && logged.ev.text === st.sessions.providerOff('Codex')));
+    const other = await manager.create({ cwd: projectA(), text: 'hello', provider: 'gemini' });
+    await until(() => agents.length === 1);
+    turn(agents[0], other.id, 'hi');
+    agents[0].exit(0, null, '');
+    off.add('gemini');
+    assert.throws(() => manager.send(other.id, 'again'), new RegExp(st.sessions.providerOff('Gemini').slice(0, 20)));
+    assert.equal(agents.length, 1);
+    await manager.shutdown();
+  });
+
+  it('a handoff left in the queue for one agent is never sent to the next provider', async () => {
+    const { agents, deps } = relayDeps();
+    const { manager, processes, find } = setup({ maxLive: 1 }, undefined, () => NOW, undefined, undefined, deps);
+    await manager.init();
+    const waiting = await manager.create({ cwd: projectA(), text: 'first' });
+    turn(processes[0], waiting.id, 'first done');
+    await manager.create({ cwd: projectA(), text: 'busy one' });
+    await until(() => processes.length === 2 && !processes[0].alive);
+    assert.equal(manager.switchProvider(waiting.id, 'codex', 'limit'), true);
+    await pause();
+    assert.equal(agents.length, 0, 'no room for Codex');
+    assert.equal(find(waiting.id).queued?.[0]?.handoff, 'codex');
+    assert.equal(manager.switchByHand(waiting.id, 'claude'), true);
+    await pause();
+    assert.equal(find(waiting.id).queued, undefined, 'Claude missed nothing: no thread is told to it');
     await manager.shutdown();
   });
 });

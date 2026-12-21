@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { WebSocket } from 'ws';
 import { sessionOfBrowser } from '../shared/browser.ts';
-import { asArray, asJson, asString } from './json.ts';
+import { asArray, asJson, asString, isJson } from './json.ts';
 
 /** The folder of the shared browser's profile under OFFICE_DIR/browsers: no session id starts with "_". */
 export const SHARED_PROFILE = '_shared';
@@ -114,6 +114,11 @@ export class SharedTabs {
     return origin;
   }
 
+  /** Whether an owner's tabs went to this origin, a kept site never counting: the only storage it may name. */
+  visitedBy(owner: string, origin: string): boolean {
+    return !this.kept(hostOf(origin)) && (this.visited.get(owner)?.has(origin) ?? false);
+  }
+
   forget(targetId: string) {
     this.owners.delete(targetId);
   }
@@ -158,6 +163,10 @@ const ANSWERED = new Set(['Browser.close', 'Browser.setDownloadBehavior', 'Page.
 const NAVIGABLE = /^(?:https?|about|data):/i;
 /** The cookie writes, refused when they touch a kept site. */
 const COOKIE_WRITES = new Set(['Network.deleteCookies', 'Network.setCookie', 'Network.setCookies', 'Storage.setCookies']);
+/** The domains of a site's storage (local storage, IndexedDB, Cache Storage, its quota and buckets): held to the origins the owner visited. */
+const STORAGE_DOMAIN = /^(?:DOMStorage|IndexedDB|CacheStorage|Storage)\./;
+/** A cookie's header, in a request or in a response. */
+const COOKIE_HEADER = /^(?:set-)?cookie$/i;
 /** The calls aimed at one target, refused for a target of another owner. */
 const AIMED = new Set(['Target.attachToTarget', 'Target.closeTarget', 'Target.activateTarget', 'Target.getTargetInfo', 'Target.detachFromTarget', 'Target.exposeDevToolsProtocol']);
 const DISCOVERED = new Set(['Target.targetCreated', 'Target.targetInfoChanged']);
@@ -177,6 +186,41 @@ function touchesKept(method: string, params: Record<string, unknown>, tabs: Shar
     const host = asString(cookie.domain) || hostOf(asString(cookie.url));
     return host !== '' && tabs.kept(host);
   });
+}
+
+/**
+ * The origins a storage call names: an origin, a storage key, a storage id or bucket, a cache's id (its storage key,
+ * then `|` and the cache's name). One that is no web origin stays as given, and is never one visited.
+ */
+function storageOrigins(params: Record<string, unknown>): string[] {
+  const storageId = asJson(params.storageId);
+  const cacheId = asString(params.cacheId);
+  const named = [params.securityOrigin, params.origin, params.storageKey, storageId.securityOrigin, storageId.storageKey, asJson(params.storageBucket).storageKey, cacheId ? cacheId.split('|')[0] : undefined];
+  return named.filter((each): each is string => typeof each === 'string').map((each) => originOf(each) || each);
+}
+
+/** Headers without their cookies: an object of names, a list of `{name, value}`, or their raw text. */
+function cookiesOut(holder: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...holder };
+  for (const key of ['headers', 'requestHeaders', 'responseHeaders']) {
+    const value = out[key];
+    if (Array.isArray(value)) out[key] = value.filter((header) => !COOKIE_HEADER.test(asString(asJson(header).name)));
+    else if (value && typeof value === 'object') out[key] = Object.fromEntries(Object.entries(value).filter(([name]) => !COOKIE_HEADER.test(name)));
+  }
+  for (const key of ['headersText', 'requestHeadersText']) if (typeof out[key] === 'string') out[key] = asString(out[key]).replace(/^(?:set-)?cookie:.*(?:\r?\n)?/gim, '');
+  for (const key of ['associatedCookies', 'blockedCookies', 'exemptedCookies']) if (key in out) out[key] = [];
+  return out;
+}
+
+/**
+ * A Network or Fetch event without the cookies its requests and responses carry (the ExtraInfo events hold the
+ * HttpOnly ones): the cookies are refused to read on every site (BLOCKED), through these events too.
+ */
+export function withoutCookies(message: CdpMessage): CdpMessage {
+  if (!/^(?:Network|Fetch)\./.test(asString(message.method)) || !isJson(message.params)) return message;
+  const params = cookiesOut(message.params);
+  for (const key of ['request', 'response', 'redirectResponse']) if (isJson(params[key])) params[key] = cookiesOut(asJson(params[key]));
+  return { ...message, params };
 }
 
 /**
@@ -213,6 +257,7 @@ export class SharedCdpFilter implements CdpFilter {
     const session = typeof message.sessionId === 'string' ? message.sessionId : undefined;
     if (typeof method !== 'string') return { client: refusal(id, 'Not a command', session) };
     if (BLOCKED.has(method) || touchesKept(method, params, this.tabs)) return { client: refusal(id, `${method} is not allowed in the shared browser`, session) };
+    if (STORAGE_DOMAIN.test(method) && storageOrigins(params).some((origin) => !this.tabs.visitedBy(this.owner, origin))) return { client: refusal(id, `${method} reaches only the sites this browser's own tabs visited`, session) };
     if (session !== undefined && !this.held.has(session) && !this.browserSessions.has(session)) return { client: refusal(id, 'Session with given id not found.', session) };
     if (ANSWERED.has(method)) return { client: { id, result: {}, ...(session !== undefined ? { sessionId: session } : {}) }, ...(method === 'Browser.close' ? { close: true as const } : {}) };
     if (method === 'Page.navigate' && !NAVIGABLE.test(asString(params.url))) return { client: refusal(id, 'Only web pages open in the shared browser', session) };
@@ -238,7 +283,7 @@ export class SharedCdpFilter implements CdpFilter {
     const params = asJson(message.params);
     const session = typeof message.sessionId === 'string' ? message.sessionId : undefined;
     if (session !== undefined && !this.held.has(session) && !this.browserSessions.has(session)) return { upstream: [] };
-    if (!method.startsWith('Target.')) return { client: message, upstream: [] };
+    if (!method.startsWith('Target.')) return { client: withoutCookies(message), upstream: [] };
     if (method === 'Target.attachedToTarget') {
       const info = asJson(params.targetInfo);
       if (session !== undefined && this.held.has(session) && INSIDE.has(asString(info.type))) {

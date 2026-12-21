@@ -35,6 +35,12 @@ describe('what the page may ask of the server', () => {
     assert.equal(isLimited(full), false);
     assert.equal(isLimited(phone), true);
     const after = { ...before, theme: 'space', devicePermissions: { full: false } } as unknown as Preferences;
-    assert.deepEqual(changedSettings(full, before, after), { ...before, theme: 'space' });
+    assert.deepEqual(changedSettings(full, before, after), { theme: 'space' });
+  });
+
+  it('on this computer, only what the draft changed: a setting changed elsewhere since the draft was taken is not sent back', () => {
+    const draft = { ...before, shortcuts: { newSession: 'mod+n' } } as unknown as Preferences;
+    const after = { ...draft, reduceMotion: true } as Preferences;
+    assert.deepEqual(changedSettings(null, draft, after), { reduceMotion: true });
   });
 });

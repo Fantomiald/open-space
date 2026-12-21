@@ -177,6 +177,16 @@ const ESCAPE_RELAY = "<script>addEventListener('keydown',function(e){if(e.key===
 
 type McpOptions = NonNullable<WebServerOptions['mcp']>;
 
+/**
+ * A request's address as the log keeps it (Settings > Logs, the console): its first segment alone. What follows may be
+ * a key (/mcp/<session>/<key>, /secrets, /browser, /mods, /hooks) and the query a secret (/pair?secret=).
+ */
+export function loggedPath(url: string | undefined): string {
+  const whole = String(url ?? '');
+  const first = /^\/[^/?#]{0,60}/.exec(whole)?.[0] ?? '';
+  return whole.length > first.length ? `${first}/…` : first;
+}
+
 /** Who an MCP address is for, when its key matches: /<session>/<key>, /external/<key> or /messenger/<bot>/<key>. */
 function mcpCaller(mcp: McpOptions, parts: readonly string[]): Caller | null {
   const [who = '', first = '', second, ...rest] = parts;
@@ -416,12 +426,13 @@ export function createWebServer(options: WebServerOptions) {
   /**
    * POST /mcp/<session>/<key>, /mcp/external/<key> or /mcp/messenger/<bot>/<key>: the open-space MCP server
    * (server/mcp.ts). No cookie: the key, in the session's --mcp-config, given to the user's program or to a messenger's
-   * agent, lets it in; never a page's request (no Origin).
+   * agent, lets it in; never a page's request (no Origin), never under the phone's names (a key read on the computer
+   * does not open it from the tailnet).
    */
   async function serveMcp(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
     const parts = url.pathname.slice('/mcp/'.length).split('/');
     const mcp = options.mcp;
-    const caller = mcp && req.headers.origin === undefined ? mcpCaller(mcp, parts) : null;
+    const caller = mcp && req.headers.origin === undefined && hostKind(policy, req) === 'local' ? mcpCaller(mcp, parts) : null;
     const allowed = !!caller;
     if (!allowed) { res.writeHead(404).end(); req.resume(); return; }
     // no stream from the server, no session to end: a POST per message
@@ -695,7 +706,7 @@ export function createWebServer(options: WebServerOptions) {
 
   const server = http.createServer((req, res) => {
     route(req, res).catch((error: unknown) => {
-      log(`request failed: ${req.method} ${String(req.url).slice(0, 200)}`, error);
+      log(`request failed: ${req.method} ${loggedPath(req.url)}`, error);
       if (!res.headersSent) res.writeHead(500);
       res.end();
     });
@@ -770,7 +781,7 @@ export function createWebServer(options: WebServerOptions) {
   // the mods alone, each under a name of its own (see serveMod)
   const modsServer = http.createServer((req, res) => {
     serveMod(req, res).catch((error: unknown) => {
-      log(`mod request failed: ${String(req.url).slice(0, 200)}`, error);
+      log(`mod request failed: ${loggedPath(req.url)}`, error);
       if (!res.headersSent) res.writeHead(500);
       res.end();
     });

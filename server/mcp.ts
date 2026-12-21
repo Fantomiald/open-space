@@ -23,8 +23,8 @@ import { MAX_MOD_NAME, MAX_MOD_REQUEST, MOD_ICONS, MOD_REFRESH, type ModIcon, ty
 import { arrangeTiles, tileSizeOf, type AskedTile } from '../shared/dashboard-grid.ts';
 import { DASHBOARD_COLUMNS, DASHBOARD_ROW, MAX_DASHBOARD_NAME, MAX_DASHBOARDS, type Dashboard } from '../shared/dashboards.ts';
 import { addSection, MAX_SECTIONS, NO_SECTIONS, pinSession, placementOf, placeRun, placeSession, removeSection, renameSection, sectionName, shiftSection, type ListSections } from '../shared/list-sections.ts';
-import { KEEP_SIGNED_IN, UNSET_SPAWNED, MCP_SERVER_NAME, parseRunTune, providerOf, SPAWNED_POLICIES, SWITCH_BROWSER, TRIGGER_ID, type RunTune, type SpawnedPolicy, type Trigger, type TriggerAuthor, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
-import { asksUser, FINISHES, KO_POLICIES, LATE_ACTIONS, LEAD, PULL_REQUEST_EVENTS, WAIT_KINDS, newMemberId, type LaunchChoice, type Team, type TeamError, type TeamRun } from '../shared/teams.ts';
+import { DEFAULT_TRIGGER, KEEP_SIGNED_IN, UNSET_SPAWNED, MCP_SERVER_NAME, parseRunTune, providerOf, SPAWNED_POLICIES, SWITCH_BROWSER, TRIGGER_ID, type RunTune, type SpawnedPolicy, type Trigger, type TriggerAuthor, type TriggerError, type TriggerRun } from '../shared/triggers.ts';
+import { asksUser, DEFAULT_TEAM, FINISHES, KO_POLICIES, LATE_ACTIONS, LEAD, PULL_REQUEST_EVENTS, WAIT_KINDS, newMemberId, type LaunchChoice, type Team, type TeamError, type TeamRun } from '../shared/teams.ts';
 import { type Agent, type LibraryAgent, parseAgentFields } from '../shared/agents.ts';
 import { st } from './i18n/index.ts';
 import { MAX_PENDING } from '../shared/pending.ts';
@@ -196,7 +196,7 @@ export interface OpenSpaceApi {
   continueTeamRun: (runId: string) => Promise<boolean>;
   reopenTeamRun: (runId: string) => Promise<{ ok: true } | { error: string }>;
   renameTeamRun: (runId: string, name: string) => Promise<void>;
-  teamVerdict: (sessionId: string, ok: boolean, reason: string) => Promise<{ ok: true } | { error: 'notInTeam' | 'ended' | 'lead' }>;
+  teamVerdict: (sessionId: string, ok: boolean, reason: string) => Promise<{ ok: true } | { error: 'notInTeam' | 'ended' | 'lead' | 'done' }>;
 }
 
 /** `for`: who is given it (everyone when absent); `needs: 'workers'`: only while a worker's CLI is there. */
@@ -282,7 +282,7 @@ const triggerFields: Json = {
   effort: { type: 'string', enum: ['', ...EFFORTS], description: 'How hard its runs think, given as --effort; "" for the effort of the user\'s Claude Code settings, else the model\'s own (the default)' },
   permissionMode: { type: 'string', enum: ['auto', 'acceptEdits', 'manual', 'plan'] },
   remote: { type: 'boolean', description: 'Remote Control on for each run (default true)' },
-  account: { type: 'string', description: 'The Claude account its runs use: an id from list_accounts ("main" for the main one), or "" for the default account' },
+  account: { type: 'string', description: 'The Claude account its runs use: its name, email or id (list_accounts), "main" for the main one, or "" for the default account; refused when unknown or not signed in' },
   browser: { type: 'string', enum: ['', ...ACCOUNTS_BROWSERS], description: 'The browser of the user\'s accounts its runs use: "chrome" (their own Chrome), "shared", or "" for the setting\'s. Only the external program sets it, never a session.' },
   allowedTools: { type: 'array', items: { type: 'string' }, description: 'Claude Code permission rules its runs use without asking, e.g. "Bash(git push *)". Only the external program sets them, never a session.' },
   team: { type: 'string', description: 'Id of a pipeline (list_pipelines) its runs start instead of a session; its prompt becomes the pipeline\'s task, and cwd, model and the session settings are not used. Empty: a session.' },
@@ -305,10 +305,10 @@ const write = { readOnlyHint: false, destructiveHint: false, openWorldHint: fals
 
 export const TOOLS: Tool[] = [
   { name: 'list_triggers', description: 'Lists Atrium triggers (scheduled or webhook-started sessions) and their latest runs. A trigger\'s mayStart: the ids of the triggers its runs may start with run_trigger.', inputSchema: { type: 'object', properties: {} }, annotations: read },
-  { name: 'create_trigger', description: 'Creates a trigger that starts an Atrium session on a schedule (cron) or from a webhook: for a task that comes back, or a one-off one at a later time with once; never for one to do now (to send the user a file now, send_file).', inputSchema: { type: 'object', properties: triggerFields, required: ['name', 'prompt', 'kind'] }, annotations: write },
+  { name: 'create_trigger', description: 'Creates a trigger that starts an Atrium session on a schedule (cron) or from a webhook: for a task that comes back, or a one-off one at a later time with once; never for one to do now (to send the user a file now, send_file). From a session, its runs never get a freer permission mode than the session\'s own, and the user is told.', inputSchema: { type: 'object', properties: triggerFields, required: ['name', 'prompt', 'kind'] }, annotations: write },
   { name: 'update_trigger', description: 'Changes an existing trigger; only the fields given change, at once. The user is told, and the version it replaces stays in the trigger\'s history, restorable from the Automatons panel. From a session, its permission mode only goes down, and the prompt, folder, pipeline and mode of a trigger the user gave rights to (allowedTools, browser, mayStart, keys, provider) stay theirs. Never from an automaton\'s run.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...triggerFields }, required: ['id'] }, annotations: write },
   { name: 'delete_trigger', description: 'Deletes a trigger (its past runs stay in their sessions). The user is told and can restore it from the Automatons panel. From an automaton\'s run, only its own trigger (a one-off task done).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: { ...write, destructiveHint: true } },
-  { name: 'run_trigger', description: 'Starts a trigger\'s run now (a new session); never a trigger turned off. From an automaton\'s run, only a trigger its own trigger lists in mayStart (list_triggers), set by the user. A webhook trigger already running 3 queues it; a cron trigger whose previous run still works skips it. model, effort and provider change this run only, never the trigger.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, model: { type: 'string', description: 'Model alias or name for this run only (optional; the trigger\'s otherwise)' }, effort: { type: 'string', enum: ['', ...EFFORTS], description: 'Effort for this run only (optional; the trigger\'s otherwise)' }, provider: { type: 'string', enum: PROVIDER_CHOICES, description: 'Agent for this run only ("claude": Claude Code). Only the external program sets it, never a session' } }, required: ['id'] }, annotations: write },
+  { name: 'run_trigger', description: 'Starts a trigger\'s run now (a new session); never a trigger turned off. From an automaton\'s run, only one its own trigger lists in mayStart (list_triggers), set by the user; from a session, none with extra rights (rules, keys…). A webhook trigger already running 3 queues it; a cron trigger whose previous run still works skips it. model, effort and provider change this run only, never the trigger.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, model: { type: 'string', description: 'Model alias or name for this run only (optional; the trigger\'s otherwise)' }, effort: { type: 'string', enum: ['', ...EFFORTS], description: 'Effort for this run only (optional; the trigger\'s otherwise)' }, provider: { type: 'string', enum: PROVIDER_CHOICES, description: 'Agent for this run only ("claude": Claude Code). Only the external program sets it, never a session' } }, required: ['id'] }, annotations: write },
   {
     name: 'create_session', description: 'Starts a new Atrium session in a project folder with a first message. From a session, its permission mode never goes above the caller\'s own (plan, manual, acceptEdits, auto).',
     inputSchema: { type: 'object', properties: {
@@ -327,7 +327,7 @@ export const TOOLS: Tool[] = [
   },
   { name: 'list_accounts', description: 'Lists the Claude accounts Atrium sessions can run on: name, email, plan, whether signed in, which one new sessions use by default, and the last five-hour and weekly usage (no five hours on a plan without them).', inputSchema: { type: 'object', properties: {} }, annotations: read },
   {
-    name: 'switch_account', description: 'Moves a session to another Claude account: its process restarts on it at its next message (after the turn under way), the conversation goes on.',
+    name: 'switch_account', description: 'Moves a session to another Claude account: its process restarts on it at its next message (after the turn under way), the conversation goes on. A session: itself or one it started.',
     inputSchema: { type: 'object', properties: { sessionId: { type: 'string', description: 'The session; from a session, your own when left out' }, account: { type: 'string', description: 'Its name, email or id (list_accounts)' } }, required: ['account'] },
     annotations: write,
   },
@@ -457,10 +457,10 @@ export const TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: { runId: { type: 'string' }, action: { type: 'string', enum: ['stop', 'halt', 'continue', 'reopen'] }, name: { type: 'string', description: 'The run\'s new name' } }, required: ['runId'] },
     annotations: { ...write, destructiveHint: true },
   },
-  { name: 'create_pipeline', description: 'Creates an Atrium pipeline: a lead who answers the user and agents, each a session of its own, that start at launch or once the agents they wait for are done. Give each agent a short part; a skill or slash command when one fits. The user launches it from Atrium (or launch_pipeline).', inputSchema: { type: 'object', properties: teamFields, required: ['name', 'lead', 'members'] }, annotations: write },
+  { name: 'create_pipeline', description: 'Creates an Atrium pipeline: a lead who answers the user and agents, each a session of its own, that start at launch or once the agents they wait for are done. Give each agent a short part; a skill or slash command when one fits. The user launches it from Atrium (or launch_pipeline). From a session, it and its agents never get a freer permission mode than the session\'s own.', inputSchema: { type: 'object', properties: teamFields, required: ['name', 'lead', 'members'] }, annotations: write },
   { name: 'update_pipeline', description: 'Changes a pipeline; only the fields given change (members given replace them all).', inputSchema: { type: 'object', properties: { id: { type: 'string' }, ...teamFields }, required: ['id'] }, annotations: write },
   {
-    name: 'launch_pipeline', description: 'Launches a pipeline on a task now: its lead, then each agent at its time, all on one Claude account.',
+    name: 'launch_pipeline', description: 'Launches a pipeline on a task now: its lead, then each agent at its time, all on one Claude account. A run: only the pipeline of its trigger or of one in its mayStart. A session: none with extra agent rights.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -476,7 +476,7 @@ export const TOOLS: Tool[] = [
   { name: 'pipeline_say', for: ['session'], description: 'Speaks in your pipeline\'s room, the chat the user and the whole pipeline read. Short, like a chat message. Tag @Name to talk to someone (they get it as a message; one not started yet gets it when it starts); with no tag, it goes to the lead. Use it when it helps another: what is ready for them, what you need from them. With news: true and no tag, it is a progress update for the room: shown, sent to nobody, the lead is not woken.', inputSchema: { type: 'object', properties: { text: { type: 'string' }, news: { type: 'boolean', description: 'A progress update (what you are tackling, a step reached): shown in the room, sent to nobody' } }, required: ['text'] }, annotations: write },
   { name: 'pipeline_rename', for: ['session'], description: 'Lead only: renames your pipeline\'s run, as the user does by hand, so the list tells it apart (e.g. "Ticket PROJ-1371"). Short: the pipeline and what it handles.', inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] }, annotations: write },
   { name: 'pipeline_tag', for: ['session'], description: `Puts a tag on your pipeline's run, as the user does by hand: what it is about, such as a ticket key or a project ("PROJ-1371", "Acme"). Added to its tags (${MAX_TAGS} at most, ${MAX_TAG} characters each), or taken off with remove: true; the answer lists them.`, inputSchema: { type: 'object', properties: { tag: { type: 'string' }, remove: { type: 'boolean', description: 'Takes this tag off instead (default false)' } }, required: ['tag'] }, annotations: write },
-  { name: 'pipeline_verdict', for: ['session'], description: 'Agents of a pipeline: your step\'s outcome, given right before ending your part. ok=false when it fails (red tests, QA KO, red CI, a check KO): those waiting for you then wait as your "if KO" setting says; ok=true otherwise. Without it, your part counts as OK.', inputSchema: { type: 'object', properties: { ok: { type: 'boolean' }, reason: { type: 'string', description: 'Why, in one short line' } }, required: ['ok', 'reason'] }, annotations: write },
+  { name: 'pipeline_verdict', for: ['session'], description: 'Agents of a pipeline: your step\'s outcome, given right before ending your part (a KO once your part is done is refused: tell the lead with pipeline_say). ok=false when it fails (red tests, QA KO, red CI, a check KO): those waiting for you then wait as your "if KO" setting says; ok=true otherwise. Without it, your part counts as OK.', inputSchema: { type: 'object', properties: { ok: { type: 'boolean' }, reason: { type: 'string', description: 'Why, in one short line' } }, required: ['ok', 'reason'] }, annotations: write },
   { name: 'start_pipeline_agent', for: ['session'], description: 'Lead only: starts an agent of your pipeline that still waits, now.', inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'First name' } }, required: ['name'] }, annotations: write },
   { name: 'pipeline_send_back', for: ['session'], description: 'Gives an agent of your pipeline who is done (or failed) their part back to rework, with a note: they start on it again, and once done their work comes back to you (an agent who sent it starts again on it). Not counted in the room\'s messages; at most 10 times per agent and run.', inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'First name' }, note: { type: 'string', description: 'What to rework, and why, said to them as a colleague in the chat: short plain sentences, the main points first, no numbered list nor code dump (they read the details in your session)' } }, required: ['name', 'note'] }, annotations: write },
   { name: 'list_mods', description: 'Lists the Atrium mods: small windows the user\'s agents make (a page in a folder), with their id, name and folder.', inputSchema: { type: 'object', properties: {} }, annotations: read },
@@ -733,6 +733,27 @@ function runMayStart(api: OpenSpaceApi, sessionId: string, id: string): boolean 
   if (!run?.trigger || run.permissionMode === 'plan') return false;
   const own = run.trigger.id;
   return api.triggers().find((trigger) => trigger.id === own)?.mayStart.includes(id) ?? false;
+}
+
+/** Whether a trigger's run may launch this pipeline: its own trigger is for it, or lists in mayStart a trigger that is (never a test). */
+function runMayLaunch(api: OpenSpaceApi, sessionId: string, teamId: string): boolean {
+  const run = api.sessions().find((each) => each.id === sessionId);
+  if (!run?.trigger || run.permissionMode === 'plan') return false;
+  const triggers = api.triggers();
+  const own = triggers.find((trigger) => trigger.id === run.trigger!.id);
+  return !!teamId && !!own && (own.team === teamId || own.mayStart.some((id) => triggers.find((trigger) => trigger.id === id)?.team === teamId));
+}
+
+/** Whether the user gave a trigger rights a session may not use by starting it: its own, or its pipeline's agents'. */
+function startsWidened(api: OpenSpaceApi, trigger: Trigger): boolean {
+  const team = trigger.team ? api.teams().find((each) => each.id === trigger.team) : undefined;
+  return hasWidenedRights(api, trigger) || (!!team && hasWidenedTeam(team));
+}
+
+/** A permission mode a session gives what it creates, capped at its own; undefined when left to the default within it. */
+function cappedMode(asked: unknown, calling: SessionInfo | undefined, fallback: PermissionMode): unknown {
+  if (asked !== undefined && typeof asked !== 'string') return asked;
+  return spawnedMode(asked ?? '', calling, fallback) || undefined;
 }
 
 const foldName = (name: string) => name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -1042,6 +1063,17 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
         const refusal = rewriteRefusal(api, before, fields);
         if (refusal) return failure(refusal);
       }
+      if (id === undefined && 'session' in caller) {
+        const team = typeof fields.team === 'string' && fields.team ? api.teams().find((each) => each.id === fields.team) : undefined;
+        if (team && hasWidenedTeam(team)) return failure(st.triggers.mcp.widenedPipeline);
+        if (team && calling && MODE_RANK[team.permissionMode] > (MODE_RANK[calling.permissionMode] ?? MODE_RANK.auto)) return failure(st.triggers.mcp.aboveOwnMode);
+        fields.permissionMode = cappedMode(fields.permissionMode, calling, DEFAULT_TRIGGER.permissionMode);
+      }
+      if (fields.account !== undefined) {
+        const account = toolAccount(api.accounts().list, fields.account);
+        if (account && 'error' in account) return failure(account.error);
+        fields.account = account?.id;
+      }
       // an agent would widen its own rights through a trigger it starts
       if (!('external' in caller) && fields.allowedTools !== undefined) return failure(st.triggers.mcp.rulesFromPage);
       // nor reach the user's Chrome without the yes switch_browser asks for; its restrictions only take away, so a session may set them
@@ -1059,7 +1091,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
         if ('unknown' in bots) return failure(st.triggers.mcp.unknownBot(bots.unknown, api.bots().map((bot) => bot.name)));
         fields.messengers = bots.ids;
       }
-      const saved = id === undefined ? await api.saveTrigger(id, { ...fields, cwd: folder() }) : await api.saveTrigger(id, fields, authorOf(api, caller, calling));
+      const saved = await api.saveTrigger(id, id === undefined ? { ...fields, cwd: folder() } : fields, authorOf(api, caller, calling));
       return 'error' in saved ? failure(st.triggers.errors[saved.error]) : text(shown(api, saved.trigger, []));
     }
     case 'delete_trigger': {
@@ -1075,6 +1107,8 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const tune = parseRunTune(args);
       if (typeof tune === 'string') return failure(st.triggers.errors[tune]);
       if (!('external' in caller) && tune.provider !== undefined) return failure(st.triggers.mcp.providerFromPage);
+      const target = api.triggers().find((trigger) => trigger.id === id);
+      if ('session' in caller && target && startsWidened(api, target) && !runMayStart(api, caller.session, id)) return failure(st.triggers.mcp.widenedTrigger);
       const run = await api.runTrigger(id, tune);
       return run.outcome === 'started' || run.outcome === 'queued' ? text(run) : failure(run.error ?? run.outcome);
     }
@@ -1090,7 +1124,9 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const account = findAccount(api.accounts().list, args.account);
       if ('error' in account) return failure(account.error);
       const id = sessionId || ('session' in caller ? caller.session : '');
-      if (!api.sessions().some((each) => each.id === id)) return failure(st.triggers.mcp.noSession(id));
+      const target = api.sessions().find((each) => each.id === id);
+      if (!target) return failure(st.triggers.mcp.noSession(id));
+      if ('session' in caller && target.id !== caller.session && target.spawnedBy !== caller.session) return failure(st.triggers.mcp.notYours);
       if (!api.setAccount(id, account.id)) return failure(st.sessions.otherModels);
       return text(`switching to ${account.label}: the next message starts on it`);
     }
@@ -1141,13 +1177,16 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       }
       const account = toolAccount(api.accounts().list, args.account);
       if (account && 'error' in account) return failure(account.error);
+      const capped = !base && 'session' in caller;
       const members: Json[] = [];
       for (const member of Array.isArray(args.members) ? args.members.filter(isJson) : []) {
         const own = toolAccount(api.accounts().list, member.account);
         if (own && 'error' in own) return failure(own.error);
-        members.push(own ? { ...member, account: own.id } : member);
+        const mode = capped && member.permissionMode !== undefined ? { permissionMode: cappedMode(member.permissionMode, calling, DEFAULT_TEAM.permissionMode) } : {};
+        members.push({ ...member, ...(own ? { account: own.id } : {}), ...mode });
       }
-      const given = Array.isArray(args.members) ? { ...args, members } : args;
+      const mode = capped ? { permissionMode: cappedMode(args.permissionMode, calling, DEFAULT_TEAM.permissionMode) } : {};
+      const given = Array.isArray(args.members) ? { ...args, ...mode, members } : { ...args, ...mode };
       const saved = await api.saveTeam(base?.id, { ...teamFromTool(given, folder(), base), ...(account ? { account: account.id } : {}) });
       if ('error' in saved) return failure(st.teams.errors[saved.error]);
       return text(shownTeam(saved.team, api.teamRuns()));
@@ -1173,6 +1212,11 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
     }
     case 'launch_pipeline': {
       if (fromTeam) return failure(st.teams.mcp.notFromTeam);
+      const teamId = asString(args.id);
+      const chained = fromRun && 'session' in caller && runMayLaunch(api, caller.session, teamId);
+      if (fromRun && !chained) return failure(st.triggers.mcp.pipelineFromRun);
+      const launched = api.teams().find((each) => each.id === teamId);
+      if ('session' in caller && launched && hasWidenedTeam(launched) && !chained) return failure(st.triggers.mcp.widenedPipeline);
       const account = toolAccount(api.accounts().list, args.account);
       if (account && 'error' in account) return failure(account.error);
       const choices: LaunchChoice[] = asArray(args.members).filter(isJson).map((each) => ({ name: asString(each.name), ...(each.model !== undefined ? { model: asString(each.model) } : {}), ...(each.effort !== undefined ? { effort: asString(each.effort) as LaunchChoice['effort'] } : {}) }));
@@ -1185,7 +1229,7 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const ok = args.ok === true;
       const given = await api.teamVerdict(caller.session, ok, asString(args.reason));
       if ('ok' in given) return text(ok ? 'ok' : 'ko');
-      return failure(given.error === 'lead' ? st.teams.mcp.verdictLead : given.error === 'ended' ? st.teams.mcp.ended : st.teams.mcp.notInTeam);
+      return failure(given.error === 'lead' ? st.teams.mcp.verdictLead : given.error === 'done' ? st.teams.mcp.verdictAfterDone : given.error === 'ended' ? st.teams.mcp.ended : st.teams.mcp.notInTeam);
     }
     case 'pipeline_rename': {
       const own = 'session' in caller ? api.teamOf(caller.session) : null;

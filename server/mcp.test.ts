@@ -1096,8 +1096,12 @@ describe('the Claude accounts over MCP', () => {
       }
     }
     assert.deepEqual([saved, launched, sessions], [[], [], []]);
+    assert.equal((await tool(teamsApi, 'launch_pipeline', { id: team.id, task: 'go' }, { session: 's5' } as Caller)).text, st.triggers.mcp.pipelineFromRun, 'not a mission its trigger chains');
+    const parsed = parseTriggerInput({ name: 'Jira', cwd: '', team: team.id, prompt: 'Go', kind: 'webhook' });
+    assert.ok('input' in parsed);
+    api.triggers().push({ ...parsed.input, id: 'abcdef1234', token: 'secret-token-'.repeat(4), createdAt: 1 });
     await tool(teamsApi, 'launch_pipeline', { id: team.id, task: 'go' }, { session: 's5' } as Caller);
-    assert.deepEqual(launched, [team.id], 'an automaton run may launch a mission');
+    assert.deepEqual(launched, [team.id], 'an automaton run may launch the mission of its trigger');
     assert.equal((await tool(teamsApi, 'update_pipeline', { id: team.id, permissionMode: 'acceptEdits' })).text, st.teams.mcp.locked);
     assert.equal((await tool(teamsApi, 'update_pipeline', { id: team.id, cwd: '/work/other' })).text, st.teams.mcp.locked);
     assert.equal((await tool(teamsApi, 'update_pipeline', { id: team.id, cwd: '/work/app', name: 'Y' })).isError, false);
@@ -1186,9 +1190,12 @@ describe('the Claude accounts over MCP', () => {
   });
 
   it('tells a launch made by an automaton\'s run from one made by a session the user follows', async () => {
-    const { api } = fakeApi();
+    const { api, triggers } = fakeApi();
     const autos: unknown[] = [];
     const [first, ...others] = api.sessions();
+    const parsed = parseTriggerInput({ name: 'nightly', cwd: '', team: 'abcdefgh34', prompt: 'Go', kind: 'cron' });
+    assert.ok('input' in parsed);
+    triggers.push({ ...parsed.input, id: 'abcdefgh12', token: 'secret-token-'.repeat(4), createdAt: 1 });
     const launching = (trigger?: { id: string; name: string }): OpenSpaceApi => ({
       ...api, sessions: () => [{ ...first!, trigger }, ...others],
       launchTeam: async (_id, _task, _account, _choices, auto) => { autos.push(auto); return { error: 'none' }; },
@@ -1321,5 +1328,94 @@ describe('the workers a session delegates to over MCP', () => {
     await tool(api, 'set_status_rules', { delete: true });
     assert.equal(preferences().tagRules?.status, undefined);
     assert.equal((await tool(api, 'set_status_rules', { delete: true })).isError, true);
+  });
+});
+
+describe('what a session makes and starts stays within its own rights', () => {
+  const team = (fields: Partial<Team> = {}): Team => ({ id: 'abcdefgh12', createdAt: 1, name: 'App', note: '', cwd: '/work/app', permissionMode: 'auto', lead: { name: 'Nora', prompt: '', model: '', effort: '' }, members: [], ...fields } as Team);
+  function within(mode: SessionInfo['permissionMode'], teams: Team[] = []) {
+    const made = fakeApi();
+    const saved: Record<string, unknown>[] = [];
+    const authors: (TriggerAuthor | undefined)[] = [];
+    const launched: string[] = [];
+    const caller = { id: 's1', name: 'Ada', cwd: '/work/app', state: 'work', permissionMode: mode, permissions: [], spawnedBy: undefined } as unknown as SessionInfo;
+    const api: OpenSpaceApi = {
+      ...made.api, sessions: () => [caller, ...made.api.sessions()], teams: () => teams,
+      saveTeam: async (_id, raw) => { saved.push(raw as Record<string, unknown>); return { team: teams[0] ?? team() }; },
+      launchTeam: async (id) => { launched.push(id); return { id: 'run00001', teamId: id, teamName: 'App', at: 1, task: 'go', members: [] }; },
+      saveTrigger: (id, raw, by) => { authors.push(by); return made.api.saveTrigger(id, raw, by); },
+    };
+    return { ...made, api, saved, authors, launched };
+  }
+
+  it('gives a trigger it creates no freer mode than its own, and the user is told who made it', async () => {
+    const { api, triggers, authors } = within('acceptEdits');
+    await tool(api, 'create_trigger', { name: 'A', prompt: 'Go', kind: 'webhook' });
+    assert.equal(triggers.at(-1)!.permissionMode, 'acceptEdits', 'the default mode is above its own');
+    await tool(api, 'create_trigger', { name: 'B', prompt: 'Go', kind: 'webhook', permissionMode: 'auto' });
+    assert.equal(triggers.at(-1)!.permissionMode, 'acceptEdits');
+    await tool(api, 'create_trigger', { name: 'C', prompt: 'Go', kind: 'webhook', permissionMode: 'plan' });
+    assert.equal(triggers.at(-1)!.permissionMode, 'plan');
+    await tool(api, 'create_trigger', { name: 'D', prompt: 'Go', kind: 'webhook', permissionMode: 'auto', cwd: '/work/app' }, EXTERNAL);
+    assert.equal(triggers.at(-1)!.permissionMode, 'auto', 'the external program sets what it wants');
+    assert.deepEqual(authors.slice(0, 2), [{ kind: 'session', name: 'Ada' }, { kind: 'session', name: 'Ada' }]);
+  });
+
+  it('makes no trigger for a pipeline above its mode or whose agents have rights the user gave', async () => {
+    const free = within('manual', [team()]);
+    assert.equal((await tool(free.api, 'create_trigger', { name: 'A', prompt: 'Go', kind: 'cron', team: 'abcdefgh12' })).text, st.triggers.mcp.aboveOwnMode);
+    const widened = within('auto', [team({ members: [{ id: 'm1', name: 'Dev', job: '', command: '', prompt: '', model: '', effort: '', after: [], allowedTools: ['Bash(git push *)'] }] })]);
+    assert.equal((await tool(widened.api, 'create_trigger', { name: 'A', prompt: 'Go', kind: 'cron', team: 'abcdefgh12' })).text, st.triggers.mcp.widenedPipeline);
+    assert.equal(free.triggers.length + widened.triggers.length, 0);
+  });
+
+  it('gives a pipeline it creates, and its agents, no freer mode than its own', async () => {
+    const { api, saved } = within('acceptEdits');
+    await tool(api, 'create_pipeline', { name: 'X', lead: { name: 'A' }, members: [{ name: 'Dev', permissionMode: 'auto' }, { name: 'QA', permissionMode: 'plan' }] });
+    assert.equal(saved[0].permissionMode, 'acceptEdits');
+    assert.deepEqual((saved[0].members as { permissionMode?: string }[]).map((each) => each.permissionMode), ['acceptEdits', 'plan']);
+    await tool(api, 'create_pipeline', { name: 'Y', lead: { name: 'A' }, members: [{ name: 'Dev', permissionMode: 'auto' }], permissionMode: 'auto' }, EXTERNAL);
+    assert.equal(saved[1].permissionMode, 'auto');
+  });
+
+  it('starts no trigger and launches no pipeline with rights the user gave, unless its own trigger chains it', async () => {
+    const widenedTeam = team({ members: [{ id: 'm1', name: 'Dev', job: '', command: '', prompt: '', model: '', effort: '', after: [], allowedTools: ['Bash(git push *)'] }] });
+    const { api, triggers, runs, launched } = within('auto', [widenedTeam]);
+    const parsed = parseTriggerInput({ name: 'Push', cwd: '/work/app', prompt: 'Go', kind: 'webhook', allowedTools: ['Bash(git push *)'] });
+    assert.ok('input' in parsed);
+    triggers.push({ ...parsed.input, id: 'push000001', token: 'secret-token-'.repeat(4), createdAt: 1 });
+    assert.equal((await tool(api, 'run_trigger', { id: 'push000001' })).text, st.triggers.mcp.widenedTrigger);
+    assert.equal((await tool(api, 'launch_pipeline', { id: 'abcdefgh12', task: 'go' })).text, st.triggers.mcp.widenedPipeline);
+    assert.equal((await tool(api, 'run_trigger', { id: 'push000001' }, EXTERNAL)).isError, false);
+    assert.equal((await tool(api, 'launch_pipeline', { id: 'abcdefgh12', task: 'go' }, BOT)).isError, false, 'the user\'s own chat');
+    assert.deepEqual([runs.length, launched], [1, ['abcdefgh12']]);
+  });
+});
+
+describe('the account of a trigger, and of a session switched', () => {
+  it('names a trigger\'s account as create_session does, and refuses one unknown or signed out', async () => {
+    const { api, triggers } = fakeApi();
+    assert.equal((await tool(api, 'create_trigger', { name: 'A', prompt: 'Go', kind: 'webhook', account: 'Perso' })).isError, false);
+    assert.equal(triggers.at(-1)!.account, 'perso');
+    assert.equal((await tool(api, 'update_trigger', { id: triggers[0].id, account: 'main' })).isError, false);
+    assert.equal(triggers[0].account, 'main');
+    assert.match((await tool(api, 'update_trigger', { id: triggers[0].id, account: 'Work' })).text, /No such account/);
+    assert.match((await tool(api, 'update_trigger', { id: triggers[0].id, account: 'Pote' })).text, /not signed in/);
+    assert.equal(triggers[0].account, 'main');
+  });
+
+  it('lets a session switch only itself or a session it started', async () => {
+    const { api, done } = fakeApi();
+    const family = [
+      { id: 's1', name: 'Ada', cwd: '/work/app', state: 'wait', permissions: [] },
+      { id: 'child', name: 'Bob', cwd: '/work/app', state: 'wait', permissions: [], spawnedBy: 's1' },
+      { id: 'stranger', name: 'Cy', cwd: '/work/app', state: 'wait', permissions: [] },
+    ] as unknown as SessionInfo[];
+    const withFamily: OpenSpaceApi = { ...api, sessions: () => family };
+    assert.equal((await tool(withFamily, 'switch_account', { sessionId: 'stranger', account: 'Perso' })).text, st.triggers.mcp.notYours);
+    assert.equal((await tool(withFamily, 'switch_account', { sessionId: 'child', account: 'Perso' })).isError, false);
+    assert.equal((await tool(withFamily, 'switch_account', { account: 'Perso' })).isError, false);
+    assert.equal((await tool(withFamily, 'switch_account', { sessionId: 'stranger', account: 'Perso' }, BOT)).isError, false);
+    assert.deepEqual(done, ['account child perso', 'account s1 perso', 'account stranger perso']);
   });
 });

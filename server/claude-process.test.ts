@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { after, describe, it } from 'node:test';
+import { after, describe, it, mock } from 'node:test';
 import { NO_RESTRICT } from '../shared/triggers.ts';
-import { acpIdentityPrompt, buildClaudeArgs, claudeCommand, identityPrompt, parseAccount, parseCatalog, placeNote, renameNote, restrictionSettings } from './claude-process.ts';
-import { setServerLanguage } from './i18n/index.ts';
+import { acpIdentityPrompt, buildClaudeArgs, claudeCommand, createProcessFactory, identityPrompt, parseAccount, parseCatalog, placeNote, renameNote, restrictionSettings } from './claude-process.ts';
+import { setServerLanguage, st } from './i18n/index.ts';
 
 it('passes npm Claude arguments directly to Node without shell interpretation on Windows', () => {
   const args = ['--settings', JSON.stringify({ text: 'spaces & %PATH% "quotes"' })];
@@ -273,5 +273,31 @@ describe('server language', () => {
       setServerLanguage('fr');
     }
     assert.match(identityPrompt('Iris'), /sois concis/);
+  });
+});
+
+describe('control requests', () => {
+  it('gives up on one Claude Code never answers, after a minute', { skip: process.platform === 'win32' }, async () => {
+    const folder = mkdtempSync(path.join(os.tmpdir(), 'claude-silent-'));
+    const binary = path.join(folder, 'claude');
+    writeFileSync(binary, '#!/bin/sh\nexec cat > /dev/null\n');
+    chmodSync(binary, 0o755);
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      let exit: (value: unknown) => void = () => {};
+      const exited = new Promise((resolve) => { exit = resolve; });
+      const handle = createProcessFactory({ path: binary, version: '0' }, { PATH: process.env.PATH })({ cwd: folder, sessionId: '11111111-2222-3333-4444-555555555555', resume: false, model: '', permissionMode: 'auto', name: 'Iris' }, { onMessage: () => {}, onExit: exit });
+      const outcome = handle.control({ subtype: 'generate_session_title', description: 'hi' }).then(() => 'answered', (error: Error) => error.message);
+      const settled = () => Promise.race([outcome, new Promise((resolve) => setImmediate(() => resolve('waiting')))]);
+      mock.timers.tick(59_999);
+      assert.equal(await settled(), 'waiting');
+      mock.timers.tick(1);
+      assert.equal(await settled(), st.process.timedOut);
+      void handle.stop(0);
+      await exited;
+    } finally {
+      mock.timers.reset();
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 });

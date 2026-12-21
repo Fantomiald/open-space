@@ -17,7 +17,7 @@ import { inspect } from 'node:util';
 import type { WebSocket } from 'ws';
 import { defaultFolder } from '../shared/folders.ts';
 import { CAPABILITIES } from '../shared/capabilities.ts';
-import { repoMatches, type TeamRun } from '../shared/teams.ts';
+import { LEAD, repoMatches, type TeamRun } from '../shared/teams.ts';
 import { keepOpenSessions, NO_SECTIONS, renameTagSections, sectionTags } from '../shared/list-sections.ts';
 import { isSavedTag, renamedSavedTags } from '../shared/tags.ts';
 import { isPermissionMode, MAIN_ACCOUNT, type AccountInfo, type AccountsBrowser, type AppUpdate, type AttentionKind, type ClaudeAccount, type ClaudeInfo, type ClientMessage, type LimitQuestion, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
@@ -44,10 +44,11 @@ import { type WorkerCli, type WorkerDetails, type WorkerLimit, type WorkerModel,
 import type { WorkerDriver } from './workers/types.ts';
 import { createWebServer } from './http.ts';
 import { mobileUpdatesFolder } from './mobile-updates.ts';
+import { hiddenPaths, inDataDir, isHiddenPath } from './hidden-files.ts';
 import { parseClientMessage } from './messages.ts';
 import { allowPhone, forgetPhone, loopbackPolicy, readOrCreateSecret, type Principal } from './security.ts';
 import { Devices } from './devices.ts';
-import { deviceMay, deviceScope, forDevice } from './device-scope.ts';
+import { deviceMay, deviceMaySwitch, deviceScope, deviceSession, forDevice } from './device-scope.ts';
 import { http2Transport, readApnsConfig } from './apns.ts';
 import { allowable, deniable, parsePushSubscription, PushSender, readOrCreateVapidKeys, type VapidKeys } from './push.ts';
 import { isJson } from './json.ts';
@@ -174,6 +175,10 @@ const presence = new Map<WebSocket, { active: boolean; inputAt: number }>();
 let pushAttention: (kind: AttentionKind, session: SessionInfo) => void = () => {};
 /** the phones' notification for a question of Claude's usage limit (pushSender): nothing before */
 let pushLimitQuestion: (question: LimitQuestion) => void = () => {};
+/** Whether a page of Atrium is in front: a notification then rings there, not as a macOS banner. */
+const pageInFront = () => [...presence.values()].some((page) => page.active);
+/** A notice about a session to the phones (pushSender, set up once the devices are): nothing before. */
+let pushNotice: (title: string, body: string, sessionId: string | undefined, kind: AttentionKind, brief?: string) => void = () => {};
 const settings = new Settings(path.join(config.dataDir, 'settings.json'));
 await settings.load();
 setServerLanguage(settings.preferences.language ?? 'fr');
@@ -314,8 +319,8 @@ function secretsEnv(sessionId: string): Record<string, string> {
   };
 }
 
-/** Open Space's keys, the settings included (the custom agent's NAME=value words): no session's file tools reach them (claude-process.ts hiddenRules, acp-session.ts touchesKeyFile) */
-const HIDDEN_FILES = [...['secret', 'mcp-key', 'trigger-keys.json', 'mods-env.json', 'account-keys.json', 'messengers.json', 'push-vapid.json', 'devices.json', 'settings.json'].map((file) => path.join(config.dataDir, file)), ...(vaultAt ? [vaultAt.file] : [])];
+/** OFFICE_DIR but the folders sessions read, and the vault: no session's file tools reach them (hidden-files.ts, claude-process.ts hiddenRules, acp-session.ts touchesKeyFile) */
+const HIDDEN_FILES = [...hiddenPaths(config.dataDir), ...(vaultAt ? [vaultAt.file] : [])];
 
 const crew = new Crew(path.join(config.dataDir, 'crew.json'));
 await crew.load();
@@ -461,7 +466,7 @@ const sessions = new SessionManager({
   log,
   onFiles: (sessionId, caption, files) => { void teams.filesSent(sessionId, caption, files); },
   onAttention: (kind, session) => {
-    if (settings.notifications && ![...presence.values()].some((page) => page.active)) notify(session, kind, log);
+    if (settings.notifications && !pageInFront()) notify(session, kind, log);
     pushAttention(kind, session);
   },
   browserMcp,
@@ -585,15 +590,13 @@ const automata = new AutomataWatch({ folder: () => settings.preferences.automata
 automata.start();
 
 async function startSession(options: SessionOptions, started: Parameters<typeof sessions.create>[1] = {}) {
-  const taken = new Set(sessions.list().map((session) => session.name));
   const asked = options.name?.trim();
   // a name asked for and taken (a second run of the same trigger) gets a number: "Chiffres 2"
-  const free = (base: string) => { for (let count = 1; ; count++) { const name = count === 1 ? base : `${base} ${count}`; if (!taken.has(name)) return name; } };
-  const name = asked ? free(asked) : undefined;
+  const name = asked ? sessions.freeName(asked) : undefined;
   // a trigger's run: its identity gives the trigger's name (one system prompt for all its runs), its first message its own
   const text = started.trigger && name && options.text ? runFirstMessage(name, options.text) : options.text;
   const session = await sessions.create({ ...options, text, name: name || undefined }, started);
-  return { session, takenName: asked && taken.has(asked) ? asked : null };
+  return { session, takenName: asked && name !== asked ? asked : null };
 }
 
 const PIPELINE_TOOLS = ['list_pipelines', 'update_pipeline', 'create_pipeline', 'list_agents', 'create_agent'].map((tool) => `mcp__${MCP_SERVER}__${tool}`);
@@ -606,6 +609,13 @@ function asAgent({ agent: id, ...options }: SessionOptions): SessionOptions {
 
 /** The user's chat bots (server/messengers.ts): Open Space's only outgoing connection, to Telegram, once one is added. */
 const transcribe = createTranscriber();
+/** The agent answering the bots' plain words: its `claude -p` still running are stopped with Atrium. */
+const messengerAgent = claude
+  ? createMessengerAgent(claude, buildClaudeEnvironment(process.env, config.passthrough), {
+    folder: path.join(config.dataDir, 'messenger-agent'), hidden: HIDDEN_FILES, failed: st.messengers.agentFailed,
+    mcpUrl: (botId) => `http://${HOST}:${config.port}/mcp/messenger/${botId}/${messengerMcpKey(secret, botId)}`,
+  })
+  : null;
 const messengers = new Messengers({
   transcribe,
   file: path.join(config.dataDir, 'messengers.json'),
@@ -626,12 +636,7 @@ const messengers = new Messengers({
   folders: () => listProjectDirectories(config.roots),
   saveUpload: (name, bytes) => saveUpload(uploadsFolder(config.dataDir), name, bytes),
   attachment: (stored) => resolveInside(attachmentsFolder(config.dataDir), path.basename(stored)),
-  agent: claude
-    ? createMessengerAgent(claude, buildClaudeEnvironment(process.env, config.passthrough), {
-      folder: path.join(config.dataDir, 'messenger-agent'), hidden: HIDDEN_FILES, failed: st.messengers.agentFailed,
-      mcpUrl: (botId) => `http://${HOST}:${config.port}/mcp/messenger/${botId}/${messengerMcpKey(secret, botId)}`,
-    })
-    : async (_bot, _text, conversation) => ({ text: st.messengers.agentFailed, conversation }),
+  agent: messengerAgent ?? (async (_bot, _text, conversation) => ({ text: st.messengers.agentFailed, conversation })),
   // the same path as the box in Open Space (the page's `secrets` message)
   giveSecrets: (sessionId, requestId, entries) => sessions.giveSecrets(sessionId, requestId, entries),
   teamGo: (runId, memberId, go, words) => (go ? teams.approve(runId, memberId, words) : teams.decline(runId, memberId, words)),
@@ -739,6 +744,15 @@ const triggers = new Triggers({
   hasTeam: (id) => teams.get(id) !== undefined,
   paused: () => settings.preferences.automataPaused,
   sessionEnds: () => new Map(sessions.list().flatMap((session) => (session.trigger ? [[session.id, { end: session.runEnd, state: session.state }] as const] : []))),
+  pipelineRun: (leadSessionId) => {
+    const found = teams.runOf(leadSessionId);
+    if (!found || found.member !== LEAD) return null;
+    return { open: !found.run.ended, spent: teams.sessionsOfRun(found.run.id).reduce((sum, id) => sum + sessions.spent(id), 0) };
+  },
+  stopPipelineRun: (leadSessionId) => {
+    const found = teams.runOf(leadSessionId);
+    if (found) void teams.end(found.run.id).then(restTeamSessions).catch((error: unknown) => log('triggers: cannot stop the pipeline run', error));
+  },
   onRunEnd: (trigger, run) => {
     const session = sessions.list().find((each) => each.id === run.sessionId);
     const text = st.triggers.endNotice(trigger.name, st.triggers.ends[run.end ?? 'unfinished'], (session?.error ?? '').slice(0, 300));
@@ -793,12 +807,19 @@ const teams = new Teams({
   paused: (sessionId) => sessions.list().find((session) => session.id === sessionId)?.pausedUntil !== undefined,
   capacity: () => config.maxLive,
   onReady: (run, memberId, name, last) => {
-    if (settings.notifications) notifyText(run.teamName, st.teams.readyNotice(name), log, run.leadSessionId ?? '');
+    if (settings.notifications && !pageInFront()) notifyText(run.teamName, st.teams.readyNotice(name), log, run.leadSessionId ?? '');
+    pushNotice(run.teamName, st.teams.readyNotice(name), run.leadSessionId, 'question');
     // the go can also be given from Telegram, with the user's words
     void messengers.askGo(run.id, memberId, st.messengers.go.ask(run.tags?.length ? `${run.teamName} ${run.tags.join(' ')}` : run.teamName, name, last)).catch((error: unknown) => log('cannot ask the bots for a go', error));
   },
-  onKo: (run, name, reason, halted) => tellUser(run.teamName, st.teams.koNotice(name, reason, halted), run.leadSessionId),
-  onLate: (run, name, minutes, halted) => tellUser(run.teamName, st.teams.lateNotice(name, minutes, halted), run.leadSessionId),
+  onKo: (run, name, reason, halted) => {
+    tellUser(run.teamName, st.teams.koNotice(name, reason, halted), run.leadSessionId);
+    pushNotice(run.teamName, st.teams.koNotice(name, reason, halted), run.leadSessionId, 'error', st.teams.koNotice(name, '', halted));
+  },
+  onLate: (run, name, minutes, halted) => {
+    tellUser(run.teamName, st.teams.lateNotice(name, minutes, halted), run.leadSessionId);
+    pushNotice(run.teamName, st.teams.lateNotice(name, minutes, halted), run.leadSessionId, 'error');
+  },
   log,
 });
 const teamsMessage = (): ServerMessage => ({ t: 'teams', state: teams.state() });
@@ -818,7 +839,7 @@ teamsLater = teams;
 
 function tellUser(title: string, text: string, sessionId = '') {
   void messengers.broadcast(text, sessionId || undefined).catch((error: unknown) => log('cannot tell the bots', error));
-  if (settings.notifications) notifyText(title, text, log, sessionId);
+  if (settings.notifications && !pageInFront()) notifyText(title, text, log, sessionId);
 }
 await triggers.load();
 // keys of triggers deleted before their keys went with them; not when triggers.json could not be read (its triggers are unknown)
@@ -895,6 +916,7 @@ const pushSender = new PushSender({
 });
 pushAttention = (kind, session) => pushSender.attention(kind, session);
 pushLimitQuestion = (question) => pushSender.limitQuestion(question);
+pushNotice = (title, body, sessionId, kind, brief) => { if (sessionId) pushSender.notice(title, body, sessionId, kind, brief); };
 /** A device's subscription came or went: its own pages are told, and the desktop's Settings > Devices. */
 function pushChanged(deviceId: string) {
   const payload = JSON.stringify({ t: 'push', on: devices.pushOn(deviceId) } satisfies ServerMessage);
@@ -1082,6 +1104,7 @@ const mcpApi: OpenSpaceApi = {
     // an agent never sets bypassPermissions or dontAsk: parseTriggerInput only knows the modes Open Space offers
     const saved = await triggers.save(id, parsed.input, by);
     if (by && base && 'trigger' in saved && changedFields(inputOf(base), inputOf(saved.trigger)).length) tellUser(base.name, st.triggers.changedNotice(base.name, st.triggers.author(by)));
+    if (by && !base && 'trigger' in saved) tellUser(saved.trigger.name, st.triggers.createdNotice(saved.trigger.name, st.triggers.author(by)));
     return saved;
   },
   runTrigger: (id, tune) => triggers.fire(id, 'agent', null, tune),
@@ -1152,7 +1175,7 @@ const mcpApi: OpenSpaceApi = {
   sendFile: async (botId, file, caption) => {
     const allowed = [...config.roots, attachmentsFolder(config.dataDir), uploadsFolder(config.dataDir)];
     const found = path.isAbsolute(file) ? allowed.map((root) => resolveInside(root, file)).find(Boolean) : null;
-    if (!found || HIDDEN_FILES.includes(found) || !statSync(found).isFile()) throw new Error(st.messengers.fileRefused);
+    if (!found || isHiddenPath(found, HIDDEN_FILES) || !statSync(found).isFile()) throw new Error(st.messengers.fileRefused);
     await messengers.sendFile(botId, found, caption);
   },
   setBotModel: (botId, model) => messengers.setModel(botId, model),
@@ -1295,7 +1318,7 @@ const { server, hooksServer, modsServer } = createWebServer({ policy, distDir: D
     resubscribe: (deviceId, subscription) => { devices.setPush(deviceId, subscription); pushChanged(deviceId); },
   },
   devicePermissions,
-  sessionFile: (sessionId, relative) => { try { return fileAt(filesRoot(sessionId), relative); } catch { return null; } },
+  sessionFile: (sessionId, relative) => { try { return fileAt(filesRoot(sessionId), relative, inOfficeDir); } catch { return null; } },
   browser: { watch: (sessionId, lane, res) => browsers.watch(browserId(sessionId, lane), res), version: (sessionId, lane) => browsers.version(sessionId, lane), key: (sessionId) => browserKey(secret, sessionId), known: (sessionId) => sessions.list().some((session) => session.id === sessionId),
     socket: (sessionId, lane) => browsers.socket(sessionId, lane), connect: (client, upstream, sessionId, lane) => browsers.connect(client, upstream, browserId(sessionId, lane)),
     shared: { key: sharedKey, version: () => browsers.sharedVersion(), socket: () => browsers.sharedSocket(), connect: (client, upstream, owner) => browsers.relay(client, upstream, owner) } },
@@ -1356,7 +1379,11 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
       .catch((error: unknown) => { if (!controller.signal.aborted) send({ t: 'toast', kind: 'error', text: error instanceof Error ? error.message : String(error) }); })
       .finally(() => { if (search === controller) search = null; });
   };
-  socket.on('close', () => { search?.abort(); clients.delete(socket); logReaders.delete(socket); presence.delete(socket); clearInterval(heartbeat); terminals.detachAll(terminalListener); });
+  socket.on('close', () => {
+    const inFront = presence.get(socket)?.active === true;
+    search?.abort(); clients.delete(socket); logReaders.delete(socket); presence.delete(socket); clearInterval(heartbeat); terminals.detachAll(terminalListener);
+    if (caller.kind === 'device' && inFront) pushSender.pageGone(caller.deviceId);
+  });
   socket.on('error', (error) => record('websocket error', error, false));
   const device = caller.kind === 'device' ? devices.list().find((each) => each.id === caller.deviceId) : undefined;
   if (device && devices.touch(device.id, address)) deviceNews(st.devices.firstConnection(device.name));
@@ -1432,6 +1459,9 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
 
 /** The files and folders "@" offers in the message field, its folder's list kept for the keystrokes that follow. */
 const findPaths = pathFinder();
+const officeDirReal = realpathSync(config.dataDir);
+/** Atrium's own folder, but the folders sessions read: never listed, read nor changed by the explorer, even under a root that holds it (hidden-files.ts). */
+const inOfficeDir = (real: string) => inDataDir(real, officeDirReal);
 
 /**
  * Where "@" looks for paths: a session's folder (filesRoot), or a folder of the launcher inside the allowed ones; null
@@ -1455,8 +1485,10 @@ function filesRoot(sessionId: string): string {
 async function handle(message: ClientMessage, send: (message: ServerMessage) => void, terminalListener: TerminalListener, fromDevice = false) {
   switch (message.t) {
     case 'create': {
+      const asked = fromDevice ? deviceSession(message.options, (account) => !!accounts.apiOf(account)) : message.options;
+      if (!asked) throw new Error(st.devices.forbidden);
       try {
-        const { session, takenName } = await startSession(asAgent({ ...message.options, provider: message.options.provider ?? newSessionProvider(settings.preferences, agentsReady(), !!claude) }), message.options.background === 'pipeline' ? { afterwards: 'hide', ...(fromDevice ? {} : { allowedTools: PIPELINE_TOOLS }) } : {});
+        const { session, takenName } = await startSession(asAgent({ ...asked, provider: asked.provider ?? newSessionProvider(settings.preferences, agentsReady(), !!claude) }), message.options.background === 'pipeline' ? { afterwards: 'hide', ...(fromDevice ? {} : { allowedTools: PIPELINE_TOOLS }) } : {});
         if (takenName) send({ t: 'toast', kind: 'info', text: st.server.nameTaken(takenName, session.name) });
       } catch (error) {
         // the page asks the user, then asks again with their answer (SessionOptions.trust)
@@ -1475,7 +1507,10 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'sendNow': sessions.sendNow(message.sessionId); break;
     case 'resumeNow': sessions.resumeNow(message.sessionId); break;
     case 'limitAnswer': sessions.limitAnswer(message.questionId, message.choice); break;
-    case 'switchProvider': sessions.switchByHand(message.sessionId, message.to); break;
+    case 'switchProvider':
+      if (fromDevice && !deviceMaySwitch(message.to, sessions.list().find((session) => session.id === message.sessionId))) throw new Error(st.devices.forbidden);
+      sessions.switchByHand(message.sessionId, message.to);
+      break;
     case 'aside': sessions.aside(message.sessionId, message.question, message.follow); break;
     case 'asideClose': sessions.closeAside(message.sessionId); break;
     case 'preferences': {
@@ -1637,8 +1672,8 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'restartApp': if (appUpdate?.state === 'ready') appPort?.postMessage({ t: 'restart' }); break;
     case 'checkApp': if (appUpdate?.state !== 'downloading' && appUpdate?.state !== 'ready') appPort?.postMessage({ t: 'check' }); break;
     case 'changes': send({ t: 'changes', sessionId: message.sessionId, changes: await sessions.changes(message.sessionId) }); break;
-    case 'listFolder': send({ t: 'folder', sessionId: message.sessionId, folder: message.folder, entries: await listFolder(filesRoot(message.sessionId), message.folder) }); break;
-    case 'revealFile': revealFile(filesRoot(message.sessionId), message.path); break;
+    case 'listFolder': send({ t: 'folder', sessionId: message.sessionId, folder: message.folder, entries: await listFolder(filesRoot(message.sessionId), message.folder, inOfficeDir) }); break;
+    case 'revealFile': revealFile(filesRoot(message.sessionId), message.path, inOfficeDir); break;
     // the session's own folder, as the server knows it, never one from the page
     case 'openIn': {
       const folder = sessions.folderOf(message.sessionId);
@@ -1649,21 +1684,21 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     }
     case 'findPaths': {
       const root = mentionRoot(message);
-      send({ t: 'paths', id: message.id, query: message.query, paths: root ? await findPaths(root, message.query) : [] });
+      send({ t: 'paths', id: message.id, query: message.query, paths: root ? await findPaths(root, message.query, inOfficeDir) : [] });
       break;
     }
-    case 'readFile': send({ t: 'file', sessionId: message.sessionId, file: await readSessionFile(filesRoot(message.sessionId), message.path), outcome: 'read' }); break;
+    case 'readFile': send({ t: 'file', sessionId: message.sessionId, file: await readSessionFile(filesRoot(message.sessionId), message.path, inOfficeDir), outcome: 'read' }); break;
     case 'writeFile': {
-      const { saved, file } = await writeSessionFile(filesRoot(message.sessionId), message.path, message.text, message.version);
+      const { saved, file } = await writeSessionFile(filesRoot(message.sessionId), message.path, message.text, message.version, inOfficeDir);
       send({ t: 'file', sessionId: message.sessionId, file, outcome: saved ? 'saved' : 'conflict' });
       break;
     }
     case 'fileAction': {
       const root = filesRoot(message.sessionId);
       const { action } = message;
-      for (const folder of await changeFiles(root, action)) send({ t: 'folder', sessionId: message.sessionId, folder, entries: await listFolder(root, folder) });
+      for (const folder of await changeFiles(root, action, undefined, inOfficeDir)) send({ t: 'folder', sessionId: message.sessionId, folder, entries: await listFolder(root, folder, inOfficeDir) });
       // the page opens a new file at once: it is read here, once made (a read of its own could arrive first)
-      if (action.kind === 'newFile') send({ t: 'file', sessionId: message.sessionId, file: await readSessionFile(root, action.folder ? `${action.folder}/${action.name}` : action.name), outcome: 'read' });
+      if (action.kind === 'newFile') send({ t: 'file', sessionId: message.sessionId, file: await readSessionFile(root, action.folder ? `${action.folder}/${action.name}` : action.name, inOfficeDir), outcome: 'read' });
       break;
     }
     case 'saveAgent':
@@ -2030,6 +2065,9 @@ async function shutdown() {
   browsers.shutdown();
   automata.stop();
   triggers.stop();
+  messengers.stop();
+  messengerAgent?.stop();
+  mods.stop();
   await sessions.shutdown();
   process.exit(0);
 }

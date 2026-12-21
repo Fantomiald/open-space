@@ -856,6 +856,10 @@ export interface PullRequestLink {
   head?: string;
   checks: ChecksState;
   review: ReviewState;
+  /** the head commit its checks are of (GitHub): a new one that fails is news even when the previous one failed too */
+  headSha?: string;
+  /** when the latest review asking for changes was given: a new one is news even when changes were asked already */
+  changesAt?: string;
   /** the server polls it and wakes the session when its checks fail or changes are requested (the rest only updates it) */
   watched: boolean;
   /** epoch ms of the last read from the forge */

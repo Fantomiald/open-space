@@ -9,7 +9,7 @@ import { t } from '../i18n/index.ts';
 import { homeRelative } from '../lib/format.ts';
 import { useSessions } from '../state/sessions.ts';
 import {
-  AutomatonIcon, BranchIcon, BrandMark, CheckIcon, ChevronDownIcon, DashboardIcon, FolderIcon, HandIcon, PencilIcon, PersonIcon, PipelineIcon, PlusIcon, PullRequestIcon, SessionsIcon, SearchIcon, ModsIcon, SettingsIcon, TerminalIcon, TuneIcon, GuardIcon,
+  AutomatonIcon, BranchIcon, BrandMark, CheckIcon, ChevronDownIcon, DashboardIcon, FolderIcon, HandIcon, PencilIcon, PersonIcon, PipelineIcon, PlusIcon, PullRequestIcon, ReadyIcon, SessionsIcon, SearchIcon, ModsIcon, SettingsIcon, TerminalIcon, TuneIcon, GuardIcon,
 } from './Icons.tsx';
 import { Intro, introSkipped } from './Intro.tsx';
 import { LANGUAGE_NAMES } from './PreferenceFields.tsx';
@@ -169,7 +169,7 @@ export function Onboarding() {
                       </div>
                       <span className="cp-onb__status">
                         {state === 'busy' && <span className="cp-onb__spin" />}
-                        {state === 'ok' && <Tick />}
+                        {state === 'ok' && <span className="cp-onb__tick"><ReadyIcon /></span>}
                         {(state === 'warn' || state === 'idle') && (row.action ?? (row.badge && <span className="cp-onb__badge" data-warn={state === 'warn' || undefined}>{row.badge}</span>))}
                       </span>
                     </div>
@@ -262,10 +262,6 @@ function Step({ index, step, children }: { index: number; step: number; children
 
 function Orb({ lit, children }: { lit?: boolean; children: ReactNode }) {
   return <span className="cp-onb__orb" data-beam={lit || undefined} aria-hidden="true">{children}</span>;
-}
-
-function Tick() {
-  return <svg className="cp-onb__tick" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="10" /><path d="m6 10.2 2.6 2.6L14 7.4" /></svg>;
 }
 
 function Command({ text }: { text: string }) {
@@ -375,8 +371,9 @@ function Desk({ active }: { active: boolean }) {
   useEffect(() => {
     if (!active) { setShown(false); return; }
     const first = window.setTimeout(() => setShown(true), 500);
-    const loop = window.setInterval(() => { setShown(false); window.setTimeout(() => setShown(true), 900); }, 4200);
-    return () => { clearTimeout(first); clearInterval(loop); };
+    let again: number | undefined;
+    const loop = window.setInterval(() => { setShown(false); again = window.setTimeout(() => setShown(true), 900); }, 4200);
+    return () => { clearTimeout(first); clearTimeout(again); clearInterval(loop); };
   }, [active]);
   const words = t.onboarding.notify.sample;
   return (

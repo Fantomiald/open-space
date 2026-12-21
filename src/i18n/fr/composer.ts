@@ -32,7 +32,7 @@ export const composer = {
     groupEnded: 'Le groupe est terminé',
     queueLabel: 'Messages en attente',
     queued: (count: number) => plural(count, 'message en attente', 'messages en attente'),
-    leaveAtTurnEnd: ', partent à la fin du tour',
+    leaveAtTurnEnd: (count: number): string => (count > 1 ? ', partent à la fin du tour' : ', part à la fin du tour'),
     leaveAtResume: (count: number): string => (count > 1 ? ', partent à la reprise' : ', part à la reprise'),
     resumeNow: 'Reprendre maintenant',
     goOnWith: (provider: string) => `Continuer avec ${provider}`,

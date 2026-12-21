@@ -273,11 +273,11 @@ function configServers(configs: readonly (string | undefined)[]): Set<string> {
 /**
  * The rules keeping a session's file tools off some files (Read covers Grep and Glob too). A shell command can still
  * reach them: this keeps an agent from stumbling on them, it does not stop one set on them. `//` starts an absolute
- * path in Claude Code's rules.
+ * path in Claude Code's rules. A path ending with a separator is a folder (hidden-files.ts): everything in it.
  */
 export function hiddenRules(files: readonly string[]): string[] {
   return files.flatMap((file) => {
-    const absolute = `//${file.replace(/\\/g, '/').replace(/^\/+/, '')}`;
+    const absolute = `//${file.replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/$/, '/**')}`;
     return [`Read(${absolute})`, `Edit(${absolute})`];
   });
 }
@@ -423,6 +423,8 @@ export interface ProcessHandle {
 export type ProcessFactory = (launch: LaunchOptions, handlers: ProcessHandlers) => ProcessHandle;
 
 const KILL_AFTER_TERM_MS = 3000;
+/** How long one of our control requests waits for its control_response before it fails. */
+const CONTROL_TIMEOUT_MS = 60_000;
 
 export function createProcessFactory(binary: ClaudeBinary, environment: NodeJS.ProcessEnv): ProcessFactory {
   return (launch, handlers) => new ClaudeProcess(binary, environment, launch, handlers);
@@ -511,12 +513,17 @@ class ClaudeProcess implements ProcessHandle {
     this.write({ type: 'control_request', request_id: `interrupt-${Date.now()}`, request: { subtype: 'interrupt' } });
   }
 
+  /** Asks Claude Code something; fails when it is gone, refuses, or does not answer within CONTROL_TIMEOUT_MS. */
   control(request: Json): Promise<Json> {
     const requestId = `${asString(request.subtype)}-${++this.requests}`;
-    return new Promise((resolve, reject) => {
-      this.replies.set(requestId, { resolve, reject });
+    return new Promise<Json>((resolve, reject) => {
+      const timer = setTimeout(() => { if (this.replies.delete(requestId)) reject(new Error(st.process.timedOut)); }, CONTROL_TIMEOUT_MS);
+      timer.unref();
+      const settle = <T>(done: (value: T) => void) => (value: T) => { clearTimeout(timer); done(value); };
+      this.replies.set(requestId, { resolve: settle(resolve), reject: settle(reject) });
       if (!this.write({ type: 'control_request', request_id: requestId, request })) {
         this.replies.delete(requestId);
+        clearTimeout(timer);
         reject(new Error(st.process.stopped));
       }
     });

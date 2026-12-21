@@ -517,6 +517,19 @@ function languageState(preferences: Preferences): { language: Language } {
 }
 
 // the server's messages come in batches (net/connection.ts): the screen is told once per batch
+/**
+ * What a reconnection keeps of what was held by session: only that of the sessions the server still has. A session
+ * removed while the page was away (from another screen) never sends `forgotten` to this page.
+ */
+function keptAcrossReconnection(state: CommandPostState, sessions: Readonly<Record<string, SessionInfo>>) {
+  const kept = <T>(record: Readonly<Record<string, T>>) => Object.fromEntries(Object.entries(record).filter(([id]) => id in sessions)) as Record<string, T>;
+  return {
+    logs: kept(state.logs), logLoaded: kept(state.logLoaded), closedLogIds: state.closedLogIds.filter((id) => id in sessions),
+    changes: kept(state.changes), inspections: kept(state.inspections), asides: kept(state.asides),
+    teamWriters: Object.fromEntries(Object.entries(state.teamWriters).filter(([, writer]) => writer.sessionId === null || writer.sessionId in sessions)),
+  };
+}
+
 export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   connection: 'connecting',
   claude: null,
@@ -667,6 +680,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
           folderCommands: message.folderCommands ?? {}, models: message.models ?? [], quota: message.quota,
           preferences: message.preferences, onboarded: message.onboarded, rootsLocked: message.rootsLocked, workerStatus: message.workerStatus ?? {}, workerDetails: message.workerDetails ?? {}, limitQuestions: message.limitQuestions ?? [], claudeDefaults: message.claudeDefaults, appUpdate: message.appUpdate,
           browsers: message.browsers ?? {}, browserAvailable: message.browserAvailable ?? false, mods: message.mods ?? null, editors: message.editors ?? [],
+          awaitingNew: false, partials: {}, ...keptAcrossReconnection(s, sessions),
         });
         // after a reconnection the windows stay; after a reload they come back as they were
         const kept = s.selectedId && sessions[s.selectedId] ? { columns: s.columns, selectedId: s.selectedId } : s.selectedId ? null : readLayout();
@@ -865,7 +879,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'modStore': heardModStore(message.id, message.name, message.value); break;
       case 'toast':
         s.toast(message.kind, message.text, true);
-        if (message.kind === 'error') set({ teamWriters: withoutPending(s.teamWriters) });
+        if (message.kind === 'error') set({ awaitingNew: false, teamWriters: withoutPending(s.teamWriters) });
         break;
       // emptied from a page (this one or another): this page's own toasts go too
       case 'logs': set({ serverLogs: message.entries, ...(message.cleared ? { shownToasts: [] } : {}) }); break;
@@ -1203,7 +1217,10 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   openPalette: (open, query = '') => set({ paletteOpen: open, paletteQuery: query }),
   openUsage: (open) => set({ usageOpen: open }),
   openSearch: (open, seed = '') => set({ searchOpen: open, searchSeed: seed }),
-  searchThreads: (query) => { get().send({ t: 'search', id: ++searchId, query }); },
+  searchThreads: (query) => {
+    const id = ++searchId;
+    if (!get().send({ t: 'search', id, query })) set({ searchResults: { id, query, hits: [] } });
+  },
   loadCosts: (fresh) => { get().send({ t: 'costs', ...(fresh ? { fresh } : {}) }); },
   openShowcase: (showcase) => set({ showcase }),
   updateClaude: () => { get().send({ t: 'updateClaude' }); },
@@ -1313,7 +1330,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   },
 
   openTerminal: (sessionId) => get().send(sessionId ? { t: 'openTerminal', sessionId } : { t: 'openTerminal' }),
-  duplicateSession: (sessionId) => { set({ awaitingNew: true, newSessionSection: get().preferences.listSections?.placed[sessionId] ?? null }); get().send({ t: 'duplicate', sessionId }); },
+  duplicateSession: (sessionId) => { if (get().send({ t: 'duplicate', sessionId })) set({ awaitingNew: true, newSessionSection: get().preferences.listSections?.placed[sessionId] ?? null }); },
   createSession: (options) => {
     if (!get().send({ t: 'create', options })) return false;
     if (!options.background) set({ awaitingNew: true });
@@ -1352,6 +1369,12 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
 
 /** Sessions waiting for the user and not seen yet, for the tab title. */
 export const selectAttentionCount = (state: CommandPostState) => userQueue(Object.values(state.sessions), state.teams.runs, state.seen).length;
+
+/** Whether a page lies over the sessions: the dashboards, or the automatons' or pipelines' page. */
+export const selectSessionsCovered = (state: Pick<CommandPostState, 'view' | 'automataOpen' | 'teamsOpen'>) => state.view === 'dashboards' || state.automataOpen || state.teamsOpen;
+
+/** Whether Escape is the selected session's (interrupt it, close a side view, close it): not while Settings or a page lies over it. */
+export const escapeReachesSessions = (state: Pick<CommandPostState, 'view' | 'automataOpen' | 'teamsOpen' | 'settingsOpen'>) => !state.settingsOpen && !selectSessionsCovered(state);
 
 /** The commands offered in a session folder (the ones of no folder until it was probed), or with no folder. */
 export const commandsIn = (state: Pick<CommandPostState, 'commands' | 'folderCommands'>, cwd?: string): SlashCommand[] => (cwd && state.folderCommands[cwd]) || state.commands;

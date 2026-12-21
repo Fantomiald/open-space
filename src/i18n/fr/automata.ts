@@ -232,6 +232,7 @@ export const automata = {
       token: 'Telegram refuse ce token. Recopie-le depuis @BotFather (/mybots, puis API Token).',
       elsewhere: 'Un autre programme utilise déjà ce bot. Arrête-le, ou crée un bot rien que pour Atrium.',
       network: 'Telegram ne répond pas. Vérifie ta connexion: la liaison reprend automatiquement.',
+      chat: 'Telegram refuse ses messages dans la conversation liée: le bot y est bloqué, ou la conversation supprimée. Débloque-le, ou relie un autre téléphone.',
     },
     markRelayed: 'Marquer ce qu’il reformule', markRelayedHint: 'Ce que son agent transmet sans recopier tes mots arrive dans la session marqué « relayé ».',
     allSessions: 'Toutes les sessions', allSessionsHint: 'Sinon, seulement les déclencheurs qui le choisissent et les sessions lancées depuis Telegram.',

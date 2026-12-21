@@ -10,7 +10,7 @@
 // Unless the desktop gave it full access (`full`): it then sends and gets everything a browser of this computer does,
 // but the permissions, changed at the computer only.
 import { DEVICE_PERMISSIONS, type DevicePermission, type DevicePermissions, type DeviceScope, MASTER_ONLY_PREFERENCES } from '../shared/devices.ts';
-import { FAILED_ON_COMPUTER, type ClaudeInfo, type ClientMessage, type Preferences, type ServerMessage } from '../shared/protocol.ts';
+import { FAILED_ON_COMPUTER, type ClaudeInfo, type ClientMessage, type Preferences, type ServerMessage, type SessionInfo, type SessionOptions } from '../shared/protocol.ts';
 import type { TeamLead, TeamMember } from '../shared/teams.ts';
 
 type MessageType = ClientMessage['t'];
@@ -81,6 +81,26 @@ export function deviceMay(message: ClientMessage, permissions: DevicePermissions
     case 'limitAnswer': return !message.choice.startsWith('account:');
     default: return true;
   }
+}
+
+/**
+ * A new session as a device without full access starts it (deviceMay let `create` through): on Claude whatever agent
+ * the settings start new sessions on, and never on an account paid per use (`onKey`, an API key), as limitAnswer
+ * refuses. Null when it names such an account.
+ */
+export function deviceSession(options: SessionOptions, onKey: (account: string) => boolean): SessionOptions | null {
+  if (options.account !== undefined && onKey(options.account)) return null;
+  return { ...options, provider: 'claude' };
+}
+
+/**
+ * Whether a device without full access may move `session` to `to` (switchProvider): back to Claude, kept where it is
+ * (a pending switch called off), or onto another agent while Claude's usage limit holds it, as limitAnswer offers.
+ * Any other move of agent is the desktop's decision, as starting a session there is.
+ */
+export function deviceMaySwitch(to: NonNullable<SessionInfo['provider']> | 'claude', session: Pick<SessionInfo, 'provider' | 'pausedUntil'> | undefined): boolean {
+  if (!session) return false;
+  return to === 'claude' || to === session.provider || session.pausedUntil !== undefined;
 }
 
 /**

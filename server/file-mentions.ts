@@ -74,11 +74,11 @@ export async function listPaths(root: string): Promise<PathEntry[]> {
 
 /**
  * Answers the field's queries for a folder: its list is read once for the keystrokes that follow (`ttlMs`), then the
- * best paths for the query that are there and inside it, MAX_PATH_MATCHES at most.
+ * best paths for the query that are there and inside it, not `closed` (files.ts Closed), MAX_PATH_MATCHES at most.
  */
-export function pathFinder(ttlMs = LIST_TTL_MS): (root: string, query: string) => Promise<PathEntry[]> {
+export function pathFinder(ttlMs = LIST_TTL_MS): (root: string, query: string, closed?: (real: string) => boolean) => Promise<PathEntry[]> {
   const lists = new Map<string, { at: number; entries: Promise<PathEntry[]> }>();
-  return async (root, query) => {
+  return async (root, query, closed = () => false) => {
     const now = Date.now();
     for (const [folder, list] of lists) if (now - list.at >= ttlMs) lists.delete(folder);
     let list = lists.get(root);
@@ -88,6 +88,6 @@ export function pathFinder(ttlMs = LIST_TTL_MS): (root: string, query: string) =
       lists.set(root, list);
     }
     const ranked = rankPaths(await list.entries, query, MAX_PATH_MATCHES * 2);
-    return ranked.filter((entry) => resolveInside(root, entry.path) !== null).slice(0, MAX_PATH_MATCHES);
+    return ranked.filter((entry) => { const real = resolveInside(root, entry.path); return real !== null && !closed(real); }).slice(0, MAX_PATH_MATCHES);
   };
 }

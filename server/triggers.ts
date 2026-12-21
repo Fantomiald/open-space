@@ -6,11 +6,12 @@
 // queue, kept in memory, and start as runs end (starting, at work, or waiting for a permission counts as working). A
 // cron trigger runs one at a time: a clock or agent firing while a run of it works is skipped, the next minute will
 // come; the user's own (`manual`: "Lancer maintenant", /run on Telegram) always starts, beside the run still at work,
-// which then holds the clock until both are done. A minute missed while Open Space was stopped is not caught up, nor
-// is a call still queued when it stopped.
+// which then holds the clock until both are done. A pipeline's run works until the pipeline run it launched ends, and
+// that run is ended past the trigger's caps. A minute missed while Open Space was stopped is not caught up, nor is a
+// call still queued when it stopped.
 import { randomBytes } from 'node:crypto';
 import { readFile, rename, writeFile } from 'node:fs/promises';
-import { cronMatches, minuteOf, nextCronRun, parseCron } from '../shared/cron.ts';
+import { cronMatches, everyHour, minuteOf, nextCronRun, parseCron, skippedRunDue, wallMinuteOf } from '../shared/cron.ts';
 import type { SessionInfo } from '../shared/protocol.ts';
 import {
   changedFields, DEFAULT_TRIGGER, inputOf, KEPT_DELETED, KEPT_VERSIONS, parseAuthor, UNSET_SPAWNED,
@@ -164,6 +165,10 @@ export interface TriggersOptions {
   hasTeam?: (id: string) => boolean;
   paused?: () => boolean;
   sessionEnds?: () => Map<string, { end?: RunEnd; state: SessionInfo['state'] }>;
+  /** the pipeline run a trigger's run launched, by its lead's session: still open or not, and what its sessions spent so far; null when it is gone */
+  pipelineRun?: (leadSessionId: string) => { open: boolean; spent: number } | null;
+  /** ends the pipeline run a trigger's run launched (one of the trigger's caps is past), its sessions put to rest */
+  stopPipelineRun?: (leadSessionId: string) => void;
   onRunEnd?: (trigger: Trigger, run: TriggerRun) => void;
   onMissed?: (trigger: Trigger, at: number, caughtUp: boolean) => void;
   /** the triggers or their runs changed */
@@ -181,8 +186,8 @@ export class Triggers {
   private deleted: KeptDeleted[] = [];
   private readonly options: TriggersOptions;
   private readonly now: () => number;
-  /** the minute each cron trigger last fired in */
-  private readonly firedIn = new Map<string, number>();
+  /** the minute each cron trigger last fired in, and that minute on the local clock */
+  private readonly firedIn = new Map<string, { minute: number; wall: number }>();
   /** sessions being started, by trigger */
   private readonly firing = new Map<string, number>();
   /** the webhook calls waiting their turn, by trigger, oldest first */
@@ -326,19 +331,26 @@ export class Triggers {
     return trigger && trigger.kind === 'webhook' && trigger.enabled && secretsMatch(trigger.token, token) ? trigger : null;
   }
 
-  /** Every cron trigger turned on whose expression matches this minute, once. */
+  /**
+   * Every cron trigger turned on whose expression matches this minute, once, as crontab does across a change of time: a
+   * local minute the clock repeats runs once (a job set for every hour runs in it again), and one it skips runs at once.
+   */
   tick() {
     const now = this.now();
     const minute = minuteOf(now);
+    const wall = wallMinuteOf(now);
     const last = this.checkedAt;
     this.checkedAt = now;
-    if (last && now - last > ASLEEP_MS) void this.catchUp(last, now);
+    const asleep = !!last && now - last > ASLEEP_MS;
+    if (asleep) void this.catchUp(last, now);
     else if (now - this.clockSavedAt > CLOCK_SAVE_MS) void this.store(false);
     for (const trigger of this.triggers) {
-      if (trigger.kind !== 'cron' || !trigger.enabled || this.firedIn.get(trigger.id) === minute) continue;
+      const fired = this.firedIn.get(trigger.id);
+      if (trigger.kind !== 'cron' || !trigger.enabled || fired?.minute === minute) continue;
       const cron = parseCron(trigger.cron);
-      if (!cron || !cronMatches(cron, now)) continue;
-      this.firedIn.set(trigger.id, minute);
+      if (!cron || (fired?.wall === wall && !everyHour(cron))) continue;
+      if (!cronMatches(cron, now) && !(last && !asleep && skippedRunDue(cron, last, now))) continue;
+      this.firedIn.set(trigger.id, { minute, wall });
       void this.fire(trigger.id, 'cron');
     }
   }
@@ -398,7 +410,7 @@ export class Triggers {
   async watchEnds() {
     const ends = this.options.sessionEnds?.();
     if (!ends) return;
-    let changed = false;
+    let changed = this.capPipelineRuns();
     for (const run of this.runs) {
       const session = run.outcome === 'started' && run.sessionId ? ends.get(run.sessionId) : undefined;
       if (!session) continue;
@@ -413,9 +425,37 @@ export class Triggers {
     if (changed) await this.store();
   }
 
+  /**
+   * A pipeline run a trigger launched is stopped past the trigger's caps: its time since the run fired, the cost of all
+   * its sessions together. The run ends "capped", and the user is told.
+   */
+  private capPipelineRuns(): boolean {
+    let changed = false;
+    for (const run of this.runs) {
+      const trigger = run.outcome === 'started' && run.sessionId && !run.end ? this.get(run.triggerId) : undefined;
+      if (!trigger?.team || (!trigger.maxMinutes && !trigger.maxCost)) continue;
+      const pipeline = this.options.pipelineRun?.(run.sessionId!);
+      if (!pipeline?.open) continue;
+      const late = trigger.maxMinutes > 0 && this.now() - run.at >= trigger.maxMinutes * 60_000;
+      const spent = trigger.maxCost > 0 && pipeline.spent >= trigger.maxCost;
+      if (!late && !spent) continue;
+      this.options.stopPipelineRun?.(run.sessionId!);
+      Object.assign(run, { end: 'capped', told: true });
+      changed = true;
+      this.options.onRunEnd?.(trigger, run);
+    }
+    return changed;
+  }
+
+  /** Whether the run still works: its session busy, or for a pipeline, the pipeline run it launched still open. */
+  private working(trigger: Trigger, run: TriggerRun): boolean {
+    if (run.triggerId !== trigger.id || run.outcome !== 'started' || !run.sessionId) return false;
+    return trigger.team ? this.options.pipelineRun?.(run.sessionId)?.open ?? false : stillBusy(this.options.sessionState(run.sessionId));
+  }
+
   /** How many more runs of this trigger may start now. */
   private room(trigger: Trigger) {
-    const busy = trigger.team ? [] : this.runs.filter((run) => run.triggerId === trigger.id && run.outcome === 'started' && run.sessionId && stillBusy(this.options.sessionState(run.sessionId)));
+    const busy = this.runs.filter((run) => this.working(trigger, run));
     // a run that only waits for the user's answer lets the next one start (it may work again beside it once answered);
     // one such run at a time, so unanswered questions never pile up runs
     const answering = busy.filter((run) => this.options.waitsOnAnswer?.(run.sessionId!) ?? false).length;
@@ -459,10 +499,26 @@ export class Triggers {
     void (this.runs.includes(run) ? this.store() : this.record(run));
   }
 
+  /**
+   * Adds a run, the newest first; past KEPT_RUNS the oldest go, except a run still under way, which room() and
+   * watchEnds() look at until its session ends. A skip just like the trigger's previous run (same source, same reason)
+   * takes its place: a long run does not fill the list with them.
+   */
   private async record(run: TriggerRun): Promise<TriggerRun> {
-    this.runs = [run, ...this.runs].slice(0, KEPT_RUNS);
+    const previous = this.runs.find((each) => each.triggerId === run.triggerId);
+    const repeated = run.outcome === 'skipped' && previous?.outcome === 'skipped' && previous.source === run.source && previous.error === run.error;
+    const runs = [run, ...this.runs.filter((each) => !(repeated && each === previous))];
+    this.runs = runs.filter((each, index) => index < KEPT_RUNS || this.underWay(each));
     await this.store();
     return run;
+  }
+
+  /** A run waiting for its turn or a place, or whose session is still open and its end not told yet. */
+  private underWay(run: TriggerRun): boolean {
+    if (run.outcome === 'queued' || run.outcome === 'seat') return true;
+    if (run.outcome !== 'started' || !run.sessionId || run.told) return false;
+    const state = this.options.sessionState(run.sessionId);
+    return (state !== null && state !== 'closed') || (this.options.pipelineRun?.(run.sessionId)?.open ?? false);
   }
 
   private store(changed = true): Promise<void> {

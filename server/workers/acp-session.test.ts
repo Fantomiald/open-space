@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { agent as agentApp, type AnyMessage, PROTOCOL_VERSION } from '@agentclientprotocol/sdk';
+import { agent as agentApp, type AnyMessage, PROTOCOL_VERSION, RequestError } from '@agentclientprotocol/sdk';
 import type { Json } from '../json.ts';
 import type { ExitInfo, ProcessHandle } from '../claude-process.ts';
 import { replay } from './acp-replay.ts';
@@ -706,9 +706,15 @@ describe('a session on an ACP agent (AcpProcess)', () => {
   });
 
   it('a quota said only in words (no -32003) is a limit too', () => {
-    assert.equal(isQuotaError(new Error('RESOURCE_EXHAUSTED: Quota exceeded for model')), true);
-    assert.equal(isQuotaError(new Error('429 Too Many Requests')), true);
-    assert.equal(isQuotaError(new Error('ENOENT: no such file')), false);
+    assert.equal(isQuotaError(new RequestError(-32603, 'RESOURCE_EXHAUSTED: Quota exceeded for model')), true);
+    assert.equal(isQuotaError(new RequestError(-32603, '429 Too Many Requests')), true);
+    assert.equal(isQuotaError(new RequestError(-32003, 'You have hit your usage limit.')), true);
+    assert.equal(isQuotaError(new RequestError(-32603, 'ENOENT: no such file')), false);
+  });
+
+  it('a process that dies with quota words in what it wrote is a crash, not a usage limit', () => {
+    assert.equal(isQuotaError(new Error('agent exited (1): write failed: Disk quota exceeded')), false);
+    assert.equal(isQuotaError(new Error('agent exited (1): fetch https://api.example.com: 429 Too Many Requests')), false);
   });
 
   it('control is refused', async () => {

@@ -202,14 +202,14 @@ function startAcpRun(driver: AcpDriverOptions, options: WorkerRunOptions): Worke
     const known = driver.spec.modes[options.kind];
     const wanted = known.filter(asks);
     const picked = pickMode(session, wanted);
-    // an agent Open Space knows nothing about keeps its own default for a task; a review that cannot be read only does not run
+    // an agent Open Space knows nothing about keeps its own default for a task; any other run that cannot take its mode does not run
     if (!picked && driver.spec.lenientModes && options.kind === 'task') {
       const own = currentMode(session);
       if (own && !asks(own)) return end(false, st.sessions.agentForbiddenMode(own));
     } else {
       const mode = picked ?? wanted[0];
       if (!mode) return end(false, st.sessions.agentForbiddenMode(known[0] ?? options.kind));
-      if (!(await current.setMode(session, mode)) && options.kind === 'review') return end(false, st.workers.noReadOnly(label, mode));
+      if (!(await current.setMode(session, mode))) return end(false, options.kind === 'review' ? st.workers.noReadOnly(label, mode) : st.workers.noTaskMode(label, mode));
     }
     if (options.model && !(await current.setModel(session, options.model))) return end(false, st.workers.noModelChoice(label));
     if (finished) return;

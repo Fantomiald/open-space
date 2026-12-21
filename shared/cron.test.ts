@@ -25,6 +25,14 @@ describe('cron expressions', () => {
     assert.ok(!cronMatches(cron, at(2026, 11, 19)));
   });
 
+  it('reads a day field starting with "*" as unrestricted, so a "*/2" day and a weekday must both match (Vixie cron)', () => {
+    const cron = parseCron('0 9 */2 * 1')!;
+    assert.ok(cronMatches(cron, at(2026, 11, 9, 9, 0)), 'Monday the 9th, an odd day');
+    assert.ok(!cronMatches(cron, at(2026, 11, 16, 9, 0)), 'Monday the 16th, an even day');
+    assert.ok(!cronMatches(cron, at(2026, 11, 11, 9, 0)), 'Wednesday the 11th, not a Monday');
+    assert.equal(nextCronRun(cron, at(2026, 11, 9, 10, 0)), at(2026, 11, 23, 9, 0));
+  });
+
   it('finds the next run, and none for a day that never comes', () => {
     assert.equal(nextCronRun(parseCron('0 8 * * *')!, at(2026, 11, 9, 7, 59, )), at(2026, 11, 9, 8, 0));
     assert.equal(nextCronRun(parseCron('0 8 * * *')!, at(2026, 11, 9, 8, 0)), at(2026, 11, 10, 8, 0));

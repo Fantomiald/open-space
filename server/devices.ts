@@ -6,13 +6,12 @@
 // Offers, requests and nonces live in memory; the devices in OFFICE_DIR/devices.json (0600). Everything here is pure
 // but the file, which a null `file` leaves out (the tests).
 import { createHash, createPublicKey, randomBytes, timingSafeEqual, verify } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
 import { DEVICE_IDLE_MS, DEVICE_VIAS, deviceName, MAX_DEVICES, OFFER_TTL_MS, verificationCode, type DeviceInfo, type DeviceVia } from '../shared/devices.ts';
 import { isJson } from './json.ts';
 import { isApnsRegistration, type ApnsRegistration } from './apns.ts';
 import { isPushSubscription, type PushSubscription } from './push.ts';
 import { secretsMatch } from './security.ts';
+import { readStoredJson, writeWhole } from './stored-file.ts';
 
 /** The public half of a device's key, as its browser exported it (JWK), nothing else of it. */
 export interface DeviceKey { kty: 'EC'; crv: 'P-256'; x: string; y: string }
@@ -126,8 +125,7 @@ export class Devices {
     this.now = now;
     this.onForget = onForget;
     if (!file) return;
-    let raw: unknown = null;
-    try { raw = JSON.parse(readFileSync(file, 'utf8')); } catch { /* none linked yet, or unreadable: none */ }
+    const raw = readStoredJson(file, (stored) => isJson(stored) && Array.isArray(stored.devices), (message) => console.error(`Atrium: ${message}`));
     if (!isJson(raw) || !Array.isArray(raw.devices)) return;
     // a device linked before `via` existed came through Tailscale
     // a subscription that no longer checks out is dropped alone: the device stays linked
@@ -316,22 +314,30 @@ export class Devices {
     return true;
   }
 
-  /** A device's subscription to notifications, replacing the one before (null: none any more); false for an unknown device. */
+  /**
+   * A device's subscription to notifications, replacing the one before (null: none any more); false for an unknown
+   * device. Another device holding the same one (the same browser, linked again) loses it: one notification, not two.
+   */
   setPush(deviceId: string, subscription: PushSubscription | null): boolean {
     const device = this.devices.find((each) => each.id === deviceId);
     if (!device) return false;
     if (subscription) device.push = subscription;
     else delete device.push;
+    for (const other of this.devices) if (other !== device && subscription && other.push?.endpoint === subscription.endpoint) delete other.push;
     this.save();
     return true;
   }
 
-  /** The native app's APNs token for this device, replacing the one before (null: none any more); false for an unknown device. */
+  /**
+   * The native app's APNs token for this device, replacing the one before (null: none any more); false for an unknown
+   * device. Another device holding the same token (the same app, linked again) loses it.
+   */
   setApns(deviceId: string, registration: ApnsRegistration | null): boolean {
     const device = this.devices.find((each) => each.id === deviceId);
     if (!device) return false;
     if (registration) device.apns = registration;
     else delete device.apns;
+    for (const other of this.devices) if (other !== device && registration && other.apns?.token === registration.token) delete other.apns;
     this.save();
     return true;
   }
@@ -413,11 +419,7 @@ export class Devices {
 
   private save() {
     if (!this.file) return;
-    mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
-    const temporary = `${this.file}.${process.pid}.tmp`;
-    writeFileSync(temporary, `${JSON.stringify({ devices: this.devices }, null, 2)}\n`, { mode: 0o600 });
-    chmodSync(temporary, 0o600);
-    renameSync(temporary, this.file);
+    writeWhole(this.file, `${JSON.stringify({ devices: this.devices }, null, 2)}\n`);
   }
 }
 
