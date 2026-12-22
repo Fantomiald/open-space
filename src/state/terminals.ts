@@ -169,7 +169,8 @@ export const useTerminals = create<TerminalsState>((set, get) => ({
     const sessions = useSessions.getState();
     const machine = machineOf(sessionId);
     if (machine && reachOf(sessions, machine) === null) {
-      sessions.toast('error', t.common.notices.machineOffline(sessions.machines[machine]?.name ?? machine));
+      // this computer's own connection is down: the machine is not to blame
+      sessions.toast('error', sessions.connection === 'live' ? t.common.notices.machineOffline(sessions.machines[machine]?.name ?? machine) : t.common.notices.notConnected);
       return;
     }
     const s = get();

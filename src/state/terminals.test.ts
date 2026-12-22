@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import type { TerminalTab } from '../../shared/terminal.ts';
 import type { ClientMessage } from '../../shared/protocol.ts';
+import { t as words } from '../i18n/index.ts';
 import { useSessions } from './sessions.ts';
 import { afterOpened, afterTabs, chunkInput, EMPTY_BOOK, openingFor, openTerminal, type TerminalBook, useTerminals } from './terminals.ts';
 
@@ -99,6 +100,13 @@ describe('the terminal of a session of a machine', () => {
     machine('offline');
     useTerminals.getState().run(THERE, { text: 'rm -r build', run: true });
     assert.deepEqual([useTerminals.getState().pastes, sent, toasts.length], [{}, [], 1]);
+  });
+
+  it('does not blame the machine when this computer’s own connection is down', () => {
+    useTerminals.setState({ tabs: [tab(`${M}_t1`, THERE)], active: { [THERE]: `${M}_t1` } });
+    useSessions.setState({ connection: 'stopped' });
+    useTerminals.getState().run(THERE, { text: 'ls', run: true });
+    assert.deepEqual([useTerminals.getState().pastes, sent, toasts], [{}, [], [words.common.notices.notConnected]]);
   });
 
   it('drops what still waited to be run there when the machine is lost, and says so', () => {
