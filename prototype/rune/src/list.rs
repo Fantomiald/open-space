@@ -78,9 +78,9 @@ impl Place for List {
                     .a11y_hidden()
                     .grow(1.0)
                     .min_w(0.0)
-                    .child(text(row_.name.clone()).font(type_::BODY).color(t.text_secondary).truncate())
+                    .child(text(row_.name.clone()).font(type_::BODY).color(t.text).truncate())
                     .child(text(row_.other.clone()).font(type_::LABEL).color(t.text_secondary).truncate());
-                let line = row().w_full().h(ROW).px(12.0).gap(8.0).child(el().w(8.0).h(8.0).radius(4.0).fill(dot)).child(words);
+                let line = row().w_full().h(ROW).px(12.0).gap(8.0).items_center().child(el().w(8.0).h(8.0).radius(4.0).fill(dot)).child(words);
                 let line = if under { line.fill(t.separator) } else { line };
                 let line = line.on_press(move |app: &mut Atrium, tx: &mut Tx| {
                     app.list.cursor = Some(id.clone());
