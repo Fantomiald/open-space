@@ -2,36 +2,36 @@
 
 [English](telegram.md) · [Sommaire du guide](README.fr.md)
 
-Un bot Telegram que tu crées te prévient quand une session a besoin de toi, avec des boutons pour répondre, quand elle a fini, et t'envoie ses fichiers. Tu peux aussi lui écrire normalement. Telegram est la seule connexion sortante d'Open Space, et seulement une fois un bot ajouté.
+Un bot Telegram que tu crées te prévient quand une session a besoin de toi, avec des boutons pour répondre, quand elle a fini, et t'envoie ses fichiers. Tu peux aussi lui écrire normalement. Telegram est la seule connexion sortante d'Atrium, et seulement une fois un bot ajouté.
 
 ## Ajouter un bot
 
 1. Dans Telegram, ouvre @BotFather et envoie `/newbot`. Il te demande un nom, puis un identifiant qui finit par `bot`.
 2. Copie le token qu'il te donne (une longue suite comme `123456789:AAH…`).
-3. Dans Open Space, ouvre **Automates > Connexions**, choisis **Nouveau bot Telegram**, colle le token et ajoute le bot.
+3. Dans Atrium, ouvre **Automates > Connexions**, choisis **Nouveau bot Telegram**, colle le token et ajoute le bot.
 
 Le token reste sur cet ordinateur, dans `messengers.json` sous `OFFICE_DIR`, lisible par ton compte seulement. Il n'est jamais réaffiché. Tu peux ajouter 10 bots au plus.
 
 ## Relier ton téléphone
 
-Un nouveau bot n'est relié à aucune conversation. Ouvre-le dans Telegram et appuie sur **Démarrer**. Si le bouton ne marche pas, envoie au bot le message affiché dans Open Space : `/start <code>`, avec un code à usage unique de 6 chiffres. Seule la conversation qui envoie ce code pilote le bot. Toutes les autres sont ignorées.
+Un nouveau bot n'est relié à aucune conversation. Ouvre-le dans Telegram et appuie sur **Démarrer**. Si le bouton ne marche pas, envoie au bot le message affiché dans Atrium : `/start <code>`, avec un code à usage unique de 6 chiffres. Seule la conversation qui envoie ce code pilote le bot. Toutes les autres sont ignorées.
 
 **Relier un autre téléphone** crée un nouveau code. **Envoyer un test** vérifie que le bot t'écrit.
 
 ## Ce que le bot te dit
 
-Open Space regarde les sessions toutes les 2 secondes et prévient chaque bot relié pour les sessions qu'il suit :
+Atrium regarde les sessions toutes les 2 secondes et prévient chaque bot relié pour les sessions qu'il suit :
 
 - une permission, avec les boutons **Autoriser**, **Refuser** et **Toujours** ;
 - une question, avec un bouton par option. Tu peux aussi répondre au message avec ta propre réponse ;
-- une demande de clés : un simple avis. Les clés se donnent dans Open Space, jamais dans Telegram ;
+- une demande de clés : un simple avis. Les clés se donnent dans Atrium, jamais dans Telegram ;
 - les fichiers qu'une session envoie ;
 - une session qui s'arrête sur une erreur ;
 - une session qui finit son tour, avec ses derniers mots. Pas un run qui s'est fini par `finish_run` avec `quiet` : il n'a rien pour toi.
 
 Un lien qu'une session écrit `[libellé](https://…)` s'affiche comme son libellé, qu'on touche pour l'ouvrir.
 
-Quand tu réponds dans Open Space, les boutons disparaissent de Telegram.
+Quand tu réponds dans Atrium, les boutons disparaissent de Telegram.
 
 Un bot suit :
 
@@ -62,14 +62,14 @@ Sans nom, `/run`, `/new`, `/stop` et les autres listent ce que tu peux choisir.
 
 ## En langage normal
 
-Tout le reste va à un petit agent : un `claude -p` à lui, Haiku par défaut. Tu changes son modèle dans les réglages du bot (**Modèle de l'agent**), ou en le lui demandant dans le chat (« passe sur opus ») : il prend haiku, sonnet ou opus dès ton message suivant, et garde la conversation. Ses seuls outils sont ceux du serveur MCP d'Open Space. Il peut lister les sessions, leur écrire, les arrêter, les mettre au repos, activer Remote Control, lancer des sessions et des déclencheurs, et t'envoyer des fichiers. Il ne répond jamais à une permission ni à une question : tu le fais avec les boutons. Il garde sa conversation d'un message à l'autre, jusqu'à `/reset`.
+Tout le reste va à un petit agent : un `claude -p` à lui, Haiku par défaut. Tu changes son modèle dans les réglages du bot (**Modèle de l'agent**), ou en le lui demandant dans le chat (« passe sur opus ») : il prend haiku, sonnet ou opus dès ton message suivant, et garde la conversation. Ses seuls outils sont ceux du serveur MCP d'Atrium. Il peut lister les sessions, leur écrire, les arrêter, les mettre au repos, activer Remote Control, lancer des sessions et des déclencheurs, et t'envoyer des fichiers. Il ne répond jamais à une permission ni à une question : tu le fais avec les boutons. Il garde sa conversation d'un message à l'autre, jusqu'à `/reset`.
 
 ## Les problèmes
 
-Le bot affiche un problème dans Open Space quand :
+Le bot affiche un problème dans Atrium quand :
 
 - Telegram refuse le token : recopie-le depuis @BotFather (`/mybots`, puis API Token) et utilise **Nouveau token** ;
-- un autre programme lit déjà le même bot : arrête-le, ou crée un bot rien que pour Open Space ;
+- un autre programme lit déjà le même bot : arrête-le, ou crée un bot rien que pour Atrium ;
 - Telegram ne répond pas : ça reprend tout seul.
 
-Supprimer le bot dans Open Space arrête les messages. Le bot reste sur Telegram : supprime-le avec @BotFather.
+Supprimer le bot dans Atrium arrête les messages. Le bot reste sur Telegram : supprime-le avec @BotFather.

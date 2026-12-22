@@ -1,4 +1,4 @@
-# Atrium (Open Space) : notes pour Claude Code
+# Atrium : notes pour Claude Code
 
 Atrium pilote plusieurs sessions Claude Code depuis le navigateur (un ADE : plus de bureau en pixel art depuis le 19/12). Lis `docs/ARCHITECTURE.md` avant de toucher au serveur ou au protocole.
 

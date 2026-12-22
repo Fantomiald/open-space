@@ -2,7 +2,7 @@
 
 [Français](sessions.fr.md) · [Guide index](README.md)
 
-Each session is one `claude -p` process, shown as a character at a desk. This page explains when that process runs, when it stops, and what counts toward the limit.
+Each session is one process of its agent (`claude -p` for Claude Code, an ACP command for the others). This page explains when that process runs, when it stops, and what counts toward the limit.
 
 ## States
 
@@ -21,8 +21,8 @@ Each session is one `claude -p` process, shown as a character at a desk. This pa
 The session menu offers three ways to stop.
 
 - **Interrupt** stops the current turn. The session stays open and keeps its process. The MCP tool `stop_session` and the Telegram `/stop` command do the same.
-- **Rest** sends the session to the break room. Claude Code stops, and the session no longer takes a slot. Its next message starts the process again on the same conversation. Turning Remote Control on also brings it back. The MCP tool `rest_session` does the same.
-- **Switch off** removes the session from Open Space. Its keys are dropped. If it has its own branch, you choose to merge, keep or discard it. You can pick it up again from **Resume**: it comes back with its name, and with its whole thread for 30 days. Claude Code's own transcript is not touched.
+- **Rest** puts the session to sleep. Its agent stops, and the session no longer takes a slot. Its next message starts the process again on the same conversation. Turning Remote Control on also brings it back. The MCP tool `rest_session` does the same.
+- **Switch off** removes the session from Atrium. Its keys are dropped. If it has its own branch, you choose to merge, keep or discard it. You can pick it up again from **Resume**: it comes back with its name, and with its whole thread for 30 days. Claude Code's own transcript is not touched.
 
 If the session started background work (sub-agents, background tasks, scheduled wake-ups), Rest asks first: what they started stops with them.
 
@@ -30,7 +30,7 @@ If the session started background work (sub-agents, background tasks, scheduled 
 
 `OFFICE_MAX_LIVE` (default `12`) caps the number of live `claude` processes. Every live process counts, including a session in `wait` that is only waiting for your next message.
 
-When a new session needs a process and the limit is reached, Open Space releases the live session that has been waiting the longest. It never releases a session that is working, asking you something, or keeping its process (see below). If none can be released, the new session does not start: "Too many sessions at work (12 at most): none is waiting, to make room. Stop one."
+When a new session needs a process and the limit is reached, Atrium releases the live session that has been waiting the longest. It never releases a session that is working, asking you something, or keeping its process (see below). If none can be released, the new session does not start: "Too many sessions at work (12 at most): none is waiting, to make room. Stop one."
 
 An automaton's run or a pipeline agent, which nobody is there to start again, waits its turn instead: the Automata panel shows the run "waiting for a place (12/12)", and the pipeline's room says which agent waits. It starts as soon as a place frees up (a session that ends its turn and can be released, a session put to rest, a run that ends), oldest first. After `OFFICE_SEAT_WAIT_MINUTES` (default `120`), it fails and a notification gives the reason.
 
@@ -53,10 +53,10 @@ These sessions count toward the limit for as long as they run. With **Remote Con
 
 ## The terminal
 
-**Settings > General > Terminal** chooses where a session's terminal opens (Ctrl/Cmd+Alt+T, the palette, the terminal button of the session, the screen on your desk in the room):
+**Settings > General > Terminal** chooses where a session's terminal opens (Ctrl/Cmd+Alt+T, the palette, the terminal button of the session):
 
 - **In a window** (default): a terminal window of your computer, as before.
-- **In Open Space**: a drawer at the bottom of the session's window.
+- **In Atrium**: a drawer at the bottom of the session's window.
 
 On Windows, the **Shell** row (cmd, PowerShell, Git Bash) applies to both.
 

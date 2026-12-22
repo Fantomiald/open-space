@@ -17,17 +17,19 @@
 
 ![Sessions sorted into sections on the left, a session at work in the middle, the changed files on the right](docs/images/sessions.png)
 
-Atrium is an agentic development environment. Agents run side by side, and the list shows at a glance which one is waiting for an answer. Tasks chain into pipelines, run on a schedule, and can be followed from a phone. Atrium runs the `claude` already installed on the machine, so skills, plugins, `CLAUDE.md` and settings apply exactly as in the terminal. Nothing to migrate.
+Atrium is an agentic development environment. Agents run side by side, and the list shows at a glance which one is waiting for an answer. Tasks chain into pipelines, run on a schedule, and can be followed from a phone. Each session runs on the agent of your choice: Claude Code, Codex, Gemini, Kimi, OpenCode, some forty others that speak ACP, or a local model. Atrium uses the agents already installed on the machine, with their own sign-in and settings. Nothing to migrate.
 
 ## Sessions
 
 - **Waiting sessions first.** The list shows the ones that need you first, in your own sections, with pins and tags.
-- **No terminal needed.** Permissions and Claude's questions arrive as cards in the thread: Allow, Deny, Always this session, or one of the options.
+- **No terminal needed.** Permissions and questions arrive as cards in the thread: Allow, Deny, Always this session, or one of the options.
 - **Messages mid-turn.** A message sent while the agent works joins the running turn. Screenshots paste, files drop in, dictation works, and `/` opens commands and skills.
-- **Every change in view**: `+X −Y` in the header, a diff per file, the context gauge, sub-agents and their reports.
+- **Every change in view**: `+X −Y` in the header, a diff per file, the context gauge, sub-agents and their reports. Comment on lines of the diff and send all the comments to the session in one message.
 - **A branch per session.** When another session already works in the folder, the new one starts in its own git worktree. When done, Merge or Open a PR.
 - **A browser per session**, driven by Playwright and shown live. One click inside it unblocks an agent stuck on a login.
-- Several Claude accounts or API keys, with a switch when one hits its limit. Codex, Gemini, Kimi, OpenCode or any agent that speaks ACP can take a task or a review, or run a whole session. Cmd+K searches everything.
+- **Filed on their own.** Rules set tags and sections from the repository, the title, the branch or the state of the pull request.
+- **While you were away.** After two hours without you, Atrium opens on what needs you, what failed and what is done.
+- Cmd+K searches everything.
 
 ![A permission card in the thread: the command, the agent's reason for it, and Allow, Deny, Always this session](docs/images/thread.png)
 
@@ -37,18 +39,27 @@ A chef and a crew of agents on one task, for example a dev, a reviewer and a QA 
 
 - Each agent starts when the previous ones say OK, after a manual go, or when a pull request is opened, green or merged.
 - A KO sends the work back to the right agent with a note, or stops the pipeline and sends an alert.
+- A step can be a script, such as your tests or a push: Atrium runs it itself, with no agent and no tokens. If it fails, its output goes to the agent linked to it.
+- Each agent of a pipeline can run on a different model or coding agent.
 - Agents talk in one group thread and tag each other. Questions and reports land in one place.
 
 ![A pipeline on its canvas: a chef, then dev, review and QA, and a pause before the PR waiting for a go](docs/images/pipelines.png)
 
 ## Agents and models
 
-Claude Code comes first, and it is what every session runs on unless you pick another agent. Atrium also drives other coding agents over the [Agent Client Protocol](https://agentclientprotocol.com) (ACP): in the launcher's Agent field, in a session's settings menu, or as the agent of a trigger or of a pipeline step. Their thoughts, plans, diffs, commands, models and cost show in the thread like Claude's do. What only Claude Code does (effort, Remote Control, accounts, /btw...) is hidden for the others.
+No agent is required over another: one that is ready is enough, and Settings > Accounts sets the default. Claude Code runs through its own CLI, with your skills, plugins and `CLAUDE.md`. The others run over the [Agent Client Protocol](https://agentclientprotocol.com) (ACP). You pick the agent in the launcher, in a session's settings menu, on a trigger or on a pipeline step, and can change it mid-session: the next one receives what was said before.
+
+Thoughts, plans, diffs, commands and permissions show the same way for all of them. What only Claude Code has (effort, Remote Control, several accounts, `/btw`...) is hidden for the others.
+
+**Who takes over at a limit**: put your Claude accounts, your agents and your API keys in one order, for example Claude, then Codex, then your second Claude. When one hits its limit, Atrium asks before moving its sessions, or does it on its own if you choose so, and they can go back once the limit resets. An API key, paid per use, only takes over if you turn it on.
 
 **Hand a task to another agent**: "have Codex review it", and the session passes the work or a review to the other agent, on that agent's own subscription, then reads its report.
 
+**Images**: ask for an illustration or a logo, and the session has Codex, Gemini or OpenCode draw it, then shows it in the thread. Off by default, in Settings > Accounts.
+
 | Agent | What Atrium runs | Sign in |
 |---|---|---|
+| Claude Code | your `claude` | from Atrium, or `claude` in a terminal |
 | Codex | the `codex-acp` adapter over your `codex` | `codex login` |
 | Gemini | `agy acp` | `agy acp --login` |
 | Kimi | `kimi acp` | `kimi`, then `/login` |
@@ -57,13 +68,13 @@ Claude Code comes first, and it is what every session runs on unless you pick an
 
 **Another agent**: Settings > Accounts > Add lists some forty agents from the [ACP registry](https://agentclientprotocol.com) (Cursor, GitHub Copilot, Goose, Grok Build, Qwen Code, Cline, Droid, Kiro, Mistral Vibe...). One already on your computer is added in a click; for the others Atrium shows the command that installs it, and never downloads anything itself. An agent that is not listed is added by its ACP command, under the name you give it. You can add as many as you want.
 
-Words at the start like `NAME=value` are environment variables for that command. Nothing is expanded and no shell runs: a pipe or a `;` is refused. An agent needs its own key (`OPENAI_API_KEY`, `GEMINI_API_KEY`...), and Atrium does not hand your shell's variables over by default: list their names in `OFFICE_ENV_PASSTHROUGH` (see [Good to know](#good-to-know)). Settings > Accounts also sets the default agent, and Atrium starts without Claude Code when at least one agent is ready.
+Words at the start like `NAME=value` are environment variables for that command. Nothing is expanded and no shell runs: a pipe or a `;` is refused. An agent needs its own key (`OPENAI_API_KEY`, `GEMINI_API_KEY`...), and Atrium does not hand your shell's variables over by default: list their names in `OFFICE_ENV_PASSTHROUGH` (see [Good to know](#good-to-know)).
 
-**Usage windows**: next to Claude's, the header's usage meter shows an agent's own windows (Codex: 5 hours and the week) when it reports them, with the same rings and details, and the context gauge of a session on that agent lists them. Codex's come from its own session files and from ACP's `quota/status`; Gemini, Kimi and OpenCode report none, so nothing is shown for them.
+**Usage windows**: next to Claude's, the usage meter shows an agent's own windows (Codex: 5 hours and the week) when it reports them, with the same rings and details, and the context gauge of a session on that agent lists them. Codex's come from its own session files and from ACP's `quota/status`; Gemini, Kimi and OpenCode report none, so nothing is shown for them.
 
-**Other agents' usage**: Settings > Usage and costs shows Claude Code's figures, read from its own history on this computer (including what ran outside Atrium). A second block, "Other agents", covers only the sessions run in Atrium on Codex, OpenCode and the others, from what each agent reports (tokens and cost when it tells them, a dash otherwise: there is no price table for them). Atrium keeps it in its own small file for 90 days; a Codex or OpenCode run in a terminal is not in it.
+**Other agents' usage**: Settings > Usage and costs shows Claude Code's figures, read from its own history on this computer (including what ran outside Atrium). A second block, "Other agents", covers only the sessions run in Atrium on Codex, OpenCode and the others, from the tokens each agent reports. The cost is the one it gives, or an estimate at list prices (more than 300 models are priced), and a trigger's dollar ceiling applies to it too. A dash means the agent or the price is unknown. Atrium keeps it in its own small file for 90 days; a Codex or OpenCode run in a terminal is not in it.
 
-**Local models**: add an Ollama or LM Studio account (Settings > Accounts) to run Claude Code on a model of your computer: no key, no budget, and the session costs nothing. The model needs a large context: Claude Code alone sends tens of thousands of tokens, and a smaller context gives an empty answer with no error (with Ollama, set `OLLAMA_CONTEXT_LENGTH` to 64000 or more and pick a model that has it). Or use an agent that drives them itself: OpenCode with its own config, or the Custom slot.
+**Local models**: add an Ollama or LM Studio account (Settings > Accounts) to run Claude Code on a model of your computer: no key, no budget, and the session costs nothing. The model needs a large context: Claude Code alone sends tens of thousands of tokens, and a smaller context gives an empty answer with no error (with Ollama, set `OLLAMA_CONTEXT_LENGTH` to 64000 or more and pick a model that has it). Or use an agent that drives them itself: OpenCode with its own config, or one you add by its ACP command.
 
 ## Automations
 
@@ -71,6 +82,7 @@ A trigger starts a session or a pipeline unattended, on a schedule (cron) or whe
 
 - A run is a regular session, open to replies and resumable like any other.
 - Each trigger has its own bounds: what it may do without asking, a ceiling in dollars and minutes, the keys it may use.
+- A script can run first and start the agent only when there is something to do, or be the whole run. Only you write these commands, never a session or a bot.
 - "Run now" serves as a test. From Telegram, runs can be approved, answered or started.
 
 ![The Automations page: six triggers with their latest runs, one opened with its next start and history](docs/images/automations.png)
@@ -87,7 +99,7 @@ Every session gets the `open-space` MCP server, which hands it control of Atrium
 
 - **Agents that organize their own work.** A session starts other sessions, creates and fires automations, codes mods, lays out dashboards and files it all into a section.
 - **External access**, opt-in: an address to add with `claude mcp add`, to follow sessions from another tool, message them or answer their questions.
-- **Hard limits.** No tool reaches keys, allowed folders or security settings, and every call goes through Claude Code's permissions.
+- **Hard limits.** No tool reaches keys, allowed folders or security settings, and every call goes through the session's permissions.
 
 ## Keys and `os-secret`
 
@@ -105,7 +117,7 @@ A QR code links the phone through Tailscale. The same app fits in one column, wi
 
 ## Install
 
-Requires **Claude Code, installed and signed in** ([docs](https://code.claude.com/docs)).
+Requires **at least one coding agent, installed and signed in**: [Claude Code](https://code.claude.com/docs), Codex, Gemini, Kimi, OpenCode or [another one](#agents-and-models). On first launch, Atrium shows the ones it finds and gives the command to install or sign in to the others.
 
 **Mac**: the `.dmg` from the [latest release](https://github.com/Fantomiald/open-space/releases/latest) (`arm64` for Apple Silicon, `x64` for Intel), dragged into Applications. Signed and notarized, the app updates itself.
 
@@ -135,7 +147,8 @@ The server opens **http://127.0.0.1:4848** with a one-time "Allow a browser" lin
 ## Good to know
 
 - The [user guide](docs/guide/README.md) covers sessions, automations, Telegram, secrets, the MCP server and mods.
-- Atrium relies on `claude -p` in stream-json mode, partly undocumented. A newer Claude Code may break a feature: [issues](https://github.com/Fantomiald/open-space/issues) are the place to report it.
+- A few helpers need Claude Code: automatic tags and titles, and the agent behind a Telegram bot. Without it they stay off, and the rest works.
+- Atrium drives Claude Code through `claude -p` in stream-json mode, partly undocumented, and the others over ACP. A newer version of an agent may break a feature: [issues](https://github.com/Fantomiald/open-space/issues) are the place to report it.
 - The changelog, code comments and internal docs ([ARCHITECTURE.md](docs/ARCHITECTURE.md), [DESIGN.md](docs/DESIGN.md), [CLAUDE.md](CLAUDE.md)) are partly in French.
 
 <details>
@@ -174,6 +187,6 @@ How it works inside: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Rules for cha
 ## Credits
 
 - Fonts [Geist](https://vercel.com/font), [Inter](https://rsms.me/inter/), [Plus Jakarta Sans](https://fonts.google.com/specimen/Plus+Jakarta+Sans) and [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (OFL), icons [Lucide](https://lucide.dev) (ISC).
-- Atrium is not an Anthropic product. Claude and Claude Code are trademarks of Anthropic.
+- Atrium is not an Anthropic product. Claude and Claude Code are trademarks of Anthropic, and the other agents' names belong to their owners.
 
 MIT licence, by [Fantomiald](https://github.com/Fantomiald).

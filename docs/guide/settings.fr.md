@@ -2,7 +2,7 @@
 
 [English](settings.md) · [Sommaire du guide](README.fr.md)
 
-Open Space lit ces variables une fois, au démarrage du serveur (`server/config.ts`). Changes-en une, puis relance Open Space.
+Atrium lit ces variables une fois, au démarrage du serveur (`server/config.ts`). Changes-en une, puis relance Atrium.
 
 | Variable | Par défaut | Effet |
 |---|---|---|
@@ -10,7 +10,7 @@ Open Space lit ces variables une fois, au démarrage du serveur (`server/config.
 | `OFFICE_HOOKS_PORT` | `PORT` + 1 | Un port qui ne répond qu'aux webhooks, à placer derrière un tunnel. Voir [Automates](automations.fr.md). |
 | `OFFICE_MODS_PORT` | `PORT` + 2 | Le port où sont servies les pages des mods, chacune sous `<mod>.localhost`. Voir [Mods](mods.fr.md). |
 | `OFFICE_ROOTS` | les dossiers choisis dans la page | Les dossiers où les sessions peuvent travailler, séparés par `:` sous macOS et Linux, `;` sous Windows. `~` est développé, et un dossier qui n'existe pas est écarté. Une fois fixés, la page ne peut plus les changer. |
-| `OFFICE_DIR` | `~/.open-space` | Où Open Space garde ses données : les sessions et leurs journaux, et les fichiers que les autres pages placent sous `OFFICE_DIR`. |
+| `OFFICE_DIR` | `~/.open-space` | Où Atrium garde ses données : les sessions et leurs journaux, et les fichiers que les autres pages placent sous `OFFICE_DIR`. |
 | `OFFICE_MAX_LIVE` | `12` | Le nombre maximal de processus `claude` en vie en même temps. Voir [Sessions](sessions.fr.md). |
 | `OFFICE_SEAT_WAIT_MINUTES` | `120` | Combien de minutes un run d'automate ou un agent de pipeline attend une place quand elles sont toutes prises, avant d'échouer. |
 | `OFFICE_IDLE_MINUTES` | `30` | Après ce nombre de minutes, une session en attente libère son processus. |
@@ -24,4 +24,4 @@ L'app de bureau passe deux variables au serveur qu'elle lance : `OPEN_SPACE_VAUL
 
 ## Le navigateur des agents
 
-`OFFICE_CHROME` (lue dans `server/browser.ts`, pas dans `server/config.ts`) est le chemin du navigateur Chromium qu'Open Space lance pour les agents. Quand elle est fixée et que le fichier n'existe pas, aucun navigateur n'est trouvé. Sans elle, Open Space prend le premier installé parmi Google Chrome, Chromium, Microsoft Edge et Brave.
+`OFFICE_CHROME` (lue dans `server/browser.ts`, pas dans `server/config.ts`) est le chemin du navigateur Chromium qu'Atrium lance pour les agents. Quand elle est fixée et que le fichier n'existe pas, aucun navigateur n'est trouvé. Sans elle, Atrium prend le premier installé parmi Google Chrome, Chromium, Microsoft Edge et Brave.

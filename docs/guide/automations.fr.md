@@ -19,10 +19,10 @@ Un déclencheur lance une session tout seul, à heure fixe (cron) ou quand un au
 | Modèle | Le modèle de la session. | vide |
 | Mode de permission | Ce que la session peut faire sans te demander. | `auto` |
 | Règles | Les outils qu'elle utilise sans demander, en plus de son mode. Une règle par ligne au format de Claude Code, 40 au plus. | aucune |
-| Peut lancer | Les autres déclencheurs que ses runs peuvent lancer eux-mêmes avec `run_trigger` (un coordinateur et ses ouvriers). Se règle dans Open Space seulement, jamais depuis une session. | aucun |
+| Peut lancer | Les autres déclencheurs que ses runs peuvent lancer eux-mêmes avec `run_trigger` (un coordinateur et ses ouvriers). Se règle dans Atrium seulement, jamais depuis une session. | aucun |
 | Clés | Des valeurs données à chaque run par `os-secret` (voir plus bas). | aucune |
 | Remote Control | Suivre le run et valider depuis l'app Claude du téléphone. | activé |
-| Navigateur pour tes comptes | Comme les réglages, le navigateur partagé, ou « Mon Chrome » (ton vrai Chrome via Claude in Chrome). Open Space ouvre Chrome en arrière-plan s'il est fermé (macOS). Se règle dans Open Space seulement, jamais depuis une session. | comme les réglages |
+| Navigateur pour tes comptes | Comme les réglages, le navigateur partagé, ou « Mon Chrome » (ton vrai Chrome via Claude in Chrome). Atrium ouvre Chrome en arrière-plan s'il est fermé (macOS). Se règle dans Atrium seulement, jamais depuis une session. | comme les réglages |
 | Prévenir sur | Les bots Telegram qui reçoivent ce que ses runs attendent et les fichiers qu'ils envoient. | aucun |
 | Prévenir à la fin | Envoie aussi la dernière réponse de chaque run à ces bots. Désactivé, un run à qui tu as répondu depuis Telegram (message ou question) envoie quand même sa réponse suivante, sauf si Remote Control est activé pour lui. | activé |
 | Plafond de coût ($) | Le run s'arrête une fois cette somme dépensée, estimée au prix public. 1 000 au plus. | pas de plafond |
@@ -42,13 +42,13 @@ Les raccourcis de règles ajoutent ces règles :
 | Push | `Bash(git push *)` |
 | Ouvrir une PR | `Bash(gh pr create *)` |
 
-Tout ce que le mode et les règles ne couvrent pas attend ton accord, dans Open Space, sur Telegram, ou dans l'app Claude avec Remote Control.
+Tout ce que le mode et les règles ne couvrent pas attend ton accord, dans Atrium, sur Telegram, ou dans l'app Claude avec Remote Control.
 
-Si les réglages du dossier font tourner du code (hooks, serveurs MCP), le dossier doit avoir été approuvé une fois. Personne n'est là pour répondre à cette question quand un déclencheur part : le run échoue tant que tu n'as pas ouvert une session dans ce dossier depuis Open Space pour l'approuver.
+Si les réglages du dossier font tourner du code (hooks, serveurs MCP), le dossier doit avoir été approuvé une fois. Personne n'est là pour répondre à cette question quand un déclencheur part : le run échoue tant que tu n'as pas ouvert une session dans ce dossier depuis Atrium pour l'approuver.
 
 ## Déclencheurs à heure fixe
 
-Open Space regarde les horaires toutes les 20 secondes et lance chaque déclencheur qui correspond une fois par minute. Un run à la fois : tant que le précédent travaille ou attend ton accord, le lancement suivant est ignoré. Un run que tu lances toi-même (**Lancer maintenant**, `/run` sur Telegram) part toujours, à côté de celui qui travaille encore ; l'horaire attend alors que les deux aient fini. Un run qui attend seulement ta réponse à sa question ne bloque pas le déclencheur : le suivant part, et ta réponse arrive quand même au run qui l'a posée (un seul run de ce genre à la fois).
+Atrium regarde les horaires toutes les 20 secondes et lance chaque déclencheur qui correspond une fois par minute. Un run à la fois : tant que le précédent travaille ou attend ton accord, le lancement suivant est ignoré. Un run que tu lances toi-même (**Lancer maintenant**, `/run` sur Telegram) part toujours, à côté de celui qui travaille encore ; l'horaire attend alors que les deux aient fini. Un run qui attend seulement ta réponse à sa question ne bloque pas le déclencheur : le suivant part, et ta réponse arrive quand même au run qui l'a posée (un seul run de ce genre à la fois).
 
 ## Déclencheurs par webhook
 
@@ -64,7 +64,7 @@ Un `POST` sur cette adresse lance un run. Le corps de la requête (64 Ko au plus
 curl -X POST --data '{"issue": "PROJ-123"}' http://127.0.0.1:4848/hooks/<id du déclencheur>/<token>
 ```
 
-Chaque appel lance sa propre session, 3 au plus en même temps. Les appels suivants attendent dans une file, dans l'ordre, 20 au plus. Au-delà, ils sont ignorés. La file vit en mémoire : les appels encore en attente quand Open Space s'arrête sont perdus, et marqués comme tels.
+Chaque appel lance sa propre session, 3 au plus en même temps. Les appels suivants attendent dans une file, dans l'ordre, 20 au plus. Au-delà, ils sont ignorés. La file vit en mémoire : les appels encore en attente quand Atrium s'arrête sont perdus, et marqués comme tels.
 
 ### Depuis un service en ligne
 
@@ -91,7 +91,7 @@ La session d'un run peut appeler l'outil MCP `finish_run` une fois sa tâche fai
 
 ## Scripts
 
-Un script est une commande qu'Open Space lance lui-même, sans agent ni modèle : il ne coûte aucun token. Il peut être la **condition** d'un déclencheur, tout le run d'un déclencheur à **script seul**, ou une **étape d'un pipeline**.
+Un script est une commande qu'Atrium lance lui-même, sans agent ni modèle : il ne coûte aucun token. Il peut être la **condition** d'un déclencheur, tout le run d'un déclencheur à **script seul**, ou une **étape d'un pipeline**.
 
 Il n'a aussi ni demande de permission ni bac à sable : il fait tout ce que ton compte utilisateur peut faire. Toi seul écris ou changes donc un script, sur cet ordinateur (ou depuis un appareil lié à qui tu as donné l'accès complet). Les sessions, les bots et les programmes externes ne le font jamais (voir [Serveur MCP](mcp.fr.md)), et un appareil sans accès complet ne voit ni la commande ni les noms des clés.
 
@@ -163,7 +163,7 @@ Sur un KO, **Si son verdict est KO** vaut comme pour un agent : le pipeline s'ar
 
 Un script qui avait réussi repasse quand le travail avant lui est refait, peu importe qui l'a renvoyé : une revue, un autre script, le lead ou toi. L'agent qui a renvoyé le travail ne le regarde à nouveau qu'une fois passés les scripts entre les deux, et il reçoit leur sortie. Cela vaut pour tous les scripts après ce travail, un push compris : mets **Ton go** sur celui qui ne doit pas repartir de lui-même.
 
-**Arrêter** arrête aussi un script en cours et ce qu'il a lancé, comme clore le lancement. **Reprendre** relance ce script **depuis le début** : écris-en un qui peut tourner deux fois. Un script qui attend ton go le redemande avant chaque lancement. Quitter Open Space arrête aussi les scripts : une étape peut ensuite être relancée, et le run d'un déclencheur est marqué en échec. Sur un déclencheur, le bouton **Arrêter** d'un run arrête son script.
+**Arrêter** arrête aussi un script en cours et ce qu'il a lancé, comme clore le lancement. **Reprendre** relance ce script **depuis le début** : écris-en un qui peut tourner deux fois. Un script qui attend ton go le redemande avant chaque lancement. Quitter Atrium arrête aussi les scripts : une étape peut ensuite être relancée, et le run d'un déclencheur est marqué en échec. Sur un déclencheur, le bouton **Arrêter** d'un run arrête son script.
 
 ### Un exemple complet
 
@@ -181,7 +181,7 @@ Rien à faire ne coûte rien : aucune session ne démarre. Des tests en échec r
 
 Un déclencheur qui lance un pipeline n'attend pas la fin du run précédent : choisis un horaire qui lui en laisse le temps. Retirer le label évite que la vérification suivante reprenne la même issue.
 
-`npm test` exécute des fichiers que les agents ont écrits : ne lui donne aucune clé. Publier est écrit dans Open Space, hors du projet, mais `git push` exécute quand même les hooks du dépôt : lis le diff avant ton go.
+`npm test` exécute des fichiers que les agents ont écrits : ne lui donne aucune clé. Publier est écrit dans Atrium, hors du projet, mais `git push` exécute quand même les hooks du dépôt : lis le diff avant ton go.
 
 ## Depuis un agent
 

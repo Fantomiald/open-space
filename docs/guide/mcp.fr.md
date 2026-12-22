@@ -2,7 +2,7 @@
 
 [English](mcp.md) · [Sommaire du guide](README.fr.md)
 
-Open Space sert un serveur MCP nommé `open-space` (Streamable HTTP). Par lui, un agent gère les déclencheurs, lance des sessions, ajoute quelqu'un à l'équipe, crée des mods et des dashboards, et change quelques réglages d'affichage. Il n'atteint jamais les clés, les secrets, les dossiers autorisés, les réglages de sécurité ni la confiance des dossiers, et n'écrit jamais de [script](#les-scripts).
+Atrium sert un serveur MCP nommé `open-space` (Streamable HTTP). Par lui, un agent gère les déclencheurs, lance des sessions, ajoute quelqu'un à l'équipe, crée des mods et des dashboards, et change quelques réglages d'affichage. Il n'atteint jamais les clés, les secrets, les dossiers autorisés, les réglages de sécurité ni la confiance des dossiers, et n'écrit jamais de [script](#les-scripts).
 
 ## Qui s'en sert
 
@@ -51,9 +51,9 @@ La clé est gardée dans `mcp-key` sous `OFFICE_DIR`.
 | `get_settings` | Tous | Lit les réglages listés plus bas. |
 | `update_settings` | Tous | Change certains de ces réglages. Toute autre clé fait refuser toute la demande. |
 | `list_sessions` | Tous | Liste les sessions : état, ce qu'elles attendent, ce qu'elles ont dit en dernier. Une session ne voit pas les masquées qui ne demandent rien. |
-| `send_message` | Externe, bot | Envoie un message à une session, comme tapé dans Open Space. Il attend la fin d'un tour en cours. |
-| `stop_session` | Externe, bot | Interrompt ce que fait une session, comme Interrompre dans Open Space. La session reste ouverte et garde sa place. |
-| `rest_session` | Tous | Met une session au repos, comme Repos dans Open Space : son processus et son navigateur s'arrêtent, ce qui libère sa place. Un tour en cours est coupé, sans demander. Son prochain message la réveille. Une session ne peut y mettre que celles qu'elle a lancées elle-même avec `create_session` ; toute autre est refusée. |
+| `send_message` | Externe, bot | Envoie un message à une session, comme tapé dans Atrium. Il attend la fin d'un tour en cours. |
+| `stop_session` | Externe, bot | Interrompt ce que fait une session, comme Interrompre dans Atrium. La session reste ouverte et garde sa place. |
+| `rest_session` | Tous | Met une session au repos, comme Repos dans Atrium : son processus et son navigateur s'arrêtent, ce qui libère sa place. Un tour en cours est coupé, sans demander. Son prochain message la réveille. Une session ne peut y mettre que celles qu'elle a lancées elle-même avec `create_session` ; toute autre est refusée. |
 | `set_remote` | Externe, bot | Active ou coupe Remote Control pour une session. |
 | `tag_session` | Session, externe | Met un tag sur la session appelante, ou l'enlève avec `remove: true`. `sessionId` en tague une autre: depuis une session, seulement une qu'elle a lancée avec `create_session`; depuis l'extérieur, n'importe laquelle. `dismissSuggested: true` écarte le tag suggéré. |
 | `list_tag_rules` | Session, externe | Liste les règles de Réglages > Tags et sections (le groupe Statut de PR puis les autres, dans l'ordre), les dépôts déjà vus avec leurs sessions et leurs copies de travail, tes tags et tes sections. |
@@ -68,13 +68,13 @@ La clé est gardée dans `mcp-key` sous `OFFICE_DIR`.
 | `manage_section` | Tous | Renomme (`rename`), déplace (`move`: `up` ou `down`) ou supprime (`delete: true`) une section de la liste, trouvée par son nom. Ses sessions retournent dans « À ranger ». |
 | `pipeline_run` | Tous sauf les agents du pipeline | Agit sur un lancement de pipeline: `action` vaut `stop`, `halt`, `continue` ou `reopen`; `name` le renomme. |
 | `configure_mod` | Tous | Change le `name`, l'`icon`, le `refresh` (secondes) ou le `refreshTrigger` d'un mod. Ses variables ne sont jamais touchées d'ici. |
-| `answer_permission` | Externe | Répond à ce qu'une session attend : une permission avec `allow`, `deny` ou `always` (quand c'est proposé), ou une question avec ses réponses. Une demande de clés ne se répond que dans Open Space. |
+| `answer_permission` | Externe | Répond à ce qu'une session attend : une permission avec `allow`, `deny` ou `always` (quand c'est proposé), ou une question avec ses réponses. Une demande de clés ne se répond que dans Atrium. |
 | `send_file` | Session, bot | Envoie un fichier dans ta conversation Telegram par son chemin absolu, avec une légende facultative. Le bot est facultatif quand tu n'en as qu'un. |
 | `rename_session` | Tous | Renomme une session (`sessionId`, sinon la sienne) ou un lancement de pipeline (`runId`). |
 | `set_pending` | Session | Dit ce que la session qui appelle laisse en suspens, une ligne courte par point (8 au plus), à la place de la liste d'avant : une PR à ouvrir, une clé à fournir. Une liste vide l'efface. Les lignes s'affichent dans le panneau État, sous « En suspens ». |
 | `finish_run` | Session | Pour le run d'un déclencheur seulement : dit que la tâche est faite. La session se ferme à la fin du tour, et sa conversation reste dans Reprendre. Facultatif, `quiet: true` : rien pour l'utilisateur, les bots ne sont pas prévenus que ce run a fini (ses fichiers et une erreur le sont quand même). Ailleurs, il renvoie une erreur. |
 | `with_approval` | Session | Lance `run_trigger`, `launch_pipeline` ou `create_trigger` pour un déclencheur ou un pipeline qui a des droits que tu lui as donnés (règles de permission, ton Chrome, des clés, un autre agent) ou un mode de permission plus libre que celui de la session. Atrium demande ton accord à chaque fois, avec son nom et les arguments, quel que soit le mode. Dans un run d'automate, sans réponse dans le délai des réglages, c'est non. |
-| `switch_browser` | Session | Passe la session sur « Mon Chrome » (ton vrai Chrome, par défaut) ou sur le navigateur partagé, seulement si tu le lui as demandé. Claude Code te demande toujours ton accord, quel que soit le mode : dans Open Space, sur Telegram ou dans l'app Claude avec Remote Control. Une fois validé, la session est relancée avec ce navigateur à la fin de son tour et reprend seule. |
+| `switch_browser` | Session | Passe la session sur « Mon Chrome » (ton vrai Chrome, par défaut) ou sur le navigateur partagé, seulement si tu le lui as demandé. Claude Code te demande toujours ton accord, quel que soit le mode : dans Atrium, sur Telegram ou dans l'app Claude avec Remote Control. Une fois validé, la session est relancée avec ce navigateur à la fin de son tour et reprend seule. |
 
 Aucun outil n'éteint une session : ça se fait depuis l'interface. Voir [Sessions](sessions.fr.md).
 
@@ -88,7 +88,7 @@ Pourquoi : OpenCode envoie le schéma de chaque outil à chaque requête. La pre
 
 ## Les scripts
 
-Un [script](automations.fr.md#scripts) est une commande qu'Open Space lance lui-même, avec les droits de ton utilisateur et sans demande de permission. Aucun outil n'en écrit : ni ceux d'une session, ni ceux d'un bot, ni ceux du programme externe. Toi seul le fais, dans Open Space.
+Un [script](automations.fr.md#scripts) est une commande qu'Atrium lance lui-même, avec les droits de ton utilisateur et sans demande de permission. Aucun outil n'en écrit : ni ceux d'une session, ni ceux d'un bot, ni ceux du programme externe. Toi seul le fais, dans Atrium.
 
 `list_triggers` et `list_pipelines` montrent les scripts en place. Un outil peut en redonner un exactement tel qu'il est montré, jamais un autre. Le `script` d'un déclencheur laissé de côté est gardé. Une étape de script absente des `members` d'un pipeline est retirée, tant qu'aucune étape ne l'attend.
 

@@ -19,10 +19,10 @@ A trigger starts a session on its own, at a set time (cron) or when another prog
 | Model | The session's model. | empty |
 | Permission mode | What the session may do without asking you. | `auto` |
 | Rules | Tools it may use without asking, on top of its mode. One rule per line in Claude Code's format, 40 at most. | none |
-| May start | The other triggers its runs may start themselves with `run_trigger` (a coordinator and its workers). Set in Open Space only, never from a session. | none |
+| May start | The other triggers its runs may start themselves with `run_trigger` (a coordinator and its workers). Set in Atrium only, never from a session. | none |
 | Keys | Values handed to every run through `os-secret` (see below). | none |
 | Remote Control | Follow the run and approve from the Claude app on your phone. | on |
-| Browser for your accounts | As in the settings, the shared browser, or "My Chrome" (your real Chrome through Claude in Chrome). Open Space opens Chrome in the background when it is closed (macOS). Set in Open Space only, never from a session. | as in the settings |
+| Browser for your accounts | As in the settings, the shared browser, or "My Chrome" (your real Chrome through Claude in Chrome). Atrium opens Chrome in the background when it is closed (macOS). Set in Atrium only, never from a session. | as in the settings |
 | Tell | The Telegram bots that get what its runs wait for and the files they send. | none |
 | Tell when done | Also sends the last answer of each run to those bots. Off, a run you replied to or answered from Telegram still sends its next answer, unless Remote Control is on for it. | on |
 | Cost cap ($) | The run stops once it has spent this much, estimated at list prices. 1,000 at most. | no cap |
@@ -42,13 +42,13 @@ The rule shortcuts add these rules:
 | Push | `Bash(git push *)` |
 | Open a PR | `Bash(gh pr create *)` |
 
-Anything not covered by the mode or the rules waits for your go, in Open Space, on Telegram, or in the Claude app with Remote Control.
+Anything not covered by the mode or the rules waits for your go, in Atrium, on Telegram, or in the Claude app with Remote Control.
 
-The folder must have been approved once if its settings run code (hooks, MCP servers). Nobody is there to answer that question when a trigger fires, so the run fails until you open a session in that folder from Open Space and approve it.
+The folder must have been approved once if its settings run code (hooks, MCP servers). Nobody is there to answer that question when a trigger fires, so the run fails until you open a session in that folder from Atrium and approve it.
 
 ## Cron triggers
 
-Open Space checks the schedules every 20 seconds and starts each matching trigger once per minute. One run at a time: while the previous run works or waits for your go, the next start is skipped. A run you start yourself (**Run now**, `/run` on Telegram) always starts, beside the one still at work; the schedule then waits until both are done. A run that only waits for your answer to its question does not hold the trigger: the next one starts, and your answer still reaches the run that asked (one such run at a time).
+Atrium checks the schedules every 20 seconds and starts each matching trigger once per minute. One run at a time: while the previous run works or waits for your go, the next start is skipped. A run you start yourself (**Run now**, `/run` on Telegram) always starts, beside the one still at work; the schedule then waits until both are done. A run that only waits for your answer to its question does not hold the trigger: the next one starts, and your answer still reaches the run that asked (one such run at a time).
 
 ## Webhook triggers
 
@@ -64,7 +64,7 @@ A `POST` to that address starts a run. The request body (64 KB at most, otherwis
 curl -X POST --data '{"issue": "PROJ-123"}' http://127.0.0.1:4848/hooks/<trigger id>/<token>
 ```
 
-Each call starts its own session, up to 3 at once. The next calls wait in a queue, in order, 20 at most. Calls beyond that are skipped. A queue lives in memory: calls still waiting when Open Space stops are lost and marked as such.
+Each call starts its own session, up to 3 at once. The next calls wait in a queue, in order, 20 at most. Calls beyond that are skipped. A queue lives in memory: calls still waiting when Atrium stops are lost and marked as such.
 
 ### From an online service
 
@@ -91,7 +91,7 @@ A run's session can call the MCP tool `finish_run` once its task is done and not
 
 ## Scripts
 
-A script is a command Open Space runs itself, with no agent and no model: it costs no tokens. It can be the **condition** of a trigger, the whole run of a **script-only** trigger, or a **step of a pipeline**.
+A script is a command Atrium runs itself, with no agent and no model: it costs no tokens. It can be the **condition** of a trigger, the whole run of a **script-only** trigger, or a **step of a pipeline**.
 
 It also has no permission prompt and no sandbox: it does what your user account can do. So only you write or change a script, at this computer (or from a linked device you gave full access). Sessions, bots and external programs never do (see [MCP server](mcp.md)), and a device without full access sees neither the command nor the key names.
 
@@ -163,7 +163,7 @@ On a KO, **If its verdict is KO** applies as for an agent: the pipeline stops (t
 
 A script that had passed runs again when the work before it is redone, whoever sent it back: a review, another script, the lead or you. The agent that sent the work back looks at it again only once the scripts between them have passed, and it gets their output. This goes for every script after that work, a push included: put **Your go** on one that must not run again by itself.
 
-**Stop** also stops a running script and what it started, and so does closing the run. **Continue** runs that script again **from its start**, so write one that can run twice. A script that waits for your go asks for it again before each run. Quitting Open Space stops the scripts too: a step can then be relaunched, and a trigger's run is marked failed. On a trigger, the **Stop** button of a run stops its script.
+**Stop** also stops a running script and what it started, and so does closing the run. **Continue** runs that script again **from its start**, so write one that can run twice. A script that waits for your go asks for it again before each run. Quitting Atrium stops the scripts too: a step can then be relaunched, and a trigger's run is marked failed. On a trigger, the **Stop** button of a run stops its script.
 
 ### A full example
 
@@ -181,7 +181,7 @@ Nothing to do costs nothing: no session starts. Failed tests go back to Code wit
 
 A trigger that launches a pipeline does not wait for the previous run to end: pick a schedule that leaves it the time. Taking the label off keeps the next check from picking the same issue.
 
-`npm test` runs files the agents wrote: give it no key. Publish is written in Open Space, outside the project, but `git push` still runs the repository's hooks: read the diff before your go.
+`npm test` runs files the agents wrote: give it no key. Publish is written in Atrium, outside the project, but `git push` still runs the repository's hooks: read the diff before your go.
 
 ## From an agent
 

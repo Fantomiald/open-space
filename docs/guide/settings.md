@@ -2,7 +2,7 @@
 
 [Français](settings.fr.md) · [Guide index](README.md)
 
-Open Space reads these variables once, when the server starts (`server/config.ts`). Change one, then restart Open Space.
+Atrium reads these variables once, when the server starts (`server/config.ts`). Change one, then restart Atrium.
 
 | Variable | Default | Effect |
 |---|---|---|
@@ -10,7 +10,7 @@ Open Space reads these variables once, when the server starts (`server/config.ts
 | `OFFICE_HOOKS_PORT` | `PORT` + 1 | A port that only answers webhooks, to put behind a tunnel. See [Automations](automations.md). |
 | `OFFICE_MODS_PORT` | `PORT` + 2 | The port the mods' pages are served on, each under `<mod>.localhost`. See [Mods](mods.md). |
 | `OFFICE_ROOTS` | the folders chosen in the page | The folders sessions may work in, separated by `:` on macOS and Linux, `;` on Windows. `~` is expanded, and a folder that does not exist is dropped. When set, the page cannot change them. |
-| `OFFICE_DIR` | `~/.open-space` | Where Open Space keeps its data: sessions and their logs, and the files the other pages name under `OFFICE_DIR`. |
+| `OFFICE_DIR` | `~/.open-space` | Where Atrium keeps its data: sessions and their logs, and the files the other pages name under `OFFICE_DIR`. |
 | `OFFICE_MAX_LIVE` | `12` | The most `claude` processes alive at once. See [Sessions](sessions.md). |
 | `OFFICE_SEAT_WAIT_MINUTES` | `120` | How many minutes an automaton's run or a pipeline agent waits for a place when they are all taken, before it fails. |
 | `OFFICE_IDLE_MINUTES` | `30` | After this many minutes, a waiting session releases its process. |
@@ -24,4 +24,4 @@ The desktop app passes two variables to the server it starts: `OPEN_SPACE_VAULT`
 
 ## The agents' browser
 
-`OFFICE_CHROME` (read in `server/browser.ts`, not in `server/config.ts`) is the path of the Chromium browser Open Space launches for agents. When it is set and the file does not exist, no browser is found. When it is not set, Open Space takes the first one installed among Google Chrome, Chromium, Microsoft Edge and Brave.
+`OFFICE_CHROME` (read in `server/browser.ts`, not in `server/config.ts`) is the path of the Chromium browser Atrium launches for agents. When it is set and the file does not exist, no browser is found. When it is not set, Atrium takes the first one installed among Google Chrome, Chromium, Microsoft Edge and Brave.
