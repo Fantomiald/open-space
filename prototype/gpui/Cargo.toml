@@ -9,16 +9,17 @@ publish = false
 # the profiler's input latency figures, for the bench only
 bench = ["gpui-kit/profiler"]
 # --shot: a picture of the hidden window (GPUI's test support, never in a measured build)
-shot = ["gpui-kit/test-support", "dep:image"]
+shot = ["gpui-kit/test-support"]
 
 [dependencies]
+atrium-core = { path = "../core" }
 futures = "0.3"
 gpui-kit = { version = "=1.1.0", features = ["syntect"] }
 gpui-webview = "=1.1.0"
-image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+# --shot writes a PNG; the live browser picture arrives as JPEG
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tungstenite = "0.30"
 wry = "0.57.3"
 
 # the mod's web view: its snapshot, and what has to be said to macOS
@@ -31,6 +32,8 @@ objc2-web-kit = "0.3"
 
 [dev-dependencies]
 gpui-kit = { version = "=1.1.0", features = ["test-support"] }
+# the composer's tests stand in for the server
+tungstenite = "0.30"
 
 [profile.release]
 lto = "thin"

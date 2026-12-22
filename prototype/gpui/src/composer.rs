@@ -1,25 +1,19 @@
 //! The message box. Enter sends, Shift+Enter makes a line, and each session has its own draft.
 
-use std::collections::HashMap;
-
+use atrium_core::composer::{Drafts, TOO_LONG, Typed, typed};
+use atrium_core::link::Outbox;
+use atrium_core::state::Change;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{Enter, InputEvent, Textarea, TextareaState};
 use gpui_kit::*;
-use serde_json::json;
 
-use crate::link::Outbox;
-use crate::state::Change;
-use crate::window::Model;
-
-/// The longest message the server takes (MAX_TEXT in shared/protocol.ts): a longer one it drops without a word.
-const MAX_TEXT: usize = 500_000;
+use crate::window::{Changed, Model};
 
 pub struct Composer {
     /// the text being typed, for the session shown
     pub input: Entity<TextareaState>,
-    session: Option<String>,
     /// the boxes of the other sessions, each with its text and its undo
-    drafts: HashMap<String, Entity<TextareaState>>,
+    drafts: Drafts<Entity<TextareaState>>,
     /// a line above the box: why what was pasted or typed did not go
     note: Option<&'static str>,
     model: Model,
@@ -28,7 +22,7 @@ pub struct Composer {
 
 impl Composer {
     pub fn new(model: Model, outbox: Outbox, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        cx.subscribe_in(&model, window, |this, _, change: &Change, window, cx| {
+        cx.subscribe_in(&model, window, |this, _, Changed(change): &Changed, window, cx| {
             if *change == Change::Opened {
                 this.follow(window, cx);
             }
@@ -36,7 +30,7 @@ impl Composer {
         .detach();
         let input = Self::textarea(window, cx);
         let session = model.read(cx).opened().map(str::to_owned);
-        Self { input, session, drafts: HashMap::new(), note: None, model, outbox }
+        Self { input, drafts: Drafts::new(session), note: None, model, outbox }
     }
 
     fn textarea(window: &mut Window, cx: &mut Context<Self>) -> Entity<TextareaState> {
@@ -54,22 +48,9 @@ impl Composer {
     /// Puts the box of the opened session in place.
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let opened = self.model.read(cx).opened().map(str::to_owned);
-        if opened == self.session {
-            return;
-        }
-        let next = match opened.as_ref().and_then(|id| self.drafts.remove(id)) {
-            Some(draft) => draft,
-            // there was no session: what was typed is for this one
-            None if self.session.is_none() => {
-                self.session = opened;
-                return;
-            }
-            None => Self::textarea(window, cx),
-        };
         let focused = self.input.focus_handle(cx).is_focused(window);
-        let left = std::mem::replace(&mut self.input, next);
-        if let Some(id) = std::mem::replace(&mut self.session, opened) {
-            self.drafts.insert(id, left);
+        if !self.drafts.follow(opened.as_deref(), &mut self.input, || Self::textarea(window, cx)) {
+            return;
         }
         if focused {
             self.input.update(cx, |input, cx| input.focus(window, cx));
@@ -92,20 +73,22 @@ impl Composer {
             }
             composing
         });
-        let value = self.input.read(cx).value();
-        let text = value.trim();
-        let Some(session) = &self.session else { return };
-        // counted as the server does, in UTF-16 units
-        if !composing && text.encode_utf16().count() > MAX_TEXT {
-            self.note = Some("This message is over 500,000 characters: it was not sent.");
-            cx.notify();
+        if composing {
             return;
         }
-        // ponytail: a message queued as the connection drops is lost (the link keeps nothing); an answer from the server if that shows
-        if !composing && !text.is_empty() && self.outbox.send(&json!({ "t": "send", "sessionId": session, "text": text })) {
-            self.input.update(cx, |input, cx| input.set_value("", window, cx));
-            self.note = None;
-            cx.notify();
+        let Some(session) = self.drafts.session() else { return };
+        match typed(session, &self.input.read(cx).value()) {
+            Typed::TooLong => {
+                self.note = Some(TOO_LONG);
+                cx.notify();
+            }
+            // ponytail: a message queued as the connection drops is lost (the link keeps nothing); an answer from the server if that shows
+            Typed::Send(message) if self.outbox.send(&message) => {
+                self.input.update(cx, |input, cx| input.set_value("", window, cx));
+                self.note = None;
+                cx.notify();
+            }
+            Typed::Send(_) | Typed::Nothing => {}
         }
     }
 }
@@ -133,9 +116,9 @@ impl Render for Composer {
 mod tests {
     // not `super::*`: GPUI's own `test` macro is in it
     use super::Composer;
-    use crate::link::{self, Link, News, Outbox};
-    use crate::state::{self, State};
     use crate::window::{Model, change};
+    use atrium_core::link::{self, Link, News, Outbox};
+    use atrium_core::state::{self, State};
     use futures::channel::mpsc::UnboundedReceiver;
     use gpui_kit::test::TestWindowExt;
     use gpui_kit::{AppContext, ClipboardItem, Entity, EntityInputHandler, Focusable, Image, ImageFormat, TestAppContext, VisualTestContext};

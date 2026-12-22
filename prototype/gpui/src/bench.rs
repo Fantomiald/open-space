@@ -319,8 +319,8 @@ pub fn start(atrium: Entity<Atrium>, window: &mut Window, cx: &mut App) {
 mod tests {
     // not `super::*`: GPUI's own `test` macro is in it
     use super::{Beats, Command, answers, draw_if_changed, parse, press, size_of};
-    use crate::link::{self, Link};
     use crate::window::Atrium;
+    use atrium_core::link::{self, Link};
     use gpui_kit::{Entity, TestAppContext, VisualTestContext};
     use std::net::TcpListener;
     use std::time::{Duration, Instant};

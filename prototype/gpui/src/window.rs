@@ -2,24 +2,29 @@
 
 use std::time::Duration;
 
+use atrium_core::link::{News, Outbox};
+use atrium_core::state::{Change, Effects, State};
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::{ActiveTheme, h_flex, v_flex};
 use gpui_kit::*;
-use serde_json::json;
 
 use crate::composer::Composer;
 use crate::feed::Feed;
-use crate::link::{News, Outbox};
 use crate::list::SessionList;
 use crate::modview::ModView;
-use crate::state::{Change, Effects, State};
 
 /// What the views read, and subscribe to for what changed.
 pub type Model = Entity<State>;
 
-impl EventEmitter<Change> for State {}
+/// What a message of the server changed.
+pub struct Changed(pub Change);
+/// A message of the server the state does not read, as it came, for a part that does.
+pub struct Heard(pub String);
+
+impl EventEmitter<Changed> for State {}
+impl EventEmitter<Heard> for State {}
 
 /// News from the server reaches the window at most this often.
 const FRAME: Duration = Duration::from_millis(16);
@@ -29,13 +34,37 @@ pub fn change(model: &Model, outbox: &Outbox, cx: &mut App, edit: impl FnOnce(&m
     let ask = model.update(cx, |state, cx| {
         let effects = edit(state);
         for change in effects.changes {
-            cx.emit(change);
+            cx.emit(Changed(change));
         }
         effects.ask
     });
-    if let Some((id, after)) = ask {
-        outbox.send(&json!({ "t": "log", "sessionId": id, "after": after }));
-    }
+    outbox.ask(ask);
+}
+
+/// The state, kept up to date with what comes from the server.
+pub fn follow(outbox: Outbox, mut news: UnboundedReceiver<News>, cx: &mut App) -> Model {
+    let model = cx.new(|_| State::default());
+    let heard = model.clone();
+    cx.spawn(async move |cx| {
+        while let Some(first) = news.next().await {
+            let mut batch = vec![first];
+            while let Ok(more) = news.try_recv() {
+                batch.push(more);
+            }
+            cx.update(|cx| {
+                for one in batch {
+                    match one {
+                        News::Message(message) => change(&heard, &outbox, cx, |state| state.apply(*message)),
+                        News::Gone => change(&heard, &outbox, cx, State::lost),
+                        News::Other(text) => heard.update(cx, |_, cx| cx.emit(Heard(text))),
+                    }
+                }
+            });
+            cx.background_executor().timer(FRAME).await;
+        }
+    })
+    .detach();
+    model
 }
 
 pub struct Atrium {
@@ -48,30 +77,11 @@ pub struct Atrium {
 }
 
 impl Atrium {
-    pub fn new(outbox: Outbox, mut news: UnboundedReceiver<News>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let model = cx.new(|_| State::default());
-        cx.subscribe(&model, |_, _, change: &Change, cx| {
+    pub fn new(outbox: Outbox, news: UnboundedReceiver<News>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let model = follow(outbox.clone(), news, cx);
+        cx.subscribe(&model, |_, _, Changed(change): &Changed, cx| {
             if *change == Change::Server {
                 cx.notify();
-            }
-        })
-        .detach();
-        let (heard, sender) = (model.clone(), outbox.clone());
-        cx.spawn(async move |_, cx| {
-            while let Some(first) = news.next().await {
-                let mut batch = vec![first];
-                while let Ok(more) = news.try_recv() {
-                    batch.push(more);
-                }
-                cx.update(|cx| {
-                    for one in batch {
-                        change(&heard, &sender, cx, |state| match one {
-                            News::Message(message) => state.apply(*message),
-                            News::Gone => state.lost(),
-                        });
-                    }
-                });
-                cx.background_executor().timer(FRAME).await;
             }
         })
         .detach();
@@ -118,5 +128,30 @@ impl Render for Atrium {
                 )
                 .children(self.panel.then(|| div().w(px(320.)).h_full().border_l_1().border_color(border).child(self.modview.clone()))),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // not `super::*`: GPUI's own `test` macro is in it
+    use super::{Heard, follow};
+    use atrium_core::link::{self, Link, News};
+    use gpui_kit::TestAppContext;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    #[gpui_kit::test]
+    fn what_the_state_does_not_read_reaches_a_part(cx: &mut TestAppContext) {
+        let (outbox, _news) = link::start(Link::parse(Some("http://127.0.0.1:9/pair?secret=made-up")).expect("a link"));
+        let (send, news) = futures::channel::mpsc::unbounded();
+        let heard: Rc<RefCell<Vec<String>>> = Rc::default();
+        let kept = heard.clone();
+        let _subscription = cx.update(|cx| {
+            let model = follow(outbox, news, cx);
+            cx.subscribe(&model, move |_, Heard(text): &Heard, _| kept.borrow_mut().push(text.clone()))
+        });
+        send.unbounded_send(News::Other(r#"{"t":"terminalOutput"}"#.into())).unwrap();
+        cx.run_until_parked();
+        assert_eq!(*heard.borrow(), [r#"{"t":"terminalOutput"}"#]);
     }
 }

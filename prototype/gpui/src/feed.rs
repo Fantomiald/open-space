@@ -9,8 +9,9 @@ use gpui_kit::component::text::{MarkdownExtensions, MarkdownNode, TextView, Text
 use gpui_kit::component::{ActiveTheme, v_flex};
 use gpui_kit::*;
 
-use crate::state::{Change, Row};
-use crate::window::Model;
+use atrium_core::state::{Change, Row};
+
+use crate::window::{Changed, Model};
 
 /// How many Markdown states are kept: those of the rows drawn last. A view that shows more keeps them all.
 const KEPT: usize = 32;
@@ -42,7 +43,7 @@ pub struct Feed {
 
 impl Feed {
     pub fn new(model: Model, _: &mut Window, cx: &mut Context<Self>) -> Self {
-        cx.subscribe(&model, |this, _, change: &Change, cx| this.changed(change, cx)).detach();
+        cx.subscribe(&model, |this, _, Changed(change): &Changed, cx| this.changed(change, cx)).detach();
         let scroller = cx.new(|cx| MessageScrollerState::new(0, cx).with_uniform_item_height(GUESS));
         Self { model, scroller, focus: cx.focus_handle(), texts: HashMap::new(), frame: 0, writing: None, extensions: extensions(), rows: 0 }
     }
@@ -283,8 +284,8 @@ impl Render for Feed {
 mod tests {
     // not `super::*`: GPUI's own `test` macro is in it
     use super::Feed;
-    use crate::state::{State, parse};
-    use crate::window::Model;
+    use crate::window::{Changed, Model};
+    use atrium_core::state::{State, parse};
     use gpui_kit::base::Root;
     use gpui_kit::component::input::{Textarea, TextareaState};
     use gpui_kit::component::v_flex;
@@ -331,7 +332,7 @@ mod tests {
         cx.update(|_, cx| {
             model.update(cx, |state, cx| {
                 for change in state.apply(parse(&message.to_string()).expect("a message")).changes {
-                    cx.emit(change);
+                    cx.emit(Changed(change));
                 }
             });
         });
@@ -494,7 +495,7 @@ mod tests {
         cx.update(|_, cx| {
             model.update(cx, |state, cx| {
                 for change in state.open("b").changes {
-                    cx.emit(change);
+                    cx.emit(Changed(change));
                 }
             });
         });
