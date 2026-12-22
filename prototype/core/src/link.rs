@@ -19,6 +19,8 @@ const WRONG: &str = "not a pair link: expected http://127.0.0.1:<port>/pair?secr
 
 /// A pair link of a server of this computer. No Debug: it holds the secret.
 #[derive(Clone)]
+// without a socket, nothing here reads where the link leads
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub struct Link {
     pub(crate) host: &'static str,
     pub(crate) port: u16,

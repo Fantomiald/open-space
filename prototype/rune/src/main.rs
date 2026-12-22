@@ -1,4 +1,6 @@
 //! The Rune window on an Atrium server: how it is started.
+// a browser page is not started from here, and reads none of this
+#![cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
 
 use std::process::ExitCode;
 
