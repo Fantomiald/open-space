@@ -605,6 +605,51 @@ describe('a session on an ACP agent (AcpProcess)', () => {
     }
   });
 
+  it('lets a short list\'s find_tools through without asking, and asks what it adds under its own name', async () => {
+    /** The open-space calls an agent asks about, as OpenCode names them: which went to the user, and what it was told. */
+    const askedOf = async (provider: 'opencode' | 'codex', permissionMode: 'manual' | 'plan', allowedTools: string[] = []) => {
+      const toAgent = new TransformStream<AnyMessage, AnyMessage>();
+      const toClient = new TransformStream<AnyMessage, AnyMessage>();
+      const outcomes: unknown[] = [];
+      const current = permissionMode === 'plan' ? 'plan' : 'build';
+      const modes = { id: 'mode', name: 'Mode', category: 'mode', type: 'select' as const, currentValue: current, options: ['build', 'plan', 'read-only', 'workspace-write'].map((value) => ({ value, name: value })) };
+      agentApp()
+        .onRequest('initialize', () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: {}, authMethods: [] }))
+        .onRequest('session/new', () => ({ sessionId: 's1', configOptions: [modes] }))
+        .onRequest('session/set_config_option', () => ({ configOptions: [modes] }))
+        .onRequest('session/prompt', async ({ client }) => {
+          for (const [at, name] of ['find_tools', 'list_triggers', 'delete_trigger'].entries()) {
+            const toolCall = { toolCallId: `t${at}`, kind: 'other' as const, title: `open-space_${name}`, status: 'pending' as const, rawInput: {} };
+            await client.notify('session/update', { sessionId: 's1', update: { sessionUpdate: 'tool_call', ...toolCall } });
+            const answer = await client.request('session/request_permission', { sessionId: 's1', toolCall, options: [{ optionId: 'yes', name: 'Yes', kind: 'allow_once' }, { optionId: 'no', name: 'No', kind: 'reject_once' }] });
+            outcomes.push((answer as { outcome: { optionId?: string } }).outcome.optionId);
+          }
+          return { stopReason: 'end_turn' };
+        })
+        .connect({ readable: toAgent.readable, writable: toClient.writable });
+      let killed: (reason: string) => void = () => {};
+      const exited = new Promise<string>((resolve) => { killed = resolve; });
+      const run = start('acp-codex-session.jsonl', { provider, permissionMode, allowedTools, openSpaceMcpUrl: 'http://127.0.0.1:4848/mcp/id/key' }, { stream: { readable: toClient.readable, writable: toAgent.writable }, exited, kill: () => killed('killed') });
+      run.handle.send('Go.');
+      const answered = new Set<unknown>();
+      await run.until(() => {
+        for (const line of run.lines.filter((each) => each.type === 'control_request' && !answered.has(each.request_id))) {
+          answered.add(line.request_id);
+          run.handle.answerPermission(String(line.request_id), { allow: false });
+        }
+        return run.results().length === 1;
+      });
+      await run.handle.stop(0);
+      return { asked: run.lines.filter((line) => line.type === 'control_request').map((line) => (line.request as Json).tool_name), outcomes };
+    };
+    const [find, list, remove] = ['find_tools', 'list_triggers', 'delete_trigger'].map((name) => `mcp__open-space__${name}`);
+    for (const mode of ['manual', 'plan'] as const) {
+      assert.deepEqual(await askedOf('opencode', mode), { asked: [list, remove], outcomes: ['yes', 'no', 'no'] }, mode);
+    }
+    assert.deepEqual(await askedOf('opencode', 'manual', [list]), { asked: [remove], outcomes: ['yes', 'yes', 'no'] }, 'an allow rule still counts');
+    assert.deepEqual((await askedOf('codex', 'manual')).asked, [find, list, remove], 'an agent given the whole list has no such tool of ours');
+  });
+
   it('never runs an agent in a mode that does not ask, its own default or one it moves to', async () => {
     const known = AGENTS.kimi;
     AGENTS.kimi = { ...known, sessionModes: { auto: ['auto'], acceptEdits: ['auto'], manual: ['ask'], plan: ['plan'] }, never: [], lenientModes: true };

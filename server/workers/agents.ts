@@ -38,7 +38,15 @@ export interface AgentSpec {
    * from any other call; absent when it only names them in its words); `env`, what an image run adds to its environment.
    */
   images?: { folders(env: NodeJS.ProcessEnv): string[]; ofCall?(call: PictureCall, output: string): PictureRef[]; env?(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv };
+  /**
+   * It sends every MCP tool's schema to its model and reads tools/list again on list_changed: its sessions get a short
+   * open-space list, and find_tools adds the others (server/mcp.ts).
+   */
+  shortToolList?: true;
 }
+
+/** The open-space tool of a short list (shortToolList) that adds the others, allowed without asking. */
+export const FIND_TOOLS = 'find_tools';
 
 /** OpenCode's image runs: its plan rules (nothing written), its image tool on (opt-in before 2.6.6) and allowed without asking. */
 export function openCodeImageEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -131,6 +139,8 @@ export const AGENTS: Record<WorkerCli, AgentSpec> = {
     modeEnv: openCodeModeEnv,
     /** OpenCode 2.6.6's generate_image saves under $TMPDIR/opencode/images/<session>/, once an image model is connected */
     images: { folders: (env) => [path.join(env.TMPDIR || os.tmpdir(), 'opencode', 'images')], ofCall: openCodePictures, env: openCodeImageEnv },
+    // measured on 1.19.6 with a fake API, without the browser tools: the first request goes from about 22,200 tokens to 9,800
+    shortToolList: true,
   },
   // launched from Preferences.customCommand (customLaunch), never found by name
   custom: {

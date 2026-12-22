@@ -9,6 +9,7 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import WebSocket from 'ws';
 import { createWebServer } from './http.ts';
+import type { McpReply } from './mcp.ts';
 import { allowPhone, loopbackPolicy } from './security.ts';
 import { Devices } from './devices.ts';
 import { allowable, deniable } from './push.ts';
@@ -31,6 +32,8 @@ const HOOK_ID = 'abcdef1234';
 const HOOK_TOKEN = 't'.repeat(43);
 const hooked: string[] = [];
 let externalKey: string | null = null;
+/** what the MCP server's answer adds to the echo, set by a test */
+let mcpExtra: Partial<McpReply> = {};
 
 /**
  * A raw POST, with the Host and headers given (a tunnel passes its own public name as Host). A number as `body` only
@@ -137,7 +140,7 @@ before(async () => {
     mcp: {
       key: (sessionId) => `key-of-${sessionId}`, known: (sessionId) => sessionId === 's1', external: () => externalKey,
       messenger: (botId) => (botId === 'bot00001' ? 'bot-key' : null),
-      handle: async (caller, body) => ({ status: 200, json: { caller, body } }),
+      handle: async (caller, body) => ({ status: 200, json: { caller, body }, ...mcpExtra }),
     },
     mods: { kitDir, port: modsPort, key: (id) => `key-of-${id}`, file: (id, relative) => (id === 'ventes' ? resolveInside(modDir, relative || 'index.html') : null) },
     mobileUpdatesDir: updatesDir,
@@ -795,6 +798,34 @@ describe('the triggers\' webhooks and the open-space MCP server', () => {
     assert.deepEqual(JSON.parse((await rawPost('/mcp/messenger/bot00001/bot-key', '{}')).body).caller, { messenger: 'bot00001' });
     assert.equal((await rawPost('/mcp/messenger/bot00001/wrong', '{}')).status, 404);
     assert.equal((await rawPost('/mcp/messenger/bot00002/bot-key', '{}')).status, 404, 'an unknown bot');
+  });
+
+  it('tells the MCP server once its answer is sent', async () => {
+    const sent = new Promise<void>((resolve) => { mcpExtra = { sent: () => resolve() }; });
+    try {
+      assert.equal((await rawPost('/mcp/s1/key-of-s1', '{}')).status, 200);
+      await sent;
+    } finally { mcpExtra = {}; }
+  });
+
+  it('answers as an event stream when the MCP server notifies first: the notification at once, the answer once ready', async () => {
+    let release = () => {};
+    let sent = false;
+    mcpExtra = { notification: { jsonrpc: '2.0', method: 'notifications/tools/list_changed' }, ready: new Promise<void>((resolve) => { release = resolve; }), sent: () => { sent = true; } };
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/mcp/s1/key-of-s1`, { method: 'POST', body: '{}' });
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('content-type'), 'text/event-stream');
+      const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+      const first = await reader.read();
+      assert.equal(first.value, 'event: message\ndata: {"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n\n');
+      assert.equal(sent, false);
+      release();
+      let rest = '';
+      for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) rest += chunk.value;
+      assert.equal(rest, `event: message\ndata: ${JSON.stringify({ caller: { session: 's1' }, body: '{}' })}\n\n`);
+      assert.ok(sent);
+    } finally { mcpExtra = {}; }
   });
 });
 

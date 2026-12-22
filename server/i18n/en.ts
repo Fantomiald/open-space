@@ -473,6 +473,12 @@ export const en: ServerDictionary = {
       settingRefused: (key: string) => `The setting "${key}" cannot be changed from here.`,
       noMember: 'Give a name or a role.',
       unknownTool: (name: string) => `Unknown tool: ${name}`,
+      noToolName: 'Give the names of the tools to add, in names.',
+      toolsFound: (added: string[], already: string[], unknown: string[]) => [
+        added.length ? `Added to your tools: ${added.join(', ')}. Call them directly now.` : '',
+        already.length ? `Already in your tools: ${already.join(', ')}.` : '',
+        unknown.length ? `No such tool: ${unknown.join(', ')}.` : '',
+      ].filter(Boolean).join(' '),
       noSession: (id: string) => `No session ${id}.`,
       notYourSession: 'A session only puts to sleep those it started itself with create_session.',
       noText: 'The message is empty.',
