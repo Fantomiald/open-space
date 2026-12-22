@@ -614,6 +614,7 @@ export const session = {
       },
       blocked: { never: 'Coupé sur ce dépôt dans les réglages: le pilote n’y commite ni n’y pousse rien sans toi.', forge: 'Le pilote ne suit que les PR GitHub.', ended: 'Cette PR est finie: plus rien à piloter.' },
       guards: (attempts: number, maxAttempts: number, spent: string, budget: string) => `${plural(attempts, 'tentative', 'tentatives')} sur ${maxAttempts} · ${spent} sur ${budget}`,
+      publishText: { ask: 'pousse et répond après ton accord', auto: 'pousse et répond sans demander' },
       beyondText: { stop: 'au-delà, il s’arrête et te prévient', ask: 'au-delà, il te demande' },
       stopped: { attempts: 'Le pilote s’est arrêté: ses tentatives sont utilisées.', budget: 'Le pilote s’est arrêté: son budget est dépensé.' },
       resume: 'Continuer',

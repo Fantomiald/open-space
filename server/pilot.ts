@@ -1,7 +1,9 @@
 // The pull request pilot: what Atrium does on its own with a watched GitHub pull request after each read
 // (server/forges.ts). A check that failed on the head commit (once all of them finished), a review asking for changes,
 // a conflict with the base, each until the session was woken for it: the session gets a message of the pilot's (the
-// failed job's log, the review's threads, the steps of the merge of the base) and pushes a fix. Each wake costs one
+// failed job's log, the review's threads, the steps of the merge of the base) and commits a fix. It pushes it and answers
+// the review only once the user agreed, unless the settings or the repository's rule let it (pilotPublishes): how one
+// answers changes with the repository. That go is asked for in the message, it is not a lock. Each wake costs one
 // attempt; past the attempts or the budget of the pull request, the pilot stops and tells the user. Green, approved and
 // allowed to: it asks GitHub to merge once allowed (`gh pr merge --auto`), then rests the session and tidies its
 // worktree once merged. Only through gh, only on a repository whose rule is not "never", never a push of its own: the
@@ -14,7 +16,7 @@
 // request's author, on the head commit.
 import { randomBytes } from 'node:crypto';
 import type { OfficeEvent, PullRequestLink } from '../shared/protocol.ts';
-import { pilotLimits, pilotRule, pilotStop, type PilotPreferences, type PilotState } from '../shared/pilot.ts';
+import { pilotLimits, pilotPublishes, pilotRule, pilotStop, type PilotPreferences, type PilotState } from '../shared/pilot.ts';
 import { st } from './i18n/index.ts';
 import { asArray, asJson, asNumber, asString, isJson, type Json } from './json.ts';
 import type { CliResult, Runner } from './forges.ts';
@@ -309,25 +311,26 @@ export class Pilot {
     const target = st.pilot.target(ref(after.headRepo ?? (after.crossRepository ? '' : after.repo)), ref(after.head));
     if (tasks.includes('checks')) {
       const failed = (after.checkRuns ?? []).filter((check) => check.state === 'failure');
-      parts.push(`${st.pilot.checks(short(after.headSha), target)}\n\n${dataBlock(tag, `${st.pilot.failedChecks(failed.map((check) => check.name))}\n\n${await this.failedLogs(after)}`)}`);
+      parts.push(`${st.pilot.checks(short(after.headSha))}\n\n${dataBlock(tag, `${st.pilot.failedChecks(failed.map((check) => check.name))}\n\n${await this.failedLogs(after)}`)}`);
       details.push(st.pilot.checksDetail(failed.map((check) => check.name), short(after.headSha)));
     }
     if (words && tasks.includes('review')) {
-      parts.push(`${st.pilot.review(after.repo, after.number, target, words.leftOut)}\n\n${dataBlock(tag, reviewText(words))}`);
+      parts.push(`${st.pilot.review(words.leftOut)}\n\n${dataBlock(tag, reviewText(words))}`);
       const comments = words.threads.reduce((sum, thread) => sum + thread.comments.length, 0);
       details.push(st.pilot.reviewDetail(words.reviews.map((review) => review.author).filter(Boolean), comments));
     }
     if (tasks.includes('conflict')) {
       const remote = ref(await this.deps.remote(sessionId, after) ?? undefined);
       const from = remote || `https://${after.host}/${after.repo}.git`;
-      parts.push(st.pilot.conflict(ref(after.base), target, from, remote ? `${remote}/${ref(after.base) || '<base>'}` : 'FETCH_HEAD'));
+      parts.push(st.pilot.conflict(ref(after.base), from, remote ? `${remote}/${ref(after.base) || '<base>'}` : 'FETCH_HEAD'));
       details.push(st.pilot.conflictDetail(ref(after.base)));
     }
+    const end = (pilotPublishes(preferences, after.repo) ? st.pilot.publish : st.pilot.askFirst)(target, words && tasks.includes('review') ? st.pilot.reply(after.repo, after.number) : '');
     const data = tasks.includes('checks') || tasks.includes('review');
     const key = `${sessionId} ${after.url}`;
     if (!this.refused.has(key)) this.deps.announce(sessionId, { k: 'pilot', what: tasks[0]!, number: after.number, detail: details.join(' · '), attempt, of });
     try {
-      this.deps.wake(sessionId, st.pilot.message(after.number, after.repo, after.url, [...(data ? [st.pilot.dataNote(tag)] : []), ...parts], st.pilot.attempt(attempt, of)));
+      this.deps.wake(sessionId, st.pilot.message(after.number, after.repo, after.url, [...(data ? [st.pilot.dataNote(tag)] : []), ...parts, end], st.pilot.attempt(attempt, of)));
       this.refused.delete(key);
     } catch (error) {
       this.refused.add(key);

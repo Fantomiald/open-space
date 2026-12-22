@@ -1,6 +1,6 @@
 // What a session's Pull request panel shows (src/command/PullRequestPanel.tsx): where its pull request stands, and its
 // pilot (shared/pilot.ts) as the settings and its repository's rule make it. Pure, tested without a DOM.
-import { DEFAULT_PILOT_PREFERENCES, initialPilot, pilotLimits, pilotRule, type PilotPreferences, type PilotRepoRule, type PilotState } from '../../shared/pilot.ts';
+import { DEFAULT_PILOT_PREFERENCES, initialPilot, pilotLimits, pilotPublishes, pilotRule, type PilotPreferences, type PilotPublish, type PilotRepoRule, type PilotState } from '../../shared/pilot.ts';
 import type { PullRequestLink } from '../../shared/protocol.ts';
 
 /** Where a pull request stands, the most pressing first: ended, then what blocks it, then ready to merge. */
@@ -27,6 +27,8 @@ export interface PilotView {
   attempts: { used: number; max: number };
   spend: { used: number; max: number };
   beyond: PilotPreferences['beyond'];
+  /** whether a woken session pushes and answers by itself on this repository, or asks first */
+  publish: PilotPublish;
 }
 
 /** The pilot of a pull request as its panel shows it; settings missing (an older server): the defaults. */
@@ -38,7 +40,7 @@ export function pilotView(link: PullRequestLink, preferences: PilotPreferences |
   const limits = pilotLimits(settings, state);
   return {
     rule, state: block === 'never' ? { ...state, on: false } : state, block,
-    attempts: { used: state.attempts, max: limits.attempts }, spend: { used: state.costUsd, max: limits.budget }, beyond: settings.beyond,
+    attempts: { used: state.attempts, max: limits.attempts }, spend: { used: state.costUsd, max: limits.budget }, beyond: settings.beyond, publish: pilotPublishes(settings, link.repo) ? 'auto' : 'ask',
   };
 }
 

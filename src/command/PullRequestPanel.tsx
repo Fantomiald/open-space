@@ -89,7 +89,7 @@ function Pilot({ session, link }: { session: SessionInfo; link: PullRequestLink 
           {!locked && <Switch checked={view.state.actions[action]} onChange={() => change(undefined, action)} label={words.actions[action].title} />}
         </div>
       ))}
-      <p className="cp-pr-panel__guards">{words.guards(view.attempts.used, view.attempts.max, formatDollars(view.spend.used), formatDollars(view.spend.max))} · {words.beyondText[view.beyond]}</p>
+      <p className="cp-pr-panel__guards">{words.publishText[view.publish]} · {words.guards(view.attempts.used, view.attempts.max, formatDollars(view.spend.used), formatDollars(view.spend.max))} · {words.beyondText[view.beyond]}</p>
       {view.state.stopped && (
         <div className="cp-pr-panel__stopped" role="status">
           <span>{words.stopped[view.state.stopped]}</span>

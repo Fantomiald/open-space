@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { PullRequestLink, SessionInfo } from '../shared/protocol.ts';
-import { DEFAULT_PILOT_PREFERENCES, initialPilot, parsePilotPreferences, pilotRule, pilotStop, type PilotPreferences } from '../shared/pilot.ts';
+import { DEFAULT_PILOT_PREFERENCES, initialPilot, parsePilotPreferences, pilotPublishes, pilotRule, pilotStop, type PilotPreferences } from '../shared/pilot.ts';
 import { type CliResult, Forges, parsePullRequestLinks, PullRequests, type Runner } from './forges.ts';
 import { actionsRun, dataBlock, dataTag, mergeMethod, Pilot, type PilotEvent, reviewWords, trimLog, trustedApproval } from './pilot.ts';
 
@@ -18,10 +18,20 @@ describe('the rule of a repository', () => {
     assert.equal(pilotRule({ ...preferences, repos: { 'acme/app': 'never' } }, 'Acme/App'), 'never');
   });
 
+  it('lets a session push and answer without asking only where the user said so', () => {
+    assert.equal(pilotPublishes(DEFAULT_PILOT_PREFERENCES, 'acme/app'), false);
+    assert.equal(pilotPublishes(parsePilotPreferences({ publish: 'yes' }), 'acme/app'), false, 'an unknown choice asks');
+    assert.equal(pilotPublishes(parsePilotPreferences({ publish: 'auto' }), 'acme/app'), true);
+    const always = { ...DEFAULT_PILOT_PREFERENCES, repos: { 'acme/app': 'always' as const, 'clientco/*': 'never' as const } };
+    assert.equal(pilotPublishes(always, 'Acme/App'), true);
+    assert.equal(pilotPublishes(always, 'acme/other'), false);
+    assert.equal(pilotPublishes({ ...always, publish: 'auto' }, 'clientco/billing'), false);
+  });
+
   it('starts each new pull request from its rule, else from the settings', () => {
     assert.equal(initialPilot({ ...DEFAULT_PILOT_PREFERENCES, repos: { 'clientco/*': 'never' } }, 'clientco/billing').on, false);
-    assert.deepEqual(initialPilot(DEFAULT_PILOT_PREFERENCES, 'acme/app'), { on: true, actions: DEFAULT_PILOT_PREFERENCES.actions, attempts: 0, costUsd: 0 });
-    assert.equal(initialPilot({ ...DEFAULT_PILOT_PREFERENCES, newPullRequests: false }, 'acme/app').on, false);
+    assert.deepEqual(initialPilot(DEFAULT_PILOT_PREFERENCES, 'acme/app'), { on: false, actions: DEFAULT_PILOT_PREFERENCES.actions, attempts: 0, costUsd: 0 });
+    assert.equal(initialPilot({ ...DEFAULT_PILOT_PREFERENCES, newPullRequests: true }, 'acme/app').on, true);
     const always = initialPilot({ ...DEFAULT_PILOT_PREFERENCES, newPullRequests: false, repos: { 'acme/app': 'always' } }, 'acme/app');
     assert.equal(always.on, true);
     assert.equal(always.actions.mergeWhenGreen, true, '"always" goes up to the merge');
@@ -177,7 +187,10 @@ function world(repo = 'acme/app') {
   return { state, calls, run };
 }
 
-function harness(run: Runner, preferences: PilotPreferences = DEFAULT_PILOT_PREFERENCES) {
+/** The defaults with the pilot on for each new pull request. */
+const PILOTED: PilotPreferences = { ...DEFAULT_PILOT_PREFERENCES, newPullRequests: true };
+
+function harness(run: Runner, preferences: PilotPreferences = PILOTED) {
   const sessions = [{ id: 's1', name: 'Ada', cwd: '/work/app', state: 'wait' } as SessionInfo];
   const woken: string[] = [];
   const told: string[] = [];
@@ -216,13 +229,50 @@ describe('the pilot of a pull request', () => {
     const inside = woken[0]!.slice(woken[0]!.indexOf(`<${tag}>\n`), woken[0]!.indexOf(`\n</${tag}>`));
     assert.match(inside, /stripe\.test\.ts:57 expected the old error format/);
     assert.match(inside, /Checks en échec: tests \(ubuntu\)/);
-    assert.ok(!inside.includes('commite et pousse'), 'the pilot’s own instruction stays outside the block');
+    assert.ok(!inside.includes('puis commite'), 'the pilot’s own instruction stays outside the block');
     assert.match(woken[0]!, /Ne force jamais un push/);
     assert.ok(gh.calls.includes('gh run view --job 888 -R acme/app --log-failed'));
     assert.deepEqual(events, [{ k: 'pilot', what: 'checks', number: 12, detail: 'tests (ubuntu) en échec sur a41c9e2 · log joint', attempt: 1, of: 3 }]);
     assert.equal(link().pilot?.attempts, 1);
     await pullRequests.poll();
     assert.equal(woken.length, 1, 'the same failure is no news');
+  });
+
+  it('leaves a new pull request alone until its pilot is turned on, with the default settings', async () => {
+    const gh = world();
+    const { pullRequests, woken, events, link } = harness(gh.run, DEFAULT_PILOT_PREFERENCES);
+    await pullRequests.link('s1', { url: PR_URL }, true);
+    assert.equal(link().pilot?.on, false);
+    gh.state.pr.statusCheckRollup = failing;
+    await pullRequests.poll();
+    assert.deepEqual(events, []);
+    assert.ok(!woken.some((text) => text.startsWith('[Pilote de PR]')));
+    pullRequests.setPilot('s1', PR_URL, { on: true });
+    await pullRequests.poll();
+    assert.match(woken.at(-1)!, /^\[Pilote de PR\]/);
+  });
+
+  it('has the session ask before it pushes or answers, unless the settings or the repository’s rule say otherwise', async () => {
+    const wakeWith = async (preferences: PilotPreferences) => {
+      const gh = world();
+      const { pullRequests, woken } = harness(gh.run, preferences);
+      await pullRequests.link('s1', { url: PR_URL }, true);
+      gh.state.pr = { ...gh.state.pr, statusCheckRollup: failing, mergeable: 'CONFLICTING', reviewDecision: 'CHANGES_REQUESTED', latestReviews: [{ author: { login: 'jb' }, state: 'CHANGES_REQUESTED', submittedAt: '2026-12-02T09:00:00Z' }] };
+      gh.state.reviews = [{ user: { login: 'jb' }, author_association: 'COLLABORATOR', state: 'CHANGES_REQUESTED', body: 'Two things', submitted_at: '2026-12-02T09:00:00Z' }];
+      await pullRequests.poll();
+      assert.equal(woken.length, 1);
+      return woken[0]!;
+    };
+    const asks = await wakeWith(PILOTED);
+    const [before, after] = asks.split('Ne pousse rien et n’écris rien sur GitHub sans l’accord de l’utilisateur.');
+    assert.ok(after, asks);
+    assert.ok(!/pousse sur|replies/.test(before!), 'no task says to push or to answer before that');
+    assert.match(after, /le texte exact de chaque réponse.*Seulement après son oui, pousse sur la branche feat\/webhook.*comments\/ID\/replies/);
+    for (const free of [{ ...PILOTED, publish: 'auto' as const }, { ...PILOTED, repos: { 'acme/app': 'always' as const } }]) {
+      const text = await wakeWith(free);
+      assert.ok(!text.includes('sans l’accord'), text);
+      assert.match(text, /Pousse ensuite sur la branche feat\/webhook.*Puis réponds dans chaque fil.*selon les consignes du dépôt.*comments\/ID\/replies/);
+    }
   });
 
   it('sends a new review’s threads with their file and line, and how to answer them', async () => {
@@ -263,7 +313,7 @@ describe('the pilot of a pull request', () => {
 
   it('wakes for nothing an action that is off asks for, and leaves the generic note to a pull request it does not drive', async () => {
     const gh = world();
-    const { pullRequests, woken } = harness(gh.run, { ...DEFAULT_PILOT_PREFERENCES, actions: { ...DEFAULT_PILOT_PREFERENCES.actions, fixChecks: false } });
+    const { pullRequests, woken } = harness(gh.run, { ...PILOTED, actions: { ...DEFAULT_PILOT_PREFERENCES.actions, fixChecks: false } });
     await pullRequests.link('s1', { url: PR_URL }, true);
     gh.state.pr.statusCheckRollup = failing;
     await pullRequests.poll();
@@ -277,7 +327,7 @@ describe('the pilot of a pull request', () => {
 
   it('stops past its attempts and tells the user once, then goes on when let', async () => {
     const gh = world();
-    const { pullRequests, woken, told, events, link } = harness(gh.run, { ...DEFAULT_PILOT_PREFERENCES, attempts: 1 });
+    const { pullRequests, woken, told, events, link } = harness(gh.run, { ...PILOTED, attempts: 1 });
     await pullRequests.link('s1', { url: PR_URL }, true);
     gh.state.pr.statusCheckRollup = failing;
     await pullRequests.poll();
@@ -299,7 +349,7 @@ describe('the pilot of a pull request', () => {
 
   it('stops past its budget, counting what the turns it started spent, and asks when set so', async () => {
     const gh = world();
-    const { pullRequests, woken, told, events, money, link } = harness(gh.run, { ...DEFAULT_PILOT_PREFERENCES, beyond: 'ask' });
+    const { pullRequests, woken, told, events, money, link } = harness(gh.run, { ...PILOTED, beyond: 'ask' });
     money.spent = 10;
     await pullRequests.link('s1', { url: PR_URL }, true);
     gh.state.pr.statusCheckRollup = failing;
@@ -347,7 +397,7 @@ describe('the pilot of a pull request', () => {
 
   it('never merges on an approval of someone neither owner nor collaborator, nor on the author’s own', async () => {
     const gh = world();
-    const { pullRequests } = harness(gh.run, { ...DEFAULT_PILOT_PREFERENCES, actions: { ...DEFAULT_PILOT_PREFERENCES.actions, mergeWhenGreen: true } });
+    const { pullRequests } = harness(gh.run, { ...PILOTED, actions: { ...DEFAULT_PILOT_PREFERENCES.actions, mergeWhenGreen: true } });
     await pullRequests.link('s1', { url: PR_URL }, true);
     const merges = () => gh.calls.filter((call) => call.startsWith('gh pr merge'));
     gh.state.pr = { ...gh.state.pr, statusCheckRollup: passing, reviewDecision: '', latestReviews: [{ author: { login: 'mallory' }, state: 'APPROVED', submittedAt: '2026-12-02T09:00:00Z' }] };
@@ -364,7 +414,7 @@ describe('the pilot of a pull request', () => {
   it('starts on only for a pull request of the session’s own branch, whatever the repository’s rule', async () => {
     const gh = world();
     gh.state.branch = 'main';
-    const always = harness(gh.run, { ...DEFAULT_PILOT_PREFERENCES, repos: { 'acme/app': 'always' } });
+    const always = harness(gh.run, { ...PILOTED, repos: { 'acme/app': 'always' } });
     await always.pullRequests.link('s1', { url: PR_URL }, true);
     assert.equal(always.link().pilot?.on, false, 'another branch’s pull request starts off');
     always.pullRequests.setPilot('s1', PR_URL, { on: true });
@@ -378,7 +428,7 @@ describe('the pilot of a pull request', () => {
 
   it('never acts on a repository set to never, even with a pilot saved on', async () => {
     const gh = world('clientco/billing');
-    const { pullRequests, woken, events, sessions, link } = harness(gh.run, { ...DEFAULT_PILOT_PREFERENCES, actions: { ...DEFAULT_PILOT_PREFERENCES.actions, mergeWhenGreen: true }, repos: { 'clientco/*': 'never' } });
+    const { pullRequests, woken, events, sessions, link } = harness(gh.run, { ...PILOTED, actions: { ...DEFAULT_PILOT_PREFERENCES.actions, mergeWhenGreen: true }, repos: { 'clientco/*': 'never' } });
     await pullRequests.link('s1', { url: 'https://github.com/clientco/billing/pull/12' }, true);
     assert.equal(link().pilot?.on, false);
     assert.throws(() => pullRequests.setPilot('s1', link().url, { on: true }), /coupé sur ce dépôt/);
@@ -408,7 +458,7 @@ describe('the pilot of a pull request', () => {
       Object.assign(gh.state.pr, pr);
       gh.state.branch = branch;
       gh.state.remotes += remotes;
-      const { pullRequests, link } = harness(gh.run, { ...DEFAULT_PILOT_PREFERENCES, repos: { 'acme/app': 'always' } });
+      const { pullRequests, link } = harness(gh.run, { ...PILOTED, repos: { 'acme/app': 'always' } });
       await pullRequests.link('s1', { url: PR_URL }, true);
       return link();
     };
@@ -516,7 +566,7 @@ describe('the pilot of a pull request', () => {
 
   it('does not merge what was pushed after the approval, unless GitHub’s own decision says it is approved', async () => {
     const gh = world();
-    const { pullRequests } = harness(gh.run, { ...DEFAULT_PILOT_PREFERENCES, actions: { ...DEFAULT_PILOT_PREFERENCES.actions, mergeWhenGreen: true } });
+    const { pullRequests } = harness(gh.run, { ...PILOTED, actions: { ...DEFAULT_PILOT_PREFERENCES.actions, mergeWhenGreen: true } });
     await pullRequests.link('s1', { url: PR_URL }, true);
     const merges = () => gh.calls.filter((call) => call.startsWith('gh pr merge')).length;
     gh.state.reviews = [{ user: { login: 'jb' }, author_association: 'COLLABORATOR', state: 'APPROVED', commit_id: 'a41c9e2aa', submitted_at: '2026-12-02T09:00:00Z' }];
@@ -570,7 +620,7 @@ describe('the pilot of a pull request', () => {
 
   it('tidies later the session that was at work when its pull request was merged', async () => {
     const gh = world();
-    const { pullRequests, events, finished, money, link } = harness(gh.run, { ...DEFAULT_PILOT_PREFERENCES, actions: { ...DEFAULT_PILOT_PREFERENCES.actions, mergeWhenGreen: true } });
+    const { pullRequests, events, finished, money, link } = harness(gh.run, { ...PILOTED, actions: { ...DEFAULT_PILOT_PREFERENCES.actions, mergeWhenGreen: true } });
     await pullRequests.link('s1', { url: PR_URL }, true);
     money.busy = true;
     gh.state.pr.state = 'MERGED';

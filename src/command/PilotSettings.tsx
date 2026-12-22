@@ -2,7 +2,7 @@
 // (Preferences.pilot, shared/pilot.ts). One row each, in the family of the settings' rows.
 import { type ReactNode, useState } from 'react';
 import {
-  DEFAULT_PILOT_PREFERENCES, isRepoKey, MAX_PILOT_REPOS, PILOT_ATTEMPTS, PILOT_BEYOND, PILOT_BUDGETS, PILOT_REPO_RULES, pilotRule, repoKey,
+  DEFAULT_PILOT_PREFERENCES, isRepoKey, MAX_PILOT_REPOS, PILOT_ATTEMPTS, PILOT_BEYOND, PILOT_BUDGETS, PILOT_PUBLISH, PILOT_REPO_RULES, pilotRule, repoKey,
   type PilotAction, type PilotPreferences, type PilotRepoRule,
 } from '../../shared/pilot.ts';
 import { t } from '../i18n/index.ts';
@@ -16,7 +16,7 @@ import { Switch } from './Switch.tsx';
 const ACTION_ROWS = { pilotFixChecks: 'fixChecks', pilotAnswerReviews: 'answerReviews', pilotResolveConflicts: 'resolveConflicts', pilotMergeWhenGreen: 'mergeWhenGreen' } as const satisfies Record<string, PilotAction>;
 const ACTION_ICONS: Record<PilotAction, () => ReactNode> = { fixChecks: CheckIcon, answerReviews: MessageIcon, resolveConflicts: RefreshIcon, mergeWhenGreen: MergeIcon };
 
-export type PilotRowId = 'pilotNew' | keyof typeof ACTION_ROWS | 'pilotAttempts' | 'pilotBudget' | 'pilotBeyond' | 'pilotRepos';
+export type PilotRowId = 'pilotNew' | keyof typeof ACTION_ROWS | 'pilotPublish' | 'pilotAttempts' | 'pilotBudget' | 'pilotBeyond' | 'pilotRepos';
 
 /** One row of the pilot's settings; `pilot` absent (an older server): its defaults. */
 export function PilotRow({ id, pilot = DEFAULT_PILOT_PREFERENCES, onChange, flash }: { id: PilotRowId; pilot?: PilotPreferences; onChange: (pilot: PilotPreferences) => void; flash: boolean }) {
@@ -38,6 +38,11 @@ export function PilotRow({ id, pilot = DEFAULT_PILOT_PREFERENCES, onChange, flas
         </Row>
       );
     }
+    case 'pilotPublish': return (
+      <Row id={id} flash={flash} icon={<GuardIcon />} title={rows.pilotPublish.title} hint={rows.pilotPublish.hint}>
+        <Choice labelledBy={labelledBy} value={pilot.publish} onChange={(publish) => set({ publish })} options={PILOT_PUBLISH.map((choice) => [choice, rows.pilotPublish.options[choice]] as const)} />
+      </Row>
+    );
     case 'pilotAttempts': return (
       <Row id={id} flash={flash} icon={<TimerIcon />} title={rows.pilotAttempts.title} hint={rows.pilotAttempts.hint}>
         <Choice mono labelledBy={labelledBy} value={String(pilot.attempts)} onChange={(value) => set({ attempts: Number(value) })} options={PILOT_ATTEMPTS.map((count) => [String(count), String(count)] as const)} />

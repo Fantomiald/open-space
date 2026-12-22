@@ -27,6 +27,8 @@ describe('the Pull request panel', () => {
     assert.deepEqual([shown.block, shown.state.on, shown.attempts, shown.spend], [null, true, { used: 2, max: 3 }, { used: 0.41, max: 2 }]);
     const guarded = pilotView(link({ repo: 'clientco/billing', pilot }), { ...DEFAULT_PILOT_PREFERENCES, repos: { 'clientco/*': 'never' } });
     assert.deepEqual([guarded.block, guarded.state.on], ['never', false]);
+    assert.deepEqual([shown.publish, guarded.publish], ['ask', 'ask']);
+    assert.equal(pilotView(link({ pilot }), { ...DEFAULT_PILOT_PREFERENCES, repos: { 'acme/app': 'always' } }).publish, 'auto');
     assert.equal(pilotView(link({ forge: 'gitea' }), undefined).block, 'forge');
     assert.equal(pilotView(link(), undefined).state.on, false, 'a pull request linked before the pilot: off');
   });

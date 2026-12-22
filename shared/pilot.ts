@@ -14,7 +14,10 @@ export const PILOT_BUDGETS = [0.5, 1, 2, 5, 10] as const;
 /** Past its attempts or its budget: stop and tell the user, or stop and ask them whether to go on. */
 export const PILOT_BEYOND = ['stop', 'ask'] as const;
 export type PilotBeyond = (typeof PILOT_BEYOND)[number];
-/** A repository's rule: the settings' defaults, everything up to the merge, or never anything. */
+/** Whether the session shows its fix and its answers and waits for the user before it writes to GitHub, or pushes and answers by itself. */
+export const PILOT_PUBLISH = ['ask', 'auto'] as const;
+export type PilotPublish = (typeof PILOT_PUBLISH)[number];
+/** A repository's rule: the settings' defaults, everything up to the merge without asking, or never anything. */
 export const PILOT_REPO_RULES = ['default', 'always', 'never'] as const;
 export type PilotRepoRule = (typeof PILOT_REPO_RULES)[number];
 
@@ -28,6 +31,8 @@ export interface PilotPreferences {
   attempts: number;
   budget: number;
   beyond: PilotBeyond;
+  /** what a woken session does with its work, on the repositories without a rule of their own (pilotPublishes) */
+  publish: PilotPublish;
   /** the rule of a repository, by its key (repoKey: "owner/repo", or "owner/*" for all of an owner's) */
   repos: Record<string, PilotRepoRule>;
 }
@@ -35,7 +40,7 @@ export interface PilotPreferences {
 export const DEFAULT_PILOT_ACTIONS: PilotActions = { fixChecks: true, answerReviews: true, resolveConflicts: true, mergeWhenGreen: false };
 
 export const DEFAULT_PILOT_PREFERENCES: PilotPreferences = {
-  newPullRequests: true, actions: DEFAULT_PILOT_ACTIONS, attempts: 3, budget: 2, beyond: 'stop', repos: {},
+  newPullRequests: false, actions: DEFAULT_PILOT_ACTIONS, attempts: 3, budget: 2, beyond: 'stop', publish: 'ask', repos: {},
 };
 
 
@@ -83,6 +88,12 @@ export function pilotRule(preferences: PilotPreferences, repo: string): PilotRep
   return own ?? 'default';
 }
 
+/** Whether a session the pilot woke may push and answer on this repository without the user's go. */
+export const pilotPublishes = (preferences: PilotPreferences, repo: string): boolean => {
+  const rule = pilotRule(preferences, repo);
+  return rule === 'always' || (rule === 'default' && preferences.publish === 'auto');
+};
+
 /** The pilot of a pull request just linked: from its repository's rule, else from the settings. */
 export function initialPilot(preferences: PilotPreferences, repo: string): PilotState {
   const rule = pilotRule(preferences, repo);
@@ -124,6 +135,7 @@ export function parsePilotPreferences(raw: unknown): PilotPreferences {
     attempts: PILOT_ATTEMPTS.find((each) => each === raw.attempts) ?? DEFAULT_PILOT_PREFERENCES.attempts,
     budget: PILOT_BUDGETS.find((each) => each === raw.budget) ?? DEFAULT_PILOT_PREFERENCES.budget,
     beyond: PILOT_BEYOND.find((each) => each === raw.beyond) ?? DEFAULT_PILOT_PREFERENCES.beyond,
+    publish: PILOT_PUBLISH.find((each) => each === raw.publish) ?? DEFAULT_PILOT_PREFERENCES.publish,
     repos,
   };
 }

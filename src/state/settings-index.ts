@@ -25,7 +25,7 @@ export const ROWS: Readonly<Record<SettingRow, SettingsSection>> = {
   automata: 'connections', automataPaused: 'connections', runPermissionMinutes: 'connections', hooksAddress: 'connections', phoneAccess: 'connections', tailscaleTrust: 'connections',
   journalFolder: 'folders', automataFolder: 'connections',
   version: 'about', claude: 'about', account: 'about', links: 'about', star: 'about', dockApp: 'about',
-  pilotNew: 'review', pilotFixChecks: 'review', pilotAnswerReviews: 'review', pilotResolveConflicts: 'review', pilotMergeWhenGreen: 'review', pilotAttempts: 'review', pilotBudget: 'review', pilotBeyond: 'review', pilotRepos: 'review',
+  pilotNew: 'review', pilotFixChecks: 'review', pilotAnswerReviews: 'review', pilotResolveConflicts: 'review', pilotMergeWhenGreen: 'review', pilotPublish: 'review', pilotAttempts: 'review', pilotBudget: 'review', pilotBeyond: 'review', pilotRepos: 'review',
 };
 
 /** The rows that are also in Claude Code's /config, by their name there: shown on the row, and found by it. */
@@ -45,7 +45,7 @@ const PHONE = 'phone';
 type RowNeed = { set: keyof Preferences } | { send: ClientMessage['t'] } | typeof DESKTOP | typeof PHONE | null;
 const CLAUDE = { set: 'claude' } as const;
 /** The rows of the pull request pilot, all in one setting (Preferences.pilot). */
-export const PILOT_ROWS = ['pilotNew', 'pilotFixChecks', 'pilotAnswerReviews', 'pilotResolveConflicts', 'pilotMergeWhenGreen', 'pilotAttempts', 'pilotBudget', 'pilotBeyond', 'pilotRepos'] as const satisfies readonly SettingRow[];
+export const PILOT_ROWS = ['pilotNew', 'pilotFixChecks', 'pilotAnswerReviews', 'pilotResolveConflicts', 'pilotMergeWhenGreen', 'pilotPublish', 'pilotAttempts', 'pilotBudget', 'pilotBeyond', 'pilotRepos'] as const satisfies readonly SettingRow[];
 const ROW_NEEDS: Readonly<Record<SettingRow, RowNeed>> = {
   language: { set: 'language' }, timeFormat: { set: 'timeFormat' }, reduceMotion: { set: 'reduceMotion' }, windowStyle: { set: 'windowStyle' }, threadFont: { set: 'threadFont' }, terminalThread: { set: 'terminalThread' },
   aquarium: { set: 'aquarium' }, sound: null, notifications: { set: 'notifications' }, pushPhone: PHONE, terminal: { set: 'terminal' }, timestamps: { set: 'timestamps' },

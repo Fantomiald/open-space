@@ -597,6 +597,7 @@ export const session: Dictionary['session'] = {
       },
       blocked: { never: 'Off on this repository in the settings: the pilot commits and pushes nothing there without you.', forge: 'The pilot follows GitHub PRs only.', ended: 'This PR is over: nothing left to pilot.' },
       guards: (attempts, maxAttempts, spent, budget) => `${plural(attempts, 'attempt', 'attempts')} of ${maxAttempts} · ${spent} of ${budget}`,
+      publishText: { ask: 'pushes and replies after your go', auto: 'pushes and replies without asking' },
       beyondText: { stop: 'past that, it stops and tells you', ask: 'past that, it asks you' },
       stopped: { attempts: 'The pilot stopped: its attempts are used.', budget: 'The pilot stopped: its budget is spent.' },
       resume: 'Continue',
