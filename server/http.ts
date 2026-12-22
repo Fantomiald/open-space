@@ -179,6 +179,54 @@ const PAGE_SKELETON = '<!doctype html><meta charset="utf-8"><meta name="viewport
  */
 const ESCAPE_RELAY = "<script>addEventListener('keydown',function(e){if(e.key==='Escape')parent.postMessage('open-space:escape','*')})</script>";
 
+const typeOf = (file: string) => TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
+const IMMUTABLE = 'private, max-age=31536000, immutable';
+const pageHeaders = (csp: string) => ({
+  'Content-Type': 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': IMMUTABLE,
+  'Content-Security-Policy': csp, 'Referrer-Policy': 'no-referrer',
+});
+
+/**
+ * How a file is answered, decided by the name it is asked by: whatever folder it comes from.
+ * `ranged`: a part of it may be asked for; `page`: it is shown as one.
+ */
+export interface Served { headers: http.OutgoingHttpHeaders; ranged?: boolean; page?: boolean }
+
+/** /attachments/<name>: what a session sent or published, `title` the name to download it under (?name=), null to show it. */
+export function attachmentAnswer(name: string, title: string | null): Served {
+  const extension = path.extname(name).slice(1);
+  const shown = title === null;
+  const headers = { 'Content-Type': typeOf(name), 'Cache-Control': IMMUTABLE };
+  // a page (an artifact, or an HTML file sent) is shown when asked without a name to download it under, sandboxed (see PAGE_CSP)
+  if (name.endsWith('.html') && shown) return { page: true, headers: pageHeaders(PAGE_CSP) };
+  // a video is played, by ranges: the browser asks for the parts it needs to start, then to jump ahead
+  if (VIDEO_EXTENSIONS.has(extension) && shown) return { ranged: true, headers };
+  // a sound too, played in the thread's small player
+  const sound = PREVIEW_TYPES[extension.toLowerCase()];
+  if (sound?.startsWith('audio/') && shown) return { ranged: true, headers: { ...headers, 'Content-Type': sound } };
+  if (TEXT_EXTENSIONS.has(extension) && shown) return { headers: { ...headers, 'Content-Type': 'text/plain; charset=utf-8', 'Content-Security-Policy': 'sandbox' } };
+  // pictures are shown; any other file a session sent never runs in the page: it is downloaded
+  const saved = (title ?? name).replace(/[^\w.\- ]/g, '_').slice(0, 120) || name;
+  return {
+    headers: {
+      ...headers,
+      ...(extension === 'svg' ? { 'Content-Security-Policy': SVG_CSP } : {}),
+      ...(shown && SHOWN_EXTENSIONS.has(extension) ? {} : { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="${saved}"` }),
+    },
+  };
+}
+
+/** /uploads/<id>: a file the user sent: a picture, a PDF, a video or a sound played, a text read, anything else downloaded. */
+export function uploadAnswer(fileName: string, download: boolean): Served {
+  const extension = path.extname(fileName).slice(1).toLowerCase(), type = PREVIEW_TYPES[extension];
+  if (type && !download) return { ranged: true, headers: { 'Content-Type': type, 'Cache-Control': IMMUTABLE, ...(type === 'image/svg+xml' ? { 'Content-Security-Policy': SVG_CSP } : {}) } };
+  if (TEXT_EXTENSIONS.has(extension) && !download) return { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Security-Policy': 'sandbox' } };
+  return { ranged: true, headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': IMMUTABLE, 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}` } };
+}
+
+/** /files/<session>/<path>: the file changes as the session works: asked again each time; an SVG never runs anything (see SVG_CSP). */
+export const previewAnswer = (type: string): Served => ({ ranged: true, headers: { 'Content-Type': type, 'Cache-Control': 'no-cache', ...(type === 'image/svg+xml' ? { 'Content-Security-Policy': SVG_CSP } : {}) } });
+
 type McpOptions = NonNullable<WebServerOptions['mcp']>;
 
 /**
@@ -214,6 +262,15 @@ export function createWebServer(options: WebServerOptions) {
   const principalOfRequest = (req: http.IncomingMessage) => principalOf(policy, req, deviceOf);
   const authorised = (req: http.IncomingMessage) => principalOfRequest(req) !== null;
   const fromComputer = (caller: Principal | null) => caller?.kind === 'device' && !!options.devices?.computer(caller.deviceId);
+  /**
+   * A session's files: a linked computer reads them; a phone only while the desktop lets phones read them or gave them
+   * full access (asked again on each request).
+   */
+  const mayReadFiles = (caller: Principal) => {
+    if (caller.kind !== 'device' || fromComputer(caller)) return true;
+    const permissions = options.devicePermissions?.();
+    return !!(permissions?.files || permissions?.full);
+  };
   // the WebSocket under each name the page may be opened by (wss for the phone's https): Safari does not count it as 'self'
   const appCsp = () => [
     "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", `img-src 'self' data: blob:`,
@@ -307,10 +364,7 @@ export function createWebServer(options: WebServerOptions) {
   }
 
   function sendPage(res: http.ServerResponse, page: string, csp: string) {
-    res.writeHead(200, {
-      'Content-Type': 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=31536000, immutable',
-      'Content-Security-Policy': csp, 'Referrer-Policy': 'no-referrer',
-    });
+    res.writeHead(200, pageHeaders(csp));
     res.end(`${/^\s*<!doctype/i.test(page) ? page : `${PAGE_SKELETON}${page}`}${ESCAPE_RELAY}`);
   }
 
@@ -635,26 +689,10 @@ export function createWebServer(options: WebServerOptions) {
       if (!authorised(req)) { res.writeHead(401).end(); return; }
       const stored = ATTACHMENT_NAME.test(name) ? resolveInside(attachmentsDir, name) : null;
       if (!stored || !statSync(stored).isFile()) { res.writeHead(404).end(); return; }
-      const title = (url.searchParams.get('name') ?? name).replace(/[^\w.\- ]/g, '_').slice(0, 120) || name;
-      // a page (an artifact, or an HTML file sent) is shown when asked without a name to download it under, sandboxed (see PAGE_CSP)
-      if (name.endsWith('.html') && !url.searchParams.has('name')) { sendPage(res, await readFile(stored, 'utf8'), PAGE_CSP); return; }
-      const extension = path.extname(name).slice(1);
-      // a video is played, by ranges: the browser asks for the parts it needs to start, then to jump ahead
-      if (VIDEO_EXTENSIONS.has(extension) && !url.searchParams.has('name')) { serveRanges(stored, req, res); return; }
-      // a sound too, played in the thread's small player
-      const sound = PREVIEW_TYPES[extension.toLowerCase()];
-      if (sound?.startsWith('audio/') && !url.searchParams.has('name')) { serveRanges(stored, req, res, { 'Content-Type': sound }); return; }
-      if (TEXT_EXTENSIONS.has(extension) && !url.searchParams.has('name')) {
-        await serveFile(stored, res, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'private, max-age=31536000, immutable', 'Content-Security-Policy': 'sandbox' });
-        return;
-      }
-      // pictures are shown; any other file a session sent never runs in the page: it is downloaded
-      const shown = SHOWN_EXTENSIONS.has(extension) && !url.searchParams.has('name');
-      await serveFile(stored, res, {
-        'Cache-Control': 'private, max-age=31536000, immutable',
-        ...(extension === 'svg' ? { 'Content-Security-Policy': SVG_CSP } : {}),
-        ...(shown ? {} : { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="${title}"` }),
-      });
+      const answer = attachmentAnswer(name, url.searchParams.get('name'));
+      if (answer.page) sendPage(res, await readFile(stored, 'utf8'), PAGE_CSP);
+      else if (answer.ranged) serveRanges(stored, req, res, answer.headers);
+      else await serveFile(stored, res, answer.headers);
       return;
     }
     if (url.pathname.startsWith('/uploads/')) {
@@ -664,22 +702,18 @@ export function createWebServer(options: WebServerOptions) {
       try { id = decodeURIComponent(url.pathname.slice('/uploads/'.length)); } catch { /* a bad escape: not found */ }
       const file = uploadPath(uploadsDir, id);
       if (!file) { res.writeHead(404).end(); return; }
-      const extension = path.extname(file).slice(1).toLowerCase(), type = PREVIEW_TYPES[extension];
-      const download = url.searchParams.has('download');
-      if (type && !download) { serveRanges(file, req, res, { 'Content-Type': type, ...(type === 'image/svg+xml' ? { 'Content-Security-Policy': SVG_CSP } : {}) }); return; }
-      if (TEXT_EXTENSIONS.has(extension) && !download) { await serveFile(file, res, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Security-Policy': 'sandbox' }); return; }
-      serveRanges(file, req, res, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(path.basename(file))}` });
+      const answer = uploadAnswer(path.basename(file), url.searchParams.has('download'));
+      if (answer.ranged) serveRanges(file, req, res, answer.headers);
+      else await serveFile(file, res, answer.headers);
       return;
     }
     if (url.pathname.startsWith('/files/')) {
       // a picture, a PDF, a video or a sound of a session's folder, previewed by its explorer: /files/<session>/<path>
       const caller = principalOfRequest(req);
       if (!caller) { res.writeHead(401).end(); return; }
-      // a linked computer reads them, and never Atrium's own files. A phone does not while the desktop neither lets
-      // phones read the files nor gave them full access (asked again on each request)
+      if (!mayReadFiles(caller)) { res.writeHead(404).end(); return; }
+      // a linked computer never reads Atrium's own files, nor a phone without full access
       const computer = fromComputer(caller);
-      const permissions = options.devicePermissions?.();
-      if (caller.kind === 'device' && !computer && !permissions?.files && !permissions?.full) { res.writeHead(404).end(); return; }
       let relative: string | null = null, sessionId = '';
       try {
         const [id = '', ...names] = url.pathname.slice('/files/'.length).split('/').map(decodeURIComponent);
@@ -687,10 +721,9 @@ export function createWebServer(options: WebServerOptions) {
         relative = relativePath(names.join('/'));
       } catch { /* a bad escape: not found */ }
       const type = relative ? PREVIEW_TYPES[path.extname(relative).slice(1).toLowerCase()] : undefined;
-      const file = relative && type ? options.sessionFile?.(sessionId, relative, computer || (caller.kind === 'device' && !permissions?.full)) : null;
+      const file = relative && type ? options.sessionFile?.(sessionId, relative, computer || (caller.kind === 'device' && !options.devicePermissions?.().full)) : null;
       if (!file || !type) { res.writeHead(404).end(); return; }
-      // the file changes as the session works: asked again each time; an SVG never runs anything (see SVG_CSP)
-      serveRanges(file, req, res, { 'Content-Type': type, 'Cache-Control': 'no-cache', ...(type === 'image/svg+xml' ? { 'Content-Security-Policy': SVG_CSP } : {}) });
+      serveRanges(file, req, res, previewAnswer(type).headers);
       return;
     }
     if (url.pathname.startsWith('/pages/')) { await servePage(req, res, url); return; }
