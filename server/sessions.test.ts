@@ -17,6 +17,7 @@ import { saveUpload } from './uploads.ts';
 import { SecretStore } from './secrets.ts';
 import { st } from './i18n/index.ts';
 import { SessionManager, type SessionManagerDeps } from './sessions.ts';
+import { TRACKED_TOTAL_LIMIT } from './checkpoints.ts';
 import type { AcpLaunch } from './workers/acp-session.ts';
 import { browserMcpConfig } from './browser.ts';
 import { isDeepSeekPeak } from '../shared/usage.ts';
@@ -4317,6 +4318,148 @@ describe('a relay that keeps the thread (#99)', () => {
     agents[0].handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: id });
     agents[0].handlers.onMessage({ type: 'agent_usage', used: 5000, size: 200000, cost_usd: 2, model: 'gpt-x' });
     await until(() => find(id).state === 'closed');
+    await manager.shutdown();
+  });
+});
+
+describe('checkpoints per turn', () => {
+  const checkpoints = (messages: readonly ServerMessage[], id: string) => messages.flatMap((m) => (m.t === 'ev' && m.sessionId === id && m.ev.k === 'checkpoint' ? [m.ev] : []));
+
+  it('keeps one per turn in the thread, refuses to go back while the session works, brings the files back and tells the session', async () => {
+    const folder = path.join(root, `project-checkpoints-${++counter}`);
+    mkdirSync(folder, { recursive: true });
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: folder, encoding: 'utf8' });
+    git('init', '-q', '-b', 'main');
+    git('config', 'core.autocrlf', 'false');
+    writeFileSync(path.join(folder, 'app.ts'), 'start\n');
+    git('add', '.');
+    git('commit', '-q', '-m', 'init');
+    const { manager, processes, messages, find } = setup({});
+    await manager.init();
+    const { id } = await manager.create({ cwd: folder, text: 'hi' });
+    writeFileSync(path.join(folder, 'app.ts'), 'turn one\n');
+    processes[0].feed('simple-turn');
+    await until(() => checkpoints(messages, id).length === 1);
+    assert.deepEqual(checkpoints(messages, id)[0], { k: 'checkpoint', n: 1, turn: 1, files: 1 });
+    assert.equal(find(id).checkpointFrom, 1);
+    manager.send(id, 'again');
+    await assert.rejects(manager.restoreCheckpoint(id, 1), { message: st.checkpoints.working(find(id).name) });
+    writeFileSync(path.join(folder, 'app.ts'), 'turn two\n');
+    writeFileSync(path.join(folder, 'extra.ts'), 'extra\n');
+    processes[0].feed('simple-turn');
+    await until(() => checkpoints(messages, id).length === 2);
+    assert.deepEqual(checkpoints(messages, id)[1], { k: 'checkpoint', n: 2, turn: 2, files: 2 });
+    await manager.restoreCheckpoint(id, 1);
+    assert.equal(readFileSync(path.join(folder, 'app.ts'), 'utf8'), 'turn one\n');
+    assert.equal(existsSync(path.join(folder, 'extra.ts')), false);
+    assert.equal(git('log', '--oneline').trim().split('\n').length, 1);
+    assert.deepEqual(checkpoints(messages, id)[2], { k: 'checkpoint', n: 3, turn: 2, files: 2, undo: 1 });
+    assert.equal(find(id).restoredTo, 1);
+    await assert.rejects(manager.restoreCheckpoint(id, 9), { message: st.checkpoints.gone });
+    manager.send(id, 'continue');
+    assert.match(processes[0].sent.at(-1)!, /fin du tour 1[\s\S]*continue$/);
+    assert.equal(find(id).restoredTo, undefined);
+    processes[0].feed('simple-turn');
+    await until(() => checkpoints(messages, id).length === 4);
+    assert.equal(checkpoints(messages, id)[3].files, 0);
+    await manager.forget(id);
+    await until(() => git('for-each-ref', `refs/atrium/${id}/`).trim() === '');
+    await manager.shutdown();
+  });
+
+  const repositoryFolder = () => {
+    const folder = path.join(root, `project-checkpoints-${++counter}`);
+    mkdirSync(path.join(folder, 'web'), { recursive: true });
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: folder, encoding: 'utf8' });
+    git('init', '-q', '-b', 'main');
+    git('config', 'core.autocrlf', 'false');
+    writeFileSync(path.join(folder, 'app.ts'), 'start\n');
+    git('add', '.');
+    git('commit', '-q', '-m', 'init');
+    return folder;
+  };
+
+  it('refuses to go back while another session not closed works in the same repository', async () => {
+    const folder = repositoryFolder();
+    const { manager, processes, messages, find } = setup({});
+    await manager.init();
+    const { id } = await manager.create({ cwd: folder, text: 'hi' });
+    writeFileSync(path.join(folder, 'app.ts'), 'turn one\n');
+    processes[0].feed('simple-turn');
+    await until(() => checkpoints(messages, id).length === 1);
+    const other = await manager.create({ cwd: path.join(folder, 'web') });
+    await assert.rejects(manager.restoreCheckpoint(id, 1), { message: st.checkpoints.shared([find(other.id).name]) });
+    assert.equal(readFileSync(path.join(folder, 'app.ts'), 'utf8'), 'turn one\n');
+    await manager.forget(other.id);
+    await manager.restoreCheckpoint(id, 1);
+    await manager.shutdown();
+  });
+
+  it('switched off then resumed, goes on past the numbers its thread already names', async () => {
+    const folder = repositoryFolder();
+    const { manager, processes, messages, find } = setup({});
+    await manager.init();
+    const { id } = await manager.create({ cwd: folder, text: 'hi' });
+    processes[0].feed('simple-turn');
+    await until(() => checkpoints(messages, id).length === 1);
+    const conversation = find(id).conversationId ?? id;
+    await manager.forget(id);
+    await manager.create({ cwd: folder, resumeId: conversation, text: 'again' });
+    processes.at(-1)!.feed('simple-turn');
+    await until(() => find(conversation).checkpointFrom !== undefined);
+    assert.equal(find(conversation).checkpointFrom, 2);
+    await assert.rejects(manager.restoreCheckpoint(conversation, 1), { message: st.checkpoints.gone });
+    await manager.shutdown();
+  });
+
+  it('keeps none while the settings turn them off, and says once when the modified files are too big', async () => {
+    const folder = repositoryFolder();
+    let on = false;
+    const { manager, processes, messages, find } = setup({}, undefined, undefined, undefined, undefined, { keepCheckpoints: () => on });
+    await manager.init();
+    const { id } = await manager.create({ cwd: folder, text: 'hi' });
+    processes[0].feed('simple-turn');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(find(id).turns, 1);
+    assert.deepEqual(checkpoints(messages, id), []);
+    on = true;
+    writeFileSync(path.join(folder, 'app.ts'), 'x'.repeat(TRACKED_TOTAL_LIMIT + 1));
+    const notes = () => messages.filter((m) => m.t === 'ev' && m.sessionId === id && m.ev.k === 'note' && m.ev.text === st.checkpoints.tooBigToKeep(TRACKED_TOTAL_LIMIT / 1024 / 1024)).length;
+    manager.send(id, 'again');
+    processes[0].feed('simple-turn');
+    await until(() => notes() === 1);
+    manager.send(id, 'and again');
+    processes[0].feed('simple-turn');
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    assert.equal(notes(), 1);
+    assert.deepEqual(checkpoints(messages, id), []);
+    await manager.shutdown();
+  });
+
+  it('keeps none for a run its trigger restricts', async () => {
+    const folder = repositoryFolder();
+    const { manager, processes, messages, find } = setup({});
+    await manager.init();
+    const restrict = { plugins: ['*'], mcpServers: [], claudeMd: [], skills: [], autoMemoryOff: false };
+    const { id } = await manager.create({ cwd: folder, text: 'go' }, { trigger: { id: 't1', name: 'Lean' }, restrict });
+    writeFileSync(path.join(folder, 'app.ts'), 'turn one\n');
+    processes[0].feed('simple-turn');
+    await until(() => find(id).turns === 1);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.deepEqual(checkpoints(messages, id), []);
+    await assert.rejects(manager.restoreCheckpoint(id, 1), { message: st.checkpoints.off });
+    await manager.shutdown();
+  });
+
+  it('keeps none for a folder outside git', async () => {
+    const { manager, processes, messages, find } = setup({});
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'hi' });
+    processes[0].feed('simple-turn');
+    await until(() => find(id).turns === 1);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.deepEqual(checkpoints(messages, id), []);
+    assert.equal(find(id).checkpointFrom, undefined);
     await manager.shutdown();
   });
 });

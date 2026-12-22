@@ -19,6 +19,7 @@ import { AudioPlayer } from './AudioPlayer.tsx';
 import { useSessions } from '../state/sessions.ts';
 import { FeedSearch } from './FeedSearch.tsx';
 import { BranchCardView, BranchNewsItem } from './BranchCard.tsx';
+import { CheckpointLine } from './CheckpointLine.tsx';
 import { pageTitle } from './PagesView.tsx';
 import { FeedSkeleton } from './Skeleton.tsx';
 
@@ -311,12 +312,14 @@ const Item = memo(function Item({ item, sessionId, speaker, openAgent, onView }:
     case 'peer':
       return <PeerMessage item={item} speaker={speaker} />;
     case 'turn':
-      if (!item.ok && !item.stopped) return <li className="cp-feed__item" data-kind="turn" data-failed><FailedIcon />{turnLine(item)}</li>;
+      if (!item.ok && !item.stopped) return <li className="cp-feed__item" data-kind="turn"><TurnEnd item={item} /></li>;
       return turnDuration ? <li className="cp-feed__item" data-kind="turn">{turnLine(item)}</li> : null;
     case 'notice':
       return <li className="cp-feed__item" data-kind="notice">{item.text}</li>;
     case 'branch':
       return <BranchNewsItem item={item} sessionId={sessionId} />;
+    case 'checkpoint':
+      return <CheckpointLine item={item} sessionId={sessionId} turnEnd={item.end && (turnDuration || !item.end.ok) ? <TurnEnd item={item.end} /> : undefined} />;
     case 'files':
       return (
         <li className="cp-feed__item" data-kind="files" data-named={item.author ? 'true' : undefined}>
@@ -409,6 +412,11 @@ function draftOutgrew(thread: HTMLElement): boolean {
 const BELOW_PX = 120;
 /** What the pill counts as new while the user reads higher up: what was said or asked, not the tool calls. */
 const UNREAD_KINDS: ReadonlySet<ThreadEntry['kind']> = new Set(['assistant', 'peer', 'permission', 'subagent', 'notice', 'files', 'artifact', 'branch']);
+
+function TurnEnd({ item }: { item: FeedItem & { kind: 'turn' } }) {
+  if (item.ok || item.stopped) return turnLine(item);
+  return <span className="cp-turn-failed"><FailedIcon />{turnLine(item)}</span>;
+}
 
 /** "Brewed for 10 s · done 22:53": how long the turn took and when it ended, like Claude Code's own line. */
 function turnLine(item: FeedItem & { kind: 'turn' }) {

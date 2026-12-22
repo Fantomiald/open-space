@@ -1156,6 +1156,16 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-feed__item[data-kind='permission'][data-status='allowed'] .cp-feed__flag { color: var(--tone-reply); }
 .cp-feed__item[data-kind='turn'] { text-align: center; color: var(--color-text-muted); font-size: var(--text-xs); border-top: var(--border-width) solid var(--color-border); padding-top: var(--space-2); margin-top: var(--space-2); }
 .cp-feed__item[data-kind='notice'] { color: var(--tone-idle); font-style: italic; }
+.cp-feed__item[data-kind='checkpoint'] { display: grid; gap: var(--space-2); padding-bottom: var(--space-1); border-bottom: var(--border-width) solid var(--color-border); }
+.cp-checkpoint { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 1.5rem; margin: 0; color: var(--color-text-muted); font-size: var(--text-xs); }
+.cp-checkpoint__label { min-width: 0; font-variant-numeric: tabular-nums; }
+.cp-checkpoint__button { flex: none; margin-right: calc(-1 * var(--space-2)); }
+.cp-turn-failed { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--tone-error); font-weight: var(--weight-medium); }
+.cp-turn-failed > .cp-icon { flex: none; width: 0.875rem; height: 0.875rem; }
+.cp-checkpoint__confirm { display: grid; gap: var(--space-2); margin-bottom: var(--space-1); padding: var(--space-3); border-radius: var(--radius-md); background: var(--tint-1); }
+.cp-checkpoint__confirm p { margin: 0; font-size: var(--text-sm); color: var(--color-text-muted); }
+.cp-checkpoint__confirm b { color: var(--color-text); font-weight: var(--weight-medium); }
+.cp-checkpoint__actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .cp-feed__agent {
   width: 100%; display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2);
   padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-md);

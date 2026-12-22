@@ -6,7 +6,7 @@ import { backgroundLabel, backgroundWork, contextLevel, pauseLabel, stateLabel, 
 import { asideQuestion, commandSuggestions, findCommands, ownCommand, sessionCommands, withOwnCommands, hintValues, nativeView, tuning, commandAt, typedName } from './commands.ts';
 import { diffRows } from './diff.ts';
 import { addTo, fitColumns, FOCUS_TILING, isFull, maxColumns, nextFocus, placement, removeFrom, replaceIn, retile } from './stack.ts';
-import { answerFromEnd, buildFeed, conversationMarkdown, lastNewPage, publishedPages, threadOf, currentTurn, turnPhase, turnWord, runningShells, type FeedItem } from './feed.ts';
+import { answerFromEnd, buildFeed, checkpointOffer, conversationMarkdown, lastNewPage, publishedPages, threadOf, currentTurn, turnPhase, turnWord, runningShells, type FeedItem } from './feed.ts';
 import { matchFolders } from './folders.ts';
 import { appendLive, CLIENT_LOG_LIMIT, mergeLog } from './log.ts';
 import { attentionKind, attentionQueue, claudeCanResume, concernsUser, limitQuestionLines, newlyWaiting, otherSessions, relaysAtLimit, sessionsSignal, tabTitle } from './queue.ts';
@@ -339,6 +339,31 @@ describe('buildFeed', () => {
     assert.equal(contextLevel({ used: 150_000, max: 1_000_000 }), 'calm');
     assert.equal(contextLevel({ used: 250_000, max: 1_000_000 }), 'rising', 'a long context gets less sharp and costs more, even in a big window');
     assert.equal(contextLevel({ used: 800_000, max: 1_000_000 }), 'high', 'red only once the meter is three quarters full');
+  });
+
+  it('shows a checkpoint per turn in the conversation, and what a return to one did', () => {
+    const feed = buildFeed([
+      logged(1, { k: 'start', text: 'Corrige' }),
+      logged(2, { k: 'end', ok: true, text: 'ok', ms: 10 }),
+      logged(3, { k: 'checkpoint', n: 1, turn: 1, files: 3 }),
+      logged(4, { k: 'checkpoint', n: 2, turn: 1, files: 3, undo: 1 }),
+    ]);
+    assert.deepEqual(feed.items.slice(2), [
+      { id: 3, kind: 'checkpoint', at: 3000, n: 1, turn: 1, files: 3 },
+      { id: 4, kind: 'checkpoint', at: 4000, n: 2, turn: 1, files: 3, undo: 1 },
+    ]);
+    const entries = threadOf(feed.items, null);
+    assert.deepEqual(entries.map((entry) => entry.kind), ['user', 'checkpoint', 'checkpoint']);
+    assert.deepEqual(entries.map((entry) => entry.kind === 'checkpoint' && entry.end?.kind), [false, 'turn', undefined]);
+  });
+
+  it('offers to go back to a checkpoint still kept, greyed while the session works, never on a page that may not', () => {
+    assert.equal(checkpointOffer({ n: 3 }, 1, false, true), 'restore');
+    assert.equal(checkpointOffer({ n: 3, undo: 1 }, 1, false, true), 'undo');
+    assert.equal(checkpointOffer({ n: 3 }, 1, true, true), 'busy');
+    assert.equal(checkpointOffer({ n: 3 }, 4, false, true), null, 'pruned');
+    assert.equal(checkpointOffer({ n: 3 }, undefined, false, true), null, 'no checkpoint kept (outside git)');
+    assert.equal(checkpointOffer({ n: 3 }, 1, false, false), null, 'a phone without the branches permission');
   });
 
   it('tells a compaction in the thread', () => {

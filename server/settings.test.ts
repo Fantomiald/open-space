@@ -184,3 +184,11 @@ describe('saved window styles', () => {
     assert.equal(parsePreferences({ customStyles: { id: 'style-a' } }).customStyles, undefined);
   });
 });
+
+describe('the checkpoints setting', () => {
+  it('keeps them by default, until it is turned off', () => {
+    assert.equal(DEFAULT_PREFERENCES.keepCheckpoints, true);
+    assert.deepEqual(parsePreferences({ keepCheckpoints: false }), { keepCheckpoints: false });
+    assert.deepEqual(parsePreferences({ keepCheckpoints: 'no' }), {});
+  });
+});

@@ -48,6 +48,7 @@ import { readGitPending } from './pending-git.ts';
 import { parsePullRequestLinks } from './forges.ts';
 import { draftTitle, pickSessionName } from './names.ts';
 import { loggedFiles, sessionChanges } from './changes.ts';
+import { CHECKPOINT_LIMIT, type CheckpointGuard, CheckpointTooBig, dropCheckpoints, inTurn, repositoryOf, restoreCheckpoint, RestoreBlocked, RestoreInterrupted, type Restored, takeCheckpoint, TRACKED_TOTAL_LIMIT } from './checkpoints.ts';
 import { listProjectDirectories, resolveAllowedDirectory } from './paths.ts';
 import { lastConversationTimes, mostRecentFirst } from './recent-folders.ts';
 import { MAX_FIRST_MESSAGE, Session, newSessionInfo, type SessionDeps, type StoredInfo, type TurnEnd } from './session.ts';
@@ -105,6 +106,8 @@ export interface SessionManagerDeps {
   onSubagentLeft?: (sessionId: string, type: string) => void;
   /** a turn ended (after the manager's own work on it) */
   onTurnEnd?: (sessionId: string, how: TurnEnd) => void;
+  /** whether a checkpoint is kept at the end of each turn (Preferences.keepCheckpoints); absent: yes */
+  keepCheckpoints?: () => boolean;
   /** a turn ended on a session run on another agent than Claude Code, with what the agent reported for it (the usage report's second block) */
   agentTurn?: (turn: AgentTurn) => void;
   /** a session launched by an automaton or a pipeline rested on its own once done (its browser goes with it) */
@@ -215,6 +218,8 @@ export class SessionManager {
   private sweeping = false;
   private releaseTimer: NodeJS.Timeout | null = null;
   private sweepAgain = false;
+  /** the sessions told that their last turns had no checkpoint, their modified files being too big: said once, until one is kept again */
+  private readonly toldTooBig = new Set<string>();
   /** wakes the sessions the usage limit paused, a minute after the nearest reset */
   private limitTimer: NodeJS.Timeout | null = null;
   /** what the usage limit asks the user: go on with Codex or Gemini, then back to Claude (server/limit-question.ts) */
@@ -908,6 +913,7 @@ export class SessionManager {
       graceMs: this.deps.graceMs,
       runShell: this.deps.runShell,
       onTurnEnd: (session, how) => this.onTurnEnd(session.id, how),
+      onCheckpoint: (turn) => { void this.checkpoint(info.id, turn); },
       onAutoCompactFailed: () => { this.idleCompactPaused = true; },
       runPermissionMs: this.deps.runPermissionMs,
     });
@@ -1022,6 +1028,101 @@ export class SessionManager {
     // a session that ran on an agent has its edits in Open Space's log only
     const logged = provider || providerConversations ? loggedFiles((await this.readLog(id, 0)).events, cwd) : [];
     return sessionChanges(cwd, conversationId ?? id, (directory) => resolveAllowedDirectory(directory, this.roots()) !== null, this.deps.home, worktree?.base, logged);
+  }
+
+  /**
+   * Keeps what a session's repository holds at the end of turn `turn` (server/checkpoints.ts), and says so in its
+   * thread; nothing for a folder outside git, nor for a session whose folder is not trusted or that runs restricted
+   * (git would read a repository config that may run code), nor when the settings turn them off. One left out because
+   * the modified files are too big is said in the thread; one that fails is only logged: the turn is not the worse for it.
+   */
+  async checkpoint(id: string, turn: number): Promise<void> {
+    const session = this.sessions.get(id);
+    if (!session) return;
+    const info = session.snapshot();
+    if (this.deps.keepCheckpoints?.() === false || !this.checkpointsAllowed(info)) return;
+    const cwd = info.cwd;
+    const here = () => this.sessions.get(id) === session && session.snapshot().cwd === cwd;
+    try {
+      const taken = await inTurn(id, () => takeCheckpoint(cwd, id, CHECKPOINT_LIMIT, this.checkpointGuard(), () => this.lastCheckpoint(id)));
+      this.toldTooBig.delete(id);
+      if (taken && here()) session.recordCheckpoint({ k: 'checkpoint', n: taken.number, turn, files: taken.files }, taken.oldest);
+    } catch (error) {
+      if (error instanceof CheckpointTooBig) {
+        if (here() && !this.toldTooBig.has(id)) session.announce({ k: 'note', text: st.checkpoints.tooBigToKeep(TRACKED_TOTAL_LIMIT / 1024 / 1024) });
+        this.toldTooBig.add(id);
+        return;
+      }
+      this.deps.log(`cannot keep a checkpoint of ${session.snapshot().name}`, error);
+    }
+  }
+
+  /**
+   * Brings a waiting session's files back to its checkpoint `checkpoint` (the state just before is kept as a new one,
+   * to come back to it, even when the return fails halfway). Never while it works; its next message tells it. Throws
+   * with the reason for the user.
+   */
+  async restoreCheckpoint(id: string, checkpoint: number): Promise<void> {
+    const session = this.session(id);
+    const info = session.snapshot();
+    if (!session.restorable) throw new Error(st.checkpoints.working(info.name));
+    if (!this.checkpointsAllowed(info)) throw new Error(st.checkpoints.off);
+    const turn = await this.checkpointTurn(id, checkpoint);
+    const sharing = await this.sharingRepository(id, info.cwd);
+    if (sharing.length) throw new Error(st.checkpoints.shared(sharing));
+    if (!session.restorable) throw new Error(st.checkpoints.working(info.name));
+    session.hold();
+    const say = ({ before, files }: Restored) => session.recordCheckpoint({ k: 'checkpoint', n: before.number, turn: info.turns, files, undo: turn }, before.oldest);
+    try {
+      say(await inTurn(id, () => restoreCheckpoint(info.cwd, id, checkpoint, CHECKPOINT_LIMIT, this.checkpointGuard())));
+    } catch (error) {
+      if (error instanceof RestoreInterrupted) {
+        say(error.restored);
+        throw new Error(st.checkpoints.interrupted(error.message));
+      }
+      if (error instanceof CheckpointTooBig) throw new Error(st.checkpoints.tooBig(TRACKED_TOTAL_LIMIT / 1024 / 1024));
+      if (error instanceof RestoreBlocked) throw new Error(st.checkpoints.notKept(error.paths.slice(0, 3), error.paths.length));
+      const reason = error instanceof Error ? error.message : String(error);
+      const known: Record<string, string> = { 'checkpoint gone': st.checkpoints.gone, 'checkpoint elsewhere': st.checkpoints.elsewhere, 'not a git repository': st.checkpoints.notRepo, 'checkpoints off': st.checkpoints.off };
+      throw new Error(known[reason] ?? st.checkpoints.failed(reason));
+    } finally {
+      session.finishPreparing(true);
+    }
+  }
+
+  /** Whether git may run for a session's checkpoints: its folder trusted, and no restriction of a trigger on it. */
+  private checkpointsAllowed(info: SessionInfo): boolean {
+    return !info.untrusted && this.sessionTrusted(info) && !info.restrict;
+  }
+
+  /** Where checkpoints are never kept: a repository that is the home folder, or that holds Atrium's data folder. */
+  private checkpointGuard(): CheckpointGuard {
+    return { home: this.deps.home ?? os.homedir(), dataDir: this.deps.config.dataDir };
+  }
+
+  /** The names of the other sessions not closed that work in the same repository as `cwd` (the same top level). */
+  private async sharingRepository(id: string, cwd: string): Promise<string[]> {
+    const top = await repositoryOf(cwd);
+    if (!top) return [];
+    const others = [...this.sessions.values()].map((session) => session.snapshot())
+      .filter((other) => other.id !== id && other.state !== 'closed' && (other.cwd === top || other.cwd.startsWith(top + path.sep)));
+    const names: string[] = [];
+    for (const other of others) if (await repositoryOf(other.cwd) === top) names.push(other.name);
+    return names;
+  }
+
+  /** The highest checkpoint number a session's thread names: one switched off then resumed goes on past its old ones. */
+  private async lastCheckpoint(id: string): Promise<number> {
+    const { events } = await this.readLog(id, 0);
+    return events.reduce((highest, { ev }) => (ev.k === 'checkpoint' ? Math.max(highest, ev.n) : highest), 0);
+  }
+
+  /** The turn a checkpoint of a session was kept at, from its thread. */
+  private async checkpointTurn(id: string, checkpoint: number): Promise<number> {
+    const { events } = await this.readLog(id, 0);
+    const found = events.findLast(({ ev }) => ev.k === 'checkpoint' && ev.n === checkpoint)?.ev;
+    if (found?.k !== 'checkpoint') throw new Error(st.checkpoints.gone);
+    return found.turn;
   }
 
   /** The Claude Code conversations of an allowed folder that are not open here yet; with `query`, those that contain its words. */
@@ -1968,6 +2069,9 @@ export class SessionManager {
     }
     this.closeAside(id);
     this.sessions.delete(id);
+    this.toldTooBig.delete(id);
+    const repository = worktree?.mainRoot ?? session.snapshot().cwd;
+    void inTurn(id, () => dropCheckpoints(repository, id)).catch((error) => this.deps.log(`cannot drop the checkpoints of ${session.snapshot().name}`, error));
     this.limitQuestions.drop(id);
     this.launchedBrowsers.delete(id);
     this.launchedAccounts.delete(id);
@@ -2074,6 +2178,9 @@ export class TrustNeeded extends Error {
 const storedCommands = (raw: unknown): SlashCommand[] => asArray(raw).map(asJson).filter((c) => asString(c.name))
   .map((c) => ({ name: asString(c.name), description: asString(c.description) || undefined, argumentHint: asString(c.argumentHint) || undefined }));
 
+/** A stored checkpoint or turn number: a whole number from 1. */
+const storedTurn = (value: unknown) => (typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 ? value : undefined);
+
 function parseStoredSession(raw: unknown): StoredInfo | null {
   if (!isJson(raw)) return null;
   const id = asString(raw.id);
@@ -2121,6 +2228,8 @@ function parseStoredSession(raw: unknown): StoredInfo | null {
     pausedCrons: typeof raw.pausedCrons === 'number' && Number.isInteger(raw.pausedCrons) && raw.pausedCrons > 0 ? raw.pausedCrons : undefined,
     worktree: parseWorktree(raw.worktree),
     toldPlace: asString(raw.toldPlace) || undefined,
+    checkpointFrom: storedTurn(raw.checkpointFrom),
+    restoredTo: storedTurn(raw.restoredTo),
     toldSharedBrowser: raw.toldSharedBrowser === true || undefined,
     toldChrome: raw.toldChrome === true || undefined,
     accountsBrowser: raw.accountsBrowser === 'chrome' || raw.accountsBrowser === 'shared' ? raw.accountsBrowser : undefined,

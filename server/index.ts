@@ -476,6 +476,7 @@ const sessions = new SessionManager({
   // otherwise start sessions or triggers elsewhere
   openSpaceMcp: (sessionId, untrusted) => (untrusted ? undefined : openSpaceMcpConfig(`http://${HOST}:${config.port}/mcp/${sessionId}/${sessionMcpKey(secret, sessionId)}`)),
   secrets: { store: secretStore, env: secretsEnv },
+  keepCheckpoints: () => settings.preferences.keepCheckpoints !== false,
   // a tester is done (its report given, or stopped): its browser goes with it, rather than staying in the views
   onTurnEnd: (sessionId, how) => {
     void teamsLater?.turnEnded(sessionId, how);
@@ -1688,6 +1689,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     case 'restartApp': if (appUpdate?.state === 'ready') appPort?.postMessage({ t: 'restart' }); break;
     case 'checkApp': if (appUpdate?.state !== 'downloading' && appUpdate?.state !== 'ready') appPort?.postMessage({ t: 'check' }); break;
     case 'changes': send({ t: 'changes', sessionId: message.sessionId, changes: await sessions.changes(message.sessionId) }); break;
+    case 'restoreCheckpoint': await sessions.restoreCheckpoint(message.sessionId, message.checkpoint); break;
     case 'listFolder': send({ t: 'folder', sessionId: message.sessionId, folder: message.folder, entries: await listFolder(filesRoot(message.sessionId), message.folder) }); break;
     case 'revealFile': revealFile(filesRoot(message.sessionId), message.path); break;
     // the session's own folder, as the server knows it, never one from the page

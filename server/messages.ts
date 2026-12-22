@@ -384,6 +384,8 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'restartApp': return { t: 'restartApp' };
     case 'checkApp': return { t: 'checkApp' };
     case 'changes': return sessionId ? { t: 'changes', sessionId } : null;
+    case 'restoreCheckpoint':
+      return sessionId && typeof raw.checkpoint === 'number' && Number.isSafeInteger(raw.checkpoint) && raw.checkpoint >= 1 ? { t: 'restoreCheckpoint', sessionId, checkpoint: raw.checkpoint } : null;
     case 'listFolder': {
       const folder = relativePath(raw.folder);
       return sessionId && folder !== null ? { t: 'listFolder', sessionId, folder } : null;

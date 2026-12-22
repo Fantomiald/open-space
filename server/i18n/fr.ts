@@ -91,6 +91,7 @@ export const fr = {
     worktree: (worktree: Place) => worktreeNote(worktree),
     intoWorktree: (worktree: Place) => `(Note d'Atrium: tu as changé de dossier. ${worktreeNote(worktree)})\n\n`,
     backHome: (folder: string) => `(Note d'Atrium: ta branche et son dossier n’existent plus. Tu travailles maintenant dans le dossier principal du projet, ${folder}, avec les autres sessions.)\n\n`,
+    restored: (turn: number) => `(Note d'Atrium: l’utilisateur a ramené les fichiers du dépôt à leur état de la fin du tour ${turn}. HEAD, les commits et l’index git n’ont pas bougé ; ce que tu as écrit depuis dans les fichiers n’y est plus. Relis un fichier avant de le modifier.)\n\n`,
     /** what an isolated session is asked to do when the user merges its branch */
     merge: ({ branch, base, root, mainRoot }: { branch: string; base: string; root: string; mainRoot: string }) =>
       `Atrium te demande de fusionner ta branche « ${branch} » dans « ${base} ». Travaille seulement dans ton dossier (${root}) :\n` +
@@ -211,6 +212,19 @@ export const fr = {
     alreadyOpen: 'Cette conversation est déjà ouverte ici.',
     emptyName: 'Le nom ne peut pas être vide.',
     trustNeeded: 'Ce dossier fait tourner du code à lui: confirme d’abord.',
+  },
+  checkpoints: {
+    working: (name: string) => `${name} travaille encore: attends la fin de son tour pour revenir en arrière.`,
+    gone: 'Ce point de retour n’existe plus (seuls les 50 derniers sont gardés).',
+    elsewhere: 'Ce point de retour a été gardé dans un autre dossier que celui où la session travaille maintenant : rien n’a été changé.',
+    interrupted: (reason: string) => `Le retour s’est arrêté en route : ${reason}. Une partie des fichiers a pu changer ; « Annuler le retour » les remet comme avant.`,
+    tooBig: (megabytes: number) => `Les fichiers suivis modifiés pèsent plus de ${megabytes} Mo : leur état actuel ne peut pas être gardé, rien n’a été changé. Commite-les d’abord.`,
+    tooBigToKeep: (megabytes: number) => `Pas de point de retour pour ce tour : les fichiers suivis modifiés pèsent plus de ${megabytes} Mo. Il y en aura de nouveau une fois ces fichiers commités.`,
+    notRepo: 'Ce dossier n’est pas dans un repo git: pas de point de retour.',
+    failed: (reason: string) => `Les fichiers n’ont pas pu être ramenés: ${reason}`,
+    off: 'Pas de point de retour pour cette session: son dossier n’est pas approuvé, elle tourne restreinte, ou son repo est le dossier personnel, contient les données d’Atrium ou lance des filtres git.',
+    shared: (names: readonly string[]) => `${names.join(', ')} ${names.length > 1 ? 'travaillent' : 'travaille'} dans le même repo: revenir en arrière changerait aussi ${names.length > 1 ? 'leurs' : 'ses'} fichiers. Ferme-${names.length > 1 ? 'les' : 'la'} d’abord.`,
+    notKept: (paths: readonly string[], total: number) => `Revenir en arrière écraserait ou supprimerait des fichiers que les points de retour ne gardent pas (ignorés, trop gros, ou cachés à git): ${paths.join(', ')}${total > paths.length ? ` et ${total - paths.length} autres` : ''}. Rien n’a été changé.`,
   },
   /** a session on a branch of its own (server/worktrees.ts) */
   worktree: {

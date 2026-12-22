@@ -176,7 +176,7 @@ export const settings: Dictionary['settings'] = {
     },
     groups: {
       appearance: 'Display', alerts: 'Alerts', text: 'Threads', reasoning: 'Thinking and answers', autonomy: 'Autonomy', workflows: 'Workflows', together: 'Between sessions',
-      defaults: 'Defaults', agents: 'Agents', tags: 'Tags', rules: 'Rules', yourTags: 'Your tags', autoTag: 'Automatic tag', byTag: 'File by tag', branches: 'Branches', browser: 'Browser', places: 'Work folders', system: 'System', automata: 'Automatons', phone: 'Phone', files: 'Files', cache: 'Cache', workers: 'Other agents', custom: 'Custom agent', startOn: 'New sessions', limit: 'When an agent hits its limit',
+      defaults: 'Defaults', agents: 'Agents', tags: 'Tags', rules: 'Rules', yourTags: 'Your tags', autoTag: 'Automatic tag', byTag: 'File by tag', branches: 'Branches', checkpoints: 'Checkpoints', browser: 'Browser', places: 'Work folders', system: 'System', automata: 'Automatons', phone: 'Phone', files: 'Files', cache: 'Cache', workers: 'Other agents', custom: 'Custom agent', startOn: 'New sessions', limit: 'When an agent hits its limit',
     },
     inherit: (value: string) => `As in Claude Code (${value})`,
     inheritAction: 'As in Claude Code',
@@ -292,6 +292,7 @@ export const settings: Dictionary['settings'] = {
       accountsBrowser: { title: 'Browser for your accounts', hint: 'Where sessions go to your signed-in accounts. “My Chrome” goes through the Claude in Chrome extension: your real Chrome, signed in everywhere. Trusted folders only, from each session’s next launch.', options: { shared: 'Shared browser', chrome: 'My Chrome' } },
       keptSites: { title: 'Sites kept signed in', hint: 'The shared browser keeps your logins to these sites and their subdomains (Google and YouTube always are). Elsewhere, a login goes with its session. Sessions cannot change these sites’ cookies. One site per line.', placeholder: 'sso.example.org' },
       autoPip: { title: 'Automatic mini window', hint: 'A tester’s browser opens automatically in a mini window and comes back when you leave the Browser view. A session testing its own pages only flashes its icon.' },
+      keepCheckpoints: { title: 'Keep a checkpoint per turn', hint: 'The repository’s files at the end of each turn, 50 per session, stored in its .git: what “Go back here” brings back. Off, the next turns keep none.' },
       agentCursor: { title: 'Agent’s cursor', hint: 'When an agent works in a browser, its cursor and an outline in its colour show where it acts.' },
       roots: { title: 'Allowed folders', hint: 'Check the ones where you keep your projects.' },
       defaultFolder: { title: 'Default folder', hint: 'Shift+N starts a session in it.' },

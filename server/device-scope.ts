@@ -39,7 +39,8 @@ export const PERMISSION_MESSAGES = {
   notes: ['notes', 'readNote', 'writeNote', 'deleteNote', 'renameNote', 'searchNotes'],
   // reading only: never writeFile, fileAction nor revealFile
   files: ['listFolder', 'readFile', 'inspect', 'findPaths'],
-  branches: ['branch', 'cleanBranches'],
+  // bringing a session's files back to a checkpoint discards what came after, like throwing a branch away
+  branches: ['branch', 'cleanBranches', 'restoreCheckpoint'],
   triggers: ['runTrigger', 'cancelTriggerRun'],
   preferences: ['preferences'],
   // everything: deviceMay and forDevice let it all through

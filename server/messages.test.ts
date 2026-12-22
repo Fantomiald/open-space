@@ -33,6 +33,14 @@ describe('parseClientMessage', () => {
     assert.equal(parseClientMessage({ t: 'openTerminal', sessionId: 5 }), null);
   });
 
+  it('reads a restore to a checkpoint by its number only', () => {
+    assert.deepEqual(parseClientMessage({ t: 'restoreCheckpoint', sessionId: 's1', checkpoint: 3, ref: 'refs/heads/main' }), { t: 'restoreCheckpoint', sessionId: 's1', checkpoint: 3 });
+    assert.equal(parseClientMessage({ t: 'restoreCheckpoint', sessionId: 's1', checkpoint: 0 }), null);
+    assert.equal(parseClientMessage({ t: 'restoreCheckpoint', sessionId: 's1', checkpoint: 1.5 }), null);
+    assert.equal(parseClientMessage({ t: 'restoreCheckpoint', sessionId: 's1', checkpoint: '2' }), null);
+    assert.equal(parseClientMessage({ t: 'restoreCheckpoint', checkpoint: 2 }), null);
+  });
+
   it('reads a request to stop a background task of a session', () => {
     assert.deepEqual(parseClientMessage({ t: 'stopTask', sessionId: 's1', taskId: 'bgj07aynt' }), { t: 'stopTask', sessionId: 's1', taskId: 'bgj07aynt' });
     assert.equal(parseClientMessage({ t: 'stopTask', sessionId: 's1' }), null);

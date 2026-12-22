@@ -143,9 +143,6 @@
 }
 .cp-work__tabs > .cp-work__close:hover { background: var(--color-surface-raised); color: var(--color-text); }
 
-.cp-feed__item[data-kind='turn'][data-failed] { display: flex; align-items: center; gap: var(--space-2); color: var(--tone-error); font-weight: var(--weight-medium); }
-.cp-feed__item[data-kind='turn'][data-failed] > .cp-icon { flex: none; width: 0.875rem; height: 0.875rem; }
-.cp-feed__item[data-kind='turn'][data-failed]::before { content: none; }
 .cp-pending { border: 0; border-radius: var(--radius-md); background: var(--color-surface-sunken); padding: var(--space-1) var(--space-2); }
 .cp-pending__title { gap: var(--space-2); color: var(--color-text); font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .cp-pending__title .cp-icon { color: var(--color-text-muted); }
@@ -1340,3 +1337,5 @@
 .cp-notice-card__session[aria-checked='false'] { color: var(--color-text-muted); }
 .cp-notice-card__session > span:last-child { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 @media (pointer: coarse) { .cp-notice-card__session { height: 2.75rem; } .cp-notice-card__sessions[data-many] { max-height: 15.125rem; } }
+
+.cp-app[data-mode='focus'][data-view] .cp-checkpoint .cp-checkpoint__button.cp-button[data-variant='quiet']:not(:hover, :focus-visible) { color: var(--color-text-muted); }

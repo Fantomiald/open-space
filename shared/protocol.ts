@@ -96,7 +96,13 @@ export type OfficeEvent =
    */
   | { k: 'branch'; what: BranchNews; branch: string; base: string; behind?: number }
   /** the session changed state (see SessionState) */
-  | { k: 'state'; state: SessionState; reason?: string };
+  | { k: 'state'; state: SessionState; reason?: string }
+  /**
+   * what its git repository held at the end of turn `turn`, kept as checkpoint `n` (server/checkpoints.ts), with the
+   * `files` that changed since the state before; with `undo`, the files were brought back to the end of turn `undo`
+   * (`files` written or removed) and `n` keeps what they were just before
+   */
+  | { k: 'checkpoint'; n: number; turn: number; files: number; undo?: number };
 
 /**
  * A file a session sent: `title` its own name; `stored` the copy under /attachments/ (null when it could not be kept: too
@@ -518,6 +524,10 @@ export interface SessionInfo {
   accountChosen?: true;
   /** it works on a branch of its own, in a worktree */
   worktree?: WorktreeInfo;
+  /** the oldest of its checkpoints still kept (server/checkpoints.ts); absent when it has none */
+  checkpointFrom?: number;
+  /** its files were brought back to the end of this turn since it last worked: told with the next message */
+  restoredTo?: number;
   /**
    * its folder is in a worktree made outside Open Space (git worktree add): the same place in the repository's main
    * checkout, the project it works for. Worked out from the folder, never stored.
@@ -779,6 +789,8 @@ export interface Preferences extends WorkerPreferences {
   isolate: IsolateMode;
   /** where the sessions of trusted folders reach the user's signed-in accounts (see AccountsBrowser) */
   accountsBrowser: AccountsBrowser;
+  /** a checkpoint of the repository's files kept at the end of each turn (server/checkpoints.ts); absent: on */
+  keepCheckpoints?: boolean;
   /** the sites whose logins the shared browser keeps, with their subdomains, on top of Google's (shared/browser.ts keptSiteOf) */
   keptSites: string[];
   /** when an account is at its usage limit, new sessions and the sessions it stopped go on on another signed-in account */
@@ -1063,6 +1075,8 @@ export type ClientMessage =
   | { t: 'checkApp' }
   /** what a session changed in its files */
   | { t: 'changes'; sessionId: string }
+  /** brings a waiting session's files back to one of its checkpoints (the `n` of a checkpoint event); never HEAD nor the commits */
+  | { t: 'restoreCheckpoint'; sessionId: string; checkpoint: number }
   /** the explorer of a session's folder: a folder listed ('' : the session's folder), a file read or saved, a file or a folder made, renamed or deleted */
   | { t: 'listFolder'; sessionId: string; folder: string }
   | { t: 'readFile'; sessionId: string; path: string }

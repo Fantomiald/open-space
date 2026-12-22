@@ -103,6 +103,8 @@ export interface SessionDeps {
    * what a merge under way waits for
    */
   onTurnEnd?: (session: SessionInfo, how: TurnEnd) => void;
+  /** a turn was recorded as ended (`turn`: its number), queued messages or not: what its files are now is kept (server/checkpoints.ts) */
+  onCheckpoint?: (turn: number) => void;
   /** every turn that ends on a session run on another agent than Claude Code, queued messages or not (the usage ledger) */
   onAgentTurn?: (tokens?: number) => void;
   /** a compaction asked by autoCompact ended without compacting (the session limit reached, most often) */
@@ -621,6 +623,22 @@ export class Session {
 
   get isPreparing() { return this.preparing; }
 
+  /**
+   * Whether its files may be brought back to a checkpoint now: nothing runs (no turn, no sub-agent, no background task,
+   * no compaction), nothing waits to leave, its folder is not being made or moved.
+   */
+  get restorable(): boolean {
+    return !this.busy && !this.preparing && !this.stopRequest && !this.autoCompaction && !this.info.queued?.length && !this.info.subagents.length && !this.info.background && !this.requests.size;
+  }
+
+  /** A checkpoint of its files was kept (or its files were brought back to one): in the thread, and the oldest still kept. */
+  recordCheckpoint(ev: Extract<OfficeEvent, { k: 'checkpoint' }>, oldest: number) {
+    this.record(ev);
+    this.info.checkpointFrom = oldest || undefined;
+    if (ev.undo !== undefined) this.info.restoredTo = ev.undo;
+    this.publish();
+  }
+
   /** A note of Open Space in the thread, or the news of its branch. */
   announce(ev: Extract<OfficeEvent, { k: 'note' } | { k: 'branch' }>) { this.record(ev); }
 
@@ -653,6 +671,7 @@ export class Session {
   /**
    * Moves the session to another folder (into its worktree, or back to the main checkout), its process stopped first
    * (see stopForMove): its conversation goes on there, and is told where it now is with the next message (placeNote).
+   * Its checkpoints are of the folder it leaves: none is offered any more.
    */
   relocate(cwd: string, worktree: WorktreeInfo | undefined) {
     if (this.process?.alive) throw new Error(st.sessions.closing);
@@ -660,6 +679,8 @@ export class Session {
     if (this.info.resumable || this.info.forkOf) this.info.toldPlace ??= this.info.cwd;
     this.info.cwd = cwd;
     this.info.worktree = worktree;
+    this.info.checkpointFrom = undefined;
+    this.info.restoredTo = undefined;
     this.checkout = checkoutHome(cwd) ?? this.deps.projectHome?.(cwd) ?? null;
     this.publish();
   }
@@ -779,6 +800,10 @@ export class Session {
     if (!this.info.toldWorkers && workers.length) {
       outgoing = workersNote(workers) + outgoing;
       this.info.toldWorkers = true;
+    }
+    if (this.info.restoredTo !== undefined && !command) {
+      outgoing = st.prompt.restored(this.info.restoredTo) + outgoing;
+      this.info.restoredTo = undefined;
     }
     if (this.shellNotes.length && !command) {
       outgoing = `${this.shellNotes.join('\n\n')}\n\n${outgoing}`;
@@ -1325,6 +1350,7 @@ export class Session {
     this.cancelRequests();
     const stopped = this.interrupted;
     this.record({ k: 'end', ok: result.ok, text: result.text.slice(0, 20000), ms: result.ms, stopped: stopped || undefined });
+    this.deps.onCheckpoint?.(this.info.turns);
     this.info.turnFailed = !result.ok && !stopped ? true : undefined;
     this.interrupted = false;
     this.endTurn(!stopped, stopped ? 'interrupted' : result.ok ? 'done' : 'failed');

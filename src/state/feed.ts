@@ -20,6 +20,8 @@ export type FeedItem =
   | { id: number; kind: 'notice'; at: number; text: string }
   /** what became of the session's own branch: its base moved on, merged, thrown away, kept, cleaned */
   | { id: number; kind: 'branch'; at: number; what: BranchNews; branch: string; base: string; behind?: number }
+  /** the files of its git repository at the end of turn `turn`, kept as checkpoint `n`; `undo`: they were brought back to that turn, `n` keeping them as they were before */
+  | { id: number; kind: 'checkpoint'; at: number; n: number; turn: number; files: number; undo?: number; end?: FeedItem & { kind: 'turn' } }
   /** files the session (or a sub-agent: `agent`) sent the user, with what it said of them */
   | { id: number; kind: 'files'; at: number; author: string | null; agent: string | null; caption: string; files: SentFile[] }
   | { id: number; kind: 'artifact'; at: number; author: string | null; agent: string | null; title: string; url: string; stored: string | null; bundle: string | null }
@@ -138,6 +140,7 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
       case 'error': items.push({ id: seq, kind: 'notice', at, text: ev.message }); break;
       case 'note': items.push({ id: seq, kind: 'notice', at, text: ev.text }); break;
       case 'branch': items.push({ id: seq, kind: 'branch', at, what: ev.what, branch: ev.branch, base: ev.base, ...(ev.behind ? { behind: ev.behind } : {}) }); break;
+      case 'checkpoint': items.push({ id: seq, kind: 'checkpoint', at, n: ev.n, turn: ev.turn, files: ev.files, ...(ev.undo !== undefined ? { undo: ev.undo } : {}) }); break;
       case 'state':
         if (ev.reason && (ev.state === 'closed' || ev.state === 'error' || ev.state === 'done')) items.push({ id: seq, kind: 'notice', at, text: ev.reason });
         break;
@@ -235,6 +238,8 @@ export function threadOf(items: readonly FeedItem[], agent: string | null, detai
       ? item.kind === 'permission' || owner === null
       : (item.kind === 'assistant' || item.kind === 'tool' || item.kind === 'permission' || item.kind === 'files' || item.kind === 'artifact') && owner === agent;
     if (!shown) continue;
+    const previous = entries.at(-1);
+    if (item.kind === 'checkpoint' && item.undo === undefined && previous?.kind === 'turn') { entries[entries.length - 1] = { ...item, end: previous }; continue; }
     if (item.kind !== 'tool') { entries.push(item); continue; }
     if (item.asked) continue;
     if (detailed) { entries.push({ id: item.id, kind: item.diff ? 'diff' : 'action', call: item }); continue; }
@@ -265,4 +270,15 @@ export function conversationMarkdown(items: readonly FeedItem[], heading: { name
     else if (item.kind === 'assistant' && item.agent === null) parts.push(`**${heading.name}** · ${heading.clock(item.at)}\n\n${item.text}`);
   }
   return `${parts.join('\n\n')}\n`;
+}
+
+/**
+ * What a checkpoint's separator offers: going back to it ('restore'), or undoing the return it records ('undo'),
+ * greyed while the session works ('busy'); nothing once it is pruned (`oldest`: SessionInfo.checkpointFrom) or when
+ * this page may not restore.
+ */
+export function checkpointOffer(item: { n: number; undo?: number }, oldest: number | undefined, working: boolean, may: boolean): 'restore' | 'undo' | 'busy' | null {
+  if (!may || oldest === undefined || item.n < oldest) return null;
+  if (working) return 'busy';
+  return item.undo === undefined ? 'restore' : 'undo';
 }
