@@ -28,8 +28,11 @@ const windowOf = (app: typeof EDIT, pid: number, id: number) =>
 const inFront = (app: typeof EDIT, pid = 601, id = 61) => ({ front: { pid, ...app }, windows: [windowOf(app, pid, id)] });
 
 let cases = 0;
-/** A Computers over the fake, and what it did. Session `a` is turned on, the others by the test. */
-async function computer(over: Partial<ComputersDeps> = {}) {
+/**
+ * A Computers over the fake, and what it did. Session `a` is turned on, the others by the test. `wrap` changes the
+ * driver that drives the fake.
+ */
+async function computer(over: Partial<ComputersDeps> = {}, wrap = (driver: ComputersDeps['driver']) => driver) {
   cases += 1;
   const fake = path.join(root, String(cases), 'fake');
   const folder = path.join(root, String(cases), 'computer');
@@ -39,7 +42,7 @@ async function computer(over: Partial<ComputersDeps> = {}) {
   const interrupted: string[] = [];
   const mac = new Computers({
     folder,
-    driver: macDriver(folder, env),
+    driver: wrap(macDriver(folder, env)),
     watch: (onReading) => new ComputerWatch(onReading, env),
     support: 'yes',
     host: 'Atrium',
@@ -272,6 +275,23 @@ describe('the switch and the agreements', () => {
     assert.deepEqual(at.tools(), ['open']);
   });
 
+  it('says a text is confirmed only when each of its parts was', async () => {
+    // a driver that could tell what some of the keys did: not the first ones
+    const at = await computer({}, (driver) => ({
+      ...driver,
+      start: async () => {
+        const real = await driver.start();
+        return Object.assign(real, {
+          type: async ({ text }: { text: string }) => ({ confirmed: text !== 'a' }),
+          press: async () => ({ confirmed: true }),
+        });
+      },
+    }));
+    await at.opened();
+    assert.equal(ok(await at.mac.act('a', { kind: 'type', text: 'b\tb' })).confirmed, true);
+    assert.equal(ok(await at.mac.act('a', { kind: 'type', text: 'a\tb' })).confirmed, false);
+  });
+
   it('judges each part of a text on its own: a tab or a return may lead anywhere', async () => {
     let judged = 0;
     let from = Number.POSITIVE_INFINITY;
@@ -385,6 +405,57 @@ describe('one mouse', () => {
     await typing;
   });
 
+  it('stays paused when the mouse is freed: after a while, at the end of the turn, when the driver dies', async () => {
+    const freeings: ((at: Awaited<ReturnType<typeof computer>>) => Promise<unknown>)[] = [
+      async (at) => { await until(() => at.state().holder === null); },
+      async (at) => { at.mac.turnEnded('a'); },
+      async (at) => {
+        process.kill(at.driverPid(), 'SIGKILL');
+        await pause(200);
+        await at.mac.act('a', { kind: 'look' });
+      },
+    ];
+    for (const free of freeings) {
+      const at = await computer({ limits: { waitMs: 300, mouseIdleMs: 600 } });
+      await at.opened();
+      at.move(700, 700);
+      await until(() => at.state().phase === 'paused');
+      await free(at);
+      await until(() => at.state().holder === null);
+      assert.equal(at.state().phase, 'paused', 'the button to go on stays in sight');
+      assert.deepEqual(await at.mac.act('a', { kind: 'type', text: 'x' }), { done: 'waiting', for: 'user', holder: 'a' });
+      assert.deepEqual(at.tools(), ['open']);
+      at.mac.resume();
+      ok(await at.mac.act('a', { kind: 'type', text: 'x' }));
+    }
+  });
+
+  it('lifts the pause when the paused session is stopped or turned off and no other one waits', async () => {
+    for (const end of ['stop', 'turnOff'] as const) {
+      const at = await computer({ limits: { waitMs: 300 } });
+      await at.opened();
+      at.move(700, 700);
+      await until(() => at.state().phase === 'paused');
+      at.mac[end]('a');
+      await at.opened('b');
+      assert.equal(at.state('b').phase, 'acting');
+    }
+  });
+
+  it('keeps the pause for the one that waits, and for any other session that is turned off', async () => {
+    const at = await computer({ limits: { waitMs: 300 } });
+    await at.opened();
+    await at.mac.turnOn('b');
+    await at.mac.turnOn('c');
+    at.move(700, 700);
+    await until(() => at.state().phase === 'paused');
+    assert.equal((await at.mac.act('b', { kind: 'look' })).done, 'waiting');
+    at.mac.turnOff('c');
+    at.mac.stop('a');
+    assert.equal(at.state('b').phase, 'paused');
+    assert.deepEqual(await at.mac.act('b', { kind: 'look' }), { done: 'waiting', for: 'user', holder: 'b' });
+  });
+
   it('takes no pause from the move to the card', async () => {
     const at = await computer();
     await at.opened();
@@ -415,6 +486,23 @@ describe('stop', () => {
     assert.equal(at.state().holder, null);
     at.screen({});
     await at.opened('b');
+  });
+
+  it('ends the driver of an action under way whatever another session was turned on meanwhile', async () => {
+    for (const end of ['turnOff', 'turnEnded', 'rest'] as const) {
+      const at = await computer();
+      await at.opened();
+      at.screen({ hang: true });
+      const hung = at.mac.act('a', { kind: 'type', text: 'x' });
+      await pause(400);
+      const pid = at.driverPid();
+      // its check of the permissions would hang too: the holder's call is under way
+      void at.mac.turnOn('b');
+      await pause(200);
+      at.mac[end]('a');
+      await quickly(hung);
+      await until(() => !alive(pid), 1000);
+    }
   });
 
   it('ends a call that waits for the mouse, and leaves the holder alone', async () => {
@@ -474,6 +562,29 @@ describe('a driver or a watcher that dies', () => {
     assert.equal(at.state().holder, null);
     at.screen({});
     ok(await at.mac.act('a', { kind: 'look' }));
+  });
+
+  it('reads the screen once the driver is there, not before it was started', async () => {
+    for (const change of ['password', 'mouse'] as const) {
+      let slow = false;
+      const at = await computer({ limits: { driverIdleMs: 500, waitMs: 1500 } }, (driver) => ({
+        ...driver,
+        start: async () => {
+          if (slow) await pause(1000);
+          return driver.start();
+        },
+      }));
+      await at.opened();
+      const pid = at.driverPid();
+      await until(() => !alive(pid));
+      slow = true;
+      const call = at.mac.act('a', change === 'password' ? { kind: 'type', text: 'secret' } : { kind: 'scroll', direction: 'down' });
+      await pause(400);
+      if (change === 'password') at.screen({ secure: true });
+      else at.move(700, 700);
+      assert.deepEqual(await call, change === 'password' ? { done: 'blocked', why: 'password' } : { done: 'waiting', for: 'user', holder: 'a' });
+      assert.deepEqual(at.tools(), ['open']);
+    }
   });
 
   it('goes on with nothing once the screen cannot be read', async () => {

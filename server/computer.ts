@@ -269,8 +269,11 @@ export class Computers {
 
   private holder: string | null = null;
   private queue: string[] = [];
-  /** the user took the mouse back: no session acts until they say so */
-  private paused = false;
+  /**
+   * The user took the mouse back: no session acts until they say so, whatever frees the mouse meanwhile. It names the
+   * session that shows it: the one with the mouse, else the last that had it.
+   */
+  private pausedOn: string | null = null;
   /** where the last action left the pointer, and since when; null when it says nothing (a card: the user moves to answer it) */
   private expected: Point | null = null;
   private since = 0;
@@ -309,8 +312,14 @@ export class Computers {
     await this.check();
   }
 
-  /** Off: the agreements and the pictures go with it. */
+  /** Off, by the user (the switch or Stop): the pause goes too when it was this session's and nobody else is after the mouse. */
   turnOff(sessionId: string, outcome: ComputerOutcome = { done: 'off' }): void {
+    this.end(sessionId, outcome);
+    if (this.pausedOn === sessionId && !this.holder) this.resume();
+  }
+
+  /** The agreements and the pictures go with it. */
+  private end(sessionId: string, outcome: ComputerOutcome = { done: 'off' }): void {
     const session = this.sessions.get(sessionId);
     if (!session) return;
     this.cancel(sessionId, outcome);
@@ -330,8 +339,8 @@ export class Computers {
   }
 
   resume(): void {
-    if (!this.paused) return;
-    this.paused = false;
+    if (!this.pausedOn) return;
+    this.pausedOn = null;
     this.expected = null;
     this.changed();
     this.publish();
@@ -405,8 +414,10 @@ export class Computers {
       this.missing = this.noNpm ? ['npm', 'install'] : ['install'];
       return;
     }
-    // macOS may tell a permission just given to a new process only; not under the feet of the one that has the mouse
-    if (!this.holder) this.killDriver();
+    // one driver call at a time, and the session with the mouse was let through by the permissions
+    if (this.holder) return;
+    // macOS may tell a permission just given to a new process only
+    this.killDriver();
     const given = await this.drive(null, new AbortController().signal, (driver) => driver.permissions());
     const missing: ComputerMissing[] = [];
     if (!given.screen) missing.push('screen');
@@ -458,12 +469,12 @@ export class Computers {
 
   /** The session's process ends: not for the restart that gives it the tools. */
   rest(sessionId: string): void {
-    this.turnOff(sessionId);
+    this.end(sessionId);
   }
 
   forget(sessionId: string): void {
     if (!this.sessions.has(sessionId)) return;
-    this.turnOff(sessionId);
+    this.end(sessionId);
     this.sessions.delete(sessionId);
     this.deps.onState(sessionId, null);
   }
@@ -471,7 +482,7 @@ export class Computers {
   shutdown(): void {
     clearInterval(this.looking);
     this.queue = [];
-    for (const id of this.sessions.keys()) this.turnOff(id);
+    for (const id of this.sessions.keys()) this.end(id);
     this.killDriver();
     this.watcher.stop();
     clearTimeout(this.driverIdle);
@@ -498,6 +509,7 @@ export class Computers {
   private grant(): void {
     if (!this.holder && this.queue.length) {
       this.holder = this.queue.shift()!;
+      if (this.pausedOn) this.pausedOn = this.holder;
       this.expected = null;
       this.watcher.start();
       this.armMouse();
@@ -512,10 +524,7 @@ export class Computers {
       this.holder = null;
       this.expected = null;
       clearTimeout(this.mouseIdle);
-      if (!this.queue.length) {
-        this.paused = false;
-        this.watcher.stop();
-      }
+      if (!this.queue.length) this.watcher.stop();
     }
     this.grant();
   }
@@ -538,8 +547,8 @@ export class Computers {
       if (this.holder) this.cancel(this.holder, { done: 'failed', why: 'noReading' });
     } else if (session) {
       if (reading.secure) this.hide(session);
-      if (!this.paused && takenSince(reading, this.since) && takenBack(this.expected, reading.pointer, this.acting)) {
-        this.paused = true;
+      if (!this.pausedOn && takenSince(reading, this.since) && takenBack(this.expected, reading.pointer, this.acting)) {
+        this.pausedOn = this.holder;
         this.publish();
       }
     }
@@ -625,15 +634,19 @@ export class Computers {
     clearTimeout(this.driverIdle);
     const driver = await abortable(signal, this.ensureDriver());
     signal.throwIfAborted();
-    this.busy = sessionId;
+    if (sessionId) this.busy = sessionId;
     try {
       return await abortable(signal, call(driver));
     } finally {
       if (this.busy === sessionId) this.busy = null;
-      clearTimeout(this.driverIdle);
-      this.driverIdle = setTimeout(() => this.killDriver(), this.limits.driverIdleMs);
-      this.driverIdle.unref();
+      this.armDriver();
     }
+  }
+
+  private armDriver(): void {
+    clearTimeout(this.driverIdle);
+    this.driverIdle = setTimeout(() => this.killDriver(), this.limits.driverIdleMs);
+    this.driverIdle.unref();
   }
 
   // --- an action ---
@@ -701,10 +714,10 @@ export class Computers {
       if (!this.queue.includes(id)) this.queue.push(id);
       this.grant();
     }
-    const may = () => this.holder === id && !this.paused && !session.card;
+    const may = () => this.holder === id && !this.pausedOn && !session.card;
     if (await this.wait(may, call.deadline - this.now(), call.signal)) return null;
     if (this.holder !== id) return { done: 'waiting', for: 'mouse', holder: this.holder };
-    if (this.paused) return { done: 'waiting', for: 'user', holder: id };
+    if (this.pausedOn) return { done: 'waiting', for: 'user', holder: id };
     return { done: 'waiting', for: 'card', holder: id, app: session.card!.app };
   }
 
@@ -713,11 +726,11 @@ export class Computers {
     for (;;) {
       const waiting = await this.ready(call);
       if (waiting) return waiting;
-      await abortable(call.signal, this.peeking ?? Promise.resolve());
+      await abortable(call.signal, Promise.all([this.peeking, this.checking]));
       await this.raise(call);
-      const reading = await this.fresh(call.signal);
+      const reading = await this.screenForDriver(call.signal);
       // paused by this very reading: wait for the user, then read again
-      if (this.paused) continue;
+      if (this.pausedOn) continue;
       const action = this.actionOf(call, step, reading);
       if (typeof action === 'string') return { done: 'blocked', why: action };
       const verdict = this.verdict(call.id, reading, action, this.allowedOnce(call));
@@ -726,6 +739,19 @@ export class Computers {
       const stopped = await this.askUser(call, verdict);
       if (stopped) return stopped;
     }
+  }
+
+  /**
+   * A new reading, the driver started before it: a start takes a while, in which a password field may get the focus or
+   * the user take the mouse.
+   */
+  private async screenForDriver(signal: AbortSignal): Promise<Reading> {
+    const driver = await abortable(signal, this.ensureDriver());
+    this.armDriver();
+    const reading = await this.fresh(signal);
+    // another one would be started after the judging
+    if (!driver.alive) throw new DriverError('stopped', 'The driver stopped.');
+    return reading;
   }
 
   private blocked(session: Session, why: Refusal): ComputerOutcome {
@@ -761,7 +787,7 @@ export class Computers {
     this.expected = null;
     try {
       const done = await this.drive(call.id, call.signal, (driver) => this.send(driver, call, step, action, window?.id ?? 0, view));
-      call.confirmed = done.confirmed;
+      call.confirmed &&= done.confirmed;
       if (step.kind === 'type') call.typed += step.text.length;
       this.expected = action.kind === 'click' || action.kind === 'scroll' ? action.at : reading.pointer;
       this.since = this.now();
@@ -876,8 +902,8 @@ export class Computers {
     if (!session.on) return 'off';
     if (this.installing) return 'installing';
     if (this.missing.length) return 'missing';
+    if (this.pausedOn === sessionId) return 'paused';
     if (this.holder !== sessionId) return this.queue.includes(sessionId) ? 'waiting' : 'ready';
-    if (this.paused) return 'paused';
     return session.card ? 'waiting' : 'acting';
   }
 
