@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { ComputerState } from '../../shared/computer.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
-import { barSession, computerView, hasComputerTab, maySwitch, phaseWord, setupSteps, showsPicture, waitsForPermission } from './computer.ts';
+import { barSession, computerView, hasComputerTab, maySwitch, phaseWord, goToComputer, setupSteps, showsPicture, waitsForPermission } from './computer.ts';
 
 const session = (more: Partial<SessionInfo> = {}) => ({ id: 's', name: 'Ada', ...more }) as SessionInfo;
 const on = (more: Partial<ComputerState> = {}): ComputerState => ({ on: true, phase: 'ready', app: null, card: null, holder: null, hidden: null, missing: [], host: 'Atrium', ...more });
@@ -101,5 +101,22 @@ describe('the session of the bar at the top', () => {
   it('the paused one, even without the mouse, and the one that asks before it', () => {
     assert.equal(barSession({ a: on({ phase: 'paused' }) }), 'a');
     assert.equal(barSession({ a: on({ phase: 'paused' }), b: on({ phase: 'waiting', holder: 'b', card }) }), 'b');
+  });
+});
+
+describe('a click on the bar', () => {
+  it('shows the session’s Mac apps, whatever lies over the sessions', async () => {
+    const stored = new Map<string, string>();
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key) },
+    });
+    const { useSessions } = await import('./sessions.ts');
+    useSessions.setState({ send: () => true, sessions: { s: session() }, openIds: ['s'], columns: [['s']], selectedId: 's', panelView: 'thread', settingsOpen: true, launcherOpen: true, view: 'dashboards' });
+
+    goToComputer('s', useSessions.getState);
+
+    const { settingsOpen, launcherOpen, view, selectedId, panelView } = useSessions.getState();
+    assert.deepEqual({ settingsOpen, launcherOpen, view, selectedId, panelView }, { settingsOpen: false, launcherOpen: false, view: 'focus', selectedId: 's', panelView: 'computer' });
   });
 });

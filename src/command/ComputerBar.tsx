@@ -1,5 +1,5 @@
 import { t } from '../i18n/index.ts';
-import { phaseWord } from '../state/computer.ts';
+import { goToComputer, phaseWord } from '../state/computer.ts';
 import { displayName } from '../state/queue.ts';
 import { useSessions } from '../state/sessions.ts';
 import { MacAppsIcon, SquareStopIcon } from './Icons.tsx';
@@ -14,16 +14,9 @@ export function ComputerBar({ sessionId }: { sessionId: string }) {
   const words = t.computer;
   const name = displayName(session);
   const app = state.card?.app.name ?? state.app?.name ?? words.noApp;
-  const open = () => {
-    const sessions = useSessions.getState();
-    sessions.setView('focus');
-    sessions.show(sessionId);
-    // a session in a window of its own is shown there, not here
-    if (useSessions.getState().selectedId === sessionId) sessions.showPanel('computer');
-  };
   return (
     <section className="cp-computer-bar" aria-label={words.tab}>
-      <button type="button" className="cp-computer-bar__session" title={words.openTab(name)} onClick={open}>
+      <button type="button" className="cp-computer-bar__session" title={words.openTab(name)} onClick={() => goToComputer(sessionId, useSessions.getState)}>
         <MacAppsIcon />
         <strong>{name}</strong>
         <span>{app}</span>

@@ -1,7 +1,8 @@
 // The apps of the Mac, on the page: whether a session has the tab, which state its view shows, the steps of the guide and
-// which session the bar at the top is about. Pure.
+// which session the bar at the top is about and where a click on it leads. No DOM.
 import type { ComputerState, ComputerSupport } from '../../shared/computer.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
+import type { CommandPostState } from './sessions.ts';
 
 /** Only a session the user opened, on Claude, in a trusted folder: the server refuses the switch to the others. */
 export const maySwitch = (session: SessionInfo): boolean =>
@@ -58,4 +59,16 @@ export function barSession(computers: Record<string, ComputerState>): string | n
   const on = Object.entries(computers).filter(([, state]) => state.on);
   const found = on.find(([, state]) => state.card) ?? on.find(([, state]) => state.phase === 'paused') ?? on.find(([id, state]) => state.holder === id);
   return found?.[0] ?? null;
+}
+
+/** A click on the bar: that session's Mac apps, whatever lies over the sessions. */
+export function goToComputer(sessionId: string, store: () => CommandPostState): void {
+  const sessions = store();
+  sessions.openSettings(false);
+  // the panel of a new session covers them on a narrow window
+  sessions.closeLauncher();
+  sessions.setView('focus');
+  sessions.show(sessionId);
+  // a session in a window of its own is shown there, not here
+  if (store().selectedId === sessionId) sessions.showPanel('computer');
 }
