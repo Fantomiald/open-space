@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { DEFAULT_SCRIPT_MINUTES, MAX_SCRIPT_COMMAND, MAX_SCRIPT_MINUTES, type Script, type ScriptOutcome } from '../../shared/scripts.ts';
+import { DEFAULT_SCRIPT_MINUTES, MAX_SCRIPT_COMMAND, MAX_SCRIPT_KEYS, MAX_SCRIPT_MINUTES, type Script, type ScriptOutcome } from '../../shared/scripts.ts';
 import { isSecretName } from '../../shared/secrets.ts';
 import { t } from '../i18n/index.ts';
 import { formatDuration } from '../lib/format.ts';
 import { LinesField } from './AutomataDialog.tsx';
 import { TerminalIcon } from './Icons.tsx';
 
-const minutesOf = (typed: string) => Math.min(Math.max(Math.round(Number(typed)) || DEFAULT_SCRIPT_MINUTES, 1), MAX_SCRIPT_MINUTES);
+// a number field holds a number or nothing: nothing is the default, a number is brought within the bounds
+const minutesOf = (typed: string) => (typed === '' ? DEFAULT_SCRIPT_MINUTES : Math.min(Math.max(Math.round(Number(typed)), 1), MAX_SCRIPT_MINUTES));
 
 /**
  * A script's command, time and keys; whatever else `value` holds is given back as it was. The keys are typed in a
@@ -32,6 +33,7 @@ export function ScriptFields<T extends Script>({ value, onChange }: { value: T; 
         <LinesField value={value.keys} label={words.keys} placeholder="GITHUB_TOKEN" onChange={(keys) => onChange({ ...value, keys })} />
       </div>
       {badKey && <p className="cp-script__error" role="alert">{words.badKey(badKey)}</p>}
+      {new Set(value.keys).size > MAX_SCRIPT_KEYS && <p className="cp-script__error" role="alert">{words.tooManyKeys(MAX_SCRIPT_KEYS)}</p>}
       <p>{words.note}</p>
     </div>
   );
@@ -41,7 +43,8 @@ function endOf({ code, timedOut, stopped }: ScriptOutcome): string {
   const words = t.common.script;
   if (timedOut) return words.timedOut;
   if (stopped) return words.stopped;
-  return code === null ? words.notStarted : words.exitCode(code);
+  // no code: killed by a signal, or never started; the outcome does not say which
+  return code === null ? words.noCode : words.exitCode(code);
 }
 
 /** How a run of a script ended and what it wrote, as plain text: a script's output is never read as markdown. */
