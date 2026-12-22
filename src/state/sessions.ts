@@ -50,6 +50,7 @@ import { adoptSeen, concernsUser, newlyWaiting, type SeenSequences } from './que
 import { projectOf } from './projects.ts';
 import { changedElsewhere, isWriting, markChanged, newTeamWriter, teamKey, type TeamWriter, withoutPending, withoutSession, writerEnd, writtenBy, writtenTeam } from './team-writer.ts';
 import { CACHE_PREFERENCES } from '../../shared/cache.ts';
+import { DEFAULT_PILOT_PREFERENCES } from '../../shared/pilot.ts';
 import { openOut } from '../net/out.ts';
 import { outKey, outSize, outTarget, parseOut, type OutTarget } from './out.ts';
 import { deferring } from './batch.ts';
@@ -77,7 +78,7 @@ export function withBoxOf(free: FreeLayout, previous: string, next: string): Fre
 export const maxColumnsHere = () => maxColumns(window.innerWidth, TILING);
 
 /** The parts of the settings dialog, in the order of its menu. */
-export const SETTINGS_SECTIONS = ['general', 'office', 'sessions', 'tags', 'claude', 'accounts', 'folders', 'connections', 'devices', 'keys', 'usage', 'shortcuts', 'logs', 'about'] as const;
+export const SETTINGS_SECTIONS = ['general', 'office', 'sessions', 'review', 'tags', 'claude', 'accounts', 'folders', 'connections', 'devices', 'keys', 'usage', 'shortcuts', 'logs', 'about'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 export interface RuleDraft { repo?: string; branch?: string; tags: string[] }
 
@@ -92,10 +93,10 @@ export interface Toast { id: number; kind: 'info' | 'success' | 'error'; text: s
 export interface NewSessionDraft { command?: string; resumeIn?: string; folder?: string; section?: string }
 
 /** What the session panel shows under its header: the conversation, what the session changed, its browser, or one of the views of Claude Code. */
-export type PanelView = 'thread' | 'changes' | 'browser' | 'files' | 'pages' | 'flow' | 'agents' | InspectView;
+export type PanelView = 'thread' | 'changes' | 'browser' | 'files' | 'pages' | 'flow' | 'agents' | 'pullRequest' | InspectView;
 /** The views a window keeps when another one takes the focus; the others go back to its conversation. */
-export type KeptView = 'files' | 'browser' | 'pages' | 'changes' | 'agents';
-const isKept = (view: PanelView): view is KeptView => view === 'files' || view === 'browser' || view === 'pages' || view === 'changes' || view === 'agents';
+export type KeptView = 'files' | 'browser' | 'pages' | 'changes' | 'agents' | 'pullRequest';
+const isKept = (view: PanelView): view is KeptView => view === 'files' || view === 'browser' || view === 'pages' || view === 'changes' || view === 'agents' || view === 'pullRequest';
 
 /** Whether a session's window shows its browser, focused or not. */
 export const showsBrowser = (s: { selectedId: string | null; panelView: PanelView; openIds: string[]; keptViews: Record<string, KeptView> }, sessionId: string) =>
@@ -611,7 +612,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   project: readPreference('project', ''),
   // the server's setting, given with its hello
   // the server's settings, given with its hello
-  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, aquarium: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', savedTags: [], autoTagFallback: 'suggest', sectionsByTag: true, pipelineNews: true, absenceRecap: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, automataPaused: false, runPermissionMinutes: 10, ...DEFAULT_WORKER_PREFERENCES, providerFallback: false, providerFallbackOrder: [...ALL_PROVIDERS], ...CACHE_PREFERENCES },
+  preferences: { notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: true, agentCursor: true, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, aquarium: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', autoTag: false, autoTagRule: '', savedTags: [], autoTagFallback: 'suggest', sectionsByTag: true, pipelineNews: true, absenceRecap: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, automataPaused: false, runPermissionMinutes: 10, ...DEFAULT_WORKER_PREFERENCES, providerFallback: false, providerFallbackOrder: [...ALL_PROVIDERS], ...CACHE_PREFERENCES, pilot: DEFAULT_PILOT_PREFERENCES },
   onboarded: true,
   language: initialLanguage,
   rootsLocked: false,
@@ -1068,7 +1069,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   showPanel: (view) => {
     const s = get();
     set({ panelView: view });
-    if (s.selectedId && view !== 'thread' && view !== 'changes' && view !== 'browser' && view !== 'files' && view !== 'pages' && view !== 'flow' && view !== 'agents') s.inspect(s.selectedId, view);
+    if (s.selectedId && view !== 'thread' && view !== 'changes' && view !== 'browser' && view !== 'files' && view !== 'pages' && view !== 'flow' && view !== 'agents' && view !== 'pullRequest') s.inspect(s.selectedId, view);
   },
 
   inspect: (sessionId, view) => {

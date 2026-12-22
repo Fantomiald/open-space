@@ -6,6 +6,7 @@ import { DEFAULT_PUSH_DETAIL } from '../../shared/push.ts';
 import { DEFAULT_WORKER_PREFERENCES, type IsolateMode, type Preferences, type WorkerDetails, WORKER_CLIS, workerModelKey } from '../../shared/protocol.ts';
 import { ALL_PROVIDERS, ASK_MODES, type AskMode, PROVIDERS } from '../../shared/providers.ts';
 import { CACHE_PREFERENCES } from '../../shared/cache.ts';
+import { DEFAULT_PILOT_PREFERENCES } from '../../shared/pilot.ts';
 import { t } from '../i18n/index.ts';
 import { capitalized, homeRelative } from '../lib/format.ts';
 import { IS_WINDOWS } from '../lib/platform.ts';
@@ -99,7 +100,7 @@ export function Onboarding() {
       notifications: true, defaultFolder: home, model, permissionMode: askMode, agentNote: '', isolate, autoPip: true, agentCursor: true, autoTag: false, autoTagRule: '', savedTags: [], autoTagFallback: 'suggest', sectionsByTag: true, pipelineNews: true, absenceRecap: true,
       journalFolder: '', favoriteNotes: [], automataFolder: '', hooksAddress: '',
       copyOnSelect: false, effort: '', claude: {}, timeFormat: 'auto', timestamps: false, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui', terminalThread: false, aquarium: true, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false, devicePermissions: DEFAULT_DEVICE_PERMISSIONS, pushDetail: DEFAULT_PUSH_DETAIL, idleCompact: 0, accountsBrowser: 'shared', keptSites: [], defaultAccount: '', accountFallback: true, automataAccount: '', automataPaused: false, runPermissionMinutes: 10, ...DEFAULT_WORKER_PREFERENCES, ...(agent !== 'claude' && { [workerModelKey(agent)]: agentModel[agent] ?? '' }), defaultProvider: agent, providerFallback: false, providerFallbackOrder: [...ALL_PROVIDERS],
-      ...CACHE_PREFERENCES,
+      ...CACHE_PREFERENCES, pilot: DEFAULT_PILOT_PREFERENCES,
       language, roots: chosen,
     };
     window.setTimeout(() => send({ t: 'onboard', preferences }), LEAVE_MS);

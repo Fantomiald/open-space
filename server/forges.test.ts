@@ -64,7 +64,7 @@ describe('what the CLIs say', () => {
       isDraft: false, number: 65, reviewDecision: '', state: 'MERGED', title: 'feat: quiet runs', url: 'https://github.com/Acme/app/pull/65', latestReviews: [],
       statusCheckRollup: [{ __typename: 'CheckRun', conclusion: 'SUCCESS', name: 'check (ubuntu-latest)', status: 'COMPLETED' }],
     };
-    assert.deepEqual(fromGh(merged), { number: 65, url: 'https://github.com/Acme/app/pull/65', title: 'feat: quiet runs', state: 'merged', checks: 'success', review: 'none' });
+    assert.deepEqual(fromGh(merged), { number: 65, url: 'https://github.com/Acme/app/pull/65', title: 'feat: quiet runs', state: 'merged', checks: 'success', review: 'none', checkRuns: [{ name: 'check (ubuntu-latest)', state: 'success' }] });
     const draft = fromGh({ ...merged, state: 'OPEN', isDraft: true, statusCheckRollup: [...merged.statusCheckRollup, { __typename: 'CheckRun', conclusion: '', status: 'IN_PROGRESS' }] });
     assert.equal(draft?.state, 'draft');
     assert.equal(draft?.checks, 'pending', 'a check run not completed yet');
@@ -78,7 +78,7 @@ describe('what the CLIs say', () => {
 
   it('reads gt pr view and gt pr checks, the latest review of each reviewer counting', () => {
     const view = { draft: false, merged: false, number: 31, review_decision: '', state: 'open', title: 'chore: release', url: 'http://10.0.0.5:3000/team/app/pulls/31', reviews: [] };
-    assert.deepEqual(fromGt(view, [{ name: 'CI / tests (push)', state: 'success' }]), { number: 31, url: view.url, title: 'chore: release', state: 'open', checks: 'success', review: 'none' });
+    assert.deepEqual(fromGt(view, [{ name: 'CI / tests (push)', state: 'success' }]), { number: 31, url: view.url, title: 'chore: release', state: 'open', checks: 'success', review: 'none', checkRuns: [{ name: 'CI / tests (push)', state: 'success' }] });
     assert.equal(fromGt({ ...view, merged: true, state: 'merged' }, [])?.state, 'merged');
     assert.equal(fromGt({ ...view, state: 'closed' }, [])?.state, 'closed');
     assert.equal(fromGt({ ...view, draft: true }, [])?.state, 'draft');
@@ -259,6 +259,31 @@ describe('a session’s pull requests', () => {
     assert.equal(calls.length, reads, 'a merged pull request is not read again');
   });
 
+  it('wakes its session again for checks failing on a new head commit, and for changes asked again in a new review', async () => {
+    const { run, world } = github();
+    const { pullRequests, woken, links } = harness(run);
+    const failing = [{ __typename: 'CheckRun', name: 'ci', status: 'COMPLETED', conclusion: 'FAILURE' }];
+    world.pr = { ...world.pr, headRefOid: 'aaa111', statusCheckRollup: failing } as typeof world.pr;
+    await pullRequests.link('s1', { url: PR_URL }, true);
+    world.pr = { ...world.pr, headRefOid: 'aaa111' } as typeof world.pr;
+    await pullRequests.poll();
+    assert.equal(woken.length, 0, 'the same failure is no news');
+    world.pr = { ...world.pr, headRefOid: 'bbb222' } as typeof world.pr;
+    await pullRequests.poll();
+    assert.equal(woken.length, 1, 'the fix pushed failed too');
+    assert.equal(links()[0]?.headSha, 'bbb222');
+    const asked = (at: string) => ({ author: { login: 'ana' }, state: 'CHANGES_REQUESTED', submittedAt: at });
+    world.pr = { ...world.pr, reviewDecision: 'CHANGES_REQUESTED', latestReviews: [asked('2026-12-01T10:00:00Z')] };
+    await pullRequests.poll();
+    assert.equal(woken.length, 2);
+    await pullRequests.poll();
+    assert.equal(woken.length, 2, 'the same review is no news');
+    world.pr = { ...world.pr, latestReviews: [asked('2026-12-01T12:00:00Z')] };
+    await pullRequests.poll();
+    assert.equal(woken.length, 3, 'changes asked again after the fix');
+    assert.deepEqual(parsePullRequestLinks(links())?.map((link) => [link.headSha, link.changesAt]), [['bbb222', '2026-12-01T12:00:00Z']], 'kept in sessions.json');
+  });
+
   it('keeps the last state when the forge cannot be read, and tries again later and later', async () => {
     const { run, world, calls } = github();
     const { pullRequests, woken, links, clock } = harness(run);
@@ -315,5 +340,14 @@ describe('the pull requests of a saved session', () => {
     assert.deepEqual(parsePullRequestLinks([valid, { ...valid, forge: 'gitlab' }, { ...valid, number: -1 }, { ...valid, url: 'javascript:alert(1)' }, { ...valid, state: 'reopened' }, 'nope']), [valid]);
     assert.equal(parsePullRequestLinks(undefined), undefined);
     assert.equal(parsePullRequestLinks([{ ...valid, repo: '../etc' }]), undefined);
+  });
+});
+
+describe('the remote of a pull request’s repository', () => {
+  it('is found by its repository, by an alias of the SSH config too, never the fork the folder was cloned from nor another host', async () => {
+    const link = { host: 'github.com', repo: 'acme/app' };
+    const listed = fakeRunner(() => ({ stdout: 'origin\thttps://github.com/octo/app.git (fetch)\nupstream\tgit@work:Acme/App.git (fetch)\nupstream\tgit@work:Acme/App.git (push)\n' }));
+    assert.equal(await harness(listed.run).forges.remoteOf('/work/app', link), 'upstream', 'by an alias of the SSH config too');
+    assert.equal(await harness(fakeRunner(() => ({ stdout: 'origin\thttps://git.example.com/acme/app.git (fetch)\n' })).run).forges.remoteOf('/work/app', link), null, 'another host');
   });
 });

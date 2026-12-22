@@ -15,7 +15,8 @@ import { t } from '../i18n/index.ts';
 import { formatDollars, homeRelative } from '../lib/format.ts';
 import { modeLabel, models } from '../state/labels.ts';
 import { outdatedSessions, selectOutdatedCount, SETTINGS_SECTIONS, useSessions, type SettingsSection } from '../state/sessions.ts';
-import { CONFIG_LABELS, rowShown, sectionsShown, settingEntries, type SettingRow } from '../state/settings-index.ts';
+import { CONFIG_LABELS, PILOT_ROWS, rowShown, sectionsShown, settingEntries, type SettingRow } from '../state/settings-index.ts';
+import { PilotRow, type PilotRowId } from './PilotSettings.tsx';
 import { can, changedSettings, isDevice, isLimited } from '../state/scope.ts';
 import {
   ActivityIcon, AgentIcon, ChevronLeftIcon, ChevronRightIcon, LayersIcon, PlusIcon, AutomatonIcon, CacheIcon, CostIcon, PipelineIcon, TagIcon, BellIcon, DiffIcon, BranchIcon, PipIcon, CursorIcon, DownloadIcon, ChangelogIcon, ChartIcon, ClockIcon, CloseIcon, CopyIcon, CrewIcon, DeskIcon, ExternalLinkIcon, FolderIcon, BrandMark, ClaudeIcon, CompactIcon, GaugeIcon, GlobeIcon, InboxIcon, InfoIcon, ItsMeIcon, KeyIcon, LockIcon, KeyboardIcon, LanguageIcon, LogsIcon, MessageIcon, NotesIcon, PlanIcon, RefreshIcon, SearchIcon, SettingsIcon, SoundIcon, PaletteIcon, PauseIcon, PhoneIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon, ThinkingIcon, TimerIcon, TuneIcon, UltracodeIcon, WebhookIcon, PagesIcon,
@@ -54,14 +55,14 @@ export const IN_APP = /Electron/.test(navigator.userAgent);
 const ACCOUNT_ROWS: ReadonlySet<string> = new Set([...WORKER_CLIS.flatMap((cli) => [workerKey(cli), workerModelKey(cli)]), 'customName', 'customCommand', 'defaultProvider', 'providerFallback', 'providerFallbackOrder']);
 
 const SECTION_ICONS: Record<SettingsSection, () => ReactNode> = {
-  general: SettingsIcon, sessions: TuneIcon, tags: LayersIcon, claude: TerminalIcon, accounts: ItsMeIcon, folders: FolderIcon, office: PaletteIcon, connections: AutomatonIcon, devices: PhoneIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, logs: LogsIcon, about: InfoIcon,
+  general: SettingsIcon, sessions: TuneIcon, review: DiffIcon, tags: LayersIcon, claude: TerminalIcon, accounts: ItsMeIcon, folders: FolderIcon, office: PaletteIcon, connections: AutomatonIcon, devices: PhoneIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, logs: LogsIcon, about: InfoIcon,
 };
 
 const WIDE_SECTIONS: ReadonlySet<SettingsSection> = new Set(['usage', 'keys', 'logs']);
 
 const NAV: readonly (readonly [keyof typeof t.settings.prefs.navGroups | null, readonly SettingsSection[]])[] = [
   [null, ['general', 'office', 'shortcuts']],
-  ['sessions', ['sessions', 'tags', 'claude', 'folders']],
+  ['sessions', ['sessions', 'review', 'tags', 'claude', 'folders']],
   ['access', ['accounts', 'keys', 'devices', 'connections']],
   ['follow', ['usage', 'logs', 'about']],
 ];
@@ -71,6 +72,7 @@ type Group = keyof typeof t.settings.prefs.groups;
 const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group, readonly SettingRow[]])[]>>> = {
   general: [['appearance', ['language', 'timeFormat']], ['system', IS_WINDOWS ? ['terminalMode', 'terminal'] : ['terminalMode']], ['text', ['timestamps', 'turnDuration', 'detailedActions', 'copyOnSelect']], ['alerts', ['sound', 'notifications', 'pushPhone']]],
   sessions: [['defaults', ['model', 'effort', 'permissions', 'remoteByDefault']], ['agents', ['agentNote', 'absenceRecap', 'pipelineNews']], ['branches', ['isolate']], ['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']]],
+  review: [['pilot', ['pilotNew', 'pilotFixChecks', 'pilotAnswerReviews', 'pilotResolveConflicts', 'pilotMergeWhenGreen']], ['guards', ['pilotAttempts', 'pilotBudget', 'pilotBeyond']], ['repos', ['pilotRepos']]],
   tags: [['rules', ['tagRules']], ['yourTags', ['savedTags']], ['autoTag', ['autoTag', 'autoTagFallback', 'autoTagRule']], ['byTag', ['sectionsByTag']]],
   claude: [
     ['reasoning', ['thinking', 'outputStyle', 'responseLanguage', 'promptSuggestions']], ['autonomy', ['autoCompact', 'idleCompact', 'autoContinue', 'autoModeInPlan']],
@@ -299,6 +301,7 @@ function SettingsEditor() {
     const rows = words.rows;
     const flash = flashRow === id;
     const config = !matches && section === 'claude' ? undefined : CONFIG_LABELS[id];
+    if ((PILOT_ROWS as readonly SettingRow[]).includes(id)) return <PilotRow key={id} id={id as PilotRowId} pilot={draft.pilot} onChange={(pilot) => change({ pilot })} flash={flash} />;
     const claudeSwitch = CLAUDE_SWITCH_ROWS[id];
     if (claudeSwitch) {
       const [key, Icon] = claudeSwitch;

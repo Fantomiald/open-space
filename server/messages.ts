@@ -14,6 +14,7 @@ import { MAX_NOTE, NOTE_NAME } from '../shared/journal.ts';
 import { isEntryName } from './files.ts';
 import { isPasteScope, isSecretName, MAX_SECRET_LENGTH, MAX_SECRETS, type SecretEntry } from '../shared/secrets.ts';
 import { MAX_TAG, storedTags } from '../shared/tags.ts';
+import { PILOT_ACTIONS } from '../shared/pilot.ts';
 import { isModId, isModStoreName, MAX_MOD_DESCRIPTION, MAX_MOD_ENV, MAX_MOD_NAME, MAX_MOD_REQUEST, MAX_MOD_STORE, MOD_ICONS, MOD_REFRESH, type ModSettings } from '../shared/mods.ts';
 import type { BrowserAction, BrowserInput, MouseButton } from '../shared/browser.ts';
 import { MAX_TERMINAL_INPUT, OPEN_TARGETS, type OpenTarget } from '../shared/terminal.ts';
@@ -329,6 +330,20 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'pullRequest': {
       const url = boundedString(raw.url, 2000);
       return sessionId && url && raw.watched === false ? { t: 'pullRequest', sessionId, url, watched: false, ...(raw.unlink === true ? { unlink: true as const } : {}) } : null;
+    }
+    case 'pilot': {
+      const url = boundedString(raw.url, 2000);
+      const asked = isJson(raw.actions) ? raw.actions : {};
+      const actions = Object.fromEntries(PILOT_ACTIONS.filter((action) => typeof asked[action] === 'boolean').map((action) => [action, asked[action] as boolean]));
+      if (!sessionId || !url) return null;
+      return {
+        t: 'pilot', sessionId, url, ...(typeof raw.on === 'boolean' ? { on: raw.on } : {}), ...(Object.keys(actions).length ? { actions } : {}),
+        ...(raw.resume === true ? { resume: true as const } : {}),
+      };
+    }
+    case 'mergePullRequest': {
+      const url = boundedString(raw.url, 2000);
+      return sessionId && url ? { t: 'mergePullRequest', sessionId, url } : null;
     }
     case 'dismissSuggestedTag': return sessionId ? { t: 'dismissSuggestedTag', sessionId } : null;
     case 'dismissPending': {

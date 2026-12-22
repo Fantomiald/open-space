@@ -1,6 +1,6 @@
 // Turns a session's event log into the thread shown in the detail panel. Pure function.
 import { isSubagentHandback, subagentName } from '../../shared/activity.ts';
-import type { BranchNews, FileDiff, LoggedEvent, PlanItem, SentFile, ToolOutput, UploadedFile, WorkerCli } from '../../shared/protocol.ts';
+import type { BranchNews, FileDiff, LoggedEvent, PlanItem, SentFile, ToolOutput, UploadedFile, WorkerCli, PilotNews } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 
 /** `agent`: the sub-agent that said or did it (its id), null for the session's own agent; `author` is its name. */
@@ -20,6 +20,8 @@ export type FeedItem =
   | { id: number; kind: 'notice'; at: number; text: string }
   /** what became of the session's own branch: its base moved on, merged, thrown away, kept, cleaned */
   | { id: number; kind: 'branch'; at: number; what: BranchNews; branch: string; base: string; behind?: number }
+  /** what the pull request pilot did on pull request `number`: a wake (attempt `attempt` of `of`), a merge, a stop */
+  | { id: number; kind: 'pilot'; at: number; what: PilotNews; number: number; detail: string; attempt?: number; of?: number }
   /** files the session (or a sub-agent: `agent`) sent the user, with what it said of them */
   | { id: number; kind: 'files'; at: number; author: string | null; agent: string | null; caption: string; files: SentFile[] }
   | { id: number; kind: 'artifact'; at: number; author: string | null; agent: string | null; title: string; url: string; stored: string | null; bundle: string | null }
@@ -137,6 +139,7 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
         break;
       case 'error': items.push({ id: seq, kind: 'notice', at, text: ev.message }); break;
       case 'note': items.push({ id: seq, kind: 'notice', at, text: ev.text }); break;
+      case 'pilot': items.push({ id: seq, kind: 'pilot', at, what: ev.what, number: ev.number, detail: ev.detail ?? '', ...(ev.attempt && ev.of ? { attempt: ev.attempt, of: ev.of } : {}) }); break;
       case 'branch': items.push({ id: seq, kind: 'branch', at, what: ev.what, branch: ev.branch, base: ev.base, ...(ev.behind ? { behind: ev.behind } : {}) }); break;
       case 'state':
         if (ev.reason && (ev.state === 'closed' || ev.state === 'error' || ev.state === 'done')) items.push({ id: seq, kind: 'notice', at, text: ev.reason });

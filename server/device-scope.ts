@@ -39,7 +39,9 @@ export const PERMISSION_MESSAGES = {
   notes: ['notes', 'readNote', 'writeNote', 'deleteNote', 'renameNote', 'searchNotes'],
   // reading only: never writeFile, fileAction nor revealFile
   files: ['listFolder', 'readFile', 'inspect', 'findPaths'],
-  branches: ['branch', 'cleanBranches'],
+  // a pull request's pilot and its merge too: the pilot has the session push fixes and merges on GitHub, the same reach
+  // as merging or throwing away a branch, so the same permission (never the repositories' rules: those are settings)
+  branches: ['branch', 'cleanBranches', 'pilot', 'mergePullRequest'],
   triggers: ['runTrigger', 'cancelTriggerRun'],
   preferences: ['preferences'],
   // everything: deviceMay and forDevice let it all through

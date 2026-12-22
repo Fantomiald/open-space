@@ -622,7 +622,7 @@ export class Session {
   get isPreparing() { return this.preparing; }
 
   /** A note of Open Space in the thread, or the news of its branch. */
-  announce(ev: Extract<OfficeEvent, { k: 'note' } | { k: 'branch' }>) { this.record(ev); }
+  announce(ev: Extract<OfficeEvent, { k: 'note' } | { k: 'branch' } | { k: 'pilot' }>) { this.record(ev); }
 
   /** What a worker it delegated to does (server/workers/registry.ts): in the thread, but neither a sub-agent nor activity of its own. */
   recordWorker(ev: Extract<OfficeEvent, { k: 'hire' | 'act' | 'act_done' | 'say' | 'report' | 'leave' }>) { this.record(ev); }
@@ -1384,6 +1384,9 @@ export class Session {
 
   /** Whether the turn that ends, or just ended, is one finish_run said had nothing for the user (Messengers keep its end quiet). */
   get finishesQuietly() { return this.quietFinish; }
+
+  /** What the session spent so far at list prices, since its process started in this Atrium. */
+  get spentSoFar() { return this.spent; }
 
   /** A trigger's run caps: past either, it is stopped and closed (its conversation stays in Resume). */
   limit(caps: { cost: number; minutes: number }) {

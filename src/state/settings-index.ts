@@ -24,6 +24,7 @@ export const ROWS: Readonly<Record<SettingRow, SettingsSection>> = {
   automata: 'connections', automataPaused: 'connections', runPermissionMinutes: 'connections', hooksAddress: 'connections', phoneAccess: 'connections', tailscaleTrust: 'connections',
   journalFolder: 'folders', automataFolder: 'connections',
   version: 'about', claude: 'about', account: 'about', links: 'about', star: 'about', dockApp: 'about',
+  pilotNew: 'review', pilotFixChecks: 'review', pilotAnswerReviews: 'review', pilotResolveConflicts: 'review', pilotMergeWhenGreen: 'review', pilotAttempts: 'review', pilotBudget: 'review', pilotBeyond: 'review', pilotRepos: 'review',
 };
 
 /** The rows that are also in Claude Code's /config, by their name there: shown on the row, and found by it. */
@@ -42,6 +43,8 @@ const PHONE = 'phone';
 /** What a row changes: a setting (`set`), a message it sends (`send`), nothing of the server's (null: this page's own, or only shown), the computer (DESKTOP) or the phone (PHONE). */
 type RowNeed = { set: keyof Preferences } | { send: ClientMessage['t'] } | typeof DESKTOP | typeof PHONE | null;
 const CLAUDE = { set: 'claude' } as const;
+/** The rows of the pull request pilot, all in one setting (Preferences.pilot). */
+export const PILOT_ROWS = ['pilotNew', 'pilotFixChecks', 'pilotAnswerReviews', 'pilotResolveConflicts', 'pilotMergeWhenGreen', 'pilotAttempts', 'pilotBudget', 'pilotBeyond', 'pilotRepos'] as const satisfies readonly SettingRow[];
 const ROW_NEEDS: Readonly<Record<SettingRow, RowNeed>> = {
   language: { set: 'language' }, timeFormat: { set: 'timeFormat' }, reduceMotion: { set: 'reduceMotion' }, windowStyle: { set: 'windowStyle' }, threadFont: { set: 'threadFont' }, terminalThread: { set: 'terminalThread' },
   aquarium: { set: 'aquarium' }, sound: null, notifications: { set: 'notifications' }, pushPhone: PHONE, terminal: { set: 'terminal' }, timestamps: { set: 'timestamps' },
@@ -57,6 +60,7 @@ const ROW_NEEDS: Readonly<Record<SettingRow, RowNeed>> = {
   ...(Object.fromEntries(WORKER_CLIS.flatMap((cli) => [[workerKey(cli), { set: workerKey(cli) }], [workerModelKey(cli), { set: workerModelKey(cli) }]]))),
   providerFallback: { set: 'providerFallback' }, providerFallbackOrder: { set: 'providerFallbackOrder' }, customName: { set: 'customName' }, customCommand: { set: 'customCommand' }, defaultProvider: { set: 'defaultProvider' },
   version: null, claude: null, account: null, links: null, star: null, dockApp: DESKTOP, terminalMode: DESKTOP,
+  ...(Object.fromEntries(PILOT_ROWS.map((row) => [row, { set: 'pilot' }])) as Record<(typeof PILOT_ROWS)[number], RowNeed>),
 };
 /** The sections without rows, by what they send; the keyboard's shortcuts, by the computer. */
 const SECTION_NEEDS: Readonly<Partial<Record<SettingsSection, ClientMessage['t'] | typeof DESKTOP>>> = { accounts: DESKTOP, devices: 'deviceOffer', keys: 'saveKey', usage: 'costs', shortcuts: DESKTOP, logs: 'getLogs' };

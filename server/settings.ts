@@ -20,6 +20,7 @@ import { CACHE_PREFERENCES } from '../shared/cache.ts';
 import { parseShortcuts } from '../shared/shortcuts.ts';
 import { DEFAULT_DEVICE_PERMISSIONS, parseDevicePermissions } from '../shared/devices.ts';
 import { DEFAULT_PUSH_DETAIL, isPushDetail } from '../shared/push.ts';
+import { DEFAULT_PILOT_PREFERENCES, parsePilotPreferences } from '../shared/pilot.ts';
 import { ACCOUNT_ID, ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, DEFAULT_PERMISSION_MODE, EFFORTS, FORGES, IDLE_COMPACT_MINUTES, ISOLATE_MODES, isPermissionMode, isWorkerCli, RUN_PERMISSION_MINUTES, THREAD_FONTS, TIME_FORMATS, WINDOW_STYLES, DEFAULT_WORKER_PREFERENCES, WORKER_CLIS, workerKey, workerModelKey, type Preferences } from '../shared/protocol.ts';
 import { ALL_PROVIDERS, type Provider } from '../shared/providers.ts';
 import { asArray, isJson } from './json.ts';
@@ -79,6 +80,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   customName: '',
   customCommand: '',
   ...CACHE_PREFERENCES,
+  // a settings file from before the pull request pilot has none: these
+  pilot: DEFAULT_PILOT_PREFERENCES,
 };
 
 export const MAX_AGENT_NOTE = 600;
@@ -167,6 +170,7 @@ export function parsePreferences(raw: unknown, home = os.homedir()): Partial<Pre
   // the forges whose CLI may be called: each true or false, the others left out (off)
   const forges = raw.forges;
   if (isJson(forges)) found.forges = Object.fromEntries(FORGES.filter((forge) => typeof forges[forge] === 'boolean').map((forge) => [forge, forges[forge]]));
+  if (raw.pilot !== undefined) found.pilot = parsePilotPreferences(raw.pilot);
   const hooksAddress = typeof raw.hooksAddress === 'string' ? hooksAddressOf(raw.hooksAddress) : null;
   if (hooksAddress !== null) found.hooksAddress = hooksAddress;
   return found;

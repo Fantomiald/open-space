@@ -71,6 +71,7 @@ import { saveUpload, uploadsFolder } from './uploads.ts';
 import { Messengers } from './messengers.ts';
 import { createTranscriber } from './voice.ts';
 import { Forges, PULL_REQUEST_POLL_MS, PullRequests, runCli } from './forges.ts';
+import { Pilot } from './pilot.ts';
 import { createMessengerAgent } from './messenger-agent.ts';
 import { notify, notifyText } from './notifier.ts';
 import { setServerLanguage, st } from './i18n/index.ts';
@@ -668,6 +669,23 @@ keyStores.messengers = messengers;
  * turned on in the settings. The pull requests the sessions link are read through them, the watched ones every minute.
  */
 const forges = new Forges({ enabled: () => settings.preferences.forges ?? {} });
+/** The pull request pilot (server/pilot.ts): it wakes the sessions for their pull requests' failed checks, reviews and conflicts, and merges them when allowed. */
+const pilot = new Pilot({
+  run: runCli,
+  preferences: () => settings.preferences.pilot,
+  spent: (sessionId) => sessions.spent(sessionId),
+  busy: (sessionId) => sessions.busy(sessionId),
+  remote: async (sessionId, link) => { const cwd = sessions.folderOf(sessionId); return cwd ? forges.remoteOf(cwd, link) : null; },
+  wake: (sessionId, text) => sessions.sendOrQueue(sessionId, text),
+  notify: (sessionId, text) => { messengers.tellFollowers(sessionId, text).catch((error: unknown) => log('messengers: cannot tell the bots', error)); },
+  announce: (sessionId, event) => sessions.announce(sessionId, event),
+  finish: async (sessionId, link) => {
+    const end = await sessions.finishMerged(sessionId, link.head);
+    if (end === 'done') await browsers.stopSession(sessionId);
+    return end;
+  },
+  log,
+});
 const pullRequests = new PullRequests({
   forges,
   sessions: () => sessions.list(),
@@ -677,6 +695,8 @@ const pullRequests = new PullRequests({
   notify: (sessionId, text) => { messengers.tellFollowers(sessionId, text).catch((error: unknown) => log('messengers: cannot tell the bots', error)); },
   log,
   followsAll: () => usesPullRequests(settings.preferences.tagRules),
+  pilot,
+  pilotPreferences: () => settings.preferences.pilot,
 });
 const forgesMessage = (): ServerMessage => ({ t: 'forges', forges: forges.status });
 /** Reads the forges' CLIs again and tells every page. */
@@ -1563,6 +1583,8 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
     }
     case 'testNotification': notifyText(st.notifier.testTitle, st.notifier.testBody, log); break;
     case 'pullRequest': pullRequests.setWatched(message.sessionId, message.url, message.watched, message.unlink === true); break;
+    case 'pilot': pullRequests.setPilot(message.sessionId, message.url, { ...(message.on !== undefined ? { on: message.on } : {}), ...(message.actions ? { actions: message.actions } : {}), ...(message.resume ? { resume: true as const } : {}) }); break;
+    case 'mergePullRequest': await pullRequests.mergeNow(message.sessionId, message.url); break;
     case 'accountsBrowser': sessions.setAccountsBrowser(message.sessionId, message.browser); break;
     case 'wake': sessions.callBack(message.sessionId); break;
     case 'rest': await sessions.rest(message.sessionId); browsers.stopSession(message.sessionId); break;

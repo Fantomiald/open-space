@@ -26,6 +26,7 @@ import type { CostReport } from './usage.ts';
 import type { DevicePermissions, DeviceScope, DevicesState, DeviceVia } from './devices.ts';
 import type { PushDetail } from './push.ts';
 import type { SavedTag, TagFallback, TagsByHand } from './tags.ts';
+import type { PilotActions, PilotPreferences, PilotState } from './pilot.ts';
 
 /**
  * The longest text a message may carry (the server drops a longer one; the page refuses it first and keeps it in the
@@ -96,7 +97,17 @@ export type OfficeEvent =
    */
   | { k: 'branch'; what: BranchNews; branch: string; base: string; behind?: number }
   /** the session changed state (see SessionState) */
-  | { k: 'state'; state: SessionState; reason?: string };
+  | { k: 'state'; state: SessionState; reason?: string }
+  /**
+   * what the pull request pilot did on pull request `number` (server/pilot.ts): woke the session for a failed check, a
+   * review or a conflict (`attempt` of `of`), asked GitHub to merge it, saw it merged, stopped past its guards, or
+   * asks the user whether to go on, or left a review out (nobody it may forward wrote it); `detail`: the checks, the
+   * reviewer, the reason
+   */
+  | { k: 'pilot'; what: PilotNews; number: number; detail?: string; attempt?: number; of?: number };
+
+/** What a pilot row in the thread tells (OfficeEvent 'pilot'). */
+export type PilotNews = 'checks' | 'review' | 'conflict' | 'merging' | 'merged' | 'stopped' | 'asking' | 'failed' | 'leftOut';
 
 /**
  * A file a session sent: `title` its own name; `stored` the copy under /attachments/ (null when it could not be kept: too
@@ -819,6 +830,8 @@ export interface Preferences extends WorkerPreferences {
   cacheCostStyle: CacheCostStyle;
   /** the forges whose CLI Open Space may call (the only way it reaches GitHub or Gitea); absent or false: off */
   forges?: Partial<Record<Forge, boolean>>;
+  /** the pull request pilot's defaults, guards and rules by repository (shared/pilot.ts) */
+  pilot: PilotPreferences;
 }
 
 /** The source-control forges Open Space follows pull requests on, each through its own CLI: gh for GitHub, gt for Forgejo / Gitea. */
@@ -856,13 +869,31 @@ export interface PullRequestLink {
   state: PullRequestState;
   base?: string;
   head?: string;
+  /** its head branch is in another repository than its base (a fork's); `headRepo`: that one's OWNER/REPO, absent when it is gone */
+  crossRepository?: true;
+  headRepo?: string;
   checks: ChecksState;
   review: ReviewState;
+  /** the head commit its checks are of (GitHub): a new one that fails is news even when the previous one failed too */
+  headSha?: string;
+  /** when the latest review asking for changes was given: a new one is news even when changes were asked already */
+  changesAt?: string;
   /** the server polls it and wakes the session when its checks fail or changes are requested (the rest only updates it) */
   watched: boolean;
   /** epoch ms of the last read from the forge */
   checkedAt: number;
+  /** each check of the head commit, as the forge names it, with where to read it */
+  checkRuns?: CheckRun[];
+  /** a check of the head commit has not finished yet, even when `checks` says that another one failed */
+  checksRunning?: true;
+  /** it cannot be merged as it is: its branch conflicts with its base (GitHub's mergeable) */
+  conflicts?: true;
+  /** the pull request pilot (shared/pilot.ts); absent: off */
+  pilot?: PilotState;
 }
+
+/** One check of a pull request's head commit. */
+export interface CheckRun { name: string; state: Exclude<ChecksState, 'none'>; url?: string }
 
 /** The choices of Preferences.cacheTtl. */
 export const CACHE_TTL_CHOICES = ['auto', '5m', '1h'] as const;
@@ -996,6 +1027,10 @@ export type ClientMessage =
   | { t: 'testNotification' }
   /** stops watching a session's pull request (`unlink`: also takes it off the session) */
   | { t: 'pullRequest'; sessionId: string; url: string; watched: false; unlink?: true }
+  /** turns a pull request's pilot on or off, or some of its actions; `resume`: lets it go on past its guards */
+  | { t: 'pilot'; sessionId: string; url: string; on?: boolean; actions?: Partial<PilotActions>; resume?: true }
+  /** merges a session's pull request now, with its repository's merge method */
+  | { t: 'mergePullRequest'; sessionId: string; url: string }
   /** the user's bust as a PNG (base64), drawn by the page from their look: the macOS app's icon (scripts/macos-app.py) */
   | { t: 'close'; sessionId: string }
   | { t: 'rename'; sessionId: string; name: string }

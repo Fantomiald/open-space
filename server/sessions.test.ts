@@ -1456,6 +1456,19 @@ describe('the break room', () => {
     assert.deepEqual(second.processes[0].sent, ['back to work']);
     await second.manager.shutdown();
   });
+
+  it('the pilot’s message counts as taken once it waits in the queue of a session that cannot start', async () => {
+    const { manager, processes, find } = setup({ maxLive: 1 });
+    await manager.init();
+    const { id } = await manager.create({ cwd: projectA(), text: 'hi' });
+    processes[0].feed('simple-turn');
+    await manager.rest(id);
+    await manager.create({ cwd: projectA(), text: 'busy' });
+    manager.sendOrQueue(id, 'corrige la CI\n');
+    assert.deepEqual(find(id).queued?.map((message) => message.text), ['corrige la CI'], 'said again each minute, it would pile up');
+    assert.throws(() => manager.sendOrQueue('nobody', 'corrige la CI'));
+    await manager.shutdown();
+  });
 });
 
 describe('calling a session back by hand', () => {

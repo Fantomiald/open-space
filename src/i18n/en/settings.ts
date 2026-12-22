@@ -154,11 +154,13 @@ export const settings: Dictionary['settings'] = {
     close: 'Close the settings',
     searchKeys: (keys: string) => `Search a setting (${keys})`,
     sections: {
+      review: 'Review and pull requests',
       general: 'General', sessions: 'New sessions', claude: 'Claude Code', accounts: 'Accounts', folders: 'Folders and notes', office: 'Appearance', connections: 'Automatons and connections', devices: 'Devices', keys: 'Keys',
       usage: 'Usage and costs', shortcuts: 'Shortcuts', logs: 'Logs', about: 'About', tags: 'Tags and sections',
     },
     keywords: { devices: 'phone mobile tailscale QR code iPhone Android pair link' },
     intros: {
+      review: 'How Atrium helps the sessions carry their pull requests to the merge. Each PR can change these settings in its panel.',
       general: 'Language, how threads look, sounds and notifications.',
       tags: 'What your sessions wear and where they are filed. By hand with the T key, or on their own with the rules.',
       sessions: 'How new sessions start. Each one can then change in its own settings.',
@@ -177,6 +179,7 @@ export const settings: Dictionary['settings'] = {
     groups: {
       appearance: 'Display', alerts: 'Alerts', text: 'Threads', reasoning: 'Thinking and answers', autonomy: 'Autonomy', workflows: 'Workflows', together: 'Between sessions',
       defaults: 'Defaults', agents: 'Agents', tags: 'Tags', rules: 'Rules', yourTags: 'Your tags', autoTag: 'Automatic tag', byTag: 'File by tag', branches: 'Branches', browser: 'Browser', places: 'Work folders', system: 'System', automata: 'Automatons', phone: 'Phone', files: 'Files', cache: 'Cache', workers: 'Other agents', custom: 'Custom agent', startOn: 'New sessions', limit: 'When an agent hits its limit',
+      pilot: 'PR pilot', guards: 'Guards', repos: 'By repository',
     },
     inherit: (value: string) => `As in Claude Code (${value})`,
     inheritAction: 'As in Claude Code',
@@ -202,6 +205,20 @@ export const settings: Dictionary['settings'] = {
       failed: (text: string) => `Failed: ${text}`,
     },
     rows: {
+      pilotNew: { title: 'Pilot new PRs', hint: 'For each PR a session opens or links from its own branch, on GitHub. Atrium reads it every minute and wakes the session when needed. A PR of another branch, from someone else’s fork, or already piloted by another session starts off.' },
+      pilotFixChecks: { title: 'Fix a failing check', hint: 'The session gets the job’s log and pushes a fix.' },
+      pilotAnswerReviews: { title: 'Answer reviews', hint: 'Each new comment, with its file, line and thread.' },
+      pilotResolveConflicts: { title: 'Resolve conflicts', hint: 'The base brought in by a merge (never a force-push), then the tests again.' },
+      pilotMergeWhenGreen: { title: 'Merge when green', hint: 'Checks green and review approved by someone with write access to the repository. When the repository requires reviews, its own rule says whether an approval still counts after a new push; otherwise it must be on the latest commit. Then the session rests and its worktree is tidied.' },
+      pilotAttempts: { title: 'Attempts per PR', hint: 'A wake for a check, a review or a conflict counts as one.' },
+      pilotBudget: { title: 'Budget per PR', hint: 'What the turns the pilot starts spend. Checked before each wake: a running turn may go past it, and a restart of Atrium forgets the turn it cuts.' },
+      pilotBeyond: { title: 'Beyond', options: { stop: 'Stop and tell me', ask: 'Ask me' } },
+      pilotRepos: {
+        title: 'Rules by repository', hint: 'Always: the pilot goes up to the merge. Never: it does nothing on that repository.',
+        options: { default: 'Default', always: 'Always', never: 'Never' },
+        inherits: (rule) => `Follows its owner’s rule: ${rule}.`,
+        add: 'Add a repository', placeholder: 'owner/repo', invalid: 'Write owner/repo, or owner/* for all of its repositories.', remove: (repo) => `Remove the rule of ${repo}`,
+      },
       terminalMode: {
         title: 'Terminal',
         hint: 'Where the terminal opens (Ctrl+Alt+T, a session’s menu): a window of your computer, or tabs under the session.',

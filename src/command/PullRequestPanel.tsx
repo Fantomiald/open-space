@@ -1,0 +1,113 @@
+// A session's Pull request view, in its panel: the checks of the head commit and the review, the pilot of the pull
+// request (master switch and one per action), its guards (attempts and spend), and the buttons to merge now and to
+// open it on its forge. Several pull requests: the latest shown, the others picked in a list.
+import { useState } from 'react';
+import { PILOT_ACTIONS, type PilotAction } from '../../shared/pilot.ts';
+import type { PullRequestLink, SessionInfo } from '../../shared/protocol.ts';
+import { t } from '../i18n/index.ts';
+import { formatDollars } from '../lib/format.ts';
+import { pilotView, pullRequestStatus } from '../state/pilot.ts';
+import { useSessions } from '../state/sessions.ts';
+import { ExternalLinkIcon, MergeIcon, PullRequestIcon } from './Icons.tsx';
+import { Switch } from './Switch.tsx';
+import { useCan } from './useCan.ts';
+
+const STATUS_TONES = { merged: 'reply', ready: 'reply', closed: 'quiet', draft: 'quiet', review: 'quiet', running: 'permission', changes: 'permission', conflicts: 'error', failing: 'error' } as const;
+const CHECK_TONES = { pending: 'permission', success: 'reply', failure: 'error' } as const;
+const REVIEW_TONES = { approved: 'reply', changes_requested: 'permission', commented: 'quiet', none: 'quiet' } as const;
+
+export function PullRequestPanel({ session }: { session: SessionInfo }) {
+  const pullRequests = session.pullRequests ?? [];
+  const [picked, setPicked] = useState<string | null>(null);
+  const link = pullRequests.find((each) => each.url === picked) ?? pullRequests.at(-1);
+  if (!link) return null;
+  const words = t.session.pullRequests.panel;
+  return (
+    <section className="cp-panel-view cp-pr-panel" aria-label={words.label(link.number)}>
+      <header className="cp-panel-view__head cp-pr-panel__head">
+        <PullRequestIcon />
+        {pullRequests.length > 1 ? (
+          <select className="cp-pr-panel__pick" aria-label={words.pick} value={link.url} onChange={(e) => setPicked(e.target.value)}>
+            {[...pullRequests].reverse().map((each) => <option key={each.url} value={each.url}>#{each.number} {each.title}</option>)}
+          </select>
+        ) : <b className="cp-pr-panel__title">#{link.number} {link.title}</b>}
+        <span className="cp-pr-panel__status" data-tone={STATUS_TONES[pullRequestStatus(link)]}>{words.status[pullRequestStatus(link)]}</span>
+        <a className="cp-icon-button" href={link.url} target="_blank" rel="noreferrer" aria-label={link.forge === 'github' ? words.open : words.openForge} title={link.forge === 'github' ? words.open : words.openForge}><ExternalLinkIcon /></a>
+      </header>
+      <div className="cp-panel-view__body cp-pr-panel__body">
+        <Checks link={link} />
+        <Pilot session={session} link={link} />
+        <Actions session={session} link={link} />
+      </div>
+    </section>
+  );
+}
+
+function Checks({ link }: { link: PullRequestLink }) {
+  const words = t.session.pullRequests.panel;
+  const runs = link.checkRuns ?? [];
+  return (
+    <div className="cp-pr-panel__group">
+      <h4 className="cp-panel-view__heading">{words.checks((link.headSha ?? '').slice(0, 7))}</h4>
+      {!runs.length && <p className="cp-panel-view__note">{words.noChecks}</p>}
+      {runs.map((run) => (
+        <div key={run.name} className="cp-pr-panel__row" data-tone={CHECK_TONES[run.state]}>
+          <span className="cp-pr-panel__dot" aria-hidden="true" />
+          {run.url ? <a className="cp-pr-panel__name" href={run.url} target="_blank" rel="noreferrer">{run.name}</a> : <span className="cp-pr-panel__name">{run.name}</span>}
+          <span className="cp-pr-panel__value">{words.checkState[run.state]}</span>
+        </div>
+      ))}
+      <div className="cp-pr-panel__row" data-tone={REVIEW_TONES[link.review]}>
+        <span className="cp-pr-panel__dot" aria-hidden="true" />
+        <span className="cp-pr-panel__label">{words.review}</span>
+        <span className="cp-pr-panel__value">{words.reviewState[link.review]}</span>
+      </div>
+    </div>
+  );
+}
+
+function Pilot({ session, link }: { session: SessionInfo; link: PullRequestLink }) {
+  const preferences = useSessions((s) => s.preferences.pilot);
+  const send = useSessions((s) => s.send);
+  const drives = useCan('pilot');
+  const words = t.session.pullRequests.panel;
+  const view = pilotView(link, preferences);
+  const locked = !drives || view.block !== null;
+  const change = (on: boolean | undefined, action?: PilotAction) => send({
+    t: 'pilot', sessionId: session.id, url: link.url, ...(on !== undefined && !action ? { on } : {}), ...(action ? { actions: { [action]: !view.state.actions[action] } } : {}),
+  });
+  return (
+    <div className="cp-pr-panel__group">
+      <h4 className="cp-panel-view__heading cp-pr-panel__switch-head">
+        <span>{words.pilot}</span>
+        {!locked && <Switch checked={view.state.on} onChange={(on) => change(on)} label={words.pilotSwitch} />}
+      </h4>
+      {view.block && <p className="cp-panel-view__note">{words.blocked[view.block]}</p>}
+      {PILOT_ACTIONS.map((action) => (
+        <div key={action} className="cp-pr-panel__row" data-off={!view.state.on || undefined}>
+          <span className="cp-pr-panel__label">{words.actions[action].title}<small>{words.actions[action].hint}</small></span>
+          {!locked && <Switch checked={view.state.actions[action]} onChange={() => change(undefined, action)} label={words.actions[action].title} />}
+        </div>
+      ))}
+      <p className="cp-pr-panel__guards">{words.guards(view.attempts.used, view.attempts.max, formatDollars(view.spend.used), formatDollars(view.spend.max))} · {words.beyondText[view.beyond]}</p>
+      {view.state.stopped && (
+        <div className="cp-pr-panel__stopped" role="status">
+          <span>{words.stopped[view.state.stopped]}</span>
+          {!locked && <button type="button" className="cp-button" onClick={() => send({ t: 'pilot', sessionId: session.id, url: link.url, resume: true })}>{words.resume}</button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Actions({ session, link }: { session: SessionInfo; link: PullRequestLink }) {
+  const send = useSessions((s) => s.send);
+  const merges = useCan('mergePullRequest');
+  const words = t.session.pullRequests.panel;
+  if (!merges || link.state !== 'open' || link.forge !== 'github') return null;
+  return (
+    <div className="cp-pr-panel__actions">
+      <button type="button" className="cp-button" data-variant="primary" onClick={() => send({ t: 'mergePullRequest', sessionId: session.id, url: link.url })}><MergeIcon />{words.merge}</button>
+    </div>
+  );
+}
