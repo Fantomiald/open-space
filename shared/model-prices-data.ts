@@ -37,7 +37,7 @@ export const MODEL_PRICES: Readonly<Record<string, readonly [number, number, num
   "deepseek-v4-flash-0731": [0.06,0.18,0.015],
   "deepseek-v4-flash-latest": [0.06,0.18,0.015],
   "deepseek-v4-flash-vision-exp": [0.2156,0.6468,0.0069],
-  "deepseek-v4-pro": [0.8468,1.5228,0.2],
+  "deepseek-v4-pro": [0.8266,1.5381,0.2],
   "deepseek-v4-pro-0813": [0.66,1.98,0.022],
   "dolphin-mistral-24b-venice-edition": [0.1,0.45,0.1],
   "ember-1": [3,15,0.3],

@@ -1,5 +1,14 @@
 # Versions
 
+## 2.7.1
+
+- Codex, Gemini, Kimi ou un autre agent ACP: le menu du modèle montre ses propres réglages. Effort, mode rapide et le reste, selon ce que l'agent propose pour ton compte et ton modèle.
+- Ils se changent en pleine session, sans la relancer. Atrium retient tes choix pour chaque agent quand tu passes de l'un à l'autre.
+- Aussi dans le lanceur, les automates et les pipelines. Un agent jamais utilisé montre ses réglages après son premier message.
+- L'ultracode reste réservé à Claude Code, et les permissions restent celles d'Atrium.
+- Avec beaucoup de sessions lancées par des automates, le serveur ne se fige plus toutes les deux secondes.
+- Merci à JbPons.
+
 ## 2.7.0
 
 - Choisis combien de sessions peuvent être en vie à la fois: de 3 à 40, dans Réglages > Nouvelles sessions. Ça s'applique tout de suite, et baisser le nombre n'arrête aucune session.

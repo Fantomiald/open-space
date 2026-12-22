@@ -329,8 +329,7 @@
 .cp-app .cp-launcher[data-redesign] .cp-launcher__under .cp-launcher__where .cp-pick__trigger.cp-pick__trigger { height: 100%; min-height: 0; padding: 0 var(--space-2); border: 0; background: none; box-shadow: none; font-size: var(--text-xs); }
 @container launcher (max-width: 36rem) {
   .cp-app .cp-launcher[data-redesign] .cp-launcher__options .cp-tune__chip :is(.cp-muted, .cp-tune__mode) { display: none; }
-  /* on an agent, the chip is its name alone (no effort): the mode stays beside it, « Codex · plan » */
-  .cp-app .cp-launcher[data-redesign] .cp-launcher__options .cp-tune__chip[data-agent] .cp-tune__mode { display: inline; }
+  .cp-app .cp-launcher[data-redesign] .cp-launcher__options .cp-tune__chip[data-agent] :is(.cp-muted, .cp-tune__mode) { display: inline; }
   .cp-app .cp-launcher[data-redesign] .cp-launcher__options .cp-tune__chip > .cp-icon:last-of-type { display: none; }
 }
 .cp-app .cp-stack:not([data-count='1']) .cp-launcher[data-redesign] .cp-launcher__intro h2 { font-size: var(--text-lg); }
