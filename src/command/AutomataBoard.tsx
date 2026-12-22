@@ -21,6 +21,7 @@ import { Switch } from './Switch.tsx';
 import { useCan, useCanSet } from './useCan.ts';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
+import { Fibre } from './Fibre.tsx';
 
 type View = 'list' | 'history' | 'external';
 type Tab = 'overview' | 'runs';
@@ -238,7 +239,7 @@ function TriggerRow({ trigger, now, current, onPick, onToggle }: { trigger: Trig
   const { busy } = busyOf(state.runs, sessions, trigger.id);
   return (
     <div className="cp-autos__row" role="listitem" aria-current={current || undefined} data-off={!trigger.enabled || undefined} data-live={busy ? (busy.state === 'perm' ? 'ask' : 'work') : undefined} onClick={onPick}>
-      <span className="cp-autos__tile"><TriggerIcon trigger={trigger} /></span>
+      <span className="cp-autos__tile"><TriggerIcon trigger={trigger} />{busy && <Fibre />}</span>
       <span className="cp-autos__name">
         <button type="button" onClick={(event) => { event.stopPropagation(); onPick(); }}>{trigger.name}</button>
         <small>{trigger.team ? <><PipelineIcon />{team ?? words.triggers.errors.team}</> : <><AgentIcon />{familyOf(trigger.model)}{trigger.effort ? ` · ${trigger.effort}` : ''}</>}</small>
@@ -448,7 +449,7 @@ function Inspector({ trigger, tab, onTab, narrow, onBack, onEdit }: { trigger: T
       <header className="cp-autos__head">
         <div className="cp-autos__title">
           {narrow && <button type="button" className="cp-icon-button" aria-label={detail.back} title={detail.back} onClick={onBack}><BackIcon /></button>}
-          <span className="cp-autos__tile" data-size="large" data-live={busy ? (busy.state === 'perm' ? 'ask' : 'work') : undefined}><TriggerIcon trigger={trigger} /></span>
+          <span className="cp-autos__tile" data-size="large" data-live={busy ? (busy.state === 'perm' ? 'ask' : 'work') : undefined}><TriggerIcon trigger={trigger} />{busy && <Fibre />}</span>
           <div>
             <h3>{trigger.name}</h3>
             <p><KindIcon trigger={trigger} />{scheduleLabel(trigger)}<i aria-hidden="true" />{trigger.team ? team?.name ?? words.errors.team : familyOf(trigger.model)}</p>

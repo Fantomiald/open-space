@@ -16,6 +16,7 @@ import { usePanelAbove } from './usePanelAbove.ts';
 import { agentOn } from '../state/queue.ts';
 import { agentName } from '../state/agent-name.ts';
 import { limitWindowShort, shortestLimit } from '../state/agent-usage.ts';
+import { Fibre } from './Fibre.tsx';
 
 /** What the menu shows: a session's own settings, or those a new session will start with. */
 export interface Tuning { model: string; effort?: Effort; ultracode?: boolean; fastMode?: boolean; fastModeBlocked?: string; permissionMode: PermissionMode }
@@ -220,7 +221,7 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
           <button
             type="button" id={chipId} className="cp-icon-button cp-tune__chip" data-variant="outlined" aria-expanded={open} aria-controls={panelId}
             aria-label={`${words.title}: ${summary}`} onClick={() => (open ? close() : setOpen(true))}
-          >{agent ? <AgentBadge cli={agent} missing={false} /> : accountShown ? <AccountBadge account={accountShown} /> : <TuneIcon />}</button>
+          >{agent ? <AgentBadge cli={agent} missing={false} /> : accountShown ? <AccountBadge account={accountShown} /> : <TuneIcon />}{tuning.ultracode && <Fibre />}</button>
         </Tooltip>
       ) : (
         <button type="button" id={chipId} className="cp-button cp-tune__chip" data-agent={agent ?? undefined} aria-expanded={open} aria-controls={panelId} aria-label={summary} title={summary} onClick={() => (open ? close() : setOpen(true))}>
@@ -233,12 +234,14 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
             <span className="cp-tune__mode"> · {mode}</span>
           </span>
           <ChevronDownIcon />
+          {tuning.ultracode && <Fibre />}
         </button>
       )}
       {open && !sheeted && (
         <div ref={panel} className="cp-tune__panel cp-popup" popover="manual" id={panelId} role="group" aria-label={words.title} data-accounts={sideList ? true : undefined} data-pane={chipId}>
           {settings}
           {sideList}
+          {tuning.ultracode && <Fibre />}
         </div>
       )}
       {open && sheeted && (
