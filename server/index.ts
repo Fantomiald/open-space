@@ -54,7 +54,9 @@ import { parseClientMessage } from './messages.ts';
 import { allowPhone, forgetPhone, loopbackPolicy, readOrCreateSecret, type Principal } from './security.ts';
 import { Devices } from './devices.ts';
 import { deviceMay, deviceMaySwitch, deviceScope, deviceSession, forDevice } from './device-scope.ts';
-import { http2Transport, readApnsConfig } from './apns.ts';
+import { ApnsTokens, http2Transport, readApnsConfig } from './apns.ts';
+import { glanceOf } from './glance.ts';
+import { GlanceSender } from './glance-sender.ts';
 import { allowable, deniable, parsePushSubscription, PushSender, readOrCreateVapidKeys, type VapidKeys } from './push.ts';
 import { isJson } from './json.ts';
 import { MAX_DEVICES, type DeviceVia } from '../shared/devices.ts';
@@ -180,6 +182,8 @@ const logReaders = new Set<WebSocket>();
 const presence = new Map<WebSocket, { active: boolean; inputAt: number }>();
 /** the phones' notifications for a session's event (pushSender, set up once the devices are): nothing before */
 let pushAttention: (kind: AttentionKind, session: SessionInfo) => void = () => {};
+/** a session or a phone changed: the native app's Live Activity and widget may have to (glanceSender, set up once the devices are): nothing before */
+let glanceChanged: () => void = () => {};
 /** the phones' notification for a question of Claude's usage limit (pushSender): nothing before */
 let pushLimitQuestion: (question: LimitQuestion, words: { title: string; body: string }) => void = () => {};
 /** The pages of Atrium in front: a notification is then for them, not a macOS banner. */
@@ -228,6 +232,7 @@ const devicePermissions = () => settings.preferences.devicePermissions;
 
 function broadcast(message: ServerMessage, to: 'all' | 'master' = 'all') {
   sendTo(clients.keys(), message, to);
+  if (message.t === 'session' || message.t === 'forgotten') glanceChanged();
 }
 
 function sendTo(targets: Iterable<WebSocket>, message: ServerMessage, to: 'all' | 'master' = 'all') {
@@ -974,26 +979,45 @@ function vapidOrNull(): VapidKeys | null {
  */
 const apnsFile = path.join(config.dataDir, 'apns.json');
 let apnsConfig = readApnsConfig(apnsFile);
+const apnsTokens = new ApnsTokens();
+const apnsTransport = http2Transport();
+const pagesOpen = () => [...presence].map(([socket, page]) => {
+  const caller = clients.get(socket);
+  return { deviceId: caller?.kind === 'device' ? caller.deviceId : null, ...page };
+});
+/** The sessions as the native app's Live Activity and widget show them, at the detail level of the notifications. */
+const glanceNow = (now: number) => glanceOf(sessions.list(), settings.preferences.pushDetail, now);
 /** The notifications to the subscribed phones (server/push.ts): outgoing calls to the push services of the allowlist only. */
 const pushSender = new PushSender({
   apns: {
     config: () => apnsConfig,
     targets: () => devices.apnsTargets(),
     drop: (deviceId, token) => { devices.dropApns(deviceId, token); pushChanged(deviceId); },
-    transport: http2Transport(),
+    transport: apnsTransport,
+    tokens: apnsTokens,
+    glance: glanceNow,
   },
   keys: vapidKeys,
   targets: () => devices.pushTargets(),
-  pages: () => [...presence].map(([socket, page]) => {
-    const caller = clients.get(socket);
-    return { deviceId: caller?.kind === 'device' ? caller.deviceId : null, ...page };
-  }),
+  pages: pagesOpen,
   session: (id) => sessions.list().find((session) => session.id === id),
   detail: () => settings.preferences.pushDetail,
   drop: (deviceId, endpoint) => { devices.dropPush(deviceId, endpoint); pushChanged(deviceId); },
   log: (message) => console.log(`  ·  ${message}`),
 });
 pushAttention = (kind, session) => pushSender.attention(kind, session);
+/** The native app's Live Activity and widget once it is closed (server/glance-sender.ts), to Apple only. */
+const glanceSender = new GlanceSender({
+  config: () => apnsConfig,
+  tokens: apnsTokens,
+  targets: () => devices.apnsTargets(),
+  pages: pagesOpen,
+  glance: glanceNow,
+  dropActivity: (deviceId, token) => devices.dropActivity(deviceId, token),
+  transport: apnsTransport,
+  log: (message) => console.log(`  ·  ${message}`),
+});
+glanceChanged = () => glanceSender.changed();
 pushLimitQuestion = (question, words) => pushSender.limitQuestion(question, words);
 pushNotice = (title, body, sessionId, kind, brief) => { if (sessionId) pushSender.notice(title, body, sessionId, kind, brief); };
 /** A device's subscription came or went: its own pages are told, and the desktop's Settings > Devices. */
@@ -1547,7 +1571,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
       const inputAt = caller.kind === 'master' && message.input ? Date.now() : presence.get(socket)?.inputAt ?? 0;
       const inFront = presence.get(socket)?.active === true;
       presence.set(socket, { active: message.active, inputAt });
-      if (caller.kind === 'device') pushSender.pageMoved(caller.deviceId, inFront, message.active);
+      if (caller.kind === 'device') { pushSender.pageMoved(caller.deviceId, inFront, message.active); glanceChanged(); }
       if (caller.kind === 'master' ? message.input : message.active) userActive();
       return;
     }
@@ -1559,6 +1583,12 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
       if (message.t === 'pushSubscribe') vapidOrNull();
       devices.setPush(caller.deviceId, message.t === 'pushSubscribe' ? parsePushSubscription(message.subscription) : null);
       pushChanged(caller.deviceId);
+      return;
+    }
+    if (message.t === 'apnsActivity') {
+      if (caller.kind !== 'device') { send({ t: 'toast', kind: 'error', text: st.push.onlyDevice }); return; }
+      devices.setActivity(caller.deviceId, message.token);
+      glanceChanged();
       return;
     }
     if (message.t === 'apnsRegister' || message.t === 'apnsUnregister') {
@@ -1649,7 +1679,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       break;
     }
     case 'suggestRoots': send({ t: 'rootSuggestions', suggestions: suggestRoots(os.homedir(), process.platform === 'win32' ? await windowsKnownFolders(os.homedir(), process.env.OPEN_SPACE_KNOWN_FOLDERS) : undefined) }); break;
-    case 'presence': case 'pushSubscribe': case 'pushUnsubscribe': case 'apnsRegister': case 'apnsUnregister': break;
+    case 'presence': case 'pushSubscribe': case 'pushUnsubscribe': case 'apnsRegister': case 'apnsUnregister': case 'apnsActivity': break;
     case 'close': await sessions.close(message.sessionId); break;
     case 'tune': await sessions.tune(message.sessionId, { model: message.model, effort: message.effort, ultracode: message.ultracode, fastMode: message.fastMode, permissionMode: message.permissionMode }); break;
     case 'rename': sessions.rename(message.sessionId, message.name); break;

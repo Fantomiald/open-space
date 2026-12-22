@@ -265,6 +265,7 @@ export const en: ServerDictionary = {
     allow: 'Allow',
     deny: 'Deny',
     denied: 'Denied from the phone',
+    permission: 'Permission',
     onlyDevice: 'A phone’s notifications are set on the phone.',
     badSubscription: 'This notification service isn’t accepted.',
   },

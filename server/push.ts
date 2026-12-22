@@ -10,7 +10,8 @@ import path from 'node:path';
 import { cut } from '../shared/activity.ts';
 import { withoutFormats } from '../shared/plain-formats.ts';
 import { ID_PATTERN, type PushDetail, type PushPayload } from '../shared/push.ts';
-import type { AttentionKind, LimitQuestion, SessionInfo } from '../shared/protocol.ts';
+import type { Glance } from '../shared/glance.ts';
+import type { AttentionKind, LimitQuestion, PermissionPrompt, SessionInfo } from '../shared/protocol.ts';
 import { st } from './i18n/index.ts';
 import { ApnsTokens, sendApns, type ApnsConfig, type ApnsRegistration, type ApnsTransport } from './apns.ts';
 import { isJson } from './json.ts';
@@ -209,6 +210,8 @@ export const allowable = (session: SessionInfo | undefined, requestId: string) =
 /** The tools whose detail is a command, a path or an address: shown in full detail; any other's input (JSON, which may hold anything) is not. */
 const SHOWN_DETAIL = new Set(['Bash', 'Read', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Glob', 'Grep']);
 const SUMMARY = 120;
+/** A tool call's detail when it may be shown on a phone, else nothing (SHOWN_DETAIL). */
+export const shownDetail = ({ tool, detail }: Pick<PermissionPrompt, 'tool' | 'detail'>) => (SHOWN_DETAIL.has(tool) ? detail : '');
 
 /**
  * What the notification says, at the detail level of the settings: discreet, nothing of the session; name, which one and
@@ -258,6 +261,10 @@ interface ApnsDeps {
   /** Apple no longer knows this token: it goes, unless the device registered anew meanwhile */
   drop: (deviceId: string, token: string) => void;
   transport: ApnsTransport;
+  /** the provider tokens, shared with server/glance-sender.ts: Apple refuses a computer that makes too many */
+  tokens?: ApnsTokens;
+  /** the sessions at a glance, for the app's widget (server/glance.ts) */
+  glance?: (now: number) => Glance;
 }
 
 const isUrgent = (kind: AttentionKind) => kind === 'permission' || kind === 'question';
@@ -280,7 +287,8 @@ export class PushSender {
     this.deps = deps;
   }
 
-  private readonly apnsTokens = new ApnsTokens();
+  private get apnsTokens() { return this.deps.apns?.tokens ?? this.ownTokens; }
+  private readonly ownTokens = new ApnsTokens();
 
   private apnsTargets(): ApnsTarget[] {
     return this.deps.apns?.config() ? this.deps.apns.targets() : [];
@@ -388,7 +396,7 @@ export class PushSender {
     if (!apns || !config || !targets.length) return [];
     const jwt = this.apnsTokens.token(config, now);
     const outcomes = await Promise.all(targets.map(async ({ deviceId, registration }) => {
-      const outcome = await sendApns(registration, payload, config, jwt, now, apns.transport);
+      const outcome = await sendApns(registration, payload, config, jwt, now, apns.transport, apns.glance?.(now));
       if (outcome.kind === 'gone') {
         apns.drop(deviceId, registration.token);
         this.deps.log(`push: Apple no longer knows a device's token (${outcome.status}${outcome.reason ? ` ${outcome.reason}` : ''}), dropped`);
