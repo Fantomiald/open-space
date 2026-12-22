@@ -1,5 +1,6 @@
 // Mods: small pages the user's agents write, each in a folder of OFFICE_DIR/mods (mod.json + index.html), shown by the
 // page as floating windows. Here: what a mod is, and how its manifest is read. Pure, shared by the server and the page.
+import { LANGUAGES, type Language } from './i18n.ts';
 import { isSecretName } from './secrets.ts';
 import { TEAM_ID } from './teams.ts';
 import { TRIGGER_ID } from './triggers.ts';
@@ -28,6 +29,8 @@ export function modPageUrl(url: string, page: { protocol: string; hostname: stri
   const address = new URL(url);
   return `https://${page.hostname}:${PHONE_MODS_PORT}${address.pathname}`;
 }
+/** what a mod's page puts in the launcher's field (the kit's OpenSpace.draftSession) */
+export const MAX_SESSION_DRAFT = 4000;
 export const isModStoreName = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{1,64}$/.test(value);
 export const MAX_MOD_ENV_LABEL = 80;
 
@@ -58,6 +61,22 @@ export interface ModManifest {
   pipeline: string | null;
   /** the trigger its refresh button starts (instead of loading the page again), the page loading again once its run is over; null: the button only reloads */
   refreshTrigger: string | null;
+  /** the mod of the catalogue it was installed from, and at which version; null for a mod of the user's own */
+  catalog: ModOrigin | null;
+}
+
+export interface ModOrigin { id: string; version: number }
+
+/**
+ * A mod Open Space ships (public/mod-catalog/<id>: a page, and a mod.json whose name and description are given per
+ * language): installed, it is a copy in the user's mods, which remembers where it came from.
+ */
+export interface CatalogMod extends Pick<ModManifest, 'icon' | 'width' | 'height' | 'refresh'> {
+  id: string;
+  /** goes up when its page changes: an installed copy of an older one may be updated */
+  version: number;
+  name: Record<Language, string>;
+  description: Record<Language, string>;
 }
 
 /** A variable a mod asks for: its name, and what it is for in the user's words (where to find it). */
@@ -85,6 +104,15 @@ const within = (value: unknown, { min, max, initial }: { min: number; max: numbe
   typeof value === 'number' && Number.isFinite(value) ? Math.round(Math.min(Math.max(value, min), max)) : initial;
 const text = (value: unknown, max: number) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 
+const asRecord = (value: unknown) => (value && typeof value === 'object' ? (value as Record<string, unknown>) : {});
+const versionOf = (value: unknown) => (typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : null);
+
+function originOf(raw: unknown): ModOrigin | null {
+  const { id, version } = asRecord(raw);
+  const known = versionOf(version);
+  return isModId(id) && known ? { id, version: known } : null;
+}
+
 const triggerId = (value: unknown) => (typeof value === 'string' && TRIGGER_ID.test(value) ? value : null);
 
 /** A manifest as written in mod.json, whatever is missing or wrong replaced: a mod half written still shows. */
@@ -105,8 +133,25 @@ export function readManifest(raw: unknown, id: string): ModManifest {
     trigger: triggerId(given.trigger),
     pipeline: typeof given.pipeline === 'string' && TEAM_ID.test(given.pipeline) ? given.pipeline : null,
     refreshTrigger: triggerId(given.refreshTrigger),
+    catalog: originOf(given.catalog),
   };
 }
+
+/** A mod of the catalogue as its mod.json describes it; null when it lacks a version or its name in a language. */
+export function readCatalogMod(raw: unknown, id: string): CatalogMod | null {
+  const given = asRecord(raw);
+  const version = versionOf(given.version);
+  const names = asRecord(given.name), descriptions = asRecord(given.description);
+  const name = Object.fromEntries(LANGUAGES.map((language) => [language, text(names[language], MAX_MOD_NAME)])) as Record<Language, string>;
+  const description = Object.fromEntries(LANGUAGES.map((language) => [language, text(descriptions[language], MAX_MOD_DESCRIPTION)])) as Record<Language, string>;
+  if (!isModId(id) || !version || LANGUAGES.some((language) => !name[language])) return null;
+  const { icon, width, height, refresh } = readManifest(given, id);
+  return { id, version, icon, width, height, refresh, name, description };
+}
+
+/** The mod installed from an entry of the catalogue, if any. */
+export const installedFrom = <Mod extends Pick<ModManifest, 'catalog'>>(mods: readonly Mod[], entry: CatalogMod) =>
+  mods.find((mod) => mod.catalog?.id === entry.id);
 
 /** The folder name of a new mod asked for with `request`: its first words, free among `taken`. */
 export function modIdFor(request: string, taken: ReadonlySet<string>): string {

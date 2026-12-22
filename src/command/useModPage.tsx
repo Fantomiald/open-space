@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MAX_TEAM_TASK } from '../../shared/teams.ts';
-import { isModStoreName, modPageUrl, type ModInfo } from '../../shared/mods.ts';
+import { isModStoreName, MAX_SESSION_DRAFT, modPageUrl, type ModInfo } from '../../shared/mods.ts';
 import type { ClientMessage, SessionState } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { awaitModEnv, costsForMods, isModData, MOD_TOKENS, onModStore, pipelineForMods, quotaForMods, sessionsForMods, type ModData } from '../state/mods.ts';
@@ -155,6 +155,12 @@ export function useModPage(mod: ModInfo, paced: boolean) {
           const { task } = message as { task?: unknown };
           const team = useSessions.getState().teams.teams.find((each) => each.id === mod.pipeline);
           if (team && canNow('launchTeam') && typeof task === 'string' && task.trim()) setAsked({ kind: 'pipeline', id: team.id, name: team.name, task: task.trim().slice(0, MAX_TEAM_TASK) });
+          break;
+        }
+        case 'draft-session': {
+          // only written in the launcher's field: the user reads it, picks the folder and sends it, or not
+          const { text } = message as { text?: unknown };
+          if (canNow('create') && typeof text === 'string' && text.trim()) useSessions.getState().openNewSession({ command: text.trim().slice(0, MAX_SESSION_DRAFT) });
           break;
         }
         case 'env': {

@@ -1401,7 +1401,7 @@ prepareSounds(config.dataDir, log);
 const MOD_KIT = path.join(DEV ? path.join(ROOT, 'public') : DIST, 'mod-kit');
 const modKeys = await keyShelf('mod', 'mods-env.json');
 keyStores.modKeys = modKeys;
-const mods = new Mods({ folder: modsFolder(config.dataDir), kitDir: MOD_KIT, seenFile: path.join(config.dataDir, 'mods-seen.json'), keys: modKeys, trashFile: path.join(config.dataDir, 'mods-trashed.json'), secret, port: config.modsPort, onChange: (list) => broadcast({ t: 'mods', mods: list }), log });
+const mods = new Mods({ folder: modsFolder(config.dataDir), kitDir: MOD_KIT, catalogDir: path.join(path.dirname(MOD_KIT), 'mod-catalog'), seenFile: path.join(config.dataDir, 'mods-seen.json'), keys: modKeys, trashFile: path.join(config.dataDir, 'mods-trashed.json'), secret, port: config.modsPort, onChange: (list) => broadcast({ t: 'mods', mods: list }), log });
 await mods.prepare();
 await dropClosedFromSections();
 // a key of the vault changed: the sessions it was handed to, Settings > Keys, the triggers' and the mods' names
@@ -1532,7 +1532,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
     t: 'hello', claude: claudeInfo(), roots: config.roots,
     sessions: sessions.list(), commands: sessions.getCommands(), folderCommands: sessions.getFolderCommands(), models: sessions.getModels(), quota: sessions.getQuota(), build: BUILD, absence: absences.absence, activeAt: absences.activeAt, capabilities: [...CAPABILITIES], crew: crew.list(),
     preferences: settings.preferences, onboarded: settings.onboarded, rootsLocked: config.rootsLocked, claudeDefaults, appUpdate, workerStatus: { ...workerStatus }, workerDetails, catalogFound, limitQuestions: sessions.openLimitQuestions(),
-    browsers: browsers.states(), browserAvailable: browsers.available, mods: mods.list(), editors: installedEditors().map(({ id, name }) => ({ id, name })),
+    browsers: browsers.states(), browserAvailable: browsers.available, mods: mods.list(), modCatalog: mods.catalog(), editors: installedEditors().map(({ id, name }) => ({ id, name })),
     ...(device ? { device: { id: device.id, name: device.name, scope: deviceScope(devicePermissions()), ...(keys ? { push: { key: keys.publicKey, on: devices.pushOn(device.id) } } : {}) } } : {}),
   });
   if (caller.kind === 'master' || devicePermissions().full) send(devicesMessage());
@@ -1906,6 +1906,8 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       send({ t: 'modCreated', id: mod.id, sessionId });
       break;
     }
+    case 'installMod': mods.install(message.entry, settings.preferences.language ?? 'fr'); break;
+    case 'updateMod': mods.update(message.id); break;
     case 'deleteMod': await mods.remove(message.id); break;
     case 'modSeen': await mods.markSeen(message.id); break;
     case 'configureMod': await mods.configure(message.id, message.settings); break;

@@ -122,6 +122,10 @@ describe('parseClientMessage', () => {
   it('takes a mod made in the background, as true only', () => {
     assert.deepEqual(parseClientMessage({ t: 'createMod', text: 'x', background: true }), { t: 'createMod', text: 'x', background: true });
     assert.deepEqual(parseClientMessage({ t: 'createMod', text: 'x', background: 'yes' }), { t: 'createMod', text: 'x' });
+    assert.deepEqual(parseClientMessage({ t: 'installMod', entry: 'kanban' }), { t: 'installMod', entry: 'kanban' });
+    assert.equal(parseClientMessage({ t: 'installMod', entry: '../kanban' }), null);
+    assert.deepEqual(parseClientMessage({ t: 'updateMod', id: 'kanban' }), { t: 'updateMod', id: 'kanban' });
+    assert.equal(parseClientMessage({ t: 'updateMod', id: 42 }), null);
   });
 
   it('refuses model values that could be mistaken for a flag', () => {

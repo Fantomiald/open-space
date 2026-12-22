@@ -15,8 +15,19 @@ writeFileSync(path.join(kitDir, 'GUIDE.md'), '# the rules\n');
 writeFileSync(path.join(kitDir, 'starter.html'), '<!doctype html><os-loading></os-loading>\n');
 mkdirSync(path.join(base, 'Trash'));
 
+const catalogDir = path.join(base, 'catalog');
+function shipped(id: string, version: number, page: string) {
+  mkdirSync(path.join(catalogDir, id, 'icons'), { recursive: true });
+  writeFileSync(path.join(catalogDir, id, 'mod.json'), JSON.stringify({ version, icon: 'list', width: 900, height: 600, refresh: 300, name: { fr: 'Tâches', en: 'Tasks' }, description: { fr: 'Par état', en: 'By state' } }));
+  writeFileSync(path.join(catalogDir, id, 'index.html'), page);
+  writeFileSync(path.join(catalogDir, id, 'icons', 'a.svg'), '<svg/>');
+}
+shipped('kanban', 1, '<!doctype html>one');
+mkdirSync(path.join(catalogDir, 'broken'));
+writeFileSync(path.join(catalogDir, 'broken', 'mod.json'), '{');
+
 async function prepared(name: string, changes: ModInfo[][] = []) {
-  const mods = new Mods({ folder: path.join(base, name, 'mods'), kitDir, seenFile: path.join(base, name, 'seen.json'), keys: new KeyFile(path.join(base, name, 'env.json')), trashFile: path.join(base, name, 'trashed.json'), trash: path.join(base, 'Trash'), secret: 'secret', port: 4850, onChange: (list) => changes.push(list), log: () => {} });
+  const mods = new Mods({ folder: path.join(base, name, 'mods'), kitDir, catalogDir, seenFile: path.join(base, name, 'seen.json'), keys: new KeyFile(path.join(base, name, 'env.json')), trashFile: path.join(base, name, 'trashed.json'), trash: path.join(base, 'Trash'), secret: 'secret', port: 4850, onChange: (list) => changes.push(list), log: () => {} });
   await mods.prepare();
   after(() => mods.stop());
   return mods;
@@ -76,6 +87,39 @@ describe('mods folder', () => {
     assert.equal(readFileSync(path.join(made.folder, '.address'), 'utf8').trim(), made.url);
     assert.equal(mods.create('Mes ventes du jour').id, 'mes-ventes-jour-2');
     assert.equal(changes.at(-1)?.length, 2, 'the pages are told');
+  });
+
+  it('installs a mod of the catalogue once, in the language asked, and updates its page without touching what the user set or saved', async () => {
+    const changes: ModInfo[][] = [];
+    const mods = await prepared('catalog', changes);
+    assert.deepEqual(mods.catalog().map((entry) => entry.id), ['kanban'], 'one that does not read is left out');
+    assert.equal(mods.install('nope', 'en'), null);
+    assert.equal(mods.install('../kanban', 'en'), null);
+    const made = mods.install('kanban', 'en');
+    assert.ok(made);
+    assert.deepEqual([made.id, made.name, made.description, made.draft, made.refresh, made.catalog], ['kanban', 'Tasks', 'By state', false, 300, { id: 'kanban', version: 1 }]);
+    assert.equal(readFileSync(path.join(made.folder, 'index.html'), 'utf8'), '<!doctype html>one');
+    assert.equal(readFileSync(path.join(made.folder, 'icons', 'a.svg'), 'utf8'), '<svg/>');
+    assert.equal(readFileSync(path.join(made.folder, '.address'), 'utf8').trim(), made.url);
+    assert.equal(mods.install('kanban', 'fr')?.id, made.id, 'already installed: the same one');
+    assert.equal(changes.at(-1)?.length, 1);
+    assert.equal(mods.update(made.id), false, 'nothing newer');
+
+    await mods.configure(made.id, { name: 'Mon tableau', description: '', icon: 'star', refresh: 0, refreshTrigger: null, env: [] });
+    mods.store(made.id, 'tasks', [1]);
+    mods.stop();
+    shipped('kanban', 2, '<!doctype html>two');
+    assert.equal(mods.update(made.id), true);
+    const updated = mods.list()[0];
+    assert.deepEqual([updated?.name, updated?.icon, updated?.catalog], ['Mon tableau', 'star', { id: 'kanban', version: 2 }]);
+    assert.equal(readFileSync(path.join(made.folder, 'index.html'), 'utf8'), '<!doctype html>two');
+    assert.deepEqual(await mods.stored(made.id, 'tasks'), [1]);
+    shipped('kanban', 1, '<!doctype html>one');
+
+    const own = mods.create('Mes ventes');
+    assert.equal(mods.update(own.id), false, 'not from the catalogue');
+    mkdirSync(path.join(base, 'catalog-taken', 'mods', 'kanban'), { recursive: true });
+    assert.equal((await prepared('catalog-taken')).install('kanban', 'fr')?.id, 'kanban-2', 'a folder of that name is left alone');
   });
 
   it('lists the folders with a manifest, by name', async () => {

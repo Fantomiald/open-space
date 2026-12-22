@@ -79,6 +79,8 @@
   const runTrigger = () => say({ kind: 'run-trigger' });
   /** Launches the pipeline named in the mod's mod.json ("pipeline") on `task`, once the user confirmed it in Open Space; watch('pipeline') then follows it. */
   const launchPipeline = (task) => say({ kind: 'launch-pipeline', task: String(task) });
+  /** Opens Open Space's new session with `text` written in its field: the user picks the folder and sends it, or not. */
+  const draftSession = (text) => say({ kind: 'draft-session', text: String(text) });
   // what the page saves, kept by Open Space in the mod's folder (in memory alone outside Open Space)
   const storeAsked = new Map(); // name -> resolve functions
   const storeWatchers = new Map(); // name -> Set of functions
@@ -767,7 +769,7 @@
     }
   });
 
-  window.OpenSpace = { ready, watch, data, env, onRefresh, runTrigger, launchPipeline, store, json, format, h, icon };
+  window.OpenSpace = { ready, watch, data, env, onRefresh, runTrigger, launchPipeline, draftSession, store, json, format, h, icon, get language() { return language; } };
   const contentHeight = () => {
     const body = document.body;
     // what the content covers, nested parts included (a wrapper in display: contents has no box of its own)

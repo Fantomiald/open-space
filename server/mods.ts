@@ -4,11 +4,12 @@
 // session reads (in the vault, else OFFICE_DIR/mods-env.json: see `keys`), and go only to its page when it asks. The folder's CLAUDE.md, the rules a session writing a mod reads, is Open Space's own
 // (the kit's GUIDE.md): written again whenever it differs.
 import { createHmac } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import type { Stats } from 'node:fs';
 import path from 'node:path';
-import { hasNewData, isModId, MOD_DATA_FOLDER, modIdFor, readManifest, type ModInfo, type ModSettings } from '../shared/mods.ts';
+import type { Language } from '../shared/i18n.ts';
+import { hasNewData, installedFrom, isModId, MOD_DATA_FOLDER, modIdFor, readCatalogMod, readManifest, type CatalogMod, type ModInfo, type ModSettings } from '../shared/mods.ts';
 import { asJson } from './json.ts';
 import { resolveInside } from './paths.ts';
 import { pruneShelf, type KeyShelf } from './vault.ts';
@@ -63,6 +64,8 @@ export interface ModsOptions {
   folder: string;
   /** where the kit ships (GUIDE.md, starter.html, served under /mod-kit/) */
   kitDir: string;
+  /** where the mods Open Space ships are (one folder each: mod.json, index.html); none without it */
+  catalogDir?: string;
   /** OFFICE_DIR/mods-seen.json */
   seenFile: string;
   /** the variables given to each mod, by mod id: in the vault (server/vault.ts), else OFFICE_DIR/mods-env.json (server/key-file.ts) */
@@ -228,6 +231,62 @@ export class Mods {
     if (!made) throw new Error(`mod ${id} was not made`);
     this.writeAddress(made);
     return made;
+  }
+
+  /** The mods Open Space ships, by id: every folder of the catalogue whose mod.json reads. */
+  catalog(): CatalogMod[] {
+    const { catalogDir } = this.options;
+    if (!catalogDir) return [];
+    let names: string[];
+    try { names = readdirSync(catalogDir).filter(isModId).sort(); } catch { return []; }
+    return names.flatMap((id) => {
+      try { return readCatalogMod(JSON.parse(readFileSync(path.join(catalogDir, id, 'mod.json'), 'utf8')), id) ?? []; } catch { return []; }
+    });
+  }
+
+  /** The files of a catalogue's mod, its mod.json aside: the installed copy has one of its own. */
+  private copyPage(entry: CatalogMod, own: string) {
+    const source = resolveInside(this.options.catalogDir ?? '', entry.id);
+    if (!source) throw new Error(`mod ${entry.id} is not in the catalogue`);
+    cpSync(source, own, { recursive: true, filter: (file) => file !== path.join(source, 'mod.json') });
+  }
+
+  /**
+   * Installs a mod of the catalogue: a copy of its page in a folder of the user's mods, named and described in
+   * `language`. The one already installed from it when there is one; null when the catalogue has no such mod.
+   */
+  install(id: string, language: Language): ModInfo | null {
+    const entry = this.catalog().find((each) => each.id === id);
+    if (!entry) return null;
+    const installed = installedFrom(this.list(), entry);
+    if (installed) return installed;
+    const { folder } = this.options;
+    const own = path.join(folder, modIdFor(entry.id.replaceAll('-', ' '), new Set(readdirSync(folder))));
+    mkdirSync(own, { mode: 0o700 });
+    this.copyPage(entry, own);
+    const { icon, width, height, refresh, version } = entry;
+    writeFileSync(path.join(own, 'mod.json'), `${JSON.stringify({ name: entry.name[language], description: entry.description[language], icon, width, height, refresh, draft: false, catalog: { id: entry.id, version } }, null, 2)}\n`);
+    this.announce();
+    const made = installedFrom(this.list(), entry);
+    if (made) this.writeAddress(made);
+    return made ?? null;
+  }
+
+  /**
+   * Brings a mod installed from the catalogue to the catalogue's version: its page is replaced, what it saved and what
+   * the user set (name, icon, pace, variables) stay. False when there is nothing newer.
+   */
+  update(id: string): boolean {
+    const mod = this.list().find((each) => each.id === id);
+    const entry = this.catalog().find((each) => each.id === mod?.catalog?.id);
+    if (!mod?.catalog || !entry || entry.version <= mod.catalog.version) return false;
+    this.copyPage(entry, mod.folder);
+    const manifest = path.join(mod.folder, 'mod.json');
+    let raw: Record<string, unknown> = {};
+    try { raw = asJson(JSON.parse(readFileSync(manifest, 'utf8'))); } catch { /* rewritten whole */ }
+    writeFileSync(manifest, `${JSON.stringify({ ...raw, catalog: { id: entry.id, version: entry.version } }, null, 2)}\n`);
+    this.announce();
+    return true;
   }
 
   /** The rules for writing a mod: the folder's CLAUDE.md. */

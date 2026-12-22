@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { isPhone } from '../lib/phone.ts';
-import { MAX_MOD_DESCRIPTION, MAX_MOD_NAME, MAX_MOD_REQUEST, MOD_ICONS as ICON_NAMES, MOD_REFRESH, type ModIcon, type ModInfo } from '../../shared/mods.ts';
+import { installedFrom, MAX_MOD_DESCRIPTION, MAX_MOD_NAME, MAX_MOD_REQUEST, MOD_ICONS as ICON_NAMES, MOD_REFRESH, type CatalogMod, type ModIcon, type ModInfo } from '../../shared/mods.ts';
 import { isSecretName, type SecretEntry } from '../../shared/secrets.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
-import { t } from '../i18n/index.ts';
+import { language, t } from '../i18n/index.ts';
 import { modsNews } from '../state/mods-news.ts';
 import { isModShown, toggleMod } from '../state/mod-opening.ts';
 import { useSessions } from '../state/sessions.ts';
-import { AlertIcon, BackIcon, CloseIcon, KeyIcon, MOD_ICONS, ModsIcon, RemoveIcon, SettingsIcon, SparklesIcon, SendUpIcon } from './Icons.tsx';
+import { AlertIcon, BackIcon, CheckIcon, CloseIcon, DownloadIcon, KeyIcon, MOD_ICONS, ModsIcon, RemoveIcon, SettingsIcon, SparklesIcon, SendUpIcon } from './Icons.tsx';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
 import { Modal } from './Modal.tsx';
 import { ModMenu } from './RailMods.tsx';
@@ -43,14 +43,37 @@ export function ModsDialog() {
   if (!open || (dashboards && settingsOf)) return null;
   // one dialog for both, so going to a mod's settings and back slides inside it rather than closing and opening again
   return (
-    <Modal title={settingsOf ? t.mods.settingsView.title(settingsOf.name) : t.mods.heading} onClose={() => openModsPanel(false)} wide look={settingsOf ? 'sheet' : undefined}>
+    <Modal title={settingsOf ? t.mods.settingsView.title(settingsOf.name) : t.mods.title} onClose={() => openModsPanel(false)} wide look={settingsOf ? 'sheet' : undefined}>
       {settingsOf ? <ModSettingsView key={settingsOf.id} mod={settingsOf} onClose={() => openModSettings(null)} /> : <ModsContent />}
     </Modal>
   );
 }
 
+type ModsTab = 'mine' | 'catalog';
+
 function ModsContent() {
   const mods = useSessions((s) => s.mods) ?? NO_MODS;
+  const catalog = useSessions((s) => s.modCatalog);
+  // a linked phone shows the mods the computer has, never what it could install (server/device-scope.ts)
+  const installs = useCan('installMod') && catalog.length > 0;
+  const [tab, setTab] = useState<ModsTab>(() => (mods.length || !installs ? 'mine' : 'catalog'));
+  const words = t.mods;
+  const tabs: { id: ModsTab; label: string; count: number }[] = [{ id: 'mine', label: words.heading, count: mods.length }, { id: 'catalog', label: words.catalog.heading, count: catalog.length }];
+  return (
+    <div className="cp-mods__list">
+      {installs && (
+        <div className="cp-segmented cp-mods__tabs" role="tablist" aria-label={words.title}>
+          {tabs.map(({ id, label, count }) => (
+            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}<span className="cp-mods__count">{count}</span></button>
+          ))}
+        </div>
+      )}
+      {tab === 'catalog' && installs ? <CatalogPane mods={mods} catalog={catalog} /> : <OwnPane mods={mods} catalog={catalog} onCatalog={installs ? () => setTab('catalog') : undefined} />}
+    </div>
+  );
+}
+
+function OwnPane({ mods, catalog, onCatalog }: { mods: readonly ModInfo[]; catalog: readonly CatalogMod[]; onCatalog?: () => void }) {
   const [request, setRequest] = useState('');
   // a linked phone opens the mods, never makes nor changes one (server/device-scope.ts)
   const creates = useCan('createMod');
@@ -60,33 +83,71 @@ function ModsContent() {
     if (request.trim() && useSessions.getState().createMod(request.trim())) setRequest('');
   };
   return (
-    <div className="cp-mods__list">
+    <div className="cp-mods__pane" role="tabpanel" aria-label={words.heading}>
       {creates && <form className="cp-mods__new" onSubmit={submit}>
-        <label className="cp-mods__heading" htmlFor="cp-mods-request">{words.newHeading}</label>
         <div className="cp-teams__describe cp-mods__field">
           <SparklesIcon />
-          <input id="cp-mods-request" value={request} maxLength={MAX_MOD_REQUEST} placeholder={words.newPlaceholder} onChange={(event) => setRequest(event.target.value)} autoComplete="off" />
+          <input id="cp-mods-request" value={request} maxLength={MAX_MOD_REQUEST} placeholder={words.newPlaceholder} aria-label={words.newHeading} onChange={(event) => setRequest(event.target.value)} autoComplete="off" />
           {request.trim() && <button type="submit" className="cp-icon-button cp-teams__send" aria-label={words.create} title={words.create}><SendUpIcon /></button>}
         </div>
         <p className="cp-mods__hint">{words.newHint}</p>
       </form>}
       {/* a linked phone is told where mods are made, in place of the field that makes one */}
       {!creates && <p className="cp-mods__none">{words.fromComputer}</p>}
-      {mods.length > 0 && (
-        <ul className="cp-mods__grid">
-          {mods.map((mod) => <ModCard key={mod.id} mod={mod} />)}
-        </ul>
-      )}
+      {mods.length > 0
+        ? <ul className="cp-mods__grid">{mods.map((mod) => <ModCard key={mod.id} mod={mod} entry={catalog.find((each) => each.id === mod.catalog?.id)} />)}</ul>
+        : onCatalog && <p className="cp-mods__none">{words.catalog.none}<button type="button" className="cp-button" data-variant="quiet" data-size="small" onClick={onCatalog}>{words.catalog.see}</button></p>}
     </div>
   );
 }
 
-function ModCard({ mod }: { mod: ModInfo }) {
+function CatalogPane({ mods, catalog }: { mods: readonly ModInfo[]; catalog: readonly CatalogMod[] }) {
+  const words = t.mods.catalog;
+  return (
+    <div className="cp-mods__pane" role="tabpanel" aria-label={words.heading}>
+      <p className="cp-mods__hint">{words.hint}</p>
+      <ul className="cp-mods__grid">
+        {catalog.map((entry) => <CatalogCard key={entry.id} entry={entry} mod={installedFrom(mods, entry)} />)}
+      </ul>
+    </div>
+  );
+}
+
+/** A mod of the catalogue: the button that installs it, or the one installed from it, to open. */
+function CatalogCard({ entry, mod }: { entry: CatalogMod; mod: ModInfo | undefined }) {
+  const [asked, setAsked] = useState(false);
+  const words = t.mods.catalog;
+  const Icon = MOD_ICONS[entry.icon];
+  const name = entry.name[language], description = entry.description[language];
+  const text = <><span className="cp-mods__icon"><Icon /></span><span className="cp-mods__text"><strong>{name}</strong>{description && <small title={description}>{description}</small>}</span></>;
+  const install = () => {
+    setAsked(true);
+    useSessions.getState().installMod(entry.id);
+  };
+  const open = () => {
+    if (!mod) return;
+    useSessions.getState().openModsPanel(false);
+    if (!isModShown(useSessions.getState(), mod.id)) toggleMod(mod.id);
+  };
+  return (
+    <li className="cp-mods__card">
+      {mod ? <button type="button" className="cp-mods__open" title={t.mods.openTitle} onClick={open}>{text}</button> : <span className="cp-mods__open">{text}</span>}
+      <span className="cp-mods__side">
+        {mod
+          ? <span className="cp-mods__chip" data-tone="done"><CheckIcon />{words.installed}</span>
+          : <button type="button" className="cp-button" data-size="small" disabled={asked} title={words.installTitle(name)} onClick={install}><DownloadIcon />{words.install}</button>}
+      </span>
+    </li>
+  );
+}
+
+function ModCard({ mod, entry }: { mod: ModInfo; entry?: CatalogMod }) {
   const isOpen = useSessions((s) => isModShown(s, mod.id));
-  const { openModsPanel, deleteMod, openModSettings } = useSessions.getState();
+  const { openModsPanel, deleteMod, openModSettings, updateMod } = useSessions.getState();
   const [removing, setRemoving] = useState(false);
   const configures = useCan('configureMod');
   const removes = useCan('deleteMod');
+  const updates = useCan('updateMod') && !!entry && entry.version > (mod.catalog?.version ?? 0);
   const { menu, close, triggers } = useContextMenu<string>();
   const words = t.mods;
   const Icon = MOD_ICONS[mod.icon];
@@ -97,10 +158,14 @@ function ModCard({ mod }: { mod: ModInfo }) {
     <li className="cp-mods__card" data-open={isOpen} onPointerLeave={() => setRemoving(false)} {...triggers(mod.id)}>
       <button type="button" className="cp-mods__open" aria-pressed={isOpen} title={isOpen ? words.close : words.openTitle} onClick={() => { if (!isOpen) openModsPanel(false); toggleMod(mod.id); }}>
         <span className="cp-mods__icon"><Icon /></span>
-        <span className="cp-mods__text"><strong>{mod.name}</strong>{mod.description && <small>{mod.description}</small>}</span>
+        <span className="cp-mods__text">
+          <strong><span>{mod.name}</span>{entry && <span className="cp-mods__official" title={words.catalog.officialTitle}>{words.catalog.official}</span>}</strong>
+          {mod.description && <small title={mod.description}>{mod.description}</small>}
+        </span>
       </button>
-      <span className="cp-mods__foot">
+      <span className="cp-mods__side">
         {chip}
+        {updates && <button type="button" className="cp-button" data-size="small" title={words.catalog.updateTitle} onClick={() => updateMod(mod.id)}><DownloadIcon />{words.catalog.update}</button>}
         <span className="cp-mods__actions">
           {configures && <button type="button" className="cp-icon-button" data-size="small" aria-label={words.settings} title={words.settingsTitle(mod.name)} onClick={() => openModSettings(mod.id)}><SettingsIcon /></button>}
           {!removes ? null : removing

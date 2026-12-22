@@ -28,6 +28,21 @@ export const mods = {
   create: 'Créer',
   newHint: 'Un agent le code dans une session. Il s’ouvre ici une fois prêt.',
   /** the numbers file of the preferences, listed with the mods */
+  /** the mods Atrium ships, under the user's own in the dialog (ModsPanel.tsx) */
+  catalog: {
+    heading: 'Catalogue',
+    hint: 'Les mods livrés avec Atrium. Une fois installé, un mod est à toi: tu le règles et le modifies comme les autres.',
+    install: 'Installer',
+    installTitle: (name: string) => `Ajouter ${name} à tes mods`,
+    installed: 'Installé',
+    installNamed: (name: string) => `Installer ${name}`,
+    official: 'Officiel',
+    officialTitle: 'Vient du catalogue d’Atrium',
+    none: 'Aucun mod pour l’instant.',
+    see: 'Voir le catalogue',
+    update: 'Mettre à jour',
+    updateTitle: 'Remplace sa page par la nouvelle version. Ses données et ses réglages restent.',
+  },
   /** a mod's window (ModWindows.tsx) */
   windowLabel: (name: string) => `Mod ${name}`,
   reload: 'Recharger',

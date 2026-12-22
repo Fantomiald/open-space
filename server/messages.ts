@@ -576,6 +576,8 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const text = boundedString(raw.text, MAX_MOD_REQUEST)?.trim();
       return text ? { t: 'createMod', text, ...(raw.background === true ? { background: true as const } : {}) } : null;
     }
+    case 'installMod': return isModId(raw.entry) ? { t: 'installMod', entry: raw.entry } : null;
+    case 'updateMod': return isModId(raw.id) ? { t: 'updateMod', id: raw.id } : null;
     case 'deleteMod': return isModId(raw.id) ? { t: 'deleteMod', id: raw.id } : null;
     case 'modSeen': return isModId(raw.id) ? { t: 'modSeen', id: raw.id } : null;
     case 'modEnv': return isModId(raw.id) ? { t: 'modEnv', id: raw.id } : null;

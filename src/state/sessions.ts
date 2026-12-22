@@ -16,7 +16,7 @@ import type { Agent, LibraryAgent } from '../../shared/agents.ts';
 import { DEFAULT_DEVICE_PERMISSIONS, NO_DEVICES, type DeviceScope, type DevicesState } from '../../shared/devices.ts';
 import { DEFAULT_PUSH_DETAIL } from '../../shared/push.ts';
 import { appendRunEvents, type RunLog } from './automata.ts';
-import type { ModInfo, ModSettings } from '../../shared/mods.ts';
+import type { CatalogMod, ModInfo, ModSettings } from '../../shared/mods.ts';
 import { heardModEnv, heardModStore } from './mods.ts';
 import { heardPaths } from './path-mentions.ts';
 import { keepToast } from './logs.ts';
@@ -133,6 +133,8 @@ export interface CommandPostState {
   lastNote: { note: Note; outcome: 'read' | 'saved' | 'conflict' } | null;
   /** the user's mods (shared/mods.ts), as the server last listed them; null until it did */
   mods: ModInfo[] | null;
+  /** the mods Open Space ships, to install (shared/mods.ts) */
+  modCatalog: CatalogMod[];
   /** the mods whose window is open, the last one opened or touched last (on top); kept in this browser across reloads */
   openMods: string[];
   modPage: string | null;
@@ -310,6 +312,8 @@ export interface CommandPostState {
   awaitingNew: boolean;
   modHere: boolean;
   madeHere: string | null;
+  /** the catalogue's mod being installed for the dashboard shown: placed there once it is in the list */
+  installHere: string | null;
   modsInMaking: readonly string[];
   teamWriters: Readonly<Record<string, TeamWriter>>;
   teamRevisions: Readonly<Record<string, number>>;
@@ -372,6 +376,9 @@ export interface CommandPostState {
   createMod: (text: string, here?: boolean) => boolean;
   placedHere: () => void;
   deleteMod: (id: string) => void;
+  /** installs a mod of the catalogue; `here`: the dashboard shown takes it once it is there */
+  installMod: (entry: string, here?: boolean) => void;
+  updateMod: (id: string) => void;
   /** shows the session that works in a mod's folder, or starts one there */
   editMod: (id: string) => void;
   openPip: (target: PipTarget) => void;
@@ -596,6 +603,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   editors: [],
   browserLanes: {},
   mods: null,
+  modCatalog: [],
   openMods: readPreference<string[]>('mods-open', []),
   modPage: readPreference<string | null>('mod-page', null),
   openModPage: (id) => {
@@ -688,6 +696,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   awaitingNew: false,
   modHere: false,
   madeHere: null,
+  installHere: null,
   modsInMaking: [],
   teamWriters: {},
   teamRevisions: {},
@@ -726,7 +735,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
           claude: message.claude, roots: message.roots, crew: message.crew, sessions, commands: message.commands, // a server started before these existed does not send them
           folderCommands: message.folderCommands ?? {}, models: message.models ?? [], quota: message.quota,
           preferences: message.preferences, onboarded: message.onboarded, rootsLocked: message.rootsLocked, workerStatus: message.workerStatus ?? {}, workerDetails: message.workerDetails ?? {}, catalogFound: message.catalogFound ?? [], limitQuestions: message.limitQuestions ?? [], absence: message.absence ?? null, claudeDefaults: message.claudeDefaults, appUpdate: message.appUpdate,
-          browsers: message.browsers ?? {}, browserAvailable: message.browserAvailable ?? false, mods: message.mods ?? null, editors: message.editors ?? [],
+          browsers: message.browsers ?? {}, browserAvailable: message.browserAvailable ?? false, mods: message.mods ?? null, modCatalog: message.modCatalog ?? [], editors: message.editors ?? [],
           awaitingNew: false, partials: {}, ...keptAcrossReconnection(s, sessions),
         });
         // after a reconnection the windows stay; after a reload they come back as they were
@@ -924,7 +933,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'mods': {
         const ready = message.mods.filter((mod) => !mod.draft && s.modsInMaking.includes(mod.id));
         const gone = s.modsInMaking.filter((id) => !message.mods.some((mod) => mod.id === id));
-        set({ mods: message.mods, ...(ready.length || gone.length ? { modsInMaking: s.modsInMaking.filter((id) => !gone.includes(id) && !ready.some((mod) => mod.id === id)) } : {}) });
+        const installed = s.installHere ? message.mods.find((mod) => mod.catalog?.id === s.installHere) : undefined;
+        set({ mods: message.mods, ...(installed ? { installHere: null, madeHere: installed.id } : {}), ...(ready.length || gone.length ? { modsInMaking: s.modsInMaking.filter((id) => !gone.includes(id) && !ready.some((mod) => mod.id === id)) } : {}) });
         for (const mod of ready) s.toast('success', t.mods.ready(mod.name));
         break;
       }
@@ -1172,6 +1182,9 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     get().closeMod(id);
     get().send({ t: 'deleteMod', id });
   },
+
+  installMod: (entry, here = false) => { if (get().send({ t: 'installMod', entry }) && here) set({ installHere: entry }); },
+  updateMod: (id) => { get().send({ t: 'updateMod', id }); },
 
   editMod: (id) => {
     const s = get();

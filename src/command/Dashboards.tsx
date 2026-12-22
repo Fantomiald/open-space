@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { DASHBOARD_COLUMNS, DASHBOARD_ROW, hasNews, MAX_DASHBOARD_NAME, MAX_DASHBOARDS, unreadMods, type Dashboard, type DashboardTile } from '../../shared/dashboards.ts';
-import { MAX_MOD_REQUEST, type ModInfo } from '../../shared/mods.ts';
-import { t } from '../i18n/index.ts';
+import { installedFrom, MAX_MOD_REQUEST, type ModInfo } from '../../shared/mods.ts';
+import { language, t } from '../i18n/index.ts';
 import { formatAgo } from '../lib/format.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useNow } from '../lib/useNow.ts';
@@ -10,7 +10,7 @@ import { MOD_HEAD } from '../state/mods.ts';
 import { useCan, useCanSet, useIsLimited } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { boxVariables } from './boxes.ts';
-import { CloseIcon, DashboardIcon, GripIcon, MOD_ICONS, ModsIcon, PencilIcon, PlusIcon, PopOutIcon, ReadyIcon, RefreshIcon, RemoveIcon, SettingsIcon, SparklesIcon, StartingIcon, SendUpIcon } from './Icons.tsx';
+import { CloseIcon, DashboardIcon, DownloadIcon, GripIcon, MOD_ICONS, ModsIcon, PencilIcon, PlusIcon, PopOutIcon, ReadyIcon, RefreshIcon, RemoveIcon, SettingsIcon, SparklesIcon, StartingIcon, SendUpIcon } from './Icons.tsx';
 import { MenuItems, type MenuItem } from './MenuItems.tsx';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
 import { ActionMenu } from './ModWindows.tsx';
@@ -256,6 +256,9 @@ function AddMod({ placed, onAdd, onCreate }: { placed: readonly DashboardTile[];
   const mods = useSessions((s) => s.mods);
   const creates = useCan('createMod');
   const left = (mods ?? []).filter((mod) => !placed.some((tile) => tile.mod === mod.id));
+  const installs = useCan('installMod');
+  const catalog = useSessions((s) => s.modCatalog);
+  const offered = installs ? catalog.filter((entry) => !installedFrom(mods ?? [], entry)) : [];
   const add = (mod: ModInfo) => onAdd(addTile(placed, mod.id, ...cellsFor(mod)));
   return (
     <ActionMenu
@@ -263,6 +266,7 @@ function AddMod({ placed, onAdd, onCreate }: { placed: readonly DashboardTile[];
       items={[
         ...left.map((mod) => { const Icon = MOD_ICONS[mod.icon]; return { label: mod.name, title: mod.description || undefined, icon: <Icon />, run: () => add(mod) }; }),
         ...(mods?.length && !left.length ? [{ label: words.allPlaced, icon: <ReadyIcon />, run: () => {} }] : []),
+        ...offered.map((entry, index) => ({ label: t.mods.catalog.installNamed(entry.name[language]), title: entry.description[language] || undefined, icon: <DownloadIcon />, run: () => useSessions.getState().installMod(entry.id, true), apart: index === 0 })),
         ...(creates && onCreate ? [{ label: words.newMod, icon: <SparklesIcon />, run: onCreate, apart: true }] : []),
       ]}
     />
