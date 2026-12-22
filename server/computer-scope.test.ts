@@ -4,6 +4,7 @@ import type { ClientMessage, Preferences, ServerMessage } from '../shared/protoc
 import { computerMay, computerScope, fanOut, forComputer, type Caller } from './computer-scope.ts';
 import { DEFAULT_DEVICE_PERMISSIONS } from '../shared/devices.ts';
 import { parseClientMessage } from './messages.ts';
+import { DEFAULT_PREFERENCES } from './settings.ts';
 
 /** Every message a page may send, decided for a linked computer: `npm run check` fails on a type added without one here. */
 const SENDS: Record<ClientMessage['t'], boolean> = {
@@ -31,6 +32,7 @@ const SENDS: Record<ClientMessage['t'], boolean> = {
   saveKey: false, replaceKey: false, deleteKey: false, saveMessenger: false, deleteMessenger: false, testMessenger: false, relinkMessenger: false,
   agentRoles: false, externalMcp: false, search: false, costs: false,
   deviceOffer: false, accessRetry: false, deviceOfferCancel: false, deviceDecide: false, deviceRename: false, deviceRevoke: false, deviceRevokeAll: false,
+  machineLink: false, machineLinkCancel: false, machineRename: false, machineRemove: false, machineRetry: false,
 };
 
 /** A message of a type as far as computerMay reads it: its options, or its choice. */
@@ -84,6 +86,7 @@ const SEES: Record<ServerMessage['t'], 'send' | 'redact' | 'deny'> = {
   claudeUpdate: 'deny', claudeAccount: 'deny', accounts: 'deny', appUpdate: 'deny', notes: 'deny', note: 'deny', noteMatches: 'deny',
   automata: 'deny', automatonLog: 'deny', automatonEvents: 'deny', triggers: 'deny', teams: 'deny', teamError: 'deny', keys: 'deny', triggerError: 'deny', agentRoles: 'deny',
   searchResults: 'deny', costs: 'deny', mods: 'deny', modCreated: 'deny', modEnv: 'deny', modStore: 'deny', logs: 'deny', logEntry: 'deny', devices: 'deny',
+  machines: 'deny', machine: 'deny',
 };
 
 const agent = { id: 'acp-goose', name: 'Goose', on: true, model: '' } as const;
@@ -153,5 +156,26 @@ describe('one broadcast to every screen', () => {
     const payloadFor = fanOut({ t: 'claude', claude }, 'whole', DEFAULT_DEVICE_PERMISSIONS, 'all');
     for (const caller of [phone, computer]) assert.equal(payloadFor(caller), JSON.stringify({ t: 'claude', claude: { found: true, version: '2.1.0' } }));
     assert.equal(payloadFor(master), 'whole');
+  });
+});
+
+describe('a linked computer and the machines of this one', () => {
+  const sessionId = 'abcdefgh_s1';
+
+  it('reaches none: no id with a machine’s prefix, no machine field', () => {
+    const messages: (ClientMessage & { machine?: string })[] = [
+      { t: 'send', sessionId, text: 'hi' }, { t: 'log', sessionId, after: 0 }, { t: 'terminalAttach', terminalId: sessionId },
+      { t: 'limitAnswer', questionId: sessionId, choice: 'wait' }, { t: 'limitAnswer', questionId: 'q', choice: 'wait', sessions: ['s1', sessionId] },
+      { t: 'directories', machine: 'abcdefgh' }, { t: 'create', options: { cwd: '/w' }, machine: 'abcdefgh' }, { t: 'folderInfo', cwd: '/w', machine: 'abcdefgh' },
+    ];
+    for (const message of messages) assert.equal(computerMay(message), false, JSON.stringify(message));
+  });
+
+  it('neither links nor manages one, nor hears of one', () => {
+    for (const message of [{ t: 'machineLink', address: 'x' }, { t: 'machineLinkCancel' }, { t: 'machineRename', id: 'abcdefgh', name: 'x' }, { t: 'machineRemove', id: 'abcdefgh' }, { t: 'machineRetry', id: 'abcdefgh' }] as const) assert.equal(computerMay(message), false);
+    assert.equal(forComputer({ t: 'machines', machines: [], linking: null }), null);
+    assert.equal(forComputer({ t: 'machine', id: 'abcdefgh', sessions: [], hello: {} as never }), null);
+    const hello = { t: 'hello', claude: { found: false }, preferences: DEFAULT_PREFERENCES, machines: [{ id: 'abcdefgh', name: 'box', address: 'https://box.example.ts.net', state: 'online', sessions: [] }] } as unknown as ServerMessage;
+    assert.equal(JSON.stringify(forComputer(hello)).includes('box'), false);
   });
 });

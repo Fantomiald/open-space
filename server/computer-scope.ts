@@ -4,6 +4,7 @@
 // files, branches and browser, and a terminal, a full shell of this computer's user. It never gets this computer's devices,
 // keys, accounts, settings to change, triggers, messengers, mods, notes, pipelines, logs, updates, search or costs.
 import { DEFAULT_DEVICE_PERMISSIONS, type DevicePermissions, type DeviceScope } from '../shared/devices.ts';
+import { machineOf } from '../shared/machines.ts';
 import type { ClientMessage, ServerMessage } from '../shared/protocol.ts';
 import { forDevice } from './device-scope.ts';
 import type { Principal } from './security.ts';
@@ -23,9 +24,21 @@ const MESSAGES: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage['t']>([
   'unlinkMe',
 ]);
 
+/** The machine a message names, by its `machine` field or an id with a machine's prefix; null when all of it is this computer's. */
+export function namedMachine(message: ClientMessage): string | null {
+  const { machine, sessionId, terminalId, questionId, sessions } = message as { machine?: string; sessionId?: string; terminalId?: string; questionId?: string; sessions?: string[] };
+  if (machine !== undefined) return machine;
+  for (const id of [sessionId, terminalId, questionId, ...sessions ?? []]) {
+    const found = id && machineOf(id);
+    if (found) return found;
+  }
+  return null;
+}
+
 /** Whether a linked computer may send this message (already parsed by messages.ts). */
 export function computerMay(message: ClientMessage): boolean {
-  if (!MESSAGES.has(message.t)) return false;
+  // a linked computer never reaches the machines of this one: no chains, no loops
+  if (!MESSAGES.has(message.t) || namedMachine(message) !== null) return false;
   switch (message.t) {
     // trusting the folder is its to say (a terminal gives as much); this computer's accounts and pipelines are not
     case 'create': return message.options.account === undefined && message.options.background === undefined;
@@ -51,7 +64,7 @@ const COMPUTER_SEES = {
   triggers: 'deny', triggerError: 'deny', automata: 'deny', automatonLog: 'deny', automatonEvents: 'deny', teams: 'deny', teamError: 'deny', agentRoles: 'deny',
   mods: 'deny', modCreated: 'deny', modEnv: 'deny', modStore: 'deny', notes: 'deny', note: 'deny', noteMatches: 'deny',
   searchResults: 'deny', costs: 'deny', claudeUpdate: 'deny', appUpdate: 'deny', rootSuggestions: 'deny', setup: 'deny', forges: 'deny', terminals: 'deny',
-  absence: 'deny', crew: 'deny', agents: 'deny',
+  absence: 'deny', crew: 'deny', agents: 'deny', machines: 'deny', machine: 'deny',
 } as const satisfies Record<ServerMessage['t'], 'send' | 'redact' | 'deny'>;
 
 /** A message as a linked computer gets it; null when it gets nothing of it (any type not listed above). */
@@ -61,7 +74,10 @@ export function forComputer(message: ServerMessage): ServerMessage | null {
   if (decision !== 'redact') return null;
   // redacted as for a phone without full access (device-scope.ts), and hello without what only this computer's screen shows
   const shown = forDevice(message, DEFAULT_DEVICE_PERMISSIONS);
-  return shown?.t === 'hello' ? { ...shown, mods: [], crew: [], editors: [], appUpdate: null, absence: null } : shown;
+  if (shown?.t !== 'hello') return shown;
+  const hello = { ...shown, mods: [], crew: [], editors: [], appUpdate: null, absence: null };
+  delete hello.machines;
+  return hello;
 }
 
 /** A message as this caller gets it, null for nothing. Its kind is asked before the phones' permissions, full access included. */

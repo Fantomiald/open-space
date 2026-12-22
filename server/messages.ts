@@ -2,6 +2,7 @@
 // malformed messages are dropped (null), strings are bounded.
 import { isAccountColor } from '../shared/account-colors.ts';
 import { apiKeyFor, MAX_KEY, parseAccountApi } from '../shared/api-accounts.ts';
+import { MACHINE_ID } from '../shared/machines.ts';
 import { MESSENGER_ID, parseMessengerInput } from '../shared/messengers.ts';
 import { RUN_ID } from '../shared/automata.ts';
 import { MAX_HOOK_BODY, parseTriggerInput, TRIGGER_ID } from '../shared/triggers.ts';
@@ -28,6 +29,8 @@ import { isLimitChoice } from './limit-question.ts';
 import { isWorkerCli } from '../shared/protocol.ts';
 
 export const MAX_NAME = 40;
+/** A machine's link as printed: an address and the offer after it. */
+const MAX_LINK = 500;
 /** The search over every session's threads takes a few words. */
 const MAX_QUERY = 200;
 /** Pictures per message, and the size of one in base64 (Claude takes 5 MB a picture; the page shrinks them first). */
@@ -204,6 +207,12 @@ function parseAnswers(raw: unknown): Record<string, string> | null {
   return answers;
 }
 
+/** A message about a folder, with the machine it names; null when that is none: without the field the message would run here. */
+function aboutFolder(raw: { machine?: unknown }, message: ClientMessage): ClientMessage | null {
+  if (raw.machine === undefined) return message;
+  return typeof raw.machine === 'string' && MACHINE_ID.test(raw.machine) ? { ...message, machine: raw.machine } as ClientMessage : null;
+}
+
 /** The user's bust is 20 x 21 pixels: a few kilobytes at most. */
 
 export function parseClientMessage(raw: unknown): ClientMessage | null {
@@ -212,7 +221,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
   switch (raw.t) {
     case 'create': {
       const options = parseOptions(raw.options);
-      return options ? { t: 'create', options } : null;
+      return options ? aboutFolder(raw, { t: 'create', options }) : null;
     }
     case 'send': {
       const text = boundedString(raw.text, MAX_TEXT);
@@ -302,12 +311,12 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     }
     case 'folderInfo': {
       const cwd = boundedString(raw.cwd, 4096);
-      return cwd ? { t: 'folderInfo', cwd } : null;
+      return cwd ? aboutFolder(raw, { t: 'folderInfo', cwd }) : null;
     }
     case 'branch': return sessionId && BRANCH_ACTIONS.some((action) => action === raw.action) ? { t: 'branch', sessionId, action: raw.action as BranchAction } : null;
     case 'branches': {
       const cwd = boundedString(raw.cwd, 4096);
-      return cwd ? { t: 'branches', cwd } : null;
+      return cwd ? aboutFolder(raw, { t: 'branches', cwd }) : null;
     }
     case 'cleanBranches': {
       const cwd = boundedString(raw.cwd, 4096);
@@ -321,7 +330,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
         if (typeof item.head !== 'string' || !COMMIT.test(item.head) || !Number.isInteger(item.dirty) || (item.dirty as number) < 0) return null;
         branches.push({ branch, folder, head: item.head, dirty: item.dirty as number });
       }
-      return { t: 'cleanBranches', cwd, branches };
+      return aboutFolder(raw, { t: 'cleanBranches', cwd, branches });
     }
     case 'rename': {
       const name = boundedString(raw.name, MAX_NAME);
@@ -345,7 +354,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return sessionId && browser ? { t: 'accountsBrowser', sessionId, browser } : null;
     }
     case 'log': return sessionId ? { t: 'log', sessionId, after: Math.max(0, Math.floor(asNumber(raw.after))) } : null;
-    case 'directories': return { t: 'directories' };
+    case 'directories': return aboutFolder(raw, { t: 'directories' });
     case 'getLogs': return { t: 'getLogs' };
     case 'stopLogs': return { t: 'stopLogs' };
     case 'clearLogs': return { t: 'clearLogs' };
@@ -404,9 +413,10 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       const id = asNumber(raw.id, -1);
       if (query === null || !Number.isInteger(id) || id < 0) return null;
       // a session's folder (its own, on the server) or a folder of the launcher, never both
-      if (raw.sessionId !== undefined) return sessionId && raw.cwd === undefined ? { t: 'findPaths', id, query, sessionId } : null;
+      // a session's id says its machine itself
+      if (raw.sessionId !== undefined) return sessionId && raw.cwd === undefined && raw.machine === undefined ? { t: 'findPaths', id, query, sessionId } : null;
       const cwd = boundedString(raw.cwd, 4096);
-      return cwd ? { t: 'findPaths', id, query, cwd } : null;
+      return cwd ? aboutFolder(raw, { t: 'findPaths', id, query, cwd }) : null;
     }
     case 'writeFile': {
       const at = relativePath(raw.path);
@@ -458,7 +468,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'conversations': {
       const cwd = boundedString(raw.cwd, 4096);
       const query = boundedString(raw.query, 200);
-      return cwd ? { t: 'conversations', cwd, ...(query ? { query } : {}) } : null;
+      return cwd ? aboutFolder(raw, { t: 'conversations', cwd, ...(query ? { query } : {}) }) : null;
     }
     case 'saveAgent': {
       const agent = parseAgent(raw.agent);
@@ -610,6 +620,17 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return typeof raw.id === 'string' && DEVICE_ID.test(raw.id) && name ? { t: 'deviceRename', id: raw.id, name } : null;
     }
     case 'deviceRevoke': return typeof raw.id === 'string' && DEVICE_ID.test(raw.id) ? { t: 'deviceRevoke', id: raw.id } : null;
+    case 'machineLink': {
+      const address = boundedString(raw.address, MAX_LINK);
+      return address ? { t: 'machineLink', address } : null;
+    }
+    case 'machineLinkCancel': return { t: 'machineLinkCancel' };
+    case 'machineRename': case 'machineRemove': case 'machineRetry': {
+      if (typeof raw.id !== 'string' || !MACHINE_ID.test(raw.id)) return null;
+      if (raw.t !== 'machineRename') return { t: raw.t, id: raw.id };
+      const name = deviceName(raw.name);
+      return name ? { t: raw.t, id: raw.id, name } : null;
+    }
     case 'terminalOpen': {
       const size = terminalSize(raw), requestId = identifier(raw.requestId);
       return sessionId && requestId && size ? { t: 'terminalOpen', sessionId, requestId, ...size } : null;

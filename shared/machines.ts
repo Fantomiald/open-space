@@ -7,10 +7,16 @@ import type { ServerMessage, SessionInfo } from './protocol.ts';
 export const MAX_MACHINES = 1;
 /** 8 characters this computer draws for a machine: the prefix of every id of its sessions and terminals. */
 export const MACHINE_ID = /^[a-z0-9]{8}$/;
+/** The machine whose prefix an id carries (`<machine>_<id>`); null for one of this computer, which never has one. */
+export const machineOf = (id: string): string | null => /^([a-z0-9]{8})_/.exec(id)?.[1] ?? null;
 
 /** `older` / `newer`: its Atrium does not speak what this one does; `revoked`: it no longer knows this computer. */
 export type MachineState = 'connecting' | 'online' | 'offline' | 'older' | 'newer' | 'revoked';
 export interface MachineInfo { id: string; name: string; address: string; state: MachineState; version?: string; seenAt?: number }
+/** A machine as `hello` tells it: with the last sessions known of it. A phone gets no `address`. */
+export type MachineKnown = MachineInfo & { sessions: SessionInfo[] };
+/** A link being made from this computer: `code`, the 6 digits to compare once the machine asks its user; `error`, why it was not made. */
+export interface MachineLinking { code?: string; error?: string }
 
 /** What a machine says of itself at each connection, and what it lets this computer do there (`device.scope`). */
 export type MachineHello = Pick<Extract<ServerMessage, { t: 'hello' }>, 'models' | 'commands' | 'folderCommands' | 'roots' | 'quota' | 'claude' | 'preferences' | 'workerStatus' | 'workerDetails' | 'browserAvailable' | 'browsers'> & { device: { scope: DeviceScope } };

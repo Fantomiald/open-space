@@ -199,7 +199,7 @@ function shapes(machine: string) {
     limitOrigin: may(z.object({ agent, backAt: may(num) })), agentLimits: may(perCli(num)), pendingHandoff: may(z.object({ from: agent, since: num.nullable() })), pendingSwitch: may(z.object({ to: agent, reason: z.enum(['limit', 'user']) })),
     accountChosen: may(yes), worktree: may(worktree), checkout: may(str), toldPlace: may(str), toldSharedBrowser: may(yes), toldChrome: may(yes), toldSecrets: may(yes), toldWorkers: may(yes), agent: may(str), runEnd: may(z.enum(RUN_ENDS)), role: may(str), allowedTools: may(strs),
     restrict: may(z.object({ plugins: strs, mcpServers: strs, claudeMd: strs, skills: strs, autoMemoryOff: bool } satisfies Shape<TriggerRestrict>)),
-  } satisfies Shape<Omit<SessionInfo, 'team' | 'trigger' | 'hidden' | 'spawnedBy'>>).transform((found) => ({ ...found, machine }));
+  } satisfies Shape<Omit<SessionInfo, 'team' | 'trigger' | 'hidden' | 'spawnedBy' | 'machine'>>).transform((found) => ({ ...found, machine }));
 
   const bySession = { sessionId: id };
   const servers = array(z.object({ name: str, state: z.enum(['connected', 'pending', 'failed', 'needs-auth', 'disabled']), source: z.enum(['user', 'project', 'local', 'plugin', 'claudeai', 'other']), transport: str, tools: num, error: may(str) }));

@@ -239,3 +239,25 @@ describe('a linked computer unlinking itself', () => {
     assert.deepEqual(parseClientMessage({ t: 'unlinkMe', id: 'another' }), { t: 'unlinkMe' });
   });
 });
+
+describe('the machine a message names', () => {
+  const machine = 'abcdefgh';
+  const about = [
+    { t: 'create', options: { cwd: '/w' } }, { t: 'directories' }, { t: 'conversations', cwd: '/w' }, { t: 'folderInfo', cwd: '/w' },
+    { t: 'branches', cwd: '/w' }, { t: 'cleanBranches', cwd: '/w', branches: [] }, { t: 'findPaths', id: 1, query: 'a', cwd: '/w' },
+  ];
+
+  it('is kept on what is about a folder', () => {
+    for (const message of about) assert.deepEqual(parseClientMessage({ ...message, machine }), { ...parseClientMessage(message), machine });
+  });
+
+  it('drops the whole message when it is not one: it would run here', () => {
+    for (const message of about) for (const bad of ['', 'ABCDEFGH', 'abc', 7, null]) assert.equal(parseClientMessage({ ...message, machine: bad }), null, `${message.t} ${String(bad)}`);
+    assert.equal(parseClientMessage({ t: 'findPaths', id: 1, query: 'a', sessionId: 's1', machine }), null, 'a session says its machine itself');
+  });
+
+  it('is linked, renamed, tried again and removed by its own messages', () => {
+    for (const message of [{ t: 'machineLink', address: 'https://box.example.ts.net/computer#a.b' }, { t: 'machineLinkCancel' }, { t: 'machineRename', id: machine, name: 'Office' }, { t: 'machineRemove', id: machine }, { t: 'machineRetry', id: machine }]) assert.deepEqual(parseClientMessage(message), message);
+    for (const message of [{ t: 'machineLink' }, { t: 'machineLink', address: 'x'.repeat(501) }, { t: 'machineRename', id: machine, name: '  ' }, { t: 'machineRemove', id: '../x' }, { t: 'machineRetry' }]) assert.equal(parseClientMessage(message), null);
+  });
+});
