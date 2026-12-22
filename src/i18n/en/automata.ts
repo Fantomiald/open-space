@@ -148,6 +148,7 @@ export const automata: Dictionary['automata'] = {
       ownServer: 'This MCP server is one Atrium gives its sessions: its runs need it.',
       mayStart: 'The triggers it may start are not a list of trigger ids (50 at most).',
       team: 'This pipeline no longer exists.',
+      script: 'Invalid script: a command, 1 to 1440 minutes and key names; a script run alone starts no pipeline.',
     },
     save: 'Save',
     saved: 'Saved.',
@@ -191,7 +192,7 @@ export const automata: Dictionary['automata'] = {
     noRuns: 'Not started yet.',
     openSession: 'Open the session',
     outcome: {
-      working: 'running', asking: 'waiting for you', done: 'done', queued: 'waiting', seat: 'waiting for a place', cancelled: 'cancelled', skipped: 'skipped', failed: 'never started', missed: 'missed',
+      working: 'running', asking: 'waiting for you', done: 'done', queued: 'waiting', seat: 'waiting for a place', script: 'script running', cancelled: 'cancelled', skipped: 'skipped', failed: 'never started', missed: 'missed',
       succeeded: 'succeeded', errored: 'failed', limited: 'cut by the usage limit', capped: 'cut by its cap', unfinished: 'not finished',
     },
     cancelQueued: 'Cancel',

@@ -148,6 +148,7 @@ export const automata = {
       ownServer: 'Ce serveur MCP est un de ceux qu’Atrium donne à ses sessions: ses runs en ont besoin.',
       mayStart: 'Les déclencheurs qu’il peut lancer ne sont pas une liste d’identifiants de déclencheurs (50 au plus).',
       team: 'Ce pipeline n’existe plus.',
+      script: 'Script invalide: une commande, de 1 à 1440 minutes et des noms de clés; un script seul ne lance pas de pipeline.',
     },
     save: 'Enregistrer',
     saved: 'Enregistré.',
@@ -191,7 +192,7 @@ export const automata = {
     noRuns: 'Pas encore lancé.',
     openSession: 'Ouvrir la session',
     outcome: {
-      working: 'en cours', asking: 'attend ta réponse', done: 'fini', queued: 'en attente', seat: 'en attente d’une place', cancelled: 'annulé', skipped: 'ignoré', failed: 'jamais lancé', missed: 'manqué',
+      working: 'en cours', asking: 'attend ta réponse', done: 'fini', queued: 'en attente', seat: 'en attente d’une place', script: 'script en cours', cancelled: 'annulé', skipped: 'ignoré', failed: 'jamais lancé', missed: 'manqué',
       succeeded: 'réussi', errored: 'échoué', limited: 'coupé par la limite d’usage', capped: 'coupé par son plafond', unfinished: 'pas fini',
     },
     cancelQueued: 'Annuler',

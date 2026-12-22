@@ -17,6 +17,7 @@ import { en } from './i18n/en.ts';
 import { fr } from './i18n/fr.ts';
 import { st } from './i18n/index.ts';
 import { asArray, asNumber, asString, isJson } from './json.ts';
+import type { RunScript } from './scripts.ts';
 import type { TurnEnd } from './session.ts';
 
 const newId = () => randomBytes(8).toString('hex');
@@ -69,6 +70,8 @@ export interface TeamsOptions {
   start: (asked: StartAsked, onWait: (places: number) => void) => Promise<SessionInfo>;
   send: (sessionId: string, text: string, attached?: Attached) => void;
   sessionState: (sessionId: string) => SessionInfo['state'] | null;
+  /** runs a script step (server/scripts.ts) */
+  runScript?: RunScript;
   lastWords: (sessionId: string) => string;
   pending?: (sessionId: string) => string[];
   pullRequests?: (sessionId: string) => PullRequestLink[];

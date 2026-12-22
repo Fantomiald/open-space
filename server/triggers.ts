@@ -20,6 +20,7 @@ import {
 } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
 import { asArray, asNumber, asString, isJson } from './json.ts';
+import type { RunScript } from './scripts.ts';
 import { secretsMatch } from './security.ts';
 
 const CHECK_MS = 20_000;
@@ -123,9 +124,10 @@ function parseStored(raw: unknown): { triggers: Trigger[]; runs: TriggerRun[]; c
     if (!source || !outcome) return [];
     const sessionId = asString(entry.sessionId);
     const id = asString(entry.id);
-    // the queue lived in memory: a call still waiting when Open Space stopped is lost, and said so
-    const lost = outcome === 'queued' || outcome === 'seat';
-    const error = lost ? st.triggers.lostInQueue : asString(entry.error).slice(0, 300);
+    // the queue lived in memory, and a script ran under Atrium: a call still waiting or running when it stopped is lost
+    const lost = outcome === 'queued' || outcome === 'seat' || outcome === 'script';
+    const gone = outcome === 'script' ? st.triggers.scriptStopped : st.triggers.lostInQueue;
+    const error = lost ? gone : asString(entry.error).slice(0, 300);
     const end = RUN_ENDS.find((known) => known === entry.end);
     return [{
       id: TRIGGER_ID.test(id) ? id : newRunId(), triggerId: asString(entry.triggerId), at: asNumber(entry.at), source, outcome: lost ? 'failed' : outcome,
@@ -146,7 +148,7 @@ export function runRefusal(current: Trigger | undefined, fired: Trigger, tune: R
   const now = tunedTrigger(current, tune);
   const test = fired.permissionMode === 'plan' && fired.allowedTools.length === 0;
   const same = (keys: readonly (keyof Trigger)[]) => keys.every((key) => JSON.stringify(now[key]) === JSON.stringify(fired[key]));
-  return same(['cwd', 'team', 'account', 'browser', 'remote', 'restrict', 'provider']) && (test || same(['permissionMode', 'allowedTools'])) ? null : st.triggers.changedWhileWaiting;
+  return same(['cwd', 'team', 'account', 'browser', 'remote', 'restrict', 'provider', 'script']) && (test || same(['permissionMode', 'allowedTools'])) ? null : st.triggers.changedWhileWaiting;
 }
 
 export interface TriggersOptions {
@@ -158,6 +160,8 @@ export interface TriggersOptions {
   start: (trigger: Trigger, prompt: string, onWait: (places: number) => void, tune: RunTune, choices: readonly LaunchChoice[]) => Promise<SessionInfo>;
   /** the state of a session, null when it is gone */
   sessionState: (sessionId: string) => SessionInfo['state'] | null;
+  /** runs a trigger's script (server/scripts.ts) */
+  runScript?: RunScript;
   /** the session waits only for the user's answer to a question of its own (AskUserQuestion): no permission prompt, no key */
   waitsOnAnswer?: (sessionId: string) => boolean;
   /** the real folder when it is inside the allowed roots, else null */
@@ -236,8 +240,10 @@ export class Triggers {
       const index = this.triggers.findIndex((candidate) => candidate.id === id);
       if (index < 0) return { error: 'unknown' };
       const before = this.triggers[index];
-      // a field left out goes back to its default: without an agent, the trigger runs on Claude again
-      const { provider: _provider, ...kept } = before;
+      // a field left out goes back to its default: without an agent, the trigger runs on Claude again, and without a script runs none
+      const kept: Trigger = { ...before };
+      delete kept.provider;
+      delete kept.script;
       trigger = { ...kept, ...checked.input };
       this.triggers[index] = trigger;
       if (by && changedFields(inputOf(before), inputOf(trigger)).length) this.keepVersion(id, { at: this.now(), by, input: inputOf(before) });
@@ -276,7 +282,13 @@ export class Triggers {
     const cwd = input.team ? '' : this.options.allowedFolder(input.cwd);
     if (cwd === null || (!cwd && !input.team)) return { error: 'folder' };
     const others = new Set(this.triggers.filter((trigger) => trigger.id !== id).map((trigger) => trigger.id));
-    return { input: { ...input, cwd, mayStart: input.mayStart.filter((each) => others.has(each)) } };
+    const checked = { ...input, cwd, mayStart: input.mayStart.filter((each) => others.has(each)) };
+    if (!input.script) return { input: checked };
+    // its own folder, else the trigger's (left empty, so that it follows it); a pipeline's trigger has none to give
+    const wanted = input.script.cwd || cwd;
+    const folder = wanted ? this.options.allowedFolder(wanted) : null;
+    if (!folder) return { error: 'folder' };
+    return { input: { ...checked, script: { ...input.script, cwd: input.script.cwd ? folder : '' } } };
   }
 
   private keepVersion(id: string, version: TriggerVersion) {

@@ -11,7 +11,7 @@ const TONES: Record<RunStatus, RunTone> = {
   succeeded: 'ok', done: 'ok',
   capped: 'capped', limited: 'capped',
   errored: 'bad', failed: 'bad', missed: 'bad', unfinished: 'bad',
-  working: 'live', asking: 'ask',
+  working: 'live', script: 'live', asking: 'ask',
   queued: 'idle', seat: 'idle', cancelled: 'idle', skipped: 'idle',
 };
 

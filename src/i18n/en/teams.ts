@@ -296,6 +296,7 @@ export const teams: Dictionary['teams'] = {
     member: 'Each agent has a name, different from the others.', after: 'An agent waits for someone not in the pipeline.', cycle: 'Two agents wait for each other.',
     model: 'Unknown model.', effort: 'Unknown effort.', mode: 'Unknown mode.', command: 'Invalid command (e.g. review).', tooMany: 'Too many pipelines or agents.', unknown: 'Unknown pipeline.',
     role: 'Invalid role (the name of a file of .claude/agents).', rules: 'Invalid permission rule (e.g. Bash(git push *)).', restrict: 'Invalid restriction.', account: 'Invalid account.',
+    script: 'Invalid script: a command, 1 to 1440 minutes and key names.',
   },
   views: { missions: 'Pipelines', agents: 'Agents' },
   agents: {

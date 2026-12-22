@@ -294,6 +294,7 @@ export const teams = {
     member: 'Chaque agent a un nom, différent des autres.', after: 'Un agent attend quelqu’un qui n’est pas dans le pipeline.', cycle: 'Deux agents s’attendent l’un l’autre.',
     model: 'Modèle inconnu.', effort: 'Effort inconnu.', mode: 'Mode inconnu.', command: 'Commande invalide (ex. review).', tooMany: 'Trop de pipelines ou d’agents.', unknown: 'Pipeline inconnu.',
     role: 'Rôle invalide (le nom d’un fichier de .claude/agents).', rules: 'Règle de permission invalide (ex. Bash(git push *)).', restrict: 'Restriction invalide.', account: 'Compte invalide.',
+    script: 'Script invalide: une commande, de 1 à 1440 minutes et des noms de clés.',
   },
   views: { missions: 'Pipelines', agents: 'Agents' },
   agents: {
