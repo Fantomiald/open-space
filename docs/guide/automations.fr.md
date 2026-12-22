@@ -159,7 +159,7 @@ Les données d'un webhook et les mots des agents n'arrivent que là, jamais dans
 
 Une étape de script n'a pas de session : la vue du pipeline montre son état, et l'ouvrir montre son code de sortie, sa durée et la fin de sa sortie (les deux flux, 4 000 caractères). Les agents qui l'attendent reçoivent cela aussi, comme des données. Elle attend comme un agent : d'autres étapes, ton go, un délai, une pull request qu'un agent a ouverte, ou le lead. Un agent ou le lead ne la renvoie jamais au travail, et le lead ne la démarre que quand elle attend le lead.
 
-Sur un KO, **Si son verdict est KO** vaut comme pour un agent : le pipeline s'arrête (par défaut), le lead décide, ou il continue. Ou relie sa sortie KO à un agent : cet agent reçoit la sortie et se remet au travail, et le script repart quand il a fini (10 fois au plus).
+Sur un KO, **Si son verdict est KO** vaut comme pour un agent : le pipeline s'arrête (par défaut), le lead décide, ou il continue. Ou relie son KO à un agent : cet agent reçoit la sortie et se remet au travail, et le script repart quand il a fini (10 fois au plus). Pour le relier, tire le point rouge de l'étape sur l'agent, ou choisis **Renvoyer** dans le panneau de l'étape (un clic sur le point t'y mène). Pareil pour l'étape d'un agent.
 
 Un script qui avait réussi repasse quand le travail avant lui est refait, peu importe qui l'a renvoyé : une revue, un autre script, le lead ou toi. L'agent qui a renvoyé le travail ne le regarde à nouveau qu'une fois passés les scripts entre les deux, et il reçoit leur sortie. Cela vaut pour tous les scripts après ce travail, un push compris : mets **Ton go** sur celui qui ne doit pas repartir de lui-même.
 
