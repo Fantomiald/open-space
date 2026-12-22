@@ -18,6 +18,7 @@ import { Intro, introSkipped } from './Intro.tsx';
 import { LANGUAGE_NAMES } from './PreferenceFields.tsx';
 import { markNewsSeen } from './WhatsNewDialog.tsx';
 import { AgentLogo } from './ProviderChip.tsx';
+import { Fibre } from './Fibre.tsx';
 import { agentName } from '../state/agent-name.ts';
 
 const STEPS = ['check', 'folders', 'work', 'notify', 'launch'] as const;
@@ -287,6 +288,7 @@ function AgentTile({ agent, name, text, state, chosen, open, onClick }: { agent:
       <b>{name}</b>
       <small>{state === 'busy' ? t.onboarding.check.checking : state === 'hidden' ? '' : text}</small>
       {chosen && <span className="cp-onb__spot"><CheckIcon /></span>}
+      {state === 'busy' && <Fibre />}
     </button>
   );
 }
@@ -322,7 +324,7 @@ function Step({ index, step, children }: { index: number; step: number; children
 }
 
 function Orb({ lit, children }: { lit?: boolean; children: ReactNode }) {
-  return <span className="cp-onb__orb" data-beam={lit || undefined} aria-hidden="true">{children}</span>;
+  return <span className="cp-onb__orb" data-beam={lit || undefined} aria-hidden="true">{children}{lit && <Fibre />}</span>;
 }
 
 function Command({ text }: { text: string }) {

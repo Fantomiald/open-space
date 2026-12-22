@@ -59,6 +59,7 @@ const PRICES: readonly (readonly [string, Price])[] = [
   ['claude-mythos-5-1', { input: 10, output: 50, cacheRead: 0.25 }],
   ['claude-fable-5', { input: 10, output: 50, cacheRead: 1 }],
   ['claude-mythos-5', { input: 10, output: 50, cacheRead: 1 }],
+  ['claude-opus-5-6', { input: 4, output: 20, cacheRead: 0.2 }],
   ['claude-opus-5-5', { input: 4, output: 20, cacheRead: 0.2 }],
   ['claude-opus-5', { input: 5, output: 25, cacheRead: 0.5 }],
   ['claude-opus-4-8', { input: 5, output: 25, cacheRead: 0.5 }],

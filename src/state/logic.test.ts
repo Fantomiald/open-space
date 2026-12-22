@@ -608,6 +608,12 @@ describe('markdown', () => {
     assert.ok(!mdToHtml('un `mot`').includes('data-copy'), 'not inline code');
   });
 
+  it('marks the shell blocks that get a Run button, so their code makes room for it', () => {
+    assert.match(mdToHtml('```sh\nls\n```', [], { icon: '' }), /^<div class="cp-code" data-runs><pre>/);
+    assert.match(mdToHtml('```js\nrun();\n```', [], { icon: '' }), /^<div class="cp-code"><pre>/);
+    assert.match(mdToHtml('```sh\nls\n```'), /^<div class="cp-code"><pre>/);
+  });
+
   it('shows the sessions named with "@" and the bare addresses as links', () => {
     const html = mdToHtml('*ok* @Ana Lou voit https://a.example/x?y=1. mail ana@lou.example', ['Ana', 'Ana Lou']);
     assert.match(html, /<em>ok<\/em> <span class="cp-mention"><span class="cp-at">@<\/span>Ana Lou<\/span> voit <a href="https:\/\/a.example\/x\?y=1" target="_blank"/);
