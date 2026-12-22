@@ -1,5 +1,13 @@
 # Versions
 
+## 2.6.2
+
+- Telegram: un long message n'est plus coupé. Il arrive en plusieurs, numérotés (1/3, 2/3, 3/3), ou en fichier au-delà de 8.
+- Une permission s'y affiche en entier, telle quelle: toute la commande, ou toutes les lignes qu'un fichier change. Avant, tu pouvais autoriser une commande sans en voir la fin.
+- Ses boutons sont sous le dernier message seulement. S'il en manque un, pas d'« Autoriser »: le bot te dit de répondre dans Atrium.
+- Les questions, les notifications, les dernières réponses et les légendes arrivent entières aussi.
+- Merci à JbPons.
+
 ## 2.6.1
 
 - Pipelines: le point rouge d'une étape (KO) ne fuit plus la souris. Il se voit même au repos et s'attrape plus facilement.
