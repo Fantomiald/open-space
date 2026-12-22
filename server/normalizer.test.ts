@@ -853,6 +853,19 @@ describe('Normalizer on an account counted once its answers are finished (settle
     assert.ok(price > 0);
   });
 
+  // the events of the streaming example of DeepSeek's API reference: the input is known at the start, the output is not
+  it('counts a DeepSeek answer\'s output, and its input once', () => {
+    const { normalizer, spent, stream } = counting();
+    const model = 'deepseek-flash';
+    const said = { input_tokens: 12, cache_creation_input_tokens: 0, cache_read_input_tokens: 2000, service_tier: 'standard' };
+    stream({ type: 'message_start', message: { id: 'msg_1', model, usage: { ...said, output_tokens: 0 } } });
+    normalizer.handle({ type: 'assistant', message: { id: 'msg_1', model, usage: { ...said, output_tokens: 0 }, content: [{ type: 'text', text: 'Hello!' }] } });
+    stream({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { ...said, output_tokens: 3 } });
+    stream({ type: 'message_stop' });
+    assert.equal(spent.length, 1);
+    near(spent[0].dollars, costOf(model, { ...NO_TOKENS, input: 12, cacheRead: 2000, output: 3 }, false, Date.now()));
+  });
+
   it('keeps what message_start said when message_delta leaves it null', () => {
     const { spent, stream } = counting();
     stream({ type: 'message_start', message: { id: 'msg_1', model: FLASH, usage: { input_tokens: 1000, output_tokens: 0, cache_read_input_tokens: 2000 } } });

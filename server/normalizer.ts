@@ -121,7 +121,7 @@ export interface NormalizerOptions {
    */
   onSpend?: (dollars: number, model: string, uncounted?: true) => void;
   /**
-   * true: the account's assistant messages hold no final counts (OpenRouter), so answers are counted once finished, at
+   * true: the account's assistant messages hold no final counts (OpenRouter, DeepSeek), so answers are counted once finished, at
    * their message_delta, and at each result for what only its modelUsage tells
    */
   settles?: () => boolean;

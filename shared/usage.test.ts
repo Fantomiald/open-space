@@ -42,6 +42,13 @@ describe('usage prices', () => {
     assert.equal(isDeepSeekPeak(Date.UTC(2026, 11, 16, 4)), false);
   });
 
+  it('adds up a day of deepseek-flash, peak and off-peak hours, to what DeepSeek bills', () => {
+    const peak = { ...MILLION, input: 137_562, cacheRead: 1_340_928, output: 6104 };
+    const off = { ...MILLION, input: 225_700, cacheRead: 151_040, output: 276 };
+    const dollars = costOf('deepseek-flash', peak, false, Date.UTC(2026, 11, 16, 7)) + costOf('deepseek-flash', off, false, Date.UTC(2026, 11, 16, 12));
+    assert.ok(Math.abs(dollars - 0.091112688) < 1e-9, String(dollars));
+  });
+
   it('prices the Mistral models of OpenRouter, a dated name alike', () => {
     const flash = { ...MILLION, input: 81_262, cacheRead: 630_784, output: 3202 };
     const nano = { ...MILLION, input: 85_493, cacheRead: 912_384, output: 7413 };
