@@ -27,7 +27,7 @@ export const teams: Dictionary['teams'] = {
     asking: 'Claude is waiting for your answer',
     follow: 'See what Claude is doing',
     prompt: (description: string, teamId: string | null) => (teamId
-      ? `Change the Atrium pipeline ${teamId} (list_pipelines then update_pipeline tools of open-space) as I describe. Keep what is not concerned. Use agents of my library (list_agents, agent field = their id) when one fits, and skills that really exist here.\n\n${description}`
+      ? `Change the Atrium pipeline ${teamId} (tools of open-space: list_pipelines with ids: ["${teamId}"], then update_pipeline) as I describe. Keep what is not concerned. Use agents of my library (list_agents, agent field = their id) when one fits, and skills that really exist here.\n\n${description}`
       : `Create an Atrium pipeline with the create_pipeline tool of open-space, from what I describe. A lead who splits the work and answers me, then agents each with a short part: use those of my library (list_agents, agent field = their id) when one fits, else create them with create_agent (name, job, way of working, skills). For each, a skill that really exists here when one fits, and when it starts: at launch, after other agents, or after my go. Do not launch it.\n\n${description}`),
   },
   settings: 'Pipeline settings',

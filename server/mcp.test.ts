@@ -6,7 +6,7 @@ import { after, describe, it, mock } from 'node:test';
 import type { LibraryAgent } from '../shared/agents.ts';
 import type { ModInfo } from '../shared/mods.ts';
 import type { Preferences, PullRequestLink, SessionInfo, WorkerCli } from '../shared/protocol.ts';
-import type { Team, TeamRun } from '../shared/teams.ts';
+import { parseTeamInput, type Team, type TeamRun } from '../shared/teams.ts';
 import type { DelegateRequest } from './workers/registry.ts';
 import { DEFAULT_TRIGGER, parseTriggerInput, type RunTune, type Trigger, type TriggerAuthor } from '../shared/triggers.ts';
 import { st } from './i18n/index.ts';
@@ -395,7 +395,7 @@ describe('the open-space MCP server', () => {
 
   it('gives a messenger\'s agent only the tools it needs', () => {
     assert.deepEqual(toolsFor(BOT).map((each) => each.name).sort(), ['create_session', 'follow_session', 'launch_pipeline', 'list_accounts', 'list_pipelines', 'list_sessions', 'list_triggers', 'rest_session', 'run_trigger', 'send_file', 'send_message', 'set_model', 'set_remote', 'stop_session', 'switch_account']);
-    assert.ok(JSON.stringify(toolsFor(BOT)).length < 9500, 'a few thousand tokens at most');
+    assert.ok(JSON.stringify(toolsFor(BOT)).length < 11_000, 'a few thousand tokens at most');
   });
 
   it('lets a messenger\'s agent launch a pipeline, its words relayed as the task', async () => {
@@ -506,7 +506,7 @@ describe('the open-space MCP server', () => {
     assert.deepEqual(triggers[0].restrict, restrict);
     assert.equal((await tool(api, 'update_trigger', { id: triggers[0].id, restrict: { mcpServers: [] } }, S1)).isError, false);
     assert.deepEqual(triggers[0].restrict, { ...restrict, mcpServers: [] }, 'only the keys given change');
-    assert.match(JSON.parse((await tool(api, 'list_triggers', {}, S1)).text)[0].restrict.plugins[0], /^\*$/);
+    assert.match(JSON.parse((await tool(api, 'list_triggers', { ids: [triggers[0].id] }, S1)).text)[0].restrict.plugins[0], /^\*$/);
     const own = await tool(api, 'update_trigger', { id: triggers[0].id, restrict: { mcpServers: ['open-space'] } }, S1);
     assert.equal(own.isError, true, 'never a server Atrium gives its sessions');
     assert.match(own.text, /Atrium/);
@@ -567,6 +567,44 @@ describe('the open-space MCP server', () => {
     assert.deepEqual(done, ['tags s5 paroles', 'tags s5 paroles|mode karaoké', 'tags s5 mode karaoké']);
   });
 
+  it('lists short for a session and a chat, whole by id, and as before for the external program', async () => {
+    const { api: fake } = fakeApi();
+    await tool(fake, 'create_trigger', { name: 'Lean', prompt: 'Go', kind: 'cron', cron: '0 8 * * *', cwd: '/work/app' }, EXTERNAL);
+    const team = { id: 'abcdefgh12', name: 'Release', note: '', cwd: '/work/app', permissionMode: 'manual', lead: { name: 'Lea' }, members: [] } as unknown as Team;
+    const api: OpenSpaceApi = { ...fake, teams: () => [team] };
+    const blocks = async (name: string, args: Record<string, unknown>, caller: Caller): Promise<string[]> =>
+      ((await call(api, 'tools/call', { name, arguments: args }, caller)).result!.content as { text: string }[]).map((each) => each.text);
+    const short = {
+      list_triggers: { id: 'abcdef1234', name: 'Lean', enabled: true, kind: 'cron', cron: '0 8 * * *' },
+      list_pipelines: { id: 'abcdefgh12', name: 'Release' },
+      list_sessions: { id: 's5', name: 'Hugo', address: 'Jira 3', state: 'perm', cwd: '/work/app', waitsFor: ['permission', 'question', 'keys'] },
+    };
+    const shortByDefault: Caller[] = [S1, BOT];
+    for (const [name, row] of Object.entries(short)) {
+      const today = await blocks(name, {}, EXTERNAL);
+      const whole = JSON.parse(today[0]!) as { id: string }[];
+      assert.deepEqual(today, [JSON.stringify(whole, null, 2)], `${name}: one indented block`);
+      assert.ok(!today[0]!.includes('secret-token'));
+      for (const caller of shortByDefault) {
+        const [rows, note] = await blocks(name, {}, caller);
+        assert.equal(rows, JSON.stringify([row]), name);
+        assert.match(note!, /^1 of 1 shown\. Left out: .*ids: \["<id or name>"\] gives those whole/);
+        assert.deepEqual(await blocks(name, { ids: [row.id] }, caller), [JSON.stringify(whole)], `${name}: whole by id`);
+      }
+      assert.equal((await blocks(name, { full: false }, EXTERNAL))[0], JSON.stringify([row]));
+      const schema = toolsFor(S1).find((each) => each.name === name)!.inputSchema as { properties: Record<string, unknown> };
+      for (const argument of ['ids', 'name', 'cwd']) assert.ok(argument in schema.properties, `${name}: ${argument}`);
+      // full is the external program's: shown to a model, it read a whole list to see one item
+      assert.ok(!('full' in schema.properties), name);
+    }
+    const [session] = JSON.parse((await tool(api, 'list_sessions', {}, EXTERNAL)).text);
+    assert.deepEqual(Object.keys(session), ['id', 'name', 'address', 'cwd', 'state', 'since', 'trigger', 'remote', 'account', 'waitsFor', 'lastWords']);
+    assert.match(toolsFor(EXTERNAL).find((each) => each.name === 'list_sessions')!.description, /Poll it to relay permissions/);
+    assert.equal((await tool(api, 'list_triggers', { enabled: false })).text, '[]');
+    assert.equal((await tool(api, 'list_sessions', { state: 'work' })).text, '[]');
+    assert.equal(JSON.parse((await tool(api, 'list_sessions', { state: 'perm' })).text).length, 1);
+  });
+
   it('lets a session list the others, without the hidden ones that ask nothing', async () => {
     const { api } = fakeApi();
     assert.ok(toolsFor(S1).some((each) => each.name === 'list_sessions'));
@@ -579,6 +617,10 @@ describe('the open-space MCP server', () => {
     const withAll: OpenSpaceApi = { ...api, sessions: () => all };
     assert.deepEqual(JSON.parse((await tool(withAll, 'list_sessions')).text).map((each: { id: string }) => each.id), ['a', 'c']);
     assert.deepEqual(JSON.parse((await tool(withAll, 'list_sessions', {}, EXTERNAL)).text).map((each: { id: string }) => each.id), ['a', 'b', 'c']);
+    // a hidden one it does not see is not found by its id or name either, and nothing is told of it
+    for (const asked of ['b', 'Bob']) {
+      assert.deepEqual(await tool(withAll, 'list_sessions', { ids: [asked] }), { text: `Not found: ${asked}. Call list_sessions without ids to see them all.`, isError: true });
+    }
   });
 
   it('tags, tunes and duplicates the sessions a session started, and any from outside', async () => {
@@ -854,7 +896,7 @@ describe('the open-space MCP server', () => {
     assert.equal(triggers[0].prompt, 'Check the house.', 'what is not given stays');
     assert.equal((await tool(api, 'update_trigger', { id: triggers[0].id, messengers: ['work'] })).isError, false);
     assert.deepEqual(triggers[0].messengers, ['bot00001'], 'a bot is named as the user knows it');
-    assert.match((await tool(api, 'list_triggers')).text, /"messengers": \[\s*"Work"\s*\]/);
+    assert.match((await tool(api, 'list_triggers', { ids: [triggers[0].id] })).text, /"messengers":\["Work"\]/);
     assert.equal((await tool(api, 'update_trigger', { id: triggers[0].id, messengers: ['@WORK_team_bot'] })).isError, false);
     assert.match((await tool(api, 'update_trigger', { id: triggers[0].id, messengers: ['Perso'] })).text, /Work/, 'an unknown bot names the known ones');
     assert.equal((await tool(api, 'delete_trigger', { id: triggers[0].id }, EXTERNAL)).isError, false);
@@ -1016,7 +1058,7 @@ describe('the open-space MCP server', () => {
     // a run in plan mode (a test) changes nothing, whatever its trigger lists
     (api.sessions() as SessionInfo[]).push({ id: 's6', name: 'Test', cwd: '/work/app', state: 'work', permissionMode: 'plan', permissions: [], trigger: { id: 'abcdef1234', name: 'abcdef1234' } } as unknown as SessionInfo);
     assert.equal((await tool(api, 'run_trigger', { id: 'worker0001' }, { session: 's6' })).isError, true);
-    assert.match((await tool(api, 'list_triggers', {}, run)).text, /"mayStart": \[\s*"worker0001"\s*\]/, 'an agent sees what each trigger may start');
+    assert.match((await tool(api, 'list_triggers', {}, run)).text, /"mayStart":\["worker0001"\]/, 'an agent sees what each trigger may start');
     // the coordinator picks the model and effort of a worker's run, for that run only
     runs.length = 0;
     assert.equal((await tool(api, 'run_trigger', { id: 'worker0001', model: 'opus', effort: 'high' }, run)).isError, false);
@@ -1855,7 +1897,7 @@ describe('scripts over MCP', () => {
     const script = triggers.get(id)!.script;
     for (const caller of [S1, EXTERNAL]) {
       assert.equal((await tool(api, 'update_trigger', { id, name: 'Renamed' }, caller)).isError, false);
-      const [shownTrigger] = JSON.parse((await tool(api, 'list_triggers', {}, caller)).text);
+      const [shownTrigger] = JSON.parse((await tool(api, 'list_triggers', { ids: [id] }, caller)).text);
       assert.equal((await tool(api, 'update_trigger', { id, script: shownTrigger.script, enabled: false }, caller)).isError, false);
       assert.deepEqual(triggers.get(id)!.script, script);
     }
@@ -1965,6 +2007,101 @@ describe('scripts over MCP', () => {
     assert.equal((await tool(running, 'run_trigger', { id })).isError, false);
     for (const name of ['create_trigger', 'update_trigger', 'create_pipeline', 'update_pipeline']) {
       assert.match(TOOLS.find((each) => each.name === name)!.description, /[Ss]cript.*in Atrium/, name);
+    }
+  });
+});
+
+describe('what the tools that change something answer', () => {
+  const answer = async (api: OpenSpaceApi, name: string, args: Record<string, unknown>, caller: Caller = S1) => {
+    const { result } = await call(api, 'tools/call', { name, arguments: args }, caller);
+    const content = result!.content as { text: string }[];
+    assert.equal(result?.isError, undefined, content[0].text);
+    assert.equal(content.length, 1);
+    assert.doesNotMatch(content[0].text, /secret-token|\n/, 'no token, no indentation');
+    return JSON.parse(content[0].text) as Record<string, unknown>;
+  };
+  const nightly = { name: 'Nightly', prompt: 'Check the house.', kind: 'cron', cron: '0 8 * * *', cwd: '/work/app' };
+  const id = 'abcdef1234';
+  /** what update_trigger answers when only these changed */
+  const changes = (changed: object) => ({ id, name: 'Nightly', changed });
+
+  it('says of a new trigger what differs from the default, with its folder and mode', async () => {
+    const { api } = fakeApi();
+    assert.deepEqual(await answer(api, 'create_trigger', nightly), { id, name: 'Nightly', changed: { cwd: '/work/app', permissionMode: 'auto', name: 'Nightly', prompt: 'Check the house.', cron: '0 8 * * *' } });
+  });
+
+  it('shows the mode lowered to the session\'s own at creation', async () => {
+    const { api } = fakeApi();
+    (api.sessions() as SessionInfo[]).push({ id: 's1', name: 'Ines', cwd: '/work/app', state: 'work', permissions: [], permissionMode: 'manual' } as unknown as SessionInfo);
+    const made = await answer(api, 'create_trigger', { ...nightly, permissionMode: 'auto' });
+    assert.equal((made.changed as { permissionMode: string }).permissionMode, 'manual');
+  });
+
+  it('says of a changed trigger the fields that changed, turned on or off included', async () => {
+    const { api } = fakeApi();
+    await tool(api, 'create_trigger', nightly);
+    const off = await answer(api, 'update_trigger', { id, enabled: false });
+    assert.deepEqual(off, changes({ enabled: false }));
+    assert.ok(JSON.stringify(off).length < 400, 'under 100 tokens');
+    assert.deepEqual(await answer(api, 'update_trigger', { id, restrict: { mcpServers: ['slack'] } }), changes({ restrict: { plugins: [], mcpServers: ['slack'], claudeMd: [], skills: [], autoMemoryOff: false } }));
+    assert.deepEqual(await answer(api, 'update_trigger', { id, messengers: ['@work_team_bot'] }), changes({ messengers: ['Work'] }), 'the bots by name');
+    assert.deepEqual(await answer(api, 'update_trigger', { id, enabled: false, prompt: 'Check the house.' }), changes({}));
+  });
+
+  it('says a long value by its length, and a refused change is refused as before', async () => {
+    const { api } = fakeApi();
+    await tool(api, 'create_trigger', nightly);
+    assert.deepEqual(await answer(api, 'update_trigger', { id, prompt: 'x'.repeat(5000) }), changes({ prompt: '(5,000 characters)' }));
+    assert.deepEqual(await tool(api, 'update_trigger', { id, allowedTools: ['Edit'] }), { text: st.triggers.mcp.rulesFromPage, isError: true });
+  });
+
+  it('keeps the external program on the whole trigger, indented', async () => {
+    const { api, triggers } = fakeApi();
+    // a key set to undefined is left out of the JSON
+    const whole = () => JSON.stringify({ ...triggers[0], token: undefined, lastRuns: [] }, null, 2);
+    assert.equal((await tool(api, 'create_trigger', nightly, EXTERNAL)).text, whole());
+    assert.equal((await tool(api, 'update_trigger', { id, enabled: false }, EXTERNAL)).text, whole());
+  });
+
+  const pipelines = () => {
+    const teams: Team[] = [];
+    const api: OpenSpaceApi = {
+      ...fakeApi().api,
+      teams: () => teams,
+      saveTeam: async (teamId, raw) => {
+        const parsed = parseTeamInput(raw);
+        if ('error' in parsed) return parsed;
+        const team = { ...parsed.input, id: teamId ?? 'abcdefgh12', createdAt: 1 };
+        teams.splice(0, teams.length, team);
+        return { team };
+      },
+    };
+    return api;
+  };
+  const release = { name: 'Release', cwd: '/work/app', lead: { name: 'Nora' }, members: [{ name: 'Dev', prompt: 'Build it.' }, { name: 'QA', prompt: 'Test it.', after: ['Dev'] }] };
+  const team = 'abcdefgh12';
+
+  it('says of a new pipeline its folder, mode and agents', async () => {
+    assert.deepEqual(await answer(pipelines(), 'create_pipeline', release), { id: team, name: 'Release', cwd: '/work/app', permissionMode: 'auto', agents: ['Dev', 'QA'] });
+  });
+
+  it('says of a changed pipeline what changed, and of its agents who and which fields', async () => {
+    const api = pipelines();
+    await tool(api, 'create_pipeline', release);
+    assert.deepEqual(await answer(api, 'update_pipeline', { id: team, note: 'back, QA' }), { id: team, name: 'Release', changed: { note: 'back, QA' } });
+    assert.deepEqual(await answer(api, 'update_pipeline', { id: team, name: 'Release', members: release.members }), { id: team, name: 'Release', changed: {} });
+    // Dev given back without its prompt, QA left out, Docs new
+    assert.deepEqual((await answer(api, 'update_pipeline', { id: team, members: [{ name: 'dev' }, { name: 'Docs', after: ['dev'] }] })).changed,
+      { members: { added: ['Docs'], removed: ['QA'], changed: { dev: ['name', 'prompt'] } } });
+    assert.deepEqual((await answer(api, 'update_pipeline', { id: team, lead: { name: 'Nora', prompt: 'y'.repeat(300) } })).changed, { lead: '(350 characters)' });
+  });
+
+  it('keeps the external program on the whole pipeline, indented', async () => {
+    const api = pipelines();
+    for (const [name, args] of [['create_pipeline', release], ['update_pipeline', { id: team, note: 'n' }]] as const) {
+      const { text } = await tool(api, name, args, EXTERNAL);
+      assert.equal(text, JSON.stringify(JSON.parse(text), null, 2));
+      assert.deepEqual(Object.keys(JSON.parse(text)), ['id', 'name', 'note', 'cwd', 'permissionMode', 'account', 'spawned', 'lead', 'members', 'lastRun']);
     }
   });
 });

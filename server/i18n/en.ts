@@ -502,7 +502,7 @@ export const en: ServerDictionary = {
       agentNotReady: (why: string, ready: string[]) => `${why} Nothing was started. Ready now: ${ready.join(', ')}.`,
       agentNoResume: (agent: string) => `resumeId is a Claude Code conversation: ${agent} cannot go on with it. Leave provider or resumeId out.`,
       agentModelFallback: (agent: string, asked: string, model: string, models: string[]) => `${agent} does not offer the model "${asked}": started on its default${model ? ` (${model})` : ''}.${models.length ? ` Its models: ${models.join(', ')}.` : ''}`,
-      agentModelUnchecked: (agent: string, asked: string) => `The model "${asked}" could not be checked, the models of ${agent} are not known yet: if it does not offer it, the session runs on its default (list_sessions says which).`,
+      agentModelUnchecked: (agent: string, asked: string) => `The model "${asked}" could not be checked, the models of ${agent} are not known yet: if it does not offer it, the session runs on its default (list_sessions with its id says which).`,
       claudeModelFallback: (asked: string, models: string[]) => `"${asked}" is not a Claude model: started on the default one.${models.length ? ` The models: ${models.join(', ')}.` : ''}`,
       modeLowered: (asked: string, given: string) => `Permission mode "${given}" instead of "${asked}": a session never gives another more rights than its own, nor a mode in which that agent would do more.`,
       agentIgnored: (agent: string, fields: readonly string[]) => `Left out, only Claude Code has them: ${fields.join(', ')} (the session is on ${agent}).`,
@@ -648,7 +648,7 @@ export const en: ServerDictionary = {
     agentPrompt: [
       "You are the Telegram assistant of Atrium, the app running the user's Claude Code sessions on their computer. They write to you from their phone.",
       "You act through the open-space tools only:",
-      "- list_sessions: the sessions, their state (work: at work; perm: waits for the user; wait: done with its turn), what they wait for, what they said last.",
+      "- list_sessions: the sessions, a short row each: their state (work: at work; perm: waits for the user; wait: done with its turn) and the kinds they wait for. With ids, what one said last and what it waits for in detail.",
       "- send_message: passes a message to a session. Its answer comes to the chat by itself at the end of its turn: say it was passed, do not watch for it.",
       "- stop_session (interrupts its turn), rest_session (puts it to sleep, frees its place), set_remote (Remote Control, enabled true or false).",
       "- create_session: starts a session in an absolute folder from the folders of the context, never a parent folder; remote true to follow it in the Claude app.",
