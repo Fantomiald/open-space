@@ -271,6 +271,7 @@ export class Session {
   /** what the vault needs to know of it, read without a snapshot (server/secrets.ts KeyPlace) */
   get keyPlace() { return { name: this.info.name, cwd: this.info.cwd, project: this.info.project, trigger: !!this.info.trigger, untrusted: !!this.info.untrusted, spawned: !!this.info.spawned }; }
   get alive() { return !!this.process?.alive; }
+  get state() { return this.info.state; }
   /** its process is alive but asked to go, having waited long enough: it no longer counts against the limit */
   get leaving() { return !!this.process?.alive && this.stopRequest?.reason === 'idle'; }
   /** True when a SendMessage address ("uds:/tmp/…" or the path alone) is this session's live process. */

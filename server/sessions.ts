@@ -1409,6 +1409,12 @@ export class SessionManager {
     return [...this.sessions.values()].filter((session) => session.alive && !session.leaving).length;
   }
 
+  /**
+   * Its state, null when it is gone. Pipelines and triggers ask it for many sessions every two seconds: list() copies
+   * every session at each call.
+   */
+  stateOf(id: string): SessionInfo['state'] | null { return this.sessions.get(id)?.state ?? null; }
+
   /** A message sent to it now would start a process: it has none, and nothing else holds its queue (folder being made, usage limit). */
   sleeps(id: string): boolean {
     const session = this.sessions.get(id);

@@ -795,7 +795,7 @@ const wakes = new Wakes({
 });
 /** A session's state as pipelines and triggers see it: one whose messages wait for a place is about to work. */
 const stateSeen = (id: string) => {
-  const state = sessionOf(id)?.state;
+  const state = sessions.stateOf(id);
   return state && wakes.isWaiting(id) ? 'starting' : state ?? null;
 };
 
