@@ -174,7 +174,7 @@ function shapes(machine: string) {
   } satisfies Shape<WorktreeInfo>);
   // team, trigger, hidden and spawnedBy are left out: they name things this computer does not have
   const session = z.object({
-    id, name: str, cwd: str, model: str, activeModel: str, forkOf: may(rawId), claudeVersion: may(str), compacting: may(z.enum(['auto', 'manual'])), quietFrom: may(num), effort: may(z.enum(EFFORTS)),
+    ref: may(str), id, name: str, cwd: str, model: str, activeModel: str, forkOf: may(rawId), claudeVersion: may(str), compacting: may(z.enum(['auto', 'manual'])), quietFrom: may(num), effort: may(z.enum(EFFORTS)),
     ultracode: may(bool), fastMode: may(bool), fastModeBlocked: may(str), permissionMode: z.enum(PERMISSION_MODES), introducedAs: may(str), tags: may(strs), suggestedTag: may(str), title: may(str), titleDraft: may(yes), named: may(yes),
     untrusted: may(bool), pending: may(list(z.object({ id: str, text: str, since: num } satisfies Shape<PendingItem>))), dismissedPending: may(strs),
     git: may(z.object({ dirty: num, unpushed: num, noUpstream: bool, branch: str } satisfies Shape<GitPending>)),
@@ -269,7 +269,7 @@ function shapes(machine: string) {
     workerStatus: here({ workers: signIns, details: may(perCli(workerDetails)), catalogFound: may(strs) }),
     claude: here({ claude }),
     preferences: here({ preferences, roots: strs, onboarded: bool, claudeDefaults }),
-    toast: here({ kind: z.enum(['info', 'error']), text: str }),
+    toast: here({ kind: z.enum(['info', 'error']), text: str, ref: may(str) }),
     // one odd part must not cost the whole snapshot: the machine would show nothing
     hello: z.object({
       sessions: list(session), models: list(model), commands: list(command), folderCommands: entries(str, list(command)), roots: strs.catch([]), quota: quota.nullable().catch(null),

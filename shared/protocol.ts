@@ -388,6 +388,8 @@ export type IsolateMode = (typeof ISOLATE_MODES)[number];
 export interface SessionInfo {
   /** the machine it runs on (shared/machines.ts), set by this computer: its id then carries that prefix */
   machine?: string;
+  /** SessionOptions.ref of the request that started it */
+  ref?: string;
   /** also the Claude Code session id (the same UUID is used for --session-id and --resume) */
   id: string;
   name: string;
@@ -713,6 +715,8 @@ export interface SessionOptions {
   provider?: WorkerCli | 'claude';
   /** the model of that agent for this session ('' or absent: the setting's); `model` stays Claude's */
   providerModel?: string;
+  /** a page's own id for this request, told back on the session and on what refuses it: how it knows which one it asked for */
+  ref?: string;
 }
 
 /** A Claude Code conversation found on disk for a folder, that a new session can go on with. updatedAt: ms. */
@@ -1356,7 +1360,8 @@ type OwnMessage =
   | { t: 'modEnv'; id: string; env: Record<string, string> }
   /** a value a mod's page saved (null: none) */
   | { t: 'modStore'; id: string; name: string; value: unknown }
-  | { t: 'toast'; kind: 'info' | 'error'; text: string }
+  /** `ref`: an error that refuses the request for a session of that id (SessionOptions.ref) */
+  | { t: 'toast'; kind: 'info' | 'error'; text: string; ref?: string }
   /** the server's lines of Settings > Logs, oldest first, redacted (server/server-log.ts); `cleared`: emptied from a page, every page empties its own toasts too */
   | { t: 'logs'; entries: LogEntry[]; cleared?: true }
   /** a line the server just kept for Settings > Logs, redacted */

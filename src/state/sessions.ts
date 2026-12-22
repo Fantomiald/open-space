@@ -478,8 +478,8 @@ export interface CommandPostState {
   /** false when the message could not leave (too long, not connected): the Launcher then keeps what was typed */
   /** `machine`: asked of it instead of this computer; `onStarted` once the session shows there, for what waited for that */
   createSession: (options: SessionOptions, machine?: string, onStarted?: () => void) => boolean;
-  /** the machine the session awaited was asked of; null: this computer */
-  startingOn: string | null;
+  /** the session asked of a machine and not there yet, apart from this computer's `awaitingNew`: `ref` names the request */
+  machineStart: { machine: string; ref: string; options: SessionOptions } | null;
   describeTeam: (teamId: string, request: string, options: SessionOptions) => boolean;
   /** a new session going on from this one's conversation; it opens like a new one */
   duplicateSession: (sessionId: string) => void;
@@ -505,7 +505,7 @@ let toastId = 0;
 /** the machine the session asked for is on (undefined: this computer): one of another, appearing meanwhile, is not it */
 let awaitedOn: string | undefined;
 /** the last session asked for: asked again with the user's answer when its folder needs trusting */
-let lastCreate: { options: SessionOptions; machine?: string } | null = null;
+let lastCreate: SessionOptions | null = null;
 /** what waits for the session asked of a machine to show: the launcher keeps what was typed until then */
 let onStarted: (() => void) | undefined;
 
@@ -619,13 +619,12 @@ function letGo(gone: (id: string) => boolean, forever: boolean) {
 /** counts the times a machine spoke (Machine.heard): no two connections share a number */
 let snapshots = 0;
 
-/** The session the user asked for showed up: it opens, and what waited for it goes on. */
+/** The session the user asked for showed up: it opens. */
 function openAwaited(session: SessionInfo) {
   const s = useSessions.getState();
-  if (s.startingOn) onStarted?.();
   // a new session with several open joins them when there is room, else takes the place of the one in use
   // in focus mode it opens where the launcher's window was (the same place in the grid) and that window closes
-  useSessions.setState({ awaitingNew: false, startingOn: null, launcherOpen: false, newSessionSection: null });
+  useSessions.setState({ launcherOpen: false, newSessionSection: null });
   const { listSections } = s.preferences;
   if (s.newSessionSection && listSections?.sections.some((section) => section.id === s.newSessionSection)) s.setPreferences({ listSections: placeSession(listSections, session.id, s.newSessionSection) });
   // started in another project than the one in sight: the filter follows it, so it does not arrive as a ghost
@@ -636,13 +635,29 @@ function openAwaited(session: SessionInfo) {
   else useSessions.getState().show(session.id);
 }
 
+/** Opens the session asked of a machine when it is among these, told by the request's id and no other way. */
+function openAskedOf(sessions: readonly SessionInfo[]) {
+  const start = useSessions.getState().machineStart;
+  const found = start && sessions.find((session) => session.machine === start.machine && session.ref === start.ref);
+  if (!found) return;
+  onStarted?.();
+  useSessions.setState({ machineStart: null });
+  openAwaited(found);
+}
+
+/** Stops waiting for a session asked of a machine that cannot say anymore whether it started: what was typed is still there. */
+function giveUpStart(lost: (machine: string) => boolean) {
+  const { machineStart, machines, toast } = useSessions.getState();
+  if (!machineStart || !lost(machineStart.machine)) return;
+  useSessions.setState({ machineStart: null });
+  toast('error', t.composer.launcher.mayNotHaveStarted(machines[machineStart.machine]?.name ?? ''));
+}
+
 /** A machine told its sessions anew: they take the place of the ones it had here, and of no other. */
 function heardSnapshot({ id, sessions, hello }: MachineSnapshot) {
   const theirs = Object.fromEntries(sessions.map((session) => [session.id, session]));
   const ofIt = (key: string) => machineOf(key) === id;
-  const { seen, awaitingNew, startingOn, sessions: before } = useSessions.getState();
-  // the session asked of it may have started while the link was away: then only this says so
-  const awaited = awaitingNew && startingOn === id ? sessions.filter((session) => !before[session.id]).sort((a, b) => b.createdAt - a.createdAt)[0] : undefined;
+  const { seen } = useSessions.getState();
   const gone = (key: string) => ofIt(key) && !(key in theirs);
   letGo(gone, true);
   const state = useSessions.getState();
@@ -664,7 +679,8 @@ function heardSnapshot({ id, sessions, hello }: MachineSnapshot) {
   // what was missed while it was away
   for (const sessionId of followed) state.send({ t: 'log', sessionId, after: state.logs[sessionId].at(-1)?.seq ?? 0 });
   reopenAwaited();
-  if (awaited) openAwaited(awaited);
+  // the session asked of it may have started while the link was away: then only this says so
+  openAskedOf(sessions);
   const { selectedId, markSeen, recapOpen } = useSessions.getState();
   if (selectedId && selectedId in theirs && isVisible() && !recapOpen) markSeen(selectedId);
 }
@@ -689,11 +705,11 @@ function heardFrom(machine: string, message: ServerMessage) {
     case 'paths': heardPaths(message.id, message.query, message.paths); break;
     // only for what was just asked of it: the answer then goes back there, never to this computer
     case 'trustNeeded':
-      if (state.awaitingNew && state.startingOn === machine && lastCreate?.machine === machine) useSessions.setState({ trustRequest: { cwd: message.cwd, code: message.code, options: lastCreate.options, machine } });
+      if (state.machineStart?.machine === machine) useSessions.setState({ trustRequest: { cwd: message.cwd, code: message.code, options: state.machineStart.options, machine } });
       break;
     // named, so that it does not read as this computer's
     case 'toast':
-      if (message.kind === 'error' && state.startingOn === machine) useSessions.setState({ awaitingNew: false });
+      if (message.ref && message.ref === state.machineStart?.ref) useSessions.setState({ machineStart: null });
       state.toast(message.kind, `${known.name}: ${message.text}`);
       break;
   }
@@ -840,7 +856,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   shownToasts: [],
   serverLogs: null,
   awaitingNew: false,
-  startingOn: null,
+  machineStart: null,
   modHere: false,
   madeHere: null,
   modsInMaking: [],
@@ -869,8 +885,6 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         const machines = listed(message.machines ?? [], s.machines);
         // none has spoken to this connection yet
         for (const machine of Object.values(machines)) delete machine.heard;
-        // the link that held what was asked of a machine went with the connection: say it, the text is still there
-        if (s.awaitingNew && s.startingOn) s.toast('error', t.composer.launcher.mayNotHaveStarted(machines[s.startingOn]?.name ?? ''));
         // the sessions of each machine: as this computer's server last knew them, else as the page still has them
         const theirs = (message.machines ?? []).flatMap((machine) => {
           if (isShut(machine)) return [];
@@ -928,6 +942,9 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
           if (sessions[id] && !machineOf(id)) s.send({ t: 'log', sessionId: id, after: s.logs[id].at(-1)?.seq ?? 0 });
         }
         reopenAwaited();
+        // asked of a machine: there already, or the link that held the request went with the connection
+        openAskedOf(theirs);
+        giveUpStart(() => true);
         break;
       }
       case 'machine': heardSnapshot(message); break;
@@ -938,6 +955,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         set({ machines, machineLinking: message.linking });
         if (removed.size) letGo((id) => removed.has(machineOf(id) ?? ''), true);
         if (Object.keys(get().sessions).some((id) => shut.has(machineOf(id) ?? ''))) letGo((id) => shut.has(machineOf(id) ?? ''), false);
+        giveUpStart((machine) => removed.has(machine) || shut.has(machine));
         break;
       }
       case 'session': {
@@ -946,7 +964,11 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         if (seenElsewhere !== s.seen) writePreference('seen', seenElsewhere);
         set({ sessions: { ...previous, [message.session.id]: message.session }, seen: seenElsewhere });
         followTeamWriter(previous[message.session.id], message.session);
-        if (s.awaitingNew && !previous[message.session.id] && message.session.machine === awaitedOn) openAwaited(message.session);
+        if (s.awaitingNew && !previous[message.session.id] && message.session.machine === awaitedOn) {
+          set({ awaitingNew: false });
+          openAwaited(message.session);
+        }
+        openAskedOf([message.session]);
         // only the window the user is in: another open one that finishes still rings and waits to be seen
         if (s.selectedId === message.session.id && isVisible() && !s.recapOpen) get().markSeen(message.session.id);
         const waiting = newlyWaiting(previous, [message.session], get().seen);
@@ -971,7 +993,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'setup': set((s) => ({ setupGit: message.git, setupChecks: s.setupChecks + 1 })); break;
       case 'terminals': set({ terminals: message.choices }); break;
       case 'forges': set({ forges: message.forges }); break;
-      case 'trustNeeded': if (lastCreate && !lastCreate.machine) set({ trustRequest: { cwd: message.cwd, code: message.code, options: lastCreate.options } }); break;
+      case 'trustNeeded': if (lastCreate) set({ trustRequest: { cwd: message.cwd, code: message.code, options: lastCreate } }); break;
       case 'forgotten': letGo((id) => id === message.sessionId, true); break;
       case 'aside': {
         const { [message.sessionId]: _old, ...asides } = s.asides;
@@ -1091,6 +1113,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'toast':
         s.toast(message.kind, message.text, true);
         if (message.kind === 'error') set({ awaitingNew: false, teamWriters: withoutPending(s.teamWriters) });
+        if (message.ref && message.ref === s.machineStart?.ref) set({ machineStart: null });
         break;
       // emptied from a page (this one or another): this page's own toasts go too
       case 'logs': set({ serverLogs: message.entries, ...(message.cleared ? { shownToasts: [] } : {}) }); break;
@@ -1317,7 +1340,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   createMod: (text, here = false) => {
     if (!get().send({ t: 'createMod', text, ...(here ? { background: true as const } : {}) })) return false;
     awaitedOn = undefined;
-    set(here ? { modHere: true, modsOpen: false } : { awaitingNew: true, startingOn: null, modsOpen: false });
+    set(here ? { modHere: true, modsOpen: false } : { awaitingNew: true, modsOpen: false });
     return true;
   },
 
@@ -1564,12 +1587,21 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   duplicateSession: (sessionId) => {
     if (!get().send({ t: 'duplicate', sessionId })) return;
     awaitedOn = machineOf(sessionId) ?? undefined;
-    set({ awaitingNew: true, startingOn: null, newSessionSection: get().preferences.listSections?.placed[sessionId] ?? null });
+    set({ awaitingNew: true, newSessionSection: get().preferences.listSections?.placed[sessionId] ?? null });
   },
   createSession: (options, machine, then) => {
-    if (!get().send({ t: 'create', options, ...(machine ? { machine } : {}) })) return false;
-    if (!options.background) { get().openModPage(null); awaitedOn = machine; onStarted = then; set({ awaitingNew: true, startingOn: machine ?? null }); }
-    lastCreate = { options, machine };
+    if (machine) {
+      // the machine tells it back: what tells its session and its refusal from anyone else's
+      const ref = crypto.randomUUID();
+      if (!get().send({ t: 'create', options: { ...options, ref }, machine })) return false;
+      get().openModPage(null);
+      onStarted = then;
+      set({ machineStart: { machine, ref, options } });
+      return true;
+    }
+    if (!get().send({ t: 'create', options })) return false;
+    if (!options.background) { get().openModPage(null); awaitedOn = undefined; set({ awaitingNew: true }); }
+    lastCreate = options;
     return true;
   },
 
@@ -1582,7 +1614,10 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   answerTrust: (choice) => {
     const request = get().trustRequest;
     set({ trustRequest: null });
-    if (!request || !choice) { set({ awaitingNew: false, teamWriters: withoutPending(get().teamWriters) }); return; }
+    // a machine's question ends its own wait, and leaves this computer's alone
+    if (request?.machine) set({ machineStart: null });
+    else if (!request || !choice) set({ awaitingNew: false, teamWriters: withoutPending(get().teamWriters) });
+    if (!request || !choice) return;
     const agent = request.options.provider !== undefined && request.options.provider !== 'claude';
     get().createSession({ ...request.options, ...(agent && choice === 'restricted' ? { provider: 'claude' as const, providerModel: undefined } : {}), trust: choice }, request.machine, onStarted);
   },

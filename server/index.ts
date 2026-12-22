@@ -51,7 +51,7 @@ import type { WorkerDriver } from './workers/types.ts';
 import { createWebServer } from './http.ts';
 import { mobileUpdatesFolder } from './mobile-updates.ts';
 import { closedToExplorer, hiddenPaths, isHiddenPath, keyPaths } from './hidden-files.ts';
-import { parseClientMessage } from './messages.ts';
+import { parseClientMessage, refusal } from './messages.ts';
 import { Once } from './once.ts';
 import { machineFiles } from './machine-files.ts';
 import { MachineRelays } from './machine-relays.ts';
@@ -1654,7 +1654,7 @@ function onConnection(socket: WebSocket, principal: Principal, address: string) 
     if (!message) { unread(raw); return; }
     // a device's scope (computer-scope.ts, device-scope.ts): what it may not do is refused here, whatever its page shows
     if (caller.kind === 'device') {
-      if (!(computer ? computerMay(message) : deviceMay(message, devicePermissions()))) { send({ t: 'toast', kind: 'error', text: st.devices.forbidden }); return; }
+      if (!(computer ? computerMay(message) : deviceMay(message, devicePermissions()))) { send(refusal(message, st.devices.forbidden)); return; }
       // a device in use is not idle: its 30 days start again (written once a minute at most)
       devices.touch(caller.deviceId, address);
     }
@@ -1662,7 +1662,7 @@ function onConnection(socket: WebSocket, principal: Principal, address: string) 
     if (machines.page?.route(message, caller.kind === 'device' && !devicePermissions().full)) return;
     if (ofThisSocket(message)) return;
     if (computer) computerMessages.add(message);
-    await handle(message, send, terminalListener, caller.kind === 'device' && (computer || !devicePermissions().full)).catch((error: unknown) => send({ t: 'toast', kind: 'error', text: error instanceof Error ? error.message : String(error) }));
+    await handle(message, send, terminalListener, caller.kind === 'device' && (computer || !devicePermissions().full)).catch((error: unknown) => send(refusal(message, error instanceof Error ? error.message : String(error))));
   };
   socket.on('message', (data) => {
     // cut off (unlinked, revoked): what was already on its way is not run

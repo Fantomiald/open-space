@@ -171,7 +171,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
 
   const message = text.trim();
   // asked of the machine and not there yet: what was typed stays, and is not asked twice
-  const waiting = useSessions((s) => s.awaitingNew && !!machine && s.startingOn === machine);
+  const waiting = useSessions((s) => !!machine && s.machineStart?.machine === machine);
   const ready = !waiting && (team ? message !== '' : !attachments.preparing && (message !== '' || attachments.items.length > 0 || resuming));
   const why = away ? whyAway(away) : '';
   const chooseWho = (next: Who) => {

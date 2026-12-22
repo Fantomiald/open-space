@@ -1289,6 +1289,7 @@ export class SessionManager {
     const info = newSessionInfo({ id: options.resumeId ?? randomUUID(), name, cwd, model: options.model ?? '', permissionMode: options.permissionMode ?? DEFAULT_PERMISSION_MODE }, this.now());
     if (options.name?.trim() || (formerName && !isNumberedName(formerName))) info.named = true;
     if (options.resumeId) info.resumable = true;
+    if (options.ref) info.ref = options.ref;
     if (formerName) info.introducedAs = formerName;
     const formerTags = resumeId && this.conversationTags.get(resumeId);
     if (formerTags) info.tags = [...formerTags];

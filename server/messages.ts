@@ -8,7 +8,7 @@ import { RUN_ID } from '../shared/automata.ts';
 import { MAX_HOOK_BODY, parseTriggerInput, TRIGGER_ID } from '../shared/triggers.ts';
 import { MAX_TEAM_TASK, MEMBER_ID, parseTeamInput, TEAM_ID } from '../shared/teams.ts';
 import { AGENT_ID, parseAgent } from '../shared/agents.ts';
-import { ACCOUNT_ID, ACCOUNTS_BROWSERS, BRANCH_ACTIONS, EFFORTS, isPermissionMode, MAX_SESSION_FILE, MAX_TEXT, type BranchAction, type CleanedBranch, type ClientMessage, type Effort, type FileAction, type ImageUpload, type InspectView, type McpAction, type PermissionDecision, type SessionOptions } from '../shared/protocol.ts';
+import { ACCOUNT_ID, ACCOUNTS_BROWSERS, BRANCH_ACTIONS, EFFORTS, isPermissionMode, MAX_SESSION_FILE, MAX_TEXT, type BranchAction, type CleanedBranch, type ClientMessage, type Effort, type FileAction, type ImageUpload, type InspectView, type McpAction, type PermissionDecision, type ServerMessage, type SessionOptions } from '../shared/protocol.ts';
 import { IMAGE_EXTENSIONS } from './attachments.ts';
 import { MAX_FILES, UPLOAD_ID } from './uploads.ts';
 import { MAX_NOTE, NOTE_NAME } from '../shared/journal.ts';
@@ -97,6 +97,12 @@ function parseImages(raw: unknown): ImageUpload[] | undefined | null {
   return images.length ? images : undefined;
 }
 
+/** What is told when `message` is refused: a request for a session is named, so that the page stops waiting for that one. */
+export function refusal(message: ClientMessage, text: string): Extract<ServerMessage, { t: 'toast' }> {
+  const ref = message.t === 'create' ? message.options.ref : undefined;
+  return { t: 'toast', kind: 'error', text, ...(ref ? { ref } : {}) };
+}
+
 function parseOptions(raw: unknown): SessionOptions | null {
   const options = asJson(raw);
   const cwd = boundedString(options.cwd, 1000);
@@ -125,6 +131,10 @@ function parseOptions(raw: unknown): SessionOptions | null {
   if (options.permissionMode !== undefined) {
     if (!isPermissionMode(options.permissionMode)) return null;
     result.permissionMode = options.permissionMode;
+  }
+  if (options.ref !== undefined) {
+    if (typeof options.ref !== 'string' || !/^[\w-]{1,64}$/.test(options.ref)) return null;
+    result.ref = options.ref;
   }
   if (options.name !== undefined) {
     const name = boundedString(options.name, MAX_NAME);

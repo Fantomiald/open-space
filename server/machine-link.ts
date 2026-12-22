@@ -200,21 +200,27 @@ export class MachineLink {
     const restarted = this.boot !== undefined && this.boot !== hello.boot;
     this.boot = hello.boot;
     const lost = restarted && this.kept.size > 0;
+    const asked = lost ? this.askedFor() : undefined;
     if (restarted) this.kept.clear();
     for (const payload of this.kept.values()) socket.send(payload);
     this.become('online');
     this.options.onMessage(snapshot);
-    if (lost) this.notArrived();
+    if (lost) this.notArrived(asked);
     return true;
   }
 
-  private notArrived() {
+  /** The id of the last session asked for that was not taken (SessionOptions.ref): the page that waits for it is told. */
+  private askedFor(): string | undefined {
+    return [...this.kept.values()].map((payload) => (JSON.parse(payload) as { options?: { ref?: string } }).options?.ref).findLast((ref) => ref !== undefined);
+  }
+
+  private notArrived(ref?: string) {
     const name = this.options.machines.get(this.options.id)?.name ?? '';
-    this.options.onMessage({ t: 'toast', kind: 'error', text: st.machines.notArrived(name), machine: this.options.id });
+    this.options.onMessage({ t: 'toast', kind: 'error', text: st.machines.notArrived(name), machine: this.options.id, ...(ref ? { ref } : {}) });
   }
 
   private revoked() {
-    if (this.kept.size) this.notArrived();
+    if (this.kept.size) this.notArrived(this.askedFor());
     this.kept.clear();
     this.become('revoked');
   }

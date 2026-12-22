@@ -59,6 +59,8 @@ describe('parseClientMessage', () => {
 
 
   it('accepts every well-formed message', () => {
+    assert.deepEqual(parseClientMessage({ t: 'create', options: { cwd: '/a/b', ref: '3f1b9c0e-12ab' } }), { t: 'create', options: { cwd: '/a/b', ref: '3f1b9c0e-12ab' } });
+    for (const ref of ['', 'a b', 'x'.repeat(65), 3]) assert.equal(parseClientMessage({ t: 'create', options: { cwd: '/a/b', ref } }), null);
     assert.deepEqual(parseClientMessage({ t: 'create', options: { cwd: '/a/b', provider: 'codex' } }), { t: 'create', options: { cwd: '/a/b', provider: 'codex' } });
     assert.equal(parseClientMessage({ t: 'create', options: { cwd: '/a/b', provider: 'openai' } }), null);
     assert.deepEqual(parseClientMessage({ t: 'create', options: { cwd: '/a/b', provider: 'claude' } }), { t: 'create', options: { cwd: '/a/b', provider: 'claude' } });

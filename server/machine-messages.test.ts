@@ -20,7 +20,7 @@ const events = (...list: unknown[]) => (through({ t: 'log', sessionId: 's1', eve
 
 /** every field a session may carry */
 const FULL: SessionInfo = session('s1', {
-  forkOf: 'c0', claudeVersion: '2.1.0', compacting: 'auto', quietFrom: 3, effort: 'high', ultracode: true, fastMode: true, fastModeBlocked: 'cooldown', introducedAs: 'Lina',
+  ref: 'asked-1', forkOf: 'c0', claudeVersion: '2.1.0', compacting: 'auto', quietFrom: 3, effort: 'high', ultracode: true, fastMode: true, fastModeBlocked: 'cooldown', introducedAs: 'Lina',
   tags: ['Pro'], suggestedTag: 'PDF', title: 'Fix', titleDraft: true, named: true, untrusted: true, pending: [{ id: 'p', text: 'a key', since: 1 }], dismissedPending: ['q'],
   git: { dirty: 1, unpushed: 2, noUpstream: false, branch: 'main' },
   pullRequests: [{ forge: 'github', host: 'github.com', repo: 'a/b', number: 1, url: 'https://github.com/a/b/pull/1', title: 't', state: 'open', base: 'main', head: 'x', checks: 'success', review: 'none', headSha: 'abc', changesAt: 'now', watched: true, checkedAt: 1 }],
@@ -238,5 +238,12 @@ describe('what the laptop sends a machine', () => {
       { t: 'secrets', sessionId: own, entries: [], stored: ['TOKEN'] }, { t: 'secrets', sessionId: own, entries: [{ name: 'A', value: 'v', scope: 'project' }] },
       { t: 'preferences', preferences: {} }, { t: 'sessionAccount', sessionId: own, account: '' }, { t: 'create', options: { cwd: '/a', account: 'work' } },
     ]) assert.equal(toMachine(M, message as ClientMessage), null, message.t);
+  });
+});
+
+describe('the refusal of a session asked for', () => {
+  it('keeps the id the page gave its request, and none that is not one', () => {
+    assert.equal(through({ t: 'toast', kind: 'error', text: 'x', ref: 'asked-1' })!.ref, 'asked-1');
+    assert.equal(through({ t: 'toast', kind: 'error', text: 'x', ref: ['a'] })?.ref, undefined);
   });
 });

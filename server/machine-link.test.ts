@@ -155,6 +155,19 @@ describe('the link to a machine', () => {
     assert.deepEqual(got.filter((message) => message.t === 'toast'), [{ t: 'toast', kind: 'error', text: st.machines.notArrived('box'), machine: id }]);
   });
 
+  it('a session asked for and lost with the run of the machine is named, for the page that waits for it', async () => {
+    await connect();
+    machine.swallow(true, true);
+    link.send({ t: 'create', options: { cwd: '/home/lina/work', ref: 'asked-1' } });
+    send('lost too');
+    const before = machine.connections;
+    machine.restart();
+    machine.swallow(false, false);
+    await back(before);
+    await until(() => got.some((message) => message.t === 'toast'));
+    assert.deepEqual(got.filter((message) => message.t === 'toast'), [{ t: 'toast', kind: 'error', text: st.machines.notArrived('box'), machine: id, ref: 'asked-1' }]);
+  });
+
   it('while the machine is away, takes nothing: the page keeps the text', async () => {
     await connect();
     machine.close();

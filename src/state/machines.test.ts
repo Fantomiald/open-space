@@ -348,71 +348,126 @@ describe('since when a machine is out of reach', () => {
 });
 
 describe('a session asked of a machine', () => {
-  beforeEach(() => { fresh(); useSessions.setState({ awaitingNew: false, startingOn: null, toasts: [] }); });
+  beforeEach(() => { fresh(); useSessions.setState({ awaitingNew: false, machineStart: null, toasts: [] }); });
 
   const options = { cwd: '/srv/app', permissionMode: 'auto' as const };
   let started = 0;
-  const ask = () => {
+  /** asks for it and says the id the page gave the request */
+  const ask = (): string => {
     linked();
     started = 0;
     sent.length = 0;
     assert.equal(state().createSession(options, M, () => { started += 1; }), true);
+    const [message] = sent;
+    assert.ok(message.t === 'create' && message.options.ref);
+    return message.options.ref;
   };
   const appears = (id: string, more: Partial<SessionInfo> = {}) => receive({ t: 'session', session: session(id, more) } as ServerMessage);
-  const waiting = () => state().awaitingNew && state().startingOn === M;
+  const waiting = () => state().machineStart?.machine === M;
+  const code = { hooks: ['SessionStart'], mcpServers: [], settings: [], instructions: false };
 
-  it('names the machine, and waits until the session shows there', () => {
-    ask();
-    assert.deepEqual(sent, [{ t: 'create', options, machine: M }]);
+  it('names the machine, and waits until the session it asked for shows there', () => {
+    const ref = ask();
+    assert.deepEqual(sent, [{ t: 'create', options: { ...options, ref }, machine: M }]);
     assert.equal(waiting(), true);
     appears('mine');
-    assert.equal(started, 0, 'a session of this computer is not the one asked for');
-    appears(`${M}_s9`);
+    appears(`${M}_s8`);
+    appears(`${M}_s7`, { ref: 'another-page' });
+    assert.equal(started, 0, 'someone else’s session is not the one asked for');
+    assert.equal(waiting(), true);
+    appears(`${M}_s9`, { ref });
     assert.equal(started, 1);
     assert.equal(waiting(), false);
     assert.equal(state().selectedId, `${M}_s9`);
   });
 
-  it('waits no more after an error from that machine, and keeps what was to be cleared', () => {
-    ask();
-    receive({ t: 'toast', kind: 'info', text: 'fyi', machine: M } as ServerMessage);
+  it('waits on through an error about anything else, of that machine or of this computer', () => {
+    const ref = ask();
+    receive({ t: 'toast', kind: 'error', text: 'no such file', machine: M } as ServerMessage);
+    receive({ t: 'toast', kind: 'error', text: 'read ECONNRESET' });
     assert.equal(waiting(), true);
-    receive({ t: 'toast', kind: 'error', text: 'no such folder', machine: M } as ServerMessage);
+    appears(`${M}_s9`, { ref });
+    assert.equal(started, 1);
+  });
+
+  it('waits no more once its request is refused, by the machine or by this computer', () => {
+    let ref = ask();
+    receive({ t: 'toast', kind: 'error', text: 'no such folder', machine: M, ref } as ServerMessage);
     assert.equal(waiting(), false);
-    appears(`${M}_s9`);
+    assert.equal(started, 0);
+    ref = ask();
+    receive({ t: 'toast', kind: 'error', text: 'Studio is offline', ref });
+    assert.equal(waiting(), false);
     assert.equal(started, 0);
   });
 
-  it('finds it in what the machine says once the link is back', () => {
-    ask();
-    receive(snapshot([session(THERE), session(`${M}_s9`, { createdAt: 5 })]));
+  it('is not taken for another the machine says once the link is back', () => {
+    const ref = ask();
+    receive(snapshot([session(THERE), session(`${M}_s8`, { createdAt: 5 })]));
+    assert.equal(started, 0);
+    assert.equal(waiting(), true);
+    receive(snapshot([session(THERE), session(`${M}_s8`), session(`${M}_s9`, { ref })]));
     assert.equal(started, 1);
     assert.equal(state().selectedId, `${M}_s9`);
   });
 
-  it('says it may not have started when this computer’s server is found again', () => {
+  it('says it may not have started when this computer’s server is found again without it', () => {
     ask();
-    receive(hello([session('here')], [info('online')]));
+    receive(hello([session('here')], [info('online', [session(`${M}_s8`)])]));
     assert.equal(waiting(), false);
     assert.equal(started, 0);
     assert.match(state().toasts.at(-1)?.text ?? '', /Studio/);
   });
 
+  it('opens it when this computer’s server, found again, already has it', () => {
+    const ref = ask();
+    receive(hello([session('here')], [info('online', [session(`${M}_s9`, { ref })])]));
+    assert.equal(started, 1);
+    assert.equal(waiting(), false);
+    assert.equal(state().toasts.length, 0);
+  });
+
+  it('waits no more once the machine cannot be worked with', () => {
+    ask();
+    receive({ t: 'machines', machines: [{ id: M, name: 'Studio', state: 'older' }], linking: null } as ServerMessage);
+    assert.equal(waiting(), false);
+    assert.equal(started, 0);
+  });
+
   it('asks before trusting a folder of the machine, and sends the answer there', () => {
     ask();
-    const code = { hooks: ['SessionStart'], mcpServers: [], settings: [], instructions: false };
     receive({ t: 'trustNeeded', cwd: '/srv/app', code, machine: M } as ServerMessage);
     assert.equal(state().trustRequest?.machine, M);
     sent.length = 0;
     state().answerTrust('folder');
-    assert.deepEqual(sent, [{ t: 'create', options: { ...options, trust: 'folder' }, machine: M }]);
-    appears(`${M}_s9`);
+    const [message] = sent;
+    assert.ok(message.t === 'create' && message.options.ref);
+    assert.deepEqual(message, { t: 'create', options: { ...options, trust: 'folder', ref: message.options.ref }, machine: M });
+    appears(`${M}_s9`, { ref: message.options.ref });
+    assert.equal(started, 1);
+  });
+
+  it('waits no more once the trust is refused', () => {
+    ask();
+    receive({ t: 'trustNeeded', cwd: '/srv/app', code, machine: M } as ServerMessage);
+    state().answerTrust(null);
+    assert.equal(waiting(), false);
+  });
+
+  it('keeps waiting while a session is started on this computer, whose own trust is asked here', () => {
+    const ref = ask();
+    state().createSession(options);
+    receive({ t: 'trustNeeded', cwd: '/srv/app', code });
+    assert.equal(state().trustRequest?.machine, undefined);
+    sent.length = 0;
+    state().answerTrust('folder');
+    assert.deepEqual(sent, [{ t: 'create', options: { ...options, trust: 'folder' } }]);
+    appears(`${M}_s9`, { ref });
     assert.equal(started, 1);
   });
 
   it('takes no question of trust from a machine nothing was asked of', () => {
     linked();
-    const code = { hooks: ['SessionStart'], mcpServers: [], settings: [], instructions: false };
     state().createSession(options);
     receive({ t: 'trustNeeded', cwd: '/srv/app', code, machine: M } as ServerMessage);
     assert.equal(state().trustRequest, null);

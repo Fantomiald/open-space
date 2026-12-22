@@ -107,6 +107,19 @@ describe('the pages of this computer and a machine', () => {
     assert.deepEqual(relays.list()[0]!.sessions.map((each) => each.id), [own('s1')], 'the last sessions known stay');
   });
 
+  it('names the session asked for on what refuses it', async () => {
+    const one = page();
+    await linked(one);
+    one.route({ t: 'create', options: { cwd: '/home/lina/work', ref: 'asked-1' }, machine: 'abcdefgh' });
+    machine.close();
+    await until(() => state() === 'offline', 'offline');
+    await until(() => { one.route({ t: 'create', options: { cwd: '/home/lina/work', ref: 'asked-2' }, machine: id }); return one.of('toast').length > 1; }, 'refused');
+    assert.deepEqual(one.of('toast').slice(0, 2), [
+      { t: 'toast', kind: 'error', text: st.machines.gone, ref: 'asked-1' },
+      { t: 'toast', kind: 'error', text: st.machines.offline('box'), ref: 'asked-2' },
+    ]);
+  });
+
   it('holds a phone to what it may start before the machine’s own limits', async () => {
     const phone = page();
     await linked(phone);

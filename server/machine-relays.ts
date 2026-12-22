@@ -10,6 +10,7 @@ import { MachineLink, type LinkOptions } from './machine-link.ts';
 import type { FromMachine } from './machine-messages.ts';
 import { asNotified, MachineNotices } from './machine-notices.ts';
 import type { Dial, Machine, Machines } from './machines.ts';
+import { refusal } from './messages.ts';
 
 export interface RelayOptions {
   machines: Machines;
@@ -157,7 +158,7 @@ export class MachineRelays {
   private route(links: Map<string, MachineLink>, send: (message: ServerMessage) => void, message: ClientMessage & { machine?: string }, phone: boolean): boolean {
     const id = namedMachine(message);
     if (id === null) return false;
-    const refuse = (text: string) => send({ t: 'toast', kind: 'error', text });
+    const refuse = (text: string) => send(refusal(message, text));
     const machine = this.options.machines.get(id), standing = this.standing.get(id), link = links.get(id);
     if (!machine) {
       refuse(st.machines.gone);
