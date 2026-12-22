@@ -383,7 +383,7 @@ export class Normalizer {
     if (!before || !this.options.settles?.()) return;
     const left = new Map(now.map(([model, tokens]) => [model, tokensSince(tokens, before.get(model))]));
     for (const [model, tokens] of counted) takeOff(left, model, tokens);
-    for (const [model, tokens] of left) if (totalTokens(tokens)) this.charge(model, tokens);
+    for (const [model, tokens] of left) if (totalTokens(tokens)) this.charge(model.replace(CONTEXT_TAIL, ''), tokens);
   }
 
   /** Tells what tokens cost: the price the provider `said`, else the list price. */
@@ -750,10 +750,12 @@ function tokensSince(now: Tokens, before = NO_TOKENS): Tokens {
   return Object.fromEntries(KINDS.map((kind) => [kind, now[kind] - before[kind]])) as unknown as Tokens;
 }
 
+/** Claude Code names the total of a long context "model[1m]", which the answers never say. */
+const CONTEXT_TAIL = /\[\w+\]$/;
+
 /** How close a total's model is to an answer's: the same, the one asked for of a dated answer, the other way round, 0. */
 function closeness(total: string, answer: string): number {
-  // Claude Code names the total of a long context "model[1m]", which the answers never say
-  const asked = modelKey(total).replace(/\[\w+\]$/, '');
+  const asked = modelKey(total).replace(CONTEXT_TAIL, '');
   const given = modelKey(answer);
   if (asked === given) return Number.MAX_SAFE_INTEGER;
   if (given.startsWith(asked)) return 1 + asked.length;

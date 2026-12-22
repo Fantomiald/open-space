@@ -977,6 +977,13 @@ describe('Normalizer on an account counted once its answers are finished (settle
     ]);
   });
 
+  it('names a model without a price once, without the context window its total carries (\'[1m]\')', () => {
+    const { answer, result, spent } = counting();
+    answer('msg_1', usage, 'acme/unknown');
+    result({ 'acme/unknown[1m]': { input: 5000, output: 77, cacheRead: 2000 } });
+    assert.deepEqual(spent.map((each) => each.model), ['acme/unknown', 'acme/unknown']);
+  });
+
   it('leaves everything as before for the other accounts, but keeps their totals', () => {
     const tally = newTally(false);
     const off = counting({ settles: false, tally });
