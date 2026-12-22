@@ -516,7 +516,7 @@ describe('whether a session can start on a machine', () => {
   it('nor once the socket to this computer opens again, before its hello', async () => {
     linked();
     const sockets: { onopen?: () => void }[] = [];
-    class Socket { static OPEN = 1; onopen?: () => void; constructor() { sockets.push(this); } }
+    class Socket { static readonly OPEN = 1; onopen?: () => void; constructor() { sockets.push(this); } }
     Object.assign(globalThis, { WebSocket: Socket, location: { protocol: 'http:', host: '127.0.0.1' } });
     (await import('../net/connection.ts')).connect();
     await new Promise(setImmediate);
