@@ -6,7 +6,7 @@ import {
   type RequestPermissionResponse, RequestError, type SessionConfigOption, type SessionUpdate, type ToolCallUpdate, type UsageUpdate,
 } from '@agentclientprotocol/sdk';
 import { type ImageUpload, isPermissionMode, type PermissionMode, type WorkerCli, type WorkerLimit, type WorkerModel } from '../../shared/protocol.ts';
-import { ALWAYS_ASKED_TOOLS } from '../../shared/triggers.ts';
+import { ALWAYS_ASKED_TOOLS, MCP_SERVER_NAME } from '../../shared/triggers.ts';
 import { type ElicitationAnswer, type LaunchOptions, type PermissionAnswer, type ProcessHandle, type ProcessHandlers, RUN_TOOLS, SESSION_TOOLS } from '../claude-process.ts';
 import { DIFF_TOOLS } from '../diffs.ts';
 import { st } from '../i18n/index.ts';
@@ -15,7 +15,7 @@ import { CLI_LABEL } from './registry.ts';
 import { AcpAgent, type AcpActivity, type AcpCall, type AcpTransport, callPaths, currentMode, currentModel, isMcpCall, modelChoices, offeredModes, pickMode, spawnTransport, WRITES } from './acp.ts';
 import { acpMcpServers, askedTool, changesOf, choose, commandsOf, editResult, inputOf, planInput } from './acp-lines.ts';
 import { allowedByRules } from './acp-rules.ts';
-import { type AgentLaunch, AGENTS, forbiddenMode } from './agents.ts';
+import { type AgentLaunch, AGENTS, FIND_TOOLS, forbiddenMode } from './agents.ts';
 
 export { acpMcpServers } from './acp-lines.ts';
 
@@ -544,11 +544,13 @@ class AcpProcess implements ProcessHandle {
   /**
    * What the session does without asking, as Claude Code with --allowedTools: its own rules (a trigger's, a pipeline
    * agent's) and the open-space tools of every session or run. switch_browser and keep_signed_in are always asked, and in
-   * plan mode nothing that writes or runs a command goes through.
+   * plan mode nothing that writes or runs a command goes through. A short list's find_tools only changes what is listed:
+   * what it adds is asked under its own name.
    */
   private allowedByRules(tool: string, call: ToolCallUpdate, input: Record<string, unknown>): boolean {
     if (ALWAYS_ASKED_TOOLS.includes(tool)) return false;
     if (this.launch.permissionMode === 'plan' && (tool === 'Bash' || (!!call.kind && WRITES.includes(call.kind)))) return false;
+    if (AGENTS[this.launch.provider].shortToolList && tool === `mcp__${MCP_SERVER_NAME}__${FIND_TOOLS}`) return true;
     const rules = [...(this.launch.allowedTools ?? []), ...(this.launch.run ? RUN_TOOLS : this.launch.openSpaceMcpUrl ? SESSION_TOOLS : [])];
     return allowedByRules(rules, { tool, kind: call.kind, ...(tool === 'Bash' ? { command: String(input.command ?? '') } : {}) });
   }
