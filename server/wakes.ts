@@ -107,6 +107,15 @@ export class Wakes {
     this.deliver(sessionId, due);
   }
 
+  /** No place came in time for what was due: what a stop holds back stays. */
+  private lose(sessionId: string, held: Held, error: unknown) {
+    const due = this.due(sessionId, held);
+    held.messages = this.wanted(sessionId, held).filter((message) => !due.includes(message));
+    held.line = undefined;
+    if (!held.messages.length) this.held.delete(sessionId);
+    this.options.onLost(sessionId, error);
+  }
+
   private async wait(sessionId: string, held: Held) {
     const line = Symbol('line');
     held.line = line;
@@ -130,10 +139,8 @@ export class Wakes {
       const reason = unwanted();
       if (reason === 'awake') this.flush(sessionId);
       else if (release && reason === null) this.sendDue(sessionId, held);
-      else {
-        this.held.delete(sessionId);
-        if (timedOut && reason === null) this.options.onLost(sessionId, timedOut);
-      }
+      else if (timedOut && reason === null) this.lose(sessionId, held, timedOut);
+      else this.held.delete(sessionId);
     }
     // only now: what was sent has its process, counted among the live ones
     release?.();

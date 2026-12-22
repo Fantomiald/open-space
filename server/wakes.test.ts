@@ -41,6 +41,21 @@ function setup(places: number, more: Partial<WakesOptions> = {}) {
 }
 
 describe('waking a sleeping session', () => {
+  it('keeps what a stop holds back when no place came in time for the news', async () => {
+    const { wakes, send, news, check, alive, sent, lost, pass } = setup(1);
+    alive.add('busy');
+    send('a', 'pipeline');
+    wakes.hold('a');
+    news('a', 'news');
+    pass(60_001);
+    await check();
+    assert.equal(lost.length, 1);
+    alive.delete('busy');
+    wakes.resume('a');
+    await check();
+    assert.deepEqual(sent, ['a: pipeline']);
+  });
+
   it('sends at once to a session whose process is there, its errors let through', () => {
     const { wakes, send, alive, sent } = setup(0);
     alive.add('a');

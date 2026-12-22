@@ -67,6 +67,7 @@ import { changeFiles, fileAt, listFolder, readSessionFile, revealFile, writeSess
 import { pathFinder } from './file-mentions.ts';
 import { windowsKnownFolders } from './system-folders.ts';
 import { SessionManager, TrustNeeded } from './sessions.ts';
+import { fromAutomation } from './session-agent.ts';
 import { TagRuleRunner, usesPullRequests } from './tag-rule-runner.ts';
 import { homeRelativePath } from '../shared/tag-rules.ts';
 import { UsageLedger } from './usage.ts';
@@ -742,7 +743,7 @@ const triggerKeys = await keyShelf('trigger', 'trigger-keys.json');
 keyStores.triggerKeys = triggerKeys;
 
 /** The places among the live processes for the automatons' runs and the pipelines' agents: they wait for one rather than fail (server/seats.ts). */
-const seats = new Seats({ free: (wanted) => sessions.sharedRoomFor(wanted), places: () => sharedPlaces(config.maxLive), limitMs: config.seatWaitMs, timedOut: (minutes, places) => st.triggers.noSeat(minutes, places) });
+const seats = new Seats({ free: (wanted) => sessions.sharedRoomFor(wanted), places: () => sharedPlaces(config.maxLive), limitMs: config.seatWaitMs, timedOut: (minutes, places) => st.triggers.noSeat(minutes, places, config.maxLive - places, !!config.maxLiveLocked) });
 
 /**
  * Starts what nobody is there to retry once a place is free; the user hears it when none came in time. `refused`: asked
@@ -1229,26 +1230,27 @@ async function applyPreferences(changes: Partial<typeof settings.preferences>) {
 
 /** What the open-space MCP server reaches (server/mcp.ts). */
 /** A new mod's folder, and the session that writes it in there. */
-async function makeMod(request: string, background = false) {
+async function makeMod(request: string, background = false, fromRun = false) {
   const mod = mods.create(request);
-  const session = await sessions.create({ cwd: mod.folder, text: st.mods.request(request) }, background ? { afterwards: 'hide' } : {});
+  const session = await sessions.create({ cwd: mod.folder, text: st.mods.request(request) }, { ...(background ? { afterwards: 'hide' as const } : {}), fromRun });
   return { mod, sessionId: session.id };
 }
 
 const mcpApi: OpenSpaceApi = {
   triggers: () => triggers.list(),
   mods: () => mods.list(),
-  createMod: async (request, bySession) => (bySession ? makeMod(request) : { mod: mods.create(request), sessionId: null }),
+  createMod: async (request, bySession, fromRun) => (bySession ? makeMod(request, false, fromRun) : { mod: mods.create(request), sessionId: null }),
   modGuide: () => mods.guide(),
-  editMod: async (id, request) => {
+  editMod: async (id, request, fromRun) => {
     const mod = mods.list().find((each) => each.id === id);
     if (!mod) return null;
-    const open = sessions.list().find((session) => session.cwd === mod.folder && session.state !== 'closed');
+    // what a run asks never goes into a session of the user's: it would act there as the user
+    const open = sessions.list().find((session) => session.cwd === mod.folder && session.state !== 'closed' && (!fromRun || fromAutomation(session)));
     if (open) {
       sessions.send(open.id, st.mods.change(request));
       return { sessionId: open.id };
     }
-    const session = await sessions.create({ cwd: mod.folder, text: st.mods.change(request) });
+    const session = await sessions.create({ cwd: mod.folder, text: st.mods.change(request) }, { fromRun });
     return { sessionId: session.id };
   },
   deleteMod: async (id) => {

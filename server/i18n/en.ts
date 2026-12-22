@@ -443,7 +443,12 @@ export const en: ServerDictionary = {
     queueFull: 'Skipped: too many calls already waiting.',
     lostInQueue: 'Lost: Atrium stopped before its turn.',
     changedWhileWaiting: 'Not started: the trigger changed (folder, rights, account, browser or script) before the run could start. The next run takes its new settings.',
-    noSeat: (minutes: number, places: number) => `Not started: no place freed up in ${minutes} min, the ${places} places runs and pipelines may use were all taken (${places}/${places}); 2 more are kept for the sessions you open. Put some to sleep or raise the number in Settings > New sessions.`,
+    noSeat: (minutes: number, places: number, kept: number, locked: boolean) => {
+      const taken = places === 1 ? 'the only place runs and pipelines may use was taken' : `the ${places} places runs and pipelines may use were all taken`;
+      const more = kept === 1 ? ' 1 more is kept for the sessions you open.' : ` ${kept} more are kept for the sessions you open.`;
+      const raise = locked ? 'raise OFFICE_MAX_LIVE' : 'raise the number in Settings > New sessions';
+      return `Not started: no place freed up in ${minutes} min, ${taken} (${places}/${places}).${kept ? more : ''} Put some to sleep or ${raise}.`;
+    },
     paused: 'Not started: the automatons are paused.',
     disabled: 'This trigger is turned off: only Atrium can start it.',
     missed: (at: string) => `Missed at ${at}: the Mac was asleep or Atrium was closed.`,

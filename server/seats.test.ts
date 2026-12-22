@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { st } from './i18n/index.ts';
 import { Seats, SeatTimeout } from './seats.ts';
 
 const MINUTE = 60_000;
@@ -146,5 +147,18 @@ describe('the places of the live processes', () => {
     const error = await failed;
     assert.ok(error instanceof SeatTimeout);
     assert.deepEqual([error.places, error.message], [18, '18 taken']);
+  });
+});
+
+describe('what a run that got no place is told', () => {
+  it('counts in the singular and says how many places are really kept', () => {
+    const one = st.triggers.noSeat(120, 1, 2, false);
+    assert.doesNotMatch(one, /1 places|1 pipelines/);
+    assert.match(one, /2 more are kept|2 autres restent/);
+    assert.doesNotMatch(st.triggers.noSeat(120, 1, 0, false), /kept|restent?\b/);
+    assert.match(st.triggers.noSeat(120, 1, 1, false), /1 more is kept|1 autre reste/);
+    const locked = st.triggers.noSeat(120, 10, 2, true);
+    assert.match(locked, /OFFICE_MAX_LIVE/);
+    assert.doesNotMatch(locked, /Settings|Réglages/);
   });
 });

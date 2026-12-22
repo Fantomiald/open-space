@@ -3066,6 +3066,15 @@ describe('process life cycle', () => {
     return { ...made, seats, run, done, byHand, running, started: () => started };
   }
 
+  it('frees enough idle sessions at once for one opened by hand after the limit was lowered', async () => {
+    const { manager, config, processes, byHand, done, running } = await sharing(12);
+    for (let each = 0; each < 6; each++) { await byHand(); done(processes.at(-1)!); }
+    config.maxLive = 3;
+    await byHand();
+    assert.equal(running(), 3);
+    await manager.shutdown();
+  });
+
   it('keeps two places for the sessions opened by hand: a run waits, they still start', async () => {
     const { manager, seats, run, byHand, running, started } = await sharing(5);
     for (let each = 0; each < 3; each++) await run();

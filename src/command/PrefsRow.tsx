@@ -58,7 +58,8 @@ export function NumberField({ label, value, min, max, fallback, disabled, onChan
   return (
     <input
       type="number" min={min} max={max} step={1} inputMode="numeric" aria-label={label} disabled={disabled}
-      value={typed ?? value ?? ''} placeholder={String(fallback)}
+      // the default is shown as a value: from an empty field the arrows would start at 0 and end on the minimum
+      value={typed ?? value ?? fallback}
       onChange={(e) => {
         if (typed === null) before.current = value;
         setTyped(e.target.value);

@@ -115,15 +115,15 @@ function fakeApi() {
     bots: () => [{ id: 'bot00001', name: 'Work', username: 'work_team_bot' }],
     mods: () => mods,
     modGuide: () => '# the rules',
-    createMod: async (request, bySession) => {
+    createMod: async (request, bySession, fromRun) => {
       const mod: ModInfo = { id: 'couts', name: 'couts', description: '', icon: 'puzzle', width: 380, height: 320, draft: true, refresh: 0, env: [], envSet: [], folder: '/mods/couts', url: '/mods/k/couts/', version: 0, unread: false, dataAt: null, trigger: null, pipeline: null, refreshTrigger: null };
       if (!mods.some((each) => each.id === mod.id)) mods.push(mod);
-      done.push(`mod ${request}${bySession ? '' : ' by the caller'}`);
+      done.push(`mod ${request}${bySession ? '' : ' by the caller'}${fromRun ? ' from a run' : ''}`);
       return { mod, sessionId: bySession ? 's9' : null };
     },
-    editMod: async (id, request) => {
+    editMod: async (id, request, fromRun) => {
       if (!mods.some((mod) => mod.id === id)) return null;
-      done.push(`change ${id} ${request}`);
+      done.push(`change ${id} ${request}${fromRun ? ' from a run' : ''}`);
       return { sessionId: 's9' };
     },
     deleteMod: async (id) => {
@@ -1134,6 +1134,20 @@ describe('the open-space MCP server', () => {
     assert.deepEqual(done, ['mod my Claude costs', 'mod my list by the caller', 'mod my tasks', 'change couts in euros']);
     assert.equal((await tool(api, 'delete_mod', { id: 'couts' })).isError, false);
     assert.equal((await tool(api, 'delete_mod', { id: 'couts' })).isError, true);
+  });
+
+  it('marks the session a run has write a mod as born from it, and keeps it off the places of the user', async () => {
+    const { api, done, places } = fakeApi();
+    const RUN: Caller = { session: 's5' };
+    await tool(api, 'create_mod', { request: 'costs', build: 'session' }, RUN);
+    await tool(api, 'update_mod', { id: 'couts', request: 'in euros' }, RUN);
+    assert.deepEqual(done, ['mod costs from a run', 'change couts in euros from a run']);
+    places.free = false;
+    for (const [name, args] of [['create_mod', { request: 'x', build: 'session' }], ['update_mod', { id: 'couts', request: 'x' }]] as const) {
+      const refused = await tool(api, name, args, RUN);
+      assert.deepEqual([refused.isError, refused.text], [true, st.triggers.mcp.noPlaceForRun(2)], name);
+    }
+    assert.equal((await tool(api, 'create_mod', { request: 'by hand', build: 'session' }, EXTERNAL)).isError, false);
   });
 
   it('lays out dashboards of mods for an agent', async () => {

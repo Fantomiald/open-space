@@ -165,11 +165,11 @@ export interface OpenSpaceApi {
   bots: () => { id: string; name: string; username: string | null }[];
   mods: () => ModInfo[];
   /** a new mod's folder, and the session that writes it as the Mods panel makes them unless `bySession` is false (the caller writes it) */
-  createMod: (request: string, bySession: boolean) => Promise<{ mod: ModInfo; sessionId: string | null }>;
+  createMod: (request: string, bySession: boolean, fromRun: boolean) => Promise<{ mod: ModInfo; sessionId: string | null }>;
   /** the rules for writing a mod (the mods folder's CLAUDE.md) */
   modGuide: () => string;
   /** the change asked of a mod, to its open session or a new one in its folder; null when there is no such mod */
-  editMod: (id: string, request: string) => Promise<{ sessionId: string } | null>;
+  editMod: (id: string, request: string, fromRun: boolean) => Promise<{ sessionId: string } | null>;
   /** keeps these dashboards of mods (Preferences.dashboards), every page shown them at once */
   saveDashboards: (dashboards: Dashboard[]) => Promise<void>;
   saveListSections: (sections: ListSections) => Promise<void>;
@@ -1610,7 +1610,8 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
       const request = asString(args.request).trim().slice(0, MAX_MOD_REQUEST);
       if (!request) return failure(st.mods.mcp.noRequest);
       const self = 'session' in caller && args.build !== 'session';
-      const { mod, sessionId } = await api.createMod(request, !self);
+      if (!self && fromAutomation(calling) && !api.placeForRun()) return failure(st.triggers.mcp.noPlaceForRun(KEPT_PLACES));
+      const { mod, sessionId } = await api.createMod(request, !self, fromAutomation(calling));
       if (!self) return text({ id: mod.id, folder: mod.folder, sessionId });
       return text({ id: mod.id, folder: mod.folder, next: BUILD_IT_YOURSELF, guide: api.modGuide() });
     }
@@ -1633,7 +1634,8 @@ export async function callTool(api: OpenSpaceApi, caller: Caller, name: string, 
     case 'update_mod': {
       const request = asString(args.request).trim().slice(0, MAX_MOD_REQUEST);
       if (!request) return failure(st.mods.mcp.noRequest);
-      const edited = await api.editMod(asString(args.id), request);
+      if (fromAutomation(calling) && !api.placeForRun()) return failure(st.triggers.mcp.noPlaceForRun(KEPT_PLACES));
+      const edited = await api.editMod(asString(args.id), request, fromAutomation(calling));
       return edited ? text(edited) : failure(st.mods.mcp.unknown(api.mods().map((mod) => mod.id)));
     }
     case 'delete_mod': return (await api.deleteMod(asString(args.id))) ? text('deleted') : failure(st.mods.mcp.unknown(api.mods().map((mod) => mod.id)));

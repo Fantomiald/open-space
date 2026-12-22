@@ -84,7 +84,7 @@ export interface SessionDeps {
   projectHome?: (cwd: string) => string | null;
   maxLive: () => number;
   /** at the limit: lets the process of a session waiting the longest go, to start this one */
-  makeRoom?: () => void;
+  makeRoom?: () => boolean;
   idleMs: number;
   /** who the other sessions named in a message by "@" are, for Claude, woken up to be reached ('' : none named) */
   mentioned?: (text: string) => string;
@@ -869,7 +869,9 @@ export class Session {
   }
 
   private startProcess() {
-    if (this.deps.liveCount() >= this.deps.maxLive()) this.deps.makeRoom?.();
+    // as many as it takes: the limit may have been lowered under the number of idle ones
+    let freed = true;
+    while (freed && this.deps.liveCount() >= this.deps.maxLive()) freed = this.deps.makeRoom?.() ?? false;
     if (this.deps.liveCount() >= this.deps.maxLive()) throw new Error(st.sessions.tooMany(this.deps.maxLive()));
     const cwd = this.deps.allowedDirectory(this.info.cwd);
     if (!cwd) throw new Error(st.sessions.folderGone);

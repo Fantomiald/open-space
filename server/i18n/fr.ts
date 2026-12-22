@@ -472,7 +472,12 @@ export const fr = {
     queueFull: 'Ignoré: déjà trop d’appels en attente.',
     lostInQueue: 'Perdu: Atrium s’est arrêté avant son tour.',
     changedWhileWaiting: 'Pas lancé: le déclencheur a changé (dossier, droits, compte, navigateur ou script) avant que le run puisse démarrer. Le prochain run prendra ses nouveaux réglages.',
-    noSeat: (minutes: number, places: number) => `Pas lancé: aucune place ne s’est libérée en ${minutes} min, les ${places} places ouvertes aux automates et aux pipelines étaient toutes prises (${places}/${places}) ; 2 autres restent pour les sessions que tu ouvres. Mets-en en veille ou augmente le nombre dans Réglages > Nouvelles sessions.`,
+    noSeat: (minutes: number, places: number, kept: number, locked: boolean) => {
+      const taken = places === 1 ? 'la seule place ouverte aux automates et aux pipelines était prise' : `les ${places} places ouvertes aux automates et aux pipelines étaient toutes prises`;
+      const more = kept === 1 ? ' 1 autre reste pour les sessions que tu ouvres.' : ` ${kept} autres restent pour les sessions que tu ouvres.`;
+      const raise = locked ? 'augmente OFFICE_MAX_LIVE' : 'augmente le nombre dans Réglages > Nouvelles sessions';
+      return `Pas lancé: aucune place ne s’est libérée en ${minutes} min, ${taken} (${places}/${places}).${kept ? more : ''} Mets-en en veille ou ${raise}.`;
+    },
     paused: 'Pas lancé: les automates sont en pause.',
     disabled: 'Ce déclencheur est désactivé: seul Atrium peut le lancer.',
     missed: (at: string) => `Manqué à ${at}: le Mac dormait ou Atrium était fermé.`,
