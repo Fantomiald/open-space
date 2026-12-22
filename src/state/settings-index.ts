@@ -40,6 +40,8 @@ export const CONFIG_LABELS: Readonly<Partial<Record<SettingRow, string>>> = {
 const DESKTOP = 'desktop';
 /** Shown on a linked phone only: what is about the phone itself (its notifications). */
 const PHONE = 'phone';
+/** Shown on a browser of this computer only, never on a phone, full access or not: the machines it drives (server/device-scope.ts). */
+const HERE = 'here';
 /** What a row changes: a setting (`set`), a message it sends (`send`), nothing of the server's (null: this page's own, or only shown), the computer (DESKTOP) or the phone (PHONE). */
 type RowNeed = { set: keyof Preferences } | { send: ClientMessage['t'] } | typeof DESKTOP | typeof PHONE | null;
 const CLAUDE = { set: 'claude' } as const;
@@ -60,7 +62,7 @@ const ROW_NEEDS: Readonly<Record<SettingRow, RowNeed>> = {
   version: null, claude: null, account: null, links: null, star: null, dockApp: DESKTOP, terminalMode: DESKTOP,
 };
 /** The sections without rows, by what they send; the keyboard's shortcuts, by the computer. */
-const SECTION_NEEDS: Readonly<Partial<Record<SettingsSection, ClientMessage['t'] | typeof DESKTOP>>> = { accounts: DESKTOP, devices: 'deviceOffer', keys: 'saveKey', usage: 'costs', shortcuts: DESKTOP, logs: 'getLogs' };
+const SECTION_NEEDS: Readonly<Partial<Record<SettingsSection, ClientMessage['t'] | typeof DESKTOP | typeof HERE>>> = { accounts: DESKTOP, devices: 'deviceOffer', machines: HERE, keys: 'saveKey', usage: 'costs', shortcuts: DESKTOP, logs: 'getLogs' };
 
 /** Whether this page shows a row: every one on a browser of this computer, on a linked phone those it may use (src/state/scope.ts). */
 export function rowShown(scope: DeviceScope | null, row: SettingRow): boolean {
@@ -74,6 +76,7 @@ export function rowShown(scope: DeviceScope | null, row: SettingRow): boolean {
 export function sectionsShown<S extends SettingsSection>(scope: DeviceScope | null, sections: readonly S[]): S[] {
   return sections.filter((section) => {
     const need = SECTION_NEEDS[section];
+    if (need === HERE) return !isDevice(scope);
     if (need) return need === DESKTOP ? !isLimited(scope) : can(scope, need);
     const rows = (Object.keys(ROWS) as SettingRow[]).filter((row) => ROWS[row] === section);
     return !rows.length || rows.some((row) => rowShown(scope, row));
@@ -88,7 +91,7 @@ export function settingEntries(scope: DeviceScope | null = null): SettingEntry[]
     return { section: ROWS[row], row, label: title, sectionLabel: words.sections[ROWS[row]], words: `${hint ?? ''} ${CONFIG_LABELS[row] ? `${CONFIG_LABELS[row]} /config` : ''}` };
   });
   const keywords: Partial<Record<SettingsSection, string>> = words.keywords;
-  const whole = sectionsShown(scope, ['devices', 'keys', 'usage', 'shortcuts', 'logs'] as const).map((section) => ({
+  const whole = sectionsShown(scope, ['devices', 'machines', 'keys', 'usage', 'shortcuts', 'logs'] as const).map((section) => ({
     section, row: section, label: words.sections[section], sectionLabel: words.sections[section],
     words: `${words.intros[section]} ${keywords[section] ?? ''}${section === 'logs' ? ` ${t.settings.logs.words}` : ''}`,
   }));
