@@ -15,7 +15,7 @@ import { modeLabel, models } from '../state/labels.ts';
 import { useSessions } from '../state/sessions.ts';
 import { type Bounds, EDIT_SIZE, editViewport, FLOW_ADD, FLOW_START, fitZoom, NODE_SIZE, RUN_ZOOM, runViewport, START_DROP, spotsBounds, spreadRows, uprightSpots, flowSpots, lastSentence, memberSpan, failedMember, runState, freeName, linkAfter, newMember, newScriptStep, placeUpright, withoutMember, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, PAUSE_PREFIX } from '../state/teams.ts';
 import { agentOf, blankAgent, freeAgentName } from '../state/agents.ts';
-import { AlertIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, FastIcon, InfoIcon, MessageIcon, UltracodeIcon, ClockIcon, CloseIcon, CrewIcon, DuplicateIcon, FailedIcon, HandIcon, LeadIcon, LockIcon, MergeIcon, MinusIcon, NextIcon, PauseIcon, PlayIcon, PlusIcon, RedoIcon, RemoveIcon, SearchIcon, ReadyIcon, StartingIcon, StopIcon, TerminalIcon, TurnLeftIcon, UndoIcon, FitIcon } from './Icons.tsx';
+import { AlertIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, FastIcon, InfoIcon, MessageIcon, UltracodeIcon, ClockIcon, CloseIcon, CrewIcon, DuplicateIcon, FailedIcon, HandIcon, LeadIcon, LockIcon, MergeIcon, MinusIcon, PauseIcon, PlayIcon, PlusIcon, RedoIcon, RemoveIcon, SearchIcon, ReadyIcon, StartingIcon, StopIcon, TerminalIcon, TurnLeftIcon, UndoIcon, FitIcon } from './Icons.tsx';
 import { AgentMark, type MarkSize } from './AgentMark.tsx';
 import { Segmented } from './Segmented.tsx';
 import { Fibre } from './Fibre.tsx';
@@ -47,6 +47,7 @@ interface FlowState extends Flow {
   frame: { bounds: Bounds; size: { width: number; height: number } } | null;
   editFrame: { bounds: Bounds; size: { width: number; height: number } } | null;
   adding: AddAt | null;
+  heights: ReadonlyMap<string, number>;
   setAdding: (next: AddAt | null) => void;
   hovered: string | null;
   setHovered: (id: string | null) => void;
@@ -85,7 +86,7 @@ export function TeamFlow(props: Flow) {
     return () => observer.disconnect();
   }, []);
   const layout = useMemo(() => {
-    if (!run) return { upright: true, spots: editSpots(draft) };
+    if (!run) return { upright: true, spots: editSpots(draft, heights) };
     const flat = flowSpots(draft);
     const start = flat.get(FLOW_START)!;
     const level = run ? new Map(flat).set(FLOW_START, { ...start, y: start.y - START_DROP }) : flat;
@@ -103,9 +104,9 @@ export function TeamFlow(props: Flow) {
       { id: LEAD, type: 'lead', position: spots.get(LEAD)!, data: {}, deletable: false, draggable: manages },
       ...draft.members.map((member) => ({ id: member.id, type: 'agent', position: spots.get(member.id)!, data: {}, deletable: manages, draggable: manages, zIndex: run?.members.some((each) => each.memberId === member.id && each.verdict === 'ko') ? 5 : 0 })),
       ...(manages && draft.members.length === 0 && !adding ? [{ id: FLOW_ADD, type: 'add', position: spots.get(FLOW_ADD)!, data: {}, draggable: false, deletable: false, selectable: false }] : []),
-      ...(manages && adding ? [{ id: FLOW_GHOST, type: 'ghost', position: ghostSpot(draft, adding), data: {}, draggable: false, deletable: false, selectable: false }] : []),
+      ...(manages && adding ? [{ id: FLOW_GHOST, type: 'ghost', position: ghostSpot(draft, adding, heights), data: {}, draggable: false, deletable: false, selectable: false }] : []),
     ] satisfies Node[];
-  }, [draft, manages, run, layout, adding]);
+  }, [draft, manages, run, layout, adding, heights]);
   const [nodes, setNodes] = useState<Node[]>(built);
   useEffect(() => {
     setNodes((previous) => built.map((node) => {
@@ -116,10 +117,9 @@ export function TeamFlow(props: Flow) {
 
   const measured = nodes.map((node) => `${node.id}:${Math.round(node.measured?.height ?? 0)}`).join(',');
   useEffect(() => {
-    if (!run) return;
     const next = new Map(measured.split(',').map((pair) => pair.split(':')).filter(([, height]) => Number(height) > 0).map(([id, height]) => [id, Number(height)] as const));
     setHeights((previous) => (previous.size === next.size && [...next].every(([id, height]) => previous.get(id) === height) ? previous : next));
-  }, [measured, run]);
+  }, [measured]);
   const [hovered, hover] = useState<string | null>(null);
   const leaving = useRef(0);
   const setHovered = (id: string | null) => {
@@ -202,7 +202,7 @@ export function TeamFlow(props: Flow) {
   };
 
   return (
-    <FlowContext.Provider value={{ ...props, setOpen, vertical: upright, frame, editFrame, adding, setAdding: startAdding, hovered, setHovered, toFlow, ready }}>
+    <FlowContext.Provider value={{ ...props, setOpen, vertical: upright, frame, editFrame, heights, adding, setAdding: startAdding, hovered, setHovered, toFlow, ready }}>
       <section className="cp-flow" aria-label={words.label} data-run={run ? true : undefined} data-vertical={upright || undefined}>
         <div className="cp-flow__canvas" ref={canvas} onKeyDown={(event) => {
           const id = event.key === 'Enter' && event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('.react-flow__node')?.dataset.id : undefined;
@@ -416,7 +416,7 @@ function unlink(team: TeamInput, ids: readonly string[]): TeamInput {
 }
 
 function FlowTools({ canvas }: { canvas: RefObject<HTMLDivElement | null> }) {
-  const { draft, change, manages, setOpen, history, adding, run, vertical, frame, editFrame, toFlow, ready } = useFlow();
+  const { draft, change, manages, setOpen, history, adding, heights, run, vertical, frame, editFrame, toFlow, ready } = useFlow();
   const { zoomIn, zoomOut, screenToFlowPosition, setViewport, setCenter, getZoom, getViewport } = useReactFlow();
   const words = t.teams.flow;
   toFlow.current = screenToFlowPosition;
@@ -453,7 +453,7 @@ function FlowTools({ canvas }: { canvas: RefObject<HTMLDivElement | null> }) {
     if (frame) void setViewport(runViewport(frame.bounds, frame.size));
     else if (editFrame) void setViewport(editViewport(editFrame.bounds, editFrame.size), { duration: 200 });
   };
-  const ghost = adding ? ghostSpot(draft, adding) : null;
+  const ghost = adding ? ghostSpot(draft, adding, heights) : null;
   const ghostKey = ghost ? `${ghost.x}:${ghost.y}` : '';
   useEffect(() => {
     if (!ghostKey) return;
@@ -495,15 +495,15 @@ function FlowTools({ canvas }: { canvas: RefObject<HTMLDivElement | null> }) {
 
 type Picked = { id: string; name: string } | null;
 
-function ghostSpot(team: TeamInput, adding: AddAt): TeamSpot {
+function ghostSpot(team: TeamInput, adding: AddAt, heights: ReadonlyMap<string, number>): TeamSpot {
   if (adding.spot) return adding.spot;
   const probe = newMember(team, '');
   const placed = adding.from && adding.to ? insertBetween(team, adding.from, adding.to, probe) : adding.from ? addAfter(team, adding.from, probe) : { ...team, members: [...team.members, probe] };
-  return editSpots(placed).get(probe.id) ?? { x: 0, y: 0 };
+  return editSpots(placed, heights).get(probe.id) ?? { x: 0, y: 0 };
 }
 
-function editSpots(team: TeamInput): Map<string, TeamSpot> {
-  const spots = uprightSpots(team, EDIT_SIZE);
+function editSpots(team: TeamInput, heights: ReadonlyMap<string, number>): Map<string, TeamSpot> {
+  const spots = spreadRows(uprightSpots(team, EDIT_SIZE), heights, EDIT_SIZE);
   if (team.uprightStart) spots.set(FLOW_START, team.uprightStart);
   if (team.lead.uprightSpot) spots.set(LEAD, team.lead.uprightSpot);
   for (const member of team.members) if (member.uprightSpot) spots.set(member.id, member.uprightSpot);
@@ -1004,6 +1004,8 @@ function AgentNode({ id, selected }: NodeProps) {
   const forwardKo = draft.members.some((each) => each.afterKo?.includes(id) && !isDownstream(draft.members, each.id, id));
   const sendsBack = draft.members.filter((each) => each.afterKo?.includes(id) && isDownstream(draft.members, each.id, id)).map((each) => each.name).join(', ');
   const job = shownJob(member, agents);
+  const koPolicyNote = policy === 'halt' ? '' : words.flow.koMarks[policy];
+  const koNote = sendsBack ? words.flow.koReturns(sendsBack) : koPolicyNote;
   return (
     <div className="cp-flow__node" data-ultracode={member.ultracode || undefined} data-outs={forwardKo ? 2 : 1} data-selected={selected || undefined} data-open={expanded || undefined} data-step={live?.step} data-ko={ko || undefined} data-held={held.length > 0 || undefined} title={run ? openTitle(member) : undefined}>
       {member.wait && !gateOnLink(draft.members, member) ? <Gate member={member} wait={member.wait} live={live} /> : <Handle type="target" position={vertical ? Position.Top : Position.Left} className="cp-flow__handle" title={manages ? words.flow.linkTo : undefined} />}
@@ -1015,27 +1017,21 @@ function AgentNode({ id, selected }: NodeProps) {
       <div className="cp-flow__card">
         {face(member.name, member.agent, run ? 'md' : 'lg')}
         <span className="cp-flow__text">
-          <span className="cp-flow__title">
-            <b title={run ? undefined : member.name}>{member.name}</b>
-            {!run && (
-              <span className="cp-pipes__marks">
-                {anyMark && <span className="cp-flow__any-mark" title={words.flow.any}>{words.flow.anyMark}</span>}
-                {sendsBack && <span className="cp-flow__ko-mark" title={words.flow.koBack(sendsBack)}><TurnLeftIcon /><span>{sendsBack}</span></span>}
-                {!sendsBack && policy !== 'halt' && <span className="cp-flow__ko-mark" title={words.flow.koMarks[policy]}>{policy === 'lead' ? <CrewIcon /> : <NextIcon />}<span>{words.flow.koShort[policy]}</span></span>}
-                {member.ultracode && <span className="cp-pipes__mark" data-kind="ultracode" title={t.teams.pipes.ultracode}><UltracodeIcon /></span>}
-                {member.fastMode && <span className="cp-pipes__mark" data-kind="fast" title={t.teams.pipes.fast}><FastIcon /></span>}
-                {member.provider && <ProviderBadge provider={member.provider} model={member.model} />}
-              </span>
-            )}
-          </span>
+          <span className="cp-flow__title"><b title={run ? undefined : member.name}>{member.name}</b></span>
           {run && <RunFacts run={run} member={live} job={job} />}
           {!run && member.script && <CommandLine command={member.script.command} />}
           {!run && !member.script && (
             <span className="cp-flow__role">
               {member.command ? <code className="cp-flow__command" title={`/${member.command}`}>/{member.command}</code> : job && <small title={job}>{job}</small>}
-              <ModelBadge model={member.model || agentOf(agents, member.agent)?.model || ''} />
+              <span className="cp-pipes__marks">
+                {member.ultracode && <span className="cp-pipes__mark" data-kind="ultracode" title={t.teams.pipes.ultracode}><UltracodeIcon /></span>}
+                {member.fastMode && <span className="cp-pipes__mark" data-kind="fast" title={t.teams.pipes.fast}><FastIcon /></span>}
+                {member.provider ? <ProviderBadge provider={member.provider} model={member.model} /> : <ModelBadge model={member.model || agentOf(agents, member.agent)?.model || ''} />}
+              </span>
             </span>
           )}
+          {!run && anyMark && <small className="cp-flow__note" title={words.flow.any}><MergeIcon />{words.flow.any}</small>}
+          {!run && koNote && <small className="cp-flow__note" data-tone="ko" title={koNote}><TurnLeftIcon />{koNote}</small>}
         </span>
         {live && <RunStatus member={live} own={member} held={held.map((other) => draft.members.find((each) => each.id === other)?.name ?? other)} />}
       </div>

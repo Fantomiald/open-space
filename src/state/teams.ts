@@ -199,8 +199,8 @@ export function uprightSpots(team: Pick<TeamInput, 'members'>, size: { height: n
   return spots;
 }
 
-export function spreadRows(spots: ReadonlyMap<string, TeamSpot>, heights: ReadonlyMap<string, number>): Map<string, TeamSpot> {
-  const planned = (id: string) => (id === LEAD ? UPRIGHT_SIZE.lead : id === FLOW_START ? NODE_SIZE.start : UPRIGHT_SIZE.height);
+export function spreadRows(spots: ReadonlyMap<string, TeamSpot>, heights: ReadonlyMap<string, number>, size: { height: number; lead: number } = UPRIGHT_SIZE): Map<string, TeamSpot> {
+  const planned = (id: string) => (id === LEAD ? size.lead : id === FLOW_START ? NODE_SIZE.start : size.height);
   const rows = [...new Set([...spots.values()].map((spot) => spot.y))].sort((a, b) => a - b);
   const idsAt = (y: number) => [...spots.entries()].filter(([, spot]) => spot.y === y).map(([id]) => id);
   const moved = new Map<number, number>();
