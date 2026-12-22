@@ -18,6 +18,8 @@ import { saveUpload } from './uploads.ts';
 import { SecretStore } from './secrets.ts';
 import { st } from './i18n/index.ts';
 import { SessionManager, type SessionManagerDeps } from './sessions.ts';
+import { Seats } from './seats.ts';
+import { sharedPlaces } from '../shared/places.ts';
 import type { AcpLaunch } from './workers/acp-session.ts';
 import { browserMcpConfig } from './browser.ts';
 import { costOf, isDeepSeekPeak, NO_TOKENS } from '../shared/usage.ts';
@@ -123,7 +125,7 @@ function setup(overrides: Partial<Config> = {}, dataDir = path.join(base, `data-
     assert.ok(session, `session ${id} not found`);
     return session;
   };
-  return { manager, processes, messages, states, find, dataDir, attention };
+  return { manager, config, processes, messages, states, find, dataDir, attention };
 }
 
 const projectA = () => path.join(root, 'project-a');
@@ -3037,6 +3039,79 @@ describe('process life cycle', () => {
     assert.equal(manager.roomFor(2), 2);
     assert.deepEqual(processes.map((process) => process.alive), [false, false, true], 'the one at work stays');
     assert.equal(manager.roomFor(3), 2);
+    await manager.shutdown();
+  });
+
+  /** A manager and the queue of the runs and pipeline agents, wired as server/index.ts does. */
+  async function sharing(maxLive: number) {
+    let clock = 1_000;
+    const made = setup({ maxLive }, undefined, () => clock);
+    await made.manager.init();
+    const live = made.manager;
+    const seats = new Seats({ free: (wanted) => live.sharedRoomFor(wanted), places: () => sharedPlaces(made.config.maxLive), limitMs: 60_000, timedOut: () => 'no place', everyMs: 0 });
+    let started = 0;
+    const run = async () => {
+      const release = await seats.take();
+      await live.create({ cwd: projectA(), text: 'run' });
+      started++;
+      release();
+    };
+    const done = (process: FakeProcess) => {
+      clock += 1_000;
+      process.handlers.onMessage({ type: 'system', subtype: 'init', model: 'm', slash_commands: [], session_id: `c${made.processes.indexOf(process)}` });
+      process.handlers.onMessage({ type: 'result', subtype: 'success', is_error: false, result: '', duration_ms: 5 });
+    };
+    const byHand = () => live.create({ cwd: projectA(), text: 'by hand' });
+    const running = () => made.processes.filter((process) => process.alive).length;
+    return { ...made, seats, run, done, byHand, running, started: () => started };
+  }
+
+  it('keeps two places for the sessions opened by hand: a run waits, they still start', async () => {
+    const { manager, seats, run, byHand, running, started } = await sharing(5);
+    for (let each = 0; each < 3; each++) await run();
+    run();
+    assert.equal(seats.waiting, 1);
+    await byHand();
+    await byHand();
+    assert.equal(running(), 5);
+    assert.equal(started(), 3, 'the run still waits');
+    seats.stop();
+    await manager.shutdown();
+  });
+
+  it('hands the place over once the limit is raised, and stops nobody once it is lowered', async () => {
+    const { manager, config, seats, run, running, started } = await sharing(5);
+    for (let each = 0; each < 3; each++) await run();
+    const waiting = run();
+    seats.check();
+    assert.equal(started(), 3);
+    config.maxLive = 6;
+    seats.check();
+    await waiting;
+    assert.equal(started(), 4);
+    for (let each = 0; each < 2; each++) { config.maxLive = 8; await run(); }
+    config.maxLive = 3;
+    run();
+    seats.check();
+    assert.equal(running(), 6, 'none at work is stopped');
+    assert.equal(seats.waiting, 1);
+    seats.stop();
+    await manager.shutdown();
+  });
+
+  it('lets no idle session go for a run when that would not free it a place', async () => {
+    const { manager, processes, seats, run, byHand, done } = await sharing(5);
+    for (let each = 0; each < 3; each++) await run();
+    await byHand();
+    await byHand();
+    done(processes[3]);
+    done(processes[4]);
+    assert.equal(manager.sharedRoomFor(1), -2);
+    assert.deepEqual(processes.map((process) => process.alive), [true, true, true, true, true]);
+    done(processes[0]);
+    assert.equal(manager.sharedRoomFor(1), 1, 'three idle ones gone: one place under the shared three');
+    assert.equal(processes.filter((process) => process.alive).length, 2);
+    seats.stop();
     await manager.shutdown();
   });
 

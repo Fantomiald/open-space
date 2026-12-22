@@ -39,6 +39,7 @@ import { changedSettings } from '../shared/claude-settings.ts';
 import { readClaudeDefaults } from './claude-settings.ts';
 import { buildClaudeEnvironment, withoutClaudeOnly } from './environment.ts';
 import { accountRelay, agentClis, BUILT_IN_CLIS, newSessionProvider, savedRelays } from '../shared/providers.ts';
+import { DEFAULT_MAX_LIVE, sharedPlaces } from '../shared/places.ts';
 import { agentLabel, setAddedAgents, Workers } from './workers/registry.ts';
 import { codexHome, readCodexDetails } from './workers/codex-info.ts';
 import { composeWorkerDetails } from './workers/worker-details.ts';
@@ -197,6 +198,9 @@ setServerLanguage(settings.preferences.language ?? 'fr');
 // the folders sessions may run in: OFFICE_ROOTS when set, else the user's choice (the session manager reads config.roots)
 const applyRoots = () => { if (!config.rootsLocked) config.roots = settings.preferences.roots.filter((root) => existsSync(root)); };
 applyRoots();
+// how many sessions may be alive at once: OFFICE_MAX_LIVE when set, else the user's choice (read live, like the roots)
+const applyMaxLive = () => { if (!config.maxLiveLocked) config.maxLive = settings.preferences.maxLive ?? DEFAULT_MAX_LIVE; };
+applyMaxLive();
 // the mods' folder, where sessions run too (server/mods.ts), by its real path: what a session running there has as its own
 mkdirSync(modsFolder(config.dataDir), { recursive: true, mode: 0o700 });
 config.ownRoots = [realpathSync(modsFolder(config.dataDir))];
@@ -732,7 +736,7 @@ const triggerKeys = await keyShelf('trigger', 'trigger-keys.json');
 keyStores.triggerKeys = triggerKeys;
 
 /** The places among the live processes for the automatons' runs and the pipelines' agents: they wait for one rather than fail (server/seats.ts). */
-const seats = new Seats({ free: (wanted) => sessions.roomFor(wanted), places: config.maxLive, limitMs: config.seatWaitMs, timedOut: (minutes, places) => st.triggers.noSeat(minutes, places) });
+const seats = new Seats({ free: (wanted) => sessions.sharedRoomFor(wanted), places: () => sharedPlaces(config.maxLive), limitMs: config.seatWaitMs, timedOut: (minutes, places) => st.triggers.noSeat(minutes, places) });
 
 /**
  * Starts what nobody is there to retry once a place is free; the user hears it when none came in time. `refused`: asked
@@ -742,7 +746,7 @@ const seats = new Seats({ free: (wanted) => sessions.roomFor(wanted), places: co
 async function seated<T>(title: string, onWait: (places: number) => void, refused: () => string | null, start: () => Promise<T>): Promise<T> {
   let release: () => void;
   try {
-    release = await seats.take(() => onWait(config.maxLive), refused);
+    release = await seats.take(() => onWait(sharedPlaces(config.maxLive)), refused, title);
   } catch (error) {
     if (error instanceof SeatTimeout) tellUser(title, error.message);
     throw error;
@@ -1075,6 +1079,20 @@ const devicesMessage = (): ServerMessage => {
     },
   };
 };
+const placesMessage = (): ServerMessage => ({
+  t: 'places', live: sessions.liveCount(), max: config.maxLive, shared: sharedPlaces(config.maxLive),
+  locked: !!config.maxLiveLocked, memory: os.totalmem(), waiting: seats.waitingList(),
+});
+let placesSent = '';
+/** Tells the pages when the places changed since the last time. */
+function broadcastPlaces() {
+  const message = placesMessage();
+  const sent = JSON.stringify(message);
+  if (sent === placesSent) return;
+  placesSent = sent;
+  broadcast(message);
+}
+setInterval(broadcastPlaces, 2_000).unref();
 let pairingTimer: ReturnType<typeof setTimeout> | undefined;
 /** Tells the desktop's pages where the pairing is, and again once it expires. */
 function pairingChanged() {
@@ -1137,6 +1155,7 @@ async function renameTag(from: string, to: string) {
 /** Changes settings the page or the MCP server sent (already checked), and tells every page. */
 async function applyPreferences(changes: Partial<typeof settings.preferences>) {
   const { roots, ...rest } = changes;
+  if (config.maxLiveLocked) delete rest.maxLive;
   const before = settings.preferences.claude;
   const permissionsBefore = JSON.stringify(devicePermissions());
   const fullBefore = devicePermissions().full;
@@ -1154,9 +1173,13 @@ async function applyPreferences(changes: Partial<typeof settings.preferences>) {
   if (defaultAccount() !== defaultBefore) { const quota = sessions.getQuota(); if (quota) broadcast({ t: 'quota', quota }); }
   setServerLanguage(settings.preferences.language ?? 'fr');
   applyRoots();
+  applyMaxLive();
   broadcast(preferencesMessage());
   broadcast(agentsMessage());
   broadcast(devicesMessage(), 'master');
+  // a place gained is handed over now rather than at the next look
+  seats.check();
+  broadcastPlaces();
   if (devicePermissions().full !== fullBefore) reconnectDevices();
   else if (JSON.stringify(devicePermissions()) !== permissionsBefore) sendDeviceScopes();
   await sessions.applySettings(changedSettings(before, settings.preferences.claude));
@@ -1535,7 +1558,7 @@ function onConnection(socket: WebSocket, caller: Principal, address: string) {
     browsers: browsers.states(), browserAvailable: browsers.available, mods: mods.list(), editors: installedEditors().map(({ id, name }) => ({ id, name })),
     ...(device ? { device: { id: device.id, name: device.name, scope: deviceScope(devicePermissions()), ...(keys ? { push: { key: keys.publicKey, on: devices.pushOn(device.id) } } : {}) } } : {}),
   });
-  if (caller.kind === 'master' || devicePermissions().full) send(devicesMessage());
+  if (caller.kind === 'master' || devicePermissions().full) { send(devicesMessage()); send(placesMessage()); }
   versionOnConnection().catch((error: unknown) => log('cannot read the Claude Code version', error));
   if (workersFound().length) workersOnConnection().catch((error: unknown) => log('cannot read the external agents sign-in', error));
   if (account) send({ t: 'claudeAccount', account });
@@ -1674,6 +1697,7 @@ async function handle(message: ClientMessage, send: (message: ServerMessage) => 
       await settings.update({ ...chosen, ...(!config.rootsLocked ? { roots } : {}) }, true);
       setServerLanguage(settings.preferences.language ?? 'fr');
       applyRoots();
+      applyMaxLive();
       broadcast({ t: 'crew', crew: crew.list() });
       broadcast(agentsMessage());
       broadcast(preferencesMessage());

@@ -902,7 +902,7 @@ describe('a run when every live place is taken', () => {
     const clock = { now: new Date(2026, 11, 17, 9, 0, 5).getTime() };
     const live = { count: MAX_LIVE };
     const told: string[] = [];
-    const seats = new Seats({ free: () => MAX_LIVE - live.count, places: MAX_LIVE, limitMs: 120 * 60_000, timedOut: (minutes, places) => `no place in ${minutes} min (${places}/${places})`, now: () => clock.now, everyMs: 0 });
+    const seats = new Seats({ free: () => MAX_LIVE - live.count, places: () => MAX_LIVE, limitMs: 120 * 60_000, timedOut: (minutes, places) => `no place in ${minutes} min (${places}/${places})`, now: () => clock.now, everyMs: 0 });
     let count = 0;
     const file = path.join(mkdtempSync(path.join(base, 'office-')), 'triggers.json');
     const triggers = new Triggers({

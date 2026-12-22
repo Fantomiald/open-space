@@ -8,6 +8,7 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/p
 import os from 'node:os';
 import path from 'node:path';
 import { ACCOUNT_ID, DEFAULT_PERMISSION_MODE, EFFORTS, MAIN_ACCOUNT, isPermissionMode, isWorkerCli, providerCan, type Conversation, type ImageUpload, type LoggedEvent, type PermissionDecision, type SearchHit, type Quota, type ServerMessage, type SessionInfo, type SessionOptions, type SlashCommand, type Effort, type ModelChoice, type ProviderCapability, type TuneChange } from '../shared/protocol.ts';
+import { sharedPlaces } from '../shared/places.ts';
 import { LEAD, MEMBER_ID, TEAM_ID, type TeamTag } from '../shared/teams.ts';
 import { AGENT_ID } from '../shared/agents.ts';
 import { accountRelay, agentsAtLimit, isProvider, type Relay, relayAccount, relayList, relayOrder, savedRelays, signInCommand } from '../shared/providers.ts';
@@ -945,7 +946,7 @@ export class SessionManager {
       nameTaken: (name) => this.takenNames(info.id).has(name.toLowerCase()),
       liveCount: () => this.liveCount(),
       makeRoom: () => this.makeRoom(info.id),
-      maxLive: this.deps.config.maxLive,
+      maxLive: () => this.deps.config.maxLive,
       idleMs: this.deps.config.idleMs,
       now: this.deps.now,
       graceMs: this.deps.graceMs,
@@ -1400,7 +1401,7 @@ export class SessionManager {
     return waiting.some((session) => session.release(st.sessions.stopped.forRoom));
   }
 
-  private liveCount() {
+  liveCount() {
     return [...this.sessions.values()].filter((session) => session.alive && !session.leaving).length;
   }
 
@@ -1409,7 +1410,22 @@ export class SessionManager {
    * for a message let theirs go first, as makeRoom does for one.
    */
   roomFor(wanted: number): number {
-    const max = this.deps.config.maxLive;
+    return this.roomUnder(this.deps.config.maxLive, wanted);
+  }
+
+  /**
+   * roomFor for the runs and pipeline agents, which stop short of the places kept for the user. When the user's own
+   * sessions hold so many that letting idle ones go would still leave no place, none is let go.
+   */
+  sharedRoomFor(wanted: number): number {
+    const max = sharedPlaces(this.deps.config.maxLive);
+    const excess = this.liveCount() + wanted - max;
+    const idle = [...this.sessions.values()].filter((session) => !session.leaving && session.releasable()).length;
+    // with fewer idle than the excess, a place may still come out of it when several were asked for
+    return excess - idle >= wanted ? max - this.liveCount() : this.roomUnder(max, wanted);
+  }
+
+  private roomUnder(max: number, wanted: number): number {
     let freed = true;
     while (freed && max - this.liveCount() < wanted) freed = this.makeRoom('');
     return max - this.liveCount();
